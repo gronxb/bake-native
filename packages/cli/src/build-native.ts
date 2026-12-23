@@ -27,7 +27,6 @@ import {
   nativeDepComponents,
   packageDepIssues,
   unpinnedPackages,
-  viewRequires,
 } from '@bake-native/codegen';
 import { NATIVE_RENDERER } from './toolchain.js';
 import { packageConfig } from './package.js';
@@ -173,7 +172,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     support,
     calls,
     linkedViews,
-    views,
+    requiredViews,
     viewTags,
     nativeDeps,
     moduleCheck,
@@ -181,7 +180,6 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   } = inputs;
   const {
     images,
-    viewList,
     intl,
     webFetch,
     elementApi,
@@ -334,7 +332,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
           fonts: fontFiles,
           native: nativeSigs() ?? null,
           modulesUsed: [runtimeModules, moduleRequirements],
-          views: viewRequires(views, viewList),
+          views: requiredViews,
           permissions: requiredPermissions,
           workers: (bundle.workerChunks ?? []).map((w: any) => [w.hbcRel, sha256(w.code)]).sort(),
         }),
@@ -440,7 +438,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
         modules: runtimeModules,
         ...moduleRequirements,
         ...(native ? { native } : {}),
-        views: viewRequires(views, viewList),
+        views: requiredViews,
         ...(requiredPermissions.length ? { permissions: requiredPermissions } : {}),
       },
       ...(warnings.length ? { warnings } : {}),
@@ -563,7 +561,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     ],
     modules: runtimeModules,
     ...moduleRequirements,
-    views: viewRequires(views, viewList),
+    views: requiredViews,
     ...(requiredPermissions.length ? { permissions: requiredPermissions } : {}),
     ...(native ? { native } : {}),
     ...(pkg

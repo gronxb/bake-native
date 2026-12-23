@@ -93,7 +93,9 @@ If no key matches and you leave out `default`, `Platform.select` returns `undefi
 
 <Callout title="Which macOS name should I use?">
   `Platform.OS` returns `macos`, but the macOS build target is named `mac`.
-  `Platform.select` chooses a value at runtime. To leave code out of a build, [branch on `import.meta.env.BAKE_TARGET`](/docs/guides/web-apis#platform-branches) and compare it with `mac`.
+  `Platform.select` chooses a value at runtime.
+
+  A comparison with `Platform.OS` is decided when you build, so the other platforms’ code stays out of the bundle. You can also [branch on `import.meta.env.BAKE_TARGET`](/docs/guides/web-apis#platform-branches), where macOS is `mac`.
 </Callout>
 
 ## OS versions [#versions]

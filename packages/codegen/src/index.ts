@@ -104,6 +104,7 @@ export {
 export { parseViewSpec } from './views/parse.ts';
 export { isViewSpecFile, parseViewSpecTs, readViewSpec, viewSpecJson, viewSpecTs } from './views/ts-spec.ts';
 export { viewClientParts, viewDeclarations } from './views/client.ts';
+export { appViewImplementation, appViewIssue, appViewSignatures, drawnByBakeNative } from './views/app-views.ts';
 export { usedViews, viewCatalog, viewFiles, viewIssues, viewRequires } from './views/emit.ts';
 
 // Native dependencies
@@ -128,7 +129,13 @@ export {
   type WindowsCrate,
 } from './deps/types.ts';
 export { readNativeDeps } from './deps/parse.ts';
-export { mergeNativeDeps, nativeDepComponents, nativeDepLibraries, packageDepIssues, unpinnedPackages } from './deps/merge.ts';
+export {
+  mergeNativeDeps,
+  nativeDepComponents,
+  nativeDepLibraries,
+  packageDepIssues,
+  unpinnedPackages,
+} from './deps/merge.ts';
 
 // Native linking & greenfield host generation
 export {
@@ -195,8 +202,24 @@ export {
 } from './registry/types.ts';
 export { classify, desktopViewDefinition, filesFor, platformsOf, specName } from './registry/files.ts';
 export { compareVersions, parseVersion, satisfies } from './registry/versions.ts';
-export { expandHeaders, openRegistry, parseIndex, parseRequest, registryBase, registryLocation } from './registry/remote.ts';
-export { appModules, appViewModules, emptyLock, lockEntry, moduleDir, readLock, verifyModules, writeLock } from './registry/lock.ts';
+export {
+  expandHeaders,
+  openRegistry,
+  parseIndex,
+  parseRequest,
+  registryBase,
+  registryLocation,
+} from './registry/remote.ts';
+export {
+  appModules,
+  appViewModules,
+  emptyLock,
+  lockEntry,
+  moduleDir,
+  readLock,
+  verifyModules,
+  writeLock,
+} from './registry/lock.ts';
 export { buildRegistry, itemText, moduleItem, readModuleMeta } from './registry/build.ts';
 export {
   diffModules,

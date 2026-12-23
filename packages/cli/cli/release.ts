@@ -97,7 +97,8 @@ function readPackageManifest(path: string, packageId?: string): Record<string, a
 /**
  * bake release check <bundle dir> --against <package>: the CI gate before an OTA release. The
  * bundle's `requires` against the package's `provides` (its native modules and the runtime it
- * was packaged with), by the rules the device applies (compat.ts, bake-runtime compat.rs). Given
+ * was packaged with), by the rules of bundle-compat.ts. No host checks this before it runs a bundle
+ * yet, so this gate is the only protection. Given
  * the bundle directory, also that its files are one build's (bundle-files.ts): app.hbc, app.baked
  * and app.css as manifest.json lists them, and app.baked baked from this app.hbc.
  */
@@ -128,7 +129,7 @@ export function releaseCommand(o: InferValue<typeof release>) {
     );
   } else {
     console.log(
-      `✗ ${relative(process.cwd(), manifestFile)} must not ship to ${pkgLabel} (the device would reject it and run the embedded bundle):`,
+      `✗ ${relative(process.cwd(), manifestFile)} must not ship to ${pkgLabel} (it would run without what it requires; the device does not check this):`,
     );
     for (const r of result.reasons) console.log(`    ${r}`);
   }

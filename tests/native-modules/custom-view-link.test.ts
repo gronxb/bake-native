@@ -21,7 +21,7 @@ test('bake native link registers the views a bundle shows, and refuses a changed
 
   const before = signature('Swatch');
   const spec = join(root, 'native/swatch/Swatch.native.ts');
-  writeFileSync(spec, readFileSync(spec, 'utf8').replace('text: string', 'text: string;\n  size?: number'));
+  writeFileSync(spec, readFileSync(spec, 'utf8').replace('text?: string;', 'text?: string;\n  size?: number;'));
   assert.notEqual(signature('Swatch'), before);
   const stale = link();
   assert.notEqual(stale.status, 0);

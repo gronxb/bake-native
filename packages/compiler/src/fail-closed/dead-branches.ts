@@ -62,6 +62,10 @@ export function markDeadBranches(program: any, dead: Set<any>, resolve: (node: a
   );
 }
 
+/** Octane's web output: a function per template branch or list item, each used by one call. */
+const WEB_HELPER =
+  /^__s?(?:if|then|else|case|default|try|pend|pending|catch|item|keyed|empty|activity|portal|children|fragment)(?:\$\d+)*$/;
+
 const deadBranchCache = new WeakMap<object, Set<any>>();
 const EMPTY_DEAD = new Set<any>();
 
@@ -70,6 +74,8 @@ const EMPTY_DEAD = new Set<any>();
  * tree-shaken from the bundle, but a template `@if (WEB) { ... }` compiles to a call,
  * universalIf(cond, () => then, () => else), which stays: its dead function is skipped here when
  * cond is a build-time constant (a literal, or a const of one, or a comparison of those).
+ * On the web it compiles to ifBlock(scope, slot, parent, cond, __then$1, __else$2, ...) with named
+ * helper functions; a helper that only a dead one reaches is dead too.
  * Returns the set of dead function nodes.
  */
 export function deadBranches(program: any): Set<any> {
@@ -92,14 +98,20 @@ export function deadBranches(program: any): Set<any> {
   };
 
   // Single AST pass collects `universalIf` calls, mutated names, and candidate const declarators.
-  // Bundles with no `universalIf` calls (e.g. all React apps) exit immediately without evaluating consts.
+  // Bundles with no such calls (e.g. all React apps) exit immediately without evaluating consts.
   const written = new Set<string>();
   const decls: { name: string; init: any; isConst: boolean }[] = [];
   const calls: any[] = [];
+  const helpers = new Map<string, any>();
+  const helperCalls: { call: any; names: (string | null)[] }[] = [];
   walkAst(program, (n, parent) => {
     if (n.type === 'CallExpression') {
       const name = calleeName(n.callee);
       if (name && /universalIf/i.test(name)) calls.push(n);
+      const names = n.arguments.map((a: any) => (a.type === 'Identifier' && WEB_HELPER.test(a.name) ? a.name : null));
+      if (names.some(Boolean)) helperCalls.push({ call: n, names });
+    } else if (n.type === 'FunctionDeclaration') {
+      if (n.id && WEB_HELPER.test(n.id.name)) helpers.set(n.id.name, n);
     } else if (n.type === 'AssignmentExpression') {
       for (const name of patternNames(n.left)) written.add(name);
     } else if (n.type === 'UpdateExpression' && n.argument.type === 'Identifier') {
@@ -113,7 +125,7 @@ export function deadBranches(program: any): Set<any> {
       decls.push({ name: n.id.name, init: n.init, isConst: parent.kind === 'const' });
     }
   });
-  if (!calls.length) {
+  if (!calls.length && !helperCalls.length) {
     if (program && typeof program === 'object') deadBranchCache.set(program, EMPTY_DEAD);
     return EMPTY_DEAD;
   }
@@ -130,6 +142,18 @@ export function deadBranches(program: any): Set<any> {
     if (typeof v !== 'boolean') continue;
     if (!v && isFn(then)) dead.add(then);
     if (v && isFn(otherwise)) dead.add(otherwise);
+  }
+  const kill = (name: string | null | undefined) => {
+    const helper = name && helpers.get(name);
+    if (!helper || dead.has(helper)) return;
+    dead.add(helper);
+    for (const { call, names } of helperCalls)
+      if (helper.start <= call.start && call.end <= helper.end) names.forEach(kill);
+  };
+  for (const { call, names } of helperCalls) {
+    if (!/^(?:_\$)?ifBlock(?:\$\d+)?$/.test(calleeName(call.callee) ?? '')) continue;
+    const v = evaluate(call.arguments[3]);
+    if (typeof v === 'boolean') kill(names[v ? 5 : 4]);
   }
   if (program && typeof program === 'object') deadBranchCache.set(program, dead);
   return dead;

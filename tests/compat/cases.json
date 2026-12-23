@@ -1,5 +1,5 @@
 {
-  "$comment": "Bundle compatibility cases: native/rust/crates/bake-runtime/src/compat.rs (the device) and packages/core/compat.ts (bake release check) must both give `ok` and exactly `reasons` for every case. A case patches the base `bundle` (manifest.json), `runtime` and `package` provides with a JSON merge patch (RFC 7386: objects merge, null deletes, anything else replaces). `remap` (Rust only): bundle op tag -> the runtime's tag the reader uses.",
+  "$comment": "Bundle compatibility cases: packages/compiler/src/bundle-compat.ts (bake release check) must give `ok` and exactly `reasons` for every case. No host checks a bundle this way yet. A case patches the base `bundle` (manifest.json), `runtime` and `package` provides with a JSON merge patch (RFC 7386: objects merge, null deletes, anything else replaces). `remap`: bundle op tag -> the runtime's tag a reader of the older stream uses; unused by the check.",
   "bundle": {
     "hostProtocol": 4,
     "batchDigest": "0x00000000000000b1",
@@ -142,10 +142,10 @@
     { "name": "views: a bundle without views requires none", "package": { "views": {} }, "ok": true },
     { "name": "views: a package without views (an older one) has none",
       "bundle": { "requires": { "views": { "Video": "e62675d052542fd4" } } }, "ok": false,
-      "reasons": ["view `Video`: the package does not include it (rebuild the app's host with this bundle's bake)"] },
+      "reasons": ["view `Video`: the package does not include it (signature e62675d052542fd4); rebuild the app's host with this bundle's bake"] },
     { "name": "views: a changed spec or a missing view refuses the update, naming each",
       "bundle": { "requires": { "views": { "Video": "1111111111111111", "Map": "0123456789abcdef" } } }, "package": { "views": { "Video": "e62675d052542fd4" } }, "ok": false,
-      "reasons": ["view `Map`: the package does not include it (rebuild the app's host with this bundle's bake)", "view `Video`: its spec changed (bundle 1111111111111111, package e62675d052542fd4); rebuild the app's host"] },
+      "reasons": ["view `Map`: the package does not include it (signature 0123456789abcdef); rebuild the app's host with this bundle's bake", "view `Video`: its spec changed (bundle 1111111111111111, package e62675d052542fd4); rebuild the app's host"] },
 
     { "name": "permissions: the package declares every permission the bundle requires",
       "bundle": { "requires": { "permissions": ["camera", "photos"] } }, "package": { "permissions": ["camera", "notifications", "photos"] }, "ok": true },

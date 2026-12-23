@@ -2,12 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { parseAst } from 'vite';
 import { BUILTIN_VIEWS } from '@bake-native/core/host';
-import {
-  BUILTIN_VIEW_SUPPORT,
-  builtinViewIssues,
-  type BuiltinViewIssue,
-  type BundleChunk,
-} from '../src/fail-closed/builtin-views.ts';
+import { BUILTIN_VIEW_SUPPORT, builtinViewIssues, type BuiltinViewIssue } from '../src/fail-closed/builtin-views.ts';
+import type { BundleChunk } from '../src/fail-closed/view-uses.ts';
 
 // `//# file` lines split the bundle into source files, as a source map would.
 function run(code: string, target = 'windows', own?: Set<string>) {

@@ -27,6 +27,7 @@ import { isExtension } from '@bake-native/compiler';
 import { COMPAT } from './compat.js';
 import { CJS_FACTORY_HEAD, DEV_FACTORY_HEAD, DEV_FACTORY_TAIL } from './native-chunks.ts';
 import { validateWorkerProgram } from './native-workers.ts';
+import { webViewChecks } from './web-view-checks.ts';
 
 export interface BuildFinding {
   file: string;
@@ -391,12 +392,14 @@ export function webChecks(root: string, outDir: string, parseAst: (code: string)
   const nativeApiAt = nativeApiLookup();
   const moduleErrors: BuildFinding[] = [];
   const modules = appModules(root).filter((m) => m.kind !== 'view');
+  const views = webViewChecks(root, parseAst);
   const errors: BuildFinding[] = [];
   return {
     errors,
     moduleErrors,
     plugin: {
       name: 'bake-web-checks',
+      renderChunk: { order: 'post' as const, handler: views.renderChunk },
       generateBundle(_: any, bundle: Record<string, any>) {
         const chunks: any[] = [];
         for (const o of Object.values(bundle)) {
@@ -407,6 +410,7 @@ export function webChecks(root: string, outDir: string, parseAst: (code: string)
             chunks.push({ file: o.fileName, program, where, bindings: nativeApiBindings(program, where, nativeApiAt) });
           for (const i of headerIconIssues(program, 'web')) errors.push({ ...where(i.start), ...i });
         }
+        errors.push(...views.findings());
         linkNativeImports(chunks);
         const uses = chunks.flatMap((c) =>
           nativeBundleUses(

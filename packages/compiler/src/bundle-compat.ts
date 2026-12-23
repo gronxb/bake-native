@@ -1,8 +1,8 @@
-// Bundle compatibility (OTA): the build and CI side of native/rust/crates/bake-runtime/src/compat.rs.
+// Bundle compatibility (OTA): what a bundle requires against what a package provides.
 // Pure functions, no build tools: used by `bake build` (the manifest's `requires` and the build
 // check of the native module API the JS uses), `bake package` (the package's `provides`) and
-// `bake release check <bundle> --against <package>` (CI). The device runs the same rules in the
-// Rust core (`bake_bundle_check`); tests/compat/cases.json pins both to the same answers.
+// `bake release check <bundle> --against <package>` (CI). No host applies these rules yet: only this
+// check keeps a bundle from a package that cannot run it. tests/compat/cases.json pins the answers.
 
 import { readCoreJson } from './package-root.ts';
 
@@ -249,7 +249,7 @@ export function bundleRequires({
   };
 }
 
-// ---------------------------------------------------------------- the check (compat.rs)
+// ---------------------------------------------------------------- the check
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
@@ -337,7 +337,7 @@ function checkViews(views: any, pkg: any, reasons: string[]) {
     const h = str(have[name]);
     if (h === undefined)
       reasons.push(
-        `view \`${name}\`: the package does not include it (rebuild the app's host with this bundle's bake)`,
+        `view \`${name}\`: the package does not include it (signature ${want}); rebuild the app's host with this bundle's bake`,
       );
     else if (h !== want)
       reasons.push(`view \`${name}\`: its spec changed (bundle ${want}, package ${h}); rebuild the app's host`);
@@ -432,7 +432,7 @@ function checkPackage(wantPkg: string | undefined, native: any, build: any, pkg:
 /**
  * The release gate (`bake release check`): can `bundle` (its manifest.json) run in `pkg` (the
  * package manifest, BakeNativePackage.json, whose `provides` holds the runtime it was packaged
- * with)? { ok, reasons }. On device the core checks against the runtime the host links.
+ * with)? { ok, reasons }. No host makes this check yet.
  */
 export function releaseCheck(bundle: any, pkg: any): { ok: boolean; reasons: string[] } {
   const p = pkg?.provides;

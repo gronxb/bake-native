@@ -986,7 +986,7 @@ export async function tryIncrementalNativeHmr(
                 formats: ['cjs'],
               },
               rolldownOptions: {
-                treeshake: { manualPureFunctions: ['defineUniversalComponent', 'universalPlan'] },
+                treeshake: { manualPureFunctions: ['defineUniversalComponent', 'universalPlan', 'markWarm'] },
                 output: { preserveModules: true },
                 optimization: { inlineConst: false },
                 onwarn(warning: any) {

@@ -1,3 +1,4 @@
+import { platformOsPlugin } from './platform-os.ts';
 import { dirname, join, resolve } from 'node:path';
 import {
   buildNativeBundle,
@@ -258,6 +259,7 @@ export async function bundleNative(
                 renderers: { registry: { native: NATIVE_RENDERER }, default: 'native' },
               }),
               jsx?.plugin,
+              ...(isHmr ? [] : [platformOsPlugin(target, parseAst)]),
               react?.schedulerClock,
               workers.plugin,
               ...(isHmr

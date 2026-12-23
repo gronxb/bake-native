@@ -28,10 +28,12 @@ const screen = (guarded: string) => `<View>
     <Swatch text="shown" />
     ${guarded}
   </View>`;
-const REACT_SCREEN = screen(`{import.meta.env.BAKE_TARGET === 'ios' ? <Dial text="iOS only" /> : null}`);
-const OCTANE_SCREEN = screen(`@if (import.meta.env.BAKE_TARGET === 'ios') { <Dial text="iOS only" /> }`);
+const REACT_SCREEN = screen(`{import.meta.env.BAKE_TARGET === 'ios' ? <Dial text="iOS only" /> : null}
+    {Platform.OS === 'ios' ? <Dial text="iOS only" /> : null}`);
+const OCTANE_SCREEN = screen(`@if (import.meta.env.BAKE_TARGET === 'ios') { <Dial text="iOS only" /> }
+    @if (Platform.OS === 'ios') { <Dial text="iOS only" /> }`);
 
-/** An app whose three views are written for iOS only: one shown, one behind an iOS check, one never shown. */
+/** An app whose three views are written for iOS only: one shown, one behind both kinds of iOS check, one never shown. */
 export async function app(renderer: 'react' | 'octane') {
   const root = mkdtempSync(join(tmpdir(), 'bake-view-build-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
@@ -41,7 +43,7 @@ export async function app(renderer: 'react' | 'octane') {
   config('ios');
   mkdirSync(join(root, 'src'));
   const file = renderer === 'react' ? 'src/App.tsx' : 'src/App.tsrx';
-  const text = `import { View } from '@bake-native/${renderer}';
+  const text = `import { Platform, View } from '@bake-native/${renderer}';
 import { Swatch } from '../native/swatch';
 import { Dial } from '../native/dial';
 import { Unused } from '../native/unused';

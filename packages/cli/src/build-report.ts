@@ -4,6 +4,14 @@ import { FAIL_CLOSED_CATEGORIES, formatCodeFrame, type FailClosedCategory } from
 import type { BuildReport } from './build.ts';
 import type { Reporter } from './terminal.ts';
 
+/** A package holds the bundle, not the app's own native views: the host app registers those. */
+function reportHostViews(views: readonly string[] = []) {
+  if (views.length)
+    console.log(
+      `    views:  the host app must register ${views.join(', ')} before it shows the app; \`bake native link\` generates the registration`,
+    );
+}
+
 export function printReport(
   report: BuildReport,
   ui: Reporter,
@@ -109,6 +117,7 @@ export function printReport(
         `    Maven: ${relative(process.cwd(), p.pom)} or add com.bakenative:bakenative once + ${relative(process.cwd(), p.aar)}, then \`${p.androidPackage}.${p.product}.createView(context)\` (or fitsContent = true for inline embedding)`,
       );
     }
+    reportHostViews(p.hostViews);
   }
   for (const [t, p] of Object.entries(packaged)) {
     success(
@@ -124,6 +133,7 @@ export function printReport(
       console.log(
         `      .binaryTarget(name: "${n}", url: "${p.baseURL}/${n}.xcframework.zip", checksum: "${p.checksums[n]}")`,
       );
+    reportHostViews(p.hostViews);
   }
   if (report.standalone) success(`standalone  ${relative(process.cwd(), report.standalone)}`);
   if (report.standaloneInstallers?.length) {

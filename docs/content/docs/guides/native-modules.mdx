@@ -185,6 +185,16 @@ npx bake view gen native/badge-view/BadgeView.native.ts
 
 Edit the platform files alongside the spec. Regenerating the binding overwrites generated code.
 
+### Show a view on some platforms only [#view-platforms]
+
+A build stops when a screen shows a view that has no file for the target. Add the platform file, or show the view behind a check.
+
+```tsx
+{import.meta.env.BAKE_TARGET === 'ios' ? <BadgeView text="New" /> : null}
+```
+
+`Platform.OS === 'ios'` works too. A view you import but never show does not stop the build.
+
 ### Register a view in an existing host [#host-registration]
 
 Starter apps register views on rebuild. For an existing app, [register the view by name](/docs/reference/native-module-specs#host-registration) before loading the bundle.

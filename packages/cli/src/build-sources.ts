@@ -6,7 +6,10 @@ import {
   appCustomViewUnits,
   appModuleSources,
   appModules,
-  desktopViewDefinition,
+  appViewImplementation,
+  appViewIssue,
+  appViewSignatures,
+  drawnByBakeNative,
   implementationIssues,
   parseModuleSpec,
   readLock,
@@ -15,12 +18,14 @@ import {
   usedViews,
   verifyModules,
   viewIssues,
+  viewRequires,
 } from '@bake-native/codegen';
 import {
   annotateVendorFindings,
   builtinViewIssues,
   isVendorPath,
   lowerCss,
+  viewUses,
   withoutSourceMarks,
 } from '@bake-native/compiler';
 import { splitNativeChunks, type ResumableWake } from './native-chunks.ts';
@@ -56,12 +61,6 @@ import { sha256 } from './native-chunks.ts';
 import { buildFindings, reaching, swiftUiSuspects, withBuildSwiftUiFindings } from './swift-ui-dev.ts';
 
 export type NativeSources = Awaited<ReturnType<typeof buildNativeSources>>;
-
-/** Whether an app view brings its own implementation for a desktop target. */
-const hasDesktopView = (m: any, target: string): boolean =>
-  targetFiles(m.files, target).some(
-    (f: any) => f.path.endsWith('.rs') && desktopViewDefinition(readFileSync(join(m.dir, f.path), 'utf8')),
-  );
 
 /** Bundle and validate all sources before evaluating any app code. */
 export async function buildNativeSources(opts: Record<string, any>, gen: string, target: string, tools: BuildTools) {
@@ -197,9 +196,9 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   linkNativeImports(prepared);
   // WebView and CameraView where the host has none. Unused components are only gone after
   // tree-shaking, so `bake dev` leaves this to the same error at the first render.
-  const ownViews = new Set<string>(
-    installed.filter((m) => m.kind === 'view' && hasDesktopView(m, target)).map((m) => m.module),
-  );
+  const locked = readLock(opts.root).modules;
+  const appViewList = installed.filter((m) => m.kind === 'view' && !drawnByBakeNative(m, target, m.name in locked));
+  const ownViews = new Set(appViewList.map((m) => m.module));
   const linkedChunks = prepared.map((p, i) => ({
     file: p.file.replaceAll('\\', '/'),
     code: uncachedChunks[i].chunk.code as string,
@@ -209,6 +208,15 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   }));
   for (const { chunk, start, ...issue } of dev ? [] : builtinViewIssues(linkedChunks, target, ownViews)) {
     errors.push({ ...chunk.where(start), ...issue });
+  }
+  // The app's own views the bundle shows: each needs an implementation on this target, and the
+  // manifest names it for the host (requires.views).
+  const shownViews = new Set<(typeof appViewList)[number]>();
+  for (const { view, chunk, start } of dev ? [] : viewUses(linkedChunks, ownViews)) {
+    const own = appViewList.find((m) => m.module === view)!;
+    const drawn = appViewImplementation(own, target);
+    if (drawn === 'native') shownViews.add(own);
+    else if (!drawn) errors.push({ ...chunk.where(start), ...appViewIssue(own, target) });
   }
   for (let i = 0; i < prepared.length; i++) {
     const p = prepared[i];
@@ -340,6 +348,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     calls,
     linkedViews,
     views,
+    requiredViews: { ...viewRequires(views, viewList), ...appViewSignatures([...shownViews]) },
     viewTags,
     nativeDeps,
     moduleCheck,

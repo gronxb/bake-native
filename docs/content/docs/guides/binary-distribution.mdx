@@ -59,9 +59,9 @@ struct Cart: View {
 Use `CheckoutView(fitsContent: true)` for a card inside a scroll view.
 
 <Callout type="warn" title="Does the feature use custom native views?">
-  The standard iOS feature package cannot include these views yet.
-  Use [direct integration](/docs/guides/ios) or build a Swift package with `--embed-runtime` from a BakeNative checkout.
-  Link only one copy of the runtime in your app.
+  A feature package does not include the platform code of views you created with `bake view new`.
+  Compile those files into the host app and [register each view by name](/docs/reference/native-module-specs#host-registration) before the feature opens.
+  `bake package` lists the views to register.
 </Callout>
 
 </Tab>

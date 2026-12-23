@@ -277,7 +277,7 @@ function merge(target, patch) {
   return out;
 }
 
-test('shared cases (tests/compat/cases.json, also run by the Rust core)', () => {
+test('shared cases (tests/compat/cases.json)', () => {
   const all = JSON.parse(readFileSync(join(repo, 'tests/compat/cases.json'), 'utf8'));
   assert.ok(all.cases.length >= 20);
   for (const c of all.cases) {
@@ -431,12 +431,12 @@ test('release check: first-party modules and native views the package compiles i
   assert.deepEqual(bare.provides.modules, []);
   assert.deepEqual(releaseCheck(bundle, bare).reasons, [
     "module `Share`: the package does not include it (repackage the app with this bundle's bake)",
-    "view `Video`: the package does not include it (rebuild the app's host with this bundle's bake)",
+    `view \`Video\`: the package does not include it (signature ${VIDEO}); rebuild the app's host with this bundle's bake`,
   ]);
   // A package manifest without `modules` predates them and has them all; views still checked.
   const { modules: _, ...legacy } = bare.provides;
   assert.deepEqual(releaseCheck(bundle, { ...bare, provides: legacy }).reasons, [
-    "view `Video`: the package does not include it (rebuild the app's host with this bundle's bake)",
+    `view \`Video\`: the package does not include it (signature ${VIDEO}); rebuild the app's host with this bundle's bake`,
   ]);
 });
 
@@ -480,7 +480,7 @@ test('bake release check CLI on Android: --against an AAR or APK reads assets/ba
   assert.equal(missing.status, 1);
   assert.deepEqual(JSON.parse(missing.stdout).reasons, [
     "module `Share`: the package does not include it (repackage the app with this bundle's bake)",
-    "view `Video`: the package does not include it (rebuild the app's host with this bundle's bake)",
+    `view \`Video\`: the package does not include it (signature ${VIDEO}); rebuild the app's host with this bundle's bake`,
   ]);
   const none = run('empty.aar');
   assert.notEqual(none.status, 0);

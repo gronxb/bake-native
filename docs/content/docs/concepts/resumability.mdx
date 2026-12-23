@@ -69,7 +69,7 @@ Once adoption finishes, queued events replay in FIFO order whenever each target'
 <DeltaOtaDiagram />
 
 - **Reproducible builds:** `hermesc` compiles with relative paths and canonical `sourceURL`s; `manifest.json` keeps deterministic key order with sorted `files` keys and `chunks` entries.
-- **Fail-closed compatibility:** `manifest.json` declares `requires.globals` (`lazy-chunks`, `resumable-qrl`), verified by `bake release check` on `.hbc`-only bundles so older binaries reject incompatible updates ([OTA updates](/docs/guides/updates#zero-cascade-delta-ota)).
+- **Fail-closed compatibility:** `manifest.json` declares `requires.globals` (`lazy-chunks`, `resumable-qrl`). `bake release check` verifies them on `.hbc`-only bundles, so you find an incompatible update before you ship it ([OTA updates](/docs/guides/updates#zero-cascade-delta-ota)).
 
 ## Measured 20-screen benchmark
 

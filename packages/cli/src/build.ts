@@ -40,6 +40,7 @@ import { coreSource as here, NATIVE_RENDERER } from './toolchain.js';
 import { resolveAppPackageConfig, RUNTIME_VERSION } from './package.js';
 import { COMPAT, assertCompatible, hermescBytecode, hermescPackage } from './compat.js';
 import { sha256 } from './native-chunks.ts';
+import { entryComponent } from './entry-component.ts';
 import { packageXCFramework, writeAppPackages, applePackageRuntime } from './build-package.ts';
 import { unavailableModules } from './build-checks.ts';
 import { octaneRenderer, type BuildTools } from './build-bundle.ts';
@@ -186,13 +187,12 @@ export function prepare(
       }
     }
     entryImports = importLines.join('\n');
-    const pickFn = react
-      ? `const __bakePick = (mod, label) => { const c = mod.default ?? mod.App ?? Object.values(mod).find((v) => typeof v === 'function'); if (!c) throw new Error(label + ' must export a component'); return c; };`
-      : `const __bakePick = (mod, label) => { const c = mod.App ?? mod.default ?? Object.values(mod).find((v) => typeof v === 'function'); if (!c) throw new Error(label + ' must export a component'); return c; };`;
+    const pickFn = `const __bakePick = (c, label) => { if (!c) throw new Error(label + ' must export a component'); return c; };`;
     const mapEntries = screens.entries.map((s) => {
       const modRef = s.entry ? uniqueEntries.get(s.entry)! : '__bakeApp';
       const label = s.entry ?? source;
-      return `  ${JSON.stringify(s.name)}: __bakePick(${modRef}, ${JSON.stringify(label)}),`;
+      const component = entryComponent(modRef, join(root, label), react ? ['default', 'App'] : ['App', 'default']);
+      return `  ${JSON.stringify(s.name)}: __bakePick(${component}, ${JSON.stringify(label)}),`;
     });
     pickComponent = [
       pickFn,
@@ -203,18 +203,11 @@ export function prepare(
   } else {
     const screenRuntimeImport = `import { __resolveRegisteredScreen as __bakeResolveRegisteredScreen } from ${JSON.stringify(join(here, 'screen.js'))};`;
     entryImports = [screenRuntimeImport, `import * as App from '../${source}';`].join('\n');
-    const pick = react
-      ? [
-          `const __bakeExplicitApp = App.App ?? App.default;`,
-          `const C = __bakeExplicitApp ?? __bakeResolveRegisteredScreen()?.Component;`,
-          `if (!C) throw new Error('${source} must export a component (App or default) or call registerScreen(...)');`,
-        ].join('\n')
-      : [
-          `const __bakeExplicitApp = App.App ?? App.default ?? Object.values(App).find((v) => typeof v === 'function');`,
-          `const C = __bakeExplicitApp ?? __bakeResolveRegisteredScreen()?.Component;`,
-          `if (!C) throw new Error('${source} must export a component (App or default) or call registerScreen(...)');`,
-        ].join('\n');
-    pickComponent = pick;
+    pickComponent = [
+      `const __bakeExplicitApp = ${react ? 'App.App ?? App.default' : entryComponent('App', join(root, source), ['App', 'default'])};`,
+      `const C = __bakeExplicitApp ?? __bakeResolveRegisteredScreen()?.Component;`,
+      `if (!C) throw new Error('${source} must export a component (App or default) or call registerScreen(...)');`,
+    ].join('\n');
   }
   writeEntry(
     join(gen, 'native-entry.js'),

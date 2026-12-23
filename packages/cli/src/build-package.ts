@@ -14,6 +14,8 @@ import {
   zipForSwiftPM,
 } from './xcframework.ts';
 import { buildPackageAar } from './build-android-package.ts';
+import { appViewModules } from '@bake-native/codegen';
+import { splitRequiredViews } from './app-view-links.ts';
 import { packageRoot as here } from './toolchain.js';
 import { packageManifest } from './package.js';
 import { COMPAT } from './compat.js';
@@ -34,6 +36,8 @@ export interface AppPackageOutput {
   runtime?: string;
   nativeMembers: number;
   nativeBuild: number;
+  /** The app's own views in the bundle: the host app registers them. */
+  hostViews: string[];
 }
 
 export async function applePackageRuntime(opts: Record<string, any>): Promise<string> {
@@ -51,11 +55,13 @@ export async function writeAppPackages(
   packages: Record<string, PackageConfig>,
 ): Promise<Record<string, AppPackageOutput>> {
   const outputs: Record<string, AppPackageOutput> = {};
+  const ownViews = new Set(appViewModules(opts.root).map((v) => v.module));
   for (const target of opts.targets) {
     const pkg = packages[target];
     const t0 = performance.now();
     const bundleDir = join(opts.out, target);
     const bundleManifest = JSON.parse(readFileSync(join(bundleDir, 'manifest.json'), 'utf8'));
+    const hostViews = splitRequiredViews(bundleManifest.requires?.views, ownViews).own;
     const manifest = packageManifest(pkg, bundleManifest, opts.permissions?.declared);
     const outDir = join(opts.out, `${target}-package`);
     rmSync(outDir, { recursive: true, force: true });
@@ -83,10 +89,11 @@ export async function writeAppPackages(
         manifest: manifestPath,
         nativeMembers: Object.keys(manifest.provides.native).length,
         nativeBuild: manifest.provides.nativeBuild,
+        hostViews,
       };
       continue;
     }
-    const views = Object.keys(bundleManifest.requires?.views ?? {});
+    const { generated: views } = splitRequiredViews(bundleManifest.requires?.views, ownViews);
     // The view's JSI glue calls the core's C ABI and JSI, which the separate runtime framework a
     // package links against keeps hidden (docs/design/native-views.md §6): refuse, do not ship a
     // package whose views would be missing at run time.
@@ -124,6 +131,7 @@ export async function writeAppPackages(
       runtime,
       nativeMembers: Object.keys(manifest.provides.native).length,
       nativeBuild: manifest.provides.nativeBuild,
+      hostViews,
     };
   }
   return outputs;
@@ -172,6 +180,8 @@ export async function packageXCFramework(opts: Record<string, any>, target: stri
   const version = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')).version;
   const tools = opts.embedRuntime ? await runtimeTools() : null;
   const bundleManifest = JSON.parse(readFileSync(join(opts.out, target, 'manifest.json'), 'utf8'));
+  const own = new Set(appViewModules(opts.root).map((v) => v.module));
+  const views = splitRequiredViews(bundleManifest.requires?.views, own);
   await buildAppXCFramework({
     product,
     target,
@@ -179,7 +189,7 @@ export async function packageXCFramework(opts: Record<string, any>, target: stri
     runtime,
     version,
     modules: bundleManifest.requires?.modules ?? [],
-    views: Object.keys(bundleManifest.requires?.views ?? {}),
+    views: views.generated,
     embedRuntime: tools?.stageRuntime,
     work: join(opts.root, '.bake/xcframework', target),
     outDir: spm,
@@ -220,5 +230,5 @@ export async function packageXCFramework(opts: Record<string, any>, target: stri
     join(spm, 'Package.remote.swift'),
     packageSwift({ product, target, names, remote: { baseURL, checksums } }),
   );
-  return { dir: spm, product, names, checksums, baseURL, ms: performance.now() - t0 };
+  return { dir: spm, product, names, checksums, baseURL, hostViews: views.own, ms: performance.now() - t0 };
 }

@@ -55,6 +55,24 @@ describe('fail-closed/scope and dead-branches', () => {
     assert.ok(!unguarded.includes('member:OptFeature'));
   });
 
+  test('identifies the helpers of a dead web @if branch, and the ones only they reach', () => {
+    const live = (condition: string) => {
+      const program = parseAst(`
+        function __then$1() { slot(View); ifBlock(s, 1, b, on(), __then$2, null); forBlock(s, 2, b, list, __item$3); }
+        function __then$2() { slot(View); }
+        function __else$4() { slot(Other); }
+        const App = () => { ifBlock(s, 0, b, ${condition}, __then$1, __else$4, end); };
+      `);
+      return {
+        view: liveReferences(program, new Set(['View'])).length,
+        other: liveReferences(program, new Set(['Other'])).length,
+      };
+    };
+    assert.deepEqual(live('false'), { view: 0, other: 1 });
+    assert.deepEqual(live('true'), { view: 2, other: 0 });
+    assert.deepEqual(live('visible()'), { view: 2, other: 1 });
+  });
+
   test('identifies dead universalIf branches and live component references', () => {
     const ast = parseAst(`
       const IS_WEB = false;
@@ -91,7 +109,9 @@ describe('fail-closed/scope and dead-branches', () => {
       exports.App = App;
     `);
     const live = (names: string[]) =>
-      liveReferences(ast, new Set(names)).map((r) => `${r.name}@${ast.body.findIndex((s: any) => s.start <= r.start && r.start < s.end)}`);
+      liveReferences(ast, new Set(names)).map(
+        (r) => `${r.name}@${ast.body.findIndex((s: any) => s.start <= r.start && r.start < s.end)}`,
+      );
     // Host is read live only in Shown (statement 5); AppleMenu and Inner hang off the dead branch, Loop only off itself.
     assert.deepEqual(live(['Host']), ['Host@5']);
     assert.deepEqual(live(['Inner', 'AppleMenu', 'Loop']), []);

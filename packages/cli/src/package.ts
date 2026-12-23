@@ -166,7 +166,7 @@ export function resolveAppPackageConfig(
 }
 
 /**
- * The package half of the provides (what `bake_bundle_check` takes on device): the package id,
+ * The package half of the provides (what `bake release check` compares a bundle with): the package id,
  * its native build number and the signature of every member of its own native modules.
  */
 export function packageProvides(pkg: PackageConfig) {
@@ -174,7 +174,7 @@ export function packageProvides(pkg: PackageConfig) {
   return { package: pkg.id, nativeBuild: pkg.nativeBuild, native: memberSignatures(pkg.schema, owned) };
 }
 
-/** BakeNativePackage.json: what a package provides (the device and `bake release check` read it). */
+/** BakeNativePackage.json: what a package provides, for `bake release check`. */
 export function packageManifest(
   pkg: PackageConfig,
   bundleManifest: BundleABI,
@@ -188,14 +188,15 @@ export function packageManifest(
     version: pkg.version,
     runtime: { built: RUNTIME_VERSION, range: pkg.runtime },
     requires: pkg.requires,
-    // The package's half, plus the runtime it was packaged with (`bake release check` compares
-    // against this; on device the core compares against the runtime the host links).
+    // The package's half, plus the runtime it was packaged with: `bake release check` compares a
+    // bundle against this. Nothing on the device compares it yet.
     provides: {
       ...packageProvides(pkg),
       hermesBytecode: bundleManifest.hermesBytecode,
       // The first-party modules compiled into the package: the ones its bundle uses.
       modules: [...(bundleManifest.requires?.modules ?? [])].sort(),
-      // The native views compiled into the package (name -> spec signature): its bundle's.
+      // The native views its bundle shows (name -> spec signature): compiled into the package, or for
+      // the app's own views registered by the host app that shows it.
       views: Object.fromEntries(
         Object.entries(bundleManifest.requires?.views ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       ),

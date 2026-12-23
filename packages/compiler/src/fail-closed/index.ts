@@ -6,7 +6,7 @@ export {
   globalMemberIssues,
   timerStringIssues,
 } from './api-rules.ts';
-export { styleCss, VISITOR_KEYS } from './ast-utils.ts';
+export { styleCss, VISITOR_KEYS, walkAst } from './ast-utils.ts';
 export { componentDeclarations, deadBranches, liveReferences } from './dead-branches.ts';
 export { allowed, refineLine } from './escape-hatch.ts';
 export { dialogWarnings, usesCustomProperties, usesVisibility } from './globals-rules.ts';
@@ -73,6 +73,7 @@ export {
 } from './scope.ts';
 export { decodeMappings, lineStartsOf, originalPosition, type DecodedSegment } from './source-maps.ts';
 export { builtinViewIssues, type BuiltinViewIssue } from './builtin-views.ts';
+export { viewUses, type BundleChunk, type ViewUse } from './view-uses.ts';
 export {
   checkElement,
   importLine,

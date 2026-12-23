@@ -14,7 +14,6 @@ import {
   appModuleSpecs,
   appModules,
   appUnits,
-  appViewModules,
   appViewUnit,
   bundleAppModules,
   bundleModules,
@@ -44,6 +43,7 @@ import {
   type ResolvedPermissions,
   type ViewCatalogEntry,
 } from '@bake-native/codegen';
+import { assertViewSignature, linkedAppViews } from '../src/app-view-links.ts';
 import { loadRendererCompiler } from '../src/build-tools.js';
 import { coreSource as packageRoot, repo } from '../src/toolchain.js';
 import { materializeAppleRuntime } from '../src/apple-runtime.js';
@@ -381,8 +381,10 @@ export async function nativeLink(
   const support = JSON.parse(readFileSync(join(packageRoot, 'native-support.json'), 'utf8'));
   // The root's views and each bundle's app's own (<app>/dist/<target>: native/views), as for app
   // modules, so a host showing several apps (a catalog of bundles) registers each one's views.
+  const dirs = [...new Set([root, ...bundles.map((b) => resolve(b, '..', '..'))])];
+  const appViews = linkedAppViews(root, dirs, manifests, o.target);
   const catalog: (ViewCatalogEntry & { root: string })[] = [];
-  for (const dir of [...new Set([root, ...bundles.map((b) => resolve(b, '..', '..'))])]) {
+  for (const dir of dirs) {
     const found = viewCatalog(dir, {
       support,
       packageRoot,
@@ -397,7 +399,7 @@ export async function nativeLink(
         throw new Error(`view ${v.name}: two apps declare different specs (${seen.root}, ${dir})`);
     }
   }
-  const requiredViews: string[] = bundleViews(manifests);
+  const requiredViews = bundleViews(manifests).filter((name) => !appViews.names.has(name));
   const issues = viewIssues(requiredViews, catalog, o.target);
   if (issues.length) throw new Error(issues.map((issue) => issue.message).join('\n'));
   const views = requiredViews.map((name) => {
@@ -407,14 +409,7 @@ export async function nativeLink(
       throw new Error(
         `The bundle requires ${name}. Restore its view spec and ${o.target} implementation, or rebuild the bundle without this view.`,
       );
-    for (const { file, manifest } of manifests) {
-      const required = manifest.requires?.views?.[name];
-      if (required !== undefined && required !== spec.signature) {
-        throw new Error(
-          `${file} requires ${name} signature ${required}, but its current spec provides ${spec.signature}. Rebuild the bundle with the current spec or restore the matching implementation and spec.`,
-        );
-      }
-    }
+    assertViewSignature(manifests, name, spec.signature);
     return { name, signature: spec.signature, unit };
   });
   const appModuleCalls = bundleAppModules(manifests);
@@ -431,7 +426,7 @@ export async function nativeLink(
   ]);
   const specs = new Map<string, ModuleSpec>();
   const app: ReturnType<typeof appModuleSources> = [];
-  for (const dir of [...new Set([root, ...bundles.map((b) => resolve(b, '..', '..'))])]) {
+  for (const dir of dirs) {
     for (const [name, spec] of appModuleSpecs(dir)) {
       const seen = specs.get(name);
       if (seen && JSON.stringify(seen) !== JSON.stringify(spec))
@@ -468,19 +463,19 @@ export async function nativeLink(
     }
   }
   const host = greenfieldHost(root, o.target);
-  const customViews = appModuleSources(appViewModules(root), root, o.target);
+  const customViews = appViews.sources;
   if (windowsPrebuiltPlugin) {
     const rustCustomViews = customViews.filter((view) =>
-      view.files.some((f) => f.path.endsWith('.rs') && classify(f.path).role === 'impl' && desktopViewDefinition(f.text)),
+      view.files.some(
+        (f) => f.path.endsWith('.rs') && classify(f.path).role === 'impl' && desktopViewDefinition(f.text),
+      ),
     );
     if (intl || rustCustomViews.length || views.length) {
       throw new Error(
         '--bakenative is required for windows when linking custom Rust views or FormatJS Intl (standard apps and custom native module plugins build without --bakenative).',
       );
     }
-    const pluginApp = app.filter(
-      (m) => specs.has(m.module) && targetFiles(m.files, 'windows').length > 0,
-    );
+    const pluginApp = app.filter((m) => specs.has(m.module) && targetFiles(m.files, 'windows').length > 0);
     const units = appUnits('windows', pluginApp);
     const crates = targetNativeDeps('windows', units, []).all.windows?.crates ?? [];
     const pluginOut = join(out, 'plugin/crate');

@@ -11,7 +11,7 @@ export const VENDOR_CHUNK_PATTERN =
   /[\\/]node_modules[\\/](?:react|react-dom|react-reconciler|scheduler|octane)[\\/]|[\\/]packages[\\/](?:react|octane|core)[\\/]/;
 
 /** Pure functions from Octane's compiled output that Rolldown may tree-shake when unused. */
-export const OCTANE_PURE_FUNCTIONS = ['defineUniversalComponent', 'universalPlan'] as const;
+export const OCTANE_PURE_FUNCTIONS = ['defineUniversalComponent', 'universalPlan', 'markWarm'] as const;
 
 /** Package.json `exports` condition enabled for BakeNative native builds. */
 export const NATIVE_EXPORT_CONDITION = 'bake-native';
