@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Only this one, as an app declares it. The service of Android 9 documents USE_FINGERPRINT. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <application>
+        <activity android:name="bakenative.app.biometrics.BiometricsProbeActivity" android:exported="true"
+            android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden" />
+    </application>
+</manifest>
