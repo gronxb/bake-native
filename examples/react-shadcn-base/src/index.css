@@ -149,10 +149,4 @@
   body {
     @apply bg-background text-foreground font-sans;
   }
-
-  /* A browser gives a text field colors of its own. */
-  .bake-textinput {
-    color: inherit;
-    background-color: transparent;
-  }
 }
