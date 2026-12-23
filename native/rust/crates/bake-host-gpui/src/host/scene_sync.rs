@@ -3,7 +3,7 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use bake_core::doc::CommitStats;
+use bake_core::doc::{CommitStats, list_bind_payload};
 use bake_core::node::Node;
 use bake_core::style_keys::HANDLER_LIST_BIND_ONLY;
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
@@ -274,7 +274,7 @@ impl BakeDesktopHost {
         for event in events {
             let Some(node) = self.live_node(id) else { break };
             let (name, value) = match event {
-                SlotEvent::Bind { slot_index, row_pos } => ("bind", slot_index as f64 * 16777216. + row_pos as f64),
+                SlotEvent::Bind { slot_index, row_pos } => ("bind", list_bind_payload(slot_index, row_pos)),
                 SlotEvent::Unbind { slot_index } if handlers & HANDLER_LIST_BIND_ONLY == 0 => ("unbind", slot_index as f64),
                 SlotEvent::Unbind { .. } => continue,
             };

@@ -62,6 +62,8 @@ export const SCENARIOS = {
   'showcase-react': scenario('react/showcase'),
   'rn-migration': scenario('react/rn-migration'),
   'coin-list-react': scenario('react/coin-list'),
+  'sticky-list': scenario('octane/sticky-list'),
+  'sticky-list-react': scenario('react/sticky-list'),
   norrow: scenario('octane/norrow'),
   'norrow-react': scenario('react/norrow'),
   'product-detail': scenario('react/product-detail'),

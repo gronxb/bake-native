@@ -419,7 +419,8 @@ export function BakeList(props) @{
     } else {
       syncDomScroll(tl.scrollY);
     }
-  });
+    // `null` runs this after every render: the content must be tall enough before it can scroll that far.
+  }, null);
 
   // H3: Attach Web timeline listeners in useLayoutEffect (no 1-frame flash, stable across appends).
   useLayoutEffect(() => {

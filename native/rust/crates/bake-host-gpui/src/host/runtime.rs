@@ -488,6 +488,8 @@ impl BakeDesktopHost {
 
 mod hermes;
 #[cfg(test)]
+mod list_attach_tests;
+#[cfg(test)]
 mod regressions;
 #[cfg(test)]
 mod tests;
