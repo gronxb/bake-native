@@ -104,6 +104,8 @@ A package that reads the clock while it loads, and shows nothing of it, still bu
 
 The comparison can miss code that only tests a condition, such as one holiday or one sale week. Read that value in an effect.
 
+The build does not find a value that changes only on a day with a clock change, such as the hours between two local midnights. Compute it after the first screen, or from UTC.
+
 When a package you cannot change stops the build, replace its `import` with a dynamic `import()` in an effect:
 
 ```tsx
