@@ -24,8 +24,11 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
         assert.ok(markupIssues(parseAst(code), 'android', { renderer: 'react', code }).views.has('canvas'), code);
       }
     }
-    for (const code of ['jsx(CustomView, {customTypeId: 12})', 'jsx("div", {customTypeId: 6})',
-      'const p = plan("native", {kind:"host", type:"bake-custom", props:{customTypeId:6}})']) {
+    for (const code of [
+      'jsx(CustomView, {customTypeId: 12})',
+      'jsx("div", {customTypeId: 6})',
+      'const p = plan("native", {kind:"host", type:"bake-custom", props:{customTypeId:6}})',
+    ]) {
       assert.equal(markupIssues(parseAst(code), 'windows').views.has('canvas'), false, code);
     }
   });
@@ -72,7 +75,11 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       ]});
       use(p, []);`;
     const result = markupIssues(parseAst(code), 'windows', { postcss });
-    assert.deepEqual(result.issues.map((item) => item.id).sort(), ['css-inline-isolate', 'css-inline-percent-edge', 'svg-css']);
+    assert.deepEqual(result.issues.map((item) => item.id).sort(), [
+      'css-inline-isolate',
+      'css-inline-percent-edge',
+      'svg-css',
+    ]);
   });
 
   test('checks a block by the elements around its slot', () => {
@@ -123,12 +130,15 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       universalComponent('native', 'circle', {});
     `);
     const { issues, views } = markupIssues(program, 'ios');
-    assert.deepEqual(issues.map(i => [i.id, i.subject]), [
-      ['element-svg-context', 'circle'],
-      ['element-svg-context', 'path'],
-      ['element-div', 'div'],
-      ['element-canvas', 'canvas'],
-    ]);
+    assert.deepEqual(
+      issues.map((i) => [i.id, i.subject]),
+      [
+        ['element-svg-context', 'circle'],
+        ['element-svg-context', 'path'],
+        ['element-div', 'div'],
+        ['element-canvas', 'canvas'],
+      ],
+    );
     assert.deepEqual([...views], ['bake-view-video']);
   });
 
@@ -144,8 +154,29 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     );
     assert.equal(styleCss(expr('"color: red"')), 'x { color: red }');
     assert.equal(styleCss(expr('{}')), null);
-    // Dynamic, null, undefined, and empty-string custom property values are omitted (checked at runtime).
-    assert.equal(styleCss(expr('{ "--gap": spacing, "--a": null, "--b": undefined, "--c": "" }')), null);
+    // Null, undefined, and empty-string custom property values are omitted.
+    assert.equal(styleCss(expr('{ "--a": null, "--b": undefined, "--c": "" }')), null);
+    // A value only known at run time is passed on as unknown, each value it is known to have as it is.
+    for (const [value, expected] of [
+      ['spacing', ['var(--bake-computed)']],
+      ['String(n) + "px"', ['var(--bake-computed)']],
+      ['`${n}px`', ['var(--bake-computed)']],
+      ['-n', ['var(--bake-computed)']],
+      ['on ? "3px" : "0px"', ['3px', '0px']],
+      ['on ? "3px" : size', ['3px', 'var(--bake-computed)']],
+      ['on && "3px"', ['3px']],
+      ['size ?? "0px"', ['var(--bake-computed)', '0px']],
+    ] as const) {
+      const css = (name: string) => `x { ${expected.map((v) => `${name}: ${v}`).join('; ')} }`;
+      assert.equal(styleCss(expr(`{ "--gap": ${value} }`)), css('--gap'), value);
+      assert.equal(styleCss(expr(`{ width: ${value} }`)), css('width'), value);
+    }
+    assert.equal(styleCss(expr('{ "--gap": on ? "3px" : undefined }')), 'x { --gap: 3px }');
+    // The bundler writes `undefined` as `void 0`. It sets nothing.
+    assert.equal(styleCss(expr('{ "--gap": on ? "3px" : void 0 }')), 'x { --gap: 3px }');
+    assert.equal(styleCss(expr('{ width: void 0 }')), null);
+    // A value of another kind is no unknown value: the property is checked by name.
+    assert.equal(styleCss(expr('{ width: undefined, transform: [{ scale: n }] }')), 'x { transform: initial }');
     // Static custom property values with unsupported CSS functions or data URIs with `;` inside url() are emitted directly.
     assert.equal(styleCss(expr('{ "--bg": "oklch(0.6 0.2 250)" }')), 'x { --bg: oklch(0.6 0.2 250) }');
     assert.equal(
@@ -402,7 +433,10 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       universalComponent('native', Image, universalProps([['set', 'source', []]]));
       universalComponent('native', SafeAreaView, universalProps([['set', 'edges', ['bad']]]));
     `);
-    assert.deepEqual(markupIssues(program, 'ios').issues.map(i => i.id), ['image-prop-value', 'safe-area-edges']);
+    assert.deepEqual(
+      markupIssues(program, 'ios').issues.map((i) => i.id),
+      ['image-prop-value', 'safe-area-edges'],
+    );
   });
 
   test('validates Image source and SafeAreaView edges syntax', () => {

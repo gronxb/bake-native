@@ -174,6 +174,9 @@ test('Kotlin, Android resources, the app template and the API list run the andro
     'packages/create-bake-app/templates/base/android/app/src/main/res/values/themes.xml',
     'tools/android-api/list.json',
     'tools/check-android-api.ts',
+    'tools/check-android-dex.ts',
+    'tools/android-api/consumer/build.gradle.kts',
+    'native/android/bakenative/consumer-rules.pro',
   ]) {
     assert.ok(ran([file]).includes('android-api'), file);
   }
