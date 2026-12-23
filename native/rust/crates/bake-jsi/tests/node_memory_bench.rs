@@ -9,10 +9,11 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use std::time::Instant;
 
 const APP: &str = "
-    var screen = null, texts = [], frame = 0;
+    var screen = null, rows = [], texts = [], frame = 0;
     // 500 rows, each a View with a Text: 1,000 nodes and the screen itself.
     function open() {
         screen = __bn.create(0);
+        rows = [];
         texts = [];
         for (var i = 0; i < 500; i++) {
             var row = __bn.create(0), text = __bn.create(1);
@@ -20,6 +21,8 @@ const APP: &str = "
             __bn.text(text, 'Row ' + i);
             __bn.insert(row, text, null);
             __bn.insert(screen, row, null);
+            // A renderer holds the handles of all mounted nodes.
+            rows.push(row);
             texts.push(text);
         }
         __bn.insert(__bn.root(), screen, null);
@@ -28,6 +31,7 @@ const APP: &str = "
     function close() {
         __bn.remove(__bn.root(), screen);
         screen = null;
+        rows = [];
         texts = [];
         __bn.commit();
     }
