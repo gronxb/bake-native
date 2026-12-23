@@ -18,4 +18,5 @@
 # About 20 minutes for the control and 20 for the comparison. Exit status: 0 within the limit, 1 TOO SLOW or a failed run, 2 CANNOT ANSWER.
 set -eu
 [ $# = 2 ] && [ -f "$2/base.apk" ] && [ -f "$2/control.apk" ] && [ -f "$2/head.apk" ] || { sed -n 2p "$0"; exit 1; }
+. tools/android-ime-probe/scales.sh; A="adb -s $1"; need_normal_scales
 exec node "$(dirname "$0")/moved.mjs" "$1" "$2"

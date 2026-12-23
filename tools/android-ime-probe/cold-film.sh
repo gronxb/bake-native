@@ -5,14 +5,13 @@
 # Both pages move alike, and neither without animations: it is the system. Only the BakeNative page moves: it is ours.
 # Writes build/cold-film/<label>-<page>-<on|off>.webm and prints one line for each.
 set -eu
+. tools/android-ime-probe/scales.sh
 A="adb -s $1"; L=$2; P=com.bakenative.examples.brownfield; O=build/cold-film; mkdir -p $O; code=0
+need_normal_scales
 size=$($A shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*'); here=$(pwd -W 2>/dev/null || pwd)
-SCALES="window_animation_scale transition_animation_scale animator_duration_scale"
-for s in $SCALES; do printf -v "old_$s" %s "$($A shell settings get global $s | tr -d '\r')"; done
-restore() { for s in $SCALES; do v=old_$s; if [ "${!v}" = null ]; then $A shell settings delete global $s >/dev/null; else $A shell settings put global $s "${!v}"; fi; done; }
-trap restore EXIT
+save_scales; trap restore_scales EXIT
 for run in on off; do
-  for s in $SCALES; do $A shell settings put global $s $([ $run = on ] && echo 1 || echo 0); done
+  if [ $run = on ]; then set_scales 1 1 1; else set_scales 0 0 0; fi
   for page in bakenative plain; do
     n=$O/$L-$page-$run; $A shell am force-stop $P; $A shell input keyevent 3; sleep 1
     # The emulator's own recorder: screenrecord on Android 9 cannot encode here.
