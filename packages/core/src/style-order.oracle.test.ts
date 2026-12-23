@@ -41,7 +41,8 @@ const globals = globalThis as { __BAKE_TARGET__?: string };
 const target = globals.__BAKE_TARGET__;
 globals.__BAKE_TARGET__ = 'web';
 const api: any = await import('./style-order.js').catch((error: unknown) => ({ error }));
-const { validateStyleProperty } = await import('./style.js');
+// It loads the module above too. When that fails, the driver throws, and not the test file.
+const { validateStyleProperty }: any = await import('./style.js').catch(() => ({}));
 if (target === undefined) delete globals.__BAKE_TARGET__;
 else globals.__BAKE_TARGET__ = target;
 

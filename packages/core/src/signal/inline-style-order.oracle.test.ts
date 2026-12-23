@@ -71,7 +71,15 @@ import {
   UNIT_VW,
 } from './schema.js';
 import { tryParseColor } from './style-color.js';
-import { STYLE_KEY, encodeExtraInlineCss, encodePropsStyles } from './style-keys.js';
+
+// Loading is part of using the API, also where no build target is set: a module that cannot load fails a
+// law, not the test file.
+const loaded = (await import('./style-keys.js').catch((error: unknown) => ({
+  error,
+}))) as typeof import('./style-keys.js') & {
+  error?: unknown;
+};
+const { STYLE_KEY, encodeExtraInlineCss, encodePropsStyles } = loaded;
 
 const valueAt = (obs: ReadonlyArray<Observation>, checkpoint: string) =>
   obs.find((o) => o.checkpoint === checkpoint)?.value;
@@ -1466,6 +1474,7 @@ oracleProperty<InlineOrderHistory, ExpectedResult>({
   },
   reached: reachedStates,
   driver(h, observe) {
+    if (loaded.error !== undefined) throw loaded.error;
     const { style, effectiveDecls } = materialize(h);
     try {
       const { slots, independentPreserved } = simulateMerge(style, effectiveDecls);
