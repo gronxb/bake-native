@@ -89,6 +89,7 @@ export const SCENARIOS = {
   'keyed-move-react': scenario('react/keyed-move'),
   'keyed-list': scenario('octane/keyed-list'),
   'keyed-list-react': scenario('react/keyed-list'),
+  'focus-loop': scenario('react/focus-loop'),
   'event-targets-react': scenario('react/event-targets'),
   'field-focus-value': scenario('octane/field-focus-value'),
   'visual-viewport': scenario('react/visual-viewport', english),
