@@ -66,11 +66,15 @@ export default function App({ src = undefined }: { src?: string }) {
       'video load ' + JSON.stringify({ duration: v.duration, width: v.videoWidth, height: v.videoHeight }),
     );
   };
-  const onPlay = () => {
+  // Test branch only: where the player is when it says play or pause (timeupdate is up to 250 ms old).
+  const [mark, setMark] = useState('none');
+  const onPlay = (e: SyntheticEvent<HTMLVideoElement>) => {
+    setMark('play at ' + e.currentTarget.currentTime.toFixed(2));
     setPlaying(true);
     seen('play');
   };
-  const onPause = () => {
+  const onPause = (e: SyntheticEvent<HTMLVideoElement>) => {
+    setMark('pause at ' + e.currentTarget.currentTime.toFixed(2));
     setPlaying(false);
     seen('pause');
   };
@@ -124,6 +128,9 @@ export default function App({ src = undefined }: { src?: string }) {
       </Text>
       <Text role="paragraph" className="time" testID="updates">
         {'updates ' + updates.n + ', min gap ' + updates.min + ' ms'}
+      </Text>
+      <Text role="paragraph" className="time" testID="mark">
+        {mark}
       </Text>
       <Text role="paragraph" className="time" testID="events">
         {events.join(' ')}
