@@ -240,17 +240,58 @@ fn after_select_all(name: &str) -> usize {
 }
 
 /// Chromium 159 gives 20 on Windows and 0 on macOS, where Up starts at the start of the selection.
-/// The macOS rule is still missing here (#747).
-#[cfg(not(target_os = "macos"))]
 #[test]
-fn up_after_select_all_starts_from_the_end_of_the_text_and_not_from_the_move_before() {
-    assert_eq!(after_select_all("ArrowUp"), 20);
+fn up_after_select_all_starts_anew_and_not_from_the_move_before() {
+    let stop = if cfg!(target_os = "macos") { 0 } else { 20 };
+    assert_eq!(after_select_all("ArrowUp"), stop);
 }
 
 /// Chromium 159 gives 27 on Windows and on macOS.
 #[test]
 fn down_after_select_all_stays_at_the_end_of_the_text() {
     assert_eq!(after_select_all("ArrowDown"), 27);
+}
+
+/// The stops are Chromium 159's, measured on macOS and on Windows. The caret ends at the second number.
+#[test]
+fn up_and_down_start_from_a_selection_as_chromium_does_on_this_system() {
+    // [Up, Down] on macOS, then elsewhere.
+    let cases = [
+        ("shift", 9, 19, [5, 26], [12, 26]),
+        ("shift", 19, 9, [2, 23], [2, 16]),
+        ("drag", 9, 19, [5, 26], [12, 26]),
+        ("drag", 19, 9, [2, 23], [2, 16]),
+        ("double click", 7, 13, [6, 20], [6, 20]),
+    ];
+    for (how, from, to, mac, elsewhere) in cases {
+        let stops = if cfg!(target_os = "macos") { mac } else { elsewhere };
+        for (name, stop) in ["ArrowUp", "ArrowDown"].into_iter().zip(stops) {
+            let mut host = field(&[("multiline", "true")], 120.0, "abcdef\nabcdef\nabcdef\nabcdef");
+            let mut click = |at: usize, extend: bool, count: usize| {
+                let b = host.ime_bounds_for_utf16_range(at..at).expect("bounds");
+                assert!(host.place_caret_at_point(b.x + 0.5, b.y + b.h / 2.0, extend, count));
+            };
+            match how {
+                "drag" => {
+                    click(from, false, 1);
+                    click(to, true, 1);
+                }
+                "double click" => click(from + 2, false, 2),
+                _ => {
+                    click(from, false, 1);
+                    let side = if to > from { "ArrowRight" } else { "ArrowLeft" };
+                    for _ in 0..from.abs_diff(to) {
+                        assert!(host.handle_key_down(side, true));
+                    }
+                }
+            }
+            let selected = host.ime_selected_text_range().expect("focus").0;
+            assert_eq!(selected, from.min(to)..from.max(to), "{how}");
+            assert_eq!(cursor(&host), to, "{how}");
+            key(&mut host, name);
+            assert_eq!(cursor(&host), stop, "{how} {from} to {to}, {name}");
+        }
+    }
 }
 
 #[test]
