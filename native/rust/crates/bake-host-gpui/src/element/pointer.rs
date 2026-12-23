@@ -12,15 +12,7 @@ use gpui::{
 use crate::host::BakeDesktopHost;
 use crate::select_menu::SelectMenuPresenter;
 
-const CLICK_SLOP_SQ: f32 = 36.0;
 const SCROLL_LINE_PX: f32 = 24.0;
-
-#[inline]
-pub(crate) fn is_within_click_slop(start: (f32, f32), end: (f32, f32)) -> bool {
-    let dx = end.0 - start.0;
-    let dy = end.1 - start.1;
-    dx * dx + dy * dy <= CLICK_SLOP_SQ
-}
 
 #[inline]
 pub(super) fn scroll_delta_to_px(delta: ScrollDelta) -> (f32, f32) {
@@ -149,6 +141,28 @@ pub(super) fn register_pointer_handlers(
         }
     });
 
+    // Middle button: no event of its own, but it takes over a primary press, as on the web.
+    let host_middle_down = host.clone();
+    let hitbox_middle = hitbox.clone();
+    window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, _cx| {
+        if phase == DispatchPhase::Bubble
+            && ev.button == MouseButton::Middle
+            && hitbox_middle.is_hovered(window)
+        {
+            let x: f32 = (ev.position.x - origin.x).into();
+            let y: f32 = (ev.position.y - origin.y).into();
+            host_middle_down.borrow_mut().handle_middle_button(x, y, true);
+        }
+    });
+    let host_middle_up = host.clone();
+    window.on_mouse_event(move |ev: &MouseUpEvent, phase, _window, _cx| {
+        if phase == DispatchPhase::Bubble && ev.button == MouseButton::Middle {
+            let x: f32 = (ev.position.x - origin.x).into();
+            let y: f32 = (ev.position.y - origin.y).into();
+            host_middle_up.borrow_mut().handle_middle_button(x, y, false);
+        }
+    });
+
     // Mouse move -> bake-core hover (:hover / CSS transitions), pointermove, & drag text selection
     let host_move = host.clone();
     let hitbox_move = hitbox.clone();
@@ -201,7 +215,7 @@ pub(super) fn register_pointer_handlers(
         }
     });
 
-    // Mouse up -> bake-core pointerup + click when travel <= 6px
+    // Mouse up -> bake-core pointerup + click
     let host_up = host.clone();
     let drag_up = drag_origin.clone();
     let select_menu_up = select_menu.clone();
@@ -213,13 +227,8 @@ pub(super) fn register_pointer_handlers(
             let (changed, pending_select) = {
                 let mut h = host_up.borrow_mut();
                 let mut changed = h.handle_mouse_release(x, y);
-                if let Some(s) = start {
-                    if (!clamp_non_negative_y || y >= 0.0)
-                        && is_within_click_slop(s, (x, y))
-                        && h.handle_click(x, y)
-                    {
-                        changed = true;
-                    }
+                if start.is_some() && (!clamp_non_negative_y || y >= 0.0) && h.handle_click(x, y) {
+                    changed = true;
                 }
                 (changed, h.take_pending_select_menu())
             };
@@ -254,14 +263,6 @@ pub(super) fn register_pointer_handlers(
 mod tests {
     use super::*;
     use gpui::{point, px};
-
-    #[test]
-    fn click_slop_accepts_6px_and_rejects_larger_drags() {
-        assert!(is_within_click_slop((10.0, 10.0), (16.0, 10.0)));
-        assert!(is_within_click_slop((10.0, 10.0), (14.0, 14.0)));
-        assert!(!is_within_click_slop((10.0, 10.0), (16.1, 10.0)));
-        assert!(!is_within_click_slop((0.0, 0.0), (5.0, 5.0)));
-    }
 
     const OVER_PAGE: MouseMove = MouseMove {
         dragging: false,

@@ -179,6 +179,12 @@ fn another_button_during_the_press_takes_it_over() {
     assert_eq!(events(&host), [""; 0], "pressed and released during the press");
 
     down(&mut host, FIRST);
+    host.handle_middle_button(FIRST.0, FIRST.1, true);
+    host.handle_middle_button(FIRST.0, FIRST.1, false);
+    up(&mut host, FIRST);
+    assert_eq!(events(&host), [""; 0], "the middle button");
+
+    down(&mut host, FIRST);
     drag(&mut host, RIGHT);
     host.handle_secondary_button(RIGHT.0, RIGHT.1, true);
     up(&mut host, RIGHT);

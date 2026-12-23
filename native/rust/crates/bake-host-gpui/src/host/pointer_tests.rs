@@ -15,6 +15,14 @@ fn css_cursor_to_style_maps_standard_values_and_text_default() {
 }
 
 #[test]
+fn a_drag_starts_past_6px() {
+    assert!(!is_drag((10.0, 10.0), (16.0, 10.0)));
+    assert!(!is_drag((10.0, 10.0), (14.0, 14.0)));
+    assert!(is_drag((10.0, 10.0), (16.1, 10.0)));
+    assert!(is_drag((0.0, 0.0), (5.0, 5.0)));
+}
+
+#[test]
 fn mouse_pointer_fields_name_the_button_and_place_the_page_point() {
     let field = |fields: &[(String, JsiValue)], name: &str| {
         fields.iter().find(|(key, _)| key == name).map(|(_, value)| match value {

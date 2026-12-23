@@ -93,7 +93,8 @@ pub struct BakeDesktopHost {
     focus_report: focus_report::FocusReport<usize>,
     /// Last sample of the primary press, until its release.
     pressed_at: Option<(f32, f32)>,
-    overlay_press: Option<pointer::OverlayPress>,
+    /// Where the primary press began, until its click. Its nodes are in `doc.input.press`.
+    press_start: Option<pointer::PressStart>,
     /// Generational ID of the last pointerover recipient.
     pointer_over: Option<u64>,
     touch_action_lock: u8,
