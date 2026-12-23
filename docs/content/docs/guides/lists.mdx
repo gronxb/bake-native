@@ -125,6 +125,11 @@ Give each item an `id`, or pass `keyExtractor`. When you reorder, insert or remo
 
 Without a stable key, or with `recycleItems`, the field stays in its position, so its text appears next to another item.
 
+By default, a [`WebView`](/docs/modules/views#web-view) in a list row closes when that row shows another item, and loads again when you scroll back.
+Text typed into its page is lost, so open a page with a form on its own screen.
+
+With `recycleItems`, the page can stay and show that text under another item.
+
 ## List props [#list-props]
 
 Keep the default `initialCount` unless you need to tune rendering. For a native list with its own height, allow enough rows to cover the viewport, including partially visible rows.

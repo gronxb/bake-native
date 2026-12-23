@@ -1,401 +1,233 @@
-//! Where a mouse click goes (UI Events, `click`): the nearest common ancestor of the pressed and
-//! the released node, at any distance. Each case names what Chromium 159 and WebKit 27.2 do with
-//! the same steps (#820).
+//! A click whose page changes between the press and the release (#790). Chromium is the reference for each case.
+use bake_core::doc::Doc;
 use bake_core::node::Node;
 use bake_core::style_keys::{HANDLER_POINTER, HANDLER_PRESS};
 use bake_core::tags::Tag;
 
 use crate::host::BakeDesktopHost;
 
-type Point = (f32, f32);
-
-// `left` holds two lines of text and has room below them; `right` is its neighbour in `row`.
-const FIRST: Point = (40.0, 15.0);
-const SECOND: Point = (40.0, 45.0);
-const LEFT: Point = (40.0, 70.0);
-const RIGHT: Point = (200.0, 40.0);
-const EMPTY: Point = (40.0, 300.0);
-
-/// Boot `body`, a script that builds a page with `add(parent, name, class, handlers)`. A `press`
-/// or `pressoutside` the page hears is logged as `<type>@<name>`.
-fn boot(css: &str, body: &str) -> BakeDesktopHost {
+/// `body` runs with `add(parent, tag, name, class)`, which logs `<type>@<name>` of its events.
+fn page(body: &str) -> BakeDesktopHost {
     let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
-    host.load_stylesheet(&format!("body {{ margin: 0 }} {css}"));
+    host.load_stylesheet(
+        "body { margin: 0 } .box { display: flex; width: 200px; height: 40px } .half { width: 200px; height: 20px }
+         .up { margin-top: -40px } .down { margin-top: 200px } .gone { display: none } .unseen { visibility: hidden } .seen { visibility: visible }
+         .sheet { position: absolute; inset: auto 0 0 0; height: 200px; margin: 0; padding: 0; border: 0 } .fill { position: absolute; inset: 0; z-index: -1 }
+         .modal { position: fixed; inset: 0; margin: 0; padding: 0; border: 0; width: 100vw; height: 100vh }",
+    );
     let js = format!(
         r#"
-        var root = __bn.root(), names = {{}};
-        var VIEW = {view}, MODAL = {modal}, INPUT = {input}, PRESS = {press};
-        function add(parent, name, cls, handlers, tag) {{
-            var n = __bn.create(tag === undefined ? VIEW : tag);
+        var root = __bn.root(), names = {{}}, on = {{}};
+        var VIEW = {view}, FIELD = {field}, MODAL = {modal}, CHECKBOX = {checkbox}, PRESS = {press}, POINTER = {pointer};
+        function add(parent, tag, name, cls, handlers) {{
+            return place(parent, __bn.create(tag), name, cls, handlers);
+        }}
+        function place(parent, n, name, cls, handlers) {{
             __bn.className(n, cls);
-            if (handlers) __bn.handlers(n, handlers);
+            if (handlers) {{ __bn.handlers(n, handlers); if (handlers & PRESS) __bn.attr(n, "role", "button"); }}
             __bn.insert(parent, n, null);
             names[__bn.key(n)] = name;
             return n;
         }}
         globalThis.__bnDispatch = function(key, type) {{
-            if (type === "press" || type === "pressoutside") console.log("ev=" + type + "@" + names[key]);
-            if (type === "pointerdown" && globalThis.onDown) onDown(names[key]);
+            if (type === "pointerover" || type === "pointerout") return 0;
+            var event = type + "@" + names[key];
+            if (type !== "pointerdown" && type !== "pointerup") console.log("ev=" + event);
+            if (on[event]) {{ on[event](); __bn.commit(); }}
             return 1;
         }};
         {body}
         __bn.commit();
         "#,
         view = Tag::View as u32,
+        field = Tag::TextInput as u32,
         modal = Tag::Modal as u32,
-        input = Tag::TextInput as u32,
-        press = HANDLER_POINTER | HANDLER_PRESS,
+        checkbox = bake_core::custom_view::CUSTOM_TYPE_CHECKBOX,
+        press = HANDLER_PRESS,
+        pointer = HANDLER_POINTER,
     );
-    host.boot_hermes_and_eval(js.as_bytes(), "click_target.js").expect("eval");
+    host.boot_hermes_and_eval(js.as_bytes(), "click.js").expect("eval");
     host.build_scene(320.0, 480.0, 1.0);
     host
 }
 
-const ROW_CSS: &str = ".row { flex-direction: row; width: 320px; height: 80px } \
-     .button { width: 150px; height: 80px } .line { width: 150px; height: 30px }";
-
-fn row() -> BakeDesktopHost {
-    boot(
-        ROW_CSS,
-        r#"
-        var row = add(root, "row", "row", PRESS);
-        var left = add(row, "left", "button", PRESS);
-        add(left, "first", "line", 0);
-        add(left, "second", "line", 0);
-        add(row, "right", "button", PRESS);
-        "#,
-    )
-}
-
-fn events(host: &BakeDesktopHost) -> Vec<String> {
-    host.logs().iter().filter_map(|(_, m)| m.strip_prefix("ev=")).map(str::to_owned).collect()
-}
-
-/// The node reached from the root by child places.
-fn at(host: &BakeDesktopHost, path: &[usize]) -> *mut Node {
-    path.iter().fold(host.doc.root, |node, &i| unsafe { (&(*node).children)[i] })
-}
-
-fn down(host: &mut BakeDesktopHost, at: Point) {
-    host.handle_pointer_move(at.0, at.1, false);
-    host.handle_pointer_down(at.0, at.1);
-}
-
-fn drag(host: &mut BakeDesktopHost, to: Point) {
-    host.handle_pointer_move(to.0, to.1, true);
-}
-
-/// The release and the click, as the window sends them.
-fn up(host: &mut BakeDesktopHost, at: Point) {
-    host.handle_pointer_up(at.0, at.1);
-    host.handle_click(at.0, at.1);
-}
-
-/// Press at the first point, move through the others, and release at the last.
-fn press(host: &mut BakeDesktopHost, path: &[Point]) -> Vec<String> {
-    let before = events(host).len();
-    down(host, path[0]);
-    for &p in &path[1..] {
-        drag(host, p);
-    }
-    up(host, path[path.len() - 1]);
-    events(host).split_off(before)
-}
-
-#[test]
-fn a_click_inside_one_button_is_that_buttons_at_any_distance() {
-    let mut host = row();
-    for path in [
-        &[FIRST][..],
-        &[LEFT, (43.0, 70.0)],
-        &[LEFT, (50.0, 70.0)],
-        &[LEFT, (70.0, 70.0)],
-        &[FIRST, SECOND],
-        &[FIRST, LEFT],
-        &[LEFT, FIRST],
-        &[LEFT, EMPTY, LEFT],
-        &[LEFT, RIGHT, LEFT],
-    ] {
-        assert_eq!(press(&mut host, path), ["press@left"], "{path:?}");
-    }
-}
-
-#[test]
-fn a_release_on_another_button_clicks_their_common_ancestor_only() {
-    let mut host = row();
-    assert_eq!(press(&mut host, &[(148.0, 40.0), (152.0, 40.0)]), ["press@row"], "4 px");
-    assert_eq!(press(&mut host, &[LEFT, RIGHT]), ["press@row"]);
-    assert_eq!(press(&mut host, &[RIGHT, FIRST]), ["press@row"]);
-}
-
-#[test]
-fn a_press_or_a_release_outside_every_node_clicks_nothing() {
-    let mut host = row();
-    for path in [[LEFT, EMPTY], [EMPTY, LEFT], [LEFT, (-40.0, 15.0)]] {
-        assert_eq!(press(&mut host, &path), [""; 0], "{path:?}");
-    }
-}
-
-#[test]
-fn a_press_whose_node_left_its_place_clicks_nothing() {
-    // The pressed text is removed and the button stays; the button is removed; the button moves
-    // among its siblings and is under the release again.
-    for case in ["text removed", "button removed", "button moved"] {
-        let mut host = row();
-        let (row, left, first) = (at(&host, &[0]), at(&host, &[0, 0]), at(&host, &[0, 0, 0]));
-        down(&mut host, FIRST);
-        unsafe {
-            match case {
-                "text removed" => host.doc.remove_node(left, first),
-                "button removed" => host.doc.remove_node(row, left),
-                _ => host.doc.insert_node(row, left, at(&host, &[0, 1])),
-            }
-        }
-        host.commit_current();
-        up(&mut host, FIRST);
-        assert_eq!(events(&host), [""; 0], "{case}");
-        assert_eq!(press(&mut host, &[(10.0, 70.0)]).len(), 1, "{case}: the next click works");
-    }
-}
-
-#[test]
-fn a_neighbour_that_moves_under_a_still_pointer_is_not_clicked() {
-    let mut host = row();
-    let (row, left, right) = (at(&host, &[0]), at(&host, &[0, 0]), at(&host, &[0, 1]));
-    down(&mut host, LEFT);
-    unsafe { host.doc.insert_node(row, right, left) };
+/// Presses at `(20, from)` and releases at `(20, to)`.
+fn click(host: &mut BakeDesktopHost, from: f32, to: f32) -> String {
+    host.handle_pointer_down(20.0, from);
     host.commit_current();
-    up(&mut host, LEFT);
-    assert_eq!(events(&host), ["press@row"]);
+    host.handle_pointer_up(20.0, to);
+    host.handle_click(20.0, to);
+    host.commit_current();
+    events(host)
+}
+
+fn events(host: &BakeDesktopHost) -> String {
+    host.logs().iter().filter_map(|(_, m)| m.strip_prefix("ev=")).collect::<Vec<_>>().join(",")
+}
+
+fn child(host: &BakeDesktopHost, index: usize) -> *mut Node {
+    unsafe { (&(*host.doc.root).children)[index] }
+}
+
+const TWO_FIELDS: &str = r#"
+    var ra = add(root, VIEW, "ra", "box"), a = add(ra, FIELD, "a", "box");
+    var rb = add(root, VIEW, "rb", "box"), b = add(rb, FIELD, "b", "box");"#;
+
+#[test]
+fn a_field_whose_row_moves_keeps_the_focus() {
+    let mut host = page(&format!(r#"{TWO_FIELDS}
+        on["focus@a"] = () => {{ __bn.className(ra, "box down"); __bn.className(rb, "box up"); __bn.insert(root, ra, null); }};"#));
+    assert_eq!(click(&mut host, 20.0, 20.0), "focus@a");
+    assert!(!host.doc.input.focused.is_null());
 }
 
 #[test]
-fn another_button_during_the_press_takes_it_over() {
-    // Its release ends the press. Without one, the click is between its node and the release.
-    let mut host = row();
-    down(&mut host, FIRST);
-    host.handle_secondary_button(FIRST.0, FIRST.1, true);
-    host.handle_secondary_button(FIRST.0, FIRST.1, false);
-    up(&mut host, FIRST);
-    assert_eq!(events(&host), [""; 0], "pressed and released during the press");
-
-    down(&mut host, FIRST);
-    host.handle_middle_button(FIRST.0, FIRST.1, true);
-    host.handle_middle_button(FIRST.0, FIRST.1, false);
-    up(&mut host, FIRST);
-    assert_eq!(events(&host), [""; 0], "the middle button");
-
-    down(&mut host, FIRST);
-    drag(&mut host, RIGHT);
-    host.handle_secondary_button(RIGHT.0, RIGHT.1, true);
-    up(&mut host, RIGHT);
-    host.handle_secondary_button(RIGHT.0, RIGHT.1, false);
-    assert_eq!(events(&host), ["press@right"], "still held at the release");
-}
-
-#[test]
-fn a_press_that_got_no_click_does_not_change_a_later_one() {
-    let mut host = row();
-    down(&mut host, LEFT);
-    host.handle_pointer_up(EMPTY.0, EMPTY.1);
-    host.handle_click(RIGHT.0, RIGHT.1);
-    assert_eq!(events(&host), ["press@right"]);
-}
-
-#[test]
-fn a_secondary_button_alone_clicks_nothing_and_leaves_the_next_click_alone() {
-    let mut host = row();
-    host.handle_secondary_button(LEFT.0, LEFT.1, true);
-    host.handle_secondary_button(LEFT.0, LEFT.1, false);
-    assert_eq!(events(&host), [""; 0]);
-    assert_eq!(press(&mut host, &[LEFT]), ["press@left"]);
-}
-
-fn field() -> BakeDesktopHost {
-    boot(
-        ".field { width: 200px; height: 40px; font-size: 16px } .below { width: 200px; height: 80px }",
-        r#"
-        __bn.attr(add(root, "field", "field", 0, INPUT), "value", "some words");
-        add(root, "below", "below", PRESS);
-        "#,
-    )
-}
-
-fn selected(host: &BakeDesktopHost) -> std::ops::Range<usize> {
-    host.ime_selected_text_range().expect("the field has focus").0
-}
-
-/// What the window does with a held move in a focused field.
-fn drag_text(host: &mut BakeDesktopHost, to: Point) {
-    drag(host, to);
-    host.place_caret_at_point(to.0, to.1, true, 1);
-}
-
-#[test]
-fn text_selected_by_a_drag_stays_selected_after_the_release() {
-    for release in [(70.0, 20.0), (70.0, 80.0)] {
-        let mut host = field();
-        down(&mut host, (10.0, 20.0));
-        drag_text(&mut host, (70.0, 20.0));
-        let range = selected(&host);
-        assert!(range.end - range.start > 2, "the drag selected {range:?}");
-        drag(&mut host, release);
-        up(&mut host, release);
-        assert_eq!(selected(&host), range, "released at {release:?}");
-        assert_eq!(events(&host), [""; 0]);
+fn a_field_whose_row_is_hidden_blurs_once_and_no_other_takes_the_focus() {
+    for hide in ["gone", "unseen"] {
+        let mut host = page(&format!(r#"{TWO_FIELDS} on["focus@a"] = () => __bn.className(ra, "box {hide}");"#));
+        assert_eq!(click(&mut host, 20.0, 20.0), "focus@a,blur@a", "{hide}");
+        assert!(host.doc.input.focused.is_null(), "{hide}");
     }
 }
 
 #[test]
-fn a_word_selected_by_a_double_click_stays_selected_after_the_release() {
-    let mut host = field();
-    press(&mut host, &[(20.0, 20.0)]);
-    down(&mut host, (20.0, 20.0));
-    host.place_caret_at_point(20.0, 20.0, false, 2);
-    assert_eq!(selected(&host), 0..4);
-    up(&mut host, (20.0, 20.0));
-    assert_eq!(selected(&host), 0..4);
-}
-
-// The card is 40..280 x 40..240 and its two buttons are the row's, at its corner.
-const IN_CARD: Point = (60.0, 200.0);
-const BUTTON: Point = (80.0, 110.0);
-const NEIGHBOUR: Point = (240.0, 80.0);
-const OUTSIDE: Point = (20.0, 300.0);
-
-/// An open `<Modal onPressOutside>` as the renderers make it: the event is the Modal's own.
-fn modal() -> BakeDesktopHost {
-    boot(
-        &format!(
-            "{ROW_CSS} bake-modal {{ position: fixed; inset: 0; margin: 0; padding: 0; width: 100vw; height: 100vh }} \
-             .card {{ position: absolute; left: 40px; top: 40px; width: 240px; height: 200px }}"
-        ),
-        r#"
-        var modal = add(root, "modal", "", 0, MODAL);
-        __bn.attr(modal, "data-bake-level", "1");
-        var card = add(modal, "card", "card", 0);
-        var row = add(card, "row", "row", 0);
-        var left = add(row, "left", "button", PRESS);
-        add(left, "first", "line", 0);
-        add(left, "second", "line", 0);
-        add(row, "right", "button", PRESS);
-        __bn.showModal(modal);
-        "#,
-    )
+fn a_visible_field_in_a_row_with_hidden_visibility_keeps_the_focus() {
+    let mut host = page(r#"var ra = add(root, VIEW, "ra", "box"), a = add(ra, FIELD, "a", "box seen");
+        on["focus@a"] = () => __bn.className(ra, "box unseen");"#);
+    assert_eq!(click(&mut host, 20.0, 20.0), "focus@a");
+    assert!(!host.doc.input.focused.is_null());
 }
 
 #[test]
-fn a_click_inside_an_open_modal_needs_no_distance() {
-    let mut host = modal();
-    for path in [
-        &[BUTTON][..],
-        &[BUTTON, (90.0, 110.0)],
-        &[BUTTON, (110.0, 110.0)],
-        &[(80.0, 55.0), (80.0, 85.0)],
-        &[BUTTON, OUTSIDE, BUTTON],
-    ] {
-        assert_eq!(press(&mut host, path), ["press@left"], "{path:?}");
-    }
-    assert_eq!(press(&mut host, &[BUTTON, NEIGHBOUR]), [""; 0], "the neighbour was not pressed");
+fn a_layout_change_during_a_press_leaves_the_focus_in_the_field() {
+    // The list of #720: a line above it fills, and an empty edge lies under the pointer at the release.
+    let mut host = page(r#"var line = add(root, VIEW, "line", ""), a = add(root, FIELD, "a", "box");"#);
+    host.handle_pointer_down(20.0, 10.0);
+    let line = child(&host, 0);
+    unsafe { host.doc.set_attr(line, "class", Some("half")) };
+    host.commit_current();
+    host.handle_pointer_up(20.0, 10.0);
+    host.handle_click(20.0, 10.0);
+    host.commit_current();
+    assert_eq!(events(&host), "focus@a");
+    assert_eq!(host.doc.input.focused, child(&host, 1));
 }
 
 #[test]
-fn a_modal_hears_a_press_outside_only_when_both_ends_are_outside_and_it_is_no_drag() {
-    let mut host = modal();
-    assert_eq!(press(&mut host, &[OUTSIDE]), ["pressoutside@modal"]);
-    assert_eq!(press(&mut host, &[OUTSIDE, (23.0, 300.0)]), ["pressoutside@modal"], "3 px");
-    for path in [
-        &[OUTSIDE, (20.0, 330.0)][..],
-        &[OUTSIDE, (20.0, 330.0), OUTSIDE],
-        &[IN_CARD, OUTSIDE],
-        &[OUTSIDE, IN_CARD],
-        &[(42.0, 200.0), (38.0, 200.0)],
-        &[(38.0, 200.0), (42.0, 200.0)],
-        &[BUTTON, OUTSIDE],
-        &[OUTSIDE, BUTTON],
-    ] {
-        assert_eq!(press(&mut host, path), [""; 0], "{path:?}");
-    }
-}
-
-// In the sheet's button, and beside the sheet.
-const IN_SHEET: Point = (90.0, 196.0);
-const BACKDROP: Point = (10.0, 10.0);
-
-/// An `open` dialog without a layer of its own: the host places it as a sheet, at (60, 180).
-fn sheet() -> BakeDesktopHost {
-    sheet_with("")
-}
-
-fn sheet_with(script: &str) -> BakeDesktopHost {
-    boot(
-        "bake-modal { width: 200px; height: 120px; margin: 0; padding: 0; border: 0 } .target { width: 120px; height: 40px }",
-        &format!(
-            r#"
-            var sheet = add(root, "sheet", "", 0, MODAL);
-            __bn.attr(sheet, "open", "");
-            var target = add(sheet, "target", "target", PRESS);
-            {script}
-            "#
-        ),
-    )
-}
-
-fn sheet_is_open(host: &BakeDesktopHost) -> bool {
-    unsafe { crate::scene::find_open_sheet_node(&host.doc) }.is_some()
+fn a_button_that_comes_under_the_pointer_is_not_pressed() {
+    let body = r#"var a = add(root, FIELD, "a", "box"), b = add(root, VIEW, "b", "box", PRESS);
+        on["focus@a"] = () => __bn.className(b, "box up");"#;
+    let mut host = page(body);
+    assert_eq!(click(&mut host, 20.0, 20.0), "focus@a");
+    // Pressed itself, it still answers.
+    assert_eq!(click(&mut host, 20.0, 20.0), "focus@a,blur@a,focus@b,press@b");
 }
 
 #[test]
-fn a_sheet_closes_only_when_both_ends_are_on_its_backdrop() {
-    let (inside, backdrop) = (IN_SHEET, BACKDROP);
-    for (path, open) in [
-        (&[backdrop][..], false),
-        (&[backdrop, (10.0, 60.0)], false),
-        (&[inside, backdrop], true),
-        (&[backdrop, inside], true),
-        (&[inside], true),
-    ] {
-        let mut host = sheet();
-        press(&mut host, path);
-        assert_eq!(sheet_is_open(&host), open, "{path:?}");
-    }
+fn a_button_that_moves_away_after_the_press_is_not_pressed() {
+    let mut host = page(r#"var a = add(root, VIEW, "a", "box", PRESS | POINTER);
+        on["pointerdown@a"] = () => __bn.className(a, "box down");"#);
+    assert_eq!(click(&mut host, 20.0, 20.0), "focus@a");
 }
 
 #[test]
-fn a_press_in_a_sheet_whose_button_is_removed_does_not_close_the_sheet() {
-    let mut host = sheet_with("globalThis.onDown = function() { __bn.remove(sheet, target); __bn.commit(); };");
-    let dialog = at(&host, &[0]);
-    press(&mut host, &[IN_SHEET, BACKDROP]);
-    assert!(unsafe { (*dialog).children.is_empty() }, "the button's pointerdown removed it");
-    assert!(sheet_is_open(&host));
-    press(&mut host, &[BACKDROP]);
-    assert!(!sheet_is_open(&host), "the next click on the backdrop closes it");
+fn a_press_and_release_on_two_children_of_a_button_press_it_once() {
+    let mut host = page(r#"var a = add(root, VIEW, "a", "", PRESS); add(a, VIEW, "x", "half"); add(a, VIEW, "y", "half");"#);
+    assert_eq!(click(&mut host, 18.0, 22.0), "focus@a,press@a");
 }
 
 #[test]
-fn another_button_during_a_press_decides_whether_the_backdrop_was_pressed() {
-    // Each row: where the primary button goes down, where the other one does, whether that one is
-    // released before the primary button is, on the backdrop, and whether the sheet stays open.
-    type Button = fn(&mut BakeDesktopHost, Point, bool);
-    let right: Button = |host, at, down| drop(host.handle_secondary_button(at.0, at.1, down));
-    let middle: Button = |host, at, down| host.handle_middle_button(at.0, at.1, down);
-    for (name, button) in [("right", right), ("middle", middle)] {
-        for (start, second, released, open) in [
-            (IN_SHEET, IN_SHEET, true, true),
-            (BACKDROP, BACKDROP, true, true),
-            (BACKDROP, IN_SHEET, false, true),
-            (IN_SHEET, BACKDROP, false, false),
-        ] {
-            let mut host = sheet();
-            down(&mut host, start);
-            drag(&mut host, second);
-            button(&mut host, second, true);
-            if released {
-                button(&mut host, second, false);
-            }
-            drag(&mut host, BACKDROP);
-            up(&mut host, BACKDROP);
-            assert_eq!(sheet_is_open(&host), open, "{name}: {start:?}, {second:?}, released first: {released}");
-        }
+fn a_checkbox_answers_only_to_its_own_press() {
+    let body = r#"var a = add(root, VIEW, "a", "box", POINTER), s = place(root, __bn.createCustom(CHECKBOX), "s", "box", PRESS);"#;
+    let mut host = page(&format!(r#"{body} on["pointerdown@a"] = () => __bn.className(s, "box up");"#));
+    assert!(!click(&mut host, 20.0, 20.0).contains("@s"));
+    let mut host = page(body);
+    assert!(click(&mut host, 60.0, 60.0).contains("change@s"));
+}
+
+#[test]
+fn a_pressed_node_that_leaves_the_tree_makes_no_click() {
+    // Its parent would be the common ancestor, and Chromium does not click it either.
+    let mut host = page(r#"var a = add(root, VIEW, "a", "box", PRESS), x = add(a, VIEW, "x", "half", POINTER);
+        on["pointerdown@x"] = () => { __bn.remove(a, x); };"#);
+    assert_eq!(click(&mut host, 10.0, 10.0), "focus@a");
+}
+
+#[test]
+fn a_press_on_plain_content_and_a_release_on_a_button_press_nothing() {
+    let mut host = page(r#"add(root, VIEW, "plain", "box"); add(root, VIEW, "b", "box", PRESS);"#);
+    assert_eq!(click(&mut host, 38.0, 42.0), "");
+}
+
+#[test]
+fn a_pressed_button_whose_row_the_page_moves_makes_no_click() {
+    // Measured in Chromium with `insertBefore` and `moveBefore`: the button is under the pointer all the time.
+    let body = |moved: &str, before: &str| format!(r#"
+        var ra = add(root, VIEW, "ra", "box"), a = add(ra, VIEW, "a", "box", PRESS | POINTER), rb = add(root, VIEW, "rb", "");
+        on["pointerdown@a"] = () => __bn.insert(root, {moved}, {before});"#);
+    assert_eq!(click(&mut page(&body("ra", "null")), 20.0, 20.0), "focus@a");
+    // Another row that moves around it changes nothing.
+    assert_eq!(click(&mut page(&body("rb", "ra")), 20.0, 20.0), "focus@a,press@a");
+}
+
+const SHEET: &str = r#"
+    var sheet = add(root, MODAL, "sheet", "sheet"), f = add(sheet, FIELD, "f", "half");
+    __bn.attr(sheet, "open", ""); names[__bn.key(sheet)] = "sheet";"#;
+
+#[test]
+fn a_sheet_closes_only_for_a_press_and_a_release_beside_it() {
+    // Chromium, `<dialog closedby="any">`: a text selection that ends beside the dialog does not close it.
+    let closes = |from, to| click(&mut page(SHEET), from, to).contains("dismiss@sheet");
+    let inside = {
+        let host = page(SHEET);
+        (0..480).map(|y| y as f32).find(|&y| matches!(host.click_route(20.0, y), super::ClickRoute::Node { .. })).unwrap()
+    };
+    let beside = if inside > 0.0 { inside - 1.0 } else { 479.0 };
+    assert!(!closes(inside, beside), "from the field to the backdrop");
+    assert!(!closes(beside, inside), "from the backdrop to the field");
+    assert!(closes(beside, beside));
+}
+
+#[test]
+fn a_modal_closes_only_for_a_press_and_a_release_outside() {
+    // The parts of a `<Modal>`: "out" lies behind the content and closes it.
+    let events = |from, to| click(&mut page(r#"
+        var m = add(root, MODAL, "m", "modal"); __bn.attr(m, "data-bake-level", "1");
+        add(m, VIEW, "out", "fill", PRESS); add(m, FIELD, "f", "half"); __bn.showModal(m);"#), from, to);
+    assert_eq!(events(18.0, 22.0), "focus@f");
+    assert!(!events(22.0, 18.0).contains("press"));
+    assert!(events(60.0, 60.0).contains("press@out"));
+}
+
+#[test]
+fn a_new_sheet_in_the_memory_of_the_pressed_one_stays_open() {
+    let mut host = page("");
+    let root = host.doc.root;
+    let backdrop = |host: &BakeDesktopHost, sheet| {
+        matches!(host.click_route(300.0, 470.0), super::ClickRoute::DismissSheet(node) if node == sheet)
+    };
+    unsafe {
+        let mut show = |host: &mut BakeDesktopHost, sheet| {
+            host.doc.set_attr(sheet, "class", Some("sheet"));
+            host.doc.set_attr(sheet, "open", Some(""));
+            host.doc.insert_node(root, sheet, std::ptr::null_mut());
+            host.commit_current();
+        };
+        let sheet = host.doc.create_node(Tag::Modal);
+        show(&mut host, sheet);
+        assert!(backdrop(&host, sheet));
+        host.handle_pointer_down(300.0, 470.0);
+
+        host.doc.remove_node(root, sheet);
+        Doc::release_node_async(sheet);
+        assert_eq!(host.doc.drain_release_queue(), 1);
+        // The allocator gives the memory back at once or after a few nodes. Without that the test proves nothing.
+        let next = (0..10_000).map(|_| host.doc.create_node(Tag::Modal)).find(|&node| node == sheet);
+        let next = next.expect("a node in the memory of the freed sheet");
+        show(&mut host, next);
+        assert!(backdrop(&host, next));
+        host.handle_pointer_up(300.0, 470.0);
+        host.handle_click(300.0, 470.0);
+        assert!((*next).get_attr("open").is_some());
     }
 }

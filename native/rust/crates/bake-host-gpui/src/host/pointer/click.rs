@@ -2,6 +2,18 @@
 use super::*;
 use bake_core::press::Press;
 
+impl ClickRoute {
+    /// `None` for the page's own content.
+    pub(super) fn control(&self) -> Option<PressedControl> {
+        let (node, item) = match self {
+            Self::Node { .. } => return None,
+            Self::DismissSheet(sheet) => (*sheet, None),
+            Self::Chrome(invoke) => (invoke.node_ptr as *mut Node, Some(invoke.item_id.clone())),
+        };
+        Some((unsafe { u64::from((*node).layout_id) }, item))
+    }
+}
+
 impl BakeDesktopHost {
     /// What a click at logical `(x, y)` reaches. Hit-testing only: nothing changes.
     pub(in crate::host) fn click_route(&self, x: f32, y: f32) -> ClickRoute {
@@ -45,12 +57,14 @@ impl BakeDesktopHost {
         let press = std::mem::take(&mut self.doc.input.press);
         let press = if start.is_some() { press } else { Press::Idle };
         let outside = self.doc.overlays.take_outside();
-        match self.click_route(x, y) {
+        let route = self.click_route(x, y);
+        let control = route.control();
+        // A bar item or a backdrop that was not pressed, or whose press ended, is not clicked.
+        if control.is_some() && start.as_ref().is_some_and(|s| s.control != control) {
+            return false;
+        }
+        match route {
             ClickRoute::DismissSheet(sheet) => {
-                // Its backdrop was not pressed, or that press ended: not a click of the backdrop.
-                if start.is_some_and(|s| s.backdrop != id_of(sheet)) {
-                    return false;
-                }
                 unsafe { self.doc.set_attr(sheet, "open", None) };
                 if let Some(rt) = &self.runtime {
                     rt.dispatch_event(sheet, "dismiss", 0.0, None);
@@ -58,10 +72,7 @@ impl BakeDesktopHost {
                 self.commit_current();
                 true
             }
-            ClickRoute::Chrome(invoke) => {
-                start.is_none_or(|s| s.chrome.as_ref() == Some(&invoke))
-                    && self.dispatch_chrome_invoke(invoke)
-            }
+            ClickRoute::Chrome(invoke) => self.dispatch_chrome_invoke(invoke),
             ClickRoute::Node { hit } => {
                 // Pointer-up listeners can replace the blocker before click dispatch.
                 if start.as_ref().is_some_and(|s| s.show != self.modal_show()) {
@@ -134,3 +145,7 @@ impl BakeDesktopHost {
 #[cfg(test)]
 #[path = "click_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "click_target_tests.rs"]
+mod target_tests;

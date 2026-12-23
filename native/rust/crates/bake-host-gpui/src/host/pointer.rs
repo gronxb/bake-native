@@ -21,6 +21,10 @@ mod click;
 use super::BakeDesktopHost;
 use super::pointer_stream::{PointerRecipient, pointer_recipient};
 
+/// The part of the window itself that a press reached: a sheet's backdrop, or the item of a bar. The node goes by
+/// its layout ID, which no later node gets. A pointer can come back with another node.
+type PressedControl = (u64, Option<String>);
+
 /// What the click of a primary press needs to know about its start, besides the pressed node.
 pub(super) struct PressStart {
     origin: (f32, f32),
@@ -28,10 +32,8 @@ pub(super) struct PressStart {
     released: Option<(f32, f32)>,
     /// The open Modal that kept the press from the page, by its show.
     show: Option<u64>,
-    /// The bar button or tab under the press.
-    chrome: Option<ChromeInvoke>,
-    /// The sheet whose backdrop is pressed. `Press` cannot tell that from a press that ended.
-    backdrop: Option<u64>,
+    /// The bar item or backdrop that is pressed. `Press` cannot tell a backdrop from a press that ended.
+    control: Option<PressedControl>,
     /// For `onPressOutside` only: "Drags and cancelled taps trigger neither callback."
     dragged: bool,
 }
@@ -363,10 +365,12 @@ impl BakeDesktopHost {
     /// Route a pointer-down at logical `(x, y)`.
     pub fn handle_pointer_down(&mut self, x: f32, y: f32) -> bool {
         self.pressed_at = Some((x, y));
-        let (hit, chrome, backdrop) = match self.click_route(x, y) {
-            ClickRoute::Node { hit } => (hit, None, None),
-            ClickRoute::DismissSheet(sheet) => (std::ptr::null_mut(), None, id_of(sheet)),
-            ClickRoute::Chrome(part) => (unsafe { self.hit_test_desktop(x, y) }, Some(part), None),
+        let route = self.click_route(x, y);
+        let control = route.control();
+        let hit = match route {
+            ClickRoute::Node { hit } => hit,
+            ClickRoute::DismissSheet(_) => std::ptr::null_mut(),
+            ClickRoute::Chrome(_) => unsafe { self.hit_test_desktop(x, y) },
         };
         self.touch_action_lock = Self::resolve_touch_action_lock(hit);
         let prev_active = self.doc.input.active;
@@ -380,8 +384,7 @@ impl BakeDesktopHost {
             origin: (x, y),
             released: None,
             show: self.modal_show(),
-            chrome,
-            backdrop,
+            control,
             dragged: false,
         });
         let over = self.nearest_pointer_node(hit);
@@ -542,12 +545,12 @@ impl BakeDesktopHost {
     /// As in browsers, a second button that goes `down` at `(x, y)` takes over the primary press,
     /// and its release ends it: the primary release then makes no click.
     fn take_over_press(&mut self, x: f32, y: f32, down: bool) {
-        let mut backdrop = None;
+        let mut control = None;
         if down {
             let hit = match self.sheet_hit(x, y) {
                 Some(SheetHit::Target(hit)) => hit,
                 Some(SheetHit::Backdrop(sheet)) => {
-                    backdrop = id_of(sheet);
+                    control = ClickRoute::DismissSheet(sheet).control();
                     std::ptr::null_mut()
                 }
                 None => unsafe { self.doc.hit_test(x, y) },
@@ -557,8 +560,7 @@ impl BakeDesktopHost {
             self.doc.input.press.end();
         }
         if let Some(press) = &mut self.press_start {
-            press.chrome = None;
-            press.backdrop = backdrop;
+            press.control = control;
         }
     }
 
