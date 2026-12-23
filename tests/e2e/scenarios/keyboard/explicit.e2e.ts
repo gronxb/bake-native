@@ -1,6 +1,7 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
+import { expectKeyboardWindow } from '../../support/keyboard/frame.ts';
 import { isDesktop, isMobile, isWeb } from '../../support/platform.ts';
 import { scrollPageUntilVisible } from '../../support/scroll.ts';
 
@@ -31,6 +32,7 @@ for (const id of ['keyboard', 'keyboard-react'] as const) {
       const headerY = (await header.boundingBox()).y;
       await field.tap();
       await expect(screen.getByTestId('kb-focused')).toHaveText('Focused: city');
+      if (isMobile(platform)) await expectKeyboardWindow(device!, 'City tapped');
       if (isWeb(platform)) await setOverlap(fixtures, 260);
       const soft = !isDesktop(platform);
       await expect(toolbar).toHaveCount(soft ? 1 : 0);

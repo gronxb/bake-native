@@ -53,7 +53,7 @@ test('adb calls name the device and its server, never a reserved one', () => {
 });
 
 /** `hardware` is what the device says; the serial says nothing. */
-function fakeAdb(hardware: string, { animator = '1.0', density = '' } = {}) {
+function fakeAdb(hardware: string, { animator = '1.0', density = '', keyboard = 'null' } = {}) {
   const changes: string[] = [];
   const run = (_file: string, args: string[]) => {
     const command = args.at(-1)!;
@@ -63,6 +63,7 @@ function fakeAdb(hardware: string, { animator = '1.0', density = '' } = {}) {
       return `  Animation settings: disabled=false window=1.0 transition=1.0 animator=${animator}`;
     if (command === 'wm size') return 'Physical size: 1080x2400';
     if (command === 'wm density') return `Physical density: 420\n${density && `Override density: ${density}`}`;
+    if (command === 'settings get secure default_input_method') return keyboard;
     if (command.startsWith('settings get')) return 'null';
     changes.push(command);
     return '';
@@ -93,6 +94,16 @@ test('a phone is only read, whatever its serial looks like', () => {
     assert.throws(() => checkAndroidDevice(serial, undefined, slow.run), /not in its normal state/);
     assert.deepEqual(slow.changes, []);
   }
+});
+
+test('an E2E run stops on an emulator with the test keyboard; a phone and a measurement do not', () => {
+  const keyboard = 'com.callstack.agentdevice.imehelper/.TestInputMethodService';
+  const start = (hardware: string, e2e?: { session?: string }) =>
+    checkAndroidDevice('emulator-5560', server, fakeAdb(hardware, { keyboard }).run, e2e);
+  assert.throws(() => start('ranchu', { session: 'mine' }), /emulator-5560 .*test keyboard[^]*close --session mine\n/);
+  assert.throws(() => start('ranchu', {}), /adb -s emulator-5560 shell ime set/);
+  start('ranchu');
+  start('qcom', { session: 'mine' });
 });
 
 // ---- iOS

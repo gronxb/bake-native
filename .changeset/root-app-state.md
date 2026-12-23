@@ -1,8 +1,8 @@
 ---
-"@bake-native/core": major
-"@bake-native/react": major
-"@bake-native/octane": major
-"create-bake-app": major
+"@bake-native/core": minor
+"@bake-native/react": minor
+"@bake-native/octane": minor
+"create-bake-app": minor
 ---
 
 **Breaking change for existing standalone mobile hosts.** Global `AppState` reads and subscriptions now throw `E_ROOT_CONTEXT` when the host has no app-level root or multiple roots. Declare the single app root to keep global access, including before mount.
