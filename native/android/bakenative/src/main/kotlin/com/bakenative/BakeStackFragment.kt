@@ -10,6 +10,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import java.lang.ref.WeakReference
 
 /** The manager that owns the place where [root] is: the one of the host's Fragment, or the one of the activity. */
@@ -42,7 +44,8 @@ private fun removeFrom(manager: FragmentManager, fragment: Fragment, nextPrimary
  *
  * AndroidX sends system Back to a child manager only along the primary navigation fragments. While a page is open
  * this fragment is the primary one of its manager, and the one it took that from gets it back. If the host's Fragment
- * is not on that way, a callback of our own pops the page, without the preview of the gesture.
+ * is not on that way, a callback of our own pops the page, without the preview of the gesture. Of all the stacks in
+ * an activity only the [top] one takes Back.
  */
 internal open class BakeStackFragment : Fragment() {
     /** Not saved: a restored fragment has no JavaScript behind it any more, and removes itself. */
@@ -53,17 +56,33 @@ internal open class BakeStackFragment : Fragment() {
     /** The same for every view of this fragment: the pages look their container up by it. */
     private val viewId = View.generateViewId()
 
-    /** Whether Back is for a page of this stack: one is pushed, and no entry of the host came after it. */
+    /** Whether Back is for a page of this stack: one is pushed, no entry of the host came after it, and the user sees it. */
     private var isOpen = false
-    private var order = 0L
     private var displaced = WeakReference<Fragment>(null)
 
-    /** For each pushed page, how many entries the managers above had when it came. */
-    private val marks = ArrayList<IntArray>()
+    /** What was true when a page came: its place among all pushes, and how many entries the managers above had. */
+    private class Mark(val order: Long, val entries: IntArray)
+
+    /** One for each pushed page. */
+    private val marks = ArrayList<Mark>()
     private var above: List<FragmentManager> = emptyList()
     private var syncing = false
     private var syncPosted = false
     private val main = Handler(Looper.getMainLooper())
+
+    /** The host hid or showed a Fragment or a view around this stack. */
+    var onHidden: () -> Unit = {}
+
+    /**
+     * False while a Fragment or a view around this stack is hidden, or the dialog that it is in. The view of the
+     * activity's window does not count: the system hides it while the activity is stopped.
+     */
+    val isInView: Boolean
+        get() = !isHidden && generateSequence<View>(view) { it.parent as? View }
+            .all { it.visibility == View.VISIBLE || it.parent == null || it === activity?.window?.decorView }
+
+    /** [isInView] at the last [measure]. */
+    private var wasInView = true
 
     /** False for a tab that is not selected. It leaves Back alone. */
     var isSelected = true
@@ -110,18 +129,20 @@ internal open class BakeStackFragment : Fragment() {
 
     /** The end of the stack. Whatever still waits for [removeFrom] holds nothing of the root. */
     fun end() {
+        val activity = activity
         val next = if (isAdded) successor(parentFragmentManager) else null
         release()
-        if (!isAdded) return
-        removeFrom(parentFragmentManager, this, next)
-        (next as? BakeStackFragment)?.syncLater()
+        if (isAdded) removeFrom(parentFragmentManager, this, next)
+        syncOthers(activity)
     }
 
     private fun release() {
         onEnded = null
+        onHidden = {}
         attachedToRuntime = false
         isOpen = false
         marks.clear()
+        stacks.remove(this)
         back.remove()
         main.removeCallbacksAndMessages(null)
         if (isAdded) childFragmentManager.removeOnBackStackChangedListener(stackChanges)
@@ -154,11 +175,23 @@ internal open class BakeStackFragment : Fragment() {
         above = generateSequence<Fragment>(this) { it.parentFragment }.map { it.parentFragmentManager }.toList()
         for (manager in above) manager.addOnBackStackChangedListener(stackChanges)
         childFragmentManager.addOnBackStackChangedListener(stackChanges)
-        requireActivity().onBackPressedDispatcher.addCallback(this, back)
+        stacks.add(this)
+        val dispatcher = requireActivity().onBackPressedDispatcher
+        dispatcher.addCallback(this, back)
+        // The child manager has added its callback by then: it began to observe before this.
+        lifecycle.addObserver(LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) BakeBackDispatcher.keepOpenOnTop(dispatcher)
+        })
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View =
-        BakeView(requireContext()).apply {
+        object : BakeView(requireContext()) {
+            /** Also called when only the window comes or goes, which changes nothing here. */
+            override fun onVisibilityAggregated(isVisible: Boolean) {
+                super.onVisibilityAggregated(isVisible)
+                if (wasInView != isInView) sync()
+            }
+        }.apply {
             id = viewId
             // Until a page is in it, the content under this empty view gets the touches.
             passesPointerThrough = true
@@ -188,6 +221,7 @@ internal open class BakeStackFragment : Fragment() {
         val ended = onEnded
         release()
         ended?.invoke()
+        syncOthers(activity)
     }
 
     override fun onSaveInstanceState(state: Bundle) {
@@ -200,6 +234,9 @@ internal open class BakeStackFragment : Fragment() {
         }
     }
 
+    /** AndroidX also calls this when the host hides a Fragment further up. */
+    override fun onHiddenChanged(hidden: Boolean) = sync()
+
     override fun onPrimaryNavigationFragmentChanged(isPrimaryNavigationFragment: Boolean) = sync()
 
     fun fit() {
@@ -207,8 +244,7 @@ internal open class BakeStackFragment : Fragment() {
         (view as? BakeView)?.applyFrame(0, 0, place.width, place.height)
     }
 
-    /** Becomes the primary fragment of its manager. False when the manager cannot do it now. */
-    fun takePrimary(): Boolean {
+    private fun takePrimary(): Boolean {
         val manager = parentFragmentManager
         val current = manager.primaryNavigationFragment
         if (current === this) return true
@@ -221,10 +257,11 @@ internal open class BakeStackFragment : Fragment() {
         return true
     }
 
-    private fun givePrimary(manager: FragmentManager): Boolean {
-        val next = successor(manager)
-        if (!setPrimary(manager, next)) return false
-        (next as? BakeStackFragment)?.sync()
+    /** The user selected this tab. False when its manager cannot do it now. */
+    fun select(): Boolean {
+        if (!takePrimary()) return false
+        sync()
+        syncOthers(activity)
         return true
     }
 
@@ -238,47 +275,57 @@ internal open class BakeStackFragment : Fragment() {
     private fun isIn(manager: FragmentManager, fragment: Fragment) =
         fragment.isAdded && fragment.parentFragmentManager === manager
 
-    /** Another stack in [manager] that Back is for. The one that pushed last comes first. */
-    private fun openNeighbour(manager: FragmentManager): BakeStackFragment? =
-        manager.fragments.filterIsInstance<BakeStackFragment>()
-            .filter { it !== this && it.isOpen && it.isSelected }
-            .maxByOrNull { it.order }
+    /** The stack in this activity that Back is for: the one whose page came last. */
+    private fun top(except: BakeStackFragment? = null): BakeStackFragment? =
+        stacks.filter { it !== except && it.isOpen && it.isSelected && it.activity === activity }
+            .maxByOrNull { it.marks.last().order }
 
     private fun successor(manager: FragmentManager): Fragment? =
-        openNeighbour(manager) ?: displaced.get()?.takeIf { it !== this && isIn(manager, it) }
+        top(except = this)?.takeIf { isIn(manager, it) }
+            ?: displaced.get()?.takeIf { it !== this && isIn(manager, it) }
 
     /** Reads the back stacks. True when a page came since the last time. */
     private fun measure(): Boolean {
         val count = childFragmentManager.backStackEntryCount
         val now = IntArray(above.size) { above[it].backStackEntryCount }
         while (marks.size > count) marks.removeAt(marks.lastIndex)
-        for (mark in marks) for (i in now.indices) mark[i] = minOf(mark[i], now[i])
+        for (mark in marks) for (i in now.indices) mark.entries[i] = minOf(mark.entries[i], now[i])
         val grew = marks.size < count
-        while (marks.size < count) marks.add(now.clone())
-        if (grew) order = ++pushes
-        isOpen = count > 0 && now.indices.all { now[it] <= marks[count - 1][it] }
+        while (marks.size < count) marks.add(Mark(++pushes, now.clone()))
+        wasInView = isInView
+        isOpen = count > 0 && wasInView && now.indices.all { now[it] <= marks[count - 1].entries[it] }
         return grew
     }
 
     private fun sync() {
         if (syncing || !attachedToRuntime || !isAdded) return
         syncing = true
+        val wasOpen = isOpen
+        val before = wasInView
+        val pages = marks.size
+        val grew = measure()
         try {
-            val grew = measure()
             val manager = parentFragmentManager
             val current = manager.primaryNavigationFragment
+            val top = top()
             val done = when {
-                isOpen -> !mayTake(current, grew) || takePrimary()
+                top === this -> !mayTake(current, grew) || takePrimary()
                 current !== this -> true
-                staysPrimary && openNeighbour(manager) == null -> true
-                else -> givePrimary(manager)
+                staysPrimary && (marks.isEmpty() || (top == null && wasInView)) -> true
+                else -> setPrimary(manager, successor(manager))
             }
             // The manager is running a transaction. After saved state `onStart` does it.
             if (!done && !manager.isStateSaved) syncLater()
-            back.isEnabled = isOpen && isSelected && !otherIsPrimary(manager) && !isReachedBySystemBack()
+            back.isEnabled = top === this && !isReachedBySystemBack()
         } finally {
             syncing = false
         }
+        if (before != wasInView) onHidden()
+        if (pages != marks.size || wasOpen != isOpen) syncOthers(activity)
+    }
+
+    private fun syncOthers(activity: FragmentActivity?) {
+        for (other in stacks.toList()) if (other !== this && other.activity === activity) other.sync()
     }
 
     private fun syncLater() {
@@ -291,13 +338,8 @@ internal open class BakeStackFragment : Fragment() {
     }
 
     /** A primary fragment that the host set after our page came stays. */
-    private fun mayTake(current: Fragment?, grew: Boolean): Boolean = isSelected && current !== this &&
-        (grew || current === displaced.get() || (current is BakeStackFragment && !current.isOpen))
-
-    private fun otherIsPrimary(manager: FragmentManager): Boolean {
-        val primary = manager.primaryNavigationFragment as? BakeStackFragment ?: return false
-        return primary !== this && primary.isOpen
-    }
+    private fun mayTake(current: Fragment?, grew: Boolean): Boolean = current !== this &&
+        (grew || current === displaced.get() || current is BakeStackFragment)
 
     private fun isReachedBySystemBack(): Boolean = generateSequence<Fragment>(this) { it.parentFragment }
         .all { it.parentFragmentManager.primaryNavigationFragment === it }
@@ -305,7 +347,8 @@ internal open class BakeStackFragment : Fragment() {
     private companion object {
         const val DISPLACED = "bn-displaced"
 
-        /** Main thread only. */
+        /** Those that live, for [top]. Each leaves with its root, its fragment or its activity. Main thread only. */
+        val stacks = ArrayList<BakeStackFragment>()
         var pushes = 0L
     }
 }

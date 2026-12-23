@@ -60,6 +60,71 @@ class StackHostTest : StackTestBase() {
         assertBackPopsItsPage(first.pushed("c"), "c")
     }
 
+    /** The first root pushes again while the page of the second is open. */
+    @Test
+    fun backFollowsThePushesAndNotTheRoots() {
+        val first = Screen().also { add(hostFragment(it)) }
+        frames(100)
+        val second = Screen().show()
+        first.pushed("a")
+        second.pushed("b")
+        first.pushed("c")
+        assertBackPopsItsPage(first, "c")
+        assertEquals("popped in the second root", emptyList<String>(), second.popped.toList())
+        assertBackPopsItsPage(second, "b")
+        assertBackPopsItsPage(first, "a")
+    }
+
+    /** [screen] shows page a. The modal of [owner] is over it. */
+    private fun assertBackClosesTheModalFirst(screen: Screen, owner: Screen = screen) {
+        back()
+        assertEquals("modals closed by the first Back", 1, owner.modalsClosed)
+        assertEquals("popped by the first Back", emptyList<String>(), screen.popped.toList())
+        assertBackPopsItsPage(screen, "a")
+        assertEquals("modals closed by both", 1, owner.modalsClosed)
+    }
+
+    @Test
+    fun aModalThatOpenedBeforeTheFirstPushClosesFirst() {
+        val screen = Screen().show()
+        screen.openModal()
+        assertBackClosesTheModalFirst(screen.pushed("a"))
+    }
+
+    @Test
+    fun aModalThatOpenedAfterThePushClosesFirst() {
+        val screen = Screen().show().pushed("a")
+        screen.openModal()
+        assertBackClosesTheModalFirst(screen)
+    }
+
+    @Test
+    fun aModalOfAnotherRootClosesFirst() {
+        val other = Screen().show()
+        val screen = Screen().show()
+        other.openModal()
+        assertBackClosesTheModalFirst(screen.pushed("a"), other)
+    }
+
+    /** The host's Fragment is not primary, so our own callback pops the page. */
+    @Test
+    fun aModalInAHostFragmentClosesFirst() {
+        val screen = Screen().also { add(hostFragment(it)) }
+        frames(100)
+        screen.openModal()
+        assertBackClosesTheModalFirst(screen.pushed("a"))
+    }
+
+    /** AndroidX adds its callbacks again at every start. */
+    @Test
+    fun aModalStillClosesFirstAfterTheAppWasInTheBackground() {
+        val screen = Screen().show().pushed("a")
+        screen.openModal()
+        stage.controller.pause().stop().start().resume()
+        frames(100)
+        assertBackClosesTheModalFirst(screen)
+    }
+
     /** As on `main`, where our page and the host's entry are on one back stack. */
     @Test
     fun anEntryThatTheHostAddedAfterThePageGoesFirst() {
@@ -155,6 +220,16 @@ class StackHostTest : StackTestBase() {
         assertEquals("answer during the transaction", false, during)
         assertEquals("answer after it", Unit, screen.activateTab())
         assertTrue("no tab", manager.fragments.any { it is BakeTabFragment })
+    }
+
+    /** A tab that waits asks again in the next frame. The end of the root ends that too. */
+    @Test
+    fun aDestroyedRootGetsNoMoreFrames() {
+        val root = Screen().show().root
+        root.host.requestRaf(1)
+        assertEquals("SETUP: frames that wait", 1, root.host.rafCallbacks.size)
+        root.destroy()
+        assertEquals("frames that wait", 0, root.host.rafCallbacks.size)
     }
 
     /** The removal has to wait for the host's transaction. Until then nothing of the root is in the fragments. */
