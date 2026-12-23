@@ -26,19 +26,64 @@ const COAST = 0.5;
 
 export class Invalid extends Error {}
 
+/** The window with the list. The catalog's window behind it is in the same process, and its frames say nothing about the list. */
+const WINDOW = `${APP}/${CODE}.ExampleActivity`;
+
+/** The process of a `dumpsys gfxinfo <app> framestats`. */
+export function processOf(dump) {
+  const pids = [...dump.matchAll(/^\*\* Graphics info for pid (\d+) \[(.+)\] \*\*/gm)].filter(
+    ([, , name]) => name === APP,
+  );
+  if (pids.length !== 1) throw new Error(`the frames are from ${pids.length} processes of ${APP}, not from one`);
+  return Number(pids[0][1]);
+}
+
 /**
- * The vsync times in ns of a `dumpsys gfxinfo <app> framestats`, oldest first. The page draws only while its list moves. Frames with a flag
- * count as well: their durations say nothing, but they were drawn, and leaving one out would look like a missed frame.
+ * The vsync times in ns of the list's window in a `dumpsys gfxinfo <app> framestats`, oldest first. The page draws only while its list moves.
+ * Frames with a flag count as well: their durations say nothing, but they were drawn, and leaving one out would look like a missed frame.
  */
 export function vsyncs(dump) {
+  const windows = dump.split(/^(?=\s*\S+\/android\.view\.ViewRootImpl@)/m).slice(1);
+  const shown = windows.filter((text) => /^.*\(visibility=0\)/.test(text.trimStart()));
+  if (shown.length !== 1 || !shown[0].trimStart().startsWith(`${WINDOW}/`))
+    throw new Error(
+      `not only ${WINDOW} is on the screen: ${shown.map((text) => text.trim().split('/android')[0]).join(', ') || 'no window'}`,
+    );
   const times = new Set();
   let column = -1;
-  for (const line of dump.split(/\r?\n/)) {
+  for (const line of shown[0].split(/\r?\n/)) {
     const cells = line.split(',');
     if (cells[0] === 'Flags') column = cells.indexOf('IntendedVsync');
     else if (column > 0 && cells.length > column && /^\d+$/.test(cells[0])) times.add(Number(cells[column]));
   }
+  if (column < 0) throw new Error(`no frame list of ${WINDOW}`);
   return [...times].sort((a, b) => a - b);
+}
+
+/** The rows of the list in a `uiautomator dump`: number -> [left, top, right, bottom] in px of the screen, which are those of a touch. */
+function rowsOnScreen(xml) {
+  const found = new Map();
+  for (const [node] of xml.matchAll(/<node [^>]*>/g)) {
+    const row = /(?:text|content-desc)="[^"]*Asset #(\d+)/.exec(node);
+    const at = /bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(node);
+    if (row && at && !found.has(Number(row[1]))) found.set(Number(row[1]), at.slice(1).map(Number));
+  }
+  return found;
+}
+
+/** Where the finger goes: over the middle of the rows. The page may be smaller than the screen, so the whole way has to be on the list. */
+export function finger(n, xml, height) {
+  const boxes = [...rowsOnScreen(xml).values()];
+  if (boxes.length === 0) throw new Error(`swipe ${n + 1}: no row of the list is on the screen`);
+  const top = Math.min(...boxes.map((box) => box[1]));
+  const bottom = Math.max(...boxes.map((box) => box[3]));
+  const [start, end] = swipe(n).map((part) => Math.round(height * part));
+  if (Math.min(start, end) < top || Math.max(start, end) > bottom)
+    throw new Error(
+      `swipe ${n + 1}: the finger would go from ${start} to ${end}, but the list is from ${top} to ${bottom}`,
+    );
+  const x = (Math.min(...boxes.map((box) => box[0])) + Math.max(...boxes.map((box) => box[2]))) >> 1;
+  return { x, start, end };
 }
 
 /**
@@ -46,14 +91,9 @@ export function vsyncs(dump) {
  * the last row on the screen may be cut off, so two rows between them count.
  */
 export function position(xml) {
-  const tops = new Map();
-  for (const [node] of xml.matchAll(/<node [^>]*>/g)) {
-    const row = /(?:text|content-desc)="[^"]*Asset #(\d+)/.exec(node);
-    const top = /bounds="\[-?\d+,(-?\d+)\]/.exec(node);
-    if (row && top && !tops.has(Number(row[1]))) tops.set(Number(row[1]), Number(top[1]));
-  }
-  const rows = [...tops].toSorted(([a], [b]) => a - b).slice(1, -1);
-  if (rows.length < 2) throw new Error(`${tops.size} rows of the list are on the screen: its position is not known`);
+  const all = [...rowsOnScreen(xml)].map(([row, box]) => [row, box[1]]).toSorted(([a], [b]) => a - b);
+  const rows = all.slice(1, -1);
+  if (rows.length < 2) throw new Error(`${all.length} rows of the list are on the screen: its position is not known`);
   const [[first, top], [last, bottom]] = [rows[0], rows.at(-1)];
   return (first * (bottom - top)) / (last - first) - top;
 }
@@ -91,6 +131,8 @@ export function fling(times, lift, read) {
 /** The adapter's rows of one observation: `swipes` is [{ lift, read, dump, from, to, height }], in ns, text and px. */
 export function rows(swipes) {
   if (swipes.length !== SWIPES) throw new Error(`${swipes.length} swipes instead of ${SWIPES}`);
+  if (new Set(swipes.map(({ dump }) => processOf(dump))).size !== 1)
+    throw new Error('the app was started again during the swipes');
   for (const [n, one] of swipes.entries()) coasted(n, one);
   const flings = swipes.map(({ lift, read, dump }) => fling(vsyncs(dump), lift, read));
   const frames = flings.slice(WARM_UP).flat();
@@ -104,7 +146,7 @@ export function rows(swipes) {
 const uptime = (text) => Number(text.trim().split(/\s+/)[0]) * 1e9;
 
 /** All swipes of an open page. `shell` runs one command on the device, `sleep` waits for ms. */
-export async function observe(shell, sleep, width, height) {
+export async function observe(shell, sleep, height) {
   const read = () => {
     const [now, ...dump] = shell(`cat /proc/uptime; dumpsys gfxinfo ${APP} framestats`).split('\n');
     return { now: uptime(now), dump: dump.join('\n') };
@@ -119,23 +161,23 @@ export async function observe(shell, sleep, width, height) {
       `${n === 0 ? 'before the first swipe' : `after swipe ${n}`} the list did not stand still within ${STILL_LIMIT_MS / 1000} s`,
     );
   };
-  const where = () => position(shell('uiautomator dump /sdcard/scroll.xml >/dev/null 2>&1; cat /sdcard/scroll.xml'));
-  const x = width >> 1;
+  const look = () =>
+    shell('rm -f /sdcard/scroll.xml; uiautomator dump /sdcard/scroll.xml >/dev/null 2>&1; cat /sdcard/scroll.xml');
   const swipes = [];
   await standstill(0);
-  let from = where();
+  let xml = look();
+  let from = position(xml);
   for (let n = 0; n < SWIPES; n++) {
-    const [start, end] = swipe(n);
+    const { x, start, end } = finger(n, xml, height);
     // The time since boot right after the finger has left the screen: the clock of the frames, as an emulator never sleeps.
-    const lift = uptime(
-      shell(`input swipe ${x} ${Math.round(height * start)} ${x} ${Math.round(height * end)} 60; cat /proc/uptime`),
-    );
+    const lift = uptime(shell(`input swipe ${x} ${start} ${x} ${end} 60; cat /proc/uptime`));
     // Long enough to have the first frame after the measured time even when some are missing.
     await sleep(800);
     const { now, dump } = read();
     // At rest again, and outside the measured time: reading the position takes about 2 s.
     await standstill(n + 1);
-    const to = where();
+    xml = look();
+    const to = position(xml);
     swipes.push({ lift, read: now, dump, from, to, height });
     from = to;
   }
@@ -153,8 +195,8 @@ async function main([serial, apk, out]) {
   await sleep(4000);
   if (!shell('uiautomator dump /sdcard/scroll.xml >/dev/null 2>&1; cat /sdcard/scroll.xml').includes(TITLE))
     throw new Error(`"${TITLE}" is not on the screen: is react/rn-migration in this app?`);
-  const [width, height] = /(\d+)x(\d+)\s*$/.exec(shell('wm size').trim()).slice(1).map(Number);
-  const swipes = await observe(shell, sleep, width, height);
+  const [height] = /\d+x(\d+)\s*$/.exec(shell('wm size').trim()).slice(1).map(Number);
+  const swipes = await observe(shell, sleep, height);
   writeFileSync(out.replace(/\.json$/, '.raw.json'), JSON.stringify(swipes));
   const pid = shell(`pidof ${APP} || true`).trim();
   shell(`am force-stop ${APP}`);
