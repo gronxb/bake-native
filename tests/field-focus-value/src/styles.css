@@ -2,3 +2,6 @@
 .panel { position: absolute; left: 16px; right: 16px; top: 200px; display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid #ccc; border-radius: 8px; background: #fff; }
 .field { height: 36px; padding: 0 8px; border: 1px solid #888; border-radius: 6px; font-size: 16px; }
 .btn { align-items: center; justify-content: center; padding: 4px 12px; border: 1px solid rgba(127, 127, 127, 0.32); border-radius: 6px; background-color: rgba(127, 127, 127, 0.16); font-size: 0.875em; }
+
+/* The look before text without a style used the system font at 16px (#576). */
+.panel { font-family: Times; }

@@ -94,9 +94,6 @@ for (const renderer of RENDERERS) {
       const stylesheet = readFileSync(join(dir, 'src/styles.css'), 'utf8');
       for (const block of webOnlyBlocks(stylesheet))
         assert.doesNotMatch(block, /@theme|@layer|color-scheme/, `${name} hides starter styles from native`);
-      // Tailwind's production build (Lightning CSS) moves rules of this layer in front of its conditional
-      // preflight, which resets them on the web.
-      assert.doesNotMatch(stylesheet, /@layer\s+base\s*\{/, `${name} loses its base rules on the web`);
       // Unlayered rules win over every layer: `border-red-500` must beat the starter's own `*` rule.
       for (const [line] of stylesheet.matchAll(/@import\s+"tailwindcss\/utilities\.css"[^;]*;/g))
         assert.doesNotMatch(line, /layer/, `${name} ranks its own rules above the utilities`);

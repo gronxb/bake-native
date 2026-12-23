@@ -124,3 +124,6 @@ body { background-color: var(--bg); color: var(--text); font-size: 15px; line-he
   .split { grid-template-columns: 380px 1fr; }
   .r-p { max-width: 680px; }
 }
+
+/* The look before text without a style used the system font at 16px (#576). */
+.app { font-family: Times; }

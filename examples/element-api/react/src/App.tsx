@@ -250,7 +250,9 @@ export default function App() {
             >
               <View className="bounds" ref={heightProbe} />
             </View>
-            <Text testID="height-sibling">{heightStatus}</Text>
+            <Text testID="height-sibling" style={{ fontSize: 14 }}>
+              {heightStatus}
+            </Text>
           </View>
         )}
       </View>
