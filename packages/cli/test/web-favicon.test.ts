@@ -22,7 +22,10 @@ function tempApp(config?: string) {
   mkdirSync(join(root, 'src'));
   mkdirSync(join(root, 'assets'));
   copyFileSync(ICON, join(root, 'assets/icon.png'));
-  writeFileSync(join(root, 'src/App.tsrx'), "export function App() @{\n  <svg><text>{'favicon'}</text></svg>\n}\n");
+  writeFileSync(
+    join(root, 'src/App.tsrx'),
+    "import { Text } from '@bake-native/octane';\nexport function App() @{\n  <Text>{'favicon'}</Text>\n}\n",
+  );
   if (config) writeFileSync(join(root, 'bake.config.ts'), config);
   return root;
 }

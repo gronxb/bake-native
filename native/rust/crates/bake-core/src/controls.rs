@@ -69,19 +69,28 @@ impl ControlKind {
             Self::Date | Self::Time | Self::DateTime => Some((140.0, 34.0)),
             // The 50x27 color well includes a 1px border and 1px 2px padding.
             Self::Color => Some((44.0, 23.0)),
-            Self::TextInput => Some((180.0, 36.0)),
             Self::TextArea => Some((220.0, 88.0)),
-            Self::None => None,
+            // Layout sizes a text input from its font (`text_field_size`), never from a default.
+            Self::TextInput | Self::None => None,
         }
     }
 }
 
-/// HTML reads a leading non-negative integer. A textarea with no positive row count has two rows.
-pub(crate) fn textarea_rows(value: Option<&str>) -> u32 {
+fn parse_positive_int(value: Option<&str>, default: u32) -> u32 {
     let value = value.unwrap_or_default().trim_start_matches(|c: char| c.is_ascii_whitespace());
     let digits = value.strip_prefix('+').unwrap_or(value);
     let end = digits.bytes().take_while(u8::is_ascii_digit).count();
-    digits[..end].parse().ok().filter(|n| *n > 0).unwrap_or(2)
+    digits[..end].parse().ok().filter(|n| *n > 0).unwrap_or(default)
+}
+
+/// HTML reads a leading non-negative integer. A textarea with no positive row count has two rows.
+pub(crate) fn textarea_rows(value: Option<&str>) -> u32 {
+    parse_positive_int(value, 2)
+}
+
+/// HTML §4.10.5.3.4 / §15.5.4: `<input size>` parses a leading positive integer and defaults to 20.
+pub(crate) fn input_size(value: Option<&str>) -> u32 {
+    parse_positive_int(value, 20)
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

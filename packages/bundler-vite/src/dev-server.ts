@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join, normalize, sep } from 'node:path';
 import type { InlineConfig } from 'vite';
 import type { DevModuleWalkResult, HotSendStats, WebDevServerParams, WebDevServerSession } from './types.ts';
 
@@ -12,6 +14,18 @@ const REACT_PREBUNDLE_DEPS = [
 /** Normalizes a Vite dev server module URL (unwrapping `/@id/` virtual prefixes). */
 export function normalizeDevModuleUrl(requested: string): string {
   return requested.startsWith('/@id/') ? requested.slice('/@id/'.length).replace('__x00__', '\0') : requested;
+}
+
+/**
+ * Whether the page loads `edge`, an imported module of the module with this transformed `code`.
+ * A plugin's watch file (`addWatchFile`) is an imported module to Vite too, such as the
+ * `package.json` a compiler read for a source file. Nothing requests it, and it can lie where
+ * the server may not read. Vite writes the URL of every real import into the code.
+ */
+export function isLoadedEdge(code: string, edge: { type?: string; url: string }): boolean {
+  if (edge.type === 'asset') return false;
+  const virtual = !edge.url.startsWith('/') || edge.url.startsWith('/@id/');
+  return virtual || code.includes(edge.url.split('?', 1)[0]!);
 }
 
 /** Pure Vite configuration builder for BakeNative's middleware-mode web dev server. */
@@ -32,6 +46,7 @@ export function createWebDevServerConfig(params: WebDevServerParams): InlineConf
 
   return {
     root: params.root,
+    publicDir: params.publicDir,
     base: '/',
     configFile: false,
     envDir: false,
@@ -113,8 +128,9 @@ export function createWebDevSession(server: any): WebDevServerSession {
         const moduleUrl = normalizeDevModuleUrl(requested);
         if (seen.has(moduleUrl)) return;
         seen.add(moduleUrl);
+        let code: string;
         try {
-          await env.transformRequest(moduleUrl);
+          code = (await env.transformRequest(moduleUrl))?.code ?? '';
         } catch (e) {
           errors.push(e);
           return;
@@ -122,9 +138,7 @@ export function createWebDevSession(server: any): WebDevServerSession {
         const mod = await env.moduleGraph.getModuleByUrl(moduleUrl);
         if (!mod) return;
         if (mod.id) ids.add(mod.id);
-        // An `asset` entry is a file a plugin watches for this module, such as each source
-        // Tailwind scans for a stylesheet. The page never loads it; the edge only drives HMR.
-        const loaded = [...mod.importedModules].filter((m: any) => m.type !== 'asset');
+        const loaded = [...mod.importedModules].filter((m: any) => isLoadedEdge(code, m));
         await Promise.all(loaded.map((m: any) => visit(m.url)));
       };
       for (const entryUrl of entryUrls) {
@@ -160,6 +174,12 @@ export function createWebDevSession(server: any): WebDevServerSession {
     },
     emitFileChange(file) {
       server.watcher.emit('change', file);
+    },
+    updatePublicFile(file) {
+      const { publicDir } = server.config;
+      if (!publicDir || !normalize(file).startsWith(join(publicDir, sep))) return false;
+      server.watcher.emit(existsSync(file) ? 'add' : 'unlink', file);
+      return true;
     },
     reload() {
       const env = clientEnv();

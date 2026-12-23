@@ -174,6 +174,9 @@ test('Kotlin, Android resources, the app template and the API list run the andro
     'packages/create-bake-app/templates/base/android/app/src/main/res/values/themes.xml',
     'tools/android-api/list.json',
     'tools/check-android-api.ts',
+    'tools/check-android-dex.ts',
+    'tools/android-api/consumer/build.gradle.kts',
+    'native/android/bakenative/consumer-rules.pro',
   ]) {
     assert.ok(ran([file]).includes('android-api'), file);
   }
@@ -341,4 +344,11 @@ test('after cache hits, a prerequisite runs only for the stages that still run',
   // A prerequisite the plan already left out (no cargo) is not brought back.
   const noCargo = plan(null, { cargo: false }).run;
   assert.ok(!withoutCached(noCargo, new Set()).run.includes('native-tools'));
+});
+
+test('stages that run Gradle in native/android never run at the same time: they share its build folder', () => {
+  for (const id of ['android-host', 'android-api']) {
+    const stage = STAGES.find((s) => s.id === id);
+    assert.ok(stage?.locks?.includes('native/android:gradle'), id);
+  }
 });

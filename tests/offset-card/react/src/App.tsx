@@ -55,7 +55,7 @@ export default function App() {
           });
         }}
       >
-        <Text>Measure card target</Text>
+        <Text style={{ fontSize: 14 }}>Measure card target</Text>
       </Pressable>
       <Text testID="offset-card-reading" style={{ fontSize: 12 }}>
         CardMeasure {fmtRect(measured)}
@@ -73,7 +73,7 @@ export default function App() {
         }}
         onPress={() => setOverlayOpen((v) => !v)}
       >
-        <Text>{overlayOpen ? 'Hide overlay' : 'Show overlay'}</Text>
+        <Text style={{ fontSize: 14 }}>{overlayOpen ? 'Hide overlay' : 'Show overlay'}</Text>
       </Pressable>
       <ScrollView
         testID="offset-card-scroll"
@@ -85,11 +85,11 @@ export default function App() {
           padding: 6,
         }}
       >
-        <Text style={{ height: 32 }}>Card row 1</Text>
-        <Text style={{ height: 32 }}>Card row 2</Text>
-        <Text style={{ height: 32 }}>Card row 3</Text>
-        <Text style={{ height: 32 }}>Card row 4</Text>
-        <Text style={{ height: 32 }}>Card row 5</Text>
+        <Text style={{ height: 32, fontSize: 14 }}>Card row 1</Text>
+        <Text style={{ height: 32, fontSize: 14 }}>Card row 2</Text>
+        <Text style={{ height: 32, fontSize: 14 }}>Card row 3</Text>
+        <Text style={{ height: 32, fontSize: 14 }}>Card row 4</Text>
+        <Text style={{ height: 32, fontSize: 14 }}>Card row 5</Text>
       </ScrollView>
 
       <Overlay visible={overlayOpen} onRequestClose={() => setOverlayOpen(false)}>
@@ -105,9 +105,9 @@ export default function App() {
             gap: 6,
           }}
         >
-          <Text style={{ color: '#ffffff' }}>Floating overlay</Text>
+          <Text style={{ color: '#ffffff', fontSize: 14 }}>Floating overlay</Text>
           <Pressable accessibilityLabel="Close overlay" onPress={() => setOverlayOpen(false)}>
-            <Text style={{ color: '#93c5fd' }}>Close overlay</Text>
+            <Text style={{ color: '#93c5fd', fontSize: 14 }}>Close overlay</Text>
           </Pressable>
         </View>
       </Overlay>
@@ -130,7 +130,7 @@ export default function App() {
               }}
             >
               <Pressable accessibilityLabel="Close modal" onPress={() => setCover(null)}>
-                <Text>Close modal</Text>
+                <Text style={{ fontSize: 14 }}>Close modal</Text>
               </Pressable>
             </View>
           ) : null}

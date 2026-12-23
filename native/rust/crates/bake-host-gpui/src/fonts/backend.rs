@@ -90,6 +90,34 @@ pub(crate) fn line_metrics_with_backend(
     (asc, desc, normal.max(1.0))
 }
 
+/// Blink `SimpleFontData` `(avg_char_width, max_char_width)` from any [`bake_text::TextBackend`].
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn char_width_metrics_with_backend(
+    backend: &dyn bake_text::TextBackend,
+    families: &[String],
+    default_font: Option<&str>,
+    font_size: f32,
+    weight: u16,
+    italic: bool,
+    scale: f64,
+) -> Option<(f32, f32)> {
+    let s = scale.max(1.0);
+    let style = bake_text_style(
+        families,
+        default_font,
+        font_size,
+        weight,
+        italic,
+        true,
+        true,
+        0.0,
+        0,
+        s,
+    );
+    let (avg, max) = backend.char_width_metrics(&style)?;
+    Some((avg as f32, max as f32))
+}
+
 /// Exact single-line advance width from any [`bake_text::TextBackend`] (without extra tracking;
 /// callers apply `letter_spacing` consistently with macOS CoreText).
 #[cfg_attr(target_os = "macos", allow(dead_code))]

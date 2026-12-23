@@ -52,6 +52,8 @@ import {
   worktreeFiles,
 } from './check-cache.ts';
 import { androidStages } from './check-android-stages.ts';
+import { cargoDirs } from './check-cargo-dirs.ts';
+import { e2eStages } from './check-e2e-stages.ts';
 import { STAGE, STAGES, plan, withoutCached } from './check-plan.ts';
 import { niceAvailable, niceCommand, noNiceNote } from './check-process.ts';
 
@@ -63,6 +65,8 @@ const opt = (name, fallback?: any) => {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : fallback;
 };
+// --print-steps writes the steps of --platform; a check always runs its own.
+const platform = flag('--print-steps') ? opt('--platform') : process.platform;
 const quick = flag('--quick');
 const full = flag('--full') || process.env.BAKE_CHECK_FULL === '1';
 const base = opt('--base', process.env.BAKE_CHECK_BASE || 'origin/main');
@@ -171,25 +175,11 @@ const startSccache = () => {
     console.log(`▸ cargo through sccache (cache: ${sccache.before?.cache_location ?? '?'})`);
   }
 };
-// The Apple slices share no artifacts with the host workspace build of the Rust tests, so they
-// get their own target directory and no stage waits on another's cargo lock.
-const cargoTarget = env.CARGO_TARGET_DIR || join(repo, 'native/rust/target');
-const debugBinary = (name: string) =>
-  resolve(cargoTarget, 'debug', process.platform === 'win32' ? name + '.exe' : name);
-// The release CSS linter (native-tools), the Studio WASM and the docs' demo builds share their own
-// target directory too: short builds that never wait for the Rust tests' cargo lock.
-const toolsTarget = join(cargoTarget, 'tools');
-// .cargo/config.toml keeps build files in {workspace-root}/target whatever CARGO_TARGET_DIR says, and
-// cargo locks that directory: these builds get a build directory of their own as well.
-const toolsCargo = { CARGO_TARGET_DIR: toolsTarget, CARGO_BUILD_BUILD_DIR: join(toolsTarget, 'build') };
-const STAGE_ENV = {
-  'rust-apple': { CARGO_TARGET_DIR: join(cargoTarget, 'apple-xcframework') },
-  'native-tools': toolsCargo,
-};
-/** Env for steps that run `bake build` through @bake-native/cli's nativeTool: its cargo build of the
- *  linter goes to the directory native-tools built it in (a no-op there, and no lock another stage
- *  holds). */
-const lintEnv = () => toolsCargo;
+const {
+  debugBinary,
+  toolsCargo,
+  stageEnv: STAGE_ENV,
+} = cargoDirs(env.CARGO_TARGET_DIR || join(repo, 'native/rust/target'));
 
 // ---------------------------------------------------------------- stage steps
 // A step is { label, cmd, args, env?, mustFail? } (a command) or { label, fn } (in-process work
@@ -374,8 +364,7 @@ const STEPS = {
       '-p',
       'bake-wasm',
     ]),
-    // Build before starting the timed tests. A nested release build can block on the
-    // workspace's cargo lock. The CSS tool is built separately to keep it free of Hermes.
+    // Build before timed tests to avoid cargo lock waits. Keep the CSS tool separate from Hermes.
     step('build the Hermes host for first-screen and lazy chunk tests', 'cargo', [
       'build',
       '--manifest-path',
@@ -398,6 +387,7 @@ const STEPS = {
       [
         'run',
         'packages/cli/test/first-screen-bake.test.ts',
+        'packages/core/src/signal/baked-headless.test.ts',
         'packages/cli/test/lazy-chunks.test.ts',
         'packages/cli/test/resumable.test.ts',
         'packages/cli/test/formatjs-resumable.test.ts',
@@ -431,15 +421,15 @@ const STEPS = {
       '--bake-bin',
       debugBinary('bake_gpui_check'),
     ]),
-    // Exercise Base UI controls on the desktop host above.
-    ...(process.platform === 'darwin' || process.platform === 'win32'
+    ...(platform === 'darwin' || platform === 'win32'
       ? [
-          // Build apps in parallel and drive hosts concurrently while their scripts wait.
+          // On the programs built above. Build apps in parallel and drive hosts while their scripts wait.
           step(
-            'Base UI catalog and controls, and encrypted Codex Relay pairing on the headless desktop host',
+            'Base UI, Codex Relay pairing, streaming chat, Hermes globals and the baked frame on the native programs',
             vitest,
             [
               'run',
+              'tests/native-programs/',
               'tests/e2e/codex-relay/desktop.headless.test.ts',
               'tests/e2e/react-shadcn-base/catalog.test.ts',
               'tests/e2e/react-shadcn-base/gallery.headless.test.ts',
@@ -453,8 +443,8 @@ const STEPS = {
       : []),
     step('direct JS/React/Octane/RN & baked adoption tests', vitest, [
       'run',
-      'packages/core/src/signal/signal.test.ts',
-      'packages/react/src/signal/reconciler.test.ts',
+      ...['signal', 'properties', 'input-props'].map((n) => `packages/core/src/signal/${n}.test.ts`),
+      'packages/react/src/native-host.test.ts',
       'packages/octane/src/signal/adapter.test.ts',
       'packages/octane/src/renderer.test.ts',
       'packages/octane/src/primitives.test.ts',
@@ -544,6 +534,7 @@ const STEPS = {
   'host-coupling': () => [step('host coupling', process.execPath, ['tools/host-coupling.ts', '--base', base])],
   // Checks over the whole repository that every change runs, whatever it touches.
   rules: () => [
+    step('every test file has a CI job (tools/ci-tests.ts)', 'node', ['tools/ci-tests-cli.ts', 'check']),
     step('Signal schema matches the Rust core', 'node', ['tools/signal-schema.ts', '--check']),
     // A change to what a published package ships carries a changeset (an empty one when users see no change).
     ...(diff.mb
@@ -592,6 +583,7 @@ const STEPS = {
         'tools/check-plan.test.ts',
         'tools/check-cache.test.ts',
         'tools/check-process.test.ts',
+        'tools/check-cargo-dirs.test.ts',
         'tools/build-xcframework/build.test.ts',
         'tools/check-no-objc.test.ts',
         'tools/check-ignored-imports.test.ts',
@@ -605,7 +597,7 @@ const STEPS = {
       'version table (tools/check-versions.ts)',
       vitest,
       ['run', 'tools/check-versions.test.ts', 'packages/cli/test/compat.test.ts'],
-      { env: lintEnv() },
+      { env: toolsCargo },
     ),
     // One vitest run for the package unit tests: bake build's fail-closed checks (@bake-native/compiler)
     // on their own (markup, globals, SwiftUI, element API and dialog rules, and the support data they
@@ -629,6 +621,7 @@ const STEPS = {
         'packages/cli/test/cdp-cli.test.ts',
         'packages/codegen/test',
       ],
+      { env: toolsCargo },
     ),
     step('globals-audit support list & design doc sync (tools/globals-audit.ts --no-probe --check)', 'node', [
       'tools/globals-audit.ts',
@@ -670,9 +663,9 @@ const STEPS = {
   // library, Hermes and its externals, the C/C++ runtimes) has a license text and a license on the
   // allowlist; and of app outputs (the runtimes they contain: guides/packaging.mdx).
   licenses: () => [
-    step('third-party notices: license expressions, rendering (tools/release/third-party.test.ts)', vitest, [
+    step('third-party notices: license rules, crate sources, the DevTools list (tools/release)', vitest, [
       'run',
-      'tools/release/third-party.test.ts',
+      ...['third-party', 'crates', 'devtools-frontend'].map((name) => `tools/release/${name}.test.ts`),
     ]),
     // What bake build writes into an app's outputs: the bundle's packages, the app's entries, each
     // output's layout and the check that its notices list what it contains (packages/cli/test/notices.test.ts);
@@ -723,35 +716,7 @@ const STEPS = {
     step('Apple host tests', 'swift', ['test']),
   ],
   'apple-text': () => [step('Core Text backend tests (native/rust/apple)', 'sh', ['native/rust/apple/test.sh'])],
-  // The e2e regression tests' own pieces, with no device: targets, providers, the adb fixture,
-  // the Windows engine server's mapping (packages/testing), the Android e2e helpers, and
-  // the comparators the tests call (flicker pixels, parity5 judge, the a11y projection) failing
-  // on what they must catch.
-  'e2e-helpers': () => [
-    step('@bake-native/testing unit tests (targets, providers, adb fixture, Windows engine)', vitest, [
-      'run',
-      'packages/testing/src/index.test.ts',
-      'packages/testing/src/windows-engine.test.ts',
-      'packages/testing/src/windows/',
-      'packages/testing/src/stage0.test.ts',
-      'packages/testing/src/simctl.test.ts',
-      'tests/e2e/scenarios.test.ts',
-      'tests/e2e/mobile-run.test.ts',
-      'tests/e2e/android/android.test.ts',
-      'tests/e2e/parity5/app-stamp.test.ts',
-      'tests/e2e/parity5/platform-status.test.ts',
-      'tests/e2e/android-brownfield/stress-stage.test.ts',
-      'tests/e2e/android-brownfield/zoom-frames.test.ts',
-      'tests/e2e/pretext-chat/coverage.test.ts',
-    ]),
-    step('flicker pixel diff self-test', 'node', ['tests/e2e/flicker/pixels.ts', '--selftest']),
-    step('agent-device runner self-test (session lock, runner identity, shared daemon env)', 'node', [
-      'tests/e2e/agent-device-runner.ts',
-      'selftest',
-    ]),
-    step('parity5 comparator self-test', 'node', ['tests/e2e/parity5/compare.ts', '--selftest']),
-    step('a11y projection self-test', 'node', ['tests/e2e/parity5/a11y-hosts.ts', '--selftest']),
-  ],
+  ...e2eStages(step, vitest),
   'web-virtual': () => [
     step('build tests/virtual (web)', 'node', [
       'packages/cli/dist/bake.js',
@@ -779,6 +744,13 @@ const STEPS = {
     ]),
   ],
 };
+
+// tools/ci-tests-cli.ts reads which test files each stage names.
+if (opt('--print-steps')) {
+  const steps = Object.entries(STEPS).map(([id, list]) => [id, list().filter((s) => 'cmd' in s)]);
+  writeFileSync(opt('--print-steps'), JSON.stringify(Object.fromEntries(steps)));
+  process.exit(0);
+}
 
 // ---------------------------------------------------------------- pass cache
 
@@ -838,10 +810,10 @@ const groups = new Set<number>();
  *  to the exit status (and the stdout). */
 function spawnLogged(s, log, keep = false, stageEnv = {}, own = new Set<any>()): Promise<any> {
   return new Promise((done) => {
-    const [cmd, args] = niceCommand(s.cmd, s.args, { niceness, nice: nice() });
+    const [cmd, args, niceEnv] = niceCommand(s.cmd, s.args, { niceness, nice: nice() });
     const child = spawn(cmd, args, {
       cwd: repo,
-      env: { ...env, ...stageEnv, ...s.env },
+      env: { ...env, ...niceEnv, ...stageEnv, ...s.env },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
     });

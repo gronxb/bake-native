@@ -187,7 +187,7 @@ extension BakeUIKitHost {
     pendingBindings.removeAll(keepingCapacity: true)
     guard let doc = docPtr else { return }
     for (_, (box, id, mask)) in bindings {
-      guard let original = box.view, let node = bake_native_doc_node_by_id(doc, UInt64(id)),
+      guard let original = box.view, let node = bake_native_doc_node_by_id(doc, id),
             let ptr = bake_native_node_view(node) else { continue }
       let view = bakeMountedView(ptr)
       guard view === original || (original as? BakeHostLeaf)?.mounted === view else { continue }

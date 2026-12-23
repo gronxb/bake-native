@@ -1,10 +1,11 @@
 // Native dependencies of app modules and views (@bake-native/codegen, `<Name>.native.json`): the
 // manifest's checks (fail closed with the line and a supported alternative), merging across
 // modules, the generated units (Package.swift, build.gradle.kts, Cargo.toml), the Package.resolved
-// pin of a SwiftPM `from` and the `bake package` thirdParty check. Imported by native-link.test.ts.
+// pin of a SwiftPM `from` and the `bake package` thirdParty check.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -33,7 +34,6 @@ import {
   unpinnedPackages,
 } from '@bake-native/codegen';
 import { rangeAccepts } from '../dist/internal.js';
-import { copyModuleFixture } from './module-fixture.ts';
 
 const CHECKSUM = 'a'.repeat(64);
 
@@ -662,6 +662,8 @@ const CLI = {
   },
 };
 
+// One build of three targets, so that a dependency of one target cannot reach another unseen.
+// A CI runner needs 46 to 62 s for it.
 test("bake build: a module's native dependencies reach the registration and the notices of the targets that use it", (t) => {
   const a = cliApp(t, CLI);
   const r = run(a.root, ['build', '--target', 'ios,android,windows']);
@@ -722,7 +724,7 @@ test("bake build: a module's native dependencies reach the registration and the 
     /purchases-ios|uniffi/,
     "each target lists its own host's",
   );
-});
+}, 180_000);
 
 test('bake build: a bundle that does not call the module links none of its native dependencies', (t) => {
   const a = cliApp(t, CLI, { calls: false });
@@ -742,6 +744,7 @@ test('bake build: a bundle that does not call the module links none of its nativ
   }
 });
 
+// Several builds: 43 to 56 s on a CI runner.
 test('bake build and bake check fail closed on a native dependency problem, at its line', (t) => {
   const a = cliApp(t, {
     ...CLI,
@@ -778,7 +781,7 @@ test('bake build and bake check fail closed on a native dependency problem, at i
     r.stderr,
     /swift-collections is declared from 1\.1\.0, and \.bake\/native\/ios\/Package\.resolved does not pin it/,
   );
-});
+}, 180_000);
 
 test("bake build: a SwiftPM `from` builds once the generated package's Package.resolved pins it", (t) => {
   const a = cliApp(t, {
@@ -864,7 +867,7 @@ test('bake check: a packaged app needs a shared thirdParty entry for each native
 test('bake build: the fixture the PC compiles (tests/native-deps/app) links JNA as an AAR, its bindings and a crate', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'bake-native-deps-fixture-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-  copyModuleFixture(join(repo, 'tests/native-deps/app'), root);
+  cpSync(join(repo, 'tests/native-deps/app'), root, { recursive: true });
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
   const r = run(root, ['build', '--target', 'ios,android,windows']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -914,7 +917,7 @@ test(
   (t) => {
     const root = mkdtempSync(join(tmpdir(), 'bake-native-deps-hosts-'));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-    copyModuleFixture(join(repo, 'tests/native-deps/app'), root);
+    cpSync(join(repo, 'tests/native-deps/app'), root, { recursive: true });
     symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
     const r = run(root, ['build', '--target', hosts.join(',')]);
     assert.equal(r.status, 0, r.stdout + r.stderr);

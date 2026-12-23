@@ -3,7 +3,7 @@
 // running exes of a packaged folder up front, so packaging stops before it builds anything and says
 // which process to close.
 import { closeSync, existsSync, openSync, readdirSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 /** An exe of the packaged folder that a process is running, and the IDs of the processes with its name. */
@@ -59,14 +59,14 @@ export function runningDesktopExes(dir: string, probe: RunningExeProbe = nodePro
     .filter((file) => file.toLowerCase().endsWith('.exe'))
     .map((file) => join(dir, file))
     .filter((exe) => probe.busy(exe))
-    .map((exe) => ({ exe, pids: probe.pids(basename(exe)) }));
+    .map((exe) => ({ exe, pids: probe.pids(win32.basename(exe)) }));
 }
 
 /** Why packaging can't replace `dir`, naming each running exe and what to do about it. */
 export function runningDesktopMessage(dir: string, running: readonly RunningExe[]): string {
   const names = running.map(({ exe, pids }) => {
     const ids = pids.length ? ` (${pids.map((pid) => `pid ${pid}`).join(', ')})` : '';
-    return `${basename(exe)}${ids}`;
+    return `${win32.basename(exe)}${ids}`;
   });
   const [is, it] = running.length === 1 ? ['is', 'it'] : ['are', 'them'];
   return (

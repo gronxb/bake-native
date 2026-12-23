@@ -222,10 +222,10 @@ test('boot only the selected AVD even with other devices attaching, use its own 
 test('emulator startup failures and unsupported ABIs fail before build', async () => {
   const failed = fixture(androidOutput, async () => ({ exitCode: 1, signalCode: null }));
   await assert.rejects(failed.selectMobileDevice('android', { emulator: 'Pixel_9' }), /exited during startup/);
-  const unsupported = fixture((command) =>
-    command.endsWith('ro.product.cpu.abi') ? 'armeabi-v7a' : androidOutput(command),
-  );
+  const unsupported = fixture((command) => (command.endsWith('ro.product.cpu.abi') ? 'x86' : androidOutput(command)));
   await assert.rejects(unsupported.selectMobileDevice('android'), /Unsupported Android ABI/);
+  const arm32 = fixture((command) => (command.endsWith('ro.product.cpu.abi') ? 'armeabi-v7a' : androidOutput(command)));
+  assert.equal((await arm32.selectMobileDevice('android')).abi, 'armeabi-v7a');
 });
 
 test('an emulator serial recycled during a build cannot receive the APK', async () => {

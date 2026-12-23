@@ -3,7 +3,15 @@
 // The build-time rewrite of pass-through `View` and `Text` uses to host elements: what it rewrites,
 // what stays a component, and that it moves no line.
 import assert from 'node:assert/strict';
-import { guardCases, refCases, primitiveSource, valid } from '../../../tests/fail-closed/element-ref-cases.ts';
+import {
+  guardCases,
+  refCases,
+  refReplacements,
+  scrollReads,
+  scrollWrites,
+  primitiveSource,
+  valid,
+} from '../../../tests/fail-closed/element-ref-cases.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -208,7 +216,7 @@ test('AOT reports component fallbacks inside a host row and leaves host and SVG 
       <view>
         <text>{r.name}</text>
         <text numberOfLines={2}>{r.name}</text>
-        <svg><svg-text>title</svg-text></svg>
+        <svg><title>title</title></svg>
         <input type="range" />
       </view>
     }
@@ -1306,6 +1314,27 @@ test.each(refCases)('checks <$tag> $expression', ({ tag, expression, member }) =
     () => lower(primitiveSource(tag, expression, true)),
     (error: Error) => error.message.includes('element-ref-member') && error.message.includes('.' + member),
   );
+});
+test.each(refReplacements)('the error for $use on a View ref names its replacement', ({ use, names }) => {
+  assert.throws(
+    () => lower(primitiveSource('view', 'box.current.' + use, true)),
+    (error: Error) => names.every((name) => error.message.includes(name)),
+  );
+  lower(primitiveSource('view', 'event.currentTarget.' + use, true));
+});
+test.each(scrollWrites)('refuses $body and names scrollTo', ({ body, member, tag = 'view' }) => {
+  const source = primitiveSource(tag, body, true);
+  assert.throws(
+    () => lower(source),
+    (error: Error) =>
+      error.message.includes('element-scroll-write') &&
+      error.message.includes('.' + member) &&
+      /Instead: call scrollTo\(\{ (top|left): … \}\)/.test(error.message),
+  );
+  lower(source, 'web');
+});
+test('keeps reading a scroll offset, scrollTo and a write in a web branch', () => {
+  lower(primitiveSource('view', scrollReads, true));
 });
 test('keeps ViewRef writers, event handles, feature tests and web branches', () => {
   lower(primitiveSource('view', valid, true));

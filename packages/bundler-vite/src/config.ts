@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import type { InlineConfig, UserConfig } from 'vite';
 import { MANAGED_VITE_BUILD_KEYS } from './types.ts';
 
@@ -18,6 +19,17 @@ export function validateViteConfig(value: unknown): string | undefined {
       if (key in config.build) return `Bake controls vite.build.${key} for web and native output.`;
     }
   }
+}
+
+/**
+ * The folder whose files the web app has at fixed addresses, or false for none: the app's own
+ * `vite.publicDir`, else `public`. Its path starts at the app folder, not at the folder of the
+ * generated entry, which is Vite's root in a build.
+ */
+export function resolvePublicDir(root: string, vite?: Pick<UserConfig, 'publicDir'>): string | false {
+  const own = vite?.publicDir;
+  if (own === false || own === '') return false;
+  return resolve(root, own ?? 'public');
 }
 
 /**

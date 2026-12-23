@@ -1,5 +1,6 @@
 // expect: attribute-value
 
+import { View } from '@bake-native/octane';
 export function App() @{
-  <bake-container role="treegrid">Text</bake-container>
+  <View role="treegrid">Text</View>
 }
