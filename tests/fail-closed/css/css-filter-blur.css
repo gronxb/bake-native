@@ -1,4 +1,4 @@
 /* expect: css-filter-function
    target: ios, mac, android, windows, web
-   CssC1Paint `filter-blur` */
+   `blur()` draws */
 .a { filter: blur(3px); }
