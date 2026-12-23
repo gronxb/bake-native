@@ -1,5 +1,5 @@
 // Bundle markup analysis: host plans, root prop params, row record styles, and markupIssues.
-import { CUSTOM_TYPE, issue } from '@bake-native/core/host';
+import { CUSTOM_TYPE, CUSTOM_VIEW_POINTS, issue } from '@bake-native/core/host';
 import type { PostcssLoader } from '../list-layout.ts';
 import { elementRefIssues } from './api-rules.ts';
 import {
@@ -34,23 +34,39 @@ function canvasId(node: any): boolean {
   );
 }
 
-// React JSX and Octane component calls carry the same prop in different forms.
-function canvasCall(node: any): boolean {
-  if (node.type !== 'CallExpression') return false;
+/** An ID that only an app-registered view has: a number from 100, or the ID made from the view's name. */
+function appViewId(node: any): boolean {
+  return (
+    Number(lit(node)) >= 100 ||
+    (node?.type === 'CallExpression' && /^customViewTypeId(?:\$\d+)?$/.test(emittedName(node.callee) ?? ''))
+  );
+}
+
+const customViewPointsIssue = (start: number) => {
+  const { what, why, instead } = CUSTOM_VIEW_POINTS;
+  return { ...issue('custom-view-points', 'points', what, null, why, instead), start };
+};
+
+/** The props of a custom view's call. React JSX and Octane component calls carry them in different forms. */
+function customCallProps(node: any): Map<any, any> | null {
+  if (node.type !== 'CallExpression') return null;
   const args = node.arguments;
   const offset = lit(args[0]) === 'native' ? 1 : 0;
   const view = args[offset];
-  if (lit(view) !== 'bake-custom' && !/^CustomView(?:\$\d+)?$/.test(emittedName(view) ?? '')) return false;
+  if (lit(view) !== 'bake-custom' && !/^CustomView(?:\$\d+)?$/.test(emittedName(view) ?? '')) return null;
   const props = args[offset + 1];
   if (isPropsCall(props)) {
-    return props.arguments[0].elements.some(
-      ({ elements: [, key, val] }: any) => lit(key) === 'customTypeId' && canvasId(val),
-    );
+    return new Map(props.arguments[0].elements.map(({ elements: [, key, val] }: any) => [lit(key), val]));
   }
-  return (
-    props?.type === 'ObjectExpression' &&
-    props.properties.some((p: any) => (p.key?.name ?? lit(p.key)) === 'customTypeId' && canvasId(p.value))
-  );
+  if (props?.type !== 'ObjectExpression') return null;
+  return new Map(props.properties.map((p: any) => [p.key?.name ?? lit(p.key), p.value]));
+}
+
+function checkCustomCall(node: any, views: Set<string>, out: any[]): void {
+  const props = customCallProps(node);
+  if (!props) return;
+  if (canvasId(props.get('customTypeId'))) views.add('canvas');
+  if (props.has('points') && appViewId(props.get('customTypeId'))) out.push(customViewPointsIssue(node.start));
 }
 
 /**
@@ -215,7 +231,7 @@ export function markupIssues(
       walkLive(
         program,
         (n) => {
-          if (canvasCall(n)) views.add('canvas');
+          checkCustomCall(n, views, out);
         },
         deadBranches(program),
       );
@@ -253,7 +269,7 @@ export function markupIssues(
   walkLive(
     program,
     (n, parent) => {
-      if (canvasCall(n)) views.add('canvas');
+      checkCustomCall(n, views, out);
       if (opts?.postcss && n.type === 'CallExpression' && /^registerUniversalStyles(?:\$\d+)?$/.test(n.callee.name)) {
         const registered = value(n.arguments[1]);
         if (Array.isArray(registered)) {
@@ -346,6 +362,7 @@ export function markupIssues(
       if (h.kind === 'host') {
         const custom = h.type === 'bake-custom';
         if (custom && Number(h.props?.customTypeId) === CUSTOM_TYPE.Canvas) viewPlans.push([name, 'canvas']);
+        let appView = custom && Number(h.props?.customTypeId) >= 100;
         if (h.type === 'bake-image') views.add(h.type);
         const hostStyles = styles.length;
         const nth = ordinal.get(h.type) ?? 0;
@@ -388,7 +405,10 @@ export function markupIssues(
             continue;
           }
           const vals = values.map((v) => v.elements[slot]);
-          if (custom && k === 'customTypeId' && vals.some(canvasId)) viewPlans.push([name, 'canvas']);
+          if (custom && k === 'customTypeId') {
+            if (vals.some(canvasId)) viewPlans.push([name, 'canvas']);
+            appView ||= vals.some(appViewId);
+          }
           const same = vals.length && vals.every((v) => typeof lit(v) === 'string' && lit(v) === lit(vals[0]));
           props.push([k, same ? lit(vals[0]) : null]);
           if (k === 'style') {
@@ -433,7 +453,10 @@ export function markupIssues(
                 continue;
               }
               const key = lit(k);
-              if (custom && key === 'customTypeId' && canvasId(val)) viewPlans.push([name, 'canvas']);
+              if (custom && key === 'customTypeId') {
+                if (canvasId(val)) viewPlans.push([name, 'canvas']);
+                appView ||= appViewId(val);
+              }
               if (typeof key !== 'string') continue;
               if (/^on[A-Z]/.test(key)) {
                 handlers.push(key);
@@ -461,6 +484,7 @@ export function markupIssues(
         }
         const findings = nativeMarkupIssues(h.type, props, handlers, target, inSvg);
         findings.push(...checkStyles(h.type, props, inSvg, inText));
+        if (appView && props.some(([k]) => k === 'points')) findings.push(customViewPointsIssue(at));
         for (const i of findings) {
           const k = `${i.id}:${i.subject}`;
           if (!seen.has(k)) {

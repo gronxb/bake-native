@@ -1,8 +1,9 @@
 // expect: element-computed-style
+import { View } from '@bake-native/octane';
 import { useRef } from 'octane';
 
 export function App() @{
   const box = useRef(null);
   const read = () => console.log(getComputedStyle(box.current).color);
-  <bake-container ref={box} onClick={read}>{'Read the color'}</bake-container>
+  <View ref={box} onClick={read}>{'Read the color'}</View>
 }
