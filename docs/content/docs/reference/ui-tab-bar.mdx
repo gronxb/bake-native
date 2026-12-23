@@ -132,11 +132,11 @@ For custom artwork, set `icon` to an object with SF Symbol names (`sf`, `sfSelec
 
 A tab can also use `systemImage`, and iOS draws any symbol.
 
-Android, Windows and web draw it only when it is the symbol of a `TAB_ICONS` entry, such as `house`. macOS also draws the [header’s built-in names](/docs/reference/ui-header#icons).
+Android, macOS, Windows and web draw it only when it is the symbol of a `TAB_ICONS` entry, such as `house`.
 
 ## Platform differences [#platforms]
 
-iOS, Android and macOS draw the bar in the native host. Windows and web draw it with CSS. Appearance varies by host, so check the bar on each target you ship.
+iOS and Android draw the bar in the native host. macOS, Windows and web draw it with CSS. Appearance varies by host, so check the bar on each target you ship.
 
 <Cards>
   <Card title="Header" href="/docs/reference/ui-header" description="Show a title and actions at the top of the screen." />

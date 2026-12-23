@@ -57,6 +57,7 @@ export default function App() {
         largeTitle={mode === 'large'}
         transparent={mode === 'transparent'}
         hidden={mode === 'hidden'}
+        titleColor={mode === 'transparent' ? '#0f172a' : undefined}
         tintColor="#0f766e"
       />
       <View className="page" testID="hv-page" onLayout={onPageLayout}>

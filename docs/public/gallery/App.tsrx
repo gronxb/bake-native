@@ -19,7 +19,7 @@ function Library() @{
   }
 
     <main>
-      <Header title="Library" transparent />
+      <Header title="Library" transparent titleColor="#ffffff" tintColor="#ffffff" />
       <div class="library">
         @for (const photo of photos; key photo.id) {
           <button aria-label={photo.id}

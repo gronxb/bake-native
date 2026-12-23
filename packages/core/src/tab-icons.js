@@ -55,7 +55,7 @@ export const TAB_ICONS = {
 };
 
 // `icon` (a TAB_ICONS name or { sf, path }) or `systemImage` (an SF Symbol name; one of the
-// table's gets its Material path too, any other shows only on Apple targets).
+// table's gets its Material path too, any other shows only on iOS).
 export function tabIcon(t) {
   const icon = t.icon ?? t.systemImage;
   if (icon == null) return {};

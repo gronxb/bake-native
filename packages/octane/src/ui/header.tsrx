@@ -25,8 +25,9 @@ const CSS =
 /**
  * Props (React Navigation native-stack names):
  * - `title`, `subtitle` (iOS 26, and web, macOS and Windows without `largeTitle`)
- * - `largeTitle`: the large title that collapses into the bar on scroll
- * - `transparent`: no bar background, the page starts under the bar (`headerTransparent`)
+ * - `largeTitle`: a large title; iOS collapses it into the bar on scroll
+ * - `transparent`: no bar background, the page starts under the bar (`headerTransparent`); set `titleColor`
+ *   and `tintColor` with it
  * - `blurEffect`: 'systemMaterial' | 'systemThinMaterial' | 'systemUltraThinMaterial' | 'regular' | 'prominent' …
  * - `backgroundColor`, `tintColor` (buttons), `titleColor`, `shadowVisible` (default true)
  * - `backTitle`: the back button title the next screen shows

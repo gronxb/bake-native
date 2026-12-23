@@ -20,7 +20,7 @@ function Library() {
 
   return (
     <main>
-      <Header title="Library" transparent />
+      <Header title="Library" transparent titleColor="#ffffff" tintColor="#ffffff" />
       <div className="library">
         {photos.map(photo => (
           <button key={photo.id} aria-label={photo.id}
