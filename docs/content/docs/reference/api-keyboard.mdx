@@ -146,7 +146,7 @@ In an edge-to-edge window, or with `adjustNothing` as in apps from `create-bake-
 
 | Platform | What `Keyboard` reports |
 | --- | --- |
-| iOS, Android 11 and newer | The host's keyboard visibility, height and animation. In an Android window that is not edge-to-edge, BakeNative times the movement as in the next row. |
+| iOS, Android 11 and newer | The host's keyboard visibility, height and animation. In an Android window that is not edge-to-edge, BakeNative times the movement as in the next row. If that window has an action bar, only `'change'`, `'keyboardDidShow'` and `'keyboardDidHide'` fire. |
 | Android before 11 | Visibility, height and a 160 ms movement. BakeNative times it, so it does not follow the keyboard frame by frame. With animations turned off in the system settings, only `'change'`, `'keyboardDidShow'` and `'keyboardDidHide'` fire. |
 | Web | Visibility and height estimated from `visualViewport`. `dismiss()` blurs the focused element. |
 | macOS, Windows | `visible` stays `false` and `height` stays `0`. `dismiss()` does nothing. |
