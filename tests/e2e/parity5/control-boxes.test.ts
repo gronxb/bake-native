@@ -90,3 +90,58 @@ test('1 px beside that place is a difference in every direction', () => {
 test('a row that grew by more than the control did does not center the label', () => {
   assert.equal(ok(centered, { ...larger, '0/0': [0, 10, 300, 41], '0/0/1': [55, 20.5, 100, 20] }), false);
 });
+
+test('a centered control drawn at the start is off by half its added width', () => {
+  // A 40 px switch in the center of a 300 px box: 51 px wide it starts at 124.5, not at 130 or 119.
+  const web: Page = { '0': [0, 0, 300, 100], '0/0': [0, 0, 300, 20], '0/0/0': [130, 0, 40, 20] };
+  const at = (x: number, layout: object) => {
+    const reference = dump(web);
+    reference.nodes[1] = {
+      ...reference.nodes[1]!,
+      layout: { display: 'flex', flexDirection: 'row', ...layout },
+    } as any;
+    reference.nodes[2] = { ...reference.nodes[2]!, layout: { position: 'static' } } as any;
+    return compareTrees(dump({ ...web, '0/0/0': [x, 0, 51, 20] }), reference, { platform: 'ios' });
+  };
+  const center = { justifyContent: 'center' };
+  assert.equal(at(124.5, center).ok, true);
+  for (const x of [130, 119]) assert.equal(at(x, center).ok, false, String(x));
+  // Without a single answer on Chromium's side all three pass, and the output says so.
+  assert.equal(at(130, { flexWrap: 'wrap' }).ok, true);
+  assert.deepEqual(at(130, { flexWrap: 'wrap' }).openPlaces, ['0/0/0 x at 0 (flex, static)']);
+  assert.deepEqual(at(124.5, center).openPlaces, []);
+});
+
+/** `0/0/0` is not displayed in Chromium; on native it is `control`, with a child in `child`. */
+const notShown = (control: Rect, child: Rect, display = 'none') => {
+  const web = dump({ '0': [0, 0, 300, 100], '0/0': [0, 0, 300, 100], '0/0/0': [0, 0, 0, 0], '0/0/0/0': [0, 0, 0, 0] });
+  Object.assign(web.nodes[2]!, { display });
+  const native = dump({ '0': [0, 0, 300, 100], '0/0': [0, 0, 300, 100], '0/0/0': control, '0/0/0/0': child });
+  return compareTrees(native, web, { platform: 'ios' });
+};
+
+test('an empty control that Chromium does not display has no place, and is named', () => {
+  const tree = notShown([0, 90, 300, 0], [0, 0, 0, 0]);
+  assert.equal(tree.ok, true, describe(tree).join('\n'));
+  assert.deepEqual(tree.emptyBoxes, ['0/0/0']);
+});
+
+test('a child that overflows the empty control is a difference', () => {
+  const tree = notShown([0, 90, 300, 0], [0, 90, 30, 20]);
+  assert.equal(tree.ok, false);
+  assert.match(describe(tree).join('\n'), /Chromium shows no such box: 0\/0\/0\/0/);
+});
+
+test('an empty control is not excused where Chromium has a box or displays the element', () => {
+  assert.equal(ok(start, { '0/0/0': [0, 90, 40, 0] }), false);
+  const tree = notShown([0, 90, 300, 0], [0, 0, 0, 0], 'block');
+  assert.deepEqual([tree.ok, tree.emptyBoxes], [false, []]);
+});
+
+test('a control with an area that Chromium does not show is a difference, whatever its size', () => {
+  for (const display of ['none', 'block']) {
+    const tree = notShown([0, 0, 140, 34], [0, 0, 0, 0], display);
+    assert.equal(tree.ok, false);
+    assert.match(describe(tree).join('\n'), /Chromium shows no such box: 0\/0\/0 /);
+  }
+});

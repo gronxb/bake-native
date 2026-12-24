@@ -1,8 +1,9 @@
 // Platform controls (switches, checkboxes...) keep their platform size by design. This decides which
 // of compareTrees' rect differences a control's size explains: both the size of a box and its place.
 
-type Rect = number[];
-type Boxes = { native: Rect; web: Rect };
+import { alignmentOf, type Axis, type WebBox } from './alignment.ts';
+
+type Boxes = { native: number[]; web: number[] };
 
 /** A rect difference of compareTrees. */
 export interface ControlRect extends Boxes {
@@ -13,6 +14,10 @@ export interface ControlRect extends Boxes {
   byPlatformControl?: boolean;
   /** A control in a place that no control's size explains. */
   misplaced?: boolean;
+  /** Where the box is on an axis for which Chromium's side does not say start, center or end. */
+  openPlace?: string[];
+  /** Chromium does not display this control, and on native it has no area: it has no place to compare. */
+  emptyBox?: boolean;
   /** Another differing box is inside this one. */
   contains?: boolean;
 }
@@ -22,19 +27,28 @@ export const isRectDifference = (r: Pick<ControlRect, 'platform' | 'byPlatformCo
   !!r.misplaced || (!r.platform && !r.byPlatformControl);
 
 const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
-const indexOf = (path: string) => Number(path.slice(path.lastIndexOf('/') + 1));
 const changeOf = ({ native, web }: Boxes) => native.map((v, i) => v - web[i]!);
 const NONE = [0, 0, 0, 0];
 
-/** Marks `byPlatformControl`, `misplaced` and `contains` on `rects`. `boxOf`: the box of any node on both sides. */
-export function explainControlBoxes(rects: ControlRect[], boxOf: (path: string) => Boxes | null, tol: number) {
+export interface Page {
+  /** The box of any node on both sides. */
+  box: (path: string) => Boxes | null;
+  /** Chromium's box, and those of an element's children. */
+  web: (path: string) => WebBox | null;
+  children: (path: string) => WebBox[];
+}
+
+/** Marks on `rects` what platform controls explain (`byPlatformControl`) and what they do not (`misplaced`). */
+export function explainControlBoxes(rects: ControlRect[], page: Page, tol: number) {
   const near = (a: number, b: number) => Math.abs(a - b) <= tol;
   const changes = new Map(rects.map((r) => [r.path, changeOf(r)]));
   const parentChange = (path: string) => {
-    const box = boxOf(parentOf(path));
+    const box = page.box(parentOf(path));
     return box ? changeOf(box) : NONE;
   };
-  const controls = rects.filter((r) => r.platform).map((r) => ({ path: r.path, d: changes.get(r.path)! }));
+  const controls = rects
+    .filter((r) => r.platform && !r.emptyBox)
+    .map((r) => ({ path: r.path, x: r.web[0]!, d: changes.get(r.path)! }));
   const resized = controls.filter((c) => !near(c.d[2]!, 0) || !near(c.d[3]!, 0));
   for (const r of rects) r.contains = rects.some((x) => x.path.startsWith(r.path + '/'));
 
@@ -82,7 +96,7 @@ export function explainControlBoxes(rects: ControlRect[], boxOf: (path: string) 
     const [control] = inRow;
     if (inRow.length !== 1 || parentOf(control!.path) !== p || !near(d[2]!, 0) || !near(d[3]!, 0)) return false;
     const [, , wider, taller] = control!.d as [number, number, number, number];
-    const away = indexOf(control!.path) < indexOf(r.path) ? 1 : -1;
+    const away = control!.x < r.web[0]! ? 1 : -1;
     // The row grew because of this control: never by more than the control did.
     const rowGrew = row[3]! > tol && row[3]! <= taller + tol;
     return wider > tol && rowGrew && near(d[0]! - row[0]!, away * wider) && near(d[1]! - row[1]!, row[3]! / 2);
@@ -96,27 +110,46 @@ export function explainControlBoxes(rects: ControlRect[], boxOf: (path: string) 
     if (under.every((x) => x.platform || x.byPlatformControl)) r.byPlatformControl = true;
   }
 
-  // The place. A box may move in its parent only as far as the changed sizes move it: at the start, in
-  // the center or at the end, alone on the axis or in a line with its siblings.
-  const accepted = rects.filter((r) => r.platform || r.byPlatformControl);
+  // The place. A box may move in its parent only as far as the changed sizes move it from where
+  // Chromium has it: at the start, in the center or at the end, alone on the axis or in a line.
+  const accepted = rects.filter((r) => (r.platform && !r.emptyBox) || r.byPlatformControl);
   const wrong = accepted.filter((r) => {
-    if (pushedAndCentered(r)) return false;
+    const web = page.web(r.path);
+    const parent = page.web(parentOf(r.path));
     const own = changes.get(r.path)!;
     const up = parentChange(r.path);
-    const line = accepted.filter((x) => parentOf(x.path) === parentOf(r.path));
-    const before = line.filter((x) => indexOf(x.path) < indexOf(r.path));
-    return ![0, 1].every((i) => {
-      const size = i + 2;
+    if (!web || !parent) return !near(own[0]!, 0) || !near(own[1]!, 0);
+    const line = page.children(parentOf(r.path)).filter((b) => b.rect[2]! > 0 && b.rect[3]! > 0);
+    const sized = accepted.filter((x) => line.some((b) => b.path === x.path));
+    return !([0, 1] as Axis[]).every((axis) => {
+      const size = axis + 2;
+      const { inLine, parts, open } = alignmentOf(axis, web, parent, line, tol);
       const sum = (list: ControlRect[]) => list.reduce((total, x) => total + changes.get(x.path)![size]!, 0);
-      const moved = own[i]! - up[i]!;
-      return [0, 0.5, 1].some(
-        (part) =>
-          near(moved, part * (up[size]! - own[size]!)) || near(moved, sum(before) + part * (up[size]! - sum(line))),
-      );
+      const before = sized.filter((x) => page.web(x.path)!.rect[axis]! < web.rect[axis]!);
+      const moved = own[axis]! - up[axis]!;
+      const at = (part: number) =>
+        inLine
+          ? near(moved, sum(before) + part * (up[size]! - sum(sized)))
+          : near(moved, part * (up[size]! - own[size]!));
+      const fits = parts.filter(at);
+      // Not every position fits, and Chromium's side does not say which one it is.
+      if (open && fits.length && fits.length < parts.length)
+        (r.openPlace ??= []).push(`${'xy'[axis]} at ${fits.join(' or ')} (${open})`);
+      return fits.length > 0;
     });
   });
   for (const r of wrong) {
+    delete r.openPlace;
     if (r.platform) r.misplaced = true;
     else r.byPlatformControl = false;
   }
+}
+
+/** An element that Chromium does not display has no box there, and neither has anything in it. */
+export function notDisplayed(web: { path: string; display?: string }[]) {
+  const none = new Set(web.filter((n) => n.display === 'none').map((n) => n.path));
+  return (path: string) => {
+    for (let p = path; p; p = parentOf(p)) if (none.has(p)) return true;
+    return false;
+  };
 }

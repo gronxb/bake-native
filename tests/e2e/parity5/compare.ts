@@ -16,7 +16,7 @@
 // attributed to the deepest node that contains it, so a pixel failure also names nodes.
 // Only glyph pixels get an allowance (TEXT_AA, `textAA`); every other pixel is exact within the
 // channel threshold (no neighbour or blur tolerance: a 1 px box shift fails at 1x too).
-import { explainControlBoxes, isRectDifference } from './control-boxes.ts';
+import { explainControlBoxes, isRectDifference, notDisplayed } from './control-boxes.ts';
 import {
   type MeasuredNode,
   drawnLineDifferences,
@@ -229,6 +229,8 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
   if (scale != null) finite(scale, 'scale');
   const roles = platformRolesFor(o.platform ?? native?.source);
   const leafRoles = new Set([...BASE_LEAF_ROLES, ...roles]);
+  // Before the rounding below, which can move a centered box half a pixel to one side.
+  const laidOut = new Map<string, any>(web.nodes.map((n) => [n.path, n]));
   if (scale) {
     const snap = (r) => {
       const x = snapEdge(r[0], scale),
@@ -457,12 +459,29 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
   shape.length = 0;
   shape.push(...top);
   const docDelta = finite(Math.abs((native.document?.[1] ?? 0) - (web.document?.[1] ?? 0)), 'documentDelta');
+  // Boxes that Chromium does not display (`display: none`, also on an ancestor), or a control without
+  // any size there. One with an area is a difference, whatever it is. An empty one has no place.
+  const hidden = notDisplayed(web.nodes);
+  const notShown = native.nodes
+    .filter((n) => n.rect[2] > 0 && n.rect[3] > 0)
+    .filter((n) => {
+      const w = webBy.get(n.path)?.rect;
+      return hidden(n.path) || (roles.has(n.role) && w && !w[2] && !w[3]);
+    })
+    .map((n) => ({ path: n.path, sel: webBy.get(n.path)?.sel, tag: n.tag, role: n.role, native: n.rect }));
+  for (const r of rects) if (r.platform && hidden(r.path) && !(r.native[2] > 0 && r.native[3] > 0)) r.emptyBox = true;
+  const webChildren = new Map<string, any[]>();
+  for (const w of laidOut.values()) webChildren.set(parent(w.path), [...(webChildren.get(parent(w.path)) ?? []), w]);
   explainControlBoxes(
     rects,
-    (path) => {
-      const n = natBy.get(path)?.rect,
-        w = webBy.get(path)?.rect;
-      return n && w ? { native: n, web: w } : null;
+    {
+      box: (path) => {
+        const n = natBy.get(path)?.rect,
+          w = webBy.get(path)?.rect;
+        return n && w ? { native: n, web: w } : null;
+      },
+      web: (path) => laidOut.get(path) ?? null,
+      children: (path) => webChildren.get(path) ?? [],
     },
     tol,
   );
@@ -497,7 +516,7 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
   }
   const order = (a, b) => a.contains - b.contains || a.path.localeCompare(b.path, 'en', { numeric: true });
   rects.sort(order);
-  const different = !!(shape.length || rects.some(isRectDifference) || paint.length || fonts.length);
+  const different = !!(shape.length || notShown.length || rects.some(isRectDifference) || paint.length || fonts.length);
   return {
     ok: !different && !notCompared.length,
     different,
@@ -508,6 +527,9 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
     textCoverage: coverage,
     documentDelta: docDelta,
     shape,
+    notShown,
+    emptyBoxes: rects.filter((r) => r.emptyBox).map((r) => r.path),
+    openPlaces: rects.filter((r) => r.openPlace).map((r) => `${r.path} ${r.openPlace.join(', ')}`),
     rects,
     paint,
     fonts,
@@ -1427,6 +1449,8 @@ export function describe(r) {
   const out = (r.notCompared ?? []).map((field) => 'not compared, measure again: ' + field);
   for (const s of r.shape.slice(0, 5))
     out.push(`shape ${s.path} ${s.sel ?? ''}: ${s.kind} (native ${s.native ?? '—'}, web ${s.web ?? '—'})`);
+  for (const x of r.notShown.slice(0, 5))
+    out.push(`Chromium shows no such box: ${x.sel ?? x.path} (${x.tag}, ${x.role}): native ${fmt(x.native)}`);
   for (const x of r.rects.filter(isRectDifference).slice(0, 8))
     out.push(
       `rect ${x.sel ?? x.path} ${x.props.join('/')}: native ${fmt(x.native)} chromium ${fmt(x.web)}` +

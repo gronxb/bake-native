@@ -147,6 +147,9 @@ if (process.argv.includes('--recompare')) {
       cascades: tr.cascades,
       documentDelta: tr.documentDelta,
       shape: tr.shape,
+      notShown: tr.notShown,
+      emptyBoxes: tr.emptyBoxes,
+      openPlaces: tr.openPlaces,
       rects: tr.rects,
       paint: tr.paint,
       fonts: tr.fonts,
@@ -404,6 +407,15 @@ md.push('Both numbers fail the cell. A box off by more than 0.5 px blocks closin
 md.push('| cell | off by more than 0.5 px | off by less |', '| --- | ---: | ---: |');
 for (const r of offCells)
   md.push(`| ${r.target} ${cellOf(r)} | ${r.geometry.boxes.over.length} | ${r.geometry.boxes.under.length} |`);
+const placed = reports.filter((r) => r.structure?.emptyBoxes?.length || r.structure?.openPlaces?.length);
+md.push('', `## Control boxes whose place is not fully compared (${placed.length} cells)`, '');
+for (const r of placed) {
+  const { emptyBoxes, openPlaces } = r.structure;
+  if (emptyBoxes?.length)
+    md.push(`- ${r.target} ${cellOf(r)}: Chromium displays no such box: ${emptyBoxes.join(', ')}`);
+  if (openPlaces?.length)
+    md.push(`- ${r.target} ${cellOf(r)}: Chromium's side does not say where: ${openPlaces.join('; ')}`);
+}
 md.push('', '## Platform UI (masked across platforms, checked per device)', '');
 for (const r of reports.filter((x) => x.platformUI?.checks?.length)) {
   md.push(

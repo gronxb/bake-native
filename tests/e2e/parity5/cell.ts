@@ -234,6 +234,9 @@ export async function judge(c) {
     failures.push(`geometry ${d.path} ${d.sel ?? ''} ${d.field}: native ${d.native}, Chromium ${d.web}`);
   const paint = paintTree(tree, scale);
   const tr = compareTrees(paint, web, { scale, fonts: v.fonts, platform: c.platform });
+  if (tr.emptyBoxes.length)
+    notes.push(`place not compared, Chromium displays no such box: ${tr.emptyBoxes.join(', ')}`);
+  if (tr.openPlaces.length) notes.push(`place not known on Chromium's side: ${tr.openPlaces.join('; ')}`);
   if (tr.linesNotCompared.length) notes.push(`lines not compared: ${tr.linesNotCompared.join(', ')}`);
   // Content a platform control moved is judged where native drew it (controlShift): the capture
   // and the dump mapped into Chromium's layout, only when the structure layer explained every
@@ -420,6 +423,9 @@ export async function judge(c) {
       documentDelta: tr.documentDelta,
       platformContent: tr.platformContent,
       shape: tr.shape,
+      notShown: tr.notShown,
+      emptyBoxes: tr.emptyBoxes,
+      openPlaces: tr.openPlaces,
       rects: tr.rects,
       paint: tr.paint,
       fonts: tr.fonts,

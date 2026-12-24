@@ -13,6 +13,7 @@ interface CellReport {
   structure?: {
     notCompared?: string[];
     shape: unknown[];
+    notShown?: unknown[];
     rects: ListedRect[];
     paint: unknown[];
     fonts: unknown[];
@@ -62,6 +63,7 @@ export function geometryOutcome({ geometry, structure, pixels, failures = [] }: 
     !!structure &&
     !structure.notCompared?.length &&
     !structure.shape.length &&
+    !structure.notShown?.length &&
     !structure.rects.some(isRectDifference) &&
     !structure.paint.length &&
     !structure.fonts.length;

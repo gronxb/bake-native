@@ -283,6 +283,26 @@ export const MEASURE = () => {
       Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - y),
     ];
   };
+  /** What places the element in its parent and its children in it (alignment.ts). */
+  const layoutOf = (el, cs) => {
+    const styles = el.computedStyleMap?.();
+    const autoMargins = ['left', 'top', 'right', 'bottom'].filter(
+      (side) => String(styles?.get('margin-' + side)) === 'auto',
+    );
+    return {
+      display: cs.display,
+      position: cs.position,
+      float: cs.float,
+      direction: cs.direction,
+      flexDirection: cs.flexDirection,
+      flexWrap: cs.flexWrap,
+      justifyContent: cs.justifyContent,
+      alignItems: cs.alignItems,
+      alignSelf: cs.alignSelf,
+      textAlign: cs.textAlign,
+      ...(autoMargins.length ? { autoMargins } : {}),
+    };
+  };
   function walkChildren(children, parentEl, path, sel, clip, startIndex = 0, inheritedTransform = false) {
     let i = startIndex;
     for (const c of children) {
@@ -332,6 +352,7 @@ export const MEASURE = () => {
         fontWeight: Number(cs.fontWeight),
         lineHeight: cs.lineHeight,
         display: cs.display,
+        layout: layoutOf(c, cs),
         smoothing: cs.getPropertyValue('-webkit-font-smoothing') || 'auto',
       };
       const field = fieldOf(c);
