@@ -212,6 +212,9 @@ impl<H: NativeHostConfig> Doc<H> {
         frame: Frame,
         stats: &mut CommitStats,
     ) -> HostChanges {
+        // PLANTED for the time run: 50 microseconds of work for each paragraph that is placed.
+        let started = std::time::Instant::now();
+        while started.elapsed().as_micros() < 50 {}
         let insets = self.text_insets(ptr);
         let [top, right, _, left] = insets;
         let width = (frame.w - left - right).max(0.);
