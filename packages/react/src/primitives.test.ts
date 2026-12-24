@@ -129,8 +129,6 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     'border-style:initial',
     'border-width:initial',
     'box-sizing:initial',
-    'font-size:inherit',
-    'white-space:inherit',
   ]);
   // :where(): a class of the app that sets the same property wins, as over a browser's defaults.
   assert.deepEqual(
@@ -200,8 +198,6 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     'border-width:0',
     'box-sizing:border-box',
     'display:block',
-    'font-size:0.875rem',
-    'white-space:pre-wrap',
   ]);
   // The web: the class the sheet selects, before the app's own, and no inline default.
   assert.equal(renderToStaticMarkup(h(View)), '<div class="bake-view"></div>');

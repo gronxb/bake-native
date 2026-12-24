@@ -141,7 +141,7 @@ export default function App() {
   // The adapter's stylesheet, with no specificity: the app's class rules win over the defaults.
   const css = readFileSync(result.artifacts['app.css'], 'utf8');
   assert.match(css, /:where\(bake-container, ?\.bake-view, ?\.bn-view\) ?\{[^}]*flex-direction: ?column/);
-  assert.match(css, /:where\(bake-text:not\(bake-text bake-text\), ?\.bake-text\) ?\{[^}]*white-space: ?pre-wrap/);
+  assert.match(css, /:where\(bake-text:not\(bake-text bake-text\), ?\.bake-text\) ?\{[^}]*display: ?block/);
   // The first commit sends each view's own style and nothing else.
   const { batches } = await deviceRun(result);
   assert.deepEqual(created(batches[0]), [

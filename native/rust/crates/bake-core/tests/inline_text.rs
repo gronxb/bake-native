@@ -385,7 +385,7 @@ fn html_element_with_only_text_run_children_dumps_as_text_role() {
 fn nested_rn_text_inherits_the_outer_inline_style() {
     unsafe {
         let mut doc = doc_with(
-            ":where(bake-text:not(bake-text bake-text), .bake-text) { display: block; font-size: 0.875rem; white-space: pre-wrap; }",
+            ":where(bake-text:not(bake-text bake-text), .bake-text) { display: block; }",
         );
         let root = doc.root;
         let card = el(&mut doc, root, Tag::View, "");

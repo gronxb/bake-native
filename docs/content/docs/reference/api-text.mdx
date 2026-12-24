@@ -85,7 +85,13 @@ export function App() @{
 
 ## Props [#props]
 
-Text uses the system font at 14 points by default and keeps the line breaks in its string. Any style you set wins.
+Text uses the system font at 16 px by default. It takes the font, size, color and white space of its parent, as an element does in CSS, and any style you set wins.
+
+A line break in the string shows as a space, and several spaces show as one. Keep them for a chat message, a log or code:
+
+```tsx
+<Text style={{ whiteSpace: 'pre-wrap' }}>{message}</Text>
+```
 
 To give the whole app a font, name it once in your stylesheet. Every `Text` inherits it:
 

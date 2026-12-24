@@ -1,5 +1,5 @@
-/* Native View layout comes from the engine's UA sheet. Keep text defaults
-   below app classes in specificity and let nested runs inherit typography. */
+/* Native View layout comes from the engine's UA sheet. A Text has no typography of its own: it
+   inherits the font, size and white space, as every element does. */
 @supports (-bake-native: true) {
   bake-image {
     box-sizing: border-box; border-width: 0; border-style: solid; object-fit: cover;
@@ -8,12 +8,10 @@
     box-sizing: border-box; margin: 0; padding: 0; border-width: 0; border-style: solid;
   }
   bake-text {
-    box-sizing: border-box; font-size: 0.875rem;
-    white-space: pre-wrap; border-width: 0; border-style: solid;
+    box-sizing: border-box; border-width: 0; border-style: solid;
   }
   bake-text bake-text {
-    box-sizing: initial; font-size: inherit;
-    white-space: inherit; border-width: initial; border-style: initial;
+    box-sizing: initial; border-width: initial; border-style: initial;
   }
 }
 
@@ -38,8 +36,7 @@
     display: flex; flex-direction: column; box-sizing: border-box;
   }
   :where(bake-text:not(bake-text bake-text), .bake-text) {
-    display: block; box-sizing: border-box;
-    font-size: 0.875rem; white-space: pre-wrap; border-width: 0; border-style: solid;
+    display: block; box-sizing: border-box; border-width: 0; border-style: solid;
   }
   :where(bake-textinput, .bake-textinput) {
     box-sizing: border-box; margin: 0; padding: 0; border-width: 0; border-style: solid;
