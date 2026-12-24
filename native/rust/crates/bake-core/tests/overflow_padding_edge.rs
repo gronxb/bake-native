@@ -1,8 +1,11 @@
 //! CSS Overflow 3 §3: `overflow` clips at the padding edge. The border belongs to the box itself.
 #![allow(unsafe_op_in_unsafe_fn)]
 
+#[path = "support/mono.rs"]
+mod mono;
 mod support;
 use bake_core::node::Node;
+use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use bake_host::MockViewId;
 use std::ptr::null_mut;
@@ -74,5 +77,48 @@ fn a_child_that_the_box_does_not_contain_takes_the_touch_over_its_border() {
                 assert_eq!(doc.hit_test(x, y), cover, "{tag:?}: at {x}, {y}");
             }
         }
+    }
+}
+
+/// The lines of a text run on over its border. What the box cuts there takes no touch.
+#[test]
+fn a_clipping_text_keeps_the_touch_on_its_border() {
+    unsafe {
+        for (class, owns_border) in [("line cut", true), ("line", false)] {
+            let mut doc = mock_doc();
+            mono::install(&mut doc);
+            doc.load_stylesheet(
+                "body { margin: 0 }
+                .line { display: block; font: 16px/24px FixtureMono; width: 100px; height: 40px; white-space: pre;
+                        border: 0 solid #000; border-bottom-width: 10px; box-sizing: border-box }
+                .cut { overflow: hidden }",
+            );
+            let root = doc.root;
+            let line = div(&mut doc, root, Tag::Text, class);
+            let span = div(&mut doc, line, Tag::Text, "");
+            doc.set_text(span, "AAAA\nBBBB");
+            doc.commit(300., 400.);
+            // The second line is 24 to 48 px down, and the border 30 to 40 px.
+            assert_eq!(doc.hit_test(10., 28.), span, "{class}: above the border");
+            let owed = if owns_border { line } else { span };
+            assert_eq!(doc.hit_test(10., 35.), owed, "{class}: on the border");
+        }
+    }
+}
+
+/// The root's `overflow` belongs to the window (CSS Overflow 3 §3.3), so its border cuts nothing.
+#[test]
+fn the_border_of_the_root_cuts_nothing() {
+    unsafe {
+        let mut doc = page();
+        let root = doc.root;
+        for (key, value) in [(StyleKey::Overflow, 1.), (StyleKey::BorderWidth, 20.), (StyleKey::BorderStyle, 0.)] {
+            doc.set_style(root, key, value, UNIT_POINT);
+        }
+        let cover = div(&mut doc, root, Tag::View, "cover");
+        doc.commit(300., 400.);
+        assert_eq!((*root).computed.border_width_top, 20., "the root has the border");
+        assert_ne!((*root).computed.overflow_x, 0, "the root clips");
+        assert_eq!(doc.hit_test(5., 5.), cover, "the child over the border of the root");
     }
 }
