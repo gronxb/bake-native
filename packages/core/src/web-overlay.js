@@ -13,7 +13,7 @@ import {
   update,
 } from './overlay.js';
 import { webLayers } from './back-handler.js';
-import { inRowOrder, isTabStop } from './web-tab-order.js';
+import { focusAsTab, inRowOrder, isTabStop } from './web-tab-order.js';
 
 export function overlayOptions(props) {
   const passThrough = props.passThrough ?? false;
@@ -92,7 +92,7 @@ function createContainer(container) {
     on('keydown', (e) => {
       if (!current || e.key !== 'Tab') return;
       e.preventDefault();
-      (cycle(controls(), doc.activeElement, e.shiftKey) ?? current.el).focus();
+      focusAsTab(cycle(controls(), doc.activeElement, e.shiftKey) ?? current.el);
     });
     on('focusin', (e) => {
       // `autoFocus` acts before the effect that shows its layer.

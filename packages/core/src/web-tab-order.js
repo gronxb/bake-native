@@ -85,7 +85,7 @@ function isPast(from, el, back) {
 }
 
 /** Focuses `el` as Tab does: with the focus ring, and the text of a one-line field selected. */
-function focusAsTab(el) {
+export function focusAsTab(el) {
   el.focus({ focusVisible: true });
   if (el.localName === 'input' && el.getRootNode().activeElement === el) el.select();
 }
