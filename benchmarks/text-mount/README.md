@@ -15,7 +15,7 @@
 ## Sides
 
 - old: #950 at `f67e60873c0db48f4046f7b63f633d7e62e60191`
-- new: #532 at `00afe4ad657a4bcb5ecaddcca47d4f1f733e323e`
+- new: #532 at `e361b4e7f33fd6ce875e7a5f3246d3377b18a343`
 
 Both have the same compiler, examples and bench app. #532 also changes how the components of the packages write `numberOfLines`; these pages use
 plain `<text>` with CSS, so their files must still be the same. `build.sh` puts the same page and the same counters into both.
