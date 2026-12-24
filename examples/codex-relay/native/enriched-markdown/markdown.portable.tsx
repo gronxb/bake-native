@@ -33,14 +33,13 @@ export function MarkdownBlocks({ blocks, markdownStyle: ms, onLinkPress, onLinkL
       const children = inline(node.children);
       if (node.kind === 'link') {
         if (!isSafeLinkUrl(node.url)) return children;
-        // Use the Text host directly for secondary clicks. Text only forwards presses.
+        // The Text host itself: Text forwards presses only, and no desktop host sends `contextmenu`.
         return createElement('bake-text', {
           key: i,
           role: 'link',
           onClick: () => onLinkPress?.({ url: node.url }),
-          onContextMenu: onLinkLongPress && ((event: { preventDefault(): void }) => {
-            event.preventDefault();
-            onLinkLongPress({ url: node.url });
+          onPointerDown: onLinkLongPress && ((event: { button: number }) => {
+            if (event.button === 2) onLinkLongPress({ url: node.url });
           }),
           style: {
             color: ms?.link?.color ?? '#60A5FA',

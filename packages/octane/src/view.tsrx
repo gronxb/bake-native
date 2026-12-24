@@ -94,7 +94,6 @@ export function NativeBox(p) @{
     onPointerLeave={host.onPointerLeave}
     onPressIn={host.onPressIn}
     onPressOut={host.onPressOut}
-    onAnimationStart={host.onAnimationStart}
     onAnimationEnd={host.onAnimationEnd}
     onTransitionEnd={host.onTransitionEnd}
     onScroll={host.onScroll}
@@ -196,7 +195,6 @@ function BakeNativeTextNative(props) @{
     onPointerCancel={host.onPointerCancel}
     onPointerEnter={host.onPointerEnter}
     onPointerLeave={host.onPointerLeave}
-    onAnimationStart={host.onAnimationStart}
     onAnimationEnd={host.onAnimationEnd}
     onTransitionEnd={host.onTransitionEnd}
     onScroll={host.onScroll}
