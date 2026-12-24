@@ -15,13 +15,26 @@ import kotlin.math.roundToInt
  * both ask here with the same text, font and width, so a text is drawn with the lines the core made room for.
  */
 internal object BakeTextLineBreaker {
-    /** Lines are broken at this many pixels for each dp on every screen: a StaticLayout takes whole pixels. */
-    const val PX_PER_DP = 8f
+    /**
+     * Lines are broken at this many times the size in device pixels. A StaticLayout takes a whole number of pixels,
+     * and a box can be any number of 1/64 device pixel. So one pixel of the layout is one such step, and no box is
+     * rounded. A coarser layout would have to round: down cuts a word that fits, up keeps a line that is too wide.
+     */
+    const val LAYOUT_SCALE = 64
+
+    /**
+     * The widest box, in pixels of the layout: 262,144 device pixels. Up to here a `Float`, which Android uses for
+     * the places in a line, holds every whole number. A text in a wider box is broken at this width.
+     */
+    const val MAX_LAYOUT_PX = 1 shl 24
 
     /** A text this much wider than its box still stays whole. */
     const val SLACK_DP = 0.05f
 
-    /** [px] in steps of 1/64 device pixel, Chromium's `LayoutUnit` and the grid the core puts boxes on. */
+    /**
+     * [px] in steps of 1/64 device pixel, Chromium's `LayoutUnit` and the grid the core puts boxes on. A box of no width
+     * is one step: no letter is that narrow, so it gets the lines of a box of 0 px. Android cuts long words in both.
+     */
     fun widthUnits(px: Double): Int = max(1, (px * 64.0).roundToInt())
 
     /** True when only the text's own line breaks end its lines. */
@@ -67,19 +80,20 @@ internal object BakeTextLineBreaker {
     }
 
     /**
-     * Breaks [text] into the lines of a box of [widthUnits]. [paint] has the size in device pixels. The layout's
-     * positions are in its own pixels, which [atLayoutSize] turns into device pixels. The offsets need no change.
+     * Breaks [text] into the lines of a box of [widthUnits], or only at its own line breaks when it stays [whole].
+     * [paint] has the size in device pixels. The layout's positions are in its own pixels, [LAYOUT_SCALE] for each
+     * device pixel. The offsets need no change.
      */
     fun breakLines(
         text: CharSequence,
         paint: TextPaint,
         widthUnits: Int,
-        density: Float,
         whole: Boolean,
         configure: StaticLayout.Builder.() -> Unit = {},
-    ): StaticLayout = atLayoutSize(paint, density) {
-        val box = max(1, (widthUnits / 64.0 * PX_PER_DP / density).roundToInt())
-        val width = if (whole) max(box, ceil(Layout.getDesiredWidth(text, paint)).toInt()) else box
+    ): StaticLayout = atLayoutSize(paint) {
+        val box = min(widthUnits, MAX_LAYOUT_PX)
+        // Android adds up the letters once here and once to break the lines. For a very long text the sums differ.
+        val width = if (whole) max(box, ceil(Layout.getDesiredWidth(text, paint) * 1.001f).toInt()) else box
         StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
             .setIncludePad(false)
@@ -87,12 +101,12 @@ internal object BakeTextLineBreaker {
             .build()
     }
 
-    /** Runs [block] with [paint] at the size [breakLines] uses. It gets the device pixels of one layout pixel. */
-    inline fun <T> atLayoutSize(paint: TextPaint, density: Float, block: (toPx: Float) -> T): T {
+    /** Runs [block] with [paint] at the size [breakLines] uses. */
+    inline fun <T> atLayoutSize(paint: TextPaint, block: () -> T): T {
         val size = paint.textSize
-        paint.textSize = size * PX_PER_DP / density
+        paint.textSize = size * LAYOUT_SCALE
         try {
-            return block(density / PX_PER_DP)
+            return block()
         } finally {
             paint.textSize = size
         }
