@@ -283,6 +283,7 @@ extension BakeNativeRootView {
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
     applyHoistedModalFrame()
+    schedulePostCommitChromeSync()
   }
 
   func applyHoistedModalFrame() {

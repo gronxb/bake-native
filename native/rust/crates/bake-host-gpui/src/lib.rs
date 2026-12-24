@@ -21,7 +21,6 @@ pub mod font_scale;
 mod fonts;
 mod backdrop;
 mod gradients;
-pub mod header_icons;
 pub mod host;
 mod image_picker;
 pub mod images;
@@ -57,7 +56,7 @@ pub use host::{
 pub use images::SharedMediaCache;
 pub use modules::ModuleDefinition;
 pub use plugin::load_plugin_modules;
-pub use scene::{BgImagePaint, HeaderItemPaint, HeaderPaint, OpacityGroup, PaintContent, PaintRecord, SceneFrame, TabBarItemPaint, TabBarPaint};
+pub use scene::{BgImagePaint, OpacityGroup, PaintContent, PaintRecord, SceneFrame};
 pub use text_edit::TextEditState;
 pub use views::{ViewDefinition, ViewEvents};
 pub use virtual_list::{GpuiVirtualListState, SlotEvent};
