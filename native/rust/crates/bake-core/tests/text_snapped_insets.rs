@@ -134,7 +134,8 @@ fn rows() -> [Row; 4] {
             baseline: 232.,
             added: [0., 0.5],
         },
-        // The second line of a paragraph from 1204.703 to 1278.172 px.
+        // The second line of a paragraph from 1204.703 to 1278.172 px in Chromium. The core keeps edges in 1/64 CSS px,
+        // so here it goes from 1204.6875 to 1278.15625 px.
         Row {
             name: "essentials.",
             scale: 2.,
@@ -142,7 +143,7 @@ fn rows() -> [Row; 4] {
             font: Font { ascent: 30., descent: 8., line: 36.734375 },
             line: 1,
             baseline: 1270.,
-            added: [-0.296875, -0.171875],
+            added: [-0.3125, -0.15625],
         },
     ]
 }
