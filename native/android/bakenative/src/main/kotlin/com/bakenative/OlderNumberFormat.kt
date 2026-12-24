@@ -172,13 +172,10 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
 
     /** What the style writes around a number with this sign. */
     private fun around(sign: Int): NumberParts {
-        if (bare) {
-            val pattern = style().toPattern()
-            // Every locale of ICU puts the sign first. One with another pattern takes the long way.
-            if (pattern.all { it in "#0@,." }) return NumberParts().apply {
-                if (sign == MINUS) addTrimmed("minusSign", symbols().minusSignString) else addTrimmed("plusSign", symbols().plusSignString)
-                add("integer", "1")
-            }
+        // Every locale of ICU puts the sign of a bare number first.
+        if (bare) return NumberParts().apply {
+            if (sign == MINUS) addTrimmed("minusSign", symbols().minusSignString) else addTrimmed("plusSign", symbols().plusSignString)
+            add("integer", "1")
         }
         // Without the digit options: ICU cannot read back the pattern of some of them.
         val f = plainStyle()
@@ -486,7 +483,8 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
 
     private fun setDigits(f: DecimalFormat) {
         f.roundingMode = BigDecimal.ROUND_HALF_UP
-        f.minimumIntegerDigits = o.minimumIntegerDigits
+        // Each option that is set makes ICU build the formatter anew, also one that it has already.
+        if (o.minimumIntegerDigits != 1) f.minimumIntegerDigits = o.minimumIntegerDigits
         if (!o.grouping) f.isGroupingUsed = false
         if (o.minimumDigits < 0) return
         if (o.significant) {
@@ -494,8 +492,9 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
             f.maximumSignificantDigits = o.maximumDigits
             f.minimumSignificantDigits = o.minimumDigits
         } else {
-            f.maximumFractionDigits = o.maximumDigits
-            f.minimumFractionDigits = o.minimumDigits
+            // An amount without one of the two is rounded by ICU's rule for the currency: a tie to the even digit.
+            if (o.currency != null || f.maximumFractionDigits != o.maximumDigits) f.maximumFractionDigits = o.maximumDigits
+            if (f.minimumFractionDigits != o.minimumDigits) f.minimumFractionDigits = o.minimumDigits
         }
     }
 

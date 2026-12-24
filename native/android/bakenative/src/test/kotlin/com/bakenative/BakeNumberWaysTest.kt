@@ -280,4 +280,20 @@ class BakeNumberWaysTest {
     }
 
     private fun withoutMarks(s: String) = s.filter { it !in "\u200e\u200f\u061c" }.trim { Character.isSpaceChar(it) }
+
+    /** The sign of a bare number is put in front of it without a look at the pattern of the locale. */
+    @Test
+    fun everyLocalePutsTheSignOfABareNumberFirst() {
+        val others = locales.filterNot { l -> (NumberFormat.getInstance(l) as DecimalFormat).toPattern().all { it in "#0@,." } }
+        assertEquals(emptyList<ULocale>(), others)
+    }
+
+    /** An option that a formatter has already is not set again. For an amount ICU would then round a tie to the even digit. */
+    @Test
+    fun aTieOfAnAmountRoundsUp() {
+        for ((skeleton, x, text) in listOf(
+            Triple("currency/KRW precision-integer", 12.5, "₩13"), Triple("currency/USD .00", 0.125, "US$0.13"), Triple("currency/USD .00", 2.665, "US$2.67"),
+            Triple("precision-integer", 12.5, "13"), Triple(".00", 0.125, "0.13"), Triple("percent scale/100 precision-integer", 0.125, "13%"),
+        )) if (api < 31) assertEquals("$skeleton $x", text, OlderNumberFormat(ULocale.KOREA, NumberOptions.read("$skeleton rounding-mode-half-up"), ::unitOf).format(x).texts.joinToString(""))
+    }
 }
