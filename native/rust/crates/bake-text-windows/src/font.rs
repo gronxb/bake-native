@@ -1,6 +1,7 @@
 //! CSS font matching on DirectWrite collections: family list → `IDWriteFont` (custom collection
 //! first, then the system one), with the generic families Chromium uses on Windows.
 
+use bake_text::face_match::{FaceDescriptors, FaceSlant, match_faces, stretch_of_width_class};
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::core::{BOOL, Interface, PCWSTR};
 
@@ -56,7 +57,7 @@ impl Font {
         unsafe {
             let reference = font.cast::<IDWriteFont3>()?.GetFontFaceReference()?;
             let face3 = reference.CreateFontFaceWithSimulations(DWRITE_FONT_SIMULATIONS_NONE)?;
-            let (own_weight, own_style) = (face3.GetWeight(), face3.GetStyle());
+            let (own_weight, own_style) = (face3.GetWeight(), own_style(&face3));
             let face: IDWriteFontFace = face3.cast()?;
             let mut metrics = DWRITE_FONT_METRICS::default();
             face.GetMetrics(&mut metrics);
@@ -208,6 +209,43 @@ fn generic(name: &str) -> Option<&'static str> {
 /// Default when no family in the list is installed (Chromium's standard font on Windows).
 pub const DEFAULT_FAMILY: &str = "Times New Roman";
 
+/// [`find`] in the app's own font files: CSS Fonts 4 picks among them, as for `@font-face`.
+/// (DirectWrite takes the nearest weight, which the system's fonts keep.)
+pub fn find_app(collection: &IDWriteFontCollection, family: &str, weight: i64, italic: bool) -> Option<Font> {
+    let name = wide(family);
+    unsafe {
+        let mut index = 0;
+        let mut exists = BOOL(0);
+        collection.FindFamilyName(PCWSTR(name.as_ptr()), &mut index, &mut exists).ok()?;
+        if !exists.as_bool() {
+            return None;
+        }
+        let family = collection.GetFontFamily(index).ok()?;
+        // A family also lists the styles DirectWrite can simulate.
+        let fonts: Vec<IDWriteFont> = (0..family.GetFontCount())
+            .filter_map(|i| family.GetFont(i).ok())
+            .filter(|f| f.GetSimulations() == DWRITE_FONT_SIMULATIONS_NONE)
+            .collect();
+        let faces: Vec<FaceDescriptors> = fonts
+            .iter()
+            .map(|f| {
+                let weight = f.GetWeight().0 as f32;
+                let face = f.cast::<IDWriteFont3>().and_then(|f| f.CreateFontFace());
+                let slant = match face.map_or(f.GetStyle(), |face| own_style(&face)) {
+                    DWRITE_FONT_STYLE_ITALIC => FaceSlant::Italic,
+                    DWRITE_FONT_STYLE_OBLIQUE => FaceSlant::Oblique,
+                    _ => FaceSlant::Upright,
+                };
+                // `DWRITE_FONT_STRETCH` has the numbers of `usWidthClass`.
+                let stretch = stretch_of_width_class(f.GetStretch().0 as u16);
+                FaceDescriptors { stretch, slant, weight: (weight, weight) }
+            })
+            .collect();
+        let first = *match_faces(&faces, weight as f32, italic, 100.0).first()?;
+        Font::from_font(fonts[first].clone(), name, collection.clone(), weight, italic).ok()
+    }
+}
+
 pub fn find(collection: &IDWriteFontCollection, family: &str, weight: i64, italic: bool) -> Option<Font> {
     let name = wide(family);
     unsafe {
@@ -224,6 +262,27 @@ pub fn find(collection: &IDWriteFontCollection, family: &str, weight: i64, itali
             .GetFirstMatchingFont(DWRITE_FONT_WEIGHT(weight.clamp(1, 999) as i32), DWRITE_FONT_STRETCH_NORMAL, style)
             .ok()?;
         Font::from_font(font, name, collection.clone(), weight, italic).ok()
+    }
+}
+
+/// The value of the `slnt` axis, 0 without that axis.
+pub fn slant_axis(face: &IDWriteFontFace3) -> f32 {
+    let read = || -> windows::core::Result<f32> {
+        unsafe {
+            let face: IDWriteFontFace5 = face.cast()?;
+            let mut axes = vec![DWRITE_FONT_AXIS_VALUE::default(); face.GetFontAxisValueCount() as usize];
+            face.GetFontAxisValues(&mut axes)?;
+            Ok(axes.iter().find(|a| a.axisTag == DWRITE_FONT_AXIS_TAG_SLANT).map_or(0.0, |a| a.value))
+        }
+    };
+    read().unwrap_or(0.0)
+}
+
+/// The style of a face. DirectWrite counts the `ital` axis of an instance but not `slnt`.
+fn own_style(face: &IDWriteFontFace3) -> DWRITE_FONT_STYLE {
+    match unsafe { face.GetStyle() } {
+        DWRITE_FONT_STYLE_NORMAL if slant_axis(face) != 0.0 => DWRITE_FONT_STYLE_OBLIQUE,
+        style => style,
     }
 }
 

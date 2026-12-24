@@ -1,3 +1,4 @@
+import CBakeNativeRust
 import Foundation
 
 /// Pure descriptor for a bundled `@font-face` rule parsed from `manifest.json`.
@@ -85,48 +86,29 @@ func parseCssFamilyList(_ csv: String?) -> [String] {
   }
 }
 
-/// CSS Fonts 4 §5.2 font-weight matching for a single family's style-filtered candidates.
-/// Returns all matching faces with identical best descriptor range (segmented unicode-range faces),
-/// ordered last-declared first per CSS Fonts 4 §4.5.
+/// The indices of `faces` that draw `weight` and `italic`, last declared first. The rule is the
+/// core's (CSS Fonts 4), as on every other host.
+func bakeMatchFontFaces(_ faces: [BakeNativeFontFace], weight: Int, italic: Bool) -> [Int] {
+  var out = [Int](repeating: 0, count: faces.count)
+  let count = bake_native_match_font_faces(faces, faces.count, UInt16(max(1, min(1000, weight))), italic ? 1 : 0, &out)
+  return Array(out.prefix(count))
+}
+
+/// The faces of one family that draw a style, last declared first (faces that share their
+/// descriptors split the characters by `unicode-range`).
 func matchCssFontFaces(
   candidates: [BakeFontFaceRule],
   targetWeight: Int,
   italic: Bool
 ) -> [BakeFontFaceRule] {
-  guard !candidates.isEmpty else { return [] }
-  // Step 1: font-style matching (exact italic preference, else fallback).
-  let styleExact = candidates.filter { $0.italic == italic }
-  let pool = styleExact.isEmpty ? candidates : styleExact
-  let w = max(1, min(1000, targetWeight))
-
-  // Step 2: font-weight matching (CSS Fonts 4 §5.2 step 4d).
-  let directHits = pool.filter { w >= $0.weightMin && w <= $0.weightMax }
-  if !directHits.isEmpty {
-    return directHits.sorted { $0.order > $1.order }
+  let declared = candidates.sorted { $0.order < $1.order }
+  let faces = declared.map {
+    BakeNativeFontFace(
+      weight_min: UInt16($0.weightMin), weight_max: UInt16($0.weightMax), slant: $0.italic ? 1 : 0, width_class: 0,
+      width_percent: 0
+    )
   }
-
-  func dist(_ rule: BakeFontFaceRule) -> Int {
-    if w < rule.weightMin { return rule.weightMin - w }
-    if w > rule.weightMax { return w - rule.weightMax }
-    return 0
-  }
-
-  let best: BakeFontFaceRule?
-  if w >= 400 && w <= 500 {
-    best = pool.filter { $0.weightMin >= w && $0.weightMin <= 500 }.min(by: { $0.weightMin < $1.weightMin })
-      ?? pool.filter { $0.weightMax < w }.max(by: { $0.weightMax < $1.weightMax })
-      ?? pool.filter { $0.weightMin > 500 }.min(by: { $0.weightMin < $1.weightMin })
-  } else if w < 400 {
-    best = pool.filter { $0.weightMax < w }.max(by: { $0.weightMax < $1.weightMax })
-      ?? pool.filter { $0.weightMin > w }.min(by: { $0.weightMin < $1.weightMin })
-  } else {
-    best = pool.filter { $0.weightMin > w }.min(by: { $0.weightMin < $1.weightMin })
-      ?? pool.filter { $0.weightMax < w }.max(by: { $0.weightMax < $1.weightMax })
-  }
-  guard let winner = best ?? pool.min(by: { dist($0) < dist($1) }) else { return [] }
-  return pool
-    .filter { $0.weightMin == winner.weightMin && $0.weightMax == winner.weightMax }
-    .sorted { $0.order > $1.order }
+  return bakeMatchFontFaces(faces, weight: targetWeight, italic: italic).map { declared[$0] }
 }
 
 /// Manifest JSON representation of `manifest.json#fonts`.

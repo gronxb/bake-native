@@ -508,6 +508,7 @@ dependencies = [
  "bake-jsi",
  "bake-services",
  "bake-svg",
+ "bake-text",
  "jni 0.21.1",
  "libloading",
 ]

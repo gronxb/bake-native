@@ -65,7 +65,7 @@ impl BakeDesktopHost {
         };
         let font = FieldFont::new(
             self.default_font_family(),
-            self.is_single_face_font(),
+            &self.state.app_fonts.borrow(),
             text.font_weight,
             bake_core::text_extras::inherited_font_variant_numeric(node),
             font_size,

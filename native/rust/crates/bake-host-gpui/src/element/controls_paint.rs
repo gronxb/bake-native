@@ -1,6 +1,9 @@
 //! Native form control painting (Progress, Meter, Toggle, Checkbox, Radio,
 //! TextInput, TextArea) for `BakeGpuiRootElement`.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use bake_core::controls::ControlKind;
 use gpui::{
     App, BorderStyle, Bounds, BoxShadow, Corners, Edges, Hsla, PathBuilder, Pixels, Window, point,
@@ -20,7 +23,7 @@ pub(super) struct ControlPaintParams<'a> {
     pub has_bg: bool,
     pub has_border: bool,
     pub default_font: Option<&'a str>,
-    pub single_face_font: bool,
+    pub app_fonts: &'a Rc<RefCell<crate::fonts::AppFontRegistry>>,
     pub kind: ControlKind,
     pub fraction: f32,
     pub accent: Option<u32>,

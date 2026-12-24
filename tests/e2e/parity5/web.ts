@@ -337,6 +337,8 @@ export const MEASURE = () => {
       const field = fieldOf(c);
       if (field) {
         n.field = { shows: field.shows, text: field.text };
+        // The placeholder's own color: `color` above is the value's.
+        if (field.shows === 'placeholder') n.field.color = hex(getComputedStyle(c, '::placeholder').color);
         n.bands = field.bands;
       } else if (text) n.bands = drawn(c, c.childNodes);
       else n.bands = null;
