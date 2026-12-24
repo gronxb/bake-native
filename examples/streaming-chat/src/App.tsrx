@@ -391,7 +391,7 @@ export function App() @{
     </View>
 
     <View accessibilityRole="main" class="chat-main">
-      <View accessibilityRole="banner" class="topbar">
+      <View accessibilityRole="banner" class="topbar" testID="topbar">
         <View class="topbar-left">
           <Pressable
             class="btn"
@@ -427,7 +427,7 @@ export function App() @{
         }
       </View>
 
-      <KeyboardStickyView class="composer-bar">
+      <KeyboardStickyView class="composer-bar" testID="composer-bar">
         <View class="composer-row">
           <TextInput multiline
             class="composer-input"
@@ -437,7 +437,8 @@ export function App() @{
             value={draft}
             onChangeText={setDraft}
             onKeyDown={(e: any) => {
-              if (e?.key === 'Enter' && !e?.shiftKey && !e?.isComposing) {
+              // The Enter that ends a word in an input method has keyCode 229. Safari sets only that.
+              if (e?.key === 'Enter' && !e?.shiftKey && !e?.isComposing && e?.keyCode !== 229) {
                 if (typeof e?.preventDefault === 'function') e.preventDefault();
                 sendPrompt();
               }

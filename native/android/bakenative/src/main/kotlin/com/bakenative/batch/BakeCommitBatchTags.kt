@@ -19,3 +19,4 @@ internal const val OP_LIST_SCROLL_TO = 15
 internal const val OP_SET_HANDLERS = 16
 internal const val OP_SET_A11Y = 17
 internal const val OP_SET_FOCUS = 18
+internal const val OP_SET_TEXT_INSETS = 19

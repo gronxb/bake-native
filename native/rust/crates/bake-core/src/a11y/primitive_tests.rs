@@ -10,6 +10,45 @@ fn document() -> Box<Doc<MockHostConfig>> {
 }
 
 #[test]
+fn is_text_agrees_with_the_role() {
+    let texts: [&[(&str, &str)]; 8] = [
+        &[],
+        &[("role", "heading"), ("aria-level", "2")],
+        &[("aria-level", "2")],
+        &[("aria-level", "9")],
+        &[("role", "button")],
+        &[("role", "status")],
+        &[("role", "none")],
+        &[("type", "checkbox")],
+    ];
+    unsafe {
+        let mut doc = document();
+        for tag in [Tag::Text, Tag::View, Tag::Image, Tag::TextInput] {
+            for attrs in texts {
+                for with_child in [false, true] {
+                    if with_child && !matches!(tag, Tag::Text | Tag::View) {
+                        continue;
+                    }
+                    let node = doc.create_node(tag);
+                    for &(key, value) in attrs {
+                        doc.set_attr(node, key, Some(value));
+                    }
+                    if with_child {
+                        let child = doc.create_node(Tag::Text);
+                        doc.insert_node(node, child, null_mut());
+                    }
+                    let role = AxRole::from_node(&*node);
+                    assert_eq!(AxRole::is_text(&*node), role == AxRole::Text, "{tag:?} {attrs:?} {with_child}: {role:?}");
+                    if attrs.is_empty() && !with_child {
+                        assert_eq!(role == AxRole::Text, tag == Tag::Text);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn primitive_defaults_reach_both_the_host_and_the_snapshot() {
     unsafe {
         let mut doc = document();

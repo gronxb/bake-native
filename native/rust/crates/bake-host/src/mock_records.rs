@@ -306,6 +306,10 @@ pub enum HostCall {
         view: MockViewId,
         runs: OwnedTextRuns,
     },
+    SetTextInsets {
+        view: MockViewId,
+        insets: [f32; 4],
+    },
     SetImage {
         view: MockViewId,
         image: OwnedImage,
@@ -380,6 +384,8 @@ pub struct MockViewState {
     pub kind: HostNodeKind,
     pub custom_type: u32,
     pub children: Vec<MockViewId>,
+    /// The view that has this one in `children`.
+    pub(crate) parent: Option<MockViewId>,
     pub frame: Option<Frame>,
     pub visual: Option<ResolvedVisual>,
     pub transform: Option<(Transform2D, f32, f32)>,
@@ -404,6 +410,7 @@ impl MockViewState {
             kind,
             custom_type,
             children: Vec::new(),
+            parent: None,
             frame: None,
             visual: None,
             transform: None,

@@ -218,7 +218,10 @@ class SecondFontFamilyDeviceTest {
         checkLine("$latin, $korean")
     }
 
-    /** The text is on screen in the system's font, in a root that is smaller than the window and not at its corner. */
+    /**
+     * The text stands in a box that does not stretch it: right under the root, which lays out as a block, it would be
+     * as wide as the page. It is on screen in the system's font first, in a root that is smaller than the window and not at its corner.
+     */
     @Test
     fun aFontRegisteredLateReachesTheTextOnScreen() {
         val activity = instrumentation.startActivitySync(
@@ -228,6 +231,10 @@ class SecondFontFamilyDeviceTest {
         lateinit var root: BakeNativeRootView
         fun text(view: View): BakeText? = view as? BakeText
             ?: (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { text(g.getChildAt(it)) } }
+        /** Every view under the root with its place, for a failure in the setup. */
+        fun tree(view: View, depth: Int = 0): String = "\n" + "  ".repeat(depth) +
+            "${view.javaClass.simpleName} ${view.left},${view.top} ${view.width}x${view.height}" +
+            ((view as? ViewGroup)?.let { g -> (0 until g.childCount).joinToString("") { tree(g.getChildAt(it), depth + 1) } } ?: "")
         fun shownWidth(): Int {
             SystemClock.sleep(300)
             instrumentation.waitForIdleSync()
@@ -246,11 +253,14 @@ class SecondFontFamilyDeviceTest {
                 root.loadBundle(
                     null,
                     """
-                    var line = __bn.create(1);
-                    __bn.stylesheet('.line { align-self: flex-start; font-size: 40px; font-family: "$latin", "$korean"; }', 'app.css');
+                    var box = __bn.create(0), line = __bn.create(1);
+                    var read = __bn.stylesheet('.box { align-items: flex-start; } .line { font-size: 40px; font-family: "$latin", "$korean"; }', 'app.css');
+                    if (!read) throw new Error('SETUP: the style sheet was refused');
+                    __bn.className(box, 'box');
                     __bn.className(line, 'line');
                     __bn.text(line, '$KOREAN');
-                    __bn.insert(__bn.root(), line, null);
+                    __bn.insert(box, line, null);
+                    __bn.insert(__bn.root(), box, null);
                     __bn.commit();
                     """.trimIndent().toByteArray(),
                     280f, 160f,
@@ -259,7 +269,10 @@ class SecondFontFamilyDeviceTest {
             }
             fun expected(source: String) = width(sources.getValue(source), KOREAN) * 40 * dp / SIZE
             val before = shownWidth()
-            assertTrue("SETUP: $before px in the system's font", abs(before - expected("system")) < 3f)
+            assertTrue(
+                "SETUP: $before px, ${expected("system")} px in the system's font${tree(root)}",
+                abs(before - expected("system")) < 3f,
+            )
             instrumentation.runOnMainSync { BakeNativeRootView.registerFont(korean, koreanFile) }
             val after = shownWidth()
             assertTrue("$after px, in its own font ${expected("korean")} px", abs(after - expected("korean")) < 3f)

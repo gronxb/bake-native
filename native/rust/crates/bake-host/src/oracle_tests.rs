@@ -112,6 +112,7 @@ fn run_scripted_sequence<H: NativeHostConfig>(
     ];
     let runs = ResolvedTextRuns::from_slice(&runs_buf, 2, 1, 1, 0, 0, [2.0, 4.0, 2.0, 4.0]);
     host.set_text(views[2], &runs);
+    assert!(host.set_text_insets(views[2], [2.5, 4.25, 1.5, -0.25]));
     host.set_text(views[2], &ResolvedTextRuns::default());
 
     let img_src = "https://cdn.example.invalid/hero.png";

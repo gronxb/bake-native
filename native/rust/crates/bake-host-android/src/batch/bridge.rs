@@ -209,6 +209,11 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
         unsafe { self.batch.set_text(view, runs) }
     }
 
+    fn set_text_insets(&mut self, view: AndroidViewId, insets: [f32; 4]) -> bool {
+        self.batch.set_text_insets(view, insets);
+        true
+    }
+
     fn set_image(&mut self, view: AndroidViewId, img: &ResolvedImage) {
         unsafe { self.batch.set_image(view, img) }
     }

@@ -586,7 +586,7 @@ export function App() @{
           placeholder="Search views, services, actions"
           value={paletteQuery}
           onChangeText={(text) => { setPaletteQuery(text); (palette as any).api.set(text); }}
-          onKeyDown={(e) => { if (e.key === 'Enter' && commands[0]) { dismiss(); commands[0].run(); } }}
+          onSubmitEditing={() => { if (commands[0]) { dismiss(); commands[0].run(); } }}
         />
       </View>
       <View class="palette-list" accessibilityRole="listbox" accessibilityLabel="Commands">

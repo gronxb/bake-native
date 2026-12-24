@@ -4,6 +4,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use bake_core::node::Node;
+use bake_core::paint_order::passed_scroll;
 use bake_core::style_keys::HANDLER_PRESS;
 use bake_core::tags::Tag;
 use bake_jsi::JsiValue;
@@ -146,15 +147,17 @@ unsafe fn is_disabled(mut node: *const Node) -> bool {
 fn abs_doc_rect(node: *mut Node) -> (f32, f32, f32, f32) {
     unsafe {
         let f = (*node).applied.frame.unwrap_or_default();
-        let mut x = f.x;
-        let mut y = f.y;
+        let (px, py) = passed_scroll(node);
+        let mut x = f.x + px;
+        let mut y = f.y + py;
         let w = f.w;
         let h = f.h;
         let mut p = (*node).parent;
         while !p.is_null() {
             let pf = (*p).applied.frame.unwrap_or_default();
-            x += pf.x - (*p).scroll_x;
-            y += pf.y - (*p).scroll_y;
+            let (px, py) = passed_scroll(p);
+            x += pf.x + px - (*p).scroll_x;
+            y += pf.y + py - (*p).scroll_y;
             p = (*p).parent;
         }
         (x, y, w, h)
