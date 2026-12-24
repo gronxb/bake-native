@@ -15,7 +15,8 @@ const WIDTHS = [207, 207.5, 220.77, 221];
 const WORD = 'שלום';
 const LINE = 60;
 const SIGNS = { '…': 'Sans', '...': 'Sans', '… of the default font': 'Times New Roman' };
-const cuts = [''];
+// With a narrow sign the space behind the word can fit too.
+const cuts = ['', `${WORD} `];
 for (let kept = 1; kept <= WORD.length; kept++) cuts.push(WORD.slice(0, kept), WORD.slice(-kept));
 const candidates = [...new Set(cuts)].flatMap((word) =>
   Object.entries(SIGNS).map(([sign, family]) => ({ word, sign, family, text: sign.split(' ')[0] })),
@@ -79,8 +80,8 @@ async function measure(scale) {
           fonts: family,
           width,
           answer: best.off * 10 <= next.off && next.off > 0 ? `H .H ${best.word} + ${best.sign}` : 'no answer',
-          kept: best.word.length,
-          keptEnd: WORD.startsWith(best.word) ? 'first letters' : 'last letters',
+          kept: best.word.trim().length,
+          keptEnd: WORD.startsWith(best.word.trim()) ? 'first letters' : 'last letters',
           off: best.off,
           next: next.off,
         });
