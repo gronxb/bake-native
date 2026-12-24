@@ -28,7 +28,7 @@ export function stepThroughFields(commands: any[], platform: string, names: [str
       },
     };
     const focused = () => {
-      const id = (FocusedInput.current() as { id: number } | null)?.id;
+      const id = (FocusedInput.current() as unknown as { id: number } | null)?.id;
       return commands.find((c) => c.op === 'create' && c.id === id)?.props['aria-label'];
     };
     const first = commands.find((c) => c.op === 'create' && c.props['aria-label'] === names[0]);
@@ -42,7 +42,7 @@ export function stepThroughFields(commands: any[], platform: string, names: [str
     assert.equal(KeyboardController.setFocusTo('prev'), true);
     assert.equal(focused(), names[0]);
   } finally {
-    FocusedInput._resetForTest();
+    (FocusedInput as unknown as { _resetForTest(): void })._resetForTest();
     delete env.__bakeTextFields;
     session.dispose();
   }
