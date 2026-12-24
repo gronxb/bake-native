@@ -289,7 +289,8 @@ export function supportMarkdown(css) {
   out.push('## Event handlers', '');
   const on = (e) =>
     (e.elements ? e.elements.map((t) => code(`<${t}>`)).join(', ') : 'any element') +
-    (e.targets ? `; only on ${names(e.targets)}` : '');
+    (e.targets ? `; only on ${names(e.targets)}` : '') +
+    (e.why ? `. On native targets: ${e.why}. Instead: ${e.instead}` : '');
   out.push(
     table(
       ['Handler', 'Event', 'On', 'Capture'],
