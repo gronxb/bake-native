@@ -1,5 +1,6 @@
-//! Time of the first mount and of one style change in a large tree, for #1060. The host does nothing, so the
-//! time is the core's: styles, layout and the walk that hands boxes to the host. Not for `main`.
+//! Time of one style change in a large tree, for #1060. The host does nothing, so the time is the core's:
+//! styles, layout and the walk that hands boxes to the host. Not for `main`.
+//! Prints one JSON line: the median time, the instructions per change, and what the changes made the core do.
 #![allow(unsafe_op_in_unsafe_fn)]
 use bake_core::{doc::Doc, node::Node, tags::Tag};
 use bake_host::*;
@@ -7,8 +8,12 @@ use std::{ffi::c_void, hint::black_box, ptr::null_mut, time::Instant};
 
 const SCALE: f32 = 2.625;
 const CARDS: usize = 600;
-const MOUNTS: usize = 15;
-const CHANGES: usize = 60;
+/// Changes that are made first and not counted, then the counted ones.
+const WARM_UP: usize = 100;
+const CHANGES: usize = 400;
+/// The picture grows by this much with every change, 16.8 units of 1/64 device px: no size comes twice,
+/// so no width that the title gets was measured before.
+const STEP: f32 = 0.1;
 
 #[derive(Default)]
 struct NoHost {
@@ -96,38 +101,84 @@ unsafe fn mount() -> (D, *mut Node) {
     (doc, target)
 }
 
-fn median(mut v: Vec<f64>) -> f64 {
-    v.sort_by(f64::total_cmp);
-    v[v.len() / 2]
+/// What one change made the core do, from the counters that the core has on both sides.
+const NAMES: [&str; 7] = [
+    "nodes asked for", "nodes laid out", "nodes placed", "texts asked for", "texts measured", "host calls", "frames set",
+];
+
+fn work(doc: &D, host_calls: u64) -> [u64; 7] {
+    let ([asked, computed, performed], text) = (doc.layout.work(), doc.text_cache.stats());
+    [asked, computed, performed, text.hits + text.misses, text.misses, host_calls, doc.host.frames as u64]
+}
+
+/// Instructions of this process so far. Only macOS tells them without a further dependency.
+#[cfg(target_os = "macos")]
+fn instructions() -> Option<u64> {
+    unsafe extern "C" {
+        fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut c_void) -> i32;
+    }
+    // `rusage_info_v4` of <sys/resource.h>: a uuid of 16 bytes and 35 numbers, `ri_instructions` is number 29.
+    let mut info = [0_u64; 64];
+    let code = unsafe { proc_pid_rusage(std::process::id() as i32, 4, info.as_mut_ptr().cast()) };
+    (code == 0 && info[31] > 0).then_some(info[31])
+}
+#[cfg(not(target_os = "macos"))]
+fn instructions() -> Option<u64> {
+    None
 }
 
 fn main() {
     unsafe {
-        black_box(mount());
-        let mounts = (0..MOUNTS)
-            .map(|_| {
-                let start = Instant::now();
-                let doc = black_box(mount());
-                let ms = start.elapsed().as_secs_f64() * 1e3;
-                drop(doc);
-                ms
-            })
-            .collect();
         let (mut doc, target) = mount();
-        let before = (doc.layout_runs, doc.host.frames);
-        let changes = (0..CHANGES)
+        let styles: Vec<String> = (1..=WARM_UP + CHANGES)
             .map(|i| {
-                let size = if i % 2 == 0 { "3.1rem" } else { "2.4rem" };
-                let style = format!("width: {size}; height: {size}; flex-shrink: 0");
-                let start = Instant::now();
-                doc.set_attr(target, "style", Some(&style));
-                doc.commit(411.4, 900.0);
-                start.elapsed().as_secs_f64() * 1e3
+                let size = 38.4 + STEP * i as f32;
+                format!("width: {size:.1}px; height: {size:.1}px; flex-shrink: 0")
             })
             .collect();
-        // Every change must lay out and move boxes, or it measures nothing.
-        assert_eq!(doc.layout_runs - before.0, CHANGES as u64);
-        assert!(doc.host.frames - before.1 > CHANGES * CARDS / 4);
-        println!("{} {}", median(mounts), median(changes));
+        let runs = doc.layout_runs;
+        let mut host_calls = 0;
+        let mut done = Vec::with_capacity(styles.len());
+        let mut times = Vec::with_capacity(styles.len());
+        let mut start_instructions = None;
+        for (i, style) in styles.iter().enumerate() {
+            if i == WARM_UP {
+                start_instructions = instructions();
+            }
+            let before = work(&doc, host_calls);
+            let start = Instant::now();
+            doc.set_attr(target, "style", Some(style));
+            let stats = black_box(doc.commit(411.4, 900.0));
+            times.push(start.elapsed().as_secs_f64() * 1e3);
+            host_calls += u64::from(stats.host_calls);
+            let after = work(&doc, host_calls);
+            done.push(std::array::from_fn::<u64, 7, _>(|k| after[k] - before[k]));
+        }
+        let used = instructions().zip(start_instructions).map(|(end, start)| (end - start) / CHANGES as u64);
+        // Every change lays out once, moves the cards below it, and measures its text again. A change that a
+        // cache answered would do less than the very first one.
+        assert_eq!(doc.layout_runs - runs, styles.len() as u64);
+        for (i, now) in done.iter().enumerate() {
+            assert_eq!(now[..5], done[0][..5], "change {i} does not do what the first change does: {NAMES:?}");
+            assert!(now[4] > 0 && now[6] > CARDS as u64 / 4, "change {i}: {now:?}");
+        }
+        let mut counted = times.split_off(WARM_UP);
+        counted.sort_by(f64::total_cmp);
+        let ms = (counted[CHANGES / 2 - 1] + counted[CHANGES / 2]) / 2.0;
+        let rows: Vec<String> = (0..NAMES.len())
+            .map(|k| {
+                let of = done[WARM_UP..].iter().map(|d| d[k]);
+                let (low, high, sum) = (of.clone().min().unwrap(), of.clone().max().unwrap(), of.sum::<u64>());
+                format!(
+                    "\"{}\":{{\"first\":{},\"low\":{low},\"high\":{high},\"mean\":{}}}",
+                    NAMES[k], done[0][k], sum as f64 / CHANGES as f64
+                )
+            })
+            .collect();
+        let used = used.map_or("null".to_owned(), |n| n.to_string());
+        println!(
+            "{{\"ms\":{ms},\"instructions\":{used},\"warmUp\":{WARM_UP},\"changes\":{CHANGES},\"work\":{{{}}}}}",
+            rows.join(",")
+        );
     }
 }
