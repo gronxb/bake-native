@@ -111,6 +111,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp: 'all',
   },
   TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
+  HostHearsEachDragDeviceTest: { aPagerAroundTheRootStaysInThreeDrags: 'all' },
 };
 
 export type DeviceTests = typeof DEVICE_TESTS;
