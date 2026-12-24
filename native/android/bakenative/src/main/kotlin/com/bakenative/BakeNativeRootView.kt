@@ -145,8 +145,11 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             host, mainHandler,
             step = { x, y, step, time -> nativeHandle.let { if (it == 0L) 0 else nativeTouch(it, x, y, step, time) } },
             commitNow = {
-                jniCommit(nativeHandle, viewportWDp, viewportHDp, density)
-                onAfterNativeMutation()
+                val h = nativeHandle
+                if (h != 0L) {
+                    jniCommit(h, viewportWDp, viewportHDp, density)
+                    onAfterNativeMutation()
+                }
             },
         )
     }
