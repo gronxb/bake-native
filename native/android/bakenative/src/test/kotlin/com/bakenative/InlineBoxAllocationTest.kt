@@ -10,6 +10,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
+private const val TOP = 0xFFFF0000.toInt()
+private const val BOTTOM = 0xFF0000FF.toInt()
+
 /**
  * A box in a text is prepared again when it changes. One that draws no border pays nothing for the joins of a border
  * with a color per side: it makes the objects written out in [parts], and no more.
