@@ -9,8 +9,8 @@ here=${0:A:h}; mkdir -p "$1"; out=${1:A}
 cd $here/..
 git fetch -q origin keep/1037-bench-old keep/1037-bench-new
 typeset -A commits
-# old = 3d23f3c3c, the commit that #1060 stands on; new = the head of #1060, b5053102b. Both hold the same timing program.
-commits=(old c66fae6df6e579ed3a0c7e7fd43581d772eca459 new 65ac63e00b5bfaa12e3adb5e6fa1b47fa131cd5e)
+# old = main d297aa706; new = the head of #1060, ed2513da1, which contains it. Both hold the same timing program.
+commits=(old 5789179cc3b7edbbc4fd9553632ad2eae3a4b63a new 21714f136ed4c5e40fcdc7f83ae517e97f164f26)
 git worktree add -q --detach $out/src $commits[old]
 for side in old new; do
   git -C $out/src checkout -q --detach $commits[$side]
