@@ -1,4 +1,4 @@
-import { Modal, Overlay, Pressable, Text, TextInput, View } from '@bake-native/octane';
+import { KeyboardAvoidingView, Modal, Overlay, Pressable, Text, TextInput, View } from '@bake-native/octane';
 import { BottomSheet } from '@bake-native/octane/ui';
 import { useState } from 'octane';
 
@@ -68,9 +68,11 @@ export function App() @{
       </View>
     </Modal>
     <BottomSheet isPresented={sheet} onIsPresentedChange={setSheet} accessibilityLabel="Sheet">
-      <Text testID="sheet-state">{'focus ' + focus}</Text>
-      <Field name="Sheet note" onFocus={setFocus} onBlur={blurred} onClose={close} />
-      <Button name="Close sheet" onFocus={setFocus} onBlur={blurred} onPress={() => setSheet(false)} />
+      <KeyboardAvoidingView>
+        <Text testID="sheet-state">{'focus ' + focus}</Text>
+        <Field name="Sheet note" onFocus={setFocus} onBlur={blurred} onClose={close} />
+        <Button name="Close sheet" onFocus={setFocus} onBlur={blurred} onPress={() => setSheet(false)} />
+      </KeyboardAvoidingView>
     </BottomSheet>
     <Modal visible={memo} level={1} onRequestClose={() => setMemo(false)}>
       <View class="card">

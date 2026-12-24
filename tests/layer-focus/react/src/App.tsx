@@ -1,5 +1,5 @@
 /** @jsxImportSource @bake-native/react */
-import { Modal, Overlay, Pressable, Text, TextInput, View } from '@bake-native/react';
+import { KeyboardAvoidingView, Modal, Overlay, Pressable, Text, TextInput, View } from '@bake-native/react';
 import { BottomSheet } from '@bake-native/react/ui';
 import { useState } from 'react';
 
@@ -85,9 +85,11 @@ export default function App() {
         </View>
       </Modal>
       <BottomSheet isPresented={sheet} onIsPresentedChange={setSheet} accessibilityLabel="Sheet">
-        <Text testID="sheet-state">{`focus ${focus}`}</Text>
-        {field('Sheet note')}
-        {button('Close sheet', () => setSheet(false))}
+        <KeyboardAvoidingView>
+          <Text testID="sheet-state">{`focus ${focus}`}</Text>
+          {field('Sheet note')}
+          {button('Close sheet', () => setSheet(false))}
+        </KeyboardAvoidingView>
       </BottomSheet>
       <Modal visible={memo} level={1} onRequestClose={() => setMemo(false)}>
         <View className="card">
