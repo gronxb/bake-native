@@ -13,6 +13,20 @@ use crate::decorations::{Area, Decoration, Piece, frame_pieces};
 use crate::images::SvgImageCache;
 use crate::scene::PaintRecord;
 
+/// `Window::paint_image` rounds the origin down and the size up to device pixels. This much of a
+/// pixel to the inside keeps a rounding error of `x / scale * scale` from moving a piece.
+const SNAP: f32 = 1.0 / 64.0;
+
+/// Where a piece goes in the window, in CSS px. `corner` is the box's, in device pixels.
+fn piece_bounds(corner: [f32; 2], [x, y, w, h]: Area, scale: f32, snap: f32) -> Bounds<Pixels> {
+    let at = |corner: f32, offset: u32| px((corner + offset as f32 + snap) / scale);
+    let length = |length: u32| px((length as f32 - snap) / scale);
+    Bounds::new(
+        point(at(corner[0], x), at(corner[1], y)),
+        size(length(w), length(h)),
+    )
+}
+
 /// Paints `shape` at `bounds`, shifted by `sub` quarters of a device pixel. False, with nothing
 /// painted, when it needs a larger bitmap than the cache takes.
 pub(super) fn paint_sided_box(
@@ -51,22 +65,20 @@ pub(super) fn paint_sided_box(
     } else {
         let full = [bounds.size.width, bounds.size.height]
             .map(|length| (f32::from(length) * scale).round().max(1.0) as u32);
-        let place = |[x, y, w, h]: Area| {
-            let css = |device: u32| px(device as f32 / scale);
-            Bounds::new(bounds.origin + point(css(x), css(y)), size(css(w), css(h)))
-        };
+        let corner =
+            [bounds.origin.x, bounds.origin.y].map(|at| (f32::from(at) * scale + SNAP).floor());
         let (pieces, rest) = frame_pieces(&shape, full, scale);
         for area in pieces {
             let piece = Piece {
                 full,
                 at: [area[0], area[1]],
             };
-            let Some(image) = bitmap(place(area), Some(piece)) else {
+            let Some(image) = bitmap(piece_bounds(corner, area, scale, SNAP), Some(piece)) else {
                 return false;
             };
             images.push(image);
         }
-        middle = (rest[2] > 0 && rest[3] > 0).then(|| place(rest));
+        middle = (rest[2] > 0 && rest[3] > 0).then(|| piece_bounds(corner, rest, scale, 0.0));
     }
     let mut painted = true;
     paint_with_opacity(opacity, bounds, window, cx, |window, _cx| {
@@ -80,4 +92,48 @@ pub(super) fn paint_sided_box(
         }
     });
     painted
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::ScaledPixels;
+
+    use super::*;
+
+    #[test]
+    fn a_piece_lands_on_its_own_device_pixels_at_every_scale() {
+        // What `Window::paint_image` does with the bounds.
+        let painted = |bounds: Bounds<Pixels>, scale| {
+            let bounds = bounds.scale(scale);
+            let (origin, size) = (
+                bounds.origin.map(|at| at.floor()),
+                bounds.size.map(|length| length.ceil()),
+            );
+            [origin.x, origin.y, size.width, size.height]
+        };
+        let mut moved = 0;
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25] {
+            for corner in (0..700).step_by(7) {
+                for offset in (0..3000).step_by(13) {
+                    for length in [2, 43, 77, 2048] {
+                        let area = [offset, offset + 1, length, length + 1];
+                        let place = |snap| {
+                            let corner = [corner as f32, corner as f32 + 3.0];
+                            painted(piece_bounds(corner, area, scale, snap), scale)
+                        };
+                        let [x, y, w, h] = area.map(|v| v as f32);
+                        let expected = [corner as f32 + x, corner as f32 + 3.0 + y, w, h]
+                            .map(ScaledPixels::from);
+                        assert_eq!(place(SNAP), expected, "scale {scale}");
+                        moved += usize::from(place(0.0) != expected);
+                    }
+                }
+            }
+        }
+        // Calibration: without it pieces do move.
+        assert!(
+            moved > 0,
+            "setup failed: no rounding error in these numbers"
+        );
+    }
 }
