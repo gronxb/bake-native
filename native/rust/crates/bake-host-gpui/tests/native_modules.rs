@@ -205,3 +205,36 @@ fn wait_for_logs(host: &mut BakeDesktopHost, expected: &[&str]) {
         std::thread::sleep(Duration::from_millis(1));
     }
 }
+
+/// A cleanup of a page that closes gives a slow write to a module, and the write ends after the host is gone (#715).
+#[test]
+fn a_write_that_a_cleanup_starts_is_finished_after_the_close() {
+    let file = std::env::temp_dir().join(format!("bake-close-write-{}", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    let target = file.clone();
+    let mut host = BakeDesktopHost::new(300.0, 200.0, 1.0);
+    let module = ModuleDefinition::new("Store").async_function("write", move |text: String| {
+        let target = target.clone();
+        async move {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            std::fs::write(target, text).map_err(|e| e.to_string())?;
+            Ok(true)
+        }
+    });
+    host.register_module(module).unwrap();
+    // `host-runtime.js` sets `__bakeEnd` in an app.
+    host.boot_hermes_and_eval(
+        br#"globalThis.__bakeEnd = () => { __bn.invokeModule('Store', 'write', ['whole draft']); };"#,
+        "close.js",
+    )
+    .unwrap();
+    drop(host);
+    assert!(!file.exists(), "the close does not wait for it");
+    let start = Instant::now();
+    while !file.exists() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "whole draft");
+    let _ = std::fs::remove_file(&file);
+}
