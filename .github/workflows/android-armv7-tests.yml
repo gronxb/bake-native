@@ -4,31 +4,24 @@ on:
 permissions:
   contents: read
 jobs:
-  field:
-    runs-on: macos-latest
-    timeout-minutes: 5
-    steps:
-      - run: |
-          printf '#include <stdio.h>\n#include <stddef.h>\n#include <libproc.h>\nint main(){struct rusage_info_v4 r={0};int c=proc_pid_rusage(getpid(),RUSAGE_INFO_V4,(rusage_info_t*)&r);printf("FIELD flavor %%d offset %%zu size %%zu code %%d instructions %%llu cycles %%llu\\n",RUSAGE_INFO_V4,offsetof(struct rusage_info_v4,ri_instructions)/8,sizeof r,c,r.ri_instructions,r.ri_cycles);}' > a.c
-          sed -i '' '1i\
-          #include <unistd.h>
-          ' a.c
-          cc a.c -o a && ./a
-  counters:
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, ref: 2b31cf83a7b3afb5f0a324ded7c4d02e8e364256 }
+      - working-directory: native/rust
+        run: git rev-parse HEAD && cargo test --locked --no-fail-fast -p bake-core
+  kit:
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix:
-        side: [{name: old, ref: 1764014660d70a98208b8816e888ef65e301cf15}, {name: new, ref: 999e4365e03ac276dec6ab0b839810b7dd5487de}]
-        scale: ['2.0', '2.625', '2.8125', '3.0', '3.5']
+      matrix: { os: [ubuntu-latest, macos-latest] }
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: ${{ matrix.side.ref }}
+        with: { persist-credentials: false, ref: 5f655906a770ddf339894c5524df0345105a4ed0 }
       - working-directory: native/rust
         run: |
           set -o pipefail
-          sed -i 's/const SCALE: f32 = 2.625/const SCALE: f32 = ${{ matrix.scale }}/' crates/bake-core/examples/device_lengths_bench.rs
-          cargo run --locked --release -p bake-core --example device_lengths_bench | node -e 'const r=JSON.parse(require("fs").readFileSync(0));console.log("COUNT ${{ matrix.scale }} ${{ matrix.side.name }}",Object.entries(r.work).map(([k,v])=>k+" "+v.mean).join(", "))'
+          cargo run --locked --release -p bake-core --example device_lengths_bench | sed -E 's/"ms":[0-9.e-]+/"ms":"hidden"/'
