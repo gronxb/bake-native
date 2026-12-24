@@ -166,6 +166,16 @@ impl World {
                 "move"
             }
             6..=8 => {
+                if self.rng.below(3) == 0 {
+                    // The animation alone: any other change on the box hides whether its first frame is told.
+                    let old = &(*node).classes;
+                    let mut classes: Vec<_> = old.iter().filter(|c| *c != "flips").cloned().collect();
+                    if classes.len() == old.len() {
+                        classes.push("flips".to_owned());
+                    }
+                    self.doc.set_class_list(node, &classes.join(" "));
+                    return "animation class";
+                }
                 let classes = self.rng.classes();
                 self.doc.set_class_list(node, &classes);
                 "class"
@@ -536,6 +546,29 @@ fn a_color_animation_needs_one_search_per_frame_and_none_after_it() {
             doc.commit(390., 844.);
         }
         assert_eq!(version(&doc), before);
+    }
+}
+
+/// The box keeps its own white, so its style tells nothing. The animation paints it black in the commit
+/// that starts it, before the first tick, and only `InitialPaint` tells.
+#[test]
+fn the_first_frame_of_an_animation_raises_the_number() {
+    for muted in [None, Some(Signal::InitialPaint)] {
+        unsafe {
+            let mut doc = new_doc();
+            doc.load_stylesheet(SHEET);
+            let page = doc.create_node(Tag::View);
+            doc.set_class_list(page, "fill white");
+            doc.insert_node(doc.root, page, null_mut());
+            doc.commit(390., 844.);
+            assert!(!doc.page_look(null_mut(), 0).page_is_dark);
+            doc.page_look.muted.set(muted);
+            let before = version(&doc);
+            doc.set_class_list(page, "fill white flips");
+            doc.commit(390., 844.);
+            assert_eq!(version(&doc) != before, muted.is_none(), "without {muted:?}");
+            assert!(doc.page_look(null_mut(), 0).page_is_dark, "the first frame is black");
+        }
     }
 }
 
