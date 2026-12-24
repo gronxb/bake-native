@@ -479,9 +479,9 @@ class HostIsolationAndPointerTest {
 
         var time = 1000L
         fun tapButton() {
-            // The button's middle in the root view (the page and its scroll view sit at 0, 0).
+            // The button's middle in the root view. The focus scrolls the page to the field, which is below the window's end.
             val x = (root.pageScrollView.left + page.left + button.left + button.width / 2).toFloat()
-            val y = (root.pageScrollView.top + page.top + button.top + button.height / 2).toFloat()
+            val y = (root.pageScrollView.top - root.pageScrollView.scrollY + page.top + button.top + button.height / 2).toFloat()
             time += 100
             for ((action, t) in listOf(MotionEvent.ACTION_DOWN to time, MotionEvent.ACTION_UP to time + 10)) {
                 val ev = MotionEvent.obtain(time, t, action, x, y, 0)
