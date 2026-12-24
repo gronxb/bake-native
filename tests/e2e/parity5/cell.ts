@@ -24,6 +24,7 @@ import {
 } from './compare.ts';
 import { exactGeometry } from './exact-geometry.ts';
 import { chromiumSide, frameworkFindings, frameworkStamp, inputFailures, sourceStamp } from './inputs.ts';
+import { withoutRowsOutside } from './list-window.ts';
 import { comparedInside } from './native-container.ts';
 import { inPage, pairRows, windowAround, withUnseenBoxes } from './page-view.ts';
 import { MUTATIONS, VARIANTS, out } from './variants.ts';
@@ -181,7 +182,9 @@ export async function judge(c) {
     injectCSS,
     target: c.platform,
   };
-  let web, nativePage;
+  let web,
+    nativePage,
+    rowsOutside = [];
   // `c.reference(options)`: a second Chromium (the Android WebView) whose glyph raster judges
   // the text ink alone (webview.json / .png / -notext.png); structure, positions and pixels stay
   // desktop Chromium's. Self-test: it must lay the page out as desktop Chromium does (every rect
@@ -193,7 +196,13 @@ export async function judge(c) {
     validateTree(web, 'web');
     // The dump in the cell's folder stays as the host wrote it.
     nativePage = { nodes: inPage(tree.nodes, around), viewport: h.viewport };
-    const rows = pairRows(nativePage.nodes, web.nodes);
+    const inside = withoutRowsOutside(nativePage, web);
+    rowsOutside = inside.lists;
+    for (const l of rowsOutside)
+      notes.push(
+        `list ${l.path}: ${l.outside} rows that only Chromium has are outside the list's window, not compared`,
+      );
+    const rows = pairRows(nativePage.nodes, inside.nodes);
     web = { ...web, nodes: rows.nodes };
     for (const l of rows.lists) notes.push(`rows of ${l.path} paired by place and text: ${l.paired} of ${l.rows}`);
     tree = { ...tree, viewport: h.viewport, nodes: withUnseenBoxes(nativePage.nodes, web, h) };
@@ -210,7 +219,7 @@ export async function judge(c) {
       pngNoText: join(c.dir, 'webview-notext.png'),
     });
     validateTree(wv, 'webview');
-    wv = { ...wv, nodes: pairRows(tree.nodes, wv.nodes).nodes };
+    wv = { ...wv, nodes: pairRows(tree.nodes, withoutRowsOutside(nativePage, wv).nodes).nodes };
     const check = sameLayout(wv, web);
     ink = { engine: wv.engine, used: check.ok, layout: check };
     if (!check.ok)
@@ -469,6 +478,7 @@ export async function judge(c) {
     flicker,
     masks,
     comparedInside: inside,
+    rowsOutside,
     failures,
     notes,
     // Differences that platform controls explain, counted apart (README "Platform controls"):

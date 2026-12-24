@@ -227,6 +227,13 @@ list has exactly one partner with the same place (0.5 px) and the same texts (`p
 `pairRows`, absolutely positioned rows only). The report's notes say how many rows of each such list
 were paired: all of them or none.
 
+Chromium's page also keeps rows beyond the part of the list that shows, more of them than a native list.
+Such a row is not compared when native has none at its path and nothing of it touches the visible part of
+the list: Chromium's box, cut at its clipping ancestors and at the screen, without a tolerance
+(`list-window.ts`). A row that shows one px, a text missing in a row that native has, and a row that only
+native has still fail. The report names each list and the number (`rowsOutside`). **Limit:** the dump has no
+content height of a list, so a wrong number of rows beyond the visible part is not found here.
+
 ### Matching host elements
 
 At each path, identical tags match. For different tags, `compareTrees` accepts only
