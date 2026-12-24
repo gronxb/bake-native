@@ -16,7 +16,8 @@ name: CI
 #     (`--profile unit-perf`, no fat LTO) after cleaning debug/tools targets
 #   - apple-host (xcode-27): rust-apple -> reclaim apple-xcframework target -> apple-host, apple-text,
 #     and iOS Simulator xcodebuild test
-#   - catalog-bundles (ubuntu-latest): four shards bundle the catalog for every native target
+#   - catalog-bundles (ubuntu-latest): four shards bundle the catalog, every other example and the
+#     benchmark apps for their native targets
 #   - ci-gate (ubuntu-latest): one result for all of the above
 # A push to main skips the macOS jobs when a merge train passed them on the same files (`tools/ci-main-plan.ts`).
 # A draft pull request skips the macOS jobs, and its gate fails as "not complete". Marking it ready
@@ -76,7 +77,7 @@ jobs:
         run: node tools/ci-tests-cli.ts check
 
   catalog-bundles:
-    name: Catalog bundles (Linux, ${{ matrix.shard }}/4)
+    name: Example bundles (Linux, ${{ matrix.shard }}/4)
     needs: plan
     if: needs.plan.outputs.catalog_bundles == 'true'
     runs-on: ubuntu-latest
@@ -236,7 +237,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustup target add wasm32-unknown-unknown
       - uses: ./.github/actions/node-and-pnpm
       - name: Cache cargo (studio WASM)
         uses: Swatinem/rust-cache@v2
@@ -397,7 +398,7 @@ jobs:
         with:
           path: native/hermes/artifacts
           key: ${{ needs.plan.outputs.hermes_key }}
-      - run: rustup target add wasm32-unknown-unknown
+      - run: rustup target add wasm32-unknown-unknown && rustup component add rust-src
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
@@ -500,7 +501,24 @@ jobs:
           node tools/apple-host-tests.ts "$DEVICE_UDID" "$result"
           # A green build with UIKit compiled out must fail this gate.
           xcrun xcresulttool get test-results tests --path "$result" |
-            jq -e 'any(.. | objects; .name == "BakeUIKitTests" and .result == "Passed" and (.children | length) > 0)'
+            jq -e 'any(.. | objects; .name == "BakeUIKitTests" and .result == "Passed" and (.children | length) > 0) and
+              any(.. | objects; .name == "testANormalBuildRecordsNothing()" and .result == "Passed")'
+      # The parity build records the lines a text drew; the run above builds without that.
+      - name: Drawn line tests of the parity build (iOS Simulator)
+        shell: bash
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: |
+          result="$RUNNER_TEMP/BakeNativeKitDrawnLines.xcresult"
+          node tools/apple-host-tests.ts "$DEVICE_UDID" "$result" \
+            -derivedDataPath "$RUNNER_TEMP/drawn-lines" \
+            -only-testing:BakeNativeKitTests/BakeTextDrawnLinesTests \
+            'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) BAKE_DRAWN_LINES'
+          # At least the six tests of the parity half: a lost test fails. Without the flag the class has
+          # one other test, which would pass here too.
+          xcrun xcresulttool get test-results tests --path "$result" |
+            jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
+              (unique | length) >= 6 and (any(startswith("testANormalBuild")) | not)'
       - name: Upload Apple host diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
@@ -509,6 +527,7 @@ jobs:
           path: |
             ${{ runner.temp }}/apple-host-diagnostics/
             ${{ runner.temp }}/BakeNativeKitTests.xcresult/
+            ${{ runner.temp }}/BakeNativeKitDrawnLines.xcresult/
           retention-days: 14
       - name: Save SwiftPM builds
         if: env.SAVE_CACHES == 'true' && steps.swiftpm.outputs.cache-hit != 'true'

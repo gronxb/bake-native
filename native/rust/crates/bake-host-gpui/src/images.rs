@@ -115,6 +115,8 @@ pub(crate) struct CachedFontLine {
 }
 
 pub struct SvgImageCache {
+    /// What the painters drew in the last frame, for the parity layout dump.
+    pub drawn_text: crate::drawn_text::DrawnText,
     pub(crate) backdrops: crate::backdrop::BackdropCache,
     pub(crate) page_backdrop_snapshot: Option<(gpui::Point<gpui::Pixels>, Vec<crate::scene::PaintRecord>)>,
     pub(crate) decorations: crate::decorations::DecorationCache,
@@ -137,6 +139,7 @@ pub struct SvgImageCache {
 impl Default for SvgImageCache {
     fn default() -> Self {
         Self {
+            drawn_text: Default::default(),
             backdrops: Default::default(),
             page_backdrop_snapshot: None,
             decorations: Default::default(),

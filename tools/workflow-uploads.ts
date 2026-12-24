@@ -59,7 +59,11 @@ export const ALLOWED_UPLOADS: readonly AllowedUpload[] = [
   {
     workflow: '.github/workflows/parity.yml',
     name: 'apple-host-diagnostics',
-    paths: ['${{ runner.temp }}/apple-host-diagnostics/', '${{ runner.temp }}/BakeNativeKitTests.xcresult/'],
+    paths: [
+      '${{ runner.temp }}/apple-host-diagnostics/',
+      '${{ runner.temp }}/BakeNativeKitTests.xcresult/',
+      '${{ runner.temp }}/BakeNativeKitDrawnLines.xcresult/',
+    ],
     days: 14,
     why: 'simulator logs and test results of a failed run',
   },
