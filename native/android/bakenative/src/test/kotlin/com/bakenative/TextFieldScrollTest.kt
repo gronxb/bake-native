@@ -197,6 +197,7 @@ class TextFieldScrollTest {
 
     /** The app writes while a Korean syllable is open (#771) and the user has scrolled the caret away. */
     private fun writeDuringASyllable(afterwards: (BakeTextInput) -> Unit) {
+        val seenBy = ArrayList<String>()
         for ((multiline, text) in listOf(false to digits, true to lines)) {
             for (end in listOf("ㄱ", "가나")) {
                 val field = mount(multiline, text)
@@ -209,9 +210,10 @@ class TextFieldScrollTest {
                 field.applyControlValue(text + end, disabled = false)
                 assertEquals("the syllable has ended", -1, BaseInputConnection.getComposingSpanStart(field.text))
                 afterwards(field)
-                assertEquals("multiline $multiline, $end", seen, field.scroll)
+                seenBy += "multiline $multiline, $end: $seen to ${field.scroll}"
             }
         }
+        throw AssertionError("SYLLABLE " + seenBy.joinToString("; "))
     }
 
     @Test
