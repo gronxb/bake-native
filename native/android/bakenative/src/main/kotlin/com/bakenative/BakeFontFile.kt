@@ -22,7 +22,7 @@ internal sealed interface BakeFontFile {
     fun typeface(): Typeface? =
         runCatching { if (Build.VERSION.SDK_INT >= 29) Fonts29.typeface(bytes()) else typefaceBelow29() }.getOrNull()
 
-    data class InFolder(private val path: String) : BakeFontFile {
+    data class InFolder(val path: String) : BakeFontFile {
         private val file get() = File(path)
         override val exists get() = file.isFile
         override fun bytes() = BakeFontBytes.of(file)
@@ -36,6 +36,10 @@ internal sealed interface BakeFontFile {
         private val path: String,
     ) : BakeFontFile {
         private val source = BakeFontBytes.assetSource(packagePath, path)
+
+        /** Made once: the file cannot change while the app runs. */
+        private val made by lazy { super.typeface() }
+        override fun typeface() = made
         override val exists get() = true
         override fun bytes() = BakeFontBytes.of(assets, packagePath, path)
         override fun typefaceBelow29(): Typeface = Typeface.createFromAsset(assets, path)

@@ -151,6 +151,11 @@ export const RULES = [
     why: 'Android host',
   },
   {
+    test: /^(examples\/android-brownfield|packages\/create-bake-app\/templates\/base\/android)\/app\/src\/main\/res\/.*themes\.xml$/,
+    areas: ['js', 'otherhost', 'android', 'android-lint'],
+    why: 'Android app themes (android-host checks their system parent: AppThemeParentTest)',
+  },
+  {
     test: /^examples\/android(-brownfield)?\/|^tools\/build-hermes\/windows\.ps1$/,
     areas: ['otherhost', 'android-lint'],
     why: 'Android / Windows host',

@@ -7,7 +7,7 @@ description: Build custom transitions and shared-element zoom from scratch in Sw
 
 Start with a [router app](/docs/guides/router#add-the-router) (or install a native stack in an [iOS](/docs/guides/ios#native-stack) or [Android](/docs/guides/android#native-stack) host). Register custom transitions by passing a `templates` map to `installScreenStack` before loading your bundle.
 
-Custom templates run natively in Swift on **iOS 16+** (`.zoom` requires **iOS 18+**) and Kotlin on **Android API 29+**. Each entry adds a new name or overrides a built-in preset. On macOS, Windows, and web, the same `router.push` and `router.replace` calls switch screens without native motion.
+Custom templates run natively in Swift on **iOS 16+** (`.zoom` requires **iOS 18+**) and Kotlin on **Android API 28+** (29+ in version 0.13.0). Each entry adds a new name or overrides a built-in preset. On macOS, Windows, and web, the same `router.push` and `router.replace` calls switch screens without native motion.
 
 ## How custom templates connect JS and native [#how-it-works]
 
@@ -180,7 +180,7 @@ rootView.installScreenStack(in: self, templates: [
 
 ## Build a custom zoom transition on Android [#android]
 
-On **Android API 29+**, each entry in `templates` receives the JavaScript `context` map. Return a `BakeScreenTransition` configuring AndroidX `Transition` objects for push, pop, and shared elements.
+On **Android API 28+**, each entry in `templates` receives the JavaScript `context` map. Return a `BakeScreenTransition` configuring AndroidX `Transition` objects for push, pop, and shared elements.
 
 <TypeTable id="android-transition-fields" type={{
   enter: {
@@ -433,12 +433,12 @@ Rebuild the native host with `npm run ios` or `npm run android` ([mobile launch 
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">
 
-<TeaserVideo video="gallery" caption="The brownfield example's gallery on iOS 18+: shared-element zoom expanding from a photo tile and returning with a left-edge drag." />
+<TeaserVideo video="gallery" caption="UIKit's zoom on iOS 18+ in the Brownfield gallery example. It is not a recording of heroZoom." />
 
 </Tab>
 <Tab value="Android">
 
-<TeaserVideo video="galleryAndroid" caption="The brownfield example's gallery on Android API 29+: shared-element zoom expanding over the photo grid and returning on back." />
+<TeaserVideo video="galleryAndroid" caption="A similar zoom in the Brownfield gallery example on Android, which opens the photo in a second activity. It is not a recording of heroZoom." />
 
 </Tab>
 </Tabs>

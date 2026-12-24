@@ -21,6 +21,8 @@ export function recheck(roots: string[], print = console.log) {
   const maskedFields: string[] = [];
   // Cells with a text whose host does not say how many lines it drew, per platform.
   const linesNotCompared: Record<string, number> = {};
+  // Cells with a text whose weight the host does not report, per platform.
+  const weightsNotCompared: Record<string, number> = {};
   // Texts that no pixel shows, per platform (measurements.ts `textCoverage`).
   const textCoverage: Record<string, { clipped: number; outside: number; outsidePicture: number; hidden: number }> = {};
   // Per cell with a box that is not exactly Chromium's: boxes off by more than 0.5 px, and by less.
@@ -58,6 +60,7 @@ export function recheck(roots: string[], print = console.log) {
       const native = r.platform ? paintTree(dump.tree, scale) : dump.tree;
       const tr = compareTrees(native, web, { platform, scale, fonts: variantOf(r.variant).fonts });
       if (tr.linesNotCompared.length) linesNotCompared[platform] = (linesNotCompared[platform] ?? 0) + 1;
+      if (tr.weightsNotCompared.length) weightsNotCompared[platform] = (weightsNotCompared[platform] ?? 0) + 1;
       const covered = (textCoverage[platform] ??= { clipped: 0, outside: 0, outsidePicture: 0, hidden: 0 });
       for (const kind of ['clipped', 'outside', 'outsidePicture', 'hidden'] as const)
         covered[kind] += tr.textCoverage[kind].length;
@@ -104,6 +107,7 @@ export function recheck(roots: string[], print = console.log) {
     notCompared,
     incomplete,
     linesNotCompared,
+    weightsNotCompared,
     textCoverage,
     boxes,
     zeroLines,

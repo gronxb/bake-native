@@ -22,8 +22,8 @@ const resized: Record<string, Rect> = {
   '0/1': [0, 31, 300, 30],
   '0/1/0': [10, 36, 80, 20],
 };
-const outcome = (moved: Record<string, Rect>, extra: Record<string, object> = {}) => {
-  const nodes = (rects: Record<string, Rect>, more: Record<string, object> = {}) =>
+const outcome = (moved: Record<string, Rect>, treeOk = true) => {
+  const nodes = (rects: Record<string, Rect>) =>
     Object.entries(rects).map(([path, rect]) => ({
       path,
       tag: 'div',
@@ -35,13 +35,12 @@ const outcome = (moved: Record<string, Rect>, extra: Record<string, object> = {}
       fontSize: 16,
       fontWeight: 400,
       lines: null,
-      ...more[path],
     }));
   const web = { document: [300, 100], nodes: nodes(page) };
-  const native = { document: [300, 100], nodes: nodes({ ...page, ...moved }, extra) };
+  const native = { document: [300, 100], nodes: nodes({ ...page, ...moved }) };
   const tree = compareTrees(native, web, { scale: 1, platform: 'ios' });
   const geometry = exactGeometry(native.nodes, web.nodes, new Set(['control']));
-  assert.equal(tree.ok, true, 'the tree check accepts the cell');
+  assert.equal(tree.ok, treeOk, 'the tree check');
   const report = { geometry, structure: tree, pixels: { hydrated: { ok: true } } };
   return geometryOutcome(JSON.parse(JSON.stringify(report)));
 };
@@ -65,11 +64,11 @@ test('a row in the wrong place is a normal failure, also with a resized control 
     string,
     Rect
   >;
-  assert.equal(outcome(row).result, 'farther');
+  assert.equal(outcome(row, false).result, 'otherFailure');
 });
 
 test('a control of the right size in the wrong place explains nothing', () => {
-  assert.equal(outcome({ '0/0/0': [3, 0, 40, 20] }).result, 'farther');
+  assert.equal(outcome({ '0/0/0': [3, 0, 40, 20] }, false).result, 'otherFailure');
 });
 
 test('a clip has to follow an explained box, and a missing one is never a size', () => {

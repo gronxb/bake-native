@@ -153,6 +153,7 @@ pub(super) fn invoke(
         let known = args.first().and_then(JsiValue::as_f64).is_some_and(|id| st.views.contains_key(&(id as u32)));
         return DesktopModuleResult::Sync(Ok(JsiValue::Bool(known)));
     }
+    let call = (st.host_handle.epoch, req_id);
     let result = guard_module_call(|| {
         Ok(st
             .modules
@@ -167,6 +168,9 @@ pub(super) fn invoke(
     })
     .unwrap_or_else(|error| DesktopModuleResult::Sync(Err(error)));
     if result != DesktopModuleResult::Unhandled {
+        if result == DesktopModuleResult::AsyncPending {
+            st.host_handle.calls.accepted(call, Some((m, f)));
+        }
         return result;
     }
 
@@ -181,6 +185,9 @@ pub(super) fn invoke(
             crate::dialogs::invoke_dialog(req_id, f, args, win, handle, &st.dialogs)
         };
         if result != DesktopModuleResult::Unhandled {
+            if result == DesktopModuleResult::AsyncPending {
+                st.host_handle.calls.accepted(call, None);
+            }
             return result;
         }
     }
@@ -192,6 +199,7 @@ pub(super) fn invoke(
             crate::platform::platform_delay(args),
             crate::platform::platform_delay_elapsed,
         );
+        st.host_handle.calls.accepted(call, None);
         return DesktopModuleResult::AsyncPending;
     }
 
