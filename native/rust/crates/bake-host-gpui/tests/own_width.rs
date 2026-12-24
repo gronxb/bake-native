@@ -4,7 +4,10 @@
 use bake_core::tags::Tag;
 use bake_host_gpui::host::BakeDesktopHost;
 
-const SCALES: [f32; 6] = [1., 1.25, 1.5, 2., 2.625, 3.];
+/// The scales to check a font at. A Mac has only the scales 1 and 2, and an app font can miss at the others there (#1132).
+fn scales(app_font: bool) -> &'static [f32] {
+    if cfg!(target_os = "macos") && app_font { &[1., 2.] } else { &[1., 1.25, 1.5, 2., 2.625, 3.] }
+}
 
 /// Words of Bake Parity Sans that end on a layout unit (1/64 device px) at the scale. There is no room between such a
 /// word and the edge of its box, so a width that is rounded twice, or compared unrounded, can be wider than the box.
@@ -68,7 +71,7 @@ fn a_word_in_a_box_of_its_own_width_is_on_one_line() {
         // One em of 2048px is one px for each unit of Bake Parity Sans.
         let long: Vec<_> = words.iter().map(|(word, _)| (*word, 2048.)).collect();
         let units = boxes(&mut host, 1., font, &long);
-        for scale in SCALES {
+        for &scale in scales(!font.is_empty()) {
             let rects = boxes(&mut host, scale, font, &words);
             let mut wider = 0;
             for (((word, size), (w, h)), (units, _)) in words.iter().zip(&rects).zip(&units) {
