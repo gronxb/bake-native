@@ -693,6 +693,21 @@ pub struct AppliedTextMeta {
     pub inset_left: f32,
 }
 
+impl AppliedTextMeta {
+    /// What the host gets: the insets of the box and what the snapped frame moved.
+    pub(crate) fn in_snapped_frame(mut self, added: [f32; 4]) -> Self {
+        self.inset_top += added[0];
+        self.inset_right += added[1];
+        self.inset_bottom += added[2];
+        self.inset_left += added[3];
+        self
+    }
+
+    pub(crate) fn insets(&self) -> [f32; 4] {
+        [self.inset_top, self.inset_right, self.inset_bottom, self.inset_left]
+    }
+}
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AppliedImageSpec {
@@ -731,7 +746,9 @@ pub struct Applied {
     pub snapped_frame: Option<Frame>,
     pub visual: Option<AppliedVisual>,
     pub transform: Option<Transform2D>,
+    /// The text with the insets of its box. The host got them with `snapped_insets` added.
     pub text_meta: Option<AppliedTextMeta>,
+    pub snapped_insets: [f32; 4],
     pub text_applied: bool,
     pub image_spec: Option<(String, AppliedImageSpec)>,
     pub custom_floats_applied: bool,
