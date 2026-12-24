@@ -4,6 +4,8 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.Build
 import android.text.style.UnderlineSpan
 import android.view.View
@@ -28,9 +30,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * A text field draws its value and its placeholder with the fonts of `font-family`, as a text does (#458). So the
- * expected picture is the one of a `<Text>` with the same style. Only the width of the ink is compared: the Korean font of
- * the test is narrower than every other one.
+ * A text field draws its value and its placeholder with the fonts of `font-family` (#458). The expected picture has each
+ * character in the first font of the list that has it, drawn with the paint of the field itself, so only the choice of the
+ * fonts is compared and not how a field places its letters. Only the width of the ink counts: the Korean font of the test is
+ * narrower than every other one.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34], shadows = [KeyboardMessages::class])
@@ -89,6 +92,10 @@ class TextFieldFontTest {
         view.layout(0, 0, WIDTH, HEIGHT)
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
+        return inkWidth(bitmap)
+    }
+
+    private fun inkWidth(bitmap: Bitmap): Int {
         val columns = (0 until WIDTH).filter { x -> (0 until HEIGHT).any { y -> Color.alpha(bitmap.getPixel(x, y)) > 64 } }
         return if (columns.isEmpty()) 0 else columns.last() - columns.first() + 1
     }
@@ -104,13 +111,43 @@ class TextFieldFontTest {
         }
     }
 
-    private fun textWidth(families: String, text: String) =
-        inkWidth(host.createView(VIEW_KIND_TEXT).also { style(it, families, text) })
+    /** A font file of the test and the characters it may draw. */
+    private class Face(val typeface: Typeface, val has: (Char) -> Boolean)
 
-    private fun assertDrawnAsText(what: String, families: String, text: String, field: BakeTextInput) {
-        val expected = textWidth(families, text)
+    private val faces by lazy {
+        mutableMapOf(
+            latin to Face(Typeface.createFromFile(latinFile)) { it in ' '..'~' },
+            korean to Face(Typeface.createFromFile(koreanFile)) { it in ' '..'~' || it in "한국규" },
+        )
+    }
+
+    /** The ink of [text] in the fonts of [families], drawn with the size and the settings of [paint]. */
+    private fun expectedWidth(families: String, text: String, paint: Paint): Int {
+        val list = families.split(", ").mapNotNull { faces[it] }
+        val first = list.firstOrNull()?.typeface ?: Typeface.DEFAULT
+        val pen = Paint(paint).apply { color = Color.BLACK }
+        val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        for (line in text.split("\n")) {
+            val fonts = line.map { char -> list.firstOrNull { it.has(char) }?.typeface ?: first }
+            var x = 16f
+            var start = 0
+            while (start < line.length) {
+                var end = start + 1
+                while (end < line.length && fonts[end] === fonts[start]) end++
+                pen.typeface = fonts[start]
+                canvas.drawText(line, start, end, x, HEIGHT / 2f, pen)
+                x += pen.measureText(line, start, end)
+                start = end
+            }
+        }
+        return inkWidth(bitmap)
+    }
+
+    private fun assertDrawnInItsFonts(what: String, families: String, text: String, field: BakeTextInput) {
+        val expected = expectedWidth(families, text, field.paint)
         val actual = inkWidthWithoutUnderline(field)
-        assertTrue("$what is $actual px wide, the same text is $expected px", abs(actual - expected) <= 1)
+        assertTrue("$what is $actual px wide, in its fonts it is $expected px", abs(actual - expected) <= 1)
     }
 
     private fun value(families: String, value: String) = field(families).apply { applyControlValue(value, false) }
@@ -123,9 +160,10 @@ class TextFieldFontTest {
     /** The control of the tests below: another font gives another width. */
     @Test
     fun theFontsAreToldApart() {
-        val own = textWidth("$latin, $korean", MIXED)
+        val paint = field(latin).paint
+        val own = expectedWidth("$latin, $korean", MIXED, paint)
         for (other in listOf(latin, korean, "")) {
-            val width = textWidth(other, MIXED)
+            val width = expectedWidth(other, MIXED, paint)
             assertTrue("$MIXED is $own px in both fonts and $width px in \"$other\"", abs(own - width) > 5)
         }
     }
@@ -133,14 +171,14 @@ class TextFieldFontTest {
     @Test
     fun theValueTakesTheFontsOfTheList() {
         for (text in listOf("HI", "국규", MIXED, "국 HI 규")) {
-            assertDrawnAsText(text, "$latin, $korean", text, value("$latin, $korean", text))
+            assertDrawnInItsFonts(text, "$latin, $korean", text, value("$latin, $korean", text))
         }
     }
 
     @Test
     fun thePlaceholderTakesTheFontsOfTheList() {
         for (text in listOf("HI", "국규", MIXED, "국 HI 규")) {
-            assertDrawnAsText(text, "$latin, $korean", text, placeholder("$latin, $korean", text))
+            assertDrawnInItsFonts(text, "$latin, $korean", text, placeholder("$latin, $korean", text))
         }
     }
 
@@ -150,8 +188,9 @@ class TextFieldFontTest {
         val wide = "Field wide $turn"
         val wideFile = repositoryFile("native/rust/crates/bake-text/corpus/fonts/BakeCorpusSans-Regular.ttf")
         BakeFontRegistry.replaceManifestFontFaces(listOf(rule(wide, wideFile, listOf(0x0..0x24f)), rule(korean, koreanFile)))
-        assertDrawnAsText("value", "$wide, $korean", MIXED, value("$wide, $korean", MIXED))
-        assertDrawnAsText("placeholder", "$wide, $korean", MIXED, placeholder("$wide, $korean", MIXED))
+        faces[wide] = Face(Typeface.createFromFile(wideFile)) { it.code <= 0x24f }
+        assertDrawnInItsFonts("value", "$wide, $korean", MIXED, value("$wide, $korean", MIXED))
+        assertDrawnInItsFonts("placeholder", "$wide, $korean", MIXED, placeholder("$wide, $korean", MIXED))
     }
 
     /** The value and the placeholder are there first, and then the list changes. */
@@ -162,8 +201,8 @@ class TextFieldFontTest {
         for (families in listOf("$latin, $korean", korean, "$latin, $korean", "", latin)) {
             style(value, families)
             style(placeholder, families)
-            assertDrawnAsText("the value in \"$families\"", families, MIXED, value)
-            assertDrawnAsText("the placeholder in \"$families\"", families, MIXED, placeholder)
+            assertDrawnInItsFonts("the value in \"$families\"", families, MIXED, value)
+            assertDrawnInItsFonts("the placeholder in \"$families\"", families, MIXED, placeholder)
         }
     }
 
@@ -176,10 +215,11 @@ class TextFieldFontTest {
         val placeholder = placeholder(families, MIXED)
         val before = inkWidth(value)
         BakeTypefaceCache.registerFont(late, koreanFile)
+        faces[late] = faces.getValue(korean)
         style(value, families)
         style(placeholder, families)
-        assertDrawnAsText("the value", families, MIXED, value)
-        assertDrawnAsText("the placeholder", families, MIXED, placeholder)
+        assertDrawnInItsFonts("the value", families, MIXED, value)
+        assertDrawnInItsFonts("the placeholder", families, MIXED, placeholder)
         assertTrue("SETUP: the late font is seen", abs(before - inkWidth(value)) > 5)
     }
 
@@ -194,14 +234,14 @@ class TextFieldFontTest {
             for (key in listOf("H", "국", "규", "I", " ", "국")) {
                 keyboard.commitText(key, 1)
                 typed += key
-                assertDrawnAsText("typed $typed", families, typed, field)
+                assertDrawnInItsFonts("typed $typed", families, typed, field)
             }
             // In the middle: 국 between H and 국, then out again with the H.
             field.setSelection(1)
             keyboard.commitText("규", 1)
-            assertDrawnAsText("one put in", families, "H규국규I 국", field)
+            assertDrawnInItsFonts("one put in", families, "H규국규I 국", field)
             keyboard.deleteSurroundingText(2, 0)
-            assertDrawnAsText("two taken out", families, "국규I 국", field)
+            assertDrawnInItsFonts("two taken out", families, "국규I 국", field)
         }
     }
 
@@ -213,11 +253,11 @@ class TextFieldFontTest {
         keyboard.commitText("국규국규", 1)
         area.setSelection(2)
         keyboard.commitText("\n", 1)
-        assertDrawnAsText("two lines", families, "국규\n국규", area)
+        assertDrawnInItsFonts("two lines", families, "국규\n국규", area)
         keyboard.commitText("I", 1)
-        assertDrawnAsText("a letter in the second line", families, "국규\nI국규", area)
+        assertDrawnInItsFonts("a letter in the second line", families, "국규\nI국규", area)
         keyboard.deleteSurroundingText(2, 0)
-        assertDrawnAsText("one line again", families, "국규국규", area)
+        assertDrawnInItsFonts("one line again", families, "국규국규", area)
     }
 
     /** The lines have the height of the first font, whatever fonts are in them, as in a text. */
@@ -267,7 +307,7 @@ class TextFieldFontTest {
                 val open = BaseInputConnection.getComposingSpanStart(text)..BaseInputConnection.getComposingSpanEnd(text)
                 val expected = "$value caret=${value.length} composed=${composed ?: -1..-1}"
                 assertEquals(expected, "$text caret=${field.selectionStart} composed=$open")
-                assertDrawnAsText(value, "$latin, $korean", value, field)
+                assertDrawnInItsFonts(value, "$latin, $korean", value, field)
             }
             val at = before.length
             listener.told.clear()
