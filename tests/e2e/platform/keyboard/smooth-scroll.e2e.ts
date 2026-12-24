@@ -5,7 +5,7 @@ import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
 import { openingProblem, tooFewFrames } from '../../support/keyboard/motion.ts';
-import { describePace } from '../../support/keyboard/pace.ts';
+import { describePace, notMeasured } from '../../support/keyboard/pace.ts';
 import { cropRawFrames, FRAME_WIDTH, labelCrop, type LabelCrop, labelPositions } from '../../support/keyboard/track.ts';
 import { osMajor } from '../../support/os-version.ts';
 import { only } from '../../support/platform.ts';
@@ -78,7 +78,11 @@ for (const id of ['keyboard', 'keyboard-react'] as const) {
       if (platform === 'android' && (await osMajor(device!.unstable_raw)) <= 10) {
         expect(samples, 'field label visible').not.toContain(null);
         const seen = samples as number[];
-        const problem = openingProblem(seen, distance, scale) ?? (raw && tooFewFrames(seen, distance, scale));
+        // First whether the recording can judge the movement at all: with too few frames each step looks too large.
+        const problem =
+          (raw && notMeasured(seen, raw.times)) ??
+          openingProblem(seen, distance, scale) ??
+          (raw && tooFewFrames(seen, distance, scale));
         // The pace tells a page that jumped from a device that copied too few frames.
         expect(problem && [problem, pace].filter(Boolean).join('; ')).toBeNull();
         return;

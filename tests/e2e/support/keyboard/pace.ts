@@ -17,9 +17,27 @@ export function frameTimes(frames: readonly RawFrame[], log: string): number[] {
   });
 }
 
+type Samples = readonly (number | null)[];
+
+/** The frames that show another position than the one before. */
+const movedFrames = (samples: Samples) => samples.flatMap((at, i) => (i > 0 && at !== samples[i - 1] ? [i] : []));
+
+/**
+ * Why a recording cannot say how the page moved, or null. From the first moved frame to the last one, the device has
+ * to copy at least 20 frames per second. The time before and after does not count: a page at rest gives no frames.
+ * One moved frame alone is a jump, whatever the pace.
+ */
+export function notMeasured(samples: Samples, times: readonly number[]): string | null {
+  const moved = movedFrames(samples);
+  if (moved.length < 2) return null;
+  const [first, last] = [moved[0], moved.at(-1)!];
+  const slow = (last - first) * 1000 < 20 * (times[last] - times[first]);
+  return slow ? 'not measured: the device copied fewer than 20 frames per second during the movement' : null;
+}
+
 /** What tells a page that jumped from a device that copied too few frames. */
-export function describePace(samples: readonly (number | null)[], times: readonly number[]): string {
-  const moved = samples.flatMap((at, i) => (i > 0 && at !== samples[i - 1] ? [i] : []));
+export function describePace(samples: Samples, times: readonly number[]): string {
+  const moved = movedFrames(samples);
   if (!moved.length) return `${samples.length} frames, none of them moved`;
   const [first, last] = [moved[0], moved.at(-1)!];
   const time = times[last] - times[first];
