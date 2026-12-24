@@ -224,7 +224,7 @@ internal fun BakeViewHost.removeChildImpl(parent: View, child: View) {
     // A hoisted dialog can move back to the page on blur. Outside a batch
     // blur first. During a batch the native callback must wait for Rust.
     if (child.parent !== parent) {
-        child.findFocus()?.let { focused -> batchRegistry.afterBatch { focused.clearFocus() } }
+        child.findFocus()?.let { focused -> batchRegistry.afterBatch { clearFocusToPage(focused) } }
     }
     (child.parent as? ViewGroup)?.removeView(child)
 }

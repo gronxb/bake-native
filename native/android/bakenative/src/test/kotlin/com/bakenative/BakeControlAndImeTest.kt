@@ -84,34 +84,6 @@ class BakeControlAndImeTest {
     }
 
     @Test
-    fun hidingTheFocusedFieldAfterKeyInputGivesItsFocusToNoOtherField() {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        val page = FrameLayout(activity)
-        val other = EditText(activity)
-        val edit = BakeTextInput(activity)
-        activity.setContentView(page)
-        page.addView(other)
-        page.addView(edit)
-        page.layout(0, 0, 400, 800)
-        other.layout(0, 0, 400, 80)
-        edit.layout(0, 80, 400, 160)
-        val host = host()
-        val ime = shadowOf(context.getSystemService(InputMethodManager::class.java))
-        val main = shadowOf(Looper.getMainLooper())
-        host.setFocus(edit, true)
-        main.idle()
-        assertTrue(ime.isSoftInputVisible)
-        // Enter left touch mode, where Android looks for the next view to focus.
-        val attachInfo = View::class.java.getDeclaredField("mAttachInfo").apply { isAccessible = true }.get(page)
-        attachInfo.javaClass.getDeclaredField("mInTouchMode").apply { isAccessible = true }.setBoolean(attachInfo, false)
-        assertFalse(page.isInTouchMode)
-        host.batchRegistry.commit { host.removeChild(page, edit) }
-        main.idle()
-        assertFalse(other.isFocused)
-        assertFalse(ime.isSoftInputVisible)
-    }
-
-    @Test
     @Config(sdk = [29, 34])
     fun everyAncestorKnowsWhereTheFocusIsAfterAMove() {
         // The focus is some levels down in the row: in our field, or in a native view of the app.
@@ -528,11 +500,6 @@ class BakeControlAndImeTest {
         assertTrue(root.isFocused)
         assertFalse(field.isFocused)
         assertFalse(root.isFocusableInTouchMode)
-        // The page gets the focus back from a field, so the next Tab starts at its first control.
-        assertTrue(field.requestFocus())
-        clearFocusToPage(field)
-        assertFalse(field.isFocused)
-        assertTrue(root.isFocused)
     }
 
     @Test

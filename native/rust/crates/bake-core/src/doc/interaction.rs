@@ -256,8 +256,7 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 
     /// Takes the focus from a node that is not rendered any more, as a browser does after an update. The commit
-    /// calls it while the view is still in its window, where a host can close its keyboard. Returns whether the
-    /// focus went.
+    /// calls it before it changes a view. Returns whether the focus went.
     pub(super) unsafe fn blur_hidden_focus(&mut self) -> bool {
         let mut node = self.input.focused;
         // An ancestor hides with `display` only: a child can be visible in a parent with `visibility: hidden`.

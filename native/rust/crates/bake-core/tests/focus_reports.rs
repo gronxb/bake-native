@@ -151,6 +151,9 @@ fn a_hidden_field_loses_the_focus_before_its_view_leaves() {
             if class == "gone" {
                 let leaves = at(|c| matches!(c, HostCall::RemoveChild { .. }));
                 assert!(leaves.is_some() && blur < leaves, "{case}: {blur:?} {leaves:?}");
+                // Android takes the focus from a view with an empty frame, before the host can close the keyboard.
+                let empty = at(|c| matches!(c, HostCall::SetFrame { frame, .. } if frame.w == 0. && frame.h == 0.));
+                assert!(empty.is_some() && leaves < empty, "{case}: {leaves:?} {empty:?}");
             }
             assert_eq!(commands(&mut doc, a), [('a', false)], "{case}");
             // The host's own report comes late and changes nothing.
