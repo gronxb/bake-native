@@ -1375,3 +1375,16 @@ test.each(guardCases)('ref guard $name on $target, live=$live', ({ body, target,
     (e: Error) => e.message.includes('App.tsrx:' + line + ':') && e.message.includes('element-ref-member'),
   );
 });
+
+test('a View whose shorthand stands next to one of its sides stays a component, which splits it', () => {
+  for (const target of ['ios', 'web']) {
+    for (const style of [
+      '{ padding: props.n, paddingTop: 4 }',
+      "{ 'marginLeft': 7, color: 'red', margin: props.n }",
+      "{ padding: 'var(--pad)', paddingBottom: 4 }",
+    ])
+      assert.equal(lower(screen(`  <View style={${style}} />`), target), null, `${target} ${style}`);
+    for (const style of ['{ padding: props.n, marginTop: 4 }', '{ paddingTop: props.n, paddingLeft: 4 }'])
+      assert.equal(lower(screen(`  <View style={${style}} />`), target)?.count, 1, `${target} ${style}`);
+  }
+});

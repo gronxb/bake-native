@@ -23,9 +23,9 @@ Pass a `templates` dictionary to `rootView.installScreenStack(...)` in `ios/App/
 </Step>
 <Step>
 
-### Read `context` and resolve views by `id`
+### Read `context` and find views by `nativeID`
 
-Your native template receives the `context` object sent from JavaScript. Call `root.transitionSource(id:)` on iOS—or return a `sharedElement` transition on Android—to bind any rendered JSX element by its `id` attribute.
+Your native template receives the `context` object sent from JavaScript. Call `root.transitionSource(id:)` on iOS, or return a `sharedElement` transition on Android, to find a view by its `nativeID`.
 
 </Step>
 <Step>
@@ -301,7 +301,7 @@ declare module '@bake-native/screens' {
 }
 ```
 
-Then wire both the start and end elements with matching `id` attributes (just like the [built-in `zoom` gallery](/docs/guides/transitions#zoom-start-end)) and pass `'heroZoom'` to `router.push`:
+Then give the start and end elements the same `nativeID`, as in the [built-in `zoom` gallery](/docs/guides/transitions#zoom-start-end). The photos and styles are the same too. Pass `'heroZoom'` to `router.push`:
 
 <FrameworkTabs label="Call a custom template">
 <FrameworkTab value="React">
@@ -333,7 +333,8 @@ function Library() {
       {photos.map((photo) => (
         <Pressable key={photo.id} onPress={() => open(photo.id)}>
           <Image
-            id={photo.id} // [!code ++]
+            nativeID={photo.id} // [!code ++]
+            className="thumbnail"
             source={photo.src}
             alt=""
           />
@@ -347,7 +348,7 @@ function Photo({ route }: RouteProps<'/photo/$id'>) {
   const photo = photos.find((item) => item.id === route.params.id) ?? photos[0];
   return (
     <Image
-      id="hero-photo" // [!code ++]
+      nativeID="hero-photo" // [!code ++]
       className="full-photo"
       source={photo.src}
       alt={photo.id}
@@ -394,7 +395,8 @@ function Library() @{
     @for (const photo of photos; key photo.id) {
       <Pressable onPress={() => open(photo.id)}>
         <Image
-          id={photo.id} // [!code ++]
+          nativeID={photo.id} // [!code ++]
+          class="thumbnail"
           source={photo.src}
           alt=""
         />
@@ -406,7 +408,7 @@ function Library() @{
 function Photo({ route }: RouteProps<'/photo/$id'>) @{
   const photo = photos.find((item) => item.id === route.params.id) ?? photos[0];
   <Image
-    id="hero-photo" // [!code ++]
+    nativeID="hero-photo" // [!code ++]
     class="full-photo"
     source={photo.src}
     alt={photo.id}
