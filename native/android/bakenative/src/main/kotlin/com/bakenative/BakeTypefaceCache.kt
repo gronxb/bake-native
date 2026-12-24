@@ -22,11 +22,23 @@ internal object BakeTypefaceCache {
     @Volatile
     private var defaultFamilyLower = SYSTEM_FAMILY
     @Volatile
-    private var customBaseTypeface: Typeface? = null
-    @Volatile
-    private var customHasBoldFace: Boolean = false
-    @Volatile
-    private var customHasItalicFace: Boolean = false
+    private var defaultFaces: List<DefaultFace> = emptyList()
+
+    /** One file of the default family, and what the file says it is. */
+    private class DefaultFace(val file: BakeFontFile, val typeface: Typeface) {
+        val weight = when {
+            Build.VERSION.SDK_INT >= 28 -> typeface.weight
+            typeface.isBold -> 700
+            else -> 400
+        }
+        val italic = typeface.isItalic
+
+        /** With the fallback fonts, which only Android 10 can attach. */
+        val base: Typeface by lazy {
+            if (Build.VERSION.SDK_INT < 29) typeface
+            else runCatching { Fonts29.typeface(file.bytes(), fallbackFiles()) }.getOrDefault(typeface)
+        }
+    }
 
     /** Set by a development build: name a default family that has no font, once. */
     @Volatile
@@ -115,7 +127,7 @@ internal object BakeTypefaceCache {
 
     /** True when a text that names [familyLower] gets the default font. Without a font for it, CSS looks further. */
     fun isDefaultFont(familyLower: String): Boolean =
-        familyLower == defaultFamilyLower && (customBaseTypeface != null || familyLower == SYSTEM_FAMILY)
+        familyLower == defaultFamilyLower && (defaultFaces.isNotEmpty() || familyLower == SYSTEM_FAMILY)
 
     private fun reportMissingDefault() {
         val family = defaultFamily
@@ -124,29 +136,20 @@ internal object BakeTypefaceCache {
         Log.w(BakeNativeRootView.TAG, "setDefaultFontFamily: no font is registered for \"$family\", so text uses the system font")
     }
 
+    /** What a registration made from [font]. */
+    private fun madeTypeface(font: BakeFontFile): Typeface? = when (font) {
+        is BakeFontFile.InFolder -> fileTypefaces[font.path, ""]
+        is BakeFontFile.InAssets -> font.typeface()
+    }
+
     private fun rebuildBaseLocked() {
         BakeTextLines.fontsChanged()
         cache.clear()
-        customHasBoldFace = false
-        customHasItalicFace = false
-        // An app may have deleted an old update. One missing file would fail the whole family below.
+        // An app may have deleted an old update.
         for (files in registeredFiles.values) files.removeAll { !it.exists }
-        val primaryName = defaultFamily
-        val primaryFiles = primaryName?.let { registeredFiles[it] }
-        if (primaryFiles.isNullOrEmpty()) {
-            customBaseTypeface = null
-            return
+        defaultFaces = defaultFamily?.let { registeredFiles[it] }.orEmpty().mapNotNull { file ->
+            madeTypeface(file)?.let { DefaultFace(file, it) }
         }
-        if (Build.VERSION.SDK_INT >= 29) {
-            val base = Fonts29.base(primaryFiles, fallbackFiles())
-            customHasBoldFace = base.hasBold
-            customHasItalicFace = base.hasItalic
-            base.typeface?.let {
-                customBaseTypeface = it
-                return
-            }
-        }
-        customBaseTypeface = primaryFiles.first().typeface()
     }
 
     /** The files of every registered family but the default one: the faces a missing glyph falls back to. */
@@ -160,21 +163,16 @@ internal object BakeTypefaceCache {
         italic: Boolean = false,
         fontSynthesis: Int = FONT_SYNTHESIS_ALL,
     ): Typeface {
-        val custom = customBaseTypeface
-        val resolved = BakeTextLayoutMath.resolveTypefaceStyle(
-            weight = weight,
-            italic = italic,
-            fontSynthesis = fontSynthesis,
-            hasCustomBase = custom != null,
-            customHasBoldFace = customHasBoldFace,
-            customHasItalicFace = customHasItalicFace,
-        )
-        if (custom != null) {
+        cache[BakeTextLayoutMath.typefaceKey(weight, italic, fontSynthesis)]?.let { return it }
+        val faces = defaultFaces
+        val face = if (faces.isEmpty()) null else faces[BakeFontMatch.match(faces, weight, italic, { it.weight }, { it.weight }, { it.italic })]
+        val resolved = BakeTextLayoutMath.resolveTypefaceStyle(weight, italic, fontSynthesis, face?.weight, face?.italic ?: false)
+        if (face != null) {
             return cache.getOrPut(resolved.cacheKey) {
-                if ((resolved.effectiveWeight != 400 || resolved.effectiveItalic) && Build.VERSION.SDK_INT >= 28) {
-                    Typeface.create(custom, resolved.effectiveWeight, resolved.effectiveItalic)
+                if (Build.VERSION.SDK_INT >= 28) {
+                    Typeface.create(face.base, resolved.effectiveWeight, resolved.effectiveItalic)
                 } else {
-                    custom
+                    face.base
                 }
             }
         }
