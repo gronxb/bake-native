@@ -14,8 +14,8 @@ final class OwnWidthTests: XCTestCase {
 
   /// Lays out each word at each size in a box as wide as the word, and asks the host again for the lines in that box.
   /// Returns the words that need more than one line, and prints each word that the host finds wider than its box.
-  private func boxes(family: String, scale: Double, unbounded: (String, Double) throws -> Float,
-                     lines: (String, Double, Float) throws -> Float) throws -> [String] {
+  private func boxes(family: String, scale: Double, unbounded: @MainActor (String, Double) throws -> Float,
+                     lines: @MainActor (String, Double, Float) throws -> Float) throws -> [String] {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
     let doc = try XCTUnwrap(root.core)
@@ -77,7 +77,7 @@ final class OwnWidthTests: XCTestCase {
     let wrong = try Self.scales.flatMap { scale -> [String] in
       let host = BakeUIKitHost()
       host.textScale = CGFloat(scale)
-      func measure(_ word: String, _ size: Double, _ width: Float) -> (Float, Float) {
+      @MainActor func measure(_ word: String, _ size: Double, _ width: Float) -> (Float, Float) {
         host.measureDefaultFontText(
           word, fontSize: Float(size), weight: 400, italic: false, maxLines: 0, maxW: width, fontVariantNumeric: 0
         )
@@ -94,7 +94,7 @@ final class OwnWidthTests: XCTestCase {
     BakeBundleFonts.use(fonts)
     defer { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
     let wrong = try Self.scales.flatMap { scale -> [String] in
-      func measure(_ word: String, _ size: Double, _ width: Float) throws -> (Float, Float) {
+      @MainActor func measure(_ word: String, _ size: Double, _ width: Float) throws -> (Float, Float) {
         try XCTUnwrap(fonts.measureStyledText(
           familiesCSV: "Probe", text: word, fontSize: CGFloat(Float(size)), weight: 400, italic: false, maxLines: 0,
           maxW: width, scale: scale, defaultFamily: nil,
