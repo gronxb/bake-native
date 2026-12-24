@@ -273,6 +273,26 @@ fn each_change_is_seen_and_each_place_is_needed() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// A page that waits in a box outside the tree keeps its last frame and paint, so only the move itself tells.
+#[test]
+fn a_page_that_is_parked_gives_its_colour_again_when_it_is_back() {
+    unsafe {
+        let mut doc = new_doc();
+        let dark = one_dark(&mut doc);
+        doc.commit(PAGE.0, PAGE.1);
+        assert_eq!(doc.page_background_argb(), DARK, "SETUP");
+        let root = doc.root;
+        let outside = doc.create_node(Tag::View);
+        for round in 1..=2 {
+            for (parent, expected) in [(outside, WHITE), (root, DARK)] {
+                doc.insert_node(parent, dark, null_mut());
+                doc.commit(PAGE.0, PAGE.1);
+                assert_eq!(doc.page_background_argb(), expected, "round {round}, in the tree: {}", parent == root);
+            }
+        }
+    }
+}
+
 unsafe extern "C" fn measure(
     _: *mut std::ffi::c_void, _: *const u8, len: usize, size: f32, _: u16, _: u8, _: f32, w: *mut f32, h: *mut f32,
 ) {
