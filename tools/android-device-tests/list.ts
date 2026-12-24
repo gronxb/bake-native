@@ -125,6 +125,12 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     anAddedBreakTakesNoRoomBesideAHebrewWord: 'all',
     anAddedBreakTakesNoLetterSpacingBesideAHebrewWord: 'all',
     aStyledTextKeepsNoFontsOfTheTextBefore: 'all',
+    anySignInAParagraphFromRightToLeft: 'all',
+    theAddedCharactersStayInTheLayout: 'all',
+    theAddedCharacterChangesNothingInTheSystemFont: 'all',
+    theAddedCharacterChangesNothingInAFontWithoutAGlyphForIt: 'all',
+    theAddedCharacterGetsNoLetterSpacing: 'all',
+    aUrlDirectlyBehindASign: 'all',
   },
   TextWidthsDeviceTest: {
     aLetterIsWithinOneStepOfItsExactWidth: 'all',

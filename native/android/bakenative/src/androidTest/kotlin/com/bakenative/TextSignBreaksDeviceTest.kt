@@ -3,7 +3,10 @@ package com.bakenative
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.Build
+import android.text.Layout
 import android.text.SpannableString
+import android.text.StaticLayout
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import org.junit.After
@@ -11,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -46,12 +50,13 @@ class TextSignBreaksDeviceTest {
         BakeTypefaceCache.setDefaultFamily(null)
     }
 
-    private fun view(text: String, width: Float, family: String, clamp: Int = 0, spacing: Float = 0f): BakeText {
+    private fun view(text: String, width: Float, family: String, clamp: Int = 0, spacing: Float = 0f, rtl: Boolean = false): BakeText {
         val view = BakeText(device.context)
         val frame = ceil(width).toInt()
         view.applyText(
             str = text, argb = Color.BLACK, fontSizePx = SIZE, weight = 400, maxLines = clamp, textAlign = 0,
             textOverflow = if (clamp > 0) 1 else 0, letterSpacingPx = spacing, insetRightPx = frame - width,
+            direction = if (rtl) 1 else 0,
         )
         view.applyTextExtras(family, FONT_SYNTHESIS_ALL, "")
         view.applyFrame(0, 0, frame, 400)
@@ -71,20 +76,22 @@ class TextSignBreaksDeviceTest {
     }
 
     /** The lines of [text] in a box with room for [first] and 2 px more. A sign with its space needs more. */
-    private fun lines(text: String, first: String, family: String = ""): List<String> {
+    private fun lines(text: String, first: String, family: String = "", rtl: Boolean = false): List<String> {
         val width = measure(first, -1f, family).first + 2f
-        val layout = checkNotNull(view(text, width, family).staticLayout) { "\"$text\" is on one line" }
+        val layout = checkNotNull(view(text, width, family, rtl = rtl).staticLayout) { "\"$text\" is on one line" }
         device.say("\"$text\" in $width px: ${layout.lineCount} lines")
         val measured = measure(text, width, family).second / measure("H", -1f, family).second
         assertEquals("lines measured for \"$text\"", layout.lineCount, measured.roundToInt())
-        return (0 until layout.lineCount).map {
-            layout.text.substring(layout.getLineStart(it), layout.getLineEnd(it)).replace("\u200B", "").trim()
-        }
+        return linesOf(layout)
+    }
+
+    private fun linesOf(layout: Layout) = (0 until layout.lineCount).map {
+        withoutLineBreakMarks(layout.text, layout.getLineStart(it), layout.getLineEnd(it)).trim()
     }
 
     /** For each sign that gets other lines than Chromium: the sign and its lines. */
-    private fun others(first: String, rest: String, family: String = ""): List<String> = SIGNS.mapNotNull { sign ->
-        val got = lines("$first $sign$rest", first, family)
+    private fun others(first: String, rest: String, family: String = "", rtl: Boolean = false): List<String> = SIGNS.mapNotNull { sign ->
+        val got = lines("$first $sign$rest", first, family, rtl)
         if (got == listOf(first, "$sign$rest")) null else "$sign $got"
     }
 
@@ -113,6 +120,28 @@ class TextSignBreaksDeviceTest {
         assertEquals(emptyList<String>(), others("HH 한국어", ""))
         assertEquals(emptyList<String>(), others("HH 한국어", "5"))
         assertEquals(emptyList<String>(), others("HH 한국어", " 한"))
+    }
+
+    @Test
+    fun anySignInAParagraphFromRightToLeft() {
+        val word = "\u05e9\u05dc\u05d5\u05dd"
+        assertEquals(emptyList<String>(), others("$word $word", word, family = "Two Files", rtl = true))
+    }
+
+    /** What the app and a screen reader get is the text of the app. */
+    @Test
+    fun theAddedCharactersStayInTheLayout() {
+        val text = "HH HHH .HH"
+        val view = view(text, measure("HH HHH", -1f, "").first + 2f, "")
+        val layout = checkNotNull(view.staticLayout).text
+        assertEquals("SETUP: added characters", 1, layout.indices.count { isLineBreakMark(layout, it) })
+        assertEquals("the text of the view", text, view.textValue)
+        assertEquals("the description", text, view.contentDescription.toString())
+        val info = view.createAccessibilityNodeInfo()
+        assertEquals("what a screen reader gets", text to text, info.text.toString() to info.contentDescription.toString())
+        assertEquals("the lines in the dump", 2, view.drawnLines())
+        val alone = view.paint.getRunAdvance(text, 0, text.length, 0, text.length, false, text.length)
+        assertEquals("the measured width", alone, measure(text, -1f, "").first, 0.1f)
     }
 
     /** Guards: these lines are Chromium's already and have to stay. */
@@ -182,7 +211,7 @@ class TextSignBreaksDeviceTest {
         val view = view(text, 600f, "Two Files", spacing = spacing)
         assertEquals("SETUP: a device pixel is a CSS pixel, so Chromium's width fits", 1f, view.density)
         val added = checkNotNull(view.staticLayout)
-        assertEquals("SETUP: added breaks", 2, added.text.count { it == ZERO_WIDTH_SPACE })
+        assertEquals("SETUP: added breaks", 2, marksIn(added))
         assertEquals("SETUP: lines", 1, added.lineCount)
         val withBreaks = inkColumns(view)
 
@@ -193,6 +222,7 @@ class TextSignBreaksDeviceTest {
         view.staticLayout = plain
         view.layoutRuns = runs
         val without = inkColumns(view)
+        sayWhereTheyDiffer(view, added, plain, runs)
         assertSame("SETUP: the text without breaks was drawn", plain, view.staticLayout)
         assertEquals("columns with ink", without, withBreaks)
 
@@ -202,6 +232,88 @@ class TextSignBreaksDeviceTest {
         // The width in Chromium (hebrew-width-probe.mjs on keep/1012-break-probe), and the spacing for each character of
         // the app's own text.
         assertEquals("Chromium's width of the line", 283.83f + text.length * spacing, added.getLineWidth(0), 0.5f)
+    }
+
+    private fun marksIn(layout: Layout) = layout.text.indices.count { isLineBreakMark(layout.text, it) }
+
+    /** For the log: each column that one of the two layouts draws otherwise, and each letter that stands elsewhere. */
+    private fun sayWhereTheyDiffer(view: BakeText, added: StaticLayout, plain: StaticLayout, runs: List<BakeFontRun>) {
+        fun strongest(layout: StaticLayout, layoutRuns: List<BakeFontRun>): List<Int> {
+            view.staticLayout = layout
+            view.layoutRuns = layoutRuns
+            val bitmap = Bitmap.createBitmap(view.width, 100, Bitmap.Config.ARGB_8888)
+            view.drawBakeText(Canvas(bitmap))
+            return (0 until bitmap.width).map { x -> (0 until 100).maxOf { Color.alpha(bitmap.getPixel(x, it)) } }
+        }
+        val with = strongest(added, BakeTextLineBreaker.lineRuns(view.textValue, added.text.toString(), runs))
+        val without = strongest(plain, runs)
+        with.indices.filter { with[it] != without[it] }.forEach {
+            device.say("column $it: strongest alpha ${with[it]} with the added breaks, ${without[it]} without")
+        }
+        var at = 0
+        for (letter in plain.text.indices) {
+            while (added.text[at] != plain.text[letter]) at++
+            val (there, here) = added.getPrimaryHorizontal(at) to plain.getPrimaryHorizontal(letter)
+            device.say("letter $letter U+%04X: at $there with the added breaks, $here without, difference ${there - here}".format(plain.text[letter].code))
+            at++
+        }
+    }
+
+    /** What [layout] itself draws, without the host's own way to draw a line. */
+    private fun pictureOf(layout: Layout): Bitmap = Bitmap.createBitmap(1200, 120, Bitmap.Config.ARGB_8888).also {
+        layout.draw(Canvas(it))
+    }
+
+    /** What the added character changes in a line of [family]: its width, its height or its picture. */
+    private fun changedByTheMark(name: String, family: String, spacing: Float): List<String> = TEXTS.mapNotNull { text ->
+        val view = view(text, 1000f, family, spacing = spacing)
+        val source = withoutSpacingAtBreaks(BakeTextLineBreaker.lineText(text, null))
+        fun layout(of: CharSequence) =
+            BakeTextLineBreaker.breakLines(of, view.paint, view.layoutWidthPx, view.density, whole = true)
+        val (added, plain) = layout(source) to layout(text)
+        assertTrue("SETUP: \"$text\" has added characters", marksIn(added) > 0)
+        assertEquals("SETUP: lines of \"$text\"", 1 to 1, added.lineCount to plain.lineCount)
+        val wider = added.getLineMax(0) - plain.getLineMax(0)
+        val higher = (added.getLineBottom(0) - added.getLineTop(0)) - (plain.getLineBottom(0) - plain.getLineTop(0))
+        val same = pictureOf(added).sameAs(pictureOf(plain))
+        device.say("$name, spacing $spacing, \"$text\": $wider wider, $higher higher, same picture: $same")
+        if (wider == 0f && higher == 0 && same) null else "\"$text\": $wider wider, $higher higher, same picture: $same"
+    }
+
+    @Test
+    fun theAddedCharacterChangesNothingInTheSystemFont() {
+        BakeTypefaceCache.setDefaultFamily(null)
+        assertEquals(emptyList<String>(), changedByTheMark("system font", "", 0f))
+    }
+
+    @Test
+    fun theAddedCharacterChangesNothingInAFontWithoutAGlyphForIt() {
+        // BakeParitySans-Regular.ttf has neither U+200B nor U+200C.
+        assertEquals(emptyList<String>(), changedByTheMark("app font", "", 0f))
+    }
+
+    @Test
+    fun theAddedCharacterGetsNoLetterSpacing() {
+        assertEquals("app font", emptyList<String>(), changedByTheMark("app font", "", 2f))
+        BakeTypefaceCache.setDefaultFamily(null)
+        assertEquals("system font", emptyList<String>(), changedByTheMark("system font", "", 2f))
+    }
+
+    /**
+     * Android ends a line before a dot of a URL. Android 9 does not find the URL when the added character stands before
+     * its sign, and breaks by the general rules. Chromium keeps each of these URLs whole.
+     */
+    @Test
+    fun aUrlDirectlyBehindASign() {
+        val url = "\"https://ab.cd/HH"
+        val view = view("HH $url", measure("\"https://ab", -1f, "").first + 2f, "")
+        val plain = BakeTextLineBreaker.breakLines("HH $url", view.paint, view.layoutWidthPx, view.density, whole = false)
+        val added = checkNotNull(view.staticLayout)
+        device.say("a URL behind a sign: ${linesOf(added)}, without the added character ${linesOf(plain)}")
+        val found = listOf("HH", "\"https://ab", ".cd/HH")
+        assertEquals("without the added character", found, linesOf(plain))
+        val general = listOf("HH", "\"https://", "ab.cd/HH")
+        assertEquals("with it", if (Build.VERSION.SDK_INT < 29) general else found, linesOf(added))
     }
 
     private fun inkColumns(view: BakeText): List<Int> {
@@ -226,6 +338,9 @@ class TextSignBreaksDeviceTest {
 
     private companion object {
         const val SIZE = 40f
+
+        /** Signs after a space, between letters that fonts move closer to a sign. */
+        val TEXTS = listOf("HH HHH .HH", "To Ya .AV", "of f /f", "HH , HH ) H")
 
         /** Every ASCII sign. */
         val SIGNS = (0x21..0x7e).map { it.toChar() }.filterNot { it.isLetterOrDigit() }.map { it.toString() }
