@@ -698,6 +698,36 @@ fn toolbar_binding_rejects_invalid_bridge_numbers_before_narrowing() {
 }
 
 #[test]
+fn a_page_scrolls_to_the_focused_field_through_the_keyboard_binding_only_when_it_contains_it() {
+    for (position, top, end) in [("relative", 680, 240.), ("static", 580, 100.)] {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let rt = unsafe { BakeRuntime::new(&mut *doc, &JsiEnvC::default(), 390., 800., 1.) };
+        eval(&rt, &format!(r#"
+            var b = __bn, scroll = b.create(3), content = b.create(0), field = b.create(5);
+            b.insert(b.root(), scroll, null);
+            b.insert(scroll, content, null);
+            b.insert(content, field, null);
+            b.attr(scroll, 'style', 'height: 100%; position: {position}');
+            b.attr(content, 'style', 'height: 1200px; flex-shrink: 0');
+            b.attr(field, 'style', 'position: absolute; box-sizing: border-box; height: 40px; top: {top}px');
+            b.bindKeyboard(content, 6, 20, 0);
+            b.commit();
+            b.scrollTo(scroll, 0, 100);
+            b.focus(field);
+            if (b.rect(field).y !== 580) throw Error('the field is not at 580');
+        "#));
+        unsafe {
+            doc.keyboard_frame(bake_core::doc::KeyboardFrame {
+                phase: 1, height: 300., target: 300., visible: true, progress: 1., ..Default::default()
+            });
+        }
+        eval(&rt, "b.bindKeyboard(scroll, 8, 20, 0);");
+        let scrolled = unsafe { (*(&(*doc.root).children)[0]).scroll_y };
+        assert_eq!(scrolled, end, "{position}");
+    }
+}
+
+#[test]
 fn keyboard_reads_and_direct_binding_do_not_subscribe_to_motion() {
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     let rt = unsafe { BakeRuntime::new(&mut *doc, &JsiEnvC::default(), 390., 844., 1.) };

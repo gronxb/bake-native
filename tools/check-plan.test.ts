@@ -64,6 +64,7 @@ test('JS only: no Rust tests and no Apple host tests; JS and signal-engine check
     'swift-api',
     'kotlin-api',
     'signal-engine',
+    'signal-js',
     'react',
     'licenses',
     'web-virtual',
@@ -194,7 +195,7 @@ test('Kotlin, Android resources, the app template and the API list run the andro
   }
 });
 
-test('Rust core: signal-engine, rust, apple-host, apple-text, licenses, web-virtual', () => {
+test('Rust core: signal-engine, signal-js, rust, apple-host, apple-text, licenses, web-virtual', () => {
   for (const crate of ['bake-core', 'bake-jsi', 'bake-host-gpui']) {
     assert.deepEqual(
       ran([`native/rust/crates/${crate}/src/lib.rs`]),
@@ -318,6 +319,8 @@ test('classify', () => {
   assert.deepEqual(classify('native\\rust\\crates\\bake-css\\src\\lib.rs').areas, ['rust']);
   assert.deepEqual(classify('native/jsi/bake_jsi.cpp').areas, ['rust']);
   assert.deepEqual(classify('native/jsi/bake_console_format.h').areas, ['rust', 'js']);
+  for (const path of ['packages/cli/native/intl/bake_jsi_version.h', 'packages/cli/vendor/jsi/jsi/jsi.h'])
+    assert.deepEqual(classify(path).areas, ['rust', 'js']);
   assert.deepEqual(classify('Package.swift').areas, ['apple']);
   assert.deepEqual(classify('registry/modules/clipboard/Clipboard.kt').areas, [
     'js',

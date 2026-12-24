@@ -5,15 +5,12 @@
 //! in its old host parent, the commit puts it into the new one with one insertion, and the host moves
 //! it. When the old host parent goes first, the view goes to the nearest shown view above its new place.
 use super::*;
+use crate::paint_order::host_parent;
 use crate::tags::{VIEW_KIND_MODAL, VIEW_KIND_VIEW};
 use std::ptr::null_mut;
 
 /// After every child that has a place, so it does not shift their indices.
 const END: u32 = i32::MAX as u32;
-
-unsafe fn host_parent(node: *const Node) -> *mut Node {
-    (*node).applied.lifted.map_or((*node).parent, |(p, _)| p)
-}
 
 unsafe fn is_inside(mut node: *const Node, ancestor: *const Node) -> bool {
     while !node.is_null() && node != ancestor {
@@ -141,20 +138,20 @@ impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn settle_parked(
         &mut self,
         node: *mut Node,
-        children: &mut Vec<(*mut Node, i32, usize)>,
+        children: &mut Vec<(*mut Node, usize)>,
         stats: &mut CommitStats,
     ) {
-        if children.iter().any(|&(c, _, _)| (*c).parked) {
+        if children.iter().any(|&(c, _)| (*c).parked) {
             if !self.moves_children(node) {
-                for &(c, _, _) in children.iter() {
+                for &(c, _) in children.iter() {
                     stats.host_calls += self.detach_parked_view(c);
                 }
             } else if self.shown_ancestor(node) != node {
                 // A new parent is attached after its children. The parked ones follow at the end.
-                children.retain(|&(c, _, _)| !(*c).parked);
+                children.retain(|&(c, _)| !(*c).parked);
             }
         }
-        if !(*node).holds_parked || children.iter().all(|&(c, _, _)| (*c).view_attached && !(*c).reordered) {
+        if !(*node).holds_parked || children.iter().all(|&(c, _)| (*c).view_attached && !(*c).reordered) {
             return;
         }
         for at in 0..self.parked.len() {

@@ -123,6 +123,11 @@ export const RULES = [
     why: 'native console formatter (JSI bridge + Vitest)',
   },
   { test: /^native\/jsi\//, areas: ['rust'], why: 'direct JSI C++ bridge' },
+  {
+    test: /^packages\/cli\/(?:native\/intl|vendor\/jsi)\//,
+    areas: ['rust', 'js'],
+    why: 'JSI of the Intl libraries of apps (bake-jsi compares it with the host)',
+  },
   { test: /^native\/rust\//, areas: ['rust'], why: 'Rust core' },
   { test: /^(Package\.swift|Package\.resolved)$/, areas: ['apple'], why: 'SwiftPM package' },
   { test: /^native\/(uikit|uikit-tests|hermes)\//, areas: ['apple'], why: 'Apple host' },
@@ -289,7 +294,14 @@ export const STAGES = [
     areas: ['js', 'rust'],
     needs: ['js-build'],
     cargo: true,
-    title: 'Signal Engine: bake-core, bake-jsi (Hermes), bake-host-gpui, JS/React/Octane/RN & baked adoption',
+    title: 'Signal Engine: bake-core, bake-jsi (Hermes), bake-host-gpui, baked adoption, native programs',
+  },
+  {
+    id: 'signal-js',
+    areas: ['js', 'rust'],
+    needs: ['js-build'],
+    cargo: true,
+    title: 'Signal protocol, React and Octane on the mock host (no native program)',
   },
   {
     id: 'rust',

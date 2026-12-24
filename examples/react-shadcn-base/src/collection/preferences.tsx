@@ -55,7 +55,8 @@ export function Preferences() {
             value={name}
             onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') save();
+              // The Enter that ends a word in an input method (Korean, Japanese) has keyCode 229.
+              if (event.key === 'Enter' && !('keyCode' in event && event.keyCode === 229)) save();
             }}
           />
         </Field>

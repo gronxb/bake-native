@@ -60,6 +60,8 @@ pub trait LayoutEngine {
 
 pub struct TaffyLayout {
     pub(crate) runs: u64,
+    #[cfg(test)]
+    pub(crate) child_writes: u32,
     tree: TaffyTree<*mut Node>,
     env: LayoutEnv,
 }
@@ -80,6 +82,8 @@ impl TaffyLayout {
             tree,
             env: LayoutEnv::default(),
             runs: 0,
+            #[cfg(test)]
+            child_writes: 0,
         }
     }
 
@@ -345,6 +349,10 @@ impl LayoutEngine for TaffyLayout {
     }
 
     fn set_children(&mut self, id: LayoutNodeId, children: &[LayoutNodeId]) {
+        #[cfg(test)]
+        {
+            self.child_writes += 1;
+        }
         let _ = self.tree.set_children(id, children);
     }
 

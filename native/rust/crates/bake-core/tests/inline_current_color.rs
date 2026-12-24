@@ -108,6 +108,7 @@ fn inline_current_color_works_without_any_stylesheet_for_all_color_keys() {
         let box_all = doc.create_node(Tag::View);
         doc.set_style(box_all, StyleKey::BackgroundColor, 0.0, UNIT_AUTO);
         doc.set_style(box_all, StyleKey::BorderWidth, 2.0, UNIT_POINT);
+        doc.set_style(box_all, StyleKey::BorderStyle, 0.0, UNIT_POINT); // solid
         doc.set_style(box_all, StyleKey::BorderColor, 0.0, UNIT_AUTO);
         doc.set_style(box_all, StyleKey::BorderTopColor, BLUE as f64, UNIT_POINT);
         doc.set_style(box_all, StyleKey::OutlineColor, 0.0, UNIT_AUTO);
@@ -116,6 +117,7 @@ fn inline_current_color_works_without_any_stylesheet_for_all_color_keys() {
 
         let box_side = doc.create_node(Tag::View);
         doc.set_style(box_side, StyleKey::BorderWidth, 2.0, UNIT_POINT);
+        doc.set_style(box_side, StyleKey::BorderStyle, 0.0, UNIT_POINT); // solid
         doc.set_style(box_side, StyleKey::BorderColor, BLUE as f64, UNIT_POINT);
         doc.set_style(box_side, StyleKey::BorderTopColor, 0.0, UNIT_AUTO);
 
@@ -243,6 +245,7 @@ fn keyframes_color_animation_updates_and_restores_inline_and_css_current_color()
         doc.set_class_list(inline_box, "anim");
         doc.set_style(inline_box, StyleKey::BackgroundColor, 0.0, UNIT_AUTO);
         doc.set_style(inline_box, StyleKey::BorderWidth, 2.0, UNIT_POINT);
+        doc.set_style(inline_box, StyleKey::BorderStyle, 0.0, UNIT_POINT); // solid
         doc.set_style(inline_box, StyleKey::BorderColor, 0.0, UNIT_AUTO);
         doc.insert_node(doc.root, inline_box, std::ptr::null_mut());
 
@@ -358,6 +361,7 @@ fn leaf_text_with_css_outline_or_inline_border_width_recomputes_on_live_color_up
         doc.set_text(bordered, "Tag");
         doc.set_class_list(bordered, "bordered-unset");
         doc.set_style(bordered, StyleKey::BorderWidth, 2.0, UNIT_POINT);
+        doc.set_style(bordered, StyleKey::BorderStyle, 0.0, UNIT_POINT); // solid
         doc.set_style(bordered, StyleKey::Color, ROSE as f64, UNIT_POINT);
         doc.insert_node(doc.root, bordered, std::ptr::null_mut());
 

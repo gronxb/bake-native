@@ -45,6 +45,14 @@ class CloseFromInsideDeviceTest {
         }
     }
 
+    private inner class MeasuredView : View(activity) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val before = measuredWidth
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            if (before > 0 && measuredWidth != before) onResize?.invoke()
+        }
+    }
+
     /** One root in the window, and whether what it owned is gone. */
     private inner class Page(left: Int, top: Int, app: String) {
         val root = BakeNativeRootView(activity)
@@ -92,6 +100,7 @@ class CloseFromInsideDeviceTest {
             parent = FrameLayout(activity)
             activity.setContentView(parent)
             BakeNativeCustomViewRegistry.register(RESIZED) { ResizedView() }
+            BakeNativeCustomViewRegistry.register(MEASURED) { MeasuredView() }
         }
     }
 
@@ -177,16 +186,21 @@ class CloseFromInsideDeviceTest {
         main { one.root.destroy() }
     }
 
-    @Test fun aViewOfTheAppClosesWhileTheCoreLaysOut() {
+    @Test fun aViewOfTheAppClosesWhileTheCoreLaysOut() = closesWhileTheCoreLaysOut(RESIZED)
+
+    /** The core's frame measures a view of the app first, and lays it out after that. */
+    @Test fun aViewOfTheAppClosesInItsMeasure() = closesWhileTheCoreLaysOut(MEASURED)
+
+    private fun closesWhileTheCoreLaysOut(view: String) {
         // JavaScript returns first, the core returns first, and the core works without any JavaScript.
         for (order in listOf("core", "javascript", "core alone")) {
             val page = page(
                 """
-                var own = __bn.createCustom(${BakeNativeCustomViewRegistry.typeIdFor(RESIZED)});
+                var own = __bn.createCustom(${BakeNativeCustomViewRegistry.typeIdFor(view)});
                 __bn.style(own, 3, 90, 0);
                 __bn.style(own, 4, 20, 0);
                 __bn.insert(root, own, null);
-                var wide = __bn.createCustom(${BakeNativeCustomViewRegistry.typeIdFor(RESIZED)});
+                var wide = __bn.createCustom(${BakeNativeCustomViewRegistry.typeIdFor(view)});
                 __bn.style(wide, 4, 20, 0);
                 __bn.insert(root, wide, null);
                 function pressed() {
@@ -262,6 +276,7 @@ class CloseFromInsideDeviceTest {
 
     private companion object {
         const val RESIZED = "CloseFromInsideResized"
+        const val MEASURED = "CloseFromInsideMeasured"
         val BOX = """
             var root = __bn.root(), box = __bn.create(0);
             __bn.style(box, 3, 120, 0);

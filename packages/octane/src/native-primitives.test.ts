@@ -93,7 +93,8 @@ test('web Pressable inherits typography and resets button margins at zero specif
   const rule = /:where\(\.bake-pressable\)\s*\{([^}]*)\}/.exec(css);
   assert.ok(rule);
   const declarations = rule[1].split(';').map((entry) => entry.trim());
-  for (const entry of ['font: inherit', 'color: inherit', 'margin: 0']) assert.ok(declarations.includes(entry), entry);
+  for (const entry of ['font: inherit', 'color: inherit', 'margin: 0', 'border: none'])
+    assert.ok(declarations.includes(entry), entry);
 });
 
 test('web Modal resets focus outline at zero specificity without overriding border', () => {
