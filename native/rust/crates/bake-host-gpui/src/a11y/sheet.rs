@@ -216,10 +216,7 @@ mod tests {
                 ..close
             }
         );
-        assert_eq!(
-            frame(&shown, "button", "Open"),
-            frame(&laid_out, "button", "Open")
-        );
+        assert!(shown.find_by_role("button", Some("Open")).is_empty(), "the modal covers the page");
     }
 
     fn host_with_bottom_anchored_modal_textbox(

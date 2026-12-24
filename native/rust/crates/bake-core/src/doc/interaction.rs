@@ -327,8 +327,17 @@ impl DocCore {
         }
     }
 
+    /// The accessibility tree. While a layer traps the focus, it has what the focus can reach: that
+    /// layer and the ones above it.
     pub unsafe fn a11y_snapshot(&self) -> Option<AxNodeSnapshot> {
-        build_a11y_snapshot(self.root, 0.0, 0.0, self.input.focused)
+        let mut tree = build_a11y_snapshot(self.root, 0.0, 0.0, self.input.focused)?;
+        crate::a11y::reach::keep_reachable(&mut tree, &self.overlays);
+        Some(tree)
+    }
+
+    /// The keys of the live regions that are not in the tree because a layer covers them.
+    pub unsafe fn covered_live_regions(&self) -> std::collections::HashSet<u64> {
+        crate::a11y::reach::covered_live_regions(self.root, &self.overlays)
     }
 
     /// The accessibility tree as JSON, `{"root": <tree>}` in [`AxNodeSnapshot::write_json`]'s

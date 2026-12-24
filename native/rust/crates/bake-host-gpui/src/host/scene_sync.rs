@@ -102,7 +102,7 @@ impl BakeDesktopHost {
         });
         self.prune_stale_pending_select_menu();
         if let Some(tree) = self.a11y_tree() {
-            self.a11y_tracker.observe(&tree);
+            self.a11y_tracker.observe(&tree, unsafe { self.doc.covered_live_regions() });
         }
         last_stats
     }

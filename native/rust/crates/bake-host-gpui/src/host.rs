@@ -8,6 +8,8 @@
 
 mod a11y_actions;
 mod a11y_click;
+#[cfg(test)]
+mod a11y_page_behind_tests;
 mod a11y_context_menu;
 mod a11y_scroll;
 mod callbacks;

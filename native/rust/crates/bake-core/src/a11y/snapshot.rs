@@ -327,7 +327,7 @@ pub unsafe fn build_a11y_snapshot(
         }
     }
 
-    let node_key = (node as usize as u64) & 0x0000_FFFF_FFFF_FFFF;
+    let node_key = super::reach::node_key(node);
     let mut hint = n.a11y.hint.as_deref().unwrap_or("").to_owned();
     if hint.is_empty() {
         if let Some(ids) = n.a11y.described_by.as_deref() {
