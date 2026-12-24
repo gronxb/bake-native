@@ -2,7 +2,7 @@ import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { launch } from '../../support/product-detail.ts';
 
-// A swipe across the photos is in platform/product-detail/photo-swipe.e2e.ts.
+// A swipe across the photos is in photo-swipe.e2e.ts.
 test(
   'fetches the linked product and pages through its photos with its buttons',
   { tags: scenarioTags('product-detail') },

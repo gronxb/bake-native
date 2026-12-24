@@ -1,18 +1,79 @@
 //! Launch screen resolution and prefetch manifest queries.
 use std::os::raw::c_char;
 
+/// What the host knows about the user's language when a root opens. Every pointer may be null.
+#[repr(C)]
+pub struct BakeLanguages {
+    pub host: *const c_char,
+    pub saved: *const c_char,
+    pub system: *const *const c_char,
+    pub system_count: usize,
+}
+
+/// The app's language (`bake_core::locale::AppLocale`), NUL-terminated.
+#[repr(C)]
+pub struct BakeAppLocale {
+    pub tag: [c_char; 64],
+    pub dir: [c_char; 4],
+    pub intl: [c_char; 64],
+    pub host_unmatched: [c_char; 512],
+}
+
+impl From<&crate::locale::AppLocale> for BakeAppLocale {
+    fn from(locale: &crate::locale::AppLocale) -> Self {
+        fn text<const N: usize>(value: &str) -> [c_char; N] {
+            let mut out = [0; N];
+            unsafe { write_c_string_buf(value, out.as_mut_ptr(), N) };
+            out
+        }
+        Self {
+            tag: text(&locale.tag),
+            dir: text(locale.dir),
+            intl: text(&locale.intl),
+            host_unmatched: text(locale.host_unmatched.as_deref().unwrap_or("")),
+        }
+    }
+}
+
+unsafe fn str_or_empty<'a>(ptr: *const c_char) -> &'a str {
+    if ptr.is_null() {
+        return "";
+    }
+    std::ffi::CStr::from_ptr(ptr).to_str().unwrap_or("")
+}
+
+/// The key the host saves the app's own language under (`setLocale`), or `NULL` when there is
+/// nothing to save. Free with `bake_core_string_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_saved_locale_key(
+    manifest_json: *const c_char,
+    manifest_len: usize,
+) -> *mut c_char {
+    if manifest_json.is_null() || manifest_len == 0 {
+        return std::ptr::null_mut();
+    }
+    let bytes = std::slice::from_raw_parts(manifest_json as *const u8, manifest_len);
+    std::str::from_utf8(bytes)
+        .ok()
+        .and_then(crate::screen::saved_locale_key)
+        .and_then(|key| std::ffi::CString::new(key).ok())
+        .map_or(std::ptr::null_mut(), |key| key.into_raw())
+}
+
 unsafe fn write_c_string_buf(s: &str, out_buf: *mut c_char, out_cap: usize) {
     if out_buf.is_null() || out_cap == 0 {
         return;
     }
     let bytes = s.as_bytes();
-    let copy_len = bytes.len().min(out_cap - 1);
+    // Never half a character: the reader would get no valid text at all.
+    let copy_len = s.floor_char_boundary(out_cap - 1);
     std::ptr::copy_nonoverlapping(bytes.as_ptr(), out_buf as *mut u8, copy_len);
     *out_buf.add(copy_len) = 0;
 }
 
 /// Resolve launch screen/route, active group, safe relative `.baked` frame path, and merged
-/// `params.*`/`search.*` JSON fail-closed from `manifest.json`.
+/// `params.*`/`search.*` JSON fail-closed from `manifest.json`, and the app's language
+/// (`out_locale`, filled in on every result).
 /// Returns `0` on success (including intentional `bake: false` screens where `out_frame_path` is `""`),
 /// or non-zero when fail-closed (`out_screen`, `out_frame_path`, and `out_params_json` are set to `""`).
 #[unsafe(no_mangle)]
@@ -22,6 +83,7 @@ pub unsafe extern "C" fn bake_resolve_screen(
     explicit_screen: *const c_char,
     saved_group: *const c_char,
     explicit_params_json: *const c_char,
+    languages: *const BakeLanguages,
     out_screen: *mut c_char,
     out_screen_cap: usize,
     out_group: *mut c_char,
@@ -30,6 +92,7 @@ pub unsafe extern "C" fn bake_resolve_screen(
     out_frame_path_cap: usize,
     out_params_json: *mut c_char,
     out_params_json_cap: usize,
+    out_locale: *mut BakeAppLocale,
 ) -> i32 {
     write_c_string_buf("", out_screen, out_screen_cap);
     write_c_string_buf("", out_group, out_group_cap);
@@ -42,7 +105,8 @@ pub unsafe extern "C" fn bake_resolve_screen(
         let slice = std::slice::from_raw_parts(manifest_json as *const u8, manifest_len);
         match std::str::from_utf8(slice) {
             Ok(s) => Some(s),
-            Err(_) => return 1,
+            // Not JSON either: the same result, with a language.
+            Err(_) => Some(""),
         }
     };
 
@@ -68,7 +132,24 @@ pub unsafe extern "C" fn bake_resolve_screen(
             .unwrap_or_default()
     };
 
-    let resolved = crate::screen::resolve_screen(explicit_opt, saved_group_opt, manifest_opt);
+    let languages = languages.as_ref();
+    let system: Vec<&str> = match languages {
+        Some(l) if !l.system.is_null() => std::slice::from_raw_parts(l.system, l.system_count)
+            .iter()
+            .map(|tag| str_or_empty(*tag))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let languages = crate::locale::Languages {
+        host: languages.map_or("", |l| str_or_empty(l.host)),
+        saved: languages.map_or("", |l| str_or_empty(l.saved)),
+        system: &system,
+    };
+    let resolved =
+        crate::screen::resolve_screen(explicit_opt, saved_group_opt, manifest_opt, languages);
+    if !out_locale.is_null() {
+        out_locale.write(BakeAppLocale::from(&resolved.locale));
+    }
     if let Some(ref s) = resolved.screen {
         write_c_string_buf(s, out_screen, out_screen_cap);
     }

@@ -35,6 +35,7 @@ import { COMPAT, toolchainFor } from './compat.js';
 import { rangeAccepts } from './third-party.js';
 import { LAZY_CHUNK_RUNTIME, sha256, type NativeExtraChunk } from './native-chunks.ts';
 import { throwErrors, webOnlyReport } from './build-checks.ts';
+import { appName } from './app-name.ts';
 import { type BuildTools, bakeExcluded } from './build-bundle.ts';
 import { buildNativeSources, type NativeSources } from './build-sources.ts';
 import { previewScreens, type NativePreviews } from './build-preview.ts';
@@ -130,6 +131,8 @@ function prepareBootShell(
 
 export async function buildNative(opts: Record<string, any>, gen: string, target: string, tools: BuildTools) {
   const { version, react } = tools;
+  const packageJson = join(opts.root, 'package.json');
+  const app = appName(existsSync(packageJson) ? readFileSync(packageJson, 'utf8') : null, opts.locales);
   const outDir = join(opts.out, target);
   // `bake dev`: the bundle is one factory per module behind hmr-runtime.js (buildNativeDev), built
   // for development, so a saved change reaches the running app as a patch. `hmr.prev` is what
@@ -617,6 +620,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
         // order: descriptors, sources (url: a file in this directory) and `css`, the canonical rule
         // body every host parses (bake_css::parse_font_face). See native/rust/schema/README.md.
         fonts: fontFaces,
+        // Names the app inside its process: hosts save the choice of setLocale() under it.
+        ...(app ? { app } : {}),
         // The first configured locale is the default.
         ...(opts.locales?.length ? { locales: opts.locales } : {}),
         ...(intl ? { intl } : {}),

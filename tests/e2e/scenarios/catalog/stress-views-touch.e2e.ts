@@ -1,14 +1,14 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
-import { isMobile, MACOS_NO_POINTER_GESTURE, only } from '../../support/platform.ts';
+import { isMobile } from '../../support/platform.ts';
 import { gutter, stageBox, underLoad } from '../../support/stress-views.ts';
 
 for (const renderer of ['octane', 'react']) {
   const id = renderer === 'react' ? 'stress-views-react' : 'stress-views';
   test(
     renderer + ' keeps touches, drags and shockwaves under the finger after page scroll',
-    { tags: scenarioTags(id), timeout: 180000, ...only(['ios', 'android', 'web', 'windows'], MACOS_NO_POINTER_GESTURE) },
+    { tags: scenarioTags(id), timeout: 180000 },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id);
       const hint = screen.getByTestId('hint');
