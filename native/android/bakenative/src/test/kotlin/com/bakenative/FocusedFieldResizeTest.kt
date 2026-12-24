@@ -76,14 +76,19 @@ class FocusedFieldResizeTest {
     private val activity = controller.get()
     private lateinit var root: BakeNativeRootView
     private var dialog: Dialog? = null
-    private val scroll get() = view(SCROLL) as BakeScroll
+    private val scroll get() = if (ofPage) root.pageScrollView else view(SCROLL) as BakeScroll
+    private var ofPage = false
     private val inner get() = view(INNER) as BakeScroll
     private val field get() = view(FIELD) as BakeTextInput
+
+    /** The height of the field on a shorter page. */
+    private var shorter = 40f
 
     private fun view(id: Long) = root.host.batchRegistry.lookup(id)!!
 
     /** The field at [top] of a page of 1200. With [innerTop] it is inside a scroll view of 200 by itself. */
-    private fun show(top: Int, height: Int = 40, innerTop: Int? = null, inDialog: Boolean = false) {
+    private fun show(top: Int, height: Int = 40, innerTop: Int? = null, inDialog: Boolean = false, ofPage: Boolean = false) {
+        this.ofPage = ofPage
         BakeNativeRootView.skipNativeInitForTest = true
         root = try {
             BakeNativeRootView(activity)
@@ -91,13 +96,14 @@ class FocusedFieldResizeTest {
             BakeNativeRootView.skipNativeInitForTest = false
         }
         root.nativeHandle = 1L
+        shorter = height.toFloat()
         val views = root.host.batchRegistry
         views.commit {
             views.createView(SCROLL, HostNodeKind.ScrollView, 0)
             views.createView(CONTENT, HostNodeKind.View, 0)
             views.createView(FIELD, HostNodeKind.TextInput, 0)
             views.insertChild(1L, SCROLL, 0)
-            views.insertChild(SCROLL, CONTENT, 0)
+            views.insertChild(if (ofPage) 1L else SCROLL, CONTENT, 0)
             if (innerTop == null) {
                 views.insertChild(CONTENT, FIELD, 0)
             } else {
@@ -121,7 +127,7 @@ class FocusedFieldResizeTest {
                     views.setFrame(INNER, 0f, innerTop.toFloat(), WIDTH.toFloat(), INNER_BOX.toFloat())
                     views.setFrame(INNER_CONTENT, 0f, 0f, WIDTH.toFloat(), INNER_PAGE.toFloat())
                 }
-                views.setFrame(FIELD, 0f, top.toFloat(), WIDTH.toFloat(), height.toFloat())
+                views.setFrame(FIELD, 0f, top.toFloat(), WIDTH.toFloat(), if (heightDp < BEFORE) shorter else height.toFloat())
             }
         }
         val slot = FrameLayout(activity)
@@ -165,7 +171,7 @@ class FocusedFieldResizeTest {
     private fun caret(): IntRange {
         val line = field.layout.getLineForOffset(field.selectionEnd)
         val rect = Rect(0, field.layout.getLineTop(line), 1, field.layout.getLineBottom(line))
-        rect.offset(0, field.extendedPaddingTop - field.scrollY)
+        rect.offset(0, field.extendedPaddingTop)
         root.offsetDescendantRectToMyCoords(field, rect)
         return rect.top..rect.bottom
     }
@@ -207,6 +213,23 @@ class FocusedFieldResizeTest {
             root.nativeHandle = 0L
             root.destroy()
         }
+    }
+
+    /** Android asks for the caret after the text was laid out again. That is no reason to scroll back. */
+    @Test
+    fun aFieldThatWasScrolledAwayAndGetsAnotherHeightMovesNothing() {
+        show(top = 100)
+        shorter = 30f
+        scroll.moveTo(500)
+        assertEquals(listOf(500), resize(AFTER))
+        assertEquals(30, field.height)
+    }
+
+    /** The page scrolls by itself, without a scroll view in it. */
+    @Test
+    fun aFieldOfAPageThatScrollsStaysVisible() {
+        show(top = 350, ofPage = true)
+        assertEquals("each drawn frame", listOf(130), resize(AFTER))
     }
 
     @Test
@@ -263,6 +286,19 @@ class FocusedFieldResizeTest {
         field.append("a")
         rest()
         assertCaretIsVisible(AFTER)
+    }
+
+    /** React sets the value of the field inside a batch, while Rust holds the document. */
+    @Test
+    fun aValueSetInABatchScrollsAfterIt() {
+        show(top = 100)
+        scroll.moveTo(500)
+        root.host.batchRegistry.commit {
+            field.applyControlValue("a new value", disabled = false)
+            assertEquals("inside the batch", 500, scroll.scrollY)
+        }
+        rest()
+        assertCaretIsVisible(BEFORE)
     }
 
     private companion object {
