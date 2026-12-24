@@ -31,7 +31,10 @@ class CloseFromInsideDeviceTest {
         var releases = 0
         var onRelease: (() -> Unit)? = null
         override fun members(): List<BakeNativeMember> = listOf(
-            BakeNativeGenerated.function("save", emptyList(), "string") { args -> saved += args[0] as String; "saved ${args[0]}" },
+            BakeNativeGenerated.function("save", listOf(BakeNativeMember.Parameter("text", "string", false)), "string") { args ->
+                saved += args[0] as String
+                "saved ${args[0]}"
+            },
         )
         override fun releaseResources() { releases += 1; onRelease?.invoke() }
     }
@@ -287,12 +290,12 @@ class CloseFromInsideDeviceTest {
             function layer() {
               var modal = __bn.create(9), inside = __bn.create(0);
               __bn.attr(modal, "open", "true");
-              if (!$sheet) __bn.attr(modal, "aria-modal", "true");
               __bn.style(inside, 3, 100, 0);
               __bn.style(inside, 4, 60, 0);
               __bn.handlers(inside, 1);
               __bn.insert(modal, inside, null);
               __bn.insert(root, modal, null);
+              if (!$sheet) __bn.showModal(modal);
               __bn.commit();
             }
             layer();

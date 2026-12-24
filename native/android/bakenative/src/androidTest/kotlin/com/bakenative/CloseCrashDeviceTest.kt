@@ -82,7 +82,8 @@ class CloseCrashDeviceTest {
         val close = {
             if (closes++ == 0) {
                 root.destroy()
-                parent.removeView(root)
+                // Android's own `FrameLayout` does not allow it while it lays out its children.
+                if (place == Place.RESIZE) parent.post { parent.removeView(root) } else parent.removeView(root)
             }
         }
         main {
