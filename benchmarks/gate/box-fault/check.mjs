@@ -48,24 +48,42 @@ const variants = {
   norange: (s) => replace(s, 'case 11...13:', 'case 11, 12, 13:'),
   noedges: (s) => replace(s, '  var edges: BakePaintEdges?\n', '  var edges: BakePaintEdges? { get { nil } set {} }\n'),
 };
-const FILES = ['BakePaintApplier', 'BakeInlinePaint', 'BakeViewGeometryLogic'];
+const FILES = ['BakePaintApplier', 'BakeInlinePaint', 'BakeViewGeometryLogic', 'BakeTextTypography'];
+const source = (file) =>
+  readFileSync(join(repo, `native/uikit/Sources/${file}.swift`), 'utf8').replaceAll('\r\n', '\n');
+// The repaired source has a plain result and `isValid`. The variants that ask what the fault needs fit the old one only.
+const repaired = source('BakePaintApplier').includes('func box() -> BakeBoxPaint {');
+const valid = `func valid(_ span: BakePaintSpan) -> Bool { ${repaired ? 'span.isValid' : 'span.box() != nil'} }\n`;
 
 function sources(variant) {
   const dir = join(out, variant);
   mkdirSync(dir, { recursive: true });
   for (const file of FILES) {
-    let text =
-      readFileSync(join(repo, `native/uikit/Sources/${file}.swift`), 'utf8').split('\n#if canImport(UIKit)')[0] + '\n';
+    let text = source(file).split('\n#if canImport(UIKit)')[0] + '\n';
     if (file === 'BakePaintApplier') text = variants[variant](text);
     writeFileSync(join(dir, `${file}.swift`), text);
   }
   for (const file of ['Dump.swift', 'main.swift']) cpSync(join(here, file), join(dir, file));
-  return [...FILES, 'Dump', 'main'].map((f) => join(dir, `${f}.swift`));
+  writeFileSync(join(dir, 'Form.swift'), valid);
+  return [...FILES, 'Dump', 'Form', 'main'].map((f) => join(dir, `${f}.swift`));
+}
+
+/** The keyboard's two results are optional too. A program of its own, because its source is another file. */
+function keyboardSources() {
+  const dir = join(out, 'keyboard');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'BakeRootLayoutLogic.swift'),
+    source('BakeRootLayoutLogic').split('\n#if canImport(UIKit)')[0] + '\n',
+  );
+  cpSync(join(here, 'Keyboard.swift'), join(dir, 'main.swift'));
+  return ['BakeRootLayoutLogic', 'main'].map((f) => join(dir, `${f}.swift`));
 }
 
 function compile(variant, name, flags) {
   const binary = join(out, variant, name);
-  const args = ['swiftc', '-swift-version', '6', ...target, '-I', headers, ...flags, '-o', binary, ...sources(variant)];
+  const args = ['swiftc', '-swift-version', '6', ...target, '-I', headers, ...flags, '-o', binary];
+  args.push(...(variant === 'keyboard' ? keyboardSources() : sources(variant)));
   const built = spawnSync('xcrun', args, { encoding: 'utf8', timeout: 180_000 });
   if (built.status !== 0) return { error: (built.stderr || String(built.error)).slice(0, 3000) };
   const run = spawnSync(simulator ? 'xcrun' : binary, simulator ? ['simctl', 'spawn', simulator, binary] : [], {
@@ -109,7 +127,8 @@ function compare(variant, name, flags, reference) {
 
 console.log(spawnSync('xcrun', ['swiftc', '--version'], { encoding: 'utf8' }).stdout.trim());
 const O = ['-O', '-wmo'];
-for (const variant of Object.keys(variants)) {
+console.log(`box() is ${repaired ? 'plain' : 'optional'}`);
+for (const variant of [...(repaired ? ['asis', 'traced'] : Object.keys(variants)), 'keyboard']) {
   const reference = compile(variant, 'none', ['-Onone']);
   if (reference.error || reference.status !== 0) {
     console.log(`${variant} none: FAILED\n${reference.error ?? reference.stderr}`);
@@ -122,6 +141,10 @@ for (const variant of Object.keys(variants)) {
         .join('\n'),
     );
   compare(variant, 'speed', O, reference);
+  if (variant === 'keyboard') {
+    compare(variant, 'speed-files', ['-O'], reference);
+    compare(variant, 'size', ['-Osize', '-wmo'], reference);
+  }
   if (variant !== 'asis') continue;
   compare(variant, 'speed-files', ['-O'], reference);
   compare(variant, 'size', ['-Osize', '-wmo'], reference);

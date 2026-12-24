@@ -44,10 +44,10 @@ func bits(_ v: SIMD4<Float>) -> String { (0..<4).map { bits(v[$0]) }.joined(sepa
 
 /// Asks only the flag, as the host does for a label.
 @inline(never) func onlyTheFlag(_ span: BakePaintSpan) -> Bool {
-  guard let box = Optional(span.box()) else { return false }
-  return flag(box)
+  flag(span.box())
 }
 func flag(_ box: BakeBoxPaint?) -> Bool { box?.hasInlinePaint ?? false }
+func flag(_ box: BakeBoxPaint) -> Bool { box.hasInlinePaint }
 
 func item(_ tag: UInt32, _ words: inout Words) -> [UInt32] {
   var item = (0..<16).map { _ in words.float() }
@@ -97,5 +97,24 @@ func run() {
       print("\(order) only=\(only) want=\(want) | \(line(span.box()))")
     }
   }
+  // Gradients whose stops are not in the span: the check has to refuse them, and only them. The span has 8 words of stops.
+  var wrongValid = 0
+  for (offset, stops, want) in [(0, 2, true), (0, 4, true), (16, 2, true), (0, 1, false), (0, 5, false), (2, 2, false),
+                                (20, 2, false), (8, 4, false), (4096, 2, false)] as [(UInt32, UInt32, Bool)] {
+    for before in [[], [3, 1]] as [[UInt32]] {
+      var all = before.flatMap { item($0, &words) }
+      var gradient = item(5, &words)
+      gradient[12] = offset
+      gradient[13] = stops
+      all += gradient + (0..<8).map { _ in words.float() }
+      all.withUnsafeBytes { bytes in
+        guard let span = BakePaintSpan(bytes, count: UInt32(before.count + 1)) else { return print("no span") }
+        let got = valid(span)
+        if got != want { wrongValid += 1 }
+        print("stops \(offset) \(stops) \(before) valid=\(got) want=\(want)")
+      }
+    }
+  }
+  print("WRONG VALID \(wrongValid) of 18")
   print("WRONG FLAGS \(wrong) of \(orders.count)")
 }
