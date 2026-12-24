@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
@@ -14,6 +15,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
 import kotlin.math.roundToInt
+
+/** The font of the text that is drawn now. Views draw on one thread, and a redraw makes no object. */
+private val drawnFont = Paint.FontMetrics()
 
 /**
  * The lines of a text that is not one line drawn directly, for a content box of [widthPx]. They are the lines
@@ -200,7 +204,8 @@ private fun BakeText.drawDirectSingleLine(
     w: Float,
     h: Float,
 ) {
-    val fm = paint.fontMetrics
+    paint.getFontMetrics(drawnFont)
+    val fm = drawnFont
     // Chromium's content area: ascent and descent each rounded to a device pixel.
     val ascentPx = round(-fm.ascent)
     val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
@@ -232,7 +237,8 @@ private fun BakeText.drawMultiLineLayout(
     val sl = ensureLayout(contentW)
     val save = canvas.save()
     if (box.overflowClip) box.clipToPaddingBox(canvas, w, h)
-    val fm = paint.fontMetrics
+    paint.getFontMetrics(drawnFont)
+    val fm = drawnFont
     val ascentPx = round(-fm.ascent)
     val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
     if (styledText != null) {
