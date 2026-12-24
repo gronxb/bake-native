@@ -162,7 +162,7 @@ fn a_pill_that_moves_or_is_repainted_makes_one_paint_call() {
 #[test]
 fn placing_a_paragraph_again_allocates_only_its_fragment_texts() {
     unsafe {
-        for (class, span_class) in [("p", ""), ("p", "pill"), ("p nowrap", ""), ("p nowrap", "pill")] {
+        for (class, span_class) in [("p", ""), ("p", "pill"), ("p nowrap", ""), ("p nowrap", "pill"), ("p", "solo")] {
             let mut m = mixed(class, span_class);
             let frame = (*m.p).applied.frame.unwrap();
             // (positioned already, allocations): one text for each of the three fragments.

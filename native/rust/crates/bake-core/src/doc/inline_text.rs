@@ -18,6 +18,8 @@ mod fragments;
 mod geometry;
 #[cfg(test)]
 mod joined_doc_tests;
+#[cfg(test)]
+mod mixed_fonts_tests;
 mod placement;
 #[cfg(test)]
 mod placement_doc_tests;
