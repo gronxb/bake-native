@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.os.Build
 import android.text.Layout
 import android.text.SpannableString
 import android.text.StaticLayout
@@ -346,8 +345,8 @@ class TextSignBreaksDeviceTest {
     }
 
     /**
-     * Android ends a line before a dot of a URL. Android 9 does not find the URL when the added character stands before
-     * its sign, and breaks by the general rules. Chromium keeps each of these URLs whole.
+     * Android ends a line before a dot of a URL, and Chromium keeps the URL whole. The lines stay as on `main`: a quote
+     * gets no added character, which would hide the URL from Android 9.
      */
     @Test
     fun aUrlDirectlyBehindASign() {
@@ -358,8 +357,7 @@ class TextSignBreaksDeviceTest {
         device.say("a URL behind a sign: ${linesOf(added)}, without the added character ${linesOf(plain)}")
         val found = listOf("HH", "\"https://ab", ".cd/HH")
         assertEquals("without the added character", found, linesOf(plain))
-        val general = listOf("HH", "\"https://", "ab.cd/HH")
-        assertEquals("with it", if (Build.VERSION.SDK_INT < 29) general else found, linesOf(added))
+        assertEquals("as the app has it", found, linesOf(added))
     }
 
     private fun inkColumns(view: BakeText): List<Int> {
