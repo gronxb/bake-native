@@ -1,0 +1,233 @@
+package com.bakenative
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.text.SpannableString
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * Chromium ends a line at a space whatever follows, also a sign: "and the / .tsrx" (#1012). Android follows UAX #14,
+ * which keeps some signs with the word before the space. The expected lines are those of
+ * tests/e2e/parity5/sign-break-probe.mjs on keep/1012-break-probe. The cases of `TextSignBreaksTest`, on the device's
+ * text library: it decides where a line may end.
+ */
+class TextSignBreaksDeviceTest {
+    @get:Rule val device = TextOnDevice()
+
+    @Before
+    fun parityFonts() {
+        BakeTypefaceCache.registerFont("Bake Parity Sans", device.font("BakeParitySans-Regular.ttf"))
+        BakeTypefaceCache.setDefaultFamily("Bake Parity Sans")
+        BakeFontRegistry.replaceManifestFontFaces(
+            listOf("BakeParitySans-Regular.ttf" to 0..0x7f, "BakeParityHebrew-Regular.ttf" to 0x590..0x5ff)
+                .map { (file, range) ->
+                    BakeFontFaceRule(
+                        family = "Two Files", familyLower = "two files", weightMin = 400, weightMax = 400,
+                        italic = false, unicodeRanges = listOf(range), file = device.font(file), assetPath = null,
+                        assets = null, isVariable = false,
+                    )
+                },
+        )
+    }
+
+    @After
+    fun systemFont() {
+        BakeFontRegistry.replaceManifestFontFaces(emptyList())
+        BakeTypefaceCache.setDefaultFamily(null)
+    }
+
+    private fun view(text: String, width: Float, family: String, clamp: Int = 0, spacing: Float = 0f): BakeText {
+        val view = BakeText(device.context)
+        val frame = ceil(width).toInt()
+        view.applyText(
+            str = text, argb = Color.BLACK, fontSizePx = SIZE, weight = 400, maxLines = clamp, textAlign = 0,
+            textOverflow = if (clamp > 0) 1 else 0, letterSpacingPx = spacing, insetRightPx = frame - width,
+        )
+        view.applyTextExtras(family, FONT_SYNTHESIS_ALL, "")
+        view.applyFrame(0, 0, frame, 400)
+        view.drawBakeText(Canvas(Bitmap.createBitmap(frame, 400, Bitmap.Config.ARGB_8888)))
+        return view
+    }
+
+    private fun measure(text: String, width: Float, family: String): Pair<Float, Float> {
+        val density = device.context.resources.displayMetrics.density
+        val measurer = BakeTextMeasurer(density)
+        val packed = if (family.isEmpty()) {
+            measurer.measure(text, SIZE / density, 400, 0, width / density)
+        } else {
+            measurer.measureStyled(family, text, SIZE / density, 400, false, 0, width / density, FONT_SYNTHESIS_ALL)
+        }
+        return Float.fromBits((packed ushr 32).toInt()) * density to Float.fromBits(packed.toInt())
+    }
+
+    /** The lines of [text] in a box with room for [first] and 2 px more. A sign with its space needs more. */
+    private fun lines(text: String, first: String, family: String = ""): List<String> {
+        val width = measure(first, -1f, family).first + 2f
+        val layout = checkNotNull(view(text, width, family).staticLayout) { "\"$text\" is on one line" }
+        device.say("\"$text\" in $width px: ${layout.lineCount} lines")
+        val measured = measure(text, width, family).second / measure("H", -1f, family).second
+        assertEquals("lines measured for \"$text\"", layout.lineCount, measured.roundToInt())
+        return (0 until layout.lineCount).map {
+            layout.text.substring(layout.getLineStart(it), layout.getLineEnd(it)).replace("\u200B", "").trim()
+        }
+    }
+
+    /** For each sign that gets other lines than Chromium: the sign and its lines. */
+    private fun others(first: String, rest: String, family: String = ""): List<String> = SIGNS.mapNotNull { sign ->
+        val got = lines("$first $sign$rest", first, family)
+        if (got == listOf(first, "$sign$rest")) null else "$sign $got"
+    }
+
+    @Test
+    fun theTextOfTheIssue() =
+        assertEquals(listOf("mount and the", ".tsrx parts"), lines("mount and the .tsrx parts", "mount and the"))
+
+    @Test
+    fun anySignBeforeAWord() = assertEquals(emptyList<String>(), others("HH HHH", "HH"))
+
+    @Test
+    fun anySignBeforeADigit() = assertEquals(emptyList<String>(), others("HH HHH", "5"))
+
+    @Test
+    fun anySignOnItsOwn() = assertEquals(emptyList<String>(), others("HH HHH", ""))
+
+    @Test
+    fun anySignAfterADigit() = assertEquals(emptyList<String>(), others("HH 12", "HH"))
+
+    @Test
+    fun anySignInATextOfTwoFonts() =
+        assertEquals(emptyList<String>(), others("HH \u05e9\u05dc\u05d5\u05dd", "HH", family = "Two Files"))
+
+    @Test
+    fun anySignAfterAKoreanWord() {
+        assertEquals(emptyList<String>(), others("HH 한국어", ""))
+        assertEquals(emptyList<String>(), others("HH 한국어", "5"))
+        assertEquals(emptyList<String>(), others("HH 한국어", " 한"))
+    }
+
+    /** Guards: these lines are Chromium's already and have to stay. */
+    @Test
+    fun aSignDirectlyBehindAKoreanWordStaysWithItsLastLetter() {
+        for (sign in listOf(".", ",", "!", "?", ":", ")")) {
+            assertEquals(listOf("HH 한국", "어$sign 문"), lines("HH 한국어$sign 문", "HH 한국어"))
+        }
+    }
+
+    @Test
+    fun koreanWithoutASignKeepsItsLines() {
+        assertEquals(listOf("HH 한국어", "문장"), lines("HH 한국어 문장", "HH 한국어"))
+        assertEquals(listOf("HH 한국", "어문"), lines("HH 한국어문", "HH 한국"))
+    }
+
+    @Test
+    fun aNoBreakSpaceStillKeepsTheSignWithItsWord() =
+        assertEquals(listOf("HH", "HHH\u00A0.H"), lines("HH HHH\u00A0.H", "HH HHH"))
+
+    /** The lines of [text] cut after [clamp] lines, in a box with 1 px more room than its last line [cut] needs. */
+    private fun cutLines(text: String, cut: String, clamp: Int, spacing: Float): List<String> {
+        val width = measure(cut, -1f, "").first + cut.length * spacing + 1f
+        val layout = checkNotNull(view(text, width, "", clamp, spacing).staticLayout)
+        return (0 until layout.lineCount).map {
+            layout.text.substring(layout.getLineStart(it), layout.getLineEnd(it)).trimEnd()
+        }
+    }
+
+    @Test
+    fun aCutBeforeASignLosesNoMoreThanBeforeAWord() {
+        val cut = "HH HHH\u2026"
+        for (spacing in listOf(0f, 2f)) for (end in listOf("HHHHH", ".HHHH")) {
+            assertEquals("$end, spacing $spacing", listOf("HH HHH", cut), cutLines("HH HHH HH HHH $end", cut, 2, spacing))
+        }
+    }
+
+    @Test
+    fun aCutBehindASignLosesNoLetter() {
+        for (spacing in listOf(0f, 2f)) {
+            assertEquals("spacing $spacing", listOf("H .H\u2026"), cutLines("H .H HHHHH", "H .H\u2026", 1, spacing))
+        }
+    }
+
+    @Test
+    fun aCutTextOfTwoFontsKeepsEachFontOnItsLetters() {
+        // Room for the whole Hebrew word and the space behind it, but not for the next word. A `…` in the place of a
+        // letter would have that letter's font. The width is a number: the measured width of a `…` depends on its font.
+        val view = view("H .H \u05e9\u05dc\u05d5\u05dd HHHHHHHH", 264f, "Two Files", clamp = 1)
+        val text = checkNotNull(view.staticLayout).text.toString()
+        assertEquals("one line, cut: $text", 1 to '\u2026', view.staticLayout!!.lineCount to text.last())
+        val hebrew = checkNotNull(view.layoutRuns)
+            .map { text.substring(it.start.coerceAtMost(text.length), it.end.coerceAtMost(text.length)) }
+            .filter { part -> part.any { it in '\u0590'..'\u05ff' } }
+        assertEquals("the parts with Hebrew", listOf("\u05e9\u05dc\u05d5\u05dd"), hebrew)
+    }
+
+    @Test
+    fun anAddedBreakTakesNoRoomBesideAHebrewWord() = assertAddedBreaksTakeNoRoom(spacing = 0f)
+
+    @Test
+    fun anAddedBreakTakesNoLetterSpacingBesideAHebrewWord() = assertAddedBreaksTakeNoRoom(spacing = 2f)
+
+    /** The layout itself draws a left-to-right text with a Hebrew word. It has to look as without the added breaks. */
+    private fun assertAddedBreaksTakeNoRoom(spacing: Float) {
+        val text = "HH .HH \u05e9\u05dc\u05d5\u05dd .H"
+        val view = view(text, 600f, "Two Files", spacing = spacing)
+        assertEquals("SETUP: a device pixel is a CSS pixel, so Chromium's width fits", 1f, view.density)
+        val added = checkNotNull(view.staticLayout)
+        assertEquals("SETUP: added breaks", 2, added.text.count { it == ZERO_WIDTH_SPACE })
+        assertEquals("SETUP: lines", 1, added.lineCount)
+        val withBreaks = inkColumns(view)
+
+        val runs = checkNotNull(view.resolvedRuns)
+        val plain = BakeTextLineBreaker.breakLines(
+            BakeFontRegistry.toSpannable(text, runs), view.paint, view.layoutWidthPx, view.density, whole = true,
+        )
+        view.staticLayout = plain
+        view.layoutRuns = runs
+        val without = inkColumns(view)
+        assertSame("SETUP: the text without breaks was drawn", plain, view.staticLayout)
+        assertEquals("columns with ink", without, withBreaks)
+
+        // Both are measured now, with the paint at its size in device pixels. BakeTextMeasurer is no reference here: it
+        // kerns the letters of a Hebrew word in reverse order, which makes this line 1.16 px too wide, on main too.
+        assertEquals("the width of the line", plain.getLineWidth(0), added.getLineWidth(0), 0.5f)
+        // The width in Chromium (hebrew-width-probe.mjs on keep/1012-break-probe), and the spacing for each character of
+        // the app's own text.
+        assertEquals("Chromium's width of the line", 283.83f + text.length * spacing, added.getLineWidth(0), 0.5f)
+    }
+
+    private fun inkColumns(view: BakeText): List<Int> {
+        val bitmap = Bitmap.createBitmap(view.width, 100, Bitmap.Config.ARGB_8888)
+        view.drawBakeText(Canvas(bitmap))
+        val columns = (0 until bitmap.width).filter { x -> (0 until 100).any { Color.alpha(bitmap.getPixel(x, it)) > 64 } }
+        return listOf(columns.first(), columns.last(), columns.size)
+    }
+
+    @Test
+    fun aStyledTextKeepsNoFontsOfTheTextBefore() {
+        val text = "HH \u05e9\u05dc\u05d5\u05dd .HH"
+        val view = view(text, measure("HH \u05e9\u05dc\u05d5\u05dd", -1f, "Two Files").first + 2f, "Two Files")
+        assertNotNull(view.layoutRuns)
+        view.styledText = SpannableString(text)
+        view.layoutDirty = true
+        view.directMeasuredWidthPx = -1
+        view.drawBakeText(Canvas(Bitmap.createBitmap(view.width, 400, Bitmap.Config.ARGB_8888)))
+        assertEquals(text, checkNotNull(view.staticLayout).text.toString())
+        assertNull(view.layoutRuns)
+    }
+
+    private companion object {
+        const val SIZE = 40f
+
+        /** Every ASCII sign. */
+        val SIGNS = (0x21..0x7e).map { it.toChar() }.filterNot { it.isLetterOrDigit() }.map { it.toString() }
+    }
+}
