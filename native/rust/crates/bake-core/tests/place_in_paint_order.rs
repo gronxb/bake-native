@@ -16,6 +16,9 @@ const CSS: &str = "body { margin: 0 }
     .front { z-index: 2; position: relative }
     .on { position: relative }
     .fixed { position: fixed }
+    .out { position: absolute; top: 0; left: 0 }
+    .column { display: flex; flex-direction: column }
+    .block { display: block }
     .later { order: 2 }
     .context { position: relative; z-index: 0; width: 300px; display: flex; flex-direction: column }";
 
@@ -138,23 +141,80 @@ fn a_box_gets_another_parent_while_its_wrapper_gets_another_order() {
     }
 }
 
+/// `order` of a wrapper counts in the scroller, not only among the children of the root, which paints the
+/// box. It means nothing in a block.
 #[test]
 fn order_of_a_wrapper_in_a_scroll_view_moves_its_fixed_box_in_the_root_at_once() {
     unsafe {
-        let mut doc = mock_doc();
-        doc.load_stylesheet(CSS);
-        let root = doc.root;
-        let scroll = div(&mut doc, root, Tag::ScrollView, "box");
-        let wrappers = [(); 2].map(|_| div(&mut doc, scroll, Tag::View, "box"));
-        let fixed = wrappers.map(|w| div(&mut doc, w, Tag::View, "box fixed"));
+        for (scroller, wrapper, look, later) in [
+            ("box column", "box", "box fixed", [0, 2, 1]),
+            ("box column", "box", "box fixed front", [0, 2, 1]),
+            ("box block", "box", "box fixed", [0, 1, 2]),
+        ] {
+            let mut doc = mock_doc();
+            doc.load_stylesheet(CSS);
+            let root = doc.root;
+            let scroll = div(&mut doc, root, Tag::ScrollView, scroller);
+            let wrappers = [(); 2].map(|_| div(&mut doc, scroll, Tag::View, wrapper));
+            let fixed = wrappers.map(|w| div(&mut doc, w, Tag::View, look));
+            commit(&mut doc);
+            let nodes = [scroll, fixed[0], fixed[1]];
+            assert_eq!(places(&doc, root, &nodes), [0, 1, 2]);
+            for (order, places_now) in [("later", later), ("", [0, 1, 2])] {
+                doc.set_class_list(wrappers[0], &format!("{wrapper} {order}"));
+                let what = format!("{scroller}, {look}, {order}");
+                assert_eq!(commit(&mut doc).1, 0, "{what}");
+                assert_order(&doc, root, &what);
+                assert_eq!(places(&doc, root, &nodes), places_now, "{what}");
+            }
+        }
+    }
+}
+
+#[test]
+fn order_counts_in_every_flex_box_between_a_box_and_the_one_that_paints_it() {
+    unsafe {
+        for look in ["box on", "box front"] {
+            let (mut doc, around, nodes) = page(Tag::View, 2);
+            doc.set_class_list(nodes[0], "box column");
+            let wrappers = [(); 2].map(|_| div(&mut doc, nodes[0], Tag::View, "box column"));
+            // Two boxes in each wrapper, each in its own flex item.
+            let items = [0, 0, 1, 1].map(|w: usize| div(&mut doc, wrappers[w], Tag::View, "box"));
+            let boxes = items.map(|item| div(&mut doc, item, Tag::View, look));
+            commit(&mut doc);
+            for turn in 0..2 {
+                for (wrapper, item, expected) in [
+                    ("later", "", [2, 3, 0, 1]),
+                    ("later", "later", [2, 3, 1, 0]),
+                    ("", "later", [1, 0, 2, 3]),
+                    ("", "", [0, 1, 2, 3]),
+                ] {
+                    doc.set_class_list(wrappers[0], &format!("box column {wrapper}"));
+                    doc.set_class_list(items[0], &format!("box {item}"));
+                    let what = format!("{look}, wrapper {wrapper}, item {item}, turn {turn}");
+                    assert_eq!(commit(&mut doc).1, 0, "{what}");
+                    assert_order(&doc, around, &what);
+                    let all: Vec<_> = nodes.iter().chain(&boxes).copied().collect();
+                    let got: Vec<_> = places(&doc, around, &all).into_iter().filter(|&i| i >= 2).map(|i| i - 2).collect();
+                    assert_eq!(got, expected, "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// A box out of the flow is painted as with `order: 0` (CSS Flexbox 1 §5.4.1).
+#[test]
+fn order_of_a_positioned_wrapper_that_is_out_of_the_flow_changes_nothing() {
+    unsafe {
+        let (mut doc, around, _) = page(Tag::View, 0);
+        let wrappers = [(); 2].map(|_| div(&mut doc, around, Tag::View, "box out"));
+        for wrapper in wrappers { div(&mut doc, wrapper, Tag::View, "box out"); }
         commit(&mut doc);
-        let nodes = [scroll, fixed[0], fixed[1]];
-        assert_eq!(places(&doc, root, &nodes), [0, 1, 2]);
-        for (class, order) in [("box later", [0, 2, 1]), ("box", [0, 1, 2])] {
+        for class in ["box out later", "box out"] {
             doc.set_class_list(wrappers[0], class);
-            assert_eq!(commit(&mut doc).1, 0, "{class}");
-            assert_order(&doc, root, class);
-            assert_eq!(places(&doc, root, &nodes), order, "{class}");
+            commit(&mut doc);
+            assert_eq!(places(&doc, around, &wrappers), [0, 1], "{class}");
         }
     }
 }
