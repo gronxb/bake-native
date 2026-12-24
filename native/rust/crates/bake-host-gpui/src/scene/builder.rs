@@ -8,6 +8,7 @@ use bake_core::node::Node;
 use bake_core::style::{Frame, Transform2D};
 use bake_core::tags::Tag;
 
+use crate::drawn_text::DrawnText;
 use crate::text_edit::TextEditState;
 
 use super::geometry::{center_rect_in_viewport, composite_argb_over, layer_record};
@@ -70,13 +71,14 @@ pub unsafe fn build_scene_frame_split(
         // The root links give a lower bound without another count traversal.
         records: Vec::with_capacity(doc.host.view(crate::native_host::GpuiNativeHost::ROOT_ID)
             .map_or(0, |root| root.children.len())),
+        left_out: Default::default(),
     };
     if doc.root.is_null() {
         return scene;
     }
 
     let vp = Frame { w: scene.width, h: scene.height, ..Frame::default() };
-    let mut env = VisitEnv::new(doc, text_edits, &mut scene.records, vp);
+    let mut env = VisitEnv::new(doc, text_edits, &mut scene.records, &mut scene.left_out, vp);
     let sheet = find_open_sheet_node(doc);
     let scroll = ((*doc.root).scroll_x, (*doc.root).scroll_y);
     let mut page = VisitState::layer(vp, env.page_bg, scroll);
@@ -102,10 +104,10 @@ pub unsafe fn build_modal_overlay_scene(
     width: f32,
     height: f32,
 ) -> SceneFrame {
-    let mut scene = SceneFrame { width, height, records: Vec::new() };
+    let mut scene = SceneFrame { width, height, records: Vec::new(), left_out: Default::default() };
     if !doc.root.is_null() && !doc.overlays.entries.is_empty() {
         let vp = Frame { w: width, h: height, ..Frame::default() };
-        VisitEnv::new(doc, text_edits, &mut scene.records, vp).overlays(Layers::ModalAndAbove);
+        VisitEnv::new(doc, text_edits, &mut scene.records, &mut scene.left_out, vp).overlays(Layers::ModalAndAbove);
     }
     scene
 }
@@ -120,6 +122,7 @@ struct VisitEnv<'a> {
     doc: &'a Doc,
     text_edits: &'a HashMap<u64, TextEditState>,
     out: &'a mut Vec<PaintRecord>,
+    left_out: &'a mut DrawnText,
     chrome_out: Vec<PaintRecord>,
     viewport: Frame,
     page_bg: u32,
@@ -130,13 +133,14 @@ impl<'a> VisitEnv<'a> {
         doc: &'a Doc,
         text_edits: &'a HashMap<u64, TextEditState>,
         out: &'a mut Vec<PaintRecord>,
+        left_out: &'a mut DrawnText,
         viewport: Frame,
     ) -> Self {
         let page_bg = composite_argb_over(
             (*doc.root).computed.background_color,
             if doc.dark_mode { 0xFF00_0000 } else { 0xFFFF_FFFF },
         );
-        Self { doc, text_edits, out, chrome_out: Vec::new(), viewport, page_bg }
+        Self { doc, text_edits, out, left_out, chrome_out: Vec::new(), viewport, page_bg }
     }
 
     fn flush_chrome(&mut self) {

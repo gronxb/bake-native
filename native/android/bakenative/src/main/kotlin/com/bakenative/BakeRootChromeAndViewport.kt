@@ -20,8 +20,7 @@ internal class SavedWindowChromeState(
     val decorBackgroundColor: Int?,
     val statusBarColor: Int,
     val navigationBarColor: Int,
-    val systemBarsAppearance: Int,
-    val hasSystemBarsAppearance: Boolean,
+    val barIcons: Int,
 )
 
 internal fun BakeNativeRootView.hostActivity(): Activity? {
@@ -56,9 +55,8 @@ internal fun BakeNativeRootView.restoreWindowChrome() {
         win.statusBarColor = saved.statusBarColor
         win.navigationBarColor = saved.navigationBarColor
     }
-    if (Build.VERSION.SDK_INT >= 30 && saved.hasSystemBarsAppearance) {
-        Insets30.setLightBars(win, saved.systemBarsAppearance)
-    }
+    BakeBarIcons.set(win, saved.barIcons)
+    syncModalBarIcons()
 }
 
 private fun BakeNativeRootView.detectOpaquePageBackground(
@@ -115,7 +113,6 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
     if (bg == lastSyncedWindowChromeBg && savedWindowChrome != null) return
     val win = act.window ?: return
     if (savedWindowChrome == null) {
-        val hasController = Build.VERSION.SDK_INT >= 30 && Insets30.hasBarsController(win)
         val existingBg = win.decorView.background
         @Suppress("DEPRECATION")
         savedWindowChrome = SavedWindowChromeState(
@@ -124,8 +121,7 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
             decorBackgroundColor = (existingBg as? ColorDrawable)?.color,
             statusBarColor = win.statusBarColor,
             navigationBarColor = win.navigationBarColor,
-            systemBarsAppearance = if (Build.VERSION.SDK_INT >= 30) Insets30.barsAppearance(win) else 0,
-            hasSystemBarsAppearance = hasController,
+            barIcons = BakeBarIcons.of(win),
         )
     }
     lastSyncedWindowChromeBg = bg
@@ -150,9 +146,8 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
         win.statusBarColor = bg
         win.navigationBarColor = bg
     }
-    if (Build.VERSION.SDK_INT >= 30) {
-        Insets30.setLightBars(win, light = !isDark)
-    }
+    BakeBarIcons.set(win, if (isDark) BakeBarIcons.WHITE else BakeBarIcons.DARK)
+    syncModalBarIcons()
 }
 
 /** [insets] as they reached a view, and [window], the ones that its window was told in the same message. */

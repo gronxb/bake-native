@@ -30,6 +30,14 @@ public final class AudioModule: AudioSpec, @unchecked Sendable {
   private var recorder: RecorderHandle?
   private var recordingURL: URL?
   private var recordingStart: Date?
+  /// How often a screen with this module closed.
+  private var closes = 0
+
+  /// The microphone is one for the whole app, so these are too: one screen at a time opens it, and
+  /// only once the closing ones have let go of it.
+  private static let opening = DispatchSemaphore(value: 1)
+  private static let closing = DispatchGroup()
+  private static let closingLimit: TimeInterval = 3
 
   public convenience init() {
     self.init(recorderFactory: Self.systemRecorder)
@@ -196,28 +204,52 @@ public final class AudioModule: AudioSpec, @unchecked Sendable {
   }
 
   public func startRecording() async throws {
+    let began = lock.withLock { closes }
+    try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+      DispatchQueue.global(qos: .userInitiated).async {
+        done.resume(with: Result { try self.openRecorder(began) })
+      }
+    }
+  }
+
+  /// `began`: `closes` when JavaScript asked.
+  private func openRecorder(_ began: Int) throws {
+    let deadline = DispatchTime.now() + Self.closingLimit
+    guard Self.opening.wait(timeout: deadline) == .success else { throw Self.microphoneBusy() }
+    defer { Self.opening.signal() }
+    guard Self.closing.wait(timeout: deadline) == .success else { throw Self.microphoneBusy() }
+    // The random name makes it a new file, so deleting it can never take another one.
     let fileURL = FileManager.default.temporaryDirectory
       .appendingPathComponent("bakenative-recording-\(UUID().uuidString).m4a")
     let rec = try recorderFactory(fileURL)
-    let previous = lock.withLock { () -> RecorderHandle? in
+    let (closed, previous) = lock.withLock { () -> (Bool, RecorderHandle?) in
+      if closes != began { return (true, nil) }
       let old = recorder
       recorder = rec
       recordingURL = fileURL
       recordingStart = Date()
-      return old
+      return (false, old)
+    }
+    if closed {
+      Self.discard(rec, fileURL)
+      throw BakeNativeModuleError(
+        code: "E_FAILED", "Audio.startRecording: the screen closed before recording started")
     }
     previous?.stop()
   }
 
-  public func stopRecording() async throws -> AudioRecordingResult {
-    let (rec, url, started) = lock.withLock { () -> (RecorderHandle?, URL?, Date?) in
-      let tuple = (recorder, recordingURL, recordingStart)
-      recorder = nil
-      recordingURL = nil
-      recordingStart = nil
-      return tuple
-    }
+  private static func microphoneBusy() -> BakeNativeModuleError {
+    BakeNativeModuleError(
+      code: "E_FAILED", "Audio.startRecording: another screen has not let go of the microphone yet")
+  }
 
+  private static func discard(_ rec: RecorderHandle, _ file: URL) {
+    rec.stop()
+    try? FileManager.default.removeItem(at: file)
+  }
+
+  public func stopRecording() async throws -> AudioRecordingResult {
+    let (rec, url, started) = takeRecording()
     guard let rec, let url else {
       throw BakeNativeModuleError(code: "E_FAILED", "Audio.stopRecording: no active recording")
     }
@@ -225,6 +257,25 @@ public final class AudioModule: AudioSpec, @unchecked Sendable {
     let duration = recTime > 0 ? recTime : Date().timeIntervalSince(started ?? Date())
     rec.stop()
     return AudioRecordingResult(uri: url.absoluteString, durationSeconds: max(0.0, duration))
+  }
+
+  /// The screen closed: frees the microphone and deletes the recording that nobody can receive.
+  @MainActor public func releaseResources() {
+    lock.withLock { closes += 1 }
+    let (rec, url, _) = takeRecording()
+    guard let rec, let url else { return }
+    // A recorder can take a while to stop, and this is the main thread.
+    DispatchQueue.global(qos: .userInitiated).async(group: Self.closing) { Self.discard(rec, url) }
+  }
+
+  private func takeRecording() -> (RecorderHandle?, URL?, Date?) {
+    lock.withLock {
+      let recording = (recorder, recordingURL, recordingStart)
+      recorder = nil
+      recordingURL = nil
+      recordingStart = nil
+      return recording
+    }
   }
 
   public func onStatusUpdate(emit: @escaping @Sendable (AudioStatus) -> Void) throws -> BakeNativeSubscription {

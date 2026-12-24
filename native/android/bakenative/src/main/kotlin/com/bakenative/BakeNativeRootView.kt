@@ -132,6 +132,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal val tapTouchSlopPx: Int = ViewConfiguration.get(context).scaledTouchSlop
     internal var measuredContentHeightDp: Float = 0f
     internal val moduleSubscriptions = mutableMapOf<String, BakeNativeSubscription>()
+    internal val installedModules = com.bakenative.modules.installedModules()
     internal val moduleConstants = HashMap<String, Map<String, Any?>>()
     internal val failedConstants = HashMap<String, List<String>>()
 

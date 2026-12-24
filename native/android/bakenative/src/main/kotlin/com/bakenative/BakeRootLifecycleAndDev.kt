@@ -429,6 +429,7 @@ private fun BakeNativeRootView.applyDevFrame(frame: BakeDevFrame) {
 private fun BakeNativeRootView.resetForReload(h: Long) {
     releaseDocumentChrome()
     jniReset(h)
+    installedModules.releaseAll()
     devState.visibilityTracker = BakeVisibilityTracker()
     hermesStarted = false
     hermesStarting = false
@@ -529,6 +530,7 @@ internal fun BakeNativeRootView.destroyImpl() {
         nativeHandle = 0L
         jniDestroy(h)
     }
+    installedModules.releaseAll()
     host.endWebViews()
     viewportRequests.awaitingLayout = false
 }

@@ -126,4 +126,180 @@ final class AudioTests: XCTestCase {
     wait(for: [exp], timeout: 2.0)
     sub.cancel()
   }
+
+  #if os(iOS)
+  /// The host app may keep the view after `destroy()`, so the recording cannot wait for `deinit`.
+  @MainActor
+  func testClosingTheRootStopsAndDeletesItsRecordingOnly() async throws {
+    final class Stops: @unchecked Sendable {
+      private let lock = NSLock()
+      private var counts = [0, 0]
+      private var files: [Int: URL] = [:]
+      func add(_ i: Int) { lock.withLock { counts[i] += 1 } }
+      func open(_ i: Int, _ file: URL) throws {
+        try Data("half a recording".utf8).write(to: file)
+        lock.withLock { files[i] = file }
+      }
+      var all: [Int] { lock.withLock { counts } }
+      func exists(_ i: Int) -> Bool {
+        lock.withLock { files[i] }.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+      }
+    }
+    let stops = Stops()
+    let modules = (0..<2).map { i in
+      AudioModule { file in
+        try stops.open(i, file)
+        return AudioModule.RecorderHandle(currentTime: { 1 }, stop: { stops.add(i) })
+      }
+    }
+    let roots = modules.map { module in
+      let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+      root.registerModule(module)
+      return root
+    }
+    for module in modules { _ = try await module.invokeAsync("startRecording", []) }
+    XCTAssertEqual(stops.all, [0, 0])
+    XCTAssertTrue(stops.exists(0))
+
+    roots[0].destroy()
+    roots[0].destroy()
+
+    for _ in 0..<100 where stops.exists(0) { try await Task.sleep(nanoseconds: 10_000_000) }
+    XCTAssertEqual(stops.all, [1, 0])
+    XCTAssertFalse(stops.exists(0), "nobody is left who could be told where the file is")
+    _ = try await modules[1].invokeAsync("stopRecording", [])
+    XCTAssertEqual(stops.all, [1, 1])
+    roots[1].destroy()
+    XCTAssertTrue(stops.exists(1), "the app received this one")
+  }
+
+  /// Only the running recording's own file goes: not an earlier one, and nothing else in the folder.
+  @MainActor
+  func testOnlyTheRunningRecordingIsDeleted() async throws {
+    final class Files: @unchecked Sendable {
+      private let lock = NSLock()
+      private var urls: [URL] = []
+      func add(_ url: URL) { lock.withLock { urls.append(url) } }
+      func exists(_ i: Int) -> Bool { FileManager.default.fileExists(atPath: lock.withLock { urls[i] }.path) }
+    }
+    let files = Files()
+    let module = AudioModule { file in
+      XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "the recorder must get a new file")
+      try Data("a recording".utf8).write(to: file)
+      files.add(file)
+      return AudioModule.RecorderHandle(currentTime: { 1 }, stop: {})
+    }
+    let unrelated = FileManager.default.temporaryDirectory
+      .appendingPathComponent("bakenative-recording-of-the-app.m4a")
+    try Data("the app's".utf8).write(to: unrelated)
+    defer { try? FileManager.default.removeItem(at: unrelated) }
+    _ = try await module.invokeAsync("startRecording", [])
+    _ = try await module.invokeAsync("stopRecording", [])
+    _ = try await module.invokeAsync("startRecording", [])
+
+    module.releaseResources()
+
+    for _ in 0..<500 where files.exists(1) { try await Task.sleep(nanoseconds: 10_000_000) }
+    XCTAssertFalse(files.exists(1))
+    XCTAssertTrue(files.exists(0))
+    XCTAssertEqual(try Data(contentsOf: unrelated), Data("the app's".utf8))
+  }
+
+  /// A new screen waits for the microphone of a closing one, and is told when that takes too long.
+  @MainActor
+  func testANewScreenWaitsForTheClosingOne() async throws {
+    final class Log: @unchecked Sendable {
+      private let lock = NSLock()
+      private var lines: [String] = []
+      func add(_ line: String) { lock.withLock { lines.append(line) } }
+      var all: [String] { lock.withLock { lines } }
+    }
+    for neverInTime in [false, true] {
+      let log = Log()
+      let mayStop = DispatchSemaphore(value: 0)
+      let old = AudioModule { _ in
+        AudioModule.RecorderHandle(
+          currentTime: { 1 },
+          stop: {
+            _ = mayStop.wait(timeout: .now() + 20)
+            log.add("old stopped")
+          })
+      }
+      let new = AudioModule { _ in
+        log.add("new opened")
+        return AudioModule.RecorderHandle(currentTime: { 1 }, stop: {})
+      }
+      _ = try await old.invokeAsync("startRecording", [])
+      old.releaseResources()
+
+      let start = Task { () -> String? in
+        do {
+          _ = try await new.invokeAsync("startRecording", [])
+          return nil
+        } catch {
+          return "\(error)"
+        }
+      }
+      if neverInTime {
+        let message = await start.value
+        XCTAssertTrue(
+          message?.contains("another screen has not let go of the microphone yet") == true, message ?? "no error")
+        XCTAssertEqual(log.all, [])
+        mayStop.signal()
+        for _ in 0..<500 where log.all.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(log.all, ["old stopped"])
+      } else {
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(log.all, [], "the new recorder did not wait")
+        mayStop.signal()
+        let message = await start.value
+        XCTAssertNil(message)
+        XCTAssertEqual(log.all, ["old stopped", "new opened"])
+        _ = try await new.invokeAsync("stopRecording", [])
+      }
+    }
+  }
+
+  /// The recorder was still opening when the screen closed: it must not start for nobody.
+  @MainActor
+  func testARecorderThatOpensAfterTheEndIsFreed() async throws {
+    final class State: @unchecked Sendable {
+      private let lock = NSLock()
+      private var file: URL?
+      private var stopCount = 0
+      var opened: URL? {
+        get { lock.withLock { file } }
+        set { lock.withLock { file = newValue } }
+      }
+      var stops: Int { lock.withLock { stopCount } }
+      func stop() { lock.withLock { stopCount += 1 } }
+    }
+    let state = State()
+    let mayOpen = DispatchSemaphore(value: 0)
+    let module = AudioModule { file in
+      try Data("half a recording".utf8).write(to: file)
+      state.opened = file
+      _ = mayOpen.wait(timeout: .now() + 10)
+      return AudioModule.RecorderHandle(currentTime: { 1 }, stop: { state.stop() })
+    }
+    let start = Task { () -> String? in
+      do {
+        _ = try await module.invokeAsync("startRecording", [])
+        return nil
+      } catch {
+        return "\(error)"
+      }
+    }
+    for _ in 0..<500 where state.opened == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+
+    module.releaseResources()
+    mayOpen.signal()
+
+    let message = await start.value
+    XCTAssertTrue(
+      message?.contains("the screen closed before recording started") == true, message ?? "no error")
+    XCTAssertEqual(state.stops, 1)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(state.opened).path))
+  }
+  #endif
 }
