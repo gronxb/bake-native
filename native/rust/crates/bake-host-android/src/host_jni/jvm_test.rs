@@ -354,6 +354,7 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
             crate::batch::tests::builtins::commits(&mut inst.doc, |_| batch(&mut env, &host));
         crate::batch::tests::builtins::check(&batches);
         check_direct_reuse(&mut env, &host, &mut inst);
+        check_order_commit(&mut env, &host, &mut inst);
     }
     check_holds(&mut env, &host);
     check_locale_of_a_closed_root(&mut env, &host);
@@ -585,4 +586,64 @@ fn check_direct_reuse(env: &mut JNIEnv, host: &JObject, inst: &mut AndroidDirect
         sink.flush_batch(&input);
     });
     assert!(totals[500] - totals[499] >= 24, "the planted array was not counted");
+}
+
+/// A commit that changes the `order` of a wrapper moves the box painted out of it too. Both are moves
+/// of views the host already has, so the JVM allocates nothing for the commit.
+unsafe fn check_order_commit(env: &mut JNIEnv, host: &JObject, inst: &mut AndroidDirectInstance) {
+    unsafe {
+        inst.reset_document(env).unwrap();
+        let doc = &mut inst.doc;
+        doc.load_stylesheet(
+            ".context { position: relative; z-index: 0; width: 300px }
+            .box { width: 100px; height: 40px }
+            .front { position: relative; z-index: 1 }
+            .later { order: 1 }",
+        );
+        let root = doc.root;
+        let mut add = |parent, class: &str| {
+            let node = doc.create_baked_node(Tag::View);
+            doc.set_class_list(node, class);
+            doc.insert_node(parent, node, null_mut());
+            node
+        };
+        let context = add(root, "context");
+        let wrapper = add(context, "box");
+        add(context, "box");
+        let lifted = add(wrapper, "box front");
+        doc.commit(320., 480.);
+
+        let mut turn = |later: bool| {
+            doc.set_class_list(wrapper, if later { "box later" } else { "box" });
+            doc.commit(320., 480.);
+        };
+        // The receiver makes new trace arrays when a lane changes its length, so both turns must be equally long.
+        let [there, back] = [true, false].map(|later| {
+            turn(later);
+            let sent = batch(env, host);
+            let calls = decode_packed_batch(&sent);
+            let moved: Vec<_> = calls
+                .iter()
+                .filter_map(|op| match op {
+                    HostCall::InsertChild { parent, child, .. } => Some((parent.0, child.0)),
+                    _ => None,
+                })
+                .collect();
+            let context = (*context).view.addr();
+            let expected = [wrapper, lifted].map(|node| (context, (*node).view.addr()));
+            assert_eq!(moved, expected, "later: {later}");
+            assert!(
+                !calls.iter().any(|op| matches!(op, HostCall::RemoveChild { .. })),
+                "later: {later}: a removed view loses its touches and focus"
+            );
+            [sent.ops.len(), sent.ints.len(), sent.floats.len(), sent.strings.len()]
+        });
+        assert_eq!(there, back);
+
+        let totals = allocation_totals(env, host, 11000, |n| turn(n % 2 == 0));
+        let bytes = totals[10999] - totals[9999];
+        println!("order commit allocation: {bytes} bytes over 1000 commits");
+        assert_eq!(bytes, 0, "JVM bytes for 1000 commits that change `order`");
+        inst.reset_document(env).unwrap();
+    }
 }

@@ -76,6 +76,16 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   DialogHostedAlertTest: { alertOpensAboveTheHostDialogAndClosesWithItsRoot: 'all' },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
+  SecondFontFamilyDeviceTest: {
+    theKoreanFontAlone: 'all',
+    theKoreanFontNamedSecond: 'all',
+    theKoreanFontNamedSecondAfterAnUnnamedOneInTheBundle: 'all',
+    theKoreanFontNamedAfterAGenericFamily: 'all',
+    theFontOfAGenericFamilyIsFound: 'all',
+    theKoreanFontNamedSecondIsTheDefaultFontOfTheApp: 'all',
+    oneFamilyWithAUnicodeRangeForEachFile: 'all',
+    oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp: 'all',
+  },
   TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
 };
 

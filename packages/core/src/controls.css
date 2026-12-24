@@ -57,6 +57,13 @@
   opacity: 0.4;
 }
 
+/* The box of an <ImageBackground>: its picture (IMAGE_BACKGROUND_STYLE, z-index -1) fills this box and stays
+   above its background and below every child. A rule, not a style, so a class such as `absolute` wins. */
+:where(.bake-image-background) {
+  position: relative;
+  isolation: isolate;
+}
+
 /* Web-only resets and visuals. Native controls use host appearance and core UA layout defaults;
    the `.native` class opts into the browser's own button, checkbox, or text field on web. */
 @supports not (-bake-native: true) {

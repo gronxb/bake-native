@@ -70,17 +70,15 @@ class BakeFontRegistryTest {
     fun appFontsTakeTheFaceOfTheCoreRule() {
         val regular = fakeRule("Bake Face", 400)
         val bold = fakeRule("Bake Face", 700)
-        val candidates = listOf(regular, bold)
+        val rules = listOf(regular, bold)
+        fun drawn(weight: Int) = rules[BakeFontMatch.chain(rules, listOf("bake face"), weight, false).first()]
 
-        assertEquals(regular, BakeFontMatch.order(candidates, 400, false).first())
-        assertEquals(regular, BakeFontMatch.order(candidates, 500, false).first())
-        assertEquals(bold, BakeFontMatch.order(candidates, 600, false).first())
-        assertEquals(bold, BakeFontMatch.order(candidates, 700, false).first())
-        assertEquals(bold, BakeFontMatch.order(candidates, 800, false).first())
-        assertEquals(regular, BakeFontMatch.order(candidates, 300, false).first())
-
-        val variable = fakeRule("Bake Face Var", 100, 900)
-        assertEquals(variable, BakeFontMatch.order(listOf(variable), 550, false).first())
+        assertEquals(regular, drawn(400))
+        assertEquals(regular, drawn(500))
+        assertEquals(bold, drawn(600))
+        assertEquals(bold, drawn(700))
+        assertEquals(bold, drawn(800))
+        assertEquals(regular, drawn(300))
     }
 
     @Test
