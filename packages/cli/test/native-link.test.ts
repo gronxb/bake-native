@@ -109,10 +109,10 @@ test('android: a Gradle module that depends on exactly the used module projects'
   assert.match(withView, /val signatures: Map<String, String> = mapOf\("Video" to "5d2c7a0e9b1f4c33"\)/);
 });
 
-test("android: the module declares the app's minSdk (bake.config.ts android.minSdk, default 29) and min-sdk holds it", () => {
+test("android: the module declares the app's minSdk (bake.config.ts android.minSdk, default 28) and min-sdk holds it", () => {
   const def = byPath(registrationFiles('android', []));
-  assert.match(def['build.gradle.kts'], /defaultConfig \{ minSdk = 29 \}/);
-  assert.equal(def['min-sdk'], '29\n');
+  assert.match(def['build.gradle.kts'], /defaultConfig \{ minSdk = 28 \}/);
+  assert.equal(def['min-sdk'], '28\n');
   const raised = byPath(registrationFiles('android', ['Share'], { minSdk: 31 }));
   assert.match(raised['build.gradle.kts'], /defaultConfig \{ minSdk = 31 \}/);
   assert.equal(raised['min-sdk'], '31\n');

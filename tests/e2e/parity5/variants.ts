@@ -264,7 +264,7 @@ export const VARIANTS = {
     patches: screen('cssc1', 'CssC1'),
     targets: ['web', 'ios', 'mac', 'windows', 'android'],
   },
-  // Full CSS paint effects across all five targets (including Android default minSdk 29+).
+  // Full CSS paint effects across all five targets (including Android 9).
   'css-c1-paint': {
     dir: 'examples/app',
     files: { 'src/CssC1Paint.tsrx': 'screens/CssC1Paint.tsrx' },
