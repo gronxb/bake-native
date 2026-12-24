@@ -126,7 +126,8 @@ Chromium, for React and Octane, unchanged but for the number of pairs, and judge
 `compare` has its own control in each pair, and takes only a number that a `first` run has used. The bench knows 12, 24, 36 and 48 pairs: a number between
 them is raised to the next one. Each checkout bundles its own sources with its own compiler, so the change is that of both. The eight kinds of style object
 are the same as in the bench before. A crash ends the run. Each time is for 1,000 views, so the report also gives the difference in µs for one view.
-React's `flex` has the limit in µs, Octane's `flex` has 3 %.
+React's `flex` has the limit 0.3 µs for one view: at or below it with the whole 95 % range is "ok", all of it above is "ABOVE 0.3 µs", between is "CANNOT ANSWER (range
+crosses 0.3 µs)". Its control still counts in %. Every other row, also Octane's `flex`, has 3 %.
 
 ## Reading the result
 

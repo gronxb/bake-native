@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { judge, needed, rangeOf, report } from './judge.mjs';
+import { exitOf, judge, LIMITS, needed, rangeOf, report } from './judge.mjs';
 
 const noise = [-0.4, 0.3, 0.1, -0.2, 0.4, -0.1, 0.2, -0.3, 0, 0.1, -0.1, 0.2];
 /** Twelve pairs of one row whose new side is `change` % slower, with a control that moves `wide` times the noise. */
@@ -15,6 +15,42 @@ test('the whole range of the pairs decides', () => {
   expect(judge(pairs(-20), ['a'], 12).a.answer).toBe('ok');
   expect(judge(pairs(5), ['a'], 12).a.answer).toBe('ABOVE 3 %');
   expect(judge(pairs(3), ['a'], 12).a.answer).toBe('CANNOT ANSWER (range crosses 3 %)');
+});
+
+/** Twelve pairs of `flex` that take `old` µs for a view, and `more` µs more on the new side. */
+const flex = (old: number, more: number, control = 1, spread = 0.01) =>
+  noise.map((n, i) => ({
+    old: { flex: old },
+    old2: { flex: old * (1 + (noise[11 - i]! * control) / 100) },
+    new: { flex: old + more + n * spread },
+  }));
+const answer = (renderer: 'react' | 'octane', of: ReturnType<typeof flex>) =>
+  judge(of, ['flex'], 12, LIMITS[renderer]).flex.answer;
+
+test('flex of React is judged in µs, and flex of Octane in per cent', () => {
+  expect(answer('react', flex(4, 0.2))).toBe('ok'); // +5 %
+  expect(answer('octane', flex(4, 0.2))).toBe('ABOVE 3 %');
+  expect(answer('react', flex(4, 0.4))).toBe('ABOVE 0.3 µs');
+  expect(answer('react', flex(40, 0.4))).toBe('ABOVE 0.3 µs'); // +1 %
+  expect(answer('octane', flex(40, 0.4))).toBe('ok');
+  expect(judge(flex(4, 0.2), ['flex'], 12).flex.answer).toBe('ABOVE 3 %');
+});
+
+test('a range across 0.3 µs, or a control that is not steady in per cent, cannot answer', () => {
+  expect(answer('react', flex(4, 0.3))).toBe('CANNOT ANSWER (range crosses 0.3 µs)');
+  for (const more of [0.2, 0.4]) expect(answer('react', flex(4, more, 20))).toBe('CANNOT ANSWER (control)');
+});
+
+test('the limit in µs is for that row only, and the end of a run follows all answers', () => {
+  const both = flex(4, 0.2).map((pair) =>
+    Object.fromEntries(Object.entries(pair).map(([side, row]) => [side, { ...row, number: row.flex }])),
+  );
+  const judged = judge(both, ['flex', 'number'], 12, LIMITS.react);
+  expect([judged.flex.answer, judged.number.answer]).toEqual(['ok', 'ABOVE 3 %']);
+  expect(exitOf(['ok', 'ok'])).toBe(0);
+  expect(exitOf(['ok', 'CANNOT ANSWER (control)', 'ABOVE 0.3 µs'])).toBe(1);
+  expect(exitOf(['ABOVE 3 %', 'ok'])).toBe(1);
+  expect(exitOf(['ok', 'CANNOT ANSWER (range crosses 0.3 µs)'])).toBe(2);
 });
 
 test('a control that is not steady answers nothing', () => {

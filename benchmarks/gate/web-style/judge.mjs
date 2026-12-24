@@ -17,8 +17,11 @@ export function rangeOf(values) {
   return { change: mid(values), low: medians[250], high: medians[9749] };
 }
 
-/** { row: numbers and answer }. A time is ms for 1,000 views, so a difference in ms is also µs for one view. */
-export function judge(pairs, names, count) {
+/** The rows whose limit is in µs for one view, by renderer. Every other row has the limit in %. */
+export const LIMITS = { react: { flex: 0.3 }, octane: {} };
+
+/** { row: numbers and answer }. `limits` is one side of LIMITS. A time is ms for 1,000 views, so a difference in ms is also µs for one view. */
+export function judge(pairs, names, count, limits = {}) {
   if (pairs.length !== count) throw new Error(`${pairs.length} pairs, planned ${count}`);
   const rows = {};
   for (const name of names) {
@@ -28,17 +31,23 @@ export function judge(pairs, names, count) {
       throw new Error(`${name}: a run without a time`);
     const percent = (side) => rangeOf(side.map((ms, i) => (ms / old[i] - 1) * 100));
     const [c, n] = [percent(control), percent(fresh)];
+    const micros = rangeOf(fresh.map((ms, i) => ms - old[i]));
+    const range = ({ low, high }) => [low, high];
     rows[name] = {
       old: mid(old),
       new: mid(fresh),
       control: c,
       percent: n,
-      micros: rangeOf(fresh.map((ms, i) => ms - old[i])),
-      answer: verdictOf([n.low, n.high], [c.low, c.high]),
+      micros,
+      answer: name in limits ? verdictOf(range(micros), range(c), limits[name], 'µs') : verdictOf(range(n), range(c)),
     };
   }
   return rows;
 }
+
+/** The exit status of a comparison: 1 a row is above its limit, 0 all are ok, 2 some cannot answer. */
+export const exitOf = (answers) =>
+  answers.some((answer) => answer.startsWith('ABOVE')) ? 1 : answers.every((answer) => answer === 'ok') ? 0 : 2;
 
 /** After a first run, whose new side is the old one: the pairs every row needs for a range of 3 points. The same as needed() in gate.py. */
 export const needed = (rows, count) =>

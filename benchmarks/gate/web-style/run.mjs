@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { judge, report } from './judge.mjs';
+import { exitOf, judge, LIMITS, report } from './judge.mjs';
 
 const BENCH = '60de148a11a59e67bf88d54aab2d43db7f010937';
 const OLD = '33c8c67f619e2f6622f414f03ecf914df3554b46';
@@ -70,15 +70,14 @@ function main([oldSide, newSide, results, number, mode]) {
   const run = JSON.parse(readFileSync(saved(mode), 'utf8'));
   const sides = RENDERERS.map((renderer) => ({ renderer, ...pairsOf(run, renderer, count) }));
   const answers = sides.flatMap(({ renderer, names, pairs }) => {
-    const judged = judge(pairs, names, count);
+    const judged = judge(pairs, names, count, LIMITS[renderer]);
     console.log(
       `== ${renderer} ${mode}: ${count} pairs, old ${run.about.old}, new ${run.about.new}, Chromium ${run.about.chromium}`,
     );
     console.log(report(judged, count, mode === 'first').join('\n'));
     return Object.values(judged).map((row) => row.answer);
   });
-  if (mode === 'compare')
-    process.exitCode = answers.includes('ABOVE 3 %') ? 1 : answers.every((answer) => answer === 'ok') ? 0 : 2;
+  if (mode === 'compare') process.exitCode = exitOf(answers);
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) main(process.argv.slice(2));

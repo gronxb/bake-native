@@ -14,9 +14,12 @@ export function commitOf(repo, name) {
   return name;
 }
 
-/** The whole 95 % range decides. A control that is not steady answers nothing: that is not a pass. */
-export function verdictOf([low, high], [controlLow, controlHigh]) {
+/**
+ * The whole 95 % range decides. A control that is not steady answers nothing: that is not a pass. The control is always in %; `limit` and `unit`
+ * are those of the first range.
+ */
+export function verdictOf([low, high], [controlLow, controlHigh], limit = LIMIT, unit = "%") {
   if (!steady(controlLow, controlHigh)) return CONTROL;
-  if (high <= LIMIT) return "ok";
-  return low > LIMIT ? "ABOVE 3 %" : "CANNOT ANSWER (range crosses 3 %)";
+  if (high <= limit) return "ok";
+  return low > limit ? `ABOVE ${limit} ${unit}` : `CANNOT ANSWER (range crosses ${limit} ${unit})`;
 }
