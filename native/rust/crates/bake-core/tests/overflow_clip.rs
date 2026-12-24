@@ -5,8 +5,10 @@
 
 mod support;
 use bake_core::a11y::build_a11y_snapshot;
+use bake_core::custom_view::custom_view_type_id;
 use bake_core::events::bounding_client_rect;
 use bake_core::node::Node;
+use bake_core::style_keys::StyleKey;
 use bake_core::tags::Tag;
 use bake_host::{HostCall, MockViewId};
 use std::ptr::null_mut;
@@ -17,6 +19,10 @@ const CSS: &str = "body { margin: 0 }
     .wide { width: 200px; height: 100px }
     .on { position: relative }
     .up { z-index: 1 }
+    .zero { z-index: 0 }
+    .block { display: block }
+    .gone { visibility: hidden }
+    .shown { visibility: visible }
     .moved { transform: translateY(1px) }
     .faded { opacity: 0.5 }
     .alone { isolation: isolate }
@@ -47,7 +53,7 @@ unsafe fn page() -> Box<MockDoc> {
 #[test]
 fn a_box_is_clipped_only_between_it_and_its_containing_block() {
     unsafe {
-        let cases: [(&[&str], &str, Option<usize>); 20] = [
+        let cases: [(&[&str], &str, Option<usize>); 30] = [
             // Its containing block is the page, so no box here clips it.
             (&["clip"], "bar", None),
             (&["clip", "clip"], "bar", None),
@@ -63,7 +69,7 @@ fn a_box_is_clipped_only_between_it_and_its_containing_block() {
             (&["clip wide", "on wide", "clip"], "bar", Some(1)),
             (&["clip wide", "on wide", "clip"], "bar up", Some(0)),
             // Not as in Chromium: a stacking context that contains nothing still holds what is in it
-            // (`z-index` makes one, as the page is a flex container), and so does a button.
+            // (also for a `z-index` that a browser ignores, as in a block), and so does a button.
             // `docs/content/docs/reference/support.mdx` names each of these limits.
             (&["clip faded"], "bar", Some(0)),
             (&["clip alone"], "bar", Some(0)),
@@ -74,16 +80,35 @@ fn a_box_is_clipped_only_between_it_and_its_containing_block() {
             (&["clip", "alone"], "bar", Some(1)),
             (&["clip", "up"], "bar", Some(1)),
             (&["clip", "button"], "bar", Some(1)),
-            // A button does not hold a child with a `z-index`.
+            (&["block", "clip up"], "bar", Some(1)),
+            (&["clip native"], "bar", Some(0)),
+            (&["clip", "native"], "bar", Some(1)),
+            (&["clip", "native"], "bar up", Some(1)),
+            // A button holds a child with `z-index: 0`, and none with another `z-index`.
+            (&["clip button"], "bar zero", Some(0)),
+            (&["clip", "button"], "bar zero", Some(1)),
             (&["clip button"], "bar up", None),
             (&["clip", "button"], "bar up", None),
+            // A visible child stays in a hidden box, and in what is inside that box.
+            (&["clip gone"], "bar shown", Some(0)),
+            (&["clip", "gone"], "bar shown", Some(1)),
+            (&["gone", "clip"], "bar shown", Some(1)),
+            // The page leaves this one out, as the style types do not offer the value.
+            (&["clip", "box-only"], "bar", Some(1)),
         ];
         for (around, class, parent) in cases {
             let mut doc = page();
             let mut chain = vec![doc.root];
             for class in around {
                 let inside = chain[chain.len() - 1];
-                let clip = div(&mut doc, inside, Tag::View, class);
+                let tag = if class.ends_with("native") { Tag::Custom } else { Tag::View };
+                let clip = div(&mut doc, inside, tag, class);
+                if class.ends_with("native") {
+                    doc.set_custom_type(clip, custom_view_type_id("ShowsChildren"));
+                }
+                if *class == "box-only" {
+                    doc.set_style(clip, StyleKey::PointerEvents, 3., 0);
+                }
                 if class.ends_with("button") {
                     doc.set_attr(clip, "role", Some("button"));
                 }

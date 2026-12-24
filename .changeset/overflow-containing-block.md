@@ -12,4 +12,4 @@ An absolutely positioned child of a `ScrollView` without `position: relative` no
 </ScrollView>
 ```
 
-Some boxes still hold such a child on these targets, also when they stand between the scroller and the child: a box with `opacity` below 1, a `Pressable`, and the other cases in the support list.
+Some boxes still hold such a child on these targets, also when they stand between the scroller and the child: a box with `opacity` below 1, a `Pressable`, a native view of your app, and the other cases in the support list.
