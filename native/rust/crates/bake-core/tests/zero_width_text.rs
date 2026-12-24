@@ -4,6 +4,7 @@
 //! numbers follow CSS Text 3 (§5.2, §7.1); `probes/532/widths.html` prints the ones of Chromium.
 use bake_core::doc::Doc;
 use bake_core::node::Node;
+use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use bake_host::{HostCall, MockHostConfig};
 
@@ -16,14 +17,17 @@ const CSS: &str = "
 .right { text-align: right; }
 .rtl { direction: rtl; }
 .clamp { -webkit-line-clamp: 1; overflow: hidden; }
+.dots { text-overflow: ellipsis; }
 .clamp2 { -webkit-line-clamp: 2; overflow: hidden; text-overflow: ellipsis; }
 .nowrap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .anywhere { overflow-wrap: anywhere; }
 .break-all { word-break: break-all; }
 .keep-all { word-break: keep-all; }
-.flex { display: flex; }
+.flex { display: flex; flex-direction: row; }
 .column { display: flex; flex-direction: column; }
 .red { color: red; }
+.two { -webkit-line-clamp: 2; overflow: hidden; }
+.chip { display: inline-block; }
 ";
 
 struct Case {
@@ -148,8 +152,9 @@ fn a_flex_item_without_width_breaks_at_every_space() {
         let node = add(&mut doc, row, Tag::Text, "text shrinks", Some("Mina Kim"));
         doc.commit(300., 200.);
         let rect = doc.node_rect(node);
-        assert_eq!((rect.x, rect.w, rect.h), (100., 0., 24.));
-        assert_eq!(doc.node_rect(row).h, 24.);
+        let line = doc.node_rect(row);
+        assert_eq!((rect.x - line.x, rect.w, rect.h), (100., 0., 24.));
+        assert_eq!(line.h, 24.);
     }
 }
 
@@ -234,7 +239,8 @@ fn words_are_measured_once() {
             doc.host.calls.clear();
             doc.commit(300., 200.);
             assert!(measured(&doc).is_empty(), "at {width}px: {:?}", measured(&doc));
-            doc.load_stylesheet(&format!(".box {{ width: {narrower}px }}"));
+            // Not by a new stylesheet: that empties the cache of all measured texts.
+            doc.set_style((*node).parent, StyleKey::Width, f64::from(narrower), UNIT_POINT);
             doc.commit(300., 200.);
             assert_eq!(doc.node_rect(node).w, narrower);
             assert!(measured(&doc).iter().all(|text| *text == "Mina Kim"), "at {width}px: {:?}", measured(&doc));
@@ -372,14 +378,77 @@ fn the_text_of_a_narrow_flex_container_is_as_wide_as_its_widest_word() {
 fn a_word_with_a_slash_is_cut_at_a_character() {
     unsafe {
         for text in ["aa/bb/cccc", "aa/bb/cccc dd"] {
-            let (doc, node) = text_in("clamp", 50., text);
+            let (doc, node) = text_in("clamp dots", 50., text);
             assert_eq!(doc.node_rect(node).h, 12., "{text}");
             let pieces = (*node).text_fragments();
             assert!(pieces.last().is_some_and(|p| p.is_ellipsis), "{text}: the host cuts the line by its own rule");
             assert_eq!(placed_lines(node), [("aa/bb/c…".to_owned(), 0.)], "{text}");
         }
         // The control: a text that fits is not cut and stays with its host.
-        let (_doc, node) = text_in("clamp", 60., "aa/bb/cccc");
+        let (_doc, node) = text_in("clamp dots", 60., "aa/bb/cccc");
         assert!((*node).text_fragments().is_empty());
+    }
+}
+
+/// A clamp ends its last line in "…" when more lines follow. `text-overflow` does it for each line that is too
+/// wide, also the first of two. The lines are the ones of Chromium 159 (`probes/532/ellipsis.mjs`).
+#[test]
+fn a_clamp_and_text_overflow_cut_the_lines_chromium_cuts() {
+    let cases: [(&str, &str, &[&str], &[&str]); 6] = [
+        ("clamp", "extraordinary", &["extraordinary"], &["extraor…"]),
+        ("two", "aa extraordinary", &["aa", "extraordinary"], &["aa", "extraor…"]),
+        ("two", "extraordinary aa", &["extraordinary", "aa"], &["extraor…", "aa"]),
+        ("two", "extraordinary extraordinary", &["extraordinary"; 2], &["extraor…"; 2]),
+        ("two", "extraordinary aa bb cc dd", &["extraordinary", "aa bb c…"], &["extraor…", "aa bb c…"]),
+        // No word is too wide: the host breaks these lines.
+        ("two", "aa bb cc dd ee ff gg", &[], &[]),
+    ];
+    for (clamp, text, bare, dots) in cases {
+        for (class, want) in [(clamp.to_owned(), bare), (format!("{clamp} dots"), dots)] {
+            unsafe {
+                let (doc, node) = text_in(&class, 50., text);
+                let lines: Vec<String> = placed_lines(node).into_iter().map(|(line, _)| line).collect();
+                assert_eq!(lines, want, "{class}: {text}");
+                let height = if clamp == "two" { 24. } else { 12. };
+                assert_eq!(doc.node_rect(node).h, height, "{class}: {text}");
+            }
+        }
+    }
+}
+
+/// `numberOfLines` as the renderers send it: with their `text-overflow`, or with the app's own.
+#[test]
+fn number_of_lines_cuts_a_wide_word_as_its_text_overflow_says() {
+    unsafe {
+        for lines in [1., 2.] {
+            for (text_overflow, want) in [(1., "extraor…"), (0., "extraordinary")] {
+                let (mut doc, node) = text_in("", 50., "extraordinary");
+                doc.set_style(node, StyleKey::NumberOfLines, lines, UNIT_POINT);
+                doc.set_style(node, StyleKey::TextOverflow, text_overflow, UNIT_POINT);
+                doc.commit(300., 200.);
+                assert_eq!(placed_lines(node), [(want.to_owned(), 0.)], "{lines} lines, {text_overflow}");
+            }
+        }
+    }
+}
+
+/// The "…" of an earlier line stays in its line, and the lines after it keep their inline blocks.
+#[test]
+fn a_line_with_an_inline_block_follows_a_cut_line() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.load_stylesheet(&format!("{CSS} .box {{ width: 50px }}"));
+        let root = doc.root;
+        let bx = add(&mut doc, root, Tag::View, "box", None);
+        let node = add(&mut doc, bx, Tag::Text, "text two dots", None);
+        add(&mut doc, node, Tag::Text, "", Some("extraordinary aa "));
+        let chip = add(&mut doc, node, Tag::Text, "chip", Some("b"));
+        doc.commit(300., 200.);
+        let pieces = (*node).text_fragments();
+        assert!(pieces.is_sorted_by_key(|p| p.line), "the pieces are in the order of their lines");
+        let lines: Vec<String> = placed_lines(node).into_iter().map(|(line, _)| line).collect();
+        assert_eq!(lines, ["extraor…", "aa b"]);
+        let frame = (*chip).applied.frame.expect("the inline block has its place");
+        assert_eq!((frame.x, frame.w), (18., 6.));
     }
 }

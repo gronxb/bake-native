@@ -48,7 +48,7 @@ final class SlashLineBreakTests: XCTestCase {
 
   func testAWordWithASlashIsCutAtACharacter() throws {
     let box = width("github.com/sponsors/gro…") + 3
-    try withText("github.com/sponsors/gronxb", width: box, css: "-webkit-line-clamp: 1; overflow: hidden;") { label in
+    try withText("github.com/sponsors/gronxb", width: box, css: "-webkit-line-clamp: 1; overflow: hidden; text-overflow: ellipsis;") { label in
       let shown = try XCTUnwrap(shownBeforeEllipsis(label))
       XCTAssertTrue(shown.hasPrefix("github.com/sponsors/g"), "the line ends in \"\(shown)…\"")
     }
