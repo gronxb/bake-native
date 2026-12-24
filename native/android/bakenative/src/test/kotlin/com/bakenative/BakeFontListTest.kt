@@ -286,8 +286,8 @@ class BakeFontListTest {
 
     /**
      * The view is higher than its line and has no `line-height`. The first line box starts at the top of the content
-     * box (CSS Inline 3, section 2) and is as high as the text, so nothing is above the ascent. The core has the same
-     * place: `HostFontMetrics::baseline_in` adds half of (line height - content area), here 0, to the ascent.
+     * box (CSS Inline 3, section 2) and is as high as the text, so nothing is above the ascent. `TextLineBoxTest` has
+     * a number of Chromium for this rule: ink down to 43 px below the top of the box, at 2.625x.
      */
     private fun drawnBaseline(view: BakeText, fm: Paint.FontMetrics): Float {
         assertEquals("SETUP: line-height is normal", 0f, view.lineHeightPx, 0f)
