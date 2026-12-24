@@ -381,6 +381,13 @@ fn paint_record(
     }
 }
 
+fn load_missing_images(host: &RefCell<BakeDesktopHost>, images: &RefCell<SvgImageCache>) {
+    let missing = images.borrow_mut().take_missing();
+    if !missing.is_empty() {
+        host.borrow().load_images_again(missing);
+    }
+}
+
 impl Element for BakeGpuiRootElement {
     type RequestLayoutState = ();
     type PrepaintState = BakePrepaintState;
@@ -497,6 +504,8 @@ impl Element for BakeGpuiRootElement {
                 cx,
             );
         }
+
+        load_missing_images(&self.host, &self.svg_cache);
 
         if separate_modals {
             self.svg_cache.borrow_mut().page_backdrop_snapshot =
@@ -664,6 +673,7 @@ impl Element for BakeGpuiModalOverlayElement {
                 cx,
             );
         }
+        load_missing_images(&self.host, &self.svg_cache);
 
         if let Some(register) = &self.ime_register {
             if self.host.borrow().focused_is_text_input() {

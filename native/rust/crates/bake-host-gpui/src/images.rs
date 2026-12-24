@@ -3,12 +3,13 @@
 //! transformed rasterization cache used by `BakeDesktopHost` and `BakeGpuiRootElement`.
 
 mod decode;
+mod media_cache;
 mod resample;
 mod source;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use bake_core::style::Transform2D;
 use gpui::RenderImage;
@@ -20,86 +21,15 @@ pub use decode::{
     parse_jpeg_exif_orientation, probe_image_natural_size, DecodedMedia,
 };
 pub(crate) use decode::straight_bgra;
+pub use media_cache::{MediaCacheEntry, SharedMediaCache};
 pub(crate) use resample::{crop_rounded_bgra, crop_rounded_tiled_bgra};
 pub(crate) use source::bundle_image_sizes;
 pub use source::{
     decode_base64_str, decode_percent, is_remote_url, load_source_bytes, load_source_bytes_ex,
 };
 
+use media_cache::Viewer;
 use resample::{crop_rounded_hash, resample_transformed_bgra, transform_cache_hash};
-
-#[derive(Debug, Clone)]
-pub enum MediaCacheEntry {
-    Pending,
-    Ready(DecodedMedia),
-    Failed(String),
-}
-
-impl MediaCacheEntry {
-    fn for_paint(self, src: &str, redraw: impl FnOnce()) -> Option<DecodedMedia> {
-        match self {
-            Self::Ready(media) => Some(media),
-            // A bundle decode may finish after paint but before Hermes starts
-            // draining host events. Don't leave a held frame missing the asset.
-            Self::Pending if src.starts_with("asset://") => {
-                redraw();
-                None
-            }
-            Self::Pending | Self::Failed(_) => None,
-        }
-    }
-}
-
-/// Thread-safe async decoded-media store shared between `BakeDesktopHost` (background workers)
-/// and `SvgImageCache` / `BakeGpuiRootElement` (GPU paint thread).
-#[derive(Debug, Clone, Default)]
-pub struct SharedMediaCache {
-    inner: Arc<Mutex<HashMap<String, MediaCacheEntry>>>,
-}
-
-impl SharedMediaCache {
-    pub fn get(&self, src: &str) -> Option<MediaCacheEntry> {
-        self.inner.lock().ok()?.get(src).cloned()
-    }
-
-    pub fn mark_pending_if_absent(&self, src: &str) -> Option<MediaCacheEntry> {
-        let mut map = self.inner.lock().ok()?;
-        if let Some(existing) = map.get(src) {
-            return Some(existing.clone());
-        }
-        if map.len() > 256 {
-            map.retain(|_, v| matches!(v, MediaCacheEntry::Pending));
-        }
-        map.insert(src.to_owned(), MediaCacheEntry::Pending);
-        None
-    }
-
-    pub fn set_ready(&self, src: &str, media: DecodedMedia) {
-        if let Ok(mut map) = self.inner.lock() {
-            if map.len() > 256 {
-                map.retain(|_, v| matches!(v, MediaCacheEntry::Pending));
-            }
-            map.insert(src.to_owned(), MediaCacheEntry::Ready(media));
-        }
-    }
-
-    pub fn set_failed(&self, src: &str, err: String) {
-        if let Ok(mut map) = self.inner.lock() {
-            map.insert(src.to_owned(), MediaCacheEntry::Failed(err));
-        }
-    }
-
-    pub fn pending_count(&self) -> usize {
-        self.inner
-            .lock()
-            .map(|m| {
-                m.values()
-                    .filter(|v| matches!(v, MediaCacheEntry::Pending))
-                    .count()
-            })
-            .unwrap_or(0)
-    }
-}
 
 type SvgBaseKey = (String, u32, u32, u32, u32, u32, u64);
 
@@ -136,9 +66,11 @@ pub struct SvgImageCache {
     svg_base_rasters: HashMap<SvgBaseKey, (u32, u32, Vec<u8>)>,
     svg_rasterize_count: usize,
     transformed_raster: HashMap<(String, u32, u32, u64), Picture>,
-    media: HashMap<String, Option<DecodedMedia>>,
+    media: SharedMediaCache,
+    viewer: Viewer,
+    /// Remote images that were to be painted and are not in `media`.
+    missing: Vec<String>,
     decoded: DecodedPictures,
-    shared_media: Option<SharedMediaCache>,
     pub base_dir: Option<PathBuf>,
 }
 
@@ -164,9 +96,10 @@ impl SvgImageCache {
             svg_base_rasters: HashMap::new(),
             svg_rasterize_count: 0,
             transformed_raster: HashMap::new(),
-            media: HashMap::new(),
+            media: Default::default(),
+            viewer: Default::default(),
+            missing: Vec::new(),
             decoded: Default::default(),
-            shared_media: None,
             base_dir: None,
             pictures,
         }
@@ -176,7 +109,7 @@ impl SvgImageCache {
     pub fn start_document(&mut self, base_dir: Option<PathBuf>, shared: SharedMediaCache) {
         *self = Self {
             base_dir,
-            shared_media: Some(shared),
+            media: shared,
             ..Self::new_in(self.pictures.clone())
         };
     }
@@ -208,6 +141,13 @@ impl SvgImageCache {
         }
         self.decoded.forget_unused();
         self.pictures.start_frame(window);
+        self.viewer.start_frame();
+    }
+
+    /// The remote images the last paint did not find: loaded once, and thrown out since. The host
+    /// loads them again.
+    pub(crate) fn take_missing(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.missing)
     }
 
     pub(crate) fn get_or_raster_font_line(
@@ -267,7 +207,7 @@ impl SvgImageCache {
     pub fn with_shared(base_dir: Option<PathBuf>, shared: SharedMediaCache) -> Self {
         Self {
             base_dir,
-            shared_media: Some(shared),
+            media: shared,
             ..Default::default()
         }
     }
@@ -285,15 +225,10 @@ impl SvgImageCache {
                 (natural_h.round() as u32).max(1),
             ),
         };
-        if let Some(shared) = &self.shared_media {
-            if let Some(MediaCacheEntry::Ready(m)) = shared.get(src) {
-                return Some(dims(&m));
-            }
+        match self.media.get(src)? {
+            MediaCacheEntry::Ready(media) => Some(dims(&media)),
+            MediaCacheEntry::Pending | MediaCacheEntry::Failed(_) => None,
         }
-        self.media
-            .get(src)
-            .and_then(|opt| opt.as_ref())
-            .map(dims)
     }
 
     /// Non-blocking media lookup: checks the shared background-decoded cache first.
@@ -317,25 +252,22 @@ impl SvgImageCache {
         if src.is_empty() {
             return None;
         }
-        if let Some(shared) = &self.shared_media {
-            if let Some(entry) = shared.get(src) {
-                return entry.for_paint(src, redraw);
-            }
-        }
-        if let Some(cached) = self.media.get(src) {
-            return cached.clone();
+        if let Some(entry) = self.media.get_for(src, &self.viewer) {
+            return entry.for_paint(src, redraw);
         }
         if is_remote_url(src) {
+            if !self.missing.iter().any(|known| known == src) {
+                self.missing.push(src.to_owned());
+            }
             return None;
         }
-        let decoded = load_source_bytes_ex(src, self.base_dir.as_deref(), false)
-            .ok()
-            .and_then(|bytes| decode_media_from_bytes(&bytes).ok());
-        if self.media.len() > 256 {
-            self.media.clear();
+        match load_source_bytes_ex(src, self.base_dir.as_deref(), false)
+            .and_then(|bytes| decode_media_from_bytes(&bytes))
+        {
+            Ok(media) => self.media.set_ready(src, media),
+            Err(err) => self.media.set_failed(src, err),
         }
-        self.media.insert(src.to_owned(), decoded.clone());
-        decoded
+        self.media.get_for(src, &self.viewer)?.for_paint(src, redraw)
     }
 
     /// Resample a straight BGRA8 raster image under a 2D affine transform (rotation/scale/skew)
@@ -661,35 +593,5 @@ impl SvgImageCache {
         self.svg_base_rasters
             .insert(base_key, (raster.width, raster.height, base_bgra.clone()));
         Some((raster.width, raster.height, base_bgra))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn held_frame_redraws_only_until_a_bundled_image_resolves() {
-        let cache = SharedMediaCache::default();
-        let local = "asset://shoe.svg";
-        let remote = "https://example.org/photo.jpg";
-        cache.mark_pending_if_absent(local);
-        cache.mark_pending_if_absent(remote);
-        let mut redraws = 0;
-        let mut paint = |src: &str| cache.get(src).unwrap().for_paint(src, || redraws += 1);
-        assert!(paint(local).is_none());
-        assert!(paint(remote).is_none());
-        cache.set_ready(
-            local,
-            DecodedMedia::Svg {
-                xml: "<svg/>".into(),
-                natural_w: 24.0,
-                natural_h: 16.0,
-            },
-        );
-        assert_eq!(paint(local).unwrap().natural_size(), (24.0, 16.0));
-        cache.set_failed(local, "file removed".into());
-        assert!(paint(local).is_none());
-        assert_eq!(redraws, 1);
     }
 }

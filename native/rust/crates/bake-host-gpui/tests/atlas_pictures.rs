@@ -114,15 +114,13 @@ const CASES: &[Case] = &[
         reload: false,
     },
     Case {
-        // The cache is full in the middle of the frame and lets go of images this frame has painted.
-        // The last image is the first one again: painted, let go and made anew in one frame.
+        // The cache is full in the middle of the frame, and all of them are on screen.
         name: "more_images_in_a_frame_than_the_limit",
         css: ".image { width: 4px; height: 4px }",
-        js: "for (var i = 0; i <= 300; i++) __bn.image(make(IMAGE, 'image', page), png(i % 300));",
+        js: "for (var i = 0; i < 300; i++) __bn.image(make(IMAGE, 'image', page), png(i));",
         frames: 10,
-        at_least: 301,
-        // Two frames.
-        level: Level::AtMost(602),
+        at_least: 300,
+        level: Level::AsAfterTheFirstFrame,
         reload: false,
     },
     Case {
