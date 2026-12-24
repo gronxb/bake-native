@@ -1,22 +1,47 @@
-// What scrolling a web `List` costs, and what the end of a scroll costs, in Chromium:
-//   node tests/e2e/list-order/time.ts --base <repo> [--head <repo>]
+// What a web `List` costs in Chromium, at a commit compared with another one:
+//   node tests/e2e/list-order/time.ts --base <repo> [--head <repo>] [--only scroll,reorder,scrollend,tab]
 // Both repositories must be built (`pnpm install`, `pnpm build`). 1,000 rows of 40 px in a window of
-// 800 px: 62 slots. Two rows a renderer:
-//   scroll  main-thread time of 240 frames that each scroll by 64 px, base and head in turns; the median
-//           of the rounds. Limit: head at most 3% above base.
-//   end     from the event until the page is laid out again, for `scrollend` and for a Tab keydown, each
-//           at 100 scroll positions. Limit: p95 of head at most 8 ms.
-// It exits with 1 when a limit is broken.
-import { resolve } from 'node:path';
+// 800 px: 62 slots. The rows, for each renderer:
+//   scroll     main-thread time of 240 frames that each scroll by 64 px, 12 rounds
+//   reorder    rows were added or removed above while the list was scrolled, and it comes back to the top:
+//              from the scroll event until the rows have moved and the page is laid out, 100 times
+//   scrollend  from the event until the page is laid out, at 100 scroll positions
+//   tab        the same from a Tab keydown, 5 rounds (`--tab-rounds`)
+// `reorder` and `scrollend` pass with a p95 of at most 8 ms. `scroll` and `tab` compare: base runs twice in
+// each round (the control) and the order turns. The change is the median of the paired ratios. Its 95 % range
+// draws whole rounds and whole positions, because the values of one position are not independent. It passes
+// with an upper end of at most +3 %, fails when the whole range is above, and cannot answer otherwise.
+// `--renderer react` measures one of them. `--save <folder>` keeps every value. `--try` shows with few
+// rounds that the script works.
+import { writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type Browser, type Page } from 'playwright';
-import { buildApps, renderers, repo, type Renderer } from './app.ts';
+import { buildApps, renderers, repo } from './app.ts';
 
-const { values } = parseArgs({ options: { base: { type: 'string' }, head: { type: 'string', default: repo } } });
+const { values } = parseArgs({
+  options: {
+    base: { type: 'string' },
+    head: { type: 'string', default: repo },
+    only: { type: 'string', default: 'scroll,reorder,scrollend,tab' },
+    renderer: { type: 'string', default: renderers.join(',') },
+    'tab-rounds': { type: 'string', default: '5' },
+    save: { type: 'string' },
+    try: { type: 'boolean', default: false },
+  },
+});
 if (!values.base) throw new Error('--base <repo> is required: a built checkout of the commit to compare with');
-const [ROUNDS, FRAMES, POSITIONS] = [5, 240, 100];
-const quantile = (all: number[], q: number) =>
-  [...all].sort((a, b) => a - b)[Math.min(all.length - 1, Math.ceil(all.length * q) - 1)]!;
+const FRAMES = 240;
+// A trial goes through all positions once: a mistake in them shows only there.
+const POSITIONS = 100;
+const [SCROLL_ROUNDS, TAB_ROUNDS] = values.try ? [1, 1] : [12, Number(values['tab-rounds'])];
+const only = values.only.split(',');
+
+const sorted = (all: number[]) => [...all].sort((a, b) => a - b);
+const quantile = (all: number[], q: number) => sorted(all)[Math.min(all.length - 1, Math.ceil(all.length * q) - 1)]!;
+const middle = (all: number[]) => (quantile(all, 0.5) + sorted(all)[Math.floor(all.length / 2)]!) / 2;
+/** Another part of the slots is before the break at each position, and none is at the end of the list. */
+const position = (i: number) => (30 + ((i * 23) % 900)) * 40;
 
 async function open(browser: Browser, url: string): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 400, height: 800 } });
@@ -49,8 +74,7 @@ async function open(browser: Browser, url: string): Promise<Page> {
   return page;
 }
 
-async function scrollTime(browser: Browser, url: string): Promise<number> {
-  const page = await open(browser, url);
+async function scrollTimes(page: Page): Promise<number[]> {
   const client = await page.context().newCDPSession(page);
   await client.send('Performance.enable');
   const busy = async () => {
@@ -64,36 +88,109 @@ async function scrollTime(browser: Browser, url: string): Promise<number> {
       await new Promise(requestAnimationFrame);
     }
   }, FRAMES);
-  const time = (await busy()) - before;
-  await page.close();
-  return time;
+  return [(await busy()) - before];
 }
 
-async function endTimes(browser: Browser, url: string): Promise<{ scrollend: number[]; keydown: number[] }> {
-  const page = await open(browser, url);
-  const count = (type: string) => page.evaluate((t) => (window as any).ends[t].length as number, type);
+/** One value for each position, of the event that `act` causes there. */
+async function eventTimes(page: Page, type: 'scrollend' | 'keydown', act: (y: number) => Promise<void>) {
+  const count = () => page.evaluate((t) => (window as any).ends[t].length as number, type);
   for (let i = 0; i < POSITIONS; i++) {
-    // 23 rows on: another part of the slots is before the break each time.
-    const seen = await count('scrollend');
-    await page.evaluate(() => window.scrollBy(0, 23 * 40));
-    await page.waitForFunction((n) => (window as any).ends.scrollend.length > n, seen);
+    const seen = await count();
+    await act(position(i));
+    await page.waitForFunction(([t, n]) => (window as any).ends[t].length > n, [type, seen] as const);
   }
-  // The same with a Tab in the middle of a scroll.
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await page.locator('input[aria-label="Row 0"]').waitFor({ state: 'attached' });
-  for (let i = 0; i < POSITIONS; i++) {
-    const seen = await count('keydown');
-    await page.evaluate(async () => {
+  const times = await page.evaluate((t) => (window as any).ends[t] as number[], type);
+  if (times.length !== POSITIONS) throw new Error(`${type}: ${times.length} values for ${POSITIONS} positions`);
+  return times;
+}
+
+const scrollendTimes = (page: Page) =>
+  eventTimes(page, 'scrollend', (y) => page.evaluate((top) => window.scrollTo(0, top), y));
+
+const tabTimes = (page: Page) =>
+  eventTimes(page, 'keydown', async (y) => {
+    await page.evaluate(async (top) => {
       (document.activeElement as HTMLElement | null)?.blur();
-      window.scrollBy(0, 23 * 40);
+      window.scrollTo(0, top);
       await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    });
+    }, y);
     await page.keyboard.press('Tab');
-    await page.waitForFunction((n) => (window as any).ends.keydown.length > n, seen);
+  });
+
+/** Stops when the list is not turned before the top, or not in order there. */
+const reorderTimes = (page: Page) =>
+  page.evaluate(async (count) => {
+    const list = document.querySelector('[data-bake-virtual]')!;
+    const frames = async (n: number) => {
+      while (n--) await new Promise(requestAnimationFrame);
+    };
+    const breaks = () => {
+      const slots = [...list.children].filter((el) => el.hasAttribute('data-bake-slot')) as HTMLElement[];
+      const tops = slots.map((el) => parseFloat(el.style.top));
+      if (tops.length !== 62) throw new Error(`${tops.length} slots, not 62`);
+      return tops.filter((top, i) => i > 0 && top < tops[i - 1]!).length;
+    };
+    const times: number[] = [];
+    for (let i = 0; i < count; i++) {
+      window.scrollTo(0, 60 * 40);
+      await frames(3);
+      (window as any).setList({ kind: 'page', from: i % 2 ? 0 : 14 });
+      await frames(3);
+      window.scrollTo(0, 24 * 40);
+      await frames(3);
+      if (breaks() !== 1) throw new Error('the list is not turned before the top');
+      times.push(
+        await new Promise<number>((done, fail) => {
+          const late = setTimeout(() => fail(new Error('no reorder at the top')), 3000);
+          let start = 0;
+          window.addEventListener('scroll', () => (start = performance.now()), { capture: true, once: true });
+          const observer = new MutationObserver(() => {
+            void document.body.offsetHeight;
+            clearTimeout(late);
+            observer.disconnect();
+            done(performance.now() - start);
+          });
+          observer.observe(list, { childList: true });
+          window.scrollTo(0, 10 * 40);
+        }),
+      );
+      if (breaks() !== 0) throw new Error('the list is not in order at the top');
+    }
+    return times;
+  }, POSITIONS);
+
+async function run(url: string, measure: (page: Page) => Promise<number[]>) {
+  const page = await open(browser, url);
+  try {
+    return await measure(page);
+  } finally {
+    await page.close();
   }
-  const ends = await page.evaluate(() => (window as any).ends as { scrollend: number[]; keydown: number[] });
-  await page.close();
-  return { scrollend: ends.scrollend.slice(0, POSITIONS), keydown: ends.keydown };
+}
+
+let seed = 7;
+const draw = (n: number) =>
+  Array.from({ length: n }, () => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % n;
+  });
+
+const p95s = (base: number[], head: number[]) =>
+  `p95 ${quantile(base, 0.95).toFixed(2)} -> ${quantile(head, 0.95).toFixed(2)} ms`;
+
+function compare(row: string, name: string, base: number[][], other: number[][]) {
+  const over = (rounds: number[], positions: number[]) =>
+    middle(rounds.flatMap((r) => positions.map((p) => (other[r]![p]! / base[r]![p]! - 1) * 100)));
+  const [rounds, positions] = [base.length, base[0]!.length];
+  const range = sorted(Array.from({ length: 4000 }, () => over(draw(rounds), draw(positions))));
+  const [low, high] = [range[100]!, range[3899]!];
+  let verdict = high <= 3 ? 'PASS' : low > 3 ? 'FAILED' : 'CANNOT ANSWER';
+  if (name === 'control') verdict = high - low > 3 ? 'control TOO WIDE' : 'control good';
+  else if (high > 3) process.exitCode = 1;
+  const change = over([...base.keys()], [...base[0]!.keys()]).toFixed(1);
+  const medians = `${middle(base.flat()).toFixed(2)} -> ${middle(other.flat()).toFixed(2)} ms`;
+  const text = `${change} %, 95 % range ${low.toFixed(1)} to ${high.toFixed(1)} %, ${medians}`;
+  console.log(`${row} ${name}: ${text}, ${p95s(base.flat(), other.flat())}: ${verdict}`);
 }
 
 const base = await buildApps(resolve(values.base), 40);
@@ -101,37 +198,39 @@ const head = await buildApps(resolve(values.head), 40);
 // One browser, one page at a time: nothing else shares the main thread's core.
 const browser = await chromium.launch();
 try {
-  console.log(`chromium ${browser.version()}, 1,000 rows of 40 px, window 800 px`);
-  for (const renderer of renderers as readonly Renderer[]) {
-    const times: { base: number[]; head: number[] } = { base: [], head: [] };
-    for (let round = 0; round < ROUNDS; round++) {
-      const turn = [
+  console.log(`chromium ${browser.version()}, 1,000 rows of 40 px, window 800 px${values.try ? ', A TRIAL' : ''}`);
+  for (const renderer of renderers.filter((name) => values.renderer.split(',').includes(name))) {
+    const keep = (row: string, times: unknown) => {
+      if (values.save) writeFileSync(join(values.save, `${renderer}-${row}.json`), JSON.stringify(times));
+    };
+    for (const [row, rounds, measure] of [
+      ['scroll', SCROLL_ROUNDS, scrollTimes],
+      ['tab', TAB_ROUNDS, tabTimes],
+    ] as const) {
+      if (!only.includes(row)) continue;
+      const sides = [
         ['base', base],
+        ['control', base],
         ['head', head],
       ] as const;
-      for (const [name, apps] of round % 2 ? [...turn].reverse() : turn) {
-        times[name].push(await scrollTime(browser, apps.url[renderer]));
+      const times: Record<string, number[][]> = { base: [], control: [], head: [] };
+      for (let round = 0; round < rounds; round++) {
+        for (const [name, apps] of [...sides.slice(round % 3), ...sides.slice(0, round % 3)])
+          times[name]!.push(await run(apps.url[renderer], measure));
+        keep(row, times);
       }
+      for (const name of ['control', 'head']) compare(`${renderer} ${row}`, name, times.base!, times[name]!);
     }
-    const [was, is] = [quantile(times.base, 0.5), quantile(times.head, 0.5)];
-    const change = (is / was - 1) * 100;
-    const spread = (all: number[]) => `${Math.min(...all).toFixed(0)}-${Math.max(...all).toFixed(0)}`;
-    console.log(
-      `${renderer} scroll: base ${was.toFixed(1)} ms (${spread(times.base)}), head ${is.toFixed(1)} ms ` +
-        `(${spread(times.head)}), ${change >= 0 ? '+' : ''}${change.toFixed(1)}% ${change <= 3 ? 'ok' : 'ABOVE +3%'}`,
-    );
-    if (change > 3) process.exitCode = 1;
-    const ends = {
-      base: await endTimes(browser, base.url[renderer]),
-      head: await endTimes(browser, head.url[renderer]),
-    };
-    for (const type of ['scrollend', 'keydown'] as const) {
-      const p95 = quantile(ends.head[type], 0.95);
-      console.log(
-        `${renderer} ${type}: base p50 ${quantile(ends.base[type], 0.5).toFixed(2)} p95 ${quantile(ends.base[type], 0.95).toFixed(2)} ms, ` +
-          `head p50 ${quantile(ends.head[type], 0.5).toFixed(2)} p95 ${p95.toFixed(2)} ms ${p95 <= 8 ? 'ok' : 'ABOVE 8 ms'}`,
-      );
-      if (p95 > 8) process.exitCode = 1;
+    for (const [row, measure] of [
+      ['reorder', reorderTimes],
+      ['scrollend', scrollendTimes],
+    ] as const) {
+      if (!only.includes(row)) continue;
+      const times = { base: await run(base.url[renderer], measure), head: await run(head.url[renderer], measure) };
+      keep(row, times);
+      const passed = quantile(times.head, 0.95) <= 8;
+      console.log(`${renderer} ${row}: ${p95s(times.base, times.head)}: ${passed ? 'PASS' : 'ABOVE 8 ms'}`);
+      if (!passed) process.exitCode = 1;
     }
   }
 } finally {
