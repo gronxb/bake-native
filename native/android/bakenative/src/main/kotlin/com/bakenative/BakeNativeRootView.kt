@@ -446,9 +446,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     /** Core decides `:focus-visible` by the last input, so it hears of every hardware key. */
     internal fun noteKeyDown(event: KeyEvent) {
-        val h = nativeHandle
-        if (h == 0L || event.action != KeyEvent.ACTION_DOWN || event.isSystem) return
-        nativeNoteKeyDown(h, event.isCtrlPressed || event.isAltPressed || event.isMetaPressed)
+        if (event.action != KeyEvent.ACTION_DOWN || event.isSystem) return
+        jniNoteKeyDown(nativeHandle, event.isCtrlPressed || event.isAltPressed || event.isMetaPressed)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -565,7 +564,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeOpenSheetView(handle: Long): View?
     @PublishedApi internal external fun nativeSetModalViewport(handle: Long, w: Float, h: Float, top: Float, right: Float, bottom: Float, left: Float)
     @PublishedApi internal external fun nativeClearModalViewport(handle: Long)
-    private external fun nativeNoteKeyDown(handle: Long, shortcut: Boolean)
+    @PublishedApi internal external fun nativeNoteKeyDown(handle: Long, shortcut: Boolean)
     private external fun nativeTouch(handle: Long, xDp: Float, yDp: Float, step: Int, timeMs: Long): Int
     private external fun nativeViewById(handle: Long, id: String): View?
     private external fun nativeViewByIdWithin(handle: Long, scope: String, id: String): View?

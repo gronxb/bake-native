@@ -50,9 +50,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeNoteK
     handle: jlong,
     shortcut: jboolean,
 ) {
-    if let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() {
-        inst.doc.note_key_down(shortcut != JNI_FALSE);
-    }
+    let Some((_held, inst)) = try_hold(handle) else { return };
+    inst.doc.note_key_down(shortcut != JNI_FALSE);
 }
 
 #[unsafe(no_mangle)]

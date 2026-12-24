@@ -47,7 +47,7 @@ extension BakeNativeRootView {
     guard let doc else { return }
     for case let key? in presses.map(\.key) {
       let shortcut = !key.modifierFlags.isDisjoint(with: [.control, .alternate, .command])
-      bake_native_doc_note_key_down(doc, shortcut ? 1 : 0)
+      doc.use { core in bake_native_doc_note_key_down(core, shortcut ? 1 : 0) }
     }
   }
 
