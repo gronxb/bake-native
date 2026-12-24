@@ -13,10 +13,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** The joins of a border with a color per side cost no bytes, neither in a commit nor in a frame. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
+// Without it Robolectric's canvas writes every call into one growing text: slower with each frame, and in the count.
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BorderJoinsAllocationTest {
     @Volatile private var kept: Any? = null
 
