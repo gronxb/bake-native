@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { BOX, FONT, ROW_HEIGHT, ROWS, UPDATE, nameOf, rowsOf, updatedText, type TextKind } from './rows.ts';
 
@@ -74,4 +75,11 @@ test('the words of wrapped and fits are narrower than the box, and the addresses
     expect(text).not.toContain(' ');
     expect(width(text, 0.9)).toBeGreaterThan(BOX);
   }
+});
+
+test('the lists of the page have the row heights of rows.ts', () => {
+  const page = readFileSync(new URL('App.tsrx', import.meta.url), 'utf8');
+  const heights = [...page.matchAll(/itemHeight=\{(\d+)\}/g)].map((m) => Number(m[1]));
+  expect(heights).toEqual([ROW_HEIGHT.wrapped, ROW_HEIGHT.fits]);
+  expect(ROW_HEIGHT.address).toBe(ROW_HEIGHT.fits);
 });
