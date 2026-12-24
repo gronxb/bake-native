@@ -113,6 +113,8 @@ struct CheckoutScreen: UIViewControllerRepresentable {
 Run the app and open Checkout. Check the Xcode console after the screen becomes interactive.
 A count of zero means hydration created no extra views.
 
+You can also call `root.destroy()` from a native module method. It empties the root; pop or dismiss the controller yourself. See [what JavaScript can still do](/docs/guides/native-modules#release).
+
 ## Give the screen a navigation stack [#native-stack]
 
 For a full-screen gallery, let the first route's `Header` control the existing navigation bar. Replace the UIKit example's `viewDidLoad` and add `loadView`.

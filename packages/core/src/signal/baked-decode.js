@@ -16,6 +16,7 @@ import {
   HANDLER_LOAD,
   HANDLER_POINTER,
   HANDLER_PRESS,
+  HANDLER_PRESS_STATE,
   HANDLER_SCROLL,
   HANDLER_SCROLL_BOX_NONE,
   HANDLER_SUBMIT,
@@ -107,6 +108,7 @@ const HANDLER_FLAGS = [
   [HANDLER_WHEEL, 'wheel'],
   [HANDLER_LIST_BIND_ONLY, 'list-bind-only'],
   [HANDLER_SCROLL_BOX_NONE, 'scroll-box-none'],
+  [HANDLER_PRESS_STATE, 'press-state'],
 ];
 
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
