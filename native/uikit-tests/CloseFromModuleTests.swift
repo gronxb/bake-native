@@ -81,7 +81,8 @@ final class CloseFromModuleTests: XCTestCase {
       for sub in view.subviews { if let hit = first(sub) { return hit } }
       return nil
     }
-    XCTAssertTrue(try XCTUnwrap(first(root)).accessibilityActivate())
+    // Not the root's own tap recognizer, which closes the keyboard.
+    XCTAssertTrue(try XCTUnwrap(first(root.pageContentView)).accessibilityActivate())
   }
 
   private func run(_ caller: Caller, _ how: Close, second: Bool) throws {
