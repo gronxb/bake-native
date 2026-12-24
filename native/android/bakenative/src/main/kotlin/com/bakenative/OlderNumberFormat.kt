@@ -303,7 +303,12 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
     /** ICU has no public field for the word of a compact number here: it is what stands around the number. */
     private fun compact(v: BigDecimal): NumberParts {
         var text = write(integer) { compact().format(v, StringBuffer(), it) }
-        if (o.minimumDigits < 0 && v.signum() != 0) {
+        val whole = v.precision() - v.scale()
+        // Galician has a word for 999 million and none for 1000. Android 9 rounds 999.5 million up to the second and keeps
+        // the word of the first: "999.500.000 mill.". With a word, a right text never has as many digits as the number.
+        if (whole > 6 && integer.endIndex - integer.beginIndex >= whole && compactDigits(text) == whole && hasWord(text)) {
+            text = write(integer) { compact().format(BigDecimal.ONE.scaleByPowerOfTen(whole), StringBuffer(), it) }
+        } else if (o.minimumDigits < 0 && v.signum() != 0) {
             // Without digit options, a compact number ignores the rounding mode: a tie goes to the even digit, 12.5 to 12.
             val exact = v.stripTrailingZeros()
             if (exact.unscaledValue().toLong() % 5 == 0L) {
@@ -323,6 +328,9 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
         if (shown != null && shown.signum() != 0) out.exponent = Math.round(Math.log10(v.toDouble() / shown.toDouble())).toInt()
         return out
     }
+
+    /** Whether a letter stands before or after the [integer] of [text]. */
+    private fun hasWord(text: String) = text.indices.any { (it < integer.beginIndex || it >= integer.endIndex) && Character.isLetter(text[it]) }
 
     /** A compact number shows two digits, or all whole digits that stand before its word: here in [text], at [integer]. */
     private fun compactDigits(text: String): Int {

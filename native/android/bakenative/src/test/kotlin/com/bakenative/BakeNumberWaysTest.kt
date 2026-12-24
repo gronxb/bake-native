@@ -111,7 +111,7 @@ class BakeNumberWaysTest {
             for (zeros in listOf("", " integer-width/+0000")) {
                 if (zeros != "") right.minimumIntegerDigits = 4
                 val f = OlderNumberFormat(locale, NumberOptions.read("compact-$name$zeros rounding-mode-half-up"), ::unitOf)
-                for (whole in 0..21) for (v in listOf("1", "125", "145", "995", "1245", "9965", "12345", "1234565", "9".repeat(17))) {
+                for (whole in 0..21) for (v in listOf("1", "125", "145", "995", "1245", "9965", "12345", "99995", "99996", "1234565", "9".repeat(17))) {
                     val x = BigDecimal(v).let { it.scaleByPowerOfTen(whole - it.precision()) }.toDouble()
                     val value = BigDecimal.valueOf(x)
                     val place = FieldPosition(NumberFormat.Field.INTEGER)
@@ -127,6 +127,34 @@ class BakeNumberWaysTest {
         }
         println("API $api, compact: $checks numbers, $ties ties, ${faults.size} differ")
         assertTrue("$ties", ties > 10_000)
+        assertEquals("", faults.take(10).joinToString("\n"))
+    }
+
+    /** Android 9 wrote 999.5 million in Galician as "999.500.000 mill.", which is a million times more. */
+    @Test
+    fun aNumberBeforeAWordIsScaled() {
+        // Android 12 has a word for it: "1000 M".
+        if (api < 31) for ((digits, text) in listOf("" to "1.000.000.000", ".#" to "1.000.000.000", ".00" to "1.000.000.000,00", "@@@" to "1.000.000.000"))
+            for (x in listOf(999996000.0, -999996000.0)) {
+                val parts = checkNotNull(numberParts("gl", "compact-short $digits rounding-mode-half-up", x.toRawBits()))
+                assertEquals(digits, (if (x < 0) "-" else "") + text, parts.joinToString("") { it.second })
+            }
+        val faults = ArrayList<String>()
+        var checks = 0
+        for (locale in locales) for (name in listOf("short", "long")) for (digits in listOf("", ".#", ".00", "@@@", "integer-width/+0000")) {
+            val f = OlderNumberFormat(locale, NumberOptions.read("compact-$name $digits rounding-mode-half-up"), ::unitOf)
+            for (whole in 4..21) for (d in listOf("9951", "99996", "999999999996", "1", "4567891")) {
+                val x = BigDecimal(d).let { it.scaleByPowerOfTen(whole - it.precision()) }.toDouble()
+                val parts = f.format(x)
+                // Without the zeros that the option for the least whole digits puts in front.
+                val shown = parts.types.indices.filter { parts.types[it] == "integer" }.joinToString("") { parts.texts[it] }
+                    .codePoints().toArray().dropWhile { Character.digit(it, 10) == 0 }.size
+                checks++
+                val word = parts.types.indices.any { i -> parts.types[i] == "compact" && parts.texts[i].any(Character::isLetter) }
+                if (word && shown >= whole) faults += "$locale $name $digits $x: ${show(parts)}"
+            }
+        }
+        println("API $api, before a word: $checks numbers, ${faults.size} faults")
         assertEquals("", faults.take(10).joinToString("\n"))
     }
 
