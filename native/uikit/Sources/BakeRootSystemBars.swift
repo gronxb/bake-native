@@ -74,6 +74,7 @@ extension BakeNativeRootView {
     if backgroundColor != color {
       backgroundColor = color
       paintedBackground = backgroundColor
+      syncedBars?.look.rootColor = backgroundColor // Ours: no reason to work the bars out again.
     }
     if pageScrollView.backgroundColor != color { pageScrollView.backgroundColor = color }
     return color

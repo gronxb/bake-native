@@ -5,7 +5,7 @@
 
 On iOS, the text of the header, tab bar and status bar, and the keyboard, follow the page they are over instead of the system's light or dark mode. A light page in a dark system no longer gets a white title. An open keyboard changes at the next focus.
 
-The color around the page, such as under the status bar, comes from the same box as the text color of the bars. A page painted on a full-size wrapper now colors it over a `body` with another color, and a partly transparent one does not.
+The color around the page, such as under the status bar, comes from the same box as the text color of the bars. A page painted on a full-size wrapper now colors it over a `body` with another color, and a partly transparent one does not. The same holds for `body`: a background color with an alpha between 0.5 and 1 used to paint the area around the page and no longer does.
 
 A navigation bar the host app styled keeps its look over light and dark pages. A bar with only a `tintColor` keeps its button color. Before, a dark page replaced both while it was open. Set `syncsHostSystemChrome` to let the page style the bar.
 
