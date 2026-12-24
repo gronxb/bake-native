@@ -243,5 +243,16 @@ class StackHostTest : StackTestBase() {
         assertTrue("a fragment of ours is left", allFragments(manager).none { it is BakeStackFragment })
     }
 
+    /** JavaScript waits for the end of the page it took back, also in a root that is in no window yet (#739). */
+    @Test
+    fun aPushTakenBackWithoutAWindowEnds() {
+        val screen = Screen()
+        screen.startPush("a")
+        screen.pop()
+        frames(100)
+        assertEquals("popped", listOf("a"), screen.popped.toList())
+        assertTrue("the activity was closed", !stage.activity.isFinishing)
+    }
+
     private fun pagesIn(manager: FragmentManager) = allFragments(manager).filterIsInstance<BakePageFragment>()
 }

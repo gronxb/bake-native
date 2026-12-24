@@ -146,6 +146,11 @@ abstract class StackTestBase {
             frames(1000)
         }
 
+        fun startPush(key: String) {
+            views[key] = addTo(content)
+            assertEquals("SETUP: push $key", true, stack.call("push", listOf(key, "default", emptyMap<String, Any>())))
+        }
+
         val pageCount get() = stack.pageManager?.backStackEntryCount ?: 0
 
         fun pushed(key: String) = push(key).also { assertTrue("SETUP: $key never entered", key in entered) }
@@ -187,6 +192,9 @@ abstract class StackTestBase {
 
         fun shows(key: String) = views.getValue(key).isAttachedToWindow
         fun leave() = place.window.removeView(root)
+
+        /** JavaScript takes the last push back. */
+        fun pop(): Any = stack.call("pop", emptyList())
     }
 
     /** With those inside the fragments of the host. */
