@@ -36,6 +36,7 @@ import { PNG } from 'pngjs';
 import { comparePixels, DEFAULTS } from '../../parity/lib/compare.ts';
 import { layerCuts } from './layer-paint.ts';
 import { clipMasks, withoutMargin } from './mask-clip.ts';
+import { NATIVE_CONTAINER, containerMasks, withNativeContainers } from './native-container.ts';
 import { shownPage, visibleParts } from './page-view.ts';
 
 export const RECT_TOLERANCE = 0.5;
@@ -226,6 +227,7 @@ function sameElement(n, w) {
 export function compareTrees(native, web, o: Record<string, any> = {}) {
   validateTree(native, 'native');
   validateTree(web, 'web');
+  native = { ...native, nodes: withNativeContainers(native.nodes) };
   const tol = o.rectTolerance ?? RECT_TOLERANCE;
   const scale = o.scale ?? native.scale;
   finite(tol, 'rectTolerance');
@@ -290,12 +292,12 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
     }
     // Platform UI is a different element on each side by design (swiftui-host vs the web's HTML
     // approximation): only its box is compared.
-    if (!sameElement(n, w) && !roles.has(n.role)) {
+    const platform = roles.has(n.role) || n.role === NATIVE_CONTAINER;
+    if (!sameElement(n, w) && !platform) {
       shape.push({ path: n.path, sel: w.sel, kind: 'different element', native: n.tag, web: w.tag });
       continue;
     }
     compared++;
-    const platform = roles.has(n.role);
     // Geometry.
     const props = ['x', 'y', 'width', 'height'].filter(
       (_, i) => finite(Math.abs(n.rect[i] - w.rect[i]), n.path + '.rect[' + i + ']') > tol,
@@ -604,11 +606,15 @@ export function platformMasks(native, extra = [], platform = undefined, web = un
   validateGeometry(native, 'native');
   for (const mask of extra) vector(mask.rect, 'mask.rect');
   const roles = platformRolesFor(platform ?? native?.source);
+  const nodes = withNativeContainers(native.nodes as MeasuredNode[]);
   return [
     ...clipMasks(
-      native.nodes
-        .filter((n) => (roles.has(n.role) || nativeField(n)) && !coreDrawn(n) && n.rect[2] > 0 && n.rect[3] > 0)
-        .map((n) => ({ path: n.path, id: `${n.role} ${n.path}`, rect: n.rect })),
+      [
+        ...nodes
+          .filter((n) => (roles.has(n.role) || nativeField(n)) && !coreDrawn(n) && n.rect[2] > 0 && n.rect[3] > 0)
+          .map((n) => ({ path: n.path, id: `${n.role} ${n.path}`, rect: n.rect })),
+        ...containerMasks(nodes),
+      ],
       web,
     ),
     ...extra,
@@ -628,6 +634,7 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
   validateGeometry(native, 'native');
   validateGeometry(web, 'web');
   finite(scale, 'scale');
+  native = { ...native, nodes: withNativeContainers(native.nodes) };
   const byControl = opts.byPlatformControl ?? new Set();
   const A = readPNG(nativePNG),
     B = readPNG(webPNG),

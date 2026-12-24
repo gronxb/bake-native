@@ -24,6 +24,7 @@ import {
 } from './compare.ts';
 import { exactGeometry } from './exact-geometry.ts';
 import { chromiumSide, frameworkFindings, frameworkStamp, inputFailures, sourceStamp } from './inputs.ts';
+import { comparedInside } from './native-container.ts';
 import { inPage, pairRows, windowAround, withUnseenBoxes } from './page-view.ts';
 import { MUTATIONS, VARIANTS, out } from './variants.ts';
 
@@ -279,6 +280,9 @@ export async function judge(c) {
     );
     if (!hydratedShift.ok && hydratedShift.reason) failures.push(hydratedShift.reason);
   }
+  const inside = comparedInside(tree.nodes);
+  for (const view of inside)
+    notes.push(`custom native view ${view.path}: its ${view.nodes.length} elements are compared, not masked`);
   const masks = platformMasks(
     judged,
     [...scrollEdgeMask(h, web.scroll, width, c.platform), ...(hydratedShift?.masks ?? [])],
@@ -464,6 +468,7 @@ export async function judge(c) {
     pixels: { hydrated: strip(px), snapshot: snap && strip(snap) },
     flicker,
     masks,
+    comparedInside: inside,
     failures,
     notes,
     // Differences that platform controls explain, counted apart (README "Platform controls"):

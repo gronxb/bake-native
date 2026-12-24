@@ -82,6 +82,10 @@ rules:
   **Limit:** `vh` and the other viewport units then measure the window, where the host measures
   the root. A page that uses them can differ for that reason alone; the report's notes name the
   elements that do.
+- A custom native view that holds elements of the app is masked only where none of them is: what is
+  left of its box is what it draws itself. Its elements are compared as anywhere else, and the report
+  lists them (`comparedInside`), because a fault there was hidden before and is not a new one. A
+  native view without elements is masked as a whole.
 - Each native dump is taken twice 400 ms apart and must be identical (tree and pixels).
 - The reference is rasterized once more right before the capture (`web.ts` `REPAINT_ALL`): the
   images in the viewport are loaded and decoded, then every element's paint is invalidated (a

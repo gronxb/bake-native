@@ -16,6 +16,8 @@ interface WebNode {
   clip?: Rect;
 }
 
+export const EVERY_SIDE = [true, true, true, true];
+
 const edges = (r: Rect) => [r[0], r[1], r[0] + r[2], r[1] + r[3]];
 
 /** `mask` inside `clip`, or null when nothing of it is left. A side that was cut gets no margin. */
