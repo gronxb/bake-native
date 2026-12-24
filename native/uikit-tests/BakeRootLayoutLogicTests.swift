@@ -724,6 +724,135 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertEqual(midStep?.event.progress ?? 0, 0.6, accuracy: 0.001)
   }
 
+  func testKeyboardAboveCardStillPlansShowHideAndResizePairsWithZeroOverlap() {
+    let textFrame = CGRect(x: 0, y: 508, width: 390, height: 336)
+    let numericFrame = CGRect(x: 0, y: 542, width: 390, height: 302)
+    let hiddenFrame = CGRect(x: 0, y: 844, width: 390, height: 336)
+
+    // Showing keyboard while card overlap is 0 still emits willShow + didShow with visible == true.
+    let showPlan = BakeKeyboardAvoidanceLogic.planTransition(
+      inFlight: false,
+      currentRenderedH: 0,
+      animTargetH: 0,
+      targetH: 0,
+      duration: 0.25,
+      currentVisible: false,
+      animTargetVisible: false,
+      targetVisible: true,
+      currentFrame: CGRect(x: 0, y: 844, width: 390, height: 0),
+      animTargetFrame: .zero,
+      targetFrame: textFrame
+    )
+    XCTAssertEqual(showPlan?.showing, true)
+    XCTAssertEqual(showPlan?.willEvent?.state, "willShow")
+    XCTAssertEqual(showPlan?.willEvent?.visible, true)
+    XCTAssertEqual(showPlan?.willEvent?.height, 0)
+    XCTAssertEqual(showPlan?.willEvent?.frameInWindow, textFrame)
+    XCTAssertEqual(showPlan?.immediateDidEvent?.state, "didShow")
+    XCTAssertEqual(showPlan?.immediateDidEvent?.visible, true)
+    XCTAssertEqual(showPlan?.immediateDidEvent?.frameInWindow, textFrame)
+
+    // Duplicate notification at identical visible/frame/overlap is a no-op.
+    XCTAssertNil(
+      BakeKeyboardAvoidanceLogic.planTransition(
+        inFlight: false,
+        currentRenderedH: 0,
+        animTargetH: 0,
+        targetH: 0,
+        duration: 0.25,
+        currentVisible: true,
+        animTargetVisible: true,
+        targetVisible: true,
+        currentFrame: textFrame,
+        animTargetFrame: textFrame,
+        targetFrame: textFrame
+      )
+    )
+
+    // Keyboard height change (text -> numeric) while card stays above keyboard updates endCoordinates.
+    let resizePlan = BakeKeyboardAvoidanceLogic.planTransition(
+      inFlight: false,
+      currentRenderedH: 0,
+      animTargetH: 0,
+      targetH: 0,
+      duration: 0.25,
+      currentVisible: true,
+      animTargetVisible: true,
+      targetVisible: true,
+      currentFrame: textFrame,
+      animTargetFrame: textFrame,
+      targetFrame: numericFrame
+    )
+    XCTAssertEqual(resizePlan?.immediateDidEvent?.frameInWindow, numericFrame)
+    XCTAssertEqual(resizePlan?.immediateDidEvent?.visible, true)
+
+    // Hiding keyboard while card overlap is 0 still emits willHide + didHide with visible == false.
+    let hidePlan = BakeKeyboardAvoidanceLogic.planTransition(
+      inFlight: false,
+      currentRenderedH: 0,
+      animTargetH: 0,
+      targetH: 0,
+      duration: 0.25,
+      currentVisible: true,
+      animTargetVisible: true,
+      targetVisible: false,
+      currentFrame: numericFrame,
+      animTargetFrame: numericFrame,
+      targetFrame: hiddenFrame
+    )
+    XCTAssertEqual(hidePlan?.showing, false)
+    XCTAssertEqual(hidePlan?.willEvent?.state, "willHide")
+    XCTAssertEqual(hidePlan?.immediateDidEvent?.state, "didHide")
+    XCTAssertEqual(hidePlan?.immediateDidEvent?.visible, false)
+    XCTAssertEqual(hidePlan?.immediateDidEvent?.frameInWindow, CGRect(x: 0, y: 844, width: 390, height: 0))
+  }
+
+  func testStageManagerScreenToWindowConversionAndSurfaceOverlap() {
+    let screenBounds = CGRect(x: 0, y: 0, width: 1366, height: 1024)
+    let windowInScreen = CGRect(x: 200, y: 100, width: 600, height: 700)
+    let dockedKbScreen = CGRect(x: 0, y: 688, width: 1366, height: 336)
+
+    XCTAssertTrue(
+      BakeKeyboardAvoidanceLogic.isKeyboardVisibleOnScreen(
+        keyboardScreenRect: dockedKbScreen,
+        referenceBounds: screenBounds
+      )
+    )
+    XCTAssertFalse(
+      BakeKeyboardAvoidanceLogic.isKeyboardVisibleOnScreen(
+        keyboardScreenRect: CGRect(x: 0, y: 1024, width: 1366, height: 336),
+        referenceBounds: screenBounds
+      )
+    )
+
+    let kbInWindow = BakeKeyboardAvoidanceLogic.convertScreenRectToWindow(
+      screenRect: dockedKbScreen,
+      windowFrameInScreen: windowInScreen
+    )
+    XCTAssertEqual(kbInWindow, CGRect(x: -200, y: 588, width: 1366, height: 336))
+    XCTAssertEqual(
+      BakeKeyboardAvoidanceLogic.computeSurfaceOverlap(
+        surfaceFrameInWindow: CGRect(x: 0, y: 0, width: 600, height: 700),
+        keyboardFrameInWindow: kbInWindow
+      ),
+      112
+    )
+
+    // Floating iPad keyboard horizontally offset from an embedded card.
+    let floatingKbInWindow = BakeKeyboardAvoidanceLogic.convertScreenRectToWindow(
+      screenRect: CGRect(x: 520, y: 480, width: 320, height: 260),
+      windowFrameInScreen: windowInScreen
+    )
+    XCTAssertEqual(floatingKbInWindow, CGRect(x: 320, y: 380, width: 320, height: 260))
+    XCTAssertEqual(
+      BakeKeyboardAvoidanceLogic.computeSurfaceOverlap(
+        surfaceFrameInWindow: CGRect(x: 16, y: 80, width: 280, height: 500),
+        keyboardFrameInWindow: floatingKbInWindow
+      ),
+      0
+    )
+  }
+
   // MARK: - Layout Dump Enrichment
 
   func testLayoutDumpEnrichmentKeepsTheLineCountOfTheCore() {

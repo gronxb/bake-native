@@ -101,7 +101,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeFireTimer", c"(JI)V", Java_com_bakenative_BakeNativeRootView_nativeFireTimer),
             (c"nativeHasActiveMotion", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion),
             (c"nativeHasModal", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeHasModal),
-            (c"nativeKeyboardFrame", c"(JDDDDDIZ)Z", Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame),
+            (c"nativeKeyboardFrame", c"(JDDDDDIZDDDD)Z", Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame),
             (c"nativeLayoutDumpJson", c"(J)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson),
             (c"nativeLoadBaked", c"(J[B[B)I", Java_com_bakenative_BakeNativeRootView_nativeLoadBaked),
             (c"nativeLoadStylesheet", c"(JLjava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet),

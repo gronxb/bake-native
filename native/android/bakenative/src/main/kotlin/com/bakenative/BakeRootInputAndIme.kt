@@ -22,6 +22,7 @@ internal class RootImeState(touchSlopPx: Int) {
     val tapHitLoc = IntArray(2)
     val overlapLoc = IntArray(2)
     val below30 = ImeBelow30State()
+    var positionWatch: ImePositionWatch? = null
     var keyboardEventForTest: ((state: String, overlapPx: Int) -> Unit)? = null
 }
 
@@ -71,13 +72,9 @@ internal fun BakeNativeRootView.emitKeyboardEvent(
     targetOverlapPx: Int = overlapPx,
     progress: Float,
     durationMs: Long = 0L,
+    frameImePx: Int = imeBottomInsetPx,
 ) {
     imeState.keyboardEventForTest?.invoke(state, overlapPx)
-    if (nativeHandle == 0L) return
-    if (host.batchRegistry.applying) {
-        host.batchRegistry.afterBatch { emitKeyboardEvent(state, overlapPx, targetOverlapPx, progress, durationMs) }
-        return
-    }
     val phase = when (state) {
         "didShow" -> 1
         "willShow" -> 2
@@ -85,12 +82,20 @@ internal fun BakeNativeRootView.emitKeyboardEvent(
         "move" -> 4
         else -> 0
     }
-    val visible = overlapPx > 0 || imeBottomInsetPx > 0 || (phase == 2 && targetOverlapPx > 0)
+    val visible = overlapPx > 0 || imeBottomInsetPx > 0 || (phase == 2 && (targetOverlapPx > 0 || frameImePx > 0))
+    val watch = imeState.positionWatch ?: ImePositionWatch(this).also { imeState.positionWatch = it }
+    val frame = watch.told(overlapPx, frameImePx, visible)
+    if (nativeHandle == 0L) return
+    if (host.batchRegistry.applying) {
+        host.batchRegistry.afterBatch { emitKeyboardEvent(state, overlapPx, targetOverlapPx, progress, durationMs, frameImePx) }
+        return
+    }
     val observed = withDeferredListSync {
         nativeKeyboardFrame(
             nativeHandle, (overlapPx / density).toDouble(), (targetOverlapPx / density).toDouble(),
             if (ignoresSafeArea) (windowSafeBottomPx / density).toDouble() else 0.0,
             progress.toDouble(), durationMs.toDouble(), phase, visible,
+            frame[0], frame[1], frame[2], frame[3],
         )
     }
     if (observed) sendHostEventValue("__bakeKeyboard", null)

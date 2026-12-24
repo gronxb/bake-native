@@ -16,6 +16,9 @@ internal class ImeInsetsGate {
     private var awaitingLayout = false
     val isAnimating get() = animation != null
 
+    /** The page was told the end with this height, and nothing is on its way. */
+    fun isSettledAt(currentPx: Int) = !isAnimating && settledPx == currentPx
+
     fun prepare(owner: Any = this) {
         animation = owner
         awaitingLayout = false

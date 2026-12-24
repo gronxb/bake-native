@@ -17,6 +17,12 @@ internal object Insets30 {
     fun imeBottom(insets: WindowInsets): Int = insets.getInsets(WindowInsets.Type.ime()).bottom
 
     @JvmStatic
+    fun imeLeft(insets: WindowInsets): Int = insets.getInsets(WindowInsets.Type.ime()).left
+
+    @JvmStatic
+    fun imeRight(insets: WindowInsets): Int = insets.getInsets(WindowInsets.Type.ime()).right
+
+    @JvmStatic
     fun imeVisible(insets: WindowInsets): Boolean = insets.isVisible(WindowInsets.Type.ime())
 
     @JvmStatic

@@ -105,6 +105,15 @@ class BakeImeCardTest {
         }
     }
 
+    /** No layout of the card runs, and nothing scrolls. */
+    @Test
+    fun theCardIsToldWhatTheKeyboardCoversAfterAParentMoves() {
+        val open = covered()
+        (root.parent as View).translationY = -70f
+        frame()
+        check("the parent 70 px higher", open - 70)
+    }
+
     /** A page that stands still says nothing twice. */
     @Test
     fun framesWithoutAChangeSayNothing() {

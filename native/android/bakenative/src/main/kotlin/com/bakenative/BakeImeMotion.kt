@@ -114,8 +114,11 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
         report(if (open) "didShow" else "didHide", 0)
     }
 
-    private fun report(state: String, durationMs: Long) =
-        root.emitKeyboardEvent(state, glide.overlapPx, glide.targetPx, glide.progress, durationMs)
+    /** The root knows the last height at once, so in a movement the keyboard is as far from there as its overlap is. */
+    private fun report(state: String, durationMs: Long) {
+        val leftPx = if (state == "move") glide.targetPx - glide.overlapPx else 0
+        root.emitKeyboardEvent(state, glide.overlapPx, glide.targetPx, glide.progress, durationMs, root.imeBottomInsetPx - leftPx)
+    }
 
     private companion object {
         const val DURATION_MS = 160L

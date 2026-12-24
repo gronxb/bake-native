@@ -48,6 +48,7 @@ internal object ImeAnimation30 {
                     targetOverlapPx = targetOverlap,
                     progress = if (showing) 0f else 1f,
                     durationMs = animation.durationMillis,
+                    frameImePx = endIme,
                 )
             }
             return bounds

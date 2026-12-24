@@ -338,17 +338,24 @@ function readRootWindowTop() {
  * a keyboard of `keyboardHeight` and below the scroller's top. 0 when it already does, or when
  * the field is not inside the scroller.
  */
-export function revealFieldDelta(scroller, field, keyboardHeight, bottomOffset = 0) {
+export function revealFieldDelta(scroller, field, keyboardHeight, bottomOffset = 0, keyboardTop) {
   if (!scroller || !field || !scroller.contains(field)) return 0;
-  const isWeb = detectOs() === 'web';
-  const viewport =
-    isWeb && globalThis.window?.innerHeight
-      ? globalThis.window.innerHeight
-      : readDimensions().window.height;
-  const rootTop = isWeb ? 0 : readRootWindowTop();
+  // Rects are in OS window coordinates, and so is the keyboard's own frame. Without a frame, its top
+  // edge follows from the root.
+  let top = keyboardTop;
+  if (!Number.isFinite(top)) {
+    const frame = keyboardHeight > 0 ? keyboardBridge._endCoordinates() : null;
+    if (frame && frame.height > 0) top = frame.screenY;
+    else {
+      const isWeb = detectOs() === 'web';
+      const viewport =
+        isWeb && globalThis.window?.innerHeight ? globalThis.window.innerHeight : readDimensions().window.height;
+      top = (isWeb ? 0 : readRootWindowTop()) + viewport - keyboardHeight;
+    }
+  }
   const box = scroller.getBoundingClientRect();
   const f = field.getBoundingClientRect();
-  return revealDelta(f.top, f.bottom, box.top, box.bottom, rootTop + viewport - keyboardHeight, bottomOffset);
+  return revealDelta(f.top, f.bottom, box.top, box.bottom, top, bottomOffset);
 }
 
 // Keep the scroll origin across focus changes. On dismissal interpolate from the user's
@@ -385,7 +392,14 @@ function syncKeyboardScroll(session, el, field, kb, bottomOffset, disableRestore
   if (kb.state === 'didShow') session.shown = true;
   // Animate to the final clearance, including the toolbar. With adjustResize the
   // viewport itself shrinks, so follow the measured geometry even at zero overlap.
-  const delta = revealFieldDelta(el, field, settledKeyboardHeight(kb), bottomOffset);
+  const coords = kb.endCoordinates ?? keyboardBridge._endCoordinates();
+  const settledKbTop =
+    coords && typeof coords.screenY === 'number' && Number.isFinite(coords.screenY)
+      ? kb.state === 'move'
+        ? coords.screenY - Math.max(0, kb.targetHeight - kb.height)
+        : coords.screenY
+      : undefined;
+  const delta = revealFieldDelta(el, field, settledKeyboardHeight(kb), bottomOffset, settledKbTop);
   if (delta === 0) {
     if (planScroll && kb.state === 'willShow' && field && el.contains(field))
       planScroll(el, bottomOffset, 0);

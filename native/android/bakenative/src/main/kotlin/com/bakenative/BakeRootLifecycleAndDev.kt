@@ -298,6 +298,7 @@ internal fun BakeNativeRootView.unregisterLifecycleAndImeObservers() {
         ImeAnimation30.stop(this)
     }
     devState.imeWatcher?.stop()
+    imeState.positionWatch?.stop()
     devState.displayListener?.let { listener ->
         (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
             ?.unregisterDisplayListener(listener)
