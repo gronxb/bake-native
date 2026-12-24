@@ -240,7 +240,8 @@ impl World {
                 "direct opacity"
             }
             21 => {
-                let (value, unit) = self.rng.pick(&[(0., UNIT_POINT), (0.5, UNIT_POINT), (1., UNIT_POINT), (0., UNIT_UNSET)]);
+                let values = [(0., UNIT_POINT), (0.5, UNIT_POINT), (1., UNIT_POINT), (0., UNIT_UNSET)];
+                let (value, unit) = self.rng.pick(&values);
                 self.doc.set_style(node, StyleKey::Opacity, value, unit);
                 "inline opacity"
             }
