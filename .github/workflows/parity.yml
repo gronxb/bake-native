@@ -177,7 +177,8 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends ffmpeg
           dir="$RUNNER_TEMP/bake-toolchain"
-          npm --prefix "$dir" install --no-save --no-audit --no-fund @bake-native/toolchain-linux-x64@latest
+          toolchain="$(node tools/ci-toolchain.ts)"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$toolchain"
           hermesc="$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc"
           test -x "$hermesc" || { echo "::error::missing hermesc in @bake-native/toolchain-linux-x64"; exit 1; }
           # Outside its package, as in scaffold.yml: the version pull request raises @bake-native/core before the
