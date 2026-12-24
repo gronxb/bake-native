@@ -15,6 +15,10 @@ final class ClipBorderTests: XCTestCase {
     .uneven { border: 4px solid rgb(0 0 255); border-bottom-width: 8px }
     .faintbottom { border: 0 solid rgb(0 0 255 / 0.5); border-bottom-width: 8px }
     .sides { border: 4px solid rgb(0 0 255); border-top-color: rgb(0 255 0) }
+    .faintuneven { border: 4px solid rgb(0 0 255 / 0.5); border-bottom-width: 8px }
+    .faintsides { border: 4px solid rgb(0 0 255 / 0.5); border-top-color: rgb(0 255 0 / 0.5) }
+    .dashed { border-style: dashed }
+    .dotted { border-style: dotted }
     .round { border-radius: 20px }
     .faded { opacity: 0.5 }
     .fill { position: absolute; top: -10px; left: -10px; width: 200px; height: 400px; background-color: rgb(255 0 0) }
@@ -272,6 +276,74 @@ final class ClipBorderTests: XCTestCase {
         page.commit()
         XCTAssertNil(page.clip.layer.mask, "faded again, on \(tag)")
         XCTAssertEqual(page.clip.layer.borderWidth, 4, "faded again, on \(tag)")
+      }
+    }
+  }
+
+  /// The style checks refuse dashes and dots, so no app draws them. If one gets here it has the drawing it
+  /// had: never a solid line, no cover above the children and no layer behind the view.
+  func testABorderWithGapsNeverTurnsSolid() throws {
+    for border in ["equal", "faint", "uneven", "faintuneven", "bottom", "faintbottom", "sides", "faintsides"] {
+      for style in ["dashed", "dotted"] {
+        for shape in ["", "round"] {
+          let what = "\(border) \(style) \(shape)"
+          try page(what, child: "") { page in
+            assertNoNewDrawing(page, what)
+            XCTAssertEqual(page.clip.layer.borderWidth, 0, "\(what): a layer border is solid")
+            // The middle of the stroke on the bottom side.
+            let y: CGFloat = border.contains("uneven") || border.contains("bottom") ? 96 : 98
+            let line = try colors(page, at: (24...76).map { CGPoint(x: CGFloat($0), y: y) })
+            XCTAssertTrue(line.contains { $0[0] < 170 && $0[2] > 200 }, "\(what): a dash")
+            XCTAssertTrue(line.contains { $0[0] > 240 && $0[1] > 240 }, "\(what): a gap")
+          }
+          try page(what, tag: scroller) { page in assertNoNewDrawing(page, "\(what) on a scroll view") }
+        }
+      }
+    }
+  }
+
+  private func assertNoNewDrawing(_ page: Page, _ what: String) {
+    XCTAssertNil(page.backdrop, what)
+    XCTAssertNil(page.clip.layer.mask, what)
+    XCTAssertFalse(page.clip.subviews.contains { $0 is BakeBorderRing }, "\(what): a filled ring is solid")
+    for layer in page.clip.layer.sublayers ?? [] {
+      XCTAssertNotEqual(layer.zPosition, bakeAboveChildrenZ, "\(what): above the children")
+    }
+  }
+
+  /// An inline `borderStyle: 'none'` comes with the width that was written next to it.
+  func testABorderOfStyleNoneDrawsNothingAndCutsNothing() throws {
+    var visual = bake_applied_visual()
+    visual.opacity = 1
+    visual.overflow_clip = 1
+    visual.border_width = 8
+    let shapes: [(widths: (Float, Float, Float, Float), sides: UInt8)] = [((8, 8, 8, 8), 0xF0), ((0, 0, 8, 0), 0x40)]
+    for argb in [UInt32(0xFF00_00FF), 0x8000_00FF] {
+      for (widths, sides) in shapes {
+        for view in [BakeView(), BakeScrollView(), BakeCollectionList()] as [UIView] {
+          let parent = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+          view.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+          parent.addSubview(view)
+          func apply(_ style: UInt8) {
+            visual.border_argb = argb
+            visual.border_widths = widths
+            visual.border_style = sides | style
+            if let box = view as? BakeView { box.applyVisual(visual) }
+            else { view.bakeFramedViewExceptBoxAndText?.applyVisual(visual) }
+          }
+          // From a border that is drawn to one that is not.
+          for style in [UInt8(3), 0, 3] {
+            apply(style)
+            guard style == 3 else { continue }
+            let what = "\(type(of: view)), color \(argb), widths \(widths)"
+            XCTAssertEqual(view.bakeClipBorder, .plain, what)
+            XCTAssertNil(view.bakeClipBackdrop, what)
+            XCTAssertNil(view.layer.mask, what)
+            XCTAssertEqual(view.layer.borderWidth, 0, what)
+            XCTAssertFalse(view.subviews.contains { $0 is BakeBorderRing }, what)
+            XCTAssertEqual(bakeClipInsets(of: view), .zero, what)
+          }
+        }
       }
     }
   }

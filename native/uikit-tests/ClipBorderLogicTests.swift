@@ -37,6 +37,28 @@ final class ClipBorderLogicTests: XCTestCase {
     XCTAssertEqual(way(box(0xFF00_00FF, (4, 4, 0, 4)), colors: mixed), .above, "that side has no width")
   }
 
+  /// Children would show in the gaps, so the border is no cover for them, and nothing else draws gaps.
+  func testABorderWithGapsKeepsItsDrawing() {
+    for style in [UInt8(1), 2] {
+      for argb in [UInt32(0xFF00_00FF), 0x8000_00FF] {
+        for widths: (Float, Float, Float, Float) in [(4, 4, 4, 4), (4, 4, 8, 4), (0, 0, 8, 0)] {
+          var v = box(argb, widths)
+          v.border_style = 0xF0 | style
+          XCTAssertEqual(way(v), .plain, "style \(style), color \(argb), widths \(widths)")
+          XCTAssertEqual(way(v, colors: SIMD4(argb, 0xFF00_FF00, argb, argb)), .plain, "style \(style), two colors")
+        }
+      }
+    }
+  }
+
+  func testABorderOfStyleNoneIsNotDrawn() {
+    for argb in [UInt32(0xFF00_00FF), 0x8000_00FF, 0] {
+      var v = box(argb)
+      v.border_style = 0xF3
+      XCTAssertEqual(way(v), .plain)
+    }
+  }
+
   func testAFadedBoxAndABackgroundImageKeepTheirSeeThroughBorder() {
     var faded = box(0x8000_00FF)
     faded.opacity = 0.5
