@@ -273,7 +273,7 @@ unsafe extern "C" fn measure(
     *h = size;
 }
 
-/// The host asks after each commit. A commit that changes only a text costs it one comparison.
+/// The host asks after each commit. A commit that changes only a text raises no number and costs one comparison.
 #[test]
 fn a_thousand_text_commits_search_the_page_once() {
     for (fixed, text_style) in [(true, "width: 100px; height: 20px"), (false, "align-self: flex-start")] {
@@ -286,6 +286,7 @@ fn a_thousand_text_commits_search_the_page_once() {
             doc.commit(PAGE.0, PAGE.1);
             assert_eq!(doc.page_background_argb(), DARK);
             let (layouts, sent) = (doc.layout_runs, doc.host.calls.len());
+            let changes = doc.page_background_changes();
             for n in 0..1000usize {
                 doc.set_text(text, &"a".repeat(1 + n % 7));
                 doc.commit(PAGE.0, PAGE.1);
@@ -293,9 +294,11 @@ fn a_thousand_text_commits_search_the_page_once() {
             }
             assert!(doc.host.calls.len() >= sent + 1000, "SETUP: each commit changes the text");
             assert_eq!(doc.layout_runs - layouts, if fixed { 0 } else { 1000 }, "SETUP: layouts");
-            assert_eq!(doc.page_background.walks, 1, "fixed size: {fixed}");
+            assert_eq!(doc.page_background_changes() - changes, 0, "fixed size: {fixed}, raises");
+            assert_eq!(doc.page_background.walks, 1, "fixed size: {fixed}, walks");
             style(&mut doc, page, BG_RED);
             assert_eq!(doc.page_background_argb(), RED);
+            assert_ne!(doc.page_background_changes(), changes, "the number rises");
             assert_eq!(doc.page_background.walks, 2, "the counter counts");
         }
     }
