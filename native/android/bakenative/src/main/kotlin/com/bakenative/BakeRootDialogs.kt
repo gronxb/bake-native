@@ -679,7 +679,9 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
             clipToPadding = false
             if (Build.VERSION.SDK_INT >= 30) {
                 ImeAnimation30.observe(this, this@presentOrUpdateSheetDialog)
-                addOnAttachStateChangeListener(BakeImeInsetWatcher(this@presentOrUpdateSheetDialog, this))
+                // The system moves a floating sheet above the keyboard, so its window's inset goes back to 0 while the
+                // keyboard is open. The insets that such a sheet is given say it once.
+                if (fillsPage) addOnAttachStateChangeListener(BakeImeInsetWatcher(this@presentOrUpdateSheetDialog, this))
             } else {
                 addOnAttachStateChangeListener(BakeImeWatcher(this@presentOrUpdateSheetDialog, this))
             }
