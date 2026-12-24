@@ -68,6 +68,8 @@ impl BakeDesktopHost {
                 self.handle_pointer_down(x, y);
                 self.settle();
                 self.handle_pointer_up(x, y);
+                // It activates what is there now, whatever its pointer events replaced.
+                self.doc.input.press = Default::default();
                 return self.handle_click(x, y);
             }
         }

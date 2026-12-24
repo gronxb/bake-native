@@ -6,7 +6,8 @@ mod controls_paint;
 mod geometry;
 mod media_chrome_paint;
 mod pointer;
-pub(crate) use pointer::is_within_click_slop;
+#[cfg(test)]
+pub(crate) use pointer::release_primary;
 mod text_paint;
 
 use std::cell::RefCell;
