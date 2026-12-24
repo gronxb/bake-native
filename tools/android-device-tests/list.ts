@@ -79,6 +79,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   DialogHostedAlertTest: { alertOpensAboveTheHostDialogAndClosesWithItsRoot: 'all' },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
+  LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
 };
 
 export type DeviceTests = typeof DEVICE_TESTS;
