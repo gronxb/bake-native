@@ -279,6 +279,12 @@ jobs:
           xcrun xcresulttool get test-results tests --path "$result" |
             jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
               (unique | length) >= 8'
+      # Never for main: the red side of #1005. Green only if exactly the named tests fail without the fix.
+      - name: SwiftUIHostSizeTests without the fix of 1005 must be red (iOS Simulator)
+        timeout-minutes: 15
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node tools/swift-ui-host-red.ts "$DEVICE_UDID" "$RUNNER_TEMP/SwiftUIHostRed.xcresult"
       - name: Upload Apple host diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
