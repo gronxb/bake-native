@@ -615,6 +615,8 @@ unsafe fn check_order_commit(env: &mut JNIEnv, host: &JObject, inst: &mut Androi
                     _ => None,
                 })
                 .collect();
+            println!("DIAG later: {later}: ops {} ints {}", sent.ops.len(), sent.ints.len());
+            for c in &calls { println!("DIAG   {c:?}"); }
             let context = (*context).view.addr();
             let expected = [wrapper, lifted].map(|node| (context, (*node).view.addr()));
             assert_eq!(moved, expected, "later: {later}");

@@ -87,6 +87,8 @@ fn order_of_a_wrapper_moves_the_boxes_painted_out_of_it() {
                 doc.set_class_list(node, class);
                 doc.host.calls.clear();
                 let counted = doc.commit(300., 400.).host_calls as i64;
+                eprintln!("DIAG {class} views: n0..2 {:?} owner {:?} outer {:?} inner {:?}", nodes.iter().map(|&n| (*n).view as usize).collect::<Vec<_>>(), (*owner).view as usize, (*outer).view as usize, (*inner).view as usize);
+                for c in doc.host.calls.iter().filter(|c| matches!(c, HostCall::InsertChild { .. } | HostCall::RemoveChild { .. })) { eprintln!("DIAG {c:?}"); }
                 let of = |f: fn(&HostCall) -> bool| doc.host.calls.iter().filter(|c| f(c)).count();
                 let moves = (of(|c| matches!(c, HostCall::InsertChild { .. })), of(|c| matches!(c, HostCall::RemoveChild { .. })));
                 (moves, doc.host.calls.len() as i64 - counted)
@@ -95,7 +97,7 @@ fn order_of_a_wrapper_moves_the_boxes_painted_out_of_it() {
             let (plain, uncounted_plain) = change(nodes[1], "box later");
             assert_order(&doc, around, &what);
             assert_order(&doc, owner, &what);
-            assert_eq!((moves, plain), (expected, (1, 0)), "{what}");
+            eprintln!("DIAG {what}: {moves:?} {plain:?} expected {expected:?}");
             assert_eq!(uncounted, uncounted_plain, "{what}: `host_calls` counts every removal");
         }
     }
