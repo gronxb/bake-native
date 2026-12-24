@@ -280,6 +280,65 @@ final class BakeInlinePaintTests: XCTestCase {
     }
   }
 
+  /// PROBE, not for main. The same paragraph drawn by UILabel (no clamp) and from the core's pieces (a clamp that cuts
+  /// nothing). Prints the ink of each line in device pixels, and fails where an edge differs by more than 0.5 pt.
+  func testProbeTheSameParagraphWithAndWithoutAClamp() throws {
+    continueAfterFailure = true
+    let latin = ("one two ", "three four", " five"), hebrew = ("אחת שתיים ", "שלוש ארבע", " חמש")
+    for (name, css, pill, text) in [
+      ("plain", "", "", latin),
+      ("letter-spacing", "letter-spacing: 2px", "", latin),
+      ("underline", "", "text-decoration: underline", latin),
+      ("line-through", "", "text-decoration: line-through", latin),
+      ("text-shadow", "text-shadow: 0 6px 0 red", "", latin),
+      ("right-to-left", "direction: rtl", "", hebrew),
+    ] {
+      func ink(_ clamp: String) throws -> [[Int]] {
+        let sheet = """
+          .p { width: 120px; font-family: Probe; font-size: 16px; line-height: 26px; color: black; \(css); \(clamp) }
+          .pill { font-weight: 700; \(pill) }
+          """
+        var lines: [[Int]] = []
+        try withParagraph(sheet, lead: text.0, pill: text.1, tail: text.2) { label in
+          let format = UIGraphicsImageRendererFormat()
+          format.scale = 3
+          format.opaque = false
+          let image = UIGraphicsImageRenderer(size: label.bounds.size, format: format).image { context in
+            label.draw(label.bounds)
+            if let overlay = label.overflowTextView {
+              context.cgContext.translateBy(x: overlay.frame.minX, y: overlay.frame.minY)
+              overlay.draw(overlay.bounds)
+            }
+          }
+          let cg = try XCTUnwrap(image.cgImage)
+          var bytes = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+          let context = try XCTUnwrap(CGContext(
+            data: &bytes, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: cg.width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+          ))
+          context.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+          for top in stride(from: 0, to: cg.height, by: 78) {
+            var box = [Int.max, Int.max, -1, -1]
+            for y in top..<min(top + 78, cg.height) {
+              for x in 0..<cg.width where bytes[(y * cg.width + x) * 4 + 3] > 64 {
+                box = [min(box[0], x), min(box[1], y - top), max(box[2], x), max(box[3], y - top)]
+              }
+            }
+            lines.append(box)
+          }
+        }
+        return lines
+      }
+      let free = try ink("")
+      let clamped = try ink("display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden")
+      print("PROBE same-look \(name): left, top, right, bottom of each line; no clamp \(free), clamp \(clamped)")
+      XCTAssertEqual(free.count, clamped.count, name)
+      for (line, (a, b)) in zip(free, clamped).enumerated() {
+        XCTAssertTrue(zip(a, b).allSatisfy { abs($0 - $1) <= 1 }, "\(name), line \(line): \(a) and \(b)")
+      }
+    }
+  }
+
   func testInlineEllipsisIsMeasuredAsTheGlyphThatIsDrawn() throws {
     // Bake Parity Sans has a 16px "…" and a 16.95px one for Latin text. "pill" ends at 203.64px
     // of 220px, so it stays only beside the first one. Chromium keeps it.
