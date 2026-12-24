@@ -5,7 +5,7 @@ Written on 25 December 2026, before the program ran for the first time. The audi
 The rows `all` and `one` of `ios` time a background write straight to the host, not a commit. These two rows time the commit.
 
 - Bench: `gate.py text` of this kit, at the commit `KIT` below. The commit that names it changes only this file.
-- KIT: `named by the next commit`
+- KIT: `6635d75eb1a09b2d05c0923e34372663e00b1b20`
 - Old side `31b3670504560800c4dc2810bbed1024900addd5`. New side: the newest `main` when the builds start. Its commit is written here before the control runs. If that `main` does not build, `a29a8db1adc8994c37615c0fd6ccc00f878f1da8`, the new side of the earlier rows.
 - New side: not chosen yet.
 
