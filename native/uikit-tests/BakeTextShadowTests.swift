@@ -182,5 +182,22 @@ final class BakeTextShadowTests: XCTestCase {
     assertColor(got.color(at.x * 2, at.y * 2), [0, 0, 0], "the text")
     assertColor(got.color((at.x + 60 * got.scale) * 2, at.y * 2), [255, 0, 0], "its shadow")
   }
+
+  func testTheBitmapOfTheShadowsCoversTheLineOnWholePixels() throws {
+    func area(clip: CGRect, _ shadows: [BakeTextShadow]) -> BakeTextShadowArea? {
+      BakeTextShadowArea(clip: clip, top: 100.5, baseline: 80.5, fontSize: 10, shadows: shadows, scale: 2)
+    }
+    let clip = CGRect(x: -3.2, y: -200, width: 50, height: 400)
+    let shadow = BakeTextShadow(dx: 0, dy: 30, blur: 0, argb: red)
+    XCTAssertNil(area(clip: clip, []), "no bitmap without a shadow")
+    // The baseline is 20 below the top. The line reaches from 0 to 40, and its shadow 32 further down.
+    let got = try XCTUnwrap(area(clip: clip, [shadow]))
+    XCTAssertEqual(got.rect, CGRect(x: -3.5, y: 28.5, width: 50.5, height: 72))
+    XCTAssertEqual([got.pixelWidth, got.pixelHeight], [101, 144])
+    XCTAssertGreaterThanOrEqual(got.lift, 144)
+    let low = try XCTUnwrap(area(clip: CGRect(x: 0, y: 40.5, width: 10, height: 20), [shadow]))
+    XCTAssertEqual(low.rect, CGRect(x: 0, y: 40.5, width: 10, height: 20), "only what the target takes")
+    XCTAssertNil(area(clip: CGRect(x: 0, y: 0, width: 10, height: 20), [shadow]), "the line lies outside")
+  }
 }
 #endif
