@@ -116,11 +116,9 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val clampedRuns = lineRuns?.let { BakeTextLineBreaker.runsWithoutBreaks(layoutText, lineStart, it) }
     layoutRuns = clampedRuns
     val limitW = widthUnits / 64f
-    val rtl = textDirection == 1
     while (last.isNotEmpty()) {
         val candidate = "$last…"
-        val adv = paint.getRunAdvance(candidate, 0, candidate.length, 0, candidate.length, rtl, candidate.length)
-        if (adv <= limitW) break
+        if (paint.drawnAdvance(candidate, 0, candidate.length) <= limitW) break
         last = BakeTextLayoutMath.dropLastCodePoint(last)
     }
     fun clamped(): StaticLayout {
@@ -274,12 +272,9 @@ private fun BakeText.drawMultiLineLayout(
                 hasBreaks -> {
                     // As it is drawn: the paint adds its spacing to a zero-width space too.
                     val shown = src.substring(start, sl.getLineVisibleEnd(i)).replace("\u200B", "")
-                    paint.getRunAdvance(shown, 0, shown.length, 0, shown.length, false, shown.length)
+                    paint.drawnAdvance(shown, 0, shown.length)
                 }
-                else -> {
-                    val visibleEnd = sl.getLineVisibleEnd(i)
-                    paint.getRunAdvance(src, start, visibleEnd, start, visibleEnd, false, visibleEnd)
-                }
+                else -> paint.drawnAdvance(src, start, sl.getLineVisibleEnd(i))
             }
             val lineX = lineOrigin(if (textAlign == 0) 0f else advance)
             if (runs != null) {
@@ -374,7 +369,7 @@ private fun BakeText.measureMixedRunsAdvance(
     var total = 0f
     forEachDrawnPart(src, start, end, runs) { from, to, typeface ->
         rp.typeface = typeface
-        total += rp.getRunAdvance(src, from, to, from, to, false, to)
+        total += rp.drawnAdvance(src, from, to)
     }
     return total
 }
@@ -462,6 +457,6 @@ private fun BakeText.drawMixedRunsSegment(
     forEachDrawnPart(src, start, end, runs) { from, to, typeface ->
         rp.typeface = typeface
         canvas.drawText(src, from, to, curX, baselineY, rp)
-        curX += rp.getRunAdvance(src, from, to, from, to, false, to)
+        curX += rp.drawnAdvance(src, from, to)
     }
 }

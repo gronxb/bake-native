@@ -61,7 +61,7 @@ internal object BakeTextLineBreaker {
         val exact = if (Build.VERSION.SDK_INT >= 29 && line != null) {
             Text29.width(line, end)
         } else {
-            paint.getRunAdvance(text, start, end, start, end, false, end)
+            paint.drawnAdvance(text, start, end)
         }
         return if (exact > 0f) exact else paint.measureText(text, start, end)
     }

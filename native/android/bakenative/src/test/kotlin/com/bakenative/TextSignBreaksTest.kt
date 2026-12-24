@@ -207,8 +207,7 @@ class TextSignBreaksTest {
         assertSame("SETUP: the text without breaks was drawn", plain, view.staticLayout)
         assertEquals("columns with ink", without, withBreaks)
 
-        // Both are measured now, with the paint at its size in device pixels. BakeTextMeasurer is no reference here: it
-        // kerns the letters of a Hebrew word in reverse order, which makes this line 1.16 px too wide, on main too.
+        // Both are measured now, with the paint at its size in device pixels.
         assertEquals("the width of the line", plain.getLineWidth(0), added.getLineWidth(0), 0.5f)
         // The width in Chromium (hebrew-width-probe.mjs on keep/1012-break-probe), and the spacing for each character of
         // the app's own text.
