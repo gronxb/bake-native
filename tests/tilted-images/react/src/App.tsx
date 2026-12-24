@@ -10,6 +10,8 @@ import './styles.css';
 // view covers the left half of it through the veil. The small photo at the right is the control: it has no
 // clip, no turn and no veil. The same page in Octane is ../../octane.
 
+const VEILS = { clip: 'veil-clip', 'clip-group': 'veil-clip-group', group: 'veil-group' };
+
 function Tile({ condition }: { condition: Condition }) {
   const { alpha, inside, moving, rounded, skewed, turned, veil } = condition;
   const tile = useRef<ViewRef>(null);
@@ -27,20 +29,17 @@ function Tile({ condition }: { condition: Condition }) {
     return () => cancelAnimationFrame(frame);
   }, [moving, skewed]);
 
-  const borderRadius = rounded ? 14 : 0;
+  const radius = rounded ? 14 : 0;
   return (
     <View className={skewed ? 'tile-skewed' : 'tile'} ref={tile}>
       <View className={turned ? 'clip-turned' : 'clip-straight'}>
         <View className={turned ? 'content-turned' : 'content-straight'}>
-          <View className="print" style={{ borderRadius }}>
-            <Image className="photo" source={photo} alt="" style={{ borderRadius }} />
+          <View className="print" style={{ borderRadius: radius }}>
+            <Image className="photo" source={photo} alt="" style={{ borderRadius: radius }} />
             {veil === 'none' ? (
               <Image className="tint" source={tint} alt="" style={{ opacity: alpha }} />
             ) : (
-              <View
-                className={veil === 'clip' ? 'veil-clip' : 'veil-group'}
-                style={{ borderRadius, opacity: alpha }}
-              >
+              <View className={VEILS[veil]} style={{ borderRadius: radius, opacity: alpha }}>
                 {inside === 'image' ? (
                   <Image className="tint" source={tint} alt="" />
                 ) : (

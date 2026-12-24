@@ -10,6 +10,8 @@ import './styles.css';
 // view covers the left half of it through the veil. The small photo at the right is the control: it has no
 // clip, no turn and no veil. The same page in React is ../../react.
 
+const VEILS = { clip: 'veil-clip', 'clip-group': 'veil-clip-group', group: 'veil-group' };
+
 function Tile({ condition }) @{
   const { alpha, inside, moving, rounded, skewed, turned, veil } = condition;
   const tile = useRef(null);
@@ -27,16 +29,16 @@ function Tile({ condition }) @{
     return () => cancelAnimationFrame(frame);
   }, [moving, skewed]);
 
-  const borderRadius = rounded ? 14 : 0;
+  const radius = rounded ? 14 : 0;
   <View class={skewed ? 'tile-skewed' : 'tile'} ref={tile}>
     <View class={turned ? 'clip-turned' : 'clip-straight'}>
       <View class={turned ? 'content-turned' : 'content-straight'}>
-        <View class="print" style={{ borderRadius }}>
-          <Image class="photo" source={photo} alt="" style={{ borderRadius }} />
+        <View class="print" style={{ borderRadius: radius }}>
+          <Image class="photo" source={photo} alt="" style={{ borderRadius: radius }} />
           @if (veil === 'none') {
             <Image class="tint" source={tint} alt="" style={{ opacity: alpha }} />
           } @else {
-            <View class={veil === 'clip' ? 'veil-clip' : 'veil-group'} style={{ borderRadius, opacity: alpha }}>
+            <View class={VEILS[veil]} style={{ borderRadius: radius, opacity: alpha }}>
               @if (inside === 'image') {
                 <Image class="tint" source={tint} alt="" />
               } @else {
