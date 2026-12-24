@@ -76,6 +76,17 @@ test('the idle time finds an input that the hook missed', () => {
   assert.deepEqual(run([T], [400_000, down(T + 50), 150], { now }), []);
 });
 
+// watch-input.ps1 writes `device key` for any key without Windows' mark, also for key 185.
+test('stops the run: a key without the mark right after a Value call', () => {
+  const stops = [];
+  const value = createInvokes().isInvoke(JSON.stringify({ cmd: 'uia-act', pattern: 'Value', rid: [1] }));
+  const guard = createGuard({ readInvokes: () => (value ? [T] : []), stop: (why) => stops.push(why) });
+  guard.input(`program key down,185,0,16,${T + 65},0`);
+  assert.deepEqual(stops, []);
+  guard.input('device key');
+  assert.deepEqual(stops, ['not marked as sent by a program: device key']);
+});
+
 test('stops the run: a watcher that ended', () => {
   const stops = [];
   createGuard({ readInvokes: () => [], stop: (why) => stops.push(why) }).blind('watch-input.ps1');
@@ -123,6 +134,13 @@ test('hosts.ps1 sees a second process of that name start and end', { skip: proce
     assert.ok(mine().parents.includes(process.pid));
     second.kill();
     await until('end', () => lines.includes(`gone ${second.pid}`));
+    // Ten that end after 200 ms: none is missed, and each still has its parents.
+    for (let i = 0; i < 10; i++) {
+      const short = spawn(file, ['-e', 'setTimeout(() => {}, 200)'], { stdio: 'ignore' });
+      await until('short end', () => lines.includes(`gone ${short.pid}`));
+      const host = seen.find(({ name }) => name === `bakenative-second (process ${short.pid})`);
+      assert.ok(host.parents.includes(process.pid), lines.at(-2));
+    }
   } finally {
     reader.kill();
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
