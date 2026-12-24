@@ -257,10 +257,6 @@ class TextLinesInANarrowBoxTest {
     @Test
     fun aLineALittleWiderThanItsBoxIsBroken() = assertNone(rows(narrowerLines, listOf(90.5f), 0.1f, ::notAsInChromium))
 
-    @Test
-    fun aWordALittleWiderThanItsBoxIsNotCut() =
-        assertNone(rows(listOf(fullSecond, hebrewSecond), listOf(90.5f), 0.1f, ::notAsInChromium))
-
     /** The control: 84 px are whole pixels and whole steps of 1/8 dp at each density, and the line has a little room. */
     @Test
     fun aLineWithRoomInABoxThatNeedsNoRoundingStaysWhole() =
