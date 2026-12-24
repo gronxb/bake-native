@@ -35,10 +35,48 @@ export function sourceStamp(dir: string) {
   return readFileSync(join(dir, 'parity5-source.txt'), 'utf8');
 }
 
+/** The variant's own files are not all a build takes: `digest` stands for the packages, the registry
+ *  and the lockfile (support/source-digest.ts `FRAMEWORK_ROOTS`). */
+export function stampFramework(root: string, target: string, digest: string) {
+  writeFileSync(join(root, 'dist', target, 'parity5-framework.txt'), digest);
+}
+
+/** The framework stamp of a build, or null for one from before there was a stamp. */
+export function frameworkStamp(dir: string): string | null {
+  const file = join(dir, 'parity5-framework.txt');
+  return existsSync(file) ? readFileSync(file, 'utf8') : null;
+}
+
+/** Whether the native build and the Chromium page took the same framework. Without a stamp that is
+ *  unknown, never equal: a note for a saved cell, which cannot get one any more, else a failure. */
+export function frameworkFindings(native: string | null, web: string | null, saved: boolean) {
+  const failures: string[] = [],
+    notes: string[] = [];
+  const unknown = [!native && 'the native build', !web && 'the Chromium page'].filter(Boolean).join(' and ');
+  if (unknown) (saved ? notes : failures).push(`framework sources unknown: no stamp in ${unknown}`);
+  else if (native !== web)
+    failures.push(`framework sources differ (native ${native}, Chromium ${web}): packages, registry or lockfile`);
+  return { failures, notes };
+}
+
+/** For a script that compares a native build with a page and has no cell to fail: stops it when the two
+ *  come from other sources, or when a build has no stamp. */
+export function requireSameSources(nativeDir: string, webDir: string) {
+  const { failures } = frameworkFindings(frameworkStamp(nativeDir), frameworkStamp(webDir), false);
+  if (sourceStamp(nativeDir) !== sourceStamp(webDir)) failures.push("the variant's own files differ");
+  if (failures.length)
+    throw new Error(`${nativeDir} and ${webDir}: ${failures.join('; ')}. Run parity5/build.ts for both targets`);
+}
+
 interface Capture {
   viewport: number[];
   scale: number;
 }
+
+/** The viewport Chromium is asked for. It takes whole CSS px only, so a native side of 696.333 px
+ *  (a bar of fractional height) becomes 696. The one place that rounds: cell.ts asks with it, and
+ *  `inputFailures` expects exactly it. */
+export const chromiumSide = (nativeSide: number) => Math.round(nativeSide);
 
 export function inputFailures(native: Capture, web: Capture, source: string, reference: string) {
   const failures: string[] = [];
@@ -47,8 +85,10 @@ export function inputFailures(native: Capture, web: Capture, source: string, ref
     const index = key === 'width' ? 0 : 1;
     const value = (c: Capture) => (key === 'DPR' ? c.scale : c.viewport[index]);
     const a = value(native),
-      b = value(web);
-    if (!Number.isFinite(a) || a <= 0 || a !== b) failures.push(`${key} differs (native ${a}, Chromium ${b})`);
+      b = value(web),
+      expected = key === 'DPR' ? a : chromiumSide(a);
+    if (!Number.isFinite(a) || a <= 0 || expected <= 0 || expected !== b)
+      failures.push(`${key} differs (native ${a}, Chromium ${b})`);
   }
   return failures;
 }

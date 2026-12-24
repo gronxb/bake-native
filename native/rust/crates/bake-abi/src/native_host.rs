@@ -319,6 +319,7 @@ pub unsafe extern "C" fn bake_native_doc_set_hooks(
         doc.styled_font_metrics = None;
         doc.char_advances = None;
         doc.ellipsis_width = None;
+        doc.set_switch_size_hook(None);
         doc.set_hooks(DocHooks {
             ctx,
             font_metrics,
@@ -326,6 +327,21 @@ pub unsafe extern "C" fn bake_native_doc_set_hooks(
             set_background_image,
             measure_text: None,
         });
+    }
+}
+
+/// The core asks for the size of the platform's switch once, at the first switch it lays out. Without
+/// a hook a switch keeps the size that the web gives it.
+/// # Safety
+/// Pass a live, idle document or null on its thread, after set_hooks. The callback must not unwind
+/// or reenter the document.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_set_switch_size_hook(
+    doc: *mut NativeDoc,
+    size: Option<bake_core::doc::SwitchSizeFn>,
+) {
+    if let Some(doc) = doc.as_mut() {
+        doc.set_switch_size_hook(size);
     }
 }
 

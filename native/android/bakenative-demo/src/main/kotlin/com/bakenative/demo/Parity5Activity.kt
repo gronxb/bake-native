@@ -21,6 +21,7 @@ import android.view.WindowInsets
 import android.widget.FrameLayout
 import com.bakenative.BakeHeaderView
 import com.bakenative.BakeNativeRootView
+import com.bakenative.parityLayoutDumpJson
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -323,7 +324,7 @@ class Parity5Activity : Activity() {
 
     private fun dumpPhase(i: Int) {
         val name = if (i == 0) "hydrated" else "hydrated-again"
-        val tree = JSONObject(view.layoutDumpJson())
+        val tree = JSONObject(view.parityLayoutDumpJson())
         val m = view.metrics
         val adopted = m.bakedLoaded && m.viewsCreatedOnAdopt == 0
         val phaseStr = if (m.bakedLoaded) "adopted" else "mounted"
@@ -342,6 +343,14 @@ class Parity5Activity : Activity() {
             .put("tree", tree)
             .put("launch", launch)
             .put("adoption", adoption)
+        // As on iOS: the window that a Modal fills, and the page's place in it.
+        (tree.remove("presented") as? JSONObject)?.let {
+            val (w, h) = it.getJSONArray("window").let { a -> a.getDouble(0) to a.getDouble(1) }
+            val (x, y) = it.getJSONArray("root").let { a -> a.getDouble(0) to a.getDouble(1) }
+            val page = d.getJSONArray("viewport")
+            d.put("window", JSONArray(listOf(r3(w), r3(h))))
+                .put("viewportInWindow", JSONArray(listOf(r3(x), r3(y + d.getDouble("pageInView")), page.get(0), page.get(1))))
+        }
         innerScrolled?.let { d.put("innerScrolled", it) }
         write("$name.json", d)
         next = if (i == 0) {

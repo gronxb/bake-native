@@ -230,8 +230,9 @@ internal fun BakeNativeRootView.syncDecorOuterScrim(motionActive: Boolean? = nul
     }
     val h = nativeHandle
     val allowFadingZero = motionActive ?: (h != 0L && jniHasActiveMotion(h))
-    val vpW = pageScrollView.width.takeIf { it > 0 } ?: width
-    val vpH = pageScrollView.height.takeIf { it > 0 } ?: height
+    // Each commit comes here. `takeIf` on an Int would make an object of it.
+    val vpW = if (pageScrollView.width > 0) pageScrollView.width else width
+    val vpH = if (pageScrollView.height > 0) pageScrollView.height else height
     val fixedMatch = findFixedFullViewportScrim(
         pageScrollView,
         vpW,
