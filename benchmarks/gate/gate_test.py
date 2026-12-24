@@ -57,12 +57,13 @@ class Pairs(unittest.TestCase):
 
 
 class Start(unittest.TestCase):
-    def run_pairs(self, base, other, pairs=2):
+    def run_pairs(self, base, other, pairs=2, same=True):
         """The programs of both sides print these texts. Gives the exit value and the names of the pictures."""
         with tempfile.TemporaryDirectory() as folder:
             texts = {"b": base, "o": other}
             old, pictures = gate.command, f"{folder}/pictures"
             program = "import os,sys; sys.stdout.write(sys.argv[1]); p=os.environ.get('GATE_PICTURE'); p and open(sys.argv[2],'a').write(os.path.basename(p)+'\\n')"
+            check, gate.settings.check = gate.settings.check, lambda *a: (["settings"], same)
             gate.command = lambda kind, out: [sys.executable, "-c", program, texts[out], pictures]
             try:
                 with open(f"{folder}/start-control.json", "w") as f:
@@ -74,8 +75,11 @@ class Start(unittest.TestCase):
                 except SystemExit as stop:
                     result = stop.code
             finally:
-                gate.command = old
-            return result, open(pictures).read().split()
+                gate.command, gate.settings.check = old, check
+            return result, open(pictures).read().split() if os.path.exists(pictures) else []
+
+    def test_other_settings_stop_before_a_program_runs(self):
+        self.assertEqual(self.run_pairs(said(61), said(61), same=False), (1, []))
 
     def test_reads_what_each_page_mounted(self):
         self.assertEqual(gate.mounted(said(61)), {app: {"viewsBeforeHermes": 61, "adoptedNodes": 90} for app in ("react-norrow", "octane-norrow")})

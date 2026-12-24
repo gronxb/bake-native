@@ -5,8 +5,10 @@ This bench says what that costs, for 100 paragraphs of two to three lines with t
 
 ## Sides
 
-- old: #980 at `e361b4e7f33fd6ce875e7a5f3246d3377b18a343`
-- new: #970 at `339ea664acfbfa9cf160dd12f1c65455740370d2`
+- old: `da26dcdde665d179c1f0e61b2754c2f98f6c3fae` (#1015, with #980 and `main` `a29a8db1a`)
+- new: `94897f5b6f0d8f26aab213f43bfe6af329ee2d21` (the same with #970)
+
+They differ in the lines of #970 alone.
 
 ## Run
 
@@ -24,6 +26,14 @@ python3 $kit/gate.py ios compare out/old out/new results 20
 grep -o 'boldPieces.*Pieces:[0-9]*' results/ios-compare.jsonl | sort | uniq -c   # expected: 20 times 0, 0, 0 and 20 times 100, 100, 0
 ```
 
+Before the first pair, `gate.py` compares both sides: every key of the test run file, the compiler and linker commands in the build logs, the Rust profile and flags.
+Expected, as the last line of that part: `settings: the same on both sides`. With `SETTINGS DIFFER` it stops and measures nothing.
+The scheme of the tests sets `MallocScribble=1`, which an app never has and which makes a commit slower. `build.sh` takes it out of the copy that runs, on both sides. Check:
+
+```sh
+grep -c MallocScribble out/old/ios/Build/Products/*.xctestrun out/new/ios/Build/Products/*.xctestrun   # expected: 0 and 0
+```
+
 No run writes over an earlier one: after a run that broke off, take a new results folder.
 
 The last line of the control gives the number of pairs. If it is above 20, repeat the control with it in a new results folder, and use both for `compare`.
@@ -36,6 +46,7 @@ Written down before any run. The words "ok", "ABOVE 3 %" and "CANNOT ANSWER" are
 | --- | --- |
 | 12: `bold`, `large` and `link`, each `Mount`, `MountDraw`, `Update`, `UpdateDraw` | "ok": the whole 95 % range at +3 % or below |
 | dropped pairs | none |
+| settings | the same on both sides |
 | `boldPieces`, `largePieces`, `linkPieces` in the output of the runs (`results/ios-compare.jsonl`) | old 0, 0, 0; new 100, 100, 0 |
 
 `Mount` and `Update` are the commit alone. With `Draw`, the drawing of all labels is in it too. `link` is another color in one font: #970 must not change it.

@@ -33,6 +33,7 @@ ios)
   rm -r native/uikit-tests; mkdir native/uikit-tests
   cp "${BENCH_SWIFT:-$kit/FullCommitBench.swift}" $sw
   BAKE_RUST_SLICES=ios-sim BAKE_RUST_PROFILE=release bash tools/build-rust-apple.sh
+  BAKE_RUST_PROFILE=release bash "$kit/rustbuild.sh" "$src" > "$out/$3.rust"
   xcodebuild build-for-testing -quiet -scheme BakeNativeKitTests -configuration Release ENABLE_TESTABILITY=YES \
     ONLY_ACTIVE_ARCH=YES ARCHS=arm64 -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/ios"
   # Xcode's injected libraries slow the test down and are not part of the app.
@@ -41,6 +42,7 @@ import plistlib, sys
 def drop(o):
     if isinstance(o, dict):
         o.pop("DYLD_INSERT_LIBRARIES", None)
+        o.pop("MallocScribble", None)  # the test scheme sets it since #907 to find use after free; an app never runs with it
         o = o.values()
     if not isinstance(o, (str, bytes)) and hasattr(o, "__iter__"):
         for v in o: drop(v)
@@ -74,6 +76,7 @@ start|scroll)
     test -s "$assets/${a%%:*}/app.hbc"
   done
   BAKE_RUST_SLICES=ios-sim BAKE_RUST_PROFILE=release bash tools/build-rust-apple.sh
+  BAKE_RUST_PROFILE=release bash "$kit/rustbuild.sh" "$src" > "$out/$3.rust"
   (cd benchmarks/ios-device && xcodegen generate)
   xcodebuild -quiet -project benchmarks/ios-device/BakeBenchIOS.xcodeproj -scheme BakeBenchIOS -configuration Release \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/$3" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES build
