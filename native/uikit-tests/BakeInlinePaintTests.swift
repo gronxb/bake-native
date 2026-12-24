@@ -286,6 +286,19 @@ final class BakeInlinePaintTests: XCTestCase {
     }
   }
 
+  func testAShadowIsDrawnUnderTwoStylesWithoutAClamp() throws {
+    let css = """
+      .p { width: 120px; font-family: Probe; font-size: 16px; line-height: 26px; color: black; text-shadow: 0 6px 0 red }
+      .pill { color: blue }
+      """
+    try withParagraph(css, lead: "one two ", pill: "three four", tail: " five") { label in
+      let pixels = try render(label, width: Int(label.bounds.width), height: Int(label.bounds.height))
+      let ink = stride(from: 0, to: pixels.count, by: 4).map { (pixels[$0], pixels[$0 + 1], pixels[$0 + 2]) }
+      XCTAssertTrue(ink.contains { $0.2 > 150 && $0.0 < 60 && $0.1 < 60 }, "SETUP: the blue text is drawn")
+      XCTAssertTrue(ink.contains { $0.0 > 150 && $0.1 < 60 && $0.2 < 60 }, "no red ink of the shadow")
+    }
+  }
+
   func testInlineEllipsisIsMeasuredAsTheGlyphThatIsDrawn() throws {
     // Bake Parity Sans has a 16px "…" and a 16.95px one for Latin text. "pill" ends at 203.64px
     // of 220px, so it stays only beside the first one. Chromium keeps it.
