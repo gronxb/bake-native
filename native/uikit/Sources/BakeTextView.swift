@@ -57,6 +57,25 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
 
+  /// The name the core gave. Without one a text answers with all of its text, also when it is clamped.
+  private var givenLabel: String?
+
+  override var accessibilityLabel: String? {
+    get { givenLabel ?? (rawText.isEmpty ? nil : rawText) }
+    set {
+      givenLabel = newValue
+      super.accessibilityLabel = newValue
+    }
+  }
+
+  override var accessibilityAttributedLabel: NSAttributedString? {
+    get { givenLabel == nil ? accessibilityLabel.map { NSAttributedString(string: $0) } : super.accessibilityAttributedLabel }
+    set {
+      super.accessibilityAttributedLabel = newValue
+      givenLabel = newValue?.string
+    }
+  }
+
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     if ((lastVisual?.border_curve ?? 0) & 0x08) != 0 { return nil }
     return super.hitTest(point, with: event)

@@ -339,6 +339,27 @@ test('read-only replay separates obsolete captures, changed results and measurem
   }
 });
 
+test('a text whose weight the host does not report is named, and the cell keeps its verdict', () => {
+  const text = (path: string, more = {}) => ({ ...sample, path, ...more });
+  const weights = (native: object[], web: object[], platform = 'windows') => {
+    const tr = compareTrees({ nodes: native }, { nodes: web }, { platform });
+    return [tr.weightsNotCompared, tr.ok];
+  };
+  const paragraph = text('0', { role: 'text' });
+  expect(weights([paragraph], [paragraph])).toEqual([[], true]);
+  // An inline child that native folds into its paragraph has no weight of its own there.
+  expect(weights([paragraph], [paragraph, text('0/0')])).toEqual([['0/0'], true]);
+  expect(weights([paragraph], [paragraph, text('0/0', { unseen: true })])).toEqual([[], true]);
+  expect(weights([paragraph], [paragraph, text('0/0', { rect: [0, 0, 0, 0], lines: 0 })])).toEqual([[], true]);
+  // The desktop hosts draw the header, so its title counts. iOS and Android show the platform's bar.
+  const header = { ...sample, tag: 'bake-header', role: 'header', text: '', lines: null };
+  const web = [{ ...header, tag: 'header' }, text('0/0')];
+  expect(weights([header], web, 'windows')).toEqual([['0/0'], false]);
+  expect(weights([header], web, 'mac')).toEqual([['0/0'], false]);
+  expect(weights([header], web, 'ios')).toEqual([[], true]);
+  expect(weights([header], web, 'android')).toEqual([[], true]);
+});
+
 test('a replay names the nodes with 0 lines and the fields whose pixels are masked, and counts lines not compared', () => {
   const dir = mkdtempSync(join(tmpdir(), 'parity-recheck-'));
   try {

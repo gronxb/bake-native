@@ -3,15 +3,16 @@
 
 use bake_core::controls::ControlKind;
 use gpui::{
-    App, BorderStyle, Bounds, ContentMask, Corners, Edges, Font, FontStyle, FontWeight, Hsla,
+    App, BorderStyle, Bounds, ContentMask, Corners, Edges, Font, FontStyle, Hsla,
     Pixels, ShapedLine, SharedString, TextRun, Window, WindowTextSystem, point, px, quad, rgba,
     size,
 };
 
+use crate::fonts::AppFontRegistry;
 use crate::text_field::{FieldLines, FieldStyle, Rect, ShownText, field_insets, field_line_height};
 
 use super::controls_paint::{ControlPaintParams, resolve_placeholder_hsla};
-use super::geometry::{argb_to_hsla, font_weight_for_gpui_family, inset_bounds};
+use super::geometry::{argb_to_hsla, inset_bounds};
 
 /// The font of a field. Painting and finding a place in the text use the same one.
 pub(crate) struct FieldFont {
@@ -23,18 +24,14 @@ pub(crate) struct FieldFont {
 impl FieldFont {
     pub(crate) fn new(
         family: Option<&str>,
-        single_face: bool,
+        app_fonts: &AppFontRegistry,
         weight: u16,
         variant_numeric: u8,
         size: f32,
         letter_spacing: f32,
     ) -> Self {
         let family = SharedString::from(family.unwrap_or(".SystemUIFont").to_owned());
-        let weight = if single_face {
-            FontWeight::NORMAL
-        } else {
-            font_weight_for_gpui_family(weight, family.as_ref())
-        };
+        let weight = app_fonts.gpui_weight(family.as_ref(), weight, false);
         let font = Font {
             family,
             features: crate::fonts::font_variant_numeric_to_gpui_features(variant_numeric),
@@ -131,7 +128,7 @@ pub(super) fn paint_text_control(
     let color = argb_to_hsla(color_argb, ctrl_opacity);
     let font = FieldFont::new(
         p.default_font,
-        p.single_face_font,
+        &p.app_fonts.borrow(),
         p.font_weight,
         p.font_variant_numeric,
         font_size,
