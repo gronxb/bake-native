@@ -132,7 +132,7 @@ final class BakeBundleFonts {
         sawDefault = true
       } else if lower == "system-ui" || lower == "sans-serif" || lower == "-apple-system" {
         return false
-      } else if !sawDefault, Self.resolveInstalledPlatformFont(family: fam, size: 12) != nil {
+      } else if !sawDefault, BakeInstalledFonts.shared.has(fam) {
         return true
       }
     }
@@ -240,19 +240,25 @@ final class BakeBundleFonts {
     return chain
   }
 
-  /// Resolves an installed non-generic platform font family without silent system-font fallback.
-  private static func resolveInstalledPlatformFont(
-    family: String,
+  /// The font for a family that the app does not declare: a generic one, the system's (`fallbackFont`), or an
+  /// installed one. Nil when there is none: the next family of the list is asked.
+  private static func platformFont(
+    _ family: String,
     size: CGFloat,
-    fontVariantNumeric: UInt8 = 0
+    weight: UInt16,
+    italic: Bool,
+    fallbackFont: CTFont,
+    fontVariantNumeric: UInt8
   ) -> CTFont? {
-    let attrs: [CFString: Any] = [kCTFontFamilyNameAttribute: family]
-    let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
-    guard var matched = CTFontDescriptorCreateMatchingFontDescriptor(desc, nil) else { return nil }
-    if fontVariantNumeric != 0 {
-      matched = BakeTextTypography.applyingFontVariantNumeric(fontVariantNumeric, to: matched)
+    let lower = family.lowercased()
+    if let generic = resolveGenericFont(
+      lower: lower, size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric
+    ) {
+      return generic
     }
-    return CTFontCreateWithFontDescriptor(matched, max(1, size), nil)
+    if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" { return fallbackFont }
+    guard let font = BakeInstalledFonts.shared.font(family, size: size, weight: weight, italic: italic) else { return nil }
+    return fontVariantNumeric == 0 ? font : BakeTextTypography.applyingFontVariantNumeric(fontVariantNumeric, to: font)
   }
 
   /// Resolves the CSS "first available font" (first face covering U+0020) for line metrics.
@@ -281,23 +287,8 @@ final class BakeBundleFonts {
           return (ct, rule.family)
         }
       } else if let pf = item.platformFamily {
-        let lower = pf.lowercased()
-        if let generic = Self.resolveGenericFont(
-          lower: lower,
-          size: size,
-          weight: weight,
-          italic: italic,
-          fontVariantNumeric: fontVariantNumeric
-        ) {
-          return (generic, pf)
-        }
-        if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" {
-          return (fallbackFont, pf)
-        }
-        if let ct = Self.resolveInstalledPlatformFont(
-          family: pf,
-          size: size,
-          fontVariantNumeric: fontVariantNumeric
+        if let ct = Self.platformFont(
+          pf, size: size, weight: weight, italic: italic, fallbackFont: fallbackFont, fontVariantNumeric: fontVariantNumeric
         ) {
           return (ct, pf)
         }
@@ -352,21 +343,8 @@ final class BakeBundleFonts {
           resolvedEntries.append((rule, ct, rule.family))
         }
       } else if let pf = item.platformFamily {
-        let lower = pf.lowercased()
-        if let generic = Self.resolveGenericFont(
-          lower: lower,
-          size: size,
-          weight: weight,
-          italic: italic,
-          fontVariantNumeric: fontVariantNumeric
-        ) {
-          resolvedEntries.append((nil, generic, pf))
-        } else if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" {
-          resolvedEntries.append((nil, fallbackFont, pf))
-        } else if let ct = Self.resolveInstalledPlatformFont(
-          family: pf,
-          size: size,
-          fontVariantNumeric: fontVariantNumeric
+        if let ct = Self.platformFont(
+          pf, size: size, weight: weight, italic: italic, fallbackFont: fallbackFont, fontVariantNumeric: fontVariantNumeric
         ) {
           resolvedEntries.append((nil, ct, pf))
         }

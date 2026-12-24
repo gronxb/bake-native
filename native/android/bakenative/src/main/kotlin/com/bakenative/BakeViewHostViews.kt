@@ -19,6 +19,7 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
     }
     if (view is BakeScroll) {
         view.scrollLimit = null
+        view.canReport = null
         view.setScrollDetailHandler(null)
     }
     if (view is BakeText) {
@@ -56,6 +57,7 @@ internal fun BakeViewHost.createViewImpl(viewKind: Int): View {
     return when (viewKind) {
         VIEW_KIND_TEXT -> BakeText(context).also { it.measuredLines = measurer.lines }
         VIEW_KIND_SCROLL -> BakeScroll(context).apply {
+            canReport = ::canCallNative
             setScrollDetailHandler { xDp, yDp, heightDp ->
                 onDispatchHostEvent(
                     "scroll",
@@ -224,7 +226,7 @@ internal fun BakeViewHost.removeChildImpl(parent: View, child: View) {
     // A hoisted dialog can move back to the page on blur. Outside a batch
     // blur first. During a batch the native callback must wait for Rust.
     if (child.parent !== parent) {
-        child.findFocus()?.let { focused -> batchRegistry.afterBatch { focused.clearFocus() } }
+        child.findFocus()?.let { focused -> batchRegistry.afterBatch { clearFocusToPage(focused) } }
     }
     (child.parent as? ViewGroup)?.removeView(child)
 }

@@ -6,7 +6,7 @@ use bake_core::{style::Transform2D, style_keys::HANDLER_PRESS, tags::Tag};
 use bake_host::{HostCall, NativeHostConfig};
 use jni::{
     JNIEnv, JavaVM,
-    objects::{JByteArray, JFloatArray, JIntArray, JObject, JObjectArray, JString},
+    objects::{JByteArray, JFloatArray, JIntArray, JLongArray, JObject, JObjectArray, JString},
     sys,
 };
 use std::{env::consts::EXE_SUFFIX, ffi::c_void, path::PathBuf, process::Command, ptr::null_mut};
@@ -21,8 +21,8 @@ const DIRECT_RECEIVER: &str = r#"
     final com.sun.management.ThreadMXBean allocations =
         (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
 
-    int samples, startCommit, measured;
-    long start, allocated = -1;
+    int samples;
+    final long[] totals = new long[11000];
 
     void applyCommitBatch(java.nio.ByteBuffer b, int n, int ni, int nf, int ns, int base, String[] delta) {
         if (!b.isDirect()) throw new AssertionError("heap buffer");
@@ -47,16 +47,10 @@ const DIRECT_RECEIVER: &str = r#"
         for (int i = 0; i < nf; i++, p += 4) values[i] = b.getFloat(p);
         for (int i = 0; i < ns; i++, p += 4) text[i] = table.get(b.getInt(p));
         applyCommitBatch(tags, words, values, text);
-        // Sample inside the cached JNI call so reflective method lookup for a
-        // separate measurement call cannot pollute the interval.
-        if (++samples == 10000) {
-            start = allocations.getCurrentThreadAllocatedBytes();
-            startCommit = commits;
-        }
-        if (samples == 11000 && start >= 0) {
-            allocated = allocations.getCurrentThreadAllocatedBytes() - start;
-            measured = commits - startCommit;
-        }
+        // Sample inside the cached JNI call so reflective method lookup for a separate measurement call
+        // cannot pollute the interval, and in every call: a branch taken for the first time when the
+        // measurement starts makes HotSpot leave the compiled code, and that allocates.
+        totals[samples++ % totals.length] = allocations.getCurrentThreadAllocatedBytes();
     }
 "#;
 
@@ -538,6 +532,22 @@ fn check_callback_frames(env: &mut JNIEnv, host: &JObject) {
     );
 }
 
+/// The bytes the thread had allocated at the end of each of the last `flushes` calls, with the counter reset before.
+fn allocation_totals(env: &mut JNIEnv, host: &JObject, flushes: usize, mut flush: impl FnMut(usize)) -> Vec<i64> {
+    env.set_field(host, "samples", "I", jni::objects::JValue::Int(0))
+        .unwrap();
+    for n in 0..flushes {
+        flush(n);
+    }
+    let samples = env.get_field(host, "samples", "I").unwrap().i().unwrap();
+    assert_eq!(samples as usize, flushes, "one sample for each flush");
+    let array: JLongArray = env.get_field(host, "totals", "[J").unwrap().l().unwrap().into();
+    let mut totals = vec![0; flushes];
+    env.get_long_array_region(&array, 0, &mut totals).unwrap();
+    assert!(totals.iter().all(|&total| total > 0), "the JVM does not count allocated bytes");
+    totals
+}
+
 fn check_direct_reuse(env: &mut JNIEnv, host: &JObject, inst: &mut AndroidDirectInstance) {
     use crate::batch::AndroidFlushSink;
     let sink = &mut inst.doc.host.sink;
@@ -557,20 +567,25 @@ fn check_direct_reuse(env: &mut JNIEnv, host: &JObject, inst: &mut AndroidDirect
     input.ints[4] = 1;
     input.floats.truncate(1);
     // Warm the receiver and its reusable trace arrays before counting JNI allocations.
-    env.set_field(host, "samples", "I", jni::objects::JValue::Int(0))
-        .unwrap();
-    for n in 0..11000 {
+    let commits = count(env, "commits");
+    let totals = allocation_totals(env, host, 11000, |n| {
         input.floats[0] = n as f32;
         sink.flush_batch(&input);
-    }
-    let bytes = env.get_field(host, "allocated", "J").unwrap().j().unwrap();
-    let commits = count(env, "measured");
-    println!("JNI allocation: {bytes} bytes over {commits} commits");
-    assert_eq!(commits, 1000);
+    });
+    assert_eq!(count(env, "commits"), commits + 11000);
+    let bytes = totals[10999] - totals[9999];
+    println!("JNI allocation: {bytes} bytes over 1000 commits");
     assert_eq!(bytes, 0, "JVM bytes for 1000 JNI flushes");
     assert_eq!(batch(env, host), input);
     assert_eq!(count(env, "replacements"), buffers + 1);
     assert_eq!(count(env, "deltas"), deltas + 1);
+
+    // One new `float[2]` in 1000 commits has to show, so a zero above is not a counter that stands still.
+    let totals = allocation_totals(env, host, 1000, |n| {
+        input.floats.resize(if n == 500 { 2 } else { 1 }, 0.0);
+        sink.flush_batch(&input);
+    });
+    assert!(totals[500] - totals[499] >= 24, "the planted array was not counted");
 }
 
 /// A commit that changes the `order` of a wrapper moves the box painted out of it too. Both are moves
