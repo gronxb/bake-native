@@ -453,6 +453,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     override fun dispatchDraw(canvas: Canvas) { dispatchDrawImpl(canvas) { super.dispatchDraw(it) } }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        FieldMeter.measure()
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val hMode = when (MeasureSpec.getMode(heightMeasureSpec)) {
             MeasureSpec.EXACTLY -> MEASURE_MODE_EXACTLY
@@ -462,7 +463,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         setMeasuredDimension(w, computeFitsContentMeasuredHeightPx(fitsContent, measuredContentHeightDp, density, hMode, MeasureSpec.getSize(heightMeasureSpec)))
     }
 
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { onLayoutImpl(r - l, b - t) }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { FieldMeter.layout(); onLayoutImpl(r - l, b - t) }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
