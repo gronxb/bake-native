@@ -415,7 +415,7 @@ fn fit_piece(
     while lo < hi {
         let w = measure(&text[part(mid)]);
         probes += 1;
-        let guess = (mid as f32 + ((avail - w) / average).floor()) as usize;
+        let guess = (mid as f32 + ((avail - w) / average).round()) as usize;
         if w <= avail + 0.05 {
             best = Some((part(mid), w));
             lo = mid + 1;

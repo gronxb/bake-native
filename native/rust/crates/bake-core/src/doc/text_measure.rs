@@ -341,7 +341,8 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     let one_line = if line_h_override > 0.0 {
                         line_h_override
                     } else {
-                        measure_slice("Ag", f32::INFINITY, 1).1
+                        // As high as any text of the font, and `settle` needs its width.
+                        measure_slice("W", f32::INFINITY, 1).1
                     };
                     // One line that is not cut holds the whole text, so every word fits.
                     if size.1 > one_line * 1.5 {

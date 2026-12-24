@@ -37,13 +37,16 @@ pub(super) fn settle(
     n: &Node, text: &str, width: f32, dpr: f32, measure: &mut impl FnMut(&str, f32, u8) -> (f32, f32),
 ) -> bool {
     let i = &n.computed.inherited;
-    // Asked once for each font: the text cache keeps it.
-    let char_width = CharWidth::new(i.font_size, measure("W", f32::INFINITY, 1).0, i.letter_spacing);
+    let char_width = |w| CharWidth::new(i.font_size, w, i.letter_spacing);
+    // "W" is asked only for a word that fits at 1 em, and once for each font: the text cache keeps it.
+    let (by_em, mut by_w) = (char_width(0.), None);
     // A measured width is rounded up to a layout unit.
     let room = width - 1. / (64. * dpr);
     let mut words = Vec::new();
     each_token(text, false, i.word_break == 2, |word| {
-        if !char_width.surely_fits(word, room) {
+        let fits = by_em.surely_fits(word, room)
+            && by_w.get_or_insert_with(|| char_width(measure("W", f32::INFINITY, 1).0)).surely_fits(word, room);
+        if !fits {
             words.push(word);
         }
     });

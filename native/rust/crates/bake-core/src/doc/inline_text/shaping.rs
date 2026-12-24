@@ -105,7 +105,10 @@ impl Advances {
             &levels[first..first + text.encode_utf16().count()]
         });
         let direction = levels.map_or(RunDirection::One { rtl: false }, RunDirection::of);
-        if let Some(widths) = m.run_advances.and_then(|shape| shape_run(n, text, direction, shape)) {
+        let ends = self.whole_words.then(|| piece_ends(text, levels));
+        // The width of a single word is known: it was too wide for its box.
+        let one_word = ends.as_ref().is_some_and(|ends| ends.len() == 1) && matches!(direction, RunDirection::One { rtl: false });
+        if let Some(widths) = m.run_advances.filter(|_| !one_word).and_then(|shape| shape_run(n, text, direction, shape)) {
             let spacing = n.computed.inherited.letter_spacing;
             self.widths
                 .extend(widths.into_iter().map(|w| if w == 0. { 0. } else { (w + spacing) as f64 }));
@@ -117,7 +120,6 @@ impl Advances {
         // Limit each measurement to a short prefix, including for unbroken text.
         let mut start = 0;
         let mut previous = 0.;
-        let ends = self.whole_words.then(|| piece_ends(text, levels));
         // The piece since the last measure: its characters, and the unit that gets its width.
         let (mut chars, mut first) = (0, self.widths.len());
         let mut unit = 0;

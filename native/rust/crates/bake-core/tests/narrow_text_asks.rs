@@ -34,6 +34,8 @@ fn advance(c: char) -> f32 {
         'm' => M.get(),
         'W' => 944.,
         '…' => 1000.,
+        // Wider than most fonts have it.
+        '가'..='힣' => 1200.,
         _ => 556.,
     };
     thousandths / 1000.
@@ -117,6 +119,65 @@ fn a_text_takes_few_asks_when_it_mounts_and_when_a_row_is_bound() {
         }
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// In a narrow column most words could be too wide. Then at most 8 of them are asked for, however many there are.
+#[test]
+fn a_narrow_column_asks_for_eight_words_at_most() {
+    let words: Vec<String> = (0..40).map(|n| format!("bana{}{}na", char::from(b'a' + n % 26), n)).collect();
+    for advances in [false, true] {
+        // Each word is about 70px wide and could be 135px. At 90px all fit; at 50px none does, and the core breaks the lines.
+        for (width, core) in [(90., false), (50., true)] {
+            unsafe {
+                let (mut doc, node) = text(advances, "text", "");
+                doc.load_stylesheet(&format!("{CSS} .text {{ width: {width}px }}"));
+                doc.set_text(node, &words.join(" "));
+                doc.commit(390., 844.);
+                let asked = own_asks();
+                assert_eq!(!(*node).text_fragments().is_empty(), core, "at {width}px");
+                // The text itself and 8 words. The lines of the core need the width of each word too: one ask, or two for
+                // each word and its space.
+                let limit = 9 + if !core { 0 } else if advances { 1 } else { 2 * words.len() };
+                println!("ASKS column {width}px advances={advances}: {}", asked.len());
+                assert!(asked.len() <= limit, "at {width}px, advances {advances}: {} asks, not {limit}: {asked:?}", asked.len());
+            }
+        }
+    }
+}
+
+/// "W" is asked once for each font, and its width counts with letter spacing and for the text as it is drawn.
+#[test]
+fn the_widest_letter_is_asked_for_each_font_and_counts_as_the_text_is_drawn() {
+    let asked_w = || ASKED.take().iter().filter(|text| *text == "W").count();
+    unsafe {
+        let (mut doc, _) = text(false, "text", WRAPPED);
+        assert_eq!(asked_w(), 1);
+        for (style, count) in [("", 0), ("font-weight: 700", 1), ("font-weight: 700", 0), ("font-size: 14px", 1), ("font-style: italic", 1)] {
+            let node = doc.create_node(Tag::Text);
+            doc.set_class_list(node, "text");
+            doc.set_attr(node, "style", Some(style));
+            doc.set_text(node, &format!("{FITS} {style}"));
+            doc.insert_node(doc.root, node, std::ptr::null_mut());
+            doc.commit(390., 844.);
+            assert_eq!(asked_w(), count, "{style:?}");
+        }
+        // (the style, the text, the word that is wider than the box)
+        for (style, content, word) in [
+            ("width: 130px", "bananana bananana", None),
+            ("width: 130px; letter-spacing: 10px", "bananana bananana", Some("bananana")),
+            ("width: 90px", "wwwwwww wwwwwww", None),
+            ("width: 90px; text-transform: uppercase", "wwwwwww wwwwwww", Some("WWWWWWW")),
+            // 5 characters of 18px: Hangul may be wider than 1 em.
+            ("width: 80px; word-break: keep-all", "안녕하세요 안녕하세요", Some("안녕하세요")),
+            ("width: 95px; word-break: keep-all", "안녕하세요 안녕하세요", None),
+        ] {
+            let (mut doc, node) = text(false, "text", "");
+            doc.set_attr(node, "style", Some(style));
+            doc.set_text(node, content);
+            doc.commit(390., 844.);
+            assert_eq!((*node).text_fragments().first().map(|f| f.text.trim()), word, "{style}");
+        }
+    }
 }
 
 /// Without `run_advances` a narrow text asks for its words, and its lines are the ones of a host that has it.
