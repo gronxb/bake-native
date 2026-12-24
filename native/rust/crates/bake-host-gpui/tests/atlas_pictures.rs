@@ -216,8 +216,11 @@ struct Page {
 
 impl Render for Page {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        // Not `size_full`: on Windows a window that was never shown has no size yet, and a page without
+        // a size leaves out every SVG and every blur.
         div()
-            .size_full()
+            .w(px(WIDTH))
+            .h(px(HEIGHT))
             .children(self.shown.iter().map(|scene| BakeGpuiRootElement {
                 host: scene.host.clone(),
                 svg_cache: scene.images.clone(),
@@ -487,6 +490,8 @@ fn main() {
         let runs =
             |name: &str| wanted.is_empty() || wanted.iter().any(|w| name.contains(w.as_str()));
         let window = open(cx);
+        let given = window.update(cx, |_, window, _| window.viewport_size());
+        println!("the hidden window: {given:?}, the page: {WIDTH} x {HEIGHT}");
         let mut failed = false;
         let mut report = |name: &str, result: Result<String, String>| {
             println!(
