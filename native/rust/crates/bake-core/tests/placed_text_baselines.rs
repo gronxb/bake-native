@@ -8,7 +8,7 @@ mod support;
 use bake_core::{
     node::Node,
     paint_effects::display::{BoxPaint, PaintList},
-    style_keys::{StyleKey, UNIT_POINT},
+    style_keys::{HANDLER_CHANGE, StyleKey, UNIT_POINT},
     tags::Tag,
 };
 use bake_host::*;
@@ -271,5 +271,65 @@ fn a_transform_animation_of_an_ancestor_sends_nothing_to_a_placed_text() {
                 }
             }
         }
+    }
+}
+
+/// A commit without a layout reuses the frame of every node, so no text has another origin in it. That is why the
+/// pieces are placed again after a layout only. Each commit here visits the text too, through a new handler alone.
+#[test]
+fn a_text_has_a_new_origin_only_after_a_layout_and_its_pieces_follow() {
+    unsafe fn scene(kind: Kind) -> (Box<MockDoc>, [*mut Node; 3]) {
+        let mut doc = document();
+        let root = doc.root;
+        let above = add(&mut doc, root, Tag::View, "height: 112px");
+        let parent = add(&mut doc, root, Tag::View, "position: relative; top: 0; width: 400px");
+        let node = two_lines(&mut doc, parent, kind, "line-height: 18px");
+        (doc, [above, parent, node])
+    }
+    // (0: the view above, 1: the parent, what it gets, whether that moves the text)
+    let cases = [
+        (0, StyleKey::Height, 112.4, true),
+        (1, StyleKey::Top, 3.3, true),
+        (1, StyleKey::MarginTop, 3.3, true),
+        (1, StyleKey::PaddingTop, 3.3, true),
+        (1, StyleKey::TranslateY, 3.3, false),
+        (1, StyleKey::Opacity, 0.5, false),
+        (1, StyleKey::ZIndex, 2., false),
+        (1, StyleKey::BackgroundColor, f64::from(0xff00_ff00u32), false),
+    ];
+    for kind in KINDS {
+        let mut without_layout = 0;
+        for (target, key, value, moves) in cases {
+            unsafe {
+                let what = format!("{kind:?}, {key:?} {value} on {target}");
+                let (mut doc, nodes) = scene(kind);
+                commit(&mut doc);
+                let node = nodes[2];
+                let (before, runs) = (baselines(&doc, node), doc.layout_runs);
+                doc.host.calls.clear();
+                doc.set_style(nodes[target], key, value, UNIT_POINT);
+                doc.set_handlers(node, HANDLER_CHANGE);
+                commit(&mut doc);
+
+                let id = view(node);
+                let visited = |c: &HostCall| matches!(c, HostCall::SetHandlers { view, .. } if *view == id);
+                assert!(doc.host.calls.iter().any(visited), "{what}: the text was not visited");
+                let after = baselines(&doc, node);
+                assert_eq!(after != before, moves, "{what}: {after:?} from {before:?}");
+                if doc.layout_runs == runs {
+                    without_layout += 1;
+                    assert!(!moves, "{what}: moved without a layout");
+                    assert_eq!(sent(&doc, node), (0, 0, 0), "{what}");
+                }
+
+                let (mut fresh, same) = scene(kind);
+                fresh.set_style(same[target], key, value, UNIT_POINT);
+                commit(&mut fresh);
+                for (now, want) in after.iter().zip(baselines(&fresh, same[2])) {
+                    assert!((now - want).abs() < 1e-2, "{what}: {after:?}, a new document has {want}");
+                }
+            }
+        }
+        assert!(without_layout >= 3, "{kind:?}: only {without_layout} commits had no layout");
     }
 }
