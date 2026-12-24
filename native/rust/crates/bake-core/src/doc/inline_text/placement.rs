@@ -139,10 +139,11 @@ impl ParagraphState {
     }
 
     /// Writes the inline items of the paragraph. True when the host has other ones.
-    /// A paragraph without a painted box, inline geometry or an ellipsis has none.
+    /// A paragraph without a painted box, inline geometry or a clamp has none: the host breaks its lines. Under a
+    /// clamp it has to draw the core's own, because another line of the host's would be lost.
     unsafe fn sync_paint(&mut self, ptr: *mut Node, frame_w: f32, [top, _, _, left]: [f32; 4]) -> bool {
         let had = (*ptr).inline_items != 0;
-        let mut emits = self.has_ellipsis;
+        let mut emits = self.has_ellipsis || (*ptr).computed.number_of_lines > 0;
         let mut changed = false;
         if boxes::any_child_has_inline_box_paint(self, ptr) {
             if self.box_order.len() != self.layout.boxes.len() {
