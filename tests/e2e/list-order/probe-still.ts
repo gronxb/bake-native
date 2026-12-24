@@ -145,10 +145,12 @@ async function all(cases: (() => Promise<void>)[], atOnce = 3) {
     }),
   );
 }
+/** Each part is printed when it has ended. */
+const print = () => console.log(out.splice(0).join('\n'));
 async function section(title: string, cases: (() => Promise<void>)[]) {
-  const from = out.length;
+  out.push(`\n${title}`);
   await all(cases);
-  out.push(...[`\n${title}`, ...out.splice(from)]);
+  print();
 }
 
 const TABS: Case[] = [
@@ -181,7 +183,7 @@ await section(
 
 await section(
   'The control between the runs (7 Tab, row 8)',
-  ['field', 'area', 'number', 'editable', 'button', 'link', 'radio'].map(
+  ['field', 'area', 'number', 'editable', 'button', 'link', 'radio', 'scroller', 'summary'].map(
     (kind) => () =>
       compare(
         { name: kind, kinds: { 8: kind }, from: click(7), key: 'Tab' },
@@ -288,19 +290,28 @@ async function gone(
   prepare: (page: Page) => Promise<unknown>,
   { alone = false, back = false, own = 0 } = {},
 ) {
-  const page = await open('still', { alone });
+  const [now, want] = await Promise.all((['still', 'sorted'] as const).map((mode) => end(mode, prepare, alone, back)));
+  if (now!.left !== own) process.exitCode = 1;
+  const rows = now!.left === own ? (own ? `only the app's own ${own} left` : 'gone') : `${now!.left} ROWS LEFT INERT`;
+  const same = now!.focus === want!.focus && now!.events === want!.events;
+  out.push(`  ${name}: ${rows}; ${same ? 'same' : 'DIFFERS'}; focus ${now!.focus}; ${now!.events}`);
+  if (!same) out.push(`      the browser: focus ${want!.focus}; ${want!.events}`);
+}
+async function end(mode: Mode, prepare: (page: Page) => Promise<unknown>, alone: boolean, back: boolean) {
+  const page = await open(mode, { alone });
+  await page.evaluate(() => {
+    const slots = [...document.querySelectorAll('.row')];
+    (window as any).markedNow = () => slots.filter((el) => el.hasAttribute('inert')).length;
+  });
   await row(page, back ? 0 : 11).click();
   await prepare(page);
   await page.evaluate(() => (window as any).reset());
   await page.keyboard.press(back ? 'Shift+Tab' : 'Tab');
   await settle(page);
   const left = await page.evaluate(() => (window as any).markedNow() as number);
-  const { focus: at, events } = await seen(page);
-  if (left !== own) process.exitCode = 1;
-  out.push(
-    `  ${name}: ${left === own ? (own ? `only the app's own ${own} left` : 'gone') : `${left} ROWS LEFT INERT, want ${own}`}; focus ${show(at)}; ${show(events)}`,
-  );
+  const { focus, events } = await seen(page);
   await page.close();
+  return { left, focus: show(focus), events: show(events) };
 }
 await section('Is `inert` gone? (11 Tab)', [
   () => gone('nothing else in the page to focus', async () => {}, { alone: true }),
@@ -407,5 +418,7 @@ if (await (await open('today')).evaluate(() => CSS.supports('reading-flow', 'sou
   }
 } else out.push('\nCSS `reading-flow`: this browser does not have it');
 
-console.log(out.join('\n'));
-await browser.close();
+print();
+// WebKit can hang here after everything is measured.
+await Promise.race([browser.close(), new Promise((resolve) => setTimeout(resolve, 3000))]);
+process.exit();

@@ -16,6 +16,9 @@ const CONTENT: Record<string, (row: number) => string> = {
   radio: (row) =>
     `<input type="radio" name="r${row}" aria-label="Row ${row} a"><input type="radio" name="r${row}" checked aria-label="Row ${row} b">`,
   two: (row) => `<input aria-label="Row ${row} a" value="a"><input aria-label="Row ${row} b" value="b">`,
+  scroller: (row) =>
+    `<div aria-label="Row ${row}" style="height:40px;overflow:auto"><div style="height:200px">long</div></div>`,
+  summary: (row) => `<details><summary aria-label="Row ${row}">more</summary>text</details>`,
   none: () => '',
   iframe: () => '',
   open: () => '',
@@ -134,9 +137,12 @@ page.still = ({ select = true } = {}) => {
   let start: Node | null = null;
   let marked: HTMLElement[] = [];
 
+  /** `tabIndex` is -1 for an editing host although Tab stops there. */
+  const editingHost = (el: HTMLElement) =>
+    el.isContentEditable && !el.parentElement?.isContentEditable && !el.hasAttribute('tabindex');
   const isStop = (el: HTMLElement) =>
     el.localName === 'iframe' ||
-    (el.tabIndex >= 0 &&
+    ((el.tabIndex >= 0 || editingHost(el)) &&
       !el.closest('[inert],:disabled') &&
       el.checkVisibility({ visibilityProperty: true } as any) &&
       !((el as HTMLInputElement).type === 'radio' && !(el as HTMLInputElement).checked));
@@ -164,7 +170,6 @@ page.still = ({ select = true } = {}) => {
   };
   document.addEventListener('focusin', (e) => ((start = e.target as Node), unmark()), true);
   document.addEventListener('pointerdown', (e) => (start = e.target as Node), true);
-  page.markedNow = () => slots.filter((el) => el.hasAttribute('inert')).length;
 
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
