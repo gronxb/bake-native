@@ -19,7 +19,11 @@ impl DocCore {
         }
         let rect = self.node_rect(field);
         let port = self.node_rect(scroller);
-        reveal_delta(rect.y, rect.y + rect.h, port.y, port.y + port.h, self.viewport_h - height as f32, gap)
+        // The keyboard covers the lower end of the layer that holds the field. A Modal has the coordinates and
+        // the size of the window, a page those of its root.
+        let layer = self.modal_viewport().filter(|_| self.is_in_window_layer(field));
+        let layer_h = layer.map_or(self.viewport_h, |size| size.1);
+        reveal_delta(rect.y, rect.y + rect.h, port.y, port.y + port.h, layer_h - height as f32, gap)
     }
 }
 
