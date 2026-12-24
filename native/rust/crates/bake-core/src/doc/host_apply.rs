@@ -191,11 +191,11 @@ impl<H: NativeHostConfig> Doc<H> {
         let at_origin = (*node).is_root || is_list_slot;
         let old_box = old_frame.map(|f| page_box(old_doc_origin, f));
         let old_place = if at_origin { (0.0, 0.0) } else { old_box.map_or(my_doc_origin, |b| b.0) };
-        if !hidden {
-            let handlers = (*node).handlers | (*node).paragraph.as_ref().map_or(0, |p| p.handlers);
-            let new_box = Some((my_doc_origin, (my_frame.w, my_frame.h)));
+        let handlers = (*node).handlers | (*node).paragraph.as_ref().map_or(0, |p| p.handlers);
+        if !hidden && handlers & crate::style_keys::SILENT_HANDLERS != 0 {
+            let resized = old_frame.is_none_or(|f| (f.w, f.h) != (my_frame.w, my_frame.h));
             let moved = !at_origin && old_frame.is_some_and(|f| (f.x, f.y) != (my_frame.x, my_frame.y));
-            self.note_layout_box(handlers, moved || old_box.map(|(_, size)| (old_place, size)) != new_box);
+            self.note_layout_box(handlers, resized || old_place != my_doc_origin, resized || moved);
         }
 
         // Recreate host view cleanly if effective view kind changed (e.g. `<input type="range">`

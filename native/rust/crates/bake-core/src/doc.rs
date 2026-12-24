@@ -181,7 +181,7 @@ pub struct DocCore {
     pub viewport_w: f32,
     pub viewport_h: f32,
     layout_state: LayoutState,
-    /// Changes of boxes with `HANDLER_LAYOUT`, and how many of them JS has read or was told to read.
+    /// Changes of boxes with one of `SILENT_HANDLERS`, and how many of them JS has read or was told to read.
     layout_changes: u32,
     layout_reported: u32,
     pub dpr: f32,

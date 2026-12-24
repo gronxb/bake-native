@@ -450,7 +450,7 @@ fn filtered_gradient_child_keeps_its_color_stops_in_the_group() {
 #[test]
 fn a_child_that_only_onlayout_observes_stays_in_the_filtered_group() {
     use crate::native_host::*;
-    use bake_core::style_keys::{HANDLER_LAYOUT, HANDLER_PRESS};
+    use bake_core::style_keys::{HANDLER_LAYOUT, HANDLER_PARENT_LAYOUT, HANDLER_PRESS};
     use bake_core::tags::Tag;
     let bitmaps = |handlers: u32| {
         let mut events = Events::default();
@@ -480,8 +480,10 @@ fn a_child_that_only_onlayout_observes_stays_in_the_filtered_group() {
     };
     let group = bitmaps(0);
     assert_eq!(group.len(), 1);
-    assert!(bitmaps(HANDLER_LAYOUT) == group, "the same picture of the whole group");
-    assert!(bitmaps(HANDLER_LAYOUT | HANDLER_PRESS) != group, "a child that can be pressed is drawn by itself");
+    for silent in [HANDLER_LAYOUT, HANDLER_PARENT_LAYOUT, HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT] {
+        assert!(bitmaps(silent) == group, "{silent}: the same picture of the whole group");
+        assert!(bitmaps(silent | HANDLER_PRESS) != group, "{silent}: a child that can be pressed is drawn by itself");
+    }
 }
 
 #[test]

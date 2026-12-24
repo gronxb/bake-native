@@ -10,6 +10,7 @@ import {
   HANDLER_DISMISS,
   HANDLER_LAYOUT,
   HANDLER_LOAD,
+  HANDLER_PARENT_LAYOUT,
   HANDLER_SUBMIT,
   HANDLER_TRANSITION,
   HANDLER_PRESS_STATE,
@@ -3560,13 +3561,15 @@ test('each event requests its exact native handler bits', () => {
     [HANDLER_PRESS_STATE, 'pressin pressout'],
     [HANDLER_WHEEL, 'wheel'],
     [HANDLER_SUBMIT, 'submit'],
-    [HANDLER_LAYOUT, 'layout parentlayout'],
+    [HANDLER_LAYOUT, 'layout'],
+    [HANDLER_PARENT_LAYOUT, 'parentlayout'],
+    [HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT, 'layout,parentlayout'],
     [HANDLER_LOAD, 'load loadedmetadata play pause timeupdate ended error'],
     [HANDLER_ANIMATION, 'animationend'],
     [HANDLER_TRANSITION, 'transitionend'],
     [HANDLER_DISMISS, 'close cancel dismiss toggle requestclose'],
   ] as const) {
-    for (const name of names.split(' ')) assert.equal(mount(++id, [name]).handlers, mask, name);
+    for (const name of names.split(' ')) assert.equal(mount(++id, name.split(',')).handlers, mask, name);
   }
 });
 

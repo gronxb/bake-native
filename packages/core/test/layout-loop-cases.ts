@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { createMockHost } from '../src/signal/mock-host.js';
 import { createSignalSession } from '../src/signal/signal-driver.js';
-import { HANDLER_LAYOUT } from '../src/signal/style-keys.js';
+import { HANDLER_LAYOUT, HANDLER_PARENT_LAYOUT } from '../src/signal/style-keys.js';
 
 // An `onLayout` that gives its own box another height on every call (#924). Each renderer runs these cases with the
 // same page of its own: `outer` holds `inner`, and the height of a box is the number in its label.
@@ -79,7 +79,9 @@ export function layoutLoopCases(renderer: any, App: unknown, { taskAfterAwait = 
     host.grown = 7;
     const watched: string[] = [];
     const walk = (node: any) => {
-      if (node.handlers & HANDLER_LAYOUT) watched.push(node.attrs.get('aria-label'));
+      // `onLayout` tells the place inside the parent, so it does not ask for the place in the page.
+      const asked = node.handlers & (HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT);
+      if (asked === HANDLER_PARENT_LAYOUT) watched.push(node.attrs.get('aria-label'));
       node.children.forEach(walk);
     };
     walk(bn.root());

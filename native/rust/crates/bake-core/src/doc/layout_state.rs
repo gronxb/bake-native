@@ -7,8 +7,10 @@ pub(super) fn page_box(origin: (f32, f32), frame: Frame) -> ((f32, f32), (f32, f
 }
 
 impl DocCore {
-    pub(super) fn note_layout_box(&mut self, handlers: u32, changed: bool) {
-        if changed && handlers & crate::style_keys::HANDLER_LAYOUT != 0 {
+    /// `in_page`: the place in the page or the size changed. `in_parent`: the place inside the parent or the size.
+    pub(super) fn note_layout_box(&mut self, handlers: u32, in_page: bool, in_parent: bool) {
+        use crate::style_keys::{HANDLER_LAYOUT, HANDLER_PARENT_LAYOUT};
+        if in_page && handlers & HANDLER_LAYOUT != 0 || in_parent && handlers & HANDLER_PARENT_LAYOUT != 0 {
             self.layout_changes = self.layout_changes.wrapping_add(1);
         }
     }

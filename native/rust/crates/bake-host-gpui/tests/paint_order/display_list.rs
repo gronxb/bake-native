@@ -1,5 +1,5 @@
 //! Read literal wire words independently of the recorder.
-use bake_core::{doc::Doc, events::hit_test, node::Node, style_keys::{HANDLER_LAYOUT, HANDLER_PRESS}, tags::Tag};
+use bake_core::{doc::Doc, events::hit_test, node::Node, style_keys::{HANDLER_LAYOUT, HANDLER_PARENT_LAYOUT, HANDLER_PRESS}, tags::Tag};
 use bake_host::{
     NativeHostConfig,
     paint::{PaintItem, PaintSpan},
@@ -217,6 +217,9 @@ fn a_box_that_only_onlayout_observes_stays_flat() {
             (0, true),
             (HANDLER_LAYOUT, true),
             (HANDLER_PRESS, false),
+            (HANDLER_PARENT_LAYOUT, true),
+            (HANDLER_PARENT_LAYOUT | HANDLER_PRESS, false),
+            (HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT, true),
             (HANDLER_LAYOUT | HANDLER_PRESS, false),
             (HANDLER_LAYOUT, true),
         ] {

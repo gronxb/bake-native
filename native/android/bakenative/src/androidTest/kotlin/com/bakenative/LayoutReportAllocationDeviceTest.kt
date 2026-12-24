@@ -95,8 +95,8 @@ class LayoutReportAllocationDeviceTest {
     private companion object {
         const val FRAMES = 200
 
-        /** `HANDLER_LAYOUT`. */
-        const val LAYOUT = 1 shl 9
+        /** `HANDLER_PARENT_LAYOUT`, the bit of `onLayout` in React and Octane. */
+        const val LAYOUT = 1 shl 22
 
         fun app(handlers: Int) = """
             var root = __bn.root(), box = __bn.create(0), button = __bn.create(0), told = 0;
