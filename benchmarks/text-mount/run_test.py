@@ -37,6 +37,10 @@ class Parse(unittest.TestCase):
     def test_the_kit_takes_the_kinds(self):
         self.assertEqual(run.KINDS, ("ios-mount", "ios-scroll", "android-mount", "android-update", "android-scroll"))
 
+    def test_without_text_kinds_the_pages_of_1008_run(self):
+        self.assertEqual(run.MOUNT, ("text-wrapped-mount", "text-fits-mount", "text-address-mount"))
+        self.assertEqual(run.UPDATE, ("text-wrapped-update",))
+
 
 class Problems(unittest.TestCase):
     def test_what_is_missing_is_said_by_name(self):

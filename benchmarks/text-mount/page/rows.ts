@@ -1,15 +1,16 @@
 // The rows of the two bench-scroll variants for #532. Every word is used once: the core and the hosts keep the size of
 // a text they have measured, and a second row with the same text or word would cost nothing.
 
-export type TextKind = 'wrapped' | 'fits' | 'address';
+/** `pieces`, `styles` and `clamped` have the texts of `wrapped`, each in two pieces (App.tsrx, for the sign of a cut text). */
+export type TextKind = 'wrapped' | 'fits' | 'address' | 'pieces' | 'styles' | 'clamped';
 
 /** px. The text's box. Every word of `wrapped` and `fits` is narrower, every address of `address` is wider. */
 export const BOX = 280;
 export const FONT = 15;
 /** The rows of a List have a fixed height; the text inside has none, so it is measured. */
-export const ROW_HEIGHT = { wrapped: 96, fits: 48, address: 48 };
+export const ROW_HEIGHT = { wrapped: 96, fits: 48, address: 48, pieces: 96, styles: 96, clamped: 96 };
 /** `fits` and `address` are the two halves of the cut rows. */
-export const ROWS = { wrapped: 1000, fits: 500, address: 500 };
+export const ROWS = { wrapped: 1000, fits: 500, address: 500, pieces: 1000, styles: 1000, clamped: 1000 };
 
 const CONSONANTS = 'bdgkmnpsvz';
 const VOWELS = 'ae';
@@ -41,7 +42,13 @@ export function textOf(kind: TextKind, row: number): string {
     return `${nameOf(row)},${host}.com/${path.join('/')}`;
   }
   // `wrapped`: 4 to 9 words, 2 to 4 lines. `fits`: always more than one line, so each row is cut.
-  return [nameOf(row), ...words(kind === 'wrapped' ? 4 + (row % 6) : 7)].join(' ');
+  return [nameOf(row), ...words(kind === 'fits' ? 7 : 4 + (row % 6))].join(' ');
+}
+
+/** The two pieces of a text: the second one starts at the space after the third word, in the middle of a line or near its end. */
+export function piecesOf(text: string): [string, string] {
+  const at = text.split(' ', 3).join(' ').length;
+  return [text.slice(0, at), text.slice(at)];
 }
 
 /** The update page: so many rows, and so many times all of them get a text whose words are new. */

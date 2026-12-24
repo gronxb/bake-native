@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { BOX, FONT, ROW_HEIGHT, ROWS, UPDATE, nameOf, rowsOf, updatedText, type TextKind } from './rows.ts';
+import { BOX, FONT, ROW_HEIGHT, ROWS, UPDATE, nameOf, piecesOf, rowsOf, updatedText, type TextKind } from './rows.ts';
 
 const KINDS: TextKind[] = ['wrapped', 'fits', 'address'];
 /** Widths in em, near those of San Francisco and Roboto. Not measured: the pictures of the first pair show the real lines. */
@@ -58,6 +58,19 @@ test('the lists of the page have the row heights of their texts', () => {
   const heights = [...page.matchAll(/itemHeight=\{(\d+)\}/g)].map(([, height]) => Number(height));
   expect(heights).toEqual([ROW_HEIGHT.wrapped, ROW_HEIGHT.fits]);
   expect(ROW_HEIGHT.address).toBe(ROW_HEIGHT.fits);
+});
+
+test('the kinds in pieces have the texts of wrapped, and no piece is empty', () => {
+  for (const kind of ['pieces', 'styles', 'clamped'] as const) {
+    expect(rowsOf(kind)).toEqual(rowsOf('wrapped'));
+    expect([ROWS[kind], ROW_HEIGHT[kind]]).toEqual([ROWS.wrapped, ROW_HEIGHT.wrapped]);
+  }
+  for (const { text } of rowsOf('pieces')) {
+    const [first, second] = piecesOf(text);
+    expect(first + second).toBe(text);
+    expect(first.split(' ')).toHaveLength(3);
+    expect(second).toMatch(/^ \w/);
+  }
 });
 
 test('each row starts with its name', () => {

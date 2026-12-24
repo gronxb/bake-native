@@ -5,7 +5,8 @@
 
 The pairs, their order, the 95 % range and the rule are those of ../gate/gate.py, which is used as it is.
 ios needs SIM, the simulator's id. android needs SERIAL and FLING_JAR (tools/android-fling of keep/738-fling at d94d09280).
-TEXT_KINDS, for example "wrapped", leaves the pages of the other texts out. Without it all three run.
+TEXT_KINDS, for example "wrapped", leaves the pages of the other texts out. Without it wrapped, fits and address run.
+"wrapped pieces styles clamped" are the four kinds of rules-ellipsis.md. They have mount and update pages; only wrapped can scroll.
 """
 import os, re, shutil, subprocess, sys
 
@@ -16,17 +17,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "gate"))
 import gate
 
-ROWS = {"wrapped": 1000, "fits": 500, "address": 500}
-TEXTS = os.environ.get("TEXT_KINDS", "").split() or list(ROWS)
+ROWS = {"wrapped": 1000, "fits": 500, "address": 500, "pieces": 1000, "styles": 1000, "clamped": 1000}
+IN_PIECES = ("pieces", "styles", "clamped")
+TEXTS = os.environ.get("TEXT_KINDS", "").split() or [kind for kind in ROWS if kind not in IN_PIECES]
 if not set(TEXTS) <= set(ROWS):
     sys.exit(f"TEXT_KINDS={os.environ['TEXT_KINDS']}: only {' '.join(ROWS)}")
 MOUNT = tuple(f"text-{kind}-mount" for kind in TEXTS)
-SCROLL = tuple(f"text-{kind}-scroll" for kind in TEXTS)
+SCROLL = tuple(f"text-{kind}-scroll" for kind in TEXTS if kind not in IN_PIECES)
+UPDATE = tuple(f"text-{kind}-update" for kind in TEXTS if kind == "wrapped" or kind in IN_PIECES)
 gate.APPS |= {
     "ios-mount": ("BakeTextIOS.app", MOUNT, "cold-norrow", "BAKE_IOS_HYDRATED ", 30),  # the mode of the gate's start: no scrolling
     "ios-scroll": ("BakeTextIOS.app", SCROLL, "coinlist", "GATE_SCROLL ", 40),
     "android-mount": MOUNT,  # android.mjs opens them
-    "android-update": ("text-wrapped-update",),
+    "android-update": UPDATE,
     "android-scroll": SCROLL,
 }
 KINDS = tuple(kind for kind in gate.APPS if "-" in kind)
