@@ -38,11 +38,15 @@ class RtlWidthProbeTest {
         for (name in listOf("Arabic", "Hebrew")) {
             BakeTypefaceCache.registerFont("Bake Parity $name", File(fonts, "BakeParity$name-Regular.ttf"))
         }
+    }
+
+    /** "Two Files": the Latin font and that of [script]. CoreFontAnswers knows a family of two such files, not of three. */
+    private fun twoFiles(script: String, range: CharRange) {
         BakeFontRegistry.replaceManifestFontFaces(
-            listOf("Sans" to 0..0x7f, "Hebrew" to 0x590..0x5ff, "Arabic" to 0x600..0x6ff).map { (name, range) ->
+            listOf("Sans" to 0..0x7f, script to range.first.code..range.last.code).map { (name, letters) ->
                 BakeFontFaceRule(
-                    family = "Three Files", familyLower = "three files", weightMin = 400, weightMax = 400,
-                    italic = false, unicodeRanges = listOf(range), file = File(fonts, "BakeParity$name-Regular.ttf"),
+                    family = "Two Files", familyLower = "two files", weightMin = 400, weightMax = 400,
+                    italic = false, unicodeRanges = listOf(letters), file = File(fonts, "BakeParity$name-Regular.ttf"),
                     assetPath = null, assets = null, isVariable = false,
                 )
             },
@@ -102,7 +106,10 @@ class RtlWidthProbeTest {
 
     @Test
     fun texts() {
-        for ((text, chromium) in TEXTS) report(text, "Three Files", chromium)
+        for ((text, chromium) in TEXTS) {
+            if (text.any { it in ARABIC_LETTERS }) twoFiles("Arabic", ARABIC_LETTERS) else twoFiles("Hebrew", HEBREW_LETTERS)
+            report(text, "Two Files", chromium)
+        }
         BakeTypefaceCache.setDefaultFamily("Bake Parity Arabic")
         for ((text, chromium) in TEXTS.take(2) + WORDS) report(text, "", chromium)
     }
@@ -134,6 +141,8 @@ class RtlWidthProbeTest {
     private companion object {
         const val SIZE = 40f
         const val HEIGHT = 300
+        val ARABIC_LETTERS = '\u0600'..'\u06ff'
+        val HEBREW_LETTERS = '\u0590'..'\u05ff'
         const val ARABIC = "مرحبا بالعالم، هذه فقرة عربية قصيرة."
         const val HEBREW = "שלום עולם, זוהי פסקה ארוכה שנשברת על פני כמה שורות בתוך כרטיס צר."
 
