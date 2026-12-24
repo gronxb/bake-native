@@ -6,6 +6,7 @@ import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
 import { openingProblem, tooFewFrames } from '../../support/keyboard/motion.ts';
 import { describePace, notMeasured } from '../../support/keyboard/pace.ts';
+import { describePlaces, pagePlaces } from '../../support/keyboard/page-place.ts';
 import { cropRawFrames, FRAME_WIDTH, labelCrop, type LabelCrop, labelPositions } from '../../support/keyboard/track.ts';
 import { osMajor } from '../../support/os-version.ts';
 import { only } from '../../support/platform.ts';
@@ -48,7 +49,13 @@ for (const id of ['keyboard', 'keyboard-react'] as const) {
       await scrollPageUntilVisible(screen, true, postal);
       const start = await atRest(postal);
       const { width } = await device!.viewport();
-      const label = await screen.getByText('Postal code', { exact: true }).first().boundingBox();
+      const labelBox = (name: string) => screen.getByText(name, { exact: true }).first().boundingBox();
+      const label = await labelBox('Postal code');
+      // Android 9 and 10 tell only the keyboard's final height, so BakeNative moves the page itself. The keyboard can
+      // be drawn before the page hears of it and then covers "Postal code". "Company" is another row of the same
+      // form, above the keyboard's final top edge.
+      const movesItself = platform === 'android' && (await osMajor(device!.unstable_raw)) <= 10;
+      const company = movesItself ? await labelBox('Company') : null;
       const {
         path,
         result: end,
@@ -69,22 +76,29 @@ for (const id of ['keyboard', 'keyboard-react'] as const) {
       const travel = start.y - end.y;
       const distance = Math.round((travel * FRAME_WIDTH) / width);
       expect(distance).toBeGreaterThan(20);
-      const crop = labelCrop(label!, width, travel);
-      const samples = labelPositions(raw ? cropRawFrames(raw.frames, crop) : videoCrops(path, crop), crop);
+      const positions = (box: typeof label) => {
+        const crop = labelCrop(box!, width, travel);
+        return labelPositions(raw ? cropRawFrames(raw.frames, crop) : videoCrops(path, crop), crop);
+      };
+      const samples = positions(label);
       const pace = raw && describePace(samples, raw.times);
       console.log(id, { start, end, label, width, distance }, JSON.stringify(samples), pace ?? '');
-      // Android 9 and 10 tell only the keyboard's final height, so BakeNative moves the page itself, and the
-      // first frame of that curve is more than half of the way. Its limit is the curve's own largest step.
-      if (platform === 'android' && (await osMajor(device!.unstable_raw)) <= 10) {
-        expect(samples, 'field label visible').not.toContain(null);
-        const seen = samples as number[];
-        // First whether the recording can judge the movement at all: with too few frames each step looks too large.
+      // The first frame of BakeNative's own curve is more than half of the way. Its limit is the curve's largest step.
+      if (movesItself) {
+        const places = pagePlaces({ 'Postal code': samples, Company: positions(company) });
+        console.log(id, describePlaces(places, raw?.times));
+        expect(
+          places.map(({ at }) => at),
+          'a label visible in every frame',
+        ).not.toContain(null);
+        const seen = places.map(({ at }) => at!);
+        // First what is surely wrong. A step that the recording cannot judge, and a recording with too few frames,
+        // fail too, each with a text of its own: neither is a pass.
         const problem =
-          (raw && notMeasured(seen, raw.times)) ??
-          openingProblem(seen, distance, scale) ??
-          (raw && tooFewFrames(seen, distance, scale));
+          openingProblem(seen, distance, scale, raw?.times) ??
+          (raw && (notMeasured(seen, raw.times) ?? tooFewFrames(seen, distance, scale)));
         // The pace tells a page that jumped from a device that copied too few frames.
-        expect(problem && [problem, pace].filter(Boolean).join('; ')).toBeNull();
+        expect(problem && [problem, raw && describePace(seen, raw.times)].filter(Boolean).join('; ')).toBeNull();
         return;
       }
       expect(samples[0]).toBe(0);
