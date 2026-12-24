@@ -4,7 +4,9 @@
 #include <bake_jsi_version.h>
 #include <algorithm>
 #include <cstring>
+#include <mutex>
 #include <string_view>
+#include <unordered_map>
 
 namespace bake::intl {
 // The installer of a separately built Intl library, and the JSI version that library was compiled
@@ -39,4 +41,34 @@ inline Install accept(jsi::Runtime &rt, const Library &library) {
       (library.jsi ? library.jsi : "of an unknown version") + ", and this host has JSI " BAKE_JSI_VERSION
       ". Use the same BakeNative version for the bake-native package and the host, then rebuild the app.");
 }
+
+/** The libraries that this process opened, one per feature in the app. */
+class Libraries {
+ public:
+  /**
+   * The installer of the library that a bundle names, or null when an app's own bundle has none. [open] gets the file.
+   * Runtimes of several threads may ask at the same time. The lock ends before anything is thrown: a `JSError` reads the
+   * stack of its error, Hermes calls the page's `Error.prepareStackTrace` for it, and that may ask for a library again.
+   */
+  template <typename Open>
+  Install find(jsi::Runtime &rt, const std::string &named, Open open) {
+    const std::string file = libraryFile(rt, named);
+    const Install install = accept(rt, opened(file, open));
+    if (!install && !named.empty())
+      throw jsi::JSError(rt, "This app has no " + file + ", the Intl library of the feature. Use the package that `bake package android` built with this bundle");
+    return install;
+  }
+
+ private:
+  template <typename Open>
+  Library opened(const std::string &file, Open open) {
+    std::lock_guard<std::mutex> lock(mutex);
+    Library &library = libraries[file];
+    if (!library.install) library = open(file);
+    return library;
+  }
+
+  std::mutex mutex;
+  std::unordered_map<std::string, Library> libraries;
+};
 } // namespace bake::intl

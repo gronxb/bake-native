@@ -65,6 +65,19 @@ export function androidNdk(apis: string[], uses: IntlUse[] = [], env: NodeJS.Pro
   );
 }
 
+/** The NDK's clang++. It is in a folder named after the build machine, beside files such as macOS' `.DS_Store`. */
+export function ndkCompiler(ndk: string): string {
+  const prebuilt = join(ndk, 'toolchains/llvm/prebuilt');
+  const compiler = (existsSync(prebuilt) ? readdirSync(prebuilt) : [])
+    .flatMap((host) => ['clang++', 'clang++.exe'].map((name) => join(prebuilt, host, 'bin', name)))
+    .find((file) => existsSync(file));
+  if (compiler) return compiler;
+  throw new Error(
+    `The Android NDK in ${ndk} has no compiler: there is no bin/clang++ in toolchains/llvm/prebuilt. ` +
+      `Install it again with sdkmanager "ndk;${ANDROID_RUNTIME.ndkPinned}"`,
+  );
+}
+
 /** Arguments of the NDK's clang++ for one ABI. */
 export function androidIntlClangArgs({
   clang,
@@ -124,8 +137,7 @@ export async function buildAndroidIntlLibraries(
 ): Promise<Record<string, Buffer>> {
   const file = plan.library!;
   const ndk = androidNdk(plan.apis, uses, env);
-  const prebuilt = join(ndk, 'toolchains/llvm/prebuilt');
-  const compiler = join(prebuilt, readdirSync(prebuilt)[0], 'bin/clang++');
+  const compiler = ndkCompiler(ndk);
   const intl = await link(root, 'android', plan);
   const abis = ANDROID_ABIS.filter(({ abi }) => ANDROID_RUNTIME.abis.includes(abi));
   const lacking = abis.filter(({ rust }) => !existsSync(join(intl.sdk, 'lib', rust, 'libformatjs_intl_hermes.a')));

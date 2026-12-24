@@ -95,9 +95,9 @@ export function describeOrder(day: Date, total: number) {
 }
 ```
 
-`describeOrder(new Date('2026-12-23T06:00:00Z'), 12000)` returns `2026년 12월 23일: ₩12,000`. Call it in an event handler or effect, after the [initial render](/docs/concepts/instant-first-frame#runtime-values).
+`describeOrder(new Date('2026-12-23T06:00:00Z'), 12000)` returns `2026년 12월 23일: ₩12,000`. Call it in an event handler or effect, after the [initial render](/docs/concepts/instant-first-frame#runtime-values). In an app with several languages, pass [`locale()`](/docs/reference/api-locale#intl) instead of a fixed tag.
 
-`DateTimeFormat`, `NumberFormat`, `Collator` and `getCanonicalLocales` are built in on native targets. Eight other APIs stop the build:
+`DateTimeFormat`, `NumberFormat`, `Collator` and `getCanonicalLocales` are built in on native targets. Eight others stop a native build. On the web, the browser provides them:
 
 | `Intl` API | Use instead |
 |---|---|
@@ -111,10 +111,12 @@ export function describeOrder(day: Date, total: number) {
 | `supportedValuesOf` | A fixed list of the values your app uses |
 
 ```text
-`Intl.PluralRules` is not supported on android: Hermes has no Intl.PluralRules on any native target
+`Intl.PluralRules` is not supported on android: Hermes has no Intl.PluralRules on any native target …
 ```
 
-If your config already sets [`locales`](/docs/reference/config-startup#locales), the error says `is not on npm` and names no replacement. `locales` is meant to add these APIs from FormatJS packages, which are not published yet. Keep `locales`, and use the table or a fallback.
+[`locales`](/docs/reference/config-startup#locales) is meant to add these APIs from FormatJS packages, which are not published yet. The error may tell you to add `locales`, to remove it, or to install the Android NDK. None of that makes these APIs work today.
+
+Use the table or a fallback. If your app has `locales`, keep it: it is also the list of your app's languages.
 
 ### Keep a fallback for a missing API
 
@@ -132,9 +134,9 @@ A `typeof` check leaves the API out of the app, and the build goes on. A `try` a
 
 Once the FormatJS packages are available, [`bake package android`](/docs/guides/binary-distribution) puts the APIs your code uses into the AAR. The host app builds nothing. A standalone Android app cannot include them yet.
 
-- Install the compiler first: `sdkmanager "ndk;28.2.13676358"`. Code without these APIs does not need it.
+- The build then needs a compiler: `sdkmanager "ndk;28.2.13676358"`. Do not install it for this yet. Code without these APIs never needs it.
 - Each feature carries its own copy for `arm64-v8a` and `armeabi-v7a` ([experimental](/docs/guides/binary-distribution#choose-the-architectures)). An x86_64 emulator has none, and the first use throws there.
-- Build an [update](/docs/guides/updates) for such a feature with `bake package android` and the same `--name`, and ship `dist/android`. `bake build` warns about such a bundle, or stops when `package.json` declares the package. `bake release check` refuses an update that does not fit.
+- Build an [update](/docs/guides/updates) for such a feature with `bake package android` and the same `--name`, and ship `dist/android`. `bake build` warns about such a bundle, or stops when `package.json` has `bakenative.package`. `bake release check` refuses an update that does not fit.
 
 </Accordion>
 </Accordions>

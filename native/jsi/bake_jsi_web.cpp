@@ -24,8 +24,6 @@ extern "C" void bake_app_install_intl(facebook::jsi::Runtime &, const std::strin
 #elif defined(__ANDROID__)
 #include "bake_intl_accept.h"
 #include <dlfcn.h>
-#include <mutex>
-#include <unordered_map>
 #elif defined(__APPLE__)
 #include <TargetConditionals.h>
 #if TARGET_OS_OSX
@@ -104,20 +102,13 @@ void installIntl(jsi::Runtime &rt) {
   // resident while a runtime may still own its host functions and finalizers.
   intl::bind(rt, [](jsi::Runtime &rt, [[maybe_unused]] const std::string &named) -> intl::Install {
 #if defined(__ANDROID__)
-    // One library per feature in the app. Runtimes of several threads may ask at the same time.
-    static std::mutex mutex;
-    static std::unordered_map<std::string, intl::Library> libraries;
-    const std::string file = intl::libraryFile(rt, named);
-    std::lock_guard<std::mutex> lock(mutex);
-    intl::Library &library = libraries[file];
-    if (!library.install) {
-      if (void *lib = dlopen(file.c_str(), RTLD_NOW | RTLD_LOCAL))
-        library = {reinterpret_cast<intl::Install>(dlsym(lib, "bake_app_install_intl")),
-                   static_cast<const char *>(dlsym(lib, "bake_app_intl_jsi"))};
-    }
-    intl::Install install = intl::accept(rt, library);
-    if (!install && !named.empty())
-      throw jsi::JSError(rt, "This app has no " + file + ", the Intl library of the feature. Use the package that `bake package android` built with this bundle");
+    static intl::Libraries libraries;
+    intl::Install install = libraries.find(rt, named, [](const std::string &file) -> intl::Library {
+      void *lib = dlopen(file.c_str(), RTLD_NOW | RTLD_LOCAL);
+      if (!lib) return {};
+      return {reinterpret_cast<intl::Install>(dlsym(lib, "bake_app_install_intl")),
+              static_cast<const char *>(dlsym(lib, "bake_app_intl_jsi"))};
+    });
 #elif defined(__APPLE__)
     intl::Install install = bake_app_install_intl;
 #if TARGET_OS_OSX

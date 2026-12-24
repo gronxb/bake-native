@@ -12,6 +12,7 @@ import {
   buildAndroidIntlLibraries,
   featureIntl,
   intlNotices,
+  ndkCompiler,
   unnamedIntl,
 } from '../src/android-intl-library.ts';
 import { packageManifest, resolveAppPackageConfig } from '../src/package.ts';
@@ -33,7 +34,7 @@ function put(file: string, text = '') {
 
 function ndk(dir: string, revision = NDK) {
   put(join(dir, 'source.properties'), `Pkg.Desc = Android NDK\nPkg.Revision = ${revision}\n`);
-  mkdirSync(join(dir, 'toolchains/llvm/prebuilt/host/bin'), { recursive: true });
+  put(join(dir, 'toolchains/llvm/prebuilt/host/bin/clang++'));
   return dir;
 }
 
@@ -131,6 +132,22 @@ test('without the pinned NDK the build stops, with the place in the source and b
     ),
     join(sdk, 'ndk', NDK),
   );
+});
+
+test("the compiler is found beside other entries of the NDK's folder, and the build stops without one", () => {
+  const dir = tempDir();
+  const prebuilt = join(dir, 'toolchains/llvm/prebuilt');
+  put(join(prebuilt, '.DS_Store'));
+  mkdirSync(join(prebuilt, 'an-empty-host/bin'), { recursive: true });
+  const mac = join(prebuilt, 'darwin-x86_64/bin/clang++');
+  put(mac);
+  assert.equal(ndkCompiler(dir), mac);
+  rmSync(mac);
+  assert.throws(() => ndkCompiler(dir), /has no compiler.*sdkmanager "ndk;28\.2\.13676358"/);
+  assert.throws(() => ndkCompiler(tempDir()), /has no compiler/);
+  const windows = join(prebuilt, 'windows-x86_64/bin/clang++.exe');
+  put(windows);
+  assert.equal(ndkCompiler(dir), windows);
 });
 
 test("the feature's notices name what its library links, and an app's stay with the host", () => {
