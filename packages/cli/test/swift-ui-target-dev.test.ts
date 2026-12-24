@@ -221,98 +221,112 @@ export function App() @{
 
 for (const [renderer, { shapes }] of Object.entries(cases)) {
   for (const [shape, { files, expect }] of Object.entries(shapes)) {
-    test(`${renderer}: SwiftUI ${shape} gives the same findings in bake dev and bake build`, { timeout: 240_000 }, async () => {
-      const { root } = project(
-        renderer === 'octane'
-          ? { ...files, 'bake.config.ts': `export default { compiler: { strong: true } };\n` }
-          : files,
-      );
-      const cwd = process.cwd();
-      onTestFinished(() => process.chdir(cwd));
-      process.chdir(root);
-      for (const target of ['mac', 'android', 'windows']) {
-        const build = await findings(root, 'build', target);
-        const dev = await findings(root, 'dev', target);
-        assert.deepEqual({ target, build, dev }, { target, build: expect, dev: expect });
-      }
-      // On iOS SwiftUI draws: no finding in either.
-      assert.deepEqual(await findings(root, 'dev', 'ios'), []);
-    });
+    test(
+      `${renderer}: SwiftUI ${shape} gives the same findings in bake dev and bake build`,
+      { timeout: 240_000 },
+      async () => {
+        const { root } = project(
+          renderer === 'octane'
+            ? { ...files, 'bake.config.ts': `export default { compiler: { strong: true } };\n` }
+            : files,
+        );
+        const cwd = process.cwd();
+        onTestFinished(() => process.chdir(cwd));
+        process.chdir(root);
+        for (const target of ['mac', 'android', 'windows']) {
+          const build = await findings(root, 'build', target);
+          const dev = await findings(root, 'dev', target);
+          assert.deepEqual({ target, build, dev }, { target, build: expect, dev: expect });
+        }
+        // On iOS SwiftUI draws: no finding in either.
+        assert.deepEqual(await findings(root, 'dev', 'ios'), []);
+      },
+    );
   }
 }
 
 // A hot patch rebuilds only the files that changed, so it cannot tell whether SwiftUI in another
 // file renders. Every module that reaches SwiftUI `bake build` decided on rebuilds in full.
 for (const [renderer, { file, menu }] of Object.entries(cases)) {
-  test(`${renderer}: a hot patch near guarded SwiftUI rebuilds in full, and dropping the guard fails`, { timeout: 240_000 }, async () => {
-    const source = renderer === 'octane' ? octane : react;
-    const label = `export const label = 'Settings';\n`;
-    const { root, write } = project({
-      ...(renderer === 'octane' && { 'bake.config.ts': `export default { compiler: { strong: true } };\n` }),
-      [menu]: source.menu,
-      'src/label.ts': label,
-      [file]: source.app(renderer === 'octane' ? '@if (IOS) { <CardMenu /> }' : 'IOS ? <CardMenu /> : null', `${IOS}\nimport { label } from './label';\nconsole.log(label);`),
-    });
-    const cwd = process.cwd();
-    onTestFinished(() => process.chdir(cwd));
-    process.chdir(root);
-    const target = 'android';
-    const opts = options(root, 'dev', target);
-    const pre = await preflight(opts);
-    const round = { ...opts, ...pre.opts, hmr: {} };
-    const full = await buildNativeSources(round, pre.gen, target, pre.tools);
-    // The Android dev bundle loads the SwiftUI module and renders without it.
-    assert.deepEqual(await mount(full.js, full.css, target), { text: 'Settings', errors: [] });
-    const real = (name: string) => realpathSync(join(root, name)).replaceAll('\\', '/');
-    // The SwiftUI module and its importers (the generated entry too), not the module beside them.
-    assert.ok(full.swiftUiReach.includes(real(menu)) && full.swiftUiReach.includes(real(file)), String(full.swiftUiReach));
-    assert.ok(!full.swiftUiReach.includes(real('src/label.ts')), String(full.swiftUiReach));
-    let state: NativeDevState = {
-      target,
-      modules: new Map(full.dev!.modules.map((m) => [m.id, m.hash])),
-      css: full.css,
-      base: 'full',
-      dir: join(root, '.bake/dev', target),
-      capabilities: full.bundle.capabilities,
-      incremental: createNativeHmrGraph({
-        opts: round,
-        target,
-        dev: full.dev!,
-        stylesSources: full.stylesSources,
-        capabilities: full.bundle.capabilities,
-        direct: full.bundle.direct,
-        nativeModuleNames: full.support.linked,
-        viewTags: full.viewTags,
-        swiftUiReach: full.swiftUiReach,
-        hasIntl: Boolean(full.bundle.intl),
-        hasWorkers: false,
-        assetEntries: full.bundle.images.assets,
-        loadedModules: full.bundle.loadedModules,
-      }),
-    };
-    const patch = async (changed: string) => {
-      let reason = '';
-      const result = await tryIncrementalNativeHmr(
-        { ...round, changedFiles: [changed], onIncrementalFallback: (r: string) => (reason = r) },
-        target,
-        pre.tools,
-        state,
+  test(
+    `${renderer}: a hot patch near guarded SwiftUI rebuilds in full, and dropping the guard fails`,
+    { timeout: 240_000 },
+    async () => {
+      const source = renderer === 'octane' ? octane : react;
+      const label = `export const label = 'Settings';\n`;
+      const { root, write } = project({
+        ...(renderer === 'octane' && { 'bake.config.ts': `export default { compiler: { strong: true } };\n` }),
+        [menu]: source.menu,
+        'src/label.ts': label,
+        [file]: source.app(
+          renderer === 'octane' ? '@if (IOS) { <CardMenu /> }' : 'IOS ? <CardMenu /> : null',
+          `${IOS}\nimport { label } from './label';\nconsole.log(label);`,
+        ),
+      });
+      const cwd = process.cwd();
+      onTestFinished(() => process.chdir(cwd));
+      process.chdir(root);
+      const target = 'android';
+      const opts = options(root, 'dev', target);
+      const pre = await preflight(opts);
+      const round = { ...opts, ...pre.opts, hmr: {} };
+      const full = await buildNativeSources(round, pre.gen, target, pre.tools);
+      // The Android dev bundle loads the SwiftUI module and renders without it.
+      assert.deepEqual(await mount(full.js, full.css, target), { text: 'Settings', errors: [] });
+      const real = (name: string) => realpathSync(join(root, name)).replaceAll('\\', '/');
+      // The SwiftUI module and its importers (the generated entry too), not the module beside them.
+      assert.ok(
+        full.swiftUiReach.includes(real(menu)) && full.swiftUiReach.includes(real(file)),
+        String(full.swiftUiReach),
       );
-      return { result, reason };
-    };
+      assert.ok(!full.swiftUiReach.includes(real('src/label.ts')), String(full.swiftUiReach));
+      let state: NativeDevState = {
+        target,
+        modules: new Map(full.dev!.modules.map((m) => [m.id, m.hash])),
+        css: full.css,
+        base: 'full',
+        dir: join(root, '.bake/dev', target),
+        capabilities: full.bundle.capabilities,
+        incremental: createNativeHmrGraph({
+          opts: round,
+          target,
+          dev: full.dev!,
+          stylesSources: full.stylesSources,
+          capabilities: full.bundle.capabilities,
+          direct: full.bundle.direct,
+          nativeModuleNames: full.support.linked,
+          viewTags: full.viewTags,
+          swiftUiReach: full.swiftUiReach,
+          hasIntl: Boolean(full.bundle.intl),
+          hasWorkers: false,
+          assetEntries: full.bundle.images.assets,
+          loadedModules: full.bundle.loadedModules,
+        }),
+      };
+      const patch = async (changed: string) => {
+        let reason = '';
+        const result = await tryIncrementalNativeHmr(
+          { ...round, changedFiles: [changed], onIncrementalFallback: (r: string) => (reason = r) },
+          target,
+          pre.tools,
+          state,
+        );
+        return { result, reason };
+      };
 
-    // A module that does not reach SwiftUI still patches.
-    write('src/label.ts', `export const label = 'Preferences';\n`);
-    const leaf = await patch('src/label.ts');
-    assert.equal(leaf.result?.kind, 'patch', leaf.reason);
-    state = (leaf.result as any).state;
+      // A module that does not reach SwiftUI still patches.
+      write('src/label.ts', `export const label = 'Preferences';\n`);
+      const leaf = await patch('src/label.ts');
+      assert.equal(leaf.result?.kind, 'patch', leaf.reason);
+      state = (leaf.result as any).state;
 
-    // Saving the SwiftUI module, or the module that guards it, rebuilds in full.
-    write(menu, source.menu.replace('Apple menu', 'Apple actions'));
-    assert.deepEqual(await patch(menu), { result: null, reason: `swift-ui-reach:${menu}` });
-    write(file, source.app('<CardMenu />', `import { label } from './label';\nconsole.log(label);`));
-    assert.deepEqual(await patch(file), { result: null, reason: `swift-ui-reach:${file}` });
-    // ...and the full build reports the component the guard no longer hides.
-    assert.deepEqual(await findings(root, 'dev', target), [`ui-swift-ui-target@${menu}:3`]);
-  });
+      // Saving the SwiftUI module, or the module that guards it, rebuilds in full.
+      write(menu, source.menu.replace('Apple menu', 'Apple actions'));
+      assert.deepEqual(await patch(menu), { result: null, reason: `swift-ui-reach:${menu}` });
+      write(file, source.app('<CardMenu />', `import { label } from './label';\nconsole.log(label);`));
+      assert.deepEqual(await patch(file), { result: null, reason: `swift-ui-reach:${file}` });
+      // ...and the full build reports the component the guard no longer hides.
+      assert.deepEqual(await findings(root, 'dev', target), [`ui-swift-ui-target@${menu}:3`]);
+    },
+  );
 }

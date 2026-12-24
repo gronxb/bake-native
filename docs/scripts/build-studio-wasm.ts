@@ -87,7 +87,12 @@ function loadMsvcEnv(): Record<string, string | undefined> {
 
 function buildWasm() {
   const digest = computeRustStamp();
-  if (existsSync(wasmOut) && existsSync(noticesOut) && existsSync(stampFile) && readFileSync(stampFile, 'utf8').trim() === digest) {
+  if (
+    existsSync(wasmOut) &&
+    existsSync(noticesOut) &&
+    existsSync(stampFile) &&
+    readFileSync(stampFile, 'utf8').trim() === digest
+  ) {
     console.log(`studio wasm: up to date (${wasmOut})`);
     return;
   }

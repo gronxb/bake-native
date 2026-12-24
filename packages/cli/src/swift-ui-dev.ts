@@ -30,7 +30,13 @@ export function withBuildSwiftUiFindings(dev: BuildFinding[], build: readonly Th
     ...dev.filter((e) => e.id !== SWIFT_UI_RULE),
     ...build
       .filter((e) => e.rule === SWIFT_UI_RULE)
-      .map((e) => ({ file: e.loc.file, line: e.loc.line, column: e.loc.column + 1, id: SWIFT_UI_RULE, message: e.message })),
+      .map((e) => ({
+        file: e.loc.file,
+        line: e.loc.line,
+        column: e.loc.column + 1,
+        id: SWIFT_UI_RULE,
+        message: e.message,
+      })),
   ];
 }
 
@@ -51,8 +57,7 @@ export async function buildFindings(run: () => Promise<unknown>): Promise<Thrown
 /** The modules that import one of `targets`, directly or through others, and `targets` themselves. */
 export function reaching(imports: ReadonlyMap<string, Iterable<string>>, targets: Iterable<string>): Set<string> {
   const importers = new Map<string, string[]>();
-  for (const [from, tos] of imports)
-    for (const to of tos) importers.set(to, [...(importers.get(to) ?? []), from]);
+  for (const [from, tos] of imports) for (const to of tos) importers.set(to, [...(importers.get(to) ?? []), from]);
   const out = new Set<string>();
   const queue = [...targets];
   while (queue.length) {
