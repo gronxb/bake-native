@@ -104,7 +104,12 @@ const type = playwright[values.browser as 'chromium' | 'webkit' | 'firefox'];
 const browser = await type.launch({ channel: values.channel });
 const chromium = values.browser === 'chromium';
 const clip = readFileSync(join(here, '../video/clip.mp4'));
-console.log(`${values.browser}${values.channel ? ` (${values.channel})` : ''} ${browser.version()}`);
+const blank = await browser.newPage();
+const hasMove = await blank.evaluate(() => 'moveBefore' in Element.prototype);
+await blank.close();
+console.log(
+  `${values.browser}${values.channel ? ` (${values.channel})` : ''} ${browser.version()}, ${hasMove ? 'has' : 'has no'} moveBefore`,
+);
 
 async function probe(name: 'react' | 'octane', code: string, native: boolean): Promise<string[]> {
   const out: string[] = [];
@@ -152,7 +157,7 @@ async function probe(name: 'react' | 'octane', code: string, native: boolean): P
     await page.waitForFunction(() =>
       [...document.querySelectorAll('iframe')].every((f) => f.contentDocument?.body?.firstChild),
     );
-    await js(page, (w) => w.start());
+    if (!(await js(page, (w) => w.start() as Promise<boolean>))) video = 'nothing: this browser does not play it';
     await settle(page, 700);
     await js(page, (w) => w.watch());
     await js(page, (w) => w.reorder(w.screen));
@@ -171,7 +176,7 @@ async function probe(name: 'react' | 'octane', code: string, native: boolean): P
   for (const [label, from, to] of [
     ['in a row before the break', '8', '8'],
     ['in a row after it', '3', '3'],
-    ['across the break', '6', '9'],
+    ['across the break', '11', '0'],
   ] as const) {
     const page = await open(turned(LEAD), true);
     const was = await page.evaluate(([a, b]) => (window as any).select(a, b) as string, [from, to] as const);

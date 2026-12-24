@@ -67,11 +67,23 @@ page.prepare = (rich: boolean, clip: string) => {
   return 'canvas';
 };
 
-/** Every row plays, runs, is scrolled and has a marked frame. */
+/** Every row plays, runs, is scrolled and has a marked frame. Returns whether the videos play. */
 page.start = async () => {
-  await Promise.all([...document.querySelectorAll('video')].map((video) => video.play()));
+  const videos = [...document.querySelectorAll('video')];
+  const playing = await Promise.all(
+    videos.map((video) =>
+      video.play().then(
+        () => true,
+        () => false,
+      ),
+    ),
+  );
+  // A browser that cannot play it says nothing about videos.
+  const plays = playing.every(Boolean);
+  if (!plays) for (const video of videos) video.remove();
   for (const frame of document.querySelectorAll('iframe')) (frame.contentWindow as any).mark = true;
   for (const scroller of document.querySelectorAll('.scroller')) scroller.scrollLeft = 120;
+  return plays;
 };
 
 page.watch = () => {
