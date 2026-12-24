@@ -1012,6 +1012,28 @@
       }
     },
     {
+      "id": "pressed-look",
+      "renderer": "react",
+      "category": "input",
+      "section": "screen",
+      "order": 76,
+      "title": "Pressed look",
+      "description": "Buttons whose pressed look changes the paint order: every tap is one press (tests/e2e/scenarios/pressed-look)",
+      "example": "tests/pressed-look/react",
+      "bundle": "pressed-look"
+    },
+    {
+      "id": "pressed-look",
+      "renderer": "octane",
+      "category": "input",
+      "section": "screen",
+      "order": 77,
+      "title": "Pressed look",
+      "description": "Buttons whose pressed look changes the paint order: every tap is one press (tests/e2e/scenarios/pressed-look)",
+      "example": "tests/pressed-look/octane",
+      "bundle": "pressed-look"
+    },
+    {
       "id": "heading-button",
       "renderer": "octane",
       "category": "a11y",
@@ -1228,33 +1250,11 @@
       "bundle": "focus-loop"
     },
     {
-      "id": "pressed-look",
-      "renderer": "react",
-      "category": "input",
-      "section": "screen",
-      "order": 98,
-      "title": "Pressed look",
-      "description": "Buttons whose pressed look changes the paint order: every tap is one press (tests/e2e/scenarios/pressed-look)",
-      "example": "tests/pressed-look/react",
-      "bundle": "pressed-look"
-    },
-    {
-      "id": "pressed-look",
-      "renderer": "octane",
-      "category": "input",
-      "section": "screen",
-      "order": 99,
-      "title": "Pressed look",
-      "description": "Buttons whose pressed look changes the paint order: every tap is one press (tests/e2e/scenarios/pressed-look)",
-      "example": "tests/pressed-look/octane",
-      "bundle": "pressed-look"
-    },
-    {
       "id": "press-target",
       "renderer": "octane",
       "category": "lifecycle",
       "section": "screen",
-      "order": 100,
+      "order": 98,
       "title": "Press target",
       "description": "A button that comes under the pointer during a press is not pressed (tests/e2e/scenarios/press-target)",
       "example": "tests/press-target/octane",
@@ -1265,7 +1265,7 @@
       "renderer": "react",
       "category": "lifecycle",
       "section": "screen",
-      "order": 101,
+      "order": 99,
       "title": "Press target",
       "description": "A button that comes under the pointer during a press is not pressed (tests/e2e/scenarios/press-target)",
       "example": "tests/press-target/react",
