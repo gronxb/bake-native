@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
 import android.text.Layout
@@ -15,6 +16,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
 import kotlin.math.roundToInt
+
+/** The font of the text that is drawn now. Views draw on one thread, and a redraw makes no object. */
+private val drawnFont = Paint.FontMetrics()
 
 /**
  * The lines of a text that is not one line drawn directly, for a content box of [widthPx]. They are the lines
@@ -64,17 +68,24 @@ private fun BakeText.clampLines(): Int = if (maxLines > 0) maxLines else if (tex
 private fun BakeText.endsInEllipsis(): Boolean = clampLines() > 0 && (textOverflow == 1 || clampLines() > 1)
 
 /** One line in any box, or a text that fits. */
-private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int): Boolean {
-    // The core measures without the spacing and adds it, so its width and the drawn one can differ.
-    val slackDp = if (lastLetterSpacingPx == 0f) BakeTextLineBreaker.SLACK_DP else 3f
+private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int, spacingSlackDp: Float = 3f): Boolean {
+    // The core measures without the spacing and adds it, so its width and the drawn one can differ (#611).
+    val slackDp = if (lastLetterSpacingPx == 0f) BakeTextLineBreaker.SLACK_DP else spacingSlackDp
     return (maxLines == 1 && textOverflow == 0) ||
         BakeTextLineBreaker.staysWhole(widestPx, widthUnits, density, slackDp)
 }
 
 private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val runs = resolvedRuns
-    val whole = staysWhole(BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines), widthUnits)
     val fm = paint.fontMetrics
+    val lineH = if (lineHeightPx > 0f) lineHeightPx else fm.descent - fm.ascent
+    val oneLineBox = maxLines == 1 || ' ' !in textValue || height - insetTopPx - insetBottomPx < lineH * 1.5f
+    val whole = staysWhole(
+        BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines),
+        widthUnits,
+        // In a higher box the core has counted more lines.
+        if (oneLineBox) 3f else BakeTextLineBreaker.SLACK_DP,
+    )
     // Lines drawn by the layout are cut out one by one, so they must not lie over each other.
     val extra = (lineHeightPx - (fm.descent - fm.ascent)).coerceAtLeast(0f) * BakeTextLineBreaker.PX_PER_DP / density
     fun buildLayout(src: CharSequence, limitLines: Int): StaticLayout =
@@ -201,7 +212,8 @@ private fun BakeText.drawDirectSingleLine(
     w: Float,
     h: Float,
 ) {
-    val fm = paint.fontMetrics
+    paint.getFontMetrics(drawnFont)
+    val fm = drawnFont
     // Chromium's content area: ascent and descent each rounded to a device pixel.
     val ascentPx = round(-fm.ascent)
     val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
@@ -232,7 +244,8 @@ private fun BakeText.drawMultiLineLayout(
     val runs = layoutRuns
     val save = canvas.save()
     if (box.overflowClip) box.clipToPaddingBox(canvas, w, h)
-    val fm = paint.fontMetrics
+    paint.getFontMetrics(drawnFont)
+    val fm = drawnFont
     val ascentPx = round(-fm.ascent)
     val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
     if (styledText != null) {
