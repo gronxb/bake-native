@@ -46,4 +46,23 @@ struct BakeInstalledFonts {
     return faces
   }
 }
+#else
+import CoreText
+
+/// macOS builds this package only for its unit tests. There a family has the font that CoreText gives for its name.
+@MainActor
+struct BakeInstalledFonts {
+  static let shared = BakeInstalledFonts()
+
+  func has(_ family: String) -> Bool { match(family) != nil }
+
+  func font(_ family: String, size: CGFloat, weight: UInt16, italic: Bool) -> CTFont? {
+    match(family).map { CTFontCreateWithFontDescriptor($0, max(1, size), nil) }
+  }
+
+  private func match(_ family: String) -> CTFontDescriptor? {
+    let asked = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary)
+    return CTFontDescriptorCreateMatchingFontDescriptor(asked, nil)
+  }
+}
 #endif
