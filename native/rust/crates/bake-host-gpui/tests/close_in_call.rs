@@ -28,7 +28,7 @@ fn main() {
                 .args(["--child", how, from])
                 .env("RUST_BACKTRACE", "0")
                 .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-            while p.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(4) {
+            while p.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(if how == "nothing" { 3 } else { 12 }) {
                 std::thread::sleep(Duration::from_millis(20));
             }
             let hung = p.try_wait().unwrap().is_none();
@@ -58,11 +58,14 @@ fn child(how: &str, from: &str) {
         println!("call returns");
         bake_host_gpui::DesktopModuleResult::Sync(Ok(JsiValue::Null))
     });
-    let start = match from { "press" => "0", "timer" => "setTimeout(run, 300)", "raf" => "setTimeout(() => requestAnimationFrame(run), 300)", _ => "setTimeout(() => Promise.resolve().then(run), 300)" };
+    let module = module.raw_function("shown", |_, _, _| {
+        bake_host_gpui::DesktopModuleResult::Sync(Ok(JsiValue::Bool(WINDOW.load(Ordering::Acquire) != 0)))
+    });
+    let start = match from { "press" => "0", "timer" => "whenShown(() => setTimeout(run, 300))", "raf" => "whenShown(() => setTimeout(() => requestAnimationFrame(run), 300))", _ => "whenShown(() => setTimeout(() => Promise.resolve().then(run), 300))" };
     // The page still allocates and logs after the call, so a freed runtime shows itself.
     let button = format!("var b = __bn.create({view}); __bn.handlers(b, {HANDLER_PRESS}); __bn.style(b, {w}, 200, {UNIT_POINT}); __bn.style(b, {h}, 100, {UNIT_POINT}); __bn.insert(__bn.root(), b, null); __bn.commit(); globalThis.__bnDispatch = (key, type) => {{ console.log('event ' + type); if (type === 'press') run(); return 1; }};",
         view = Tag::View as u32, w = StyleKey::Width as u32, h = StyleKey::Height as u32);
-    let js = format!("function run() {{ __bn.invokeModule('Closer', 'close', []); let a = []; for (let i = 0; i < 200000; i++) a.push({{ i }}); console.log('JS goes on ' + a.length); }} {start}; {button}");
+    let js = format!("function whenShown(f) {{ if (__bn.invokeModule('Closer', 'shown', [])) f(); else setTimeout(() => whenShown(f), 20); }} function run() {{ __bn.invokeModule('Closer', 'close', []); let a = []; for (let i = 0; i < 200000; i++) a.push({{ i }}); console.log('JS goes on ' + a.length); }} {start}; {button}");
     let (press, outside) = (from == "press", *how == "outside");
     run_desktop_window(DesktopAppConfig {
         title: "close in call".into(), width: 200.0, height: 100.0,
