@@ -92,7 +92,8 @@ final class FixedTextNameTests: XCTestCase {
   }
 
   func testAParagraphTellsAllItsWords() throws {
-    let page = try Page("display: block; width: 300px", nil)
+    // With an id the host is told about the paragraph and makes it a stop for VoiceOver.
+    let page = try Page("display: block; width: 300px", nil, attributes: ["id": "paragraph"])
     defer { page.root.destroy() }
     let first = try page.run("Paid ")
     let bold = try page.run("30 EUR")
@@ -106,10 +107,26 @@ final class FixedTextNameTests: XCTestCase {
     XCTAssertEqual(try page.name(page.text), "Got 40 EUR today")
   }
 
+  /// A paragraph without an id, a label or a press costs no call: UIKit alone decides that a label is read.
+  /// UIKit says so only while a screen reader or a UI test runs, so here the same as a bare label has to do.
+  func testAParagraphIsLeftToUIKit() throws {
+    let page = try Page("display: block; width: 300px", nil)
+    defer { page.root.destroy() }
+    _ = try page.run("Paid ")
+    let last = try page.run("today")
+    page.commit()
+    page.set("yesterday", in: last)
+    let view = try XCTUnwrap(page.view(page.text) as? BakeText)
+    XCTAssertEqual(view.accessibilityLabel, "Paid yesterday")
+    XCTAssertEqual(view.isAccessibilityElement, UILabel().isAccessibilityElement)
+    XCTAssertNil(view.accessibilityElements)
+    XCTAssertFalse(view.accessibilityElementsHidden)
+  }
+
   /// With an image inside, every piece of text is a view of its own. VoiceOver goes through them in
   /// the order they are read, so together they tell all the words.
   func testTextsAroundAnImageTellAllWordsInOrder() throws {
-    let page = try Page("display: block; width: 300px", nil)
+    let page = try Page("display: block; width: 300px", nil, attributes: ["id": "paragraph"])
     defer { page.root.destroy() }
     let first = try page.run("Paid ")
     let image = try XCTUnwrap(bake_native_node_create(page.doc, 2))
