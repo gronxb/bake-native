@@ -65,6 +65,8 @@ function casesOf(kind: Kind): Case[] {
         name: `sans ${size}px, text-underline-offset ${offset}px`,
         html: lined(red, size, '', offset),
         offset,
+        // A negative offset puts the line across the feet of the H.
+        style: 'text-decoration-skip-ink:none',
       })),
     );
     // Chromium leaves an underline out where a glyph crosses it (`text-decoration-skip-ink: auto`). Ahem's H goes below
