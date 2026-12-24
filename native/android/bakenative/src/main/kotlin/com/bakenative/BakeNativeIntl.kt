@@ -33,6 +33,7 @@ internal object BakeNativeIntl {
             return s
         }
         fun num(): Double = buf.double
+        fun atEnd() = !buf.hasRemaining()
     }
 
     private class Answer {
@@ -252,21 +253,22 @@ internal object BakeNativeIntl {
         val skeleton = r.str()
         // ICU shows the sign bit of a NaN: "-NaN".
         val x = r.num().let { if (it.isNaN()) Double.NaN else it }
+        // A Hermes that does not say it gets the parts.
+        val textOnly = !r.atEnd() && r.num() == 1.0
         val key = "$tag\u0000$skeleton"
         val f = synchronized(numberFormats) { numberFormats.getOrPut(key) { numberFormatter(skeleton, numberLocale(tag)) } }
         val number = if (f is OlderNumberFormat) null else textUnlessIcuCannotName(skeleton) {
             // An if, not check(): Android Lint does not read an API level from check().
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Numbers31.format(f, x) else error("no newer formatter on API ${Build.VERSION.SDK_INT}")
         }
-        val parts = if (number != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Numbers31.parts(number, x)
-        } else {
-            // The older formatter stays for the next numbers. Another thread can have put it there already.
-            val older = f as? OlderNumberFormat ?: synchronized(numberFormats) {
-                numberFormats[key] as? OlderNumberFormat ?: olderFormat(skeleton, numberLocale(tag)).also { numberFormats[key] = it }
-            }
-            older.format(x)
+        // The older formatter stays for the next numbers. Another thread can have put it there already.
+        val older = if (number != null) null else f as? OlderNumberFormat ?: synchronized(numberFormats) {
+            numberFormats[key] as? OlderNumberFormat ?: olderFormat(skeleton, numberLocale(tag)).also { numberFormats[key] = it }
         }
+        if (textOnly) return@answer Answer().part("literal", older?.text(x) ?: number.toString())
+        val parts = if (older != null) older.format(x)
+            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Numbers31.parts(checkNotNull(number), x)
+            else error("no newer formatter on API ${Build.VERSION.SDK_INT}")
         val percentUnit = number != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN && "measure-unit/concentr-percent" in skeleton
         val out = Answer()
         for (i in parts.types.indices)

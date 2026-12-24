@@ -3,12 +3,14 @@ package com.bakenative
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** The message that Hermes sends for one number. */
-internal fun numberRequest(locale: String, skeleton: String, bits: Long): ByteArray {
+/** The message that Hermes sends for one number. [textOnly] is 1.0 for `format()`; null is a Hermes from before that field. */
+internal fun numberRequest(locale: String, skeleton: String, bits: Long, textOnly: Double? = null): ByteArray {
     val strings = listOf(locale, skeleton).map { it.toByteArray() }
-    val request = ByteBuffer.allocate(strings.sumOf { it.size + 4 } + 8).order(ByteOrder.LITTLE_ENDIAN)
+    val request = ByteBuffer.allocate(strings.sumOf { it.size + 4 } + if (textOnly == null) 8 else 16).order(ByteOrder.LITTLE_ENDIAN)
     for (s in strings) request.putInt(s.size).put(s)
-    return request.putLong(bits).array()
+    request.putLong(bits)
+    if (textOnly != null) request.putDouble(textOnly)
+    return request.array()
 }
 
 /** One set of options for each way to write a number, for the tests of what is kept and what is made anew. */
@@ -24,8 +26,8 @@ internal val numberSkeletons = listOf(
 )
 
 /** One number through the function that Hermes calls: the parts as type and text, or null for no answer. */
-internal fun numberParts(locale: String, skeleton: String, bits: Long): List<Pair<String, String>>? {
-    val answer = ByteBuffer.wrap(BakeNativeIntl.numberFormat(numberRequest(locale, skeleton, bits)) ?: return null).order(ByteOrder.LITTLE_ENDIAN)
+internal fun numberParts(locale: String, skeleton: String, bits: Long, textOnly: Double? = null): List<Pair<String, String>>? {
+    val answer = ByteBuffer.wrap(BakeNativeIntl.numberFormat(numberRequest(locale, skeleton, bits, textOnly)) ?: return null).order(ByteOrder.LITTLE_ENDIAN)
     fun str() = ByteArray(answer.int).also { answer.get(it) }.toString(Charsets.UTF_8)
     return buildList { while (answer.hasRemaining()) add(str() to str()) }
 }

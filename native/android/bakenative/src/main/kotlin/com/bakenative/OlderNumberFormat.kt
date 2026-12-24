@@ -94,9 +94,59 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
     fun format(x: Double): NumberParts {
         // One formatter knows all of these options.
         if (plain && o.sign == Sign.AUTO) return parts(style(), x, x)
-        val negative = x < 0 || (x == 0.0 && 1 / x < 0)
-        val quick = named && standard && o.sign == Sign.AUTO && !negative && x.isFinite() && !o.significant && o.minimumDigits >= 0
-        return (if (quick) inOneCall(x) else null) ?: inPieces(x, negative)
+        return (if (isQuick(x)) inOneCall(x) else null) ?: inPieces(x, isNegative(x))
+    }
+
+    /** The text of [format], without the work of cutting it where ICU gives it whole. */
+    @Synchronized
+    fun text(x: Double): String {
+        if (plain && o.sign == Sign.AUTO) return style().format(x)
+        if (isQuick(x)) {
+            val value = shown(x)
+            val text = whole(value)
+            if (unit != null || hasMoneySeparators(text, value)) return text
+        }
+        if (o.compact && bare && !named && o.sign == Sign.AUTO && !isNegative(x) && x.isFinite())
+            return compactText(if (isWhole(x)) Math.abs(x).toLong() else BigDecimal.valueOf(x))
+        return inPieces(x, isNegative(x)).texts.joinToString("")
+    }
+
+    private fun isNegative(x: Double) = x < 0 || (x == 0.0 && 1 / x < 0)
+
+    /** Whether one call of ICU can write [x] with its unit or name. */
+    private fun isQuick(x: Double) =
+        named && standard && o.sign == Sign.AUTO && !isNegative(x) && x.isFinite() && !o.significant && o.minimumDigits >= 0
+
+    /** [x] as ICU gets it: with the digits that are shown. */
+    private fun shown(x: Double): Number = if (unit != null && isWhole(x) && o.minimumDigits == 0) x.toLong() else rounded(x)
+
+    /** [value] with its unit or name, as one formatter writes it. */
+    private fun whole(value: Number): String {
+        val write = whole ?: (if (unit != null) style() else nameFormat().also(::setDigits)).let { f ->
+            if (unit == null) symbols = f.decimalFormatSymbols
+            name(f)
+        }.also { whole = it }
+        return write(integer) { write(value, it) }
+    }
+
+    /** Whether the number in [text], a [whole] one, has the separators of the rest of the amount's forms. */
+    private fun hasMoneySeparators(text: String, value: Number): Boolean {
+        for (i in integer.beginIndex until integer.endIndex)
+            if (!isDigit(text, i) && text[i] != symbols().monetaryGroupingSeparator) return false
+        return value !is BigDecimal || value.scale() <= 0 || integer.endIndex == 0 || text[integer.endIndex] == symbols().monetaryDecimalSeparator
+    }
+
+    /** Whether a digit is at [i], or the second half of one. */
+    private fun isDigit(text: String, i: Int) = Character.isLowSurrogate(text[i]) || digitAt(text, i) >= 0
+
+    /**
+     * What the digit at [i] is worth, or -1. Java knows every locale's digits but those of `hanidec`. The locale's own are
+     * asked only for what Java does not know: reading them makes a copy of all of ICU's symbols.
+     */
+    private fun digitAt(text: String, i: Int): Int {
+        val c = text.codePointAt(i)
+        val digit = Character.digit(c, 10)
+        return if (digit >= 0) digit else digits().value(c)
     }
 
     /**
@@ -104,13 +154,10 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
      * with other separators than the rest of its forms: the name of the euro in en-DK.
      */
     private fun inOneCall(x: Double): NumberParts? {
-        val write = whole ?: (if (unit != null) style() else nameFormat().also(::setDigits)).let { f ->
-            symbols = f.decimalFormatSymbols
-            name(f)
-        }.also { whole = it }
-        val value = if (unit != null && isWhole(x) && o.minimumDigits == 0) x.toLong() else rounded(x)
+        val value = shown(x)
         val fractionDigits = if (value is BigDecimal) value.scale() else 0
-        val text = write(integer) { write(value, it) }
+        val text = whole(value)
+        if (unit == null && !hasMoneySeparators(text, value)) return null
         val type = if (unit != null) "unit" else "currency"
         // Arabic says "two days" in one word.
         if (integer.endIndex == 0) return NumberParts().apply { addTrimmed(type, text) }
@@ -122,10 +169,6 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
         val out = NumberParts()
         out.addTrimmed(type, text.substring(0, integer.beginIndex))
         out.addDigits(text, integer.endIndex + 1, end)
-        if (unit == null) for (i in out.types.indices) when (out.types[i]) {
-            "group" -> if (out.texts[i][0] != symbols().monetaryGroupingSeparator) return null
-            "decimal" -> if (out.texts[i][0] != symbols().monetaryDecimalSeparator) return null
-        }
         out.addTrimmed(type, text.substring(end))
         return out
     }
@@ -332,14 +375,7 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
      * is what stands around the number.
      */
     private fun compact(v: Number): NumberParts {
-        val size = if (v is Long) digitCount(v) else (v as BigDecimal).run { precision() - scale() }
-        val text = if (o.minimumDigits < 0) roundedCompact(v, size) else {
-            val text = writeCompact(v)
-            // Galician has a word for 999 million and none for 1000. Android 9 rounds 999.5 million up to the second and keeps
-            // the word of the first: "999.500.000 mill.". With a word, a right text never has as many digits as the number.
-            if (size > 6 && integer.endIndex - integer.beginIndex >= size && compactDigits(text) == size && hasWord(text)) writeCompact(BigDecimal.ONE.scaleByPowerOfTen(size))
-            else text
-        }
+        val text = compactText(v)
         val out = NumberParts()
         if (integer.endIndex == 0) return out.apply { addTrimmed("compact", text) }
         val end = fractionEnd(text)
@@ -351,6 +387,17 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
         val shown = out.shownValue(digits())
         if (shown != null && shown.signum() != 0) out.exponent = Math.round(Math.log10(v.toDouble() / shown.toDouble())).toInt()
         return out
+    }
+
+    /** The text of [compact], with its whole digits at [integer]. */
+    private fun compactText(v: Number): String {
+        val size = if (v is Long) digitCount(v) else (v as BigDecimal).run { precision() - scale() }
+        if (o.minimumDigits < 0) return roundedCompact(v, size)
+        val text = writeCompact(v)
+        // Galician has a word for 999 million and none for 1000. Android 9 rounds 999.5 million up to the second and keeps
+        // the word of the first: "999.500.000 mill.". With a word, a right text never has as many digits as the number.
+        return if (size > 6 && integer.endIndex - integer.beginIndex >= size && compactDigits(text) == size && hasWord(text)) writeCompact(BigDecimal.ONE.scaleByPowerOfTen(size))
+        else text
     }
 
     private fun writeCompact(v: Number) = write(integer) { compact().format(v, StringBuffer(), it) }
@@ -388,7 +435,7 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
     private fun compactDigits(text: String): Int {
         var count = 0
         for (i in integer.beginIndex until integer.endIndex) {
-            val digit = digits().value(text.codePointAt(i))
+            val digit = digitAt(text, i)
             // The option for the least whole digits puts zeros in front.
             if (digit > 0 || (digit == 0 && count > 0)) count++
         }

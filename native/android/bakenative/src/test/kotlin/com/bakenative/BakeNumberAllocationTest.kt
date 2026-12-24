@@ -32,4 +32,27 @@ class BakeNumberAllocationTest {
         assertEquals("above $limit bytes", emptyMap<String, Long>(), limited.filterValues { it > limit })
         assertTrue(bytes.values.all { it > 0 })
     }
+
+    /** `format()` of a unit, a name or a compact number makes no parts, and no copy of ICU's symbols for the first one. */
+    @Test
+    fun theTextAloneMakesFewerObjects() {
+        for (skeleton in numberSkeletons.filter { "measure-unit" in it || it.startsWith("compact") || "full-name" in it }) {
+            fun bytes(textOnly: Double, first: Boolean): Long {
+                val request = numberRequest("ko-KR", skeleton, 105000.0.toRawBits(), textOnly)
+                val counts = LongArray(60) {
+                    if (first) BakeNativeIntl.numberFormats.clear()
+                    val before = bean.currentThreadAllocatedBytes
+                    BakeNativeIntl.numberFormat(request)
+                    bean.currentThreadAllocatedBytes - before
+                }
+                return counts.sorted()[30]
+            }
+            for (first in listOf(true, false)) {
+                val text = bytes(1.0, first)
+                val parts = bytes(0.0, first)
+                println("API $api: ${if (first) "first" else "later"} number, $text bytes for the text and $parts for the parts of $skeleton")
+                assertTrue("$skeleton, first $first: $text bytes, not below $parts", text < parts)
+            }
+        }
+    }
 }
