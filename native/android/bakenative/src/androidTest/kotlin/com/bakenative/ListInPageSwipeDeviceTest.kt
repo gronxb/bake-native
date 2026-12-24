@@ -121,7 +121,7 @@ class ListInPageSwipeDeviceTest {
     fun theSwipeAfterTheEndOfTheListMovesThePage() {
         show(rows = 7) // 120 dp are left to show, less than a swipe.
         val (first, pageAfterFirst) = swipeUp("short list, swipe 1")
-        assertEquals("the list is at its end after swipe 1, the page is at $pageAfterFirst", px(7 * ROW - HEIGHT).toFloat(), first.toFloat(), 2f)
+        assertEquals("the list is at its end after swipe 1, the page is at $pageAfterFirst", (7 * px(ROW) - px(HEIGHT)).toFloat(), first.toFloat(), 2f)
         assertEquals("the page stays in swipe 1", 0, pageAfterFirst)
         val (second, pageAfterSecond) = swipeUp("short list, swipe 2")
         assertEquals("the list stays in swipe 2", first, second)
