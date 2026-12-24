@@ -19,3 +19,16 @@ test('a missing name, a needed and a shown JSI symbol are each reported', () => 
     `the Intl library exports the JSI symbol ${jsi}`,
   ]);
 });
+
+// Clang with GCC's C++ library shows these comparisons of a hash map's iterators whatever the visibility flags are.
+test('a comparison of the C++ library that only names a JSI type is not a JSI symbol', () => {
+  const iterator = '14_Node_iteratorISt4pairIKN8facebook3jsi4UUIDES1_IPKvPFvS7_EEELb0ELb0EEESE_';
+  for (const name of [`_ZNSt8__detaileqERKNS_${iterator}`, `_ZNSt8__detailneERKNS_${iterator}`]) {
+    assert.deepEqual(intlLibrarySymbolIssues(`${own}0010 W ${name}\n`), []);
+    assert.deepEqual(intlLibrarySymbolIssues(`${own} U ${name}\n`), [`the Intl library needs the JSI symbol ${name}`]);
+  }
+  const other = '_ZNSt10shared_ptrIN8facebook3jsi8FunctionEED1Ev';
+  assert.deepEqual(intlLibrarySymbolIssues(`${own}0010 W ${other}\n`), [
+    `the Intl library exports the JSI symbol ${other}`,
+  ]);
+});

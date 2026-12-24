@@ -7,6 +7,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const EXPORTS = ['bake_app_install_intl', 'bake_app_intl_jsi'];
+/** Comparisons of a hash map's iterators in GCC's C++ library, which clang exports in spite of -fvisibility=hidden:
+ * they name a JSI type and are no JSI. Android's C++ library has none (0 in a library built with the NDK). */
+const STD_COMPARISON = /^_ZNSt8__detail(eq|ne)ERKNS_\d+_Node_iterator/;
 
 /** What is wrong with a library whose dynamic symbols are `nm` (`<type> <name>` a line; `U` is undefined). */
 export function intlLibrarySymbolIssues(nm: string): string[] {
@@ -20,6 +23,7 @@ export function intlLibrarySymbolIssues(nm: string): string[] {
     ...EXPORTS.filter((name) => !defined.has(name)).map((name) => `the Intl library does not export ${name}`),
     ...symbols
       .filter(({ name }) => /facebook|hermes/.test(name))
+      .filter(({ type, name }) => type === 'U' || !STD_COMPARISON.test(name))
       .map(({ type, name }) => `the Intl library ${type === 'U' ? 'needs' : 'exports'} the JSI symbol ${name}`),
   ];
 }
