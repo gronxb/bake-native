@@ -1,0 +1,29 @@
+# #514 against #1008: time of a text's first mount and first drawing on Android
+
+Written before the first run. Nothing has been built or run yet. Results are added as they come; the limits do not change.
+
+#514 breaks lines, and measures widths, at 64 times the size on the screen. A label is then shaped twice for its first drawing, once on the old side. A wrapped text is shaped twice on both. A label's first mount is where it can cost most.
+
+- **Old side:** `affb819bd3bf85bfc0c6b9285734723e971688e5`, the head of #1008.
+- **New side:** `d7386dcfb5cc40879084db5d9028395db152f4fd` (`keep/514-one-ruler`). A later commit counts as the same side only when `native/android/bakenative/src/main` has no difference.
+- **Program:** `benchmarks/text-mount`, the pages `text-label-remount` and `text-wrapped-remount`, kind `android-remount`. `diff` of the two `android-pages.sha256` prints nothing.
+- **What a page does:** 60 times it replaces all its texts by new views with new words: 100 labels of two words on one line, or 24 texts of 2 to 4 lines. All of them are on the screen, so each is measured and drawn for the first time. No word comes twice, so no kept size helps.
+- **Rows that decide, two:** `remountMs` of each page, the CPU time of the main thread for one remount. Work of the render thread is not in it.
+- **Limit:** the whole 95 % range at +3 % or below, in each of the two rows.
+- **Trial:** 2 pairs, old side against old side, in a folder of its own. It shows that the kit works and that the pictures are right. Its times are used once, for the planted slowdown.
+- **Planted slowdown:** the old side with a fixed time of work for each text that is measured, 8 % of the trial's time for one text of that page. The time and the SHA go here before the control starts.
+- **First, the control:** old side against old side, 12 pairs. It is good when its 95 % range is at most 3 points wide and stays within -3 % and +3 %.
+- **Number of pairs:** the last line of the control gives it. If it is above 12, the control is repeated **once**, with that number, in a new results folder. If it is not good then, the row says CANNOT ANSWER, and counts of instructions are proposed for it, as in #985.
+- The number goes here and into the PR text **before the new side runs**, and does not change after that:
+
+| Row | Pairs | Planted work for each text | SHA of the planted side |
+| --- | --- | --- | --- |
+| `text-label-remount` | not known yet | not known yet | not known yet |
+| `text-wrapped-remount` | not known yet | not known yet | not known yet |
+
+- **Second, the planted slowdown:** with the same number of pairs, before the new side runs. It must say "ABOVE 3 %". Otherwise the row says CANNOT ANSWER.
+- **A row goes on by itself:** a bad control of one row does not stop the other.
+- **Pictures of the first pair:** 100 labels on one line each, or 24 texts of 2 to 4 lines, all of them visible, and no text cut. Lines of the old side may break inside a word: that is the fault #514 repairs. Name those texts.
+- **For the report, no limit:** the number of shaped words for each label on `main`, the old side and the new side.
+- **Place:** an API 34 emulator on the MacBook Air. One device and one boot for control, planted slowdown and comparison, the display at 60 Hz, nothing else running on the machine.
+- **Invalid, and no result:** a reboot or another device in between; another build or other work on the machine during a run; a different number of pairs or another APK than in the control. A dropped pair is named with its reason and is not a time. "CANNOT ANSWER" is not a pass.
