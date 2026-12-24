@@ -373,6 +373,8 @@ final class CloseFromInsideTests: XCTestCase {
       spin(0.5)
       assertAllGone(page, cause)
       XCTAssertEqual(page.logs, ["end"], cause)
+      // Closed already, unless the case failed. An open root would call this page later, when it is gone.
+      page.root.destroy()
       page.root.removeFromSuperview()
     }
   }
