@@ -309,7 +309,8 @@ pub(crate) fn wrap_paragraph_pub<F>(
             let mut cut = start;
             for (i, c) in para[start..next].char_indices() {
                 let to = start + i + c.len_utf8();
-                if cut > start && measure(&para[start..to]) > mw {
+                // Spaces hang at the end of a line: never cut before one.
+                if cut > start && !bake_text::hangs(c.encode_utf16(&mut [0; 2])[0]) && measure(&para[start..to]) > mw {
                     break;
                 }
                 cut = to;

@@ -50,12 +50,19 @@ pub fn measure(text: &str, family: Option<&str>, font_size: f32, weight: u16, ma
     Some(measure_cached(&cache, text, family, font_size, weight, max_lines, max_w, bake_text::TextSystem::device_scale()))
 }
 
+/// The block that this host measures and paints a text with. Both use the same one, so they share its shaped layout.
+/// A word that is too wide is cut, as `wrap_text_lines` paints it. The core sees from the extra lines that a word does
+/// not fit, and places the lines itself where no word may be cut.
+pub(crate) fn block_style(text: bake_text::TextStyle, rtl: bool) -> bake_text::BlockStyle {
+    bake_text::BlockStyle { text, rtl, overflow_wrap: bake_text::OverflowWrap::BreakWord, ..Default::default() }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn measure_cached(
     cache: &bake_text::TextCache, text: &str, family: Option<&str>, font_size: f32,
     weight: u16, max_lines: u8, max_w: f32, scale: f64,
 ) -> (f32, f32) {
-    use bake_text::{BlockStyle, TextRun, TextStyle};
+    use bake_text::{TextRun, TextStyle};
     let style = TextStyle {
         font_family: std::sync::Arc::new(vec![family.unwrap_or("system-ui").to_owned()]),
         font_size: f64::from(font_size),
@@ -63,7 +70,7 @@ pub(crate) fn measure_cached(
         scale,
         ..TextStyle::default()
     };
-    let block = BlockStyle { text: style.clone(), ..BlockStyle::default() };
+    let block = block_style(style.clone(), false);
     let shaped = cache.get(vec![TextRun::new(text, style)], block);
     let layout = shaped.layout();
     let line_h = layout.line_height();

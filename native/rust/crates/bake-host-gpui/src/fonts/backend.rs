@@ -190,7 +190,7 @@ pub(crate) fn mask_block(
     rtl: bool,
     has_ell: bool,
 ) -> bake_text::TextBlock {
-    let block = bake_text::BlockStyle { text: style.clone(), rtl, ..Default::default() };
+    let block = crate::text_measure::block_style(style.clone(), rtl);
     let mut runs = vec![bake_text::TextRun::new(line, style.clone())];
     if has_ell {
         let (ellipsis, _) = cache.ellipsis(style);
@@ -296,11 +296,8 @@ pub(crate) fn measure_wrapped_with_backend(
     if text.is_empty() {
         return (0.0, line_h);
     }
-    let clamp_w = if max_w.is_finite() && max_w > 0.0 {
-        max_w
-    } else {
-        f32::INFINITY
-    };
+    // Only an infinite width means "no limit". A width of 0 leaves one character on each line.
+    let clamp_w = if max_w.is_finite() { max_w } else { f32::INFINITY };
     let mut lines: Vec<String> = Vec::new();
     for para in text.split('\n') {
         if para.is_empty() {
