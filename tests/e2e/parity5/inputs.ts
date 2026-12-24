@@ -59,6 +59,15 @@ export function frameworkFindings(native: string | null, web: string | null, sav
   return { failures, notes };
 }
 
+/** For a script that compares a native build with a page and has no cell to fail: stops it when the two
+ *  come from other sources, or when a build has no stamp. */
+export function requireSameSources(nativeDir: string, webDir: string) {
+  const { failures } = frameworkFindings(frameworkStamp(nativeDir), frameworkStamp(webDir), false);
+  if (sourceStamp(nativeDir) !== sourceStamp(webDir)) failures.push("the variant's own files differ");
+  if (failures.length)
+    throw new Error(`${nativeDir} and ${webDir}: ${failures.join('; ')}. Run parity5/build.ts for both targets`);
+}
+
 interface Capture {
   viewport: number[];
   scale: number;

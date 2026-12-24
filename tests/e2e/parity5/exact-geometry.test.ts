@@ -9,6 +9,7 @@ import {
   frameworkFindings,
   frameworkStamp,
   inputFailures,
+  requireSameSources,
   sourceStamp,
   stampFramework,
   stampInputs,
@@ -108,6 +109,27 @@ test('a page and a native build from other packages are named, and a build witho
   stampFramework(root, 'mac', 'two');
   const differ = 'framework sources differ (native two, Chromium one): packages, registry or lockfile';
   for (const saved of [false, true]) assert.deepEqual(find(saved), { failures: [differ], notes: [] });
+});
+
+test('a script stops on a page and a native build from other sources', () => {
+  const root = mkdtempSync(join(tmpdir(), 'parity-same-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of ['src', 'dist/web', 'dist/mac']) mkdirSync(join(root, dir), { recursive: true });
+  const stamp = (target: string, app: string, framework?: string) => {
+    writeFileSync(join(root, 'src/App.tsrx'), app);
+    stampInputs(root, target);
+    if (framework) stampFramework(root, target, framework);
+  };
+  const check = () => requireSameSources(join(root, 'dist/mac'), join(root, 'dist/web'));
+  stamp('web', 'app', 'one');
+  stamp('mac', 'app');
+  assert.throws(check, /no stamp in the native build/);
+  stamp('mac', 'app', 'two');
+  assert.throws(check, /framework sources differ/);
+  stamp('mac', 'other app', 'one');
+  assert.throws(check, /own files differ/);
+  stamp('mac', 'app', 'one');
+  check();
 });
 
 test('a box off by more than half a pixel is counted apart from one off by less, and both still fail', () => {
