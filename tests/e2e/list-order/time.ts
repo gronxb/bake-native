@@ -170,10 +170,10 @@ async function run(url: string, measure: (page: Page) => Promise<number[]>) {
   }
 }
 
-/** One run, with T3 Code's share of one core meanwhile. */
+/** One run, with the share of one core of each named exception meanwhile. */
 async function loaded(name: string, part: () => Promise<number[]>): Promise<number[]> {
-  const { value, t3 } = await withLoad(part);
-  console.log(`  T3 Code ${t3} %: ${name}`);
+  const { value, share } = await withLoad(part);
+  console.log(`  ${name}: ${share}`);
   return value;
 }
 

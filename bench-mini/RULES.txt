@@ -11,4 +11,7 @@ Order: #1019's rows first, then #1028.
 
 Change of the machine. Source: Audit, 24 Dec 16:09 UTC.
 #1019's missing rows and #1028 run on the Mac mini, in `slot bench`, with the same pairs, control and limits. Both sides are built there, and the machine is named in each row. #1019's React scroll row from the PC stands.
-Added by Lane JS, not by Audit: what macOS cannot do as written above: a process cannot be pinned to a core, and a higher priority needs root. #1028's programs run unpinned at normal priority. TEWeb is a program of the PC; the scripts make no exception for it, so T3 Code is the one named exception. The bench slot takes the place of the messages to the PC lanes.
+Added by Lane JS, not by Audit: what macOS cannot do as written above: a process cannot be pinned to a core, and a higher priority needs root. #1028's programs run unpinned at normal priority. TEWeb is a program of the PC; the scripts make no exception for it. The bench slot takes the place of the messages to the PC lanes.
+
+Two more exceptions. Source: Audit, given through the coordinator, received 24 Dec 2026 16:22 UTC.
+"`dasd` and OrbStack Helper are named exceptions, as in the #738 gate. Only these two, only on the Mac mini, both shares printed beside each result. Everything else above 20 % still stops the run. Limits, pairs and control unchanged, and nobody stops either process."

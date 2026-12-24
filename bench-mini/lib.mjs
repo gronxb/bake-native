@@ -1,17 +1,31 @@
-// What both measurements need on macOS: the quiet check and the CPU share of T3 Code. Only reads; stops nothing.
+// What both measurements need on macOS: the quiet check and the CPU shares of the named exceptions. Only reads; stops nothing.
 import { execFileSync, spawnSync } from 'node:child_process';
 
 const read = (command, args) =>
   execFileSync(command, args, { encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, LC_ALL: 'C' } });
 
+/** "Mac mini", from the system itself. */
+const model = () => /Model Name: (.+)/.exec(read('system_profiler', ['SPHardwareDataType']))?.[1]?.trim() ?? 'unknown';
+
 /** The machine, to be named in each row. */
 export const machine = () =>
-  `Mac mini, ${read('sysctl', ['-n', 'machdep.cpu.brand_string']).trim()}, ${read('sysctl', ['-n', 'hw.ncpu']).trim()} cores, macOS ${read('sw_vers', ['-productVersion']).trim()}`;
+  `${model()}, ${read('sysctl', ['-n', 'machdep.cpu.brand_string']).trim()}, ${read('sysctl', ['-n', 'hw.ncpu']).trim()} cores, macOS ${read('sw_vers', ['-productVersion']).trim()}`;
 
-const T3 = /^T3 Code/;
+/** The processes that may use more than 20 % of a core. The list ends here (RULES.txt). `top` gives a name, `ps` a path. */
+export const exceptionsOn = (name) => [
+  { label: 'T3 Code', is: (text) => /(^|\/)T3 Code/.test(text) },
+  ...(name === 'Mac mini'
+    ? ['dasd', 'OrbStack Helper'].map((label) => ({ label, is: (text) => text.split('/').at(-1).trim() === label }))
+    : []),
+];
+let named;
+const exceptions = () => (named ??= exceptionsOn(model()));
+
+/** "T3 Code 12 %, dasd 99 %, OrbStack Helper 27 %", each in % of ONE core. */
+const shares = (list, used) => list.map((e) => `${e.label} ${Math.round(used(e))} %`).join(', ');
 
 /** The last sample of `top -l 2 -stats pid,cpu,command`: idle %, processes in % of ONE core. */
-export function parseTop(text, own = 0) {
+export function parseTop(text, own, list) {
   const last = text.slice(text.lastIndexOf('Processes:'));
   const idle = Number(/CPU usage:.*?([\d.]+)% idle/.exec(last)?.[1] ?? NaN);
   const rows = [...last.matchAll(/^\s*(\d+)[*+-]?\s+([\d.]+)\s+(\S.*?)\s*$/gm)].map(([, pid, cpu, name]) => ({
@@ -23,13 +37,14 @@ export function parseTop(text, own = 0) {
   const others = rows.filter((r) => r.pid !== own);
   return {
     idle,
-    t3: Math.round(others.filter((r) => T3.test(r.name)).reduce((sum, r) => sum + r.cpu, 0)),
-    busy: others.filter((r) => r.cpu > 20 && !T3.test(r.name)).sort((a, b) => b.cpu - a.cpu),
+    named: shares(list, (e) => others.filter((r) => e.is(r.name)).reduce((sum, r) => sum + r.cpu, 0)),
+    busy: others.filter((r) => r.cpu > 20 && !list.some((e) => e.is(r.name))).sort((a, b) => b.cpu - a.cpu),
   };
 }
 
-/** Three samples of 5 s in a row: at least 75 % idle, no process but T3 Code above 20 % of one core. */
+/** Three samples of 5 s in a row: at least 75 % idle, no process but the named exceptions above 20 % of one core. */
 export function quiet(tries = 12) {
+  console.log(`machine: ${machine()}`);
   let good = 0;
   for (let i = 0; i < tries; i++) {
     const top = spawnSync('top', ['-l', '2', '-s', '5', '-n', '60', '-o', 'cpu', '-stats', 'pid,cpu,command'], {
@@ -38,34 +53,37 @@ export function quiet(tries = 12) {
     });
     if (top.status !== 0) throw new Error(`top failed: ${top.stderr}`);
     // `top` itself is the check, not a load: its own row does not count.
-    const { idle, t3, busy } = parseTop(top.stdout, top.pid);
+    const { idle, named, busy } = parseTop(top.stdout, top.pid, exceptions());
     good = idle >= 75 && !busy.length ? good + 1 : 0;
     const names = busy.map((r) => `${r.name} ${r.pid} ${r.cpu} %`).join(', ') || 'none';
     console.log(
-      `${new Date().toISOString()} idle ${idle} %; above 20 % of a core: ${names}; T3 Code ${t3} % of a core; good in a row ${good}`,
+      `${new Date().toISOString()} idle ${idle} %; above 20 % of a core: ${names}; exceptions, of one core: ${named}; good in a row ${good}`,
     );
     if (good === 3) return true;
   }
   return false;
 }
 
-/** CPU seconds of each T3 Code process, from `ps -Ao pid=,time=,comm=` ([[d-]h:]m:s.cc). */
+/** CPU seconds of each process and its path, from `ps -Ao pid=,time=,comm=` ([[d-]h:]m:s.cc). */
 export function parsePs(text) {
   const times = new Map();
   for (const [, pid, days, time, path] of text.matchAll(/^\s*(\d+)\s+(?:(\d+)-)?([\d:.]+)\s+(.+)$/gm))
-    if (path.includes('T3 Code'))
-      times.set(pid, Number(days ?? 0) * 86400 + time.split(':').reduce((sum, part) => sum * 60 + Number(part), 0));
+    times.set(pid, {
+      path,
+      time: Number(days ?? 0) * 86400 + time.split(':').reduce((sum, part) => sum * 60 + Number(part), 0),
+    });
   return times;
 }
 
-/** Runs `part`; returns its value and what T3 Code used meanwhile, in % of ONE core. Reads only before and after. */
+/** Runs `part`; returns its value and what each named exception used meanwhile, in % of ONE core. Reads only before and after. */
 export async function withLoad(part) {
   const ps = () => parsePs(read('ps', ['-Ao', 'pid=,time=,comm=']));
   const before = ps();
   const start = performance.now();
   const value = await part();
   const seconds = (performance.now() - start) / 1000;
-  let used = 0;
-  for (const [pid, time] of ps()) used += time - (before.get(pid) ?? 0);
-  return { value, t3: Math.round((100 * used) / seconds) };
+  const after = [...ps()];
+  const used = (e) =>
+    after.filter(([, p]) => e.is(p.path)).reduce((sum, [pid, p]) => sum + p.time - (before.get(pid)?.time ?? 0), 0);
+  return { value, share: shares(exceptions(), (e) => (100 * used(e)) / seconds) };
 }

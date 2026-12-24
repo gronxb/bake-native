@@ -28,34 +28,34 @@ const middle = (l) => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 const rounds = [],
-  t3 = [];
+  named = [];
 for (let i = 0; i < ROUNDS; i++) {
   const order = [...sides];
   for (let t = 0; t < i % sides.length; t++) order.push(order.shift());
   const round = {};
-  t3.push({});
+  named.push({});
   for (const [name, exe] of order) {
-    const { value, t3: share } = await withLoad(() => run(exe));
+    const { value, share } = await withLoad(() => run(exe));
     round[name] = value;
-    t3[i][name] = share;
+    named[i][name] = share;
   }
   rounds.push(round);
 }
 const rows = Object.keys(rounds[0].before);
 console.log(`machine: ${machine()}`);
 if (once) {
-  console.log(rounds[0], t3[0]);
+  console.log(rounds[0], named[0]);
   process.exit();
 }
-writeFileSync(join(dir, 'mark-rounds.json'), JSON.stringify({ rounds, t3 }));
+writeFileSync(join(dir, 'mark-rounds.json'), JSON.stringify({ rounds, named }));
 const mark = rows.find((r) => r.startsWith('tab, 0'));
 const least = Object.fromEntries(sides.map(([n]) => [n, Math.min(...rounds.map((r) => r[n][mark]))]));
 console.log('speed of each round (before control after mark; f fast, S slow):');
 console.log(
   rounds.map((r, i) => `${i + 1}:${sides.map(([n]) => (r[n][mark] > 1.35 * least[n] ? 'S' : 'f')).join('')}`).join(' '),
 );
-console.log('T3 Code, % of one core during each run (before/control/after/mark):');
-console.log(t3.map((r, i) => `${i + 1}:${sides.map(([n]) => r[n]).join('/')}`).join(' '));
+console.log('the named exceptions during each run, in % of one core:');
+for (const [i, r] of named.entries()) for (const [n] of sides) console.log(`  ${i + 1} ${n}: ${r[n]}`);
 let seed = 7;
 const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
 const pc = (x) => `${x >= 0 ? '+' : ''}${x.toFixed(1)} %`;
