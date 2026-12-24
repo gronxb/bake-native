@@ -465,6 +465,7 @@ extension BakeNativeRootView {
       host.flushBindings()
       let hadBackdrop = host.backdropBlurViews.count > 0
       remaining = d.use { core in bake_native_doc_tick_motion(core, nowMs) }
+      _ = d.use { core in bake_native_doc_take_layout_report(core) }
       // A motion tick may publish a new base visual before the next document commit.
       if hadBackdrop { host.applyEffects(doc: d) }
       syncFixedWrapperBackdropAlpha()
