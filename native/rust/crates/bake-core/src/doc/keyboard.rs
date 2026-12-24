@@ -1,6 +1,9 @@
 use super::*;
 use crate::paint_order::scrolls_with;
 
+mod focus_scroll;
+pub use focus_scroll::SCROLL_FOCUS;
+
 // Scalar bridge values in CSS pixels and milliseconds. Phase order matches the JSI reader.
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
 pub struct KeyboardFrame {
@@ -50,6 +53,8 @@ struct Binding {
     y: f32,
     suspended: bool,
     scroll: Option<ScrollPlan>,
+    // The offset before the first scroll to a focused field. The page goes back to it on hide.
+    origin: Option<f32>,
 }
 
 impl Binding {
@@ -96,9 +101,10 @@ pub struct KeyboardSignal {
 }
 
 impl KeyboardSignal {
-    pub(super) fn remove(&mut self, node: *mut Node) -> Option<f32> {
+    pub(super) fn remove(&mut self, node: *mut Node) -> Option<(f32, Option<f32>)> {
         let i = self.bindings.iter().position(|b| b.node == node)?;
-        Some(self.bindings.swap_remove(i).layout)
+        let old = self.bindings.swap_remove(i);
+        Some((old.layout, old.origin))
     }
 
     fn active(&self, node: *mut Node) -> Option<&Binding> {
@@ -136,6 +142,7 @@ impl DocCore {
             if suspended != b.suspended {
                 b.suspended = suspended;
                 b.scroll = None;
+                b.origin = None;
                 b.update(self.keyboard.frame);
                 (*node).keyboard_y = if suspended { 0. } else { b.y };
                 if b.layout != 0. { self.keyboard_layout_dirty(node); }
@@ -172,20 +179,20 @@ impl DocCore {
             }
             return;
         }
-        let old = self.keyboard.remove(node);
+        let (old, origin) = self.keyboard.remove(node).unwrap_or_default();
         (*node).keyboard_y = 0.;
         let mut layout = 0.;
         if (PADDING..=SCROLL).contains(&kind) && offset.is_finite() && closed.is_finite()
             && (kind != TOOLBAR || (offset >= 0. && closed >= 0.))
         {
-            let mut b = Binding { node, kind, offset, closed, layout, y: 0., scroll: None,
+            let mut b = Binding { node, kind, offset, closed, layout, y: 0., scroll: None, origin,
                 suspended: crate::node::is_in_unbound_list_slot(node) };
             b.update(self.keyboard.frame);
             if !b.suspended { (*node).keyboard_y = b.y; }
             layout = b.layout;
             self.keyboard.bindings.push(b);
         }
-        if old.unwrap_or_default() != 0. || layout != 0. { self.keyboard_layout_dirty(node); }
+        if old != 0. || layout != 0. { self.keyboard_layout_dirty(node); }
         mark_dirty(node, DIRTY_TRANSFORM);
     }
 }
@@ -229,13 +236,8 @@ impl<H: NativeHostConfig> Doc<H> {
                         plan.to
                     } else if plan.hiding || !contains_node(node, field) {
                         plan.to.max(current)
-                    } else if !scrolls_with(field, parent) {
-                        current
                     } else {
-                        let rect = self.node_rect(field);
-                        let port = self.node_rect(parent);
-                        current + reveal_delta(rect.y, rect.y + rect.h, port.y, port.y + port.h,
-                            window.1 - next.height as f32, plan.clearance)
+                        current + self.reveal(field, parent, next.height, plan.clearance)
                     };
                     self.scroll_to(parent, (*parent).scroll_x, y, false);
                     settled = true;
@@ -306,7 +308,7 @@ mod tests {
                 if i == 0 { assert!(!valid(0.)); }
                 for offset in [0., 12.] {
                     let mut b = Binding { kind: TOOLBAR, offset, closed: bar, layout: 0.,
-                        y: 0., node: null_mut(), suspended: false, scroll: None };
+                        y: 0., node: null_mut(), suspended: false, scroll: None, origin: None };
                     b.update(KeyboardFrame { progress: progress as f64, ..frame(MOVE, height as f64) });
                     if offset == 0. { assert!(valid(b.y), "frame {i}, y={}", b.y); }
                     let bottom = 800. + b.y;
