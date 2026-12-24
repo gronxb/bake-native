@@ -130,6 +130,11 @@ impl Node {
 }
 
 impl ParagraphState {
+    /// Whether the last line is cut and ends in a sign.
+    pub(super) fn has_ellipsis(&self) -> bool {
+        self.has_ellipsis
+    }
+
     /// The lines the paragraph was broken into, after its line clamp, down to `bottom` (from the
     /// content box top). `None` before its first layout.
     pub(super) fn line_count(&self, bottom: f64) -> Option<usize> {
@@ -262,7 +267,7 @@ unsafe fn inherited_css(n: &Node) -> Option<&bake_css::ComputedStyle> {
     None
 }
 
-unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
+pub(super) unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
     let i = &n.computed.inherited;
     let mut s = inherited_css(n).map(BlockStyle::from).unwrap_or_default();
     let families = text_measure::node_font_families(n);

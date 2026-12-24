@@ -10,6 +10,7 @@ pub(super) struct Measurement<'a, H> {
     pub cache: &'a mut TextMeasureCache,
     pub char_advances: Option<CharAdvancesFn>,
     pub field_fonts: &'a mut char_widths::CharWidthCache,
+    pub signs: &'a mut text_sign::SignCache,
     pub dpr: f32,
 }
 
@@ -171,6 +172,7 @@ impl<H: NativeHostConfig> Doc<H> {
             cache: &mut self.core.text_cache,
             char_advances: self.core.char_advances,
             field_fonts: &mut self.core.field_fonts,
+            signs: &mut self.core.signs,
             dpr: self.core.dpr,
         }
     }
@@ -228,6 +230,7 @@ mod tests {
             cache: &mut cache,
             char_advances: None,
             field_fonts: &mut Default::default(),
+            signs: &mut Default::default(),
             dpr: 1.,
         };
         for (text, size, weight, lines, width) in [
