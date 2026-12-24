@@ -272,6 +272,30 @@ fn a_long_line_is_drawn_measured_and_clicked_in_the_same_pieces() {
     }
 }
 
+/// The painter draws a piece from the left edge of its place, so that place is where the piece's first letter is, also
+/// for the selection and the line under a composed text.
+#[test]
+fn a_piece_starts_at_its_first_letter_in_every_alignment() {
+    let long = "abcdefgh".repeat(20);
+    for text in ["abcdef", "한글 문", "ab שלום", long.as_str()] {
+        for align in 0..3 {
+            let longest_piece = Some(super::super::Longest { letters: 8, width: 80.0 });
+            let f = field(text, FieldStyle { align, longest_piece, ..ONE_LINE });
+            let (pieces, mut from) = (f.visible_pieces(0, Scroll::default()), 0);
+            assert!(!pieces.is_empty());
+            for (piece, place) in pieces {
+                let range = from..from + piece.len();
+                assert_eq!(&text[range.clone()], piece);
+                assert_eq!(place.x, f.caret(from).x, "{text}, align {align}: the caret");
+                assert_eq!(Some(place.x), f.span(0, &range).map(|r| r.x), "{text}, align {align}: the selection");
+                from = range.end;
+            }
+            let room = (100.0 - wide(text)).max(0.0);
+            assert_eq!(f.line_x(0), [0.0, room * 0.5, room][align as usize], "{text}, align {align}");
+        }
+    }
+}
+
 #[test]
 fn the_wheel_moves_the_text_to_its_end_and_then_leaves_the_turn_to_the_page() {
     let f = field("a\nb\nc\nd", FIELD);

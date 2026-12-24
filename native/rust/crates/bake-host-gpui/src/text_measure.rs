@@ -42,6 +42,13 @@ pub fn install_with_faces(bundle: Option<&Path>, faces: bake_text::FontFaceSet) 
     let _ = (bundle, faces);
 }
 
+/// The fonts of a bundle belong to the whole process on Windows, so one test at a time registers some.
+#[cfg(test)]
+pub(crate) fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// `text` in `family` (default `system-ui`) at `font_size` / `weight`, wrapped at `max_w` (not
 /// finite: one line per hard break) and clamped to `max_lines` (0: no clamp): (width, height) as
 /// the core's measure callback reports them. None when no backend is installed.

@@ -54,6 +54,8 @@ pub(super) struct TextPaintParams<'a> {
     pub fade: f32,
     /// Whether our own text engine draws. `None`: the text decides, in [`uses_custom_faces`].
     pub own_engine: Option<bool>,
+    /// What [`crate::fonts::AppFontRegistry::line_metrics`] says of this font, when the caller has asked already.
+    pub line_metrics: Option<(f32, f32, f32)>,
 }
 
 impl<'a> TextPaintParams<'a> {
@@ -95,6 +97,12 @@ impl<'a> TextPaintParams<'a> {
         } else {
             (self.color_argb, self.bg_argb, self.rec.opacity * self.fade)
         }
+    }
+
+    /// Whether the text is one line however wide it is: [`wrap_text_lines_styled`] ends a line only for a second one,
+    /// an ellipsis or a line feed.
+    fn is_one_line(&self) -> bool {
+        self.max_lines == 1 && !self.ellipsis && !self.text.contains('\n')
     }
 
     fn fits_single(&self, width: f32, w: f32, h: f32, lh: f32) -> bool {
@@ -566,7 +574,19 @@ fn paint_gpui_text(
 
 #[cfg(test)]
 mod tests {
-    use super::spaced_width;
+    use super::{spaced_width, wrap_text_lines_styled};
+
+    /// The rule that [`super::TextPaintParams::is_one_line`] relies on.
+    #[test]
+    fn a_text_of_one_line_without_an_ellipsis_stays_whole_and_is_not_measured() {
+        for text in ["a placeholder ", "  한국어 문장", "abc שלום עולם", "👨\u{200D}👩\u{200D}👧 x", " "] {
+            for (preserve_spaces, nowrap) in [(true, true), (true, false), (false, true), (false, false)] {
+                let measure = |s: &str| -> f32 { panic!("{s:?} is measured") };
+                let lines = wrap_text_lines_styled(text, 1.0, 1, false, preserve_spaces, nowrap, 0, measure);
+                assert_eq!(lines, [(text.to_owned(), false)]);
+            }
+        }
+    }
 
     #[test]
     fn spacing_counts_characters_and_never_makes_a_negative_advance() {

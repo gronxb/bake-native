@@ -3,7 +3,7 @@ use super::{TextPaintParams, argb_to_hsla, paint_underline_quad, spaced_width, w
 use crate::element::box_paint::paint_with_opacity;
 use crate::images::SvgImageCache;
 use gpui::{App, BorderStyle, Bounds, Corners, Edges, Pixels, Window, point, px, quad, size};
-use std::cell::RefCell;
+use std::cell::{LazyCell, RefCell};
 use std::rc::Rc;
 
 #[allow(clippy::too_many_arguments)]
@@ -19,9 +19,11 @@ pub(super) fn paint_custom_face_text(
 ) -> u32 {
     let scale = window.scale_factor();
     let s = f64::from(scale).max(1.0);
-    let (font_asc, font_desc, natural_lh) = app_fonts
-        .borrow_mut()
-        .line_metrics(p.font_family, p.default_font, p.font_size, p.font_weight, p.italic)
+    let (font_asc, font_desc, natural_lh) = p
+        .line_metrics
+        .or_else(|| {
+            app_fonts.borrow_mut().line_metrics(p.font_family, p.default_font, p.font_size, p.font_weight, p.italic)
+        })
         .unwrap_or((p.font_size * 0.8, p.font_size * 0.2, p.font_size * 1.2));
     let lh_f = if p.line_height > 0.0 { p.line_height } else { natural_lh };
     let lh = px(lh_f);
@@ -39,7 +41,7 @@ pub(super) fn paint_custom_face_text(
     let ellipsis_width = || app_fonts.borrow_mut()
         .ellipsis_width(p.font_family, p.default_font, p.font_size, p.font_weight, p.italic)
         .unwrap_or(0.);
-    let fits_single = !p.ellipsis && !p.text.contains('\n')
+    let fits_single = p.is_one_line() || !p.ellipsis && !p.text.contains('\n')
         && p.fits_single(measure(p.text), content_w, content_h, lh_f);
     let wrapped = if p.inserted_ellipsis {
         // An empty line with an ellipsis: drawn with the glyph the core measured.
@@ -78,10 +80,11 @@ pub(super) fn paint_custom_face_text(
             line.as_str()
         };
         let paint_str = crate::fonts::line_paint_slice(line.as_str(), p.text_align, *has_ell, p.preserve_spaces, p.rtl);
-        let line_w = measure(align_str) + if *has_ell { ellipsis_width() } else { 0. };
+        // Only a line that is not at the left edge, or has a decoration, needs its width.
+        let line_w = LazyCell::new(|| measure(align_str) + if *has_ell { ellipsis_width() } else { 0. });
         let x_off = match p.text_align {
-            1 => ((content_w - line_w) * 0.5).max(0.0),
-            2 => (content_w - line_w).max(0.0),
+            1 => ((content_w - *line_w) * 0.5).max(0.0),
+            2 => (content_w - *line_w).max(0.0),
             _ => 0.0,
         };
         let x_pos = f32::from(text_bounds.origin.x) + x_off;
@@ -174,14 +177,14 @@ pub(super) fn paint_custom_face_text(
                 let _ = window.paint_image(img_bounds, Corners::all(px(0.0)), img, 0, false);
             });
         }
-        if (p.text_decoration & 3) != 0 && line_w > 0.5 {
+        if (p.text_decoration & 3) != 0 && *line_w > 0.5 {
             let deco_color = argb_to_hsla(eff_argb, eff_opacity);
             if (p.text_decoration & 1) != 0 {
                 paint_underline_quad(
                     window,
                     x_pos,
                     target_baseline,
-                    line_w,
+                    *line_w,
                     p.font_size,
                     p.underline_offset,
                     deco_color,
@@ -191,7 +194,7 @@ pub(super) fn paint_custom_face_text(
                 let thickness = (1.0 / scale).max(1.0);
                 let sy = target_baseline - asc_r * 0.35;
                 window.paint_quad(quad(
-                    Bounds::new(point(px(x_pos), px(sy)), size(px(line_w), px(thickness))),
+                    Bounds::new(point(px(x_pos), px(sy)), size(px(*line_w), px(thickness))),
                     Corners::all(px(0.0)),
                     deco_color,
                     Edges::all(px(0.0)),

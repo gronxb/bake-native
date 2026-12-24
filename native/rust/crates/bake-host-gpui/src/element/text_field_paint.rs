@@ -84,6 +84,18 @@ impl FieldFont<'_> {
         self.gpui.is_none().then(|| longest_piece(self.size, self.letter_spacing, self.scale))
     }
 
+    /// The metrics of the font for our own engine. No font and no scale changes while a frame is painted, so one
+    /// question is enough for all lines of the field in that frame. Nothing is kept for the next.
+    fn line_metrics(&self) -> Option<(f32, f32, f32)> {
+        self.app_fonts.borrow_mut().line_metrics(
+            &self.face.families,
+            self.default_font,
+            self.size,
+            self.weight,
+            self.face.italic,
+        )
+    }
+
     /// The width of a piece of one line. Without a window GPUI cannot measure, and the width is an estimate.
     pub(crate) fn measure(&self, ts: Option<&WindowTextSystem>, s: &str) -> f32 {
         if s.is_empty() {
@@ -244,6 +256,7 @@ pub(super) fn paint_text_control(
         size: size(px(r.w), px(r.h)),
     };
 
+    let line_metrics = if font.gpui.is_none() { font.line_metrics() } else { None };
     let text_color = argb_to_hsla(text_argb, ctrl_opacity * strength);
     let draw_piece = |piece: &str, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
         let params = TextPaintParams {
@@ -277,6 +290,7 @@ pub(super) fn paint_text_control(
             default_font: p.default_font,
             ellipsis_cmap_glyph: None,
             own_engine: Some(true),
+            line_metrics,
             fade: strength * if p.disabled { DISABLED_OPACITY } else { 1.0 },
         };
         paint_text_content(&params, p.app_fonts, svg_cache, window, cx);
