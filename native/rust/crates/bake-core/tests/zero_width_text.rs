@@ -2,9 +2,10 @@
 //! opportunity, a word that does not fit is not cut, and a line that is too long starts at the start edge.
 //! Every character is 6px wide and every line 12px high, as with 10px Courier New in Chromium. The expected
 //! numbers follow CSS Text 3 (§5.2, §7.1); `probes/532/widths.html` prints the ones of Chromium.
-use bake_core::doc::{Doc, Node};
+use bake_core::doc::Doc;
+use bake_core::node::Node;
 use bake_core::tags::Tag;
-use bake_host::MockHostConfig;
+use bake_host::{HostCall, MockHostConfig};
 
 const CSS: &str = "
 .row { display: flex; flex-direction: row; width: 100px; }
@@ -15,6 +16,7 @@ const CSS: &str = "
 .right { text-align: right; }
 .rtl { direction: rtl; }
 .clamp { -webkit-line-clamp: 1; overflow: hidden; }
+.clamp2 { -webkit-line-clamp: 2; overflow: hidden; text-overflow: ellipsis; }
 .nowrap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .anywhere { overflow-wrap: anywhere; }
 .break-all { word-break: break-all; }
@@ -61,8 +63,6 @@ const CASES: &[Case] = &[
     case("right, one line fits", "right", 20., "Mina I", &[("Mina", 0.), ("I", 14.)]),
     case("rtl", "rtl", 0., "Mina Kim", &[("Mina", -24.), ("Kim", -18.)]),
     case("rtl center", "rtl center", 0., "Mina Kim", &[("Mina", -24.), ("Kim", -18.)]),
-    case("overflow-wrap: anywhere", "anywhere", 0., "Kim", &[("K", 0.), ("i", 0.), ("m", 0.)]),
-    case("word-break: break-all", "break-all", 0., "Kim", &[("K", 0.), ("i", 0.), ("m", 0.)]),
 ];
 
 unsafe fn add(doc: &mut Doc<MockHostConfig>, parent: *mut Node, tag: Tag, class: &str, text: Option<&str>) -> *mut Node {
@@ -194,15 +194,95 @@ fn a_box_that_grows_gives_the_text_its_line_back() {
     }
 }
 
-/// No measure call is added where every word surely fits: 4 characters of 10px in 45px.
+/// The texts the host was asked to measure since the calls were cleared, without the font's line height.
+fn measured(doc: &Doc<MockHostConfig>) -> Vec<&str> {
+    let asked = doc.host.calls.iter().filter_map(|c| match c {
+        HostCall::MeasureText { req, .. } if req.text != "Ag" => Some(req.text.as_str()),
+        _ => None,
+    });
+    asked.collect()
+}
+
+/// The control: a text on one line is not asked for its words, and stays with its host. The height of one line
+/// ("Ag") is asked at most once for a font, not once for a text.
 #[test]
 fn a_text_that_fits_is_measured_as_before() {
     unsafe {
-        for (width, height) in [(60., 12.), (45., 24.)] {
-            let (doc, node) = text_in("", width, "Mina Kim");
-            let calls = doc.host.calls.iter().filter(|c| format!("{c:?}").starts_with("MeasureText")).count();
-            assert_eq!((doc.node_rect(node).h, calls), (height, 1), "at {width}px");
-            assert!((*node).text_fragments().is_empty());
+        let (doc, node) = text_in("", 60., "Mina Kim");
+        assert_eq!(doc.node_rect(node).h, 12.);
+        let line_heights = doc.host.calls.iter()
+            .filter(|c| matches!(c, HostCall::MeasureText { req, .. } if req.text == "Ag"));
+        assert!(line_heights.count() <= 1);
+        assert!(measured(&doc).iter().all(|text| *text == "Mina Kim"), "{:?}", measured(&doc));
+        assert!((*node).text_fragments().is_empty());
+    }
+}
+
+/// The width of a word does not depend on the box. Another width of the box may ask for the whole text again,
+/// a second commit for nothing.
+#[test]
+fn words_are_measured_once() {
+    unsafe {
+        for (width, narrower, height, own_lines) in [(45., 30., 24., false), (23., 20., 24., true)] {
+            let (mut doc, node) = text_in("", width, "Mina Kim");
+            assert_eq!(doc.node_rect(node).h, height, "at {width}px");
+            assert_eq!(!(*node).text_fragments().is_empty(), own_lines, "at {width}px");
+            assert!(measured(&doc).contains(&"Mina"), "at {width}px");
+            doc.host.calls.clear();
+            doc.commit(300., 200.);
+            assert!(measured(&doc).is_empty(), "at {width}px: {:?}", measured(&doc));
+            doc.load_stylesheet(&format!(".box {{ width: {narrower}px }}"));
+            doc.commit(300., 200.);
+            assert_eq!(doc.node_rect(node).w, narrower);
+            assert!(measured(&doc).iter().all(|text| *text == "Mina Kim"), "at {width}px: {:?}", measured(&doc));
         }
+    }
+}
+
+/// A line limit holds, its last line ends in "…", and the host still has the whole text to select and read out.
+#[test]
+fn a_narrow_text_keeps_its_line_limit_ellipsis_and_text() {
+    unsafe {
+        for width in [0., 13.] {
+            let (doc, node) = text_in("clamp2", width, "Mina Kim Lee");
+            assert_eq!(doc.node_rect(node).h, 24., "at {width}px");
+            let last = (*node).text_fragments().last().expect("the core placed the lines");
+            assert!(last.is_ellipsis && last.line == 1, "at {width}px");
+            let sent = doc.host.calls.iter().rev().find_map(|c| match c {
+                HostCall::SetText { runs, .. } => Some(runs),
+                _ => None,
+            });
+            let text: String = sent.expect("the text was sent").runs.iter().map(|r| r.text.as_str()).collect();
+            assert_eq!(text, "Mina Kim Lee", "at {width}px");
+            assert_eq!((*node).text.as_deref(), Some("Mina Kim Lee"));
+        }
+    }
+}
+
+/// Text that may break inside a word, or does not break at all, stays with its host.
+#[test]
+fn a_text_that_may_be_cut_stays_with_its_host() {
+    unsafe {
+        for class in ["anywhere", "break-all", "nowrap"] {
+            for width in [0., 13.] {
+                let (_doc, node) = text_in(class, width, "Mina Kim");
+                assert!((*node).text_fragments().is_empty(), "{class} at {width}px");
+            }
+        }
+        let (doc, node) = text_in("anywhere", 0., "Kim");
+        assert_eq!(doc.node_rect(node).h, 36., "one character on each line");
+    }
+}
+
+/// A new text in a narrow box: other words, other lines.
+#[test]
+fn a_new_text_is_broken_anew() {
+    unsafe {
+        let (mut doc, node) = text_in("", 0., "Mina Kim");
+        doc.set_text(node, "I am here");
+        doc.commit(300., 200.);
+        assert_eq!(doc.node_rect(node).h, 36.);
+        let expected = ["I", "am", "here"].map(|word| (word.to_owned(), 0.));
+        assert_eq!(placed_lines(node), expected);
     }
 }

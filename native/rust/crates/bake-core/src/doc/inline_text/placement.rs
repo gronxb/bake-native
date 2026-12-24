@@ -111,6 +111,7 @@ impl ParagraphState {
         self.run_families = old.run_families;
         self.block_font_family = old.block_font_family;
         self.ellipsis_argb = old.ellipsis_argb;
+        self.plain = old.plain;
     }
 
     /// Whether what the host has of the runs is out of date: a color, an opacity or the ellipsis.
@@ -139,10 +140,11 @@ impl ParagraphState {
     }
 
     /// Writes the inline items of the paragraph. True when the host has other ones.
-    /// A paragraph without a painted box, inline geometry or an ellipsis has none.
+    /// A paragraph without a painted box, inline geometry or an ellipsis has none, except a plain one:
+    /// its host would cut the word that does not fit.
     unsafe fn sync_paint(&mut self, ptr: *mut Node, frame_w: f32, [top, _, _, left]: [f32; 4]) -> bool {
         let had = (*ptr).inline_items != 0;
-        let mut emits = self.has_ellipsis;
+        let mut emits = self.has_ellipsis || self.plain;
         let mut changed = false;
         if boxes::any_child_has_inline_box_paint(self, ptr) {
             if self.box_order.len() != self.layout.boxes.len() {

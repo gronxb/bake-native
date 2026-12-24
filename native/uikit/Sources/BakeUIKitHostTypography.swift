@@ -38,15 +38,13 @@ extension BakeUIKitHost {
       let advance = BakeTextMeasure.advance(shaped.line)
       let singleW = CGFloat(BakeTextMeasure.width(advance: advance, scale: scale))
       guard let limitW, Float(singleW) > limitW else { return (singleW, 1, false) }
-      if limitW <= 0.5 { return (0, 1, false) }
       if lineBudget == 1 { return (CGFloat(limitW), 1, false) }
       let ts = shaped.typesetter
       let total = (p as NSString).length
       var start = 0
       var count = 0
       while start < total {
-        let n = CTTypesetterSuggestLineBreak(ts, start, Double(limitW))
-        if n <= 0 { break }
+        let n = BakeTextLayoutLogic.lineLength(ts, of: p as NSString, from: start, width: Double(limitW))
         count += 1
         if lineBudget > 0 && count >= lineBudget { break }
         start += n

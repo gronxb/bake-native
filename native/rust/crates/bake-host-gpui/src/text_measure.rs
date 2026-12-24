@@ -70,7 +70,7 @@ pub(crate) fn measure_cached(
     if text.is_empty() {
         return (0.0, line_h as f32);
     }
-    let wrap = (max_w.is_finite() && max_w > 0.0).then_some(f64::from(max_w));
+    let wrap = max_w.is_finite().then_some(f64::from(max_w));
     let lines = shaped.lines(wrap);
     let lines = if max_lines > 0 { &lines[..lines.len().min(usize::from(max_lines))] } else { &lines[..] };
     // One line: the text's whole advance, trailing spaces included. The core lays a paragraph's

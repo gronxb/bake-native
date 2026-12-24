@@ -196,7 +196,7 @@ fn gpui_measure_wrapped_with_text_system(
         word_break,
         measure_run,
     );
-    let has_max_w = max_w.is_finite() && max_w > 0.0;
+    let has_max_w = max_w.is_finite();
     let w = if lines.len() > 1 && has_max_w {
         max_w
     } else {
@@ -308,7 +308,7 @@ impl DesktopFonts {
                 )
             };
             let lines = wrap_text_lines(text, max_w, max_lines, true, measure_run);
-            let has_max_w = max_w.is_finite() && max_w > 0.0;
+            let has_max_w = max_w.is_finite();
             let w = if lines.len() > 1 && has_max_w {
                 max_w
             } else {
@@ -332,7 +332,7 @@ impl DesktopFonts {
         for l in &lines {
             widest = widest.max(estimate_text_width(l, font_size, weight));
         }
-        let capped_w = if max_w.is_finite() && max_w > 0.0 {
+        let capped_w = if max_w.is_finite() {
             widest.min(max_w)
         } else {
             widest
