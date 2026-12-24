@@ -14,6 +14,7 @@ private final class TextCallbackCalls {
     var weight: UInt16
     var italic: UInt8
     var numeric: UInt8 = 0
+    var text = ""
   }
   var ellipsis: [Font] = []
   var advances: [Font] = []
@@ -284,11 +285,14 @@ final class BakeInlinePaintTests: XCTestCase {
     let calls = TextCallbackCalls()
     let doc = try XCTUnwrap(root.core)
     bake_native_doc_set_hooks(doc, Unmanaged.passUnretained(calls).toOpaque(), nil, nil, nil)
-    let ellipsis: BakeNativeEllipsisWidth = { ctx, family, count, size, weight, italic, numeric, w in
+    let ellipsis: BakeNativeEllipsisWidth = { ctx, family, count, text, length, size, weight, italic, numeric, w in
       guard let ctx, let w else { return false }
       let names = BakeCStringWriter.decodeUTF8(family, length: count)
       Unmanaged<TextCallbackCalls>.fromOpaque(ctx).takeUnretainedValue().ellipsis.append(
-        .init(families: names, size: size, weight: weight, italic: italic, numeric: numeric)
+        .init(
+          families: names, size: size, weight: weight, italic: italic, numeric: numeric,
+          text: BakeCStringWriter.decodeUTF8(text, length: length)
+        )
       )
       w.pointee = 23
       return true
@@ -329,7 +333,7 @@ final class BakeInlinePaintTests: XCTestCase {
     let field = try add(5, "field", nil, to: column)
     _ = bake_native_doc_commit(doc, 320, 480)
 
-    XCTAssertEqual(calls.ellipsis.first, .init(families: "Probe", size: 17, weight: 700, italic: 1, numeric: 8))
+    XCTAssertEqual(calls.ellipsis.first, .init(families: "Probe", size: 17, weight: 700, italic: 1, numeric: 8, text: "…"))
     XCTAssertEqual(calls.advances.first, .init(families: "Probe", size: 17, weight: 700, italic: 1))
     let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(paragraph))) as? BakeText)
     let drawn = try XCTUnwrap(label.inlinePaint?.fragments.first { $0.isEllipsis })

@@ -25,7 +25,7 @@ unsafe fn measure_ellipsis(
     }
     let i = &n.computed.inherited;
     let numeric = crate::text_extras::inherited_font_variant_numeric(n);
-    if let Some(width) = own.and_then(|width| m.ellipsis_width(width, n, numeric)) {
+    if let Some(width) = own.and_then(|width| m.ellipsis_width(width, n, "…", numeric)) {
         return width;
     }
     styled

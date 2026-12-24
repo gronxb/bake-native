@@ -146,17 +146,17 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
         Some((w, h))
     }
 
-    /// The width of the "…" a cut line of `n` ends in, kept in the same cache.
-    pub unsafe fn ellipsis_width(&mut self, callback: EllipsisWidthFn, n: &Node, numeric: u8) -> Option<f32> {
+    /// The width of `sign`, which a cut line of `n` ends in, kept in the same cache.
+    pub unsafe fn ellipsis_width(&mut self, callback: EllipsisWidthFn, n: &Node, sign: &str, numeric: u8) -> Option<f32> {
         let i = &n.computed.inherited;
         let families = text_measure::node_font_families(n);
         let italic = i.font_style != 0;
-        let key = TextMeasureKeyRef::new("…", "", i.font_size, i.font_weight, italic, 1, f32::INFINITY, 0., 0., self.dpr)
+        let key = TextMeasureKeyRef::new(sign, "", i.font_size, i.font_weight, italic, 1, f32::INFINITY, 0., 0., self.dpr)
             .with_style(callback as usize, 0, numeric, families);
         if let Some(size) = self.cache.get_ref(&key) {
             return Some(size.width);
         }
-        let width = callback(self.hooks.ctx, families, i.font_size, i.font_weight, italic, numeric)?;
+        let width = callback(self.hooks.ctx, families, sign, i.font_size, i.font_weight, italic, numeric)?;
         self.cache.insert(key.into_owned(), MeasuredSize { width, height: 0. });
         Some(width)
     }

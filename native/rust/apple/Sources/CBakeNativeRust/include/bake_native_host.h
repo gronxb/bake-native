@@ -271,13 +271,15 @@ typedef bool (*BakeNativeStyledMetrics)(
     float *out_descent,
     float *out_normal_line_height);
 
-/// Host-installed width of the "…" that a cut line ends in, for the glyph the host draws there.
-/// Any other text goes to `BakeNativeStyledMeasure`, also a "…" in it.
+/// Host-installed width of the sign that a cut line ends in (`text`, "…"), for the glyph the host draws
+/// there. Any other text goes to `BakeNativeStyledMeasure`, also a "…" in it.
 /// Returns false to have it measured as text.
 typedef bool (*BakeNativeEllipsisWidth)(
     void *ctx,
     const char *families_csv,
     size_t families_len,
+    const char *text,
+    size_t text_len,
     float font_size,
     uint16_t weight,
     uint8_t italic,
