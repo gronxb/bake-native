@@ -447,13 +447,35 @@ char       *bake_doc_a11y_json(const bake_doc *doc);
 /* The error an invalid field names (aria-errormessage while aria-invalid), owned; null if none. */
 char       *bake_node_a11y_error_message(const bake_node *node);
 void        bake_core_string_free(char *ptr);
+/* What the host knows about the user's language when a root opens; every pointer may be null.
+   host: the embedding app's choice for this root; saved: the app's own (setLocale);
+   system: the system's languages, most preferred first. */
+typedef struct bake_languages {
+  const char *host;
+  const char *saved;
+  const char *const *system;
+  size_t system_count;
+} bake_languages;
+/* The app's language: tag is one of its locales, dir "rtl" or "ltr", intl the language of an Intl
+   call without one, host_unmatched what to tell the developer when locales lacks the host's. */
+typedef struct bake_app_locale {
+  char tag[64];
+  char dir[4];
+  char intl[64];
+  char host_unmatched[512];
+} bake_app_locale;
+/* The key the host saves the app's own language under, or null when there is nothing to save.
+   Free with bake_core_string_free. */
+char       *bake_saved_locale_key(const char *manifest_json, size_t manifest_len);
 int32_t     bake_resolve_screen(const char *manifest_json, size_t manifest_len,
                                 const char *explicit_screen, const char *saved_group,
                                 const char *explicit_params_json,
+                                const bake_languages *languages,
                                 char *out_screen, size_t out_screen_cap,
                                 char *out_group, size_t out_group_cap,
                                 char *out_frame_path, size_t out_frame_path_cap,
-                                char *out_params_json, size_t out_params_json_cap);
+                                char *out_params_json, size_t out_params_json_cap,
+                                bake_app_locale *out_locale);
 /* Unique `prop:` and `storage:` keys referenced by the screen's prefetches as JSON, or null.
    Free with bake_core_string_free. */
 char       *bake_prefetch_input_keys_json(const char *manifest_json, size_t manifest_len,

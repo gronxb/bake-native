@@ -1,6 +1,6 @@
 # First screens per locale, runtime values, and no layout shift
 
-> **TL;DR** The build bakes one first screen per locale. A first render that reads a value the build cannot know fails the build at its source line. Today the refusals run only in a checked bake, and native builds bake only the default locale.
+> **TL;DR** The build bakes one first screen per locale. A first render that reads a value the build cannot know fails the build at its line. Today native apps open in the user's language, but only the default locale is baked.
 
 Status: Accepted, partly built · Owner: gronxb · Date: 2026-12-12 · Type: decision
 
@@ -17,10 +17,10 @@ The bake renders the first commit, and the device's first render must equal it.
 
 | Part | Rule | Page | Today |
 |---|---|---|---|
-| Locales | `locales` in `bake.config.ts`; one first screen per locale; hosts open the user's locale, never another language's | [locales.md](first-screen-locales/locales.md) | web resolves and sets `dir`; native bakes `frame.baked` only and `locale()` is `locales[0]` |
+| Locales | `locales` in `bake.config.ts`; one first screen per locale; hosts open the user's locale, never another language's | [locales.md](first-screen-locales/locales.md) | every target resolves it; native bakes `frame.baked` only, in `locales[0]`, and shows no first screen in another language |
 | Runtime values | a first-render read of time, randomness, Intl, host props or native members fails the build at its line | [runtime-values.md](first-screen-locales/runtime-values.md) | built for `--bake`, `bake package`, native React and Strong; a plain native build writes `frame.baked` unchecked |
 | Layout shift | first screen to first commit moves 0 px; the update that brings real values is measured | [layout-shift.md](first-screen-locales/layout-shift.md) | iOS debug `firstCommitShift` only |
-| Native hosts | what each host passes to the core and which file it opens | [native-hosts.md](first-screen-locales/native-hosts.md) | removed in 297b3a75d; to rebuild |
+| Native hosts | what each host passes to the core and which file it opens | [native-hosts.md](first-screen-locales/native-hosts.md) | languages, saved choice and direction are passed in; one file per locale is not baked yet |
 
 The app's only API is `locale()`, `dir()`, `setLocale()` from `@bake-native/octane` and `locales` and `bake` in `bake.config.ts`.
 Nothing in the source marks what to bake. The file contract is in [manifest.mdx](../content/docs/reference/manifest.mdx#locales-and-frames) and [baked.mdx](../content/docs/reference/baked.mdx); their host selection is the target, not today's behavior (E5).

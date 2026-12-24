@@ -81,7 +81,7 @@ Android supports [up to three buttons](/docs/reference/api-alert#limits). More b
 
 ## Send data in both directions [#example-an-order-screen]
 
-Start with a working screen from the iOS or Android guide. Set `root.initialProps` before loading for values available at launch.
+Start with a working screen from the iOS or Android guide. Set `root.initialProps` before loading for values available at launch. To choose the screen's language in your app, [set `root.language`](/docs/reference/api-locale#host-language).
 
 The saved first screen shows the default label. After mounting, read `host.props` in an effect.
 With `user` set to `"ada"`, the button should then show **ada**.

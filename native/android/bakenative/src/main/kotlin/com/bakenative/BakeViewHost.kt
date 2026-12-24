@@ -131,6 +131,7 @@ class BakeViewHost(
     internal var onKeyboardCommand: ((method: String, args: List<Any?>) -> Any?)? = null
     internal var onCloseTargetsChanged: ((Boolean) -> Unit)? = null
     internal var onSetScreenGroup: ((String?) -> Unit)? = null
+    internal var onSaveLocale: ((String) -> Unit)? = null
     internal var onConsoleLog: ((Int, String) -> Unit)? = null
     internal var onDocumentEnded: (() -> Unit)? = null
 
@@ -486,6 +487,12 @@ class BakeViewHost(
 
     fun setScreenGroup(group: String?) {
         onSetScreenGroup?.invoke(normalizeScreenGroup(group))
+    }
+
+    /** Called by the JS runtime for `setLocale`; empty: forget the choice. */
+    @Suppress("unused")
+    private fun saveLocale(tag: String) {
+        onSaveLocale?.invoke(tag)
     }
 
     /** Synchronously load a lazy bytecode/JS chunk (`chunks/<id>.hbc`) from bundleDir or APK assets. */
