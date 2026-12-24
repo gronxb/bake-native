@@ -245,6 +245,8 @@ impl<H: NativeHostConfig> Doc<H> {
 }
 
 #[cfg(test)]
+mod avoiding_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use bake_host::MockHostConfig;
