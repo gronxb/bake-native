@@ -7,7 +7,6 @@ import android.graphics.Typeface
 import android.text.Spanned
 import android.text.style.TypefaceSpan
 import java.io.File
-import kotlin.math.ceil
 import org.junit.After
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -51,32 +50,27 @@ class TextEllipsisFontTest {
     @After
     fun noFiles() = BakeFontRegistry.replaceManifestFontFaces(emptyList())
 
-    /** [text] on one line that ends in `…`, in a box 4 px wider than [fits] with a `…`. */
-    private fun cut(text: String, fits: String): Spanned {
-        val density = RuntimeEnvironment.getApplication().resources.displayMetrics.density
-        val packed = BakeTextMeasurer(density)
-            .measureStyled("Two Files", "$fits\u2026", SIZE / density, 400, false, 0, -1f, FONT_SYNTHESIS_ALL)
-        val width = Float.fromBits((packed ushr 32).toInt()) * density + 4f
-        val frame = ceil(width).toInt()
+    /** [text] on one line that ends in `…`, in a box of [width] device px. A measured box would move with a fault. */
+    private fun cut(text: String, width: Int): Spanned {
         val view = BakeText(RuntimeEnvironment.getApplication())
         view.applyText(
             str = text, argb = Color.BLACK, fontSizePx = SIZE, weight = 400, maxLines = 1, textAlign = 0,
-            textOverflow = 1, insetRightPx = frame - width,
+            textOverflow = 1,
         )
         view.applyTextExtras("Two Files", FONT_SYNTHESIS_ALL, "")
-        view.applyFrame(0, 0, frame, 400)
-        view.drawBakeText(Canvas(Bitmap.createBitmap(frame, 400, Bitmap.Config.ARGB_8888)))
+        view.applyFrame(0, 0, width, 400)
+        view.drawBakeText(Canvas(Bitmap.createBitmap(width, 400, Bitmap.Config.ARGB_8888)))
         return checkNotNull(view.staticLayout).text as Spanned
     }
 
     private fun Spanned.fontAt(index: Int): Typeface? =
         getSpans(index, index + 1, TypefaceSpan::class.java).single().typeface
 
-    // No spaces: the host ends the line at a space before it cuts a word. The boxes are 164 and 181 px wide. One letter
-    // more needs 186 and 207 px, by the advances of the fonts.
+    // No spaces: the host ends the line at a space before it cuts a word. By the advances of the fonts the cut texts
+    // need 160.4 and 177.4 px, and 187.7 and 206.6 px with one letter more.
     @Test
     fun aCutInAHebrewWordAfterLatin() {
-        val text = cut("HH\u05e9\u05dc\u05d5\u05dd\u05e9\u05dc\u05d5\u05dd", fits = "HH\u05e9\u05dc\u05d5")
+        val text = cut("HH\u05e9\u05dc\u05d5\u05dd\u05e9\u05dc\u05d5\u05dd", width = 164)
         val shown = text.toString()
         assertTrue("SETUP: cut behind a Hebrew letter: $shown", Regex("HH[\u05d0-\u05ea]+\u2026").matches(shown))
         assertSame("the font of the \u2026 is that of the first letter", text.fontAt(0), text.fontAt(text.length - 1))
@@ -84,7 +78,7 @@ class TextEllipsisFontTest {
 
     @Test
     fun aCutInALatinWordAfterHebrew() {
-        val text = cut("\u05e9\u05dcHHHHHHHH", fits = "\u05e9\u05dcHHH")
+        val text = cut("\u05e9\u05dcHHHHHHHH", width = 181)
         val shown = text.toString()
         assertTrue("SETUP: cut behind an H: $shown", Regex("[\u05d0-\u05ea]+H+\u2026").matches(shown))
         assertSame("the font of the \u2026 is that of the H", text.fontAt(text.length - 2), text.fontAt(text.length - 1))
