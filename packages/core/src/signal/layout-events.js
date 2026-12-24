@@ -166,18 +166,19 @@ const nextFrame = (work) =>
  * tick of a transition may come before or after the frame callbacks. After a commit of JavaScript the depth counts
  * until the next frame, as a handler can commit later, for example after an `await`.
  *
- * After a round that told somebody, the boxes are read again if JavaScript committed (`commits` counts that), or if the
+ * After a round that told somebody, the boxes are read again if JavaScript committed (`committed` is called for each commit), or if the
  * core counted a change. A handler can make the host commit, and JavaScript hears of that only when the call has ended.
  * Without the reading nothing would be held back then, so that event would start afresh, and the loop would have no
  * end. A handler that commits later, for example after an `await`, starts a new flush, so its boxes are read then.
  */
-export function createLayoutRounds({ bn, layoutListeners, elementFn, isDisposed, commits }) {
+export function createLayoutRounds({ bn, layoutListeners, elementFn, isDisposed }) {
   let deeperThan = -1;
   let held = false;
   let frameAsked = false;
   let reported = false;
   let telling = false;
   let handlerTurn = 0;
+  let commits = 0;
 
   function askFrame(root) {
     if (frameAsked) return;
@@ -208,7 +209,7 @@ export function createLayoutRounds({ bn, layoutListeners, elementFn, isDisposed,
     telling = true;
     try {
       for (;;) {
-        const before = commits();
+        const before = commits;
         const round = flushNodeLayoutListeners({
           bn,
           layoutListeners,
@@ -228,7 +229,7 @@ export function createLayoutRounds({ bn, layoutListeners, elementFn, isDisposed,
         told = true;
         deeperThan = round.shallowest;
         // Asked after the last listener, also after one that threw.
-        if (commits() === before && round.changes !== undefined && layoutChanges(bn) === round.changes) break;
+        if (commits === before && round.changes !== undefined && layoutChanges(bn) === round.changes) break;
       }
     } finally {
       telling = false;
@@ -243,5 +244,10 @@ export function createLayoutRounds({ bn, layoutListeners, elementFn, isDisposed,
     if (told) watchHandlers();
   }
 
-  return tellRounds;
+  return {
+    tell: tellRounds,
+    committed() {
+      commits += 1;
+    },
+  };
 }

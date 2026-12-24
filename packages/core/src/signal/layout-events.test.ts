@@ -284,12 +284,11 @@ test('100 changed boxes are read 100 times, and siblings look for their depth on
     listeners: new Map([['layout', new Set([id])]]),
   }));
   let calls = 0;
-  const tell = createLayoutRounds({
+  const { tell } = createLayoutRounds({
     bn,
     layoutListeners: new Set(recs),
     elementFn: () => null,
     isDisposed: () => false,
-    commits: () => 0,
   });
   for (y = 1; y <= 2; y++) tell({ dispatchEvent: () => (calls += 1) });
   assert.deepEqual([calls, reads, steps], [200, 200, 2]);
