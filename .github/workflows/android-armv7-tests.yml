@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        ref: [5c02afb9529c792c9793bd2fa2061cf6e89ce3ca, 512b3c84f9c2124447e9e7bbda66d0513a7e4da0]
+        ref: [1764014660d70a98208b8816e888ef65e301cf15, 999e4365e03ac276dec6ab0b839810b7dd5487de]
     steps:
       - uses: actions/checkout@v4
         with:
