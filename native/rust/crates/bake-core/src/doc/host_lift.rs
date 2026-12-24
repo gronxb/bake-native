@@ -5,17 +5,22 @@ use super::child_order::{place, Slot};
 impl<H: NativeHostConfig> Doc<H> {
     /// Views lifted out of a node that gets a new place move with it. `keep`: it stays under the same
     /// parent. Returns the removals, for parents that own the slots of their children.
-    pub(super) unsafe fn reorder_lifted_descendants(&mut self, node: *mut Node, keep: bool) -> u32 {
+    pub(super) unsafe fn reorder_lifted_descendants(&mut self, moved: *mut Node, keep: bool) -> u32 {
+        self.reorder_lifted_in(moved, moved, keep)
+    }
+
+    unsafe fn reorder_lifted_in(&mut self, node: *mut Node, moved: *mut Node, keep: bool) -> u32 {
         let mut removed = 0;
         if (*node).applied.has_lift_candidate {
             for &child in &(*node).children {
-                if (*child).applied.lifted.is_some()
+                // A host parent inside the moved node keeps the order of its children.
+                if (*child).applied.lifted.is_some_and(|(host, _)| !(keep && contains_node(moved, host)))
                     && !(keep && self.reorder_view(child))
                     && !self.park_view(child)
                 {
                     removed += self.detach_view(child);
                 }
-                removed += self.reorder_lifted_descendants(child, keep);
+                removed += self.reorder_lifted_in(child, moved, keep);
             }
         }
         removed
