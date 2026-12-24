@@ -311,7 +311,7 @@ impl Reader<'_> {
                         font_size: self.float(),
                         letter_spacing: self.float(),
                         line_height: self.float(),
-                        synthesis: style >> 1,
+                        synthesis: ((style >> 2) & 1) | (style & 2),
                     }
                 })
                 .collect(),
