@@ -65,7 +65,7 @@ internal class BakeTextMeasurer(
             }
 
             val layoutText = if (runs == null) withExplicitHyphenBreaks(text) else BakeFontRegistry.toSpannable(text, runs)
-            val sl = BakeTextLineBreaker.breakLines(layoutText, paint, widthUnits, density, whole = false) {
+            val sl = BakeTextLineBreaker.breakLines(layoutText, paint, widthUnits, whole = false) {
                 if (maxLines > 0) {
                     setMaxLines(maxLines)
                     setEllipsize(TextUtils.TruncateAt.END)

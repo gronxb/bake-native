@@ -85,9 +85,9 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
         if (oneLineBox) 3f else BakeTextLineBreaker.SLACK_DP,
     )
     // Lines drawn by the layout are cut out one by one, so they must not lie over each other.
-    val extra = (lineHeightPx - (fm.descent - fm.ascent)).coerceAtLeast(0f) * BakeTextLineBreaker.PX_PER_DP / density
+    val extra = (lineHeightPx - (fm.descent - fm.ascent)).coerceAtLeast(0f) * BakeTextLineBreaker.LAYOUT_SCALE
     fun buildLayout(src: CharSequence, limitLines: Int): StaticLayout =
-        BakeTextLineBreaker.breakLines(src, paint, widthUnits, density, whole) {
+        BakeTextLineBreaker.breakLines(src, paint, widthUnits, whole) {
             setTextDirection(directionHeuristic())
             setLineSpacing(extra, 1f)
             if (textAlign == 3) setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
@@ -289,11 +289,14 @@ private fun BakeText.drawMultiLineLayout(
         // Right-to-left and justified text is drawn by the layout itself, for the order of its runs, Arabic
         // shaping and the space between words. The canvas is scaled to the layout's own pixels, so nothing
         // breaks the lines a second time. Each line goes to its own baseline and edge.
+        val toPx = 1f / BakeTextLineBreaker.LAYOUT_SCALE
+        // Letters may reach this far out of their line.
+        val beside = 10000f / toPx
         for (i in 0 until sl.lineCount) {
             val targetBaseline = BakeTextLayoutMath.lineBaseline(i, insetTopPx, lineHeightPx, ascentPx, textH)
             var lineX = 0f
             var lineW = 0f
-            BakeTextLineBreaker.atLayoutSize(paint, density) { toPx ->
+            BakeTextLineBreaker.atLayoutSize(paint) {
                 val lineLeft = sl.getLineLeft(i) * toPx
                 val lineRight = sl.getLineRight(i) * toPx
                 val lineDx = BakeTextLayoutMath.computeRtlLineDx(textDirection, textAlign, contentW, lineLeft, lineRight)
@@ -303,9 +306,9 @@ private fun BakeText.drawMultiLineLayout(
                 canvas.translate(insetLeftPx + lineDx, targetBaseline - sl.getLineBaseline(i) * toPx)
                 canvas.scale(toPx, toPx)
                 if (sl.lineCount > 1) {
-                    val clipTop = sl.getLineTop(i) - if (i == 0) 10000f else 0f
-                    val clipBottom = sl.getLineBottom(i) + if (i == sl.lineCount - 1) 10000f else 0f
-                    canvas.clipRect(-10000f, clipTop, sl.width + 10000f, clipBottom)
+                    val clipTop = sl.getLineTop(i) - if (i == 0) beside else 0f
+                    val clipBottom = sl.getLineBottom(i) + if (i == sl.lineCount - 1) beside else 0f
+                    canvas.clipRect(-beside, clipTop, sl.width + beside, clipBottom)
                 }
                 paint.isUnderlineText = false
                 paint.isStrikeThruText = (lastTextDecoration and 2) != 0
