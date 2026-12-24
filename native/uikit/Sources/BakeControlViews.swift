@@ -10,6 +10,13 @@ final class BakeTransparentMask: CALayer {}
 
 @MainActor
 final class BakeControlContainer: UIView, BakeFramedView {
+  /// The size that this iOS draws a switch in, which it does not change: read once per process.
+  static let platformSwitchSize: CGSize = {
+    let toggle = UISwitch()
+    toggle.sizeToFit()
+    return toggle.bounds.size
+  }()
+
   private var activeKind: BakeControlKind = .toggle
   private var switchControl: UISwitch?
   private var checkButton: UIButton?

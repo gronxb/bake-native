@@ -14,6 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { coreTree, diff as a11yDiff, lines as a11yLines, webTree } from './a11y.ts';
+import { requireSameSources } from './inputs.ts';
 import { cellOutcome } from './measurements.ts';
 import { compareTrees, describe } from './compare.ts';
 import { VARIANTS, out } from './variants.ts';
@@ -98,6 +99,7 @@ async function main() {
         console.log(`- skip        headless ${variant.padEnd(24)} (build dist/web and dist/${target} first)`);
         continue;
       }
+      requireSameSources(nativeDir, webDir);
 
       const dir = join(artifacts, variant);
       mkdirSync(dir, { recursive: true });

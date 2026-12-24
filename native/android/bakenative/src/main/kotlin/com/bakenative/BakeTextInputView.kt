@@ -150,6 +150,8 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     internal var onSubmitListener: ((String) -> Unit)? = null
 
     init {
+        // Before the first layout. The placeholder is drawn with the same paint.
+        paint.placeLettersExactly()
         layoutParams = ViewGroup.LayoutParams(0, 0)
         background = null
         placeLines()
