@@ -18,3 +18,5 @@ The browser no longer clears the other buttons of the same `name`, so the app's 
 A plain `<input type="checkbox" role="switch">` on a web page is no longer drawn as a switch. Use `Switch`.
 
 `bake migrate` reports `<input type="radio">` as manual work. Before, it wrote a `Switch`.
+
+A checkbox that `bake migrate` turned into a `Switch` now looks like a switch on the web too, as it already did on native. The migration of a checkbox stays as it is.
