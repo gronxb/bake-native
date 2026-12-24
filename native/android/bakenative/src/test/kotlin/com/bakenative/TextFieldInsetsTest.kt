@@ -83,4 +83,29 @@ class TextFieldInsetsTest {
         assertEquals(0xFF112233.toInt(), input.currentTextColor)
         assertEquals(Gravity.CENTER_VERTICAL or Gravity.CENTER_HORIZONTAL, input.gravity)
     }
+
+    /** The lines of a `<textarea>` are its CSS line-height apart. `normal` (0) keeps the font's own. */
+    @Test
+    fun textAreaDrawsItsLinesAtItsLineHeight() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val host = BakeViewHost(
+            context = ctx,
+            onDispatchEvent = { _, _, _, _ -> },
+            onFireTimer = {},
+            onFireRaf = { _, _ -> },
+            onResolveFetch = { _, _, _, _, _ -> },
+        )
+        val area = BakeTextInput(ctx, multiline = true)
+        fun lineHeight(css: Float): Int {
+            host.setText(
+                view = area, utf8 = "", argb = 0xFF112233.toInt(), fontSizeDp = 12f, weight = 400,
+                maxLines = 0, textAlign = 0, lineHeightDp = css,
+            )
+            return area.lineHeight
+        }
+        val own = lineHeight(0f)
+        assertEquals(19, lineHeight(19f))
+        assertEquals(32, lineHeight(32f))
+        assertEquals("back to normal", own, lineHeight(0f))
+    }
 }
