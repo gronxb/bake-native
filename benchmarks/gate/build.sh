@@ -36,6 +36,7 @@ ios)
   if [ -e native/uikit/Sources/BakeDocument.swift ]; then
     sed -i '' 's/XCTUnwrap(root\.doc)/XCTUnwrap(root.doc?.use { $0 })/' $sw
     grep -qF 'XCTUnwrap(root.doc?.use { $0 })' $sw
+    python3 -I "$kit/use_patch.py" $sw
   fi
   BAKE_RUST_SLICES=ios-sim BAKE_RUST_PROFILE=release bash tools/build-rust-apple.sh
   xcodebuild build-for-testing -quiet -scheme BakeNativeKitTests -configuration Release ENABLE_TESTABILITY=YES \

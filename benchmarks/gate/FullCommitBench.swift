@@ -4,6 +4,19 @@ import CBakeNativeRust
 import UIKit
 import XCTest
 
+private typealias Usage = @convention(c) (Int32, Int32, UnsafeMutableRawPointer) -> Int32
+private let usage = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "proc_pid_rusage"), to: Usage.self)
+/// Retired instructions and cycles of this process so far.
+private func work() -> (UInt64, UInt64) {
+  var u = rusage_info_v4()
+  precondition(usage(getpid(), 4, &u) == 0 && u.ri_instructions > 0)
+  return (u.ri_instructions, u.ri_cycles)
+}
+private func perCommit(_ row: String, _ from: (UInt64, UInt64), _ commits: Int) -> String {
+  let to = work(), n = UInt64(commits)
+  return "\(row) instructions/commit \((to.0 - from.0) / n) cycles/commit \((to.1 - from.1) / n)"
+}
+
 @MainActor
 final class FullCommitBench: XCTestCase {
   func testRootBackground() throws {
@@ -34,10 +47,13 @@ final class FullCommitBench: XCTestCase {
     }
     var ps = try page("bold")
     let first = bakeMountedView(try XCTUnwrap(bake_native_node_view(ps[0])))
+    var lines: [String] = []
     func med(_ k: Int, _ n: Int, batch: Int = 1) -> String {
       var ns: [UInt64] = []
       var flip = false
+      var from = (UInt64(0), UInt64(0))
       for i in 0..<(n + 300) {
+        if i == 300 { from = work() }
         autoreleasepool {
           let t = DispatchTime.now().uptimeNanoseconds
           for _ in 0..<batch {
@@ -50,6 +66,7 @@ final class FullCommitBench: XCTestCase {
           if i >= 300 { ns.append(d / UInt64(batch)) }
         }
       }
+      lines.append(perCommit(k == 1 ? "one" : "all", from, n * batch))
       ns.sort()
       return "\(ns[n / 2]) [\(ns[n / 4]) \(ns[n * 3 / 4])]"
     }
@@ -82,7 +99,9 @@ final class FullCommitBench: XCTestCase {
     XCTAssertNotEqual(w0.width, w1.width)
     var ns: [UInt64] = []
     var flip = false
+    var from = (UInt64(0), UInt64(0))
     for i in 0..<4300 {
+      if i == 300 { from = work() }
       autoreleasepool {
         let t = DispatchTime.now().uptimeNanoseconds
         flip.toggle()
@@ -91,6 +110,8 @@ final class FullCommitBench: XCTestCase {
         if i >= 300 { ns.append(d) }
       }
     }
+    lines.append(perCommit("flex", from, 4000))
+    for line in lines { print("WORK \(line)") }
     ns.sort()
     print("BENCH all=\(a) one=\(b) flex=\(ns[2000]) [\(ns[1000]) \(ns[3000])] leaf=\(w0.width)->\(w1.width) stats=\(s1) scale=\(first.contentScaleFactor) END")
   }
