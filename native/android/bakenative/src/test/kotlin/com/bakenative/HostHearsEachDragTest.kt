@@ -184,31 +184,34 @@ class HostHearsEachDragTest {
         }
     }
 
-    /** The request holds until its own gesture ends, by a lift or a cancel, and not longer. */
-    @Test
-    fun aRequestHoldsForItsOwnGestureOnly() {
-        for (end in listOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
-            val around = Asked(activity)
-            val inner = Greedy(activity)
-            around.applyFrame(0, 0, 500, 700)
-            around.addView(inner)
-            show(FrameLayout(activity).apply { addView(around) })
-            inner.layout(0, 0, 500, 700)
-            fun gesture(): List<Int> {
-                around.actions.clear()
-                send(MotionEvent.ACTION_DOWN, 200f, 500f)
-                for (i in 1..3) send(MotionEvent.ACTION_MOVE, 200f, 500f - 5 * i)
-                send(end, 200f, 485f)
-                return around.actions.toList()
-            }
-            val down = MotionEvent.ACTION_DOWN
-            val move = MotionEvent.ACTION_MOVE
-            // Android asks no view about a cancel.
-            val lift = if (end == MotionEvent.ACTION_UP) listOf(end) else emptyList()
-            assertEquals("asked while the inner view forbids it", listOf(down), gesture())
-            assertEquals("and in the next gesture too", listOf(down), gesture())
-            inner.forbids = false
-            assertEquals("asked again when nobody forbids it", listOf(down, move, move, move) + lift, gesture())
+    /** The request holds until its own gesture ends, and not longer. */
+    private fun assertARequestHoldsForItsOwnGesture(end: Int) {
+        val around = Asked(activity)
+        val inner = Greedy(activity)
+        around.applyFrame(0, 0, 500, 700)
+        around.addView(inner)
+        show(FrameLayout(activity).apply { addView(around) })
+        inner.layout(0, 0, 500, 700)
+        fun gesture(): List<Int> {
+            around.actions.clear()
+            send(MotionEvent.ACTION_DOWN, 200f, 500f)
+            for (i in 1..3) send(MotionEvent.ACTION_MOVE, 200f, 500f - 5 * i)
+            send(end, 200f, 485f)
+            return around.actions.toList()
         }
+        val down = MotionEvent.ACTION_DOWN
+        val move = MotionEvent.ACTION_MOVE
+        // Android asks no view about a cancel.
+        val lift = if (end == MotionEvent.ACTION_UP) listOf(end) else emptyList()
+        assertEquals("asked while the inner view forbids it", listOf(down), gesture())
+        assertEquals("and in the next gesture too", listOf(down), gesture())
+        inner.forbids = false
+        assertEquals("asked again when nobody forbids it", listOf(down, move, move, move) + lift, gesture())
     }
+
+    @Test
+    fun aRequestHoldsUntilTheFingerLifts() = assertARequestHoldsForItsOwnGesture(MotionEvent.ACTION_UP)
+
+    @Test
+    fun aRequestHoldsUntilACancel() = assertARequestHoldsForItsOwnGesture(MotionEvent.ACTION_CANCEL)
 }
