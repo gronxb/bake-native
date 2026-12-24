@@ -154,26 +154,28 @@ You can also call it from a native module method, on the main thread. See [what 
 
 Some Chinese characters, such as 直 and 骨, look different in Korean, Japanese and Chinese. When your own font does not have them, Android picks a system font by the languages of the phone. The language of your screen does not change that.
 
-On a phone set only to English, they appear in their Chinese form. A Korean app avoids this in one of two ways:
+On a phone set only to English, they appear in their Chinese form. A Korean app avoids this for its `<Text>` in one of two ways:
 
 - Add a [font of your own](/docs/guides/styling-and-controls#fonts) that has these characters.
-- Give the root a Korean configuration when you create it:
+- Give the root a Korean configuration. In `onCreate`, replace the line that creates the root:
 
-```kotlin title="CheckoutActivity.kt"
-import android.content.res.Configuration
-import android.view.ContextThemeWrapper
-import java.util.Locale
-
-val korean = ContextThemeWrapper(this, R.style.Theme_MyApp).apply {
-    applyOverrideConfiguration(Configuration().apply {
-        fontScale = 0f // Keep the text size of the phone.
-        setLocale(Locale.KOREA)
-    })
-}
-root = BakeNativeRootView(korean) // [!code highlight]
+```kotlin title="CheckoutActivity.kt · in onCreate"
+// Imports: android.content.res.Configuration, android.view.ContextThemeWrapper, java.util.Locale
+root = BakeNativeRootView(this) // [!code --]
+val korean = ContextThemeWrapper(this, R.style.Theme_MyApp).apply { // [!code ++]
+    applyOverrideConfiguration(Configuration().apply { // [!code ++]
+        fontScale = 0f // [!code ++]
+        setLocale(Locale.KOREA) // [!code ++]
+    }) // [!code ++]
+} // [!code ++]
+root = BakeNativeRootView(korean) // [!code ++]
 ```
 
-Replace `Theme_MyApp` with the theme of your activity. If your screen has several `locales`, this also opens it in Korean, unless you [set `root.language`](/docs/reference/api-locale#host-language) or the user saved another choice.
+Replace `Theme_MyApp` with the theme of your activity. `fontScale = 0f` keeps the text size of the phone. In Compose, wrap the `context` that `factory` gives you in the same way.
+
+**Limit:** input fields, native header titles and tab labels still follow the languages of the phone.
+
+If `ko` is one of your screen's `locales`, the Korean configuration also opens it in Korean. [`root.language`](/docs/reference/api-locale#host-language) and a choice the user saved come first. [Pass `locale()` to `Intl`](/docs/reference/api-locale#intl), so numbers and dates match the screen.
 
 ## Give the screen a navigation stack [#native-stack]
 
