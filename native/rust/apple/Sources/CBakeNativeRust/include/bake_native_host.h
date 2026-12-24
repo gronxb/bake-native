@@ -376,6 +376,7 @@ uint32_t bake_native_doc_live_node_count(const BakeNativeDoc *doc);
 void    *bake_native_doc_view_by_id(const BakeNativeDoc *doc, const char *id_utf8, size_t id_len);
 bake_node *bake_native_doc_hit_test(const BakeNativeDoc *doc, float x, float y);
 uint8_t  bake_native_doc_has_active_motion(const BakeNativeDoc *doc);
+uint8_t  bake_native_doc_take_layout_report(BakeNativeDoc *doc);
 uint32_t bake_native_doc_root_bg_argb(const BakeNativeDoc *doc);
 uint8_t  bake_native_doc_root_scroll_locked(const BakeNativeDoc *doc);
 uint32_t bake_native_doc_overlay_backdrop_argb(const BakeNativeDoc *doc);

@@ -115,6 +115,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCommi
     };
     let inst = &*(handle as usize as *const AndroidDirectInstance);
     crate::css_extras::sync_android_css_extras(inst);
+    #[cfg(feature = "hermes")]
+    super::instance::report_layout(handle as usize as *mut AndroidDirectInstance);
     stats_array(&env, encode_commit_stats(&stats))
 }
 

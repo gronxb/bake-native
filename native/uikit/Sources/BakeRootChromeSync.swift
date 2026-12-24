@@ -399,7 +399,17 @@ extension BakeNativeRootView {
     syncSystemBarsToPageBackground()
     syncHeaderChromeIfNeeded()
     host.refreshBackdropBlurs(in: self)
+    reportLayoutChange()
     updateMotionLink()
+  }
+
+  /// Tells JS that a commit of the host changed a box it observes. Every such commit ends in
+  /// `syncPostCommitChrome`; a listener's own commit schedules the next one.
+  private func reportLayoutChange() {
+    guard let rt = runtime, let doc, bake_native_doc_take_layout_report(doc) != 0 else { return }
+    "layout".withCString { tPtr in
+      _ = bake_jsi_dispatch_event(rt, nil, tPtr, 0, nil)
+    }
   }
 
   func invalidateSystemBarCache() {

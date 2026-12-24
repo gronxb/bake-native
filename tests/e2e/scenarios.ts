@@ -109,6 +109,8 @@ export const SCENARIOS = {
   'safe-area-react': scenario('react/safe-area'),
   'view-defaults-react': scenario('react/view-defaults'),
   'layout-events-react': scenario('react/layout-events', english),
+  'host-layout': scenario('octane/host-layout', english),
+  'host-layout-react': scenario('react/host-layout', english),
   'font-scale-react': scenario('react/font-scale', english),
   pretext: scenario('octane/pretext'),
   'pretext-react': scenario('react/pretext'),

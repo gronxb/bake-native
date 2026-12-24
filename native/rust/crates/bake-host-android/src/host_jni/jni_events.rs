@@ -392,6 +392,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTickM
             ],
         );
     }
+    #[cfg(feature = "hermes")]
+    super::instance::report_layout(handle as usize as *mut AndroidDirectInstance);
     let inst = &*(handle as usize as *const AndroidDirectInstance);
     inst.doc.motion.active_count() as jint
 }

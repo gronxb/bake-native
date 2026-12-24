@@ -181,3 +181,24 @@ impl AndroidDirectInstance {
         Ok(())
     }
 }
+
+/// Tells JS that a commit of the host changed a box it observes. The caller has ended its `&mut`
+/// borrow: a listener may commit.
+///
+/// # Safety
+/// `inst` is a live instance on its thread, and no reference to it is held.
+#[cfg(feature = "hermes")]
+pub(super) unsafe fn report_layout(inst: *mut AndroidDirectInstance) {
+    if (*inst).runtime.is_none() || !(*inst).doc.take_layout_report() {
+        return;
+    }
+    let inst = &*inst;
+    // A Java exception from the commit is still pending: JS must not call Java now.
+    if inst.env().is_none() {
+        return;
+    }
+    let _fonts = inst.services.enter();
+    if let Some(rt) = &inst.runtime {
+        rt.dispatch_layout();
+    }
+}

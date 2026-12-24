@@ -348,6 +348,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFo
             rt.dispatch_host_event("__bakeFontScale", &payload);
         }
     }
+    #[cfg(feature = "hermes")]
+    super::instance::report_layout(handle as usize as *mut AndroidDirectInstance);
     if changed { JNI_TRUE } else { JNI_FALSE }
 }
 

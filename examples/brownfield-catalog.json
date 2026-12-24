@@ -1284,6 +1284,28 @@
       "e2e": {
         "padStatements": 132000
       }
+    },
+    {
+      "id": "host-layout",
+      "renderer": "octane",
+      "category": "layout",
+      "section": "screen",
+      "order": 103,
+      "title": "Layout from the host",
+      "description": "onLayout after an image has loaded and after a full modal got the window's size (tests/e2e/scenarios/layout-events)",
+      "example": "tests/host-layout/octane",
+      "bundle": "host-layout"
+    },
+    {
+      "id": "host-layout",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 104,
+      "title": "Layout from the host",
+      "description": "onLayout after an image has loaded and after a full modal got the window's size (tests/e2e/scenarios/layout-events)",
+      "example": "tests/host-layout/react",
+      "bundle": "host-layout"
     }
   ]
 }
