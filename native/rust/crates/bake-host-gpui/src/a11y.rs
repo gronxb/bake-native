@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 mod chrome;
 mod controls;
+pub(crate) mod layers;
 #[cfg(test)]
 mod layers_tests;
 pub(crate) mod sheet;
