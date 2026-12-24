@@ -252,7 +252,6 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
         ImeAnimation30.observe(this, this)
     }
     backDispatcher.onAttached()
-    placeWatch.start()
     if (devState.displayListener == null) {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         if (dm != null) {
