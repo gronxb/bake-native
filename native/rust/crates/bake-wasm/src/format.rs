@@ -191,6 +191,7 @@ pub(crate) fn decode_handlers(mask: u32) -> Vec<&'static str> {
         (1 << 16, "touch-pan-y"),
         (1 << 17, "wheel"),
         (1 << 20, "press-state"),
+        (1 << 22, "parent-layout"),
     ];
     FLAGS
         .iter()
