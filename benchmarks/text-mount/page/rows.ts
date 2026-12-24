@@ -44,5 +44,11 @@ export function textOf(kind: TextKind, row: number): string {
   return [nameOf(row), ...words(kind === 'wrapped' ? 4 + (row % 6) : 7)].join(' ');
 }
 
+/** The update page: so many rows, and so many times all of them get a text whose words are new. */
+export const UPDATE = { rows: 100, times: 60, everyMs: 100, startMs: 4000 };
+
+/** Row `row` of the update page after `time` updates. Its words are on no other row and in no other update. */
+export const updatedText = (time: number, row: number) => textOf('wrapped', time * UPDATE.rows + row);
+
 export const rowsOf = (kind: TextKind) =>
   Array.from({ length: ROWS[kind] }, (_, id) => ({ id, text: textOf(kind, id) }));

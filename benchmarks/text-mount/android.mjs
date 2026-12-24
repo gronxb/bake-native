@@ -1,6 +1,7 @@
 // For run.py: one observation of the text pages in the example app. It installs the APK and starts a new process for each page.
-//   android.mjs mount|scroll <serial> <text.apk> <fling.jar> <page>...
+//   android.mjs mount|update|scroll <serial> <text.apk> <fling.jar> <page>...
 // mount prints "<page> views=<n> firstCommitMs=<ms>", the host's own numbers for the first screen (build.sh adds the ms to its log line).
+// update prints "<page> updateMs=<ms>": the CPU time of the main thread for one update of all texts of the page, the mean of its 60 updates.
 // scroll prints "<page> mainCpuMs=<ms>": the CPU time of the main thread over the 8 measured swipes of ../gate/android/frames.mjs, each from
 // before the finger goes down until 800 ms after it lifts. Work outside a frame, as binding a row, is in it.
 import { execFileSync } from 'node:child_process';
@@ -8,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { APP, CODE, Invalid, observe, rows, TOOL, useCoins } from '../gate/android/frames.mjs';
-import { nameOf, ROWS } from './page/rows.ts';
+import { nameOf, ROWS, UPDATE, updatedText } from './page/rows.ts';
 
 const WARM_UP = 4; // of frames.mjs
 const TRIES = 3; // a swipe that did not coast repeats the page, as in scroll.sh
@@ -19,6 +20,21 @@ export function firstCommit(log) {
   const found = [...log.matchAll(/firstCommit=\d+ views=(\d+) .* firstCommitMs=([\d.]+(?:E-?\d+)?)\s*$/gm)];
   if (found.length > 1) throw new Error(`${found.length} first screens in the log, not one`);
   return found[0] && { views: Number(found[0][1]), ms: Number(found[0][2]) };
+}
+
+/** The main thread's CPU time in ms. */
+export function mainCpu(shell, pid) {
+  const [, ns] = /^(\d+) \d+ \d+\s*$/.exec(shell(`cat /proc/${pid}/task/${pid}/schedstat`)) ?? [];
+  if (!ns) throw new Error('no CPU time of the main thread');
+  return Number(ns) / 1e6;
+}
+
+/** ms for one update. The updates run between the first two times; after the second one the page has to rest for a second. */
+export function perUpdate([before, after, rested], screen) {
+  if (!screen.includes(`"${updatedText(UPDATE.times, 0)}"`)) throw new Error('the last text is not on the screen');
+  const each = (after - before) / UPDATE.times;
+  if (rested - after > each) throw new Error(`the page still worked after its updates: ${rested - after} ms`);
+  return each;
 }
 
 /**
@@ -45,8 +61,8 @@ export function counting(shell, pid, spent) {
 }
 
 async function main([action, serial, apk, jar, ...pages]) {
-  if (!['mount', 'scroll'].includes(action) || !pages.length)
-    throw new Error('mount|scroll <serial> <apk> <fling.jar> <page>...');
+  if (!['mount', 'update', 'scroll'].includes(action) || !pages.length)
+    throw new Error('mount|update|scroll <serial> <apk> <fling.jar> <page>...');
   const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
   const shell = (command) => adb('shell', command);
   adb('push', jar, TOOL);
@@ -82,6 +98,20 @@ async function main([action, serial, apk, jar, ...pages]) {
   for (const page of pages) {
     for (let n = 1; ; n++) {
       const { views, ms } = await open(page);
+      if (action === 'update') {
+        const pid = shell(`pidof ${APP}`).trim();
+        await sleep(UPDATE.startMs / 2);
+        const times = [mainCpu(shell, pid)];
+        // An update can take longer than its turn: twice the time, and a second more.
+        await sleep(UPDATE.startMs / 2 + 2 * UPDATE.times * UPDATE.everyMs + 1000);
+        times.push(mainCpu(shell, pid));
+        await sleep(1000);
+        times.push(mainCpu(shell, pid));
+        const screen = shell('uiautomator dump /data/local/tmp/text.xml >/dev/null && cat /data/local/tmp/text.xml');
+        picture(page);
+        console.log(`${page} updateMs=${perUpdate(times, screen)}`);
+        break;
+      }
       await sleep(action === 'mount' ? 1000 : 4000);
       picture(page);
       if (action === 'mount') {

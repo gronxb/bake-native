@@ -29,8 +29,11 @@ class Parse(unittest.TestCase):
             self.assertEqual(run.parse("ios-scroll", line.format(*wrong)), {})
         self.assertEqual(run.parse("android-scroll", "text-fits-scroll mainCpuMs=300\n"), {"text-fits-scroll mainCpuMs": 300e6})
 
+    def test_update(self):
+        self.assertEqual(run.parse("android-update", "text-wrapped-update updateMs=7.5\n"), {"text-wrapped-update updateMs": 7.5e6})
+
     def test_the_kit_takes_the_kinds(self):
-        self.assertEqual(run.KINDS, ("ios-mount", "ios-scroll", "android-mount", "android-scroll"))
+        self.assertEqual(run.KINDS, ("ios-mount", "ios-scroll", "android-mount", "android-update", "android-scroll"))
 
 
 if __name__ == "__main__":

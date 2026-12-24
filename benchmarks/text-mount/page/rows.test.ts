@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { BOX, FONT, ROW_HEIGHT, ROWS, nameOf, rowsOf, type TextKind } from './rows.ts';
+import { BOX, FONT, ROW_HEIGHT, ROWS, UPDATE, nameOf, rowsOf, updatedText, type TextKind } from './rows.ts';
 
 const KINDS: TextKind[] = ['wrapped', 'fits', 'address'];
 /** Widths in em, near those of San Francisco and Roboto. Not measured: the pictures of the first pair show the real lines. */
@@ -41,6 +41,15 @@ test('no word of a page is there twice, so no measured size is used again', () =
     const words = rowsOf(kind).flatMap(({ text }) => text.split(/[ ,./]/).filter((word) => word !== 'com'));
     expect(new Set(words).size).toBe(words.length);
   }
+});
+
+test('no word comes twice on the update page, in the first texts and all updates', () => {
+  const words = Array.from({ length: UPDATE.times + 1 }, (_, time) =>
+    Array.from({ length: UPDATE.rows }, (_, row) => updatedText(time, row)),
+  )
+    .flat()
+    .flatMap((text) => text.split(' '));
+  expect(new Set(words).size).toBe(words.length);
 });
 
 test('each row starts with its name', () => {

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { counting, firstCommit } from './android.mjs';
+import { counting, firstCommit, mainCpu, perUpdate } from './android.mjs';
+import { UPDATE, updatedText } from './page/rows.ts';
 
 const LINE = 'I BakeNative: firstCommit=8123 views=2003 visited=2004 hostCalls=9000 layoutMs=70.1 firstCommitMs=93.25';
 
@@ -31,4 +32,13 @@ test('the CPU time runs from before the swipe to the first read after it', () =>
 
 test('a device without that number ends the run', () => {
   expect(() => counting(() => 'cat: No such file\nx', '7', [])('app_process / Fling')).toThrow('no CPU time');
+});
+
+test('one update is the CPU time of all updates, divided', () => {
+  const last = `<node text="${updatedText(UPDATE.times, 0)}"/>`;
+  expect(perUpdate([100, 100 + 7 * UPDATE.times, 101 + 7 * UPDATE.times], last)).toBe(7);
+  expect(() => perUpdate([100, 520, 521], `<node text="${updatedText(1, 0)}"/>`)).toThrow('not on the screen');
+  expect(() => perUpdate([100, 520, 620], last)).toThrow('still worked');
+  expect(mainCpu(() => '5000000 1 2\n', '7')).toBe(5);
+  expect(() => mainCpu(() => 'No such file', '7')).toThrow('no CPU time');
 });

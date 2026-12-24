@@ -1,13 +1,14 @@
-# The time of #532: long lists of text
+# The time of text: long lists, for #532 and #1008
 
-#532 measures the longest words of a text that wraps or is cut, to know whether one of them is wider than its box. These two variants of
-`examples/bench-scroll` measure what that costs. **The first mount of the long list is the number that counts. Scrolling is the second number.**
+#532 measures the longest words of a text that wraps or is cut, to know whether one of them is wider than its box. These variants of
+`examples/bench-scroll` measure what that costs. #1008 changes how Android breaks lines and uses the same pages. **The first mount of the long list is the number that counts. Scrolling is the second number.**
 
 | Page | Rows | Each row | New work of #532 |
 | --- | --- | --- | --- |
 | `text-wrapped-*` | 1,000 | 2 to 4 lines, no word wider than the box | word measures, then the host's lines as before |
 | `text-fits-*` | 500 | one line, cut, every word fits the box | word measures, then the host's cut as before |
 | `text-address-*` | 500 | one line, cut, an address that is wider than the box | word measures, and the core lays the line out |
+| `text-wrapped-update` | 100 | the rows of `text-wrapped-*`; all texts change 60 times, each time to new words | for #1008: a text update |
 
 `fits` and `address` are the two halves of the cut rows. They are reported apart. Every word is used once, so no size comes from a measure cache.
 `-mount` pages have all rows in the first screen. `-scroll` pages have them in a `List`, which mounts rows on the way.
@@ -16,6 +17,11 @@
 
 - old: #950 at `f67e60873c0db48f4046f7b63f633d7e62e60191`
 - new: #532 at `e361b4e7f33fd6ce875e7a5f3246d3377b18a343`
+
+For #1008 (`android-mount`, `android-update`, `android-scroll`):
+
+- old: #950 at `f67e60873c0db48f4046f7b63f633d7e62e60191`
+- new: the approved head of #1008
 
 Both have the same compiler, examples and bench app. #532 also changes how the components of the packages write `numberOfLines`; these pages use
 plain `<text>` with CSS, so their files must still be the same. `build.sh` puts the same page and the same counters into both.
@@ -45,6 +51,8 @@ it in a new results folder. Then, with the same number and folder as the control
 python3 $kit/run.py ios-mount compare out/old out/new results <pairs>
 ```
 
+For #1008, run the kinds `android-mount`, `android-update` and `android-scroll` in the same way.
+
 Hold the Android display at 60 Hz: the run stops at another rate.
 
 ## What the numbers are
@@ -52,6 +60,7 @@ Hold the Android display at 60 Hz: the run stops at another rate.
 | Kind | Row | Is |
 | --- | --- | --- |
 | `ios-mount`, `android-mount` | `firstCommitMs` | the host's own time of the first commit: styles, layout with all text measures, and the views. A new process each time |
+| `android-update` | `updateMs` | CPU time of the main thread for one update of all 100 texts: the mean of 60. The run stops when the last text is not on the screen |
 | `ios-scroll` | `mainCpuMs` | CPU time of the main thread in the gate's scroll: 480 steps, 9,600 points down and back |
 | `android-scroll` | `mainCpuMs` | CPU time of the main thread in 8 swipes, each until 800 ms after the lift |
 
@@ -62,6 +71,7 @@ Written down before any run. The pairs, the 95 % range and the words "ok", "ABOV
 | Rows | Expected | When it is not so |
 | --- | --- | --- |
 | all 12 (3 texts, 2 targets, mount and scroll) | "ok": the whole 95 % range at +3 % or below | the limit stays. Then #532 has to skip the word measures where the longest word surely fits |
+| for #1008: `text-wrapped-mount`, `text-wrapped-update`, `text-wrapped-scroll` | "ok": the whole 95 % range at +3 % or below | the limit stays, and the number goes into #1008 |
 | dropped pairs | none | read the reason in the `.jsonl` file first. A dropped pair is not a time |
 | pictures of the first pair, `wrapped` | 2 to 4 lines in each row, the same on both sides | the page is wrong: no result |
 | pictures of the first pair, `fits` and `address` | one line that ends in "…" in each row | the page is wrong: no result |

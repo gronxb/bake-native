@@ -1,13 +1,36 @@
-import { BOX, FONT, ROW_HEIGHT, rowsOf, type TextKind } from './rows.ts';
+import { useEffect, useState } from 'octane';
+import { BOX, FONT, ROW_HEIGHT, rowsOf, UPDATE, updatedText, type TextKind } from './rows.ts';
 
 // The variants of bench-scroll for #532. build.sh puts this over examples/bench-scroll/src.
 // VITE_BENCH_TEXT=wrapped|fits|address: the rows' text (rows.ts).
-// VITE_BENCH_LIST=virtual: the rows in a List, for scrolling. Without it all rows are in the first screen, for the first mount.
+// VITE_BENCH_LIST=virtual: the rows in a List, for scrolling. update: 100 rows whose texts change 60 times, for the text update.
+// plain: all rows are in the first screen, for the first mount.
 const TEXT = import.meta.env.VITE_BENCH_TEXT as TextKind;
 const VIRTUAL = import.meta.env.VITE_BENCH_LIST === 'virtual';
+const UPDATES = import.meta.env.VITE_BENCH_LIST === 'update';
 const HEIGHT = ROW_HEIGHT[TEXT];
 const rows = rowsOf(TEXT);
 const textClass = TEXT === 'wrapped' ? 'text' : 'text cut';
+
+function UpdatedRows() @{
+  const [time, setTime] = useState(0);
+  useEffect(() => {
+    let done = 0;
+    let timer = setTimeout(function next() {
+      setTime(++done);
+      if (done < UPDATE.times) timer = setTimeout(next, UPDATE.everyMs);
+    }, UPDATE.startMs);
+    return () => clearTimeout(timer);
+  }, []);
+
+  <view>
+    @for (const r of rows.slice(0, UPDATE.rows); key r.id) {
+      <view class="row" style={{ height: HEIGHT + 'px' }}>
+        <text class="text" style={{ width: BOX + 'px', fontSize: FONT + 'px' }}>{updatedText(time, r.id) as string}</text>
+      </view>
+    }
+  </view>
+}
 
 export function App() @{
   <>
@@ -17,7 +40,9 @@ export function App() @{
       .text { line-height: 20px; color: #111111; }
       .cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; text-overflow: ellipsis; }
     </style>
-    @if (VIRTUAL) {
+    @if (UPDATES) {
+      <UpdatedRows />
+    } @else if (VIRTUAL) {
       <view class="page">
         <list style={{ flex: 1 }} data={rows} itemHeight={HEIGHT} renderItem={({ item: r }) => (
           <view class="row" style={{ height: HEIGHT + 'px' }}>
