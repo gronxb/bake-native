@@ -57,7 +57,8 @@ const SCRIPTS = /\.(mjs|cjs|js|ts|tsx|sh|bash|zsh|ps1|psm1|py|rb)$/;
 const NATIVE_CXX = /\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$/;
 const ANDROID_BUILD = /(\.gradle|\.gradle\.kts|\.kt|\.java|CMakeLists\.txt|\.cmake|\.toml|\.c|\.cc|\.cpp|\.h|\.hpp)$/;
 /** Third-party sources kept as published; the rules are about our own code. */
-const VENDORED = /^(vendor\/|native\/rust\/vendor\/|examples\/pretext\/src\/vendor\/)|\/node_modules\//;
+const VENDORED =
+  /^(vendor\/|native\/rust\/vendor\/|packages\/cli\/vendor\/|examples\/pretext\/src\/vendor\/)|\/node_modules\//;
 
 // Words assembled from parts so this file and its test do not match themselves.
 const w = (...parts) => parts.join('');

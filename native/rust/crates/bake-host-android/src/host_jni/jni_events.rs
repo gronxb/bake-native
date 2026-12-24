@@ -425,11 +425,11 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeHasAc
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame<'local>(
     _env: JNIEnv<'local>, _thiz: JClass<'local>, handle: jlong, height: jdouble, target: jdouble,
-    inset: jdouble, progress: jdouble, duration: jdouble, phase: jint, visible: jboolean,
+    pan: jdouble, inset: jdouble, progress: jdouble, duration: jdouble, phase: jint, visible: jboolean,
 ) -> jboolean {
     let Some((_held, inst)) = try_hold(handle) else { return JNI_FALSE };
     let _fonts = inst.services.enter();
     inst.doc.keyboard_frame(bake_core::doc::KeyboardFrame {
-        height, target, inset, progress, duration, phase: phase as u8, visible: visible != JNI_FALSE,
+        height, target, pan, inset, progress, duration, phase: phase as u8, visible: visible != JNI_FALSE,
     }).into()
 }

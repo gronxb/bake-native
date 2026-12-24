@@ -1,5 +1,5 @@
 /* CSS-backed Universal UI components use class selectors on native.
-   The native tab bar is positioned within its containing block. */
+   The native tab bar is fixed to the root viewport. */
 @supports (-bake-native: true) {
   :where(.bake-ui-host, .bake-ui-column) { display: flex; flex-direction: column; }
   :where(.bake-ui-row) { display: flex; flex-direction: row; }
@@ -46,14 +46,10 @@
     padding: 7px 10px; border: 1px solid rgba(127, 127, 127, 0.32); border-radius: 8px;
   }
 
-  .bake-ui-tabbar-space { height: 57px; }
-  .bake-ui-tabbar-space.bake-ui-unlabeled { height: 45px; }
-  .bake-ui-tabbar {
-    position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: row;
-    box-sizing: border-box; height: 57px; padding: 6px 8px;
-    border-top: 1px solid rgba(127, 127, 127, 0.25); background-color: #f9f9f9;
+  /* React's bake-text has a font of its own (primitives.css). In a bar it takes the bar's, as the web's span does. */
+  :where(.bake-ui-header, .bake-ui-tabbar) bake-text {
+    font-family: inherit; font-size: inherit; white-space: inherit;
   }
-  .bake-ui-tabbar.bake-ui-unlabeled { height: 45px; }
   .bake-ui-sheet {
     display: flex; flex-direction: column; box-sizing: border-box;
     width: 100%; max-width: 40rem; max-height: 90dvh; margin: 0 auto;
@@ -69,24 +65,10 @@
     padding: 20px 20px calc(24px + env(safe-area-inset-bottom));
   }
   @media (prefers-color-scheme: dark) {
-    .bake-ui-tabbar {
-      background-color: #1c1c1e;
-    }
     .bake-ui-sheet {
       background-color: #1c1c1e;
       color: #f2f2f7;
     }
-  }
-  .bake-ui-tab {
-    position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: center;
-    gap: 2px; padding: 2px 0; font-size: 11px; line-height: 14px;
-  }
-  .bake-ui-tab-label { align-self: stretch; text-align: center; }
-  .bake-ui-tab-icon { width: 24px; height: 24px; }
-  .bake-ui-badge {
-    position: absolute; top: 0; left: 50%; margin-left: 6px; min-width: 16px; height: 16px;
-    padding: 0 4px; box-sizing: border-box; border-radius: 8px; background-color: #ff3b30;
-    color: #ffffff; font-size: 11px; line-height: 16px; text-align: center;
   }
 }
 
@@ -236,43 +218,19 @@
     border-radius: 8px;
   }
 
-  /* Web navigation header: adapts to dark mode at zero specificity so explicit props win. */
+  /* Header and tab bar: only what a browser needs beside the shared rules below. */
+  /* Safari before 18 knows only the prefixed name. */
   :where(.bake-ui-header) {
-    background-color: rgba(249, 249, 249, 0.85);
-    border-bottom: 1px solid rgba(0, 0, 0, 0.12);
-    color: #1d1d1f;
+    -webkit-backdrop-filter: blur(20px);
   }
-  @media (prefers-color-scheme: dark) {
-    :where(.bake-ui-header) {
-      background-color: rgba(28, 28, 30, 0.85);
-      border-bottom-color: rgba(255, 255, 255, 0.14);
-      color: #f5f5f7;
-    }
+  :where(.bake-ui-header.bake-ui-header-transparent) {
+    -webkit-backdrop-filter: none;
+  }
+  /* A browser gives a button a font of its own; a native container has none. */
+  button:where(.bake-ui-header-item) {
+    font: inherit;
   }
 
-  /* Reserve space in the page for the bar fixed to the bottom of the viewport. */
-  :where(.bake-ui-tabbar-space) {
-    height: 57px;
-  }
-  :where(.bake-ui-tabbar-space.bake-ui-unlabeled) {
-    height: 45px;
-  }
-  :where(.bake-ui-tabbar) {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    display: flex;
-    flex-direction: row;
-    box-sizing: border-box;
-    height: 57px;
-    padding: 6px 8px;
-    border-top: 1px solid rgba(127, 127, 127, 0.25);
-    background-color: #f9f9f9;
-  }
-  :where(.bake-ui-tabbar.bake-ui-unlabeled) {
-    height: 45px;
-  }
   :where(.bake-ui-sheet) {
     display: flex;
     flex-direction: column;
@@ -289,54 +247,203 @@
     box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.25);
   }
   @media (prefers-color-scheme: dark) {
-    :where(.bake-ui-tabbar) {
-      background-color: #1c1c1e;
-    }
     :where(.bake-ui-sheet) {
       background-color: #1c1c1e;
       color: #f2f2f7;
     }
   }
-  :where(.bake-ui-tab) {
-    position: relative;
-    flex: 1 1 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    padding: 2px 0;
-    font-size: 11px;
-    line-height: 14px;
-  }
-  :where(.bake-ui-tab-label) {
-    align-self: stretch;
-    text-align: center;
-  }
-  :where(.bake-ui-tab-icon) {
-    display: block;
-    width: 24px;
-    height: 24px;
-  }
-  :where(.bake-ui-badge) {
-    position: absolute;
-    top: 0;
-    left: 50%;
-    margin-left: 6px;
-    min-width: 16px;
-    height: 16px;
-    padding: 0 4px;
-    box-sizing: border-box;
-    border-radius: 8px;
-    background-color: #ff3b30;
-    color: #ffffff;
-    font-size: 11px;
-    line-height: 16px;
-    text-align: center;
-  }
-
   /* The web's textarea resize grabber (native text areas have none). */
   textarea:where(.bake-ui-textinput) {
     resize: none;
+  }
+}
+
+/* Header and tab bar on web, macOS and Windows: one definition. A size, color or gap of a bar belongs here;
+   ui-bars.test.ts lists the few rules the two blocks above may have. The rules have no specificity, so a
+   class or a prop of the app wins. Where a default has the weight of one element, a second selector has it too:
+   `button` for controls.css on the web, `bake-text` for React's primitives.css on native. */
+:where(.bake-ui-header) {
+  position: sticky;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 900;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  flex-shrink: 0;
+  padding: 0 16px;
+  box-sizing: border-box;
+  background-color: rgba(249, 249, 249, 0.85);
+  backdrop-filter: blur(20px);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+  color: #1d1d1f;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+:where(.bake-ui-header.bake-ui-header-transparent) {
+  position: fixed;
+  background-color: transparent;
+  backdrop-filter: none;
+  border-bottom-width: 0;
+}
+:where(.bake-ui-header.bake-ui-header-no-shadow) {
+  border-bottom-width: 0;
+}
+:where(.bake-ui-header-title-wrap) {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+:where(.bake-ui-header-title),
+bake-text:where(.bake-ui-header-title) {
+  font-size: 17px;
+  font-weight: 600;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:where(.bake-ui-header-title.bake-ui-header-title-large),
+bake-text:where(.bake-ui-header-title.bake-ui-header-title-large) {
+  font-size: 28px;
+  font-weight: 700;
+  text-align: left;
+}
+:where(.bake-ui-header-subtitle),
+bake-text:where(.bake-ui-header-subtitle) {
+  font-size: 12px;
+  line-height: 15px;
+  opacity: 0.7;
+  text-align: center;
+}
+:where(.bake-ui-header-item),
+button:where(.bake-ui-header-item) {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-width: 0;
+  background-color: transparent;
+  color: #007aff;
+  cursor: pointer;
+}
+:where(.bake-ui-header-item.bake-ui-header-item-icon),
+button:where(.bake-ui-header-item.bake-ui-header-item-icon) {
+  padding: 0;
+}
+:where(.bake-ui-header-item.bake-ui-disabled),
+button:where(.bake-ui-header-item.bake-ui-disabled) {
+  cursor: default;
+}
+:where(.bake-ui-header-item-icon-svg) {
+  width: 24px;
+  height: 24px;
+}
+:where(.bake-ui-header-badge),
+bake-text:where(.bake-ui-header-badge) {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background-color: #ff3b30;
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Reserve space in the page for the bar fixed to the bottom of the viewport. */
+:where(.bake-ui-tabbar-space) {
+  height: 57px;
+}
+:where(.bake-ui-tabbar-space.bake-ui-unlabeled) {
+  height: 45px;
+}
+:where(.bake-ui-tabbar) {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 900;
+  display: flex;
+  flex-direction: row;
+  box-sizing: border-box;
+  height: 57px;
+  padding: 6px 8px;
+  border-top: 1px solid rgba(127, 127, 127, 0.25);
+  background-color: #f9f9f9;
+}
+:where(.bake-ui-tabbar.bake-ui-unlabeled) {
+  height: 45px;
+}
+:where(.bake-ui-tab) {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 0;
+  font-size: 11px;
+  line-height: 14px;
+  cursor: pointer;
+}
+:where(.bake-ui-tab.bake-ui-disabled) {
+  cursor: default;
+}
+:where(.bake-ui-tab-label) {
+  align-self: stretch;
+  text-align: center;
+}
+:where(.bake-ui-tab-icon) {
+  width: 24px;
+  height: 24px;
+}
+:where(.bake-ui-badge),
+bake-text:where(.bake-ui-badge) {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  margin-left: 6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background-color: #ff3b30;
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+@media (prefers-color-scheme: dark) {
+  :where(.bake-ui-header) {
+    background-color: rgba(28, 28, 30, 0.85);
+    border-bottom-color: rgba(255, 255, 255, 0.14);
+    color: #f5f5f7;
+  }
+  :where(.bake-ui-header.bake-ui-header-transparent) {
+    background-color: transparent;
+  }
+  :where(.bake-ui-header-item),
+  button:where(.bake-ui-header-item) {
+    color: #0a84ff;
+  }
+  :where(.bake-ui-tabbar) {
+    background-color: #1c1c1e;
   }
 }
 
