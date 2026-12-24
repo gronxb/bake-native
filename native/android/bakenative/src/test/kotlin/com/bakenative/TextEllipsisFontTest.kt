@@ -26,7 +26,7 @@ import org.robolectric.annotation.GraphicsMode
  * has the sign draws it, else the app's default font.
  *
  * Measured in Chromium 159 at 1, 2, 2.625 and 3 device pixels per px, for `text-overflow` and `-webkit-line-clamp`, in
- * tests/e2e/parity5/ellipsis-font-probe.mjs. Each test names its row there.
+ * `ellipsis-font-probe.mjs` on the branch `keep/ellipsis-font`. Each test names its row there.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
@@ -100,14 +100,15 @@ class TextEllipsisFontTest {
         for (i in cut.length until shown.length) assertSame("the font of the sign in \"$shown\"", font, view.fontAt(i))
     }
 
+    // As in Chromium's rows, a later font of the list has a "…" too. It must not draw the sign.
     // Without spaces: the host ends the line at a space before it cuts a word.
     @Test
     fun aCutInAHebrewWordAfterLatin() = // 1 fallback, cut in Hebrew, ltr
-        assertSign(view("Two Files", "HH$WORD$WORD", 1), "\u2026", fontOf("Sans"), HEBREW_LETTER)
+        assertSign(view("Two Files, Second", "HH$WORD$WORD", 1), "\u2026", fontOf("Sans"), HEBREW_LETTER)
 
     @Test
     fun aCutInALatinWordAfterHebrew() = // 1 fallback, cut in Latin, ltr
-        assertSign(view("Two Files", "\u05e9\u05dcHHHHHHHH", 1, width = 181), "\u2026", fontOf("Sans"))
+        assertSign(view("Two Files, Second", "\u05e9\u05dcHHHHHHHH", 1, width = 181), "\u2026", fontOf("Sans"))
 
     @Test
     fun aRangeWithoutTheSign() { // 1 first font has no "…"; 4 the range leaves out "…"
