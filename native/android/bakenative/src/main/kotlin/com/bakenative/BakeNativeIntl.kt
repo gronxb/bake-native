@@ -13,7 +13,6 @@ import android.icu.util.ULocale
 import android.os.Build
 import com.bakenative.newer.Numbers31
 import com.bakenative.newer.Numbers37
-import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.text.AttributedCharacterIterator
@@ -37,24 +36,41 @@ internal object BakeNativeIntl {
     }
 
     private class Answer {
-        private val out = ByteArrayOutputStream()
-        private val word = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+        private var out = ByteArray(128)
+        private var size = 0
+
+        private fun need(count: Int) {
+            if (size + count > out.size) out = out.copyOf(maxOf(out.size * 2, size + count))
+        }
+
+        private fun int(x: Int) {
+            need(4)
+            for (shift in 0..24 step 8) out[size++] = (x shr shift).toByte()
+        }
+
+        /** Names of parts and most digits are ASCII: they go into the answer without an array of their own. */
         fun str(s: String): Answer {
-            val b = s.toByteArray(Charsets.UTF_8)
-            word.clear()
-            word.putInt(b.size)
-            out.write(word.array(), 0, 4)
-            out.write(b)
+            if (s.all { it.code < 128 }) {
+                int(s.length)
+                need(s.length)
+                for (c in s) out[size++] = c.code.toByte()
+            } else {
+                val b = s.toByteArray(Charsets.UTF_8)
+                int(b.size)
+                need(b.size)
+                b.copyInto(out, size)
+                size += b.size
+            }
             return this
         }
         fun num(x: Double): Answer {
-            word.clear()
-            word.putDouble(x)
-            out.write(word.array(), 0, 8)
+            val bits = x.toRawBits()
+            int(bits.toInt())
+            int((bits ushr 32).toInt())
             return this
         }
         fun part(type: String, value: String): Answer = str(type).str(value)
-        fun bytes(): ByteArray = out.toByteArray()
+        fun bytes(): ByteArray = out.copyOf(size)
     }
 
     private inline fun answer(block: () -> Answer): ByteArray? =

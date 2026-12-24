@@ -108,15 +108,16 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
             symbols = f.decimalFormatSymbols
             name(f)
         }.also { whole = it }
-        val value = rounded(x)
+        val value = if (unit != null && isWhole(x) && o.minimumDigits == 0) x.toLong() else rounded(x)
+        val fractionDigits = if (value is BigDecimal) value.scale() else 0
         val text = write(integer) { write(value, it) }
         val type = if (unit != null) "unit" else "currency"
         // Arabic says "two days" in one word.
         if (integer.endIndex == 0) return NumberParts().apply { addTrimmed(type, text) }
         var end = integer.endIndex
-        if (value.scale() > 0) {
+        if (fractionDigits > 0) {
             end++
-            repeat(value.scale()) { end += Character.charCount(text.codePointAt(end)) }
+            repeat(fractionDigits) { end += Character.charCount(text.codePointAt(end)) }
         }
         val out = NumberParts()
         out.addTrimmed(type, text.substring(0, integer.beginIndex))
