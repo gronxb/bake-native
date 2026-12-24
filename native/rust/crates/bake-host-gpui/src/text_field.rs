@@ -7,7 +7,7 @@ pub mod shown;
 pub mod view;
 
 pub use lines::{FieldLine, FieldLines, FieldStyle, Rect, Scroll, kept_lines};
-pub use pieces::{Longest, Piece, WIDEST, longest_piece, pieces, quarter_px};
+pub use pieces::{Longest, Piece, longest_piece, pieces, quarter_px};
 pub use shown::ShownText;
 pub use view::FieldView;
 

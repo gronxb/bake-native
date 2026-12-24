@@ -68,6 +68,7 @@ impl BakeDesktopHost {
             weight: text.font_weight,
             letter_spacing: text.letter_spacing,
             variant_numeric: bake_core::text_extras::inherited_font_variant_numeric(node),
+            scale: self.doc.dpr,
             own_engine: false,
         }
         .choose(shown.as_str());

@@ -6,21 +6,24 @@
 
 use std::ops::Range;
 
-/// The widest piece in CSS px: 8000 device px at four device px each, below the 8192 of the text engine.
-pub const WIDEST: f32 = 2000.0;
+/// The widest piece in CSS px, and in device px: below the 8192 of the text engine.
+const WIDEST: f32 = 2000.0;
+const WIDEST_DEVICE: f32 = 8000.0;
 
-/// What is drawn and measured in one piece: a line up to `width`, and of a wider one up to `letters` characters.
+/// What is drawn and measured in one piece: a line up to `width`, and of a wider one up to `letters` characters that
+/// are together not wider than `width`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Longest {
     pub letters: usize,
     pub width: f32,
 }
 
-/// So many characters are never wider than [`WIDEST`], when each is as wide as the font is high.
-pub fn longest_piece(font_size: f32, letter_spacing: f32) -> Longest {
+/// `scale` is the device px in a CSS px. So many letters are rarely too wide: most are narrower than the font is high.
+pub fn longest_piece(font_size: f32, letter_spacing: f32, scale: f32) -> Longest {
+    let width = WIDEST.min(WIDEST_DEVICE / scale.max(1.0));
     Longest {
-        letters: ((WIDEST / (font_size + letter_spacing.max(0.0)).max(1.0)) as usize).max(1),
-        width: WIDEST,
+        letters: ((width / (font_size + letter_spacing.max(0.0)).max(1.0)) as usize).max(1),
+        width,
     }
 }
 
@@ -33,27 +36,38 @@ pub struct Piece {
 }
 
 /// The pieces of a line in their order, together the whole line: one up to the widest, and else each with at most
-/// `longest.letters` characters, unless there is no place to cut: then it goes on to the next place. `measure` gives the width of a text.
+/// `longest.letters` characters and not wider than `longest.width`, unless there is no place to cut: then it goes on to
+/// the next place. `measure` gives the width of a text.
 pub fn pieces<'a>(line: &'a str, longest: Longest, measure: impl Fn(&str) -> f32 + 'a) -> impl Iterator<Item = Piece> + 'a {
     // Eight letters are wider than the font is high, so a line with more than that is not measured as a whole.
     let few = line.chars().nth(longest.letters.saturating_mul(8)).is_none();
     let narrow = line.len() > longest.letters && few && measure(line) <= longest.width;
     // The words of a line from right to left do not stand in the order of the text.
-    let longest = if narrow || has_right_to_left(line) { usize::MAX } else { longest.letters };
-    let kerning = move |at: usize| {
-        let before = line[..at].chars().next_back().map_or(at, |c| at - c.len_utf8());
-        let after = line[at..].chars().next().map_or(at, |c| at + c.len_utf8());
-        measure(&line[before..after]) - measure(&line[before..at]) - measure(&line[at..after])
-    };
+    let whole = narrow || has_right_to_left(line);
     let mut from = 0;
     std::iter::from_fn(move || {
-        (from < line.len()).then(|| {
-            let start = from;
-            from = end_of_piece(line, start, longest, &kerning);
-            Piece {
-                range: start..from,
-                kerning: if start == 0 { 0.0 } else { kerning(start) },
+        let start = from;
+        if start == line.len() {
+            return None;
+        }
+        let kerning = |at: usize| {
+            let before = line[..at].chars().next_back().map_or(at, |c| at - c.len_utf8());
+            let after = line[at..].chars().next().map_or(at, |c| at + c.len_utf8());
+            measure(&line[before..after]) - measure(&line[before..at]) - measure(&line[at..after])
+        };
+        from = line.len();
+        if !whole {
+            let mut letters = longest.letters;
+            from = end_of_piece(line, start, letters, &kerning);
+            // A few characters are much wider than the font is high, such as a dash of three.
+            while letters > 1 && measure(&line[start..from]) > longest.width {
+                letters /= 2;
+                from = end_of_piece(line, start, letters, &kerning);
             }
+        }
+        Some(Piece {
+            range: start..from,
+            kerning: if start == 0 { 0.0 } else { kerning(start) },
         })
     })
 }
@@ -140,12 +154,20 @@ mod tests {
         }
     }
 
+    /// The width of so many letters.
+    fn limit(letters: usize) -> Longest {
+        Longest {
+            letters,
+            width: letters as f32 * 10.0,
+        }
+    }
+
     fn cut(line: &str, longest: usize) -> Vec<&str> {
-        pieces(line, Longest { letters: longest, width: 0.0 }, wide).map(|p| &line[p.range]).collect()
+        pieces(line, limit(longest), wide).map(|p| &line[p.range]).collect()
     }
 
     fn sum(line: &str, longest: usize) -> f32 {
-        pieces(line, Longest { letters: longest, width: 0.0 }, wide).map(|p| p.kerning + wide(&line[p.range])).sum()
+        pieces(line, limit(longest), wide).map(|p| p.kerning + wide(&line[p.range])).sum()
     }
 
     #[test]
@@ -194,7 +216,7 @@ mod tests {
 
     #[test]
     fn a_line_up_to_the_widest_is_one_piece_however_many_letters_it_has() {
-        let longest = longest_piece(20.0, 0.0);
+        let longest = longest_piece(20.0, 0.0, 1.0);
         assert_eq!(longest.letters, 100);
         assert_eq!(pieces(&"a".repeat(200), longest, wide).count(), 1, "2000 wide");
         assert!(pieces(&"a".repeat(201), longest, wide).count() > 1, "2010 wide");
@@ -202,7 +224,7 @@ mod tests {
 
     #[test]
     fn the_limit_counts_letters_and_not_bytes() {
-        let longest = longest_piece(20.0, 0.0);
+        let longest = longest_piece(20.0, 0.0, 1.0);
         let narrow = |s: &str| s.chars().count() as f32 * 5.0;
         // 1200 bytes, and 400 letters as in the other line.
         assert_eq!(pieces(&"한".repeat(400), longest, narrow).count(), 1, "2000 wide");
@@ -218,8 +240,22 @@ mod tests {
     #[test]
     fn a_piece_is_never_wider_than_the_widest_picture() {
         for (size, spacing) in [(1.0, 0.0), (14.0, 0.0), (20.0, 3.0), (300.0, -2.0), (3000.0, 0.0)] {
-            let longest = longest_piece(size, spacing).letters;
-            assert!(longest == 1 || longest as f32 * (size + spacing.max(0.0)) <= WIDEST);
+            for scale in [1.0, 1.5, 4.0, 5.0, 10.0] {
+                let longest = longest_piece(size, spacing, scale);
+                assert!(longest.width * scale <= WIDEST_DEVICE, "{size} at {scale}");
+                assert!(longest.letters == 1 || longest.letters as f32 * (size + spacing.max(0.0)) <= longest.width);
+            }
+        }
+    }
+
+    #[test]
+    fn letters_wider_than_the_font_is_high_make_a_piece_shorter() {
+        let longest = longest_piece(20.0, 0.0, 1.0);
+        let wide = |s: &str| s.chars().map(|c| if c == '⸻' { 60.0 } else { 10.0 }).sum::<f32>();
+        for line in ["⸻".repeat(500), format!("{}{}", "a".repeat(300), "⸻".repeat(90)), "⸻".repeat(34)] {
+            let all: Vec<_> = pieces(&line, longest, wide).map(|p| &line[p.range]).collect();
+            assert_eq!(all.concat(), line);
+            assert!(all.len() > 1 && all.iter().all(|piece| wide(piece) <= longest.width), "{all:?}");
         }
     }
 }
