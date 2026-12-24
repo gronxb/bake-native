@@ -330,6 +330,28 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
     )
   }
 
+  // PROBE for #951, not for merge.
+  @discardableResult
+  override func becomeFirstResponder() -> Bool {
+    let before = BakeFocusProbe.state(self)
+    let result = super.becomeFirstResponder()
+    BakeFocusProbe.log("become result=\(result) before: \(before) after: \(BakeFocusProbe.state(self))", stack: true)
+    return result
+  }
+
+  @discardableResult
+  override func resignFirstResponder() -> Bool {
+    let before = BakeFocusProbe.state(self)
+    let result = super.resignFirstResponder()
+    BakeFocusProbe.log("resign result=\(result) before: \(before)", stack: true)
+    return result
+  }
+
+  override func willMove(toWindow newWindow: UIWindow?) {
+    BakeFocusProbe.log("move toWindow=\(newWindow != nil) from: \(BakeFocusProbe.state(self))", stack: isFirstResponder)
+    super.willMove(toWindow: newWindow)
+  }
+
   /// The field whose focus event runs. UIKit is still inside `becomeFirstResponder` then.
   private static weak var inFocusEvent: BakeTextInput?
 
@@ -352,6 +374,7 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   }
 
   func textFieldDidEndEditing(_ textField: UITextField) {
+    BakeFocusProbe.log("didEndEditing \(BakeFocusProbe.state(self))", stack: true)
     let current = textField.text ?? ""
     if current != valueAtFocus {
       valueAtFocus = current
@@ -395,6 +418,36 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
 
   func textFieldShouldReturn(_ textField: UITextField) -> Bool {
     handleReturnKey()
+  }
+}
+
+/// PROBE for #951, not for merge. Every line starts with FOCUS-PROBE.
+@MainActor
+enum BakeFocusProbe {
+  private static var count = 0
+
+  static func state(_ view: UIView) -> String {
+    var hidden = false
+    var at: UIView? = view
+    while let v = at {
+      if v.isHidden || v.alpha < 0.01 { hidden = true }
+      at = v.superview
+    }
+    let name = view.accessibilityLabel ?? String(describing: type(of: view))
+    let enabled = (view as? UIControl)?.isEnabled ?? true
+    return "[\(name)] first=\(view.isFirstResponder) window=\(view.window != nil) key=\(view.window?.isKeyWindow ?? false)"
+      + " can=\(view.canBecomeFirstResponder) enabled=\(enabled) hiddenAbove=\(hidden)"
+  }
+
+  /// One line for the text and one for each caller, so that no line is cut.
+  static func log(_ text: String, stack: Bool = false) {
+    count += 1
+    let id = count
+    NSLog("%@", "FOCUS-PROBE \(id) \(text)")
+    guard stack else { return }
+    for (i, frame) in Thread.callStackSymbols.dropFirst(2).prefix(14).enumerated() {
+      NSLog("%@", "FOCUS-PROBE \(id) at \(i) \(frame)")
+    }
   }
 }
 #endif

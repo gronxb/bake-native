@@ -169,6 +169,7 @@ extension BakeNativeRootView {
       }
       return
     }
+    BakeFocusProbe.log("keyboard frame \(kbScreenRect)")
     keyboardWindowRect = kbScreenRect
     let overlap = coveredByKeyboard(kbScreenRect)
     keyboardOverlap = overlap
@@ -181,6 +182,7 @@ extension BakeNativeRootView {
       host.enqueueCommand { [weak self] in self?.handleKeyboardWillHide() }
       return
     }
+    BakeFocusProbe.log("keyboard hides")
     let duration = keyboardAnimation.0
     keyboardWindowRect = nil
     keyboardOverlap = 0

@@ -101,8 +101,10 @@ extension BakeUIKitHost {
       root?.placeLayersBeforeFocus()
       if let modal = root?.presentedModalVC?.viewIfLoaded, modal.window == nil, v.isDescendant(of: modal) {
         host.pendingFocus = v
+        BakeFocusProbe.log("first try waits: the Modal has no window. \(BakeFocusProbe.state(v))")
       } else {
-        _ = v.becomeFirstResponder()
+        let result = v.becomeFirstResponder()
+        BakeFocusProbe.log("first try result=\(result) modal=\(root?.presentedModalVC != nil) \(BakeFocusProbe.state(v))")
       }
       return
     }
@@ -121,9 +123,17 @@ extension BakeUIKitHost {
 
   /// The Modal with `surface` is on the screen, or closed before it was. The focus that waited for it ends its wait.
   func endPendingFocus(in surface: UIView?, shown: Bool) {
-    guard let v = pendingFocus else { return }
+    guard let v = pendingFocus else {
+      BakeFocusProbe.log("completion shown=\(shown): no focus waits")
+      return
+    }
     pendingFocus = nil
-    if shown, let surface, v.isDescendant(of: surface) { _ = v.becomeFirstResponder() }
+    guard shown, let surface, v.isDescendant(of: surface) else {
+      BakeFocusProbe.log("completion shown=\(shown): the focus is dropped. \(BakeFocusProbe.state(v))")
+      return
+    }
+    let result = v.becomeFirstResponder()
+    BakeFocusProbe.log("completion result=\(result) \(BakeFocusProbe.state(v))")
   }
 
   func scroll(_ rawView: UIView, x: Float, y: Float, animated: UInt8) {

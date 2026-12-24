@@ -1,5 +1,6 @@
 /** @jsxImportSource @bake-native/react */
 import { Modal, Overlay, Pressable, Text, TextInput, View } from '@bake-native/react';
+import { BottomSheet } from '@bake-native/react/ui';
 import { useState } from 'react';
 
 // Layers above each other, and who has the focus when one of them closes (#726). A word that ends in
@@ -12,6 +13,9 @@ export default function App() {
   const [inner, setInner] = useState(false);
   const [focus, setFocus] = useState('nothing');
   const [blur, setBlur] = useState(0);
+  // PROBE for #951, not for merge.
+  const [plain, setPlain] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const [memo, setMemo] = useState(false);
   const [memoBlur, setMemoBlur] = useState(0);
   const watch = (name: string) => ({
@@ -44,6 +48,8 @@ export default function App() {
         setInner(false);
         setFirst(true);
       })}
+      {button('Open plain', () => setPlain(true))}
+      {button('Open sheet', () => setSheet(true))}
       {button('Open memo', () => {
         setMemoBlur(0);
         setMemo(true);
@@ -71,6 +77,16 @@ export default function App() {
           {button('Close second', () => setSecond(false))}
         </View>
       </Modal>
+      <Modal visible={plain} level={1} onRequestClose={() => setPlain(false)}>
+        <View className="card">
+          {field('Plain note')}
+          {button('Close plain', () => setPlain(false))}
+        </View>
+      </Modal>
+      <BottomSheet isPresented={sheet} onIsPresentedChange={setSheet} accessibilityLabel="Probe sheet">
+        {field('Sheet note')}
+        {button('Close sheet', () => setSheet(false))}
+      </BottomSheet>
       <Modal visible={memo} level={1} onRequestClose={() => setMemo(false)}>
         <View className="card">
           <Text testID="memo-state">{`focus ${focus} blur ${memoBlur}`}</Text>
