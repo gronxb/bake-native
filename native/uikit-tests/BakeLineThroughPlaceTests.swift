@@ -5,7 +5,7 @@ import UIKit
 import XCTest
 
 /// Where a line-through of a 40 px text is painted, read from the pixels (#442).
-/// Chromium 159 confirmed the rule of the expected numbers in 114 of 114 lines (docs/design/text-underline.md).
+/// Chromium 159 confirmed the rule of the expected numbers in 114 of 114 lines (docs/design/text-line-through.md).
 @MainActor
 final class BakeLineThroughPlaceTests: XCTestCase {
   private let size = CGSize(width: 200, height: 50)

@@ -25,6 +25,20 @@ pub extern "C" fn bake_native_sticky_offset(
     StickyOffset { x, y }
 }
 
+#[repr(C)]
+pub struct LineThrough {
+    pub top: f32,
+    pub thickness: f32,
+}
+
+/// Where a line-through is painted, in CSS px. The host gives the baseline of a line it broke itself, and the
+/// ascent that placed it.
+#[unsafe(no_mangle)]
+pub extern "C" fn bake_native_line_through(baseline_y: f32, font_size: f32, ascent: f32) -> LineThrough {
+    let (top, thickness) = bake_core::text_extras::compute_line_through_rect(baseline_y, font_size, ascent);
+    LineThrough { top, thickness }
+}
+
 /// # Safety
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.

@@ -179,6 +179,8 @@ struct BakePreparedInlineFragment {
   let color: UIColor
   let originX: CGFloat
   let baselineY: CGFloat
+  /// The one the core placed the baseline with.
+  let ascent: Float
   let width: CGFloat
   let fontSize: Float
   let letterSpacing: Float
@@ -488,6 +490,7 @@ extension BakeText {
           color: color,
           originX: frag.rect.minX,
           baselineY: CGFloat(frag.baseline),
+          ascent: frag.ascent,
           width: frag.rect.width,
           fontSize: run.fontSize,
           letterSpacing: 0,
@@ -565,6 +568,7 @@ extension BakeText {
         color: color,
         originX: frag.rect.minX,
         baselineY: CGFloat(frag.baseline),
+        ascent: frag.ascent,
         width: frag.rect.width,
         fontSize: run.fontSize,
         letterSpacing: run.letterSpacing,
@@ -586,7 +590,6 @@ extension BakeText {
   func drawInlineFragments(in ctx: CGContext) -> Bool {
     ensureInlineTextCache()
     guard let prepared = inlinePaint?.preparedFragments, !prepared.isEmpty else { return false }
-    let scale = textScale
     ctx.saveGState()
     ctx.setShouldSubpixelPositionFonts(true)
     ctx.setShouldSubpixelQuantizeFonts(false)
@@ -629,13 +632,12 @@ extension BakeText {
       if (frag.textDecoration & 3) != 0 {
         drawCoreTextDecorations(
           textDecoration: frag.textDecoration,
-          font: frag.primaryFont,
           fontSize: frag.fontSize,
           color: frag.color,
           lineX: frag.originX,
           lineWidth: frag.width,
           baselineY: frag.baselineY,
-          scale: scale,
+          ascent: Double(frag.ascent),
           in: ctx
         )
       }

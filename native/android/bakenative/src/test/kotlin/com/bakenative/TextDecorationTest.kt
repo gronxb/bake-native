@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,6 +17,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TextDecorationTest {
+    @get:Rule val core = CoreLineThrough()
 
     private fun countNonWhite(b: Bitmap): Int {
         var n = 0

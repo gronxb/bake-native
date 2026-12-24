@@ -49,6 +49,24 @@ pub fn compute_underline_rect(
     (top, height)
 }
 
+/// Computes the Chromium-exact line-through `(top_px, thickness_px)` in CSS px for an alphabetic `baseline_y`,
+/// `font_size`, and the `ascent` that placed that baseline. Every host draws these numbers.
+///
+/// Matches `docs/design/text-line-through.md` (Chromium's `ComputeLineThroughLineData` and `SnapYAxis`):
+/// - `T = max(1, font_size / 10)`
+/// - `height = max(1, floor(T))`
+/// - `top = floor(round(baseline_y - ascent) + 2 * ascent / 3 - T / 2 + 0.5)`
+///
+/// A host divides device px by its density, so 30 can arrive as 29.999998. Blink's layout unit, 1/64 px, takes that away.
+#[inline]
+pub fn compute_line_through_rect(baseline_y: f32, font_size: f32, ascent: f32) -> (f32, f32) {
+    let unit = |v: f32| (v * 64.0).round() / 64.0;
+    let ascent = unit(ascent);
+    let t = (unit(font_size) / 10.0).max(1.0);
+    let box_top = (unit(baseline_y) - ascent + 0.5).floor();
+    (box_top + (2.0 * ascent / 3.0 - t / 2.0 + 0.5).floor(), t.floor())
+}
+
 /// Resolves the inherited CSS `text-underline-offset` for `node` in CSS px (`None` == `auto`).
 ///
 /// # Safety
@@ -128,14 +146,8 @@ mod tests {
         assert_eq!(compute_underline_rect(288.0, 24.0, Some(6.0)), (294.0, 2.0));
     }
 
-    /// Stand-in until Chromium is measured (#442): what the Windows host draws today. The fix removes it and adds the
-    /// real function beside `compute_underline_rect`.
-    fn compute_line_through_rect(baseline_y: f32, _font_size: f32, ascent: f32) -> (f32, f32) {
-        (baseline_y - ascent * 0.35, 1.0)
-    }
-
-    // UNCONFIRMED: the numbers of the next three tests are calculated from Chromium's source
-    // (`TextDecorationInfo::ComputeLineThroughLineData`, `SnapYAxis`), not measured yet.
+    // The next three follow the rule that Chromium 159 confirmed in 114 of 114 lines
+    // (`underline-probe.ts line-through`, docs/design/text-line-through.md).
     #[test]
     fn a_line_through_grows_with_the_font_and_hangs_from_its_ascent() {
         // (font size, ascent) -> (top, thickness) for a baseline at 100.
@@ -166,6 +178,14 @@ mod tests {
         // Without that rounding the first would be at 95.
         assert_eq!(compute_line_through_rect(100.4, 16.0, 15.0), (94.0, 1.0));
         assert_eq!(compute_line_through_rect(100.5, 16.0, 15.0), (95.0, 1.0));
+    }
+
+    #[test]
+    fn a_line_through_keeps_its_thickness_when_a_density_was_divided_out() {
+        let density = 172.0_f32 / 160.0;
+        let size = 30.0 * density / density;
+        assert!(size < 30.0, "the case: {size}");
+        assert_eq!(compute_line_through_rect(100.0, size, 28.0), (89.0, 3.0));
     }
 
     #[test]

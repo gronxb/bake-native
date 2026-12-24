@@ -10,6 +10,7 @@ import kotlin.math.round
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -19,11 +20,13 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Where a line-through of a 40 px text is painted, read from the pixels (#442).
- * UNCONFIRMED: the expected numbers are calculated from Chromium's source, not measured yet.
+ * Chromium 159 confirmed the rule of the expected numbers in 114 of 114 lines (docs/design/text-line-through.md).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LineThroughPlaceTest {
+    @get:Rule val core = CoreLineThrough()
+
     @Test
     @Config(sdk = [28, 34], qualifiers = "mdpi")
     fun aLineThroughIsWhereChromiumPutsItAt1x() = check(1)

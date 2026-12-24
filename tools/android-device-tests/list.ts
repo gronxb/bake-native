@@ -72,6 +72,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   },
   DefaultFontWeightDeviceTest: { defaultFamilyTakesTheFaceTheCssRulePicks: 'all' },
   DialogHostedAlertTest: { alertOpensAboveTheHostDialogAndClosesWithItsRoot: 'all' },
+  LineThroughDeviceTest: { theLibraryGivesChromiumsNumbers: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
 };
 

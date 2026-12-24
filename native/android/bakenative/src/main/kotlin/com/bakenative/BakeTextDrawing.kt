@@ -230,7 +230,7 @@ private fun BakeText.drawDirectSingleLine(
             c.drawText(textValue, drawX + ox, baselineY + oy, p)
         }
     }
-    drawTextDecorations(canvas, drawX, measuredDirectW, baselineY)
+    drawTextDecorations(canvas, drawX, measuredDirectW, baselineY, ascentPx)
     if (save >= 0) canvas.restoreToCount(save)
 }
 
@@ -291,7 +291,7 @@ private fun BakeText.drawMultiLineLayout(
                 }
             }
             if (hasDecoration) {
-                drawTextDecorations(canvas, lineX, advance, baselineY)
+                drawTextDecorations(canvas, lineX, advance, baselineY, ascentPx)
             }
         }
     } else {
@@ -336,6 +336,7 @@ private fun BakeText.drawMultiLineLayout(
                     lineX = insetLeftPx + lineDx + lineLeft,
                     lineWidth = lineW,
                     baselineY = targetBaseline,
+                    ascentPx = ascentPx,
                     decorationMask = 1,
                     applyOriginOffset = false,
                 )
@@ -380,6 +381,7 @@ private fun BakeText.drawTextDecorations(
     lineX: Float,
     lineWidth: Float,
     baselineY: Float,
+    ascentPx: Float,
     decorationMask: Int = lastTextDecoration,
     applyOriginOffset: Boolean = true,
 ) {
@@ -401,13 +403,9 @@ private fun BakeText.drawTextDecorations(
         canvas.drawRect(x, ul.topPx, x + lineWidth, ul.topPx + ul.heightPx, decorationPaint)
     }
     if ((active and 2) != 0) {
-        val metrics = BakeTextLayoutMath.computeDecorationMetrics(
-            baselineY = baselineY,
-            textSizePx = paint.textSize,
-            strikePosPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikePosition(paint) else 0f,
-            strikeThickPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikeThickness(paint) else 0f,
-        )
-        canvas.drawRect(x, metrics.strikeTop, x + lineWidth, metrics.strikeTop + metrics.strikeThickness, decorationPaint)
+        BakeLineThrough.px(baselineY, paint.textSize, ascentPx, density) { top, bottom ->
+            canvas.drawRect(x, top, x + lineWidth, bottom, decorationPaint)
+        }
     }
 }
 

@@ -40,6 +40,13 @@ typedef struct BakeStickyOffset {
 BakeStickyOffset bake_native_sticky_offset(BakeStickyConstraint constraint, float scroll_x,
                                            float scroll_y, float width, float height);
 
+typedef struct BakeLineThrough {
+  float top, thickness;
+} BakeLineThrough;
+
+/* Where a line-through is painted, in CSS px, y down. `ascent` is the one that placed the baseline. */
+BakeLineThrough bake_native_line_through(float baseline_y, float font_size, float ascent);
+
 typedef struct BakeHostSize {
   float width, height;
 } BakeHostSize;

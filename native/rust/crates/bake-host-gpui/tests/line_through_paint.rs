@@ -4,7 +4,7 @@
 //! process of its own. It is not in the default test run: it needs a visible window that may be captured.
 //! `cargo test -p bake-host-gpui --test line_through_paint`
 //!
-//! UNCONFIRMED: the expected numbers are calculated from Chromium's source, not measured yet.
+//! Chromium 159 confirmed the rule of the expected numbers in 114 of 114 lines (docs/design/text-line-through.md).
 
 #[allow(dead_code)]
 #[path = "../src/bin/bakenative_parity5/capture.rs"]

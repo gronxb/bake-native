@@ -148,12 +148,6 @@ class BakeTextLayoutMathTest {
         val originApi35 = BakeTextLayoutMath.computeLineOrigin(10f, 100, 40f, textAlign = 2, letterSpacingPx = 4f, adjustPreApi35Tracking = false)
         assertEquals(70f, originApi35, 1e-4f)
 
-        val dec = BakeTextLayoutMath.computeDecorationMetrics(baselineY = 20f, textSizePx = 30f)
-        assertEquals(2f, dec.underlineThickness, 1e-4f)
-        assertEquals(21f, dec.underlineTop, 1e-4f)
-        assertEquals(2f, dec.strikeThickness, 1e-4f)
-        assertEquals(10f, dec.strikeTop, 1e-4f)
-
         // Single line centered in taller box vs multi-line stacked
         assertEquals(BakeLineBox(5f, 40f), BakeTextLayoutMath.computeLineBox(0, 1, 5f, 40f, 20f))
         assertEquals(BakeLineBox(25f, 20f), BakeTextLayoutMath.computeLineBox(1, 2, 5f, 40f, 20f))
