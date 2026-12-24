@@ -169,6 +169,12 @@ On iOS and Android, override `releaseResources()` to close a player, a recorder 
 
 The root view calls it on the main thread when it closes and on a development reload, even if the app's JavaScript has failed. Going to another route does not call it, so give JavaScript its own method for that, such as `stop`.
 
+A module method can close its own root view: call `root.destroy()` on the main thread. The page disappears at once, and the function that is running goes on. It can still call your modules.
+
+Do not count on code after an `await` or in a `.then`: after `destroy()` it may not run. New timers and `fetch` requests do not start. **Save before you close.**
+
+A module that is used after `destroy()` gets `releaseResources()` once more when that JavaScript has ended.
+
 Async methods run in the background by default. Open and release on the main thread, as here, or guard the field with a lock.
 
 <Tabs items={['iOS', 'Android']}>
@@ -244,7 +250,7 @@ class RadioModule : NativeModule() {
 </Tabs>
 
 - **Open the resource before the promise resolves.** If an async method is still running, the root view calls `releaseResources()` again when its promise settles. It skips this second call if a newer root view or reloaded document has called the same module object.
-- **Send no events.** JavaScript has already ended.
+- **Send no events.** They no longer reach JavaScript.
 - **Return quickly.** Move slow work to another thread.
 - **Expect more calls.** After a reload, the root view uses the same module object again.
 - **Errors stop nothing else.** The root view logs an error and still releases the other modules.

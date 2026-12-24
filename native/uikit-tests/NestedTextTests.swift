@@ -18,7 +18,7 @@ final class NestedTextTests: XCTestCase {
   private func checkWrappedAttributedTextAndPressTargets(_ family: String) throws {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let css = """
       body { margin: 0 }
       .paragraph { \(family); display: block; font-size: 16px; line-height: 26px; width: 148px; white-space: normal }

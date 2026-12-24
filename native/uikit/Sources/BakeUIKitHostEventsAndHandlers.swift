@@ -141,7 +141,7 @@ extension BakeUIKitHost {
         var target = node
         if let doc = self.docPtr, let root = self.rootView, gesture.state == .ended {
           let point = gesture.location(in: root)
-          target = bake_native_doc_hit_test(doc, Float(point.x), Float(point.y)) ?? node
+          target = doc.use { core in bake_native_doc_hit_test(core, Float(point.x), Float(point.y)) } ?? node
         }
         self.onDispatchEvent?(target, "press", 0, nil)
       }
@@ -205,7 +205,7 @@ extension BakeUIKitHost {
       sv.setScrollHandler { [weak self, weak sv] offset, size in
         self?.afterPatch { [weak self, weak sv] in
           guard let self, let sv, self.viewToNode[ObjectIdentifier(sv)] == node else { return }
-          bake_native_doc_set_scroll_offset(self.docPtr, node, Float(offset.x), Float(offset.y))
+          docPtr?.use { core in bake_native_doc_set_scroll_offset(core, node, Float(offset.x), Float(offset.y)) }
           self.onDispatchEvent?(node, "scroll", Double(offset.y), ["x": Double(offset.x), "y": Double(offset.y)])
           self.onDispatchHostEvent?("scroll", [
             "x": Double(offset.x),
