@@ -15,7 +15,8 @@ import { afterAll, beforeAll, describe, test } from 'vitest';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const renderers = ['react', 'octane'] as const;
 
-// `beside` and `second` are next to the first modal, `inside` is a child of it. `field` is the first
+// `beside` and `second` are outside the first modal, `beside` in a part of the page with a button of its own.
+// `inside` is a child of the first modal. `field` is the first
 // control of the page: a layer that forgets its opener would leave the focus there.
 const app = (renderer: (typeof renderers)[number]) => {
   const body = `
@@ -33,11 +34,14 @@ const app = (renderer: (typeof renderers)[number]) => {
           </View>
         </Overlay>
       </Modal>
-      <Overlay visible={s.beside}>
-        <View style={{ position: 'absolute', top: 400 }}>
-          <TextInput testID="beside-field" accessibilityLabel="beside field" />
-        </View>
-      </Overlay>
+      <View>
+        <Pressable testID="page-button" onPress={() => {}}><Text>page</Text></Pressable>
+        <Overlay visible={s.beside}>
+          <View style={{ position: 'absolute', top: 400 }}>
+            <TextInput testID="beside-field" accessibilityLabel="beside field" />
+          </View>
+        </Overlay>
+      </View>
       <Modal visible={s.second}>
         <TextInput testID="second-field" accessibilityLabel="second field" />
       </Modal>
@@ -110,6 +114,17 @@ async function focusIs(page: Page, id: string) {
   assert.equal(await at(), id);
 }
 
+/** The names of the controls that assistive technology finds. */
+async function readable(page: Page) {
+  const session = await page.context().newCDPSession(page);
+  const { nodes } = await session.send('Accessibility.getFullAXTree');
+  await session.detach();
+  return nodes
+    .filter((node) => !node.ignored && ['button', 'textbox'].includes(node.role?.value))
+    .map((node) => node.name?.value)
+    .sort();
+}
+
 describe.each(renderers)('%s', (renderer) => {
   const layers = (name: string, run: (page: Page) => Promise<void>) =>
     test(name, async () => {
@@ -174,4 +189,18 @@ describe.each(renderers)('%s', (renderer) => {
     await setLayers(page, { beside: false });
     await focusIs(page, 'open');
   });
+
+  layers(
+    'assistive technology finds the modal and the overlay above it, and not the page around them',
+    async (page) => {
+      const modal = ['beside', 'first field', 'inside', 'second'];
+      assert.deepEqual(await readable(page), modal);
+      await setLayers(page, { beside: true });
+      await page.getByTestId('beside-field').waitFor();
+      assert.deepEqual(await readable(page), [...modal, 'beside field'].sort());
+      await setLayers(page, { first: false });
+      await page.getByTestId('first-field').waitFor({ state: 'detached' });
+      assert.deepEqual(await readable(page), ['beside field', 'field', 'open', 'page']);
+    },
+  );
 });

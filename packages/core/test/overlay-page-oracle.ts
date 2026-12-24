@@ -10,7 +10,7 @@ export type How = (typeof hows)[number];
 /** `nested`: the layer is inside the element of the layer below it. */
 export type Layer = { trap: boolean; nested: boolean };
 
-class El {
+export class El {
   children: El[] = [];
   parentElement: El | null = null;
   listeners: Listener[] = [];
