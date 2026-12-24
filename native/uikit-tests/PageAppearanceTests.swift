@@ -654,6 +654,36 @@ final class PageAppearanceTests: PageAppearanceTestCase {
     }
   }
 
+  /// The page changes the colors of its bar, never the fonts: a dark page's title and subtitle are as
+  /// large as a light one's, also at a large text size, so the page starts at the same place.
+  func testADarkPageKeepsTheFontsOfTheBar() async throws {
+    // Before iOS 26 a large title has no subtitle, and an inline one is our own label.
+    guard #available(iOS 26.0, *) else { return }
+    func fonts(_ css: String, _ size: UIContentSizeCategory) async throws -> (title: [UIFont], subtitle: [UIFont], bar: CGFloat) {
+      let screen = try makeScreen(css, systemDark: false, header: #","subtitle":"0 starred","largeTitle":true"#) { _, nav in
+        nav.traitOverrides.preferredContentSizeCategory = size
+      }
+      await screen.settle()
+      func labels(_ text: String, in view: UIView) -> [UIFont] {
+        if let label = view as? UILabel { return label.text == text ? [label.font] : [] }
+        return view.subviews.flatMap { labels(text, in: $0) }
+      }
+      let bar = screen.nav.navigationBar
+      let found = (labels("Page", in: bar), labels("0 starred", in: bar), bar.frame.height)
+      screen.close()
+      return found
+    }
+    for size in [UIContentSizeCategory.large, .accessibilityLarge] {
+      let light = try await fonts(Self.lightPage, size)
+      let dark = try await fonts(Self.darkPage, size)
+      XCTAssertFalse(light.title.isEmpty, "no title label at \(size.rawValue)")
+      XCTAssertFalse(light.subtitle.isEmpty, "no subtitle label at \(size.rawValue)")
+      XCTAssertEqual(dark.title, light.title, "title at \(size.rawValue)")
+      XCTAssertEqual(dark.subtitle, light.subtitle, "subtitle at \(size.rawValue)")
+      XCTAssertEqual(dark.bar, light.bar, "height of the bar at \(size.rawValue)")
+    }
+  }
+
   func testTheKeyboardFollowsThePage() async throws {
     for (css, pageIsDark) in [(Self.lightPage, false), (Self.darkPage, true)] {
       let screen = try makeScreen(css, systemDark: !pageIsDark, header: nil)
