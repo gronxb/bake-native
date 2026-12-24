@@ -16,17 +16,27 @@ const IN_PIECES = TEXT === 'pieces' || TEXT === 'styles' || TEXT === 'clamped';
 const textClass = TEXT === 'fits' || TEXT === 'address' ? 'text cut' : TEXT === 'clamped' ? 'text clamp' : 'text';
 const secondClass = TEXT === 'pieces' ? 'same' : 'other';
 
+// A style belongs to its own component: the rules of App reach neither these texts nor the rows of the update page.
 function RowText(props: { text: string }) @{
   const [first, second] = piecesOf(props.text);
 
-  @if (IN_PIECES) {
-    <text class={textClass} style={{ width: BOX + 'px', fontSize: FONT + 'px' }}>
-      <text class="same">{first as string}</text>
-      <text class={secondClass}>{second as string}</text>
-    </text>
-  } @else {
-    <text class={textClass} style={{ width: BOX + 'px', fontSize: FONT + 'px' }}>{props.text as string}</text>
-  }
+  <>
+    <style>
+      .text { line-height: 20px; color: #111111; }
+      .same { color: #111111; }
+      .other { color: #0a5c36; }
+      .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+      .cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; text-overflow: ellipsis; }
+    </style>
+    @if (IN_PIECES) {
+      <text class={textClass} style={{ width: BOX + 'px', fontSize: FONT + 'px' }}>
+        <text class="same">{first as string}</text>
+        <text class={secondClass}>{second as string}</text>
+      </text>
+    } @else {
+      <text class={textClass} style={{ width: BOX + 'px', fontSize: FONT + 'px' }}>{props.text as string}</text>
+    }
+  </>
 }
 
 function UpdatedRows() @{
@@ -40,13 +50,18 @@ function UpdatedRows() @{
     return () => clearTimeout(timer);
   }, []);
 
-  <view>
-    @for (const r of rows.slice(0, UPDATE.rows); key r.id) {
-      <view class="row" style={{ height: HEIGHT + 'px' }}>
-        <RowText text={updatedText(time, r.id)} />
-      </view>
-    }
-  </view>
+  <>
+    <style>
+      .row { padding: 4px 12px; box-sizing: border-box; }
+    </style>
+    <view>
+      @for (const r of rows.slice(0, UPDATE.rows); key r.id) {
+        <view class="row" style={{ height: HEIGHT + 'px' }}>
+          <RowText text={updatedText(time, r.id)} />
+        </view>
+      }
+    </view>
+  </>
 }
 
 export function App() @{
@@ -54,11 +69,6 @@ export function App() @{
     <style>
       .page { width: 100%; height: 100vh; background: #ffffff; }
       .row { padding: 4px 12px; box-sizing: border-box; }
-      .text { line-height: 20px; color: #111111; }
-      .same { color: #111111; }
-      .other { color: #0a5c36; }
-      .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
-      .cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; text-overflow: ellipsis; }
     </style>
     @if (UPDATES) {
       <UpdatedRows />
