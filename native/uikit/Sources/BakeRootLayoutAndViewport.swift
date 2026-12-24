@@ -352,7 +352,7 @@ extension BakeNativeRootView {
       syncPostCommitChrome()
     }
     // The host's bar resolves its colors with its own traits, which UIKit may not have updated yet.
-    barLooks.readHostBarAgain()
+    readHostBarAgain()
     schedulePostCommitChromeSync()
   }
 

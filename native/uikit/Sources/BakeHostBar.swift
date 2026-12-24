@@ -70,6 +70,9 @@ enum BakeHostBar {
     changes += 1
   }
 
+  /// How a bar that nobody styled looks.
+  private static let plain = UINavigationBar().standardAppearance
+
   /// Whether the host app styled this screen's bar itself, on the screen's item or on the bar. A
   /// tint alone is not that: it only colors the buttons (`hostTint`).
   static func isStyled(_ item: UINavigationItem, in bar: UINavigationBar?) -> Bool {
@@ -79,7 +82,7 @@ enum BakeHostBar {
       || bar.titleTextAttributes != nil || bar.largeTitleTextAttributes != nil
       || bar.barTintColor != nil || bar.barStyle != .default || !bar.isTranslucent
       || bar.backgroundImage(for: .default) != nil
-      || bar.standardAppearance != UINavigationBar().standardAppearance
+      || bar.standardAppearance != plain
   }
 
   /// The one opaque color of a bar the host styled, at scroll top and scrolled; nil when it has none

@@ -134,40 +134,9 @@ struct BakeBarLook {
   var statusBarIsDark: Bool
 }
 
-/// The looks of bars, kept while everything they depend on stays. The host's own bar is not watched:
-/// it is read again when a page takes or gives it back, shows or hides, or the system switches.
-struct BakeBarLooks {
-  struct Inputs: Equatable {
-    var version: UInt64
-    var hostBar: Int
-    var systemIsDark: Bool
-    var syncsHost: Bool
-    /// The host app gave the root view a background of its own.
-    var hostColorsRoot: Bool
-    var page: ObjectIdentifier?
-    var screen: ObjectIdentifier?
-    /// The bar under the status bar, if one is there.
-    var bar: ObjectIdentifier?
-    var spec: BakeHeaderSpec?
-  }
-
-  private var kept: [(inputs: Inputs, look: BakeBarLook)] = []
-
-  mutating func look(for inputs: Inputs, make: () -> BakeBarLook) -> BakeBarLook {
-    if let known = kept.first(where: { $0.inputs == inputs }) { return known.look }
-    // Every open screen has one or two: more are left from earlier versions.
-    if kept.count >= 8 { kept.removeAll(keepingCapacity: true) }
-    let look = make()
-    kept.append((inputs, look))
-    return look
-  }
-
-  mutating func readHostBarAgain() { kept.removeAll(keepingCapacity: true) }
-}
-
 extension BakeNativeRootView {
   /// What the core says about `page` (nil: the root's own page) and a bar of this color over it.
-  private func pageLook(_ page: UIView?, bar: UIColor?) -> bake_page_look {
+  func pageLook(_ page: UIView?, bar: UIColor?) -> bake_page_look {
     guard let doc else { return bake_page_look() }
     let node = page.flatMap { host.findNode(for: $0) }
     return pageLooks.look(of: node, bar: bar.map(bakeArgb), version: doc.pageLookVersion) { bar in
@@ -199,7 +168,8 @@ extension BakeNativeRootView {
     if let node = host.findNode(for: page) { bake_native_node_set_on_own_screen(node) }
   }
 
-  /// The bars over `page` on `screen`. `pushBar` is the bar a page gets before it is pushed.
+  /// The bars over `page` on `screen`. Only for a caller whose inputs changed (`BakeBarInputs`): it
+  /// reads the host's bar. `pushBar` is the bar a page gets before it is pushed.
   func barLook(
     over page: UIView?, spec: BakeHeaderSpec?, on screen: UIViewController?, in pushBar: UINavigationBar?
   ) -> BakeBarLook {
@@ -207,28 +177,20 @@ extension BakeNativeRootView {
     let nav = screen?.navigationController
     let shown = spec?.hidden == true ? nil : pushBar ?? (nav?.isNavigationBarHidden == false ? nav?.navigationBar : nil)
     let bar = shown.flatMap { BakeHostBar.reachesWindowTop($0) ? $0 : nil }
-    let inputs = BakeBarLooks.Inputs(
-      version: doc?.pageLookVersion ?? 0, hostBar: BakeHostBar.changes, systemIsDark: systemIsDark,
-      syncsHost: syncsHostSystemChrome, hostColorsRoot: backgroundColor != paintedBackground,
-      page: page.map(ObjectIdentifier.init),
-      screen: screen.map(ObjectIdentifier.init), bar: bar.map(ObjectIdentifier.init), spec: spec
-    )
-    return barLooks.look(for: inputs) {
-      let own = spec?.ownBackground
-      var hosts: UIColor?
-      if own == nil, spec?.stylesBar != true, let bar, let screen {
-        hosts = BakeHostBar.opaqueColor(screen.navigationItem, in: bar)
-      }
-      let look = pageLook(page, bar: own ?? hosts)
-      let style = own == nil
-        ? BakeBarStyle(pageIsDark: look.page_is_dark, systemIsDark: systemIsDark) : BakeBarStyle(headerIsDark: look.bar_is_dark)
-      // Also for a host that opted in: a page that needs no look of its own leaves the host's bar.
-      let barIsSeen = bar != nil && (own != nil || !syncsHostSystemChrome || style == .system)
-      return BakeBarLook(
-        style: style, pageIsDark: look.page_is_dark, pageArgb: argbBehind(look),
-        statusBarIsDark: barIsSeen ? look.bar_is_dark : look.page_is_dark
-      )
+    let own = spec?.ownBackground
+    var hosts: UIColor?
+    if own == nil, spec?.stylesBar != true, let bar, let screen {
+      hosts = BakeHostBar.opaqueColor(screen.navigationItem, in: bar)
     }
+    let look = pageLook(page, bar: own ?? hosts)
+    let style = own == nil
+      ? BakeBarStyle(pageIsDark: look.page_is_dark, systemIsDark: systemIsDark) : BakeBarStyle(headerIsDark: look.bar_is_dark)
+    // Also for a host that opted in: a page that needs no look of its own leaves the host's bar.
+    let barIsSeen = bar != nil && (own != nil || !syncsHostSystemChrome || style == .system)
+    return BakeBarLook(
+      style: style, pageIsDark: look.page_is_dark, pageArgb: argbBehind(look),
+      statusBarIsDark: barIsSeen ? look.bar_is_dark : look.page_is_dark
+    )
   }
 
   /// The page's own color. A page without one shows the document's canvas, never the root's page.
@@ -248,17 +210,20 @@ extension BakeNativeRootView {
     syncsHostSystemChrome && style == .dark && barVisible ? .white : nil
   }
 
-  /// The parts all pages share follow the page in front.
-  func syncSharedBarsToFrontPage() {
-    let front = screenStack?.frontPage
+  /// The parts all pages share follow the page in front. `ownScreen` is the host's controller when
+  /// this root is its screen.
+  func syncSharedBars(front: BakePageController?, ownScreen: UIViewController?) {
     let page = front?.pageView
-    if let tabBar = pinnedTabBar {
-      tabBar.follow(pageIsDark: pageIsDark(page, bar: tabBar.barColor))
+    let isDark: Bool
+    if let front {
+      // The page worked it out for its own bar already.
+      isDark = front.look?.statusBarIsDark ?? pageIsDark(page)
+    } else {
+      let header = isHostingExternalHeader ? observedHeaderView?.spec : nil
+      isDark = barLook(over: nil, spec: header, on: ownScreen, in: nil).statusBarIsDark
     }
-    let ownScreen = isContainerMounted ? nil : hostViewController().flatMap { isScreenOf($0) ? $0 : nil }
-    let header = front.map { $0.appliedSpec } ?? (isHostingExternalHeader ? observedHeaderView?.spec : nil)
-    let look = barLook(over: page, spec: header, on: front ?? ownScreen, in: nil)
-    let style: UIStatusBarStyle = look.statusBarIsDark ? .lightContent : .darkContent
+    if let tabBar = pinnedTabBar { tabBar.follow(pageIsDark: pageIsDark(page, bar: tabBar.barColor)) }
+    let style: UIStatusBarStyle = isDark ? .lightContent : .darkContent
     if preferredStatusBarStyle != style {
       preferredStatusBarStyle = style
       onPreferredChromeStyleChanged?()

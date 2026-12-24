@@ -401,11 +401,10 @@ extension BakeNativeRootView {
   }
 
   func invalidateSystemBarCache() {
-    lastSystemBarBgArgb = 0
     lastSystemBarBg = nil
     lastSystemBarStyle = nil
     systemBarSyncedWithVC = false
-    barLooks.readHostBarAgain()
+    readHostBarAgain()
   }
 
   func schedulePostCommitChromeSync() {

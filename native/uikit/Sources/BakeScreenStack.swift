@@ -18,8 +18,11 @@ final class BakePageController: UIViewController {
   private(set) var appliedSpec: BakeHeaderSpec?
   private var appliedStyle: BakeBarStyle = .system
   private var appliedEnvDark: UInt8?
-  /// Whether text over this page needs light colors; nil before its first header sync.
-  private(set) var pageIsDark: Bool?
+  /// What this page's bar was last made for, and how it looks. Nil before the first header sync.
+  private var synced: BakePageBarInputs?
+  private(set) var look: BakeBarLook?
+  /// Whether text over this page needs light colors.
+  var pageIsDark: Bool? { look?.pageIsDark }
   private(set) weak var pageView: UIView?
   private var backgroundArgb: UInt32?
   /// The bar this page gets, known before the push puts the page under it.
@@ -51,11 +54,18 @@ final class BakePageController: UIViewController {
   func syncHeader() {
     guard let root else { return }
     let next = root.findHeaderView(in: viewport)
+    let inputs = BakePageBarInputs(
+      look: root.lookInputs, header: next?.specNumber ?? 0,
+      navBarIsHidden: navigationController?.isNavigationBarHidden,
+      barIsAtTop: bar.map { BakeHostBar.reachesWindowTop($0) } ?? false
+    )
+    guard inputs != synced else { return }
+    synced = inputs
     let look = root.barLook(
       over: pageView, spec: next?.spec, on: self, in: next == nil && originalHidden ? nil : bar
     )
+    self.look = look
     let style = look.style
-    pageIsDark = look.pageIsDark
     // iOS 26 blurs the page under the bar into this color, and the title stands on it.
     if look.pageArgb == 0 {
       let hosts = root.backgroundColor ?? .systemBackground
@@ -111,7 +121,7 @@ final class BakePageController: UIViewController {
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     view.accessibilityElementsHidden = false
-    root?.barLooks.readHostBarAgain()
+    root?.readHostBarAgain()
     syncHeader()
     updateBar(appliedSpec, animated: animated)
   }
@@ -124,7 +134,10 @@ final class BakePageController: UIViewController {
         if ctx.isCancelled { self?.view.accessibilityElementsHidden = false }
       }
     }
-    if isMovingFromParent { updateBar(nil, animated: animated) }
+    if isMovingFromParent {
+      updateBar(nil, animated: animated)
+      root?.paintAroundOwnPageIfSeen()
+    }
   }
 
   /// The root under this page is out of the window, where UIKit tells it nothing of a system switch.

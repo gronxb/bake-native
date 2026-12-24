@@ -79,11 +79,14 @@ public final class BakeNativeRootView: UIView {
   var doc: BakeDocument? {
     didSet {
       pageLooks = BakePageLooks()
-      barLooks = BakeBarLooks()
+      readHostBarAgain()
     }
   }
   var pageLooks = BakePageLooks()
-  var barLooks = BakeBarLooks()
+  /// Rises when the host's bar is to be read again, also with everything else as it was.
+  var hostBarReads = 0
+  /// What the bars were last made for.
+  var syncedBars: BakeBarInputs?
   /// Incremented only when the core is asked about a page (tests: zero on other commits).
   var pageLookCalls = 0
   /// Incremented when the look of a bar is worked out (tests: zero on commits that change none).
@@ -294,7 +297,6 @@ public final class BakeNativeRootView: UIView {
   var deferredHermesFallback: DispatchWorkItem?
   var deferredHermesDisplayLink: BakeNativeDisplayLink?
   var chromeSyncScheduled: Bool = false
-  var lastSystemBarBgArgb: UInt32 = 0
   var lastSystemBarBg: UIColor?
   /// The background this view gave itself; any other one is the host app's.
   var paintedBackground: UIColor?

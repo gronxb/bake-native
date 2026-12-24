@@ -45,7 +45,16 @@ final class BakeHeaderView: UIView, BakeFramedView {
   private var isLargeTitle = false
   private var itemTintColor: UIColor = .tintColor
   private var visualOpacity: CGFloat = 1.0
-  private(set) var spec: BakeHeaderSpec?
+  private(set) var spec: BakeHeaderSpec? {
+    didSet {
+      guard spec != oldValue else { return }
+      Self.specCount += 1
+      specNumber = Self.specCount
+    }
+  }
+  /// Another number for every spec of every header: one that stays says that the spec did.
+  private(set) var specNumber = 0
+  private static var specCount = 0
   var hostedExternally: Bool = false {
     didSet {
       if oldValue != hostedExternally {
