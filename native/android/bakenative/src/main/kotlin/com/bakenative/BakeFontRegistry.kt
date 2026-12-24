@@ -119,57 +119,14 @@ internal fun parseCssFamilyList(csv: String?): List<String> {
     return out
 }
 
-/**
- * CSS Fonts 4 §5.2 font-weight matching against a non-empty list of candidate faces of one family.
- * When multiple rules match equally (e.g. identical range), the later declaration wins.
- */
-internal fun matchCssFontWeight(candidates: List<BakeFontFaceRule>, targetWeight: Int): BakeFontFaceRule? {
-    if (candidates.isEmpty()) return null
-    val w = targetWeight.coerceIn(1, 1000)
+/** The rules of one family. The core is asked once for each style. */
+private class BakeFontFamilyRules {
+    val rules = ArrayList<BakeFontFaceRule>()
+    private val orders = HashMap<Int, List<BakeFontFaceRule>>()
 
-    // 1. Direct range hit (last declared wins).
-    for (i in candidates.size - 1 downTo 0) {
-        val c = candidates[i]
-        if (w in c.weightMin..c.weightMax) return c
-    }
-
-    fun closestAbove(from: Int, maxBound: Int): BakeFontFaceRule? {
-        var best: BakeFontFaceRule? = null
-        var bestDist = Int.MAX_VALUE
-        for (c in candidates) {
-            val dist = c.weightMin - from
-            if (c.weightMin >= from && c.weightMin <= maxBound && dist <= bestDist) {
-                bestDist = dist
-                best = c
-            }
-        }
-        return best
-    }
-
-    fun closestBelow(from: Int): BakeFontFaceRule? {
-        var best: BakeFontFaceRule? = null
-        var bestDist = Int.MAX_VALUE
-        for (c in candidates) {
-            val dist = from - c.weightMax
-            if (c.weightMax <= from && dist <= bestDist) {
-                bestDist = dist
-                best = c
-            }
-        }
-        return best
-    }
-
-    return when {
-        w in 400..500 -> {
-            closestAbove(w, 500) ?: closestBelow(w) ?: closestAbove(500, 1000)
-        }
-        w < 400 -> {
-            closestBelow(w) ?: closestAbove(w, 1000)
-        }
-        else -> {
-            closestAbove(w, 1000) ?: closestBelow(w)
-        }
-    }
+    /** See [BakeFontMatch.order]. */
+    fun order(weight: Int, italic: Boolean): List<BakeFontFaceRule> =
+        orders.getOrPut(weight * 2 + (if (italic) 1 else 0)) { BakeFontMatch.order(rules, weight, italic) }
 }
 
 /**
@@ -180,7 +137,7 @@ internal fun matchCssFontWeight(candidates: List<BakeFontFaceRule>, targetWeight
 internal object BakeFontRegistry {
     private const val GENERIC = "generic"
     private val manifestRules = ArrayList<BakeFontFaceRule>()
-    private val rulesByFamily = HashMap<String, MutableList<BakeFontFaceRule>>()
+    private val rulesByFamily = HashMap<String, BakeFontFamilyRules>()
     /** Stays when another bundle opens, see [BakeFontFileCache]. */
     private val typefaces = BakeFontFileCache<Typeface>()
     private var fallbackGeneration = 0
@@ -198,7 +155,7 @@ internal object BakeFontRegistry {
         BakeTextLines.fontsChanged()
         for (r in rules) {
             manifestRules.add(r)
-            rulesByFamily.getOrPut(r.familyLower) { ArrayList() }.add(r)
+            rulesByFamily.getOrPut(r.familyLower) { BakeFontFamilyRules() }.rules.add(r)
         }
     }
 
@@ -223,29 +180,27 @@ internal object BakeFontRegistry {
             // Let the default parity family use BakeTypefaceCache so process-registered
             // script fallbacks (Hebrew/Arabic) stay attached in CustomFallbackBuilder.
             if (BakeTypefaceCache.isDefaultFont(lower)) return null
-            val allForFamily = rulesByFamily[lower]
-            if (allForFamily != null && allForFamily.isNotEmpty()) {
-                val styleFiltered = selectStyleCandidates(allForFamily, italic)
-                val hasScopedRanges = styleFiltered.size > 1 && styleFiltered.any { it.unicodeRanges.isNotEmpty() }
+            val family = rulesByFamily[lower]
+            if (family != null) {
+                val order = family.order(clampedW, italic)
+                val hasScopedRanges = order.size > 1 && order.any { it.unicodeRanges.isNotEmpty() }
 
                 if (hasScopedRanges && text.isNotEmpty()) {
-                    val runs = buildUnicodeRangeRuns(styleFiltered, clampedW, italic, fontSynthesis, text)
+                    val runs = buildUnicodeRangeRuns(order, clampedW, italic, fontSynthesis, text)
                     if (runs != null && runs.isNotEmpty()) {
                         val distinct = runs.size > 1
                         return BakeResolvedFont(
-                            family = allForFamily.first().family,
+                            family = family.rules.first().family,
                             primaryTypeface = runs.first().typeface,
                             runs = if (distinct) runs else null,
                         )
                     }
                 }
 
-                val chosen = matchCssFontWeight(styleFiltered, clampedW)
-                if (chosen != null) {
-                    val tf = instantiateRule(chosen, clampedW, italic, fontSynthesis)
-                    if (tf != null) {
-                        return BakeResolvedFont(family = chosen.family, primaryTypeface = tf, runs = null)
-                    }
+                val chosen = order.first()
+                val tf = instantiateRule(chosen, clampedW, italic, fontSynthesis)
+                if (tf != null) {
+                    return BakeResolvedFont(family = chosen.family, primaryTypeface = tf, runs = null)
                 }
                 continue
             }
@@ -286,16 +241,9 @@ internal object BakeFontRegistry {
         return built
     }
 
-    private fun selectStyleCandidates(
-        rules: List<BakeFontFaceRule>,
-        italic: Boolean,
-    ): List<BakeFontFaceRule> {
-        val exact = rules.filter { it.italic == italic }
-        return if (exact.isNotEmpty()) exact else rules
-    }
-
+    /** [order] has the best face first. */
     private fun buildUnicodeRangeRuns(
-        candidates: List<BakeFontFaceRule>,
+        order: List<BakeFontFaceRule>,
         weight: Int,
         italic: Boolean,
         fontSynthesis: Int,
@@ -309,13 +257,8 @@ internal object BakeFontRegistry {
         while (i < n) {
             val cp = Character.codePointAt(text, i)
             val step = Character.charCount(cp)
-            // CSS Fonts 4: among rules covering `cp`, match by weight; later rule wins on tie.
-            val covering = candidates.filter { it.coversCodePoint(cp) }
-            val matched = if (covering.isNotEmpty()) {
-                matchCssFontWeight(covering, weight)
-            } else {
-                matchCssFontWeight(candidates, weight)
-            }
+            // CSS Fonts 4: the best of the rules covering `cp`.
+            val matched = order.firstOrNull { it.coversCodePoint(cp) } ?: order.first()
             if (i == 0) {
                 curRule = matched
             } else if (matched !== curRule) {

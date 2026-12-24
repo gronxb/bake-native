@@ -8,6 +8,31 @@ use bake_services::{
 type Bridge = AndroidHostBridge<RecordingAndroidSink>;
 
 pub(crate) mod builtins;
+mod text_names;
+
+/// Robolectric replays these batches. `UPDATE_ANDROID_BUILTINS=1` writes the file.
+fn matches_fixture(batches: &[crate::batch::PackedCommitBatch], name: &str) {
+    // Inputs use ASCII strings and finite floats, whose debug arrays are valid JSON.
+    let json = batches
+        .iter()
+        .map(|b| {
+            format!(
+                "[{:?},\n{:?},\n{:?},\n{:?}]",
+                b.ops, b.ints, b.floats, b.strings
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",\n");
+    let json = format!("[{json}]\n");
+    let path = format!("../../../android/bakenative/src/test/resources/{name}");
+    if std::env::var_os("UPDATE_ANDROID_BUILTINS").is_some() {
+        std::fs::write(&path, &json).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n"),
+        json
+    );
+}
 
 #[test]
 fn document_builtin_batches_match_android_registry_fixture() {

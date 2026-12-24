@@ -9,6 +9,7 @@ import { cellOutcome } from './measurements.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { geometryOutcome, geometrySection } from './geometry-outcome.ts';
 import { DESKTOP_VS_ANDROID } from './reference-raster.ts';
 import { pruneCellArtifacts, saveSweepArtifacts } from './sweep-artifacts.ts';
 
@@ -144,6 +145,7 @@ if (process.argv.includes('--recompare')) {
       different: tr.different || !r.geometry.ok,
       notCompared: tr.notCompared,
       linesNotCompared: tr.linesNotCompared,
+      weightsNotCompared: tr.weightsNotCompared,
       textCoverage: tr.textCoverage,
       compared: tr.compared,
       cascades: tr.cascades,
@@ -297,6 +299,7 @@ for (const r of reports) {
     errors: 0,
     notCompared: 0,
     linesNotCompared: 0,
+    weightsNotCompared: 0,
     boxesOver: 0,
     boxesUnder: 0,
     clipped: 0,
@@ -316,6 +319,7 @@ for (const r of reports) {
     process.exitCode = 1;
   }
   if (r.structure?.linesNotCompared?.length) t.linesNotCompared++;
+  if (r.structure?.weightsNotCompared?.length) t.weightsNotCompared++;
   for (const kind of ['clipped', 'outside', 'outsidePicture', 'hidden'])
     t[kind] += r.structure?.textCoverage?.[kind].length ?? 0;
   t.boxesOver += r.geometry?.boxes?.over.length ?? 0;
@@ -356,13 +360,15 @@ const engines = [...new Set(reports.map((r) => r.engine).filter(Boolean))];
 const oses = [...new Set(reports.map((r) => `${r.platform} ${r.device ?? ''} ${r.os ?? ''}`.trim()).filter(Boolean))];
 md.push(`Reference: ${engines.join(', ')}. Native: ${oses.join('; ')}.`, '');
 md.push(
-  '| target | cells | structure = Chromium | pixels = Chromium (hydrated) | snapshot frame pixels | font fallback | errors | failed | not compared, measure again | lines not compared | boxes off by more than 0.5 px / by less | texts not drawn: clipped / outside the picture | texts without pixels: outside the picture / hidden in Chromium | self-test cells caught | text ink vs a desktop raster (cells / nothing else) |',
+  '| target | cells | structure = Chromium | pixels = Chromium (hydrated) | snapshot frame pixels | font fallback | errors | failed | not compared, measure again | lines not compared | weight not compared | boxes off by more than 0.5 px / by less | texts not drawn: clipped / outside the picture | texts without pixels: outside the picture / hidden in Chromium | self-test cells caught | text ink vs a desktop raster (cells / nothing else) |',
 );
-md.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
+md.push(
+  '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+);
 for (const [k, t] of byTarget) {
   const n = t.cells - t.mutated - t.errors;
   md.push(
-    `| ${k} | ${t.cells} | ${t.structureOk}/${n} | ${t.pixelsOk}/${n} | ${t.snapshot ? `${t.snapshotOk}/${t.snapshot}` : '—'} | ${t.invalid} | ${t.errors} | ${t.failed} | ${t.notCompared} | ${t.linesNotCompared} | ${t.boxesOver} / ${t.boxesUnder} | ${t.clipped} / ${t.outside} | ${t.outsidePicture} / ${t.hidden} | ${t.caught}/${t.mutated} | ${t.refInk ? `${t.refInk} / ${t.refInkOnly}` : '—'} |`,
+    `| ${k} | ${t.cells} | ${t.structureOk}/${n} | ${t.pixelsOk}/${n} | ${t.snapshot ? `${t.snapshotOk}/${t.snapshot}` : '—'} | ${t.invalid} | ${t.errors} | ${t.failed} | ${t.notCompared} | ${t.linesNotCompared} | ${t.weightsNotCompared} | ${t.boxesOver} / ${t.boxesUnder} | ${t.clipped} / ${t.outside} | ${t.outsidePicture} / ${t.hidden} | ${t.caught}/${t.mutated} | ${t.refInk ? `${t.refInk} / ${t.refInkOnly}` : '—'} |`,
   );
 }
 // The web leg (web-cells.ts): the reference itself, deterministic and on the test face.
@@ -395,6 +401,11 @@ for (const r of unseen) {
     `| ${r.target} ${cellOf(r)} | ${clipped.length} | ${outside.length} | ${outsidePicture.length} | ${hidden.length} |`,
   );
 }
+const geometryCells = reports
+  .filter((r) => !isMut(r))
+  .map((r) => ({ target: r.target, cell: cellOf(r), ...geometryOutcome(r) }));
+const geometry = geometrySection(geometryCells);
+md.push('', ...geometry.summary, '', ...geometry.cells);
 const offCells = reports.filter((r) => !isMut(r) && r.geometry?.boxes && !r.geometry.ok);
 md.push('', `## Boxes that are not exactly Chromium's (${offCells.length} cells)`, '');
 md.push('Both numbers fail the cell. A box off by more than 0.5 px blocks closing its issue.', '');
@@ -502,6 +513,7 @@ writeFileSync(
   JSON.stringify(
     {
       targets: Object.fromEntries(byTarget),
+      geometry: { targets: geometry.targets, cells: geometryCells },
       differences: list,
       pixelOnly: pixelOnly.map((r) => ({ target: r.target, cell: cellOf(r), ...r.pixels.hydrated })),
     },
@@ -510,6 +522,7 @@ writeFileSync(
   ),
 );
 console.log(md.slice(0, 12).join('\n'));
+console.log('\n' + geometry.summary.join('\n'));
 console.log(`\n${list.length} differences → ${relative(process.cwd(), join(root, 'summary.md'))}`);
 
 const archiveIdx = process.argv.indexOf('--archive');

@@ -144,6 +144,19 @@ test('the archived editor field has 8 lines', async () => {
   expect((await capture(html)).get('0')).toMatchObject({ lines: 8, field: { shows: 'value', text: EDITOR } });
 });
 
+test('a field that shows its placeholder has the color the placeholder is drawn with', async () => {
+  const nodes = await capture(
+    '<input class="set" placeholder="Mail" /><input placeholder="Mail" /><input class="set" placeholder="Mail" value="a" />',
+    'input { color: #ff0000 } .set::placeholder { color: rgb(0 128 0 / 50%) }',
+  );
+  const field = (path: string) => nodes.get(path)!.field;
+  expect(nodes.get('0')!.color).toBe('#ff0000ff');
+  expect(field('0')).toEqual({ shows: 'placeholder', text: 'Mail', color: '#00800080' });
+  // Chromium's own color for a placeholder, not the field's.
+  expect(field('1').color).toBe('#757575ff');
+  expect(field('2')).toEqual({ shows: 'value', text: 'a' });
+});
+
 // Chromium's own count: a field sized by its content (`field-sizing`) is as tall as its lines.
 test.each([
   ['wrapped text', LONG, '', ''],
