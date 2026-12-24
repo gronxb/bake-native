@@ -1,9 +1,11 @@
 :root { color-scheme: light dark; }
 body { margin: 0; font-family: system-ui; background: #f6f7f9; color: #111827; }
 .page { padding: 16px; }
-h1 { margin: 0 0 12px; font-size: 24px; }
-.status { color: #4b5563; }
-.greeting { font-weight: 600; color: #047857; }
+.title { font-weight: bold; margin: 0 0 12px; font-size: 24px; }
+.load { align-self: flex-start; padding: 4px 12px; border-radius: 6px; background: rgba(127, 127, 127, 0.16); }
+.ticks { margin: 1em 0; }
+.status { margin: 1em 0; color: #4b5563; }
+.greeting { margin: 1em 0; font-weight: 600; color: #047857; }
 
 @media (prefers-color-scheme: dark) {
   body { background: #111827; color: #f9fafb; }
