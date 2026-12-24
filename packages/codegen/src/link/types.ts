@@ -55,9 +55,19 @@ export interface AppModuleUnit {
   rust?: string;
 }
 
+/** What an Intl library the host loads at run time is compiled with besides the FormatJS SDK. */
+export interface IntlLibraryFiles {
+  /** Include directories of `bake_intl_library.h` and `jsi/jsi.h`. */
+  include: string[];
+  /** `jsi.cpp`: the library has its own copy, so it needs no symbol of the host. */
+  source: string;
+}
+
 export interface RegistrationOptions {
   desktopHost?: boolean;
   intl?: IntlLink;
+  /** Android with `intl`: the files its Intl library is compiled with. */
+  intlLibrary?: IntlLibraryFiles;
   bakenative?: string;
   prebuilt?: boolean;
   views?: RegistrationView[];

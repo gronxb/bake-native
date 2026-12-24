@@ -52,6 +52,7 @@ export function registrationFiles(
   names: readonly string[],
   {
     intl,
+    intlLibrary,
     desktopHost,
     bakenative,
     prebuilt = false,
@@ -128,7 +129,7 @@ export function registrationFiles(
     ownFiles.push(...greenfieldDesktopFiles(target, mods, specs), ...greenfieldDesktopViewFiles(customViews));
   if (intl && (target === 'windows' || target === 'mac')) {
     ownFiles.push(
-      { path: 'gpui-intl/install.cpp', text: intlInstaller(intl, target === 'windows') },
+      { path: 'gpui-intl/install.cpp', text: intlInstaller(intl, { msvc: target === 'windows' }) },
       { path: 'gpui-intl/sources.txt', text: [intl.sdk, ...intlSources(intl), ''].join('\n') },
       {
         path: 'gpui-intl/FormatJS_NOTICES.html',
@@ -167,7 +168,20 @@ export function registrationFiles(
     ];
   if (family === 'android')
     return [
-      ...androidFiles(target, units, v, minSdk, mods, auto, deps, where, permissions, customViewUnits, intl),
+      ...androidFiles(
+        target,
+        units,
+        v,
+        minSdk,
+        mods,
+        auto,
+        deps,
+        where,
+        permissions,
+        customViewUnits,
+        intl,
+        intlLibrary,
+      ),
       ...ownFiles,
     ];
   return [...windowsFiles(target, units, bakenative!, v, mods, auto, contracts, deps, where), ...ownFiles];
