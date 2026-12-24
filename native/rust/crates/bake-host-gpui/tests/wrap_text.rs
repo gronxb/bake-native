@@ -30,6 +30,15 @@ fn spaces_at_the_end_of_a_line_hang() {
     assert_eq!(wrap_text_lines("aa bb cc", 50.0, 0, false, mono), ["aa bb", "cc"]);
 }
 
+/// Also when the last letter before the space does not fit itself. Chromium gives "Mina Kim" with
+/// `overflow-wrap: anywhere` 7 lines in these boxes (`probes/532/widths.html`), none of them empty.
+#[test]
+fn a_space_after_a_cut_word_has_no_line_of_its_own() {
+    for width in [0.0, 0.3, 0.6] {
+        assert_eq!(wrap_text_lines("Mina Kim", width, 0, false, mono), ["M", "i", "n", "a", "K", "i", "m"], "{width}px");
+    }
+}
+
 /// tests/view-defaults `.label { white-space: nowrap }` in a 120px `overflow: hidden` box: Chromium
 /// draws the whole line and the box clips it; no ellipsis (`text-overflow: clip`).
 #[test]
