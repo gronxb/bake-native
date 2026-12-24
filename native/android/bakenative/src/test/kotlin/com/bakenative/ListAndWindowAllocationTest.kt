@@ -1,0 +1,88 @@
+package com.bakenative
+
+import android.app.Activity
+import androidx.fragment.app.FragmentActivity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * What the host asks after each commit and in each frame makes no object: whether a list has a row of a new size, and
+ * whether the app shows an action bar. CommitAllocationDeviceTest counts the whole commit on a device.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 34])
+class ListAndWindowAllocationTest {
+    @Volatile private var kept: Any? = null
+    private val bean = allocationCounter()
+
+    private fun bytes(turn: () -> Unit, oneObject: Boolean): Double {
+        fun run(count: Int) {
+            var i = 0
+            while (i < count) {
+                turn()
+                if (oneObject) kept = Any()
+                i++
+            }
+        }
+        repeat(10) { run(2_000) }
+        var lowest = Long.MAX_VALUE
+        repeat(5) {
+            val start = bean.currentThreadAllocatedBytes
+            run(1_000)
+            lowest = minOf(lowest, bean.currentThreadAllocatedBytes - start)
+        }
+        return lowest / 1000.0
+    }
+
+    /** [android]: the same question to Android alone, where Robolectric makes objects of its own. */
+    private fun check(name: String, android: () -> Unit = {}, turn: () -> Unit) {
+        // First, so that a green line below never comes from a counter that sees nothing.
+        assertEquals("SETUP: one object of 16 B is seen, $name", bytes(turn, oneObject = false) + 16, bytes(turn, oneObject = true), 0.0)
+        assertEquals("bytes of one turn, $name", bytes(android, oneObject = false), bytes(turn, oneObject = false), 0.0)
+    }
+
+    private fun host(activity: Activity) = BakeViewHost(
+        context = activity,
+        onDispatchEvent = { _, _, _, _ -> },
+        onFireTimer = {},
+        onFireRaf = { _, _ -> },
+        onResolveFetch = { _, _, _, _, _ -> },
+    )
+
+    /** A list of 20 rows of 50 dp in 200 dp. With [measured] each row on the screen has 60 dp of its own. */
+    private fun addList(host: BakeViewHost, measured: Boolean) {
+        val list = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
+        val slots = List(8) { i -> host.createView(VIEW_KIND_VIEW).also { host.insertChild(list, it, i) } }
+        host.setHandlers(list, 7L, HANDLER_SCROLL)
+        if (measured) host.setListFlags(list, LIST_FLAG_DYNAMIC_HEIGHT)
+        host.setListConfig(list, 20, 50f, false)
+        host.setFrame(list, 0f, 0f, 300f, 200f)
+        if (measured) for (slot in slots) host.setFrame(slot, 0f, 0f, 300f, 60f)
+        assertTrue("SETUP: rows on the screen", slots.indices.count { list.boundRowForSlotForTest(it) >= 0 } >= 4)
+        assertEquals("SETUP: the size of a row", if (measured) 60f else 50f, list.metrics.rowExtentDp(0), 0f)
+    }
+
+    private fun checkLists(name: String, count: Int, measured: Boolean) {
+        val host = host(Robolectric.buildActivity(Activity::class.java).setup().get())
+        repeat(count) { addList(host, measured) }
+        host.flushPendingListUpdates()
+        check(name) { host.flushPendingListUpdates() }
+    }
+
+    @Test fun aPageWithAList() = checkLists("one list", 1, measured = false)
+
+    @Test fun aPageWithTwoLists() = checkLists("two lists", 2, measured = false)
+
+    @Test fun aPageWithAListThatMeasuresItsRows() = checkLists("one list that measures its rows", 1, measured = true)
+
+    @Test fun anAppWithoutAppCompat() {
+        val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
+        activity.actionBar?.hide()
+        check("the action bar", android = { check(activity.actionBar?.isShowing != true) }) { check(!hasHostActionBar(activity)) }
+    }
+}

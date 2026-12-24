@@ -332,11 +332,7 @@ internal class BakeHostHeaderBar private constructor(
         }
 
         companion object {
-            fun of(a: Activity): AppCompatBar? = runCatching {
-                val ab = a.javaClass.getMethod("getSupportActionBar").invoke(a) ?: return null
-                if (ab.javaClass.getMethod("isShowing").invoke(ab) != true) return null
-                AppCompatBar(ab)
-            }.getOrNull()
+            fun of(a: Activity): AppCompatBar? = shownSupportActionBar(a)?.let(::AppCompatBar)
         }
     }
 }
