@@ -245,8 +245,6 @@ internal fun BakeNativeRootView.jniRootBgArgb(h: Long): Int = ifOpen(h, 0) { nat
 internal fun BakeNativeRootView.jniCanvasArgb(h: Long): Int = ifOpen(h, 0) { nativeCanvasArgb(h) }
 internal fun BakeNativeRootView.jniRootScrollLocked(h: Long): Boolean = ifOpen(h, false) { nativeRootScrollLocked(h) }
 internal fun BakeNativeRootView.jniOverlayBackdropArgb(h: Long): Int = ifOpen(h, 0) { nativeOverlayBackdropArgb(h) }
-internal fun BakeNativeRootView.jniHasModal(h: Long): Boolean = ifOpen(h, false) { nativeHasModal(h) }
-internal fun BakeNativeRootView.jniTopModalView(h: Long): View? = ifOpen(h, null) { nativeTopModalView(h) }
 internal fun BakeNativeRootView.jniOverlayCount(h: Long): Int = ifOpen(h, 0) { nativeOverlayCount(h) }
 internal fun BakeNativeRootView.jniOverlayViewAt(h: Long, index: Int, outMeta: FloatArray): View? = ifOpen(h, null) {
     nativeOverlayViewAt(h, index, outMeta)
