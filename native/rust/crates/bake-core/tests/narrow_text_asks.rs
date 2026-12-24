@@ -131,6 +131,7 @@ fn a_narrow_column_asks_for_eight_words_at_most() {
             unsafe {
                 let (mut doc, node) = text(advances, "text", "");
                 doc.load_stylesheet(&format!("{CSS} .text {{ width: {width}px }}"));
+                ASKED.take();
                 doc.set_text(node, &words.join(" "));
                 doc.commit(390., 844.);
                 let asked = own_asks();
