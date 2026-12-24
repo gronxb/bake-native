@@ -1,6 +1,6 @@
 //! Borders and outlines: the ring between two shapes, in one color or in parts with their own colors.
 
-use super::{BoxCanvas, Coverage, RoundedRect, div255, premul};
+use super::{BoxCanvas, Coverage, RoundedRect, div255, mul_div255_round, premul};
 use crate::SvgRgba;
 use crate::skia::stroke::{Cap, Join, StrokeRec, stroke_path};
 use crate::skia::{FillType, Pt, SkPath};
@@ -31,18 +31,21 @@ fn simple_ring(outer: &RoundedRect, inner: &RoundedRect) -> Option<f32> {
 
 /// The area inside a border.
 #[derive(Clone, Copy, Debug)]
-pub enum RingHole<'a> {
+pub enum RingHole {
     Rounded(RoundedRect),
-    Polygon(&'a [[f32; 2]]),
+    /// A rectangle whose corners are cut by curves that are too large to fit in it together.
+    Cut { area: RoundedRect, radii: [(f32, f32); 4] },
 }
 
-impl RingHole<'_> {
-    fn add_to(&self, path: &mut SkPath) {
-        match self {
-            Self::Rounded(shape) => shape.add_to(path),
-            Self::Polygon(points) => add_polygon(path, points),
-        }
-    }
+/// The rounded rectangle that cuts one `corner` of `area`: as large as its radii need.
+fn around_corner(area: &RoundedRect, corner: usize, (rx, ry): (f32, f32)) -> RoundedRect {
+    let (left, top, right, bottom) = area.rect;
+    let (w, h) = (area.width().max(rx), area.height().max(ry));
+    let x = if matches!(corner, 0 | 3) { left } else { right - w };
+    let y = if corner < 2 { top } else { bottom - h };
+    let mut radii = [(0.0, 0.0); 4];
+    radii[corner] = (rx, ry);
+    RoundedRect::new(x, y, w, h, radii)
 }
 
 /// The outline of the area a part of the border paints, and its color.
@@ -61,6 +64,17 @@ fn add_polygon(path: &mut SkPath, points: &[[f32; 2]]) {
         path.line_to(Pt { x, y });
     }
     path.close();
+}
+
+impl Coverage {
+    /// Multiplies each pixel by `factor` / 255.
+    fn scale_by(&mut self, factor: impl Fn(i32, i32) -> u8) {
+        for (i, value) in self.data.iter_mut().enumerate() {
+            let (x, y) = (i as i32 % self.width, i as i32 / self.width);
+            let factor = u32::from(factor(self.left + x, self.top + y));
+            *value = mul_div255_round(u32::from(*value), factor) as u8;
+        }
+    }
 }
 
 impl BoxCanvas {
@@ -98,14 +112,46 @@ impl BoxCanvas {
         self.fill_path(&path, color);
     }
 
+    /// How much of each pixel a cut hole covers: the rectangle, clipped by one curve after the
+    /// other as Blink does. Every curve then goes through the same steps as the outer edge.
+    fn cut_coverage(&self, area: &RoundedRect, radii: &[(f32, f32); 4]) -> Option<Coverage> {
+        let mut hole = self.coverage(&area.draw_path(), 0)?;
+        for (corner, &radius) in radii.iter().enumerate() {
+            if radius.0 > 0.0 && radius.1 > 0.0 {
+                let curve = self.coverage(&around_corner(area, corner, radius).draw_path(), 0)?;
+                hole.scale_by(|x, y| curve.at(x, y));
+            }
+        }
+        Some(hole)
+    }
+
     /// Fills the area inside a border.
     pub fn fill_hole(&mut self, hole: &RingHole, color: SvgRgba) {
         match hole {
             RingHole::Rounded(shape) => self.fill_rrect(shape, color),
-            RingHole::Polygon(points) => {
-                let mut path = SkPath::new();
-                add_polygon(&mut path, points);
-                self.fill_path(&path, color);
+            RingHole::Cut { area, radii } => {
+                if let Some(coverage) = self.cut_coverage(area, radii) {
+                    self.blend(&coverage, color, None);
+                }
+            }
+        }
+    }
+
+    fn ring_coverage(&self, outer: &RoundedRect, hole: &RingHole) -> Option<Coverage> {
+        let mut path = SkPath::new();
+        outer.add_to(&mut path);
+        match hole {
+            RingHole::Rounded(shape) => {
+                shape.add_to(&mut path);
+                path.fill = FillType::EvenOdd;
+                self.coverage(&path, 0)
+            }
+            RingHole::Cut { area, radii } => {
+                let mut ring = self.coverage(&path, 0)?;
+                if let Some(hole) = self.cut_coverage(area, radii) {
+                    ring.scale_by(|x, y| 255 - hole.at(x, y));
+                }
+                Some(ring)
             }
         }
     }
@@ -114,13 +160,7 @@ impl BoxCanvas {
     /// cover it, mixed by how much of it they cover. The ring's own edge is applied once, after
     /// that: two parts of one color show no seam, and a translucent one is not painted twice.
     pub fn fill_ring_parts(&mut self, outer: &RoundedRect, hole: &RingHole, parts: &[RingPart]) {
-        let mut path = SkPath::new();
-        outer.add_to(&mut path);
-        hole.add_to(&mut path);
-        path.fill = FillType::EvenOdd;
-        let Some(ring) = self.coverage(&path, 0) else {
-            return;
-        };
+        let Some(ring) = self.ring_coverage(outer, hole) else { return };
         let parts: Vec<(Coverage, [u16; 4])> = parts
             .iter()
             .filter_map(|part| {
@@ -191,7 +231,7 @@ mod tests {
     fn painted(upper: SvgRgba, lower: SvgRgba) -> Vec<[u8; 4]> {
         let mut canvas = BoxCanvas::new(20, 20, Transform::IDENTITY, (0, 0)).unwrap();
         let outer = RoundedRect::new(0.0, 0.0, 20.0, 20.0, [(6.0, 6.0); 4]);
-        let hole = RingHole::Polygon(&[[4.0, 4.0], [16.0, 4.0], [16.0, 16.0], [4.0, 16.0]]);
+        let hole = RingHole::Rounded(RoundedRect::rect(4.0, 4.0, 12.0, 12.0));
         canvas.fill_ring_parts(
             &outer,
             &hole,
@@ -257,5 +297,36 @@ mod tests {
     fn a_transparent_part_takes_its_share_of_the_line() {
         let join = at(&painted(RED, SvgRgba { a: 0.0, ..RED }), 3, 3);
         assert!(join[3].abs_diff(128) < 4 && join[0] == join[3], "{join:?}");
+    }
+
+    #[test]
+    fn a_hole_with_curves_too_large_for_it_is_cut_by_each_of_them() {
+        // Two curves of radius 30 in an area of 24 px, at the top right and the bottom left.
+        let area = RoundedRect::rect(8.0, 8.0, 24.0, 24.0);
+        let curve = (30.0, 30.0);
+        let hole = RingHole::Cut { area, radii: [(0.0, 0.0), curve, (0.0, 0.0), curve] };
+        let alpha = |canvas: BoxCanvas| {
+            let data = canvas.finish().data;
+            move |x: usize, y: usize| data[(y * 40 + x) * 4 + 3]
+        };
+        let canvas = || BoxCanvas::new(40, 40, Transform::IDENTITY, (0, 0)).unwrap();
+        let mut filled = canvas();
+        filled.fill_hole(&hole, RED);
+        let mut ring = canvas();
+        let everywhere = [[-1.0, -1.0], [41.0, -1.0], [41.0, 41.0], [-1.0, 41.0]];
+        let part = RingPart { outline: &everywhere, color: RED };
+        ring.fill_ring_parts(&RoundedRect::rect(0.0, 0.0, 40.0, 40.0), &hole, &[part]);
+        let (filled, ring) = (alpha(filled), alpha(ring));
+        // The curves have their centers at (2, 38) and (38, 2).
+        assert_eq!((filled(20, 20), ring(20, 20)), (255, 0), "the middle");
+        for (x, y) in [(31, 8), (8, 31), (30, 9), (9, 30)] {
+            assert_eq!((filled(x, y), ring(x, y)), (0, 255), "a cut corner, ({x}, {y})");
+        }
+        for y in 0..40 {
+            for x in 0..40 {
+                let sum = u32::from(filled(x, y)) + u32::from(ring(x, y));
+                assert_eq!(sum, 255, "a gap or an overlap at ({x}, {y})");
+            }
+        }
     }
 }

@@ -285,7 +285,7 @@ fn an_inner_curve_larger_than_the_padding_box_is_cut_off_and_not_shrunk() {
     let corners = [[0.; 2], [130.; 2], [0.; 2], [0.; 2]];
     let border =
         BorderSides::resolve(130., 130., [30.; 4], SOLID, corners).expect("a rounded border");
-    let InnerCurve::Cut(curve) = &border.inner else {
+    let InnerCurve::Cut { outline: curve, .. } = &border.inner else {
         panic!("a radius of 100 in 70 px does not fit")
     };
     // The curve is a circle of radius 100 around (0, 130). It enters the padding box

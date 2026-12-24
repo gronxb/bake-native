@@ -27,8 +27,13 @@ pub enum InnerCurve {
     /// The padding box with these corner radii.
     Rounded([[f32; 2]; 4]),
     /// The curves reach past the padding box, which cuts them off (§4.2: they are not scaled
-    /// down again). A convex polygon.
-    Cut(Vec<[f32; 2]>),
+    /// down again).
+    Cut {
+        radii: [[f32; 2]; 4],
+        /// What is left of the padding box, as a convex polygon. Only to find where the joins
+        /// end: its straight edges are not exact enough to paint.
+        outline: Vec<[f32; 2]>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -84,7 +89,10 @@ impl BorderSides {
                     |axis: usize| curve.iter().map(|p| p[axis]).sum::<f32>() / curve.len() as f32;
                 middle = [mean(0), mean(1)];
             }
-            InnerCurve::Cut(curve)
+            InnerCurve::Cut {
+                radii,
+                outline: curve,
+            }
         };
         Some(Self {
             size: [w, h],
@@ -203,10 +211,10 @@ impl BorderSides {
                 let s = (u + v - (2. * u * v).sqrt()) / (u * u + v * v);
                 self.from_corner(corner, widths.map(|width| width * (1. + s)))
             }
-            InnerCurve::Cut(curve) => {
+            InnerCurve::Cut { outline, .. } => {
                 let direction = std::array::from_fn(|axis| INWARD[corner][axis] * widths[axis]);
                 round
-                    .then(|| first_hit(curve, padding_corner, direction))
+                    .then(|| first_hit(outline, padding_corner, direction))
                     .flatten()
                     .unwrap_or_else(|| self.nearest_inside(padding_corner))
             }
@@ -217,7 +225,7 @@ impl BorderSides {
         match &self.inner {
             // Only asked for a point on the straight part of an edge without a border.
             InnerCurve::Rounded(_) => point,
-            InnerCurve::Cut(curve) => nearest(curve, point).unwrap_or(self.middle),
+            InnerCurve::Cut { outline, .. } => nearest(outline, point).unwrap_or(self.middle),
         }
     }
 }

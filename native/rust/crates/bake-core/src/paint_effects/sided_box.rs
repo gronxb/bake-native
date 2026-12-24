@@ -5,6 +5,7 @@ use bake_svg::{BoxCanvas, RingHole, RingPart, RoundedRect};
 use super::border_sides::{BorderSides, InnerCurve};
 use super::geometry::argb_to_svg_rgba;
 use super::replay::inner_corners;
+use crate::style::Frame;
 
 /// Sizes in the units of the canvas. Colors are `0xAARRGGBB`; a side without one is transparent.
 /// Sides are in CSS order (top, right, bottom, left), corners clockwise from the top left.
@@ -94,13 +95,14 @@ fn fill_ring(
     canvas.fill_ring_parts(outer, hole, &parts);
 }
 
-fn hole(sides: &BorderSides) -> RingHole<'_> {
+fn hole(sides: &BorderSides) -> RingHole {
+    let Frame { x, y, w, h } = sides.padding;
     match &sides.inner {
-        InnerCurve::Rounded(radii) => {
-            let area = sides.padding;
-            RingHole::Rounded(rounded([area.x, area.y, area.w, area.h], *radii))
-        }
-        InnerCurve::Cut(curve) => RingHole::Polygon(curve),
+        InnerCurve::Rounded(radii) => RingHole::Rounded(rounded([x, y, w, h], *radii)),
+        InnerCurve::Cut { radii, .. } => RingHole::Cut {
+            area: RoundedRect::rect(x, y, w, h),
+            radii: radii.map(|[rx, ry]| (rx, ry)),
+        },
     }
 }
 
