@@ -88,7 +88,58 @@ class ParagraphLinesDeviceTest {
         }
     }
 
-    private fun show(css: String) {
+    /** PROBE, not for main. The same paragraph from Android's layout (no clamp) and from the core's pieces (a clamp that cuts nothing). */
+    @Test
+    fun probeTheSameParagraphWithAndWithoutAClamp() {
+        instrumentation.context.assets.open("BakeParitySans-Regular.ttf").use { from -> file.outputStream().use(from::copyTo) }
+        activity = instrumentation.startActivitySync(
+            Intent(instrumentation.targetContext, ImeTestPlainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        ) as ImeTestPlainActivity
+        read {
+            BakeNativeRootView.registerFont("Paragraph lines", file)
+            BakeNativeRootView.setDefaultFontFamily("Paragraph lines")
+        }
+        val clamp = "display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6;"
+        val latin = listOf("HH HH ", "HHH HHH")
+        val different = mutableListOf<String>()
+        for ((name, css, words) in listOf(
+            Triple("plain", "", latin),
+            Triple("letter-spacing", "letter-spacing: 4px;", latin),
+            Triple("underline", "text-decoration: underline;", latin),
+            Triple("line-through", "text-decoration: line-through;", latin),
+            Triple("text-shadow", "text-shadow: 0 6px 0 blue;", latin),
+            Triple("right-to-left", "direction: rtl;", listOf("אחת שתיים ", "שלוש ארבע")),
+        )) {
+            val (free, clamped) = listOf("", clamp).map { more ->
+                read { show(css + more, words) }
+                SystemClock.sleep(500)
+                read { texts(root).single().let { boxes(it.width, it.height, it::draw) } }
+            }
+            println("PROBE same-look $name: left, top, right, bottom of each line; no clamp $free, clamp $clamped")
+            val limit = 0.5f * activity.resources.displayMetrics.density
+            val same = free.size == clamped.size &&
+                free.zip(clamped).all { (a, b) -> a.zip(b).all { (x, y) -> abs(x - y) <= limit } }
+            if (!same) different += "$name: no clamp $free, clamp $clamped"
+        }
+        assertTrue(different.joinToString("\n"), different.isEmpty())
+    }
+
+    /** The ink of each line of 48 px: left, top in the line, right, bottom in the line. */
+    private fun boxes(width: Int, height: Int, draw: (Canvas) -> Unit): List<List<Int>> {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        draw(Canvas(bitmap))
+        val step = 48 * activity.resources.displayMetrics.density
+        return (0 until Math.round(height / step)).map { line ->
+            val top = Math.round(line * step)
+            val rows = (top until minOf(Math.round(top + step), height)).filter { y ->
+                (0 until width).any { Color.alpha(bitmap.getPixel(it, y)) > 64 }
+            }
+            val columns = (0 until width).filter { x -> rows.any { Color.alpha(bitmap.getPixel(x, it)) > 64 } }
+            if (rows.isEmpty()) emptyList() else listOf(columns.first(), rows.first() - top, columns.last(), rows.last() - top)
+        }
+    }
+
+    private fun show(css: String, words: List<String> = listOf("HHHH ", "HH .H HHHH")) {
         val dp = activity.resources.displayMetrics.density
         root = BakeNativeRootView(activity)
         val place = FrameLayout.LayoutParams((280 * dp).toInt(), (160 * dp).toInt())
@@ -102,8 +153,8 @@ class ParagraphLinesDeviceTest {
             if (!__bn.stylesheet(css, 'app.css')) throw new Error('SETUP: the style sheet was refused');
             function text(name, value) { var n = __bn.create(1); __bn.className(n, name); if (value) __bn.text(n, value); return n; }
             var p = text('p');
-            __bn.insert(p, text('', 'HHHH '), null);
-            __bn.insert(p, text('red', 'HH .H HHHH'), null);
+            __bn.insert(p, text('', '${words[0]}'), null);
+            __bn.insert(p, text('red', '${words[1]}'), null);
             __bn.insert(__bn.root(), p, null);
             __bn.commit();
             """.trimIndent().toByteArray(),
