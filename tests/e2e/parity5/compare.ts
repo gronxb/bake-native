@@ -184,12 +184,21 @@ const WEB_TAG = new Map([
   ['bake-header', 'header'],
   ['bake-tabbar', 'nav'],
 ]);
+/** The CSS header and tab bar: HTML's own elements on the web, plain ones on macOS and Windows, by class. */
+const BAR_TAGS = [
+  ['bake-container', 'header', 'bake-ui-header'],
+  ['bake-container', 'button', 'bake-ui-header-item'],
+  ['bake-text', 'div', 'bake-ui-header-title'],
+  ['bake-text', 'div', 'bake-ui-header-subtitle'],
+  ['bake-container', 'nav', 'bake-ui-tabbar'],
+];
 const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'password', 'tel', 'url', 'number']);
 
 function sameElement(n, w) {
   if (n.tag === w.tag) return true;
-  if (n.tag === 'bake-container' && w.tag === 'button')
-    return /\.bake-pressable(?![\w-])/.test(w.sel?.split(' > ').at(-1) ?? '');
+  const classes = (w.sel?.split(' > ').at(-1) ?? '').replace(/:.*/, '').split('.').slice(1);
+  if (BAR_TAGS.some(([native, web, name]) => n.tag === native && w.tag === web && classes.includes(name))) return true;
+  if (n.tag === 'bake-container' && w.tag === 'button') return classes.includes('bake-pressable');
   if (n.tag === 'bake-textinput')
     return w.tag === 'textarea' || (w.tag === 'input' && TEXT_INPUT_TYPES.has(w.inputType ?? 'text'));
   if (n.tag === 'bake-switch') return w.tag === 'input' && w.inputType === 'checkbox';
