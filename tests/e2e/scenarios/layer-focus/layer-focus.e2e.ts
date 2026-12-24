@@ -1,6 +1,6 @@
 import { expect, test } from 'e2e';
-import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { iosAccessibility } from '../../support/ios-accessibility.ts';
+import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 
 // Who has the focus when a layer closes (#726), and that the page behind a modal is not reachable.
 // A word that ends in "z" closes the first modal while the user types above it.
