@@ -58,12 +58,13 @@ class TextSignBreaksTest {
         BakeTypefaceCache.setDefaultFamily(null)
     }
 
-    private fun view(text: String, width: Float, family: String, clamp: Int = 0, spacing: Float = 0f): BakeText {
+    private fun view(text: String, width: Float, family: String, clamp: Int = 0, spacing: Float = 0f, rtl: Boolean = false): BakeText {
         val view = BakeText(RuntimeEnvironment.getApplication())
         val frame = ceil(width).toInt()
         view.applyText(
             str = text, argb = Color.BLACK, fontSizePx = SIZE, weight = 400, maxLines = clamp, textAlign = 0,
             textOverflow = if (clamp > 0) 1 else 0, letterSpacingPx = spacing, insetRightPx = frame - width,
+            direction = if (rtl) 1 else 0,
         )
         view.applyTextExtras(family, FONT_SYNTHESIS_ALL, "")
         view.applyFrame(0, 0, frame, 400)
@@ -83,9 +84,9 @@ class TextSignBreaksTest {
     }
 
     /** The lines of [text] in a box with room for [first] and 2 px more. A sign with its space needs more. */
-    private fun lines(text: String, first: String, family: String = ""): List<String> {
+    private fun lines(text: String, first: String, family: String = "", rtl: Boolean = false): List<String> {
         val width = measure(first, -1f, family).first + 2f
-        val layout = checkNotNull(view(text, width, family).staticLayout) { "\"$text\" is on one line" }
+        val layout = checkNotNull(view(text, width, family, rtl = rtl).staticLayout) { "\"$text\" is on one line" }
         val measured = measure(text, width, family).second / measure("H", -1f, family).second
         assertEquals("lines measured for \"$text\"", layout.lineCount, measured.roundToInt())
         return (0 until layout.lineCount).map {
@@ -94,8 +95,8 @@ class TextSignBreaksTest {
     }
 
     /** For each sign that gets other lines than Chromium: the sign and its lines. */
-    private fun others(first: String, rest: String, family: String = ""): List<String> = SIGNS.mapNotNull { sign ->
-        val got = lines("$first $sign$rest", first, family)
+    private fun others(first: String, rest: String, family: String = "", rtl: Boolean = false): List<String> = SIGNS.mapNotNull { sign ->
+        val got = lines("$first $sign$rest", first, family, rtl)
         if (got == listOf(first, "$sign$rest")) null else "$sign $got"
     }
 
@@ -124,6 +125,28 @@ class TextSignBreaksTest {
         assertEquals(emptyList<String>(), others("HH 한국어", ""))
         assertEquals(emptyList<String>(), others("HH 한국어", "5"))
         assertEquals(emptyList<String>(), others("HH 한국어", " 한"))
+    }
+
+    @Test
+    fun anySignInAParagraphFromRightToLeft() {
+        val word = "\u05e9\u05dc\u05d5\u05dd"
+        assertEquals(emptyList<String>(), others("$word $word", word, family = "Two Files", rtl = true))
+    }
+
+    /** What the app and a screen reader get is the text of the app. */
+    @Test
+    fun theAddedCharactersStayInTheLayout() {
+        val text = "HH HHH .HH"
+        val view = view(text, measure("HH HHH", -1f, "").first + 2f, "")
+        val layout = checkNotNull(view.staticLayout).text
+        assertEquals("SETUP: added characters", 1, layout.indices.count { isLineBreakMark(layout, it) })
+        assertEquals("the text of the view", text, view.textValue)
+        assertEquals("the description", text, view.contentDescription.toString())
+        val info = view.createAccessibilityNodeInfo()
+        assertEquals("what a screen reader gets", text to text, info.text.toString() to info.contentDescription.toString())
+        assertEquals("the lines in the dump", 2, view.drawnLines())
+        val alone = view.paint.getRunAdvance(text, 0, text.length, 0, text.length, false, text.length)
+        assertEquals("the measured width", alone, measure(text, -1f, "").first, 0.1f)
     }
 
     /** Guards: these lines are Chromium's already and have to stay. */
