@@ -397,6 +397,9 @@ impl<H: NativeHostConfig> Doc<H> {
             if vk == VIEW_KIND_SCROLL && matches!((*node).computed.inherited.pointer_events, 1 | 2) {
                 eff_handlers |= crate::style_keys::HANDLER_SCROLL_BOX_NONE;
             }
+            if vk == VIEW_KIND_SCROLL && self.keyboard.scrolls(node) {
+                eff_handlers |= crate::style_keys::HANDLER_KEYBOARD_SCROLL;
+            }
             if (dirty & (DIRTY_HANDLERS | DIRTY_STYLE | DIRTY_VISUAL)) != 0
                 || (*node).applied.handlers != Some(eff_handlers)
             {

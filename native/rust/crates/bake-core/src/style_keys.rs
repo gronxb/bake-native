@@ -43,6 +43,8 @@ pub const HANDLER_WHEEL: u32 = 1 << 17;
 pub const HANDLER_LIST_BIND_ONLY: u32 = 1 << 18;
 /// The scroll box itself is transparent to touches (pointer-events: none or box-none).
 pub const HANDLER_SCROLL_BOX_NONE: u32 = 1 << 19;
+/// `KeyboardAwareScrollView`: it brings the focused field into view, so the host must not do it too.
+pub const HANDLER_KEYBOARD_SCROLL: u32 = 1 << 20;
 
 /// Bitflags for `StyleKey::ListFlags` on `<bake-list>` nodes.
 pub const BAKE_LIST_FLAG_DYNAMIC_HEIGHT: u32 = 1 << 0;

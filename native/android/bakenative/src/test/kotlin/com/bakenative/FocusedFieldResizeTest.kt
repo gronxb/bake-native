@@ -288,6 +288,18 @@ class FocusedFieldResizeTest {
         assertCaretIsVisible(AFTER)
     }
 
+    /** `KeyboardAwareScrollView` with `bottomOffset={24}`. Its own scroll is the only one, and it starts where the user was. */
+    @Test
+    fun aKeyboardAwareScrollViewScrollsOnce() {
+        show(top = 350)
+        root.host.batchRegistry.commit { root.host.batchRegistry.setHandlers(SCROLL, SCROLL, HANDLER_KEYBOARD_SCROLL) }
+        ShadowRootWithForm.offsets.clear()
+        assertEquals("the host leaves it alone", listOf(0), resize(AFTER))
+        root.host.batchRegistry.commit { root.host.batchRegistry.setScrollTo(SCROLL, 0f, 350f + 40 + 24 - AFTER, false) }
+        rest()
+        assertEquals("one scroll", listOf(SCROLL to 154f), ShadowRootWithForm.offsets)
+    }
+
     /** React sets the value of the field inside a batch, while Rust holds the document. */
     @Test
     fun aValueSetInABatchScrollsAfterIt() {

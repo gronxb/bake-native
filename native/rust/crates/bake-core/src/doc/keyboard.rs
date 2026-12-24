@@ -104,6 +104,11 @@ impl KeyboardSignal {
         self.bindings.iter().find(|b| b.node == node && !b.suspended)
     }
 
+    /// Whether `scroll` is a `KeyboardAwareScrollView`: its content has the binding.
+    pub(super) fn scrolls(&self, scroll: *mut Node) -> bool {
+        self.bindings.iter().any(|b| b.kind == SCROLL && unsafe { (*b.node).parent } == scroll)
+    }
+
     pub(super) fn layout(&self, node: *mut Node, style: &mut StyleComputed, viewport: f32) {
         let Some(b) = self.active(node).filter(|b| b.layout > 0.) else { return };
         if b.kind == HEIGHT {
@@ -164,6 +169,8 @@ impl DocCore {
             }
             return;
         }
+        let parent = (*node).parent;
+        let scrolled = !parent.is_null() && self.keyboard.scrolls(parent);
         let old = self.keyboard.remove(node);
         (*node).keyboard_y = 0.;
         let mut layout = 0.;
@@ -178,6 +185,7 @@ impl DocCore {
             self.keyboard.bindings.push(b);
         }
         if old.unwrap_or_default() != 0. || layout != 0. { self.keyboard_layout_dirty(node); }
+        if !parent.is_null() && scrolled != self.keyboard.scrolls(parent) { mark_dirty(parent, DIRTY_HANDLERS); }
         mark_dirty(node, DIRTY_TRANSFORM);
     }
 }
@@ -381,6 +389,29 @@ mod tests {
                 assert_eq!(rect.h, 40.);
                 assert_eq!(rect.y + rect.h, bottom - actual);
                 assert!(reveals(bottom, gap, edge, actual, current, max), "bottom={bottom}, y={actual}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_host_learns_which_scroll_view_follows_the_keyboard() {
+        use crate::style_keys::HANDLER_KEYBOARD_SCROLL;
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let plain = view(&mut doc, root, Tag::ScrollView);
+            view(&mut doc, plain, Tag::View);
+            let aware = view(&mut doc, root, Tag::ScrollView);
+            let content = view(&mut doc, aware, Tag::View);
+            let flag = |node: *mut Node| (*node).applied.handlers.unwrap_or(0) & HANDLER_KEYBOARD_SCROLL != 0;
+            doc.commit(390., 800.);
+            assert!(!flag(plain) && !flag(aware), "nothing is bound");
+            // `enabled` turns the binding on and off on a mounted view.
+            for (kind, expected) in [(SCROLL, true), (0, false), (SCROLL, true), (PADDING, false)] {
+                doc.bind_keyboard(content, kind, 24., 0.);
+                doc.commit(390., 800.);
+                assert_eq!(flag(aware), expected, "kind {kind}");
+                assert!(!flag(plain), "the other scroll view");
             }
         }
     }

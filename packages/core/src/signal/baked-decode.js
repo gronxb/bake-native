@@ -17,6 +17,7 @@ import {
   HANDLER_POINTER,
   HANDLER_PRESS,
   HANDLER_SCROLL,
+  HANDLER_KEYBOARD_SCROLL,
   HANDLER_SCROLL_BOX_NONE,
   HANDLER_SUBMIT,
   HANDLER_TOUCH_ACTION_NONE,
@@ -107,6 +108,7 @@ const HANDLER_FLAGS = [
   [HANDLER_WHEEL, 'wheel'],
   [HANDLER_LIST_BIND_ONLY, 'list-bind-only'],
   [HANDLER_SCROLL_BOX_NONE, 'scroll-box-none'],
+  [HANDLER_KEYBOARD_SCROLL, 'keyboard-scroll'],
 ];
 
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true });

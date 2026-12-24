@@ -463,10 +463,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         setMeasuredDimension(w, computeFitsContentMeasuredHeightPx(fitsContent, measuredContentHeightDp, density, hMode, MeasureSpec.getSize(heightMeasureSpec)))
     }
 
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { onLayoutImpl(r - l, b - t) }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        onLayoutImpl(r - l, b - t)
+        fieldInView.keep(this)
+    }
+
+    private val fieldInView = BakeFieldInView()
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        fieldInView.remember(this, h, oldh)
         onSizeChangedImpl(w, h)
     }
 

@@ -187,7 +187,10 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
         }
     }
     BakeTouchAction.set(view, mask)
-    if (view is BakeScroll) view.boxPassesTouches = hasHandlerFlag(mask, HANDLER_SCROLL_BOX_NONE)
+    if (view is BakeScroll) {
+        view.boxPassesTouches = hasHandlerFlag(mask, HANDLER_SCROLL_BOX_NONE)
+        view.scrollsForKeyboard = hasHandlerFlag(mask, HANDLER_KEYBOARD_SCROLL)
+    }
     val hasPress = hasHandlerFlag(mask, HANDLER_PRESS)
     if (view !is BakeHeaderView && view !is BakeTabBarView && view !is BakeControlView) {
         if (hasPress) {

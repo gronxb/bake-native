@@ -21,6 +21,7 @@ internal const val HANDLER_TOUCH_ACTION_PAN_Y = 1 shl 16
 internal const val HANDLER_WHEEL = 1 shl 17
 internal const val HANDLER_LIST_BIND_ONLY = 1 shl 18
 internal const val HANDLER_SCROLL_BOX_NONE = 1 shl 19
+internal const val HANDLER_KEYBOARD_SCROLL = 1 shl 20
 internal const val VIEW_KIND_VIEW = 0
 internal const val VIEW_KIND_TEXT = 1
 internal const val VIEW_KIND_SCROLL = 2

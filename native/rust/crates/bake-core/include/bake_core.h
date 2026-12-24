@@ -86,6 +86,7 @@ typedef struct bake_node bake_node;
 #define BAKE_HANDLER_WHEEL             (1u << 17)
 #define BAKE_HANDLER_LIST_BIND_ONLY    (1u << 18)
 #define BAKE_HANDLER_SCROLL_BOX_NONE   (1u << 19)
+#define BAKE_HANDLER_KEYBOARD_SCROLL   (1u << 20)
 
 /* List behavior flags (StyleKey::ListFlags bitmask) */
 #define BAKE_LIST_FLAG_DYNAMIC_HEIGHT  (1u << 0)

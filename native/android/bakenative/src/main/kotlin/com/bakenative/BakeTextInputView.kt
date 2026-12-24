@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.InputFilter
@@ -150,6 +151,33 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
             handleEditorAction(actionId, event)
         }
     }
+
+    /** The text, the caret or the focus changed, and no frame has been drawn since. */
+    private var caretMoved = false
+
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        super.onSelectionChanged(selStart, selEnd)
+        caretMoved = true
+    }
+
+    override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
+        super.onTextChanged(text, start, lengthBefore, lengthAfter)
+        caretMoved = true
+    }
+
+    override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+        super.onFocusChanged(focused, direction, previouslyFocusedRect)
+        caretMoved = focused
+    }
+
+    /**
+     * Android asks for the caret after each new layout of the text too. A page that only got another size must
+     * not scroll back to a field that the user has scrolled away.
+     */
+    override fun requestRectangleOnScreen(rectangle: Rect?, immediate: Boolean): Boolean =
+        caretMoved && super.requestRectangleOnScreen(rectangle, immediate)
+
+    override fun onPreDraw(): Boolean = super.onPreDraw().also { caretMoved = false }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         return dispatchSoftKeyEvent(event) { super.dispatchKeyEvent(it) }

@@ -2,6 +2,7 @@ package com.bakenative
 
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 internal enum class BakeDragAxis {
@@ -57,6 +58,13 @@ internal object BakeScrollMath {
 
     fun clampScrollOffset(offset: Int, maxScroll: Int): Int =
         offset.coerceIn(0, max(0, maxScroll))
+
+    /** The smallest scroll that shows `start..end` in the box, as far as it fits. 0 when the box shows it, or nothing else. */
+    fun revealDelta(start: Int, end: Int, boxStart: Int, boxEnd: Int): Int = when {
+        start > boxStart && end > boxEnd -> min(start - boxStart, end - boxEnd)
+        start < boxStart && end < boxEnd -> max(start - boxStart, end - boxEnd)
+        else -> 0
+    }
 
     fun computeFlingVelocity(
         dragHorizontal: Boolean,
