@@ -142,5 +142,34 @@ final class TextFieldInsetsTests: XCTestCase {
       XCTAssertEqual(end - (try lineTops(area))[0], lineHeight * 3, accuracy: 0.5, "a typed line at \(lineHeight)")
     }
   }
+
+  /// A line height gives the placeholder an attributed text. A color that comes later must reach that text and
+  /// leave its lines alone, also when the placeholder changes after it.
+  func testAPlaceholderWithALineHeightTakesANewColor() throws {
+    let area = BakeTextArea(frame: CGRect(x: 0, y: 0, width: 240, height: 200))
+    var meta = bake_text_meta()
+    meta.argb = 0xFF11_2233
+    meta.font_size = 12
+    meta.weight = 400
+    meta.line_height = 19
+    area.applyPlaceholderColor(0xFF75_7575)
+    area.applyTextStyle(meta)
+    area.applyPayload(#"{"placeholder":"a\nb"}"#)
+    let label = try XCTUnwrap(area.subviews.compactMap { $0 as? UILabel }.first { $0.text == "a\nb" })
+
+    func check(_ argb: UInt32, _ step: String) throws {
+      let drawn = try XCTUnwrap(label.attributedText).attributes(at: 0, effectiveRange: nil)
+      XCTAssertEqual(drawn[.foregroundColor] as? UIColor, bakeColor(argb), step)
+      XCTAssertEqual((drawn[.paragraphStyle] as? NSParagraphStyle)?.minimumLineHeight, 19, step)
+      area.setNeedsLayout()
+      area.layoutIfNeeded()
+      XCTAssertEqual(label.frame.height, 38, accuracy: 0.5, step)
+    }
+    try check(0xFF75_7575, "the first color")
+    area.applyPlaceholderColor(0x8033_6699)
+    try check(0x8033_6699, "a new color")
+    area.applyPayload(#"{"placeholder":"c\nd"}"#)
+    try check(0x8033_6699, "a new placeholder")
+  }
 }
 #endif
