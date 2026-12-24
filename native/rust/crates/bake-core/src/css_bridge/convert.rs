@@ -191,7 +191,7 @@ pub(super) fn gradient_from_css(grad: &LinearGradient, box_w: f32, box_h: f32) -
 pub(super) fn border_style_to_u8(s: &str) -> u8 {
     let s = s.trim();
     let is = |keyword: &str| s.eq_ignore_ascii_case(keyword);
-    if is("none") || is("hidden") {
+    if !bake_css::border_has_line(s) {
         crate::border::NONE
     } else if is("dashed") {
         1

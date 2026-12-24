@@ -1,15 +1,17 @@
 //! The border a box has once its stylesheet rules and its `style` prop are merged.
 //!
 //! CSS Backgrounds 3 §3.3: `border-style` starts as `none`, `border-width` as `medium`, and a side
-//! whose style is `none` or `hidden` has a used width of 0, so it is not drawn and takes no space.
+//! whose style is `none` or `hidden` has a used width of 0 (`bake_css::used_border_width`).
 //! Layout and paint read the used widths only.
+
+use bake_css::{MEDIUM_LINE_WIDTH, used_border_width};
 
 use crate::style_keys::StyleKey;
 
 pub const SOLID: u8 = 0;
-/// `none` and `hidden`: the same for a box outside a table.
+/// `none` and `hidden` (`bake_css::border_has_line`).
 pub const NONE: u8 = 3;
-pub const MEDIUM: f32 = 3.0;
+const MEDIUM: f32 = MEDIUM_LINE_WIDTH as f32;
 
 /// Top, right, bottom, left, as every array here.
 const SIDE_WIDTHS: [StyleKey; 4] = [
@@ -56,10 +58,9 @@ pub fn used_border(
     let styles = prop_style.map_or(cascaded.styles, |s| [s; 4]);
     let every_side = prop_width(StyleKey::BorderWidth);
     let widths = std::array::from_fn(|i| {
-        if styles[i] == NONE {
-            return 0.0;
-        }
-        prop_width(SIDE_WIDTHS[i]).or(every_side).unwrap_or(cascaded.widths[i]).max(0.0)
+        used_border_width(styles[i] != NONE, || {
+            prop_width(SIDE_WIDTHS[i]).or(every_side).unwrap_or(cascaded.widths[i]).max(0.0)
+        })
     });
     UsedBorder {
         widths,

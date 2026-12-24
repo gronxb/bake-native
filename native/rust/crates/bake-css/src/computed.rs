@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::border::MEDIUM_LINE_WIDTH;
 use crate::effects::{CssFilterOp, CssShadow};
 use crate::gradients::{ConicGradient, LinearGradient, RadialGradient};
 use crate::motion::{self, AnimationSpec, IndividualTransforms, TransformOp, TransitionSpec};
@@ -421,7 +422,7 @@ pub struct EffectsStyle {
     pub backdrop_filter: Vec<CssFilterOp>,
     /// `outline-style`; `none` makes the used width 0.
     pub outline_style: CssOutlineStyle,
-    /// `outline-width` as specified, px (`medium` = 3).
+    /// `outline-width` as specified, px (initially `medium`).
     pub outline_width: f64,
     /// `outline-color`; None == currentcolor.
     pub outline_color: Option<Rgba>,
@@ -438,7 +439,7 @@ impl RareGroup for EffectsStyle {
             filter: Vec::new(),
             backdrop_filter: Vec::new(),
             outline_style: CssOutlineStyle::None,
-            outline_width: 3.0,
+            outline_width: MEDIUM_LINE_WIDTH,
             outline_color: None,
             outline_offset: 0.0,
             accent_color: None,
@@ -512,7 +513,7 @@ impl Default for ComputedStyle {
             margin: Edges::all(Length::Px(0.0)),
             padding: Edges::all(Length::Px(0.0)),
             border_width: Edges::all(0.0),
-            border_width_specified: Edges::all(3.0), // `medium`
+            border_width_specified: Edges::all(MEDIUM_LINE_WIDTH),
             border_color: Edges::all(Rgba::BLACK),
             border_style: Edges::all("none".to_owned()),
             border_radius: Corners::all(Length::Px(0.0)),
