@@ -23,7 +23,8 @@ final class TextLineBoxTests: XCTestCase {
     )
   }
 
-  /// The first and the last pixel row with ink at 2x, from the top of the box.
+  /// The first and the last pixel row with ink at 2x, from the top of the box. It draws what UIKit shows: the
+  /// label inside its box, and the overlay that paints for it when a line is as high as the font (`normal`).
   private func inkRows(_ text: String, height: CGFloat, lineHeight: Float, direction: UInt8 = 0) throws -> [Int] {
     let scale: CGFloat = 2
     let label = BakeText(frame: .zero)
@@ -36,14 +37,26 @@ final class TextLineBoxTests: XCTestCase {
     meta.direction = direction
     label.applyFrame(CGRect(x: 0, y: 0, width: 200, height: height))
     label.applyText(text, meta: meta)
-    XCTAssertNil(label.overflowTextView, "the label draws its text itself")
 
     let format = UIGraphicsImageRendererFormat()
     format.scale = scale
     format.opaque = false
     format.preferredRange = .standard
-    let image = UIGraphicsImageRenderer(size: label.bounds.size, format: format).image { _ in
+    // Room above and below the box, so that ink outside it counts too.
+    let margin: CGFloat = 10
+    let size = CGSize(width: label.bounds.width, height: height + 2 * margin)
+    let image = UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+      let context = renderer.cgContext
+      context.translateBy(x: 0, y: margin)
+      context.saveGState()
+      context.clip(to: label.bounds)
       label.draw(label.bounds)
+      context.restoreGState()
+      if let overlay = label.overflowTextView {
+        context.translateBy(x: overlay.frame.minX, y: overlay.frame.minY)
+        context.clip(to: overlay.bounds)
+        overlay.draw(overlay.bounds)
+      }
     }
     let cg = try XCTUnwrap(image.cgImage)
     let (w, h) = (cg.width, cg.height)
@@ -54,7 +67,8 @@ final class TextLineBoxTests: XCTestCase {
     ))
     context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
     let rows = (0..<h).filter { y in (0..<w).contains { rgba[(y * w + $0) * 4 + 3] > 40 } }
-    return [try XCTUnwrap(rows.first, "no ink"), try XCTUnwrap(rows.last)]
+    let top = Int(margin * scale)
+    return [try XCTUnwrap(rows.first, "no ink") - top, try XCTUnwrap(rows.last) - top]
   }
 }
 #endif
