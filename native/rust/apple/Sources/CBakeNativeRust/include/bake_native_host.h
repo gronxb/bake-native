@@ -70,6 +70,8 @@ typedef struct BakeResolvedTextRun {
   uint16_t weight;
   uint8_t italic, text_decoration;
   float letter_spacing, line_height;
+  // CSS font-synthesis: bit 0 allows a synthetic bold, bit 1 a synthetic slant.
+  uint8_t synthesis;
 } BakeResolvedTextRun;
 
 typedef struct BakeResolvedTextRuns {

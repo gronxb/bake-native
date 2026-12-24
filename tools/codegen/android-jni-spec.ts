@@ -126,7 +126,15 @@ export const operations: Operation[] = [
           { quad: 't.insets' },
         ],
         each: [
-          { ints: [word('run.argb'), small('run.weight'), small('run.italic'), small('run.text_decoration')] },
+          {
+            ints: [
+              word('run.argb'),
+              small('run.weight'),
+              // Bit 0 is italic. Bits 1 and 2 are `font-synthesis`.
+              small('(run.italic | (run.synthesis << 1))'),
+              small('run.text_decoration'),
+            ],
+          },
           { floats: ['run.font_size', 'run.letter_spacing', 'run.line_height'] },
           { strings: ['run.text_str', 'run.font_family_str'] },
         ],
