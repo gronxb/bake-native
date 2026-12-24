@@ -29,7 +29,6 @@ internal class BakeRootPlaceWatch(private val root: BakeNativeRootView) :
     /** Called when the root is detached, while it still has the observer of its window, and at its end. */
     fun stop() {
         placement.leaves()
-        Choreographer.getInstance().removeFrameCallback(this)
         if (!watching) return
         watching = false
         val observer = root.viewTreeObserver
@@ -61,12 +60,10 @@ internal class BakeRootPlaceWatch(private val root: BakeNativeRootView) :
         (root.windowBars?.none == false || root.imeBottomInsetPx > 0)
 
     override fun doFrame(frameTimeNanos: Long) {
-        if (!watching) return
+        Choreographer.getInstance().postFrameCallback(this)
+        if (!watching || !placement.moves) return
         val place = root.laidOutPlaceInWindow()
-        if (!placement.comesToRest(place)) {
-            Choreographer.getInstance().postFrameCallback(this)
-            return
-        }
+        if (!placement.comesToRest(place)) return
         root.takeSafeAreaAtRest(place)
         root.reportKeyboardAtRest()
     }
