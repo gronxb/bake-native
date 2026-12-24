@@ -358,6 +358,8 @@ function closeLayers({ layers, focus, order, how, auto, dead }: Closing, observe
     const page = new Page(layers);
     try {
       page.open(auto);
+      // The top trap has had the focus on `c` before, so that is its last focus.
+      if (dead && topTrap(layers)) page.control(topTrap(layers) + 'c').focus();
       page.control(focus + 'c').focus();
       if (dead) for (let i = 0; i <= layers.length; i++) page.control(i + 'b').disabled = true;
       page.close(order, how);
@@ -394,7 +396,7 @@ oracleProperty<Closing, unknown>({
       at = topTrap(open);
       if (!at) return layers[n - 1].trap ? '0a' : 'body';
     }
-    return at + 'a';
+    return at + (at === topTrap(layers) ? 'c' : 'a');
   },
   driver: closeLayers,
   check: check('O7'),

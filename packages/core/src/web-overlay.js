@@ -102,7 +102,8 @@ function createContainer(container) {
       if (!current || (opening && !active.has(opening)) || reachable(stack).some((x) => x.el.contains(e.target))) {
         before = e.relatedTarget;
         focused = e.target;
-        if (current?.el.contains(focused)) current.last = focused;
+        const layer = stack.findLast((x) => x.el.contains(focused));
+        if (layer) layer.last = focused;
       } else (restore(controls(), focused, current.last) ?? current.el).focus();
     });
     const contain = (e) => {
