@@ -251,8 +251,9 @@ afterAll(async () => {
 
 async function measureAt(viewportWidth: number, css: string, html: string) {
   await page.setViewportSize({ width: viewportWidth, height: 600 });
+  // The defaults come before the stylesheets of the app, as in every build (`writeEntry`).
   await page.setContent(
-    `<!doctype html><html><head><style>${css}\n${octanePrimitivesCss}\n[data-bn-text] { display: block; }</style></head><body style="margin:0;padding:16px;font-family:sans-serif;font-size:16px">${html}</body></html>`,
+    `<!doctype html><html><head><style>${octanePrimitivesCss}\n[data-bn-text] { display: block; }\n${css}</style></head><body style="margin:0;padding:16px;font-family:sans-serif;font-size:16px">${html}</body></html>`,
   );
   return page.evaluate(() => {
     const out: Record<string, { x: number; y: number; width: number; height: number }> = {};

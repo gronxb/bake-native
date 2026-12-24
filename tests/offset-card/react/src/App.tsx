@@ -72,6 +72,7 @@ export default function App() {
           height: 32,
           paddingHorizontal: 8,
           borderWidth: 1,
+          borderStyle: 'solid',
           borderColor: '#cbd5e1',
           borderRadius: 6,
         }}
@@ -155,6 +156,7 @@ export default function App() {
         style={{
           height: 84,
           borderWidth: 1,
+          borderStyle: 'solid',
           borderColor: '#e2e8f0',
           borderRadius: 6,
           padding: 6,
@@ -227,6 +229,7 @@ export default function App() {
               padding: 8,
               backgroundColor: '#ffffff',
               borderWidth: 1,
+              borderStyle: 'solid',
               borderColor: '#cbd5e1',
               borderRadius: 8,
             }}

@@ -13,6 +13,7 @@ import {
   useState,
 } from 'react';
 import {
+  IMAGE_BACKGROUND_STYLE,
   overlayOptions,
   syncOverlay,
   customViewBindings,
@@ -64,17 +65,21 @@ function buildHostProps(name, kind, props, ref, { marker, extraStyle } = {}) {
 
 export const ImageBackground = forwardRef(function ImageBackground(props, ref) {
   validateComponentProps('ImageBackground', props);
-  const { source, resizeMode = 'cover', imageStyle, alt, style, children, onLoad, onError, ...rest } = props;
+  const { source, resizeMode = 'cover', imageStyle, alt, className, children, onLoad, onError, ...rest } = props;
   return createElement(
     View,
-    { ...rest, ref, style },
+    {
+      ...rest,
+      ref,
+      className: typeof className === 'string' ? `bake-image-background ${className}` : 'bake-image-background',
+    },
     createElement(Image, {
       source,
       resizeMode,
       alt,
       onLoad,
       onError,
-      style: [StyleSheet.absoluteFillObject, imageStyle],
+      style: [IMAGE_BACKGROUND_STYLE, imageStyle],
     }),
     children,
   );
@@ -286,6 +291,7 @@ export const Switch = forwardRef(function Switch(props, ref) {
     }
   } else {
     hostProps.type = 'checkbox';
+    hostProps['data-bake-switch'] = '';
     hostProps.role = hostProps.role ?? 'switch';
     hostProps.checked = Boolean(value);
     if (onValueChange) hostProps.onChange = (e) => onValueChange(Boolean(e.target.checked));

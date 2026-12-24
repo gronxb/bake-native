@@ -300,7 +300,7 @@ unsafe fn hit_test_local<const ANY: bool>(
         // identity and paint rank cannot affect the answer.
         if ANY {
             let mut found: *mut Node = std::ptr::null_mut();
-            crate::paint_order::visit_children(node, overlays, |child, _| {
+            crate::paint_order::visit_children(node, overlays, |child| {
                 if found.is_null() && !overlays.is_open(child) {
                     found = test_child(child);
                 }

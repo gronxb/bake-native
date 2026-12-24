@@ -1,7 +1,7 @@
 //! Device-pixel CSS backgrounds reused across frames and equal-sized elements.
+use crate::pictures::{Picture, Pictures};
 use bake_css::{BackgroundStyle, Rare};
-use gpui::{RenderImage, Window};
-use smallvec::smallvec;
+use gpui::RenderImage;
 use std::sync::Arc;
 
 mod sided;
@@ -186,22 +186,22 @@ impl Decoration {
 
 struct Entry {
     key: (Decoration, u32, u32, f32),
-    image: Arc<RenderImage>,
-    used: bool,
+    picture: Picture,
 }
 
 #[derive(Default)]
-pub(crate) struct DecorationCache(Vec<Entry>);
+pub(crate) struct DecorationCache {
+    entries: Vec<Entry>,
+    pictures: Pictures,
+}
 
 impl DecorationCache {
-    pub fn begin_frame(&mut self, window: &mut Window) {
-        self.0.retain_mut(|entry| {
-            if std::mem::take(&mut entry.used) {
-                return true;
-            }
-            let _ = window.drop_image(entry.image.clone());
-            false
-        });
+    pub fn new(pictures: Pictures) -> Self {
+        Self { entries: Vec::new(), pictures }
+    }
+
+    pub fn forget_unused(&mut self) {
+        self.entries.retain(|entry| entry.picture.shown_in_last_frame());
     }
 
     pub fn get(
@@ -225,17 +225,13 @@ impl DecorationCache {
         let width = (w * scale).round().max(1.0) as u32;
         let height = (h * scale).round().max(1.0) as u32;
         let key = (decoration, width, height, scale);
-        if let Some(entry) = self.0.iter_mut().find(|e| e.key == key) {
-            entry.used = true;
-            return Some(entry.image.clone());
+        if let Some(entry) = self.entries.iter_mut().find(|e| e.key == key) {
+            return Some(entry.picture.show());
         }
         let pixels = key.0.raster(width, height, scale)?;
-        let image = Arc::new(RenderImage::new(smallvec![image::Frame::new(pixels)]));
-        self.0.push(Entry {
-            key,
-            image: image.clone(),
-            used: true,
-        });
+        let mut picture = self.pictures.make(pixels);
+        let image = picture.show();
+        self.entries.push(Entry { key, picture });
         Some(image)
     }
 }

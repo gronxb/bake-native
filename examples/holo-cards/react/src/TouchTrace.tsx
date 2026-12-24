@@ -110,7 +110,15 @@ export function drawTrace(trace: Trace) {
 // ../../src/styles.css are repeated inline. The ring is 30 px inside a 2 px border, as there.
 const styles = StyleSheet.create({
   hidden: { position: 'absolute', transform: 'scale(0)' },
-  ring: { position: 'absolute', transform: 'scale(0)', width: 34, height: 34, borderRadius: 17, borderWidth: 2 },
+  ring: {
+    position: 'absolute',
+    transform: 'scale(0)',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 2,
+    borderStyle: 'solid',
+  },
 });
 
 function Finger({ slot }: { slot: Slot }) {

@@ -124,6 +124,13 @@ impl BakeDesktopHost {
         });
     }
 
+    /// A painter wants to show images that the cache has thrown out.
+    pub(crate) fn load_images_again(&self, srcs: Vec<String>) {
+        for src in srcs {
+            self.spawn_async_media_decode(src);
+        }
+    }
+
     pub(super) fn sync_images(&mut self) -> Vec<ImageEvent> {
         unsafe fn walk(
             node: *mut Node,

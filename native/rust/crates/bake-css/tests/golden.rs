@@ -80,6 +80,8 @@ fn swift_bytes(style: &ComputedStyle) -> Vec<u8> {
         bake_css::rare_set!(s.bg, background_gradient, None);
     }
     let d = ComputedStyle::default();
+    // Swift kept the used border widths alone (`border_width`, compared below).
+    s.border_width_specified = d.border_width_specified;
     bake_css::rare_set!(s.bg, background_position, d.bg.background_position.clone());
     bake_css::rare_set!(s.bg, background_size, d.bg.background_size.clone());
     bake_css::rare_set!(s.bg, background_repeat, d.bg.background_repeat);

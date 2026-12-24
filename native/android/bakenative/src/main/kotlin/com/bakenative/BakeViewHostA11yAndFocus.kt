@@ -135,6 +135,7 @@ internal fun BakeViewHost.setA11yImpl(
             }
         }
     }
+    if (view is BakeControlView) view.applyAccessibleValue(value)
 }
 
 /** A listbox can share its name with an adjacent title, including a wrapped text node. */
@@ -203,7 +204,7 @@ internal fun BakeViewHost.setFocusImpl(view: View, focused: Boolean) {
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         val root = view.rootView
         val token = view.windowToken
-        view.clearFocus()
+        clearFocusToPage(view)
         // Focus transfers send blur and focus in the same turn. Keep the IME
         // attached if the next field has taken focus by the end of that turn.
         if (token == null) return

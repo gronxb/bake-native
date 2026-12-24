@@ -108,7 +108,7 @@ export const ENUM_TABLES = nullMap({
   overflowY: nullMap({ visible: 0, hidden: 1, clip: 1, scroll: 2, auto: 2 }),
   visibility: nullMap({ visible: 0, hidden: 1, collapse: 1 }),
   borderCurve: nullMap({ circular: 0, continuous: 1 }),
-  borderStyle: nullMap({ solid: 0, dashed: 1, dotted: 2, none: 3 }),
+  borderStyle: nullMap({ solid: 0, dashed: 1, dotted: 2, none: 3, hidden: 3 }),
   pointerEvents: nullMap({ auto: 0, none: 1, 'box-none': 2, 'box-only': 3 }),
   cursor: nullMap({ auto: 0, default: 0, pointer: 1, text: 2, 'not-allowed': 3 }),
   objectFit: nullMap({ cover: 0, contain: 1, fill: 2, stretch: 2, none: 3, 'scale-down': 4 }),
