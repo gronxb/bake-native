@@ -44,7 +44,7 @@ class CommitAllocationDeviceTest {
      * `Integer` in each commit of the last part.
      */
     private fun run(
-        name: String, start: String = "", quietFirst: Boolean = false, planted: Boolean = false,
+        name: String, page: String, start: String = "", quietFirst: Boolean = false, planted: Boolean = false,
         commit: (BakeNativeRootView, View) -> Unit,
     ): List<List<Int>> {
         val activity: Activity = instrumentation.startActivitySync(
@@ -62,7 +62,7 @@ class CommitAllocationDeviceTest {
             size.leftMargin = (24 * dp).toInt()
             size.topMargin = (120 * dp).toInt()
             parent.addView(root, size)
-            root.loadBundle(null, (PAGE + start).toByteArray(), 280f, 160f)
+            root.loadBundle(null, (page(page) + start).toByteArray(), 280f, 160f)
             root.hydrate()
         }
         SystemClock.sleep(300)
@@ -106,15 +106,15 @@ class CommitAllocationDeviceTest {
     }
 
     /** What the commit adds to the press, for each block. */
-    private fun commitsOfPresses(name: String, planted: Boolean = false): List<Int> {
-        val (quiet, commits) = run(name, quietFirst = true, planted = planted) { _, button -> button.performClick() }
+    private fun commitsOfPresses(name: String, page: String = DARK, planted: Boolean = false): List<Int> {
+        val (quiet, commits) = run(name, page, quietFirst = true, planted = planted) { _, button -> button.performClick() }
         assertEquals("$name: each block of quiet presses costs the same", 1, quiet.toSet().size)
         return commits.map { it - quiet[0] }
     }
 
-    private fun framesOfAnAnimation(name: String, planted: Boolean = false): List<Int> {
+    private fun framesOfAnAnimation(name: String, page: String = DARK, planted: Boolean = false): List<Int> {
         val start = SystemClock.uptimeMillis()
-        return run(name, GROW, planted = planted) { root, _ -> frame(root, start, done) }.single()
+        return run(name, page, GROW, planted = planted) { root, _ -> frame(root, start, done) }.single()
     }
 
     @Test fun aCommitOfJavaScriptAllocatesNothing() =
@@ -122,6 +122,11 @@ class CommitAllocationDeviceTest {
 
     @Test fun aFrameOfAnAnimationAllocatesNothing() =
         assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation"))
+
+    @Test fun onAWhitePageTheyAllocateNothingToo() {
+        assertEquals("bytes that the commit adds to a press", List(BLOCKS) { 0 }, commitsOfPresses("press, white", WHITE))
+        assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, white", WHITE))
+    }
 
     /** The control: both rows see one small object in each commit, and nothing else. */
     @Test fun oneNumberInEachCommitIsSeen() {
@@ -145,19 +150,24 @@ class CommitAllocationDeviceTest {
         /** Above 127: Java keeps the smaller numbers ready and makes no object for them. */
         const val PLANT = 1000
 
+        /** The host reads the page's colour. White is -1, which Java keeps ready, so only another colour can cost. */
+        const val DARK = "#101014"
+        const val WHITE = "#ffffff"
+
         /**
-         * A box in a parent that hides what does not fit, so the page keeps its size. The first presses
-         * do nothing, and each later one changes the box.
+         * A box in a parent that hides what does not fit, so the page keeps its size. The first presses do nothing, and each later one changes the box.
          */
-        val PAGE = """
-            var root = __bn.root(), clip = __bn.create(0), box = __bn.create(0), button = __bn.create(0), odd = false, presses = 0;
+        fun page(color: String) = """
+            var root = __bn.root(), page = __bn.create(0), clip = __bn.create(0), box = __bn.create(0), button = __bn.create(0), odd = false, presses = 0;
+            __bn.attr(page, "style", "width: 280px; height: 160px; background-color: $color");
             __bn.attr(clip, "style", "height: 100px; overflow: hidden");
             __bn.attr(box, "style", "width: 100px; height: 20px; flex-shrink: 0; transition: height 400s linear");
             __bn.style(button, 4, 20, 0);
             __bn.handlers(button, 1);
             __bn.insert(clip, box, null);
-            __bn.insert(root, clip, null);
-            __bn.insert(root, button, clip);
+            __bn.insert(page, clip, null);
+            __bn.insert(page, button, clip);
+            __bn.insert(root, page, null);
             globalThis.__bnDispatch = function (key, type) {
               if (type !== "press" || ++presses <= ${COMMITS * (WARM_UP + BLOCKS)}) return 0;
               odd = !odd;

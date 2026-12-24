@@ -74,6 +74,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   CommitAllocationDeviceTest: {
     aCommitOfJavaScriptAllocatesNothing: 'all',
     aFrameOfAnAnimationAllocatesNothing: 'all',
+    onAWhitePageTheyAllocateNothingToo: 'all',
     oneNumberInEachCommitIsSeen: 'all',
   },
   ComposeGrowsDeviceTest: { composeContentThatGrowsIsLaidOutAgain: 'all' },
