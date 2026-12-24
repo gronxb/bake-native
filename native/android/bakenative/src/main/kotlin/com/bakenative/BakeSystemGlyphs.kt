@@ -35,13 +35,23 @@ internal class BakeSystemGlyphs(private val family: String, private val typeface
     }
 }
 
+/** Asks [read] once for each family. Its null stays too: the files of the system do not change while the app runs. */
+internal class BakeFamilyGlyphs(private val read: (family: String, typeface: Typeface) -> BakeGlyphs?) {
+    private val known = HashMap<String, BakeGlyphs?>()
+
+    @Synchronized
+    fun of(family: String, typeface: Typeface): BakeGlyphs? {
+        // Not `getOrPut`: it takes a null for a missing answer and asks again.
+        if (!known.containsKey(family)) known[family] = read(family, typeface)
+        return known[family]
+    }
+}
+
 internal object BakeSystemFonts {
-    private val known = HashMap<String, BakeGlyphs>()
+    private val known = BakeFamilyGlyphs(::read)
 
     /** Null when the font of [family] is not found or cannot be read. All weights of a family have the same characters. */
-    @Synchronized
-    fun glyphs(family: String, typeface: Typeface): BakeGlyphs? =
-        known[family] ?: read(family, typeface)?.also { known[family] = it }
+    fun glyphs(family: String, typeface: Typeface): BakeGlyphs? = known.of(family, typeface)
 
     private fun read(family: String, typeface: Typeface): BakeGlyphs? =
         runCatching {
