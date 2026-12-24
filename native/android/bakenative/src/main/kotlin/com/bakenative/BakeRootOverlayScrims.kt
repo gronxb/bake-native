@@ -32,9 +32,10 @@ internal fun findFixedFullViewportScrim(
         val effAlphaMul = inheritedAlpha * child.alpha
         if (!allowZeroAlpha && effAlphaMul <= 0.01f) continue
         val isFixed = insideFixed || BakeStickyHelper.isFixed(child)
-        val bgArgb = (child as? BakeView)?.currentBackgroundArgb()
-            ?: (child.background as? ColorDrawable)?.color
-        if (bgArgb != null) {
+        val own = if (child is BakeView && child.hasBackground) child else null
+        val plain = if (own == null) child.background as? ColorDrawable else null
+        if (own != null || plain != null) {
+            val bgArgb = if (own != null) own.backgroundArgb else plain!!.color
             val matchedArgb = evaluateFixedScrimCandidate(
                 childWidth = child.width,
                 childHeight = child.height,

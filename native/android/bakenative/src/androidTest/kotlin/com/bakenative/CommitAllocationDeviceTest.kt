@@ -16,12 +16,16 @@ import org.junit.Test
 
 /**
  * What a commit that moves views costs Android: no Java memory once it is warm, for a commit of JavaScript and for a
- * frame of an animation. Needs the JNI libraries. Android's own counter sees the objects of the main thread only: the
- * memory of Rust and of JavaScript is not counted, and neither is what Android draws after the commit.
+ * frame of an animation. A press is an event too, which has its own cost, so a press that commits is held against the
+ * same press that does nothing. Needs the JNI libraries. Android's own counter sees the objects of the main thread
+ * only: the memory of Rust and of JavaScript is not counted, and neither is what Android draws after the commit.
  */
 class CommitAllocationDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private var sink: Any? = null
+
+    /** The commits so far. A field: a function type with an Int would make an object of it on each call. */
+    private var done = 0
 
     private fun main(work: () -> Unit) = instrumentation.runOnMainSync(work)
 
@@ -34,11 +38,15 @@ class CommitAllocationDeviceTest {
         if (view is BakeView && view.width == width) view
         else (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { box(g.getChildAt(it), width) } }
 
-    /** Bytes for each block of [COMMITS] commits. */
-    private class Run(val warmUp: List<Int>, val blocks: List<Int>)
-
-    /** Warms up until one block is at 0 bytes, for [WARM_UP] blocks at most, and then measures [BLOCKS] more. */
-    private fun run(name: String, start: String, planted: Boolean = false, commit: (BakeNativeRootView, View, Int) -> Unit): Run {
+    /**
+     * The bytes of [BLOCKS] blocks of [COMMITS] commits, each part after [WARM_UP] blocks that are not judged. With
+     * [quietFirst] there are two parts on the same page, and in the first one nothing may move. [planted] makes one
+     * `Integer` in each commit of the last part.
+     */
+    private fun run(
+        name: String, start: String = "", quietFirst: Boolean = false, planted: Boolean = false,
+        commit: (BakeNativeRootView, View) -> Unit,
+    ): List<List<Int>> {
         val activity: Activity = instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, ImeTestPlainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
@@ -59,33 +67,29 @@ class CommitAllocationDeviceTest {
         }
         SystemClock.sleep(300)
         instrumentation.waitForIdleSync()
-        val warm = IntArray(WARM_UP) { -1 }
-        val blocks = IntArray(BLOCKS) { -1 }
-        var moved = 0
-        var done = 0
+        val parts = List(if (quietFirst) 2 else 1) { IntArray(WARM_UP + BLOCKS) }
+        val moved = IntArray(parts.size)
+        done = 0
         main {
             val button = checkNotNull(pressable(root))
             val box = checkNotNull(box(root, boxWidth))
             @Suppress("DEPRECATION")
-            fun block(): Int {
+            fun block(part: Int): Int {
+                val plant = planted && part == parts.lastIndex
                 Debug.resetThreadAllocSize()
                 repeat(COMMITS) {
                     val before = box.height
-                    if (planted) sink = IntArray(2)
-                    commit(root, button, ++done)
-                    if (box.height != before) moved++
+                    done++
+                    if (plant) sink = PLANT + done
+                    commit(root, button)
+                    if (box.height != before) moved[part]++
                 }
                 return Debug.getThreadAllocSize()
             }
             @Suppress("DEPRECATION")
             Debug.startAllocCounting()
             try {
-                var i = 0
-                while (i < WARM_UP) {
-                    warm[i] = block()
-                    if (warm[i++] == 0) break
-                }
-                for (b in blocks.indices) blocks[b] = block()
+                for (part in parts.indices) for (b in parts[part].indices) parts[part][b] = block(part)
             } finally {
                 @Suppress("DEPRECATION")
                 Debug.stopAllocCounting()
@@ -93,29 +97,37 @@ class CommitAllocationDeviceTest {
             root.destroy()
             activity.finish()
         }
-        val run = Run(warm.filter { it >= 0 }, blocks.asList())
-        Log.i("CommitAlloc", "$name: warm-up ${run.warmUp}, then ${run.blocks} bytes per $COMMITS commits; the box changed in $moved of $done")
-        assertEquals("each commit moves the box", done, moved)
-        return run
+        val all = COMMITS * (WARM_UP + BLOCKS)
+        for (part in parts.indices) {
+            Log.i("CommitAlloc", "$name, part ${part + 1}: ${parts[part].asList()} bytes per $COMMITS commits, the last $BLOCKS count; the box changed in ${moved[part]} of $all")
+        }
+        assertEquals("$name: how often the box changed", if (quietFirst) listOf(0, all) else listOf(all), moved.asList())
+        return parts.map { it.drop(WARM_UP) }
     }
 
-    private fun assertNothing(what: String, run: Run) {
-        assertEquals("$what: a block at 0 in the warm-up ${run.warmUp}", 0, run.warmUp.last())
-        assertEquals(what, List(BLOCKS) { 0 }, run.blocks)
+    /** What the commit adds to the press, for each block. */
+    private fun commitsOfPresses(name: String, planted: Boolean = false): List<Int> {
+        val (quiet, commits) = run(name, quietFirst = true, planted = planted) { _, button -> button.performClick() }
+        assertEquals("$name: each block of quiet presses costs the same", 1, quiet.toSet().size)
+        return commits.map { it - quiet[0] }
+    }
+
+    private fun framesOfAnAnimation(name: String, planted: Boolean = false): List<Int> {
+        val start = SystemClock.uptimeMillis()
+        return run(name, GROW, planted = planted) { root, _ -> frame(root, start, done) }.single()
     }
 
     @Test fun aCommitOfJavaScriptAllocatesNothing() =
-        assertNothing("a commit of JavaScript", run("press", "") { _, button, _ -> button.performClick() })
+        assertEquals("bytes that the commit adds to a press", List(BLOCKS) { 0 }, commitsOfPresses("press"))
 
-    @Test fun aFrameOfAnAnimationAllocatesNothing() {
-        val start = SystemClock.uptimeMillis()
-        assertNothing("a frame of an animation", run("animation", GROW) { root, _, n -> frame(root, start, n) })
-    }
+    @Test fun aFrameOfAnAnimationAllocatesNothing() =
+        assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation"))
 
-    @Test fun theCounterSeesAnArrayInEachCommit() {
-        val start = SystemClock.uptimeMillis()
-        val run = run("animation, with a planted array", GROW, planted = true) { root, _, n -> frame(root, start, n) }
-        assertTrue("16 bytes or more in each commit: ${run.blocks}", run.blocks.all { it >= 16 * COMMITS })
+    /** The control: both rows see one small object in each commit, and nothing else. */
+    @Test fun oneNumberInEachCommitIsSeen() {
+        val one = List(BLOCKS) { 16 * COMMITS }
+        assertEquals("bytes that the commit adds to a press", one, commitsOfPresses("press, planted", planted = true))
+        assertEquals("bytes of the frames", one, framesOfAnAnimation("animation, planted", planted = true))
     }
 
     /** What Android's callback for the next frame does, without the wait for it. */
@@ -130,9 +142,15 @@ class CommitAllocationDeviceTest {
         const val BLOCKS = 5
         const val BOX_WIDTH = 100
 
-        /** A box in a parent that hides what does not fit, so the page keeps its size. A press changes the box. */
+        /** Above 127: Java keeps the smaller numbers ready and makes no object for them. */
+        const val PLANT = 1000
+
+        /**
+         * A box in a parent that hides what does not fit, so the page keeps its size. The first presses
+         * do nothing, and each later one changes the box.
+         */
         val PAGE = """
-            var root = __bn.root(), clip = __bn.create(0), box = __bn.create(0), button = __bn.create(0), odd = false;
+            var root = __bn.root(), clip = __bn.create(0), box = __bn.create(0), button = __bn.create(0), odd = false, presses = 0;
             __bn.attr(clip, "style", "height: 100px; overflow: hidden");
             __bn.attr(box, "style", "width: 100px; height: 20px; flex-shrink: 0; transition: height 400s linear");
             __bn.style(button, 4, 20, 0);
@@ -141,7 +159,7 @@ class CommitAllocationDeviceTest {
             __bn.insert(root, clip, null);
             __bn.insert(root, button, clip);
             globalThis.__bnDispatch = function (key, type) {
-              if (type !== "press") return 0;
+              if (type !== "press" || ++presses <= ${COMMITS * (WARM_UP + BLOCKS)}) return 0;
               odd = !odd;
               __bn.attr(box, "style", odd
                 ? "width: 100px; height: 60px; flex-shrink: 0; background-color: #ff0000; opacity: 0.5"

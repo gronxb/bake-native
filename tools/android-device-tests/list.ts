@@ -74,7 +74,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   CommitAllocationDeviceTest: {
     aCommitOfJavaScriptAllocatesNothing: 'all',
     aFrameOfAnAnimationAllocatesNothing: 'all',
-    theCounterSeesAnArrayInEachCommit: 'all',
+    oneNumberInEachCommitIsSeen: 'all',
   },
   ComposeGrowsDeviceTest: { composeContentThatGrowsIsLaidOutAgain: 'all' },
   DefaultFontWeightDeviceTest: { defaultFamilyTakesTheFaceTheCssRulePicks: 'all' },

@@ -74,9 +74,8 @@ private fun BakeNativeRootView.detectOpaquePageBackground(
         val childTopInScroll = offsetY + child.top
         if (childTopInScroll > maxTopPx) continue
         if (child is BakeView && child.width >= minW && child.height >= minH) {
-            val bg = child.currentBackgroundArgb()
-            if (bg != null && ((bg ushr 24) and 0xFF) > 128) {
-                return bg
+            if (child.hasBackground && ((child.backgroundArgb ushr 24) and 0xFF) > 128) {
+                return child.backgroundArgb
             }
         }
         if (child is ViewGroup && child.width >= minW && child.height >= minH) {
