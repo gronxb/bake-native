@@ -13,21 +13,26 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.fragment.app.FragmentActivity
 import androidx.test.platform.app.InstrumentationRegistry
+import com.bakenative.elsewhere.ToolbarBars
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 /** The kind of activity that an app of `create-bake-app` has. */
 class FragmentTestActivity : FragmentActivity()
 
-/** Has the two methods of AppCompat that the host looks for by name, and a bar that hides. */
+/** Has the method of AppCompat that the host looks for by name. */
 class NamedBarTestActivity : FragmentActivity() {
-    class Bar {
-        fun isShowing() = false
+    fun getSupportActionBar(): Any? = bar
+
+    companion object {
+        var bar: Any? = null
     }
+}
 
-    private val bar = Bar()
-
-    fun getSupportActionBar() = bar
+/** As the bar of an AppCompat theme: its class is public. The bar of a toolbar is not, see [ToolbarBars]. */
+class HiddenThemeBar {
+    fun isShowing() = false
 }
 
 /**
@@ -45,8 +50,14 @@ class CommitAllocationDeviceTest {
     /** The commits so far. A field: a function type with an Int would make an object of it on each call. */
     private var done = 0
 
-    /** The kind of activity of an app whose root colours the window. Without one: a plain activity, which keeps its colour. */
-    private var app: Class<out Activity>? = null
+    /**
+     * An app whose root colours the window: its kind of activity, and the bar that AppCompat gives it.
+     * While that one [shows], the window keeps its colour.
+     */
+    private class App(val activity: Class<out Activity>, val bar: Any? = null, val shows: Boolean = false)
+
+    /** Without one: a plain activity, which keeps its colour. */
+    private var app: App? = null
 
     private fun main(work: () -> Unit) = instrumentation.runOnMainSync(work)
 
@@ -72,15 +83,19 @@ class CommitAllocationDeviceTest {
         name: String, page: Page, start: String = "", quietFirst: Boolean = false, planted: Boolean = false,
         commit: (BakeNativeRootView, View) -> Unit,
     ): List<List<Int>> {
+        val app = app
+        NamedBarTestActivity.bar = app?.bar
         val activity: Activity = instrumentation.startActivitySync(
             Intent(
                 instrumentation.targetContext,
-                app ?: ImeTestPlainActivity::class.java,
+                app?.activity ?: ImeTestPlainActivity::class.java,
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         lateinit var root: BakeNativeRootView
         var boxWidth = 0
+        var windowBefore: Int? = null
         main {
+            windowBefore = (activity.window.decorView.background as? ColorDrawable)?.color
             val parent = FrameLayout(activity)
             activity.setContentView(parent)
             root = BakeNativeRootView(activity)
@@ -104,7 +119,12 @@ class CommitAllocationDeviceTest {
             window = (activity.window.decorView.background as? ColorDrawable)?.color
         }
         assertEquals("SETUP, $name: the first row in each list, and whether rows show", page.rows.map { "${it.toFloat()} dp, true" }, rows)
-        if (app != null) assertEquals("SETUP, $name: the colour of the window", Color.parseColor(page.color), window)
+        if (app?.shows == true) {
+            assertNotEquals("SETUP, $name: the window had another colour than the page", Color.parseColor(page.color), windowBefore)
+            assertEquals("$name: the window keeps its colour while the bar shows", windowBefore, window)
+        } else if (app != null) {
+            assertEquals("SETUP, $name: the colour of the window", Color.parseColor(page.color), window)
+        }
         val parts = List(if (quietFirst) 2 else 1) { IntArray(WARM_UP + BLOCKS) }
         val moved = IntArray(parts.size)
         done = 0
@@ -157,7 +177,7 @@ class CommitAllocationDeviceTest {
     }
 
     /** What a page adds to each press that commits, against the plain page in a plain activity. */
-    private fun morePerPress(name: String, page: Page, inApp: Class<out Activity>? = null, planted: Boolean = false): List<Int> {
+    private fun morePerPress(name: String, page: Page, inApp: App? = null, planted: Boolean = false): List<Int> {
         val plain = presses("$name, the plain page", DARK)[1]
         assertEquals("$name: each block on the plain page costs the same", 1, plain.toSet().size)
         app = inApp
@@ -180,7 +200,7 @@ class CommitAllocationDeviceTest {
         assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, white", WHITE))
     }
 
-    private fun aPageAddsNothing(name: String, page: Page, inApp: Class<out Activity>? = null) {
+    private fun aPageAddsNothing(name: String, page: Page, inApp: App? = null) {
         assertEquals("bytes that the page adds to the presses", List(BLOCKS) { 0 }, morePerPress("press, $name", page, inApp))
         assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, $name", page))
         val one = List(BLOCKS) { 16 * COMMITS }
@@ -198,10 +218,16 @@ class CommitAllocationDeviceTest {
     @Test fun aListThatMeasuresItsRowsAddsNothing() = aPageAddsNothing("a list that measures its rows", Page(rows = listOf(MEASURED)))
 
     @Test fun anAppThatColoursItsWindowAddsNothing() =
-        aPageAddsNothing("the app of the template", DARK, inApp = FragmentTestActivity::class.java)
+        aPageAddsNothing("the app of the template", DARK, App(FragmentTestActivity::class.java))
 
     @Test fun anAppCompatAppThatColoursItsWindowAddsNothing() =
-        aPageAddsNothing("an app with AppCompat", DARK, inApp = NamedBarTestActivity::class.java)
+        aPageAddsNothing("a hidden bar", DARK, App(NamedBarTestActivity::class.java, HiddenThemeBar()))
+
+    @Test fun anAppWithAHiddenToolbarBarAddsNothing() =
+        aPageAddsNothing("a hidden toolbar bar", DARK, App(NamedBarTestActivity::class.java, ToolbarBars.of(false)))
+
+    @Test fun anAppWithAToolbarBarKeepsItsWindowAndAddsNothing() =
+        aPageAddsNothing("a toolbar bar that shows", DARK, App(NamedBarTestActivity::class.java, ToolbarBars.of(true), shows = true))
 
     /** The control: both rows see one small object in each commit, and nothing else. */
     @Test fun oneNumberInEachCommitIsSeen() {
