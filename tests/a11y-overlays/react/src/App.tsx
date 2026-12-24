@@ -201,6 +201,7 @@ export default function App() {
   const [target, setTarget] = useState('Ready to tap');
   const [scrolled, setScrolled] = useState(false);
   const [clipOpen, setClipOpen] = useState(false);
+  const [fadeOpen, setFadeOpen] = useState(false);
   const [clipDark, setClipDark] = useState(false);
   const [clipPicked, setClipPicked] = useState('Clip ready');
   const activeTabPanel = TABS.find((t) => t.id === tab)?.panel ?? 'Overview panel';
@@ -377,7 +378,22 @@ export default function App() {
           >
             <Text style={{ fontSize: 14 }}>Details</Text>
           </bake-container>
+          <View className="fade-host">
+            <Pressable testID="fade-open" className="b" onPress={() => setFadeOpen(!fadeOpen)}>
+              <Text style={{ fontSize: 14 }}>Fade</Text>
+            </Pressable>
+            <Overlay visible={fadeOpen}>
+              <View className="fade-card" testID="fade-card">
+                <Text style={{ fontSize: 14 }}>In a faded parent</Text>
+              </View>
+            </Overlay>
+          </View>
         </View>
+        <Overlay visible={fadeOpen}>
+          <View className="fade-card fade-same" testID="fade-same">
+            <Text style={{ fontSize: 14 }}>In the page</Text>
+          </View>
+        </Overlay>
         {details && (
           <View className="panel" nativeID="details-panel" role="region" accessibilityLabel="Details">
             Keyboard and overlay details

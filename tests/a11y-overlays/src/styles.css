@@ -43,3 +43,6 @@
 
 /* The look before text without a style used the system font at 16px (#576). */
 .dialog { font-family: Times; }
+.fade-host { opacity: 0.4; }
+.fade-card { position: fixed; top: 140px; left: 24px; width: 120px; height: 80px; background: #164c90; }
+.fade-same { left: auto; right: 24px; }
