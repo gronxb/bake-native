@@ -46,14 +46,18 @@ internal typealias NumberName = (Number, FieldPosition) -> CharSequence
  * everything below that is made at its first use is made and read under it: never twice, never seen half made.
  */
 internal class OlderNumberFormat(private val locale: ULocale, private val o: NumberOptions, unitOf: (String) -> MeasureUnit?) {
-    private val perUnit = o.perUnit?.let { known(it, unitOf(it)) }
-    /** ICU 60 has no unit "percent", and ICU 66 leaves its short sign out. The percent format has the sign. */
+    /**
+     * ICU 60 has no unit "percent", and ICU 66 leaves its short sign out. The percent format has the sign. Chromium writes
+     * no more than it for "percent-per-second" either, except with the long name.
+     */
     private val percentUnit: Boolean
     private val unit: MeasureUnit?
+    private val perUnit: MeasureUnit?
     init {
         val found = o.unit?.let(unitOf)
-        percentUnit = o.unit == "concentr-percent" && perUnit == null && (found == null || o.width != Width.FULL_NAME)
+        percentUnit = o.unit == "concentr-percent" && (o.width != Width.FULL_NAME || (found == null && o.perUnit == null))
         unit = if (percentUnit) null else o.unit?.let { known(it, found) }
+        perUnit = if (percentUnit) null else o.perUnit?.let { known(it, unitOf(it)) }
     }
 
     /** A number without its unit would be a wrong number: ICU 60 has no petabyte. Hermes makes an error of it. */

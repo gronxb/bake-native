@@ -101,7 +101,7 @@ inline bool isWellFormedUnitIdentifier(std::u16string_view unit) {
 }
 
 /// Whether an ICU that a supported system ships does not have this unit. Android 9 has no petabyte, and no percent: the
-/// provider can show 5% there, but not a percent per second.
+/// provider can show "5%" there, but not "5 percent per second" or "5 m/%".
 inline bool mayBeMissing(std::u16string_view unit) {
   auto [numerator, denominator] = unitAndPer(unit);
   return numerator == u"petabyte" || denominator == u"petabyte" || (!denominator.empty() && numerator == u"percent") ||

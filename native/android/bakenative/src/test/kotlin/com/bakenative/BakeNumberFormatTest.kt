@@ -149,18 +149,19 @@ class BakeNumberFormatTest {
         assertEquals(if (api == 28) listOf("petabyte") else emptyList<String>(), missing)
     }
 
-    /** ICU 60 has no percent as a unit either. Alone it shows with the percent format's sign, beside another unit it cannot. */
+    /** ICU 60 has no percent as a unit either. The short texts are Chromium's: it writes only the sign for a percent per second. */
     @Test
     fun aUnitThatTheDeviceDoesNotHaveIsNeverLeftOut() {
-        val rest = "unit-width-short .### rounding-mode-half-up"
-        val pairs = listOf(
-            "measure-unit/digital-petabyte", "measure-unit/digital-petabyte per-measure-unit/duration-second",
-            "measure-unit/mass-gram per-measure-unit/digital-petabyte", "measure-unit/concentr-percent per-measure-unit/duration-second",
-            "measure-unit/length-meter per-measure-unit/concentr-percent",
+        val rows = listOf(
+            Triple("digital-petabyte", "short", null), Triple("digital-petabyte per-measure-unit/duration-second", "short", null),
+            Triple("mass-gram per-measure-unit/digital-petabyte", "short", null), Triple("length-meter per-measure-unit/concentr-percent", "short", null),
+            Triple("concentr-percent per-measure-unit/duration-second", "full-name", null),
+            Triple("concentr-percent per-measure-unit/duration-second", "short", "5%"), Triple("concentr-percent per-measure-unit/duration-second", "narrow", "5%"),
         )
-        for (pair in pairs) for (textOnly in listOf(0.0, 1.0)) {
-            val shown = numberParts("en-US", "$pair $rest", 5.0.toRawBits(), textOnly)
-            if (api == 28) assertEquals(pair, null, shown) else assertTrue("$pair: $shown", shown!!.joinToString("") { it.second } != "5")
+        for ((units, width, expected) in rows) for (textOnly in listOf(0.0, 1.0)) {
+            val shown = numberParts("en-US", "measure-unit/$units unit-width-$width .### rounding-mode-half-up", 5.0.toRawBits(), textOnly)?.joinToString("") { it.second }
+            if (expected != null || api == 28) assertEquals("$units $width", expected, shown)
+            else assertTrue("$units $width: $shown", shown != null && shown != "5")
         }
     }
 }
