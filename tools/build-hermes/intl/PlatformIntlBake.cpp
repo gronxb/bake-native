@@ -18,6 +18,7 @@
 
 #include "bake_intl_abi.h"
 #include "bake_intl_message.h"
+#include "bake_intl_numbers.h"
 
 #include <atomic>
 #include <cstring>
@@ -764,137 +765,12 @@ static LocaleInfo localeInfo(const std::u16string &locale) {
   return info;
 }
 
-/// Helper to lookup a \p key in a map represented as a sorted array of pairs.
-template <typename K, typename V, size_t N>
-std::optional<V> pairMapLookup(const std::pair<K, V> (&arr)[N], const K &key) {
-  HERMES_SLOW_ASSERT(std::is_sorted(std::begin(arr), std::end(arr)));
-  auto it = llvh::lower_bound(
-      arr, key, [](const auto &a, const K &b) { return a.first < b; });
-  if (it != std::end(arr) && it->first == key)
-    return it->second;
-  return std::nullopt;
-}
-
 template <size_t N, size_t P = 0>
 static constexpr bool isSorted(const std::u16string_view (&v)[N]) {
   if constexpr (P < N - 1) {
     return v[P] < v[P + 1] && isSorted<N, P + 1>(v);
   }
   return true;
-}
-
-// https://402.ecma-international.org/8.0/#sec-issanctionedsimpleunitidentifier
-bool isSanctionedSimpleUnitIdentifier(std::u16string_view unitIdentifier) {
-  static constexpr std::u16string_view sanctionedIdentifiers[] = {
-      u"acre",       u"bit",        u"byte",
-      u"celsius",    u"centimeter", u"day",
-      u"degree",     u"fahrenheit", u"fluid-ounce",
-      u"foot",       u"gallon",     u"gigabit",
-      u"gigabyte",   u"gram",       u"hectare",
-      u"hour",       u"inch",       u"kilobit",
-      u"kilobyte",   u"kilogram",   u"kilometer",
-      u"liter",      u"megabit",    u"megabyte",
-      u"meter",      u"mile",       u"mile-scandinavian",
-      u"milliliter", u"millimeter", u"millisecond",
-      u"minute",     u"month",      u"ounce",
-      u"percent",    u"petabyte",   u"pound",
-      u"second",     u"stone",      u"terabit",
-      u"terabyte",   u"week",       u"yard",
-      u"year"};
-
-  static_assert(
-      isSorted(sanctionedIdentifiers), "keep sanctionedIdentifiers sorted");
-  //  1. If unitIdentifier is listed in Table 2 (sanctionedIdentifiers) above,
-  //  return true
-  //  2. Else, return false.
-  return std::binary_search(
-      std::begin(sanctionedIdentifiers),
-      std::end(sanctionedIdentifiers),
-      unitIdentifier);
-}
-
-// https://402.ecma-international.org/8.0/#sec-iswellformedunitidentifier
-bool isWellFormedUnitIdentifier(std::u16string_view unitIdentifier) {
-  //  1. If the result of IsSanctionedSimpleUnitIdentifier(unitIdentifier) is
-  //  true, then a. Return true.
-  if (isSanctionedSimpleUnitIdentifier(unitIdentifier))
-    return true;
-  //  2. If the substring "-per-" does not occur exactly once in unitIdentifier,
-  //  then a. Return false.
-  std::u16string_view fractionDelimiter = u"-per-";
-  auto foundPos = unitIdentifier.find(fractionDelimiter);
-  if (foundPos == std::u16string_view::npos)
-    return false;
-  //  3. Let numerator be the substring of unitIdentifier from the beginning to
-  //  just before "-per-".
-  //  4. If the result of IsSanctionedSimpleUnitIdentifier(numerator) is false,
-  //  then a. Return false.
-  auto numerator = unitIdentifier.substr(0, foundPos);
-  if (!isSanctionedSimpleUnitIdentifier(numerator))
-    return false;
-  //  5. Let denominator be the substring of unitIdentifier from just after
-  //  "-per-" to the end.
-  //  6. If the result of IsSanctionedSimpleUnitIdentifier(denominator) is
-  //  false, then a. Return false.
-  const size_t denominatorPos = foundPos + fractionDelimiter.size();
-  auto denominator = unitIdentifier.substr(
-      denominatorPos, unitIdentifier.length() - denominatorPos);
-  if (!isSanctionedSimpleUnitIdentifier(denominator))
-    return false;
-  //  7. Return true.
-  return true;
-}
-
-/// The ICU measure unit (`<type>-<subtype>`, the form every ICU since 62 reads in a number
-/// skeleton) of a sanctioned simple unit identifier.
-std::optional<std::u16string_view> icuMeasureUnit(std::u16string_view unit) {
-  static constexpr std::pair<std::u16string_view, std::u16string_view> units[] = {
-      {u"acre", u"area-acre"},
-      {u"bit", u"digital-bit"},
-      {u"byte", u"digital-byte"},
-      {u"celsius", u"temperature-celsius"},
-      {u"centimeter", u"length-centimeter"},
-      {u"day", u"duration-day"},
-      {u"degree", u"angle-degree"},
-      {u"fahrenheit", u"temperature-fahrenheit"},
-      {u"fluid-ounce", u"volume-fluid-ounce"},
-      {u"foot", u"length-foot"},
-      {u"gallon", u"volume-gallon"},
-      {u"gigabit", u"digital-gigabit"},
-      {u"gigabyte", u"digital-gigabyte"},
-      {u"gram", u"mass-gram"},
-      {u"hectare", u"area-hectare"},
-      {u"hour", u"duration-hour"},
-      {u"inch", u"length-inch"},
-      {u"kilobit", u"digital-kilobit"},
-      {u"kilobyte", u"digital-kilobyte"},
-      {u"kilogram", u"mass-kilogram"},
-      {u"kilometer", u"length-kilometer"},
-      {u"liter", u"volume-liter"},
-      {u"megabit", u"digital-megabit"},
-      {u"megabyte", u"digital-megabyte"},
-      {u"meter", u"length-meter"},
-      {u"microsecond", u"duration-microsecond"},
-      {u"mile", u"length-mile"},
-      {u"mile-scandinavian", u"length-mile-scandinavian"},
-      {u"milliliter", u"volume-milliliter"},
-      {u"millimeter", u"length-millimeter"},
-      {u"millisecond", u"duration-millisecond"},
-      {u"minute", u"duration-minute"},
-      {u"month", u"duration-month"},
-      {u"nanosecond", u"duration-nanosecond"},
-      {u"ounce", u"mass-ounce"},
-      {u"percent", u"concentr-percent"},
-      {u"petabyte", u"digital-petabyte"},
-      {u"pound", u"mass-pound"},
-      {u"second", u"duration-second"},
-      {u"stone", u"mass-stone"},
-      {u"terabit", u"digital-terabit"},
-      {u"terabyte", u"digital-terabyte"},
-      {u"week", u"duration-week"},
-      {u"yard", u"length-yard"},
-      {u"year", u"duration-year"}};
-  return pairMapLookup(units, unit);
 }
 
 // https://402.ecma-international.org/8.0/#sec-iswellformedcurrencycode
@@ -911,23 +787,6 @@ bool isWellFormedCurrencyCode(std::u16string_view currencyCode) {
     return false;
   //  4. Return true.
   return true;
-}
-
-uint8_t getCurrencyDigits(std::u16string_view code) {
-  //  https://en.wikipedia.org/wiki/ISO_4217#Active_codes
-  static constexpr std::pair<std::u16string_view, uint8_t> currencies[] = {
-      {u"BHD", 3}, {u"BIF", 0}, {u"CLF", 4}, {u"CLP", 0}, {u"DJF", 0},
-      {u"GNF", 0}, {u"IQD", 3}, {u"ISK", 0}, {u"JOD", 3}, {u"JPY", 0},
-      {u"KMF", 0}, {u"KRW", 0}, {u"KWD", 3}, {u"LYD", 3}, {u"OMR", 3},
-      {u"PYG", 0}, {u"RWF", 0}, {u"TND", 3}, {u"UGX", 0}, {u"UYI", 0},
-      {u"UYW", 4}, {u"VND", 0}, {u"VUV", 0}, {u"XAF", 0}, {u"XOF", 0},
-      {u"XPF", 0}};
-  //  1. If the ISO 4217 currency and funds code list contains currency as an
-  //  alphabetic code, return the minor unit value corresponding to the currency
-  //  from the list; otherwise, return 2.
-  if (auto digitsOpt = pairMapLookup(currencies, code))
-    return *digitsOpt;
-  return 2;
 }
 
 } // namespace
@@ -1875,6 +1734,9 @@ class NumberFormatBake : public NumberFormat {
 
   std::vector<Part> formatToParts(double number) noexcept;
 
+  /// The text alone, which costs a provider less than the parts.
+  std::u16string formatText(double number) noexcept;
+
  private:
   // https://402.ecma-international.org/8.0/#sec-properties-of-intl-numberformat-instances
   // Intl.NumberFormat instances have an [[InitializedNumberFormat]] internal
@@ -1889,7 +1751,8 @@ class NumberFormatBake : public NumberFormat {
   std::u16string dataLocale_;
   // [[NumberingSystem]] is a String value with the "type" given in Unicode
   // Technical Standard 35 for the numbering system used for formatting.
-  // NOTE: Only through the locale's nu keyword (resolvedOptions does not report it).
+  // Unset when neither the locale nor the options name one: the locale's default.
+  std::optional<std::u16string> numberingSystem_;
   // [[Style]] is one of the String values "decimal", "currency", "percent", or
   // "unit", identifying the type of quantity being measured.
   std::u16string style_;
@@ -1922,10 +1785,7 @@ class NumberFormatBake : public NumberFormat {
   // zeroes if necessary.
   uint8_t minimumIntegerDigits_;
 
-  struct NumDigits {
-    uint8_t minimum;
-    uint8_t maximum;
-  };
+  using NumDigits = bake_intl::Digits;
   // [[MinimumFractionDigits]] and [[MaximumFractionDigits]] are non-negative
   // integer Number values indicating the minimum and maximum fraction digits to
   // be used. Numbers will be rounded or padded with trailing zeroes if
@@ -2075,7 +1935,7 @@ vm::ExecutionStatus NumberFormatBake::setNumberFormatUnitOptions(
   } else {
     //  a. If the result of IsWellFormedUnitIdentifier(unit) is false, throw a
     //  RangeError exception.
-    if (!isWellFormedUnitIdentifier(*unitOpt))
+    if (!bake_intl::isWellFormedUnitIdentifier(*unitOpt))
       return runtime.raiseRangeError("Unit is invalid");
   }
   //  13. Let unitDisplay be ? GetOption(options, "unitDisplay", "string", «
@@ -2179,20 +2039,11 @@ vm::ExecutionStatus NumberFormatBake::setNumberFormatDigitOptions(
     if (LLVM_UNLIKELY(mxfdRes == vm::ExecutionStatus::EXCEPTION))
       return vm::ExecutionStatus::EXCEPTION;
     auto mxfdOpt = *mxfdRes;
-    // d. If mnfd is undefined, set mnfd to min(mnfdDefault, mxfd).
-    if (!mnfdOpt) {
-      mnfdOpt = std::min(mnfdDefault, *mxfdOpt);
-      // e. Else if mxfd is undefined, set mxfd to max(mxfdDefault, mnfd).
-    } else if (!mxfdOpt) {
-      mxfdOpt = std::max(mxfdDefault, *mnfdOpt);
-      // f. Else if mnfd is greater than mxfd, throw a RangeError exception.
-    } else if (*mnfdOpt > *mxfdOpt) {
+    // d. to h. The missing one of the two gets its default, within the other.
+    fractionDigits_ = bake_intl::fractionDigits(mnfdOpt, mxfdOpt, {mnfdDefault, mxfdDefault});
+    if (!fractionDigits_)
       return runtime.raiseRangeError(
           "minimumFractionDigits is greater than maximumFractionDigits");
-    }
-    // g. Set intlObj.[[MinimumFractionDigits]] to mnfd.
-    // h. Set intlObj.[[MaximumFractionDigits]] to mxfd.
-    fractionDigits_ = {*mnfdOpt, *mxfdOpt};
     // 13. Else if notation is "compact", then
   } else if (notation_ == u"compact") {
     // a. Set intlObj.[[RoundingType]] to compactRounding.
@@ -2250,7 +2101,8 @@ vm::ExecutionStatus NumberFormatBake::initialize(
           vm::TwineChar16("Invalid numbering system: ") +
           vm::TwineChar16(numberingSystem.c_str()));
     }
-    opt.emplace(u"nu", numberingSystem);
+    if (bake_intl::isNumberingSystem(numberingSystem))
+      opt.emplace(u"nu", numberingSystem);
   }
   // 9. Let localeData be %NumberFormat%.[[LocaleData]].
   // 10. Let r be ResolveLocale(%NumberFormat%.[[AvailableLocales]],
@@ -2267,36 +2119,18 @@ vm::ExecutionStatus NumberFormatBake::initialize(
   // 12. Set numberFormat.[[DataLocale]] to r.[[dataLocale]].
   dataLocale_ = r.dataLocale;
   // 13. Set numberFormat.[[NumberingSystem]] to r.[[nu]].
+  // resolveLocale accepts every value. One that ECMA-402 does not have counts for nothing: "en", not "en-u-nu-roman".
+  auto nuIt = r.extensions.find(u"nu");
+  if (nuIt != r.extensions.end()) {
+    if (bake_intl::isNumberingSystem(nuIt->second))
+      numberingSystem_ = nuIt->second;
+    else
+      locale_ = dataLocale_;
+  }
   // 14. Perform ? SetNumberFormatUnitOptions(numberFormat, options).
   auto setUnitOptionsRes = setNumberFormatUnitOptions(runtime, options);
   if (LLVM_UNLIKELY(setUnitOptionsRes == vm::ExecutionStatus::EXCEPTION))
     return vm::ExecutionStatus::EXCEPTION;
-  // 15. Let style be numberFormat.[[Style]].
-  auto style = style_;
-  uint8_t mnfdDefault, mxfdDefault;
-  // 16. If style is "currency", then
-  if (style == u"currency") {
-    // a. Let currency be numberFormat.[[Currency]].
-    // b. Let cDigits be CurrencyDigits(currency).
-    auto cDigits = getCurrencyDigits(*currency_);
-    // c. Let mnfdDefault be cDigits.
-    mnfdDefault = cDigits;
-    // d. Let mxfdDefault be cDigits.
-    mxfdDefault = cDigits;
-  } else {
-    // 17. Else,
-    // a. Let mnfdDefault be 0.
-    mnfdDefault = 0;
-    // b. If style is "percent", then
-    if (style == u"percent") {
-      // i. Let mxfdDefault be 0.
-      mxfdDefault = 0;
-    } else {
-      // c. Else,
-      // i. Let mxfdDefault be 3.
-      mxfdDefault = 3;
-    }
-  }
   // 18. Let notation be ? GetOption(options, "notation", "string", «
   // "standard", "scientific", "engineering", "compact" », "standard").
   static constexpr std::u16string_view notationValues[] = {
@@ -2308,10 +2142,12 @@ vm::ExecutionStatus NumberFormatBake::initialize(
   auto notationOpt = *notationRes;
   // 19. Set numberFormat.[[Notation]] to notation.
   notation_ = *notationOpt;
+  // Steps 15 to 17, after the notation: a currency has its own digits only in the standard one.
+  auto fraction = bake_intl::defaultFractionDigits(style_, currency_ ? *currency_ : std::u16string(), notation_);
   // Perform ? SetNumberFormatDigitOptions(numberFormat, options, mnfdDefault,
   // mxfdDefault, notation).
   auto setDigitOptionsRes = setNumberFormatDigitOptions(
-      runtime, options, mnfdDefault, mxfdDefault, notation_);
+      runtime, options, fraction.minimum, fraction.maximum, notation_);
   if (LLVM_UNLIKELY(setDigitOptionsRes == vm::ExecutionStatus::EXCEPTION))
     return vm::ExecutionStatus::EXCEPTION;
   // 21. Let compactDisplay be ? GetOption(options, "compactDisplay", "string",
@@ -2345,10 +2181,14 @@ vm::ExecutionStatus NumberFormatBake::initialize(
   signDisplay_ = *signDisplayOpt;
 
   icuLocale_ = dataLocale_;
-  auto nuIt = r.extensions.find(u"nu");
-  if (nuIt != r.extensions.end() && !nuIt->second.empty())
-    icuLocale_.append(u"-u-nu-").append(nuIt->second);
+  if (numberingSystem_)
+    icuLocale_.append(u"-u-nu-").append(*numberingSystem_);
   initializeSkeleton();
+  // Asked now, because format() cannot raise an error. The other units are in every ICU: they cost no call here.
+  if (unit_ && bake_intl::mayBeMissing(*unit_) && formatText(0).empty())
+    return runtime.raiseRangeError(
+        vm::TwineChar16("The ICU of this device does not have the unit ") +
+        vm::TwineChar16(unit_->c_str()));
   return vm::ExecutionStatus::RETURNED;
 }
 
@@ -2371,6 +2211,9 @@ vm::CallResult<std::unique_ptr<NumberFormat>> NumberFormat::create(
 Options NumberFormatBake::resolvedOptions() noexcept {
   Options options;
   options.emplace(u"locale", locale_);
+  options.emplace(
+      u"numberingSystem",
+      numberingSystem_ ? *numberingSystem_ : localeInfo(dataLocale_).numberingSystem);
   options.emplace(u"style", style_);
   if (currency_)
     options.emplace(u"currency", *currency_);
@@ -2407,97 +2250,43 @@ Options NumberFormat::resolvedOptions() noexcept {
 }
 
 // https://402.ecma-international.org/8.0/#sec-formatnumber
-// The resolved options as an ICU number skeleton (the form V8 hands ICU too), so both providers
-// format with ICU's own number formatter.
 void NumberFormatBake::initializeSkeleton() noexcept {
-  std::u16string sk;
-  auto add = [&](std::u16string_view token) {
-    if (!sk.empty())
-      sk += u' ';
-    sk += token;
-  };
-  if (style_ == u"currency") {
-    add(u"currency/" + *currency_);
-    if (currencyDisplay_ == u"code")
-      add(u"unit-width-iso-code");
-    else if (currencyDisplay_ == u"narrowSymbol")
-      add(u"unit-width-narrow");
-    else if (currencyDisplay_ == u"name")
-      add(u"unit-width-full-name");
-  } else if (style_ == u"percent") {
-    add(u"percent");
-    add(u"scale/100");
-  } else if (style_ == u"unit") {
-    std::u16string_view unit = *unit_, per;
-    size_t perAt = unit.find(u"-per-");
-    if (perAt != std::u16string_view::npos) {
-      per = unit.substr(perAt + 5);
-      unit = unit.substr(0, perAt);
-    }
-    if (auto icu = icuMeasureUnit(unit))
-      add(u"measure-unit/" + std::u16string(*icu));
-    if (!per.empty()) {
-      if (auto icu = icuMeasureUnit(per))
-        add(u"per-measure-unit/" + std::u16string(*icu));
-    }
-    if (unitDisplay_ == u"narrow")
-      add(u"unit-width-narrow");
-    else if (unitDisplay_ == u"long")
-      add(u"unit-width-full-name");
-    else
-      add(u"unit-width-short");
-  }
-  if (notation_ == u"scientific")
-    add(u"scientific");
-  else if (notation_ == u"engineering")
-    add(u"engineering");
-  else if (notation_ == u"compact")
-    add(compactDisplay_ == u"long" ? u"compact-long" : u"compact-short");
-  if (significantDigits_) {
-    std::u16string p(significantDigits_->minimum, u'@');
-    p.append(significantDigits_->maximum - significantDigits_->minimum, u'#');
-    add(p);
-  } else if (fractionDigits_) {
-    if (fractionDigits_->maximum == 0) {
-      add(u"precision-integer");
-    } else {
-      std::u16string p(1, u'.');
-      p.append(fractionDigits_->minimum, u'0');
-      p.append(fractionDigits_->maximum - fractionDigits_->minimum, u'#');
-      add(p);
-    }
-  }
-  // ECMA-402 rounds half away from zero ("halfExpand"); ICU's default is half even.
-  add(u"rounding-mode-half-up");
-  if (minimumIntegerDigits_ > 1) {
-    std::u16string p(u"integer-width/+");
-    p.append(minimumIntegerDigits_, u'0');
-    add(p);
-  }
-  if (!useGrouping_)
-    add(u"group-off");
-  bool accounting = style_ == u"currency" && currencySign_ == u"accounting";
-  if (signDisplay_ == u"never")
-    add(u"sign-never");
-  else if (signDisplay_ == u"always")
-    add(accounting ? u"sign-accounting-always" : u"sign-always");
-  else if (signDisplay_ == u"exceptZero")
-    add(accounting ? u"sign-accounting-except-zero" : u"sign-except-zero");
-  else if (accounting)
-    add(u"sign-accounting");
-  skeleton_ = std::move(sk);
+  auto text = [](const std::optional<std::u16string> &s) { return s ? std::u16string_view(*s) : std::u16string_view(); };
+  bake_intl::NumberSettings o;
+  o.style = style_;
+  o.currency = text(currency_);
+  o.currencyDisplay = text(currencyDisplay_);
+  o.currencySign = text(currencySign_);
+  o.unit = text(unit_);
+  o.unitDisplay = text(unitDisplay_);
+  o.notation = notation_;
+  o.compactDisplay = text(compactDisplay_);
+  o.signDisplay = signDisplay_;
+  o.significantDigits = significantDigits_;
+  o.fractionDigits = fractionDigits_;
+  o.minimumIntegerDigits = minimumIntegerDigits_;
+  o.useGrouping = useGrouping_;
+  skeleton_ = bake_intl::numberSkeleton(o);
 }
 
 std::vector<Part> NumberFormatBake::formatToParts(double number) noexcept {
   if (auto a = ask(
           &bake_intl_provider::number_format,
-          Request().str(icuLocale_).str(skeleton_).num(number)))
+          bake_intl::numberRequest(icuLocale_, skeleton_, number, false)))
     return partsOf(*a);
   return {};
 }
 
+std::u16string NumberFormatBake::formatText(double number) noexcept {
+  if (auto a = ask(
+          &bake_intl_provider::number_format,
+          bake_intl::numberRequest(icuLocale_, skeleton_, number, true)))
+    return bake_intl::textOf(*a);
+  return {};
+}
+
 std::u16string NumberFormat::format(double number) noexcept {
-  return textOf(static_cast<NumberFormatBake *>(this)->formatToParts(number));
+  return static_cast<NumberFormatBake *>(this)->formatText(number);
 }
 
 std::vector<std::unordered_map<std::u16string, std::u16string>>

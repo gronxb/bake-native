@@ -46,15 +46,19 @@ internal typealias NumberName = (Number, FieldPosition) -> CharSequence
  * everything below that is made at its first use is made and read under it: never twice, never seen half made.
  */
 internal class OlderNumberFormat(private val locale: ULocale, private val o: NumberOptions, unitOf: (String) -> MeasureUnit?) {
-    private val perUnit = o.perUnit?.let(unitOf)
+    private val perUnit = o.perUnit?.let { known(it, unitOf(it)) }
     /** ICU 60 has no unit "percent", and ICU 66 leaves its short sign out. The percent format has the sign. */
     private val percentUnit: Boolean
     private val unit: MeasureUnit?
     init {
         val found = o.unit?.let(unitOf)
         percentUnit = o.unit == "concentr-percent" && perUnit == null && (found == null || o.width != Width.FULL_NAME)
-        unit = if (percentUnit) null else found
+        unit = if (percentUnit) null else o.unit?.let { known(it, found) }
     }
+
+    /** A number without its unit would be a wrong number: ICU 60 has no petabyte. Hermes makes an error of it. */
+    private fun known(id: String, unit: MeasureUnit?) = checkNotNull(unit) { "the ICU of this device has no unit $id" }
+
     /** The sign is a unit in Chromium when the number is compact. */
     private val percentType = if (percentUnit || (o.percent && o.compact)) "unit" else "percentSign"
     private val named = unit != null || (o.currency != null && o.width == Width.FULL_NAME)

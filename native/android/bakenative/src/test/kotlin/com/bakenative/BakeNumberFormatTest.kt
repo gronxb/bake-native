@@ -39,12 +39,12 @@ class BakeNumberFormatTest {
             val twice = currencyNames[locale to skeleton.substringAfter("currency/", "").take(3)]?.takeIf { "full-name" in skeleton }
             if (old == null && if (twice != null) nameFault(twice.first, chromium, shown.replace(Regex("(^|\\|)[a-zA-Z]+:"), "")) == null else shown == chromium) same++
             else if (hasNoUnit(name)) {
-                if (':' !in shown) faults += "$locale $name $value: $shown"
+                if (shown != "no answer") faults += "$locale $name $value: $shown"
                 withoutUnit++
             } else if (isFault(skeleton, value, shown, chromium)) faults += "$locale $name $value: shown $shown, Chromium $chromium"
             else if (shown != old) new += listOf(api, locale, name, value, shown).joinToString("\t")
         }
-        println("API $api: $same as Chromium, ${faults.size} faults, ${new.size} new differences, $withoutUnit without their unit")
+        println("API $api: $same as Chromium, ${faults.size} faults, ${new.size} new differences, $withoutUnit refused for their unit")
         File("build/intl-numbers").mkdirs()
         File("build/intl-numbers/$api.tsv").writeText(new.joinToString("") { "$it\n" })
         assertEquals("wrong numbers", "", faults.joinToString("\n"))
@@ -82,7 +82,7 @@ class BakeNumberFormatTest {
         return (without.map { it.joinToString("|") } + shown.replace(Regex("[%٪]"), "") + digit.joinToString("|")).filter { it != shown }
     }
 
-    /** ICU 60 has no petabyte: the number shows without it. An error needs a change in Hermes (#667). */
+    /** ICU 60 has no petabyte. No answer, never the number alone: Hermes makes a RangeError of it. */
     private fun hasNoUnit(name: String) = api == 28 && ("petabyte" in name || name.startsWith("rare+") || name == "units per-rare")
 
     // ---- What older language data may not change
@@ -147,5 +147,20 @@ class BakeNumberFormatTest {
         assertEquals(45, rows.size)
         val missing = rows.filter { "unit:" !in format(it[0], it[3], it[2]) }.map { it[1].removePrefix("unit ") }
         assertEquals(if (api == 28) listOf("petabyte") else emptyList<String>(), missing)
+    }
+
+    /** ICU 60 has no percent as a unit either. Alone it shows with the percent format's sign, beside another unit it cannot. */
+    @Test
+    fun aUnitThatTheDeviceDoesNotHaveIsNeverLeftOut() {
+        val rest = "unit-width-short .### rounding-mode-half-up"
+        val pairs = listOf(
+            "measure-unit/digital-petabyte", "measure-unit/digital-petabyte per-measure-unit/duration-second",
+            "measure-unit/mass-gram per-measure-unit/digital-petabyte", "measure-unit/concentr-percent per-measure-unit/duration-second",
+            "measure-unit/length-meter per-measure-unit/concentr-percent",
+        )
+        for (pair in pairs) for (textOnly in listOf(0.0, 1.0)) {
+            val shown = numberParts("en-US", "$pair $rest", 5.0.toRawBits(), textOnly)
+            if (api == 28) assertEquals(pair, null, shown) else assertTrue("$pair: $shown", shown!!.joinToString("") { it.second } != "5")
+        }
     }
 }
