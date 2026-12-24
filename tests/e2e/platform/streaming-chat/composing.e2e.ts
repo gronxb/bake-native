@@ -4,7 +4,7 @@ import { COMPOSING_ENTERS, pressComposingEnter } from '../../support/composing-e
 import { only } from '../../support/platform.ts';
 
 // examples/streaming-chat, the composer in a browser: the Enter that ends a composed word keeps the
-// message, and the next Enter sends it. Enter on all five targets: scenarios/streaming-chat/enter.e2e.ts.
+// message, and the next Enter sends it.
 for (const [id, renderer] of [
   ['streaming-chat-octane', 'Octane'],
   ['streaming-chat', 'React'],
