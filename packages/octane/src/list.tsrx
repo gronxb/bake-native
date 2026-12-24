@@ -493,7 +493,7 @@ export function BakeList(props) @{
       top.current = nextTop;
       view.current = { y, height };
       updateRef.current();
-    });
+    }, win);
     webObserver.current = observer;
     return () => {
       if (webObserver.current === observer) webObserver.current = null;
