@@ -9,6 +9,7 @@ import { cellOutcome } from './measurements.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { geometryOutcome, geometrySection } from './geometry-outcome.ts';
 import { DESKTOP_VS_ANDROID } from './reference-raster.ts';
 import { pruneCellArtifacts, saveSweepArtifacts } from './sweep-artifacts.ts';
 
@@ -395,6 +396,11 @@ for (const r of unseen) {
     `| ${r.target} ${cellOf(r)} | ${clipped.length} | ${outside.length} | ${outsidePicture.length} | ${hidden.length} |`,
   );
 }
+const geometryCells = reports
+  .filter((r) => !isMut(r))
+  .map((r) => ({ target: r.target, cell: cellOf(r), ...geometryOutcome(r) }));
+const geometry = geometrySection(geometryCells);
+md.push('', ...geometry.summary, '', ...geometry.cells);
 const offCells = reports.filter((r) => !isMut(r) && r.geometry?.boxes && !r.geometry.ok);
 md.push('', `## Boxes that are not exactly Chromium's (${offCells.length} cells)`, '');
 md.push('Both numbers fail the cell. A box off by more than 0.5 px blocks closing its issue.', '');
@@ -502,6 +508,7 @@ writeFileSync(
   JSON.stringify(
     {
       targets: Object.fromEntries(byTarget),
+      geometry: { targets: geometry.targets, cells: geometryCells },
       differences: list,
       pixelOnly: pixelOnly.map((r) => ({ target: r.target, cell: cellOf(r), ...r.pixels.hydrated })),
     },
@@ -510,6 +517,7 @@ writeFileSync(
   ),
 );
 console.log(md.slice(0, 12).join('\n'));
+console.log('\n' + geometry.summary.join('\n'));
 console.log(`\n${list.length} differences → ${relative(process.cwd(), join(root, 'summary.md'))}`);
 
 const archiveIdx = process.argv.indexOf('--archive');

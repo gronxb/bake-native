@@ -130,6 +130,7 @@ class BakeViewHost(
     internal var onCloseTargetsChanged: ((Boolean) -> Unit)? = null
     internal var onSetScreenGroup: ((String?) -> Unit)? = null
     internal var onConsoleLog: ((Int, String) -> Unit)? = null
+    internal var onDocumentEnded: (() -> Unit)? = null
 
     @Volatile
     var viewsCreated: Int = 0
@@ -382,6 +383,13 @@ class BakeViewHost(
             view, url, sizeMode, repeatMode, widthAuto, heightAuto,
             widthPct, widthPx, heightPct, heightPx, posXPct, posXPx, posYPct, posYPx,
         )
+    }
+
+    /** The code that closed the root has returned, and the native document is gone. */
+    @Suppress("unused") // called through JNI
+    private fun onDocumentFreed() {
+        onDocumentEnded?.invoke()
+        onDocumentEnded = null
     }
 
     fun onMotionEnd(nodePtr: Long, isAnimation: Boolean, name: String, elapsedMs: Double) {

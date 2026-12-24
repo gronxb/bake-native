@@ -17,6 +17,10 @@
 //!                                            area: `hwnd`, `class`, `title`, `visible`,
 //!                                            `minimized`, `scale`, `client` size, `screen` (the
 //!                                            client area's origin in screen pixels)
+//!   { "cmd": "clear-pointer", "hwnd" }       moves the window beside the real pointer, on the same
+//!                                            monitor and in the same size, when the pointer is over
+//!                                            it (`moved`). Code `pointer-over` when there is no
+//!                                            free place
 //!   { "cmd": "uia-tree", "hwnd" }            the window's UI Automation control view, as a screen
 //!                                            reader gets it, read in one call, with the `client`
 //!                                            size the rectangles are in. Per node: `type`
@@ -67,9 +71,10 @@
 //!   { "cmd": "exit" }
 //!
 //! Input is window messages posted to the window, never `SendInput`: the window need not be in
-//! front, and the real pointer and keyboard are left alone. A key with modifiers is sent rather
-//! than posted, because the modifier state it is read with must still be set when it arrives; it
-//! waits for the window to take what was posted before it.
+//! front, and the real pointer and keyboard are left alone. While that pointer is over the window,
+//! `click`, `move`, `drag` and `wheel` fail with code `pointer-over`: Windows sends the window its
+//! moves too. A key with modifiers is sent rather than posted, because the modifier state it is read
+//! with must still be set when it arrives; it waits for the window to take what was posted before it.
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
