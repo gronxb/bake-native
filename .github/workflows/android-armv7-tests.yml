@@ -4,24 +4,19 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
+  calls:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false, ref: b0612283e352da5e33ec394574816e29cb2a82f2 }
-      - working-directory: native/rust
-        run: git rev-parse HEAD && cargo test --locked --no-fail-fast -p bake-core
-  kit:
-    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { os: [ubuntu-latest, macos-latest] }
+      matrix:
+        side: [{name: old, ref: bb2bd5f4df0216a5cf1c14009c7290705ea189af}, {name: new, ref: 82840dcdac1a343367cbb906bf45d5680cc9d2b3}]
+        scale: ['2.0', '2.625', '2.8125', '3.5']
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false, ref: 65bd3b84cd3ea04c876ec54dfef9808cffcf5a72 }
+        with: { persist-credentials: false, ref: '${{ matrix.side.ref }}' }
       - working-directory: native/rust
         run: |
           set -o pipefail
-          cargo run --locked --release -p bake-core --example device_lengths_bench | sed -E 's/"ms":[0-9.e-]+/"ms":"hidden"/'
+          sed -i 's/const SCALE: f32 = 2.625/const SCALE: f32 = ${{ matrix.scale }}/' crates/bake-core/examples/device_lengths_bench.rs
+          cargo run --locked --release -p bake-core --example device_lengths_bench | grep -E '^(CALL|UNITS)' | sed 's/^/${{ matrix.scale }} ${{ matrix.side.name }} /'
