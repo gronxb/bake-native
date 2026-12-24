@@ -67,6 +67,8 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aLayerOfTheClosingCommitDoesNotOpen: 'all',
     aRootClosesAnotherAndWorksOn: 'all',
     aViewOfTheAppClosesWhileTheCoreLaysOut: 'all',
+    aLayoutListenerCloses: 'all',
+    aCommitInsideJavaScriptTellsTheListenerAfterIt: 'all',
     aButtonInAnOpenLayerClosesAndNoLayerComesBack: 'all',
     theOtherRootKeepsItsOpenModal: 'all',
   },

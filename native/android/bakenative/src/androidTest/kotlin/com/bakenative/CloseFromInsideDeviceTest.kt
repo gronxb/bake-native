@@ -217,6 +217,56 @@ class CloseFromInsideDeviceTest {
         }
     }
 
+    /** `onLayout` after a commit of the host: a new size, a new text size, and one frame of a transition (#579). */
+    @Test fun aLayoutListenerCloses() {
+        for (cause in listOf("size", "text", "frame")) {
+            val page = page(
+                OBSERVED + """
+                if ("$cause" === "size") __bn.attr(watched, "style", "width: 100%; height: 20px");
+                if ("$cause" === "frame") __bn.attr(watched, "style", "width: 100px; height: 20px; transition: width 200ms linear");
+                function told() { close(); save("end"); }
+                __bn.commit();
+                if ("$cause" === "frame") setTimeout(function () {
+                  __bn.attr(watched, "style", "width: 200px; height: 20px; transition: width 200ms linear");
+                  __bn.commit();
+                }, 5);
+                """.trimIndent(),
+            )
+            if (cause != "frame") {
+                assertTrue("$cause: nothing told yet", page.notes.saved.isEmpty())
+                main {
+                    if (cause == "text") page.root.fontScaleOverride = 2f
+                    else page.root.layoutParams = page.root.layoutParams.apply { width -= 40 }
+                }
+            }
+            rest(600)
+            assertEquals(cause, listOf("end"), page.notes.saved)
+            page.assertAllGone()
+        }
+    }
+
+    /** JavaScript can be in the middle of an update when a module makes the host commit. */
+    @Test fun aCommitInsideJavaScriptTellsTheListenerAfterIt() {
+        val page = page(
+            OBSERVED + """
+            var inside = false;
+            function told() { save(inside ? "inside" : "after " + (__bn.localRect(watched).height > before)); }
+            function pressed() { inside = true; close(); inside = false; save("end"); }
+            __bn.commit();
+            var before = __bn.localRect(watched).height;
+            """.trimIndent(),
+        )
+        page.closing = { page.root.fontScaleOverride = 2f }
+        main {
+            assertTrue(checkNotNull(box(page.root)).performClick())
+            // Read in the same turn of the main thread, so that no later commit can have helped.
+            assertEquals(listOf("end", "after true"), page.notes.saved)
+        }
+        rest()
+        assertEquals("told once", 2, page.notes.saved.size)
+        main { page.root.destroy() }
+    }
+
     @Test fun aButtonInAnOpenLayerClosesAndNoLayerComesBack() {
         for (sheet in listOf(false, true)) {
             val page = page(layer(sheet) + "function pressed() { close(); layer(); save('end'); }")
@@ -271,6 +321,20 @@ class CloseFromInsideDeviceTest {
             globalThis.__bnDispatch = function (key, type) { if (type === "press") pressed(); return 0; };
             function close() { return __bn.invokeModule("Screen", "close", []); }
             function save(text) { return __bn.invokeModule("Notes", "save", [text]); }
+
+        """.trimIndent()
+        /** A box with a text, below the pressed box, whose size JavaScript observes: `told()`. */
+        val OBSERVED = """
+            var watched = __bn.create(0), text = __bn.create(1);
+            __bn.text(text, "Text");
+            __bn.insert(watched, text, null);
+            __bn.handlers(watched, 512);
+            __bn.insert(root, watched, null);
+            globalThis.__bnDispatch = function (key, type) {
+              if (type === "press") pressed();
+              if (type === "layout" && key === 0) told();
+              return 0;
+            };
 
         """.trimIndent()
         val GO_ON = """
