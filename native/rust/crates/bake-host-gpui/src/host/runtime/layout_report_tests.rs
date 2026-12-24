@@ -15,6 +15,8 @@ fn boot(observed: bool, first_commit: bool) -> BakeDesktopHost {
     let js = format!(
         "var root = __bn.root(), box = __bn.create({view}), child = __bn.create({child}), modal = __bn.create({modal});
         __bn.attr(box, 'style', 'width: 200px');
+        // Else the image is stretched to the width of the box, and its height follows its ratio.
+        __bn.attr(child, 'style', 'align-self: flex-start');
         __bn.insert(box, child, null);
         __bn.insert(root, box, null);
         __bn.insert(root, modal, null);
