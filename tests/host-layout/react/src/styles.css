@@ -1,0 +1,7 @@
+.page { background-color: #ffffff; color: #111827; font-family: system-ui; font-size: 15px; line-height: 20px; align-items: flex-start; gap: 8px; padding: 12px; }
+/* As wide as the image, so its width and its height come from the host. */
+.photo { align-self: flex-start; }
+.open { align-items: center; justify-content: center; height: 48px; padding: 0 16px; border-radius: 6px; background-color: #e0e7ff; }
+.modal { flex: 1; position: relative; background-color: #ffffff; color: #111827; font-size: 15px; }
+/* 80px from each side of the modal, clear of every system bar: the test tool reports a box on Android only up to the status bar. */
+.inset { position: absolute; inset: 80px; align-items: center; justify-content: center; }

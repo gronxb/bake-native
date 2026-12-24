@@ -457,14 +457,14 @@ extension BakeNativeRootView {
     // Motion ticks supply per-frame interpolated opacity/transform values directly from bake-core;
     // suppress Core Animation's implicit 0.25s layer actions for synchronous layer writes so
     // transitions never lag or flash opaque.
-    let remaining: UInt32
+    let ticked: UInt32
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     do {
       defer { CATransaction.commit() }
       host.flushBindings()
       let hadBackdrop = host.backdropBlurViews.count > 0
-      remaining = d.use { core in bake_native_doc_tick_motion(core, nowMs) }
+      ticked = d.use { core in bake_native_doc_tick_motion(core, nowMs) }
       // A motion tick may publish a new base visual before the next document commit.
       if hadBackdrop { host.applyEffects(doc: d) }
       syncFixedWrapperBackdropAlpha()
@@ -473,6 +473,7 @@ extension BakeNativeRootView {
         updateContentHeightIfNeeded()
       }
     }
+    let remaining = ticked & ~BAKE_MOTION_LAYOUT_REPORT
     if remaining == 0 {
       motionDisplayLink?.invalidate()
       motionDisplayLink = nil
@@ -485,6 +486,8 @@ extension BakeNativeRootView {
     for (binding, type, elapsed, name) in ended where host.handlerBinding(binding.node) === binding {
       host.onDispatchEvent?(binding.node, type, elapsed, name)
     }
+    // Last: a listener can close the page.
+    if ticked != remaining { reportLayoutChange() }
     return remaining
   }
 

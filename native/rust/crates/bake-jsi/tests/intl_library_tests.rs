@@ -61,6 +61,11 @@ fn run_in_runtimes(library: &Path, script: &str, runtimes: usize) -> Result<(), 
 #[ignore = "started by the other tests of this file"]
 fn script_of_a_case() {
     let Ok(script) = std::env::var("BAKE_INTL_SCRIPT") else { return };
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        eprintln!("CASE hangs");
+        std::process::exit(1);
+    });
     let env = JsiEnvC { platform_os: c"macos".as_ptr(), ..Default::default() };
     let runtimes: usize = std::env::var("BAKE_INTL_RUNTIMES").unwrap().parse().unwrap();
     for _ in 0..runtimes {
@@ -95,6 +100,20 @@ is('replaced', function () { L.replaceError(function () { throw fromJs; }); }, R
 same('record', L.readRecord(L.makeRecord()), 42);
 is('no record', function () { L.readRecord({}); }, Error, 'Invalid record');
 is('late', L.makeThrower(), RangeError, 'late');
+same('an app names no library', L.libraryFile(''), 'libbakeapp-intl.so');
+same('a feature names its own', L.libraryFile('libcheck-out+2_intl.so'), 'libcheck-out+2_intl.so');
+['libc.so', 'libhermesvm.so', 'lib_intl.so', '/data/libx_intl.so', '../libx_intl.so', 'libx_intl.so.1', 'libx_intl.so\0', 'x_intl.so'].forEach(function (name) {
+  is('file ' + name, function () { L.libraryFile(name); }, Error, '"' + name + '" is not the name of a feature\'s Intl library (lib<prefix>_intl.so)');
+});
+same('an app without a library', L.findLibrary(''), undefined);
+var noLibrary = 'This app has no libx_intl.so, the Intl library of the feature. Use the package that `bake package android` built with this bundle', inner;
+Error.prepareStackTrace = function () {
+  Error.prepareStackTrace = undefined;
+  inner = caught(function () { L.findLibrary('libx_intl.so'); }).e;
+  return 'the page made this stack';
+};
+is('no library', function () { L.findLibrary('libx_intl.so'); }, Error, noLibrary);
+same('asked again while the error is made', String(inner && inner.message), noLibrary);
 for (var i = 0; i < 10000; i++) if (!(caught(L.throwRange).e instanceof RangeError)) throw new Error('CASE repeat ' + i);
 "#;
 

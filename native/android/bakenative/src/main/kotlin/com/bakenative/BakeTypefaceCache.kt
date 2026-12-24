@@ -44,21 +44,23 @@ internal object BakeTypefaceCache {
     private val appFaces = HashMap<String, List<RegisteredFace>>()
 
     /** One registered file, and what the file says it is. */
-    private class RegisteredFace(val file: BakeFontFile, val typeface: Typeface) {
-        val weight = when {
-            Build.VERSION.SDK_INT >= 28 -> typeface.weight
-            typeface.isBold -> 700
-            else -> 400
-        }
+    private class RegisteredFace(val file: BakeFontFile, private val typeface: Typeface, private val stamp: Any?) {
+        val weight = typeface.weight
         val italic = typeface.isItalic
 
-        /** With the fallback fonts, which only Android 10 can attach. */
-        val base: Typeface by lazy { withFallbacks(null) }
+        /** With the fallback fonts, which only Android 10 can attach. Read once: the app may delete the files. */
+        private val styles by lazy(LazyThreadSafetyMode.NONE) { withFallbacks(null) }
+
+        private fun withFallbacks(plain: UnsynthesizedStyle?): ((Int, Boolean) -> Typeface)? =
+            if (Build.VERSION.SDK_INT < 29) null
+            else runCatching { Fonts29.drawnAs(file.bytes(), fallbackFiles(), plain) }.getOrNull()
 
         /** [plain] is the style of a text that forbids a synthetic bold or slant. */
-        fun withFallbacks(plain: UnsynthesizedStyle?): Typeface =
-            if (Build.VERSION.SDK_INT < 29) typeface
-            else runCatching { Fonts29.typeface(file.bytes(), fallbackFiles(), plain) }.getOrDefault(typeface)
+        fun styled(weight: Int, italic: Boolean, plain: UnsynthesizedStyle?): Typeface {
+            val direct = if (plain == null) styles else withFallbacks(plain)
+            if (direct == null && weight == this.weight && italic == this.italic) return typeface
+            return BakeStyledFonts.of(BakeStyledFonts.Base(file.source, stamp), weight, italic, direct) { typeface } ?: typeface
+        }
     }
 
     /** Set by a development build: name a default family that has no font, once. */
@@ -174,7 +176,7 @@ internal object BakeTypefaceCache {
     }
 
     private fun facesOf(files: Collection<BakeFontFile>): List<RegisteredFace> =
-        files.mapNotNull { file -> madeTypeface(file)?.let { RegisteredFace(file, it) } }
+        files.mapNotNull { file -> madeTypeface(file)?.let { RegisteredFace(file, it, fileTypefaces.stamp(file.source)) } }
 
     /** The font of a family that the app registered. Null when there is none with this name. */
     @Synchronized
@@ -206,11 +208,9 @@ internal object BakeTypefaceCache {
 
     @Synchronized
     private fun styled(face: RegisteredFace, weight: Int, italic: Boolean, fontSynthesis: Int): Typeface {
-        if (Build.VERSION.SDK_INT < 28) return face.base
         val style = BakeTextLayoutMath.resolveTypefaceStyle(weight, italic, fontSynthesis, face.weight, face.italic)
         val plain = unsynthesized(weight, italic, fontSynthesis, style)
-        val base = if (plain == null) face.base else face.withFallbacks(plain)
-        return Typeface.create(base, style.effectiveWeight, style.effectiveItalic)
+        return face.styled(style.effectiveWeight, style.effectiveItalic, plain)
     }
 
     /** Null when Android has no reason to make a fallback font bold or slanted, or `font-synthesis` allows it. */
