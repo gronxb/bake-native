@@ -209,18 +209,9 @@ internal fun BakeNativeRootView.bindViewHost() {
  */
 private inline fun <T> BakeNativeRootView.ifOpen(h: Long, closed: T, call: () -> T): T = if (h == nativeHandle) call() else closed
 
-/**
- * A commit that the host starts itself. Inside another native call JavaScript may be in the middle of an update, so
- * `onLayout` waits for a commit after it.
- */
-internal inline fun <T> BakeNativeRootView.commitFromHost(commit: () -> T): T {
-    val nested = host.deferListSync
-    return withDeferredListSync(commit).also { if (nested) scheduleIntrinsicCommit() }
-}
-
 internal fun BakeNativeRootView.jniSetInsets(h: Long, top: Float, right: Float, bottom: Float, left: Float) = ifOpen(h, Unit) { nativeSetInsets(h, top, right, bottom, left) }
 internal fun BakeNativeRootView.jniLoadBaked(h: Long, baked: ByteArray, hbc: ByteArray?): Int = ifOpen(h, -1) { nativeLoadBaked(h, baked, hbc) }
-internal fun BakeNativeRootView.jniCommit(h: Long, wDp: Float, hDp: Float, dpr: Float): LongArray? = ifOpen(h, null) { commitFromHost { nativeCommit(h, wDp, hDp, dpr) } }
+internal fun BakeNativeRootView.jniCommit(h: Long, wDp: Float, hDp: Float, dpr: Float): LongArray? = ifOpen(h, null) { withDeferredListSync { nativeCommit(h, wDp, hDp, dpr) } }
 internal fun BakeNativeRootView.jniStartHermesAndHydrate(h: Long, hbc: ByteArray, wDp: Float, hDp: Float, dpr: Float): LongArray? = ifOpen(h, null) { withDeferredListSync { nativeStartHermesAndHydrate(h, hbc, wDp, hDp, dpr) } }
 internal fun BakeNativeRootView.jniDispatchEvent(h: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Boolean = ifOpen(h, false) { withDeferredListSync { nativeDispatchEvent(h, nodePtr, type, payload, extra) } }
 internal fun BakeNativeRootView.jniPreHermesInput(type: String, queued: Int, baked: Boolean, held: Boolean, pending: Boolean): Int = nativePreHermesInput(type, queued, baked, held, pending)
@@ -281,7 +272,7 @@ internal fun BakeNativeRootView.syncEnvironmentFromContext(cfg: Configuration = 
     val locale = cfg.locales.get(0)?.toLanguageTag() ?: "en-US"
     nativeSetEnvironment(h, dark, density, rtl, locale)
     val fontScale = fontScaleOverride?.takeIf { it.isFinite() && it > 0f } ?: cfg.fontScale
-    return commitFromHost { nativeSetFontScale(h, fontScale) }
+    return withDeferredListSync { nativeSetFontScale(h, fontScale) }
 }
 
 internal fun BakeNativeRootView.sendHostEventValue(name: String, payload: Any?) = sendHostEventValueImpl(name, payload)

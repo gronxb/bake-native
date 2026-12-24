@@ -236,8 +236,13 @@ class CloseFromInsideDeviceTest {
             """.trimIndent(),
         )
         page.closing = { page.root.fontScaleOverride = 2f }
-        press(page.root)
-        assertEquals(listOf("end", "after true"), page.notes.saved)
+        main {
+            assertTrue(checkNotNull(box(page.root)).performClick())
+            // Read in the same turn of the main thread, so that no later commit can have helped.
+            assertEquals(listOf("end", "after true"), page.notes.saved)
+        }
+        rest()
+        assertEquals("told once", 2, page.notes.saved.size)
         main { page.root.destroy() }
     }
 

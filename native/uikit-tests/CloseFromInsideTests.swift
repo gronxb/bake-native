@@ -332,21 +332,30 @@ final class CloseFromInsideTests: XCTestCase {
     }
   }
 
-  /// JavaScript can be in the middle of an update when a module makes the host commit.
+  /// JavaScript can be in the middle of an update when a module makes the host commit. The module may even wait in
+  /// a run loop of its own. The listener is told when that JavaScript has ended, and needs no further commit for it.
   func testACommitInsideJavaScriptTellsTheListenerAfterIt() throws {
-    let page = page()
-    try page.load(Self.observed + """
-      var inside = false;
-      function told() { console.log(inside ? "inside" : "after " + (__bn.localRect(watched).height > before)); }
-      function pressed() { inside = true; close(); inside = false; console.log("end"); }
-      __bn.commit();
-      var before = __bn.localRect(watched).height;
-      """)
-    page.close = { [unowned page] in page.root.fontScaleOverride = 2 }
-    try press(in: page.root.pageContentView)
-    spin()
-    XCTAssertEqual(page.logs, ["end", "after true"])
-    page.root.destroy()
+    for waits in [false, true] {
+      let page = page()
+      try page.load(Self.observed + """
+        var inside = false;
+        function told() { console.log(inside ? "inside" : "after " + (__bn.localRect(watched).height > before)); }
+        function pressed() { inside = true; close(); inside = false; console.log("end"); }
+        __bn.commit();
+        var before = __bn.localRect(watched).height;
+        """)
+      page.close = { [unowned self, unowned page] in
+        page.root.fontScaleOverride = 2
+        if waits { spin(0.2) }
+      }
+      try press(in: page.root.pageContentView)
+      // Read before the run loop turns, so that no later commit can have helped.
+      XCTAssertEqual(page.logs, ["end", "after true"], "waits: \(waits)")
+      spin()
+      XCTAssertEqual(page.logs.count, 2, "told once")
+      page.root.destroy()
+      page.root.removeFromSuperview()
+    }
   }
 
   // MARK: - Layers in front of the page

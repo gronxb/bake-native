@@ -399,26 +399,26 @@ extension BakeNativeRootView {
     syncSystemBarsToPageBackground()
     syncHeaderChromeIfNeeded()
     host.refreshBackdropBlurs(in: self)
-    reportLayoutChange()
     updateMotionLink()
+    reportLayoutChange()
   }
 
   /// Tells JS that a commit of the host changed a box it observes. Every such commit ends in
   /// `syncPostCommitChrome`; a listener's own commit schedules the next one.
   ///
   /// While a call further out uses the document, JavaScript may be in the middle of an update. The
-  /// report then waits for the end of that call. If that call still runs by then, because it spins the
-  /// run loop, the next commit reports.
-  private func reportLayoutChange(retry: Bool = true) {
-    guard let rt = runtime, let doc else { return }
+  /// report then goes out when that call ends.
+  private func reportLayoutChange() {
+    guard let doc else { return }
     guard doc.uses == 0 else {
-      if retry { DispatchQueue.main.async { [weak self] in self?.reportLayoutChange(retry: false) } }
+      doc.whenUnused = { [weak self] in self?.reportLayoutChange() }
       return
     }
-    guard doc.use({ core in bake_native_doc_take_layout_report(core) }) != 0 else { return }
+    guard let rt = runtime, doc.use({ core in bake_native_doc_take_layout_report(core) }) != 0 else { return }
     "layout".withCString { tPtr in
       _ = rt.use { js in bake_jsi_dispatch_event(js, nil, tPtr, 0, nil) }
     }
+    updateMotionLink()
   }
 
   func invalidateSystemBarCache() {
