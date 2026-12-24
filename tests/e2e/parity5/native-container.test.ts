@@ -43,8 +43,8 @@ describe('the elements inside a custom native view', () => {
   test('are compared, and the mask is what the view draws itself', () => {
     expect(judge(native)).toEqual([]);
     expect(platformMasks(native).map((m) => m.rect)).toEqual([
-      [80, 0, 20, 60],
       [80, 60, 20, 40],
+      [80, 0, 20, 60],
     ]);
     expect(comparedInside(native.nodes)).toEqual([{ path: '0', nodes: ['0/0', '0/1', '0/1/0'] }]);
   });
