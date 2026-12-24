@@ -29,18 +29,21 @@ internal object BakeTypefaceCache {
     private val appFaces = HashMap<String, List<RegisteredFace>>()
 
     /** One registered file, and what the file says it is. */
-    private class RegisteredFace(val file: BakeFontFile, val typeface: Typeface) {
-        val weight = when {
-            Build.VERSION.SDK_INT >= 28 -> typeface.weight
-            typeface.isBold -> 700
-            else -> 400
-        }
+    private class RegisteredFace(val file: BakeFontFile, private val typeface: Typeface, private val stamp: Any?) {
+        val weight = typeface.weight
         val italic = typeface.isItalic
 
-        /** With the fallback fonts, which only Android 10 can attach. */
-        val base: Typeface by lazy {
-            if (Build.VERSION.SDK_INT < 29) typeface
-            else runCatching { Fonts29.typeface(file.bytes(), fallbackFiles()) }.getOrDefault(typeface)
+        /** With the fallback fonts, which only Android 10 can attach. Read once: the app may delete the files. */
+        private val styles by lazy(LazyThreadSafetyMode.NONE) {
+            if (Build.VERSION.SDK_INT < 29) null
+            else runCatching { Fonts29.styles(file.bytes(), fallbackFiles()) }.getOrNull()
+        }
+
+        fun styled(style: BakeResolvedTypefaceStyle): Typeface {
+            val direct = styles
+            val (weight, italic) = style.effectiveWeight to style.effectiveItalic
+            if (direct == null && weight == this.weight && italic == this.italic) return typeface
+            return BakeStyledFonts.of(BakeStyledFonts.Base(file.source, stamp), weight, italic, direct) { typeface } ?: typeface
         }
     }
 
@@ -157,7 +160,7 @@ internal object BakeTypefaceCache {
     }
 
     private fun facesOf(files: Collection<BakeFontFile>): List<RegisteredFace> =
-        files.mapNotNull { file -> madeTypeface(file)?.let { RegisteredFace(file, it) } }
+        files.mapNotNull { file -> madeTypeface(file)?.let { RegisteredFace(file, it, fileTypefaces.stamp(file.source)) } }
 
     /** The font of a family that the app registered. Null when there is none with this name. */
     @Synchronized
@@ -166,7 +169,8 @@ internal object BakeTypefaceCache {
         val face = closest(appFaces.getOrPut(familyLower) { facesOf(files) }, weight, italic) ?: return null
         val glyphs by lazy(LazyThreadSafetyMode.NONE) { face.file.glyphs() }
         return BakeListedFont(familyLower, { glyphs.has(it) }, hasSpace = true, isDefault = false) {
-            styled(face, BakeTextLayoutMath.resolveTypefaceStyle(weight, italic, fontSynthesis, face.weight, face.italic))
+            val style = BakeTextLayoutMath.resolveTypefaceStyle(weight, italic, fontSynthesis, face.weight, face.italic)
+            synchronized(this) { face.styled(style) }
         }
     }
 
@@ -188,14 +192,6 @@ internal object BakeTypefaceCache {
     }
 
     @Synchronized
-    private fun styled(face: RegisteredFace, style: BakeResolvedTypefaceStyle): Typeface =
-        if (Build.VERSION.SDK_INT >= 28) {
-            Typeface.create(face.base, style.effectiveWeight, style.effectiveItalic)
-        } else {
-            face.base
-        }
-
-    @Synchronized
     fun get(
         weight: Int,
         italic: Boolean = false,
@@ -204,7 +200,7 @@ internal object BakeTypefaceCache {
         cache[BakeTextLayoutMath.typefaceKey(weight, italic, fontSynthesis)]?.let { return it }
         val face = faceFor(weight, italic)
         val resolved = BakeTextLayoutMath.resolveTypefaceStyle(weight, italic, fontSynthesis, face?.weight, face?.italic ?: false)
-        if (face != null) return cache.getOrPut(resolved.cacheKey) { styled(face, resolved) }
+        if (face != null) return cache.getOrPut(resolved.cacheKey) { face.styled(resolved) }
         return cache.getOrPut(resolved.cacheKey) {
             reportMissingDefault()
             if (Build.VERSION.SDK_INT >= 28) {
