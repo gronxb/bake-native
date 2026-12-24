@@ -197,7 +197,7 @@ final class SwiftUIHostSizeTests: XCTestCase {
   @MainActor
   func testAFittedHostKeepsTheSizeSwiftUIMeasures() {
     let js = """
-      __bn.stylesheet(".host { display: flex; flex-direction: column } .fit { width: fit-content; max-width: 100% }");
+      __bn.stylesheet("body { margin: 0 } .host { display: flex; flex-direction: column } .fit { width: fit-content; max-width: 100% }");
       var root = __bn.root();
       var box = __bn.create(0);
       __bn.className(box, "host fit");
