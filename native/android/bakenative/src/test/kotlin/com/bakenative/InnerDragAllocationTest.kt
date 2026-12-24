@@ -29,7 +29,7 @@ class InnerDragAllocationTest {
     private fun scroll(limit: Float, inside: View?): BakeScroll = BakeScroll(activity).apply {
         applyFrame(0, 0, 500, 700)
         scrollLimit = BakeScrollLimit { _, horizontal -> if (horizontal) 0f else limit }
-        inside?.let(::addView)
+        if (inside != null) addView(inside)
     }
 
     private val field = BakeTextInput(activity, multiline = true).apply { applyFrame(0, 0, 500, 700) }

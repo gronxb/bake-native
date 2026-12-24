@@ -287,13 +287,20 @@ class ListInScrollingPageTest {
 
     // A list that is the outer one.
 
+    /** A `ScrollView` that fills the row of 60 px under the finger. */
+    private fun scrollInARowOf(list: BakeRecyclerList, content: Int): BakeScroll {
+        val inner = scroll(WIDTH, content)
+        val holder = list.getChildAt(HEIGHT / 2 / 60) as ViewGroup
+        (holder.getChildAt(0) as BakeView).addView(inner)
+        inner.applyFrame(0, 0, WIDTH, 60)
+        return inner
+    }
+
     @Test
     fun aScrollViewInARowOfAListMovesFirst() {
         val list = list()
         show(list)
-        val inner = scroll(WIDTH, 5000)
-        (list.getChildAt(0) as ViewGroup).addView(inner)
-        inner.applyFrame(0, 0, WIDTH, HEIGHT)
+        val inner = scrollInARowOf(list, 5000)
         drag(0 to -320)
         assertFollows("the scroll view", inner.scrollY)
         assertEquals("the list stays", 0, list.offset)
@@ -304,10 +311,9 @@ class ListInScrollingPageTest {
     fun aScrollViewAtItsEndLeavesTheDragToTheListAroundIt() {
         val list = list()
         show(list)
-        val inner = scroll(WIDTH, 1000)
-        (list.getChildAt(0) as ViewGroup).addView(inner)
-        inner.applyFrame(0, 0, WIDTH, HEIGHT)
-        inner.scrollTo(0, 1000 - HEIGHT)
+        val inner = scrollInARowOf(list, 100)
+        inner.scrollTo(0, 40)
+        assertFalse(inner.canScrollVertically(1))
         drag(0 to -320)
         assertFollows("the list", list.offset)
         assertEquals("the page stays", 0, page.scrollY)
