@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { app, build, newPage, open, openNative, read, RENDERERS, type Renderer } from './built-app.ts';
 
-const PROPERTIES = ['height', 'padding-left', 'border-top-left-radius'];
+const PROPERTIES = ['height', 'padding-left', 'border-top-left-radius', 'flex-direction'];
 const RULE = '.chosen { height: 36px; padding: 0 4px; border-radius: 2px; }\n';
 const WANTED = { plain: PROPERTIES, chosen: PROPERTIES };
 
@@ -29,9 +29,9 @@ for (const renderer of RENDERERS) {
       const reference = await newPage();
       await reference.setContent(`<style>${RULE}</style><div class="chosen" data-testid="chosen"></div>`);
       const { chosen } = await read(reference, { chosen: PROPERTIES });
-      assert.equal(chosen, '36px 4px 2px');
+      assert.equal(chosen, '36px 4px 2px row');
       assert.deepEqual(await read(await openNative(css, native('plain') + native('chosen', 'chosen')), WANTED), {
-        plain: '34px 10px 8px',
+        plain: '34px 10px 8px row',
         chosen,
       });
     },
@@ -41,5 +41,5 @@ for (const renderer of RENDERERS) {
 test('octane: the web shows the same sizes', { timeout: 120_000 }, async () => {
   const root = app('octane', { 'src/styles.css': RULE }, source('octane'));
   await build(root, 'octane');
-  assert.deepEqual(await read(await open(root), WANTED), { plain: '34px 10px 8px', chosen: '36px 4px 2px' });
+  assert.deepEqual(await read(await open(root), WANTED), { plain: '34px 10px 8px row', chosen: '36px 4px 2px row' });
 });
