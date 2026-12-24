@@ -44,35 +44,6 @@ export interface FixtureResult {
   diagnostics: string[];
 }
 
-// Vitest's `test` would make Tailwind write CSS that no `bake` command of an app sees.
-const { NODE_ENV: _, ...env } = process.env;
-
-export interface Finding {
-  id: string;
-  file: string;
-  line: number;
-  message: string;
-}
-
-/** `bake check` of an app: every rule of a build, without a bundle in `dist/`. */
-export function check(root: string, targets: string[]): Promise<Record<string, { ok: boolean; errors?: Finding[] }>> {
-  return new Promise((done, fail) => {
-    const args = [bake, 'check', '--root', root, '--target', targets.join()];
-    const child = spawn(process.execPath, [...args, '--json'], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '',
-      err = '';
-    child.stdout.on('data', (d) => (out += d));
-    child.stderr.on('data', (d) => (err += d));
-    child.on('close', () => {
-      try {
-        done(JSON.parse(out).targets);
-      } catch {
-        fail(new Error(`no JSON report:\n${out}\n${err}`));
-      }
-    });
-  });
-}
-
 /** Builds one fixture app in a temp copy. */
 export function buildFixture(name: string, { linkRoot = false } = {}): Promise<FixtureResult> {
   const src = join(here, 'apps', name);
