@@ -6,6 +6,7 @@ use bake_css::ElementState;
 use crate::doc::has_fixed_cb_ancestor;
 use crate::node::{mark_dirty, Node, DIRTY_STYLE};
 use crate::overlay::OverlayStack;
+use crate::place::OffsetSum;
 use crate::style::{Frame, Transform2D};
 use crate::tags::{Tag, VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 
@@ -478,6 +479,9 @@ fn node_local_transform(n: &Node, w: f32, h: f32) -> Transform2D {
 /// scroll offsets, sticky offsets, virtualized list slot offsets, overlays, and fixed positioning.
 unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
     let f = (*node).applied.frame.unwrap_or_default();
+    // The offsets since the last transform.
+    let mut offsets = OffsetSum::new(node);
+    let (x, y) = offsets.add(node);
     let (sdx, sdy) = sticky_offset_for_node(node);
     let (lx, ly) = crate::node::list_slot_offset(node);
     let at = |tx: f32, ty: f32| Transform2D { tx, ty, ..Transform2D::IDENTITY };
@@ -486,7 +490,7 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
     let mut viewport_fixed = (*node).computed.position == crate::sticky::POSITION_FIXED && !has_fixed_cb_ancestor(node);
     let (px, py) = if in_top_layer || viewport_fixed { (0.0, 0.0) } else { passed_scroll(node) };
     let mut m = Transform2D::multiply(
-        at(f.x + sdx + lx + px, f.y + sdy + ly + py),
+        at(x + sdx + lx + px, y + sdy + ly + py),
         node_local_transform(&*node, f.w, f.h),
     );
     let mut cur = (*node).parent;
@@ -496,7 +500,8 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
         }
         let cf = (*cur).applied.frame.unwrap_or_default();
         if in_top_layer {
-            m = Transform2D::multiply(at(cf.x, cf.y), m);
+            let (x, y) = offsets.add(cur);
+            m = Transform2D::multiply(at(x, y), m);
         } else {
             let (csdx, csdy) = if viewport_fixed { (0.0, 0.0) } else { sticky_offset_for_node(cur) };
             let (clx, cly) = crate::node::list_slot_offset(cur);
@@ -507,9 +512,11 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
             }
             let cur_tf = node_local_transform(&*cur, cf.w, cf.h);
             if !cur_tf.is_identity() {
-                m = Transform2D::multiply(cur_tf, m);
+                let (x, y) = offsets.take();
+                m = Transform2D::multiply(cur_tf, Transform2D::multiply(at(x, y), m));
             }
-            m = Transform2D::multiply(at(cf.x + csdx + clx, cf.y + csdy + cly), m);
+            let (x, y) = offsets.add(cur);
+            m = Transform2D::multiply(at(x + csdx + clx, y + csdy + cly), m);
             in_top_layer = (*cur).element_state.intersects(TOP_LAYER_STATES);
         }
         if !viewport_fixed
@@ -526,7 +533,8 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
         }
         cur = (*cur).parent;
     }
-    m
+    let (x, y) = offsets.take();
+    Transform2D::multiply(at(x, y), m)
 }
 
 /// Absolute bounding rect of `node` in root logical coordinates (internal engine geometry).
