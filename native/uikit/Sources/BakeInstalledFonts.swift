@@ -1,0 +1,68 @@
+#if canImport(UIKit)
+import CoreText
+import UIKit
+
+/// The fonts of the system, and those the app registered itself, that a `font-family` names.
+@MainActor
+struct BakeInstalledFonts {
+  static var shared = BakeInstalledFonts()
+
+  /// Only families that are installed: another one can still be registered.
+  private var families: [String: BakeDefaultFontFaces] = [:]
+
+  /// How often the core was asked.
+  var questions: Int { families.values.reduce(0) { $0 + $1.questions } }
+
+  mutating func has(_ family: String) -> Bool { faces(family) != nil }
+
+  /// The font of `family` that CSS picks for the style, or nil when the family is not installed.
+  mutating func font(_ family: String, size: CGFloat, weight: UInt16, italic: Bool) -> CTFont? {
+    // A second time when the app took the font away: then what is known of the family is old.
+    for _ in 0..<2 {
+      guard var known = faces(family) else { return nil }
+      let name = known.name(weight: weight, italic: italic)
+      families[family] = known
+      if let name {
+        let font = CTFontCreateWithName(name as CFString, max(1, size), nil)
+        // CoreText gives another font for a name it does not know.
+        if CTFontCopyPostScriptName(font) as String == name { return font }
+      }
+      families[family] = nil
+    }
+    return nil
+  }
+
+  private mutating func faces(_ family: String) -> BakeDefaultFontFaces? {
+    if let known = families[family] { return known }
+    let asked = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary)
+    guard let match = CTFontDescriptorCreateMatchingFontDescriptor(asked, nil) else { return nil }
+    // `Times` is another name of `Times New Roman`.
+    var names = (CTFontDescriptorCopyAttribute(match, kCTFontFamilyNameAttribute) as? String)
+      .map { UIFont.fontNames(forFamilyName: $0) } ?? []
+    if names.isEmpty, let only = CTFontDescriptorCopyAttribute(match, kCTFontNameAttribute) as? String { names = [only] }
+    if names.isEmpty { return nil }
+    let faces = BakeDefaultFontFaces(names: names)
+    families[family] = faces
+    return faces
+  }
+}
+#else
+import CoreText
+
+/// macOS builds this package only for its unit tests. There a family has the font that CoreText gives for its name.
+@MainActor
+struct BakeInstalledFonts {
+  static let shared = BakeInstalledFonts()
+
+  func has(_ family: String) -> Bool { match(family) != nil }
+
+  func font(_ family: String, size: CGFloat, weight: UInt16, italic: Bool) -> CTFont? {
+    match(family).map { CTFontCreateWithFontDescriptor($0, max(1, size), nil) }
+  }
+
+  private func match(_ family: String) -> CTFontDescriptor? {
+    let asked = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary)
+    return CTFontDescriptorCreateMatchingFontDescriptor(asked, nil)
+  }
+}
+#endif

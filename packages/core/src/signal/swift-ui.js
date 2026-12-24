@@ -265,6 +265,7 @@ export function applySwiftUiProps(bn, rec, props, prevStyleMap, bindToggle, isIn
       if (!styles.has(STYLE_KEY.backgroundColor))
         styles.set(STYLE_KEY.backgroundColor, { value: 0x00000000, unit: UNIT_POINT });
       styles.set(STYLE_KEY.borderWidth, { value: 1, unit: UNIT_POINT });
+      styles.set(STYLE_KEY.borderStyle, { value: 0, unit: UNIT_POINT }); // solid
       styles.set(STYLE_KEY.borderColor, { value: 0xff007aff, unit: UNIT_POINT });
       labelColor = 0xff007aff;
     } else if (isPlain) {

@@ -3,7 +3,7 @@
 }
 
 :where(.bake-textinput) {
-  box-sizing: border-box;
+  box-sizing: border-box; border: none;
 }
 
 /* Native View uses the engine's UA sheet. Web defaults stay at zero specificity. */
@@ -15,7 +15,7 @@
     outline: none;
   }
   :where(.bake-pressable) {
-    appearance: none; background-color: transparent; border: 0 solid; border-radius: 0;
+    appearance: none; background-color: transparent; border: none; border-radius: 0;
     font: inherit; color: inherit; margin: 0;
     padding: 0; text-align: start; display: flex; flex-direction: column; box-sizing: border-box;
   }
