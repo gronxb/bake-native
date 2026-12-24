@@ -246,3 +246,23 @@ test('a throwing layout listener leaves the box retryable and lets later listene
   flush();
   assert.deepEqual(calls, [1, 2, 1, 2]);
 });
+
+test('a box that is hidden and shown again tells the app only about another size', () => {
+  let box = { x: 0, y: 0, width: 100, height: 40 };
+  const rec: any = { id: 1, handle: 'box', listeners: new Map([['layout', new Set([1])]]) };
+  const heights: number[] = [];
+  const show = (height: number) => {
+    box = height ? { x: 0, y: 0, width: 100, height } : { x: 0, y: 0, width: 0, height: 0 };
+    flushNodeLayoutListeners({
+      bn: { rect: () => box },
+      layoutListeners: new Set([rec]),
+      root: { dispatchEvent: (_id: number, event: any) => heights.push(event.nativeEvent.layout.height) },
+      boundElementFn: undefined,
+      isDisposed: () => false,
+    });
+  };
+  for (const height of [40, 0, 40]) show(height);
+  assert.deepEqual(heights, [40]);
+  for (const height of [0, 60]) show(height);
+  assert.deepEqual(heights, [40, 60]);
+});

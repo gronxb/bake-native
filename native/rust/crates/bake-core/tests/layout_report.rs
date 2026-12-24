@@ -100,3 +100,20 @@ fn the_note_waits_until_somebody_takes_it() {
         assert!(!doc.take_layout_report());
     }
 }
+
+/// JS tells the app nothing about a box without a size, and nothing about one that comes back unchanged. So hiding
+/// is not noted, and showing again is: the box may have another size by then.
+#[test]
+fn a_box_that_the_screen_size_hides_is_noted_when_it_comes_back() {
+    unsafe {
+        let (mut doc, [.., watched]) = page();
+        doc.set_stylesheet("side", "@media (max-height: 250px) { .side { display: none } }");
+        doc.set_attr(watched, "class", Some("side"));
+        assert!(commit(&mut doc));
+        doc.commit(400., 200.);
+        assert_eq!(doc.node_layout_frame(watched).h, 0.);
+        assert!(!doc.take_layout_report(), "hidden");
+        assert!(commit(&mut doc), "shown again");
+        assert_eq!(doc.node_layout_frame(watched).h, 20.);
+    }
+}
