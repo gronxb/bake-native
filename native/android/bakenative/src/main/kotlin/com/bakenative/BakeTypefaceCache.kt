@@ -9,6 +9,21 @@ import com.bakenative.newer.Fonts29
 import java.io.File
 import java.util.Locale
 
+/**
+ * The style of a text whose `font-synthesis` forbids a synthetic bold, a synthetic slant or both.
+ *
+ * Android makes a fallback font bold or slanted by itself when the file is lighter or more upright than the style
+ * it is asked for ([askedWeight], [askedItalic]), and no flag turns that off. So the file says that it is that style.
+ */
+internal class UnsynthesizedStyle(
+    val weight: Int,
+    val italic: Boolean,
+    val askedWeight: Int,
+    val askedItalic: Boolean,
+    val keepsWeight: Boolean,
+    val keepsSlant: Boolean,
+)
+
 internal object BakeTypefaceCache {
     private const val SYSTEM_FAMILY = "sans-serif"
     private val cache = HashMap<Int, Typeface>()
@@ -34,14 +49,15 @@ internal object BakeTypefaceCache {
         val italic = typeface.isItalic
 
         /** With the fallback fonts, which only Android 10 can attach. Read once: the app may delete the files. */
-        private val styles by lazy(LazyThreadSafetyMode.NONE) {
-            if (Build.VERSION.SDK_INT < 29) null
-            else runCatching { Fonts29.styles(file.bytes(), fallbackFiles()) }.getOrNull()
-        }
+        private val styles by lazy(LazyThreadSafetyMode.NONE) { withFallbacks(null) }
 
-        fun styled(style: BakeResolvedTypefaceStyle): Typeface {
-            val direct = styles
-            val (weight, italic) = style.effectiveWeight to style.effectiveItalic
+        private fun withFallbacks(plain: UnsynthesizedStyle?): ((Int, Boolean) -> Typeface)? =
+            if (Build.VERSION.SDK_INT < 29) null
+            else runCatching { Fonts29.drawnAs(file.bytes(), fallbackFiles(), plain) }.getOrNull()
+
+        /** [plain] is the style of a text that forbids a synthetic bold or slant. */
+        fun styled(weight: Int, italic: Boolean, plain: UnsynthesizedStyle?): Typeface {
+            val direct = if (plain == null) styles else withFallbacks(plain)
             if (direct == null && weight == this.weight && italic == this.italic) return typeface
             return BakeStyledFonts.of(BakeStyledFonts.Base(file.source, stamp), weight, italic, direct) { typeface } ?: typeface
         }
@@ -169,8 +185,7 @@ internal object BakeTypefaceCache {
         val face = closest(appFaces.getOrPut(familyLower) { facesOf(files) }, weight, italic) ?: return null
         val glyphs by lazy(LazyThreadSafetyMode.NONE) { face.file.glyphs() }
         return BakeListedFont(familyLower, { glyphs.has(it) }, hasSpace = true, isDefault = false) {
-            val style = BakeTextLayoutMath.resolveTypefaceStyle(weight, italic, fontSynthesis, face.weight, face.italic)
-            synchronized(this) { face.styled(style) }
+            styled(face, weight, italic, fontSynthesis)
         }
     }
 
@@ -192,15 +207,34 @@ internal object BakeTypefaceCache {
     }
 
     @Synchronized
+    private fun styled(face: RegisteredFace, weight: Int, italic: Boolean, fontSynthesis: Int): Typeface {
+        val style = BakeTextLayoutMath.resolveTypefaceStyle(weight, italic, fontSynthesis, face.weight, face.italic)
+        val plain = unsynthesized(weight, italic, fontSynthesis, style)
+        return face.styled(style.effectiveWeight, style.effectiveItalic, plain)
+    }
+
+    /** Null when Android has no reason to make a fallback font bold or slanted, or `font-synthesis` allows it. */
+    private fun unsynthesized(
+        weight: Int, italic: Boolean, fontSynthesis: Int, asked: BakeResolvedTypefaceStyle,
+    ): UnsynthesizedStyle? {
+        val keepsWeight = weight >= 600 && (fontSynthesis and FONT_SYNTHESIS_WEIGHT) == 0
+        val keepsSlant = italic && (fontSynthesis and FONT_SYNTHESIS_STYLE) == 0
+        if (!keepsWeight && !keepsSlant) return null
+        return UnsynthesizedStyle(
+            weight.coerceIn(100, 900), italic, asked.effectiveWeight, asked.effectiveItalic, keepsWeight, keepsSlant,
+        )
+    }
+
+    @Synchronized
     fun get(
         weight: Int,
         italic: Boolean = false,
         fontSynthesis: Int = FONT_SYNTHESIS_ALL,
     ): Typeface {
-        cache[BakeTextLayoutMath.typefaceKey(weight, italic, fontSynthesis)]?.let { return it }
-        val face = faceFor(weight, italic)
-        val resolved = BakeTextLayoutMath.resolveTypefaceStyle(weight, italic, fontSynthesis, face?.weight, face?.italic ?: false)
-        if (face != null) return cache.getOrPut(resolved.cacheKey) { face.styled(resolved) }
+        val key = BakeTextLayoutMath.typefaceKey(weight, italic, fontSynthesis)
+        cache[key]?.let { return it }
+        faceFor(weight, italic)?.let { face -> return cache.getOrPut(key) { styled(face, weight, italic, fontSynthesis) } }
+        val resolved = BakeTextLayoutMath.resolveTypefaceStyle(weight, italic, fontSynthesis, null, false)
         return cache.getOrPut(resolved.cacheKey) {
             reportMissingDefault()
             if (Build.VERSION.SDK_INT >= 28) {

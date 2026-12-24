@@ -8,25 +8,36 @@ import androidx.annotation.RequiresApi
 import com.bakenative.BakeFontBytes
 import com.bakenative.BakeFontFaceRule
 import com.bakenative.BakeFontFile
+import com.bakenative.BakeFontMatch
+import com.bakenative.UnsynthesizedStyle
 import java.nio.ByteBuffer
 
 /** Typefaces from the shared bytes of font files, with the fallback families that only Android 10 can attach. */
 @RequiresApi(29)
 internal object Fonts29 {
-    /** As `Typeface.createFromFile` makes it: the style of the file, with [fallbacks] and the system's fallback fonts. */
+    /**
+     * As `Typeface.createFromFile` makes it: the style of the file, with [fallbacks] and the system's fallback fonts.
+     * [plain] keeps Android from making the [fallbacks] bold or slanted. The system's fonts it does not reach.
+     */
     @JvmStatic
-    fun typeface(bytes: ByteBuffer, fallbacks: List<List<BakeFontFile>> = emptyList()): Typeface {
+    fun typeface(
+        bytes: ByteBuffer,
+        fallbacks: List<List<BakeFontFile>> = emptyList(),
+        plain: UnsynthesizedStyle? = null,
+    ): Typeface {
         val font = Font.Builder(bytes).build()
-        return builder(font, fallbacks).setStyle(font.style).build()
+        return builder(font, fallbacks, plain).setStyle(font.style).build()
     }
 
     /**
      * The font in any weight and slant, as `Typeface.create(typeface(bytes, fallbacks), weight, italic)` draws it.
-     * It does not use the cache of that call, see [com.bakenative.BakeStyledFonts].
+     * It does not use the cache of that call, see [com.bakenative.BakeStyledFonts]. [plain] as in [typeface].
      */
     @JvmStatic
-    fun styles(bytes: ByteBuffer, fallbacks: List<List<BakeFontFile>>): (Int, Boolean) -> Typeface {
-        val builder = builder(Font.Builder(bytes).build(), fallbacks)
+    fun drawnAs(
+        bytes: ByteBuffer, fallbacks: List<List<BakeFontFile>>, plain: UnsynthesizedStyle?,
+    ): (Int, Boolean) -> Typeface {
+        val builder = builder(Font.Builder(bytes).build(), fallbacks, plain)
         return { weight, italic -> builder.setStyle(FontStyle(weight, slant(italic))).build() }
     }
 
@@ -45,31 +56,49 @@ internal object Fonts29 {
         if (variation != null) font.setFontVariationSettings(variation)
         font.setWeight(weight)
         font.setSlant(slant(rule.italic))
-        return builder(font.build(), fallbacks).setStyle(FontStyle(textWeight, slant(textItalic))).build()
+        return builder(font.build(), fallbacks, null).setStyle(FontStyle(textWeight, slant(textItalic))).build()
     }
 
     private fun slant(italic: Boolean) = if (italic) FontStyle.FONT_SLANT_ITALIC else FontStyle.FONT_SLANT_UPRIGHT
 
-    private fun builder(font: Font, fallbacks: List<List<BakeFontFile>>): Typeface.CustomFallbackBuilder {
+    private fun builder(
+        font: Font, fallbacks: List<List<BakeFontFile>>, plain: UnsynthesizedStyle?,
+    ): Typeface.CustomFallbackBuilder {
         val builder = Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build())
-        for (files in fallbacks) family(files)?.let { builder.addCustomFallback(it) }
+        for (files in fallbacks) (if (plain == null) family(files) else family(files, plain))?.let { builder.addCustomFallback(it) }
         return builder
     }
 
     /** One family from the [files] that can be read, the first file of each style. */
     private fun family(files: List<BakeFontFile>): FontFamily? {
         var family: FontFamily.Builder? = null
-        val seenStyles = HashSet<Long>()
-        for (file in files) {
-            val font = try {
-                Font.Builder(file.bytes()).build()
-            } catch (_: Throwable) {
-                continue
-            }
-            val style = font.style
-            if (!seenStyles.add((style.weight.toLong() shl 8) or style.slant.toLong())) continue
-            family = family?.addFont(font) ?: FontFamily.Builder(font)
-        }
+        for ((_, font) in styles(files)) family = family?.addFont(font) ?: FontFamily.Builder(font)
         return family?.build()
+    }
+
+    /** The one of [files] that CSS picks for the style, which then needs nothing added. */
+    private fun family(files: List<BakeFontFile>, plain: UnsynthesizedStyle): FontFamily? {
+        val styles = styles(files)
+        if (styles.isEmpty()) return null
+        val picked = BakeFontMatch.match(
+            styles, plain.weight, plain.italic,
+            { it.second.style.weight }, { it.second.style.weight }, { it.second.style.slant == FontStyle.FONT_SLANT_ITALIC },
+        )
+        val font = Font.Builder(styles[picked].first.bytes())
+        if (plain.keepsWeight) font.setWeight(plain.askedWeight)
+        if (plain.keepsSlant) {
+            font.setSlant(slant(plain.askedItalic))
+        }
+        return FontFamily.Builder(font.build()).build()
+    }
+
+    /** The [files] that can be read, the first one of each style. */
+    private fun styles(files: List<BakeFontFile>): List<Pair<BakeFontFile, Font>> {
+        val seenStyles = HashSet<Long>()
+        return files.mapNotNull { file ->
+            val font = runCatching { Font.Builder(file.bytes()).build() }.getOrNull() ?: return@mapNotNull null
+            val style = font.style
+            if (seenStyles.add((style.weight.toLong() shl 8) or style.slant.toLong())) file to font else null
+        }
     }
 }
