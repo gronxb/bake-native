@@ -127,6 +127,7 @@ impl DocCore {
             self.dirty_ranks();
         }
         self.place_layers();
+        self.page_background_changed(page_background::Change::Layer);
         self.update_focus_scope(before);
     }
 
@@ -234,6 +235,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
         self.place_layers();
+        self.page_background_changed(page_background::Change::Layer);
         self.layout_state.invalidate();
     }
 

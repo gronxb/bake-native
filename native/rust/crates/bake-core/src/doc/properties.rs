@@ -136,6 +136,7 @@ impl DocCore {
             {
                 vis.bg_argb = next_bg;
                 (*node).applied.visual = Some(vis);
+                self.page_box_changed(node, page_background::Change::DirectColor);
                 return true;
             }
             return false;
