@@ -1,10 +1,4 @@
 use super::DocCore;
-use crate::style::Frame;
-
-/// The place in the page and the size that `frame` gives inside a parent at `origin`, without scrolling and transforms.
-pub(super) fn page_box(origin: (f64, f64), frame: Frame) -> ((f64, f64), (f32, f32)) {
-    ((origin.0 + f64::from(frame.x), origin.1 + f64::from(frame.y)), (frame.w, frame.h))
-}
 
 impl DocCore {
     /// `in_page`: the place in the page or the size changed. `in_parent`: the place inside the parent or the size.

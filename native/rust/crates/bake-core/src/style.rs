@@ -761,7 +761,7 @@ pub struct Applied {
     pub handlers: Option<u32>,
     pub sticky: Option<crate::sticky::StickyConstraint>,
     pub has_lift_candidate: bool,
-    pub snapped_origin: (f32, f32),
+    pub place: crate::place::PagePlace,
     pub lifted: Option<(*mut crate::node::Node, (f32, f32))>,
     pub a11y: Option<crate::a11y::AppliedA11y>,
     pub background_image: Option<(String, AppliedBgImageSpec)>,

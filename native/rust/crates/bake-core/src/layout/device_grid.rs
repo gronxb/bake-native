@@ -34,7 +34,7 @@ impl DeviceGrid {
     }
 
     /// A CSS length in device pixels, not cut: part of a sum that is cut as a whole.
-    pub(super) fn device(self, css: f32) -> f32 {
+    pub(crate) fn device(self, css: f32) -> f32 {
         (f64::from(css) * self.scale) as f32
     }
 
@@ -67,7 +67,12 @@ impl DeviceGrid {
 
     /// Back to CSS pixels. Equal lengths give equal bits, and [`Self::cut`] gives the device length again.
     pub(super) fn css(self, device: f32) -> f32 {
-        (f64::from(device) * self.inverse) as f32
+        self.exact(device.into()) as f32
+    }
+
+    /// Back to CSS pixels, for a sum of device pixels or as a part of one more calculation.
+    pub(crate) fn exact(self, device: f64) -> f64 {
+        device * self.inverse
     }
 }
 

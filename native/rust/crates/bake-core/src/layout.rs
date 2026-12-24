@@ -13,7 +13,7 @@ use taffy::prelude::{
     TaffyTree,
 };
 
-use device_grid::DeviceGrid;
+pub(crate) use device_grid::DeviceGrid;
 pub(crate) use flex_text::flex_text_offset;
 use measure::{apply_leaf_baselines, measure_leaf_node};
 use style_map::{justify_self_to_taffy, set_math_grid, to_taffy_style};
@@ -102,6 +102,23 @@ impl TaffyLayout {
     pub(crate) fn set_scale(&mut self, scale: f32) -> bool {
         let grid = DeviceGrid::new(scale);
         std::mem::replace(&mut self.grid, grid) != grid && self.runs > 0
+    }
+
+    pub(crate) fn grid(&self) -> DeviceGrid {
+        self.grid
+    }
+
+    /// The frame of a box, and its offset in device pixels, both from its containing block.
+    pub(crate) fn placed(&self, id: LayoutNodeId) -> (Frame, (f64, f64)) {
+        let Ok(l) = self.tree.layout(id) else { return Default::default() };
+        let css = |v| self.grid.css(v);
+        let frame = Frame {
+            x: css(l.location.x),
+            y: css(l.location.y),
+            w: css(l.size.width),
+            h: css(l.size.height),
+        };
+        (frame, (l.location.x.into(), l.location.y.into()))
     }
 
     /// Resolve a retained paint link using the layout tree's generational key.
@@ -415,14 +432,6 @@ impl LayoutEngine for TaffyLayout {
     }
 
     fn frame(&self, id: LayoutNodeId) -> Frame {
-        match self.tree.layout(id) {
-            Ok(l) => Frame {
-                x: self.grid.css(l.location.x),
-                y: self.grid.css(l.location.y),
-                w: self.grid.css(l.size.width),
-                h: self.grid.css(l.size.height),
-            },
-            Err(_) => Frame::default(),
-        }
+        self.placed(id).0
     }
 }

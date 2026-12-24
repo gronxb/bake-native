@@ -134,7 +134,6 @@ impl<H: NativeHostConfig> Doc<H> {
                 true,
                 (0.0, 0.0),
                 (0.0, 0.0),
-                (0.0, 0.0),
                 Frame { x: 0.0, y: 0.0, w, h },
                 &mut stats,
             );
@@ -148,7 +147,6 @@ impl<H: NativeHostConfig> Doc<H> {
             self.apply_tree(
                 root,
                 false,
-                (0.0, 0.0),
                 (0.0, 0.0),
                 (0.0, 0.0),
                 Frame { x: 0.0, y: 0.0, w, h },
