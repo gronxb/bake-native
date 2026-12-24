@@ -225,6 +225,35 @@ In Compose, store the reported height in dp and apply it with `Modifier.height`.
 
 Let the parent scroll. Avoid viewport-relative heights, fixed positioning and scroll listeners inside the card.
 
+## Set the Android keyboard mode [#android-keyboard]
+
+<Availability scope="core" targets="android" />
+
+```xml title="AndroidManifest.xml"
+<activity
+    android:name=".CheckoutActivity"
+    android:windowSoftInputMode="adjustNothing" />
+```
+
+Set a mode on every activity that shows a BakeNative screen. Choose it by where the text fields are.
+
+| Text fields on that screen | Mode | Before Android 11 |
+| --- | --- | --- |
+| Only in the BakeNative screen | `adjustNothing` | In [some cases](/docs/reference/api-keyboard#platforms), such as a field in a `WebView` that already had focus, the page is not told about the keyboard and does not move. |
+| Also in the host app's own views | `adjustResize` | The page is also told when a field of the host app opens the keyboard. |
+
+With `adjustNothing`, Android makes no room for the fields of the host app. That is why a screen with such fields needs `adjustResize`.
+
+In both modes, keep [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view) or [KeyboardStickyView](/docs/reference/api-keyboard-sticky-view) in the page. Android does not make an edge-to-edge window shorter, also with `adjustResize`. In such a window, also pad the host app's own views by the keyboard inset.
+
+<Callout type="warn" title="Do not leave the mode out, and do not use adjustPan yet">
+  Without a mode, Android chooses one. On Android 9 it chose `adjustPan` for a page without a scroll view.
+
+  On Android 9 with `adjustPan`, the whole window moves up, and `KeyboardStickyView` then moves up a second time. It stops too far above the keyboard. In a short card at the end of the window, its text field is not visible at all ([issue 1043](https://github.com/gronxb/bake-native/issues/1043)).
+</Callout>
+
+Set the mode in the manifest or in the activity's `onCreate`. Android 9 can forget a mode that is set later, and then uses `adjustPan`.
+
 ## Embed inside a web page [#web-container]
 
 <Availability scope="core" targets="web" />
