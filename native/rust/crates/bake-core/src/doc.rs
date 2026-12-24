@@ -32,6 +32,7 @@ pub use overlays::HostOverlayEntry;
 mod page_appearance;
 pub use page_appearance::PageLook;
 mod page_look;
+mod page_background;
 mod paint;
 mod display_list;
 mod pseudo;
@@ -193,6 +194,7 @@ pub struct DocCore {
     /// Changes of boxes with one of `SILENT_HANDLERS`, and how many of them JS has read or was told to read.
     layout_changes: u32,
     layout_reported: u32,
+    page_background: page_background::PageBackground,
     pub dpr: f32,
     pub dark_mode: bool,
     pub locale: String,
@@ -265,6 +267,7 @@ impl DocCore {
             layout_state: LayoutState::new(),
             layout_changes: 0,
             layout_reported: 0,
+            page_background: Default::default(),
             dpr: 1.0,
             dark_mode: false,
             locale: "en".to_owned(),
