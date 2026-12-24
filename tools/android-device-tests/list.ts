@@ -42,6 +42,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aModeThatChangesWithAnOpenKeyboardKeepsTheHeight: ANDROID_9_AND_10,
     viewsThatComeAndGoWithAnOpenKeyboardSayNothing: ANDROID_9,
   },
+  BakeImePanDeviceTest: { aPageThatTheSystemMovedUpIsToldWhatIsStillCovered: 'all' },
   BakeImeSheetDeviceTest: {
     theSheetFieldTakesOverAndClosesItsKeyboard: 'all',
     theSheetFieldTakesOverAndBackClosesTheKeyboard: 'all',
