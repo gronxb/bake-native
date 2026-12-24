@@ -166,7 +166,7 @@ pub struct DocCore {
     pub keyboard: keyboard::KeyboardSignal,
     pub layout_runs: u64,
     pub paint_records: u64,
-    paint_scratch: Vec<(*mut Node, i32, usize)>,
+    paint_scratch: Vec<(*mut Node, usize)>,
     /// Nodes moved since the last commit, each with the node whose view holds theirs.
     parked: Vec<(*mut Node, *mut Node)>,
     pub run_advances: Option<RunAdvancesFn>,

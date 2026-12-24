@@ -134,7 +134,7 @@ pub struct Node {
     pub(crate) paint_colors: [u32; 4],
     pub(crate) paint_ring: (f32, u32),
     pub(crate) paint_order_dirty: bool,
-    /// The layout holds the children in the order of their `order`, not in document order.
+    /// Layout and painting take the children in the order of their `order`, not in document order.
     pub(crate) layout_reordered: bool,
     /// Still in its host parent, but no longer at its place there.
     pub(crate) reordered: bool,
@@ -144,7 +144,7 @@ pub struct Node {
     pub(crate) parked: bool,
     /// Parked views may be in this view.
     pub(crate) holds_parked: bool,
-    pub(crate) stack_key: Option<(i32, bool, i32)>,
+    pub(crate) stack_key: Option<((i32, bool), i32)>,
     /// Valid only alongside an applied matrix. Recreating a view clears that matrix.
     pub(crate) applied_transform_origin: Option<(f32, f32)>,
     pub dirty: u16,

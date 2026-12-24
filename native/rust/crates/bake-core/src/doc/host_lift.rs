@@ -70,9 +70,9 @@ impl<H: NativeHostConfig> Doc<H> {
         let parent = lifted.map_or((*node).parent, |(p,_)| p);
         if !parent.is_null() && (!(*node).view_attached || (*node).dirty &
             (DIRTY_VISUAL | DIRTY_STYLE | DIRTY_TRANSFORM | DIRTY_INHERIT) != 0) {
-            let key = crate::paint_order::stack_key(node, parent, &self.overlays, (*node).computed.order);
+            let key = (crate::paint_order::stack_key(node, parent, &self.overlays), crate::paint_order::paint_order_value(&*node));
             if (*node).stack_key != Some(key) {
-                if (*node).stack_key.is_some_and(|k| k.2 != key.2) {
+                if (*node).stack_key.is_some_and(|k| k.1 != key.1) {
                     stats.host_calls += self.reorder_lifted_descendants(node, true);
                 }
                 if !(*node).parked && !self.reorder_view(node) {
@@ -141,7 +141,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 && !(*c).view.is_null()
         };
         let (view, inserts) = ((*node).view, self.host.supports(|h| h.insert_child.is_some()));
-        let mut put = |(c, _, source_index): (*mut Node, _, usize), index: u32| {
+        let mut put = |(c, source_index): (*mut Node, usize), index: u32| {
             if inserts {
                 let slot = if custom { source_index as u32 } else { 0 };
                 self.host.with_link(
@@ -152,7 +152,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         };
         if std::mem::take(&mut (*node).children_reordered) {
-            scratch.retain(|&(c, _, _)| {
+            scratch.retain(|&(c, _)| {
                 // A child that is hidden or lifted elsewhere takes its new place when it is back.
                 (*node).children_reordered |= (*c).reordered && !shown(c);
                 shown(c)
@@ -163,7 +163,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 _ => Slot::Kept,
             };
             place(scratch.len(), slot_of, |i, index| put(scratch[i], index));
-            for &(c, _, _) in &scratch {
+            for &(c, _) in &scratch {
                 (*c).view_attached = true;
                 (*c).parked = false;
                 (*c).reordered = false;
