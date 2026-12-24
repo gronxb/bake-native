@@ -49,6 +49,8 @@ final class CloseFromInsideTests: XCTestCase {
     weak var runtime: BakeRuntime?
     /// Seen right after `close`, while the caller still runs.
     var goneAtOnce = false
+    /// The root's own code was still running, so the free had to wait.
+    var stillInUse = false
 
     @MainActor init(_ window: UIWindow, _ frame: CGRect) {
       root = BakeNativeRootView(frame: frame)
@@ -63,7 +65,10 @@ final class CloseFromInsideTests: XCTestCase {
 
     @MainActor func destroy() {
       root.destroy()
-      goneAtOnce = root.doc == nil && root.runtime == nil && root.pageContentView.superview == nil
+      stillInUse = document != nil
+      // In use: the page leaves the root with its views. Else the free has already emptied it, as always.
+      let empty = stillInUse ? root.pageContentView.superview == nil : root.pageContentView.subviews.isEmpty
+      goneAtOnce = root.doc == nil && root.runtime == nil && empty
     }
 
     @MainActor func load(_ js: String, css: String = "") throws {
@@ -121,7 +126,9 @@ final class CloseFromInsideTests: XCTestCase {
     XCTAssertNil(page.document, "\(message): the document is freed", line: line)
     XCTAssertNil(page.runtime, "\(message): the runtime is freed", line: line)
     XCTAssertTrue(page.root.pageContentView.subviews.isEmpty, "\(message): no view left", line: line)
-    XCTAssertNil(page.root.pageContentView.superview, "\(message): the page did not come back", line: line)
+    if page.stillInUse {
+      XCTAssertNil(page.root.pageContentView.superview, "\(message): the page did not come back", line: line)
+    }
   }
 
   // MARK: - JavaScript that still runs
@@ -217,7 +224,8 @@ final class CloseFromInsideTests: XCTestCase {
         for name in ["changed", "moved"] {
           page.root.moduleSubscriptions[name] = BakeNativeSubscription { MainActor.assumeIsolated { unsafeCancel() } }
         }
-        page.notes.onRelease = { [unowned page] in if page.notes.releases == 1 { page.root.destroy() } }
+        // Weak: the root's own `deinit` closes it once more.
+        page.notes.onRelease = { [weak page] in if let page, page.notes.releases == 1 { page.root.destroy() } }
         if fromInside { try press(in: page.root.pageContentView) } else { page.close() }
       }
       spin()
@@ -240,6 +248,7 @@ final class CloseFromInsideTests: XCTestCase {
       try press(in: one.root.pageContentView)
     }
     assertAllGone(two, "the other root")
+    XCTAssertFalse(two.stillInUse)
     XCTAssertEqual(one.logs, ["pressed"])
     try autoreleasepool { try press(in: one.root.pageContentView) }
     XCTAssertEqual(one.logs, ["pressed", "pressed"])
@@ -345,7 +354,7 @@ final class CloseFromInsideTests: XCTestCase {
           css: sheet ? "" : Self.fixed)
         page.root.syncOverlayBackdrop()
         spin()
-        let layer = try XCTUnwrap(sheet ? page.root.presentedSheetVC?.view : page.root.hoistedOverlayView)
+        let layer = try XCTUnwrap(sheet ? page.root.hoistedSheetView : page.root.hoistedOverlayView)
         try press(in: layer)
       }
       XCTAssertEqual(page.logs.last, "end")
