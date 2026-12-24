@@ -66,10 +66,11 @@ final class BakeTextShadowTests: XCTestCase {
     return label
   }
 
-  /// Draws the label as UIKit does: the overlay paints for it when there is one. `zoom` is the scale of a parent.
-  private func picture(_ label: BakeText, zoom: CGFloat = 1) throws -> Picture {
+  /// Draws the label as UIKit does: the overlay paints for it when there is one. `zoom` is the scale of a parent, and
+  /// `pixels` the scale of the picture, by default that of the screen.
+  private func picture(_ label: BakeText, zoom: CGFloat = 1, pixels: CGFloat? = nil) throws -> Picture {
     let format = UIGraphicsImageRendererFormat()
-    format.scale = CGFloat(label.textScale)
+    format.scale = pixels ?? CGFloat(label.textScale)
     format.preferredRange = .standard
     let image = UIGraphicsImageRenderer(size: label.bounds.size, format: format).image { renderer in
       UIColor.white.setFill()
@@ -88,7 +89,7 @@ final class BakeTextShadowTests: XCTestCase {
       space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     ))
     copy.draw(source, in: CGRect(x: 0, y: 0, width: source.width, height: source.height))
-    return Picture(width: source.width, height: source.height, scale: Int(label.textScale), bytes: bytes)
+    return Picture(width: source.width, height: source.height, scale: Int(format.scale), bytes: bytes)
   }
 
   private func assertColor(
@@ -196,21 +197,53 @@ final class BakeTextShadowTests: XCTestCase {
     assertColor(got.color((at.x + 60 * got.scale) * 2, at.y * 2), [255, 0, 0], "its shadow")
   }
 
-  func testTheBitmapOfTheShadowsCoversTheLineOnWholePixels() throws {
-    func area(clip: CGRect, _ shadows: [BakeTextShadow]) -> BakeTextShadowArea? {
-      BakeTextShadowArea(clip: clip, top: 100.5, baseline: 80.5, fontSize: 10, shadows: shadows, scale: 2)
+  /// An app can draw a view that was never on screen into a picture of any scale.
+  func testAPictureOfAnyScaleHasTheShadowInItsPlace() throws {
+    for pixels in [CGFloat(1), 2, 3] {
+      let at = try picture(label("H", argb: halfBlack, shadow: ""), pixels: pixels).darkest(0..<50)
+      let got = try picture(label("H", argb: halfBlack, shadow: spec([(60, 40, 0, red)])), pixels: pixels)
+      assertColor(got.color(at.x, at.y), [127, 127, 127], "the text at \(pixels)x")
+      assertColor(got.color(at.x + 60 * got.scale, at.y + 40 * got.scale), [255, 0, 0], "its shadow at \(pixels)x")
     }
-    let clip = CGRect(x: -3.2, y: -200, width: 50, height: 400)
-    let shadow = BakeTextShadow(dx: 0, dy: 30, blur: 0, argb: red)
-    XCTAssertNil(area(clip: clip, []), "no bitmap without a shadow")
-    // The baseline is 20 below the top. The line reaches from 0 to 40, and its shadow 32 further down.
-    let got = try XCTUnwrap(area(clip: clip, [shadow]))
-    XCTAssertEqual(got.rect, CGRect(x: -3.5, y: 28.5, width: 50.5, height: 72))
-    XCTAssertEqual([got.pixelWidth, got.pixelHeight], [101, 144])
-    XCTAssertGreaterThanOrEqual(got.lift, 144)
-    let low = try XCTUnwrap(area(clip: CGRect(x: 0, y: 40.5, width: 10, height: 20), [shadow]))
-    XCTAssertEqual(low.rect, CGRect(x: 0, y: 40.5, width: 10, height: 20), "only what the target takes")
-    XCTAssertNil(area(clip: CGRect(x: 0, y: 0, width: 10, height: 20), [shadow]), "the line lies outside")
+  }
+
+  func testAShadowFollowsNegativeOffsets() throws {
+    let label = self.label("H", argb: halfBlack, shadow: spec([(-60, -40, 0, red)]))
+    var meta = try XCTUnwrap(label.lastMeta)
+    (meta.inset_left, meta.inset_top) = (80, 50)
+    label.applyText("H", meta: meta)
+    let got = try picture(label)
+    let text = got.scale * 80..<got.scale * 130
+    let shadow = try XCTUnwrap(text.lazy.flatMap { x in (got.scale * 50..<got.height).lazy.map { (x, $0) } }
+      .first { got.color($0.0, $0.1).allSatisfy { abs($0 - 127) <= 2 } }, "the text")
+    assertColor(got.color(shadow.0 - 60 * got.scale, shadow.1 - 40 * got.scale), [255, 0, 0], "its shadow")
+  }
+
+  /// The same shadow as the browser's rule gives it: far away and soft, it is as strong as the near one.
+  func testAFarAndWideShadowIsNotCut() throws {
+    let near = try picture(label("H", argb: 0x0000_0000, shadow: spec([(60, 30, 12, red)])))
+    let far = try picture(label("H", argb: 0x0000_0000, shadow: spec([(130, 60, 12, red)])))
+    let dx = 70 * near.scale, dy = 30 * near.scale
+    var most = 0, seen = 0
+    for y in 0..<near.height - dy {
+      for x in 0..<near.width - dx {
+        let a = near.color(x, y), b = far.color(x + dx, y + dy)
+        most = max(most, zip(a, b).map { abs($0 - $1) }.max() ?? 0)
+        if a[1] < 250 { seen += 1 }
+      }
+    }
+    XCTAssertGreaterThan(seen, 1000, "there is a shadow")
+    XCTAssertLessThanOrEqual(most, 2)
+  }
+
+  /// The lines are painted from the first to the last, so the shadow of a line lies over the lines before it.
+  func testTheShadowOfALineReachesOverTheNextOne() throws {
+    let at = try picture(label("H\nH", argb: halfBlack, shadow: "")).darkest(0..<50)
+    let one = try picture(label("H\nH", argb: halfBlack, shadow: spec([(0, 30, 0, red)])))
+    let next = at.y + 30 * one.scale
+    assertColor(one.color(at.x, at.y), [127, 127, 127], "the first line has no shadow under it")
+    assertColor(one.color(at.x, next), [127, 0, 0], "the second line, over the shadow of the first")
+    assertColor(one.color(at.x, next + 30 * one.scale), [255, 0, 0], "the shadow of the second line")
   }
 }
 #endif
