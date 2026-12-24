@@ -227,7 +227,7 @@ export function Picker(p) {
   const values = new Map();
   return h(
     web ? 'div' : 'bake-container',
-    { className: cls('bake-ui-picker', p.enabled === false && 'bake-ui-disabled'), 'data-testid': p.testID },
+    { className: cls('bake-ui-picker', p.enabled === false && 'bake-ui-disabled', p.class), 'data-testid': p.testID },
     h(
       web ? 'span' : 'bake-text',
       { className: 'bake-ui-picker-label' },
