@@ -44,6 +44,52 @@ fn make_doc() -> Box<Doc> {
     doc
 }
 
+/// Chromium's own style sheet gives every placeholder `#757575`, in light and in dark, whatever the
+/// text color of the field is. The core names that color, so no host falls back to one of its own.
+#[test]
+fn a_placeholder_without_a_color_has_the_browser_default() {
+    unsafe {
+        let mut doc = make_doc();
+        doc.set_stylesheet("text-color", "input { color: #f2f2f2; }");
+        let input = doc.create_node(Tag::TextInput);
+        doc.set_attr(input, "placeholder", Some("One line"));
+        let area = doc.create_node(Tag::TextInput);
+        doc.set_attr(area, "multiline", Some("true"));
+        doc.set_attr(area, "placeholder", Some("Many lines"));
+        doc.insert_node(doc.root, input, std::ptr::null_mut());
+        doc.insert_node(doc.root, area, std::ptr::null_mut());
+        doc.commit(390.0, 844.0);
+
+        assert_eq!(placeholder_color_argb(input), Some(0xFF75_7575));
+        assert_eq!(placeholder_color_argb(area), Some(0xFF75_7575));
+    }
+}
+
+/// `placeholderTextColor` of a `TextInput`. Its alpha counts once.
+#[test]
+fn the_placeholder_text_color_of_a_field_reaches_its_control() {
+    unsafe {
+        let mut doc = make_doc();
+        let input = doc.create_node(Tag::TextInput);
+        doc.set_attr(input, "placeholder", Some("One line"));
+        doc.set_attr(input, "placeholderTextColor", Some("#9A9A9A"));
+        let area = doc.create_node(Tag::TextInput);
+        doc.set_attr(area, "multiline", Some("true"));
+        doc.set_attr(area, "placeholder", Some("Many lines"));
+        doc.set_attr(area, "placeholderTextColor", Some("#9A9A9A80"));
+        doc.insert_node(doc.root, input, std::ptr::null_mut());
+        doc.insert_node(doc.root, area, std::ptr::null_mut());
+        doc.commit(390.0, 844.0);
+
+        assert_eq!(placeholder_color_argb(input), Some(0xFF9A_9A9A));
+        assert_eq!(placeholder_color_argb(area), Some(0x809A_9A9A));
+
+        doc.set_attr(input, "placeholderTextColor", Some("#112233"));
+        doc.commit(390.0, 844.0);
+        assert_eq!(placeholder_color_argb(input), Some(0xFF11_2233));
+    }
+}
+
 #[test]
 fn placeholder_pseudo_element_resolves_color_opacity_and_currentcolor_mix() {
     unsafe {
