@@ -62,17 +62,24 @@ private fun BakeText.clampLines(): Int = if (maxLines > 0) maxLines else if (tex
 private fun BakeText.endsInEllipsis(): Boolean = clampLines() > 0 && (textOverflow == 1 || clampLines() > 1)
 
 /** One line in any box, or a text that fits. */
-private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int): Boolean {
-    // The core measures without the spacing and adds it, so its width and the drawn one can differ.
-    val slackDp = if (lastLetterSpacingPx == 0f) BakeTextLineBreaker.SLACK_DP else 3f
+private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int, spacingSlackDp: Float = 3f): Boolean {
+    // The core measures without the spacing and adds it, so its width and the drawn one can differ (#611).
+    val slackDp = if (lastLetterSpacingPx == 0f) BakeTextLineBreaker.SLACK_DP else spacingSlackDp
     return (maxLines == 1 && textOverflow == 0) ||
         BakeTextLineBreaker.staysWhole(widestPx, widthUnits, density, slackDp)
 }
 
 private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val runs = resolvedRuns
-    val whole = staysWhole(BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines), widthUnits)
     val fm = paint.fontMetrics
+    val lineH = if (lineHeightPx > 0f) lineHeightPx else fm.descent - fm.ascent
+    val oneLineBox = maxLines == 1 || ' ' !in textValue || height - insetTopPx - insetBottomPx < lineH * 1.5f
+    val whole = staysWhole(
+        BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines),
+        widthUnits,
+        // In a higher box the core has counted more lines.
+        if (oneLineBox) 3f else BakeTextLineBreaker.SLACK_DP,
+    )
     // Lines drawn by the layout are cut out one by one, so they must not lie over each other.
     val extra = (lineHeightPx - (fm.descent - fm.ascent)).coerceAtLeast(0f) * BakeTextLineBreaker.PX_PER_DP / density
     fun buildLayout(src: CharSequence, limitLines: Int): StaticLayout =
