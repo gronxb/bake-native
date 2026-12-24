@@ -208,10 +208,14 @@ class TextSignBreaksTest {
 
         // Both are measured now, with the paint at its size in device pixels. BakeTextMeasurer is no reference here: it
         // kerns the letters of a Hebrew word in reverse order, which makes this line 1.16 px too wide, on main too.
-        assertEquals("the width of the line", plain.getLineWidth(0), added.getLineWidth(0), 0.5f)
+        // Both comparisons run here, so that one red run shows each of them.
+        val first = runCatching { assertEquals("the width of the line", plain.getLineWidth(0), added.getLineWidth(0), 0.5f) }
         // The width in Chromium (hebrew-width-probe.mjs on keep/1012-break-probe), and the spacing for each character of
         // the app's own text.
-        assertEquals("Chromium's width of the line", 283.83f + text.length * spacing, added.getLineWidth(0), 0.5f)
+        val second = runCatching {
+            assertEquals("Chromium's width of the line", 283.83f + text.length * spacing, added.getLineWidth(0), 0.5f)
+        }
+        assertEquals("widths", emptyList<String?>(), listOf(first, second).mapNotNull { it.exceptionOrNull()?.message })
         assertEquals("columns with ink", without, withBreaks)
     }
 
