@@ -11,9 +11,9 @@ mkdir $out/mount $out/change
 cd $here/..
 git fetch -q origin keep/1060-rows-old keep/1060-rows-new
 typeset -A commits programs
-# old = #901's head ee3f6a8c6 (it holds main 11450cc79), without #1060. new = ce7a388d0: the same #901 and main, and
+# old = #901's head ee3f6a8c6 (it holds main 11450cc79), without #1060. new = c78f923a9: the same #901 and main, and
 # #1060 with its repair. Both sides hold the same two timing programs.
-commits=(old 7507573cedf8f3510ee111e0de8d5d9458517bce new fb9e4551871b9487844a681c19f78baced9ba267)
+commits=(old 7507573cedf8f3510ee111e0de8d5d9458517bce new c99c123d1c5a17e9032b93a6990ebdd4e0b1c980)
 programs=(mount first_mount_bench change device_lengths_bench)
 git worktree add -q --detach $out/src $commits[old]
 for side in old new; do
