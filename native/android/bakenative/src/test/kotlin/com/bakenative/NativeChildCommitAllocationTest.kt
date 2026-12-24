@@ -26,13 +26,18 @@ import org.robolectric.annotation.Config
 class NativeChildCommitAllocationTest {
     private enum class Setter { ANDROID, HOST, HOST_AND_ONE_OBJECT }
 
-    /** Lays its widget out as a native view has to, and does nothing else. */
+    /**
+     * Lays its widget out as a native view has to, and does nothing else. The host asks twice whether the view is in the
+     * window: before it lays the view out, and before the view lays its widget out. In Robolectric each question makes
+     * 40 bytes (`ShadowView.isAttachedToWindow`), on a device none, so the questions belong to both sides.
+     */
     private class BareView(context: Context) : FrameLayout(context) {
         val widget = GrowingWidget(context).also(::addView)
 
         override fun requestLayout() = Unit
 
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            if (!isAttachedToWindow) return
             widget.measure(
                 MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
@@ -82,8 +87,8 @@ class NativeChildCommitAllocationTest {
                 val odd = i and 1
                 x = if (resizes) 0f else 20f * odd
                 size = if (resizes) 100f + 20f * odd else 100f
-                if (bare != null) bare.layout(x.toInt(), 0, (x + size).toInt(), size.toInt())
-                else views.commit(apply)
+                if (bare == null) views.commit(apply)
+                else if (bare.isAttachedToWindow) bare.layout(x.toInt(), 0, (x + size).toInt(), size.toInt())
                 if (setter == Setter.HOST_AND_ONE_OBJECT) kept = Any()
                 i++
             }
