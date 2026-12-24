@@ -19,4 +19,5 @@ jobs:
       - name: Vendored Taffy, its own tests
         run: |
           mkdir "$RUNNER_TEMP/t" && cp -r native/rust/vendor/taffy "$RUNNER_TEMP/t/" && cd "$RUNNER_TEMP/t/taffy"
+          sed -i "s/let old_defaults: Style<DefaultCheapStr> = Style {/&\n            contains_out_of_flow: Default::default(),/" src/style/mod.rs
           cargo test --lib --no-fail-fast --features calc
