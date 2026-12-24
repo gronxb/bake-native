@@ -5,6 +5,11 @@
 //! desktop GPUI picks the exact same face and variation axis as Chromium.
 
 mod backend;
+/// The functions of the text engine that other modules test with.
+#[cfg(all(test, target_os = "windows"))]
+pub(crate) mod testing {
+    pub(crate) use super::backend::{measure_line_width_with_backend, raster_line_with_backend};
+}
 #[cfg(target_os = "macos")]
 mod mac_ct;
 #[cfg(any(target_os = "macos", test))]

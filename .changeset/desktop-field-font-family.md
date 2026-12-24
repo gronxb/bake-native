@@ -1,0 +1,5 @@
+---
+'@bake-native/core': patch
+---
+
+macOS and Windows: a `<TextInput>` draws its value and its placeholder with the fonts of its `font-family` list, `@font-face` fonts included, and in its `font-style`. Before, it used the default font of the window. The caret, a click and the input method's window follow the same font. A line wider than 2,000 px is drawn in several parts.

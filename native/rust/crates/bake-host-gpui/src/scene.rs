@@ -10,6 +10,7 @@
 mod builder;
 mod chrome;
 mod content;
+pub(crate) use content::field_face;
 mod geometry;
 pub mod retained;
 
@@ -105,6 +106,18 @@ pub struct InlineBoxRecord {
     pub border_is_ring: bool,
 }
 
+/// What decides the glyphs of a text field's text, besides its size, weight and spacing.
+#[derive(Debug, Clone)]
+pub struct FieldFace {
+    pub families: std::sync::Arc<Vec<String>>,
+    pub italic: bool,
+    pub synthesis_weight: bool,
+    pub synthesis_style: bool,
+    pub smoothing: bake_css::CssFontSmoothing,
+    /// What the text stands on, see `bg_argb` of [`PaintContent::Text`].
+    pub bg_argb: u32,
+}
+
 #[derive(Debug, Clone)]
 pub enum PaintContent {
     Box,
@@ -182,6 +195,7 @@ pub enum PaintContent {
         placeholder_color_argb: Option<u32>,
         /// Inherited CSS `font-variant-numeric` bitmask (`0` == `normal`).
         font_variant_numeric: u8,
+        face: FieldFace,
         font_size: f32,
         font_weight: u16,
         text_align: u8,

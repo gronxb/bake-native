@@ -11,11 +11,11 @@ use bake_core::node::Node;
 use bake_core::style::Frame;
 
 use crate::element::FieldFont;
+use crate::scene::field_face;
 use crate::text_edit::{TextEditState, utf16_range_to_utf8, word_range_at};
 use crate::text_field::{FieldLines, FieldStyle, ShownText, field_insets, field_line_height};
 
 use super::BakeDesktopHost;
-use super::text::estimate_text_width;
 
 type Lines<'a> = FieldLines<'a, &'a dyn Fn(&str) -> f32>;
 
@@ -56,29 +56,31 @@ impl BakeDesktopHost {
         } else {
             14.0
         };
+        let shown = ShownText::new(&control.value, control.secure);
+        let ts = self.state.text_system.as_deref();
+        let face = field_face(n, 0);
+        let font = FieldFont {
+            face: &face,
+            // Without a window the core measures with the bundled face too.
+            default_font: ts.and(self.default_font_family()),
+            app_fonts: &self.state.app_fonts,
+            size: font_size,
+            weight: text.font_weight,
+            letter_spacing: text.letter_spacing,
+            variant_numeric: bake_core::text_extras::inherited_font_variant_numeric(node),
+            scale: self.doc.dpr,
+            own_engine: false,
+        }
+        .choose(shown.as_str());
         let style = FieldStyle {
             width: (frame.w - left - right).max(0.0),
             height: (frame.h - top - bottom).max(0.0),
             line_height: field_line_height(font_size),
             align: text.text_align,
             multiline: control.kind == ControlKind::TextArea,
+            longest_piece: font.longest_piece(),
         };
-        let font = FieldFont::new(
-            self.default_font_family(),
-            &self.state.app_fonts.borrow(),
-            text.font_weight,
-            bake_core::text_extras::inherited_font_variant_numeric(node),
-            font_size,
-            text.letter_spacing,
-        );
-        let measure = |s: &str| match self.state.text_system.as_ref() {
-            Some(ts) => font.measure(ts, s),
-            None => {
-                let spacing = s.chars().count() as f32 * text.letter_spacing;
-                (estimate_text_width(s, font_size, text.font_weight) + spacing).max(0.0)
-            }
-        };
-        let shown = ShownText::new(&control.value, control.secure);
+        let measure = |s: &str| font.measure(ts, s);
         let on_screen = bounding_client_rect(node);
         let (scale_x, scale_y) = (
             scale_of(on_screen.w, frame.w),

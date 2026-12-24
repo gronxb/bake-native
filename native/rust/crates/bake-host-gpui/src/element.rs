@@ -219,6 +219,8 @@ fn paint_record(
                     insets: *insets,
                     default_font,
                     ellipsis_cmap_glyph,
+                    fade: 1.0,
+                    own_engine: None,
                 };
                 paint_inline_boxes(rec, bounds, inline_boxes, svg_cache, window, cx);
                 if fragments.is_empty() && inline_boxes.is_empty() {
@@ -255,6 +257,7 @@ fn paint_record(
                 color_argb,
                 placeholder_color_argb,
                 font_variant_numeric,
+                face,
                 font_size,
                 font_weight,
                 text_align,
@@ -289,6 +292,7 @@ fn paint_record(
                         color_argb: *color_argb,
                         placeholder_color_argb: *placeholder_color_argb,
                         font_variant_numeric: *font_variant_numeric,
+                        face,
                         font_size: *font_size,
                         font_weight: *font_weight,
                         text_align: *text_align,
@@ -297,6 +301,7 @@ fn paint_record(
                         scroll: *scroll,
                         dark_mode: *dark_mode,
                     },
+                    svg_cache,
                     window,
                     cx,
                 );
