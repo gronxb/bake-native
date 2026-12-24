@@ -5,15 +5,12 @@
 //! in its old host parent, the commit puts it into the new one with one insertion, and the host moves
 //! it. When the old host parent goes first, the view goes to the nearest shown view above its new place.
 use super::*;
+use crate::paint_order::host_parent;
 use crate::tags::{VIEW_KIND_MODAL, VIEW_KIND_VIEW};
 use std::ptr::null_mut;
 
 /// After every child that has a place, so it does not shift their indices.
 const END: u32 = i32::MAX as u32;
-
-unsafe fn host_parent(node: *const Node) -> *mut Node {
-    (*node).applied.lifted.map_or((*node).parent, |(p, _)| p)
-}
 
 unsafe fn is_inside(mut node: *const Node, ancestor: *const Node) -> bool {
     while !node.is_null() && node != ancestor {
