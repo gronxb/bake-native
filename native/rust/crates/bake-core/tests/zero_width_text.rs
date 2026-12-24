@@ -26,6 +26,8 @@ const CSS: &str = "
 .flex { display: flex; flex-direction: row; }
 .column { display: flex; flex-direction: column; }
 .red { color: red; }
+.two { -webkit-line-clamp: 2; overflow: hidden; }
+.chip { display: inline-block; }
 ";
 
 struct Case {
@@ -385,5 +387,68 @@ fn a_word_with_a_slash_is_cut_at_a_character() {
         // The control: a text that fits is not cut and stays with its host.
         let (_doc, node) = text_in("clamp dots", 60., "aa/bb/cccc");
         assert!((*node).text_fragments().is_empty());
+    }
+}
+
+/// A clamp ends its last line in "…" when more lines follow. `text-overflow` does it for each line that is too
+/// wide, also the first of two. The lines are the ones of Chromium 159 (`probes/532/ellipsis.mjs`).
+#[test]
+fn a_clamp_and_text_overflow_cut_the_lines_chromium_cuts() {
+    let cases: [(&str, &str, &[&str], &[&str]); 6] = [
+        ("clamp", "extraordinary", &["extraordinary"], &["extraor…"]),
+        ("two", "aa extraordinary", &["aa", "extraordinary"], &["aa", "extraor…"]),
+        ("two", "extraordinary aa", &["extraordinary", "aa"], &["extraor…", "aa"]),
+        ("two", "extraordinary extraordinary", &["extraordinary"; 2], &["extraor…"; 2]),
+        ("two", "extraordinary aa bb cc dd", &["extraordinary", "aa bb c…"], &["extraor…", "aa bb c…"]),
+        // No word is too wide: the host breaks these lines.
+        ("two", "aa bb cc dd ee ff gg", &[], &[]),
+    ];
+    for (clamp, text, bare, dots) in cases {
+        for (class, want) in [(clamp.to_owned(), bare), (format!("{clamp} dots"), dots)] {
+            unsafe {
+                let (doc, node) = text_in(&class, 50., text);
+                let lines: Vec<String> = placed_lines(node).into_iter().map(|(line, _)| line).collect();
+                assert_eq!(lines, want, "{class}: {text}");
+                let height = if clamp == "two" { 24. } else { 12. };
+                assert_eq!(doc.node_rect(node).h, height, "{class}: {text}");
+            }
+        }
+    }
+}
+
+/// `numberOfLines` as the renderers send it: with their `text-overflow`, or with the app's own.
+#[test]
+fn number_of_lines_cuts_a_wide_word_as_its_text_overflow_says() {
+    unsafe {
+        for lines in [1., 2.] {
+            for (text_overflow, want) in [(1., "extraor…"), (0., "extraordinary")] {
+                let (mut doc, node) = text_in("", 50., "extraordinary");
+                doc.set_style(node, StyleKey::NumberOfLines, lines, UNIT_POINT);
+                doc.set_style(node, StyleKey::TextOverflow, text_overflow, UNIT_POINT);
+                doc.commit(300., 200.);
+                assert_eq!(placed_lines(node), [(want.to_owned(), 0.)], "{lines} lines, {text_overflow}");
+            }
+        }
+    }
+}
+
+/// The "…" of an earlier line stays in its line, and the lines after it keep their inline blocks.
+#[test]
+fn a_line_with_an_inline_block_follows_a_cut_line() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.load_stylesheet(&format!("{CSS} .box {{ width: 50px }}"));
+        let root = doc.root;
+        let bx = add(&mut doc, root, Tag::View, "box", None);
+        let node = add(&mut doc, bx, Tag::Text, "text two dots", None);
+        add(&mut doc, node, Tag::Text, "", Some("extraordinary aa "));
+        let chip = add(&mut doc, node, Tag::Text, "chip", Some("b"));
+        doc.commit(300., 200.);
+        let pieces = (*node).text_fragments();
+        assert!(pieces.is_sorted_by_key(|p| p.line), "the pieces are in the order of their lines");
+        let lines: Vec<String> = placed_lines(node).into_iter().map(|(line, _)| line).collect();
+        assert_eq!(lines, ["extraor…", "aa b"]);
+        let frame = (*chip).applied.frame.expect("the inline block has its place");
+        assert_eq!((frame.x, frame.w), (18., 6.));
     }
 }
