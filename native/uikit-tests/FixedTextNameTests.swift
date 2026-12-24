@@ -106,8 +106,9 @@ final class FixedTextNameTests: XCTestCase {
     XCTAssertEqual(try page.name(page.text), "Got 40 EUR today")
   }
 
-  /// With an image inside, every piece of text is a view of its own, so no name can hold an image.
-  func testTextsBesideAnImageTellTheirOwnWords() throws {
+  /// With an image inside, every piece of text is a view of its own. VoiceOver goes through them in
+  /// the order they are read, so together they tell all the words.
+  func testTextsAroundAnImageTellAllWordsInOrder() throws {
     let page = try Page("display: block; width: 300px", nil)
     defer { page.root.destroy() }
     let first = try page.run("Paid ")
@@ -115,13 +116,18 @@ final class FixedTextNameTests: XCTestCase {
     let box = "display: inline-block; width: 16px; height: 16px"
     bake_native_node_set_attr(image, "style", 5, box, box.utf8.count)
     bake_native_node_insert(page.text, image, nil)
+    _ = try page.run(" 30 EUR ")
     let last = try page.run("today")
     page.commit()
-    XCTAssertFalse(try page.view(page.text).isAccessibilityElement)
-    XCTAssertEqual(try page.name(first), "Paid ")
+    XCTAssertEqual(try page.read().map(\.words), ["Paid", "30 EUR", "today"])
     page.set("Got ", in: first)
-    XCTAssertEqual(try page.name(first), "Got ")
-    XCTAssertEqual(try page.name(last), "today")
+    XCTAssertEqual(try page.read().map(\.words), ["Got", "30 EUR", "today"])
+    page.set("yesterday", in: last)
+    let read = try page.read()
+    XCTAssertEqual(read.map(\.words), ["Got", "30 EUR", "yesterday"])
+    for (one, next) in zip(read, read.dropFirst()) {
+      XCTAssertTrue(one.frame.maxY <= next.frame.minY || one.frame.maxX <= next.frame.minX, "\(one) then \(next)")
+    }
   }
 
   func testANameThatGoesAwayLeavesTheText() throws {
@@ -245,6 +251,18 @@ final class FixedTextNameTests: XCTestCase {
 
     func view(_ node: OpaquePointer) throws -> UIView {
       bakeMountedView(try XCTUnwrap(bake_native_node_view(node)))
+    }
+
+    /// The views with words that VoiceOver stops at, in the order of the tree.
+    func read() throws -> [(words: String, frame: CGRect)] {
+      root.layoutIfNeeded()
+      func walk(_ view: UIView) -> [(words: String, frame: CGRect)] {
+        if view.accessibilityElementsHidden { return [] }
+        guard view.isAccessibilityElement else { return view.subviews.flatMap(walk) }
+        guard let name = view.accessibilityLabel else { return [] }
+        return [(name.trimmingCharacters(in: .whitespaces), view.convert(view.bounds, to: root))]
+      }
+      return walk(root)
     }
 
     /// VoiceOver may ask for either; both must tell the same.
