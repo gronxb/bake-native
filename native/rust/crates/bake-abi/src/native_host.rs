@@ -546,6 +546,6 @@ pub unsafe extern "C" fn bake_native_doc_keyboard(
     duration: f64, phase: u8, visible: bool,
 ) -> bool {
     doc.as_mut().is_some_and(|doc| doc.keyboard_frame(bake_core::doc::KeyboardFrame {
-        height, target, inset, progress, duration, phase, visible,
+        height, target, pan: 0., inset, progress, duration, phase, visible,
     }))
 }
