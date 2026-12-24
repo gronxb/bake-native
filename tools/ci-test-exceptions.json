@@ -392,11 +392,6 @@
       "issue": 487
     },
     {
-      "file": "registry/modules/audio/AudioTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
-    },
-    {
       "file": "registry/modules/audio/AudioTests.swift",
       "reason": "registry module tests: the next change of #487 gives them a job",
       "issue": 544
@@ -603,11 +598,6 @@
     },
     {
       "file": "registry/modules/permissions/permissions.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
-    },
-    {
-      "file": "registry/modules/screen-utils/ScreenUtilsTest.kt",
       "reason": "registry module tests: the next change of #487 gives them a job",
       "issue": 487
     },

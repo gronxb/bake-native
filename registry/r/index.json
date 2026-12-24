@@ -1199,7 +1199,7 @@
       }
     },
     "audio": {
-      "latest": "1.1.2",
+      "latest": "1.1.3",
       "description": "Audio playback, seeking, volume control, looping, status events, and microphone recording.",
       "versions": {
         "1.0.0": {
@@ -1468,6 +1468,86 @@
             }
           ],
           "sha256": "f8234932dfd6292d2353cf89faa9c9ffd82e0e374f2529460dbee793b12bd938"
+        },
+        "1.1.3": {
+          "module": "Audio",
+          "description": "Audio playback, seeking, volume control, looping, status events, and microphone recording.",
+          "bake": ">=0.13.0",
+          "dependencies": [
+            "permissions"
+          ],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "Audio.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "3f9751ff9bc0a0cfa3ce46e8171c5c2d7dd08d8091b91a473266f5f6701a41c7"
+            },
+            {
+              "path": "Audio.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "48bc50bc37349dd7a9ba9619f6dd8dd04813ef04d36ce0b7752aa4f4cf69a487"
+            },
+            {
+              "path": "Audio.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "fd9537b823d5206f9fd8a8a20bc55dee8eedc2c8fc461d92e7038fa1e2612698"
+            },
+            {
+              "path": "Audio.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "4fa25eb9f38c3aa80e86994e0a1aa5e02bcb537247c1eca2769cb53e9247eeec"
+            },
+            {
+              "path": "AudioTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "c4c242950b75314645bd468fcabf3479defac06e281d99d6096d740b960648f9"
+            },
+            {
+              "path": "AudioTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "e25eb94ec713449ceff4404a5f06acb885466e922315d7c1c177ed788846892c"
+            },
+            {
+              "path": "audio.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "bbd3930f32f56c4b0204eff51a02517b95435598c829a0de6b997a07d10ec7ba"
+            }
+          ],
+          "sha256": "fd6773da99f4dc4f5ddb9ec4dec868a7e90743f9016f589e05f6fec1a6acb551"
         }
       }
     },
@@ -8326,7 +8406,7 @@
       }
     },
     "screen-utils": {
-      "latest": "1.1.2",
+      "latest": "1.1.3",
       "description": "Keep-awake lock, screen brightness, orientation locking, and screen capture prevention.",
       "versions": {
         "1.0.0": {
@@ -8617,6 +8697,99 @@
             }
           ],
           "sha256": "8de1b6a529aa1789d173527572820a16d98963c8b7e79630936a0638f16ff560"
+        },
+        "1.1.3": {
+          "module": "ScreenUtils",
+          "description": "Keep-awake lock, screen brightness, orientation locking, and screen capture prevention.",
+          "bake": ">=0.13.0",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "KeepAwakeOwners.ios.swift",
+              "role": "impl",
+              "platforms": [
+                "ios"
+              ],
+              "sha256": "9ced1f5ff2d374eca8357cc487f6999fe5152e7b56d361dc309a1bdebca668d1"
+            },
+            {
+              "path": "ScreenUtils.ios.swift",
+              "role": "impl",
+              "platforms": [
+                "ios"
+              ],
+              "sha256": "7702b711ccfa4a327d2bf31492c924cf89effd6c453ea80a45da75a6a88e5930"
+            },
+            {
+              "path": "ScreenUtils.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "14bf855d7a9ebf5531aa129db83c7ebc69120c91978280a0e2bcaa2bc9abe09f"
+            },
+            {
+              "path": "ScreenUtils.mac.swift",
+              "role": "impl",
+              "platforms": [
+                "mac"
+              ],
+              "sha256": "d7207be69fdbb256754f3083a10e2f53069e2c3b180c2640299e5371208ffdc9"
+            },
+            {
+              "path": "ScreenUtils.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "f8c838f9abb8d4e1a9a2858ca3f986e5a0b5a4b4f9aa5366a53b719e778e3426"
+            },
+            {
+              "path": "ScreenUtils.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "23510dbce88e32d981ec8448e784215a3840254e411f6549e4759472f2bcab9b"
+            },
+            {
+              "path": "ScreenUtilsTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "c8528fcd35b50f8d3a10761924a3f4345b3b9005549a329fc046947bd34e3d5c"
+            },
+            {
+              "path": "ScreenUtilsTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "0694967ccd2c3ac82ea302eda4c98acf1b114af9bfab6c5f013e886a1c17e925"
+            },
+            {
+              "path": "screen_utils.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "b88641d6cf80e9b53a36e4c3bb65c163e13167e6ac332b8b1765e5d7d20e2bc0"
+            }
+          ],
+          "sha256": "df6e41dac0e39d72403cc29e1efca3ba24785c003f2288f4ec9530b4737a0004"
         }
       }
     },
