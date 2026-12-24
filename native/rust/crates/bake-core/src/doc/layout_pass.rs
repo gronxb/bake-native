@@ -109,7 +109,7 @@ impl DocCore {
             layout.compute_overlay((*node).layout_id, mw, mh, &mut *measure);
         }
         for parent in parents {
-            layout.set_children((*parent).layout_id, &ordered_child_lids(parent));
+            layout.set_children((*parent).layout_id, &ordered_child_lids(parent).0);
         }
     }
 
@@ -151,11 +151,13 @@ impl DocCore {
             DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
         );
         if changed || dirty_children
-            || (is_ordered_container
-                && (((*node).dirty & DIRTY_LAYOUT) != 0 || children_relaid)
-                && (*node).children.iter().any(|&c| (*c).computed.order != 0))
+            || ((((*node).dirty & DIRTY_LAYOUT) != 0 || children_relaid)
+                && ((*node).layout_reordered
+                    || (is_ordered_container && (*node).children.iter().any(|&c| (*c).computed.order != 0))))
         {
-            let child_lids = if paragraph { Vec::new() } else { ordered_child_lids(node) };
+            let (child_lids, reordered) =
+                if paragraph { (Vec::new(), false) } else { ordered_child_lids(node) };
+            (*node).layout_reordered = reordered;
             self.layout.set_children((*node).layout_id, &child_lids);
         }
         if ((*node).dirty & DIRTY_LAYOUT) != 0 || children_relaid {

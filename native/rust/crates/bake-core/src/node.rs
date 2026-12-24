@@ -134,6 +134,8 @@ pub struct Node {
     pub(crate) paint_colors: [u32; 4],
     pub(crate) paint_ring: (f32, u32),
     pub(crate) paint_order_dirty: bool,
+    /// The layout holds the children in the order of their `order`, not in document order.
+    pub(crate) layout_reordered: bool,
     /// Still in its host parent, but no longer at its place there.
     pub(crate) reordered: bool,
     /// Some child is `reordered`.
@@ -230,6 +232,7 @@ impl Node {
             paint_colors: [0; 4],
             paint_ring: (0., 0),
             paint_order_dirty: true,
+            layout_reordered: false,
             reordered: false,
             children_reordered: false,
             parked: false,

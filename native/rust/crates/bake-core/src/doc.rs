@@ -474,7 +474,8 @@ pub unsafe fn flex_trimmed_text<'a>(node: &Node, text: &'a str) -> &'a str {
     }
 }
 
-unsafe fn ordered_child_lids(node: *const Node) -> Vec<LayoutNodeId> {
+/// The children for the layout, and whether an `order` moves them out of document order.
+unsafe fn ordered_child_lids(node: *const Node) -> (Vec<LayoutNodeId>, bool) {
     let n = &*node;
     let is_ordered = matches!(
         n.computed.display,
@@ -483,9 +484,9 @@ unsafe fn ordered_child_lids(node: *const Node) -> Vec<LayoutNodeId> {
     if is_ordered && n.children.iter().any(|&c| (*c).computed.order != 0) {
         let mut sorted = n.children.clone();
         sorted.sort_by_key(|&c| (*c).computed.order);
-        sorted.into_iter().map(|c| (*c).layout_id).collect()
+        (sorted.into_iter().map(|c| (*c).layout_id).collect(), true)
     } else {
-        n.children.iter().map(|&c| (*c).layout_id).collect()
+        (n.children.iter().map(|&c| (*c).layout_id).collect(), false)
     }
 }
 
