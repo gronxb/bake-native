@@ -80,3 +80,8 @@ export function tabIcon(t) {
   };
 }
 export const tabLabel = (t) => t.label ?? t.title ?? t.id;
+/**
+ * The text of a badge that BakeNative draws, or undefined for none. The badge itself is hidden from
+ * screen readers, so its button or tab says it.
+ */
+export const badgeText = (badge) => (badge == null || badge === '' ? undefined : String(badge));

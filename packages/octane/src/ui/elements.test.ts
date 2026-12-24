@@ -249,7 +249,7 @@ test('Octane Header and TabBar route web, macOS, and Windows to shared CSS modul
   assert.match(cssHeaderSrc, /height: `\$\{props\.largeTitle \? headerHeights\.large : headerHeights\.standard\}px`/);
   assert.match(cssHeaderSrc, /@if \(!props\.largeTitle && props\.subtitle\)/);
   assert.match(cssHeaderSrc, /aria-level="1"/);
-  assert.match(cssHeaderSrc, /onActivateKey/);
+  assert.match(cssHeaderSrc, /activateOnKey/);
   assert.match(cssTabBarSrc, /tabindex=\{t\.disabled \? -1 : 0\}/);
   assert.match(cssTabBarSrc, /onKeyDown=/);
   // The icon is core's choice (core's tab-icon-path.test.ts), as in React.

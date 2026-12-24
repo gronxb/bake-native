@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { isSubmitKey, submitOnKey } from './submit-key.js';
+import { activateOnKey, isSubmitKey, submitOnKey } from './submit-key.js';
 
 test('Enter submits a single-line field', () => {
   assert.equal(isSubmitKey({ key: 'Enter', keyCode: 13 }), true);
@@ -50,4 +50,19 @@ test('a key that does not submit keeps its default and submits nothing', () => {
     assert.equal(e.defaultPrevented, false);
   }
   assert.deepEqual(texts, []);
+});
+
+test('Enter and Space activate a button once and are consumed; every other key is left alone', () => {
+  for (const [key, activates] of [
+    ['Enter', true],
+    [' ', true],
+    ['Tab', false],
+    ['a', false],
+  ] as const) {
+    let runs = 0;
+    const e = keydown({ key, keyCode: 0 });
+    activateOnKey(e, () => runs++);
+    assert.equal(runs, activates ? 1 : 0, key);
+    assert.equal(e.defaultPrevented, activates, key);
+  }
 });

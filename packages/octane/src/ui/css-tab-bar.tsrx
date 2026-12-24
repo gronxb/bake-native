@@ -1,5 +1,5 @@
 import { Box, Label, TabList } from './bindings.tsrx';
-import { tabIconPath, tabLabel } from '@bake-native/core/host';
+import { activateOnKey, badgeText, tabIconPath, tabLabel } from '@bake-native/core/host';
 import '@bake-native/core/ui.css';
 
 // @bake-native/octane/ui's CSS tab bar (web, macOS and Windows; ui/tab-bar.tsrx picks it). A module
@@ -7,8 +7,6 @@ import '@bake-native/core/ui.css';
 // the platform bar instead and do not contain it or ui.css.
 
 const cls = (...names) => names.filter(Boolean).join(' ');
-/** The text of a badge that is drawn. The badge itself is hidden from screen readers, so its button or tab says it. */
-const badgeText = (badge) => (badge == null || badge === '' ? undefined : String(badge));
 
 /**
  * The CSS tab bar: fixed to the bottom of the root viewport, with a spacer of its height at its
@@ -37,10 +35,7 @@ export function CssTabBar(props) @{
             if (!t.disabled) props.onSelect?.(t.id, { reselect: t.id === props.selected });
           }}
           onKeyDown={(e) => {
-            if (!t.disabled && (e.key === 'Enter' || e.key === ' ')) {
-              e.preventDefault();
-              props.onSelect?.(t.id, { reselect: t.id === props.selected });
-            }
+            if (!t.disabled) activateOnKey(e, () => props.onSelect?.(t.id, { reselect: t.id === props.selected }));
           }}
         >
           <svg class="bake-ui-tab-icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">

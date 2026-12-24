@@ -1,21 +1,10 @@
 import { createElement as h, Fragment } from 'react';
-import { headerHeights, headerIcons, tabIcon, tabIconPath, tabLabel } from '@bake-native/core/host';
+import { activateOnKey, badgeText, headerHeights, headerIcons, tabIcon, tabIconPath, tabLabel } from '@bake-native/core/host';
 
 const target = typeof __BAKE_TARGET__ === 'undefined' ? undefined : __BAKE_TARGET__;
 const web = target === 'web';
 const css = web || target === 'mac' || target === 'windows';
 const cls = (...names) => names.filter(Boolean).join(' ');
-/** The text of a badge that is drawn. The badge itself is hidden from screen readers, so its button or tab says it. */
-const badgeText = (badge) => (badge == null || badge === '' ? undefined : String(badge));
-
-function activateOnKey(handler) {
-  return (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      handler();
-    }
-  };
-}
 
 function headerItems(items, p) {
   return items?.map((it) => {
@@ -47,7 +36,7 @@ function headerItems(items, p) {
           'aria-description': badge,
           style,
           onClick: press,
-          onKeyDown: press ? activateOnKey(press) : undefined,
+          onKeyDown: press ? (e) => activateOnKey(e, press) : undefined,
         };
     return h(
       web ? 'button' : 'bake-container',
@@ -162,7 +151,7 @@ function CssTabBar(p) {
             'aria-description': badge,
             style: { color },
             onClick: select,
-            onKeyDown: select ? activateOnKey(select) : undefined,
+            onKeyDown: select ? (e) => activateOnKey(e, select) : undefined,
           },
           h(
             'svg',
