@@ -109,7 +109,7 @@ export function App() @{
 
 ## Platform differences [#platforms]
 
-- **Width on Android, macOS, Windows and web.** A one-line `Text` in a `Column` is as wide as its label, so a narrower parent alone does not truncate it. Give the `Text` its own `width` or `maxWidth`, such as `style={{ width: '120px' }}`. Text that can wrap follows the column’s width.
+- **Width on Android, macOS, Windows and web.** A one-line `Text` is never wider than its `Column`. Longer text ends in an ellipsis at the column’s edge.
 - **Clamped lines on native targets.** Keep multiline truncation aligned to the start. A line clamp with centered or right-aligned text can stop a native build with the [`css-line-clamp-align`](/docs/reference/support#css) check.
 
 <Cards>

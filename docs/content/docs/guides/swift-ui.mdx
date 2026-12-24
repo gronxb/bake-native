@@ -378,10 +378,9 @@ In React, `WebView` takes numbers in `style`. A string such as `'340px'` there s
 
 ## Share a screen with other platforms
 
-Only iOS draws SwiftUI components. macOS, Windows and Android builds stop with `ui-swift-ui-target` when they render one.
+Only iOS draws SwiftUI components. macOS, Windows, Android and React web builds stop with `ui-swift-ui-target` when they render one. Octane offers a web preview.
 
-React requires a fallback on web. Octane offers a web preview.
-Use a [dialog](/docs/guides/styling-and-controls#controls) for a desktop overlay.
+For a sheet on every platform, use the Universal [BottomSheet](/docs/reference/ui-bottom-sheet).
 
 For an iOS-only control, branch on `import.meta.env.BAKE_TARGET` and use [Universal UI](/docs/guides/ui) elsewhere.
 
