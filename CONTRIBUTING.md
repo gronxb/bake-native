@@ -61,6 +61,21 @@ a pull request against `main`. Direct pushes to `main` are blocked, including fo
   anywhere: source, comments, docs, test names, error messages, commits, PR titles or bodies, or
   branch names.
 
+## Before a release
+
+Some Android tests need the real window manager and a real keyboard. No CI job runs them, so a person does,
+on the commit that is released:
+
+- [ ] Build the test APK once: `sh native/android/gradlew --project-dir native/android -I "$PWD/tools/android-device-tests/min-sdk-28.init.gradle" :bakenative:assembleDebugAndroidTest`
+- [ ] Android 9, `arm64-v8a`: `node tools/android-device-tests/run.ts --serial <adb serial>`
+- [ ] Android 9, `armeabi-v7a`, on a device that allows it: the same command with `--abi armeabi-v7a`
+- [ ] One device with API 34 or newer: the same command
+
+The `armeabi-v7a` run proves only the Kotlin side in a 32-bit process: the test APK holds no native library of ours.
+
+Each run has to end with exit status 0. Keep its output: it names the commit, the API level and the architecture.
+`node tools/ci-tests-cli.ts check` prints how many tests these are.
+
 ## Dependency rules
 
 `tools/check-deps.ts` enforces these on every publishable package (it runs in `pnpm check`):
