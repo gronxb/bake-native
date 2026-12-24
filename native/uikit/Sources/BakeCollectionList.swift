@@ -337,7 +337,10 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
 
     // Only bordered lists can have a padding-box background or a border ring.
-    if hasBorder { bakePlaceBoxDecorations(of: self) }
+    if hasBorder {
+      bakePlaceBoxDecorations(of: self)
+      bakeLayoutClipBackdrop(of: self)
+    }
 
     syncContentSizeToCoreIfNeeded()
     syncBoundSlotLayoutsToCore()
@@ -648,6 +651,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     let sizeChanged = frame.size != rect.size
     if frame != rect {
       frame = rect
+      if hasBorder { bakeLayoutClipBackdrop(of: self) }
     }
     if sizeChanged {
       syncMetricsViewportIfNeeded()
@@ -660,7 +664,13 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   func applyVisual(_ visual: bake_applied_visual) {
     hasBorder = visual.border_width > 0
     bakeApplyLayers(self, visual)
+    bakeLayoutClipBackdrop(of: self)
     clipsToBounds = true
+  }
+
+  override public func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    bakeLayoutClipBackdrop(of: self)
   }
 
   // MARK: - UICollectionViewDataSource
@@ -750,7 +760,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   override public func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     let hit = super.hitTest(point, with: event)
-    return hit != nil && BakeCoasting.takes(self, event) ? self : hit
+    guard hit != nil, bounds.inset(by: bakeClipInsets(of: self)).contains(point) else { return hit == nil ? nil : self }
+    return BakeCoasting.takes(self, event) ? self : hit
   }
 
   // MARK: - UICollectionViewDelegateFlowLayout

@@ -489,6 +489,39 @@ export function supportMarkdown(css) {
     ),
     '',
   );
+  out.push('### Boxes that cut their children [#clipping-boxes]', '');
+  out.push(
+    table(
+      ['Box', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          'A box with `overflow: hidden`, a `ScrollView` or a `List`, with a see-through border and `opacity` below 1',
+          'Cuts the children inside the border',
+          'As in a browser. iOS also draws them in the border',
+          'Set `opacity` on a box around it',
+        ],
+        [
+          'A box with `overflow: hidden`, a see-through border and `background-image: url(…)`',
+          'Cuts the children inside the border',
+          'As in a browser. iOS also draws them in the border',
+          'Set the image on a box around it',
+        ],
+        [
+          'A box with `overflow: hidden` that a `transform` rotates, skews or flips',
+          'Cuts the children inside the border',
+          'As in a browser. macOS and Windows cut them at the upright rectangle around the box',
+          'Keep the children inside the box',
+        ],
+        [
+          'A box with `overflow-x: clip` or `overflow-y: clip`, and the other axis `visible`',
+          'Shows the children on the other axis',
+          'Cuts the children on both axes',
+          'Move the children that should show out of the box',
+        ],
+      ],
+    ),
+    '',
+  );
   return out.join('\n').trimEnd() + '\n';
 }
 

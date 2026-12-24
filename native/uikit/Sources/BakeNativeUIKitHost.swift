@@ -139,6 +139,7 @@ final class BakeNativeUIKitHost {
             box.flatPaint = false
             box.applyDirectOpacity(opacity)
           } else {
+            bakeSyncScrollerOpacity(v, opacity)
             v.layer.opacity = opacity
             if bakeHasSuperlayerDecorations(v) { bakeLayoutOuterRing(of: v) }
           }

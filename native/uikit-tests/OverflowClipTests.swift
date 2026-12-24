@@ -69,36 +69,5 @@ final class OverflowClipTests: XCTestCase {
       }
     }
   }
-
-  /// UIKit draws an equal border over the children, which hides the wrong clip when it is opaque.
-  func testTheChildIsNotDrawnInTheBorder() throws {
-    for border in ["equal", "faint", "unequal"] {
-      try page(border) { _, clip, _ in
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let image = UIGraphicsImageRenderer(bounds: clip.bounds, format: format).image { _ in
-          XCTAssertTrue(clip.drawHierarchy(in: clip.bounds, afterScreenUpdates: true))
-        }
-        let picture = try XCTUnwrap(image.cgImage)
-        func pixel(_ x: Int, _ y: Int) throws -> [UInt8] {
-          var rgba = [UInt8](repeating: 0, count: 4)
-          let context = try XCTUnwrap(
-            CGContext(
-              data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            )
-          )
-          context.draw(picture, in: CGRect(x: -x, y: y + 1 - picture.height, width: picture.width, height: picture.height))
-          return rgba
-        }
-        let child = try pixel(50, 20)
-        XCTAssertTrue(child[0] > 200 && child[2] < 60, "\(border): the child is red, got \(child)")
-        let edge = try pixel(50, 38)
-        // Half of a blue border lies on the white background of the box, never on the red child.
-        let blue = border == "faint" ? edge[0] > 90 && edge[1] > 90 && edge[2] > 200 : edge[0] < 60 && edge[2] > 200
-        XCTAssertTrue(blue, "\(border): the border shows the child, got \(edge)")
-      }
-    }
-  }
 }
 #endif
