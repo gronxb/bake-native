@@ -35,8 +35,9 @@ class RtlLinePlaceTest {
 
     @Before
     fun parityFont() {
-        BakeTypefaceCache.registerFont("Bake Parity Sans", File(fonts, "BakeParitySans-Medium.ttf"))
-        BakeTypefaceCache.setDefaultFamily("Bake Parity Sans")
+        // A name of its own: a registered font stays for the process, and other classes register the regular face.
+        BakeTypefaceCache.registerFont("Label place", File(fonts, "BakeParitySans-Medium.ttf"))
+        BakeTypefaceCache.setDefaultFamily("Label place")
     }
 
     @After
@@ -70,8 +71,8 @@ class RtlLinePlaceTest {
         for (text in listOf("Controls", "Starter", "Stats")) for (width in WIDTHS) {
             val left = inkCenter(text, width, alignLtr, direction = 0)
             val right = inkCenter(text, width, alignRtl, direction = 1)
-            // Android puts a letter on a quarter of a pixel.
-            if (abs(right - left) > 0.3f) found += "$text in $width px: $left and $right"
+            // Rounding the line moves it by 0.33 pixels or more.
+            if (abs(right - left) > 0.1f) found += "$text in $width px: $left and $right"
         }
         return found
     }
