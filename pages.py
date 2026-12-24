@@ -2,6 +2,7 @@
 """pages.py <folder>: one page per row and variant: <row>-box, <row>-fixed, and both with -cover (viewport-fit=cover)."""
 import pathlib, sys
 L, D, P = '#ffe680', '#004020', 'linear-gradient(#ffb0ff, #ffb0ff)'  # light yellow, dark green, pink picture
+Q = 'linear-gradient(#400040, #400040)'  # dark purple picture
 C = f'background-color:{D}'
 one = lambda s, inside='': f'<div class="fill" style="{s}">{inside}</div>'
 ROWS = {  # body's style, boxes, what the sentence of #736 says
@@ -17,6 +18,11 @@ ROWS = {  # body's style, boxes, what the sentence of #736 says
  '5-opacity50':   ('', one(C + ';opacity:.5'), 'white'),
  '6-picture':     ('', one(f'{C};background-image:{P}'), 'white'),
  '7-picture-box': ('', one(f'background-image:{P}') + one(C), 'white'),
+  # 13: also to read in a dark system. 14: the picture on body itself.
+ '13-light-picture': ('', one(f'background-image:{P}'), 'white'),
+ '13-dark-picture':  ('', one(f'background-image:{Q}'), 'white'),
+ '14-light-picture': (f'{C};background-image:{P}', '', 'dark green'),
+ '14-dark-picture':  (f'background-color:{L};background-image:{Q}', '', 'light yellow'),
 }
 out = pathlib.Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True); names = []
 for row, (body, boxes, says) in ROWS.items():
