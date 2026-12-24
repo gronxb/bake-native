@@ -66,8 +66,8 @@ class TextEllipsisTest {
         BakeText(RuntimeEnvironment.getApplication()).apply {
             val frame = ceil(width).toInt()
             applyText(
-                str = text, argb = Color.BLACK, fontSizePx = SIZE, weight = 400, maxLines = lines, textOverflow = 1,
-                direction = direction, lineHeightPx = LINE.toFloat(), insetRightPx = frame - width,
+                str = text, argb = Color.BLACK, fontSizePx = SIZE, weight = 400, maxLines = lines, textAlign = 0,
+                textOverflow = 1, direction = direction, lineHeightPx = LINE.toFloat(), insetRightPx = frame - width,
             )
             applyFrame(0, 0, frame, LINE * lines)
         }
