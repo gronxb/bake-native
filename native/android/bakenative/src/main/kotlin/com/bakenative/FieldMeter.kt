@@ -6,7 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import android.view.Choreographer
 import android.view.View
 import android.view.ViewTreeObserver
 
@@ -19,6 +18,7 @@ internal object FieldMeter {
     private const val TAG = "FieldMeter"
     private const val LETTERS = 200
     private const val LOOP_FRAMES = 300
+    private const val LOOP_MS = 16L
     private val main = Handler(Looper.getMainLooper())
 
     // Plain numbers, so counting allocates nothing. Everything runs on the main thread.
@@ -38,12 +38,14 @@ internal object FieldMeter {
 
     private val drawn = ViewTreeObserver.OnDrawListener { if (on) draws++ }
     private val stopRun = Runnable { stop() }
-    private val loop = object : Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
+
+    // A handler, not a Choreographer: on API 34 Android itself allocates 296 bytes (VsyncEventData) for each late frame.
+    private val loop = object : Runnable {
+        override fun run() {
             if (!on) return
-            // 16 bytes of header and length, and 48 of content: 64 bytes in one frame.
+            // 16 bytes of header and length, and 48 of content: 64 bytes in one turn.
             if (loopAllocates) sink = ByteArray(48)
-            if (--loopLeft > 0) Choreographer.getInstance().postFrameCallback(this) else main.post(stopRun)
+            if (--loopLeft > 0) main.postDelayed(this, LOOP_MS) else main.post(stopRun)
         }
     }
 
@@ -88,7 +90,7 @@ internal object FieldMeter {
         )
         loopLeft = LOOP_FRAMES
         loopAllocates = part == "known"
-        if (part == "empty" || part == "known") Choreographer.getInstance().postFrameCallback(loop)
+        if (part == "empty" || part == "known") main.postDelayed(loop, LOOP_MS)
         Debug.startAllocCounting()
         startedAt = SystemClock.uptimeMillis()
         on = true
@@ -103,6 +105,8 @@ internal object FieldMeter {
         main.removeCallbacks(stopRun)
         view?.viewTreeObserver?.removeOnDrawListener(drawn)
         val ms = SystemClock.uptimeMillis() - startedAt
+        // R8 removes the write to `sink`, and the array with it, when nothing reads the field.
+        if (loopAllocates && sink?.size != 48) Log.e(TAG, "$name: the known array was not allocated")
         val loops = LOOP_FRAMES - loopLeft
         Log.i(
             TAG,
