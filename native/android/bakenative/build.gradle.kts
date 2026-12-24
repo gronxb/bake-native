@@ -24,6 +24,11 @@ android {
         }
     }
     testOptions { unitTests.isReturnDefaultValues = true }
+    // The font files and the Chromium record of DefaultFontWeightDeviceTest.
+    sourceSets {
+        getByName("androidTest").assets.directories +=
+            listOf("../../../tests/e2e/parity5/fonts", "../../rust/crates/bake-text/corpus").map { file(it).path }
+    }
 }
 
 androidComponents {

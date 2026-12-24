@@ -86,7 +86,7 @@ final class BakeUIKitHost {
   weak var rootView: UIView?
   var dialogs: [UInt32: PresentedDialog] = [:]
   lazy var nativeHost = BakeNativeUIKitHost(services: self)
-  var docPtr: OpaquePointer?
+  var docPtr: BakeDocument?
   var applyingPatch = false
   var pendingBindings: [ObjectIdentifier: (WeakViewBox, UInt64, UInt32)] = [:]
   var pendingMotionEnds: [(HandlerBinding, String, Double, String)] = []

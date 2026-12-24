@@ -133,6 +133,7 @@ class BakeViewHost(
     internal var onSetScreenGroup: ((String?) -> Unit)? = null
     internal var onSaveLocale: ((String) -> Unit)? = null
     internal var onConsoleLog: ((Int, String) -> Unit)? = null
+    internal var onDocumentEnded: (() -> Unit)? = null
 
     @Volatile
     var viewsCreated: Int = 0
@@ -387,6 +388,13 @@ class BakeViewHost(
         )
     }
 
+    /** The code that closed the root has returned, and the native document is gone. */
+    @Suppress("unused") // called through JNI
+    private fun onDocumentFreed() {
+        onDocumentEnded?.invoke()
+        onDocumentEnded = null
+    }
+
     fun onMotionEnd(nodePtr: Long, isAnimation: Boolean, name: String, elapsedMs: Double) {
         val ev = if (isAnimation) "animationend" else "transitionend"
         onDispatchEvent(nodePtr, ev, elapsedMs, name)
@@ -410,7 +418,8 @@ class BakeViewHost(
 
     private fun runAdvances(
         families: String, text: String, size: Float, weight: Int, italic: Boolean, rtl: Boolean, numeric: Int,
-    ): FloatArray = measurer.runAdvances(families, text, size, weight, italic, rtl, numeric)
+        parts: IntArray?,
+    ): FloatArray = measurer.runAdvances(families, text, size, weight, italic, rtl, numeric, parts)
 
     private fun measureStyledText(
         fontFamilyCsv: String, text: String, fontSizeDp: Float, weight: Int, italic: Boolean, maxLines: Int,

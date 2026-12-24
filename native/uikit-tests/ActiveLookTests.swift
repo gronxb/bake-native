@@ -33,7 +33,7 @@ final class ActiveLookTests: XCTestCase {
     window.addSubview(root)
     window.isHidden = false
     defer { root.destroy(); window.isHidden = true }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
     func add(_ tag: UInt32, _ name: String, to parent: OpaquePointer) throws -> OpaquePointer {
       let node = try XCTUnwrap(bake_native_node_create(doc, tag))

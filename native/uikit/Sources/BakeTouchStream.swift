@@ -58,7 +58,9 @@ final class BakeTouchStream {
     wake = nil
     guard let root, let doc = root.doc else { return }
     var target: UInt64 = 0
-    let result = bake_native_doc_touch(doc, Float(point.x), Float(point.y), step, facts.rawValue, now, &target)
+    let result = doc.use { core in
+      bake_native_doc_touch(core, Float(point.x), Float(point.y), step, facts.rawValue, now, &target)
+    }
     let reply = Reply(rawValue: result & 0xff)
     let delay = result >> 8
     if delay > 0 {
@@ -77,8 +79,9 @@ final class BakeTouchStream {
   }
 
   /// A listener can remove any node or close the root, so each event looks its target up again.
-  private func send(_ type: String, _ value: Double, buttons: Int?, _ now: UInt64, _ target: UInt64, _ doc: OpaquePointer) {
-    guard let root, root.doc == doc, let node = bake_native_doc_node_by_id(doc, target) else { return }
+  private func send(_ type: String, _ value: Double, buttons: Int?, _ now: UInt64, _ target: UInt64, _ doc: BakeDocument) {
+    guard let root, root.doc === doc,
+          let node = doc.use({ core in bake_native_doc_node_by_id(core, target) }) else { return }
     let extra = buttons.flatMap { buttons in
       place?.payload(
         pointerId: 0, buttons: buttons, pointerType: facts.contains(.mouse) ? "mouse" : "touch", tsMs: Double(now)

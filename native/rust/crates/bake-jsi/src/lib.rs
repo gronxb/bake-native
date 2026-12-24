@@ -439,6 +439,12 @@ unsafe extern "C" {
     pub fn bake_jsi_value_free(v: *mut BakeJsiValueRaw);
 
     pub fn bake_jsi_runtime_free(rt: *mut BakeJsiRuntimeRaw);
+    pub fn bake_jsi_runtime_free_then(
+        rt: *mut BakeJsiRuntimeRaw,
+        freed: Option<unsafe extern "C" fn(ctx: *mut c_void)>,
+        ctx: *mut c_void,
+    );
+    pub fn bake_jsi_runtime_close(rt: *mut BakeJsiRuntimeRaw);
     pub fn bake_jsi_update_viewport(rt: *mut BakeJsiRuntimeRaw, w: f32, h: f32, dpr: f32);
     pub fn bake_jsi_set_font_scale(rt: *mut BakeJsiRuntimeRaw, font_scale: f32);
     pub fn bake_jsi_set_locale(
@@ -527,6 +533,13 @@ impl BakeRuntime {
         let raw = bake_jsi_runtime_new_with_ops(JsiDocHandle::new(doc), env, viewport_w, viewport_h, dpr);
         assert!(!raw.is_null(), "bake_jsi_runtime_new returned null");
         Self { raw }
+    }
+
+    /// Closes the page of this runtime from inside a call into it. The code that runs goes on to its
+    /// end and can still call native modules; nothing enters any more. The owner drops the runtime
+    /// when no call runs.
+    pub fn close(&self) {
+        unsafe { bake_jsi_runtime_close(self.raw) }
     }
 
     pub fn bytecode_version() -> u32 {

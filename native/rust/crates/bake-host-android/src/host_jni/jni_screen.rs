@@ -1,5 +1,5 @@
 //! Screen selection, initial parameters and prefetch manifests.
-use super::instance::AndroidDirectInstance;
+use super::instance::{hold_mut, try_hold};
 use jni::JNIEnv;
 use jni::objects::{JClass, JObject, JString};
 use jni::sys::{jboolean, jlong, jobject};
@@ -28,7 +28,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetSc
     if handle == 0 {
         return;
     }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+    let (_held, inst) = hold_mut(handle);
     let _fonts = inst.services.enter();
     let Ok(raw) = optional_string(&mut env, &screen) else {
         return;
@@ -52,7 +52,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetSc
     if handle == 0 {
         return;
     }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+    let (_held, inst) = hold_mut(handle);
     let _fonts = inst.services.enter();
     let Ok(raw) = optional_string(&mut env, &group) else {
         return;
@@ -76,7 +76,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetSc
     if handle == 0 {
         return;
     }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+    let (_held, inst) = hold_mut(handle);
     let _fonts = inst.services.enter();
     let Ok(is_string) = env.is_instance_of(&params_obj, "java/lang/String") else {
         return;
@@ -136,10 +136,9 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetLo
     host_property: JString<'local>,
     can_save: jboolean,
 ) {
-    if handle == 0 {
+    let Some((_held, inst)) = try_hold(handle) else {
         return;
-    }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+    };
     let mut text = |value| optional_string(&mut env, value).ok().flatten();
     inst.locale = Some(super::instance::OpenLocale {
         locale: AppLocale {

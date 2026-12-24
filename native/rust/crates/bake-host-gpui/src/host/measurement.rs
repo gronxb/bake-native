@@ -7,14 +7,13 @@ use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{Font, FontFeatures, FontStyle, FontWeight, SharedString, TextRun, WindowTextSystem, px};
+use gpui::{Font, FontFeatures, FontStyle, SharedString, TextRun, WindowTextSystem, px};
 
 use super::handle::SharedHostState;
 
 pub(crate) struct DesktopFonts {
     text_system: Option<Arc<WindowTextSystem>>,
     default_font_family: Option<SharedString>,
-    single_face_font: bool,
     app_fonts: Rc<RefCell<crate::fonts::AppFontRegistry>>,
 }
 
@@ -33,7 +32,6 @@ impl DesktopFonts {
         let fonts = host.set_measurement(Self {
             text_system: state.text_system.clone(),
             default_font_family: state.default_font_family.clone(),
-            single_face_font: state.single_face_font,
             app_fonts: state.app_fonts.clone(),
         });
         DocHooks {
@@ -219,11 +217,9 @@ fn gpui_measure_font(st: Option<&DesktopFonts>, weight: u16) -> Font {
     let family = st
         .and_then(|s| s.default_font_family.clone())
         .unwrap_or_else(|| SharedString::from(".SystemUIFont"));
-    let single_face = st.map(|s| s.single_face_font).unwrap_or(false);
-    let resolved_weight = if single_face {
-        FontWeight::NORMAL
-    } else {
-        crate::element::font_weight_for_gpui_family(weight, family.as_ref())
+    let resolved_weight = match st {
+        Some(s) => s.app_fonts.borrow().gpui_weight(family.as_ref(), weight, false),
+        None => crate::element::font_weight_for_gpui_family(weight, family.as_ref()),
     };
     Font {
         family,
@@ -358,7 +354,7 @@ mod tests {
         let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5/fonts");
         let css = r#"font-family: "Bake Parity Sans"; src: url("BakeParitySans-Regular.ttf"); font-weight: 1 1000;"#;
         *host.app_fonts().borrow_mut() = crate::fonts::AppFontRegistry::from_manifest_css(&[css.into()], &fonts);
-        host.set_default_font_family(Some("Bake Parity Sans".into()), true);
+        host.set_default_font_family(Some("Bake Parity Sans".into()));
         let doc = &mut host.doc;
         unsafe {
             doc.load_stylesheet("bake-text { font-family: 'Bake Parity Sans'; white-space: pre-wrap }

@@ -47,23 +47,23 @@ extension BakeNativeRootView {
   func dispatchCloseRequest() -> Bool {
     guard let rt = runtime else { return false }
     let flags = "closerequest".withCString { tPtr in
-      bake_jsi_dispatch_event(rt, nil, tPtr, 0, nil)
+      rt.use { js in bake_jsi_dispatch_event(js, nil, tPtr, 0, nil) }
     }
     updateMotionLink()
     schedulePostCommitChromeSync()
     return flags != 0
   }
 
-  private func collectActiveOverlaysIntoScratch(doc: OpaquePointer) -> Int {
+  private func collectActiveOverlaysIntoScratch(doc: BakeDocument) -> Int {
     activeOverlayScratch.removeAll(keepingCapacity: true)
-    let count = bake_native_doc_overlay_count(doc)
+    let count = doc.use { core in bake_native_doc_overlay_count(core) }
     guard count > 0 else { return 0 }
     if activeOverlayScratch.capacity < Int(count) {
       activeOverlayScratch.reserveCapacity(Int(count))
     }
     for i in 0..<count {
       var raw = bake_overlay_entry()
-      guard bake_native_doc_overlay_at(doc, i, &raw) != 0, let ptr = raw.view else { continue }
+      guard doc.use({ core in bake_native_doc_overlay_at(core, i, &raw) }) != 0, let ptr = raw.view else { continue }
       let view = Unmanaged<UIView>.fromOpaque(ptr).takeUnretainedValue()
       activeOverlayScratch.append(ResolvedOverlayEntry(
         view: view,
@@ -261,17 +261,17 @@ extension BakeNativeRootView {
     modalViewportActive = true
     lastModalViewportSize = size
     lastModalSafeInsets = insets
-    bake_native_doc_set_modal_viewport(
-      doc,
+    doc.use { core in bake_native_doc_set_modal_viewport(
+      core,
       Float(size.width),
       Float(size.height),
       Float(insets.top),
       Float(insets.right),
       Float(insets.bottom),
       Float(insets.left)
-    )
+    ) }
     var stats = bake_commit_stats()
-    bake_native_doc_commit_current(doc, &stats)
+    doc.use { core in bake_native_doc_commit_current(core, &stats) }
     let settled = settlePendingLayoutUpdates(doc: doc)
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
@@ -300,7 +300,7 @@ extension BakeNativeRootView {
       lastModalViewportSize = .zero
       lastModalSafeInsets = .zero
       if let doc {
-        bake_native_doc_clear_modal_viewport(doc)
+        doc.use { core in bake_native_doc_clear_modal_viewport(core) }
       }
     }
     if let vc = presentedModalVC {
@@ -359,8 +359,8 @@ extension BakeNativeRootView {
       return
     }
 
-    let hasModal = bake_native_doc_has_modal(doc) != 0
-    let useModalVC = hasModal && bake_native_doc_top_modal_view(doc) != nil && window != nil
+    let hasModal = doc.use { core in bake_native_doc_has_modal(core) } != 0
+    let useModalVC = hasModal && doc.use { core in bake_native_doc_top_modal_view(core) } != nil && window != nil
     var firstModalIdx = activeCount
     for i in 0..<activeCount {
       if activeOverlayScratch[i].isModal {
@@ -371,7 +371,7 @@ extension BakeNativeRootView {
     let overlayEnd = useModalVC ? firstModalIdx : activeCount
     var modalStart = useModalVC ? firstModalIdx : activeCount
 
-    if (presentedSheetVC != nil || hoistedSheetView != nil) && bake_native_doc_open_sheet_view(doc) == nil {
+    if (presentedSheetVC != nil || hoistedSheetView != nil) && doc.use({ core in bake_native_doc_open_sheet_view(core) }) == nil {
       teardownOpenSheet(animated: false)
     }
     if !useModalVC {
@@ -389,7 +389,7 @@ extension BakeNativeRootView {
     //    ordered stack when a floating layer sits above a modal).
     let viewportView: UIView = usesPageScrollView ? pageScrollView : pageContentView
     let vpH = viewportView.bounds.height > 0 ? viewportView.bounds.height : viewportSize.height
-    let backdropArgb = bake_native_doc_overlay_backdrop_argb(doc)
+    let backdropArgb = doc.use { core in bake_native_doc_overlay_backdrop_argb(core) }
     let backdropAlpha = (backdropArgb >> 24) & 0xFF
 
     if overlayEnd > 0, window != nil, let hostContainer = overlayHostContainer() {
@@ -634,9 +634,9 @@ extension BakeNativeRootView {
     }
   }
 
-  private func syncLegacyFixedOverlayOrScrim(doc: OpaquePointer) {
+  private func syncLegacyFixedOverlayOrScrim(doc: BakeDocument) {
     let fixedModal = syncOpenSheet(doc: doc)
-    let backdropArgb = bake_native_doc_overlay_backdrop_argb(doc)
+    let backdropArgb = doc.use { core in bake_native_doc_overlay_backdrop_argb(core) }
     let backdropAlpha = (backdropArgb >> 24) & 0xFF
     guard let overlayView = fixedModal, window != nil else {
       teardownOverlayBackdrop()

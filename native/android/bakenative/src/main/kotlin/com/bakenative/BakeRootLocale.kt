@@ -59,7 +59,10 @@ private fun saveLocale(context: Context, key: String, tag: String) {
     }
 }
 
-/** `nativeResolveScreen` with this root's languages; its answer is given to the document and to JS. */
+/**
+ * `nativeResolveScreen` with this root's languages; its answer is given to the document and to JS.
+ * Null without a bundle's answer, and for a root that is closed: then nothing is read either.
+ */
 internal fun BakeNativeRootView.resolveScreenAndLocale(
     handle: Long,
     manifestJson: String?,
@@ -67,6 +70,7 @@ internal fun BakeNativeRootView.resolveScreenAndLocale(
     savedGroup: String?,
     paramsJson: String?,
 ): Array<String?>? {
+    if (handle == 0L || handle != nativeHandle) return null
     val key = manifestJson?.let { nativeSavedLocaleKey(it) }
     val application = context.applicationContext ?: context
     val languages = systemLanguages(
@@ -81,7 +85,7 @@ internal fun BakeNativeRootView.resolveScreenAndLocale(
     locale.opened = true
     locale.rtl = resolved[5] == "rtl"
     host.onSaveLocale = { tag -> if (key != null) saveLocale(context, key, tag) }
-    nativeSetLocale(
+    jniSetLocale(
         handle, resolved[4], locale.rtl, resolved[6], resolved[7],
         if (locale.given != null) HOST_PROPERTY else null, key != null,
     )

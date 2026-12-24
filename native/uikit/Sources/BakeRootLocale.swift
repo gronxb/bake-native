@@ -76,10 +76,10 @@ extension BakeNativeRootView {
   }
 
   /// Hand the language to JS, before the bundle runs.
-  func giveLocale(to runtime: OpaquePointer) {
+  func giveLocale(to runtime: BakeRuntime) {
     guard var open = locale.open else { return }
-    BakeManifestBridge.withOptionalCString(locale.given == nil ? nil : BakeRootLocale.hostProperty) {
-      bake_jsi_set_locale(runtime, &open, $0, locale.savedKey == nil ? 0 : 1)
+    BakeManifestBridge.withOptionalCString(locale.given == nil ? nil : BakeRootLocale.hostProperty) { property in
+      runtime.use { js in bake_jsi_set_locale(js, &open, property, locale.savedKey == nil ? 0 : 1) }
     }
   }
 

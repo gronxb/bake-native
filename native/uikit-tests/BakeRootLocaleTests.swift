@@ -116,5 +116,23 @@ final class BakeRootLocaleTests: XCTestCase {
     arabic.language = "en"
     XCTAssertTrue(arabic.locale.isRightToLeft)
   }
+
+  /// The language set after `destroy()`: nothing is read, and nothing reaches the runtime (#890).
+  func testAClosedRootReadsAndSetsNoLanguage() throws {
+    let root = BakeNativeRootView(frame: CGRect(x: 30, y: 120, width: 200, height: 100))
+    XCTAssertEqual(try open(root, locales: #"["en","ar"]"#, language: "ar").count, 1)
+    // As a function further out that still runs has it.
+    let runtime = try XCTUnwrap(root.runtime)
+    let key = root.locale.savedKey
+    root.destroy()
+    root.host.onSaveLocale = nil
+
+    XCTAssertEqual(try open(root, locales: #"["en","ar"]"#, language: "en"), [])
+    root.giveLocale(to: runtime)
+    XCTAssertEqual(root.locale.savedKey, key, "the other bundle's key was not read")
+    XCTAssertTrue(root.locale.isRightToLeft, "the language of the page that ended")
+    XCTAssertNil(root.host.onSaveLocale)
+    XCTAssertNil(root.runtime)
+  }
 }
 #endif

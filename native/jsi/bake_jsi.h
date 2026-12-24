@@ -76,6 +76,8 @@ struct JsiEnv {
   void (*wake_main)(void *ctx) = nullptr;
   // On-demand query for the BakeNative root viewport's top-left origin in OS window CSS px / dp.
   void (*root_window_origin)(void *ctx, float *out_x, float *out_y) = nullptr;
+  // True from the moment the page is closed: its running code ends, and nothing that waits is started.
+  const bool *closed = nullptr;
 };
 
 class JsiBridge {
@@ -141,6 +143,8 @@ private:
   facebook::jsi::Object getOrCreateRootHandle();
   facebook::jsi::Object buildHydrationSubtree(bake_node *node);
   void ensureBakedIndex();
+  // Runs the promise callbacks that wait, unless the page was closed.
+  void drainMicrotasks();
 
   facebook::jsi::Runtime &rt_;
   JsiDocHandle doc_;
