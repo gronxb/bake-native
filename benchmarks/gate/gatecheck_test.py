@@ -39,7 +39,9 @@ class Android(unittest.TestCase):
                 git(d, "init", "-q"); git(d, "commit", "-q", "--allow-empty", "-m", "first"); git(d, "add", "."); git(d, "commit", "-q", "--allow-empty", "-m", "second")
             if old_apk:
                 release = app / "app/build/outputs/apk/release"
-                release.mkdir(parents=True); (release / "app-release.apk").write_text("old")
+                copied = root / "gate/out/new/android.apk"
+                for f in (release / "app-release.apk", copied):
+                    f.parent.mkdir(parents=True); f.write_text("old")
             script = root / "gatecheck.sh"
             script.write_text(re.sub(r"kit=[0-9a-f]{40}", "kit=" + git(kit, "rev-parse", "HEAD"), (HERE / "gatecheck.sh").read_text()))
             (root / "env").write_text("")

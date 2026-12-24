@@ -28,7 +28,7 @@ state() { # the checkout is the wanted commit, clean, and has what build.sh need
 }
 android() { # the whole release app with its own compiler and packages, and what scroll.sh asks of an APK
   local dir=$d/examples/android-brownfield apk name=$out/android.apk c
-  rm -rf "$dir/app/build/outputs/apk/release" # so that an older APK cannot be taken for this one
+  rm -rf "$dir/app/build/outputs/apk/release" "$name" || return 1 # so that an older APK cannot be taken for this one, also when this build fails
   (cd $d && GRADLE_OPTS="${GRADLE_OPTS:-} -Dorg.gradle.daemon=false" node examples/android-brownfield/make.ts --no-run --abis arm64-v8a) || return 1
   apk=$(ls "$dir"/app/build/outputs/apk/release/*.apk) && [ "$(echo "$apk" | wc -l)" -eq 1 ] || { echo "error: not one APK: $apk"; return 1; }
   c=$(unzip -p "$apk" assets/react/build.json | sed -nE 's/^\{"commit":"([^"]+)"\}.*/\1/p')
