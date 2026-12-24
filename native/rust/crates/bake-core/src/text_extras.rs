@@ -38,7 +38,7 @@ pub struct DecorationLines {
     pub thickness: i32,
 }
 
-/// The rows on which Chromium draws an underline and a line-through (docs/design/text-lines.md). Every host draws these.
+/// The rows on which Chromium draws an underline and a line-through (docs/design/text-underline.md). Every host draws these.
 ///
 /// `baseline`, `font_size` and `ascent` are device px, `ascent` the one that placed the baseline. `underline_offset` is
 /// CSS px, as the style has it, and `None` for `auto`. `scale` is device px per CSS px.
