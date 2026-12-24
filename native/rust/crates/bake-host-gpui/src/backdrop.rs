@@ -20,6 +20,7 @@ use crate::drawn_text::DrawnText;
 use crate::element::{compute_object_fit_box, paint_with_opacity, snapped_box};
 use crate::fonts::AppFontRegistry;
 use crate::images::{DecodedMedia, SvgImageCache};
+use crate::pictures::{Picture, Pictures};
 use crate::scene::{PaintContent, PaintRecord};
 
 pub(crate) use box_composite::shift_backdrop_records;
@@ -32,50 +33,41 @@ pub(crate) use text_composite::composite_record_text;
 
 struct BackdropEntry {
     key: u64,
-    image: Arc<RenderImage>,
-    used: bool,
-    /// What was drawn into `image`: a kept image draws it again.
+    picture: Picture,
+    /// What was drawn into `picture`: a kept picture draws it again.
     drawn_text: DrawnText,
 }
 
 #[derive(Default)]
 pub(crate) struct BackdropCache {
     entries: Vec<BackdropEntry>,
-    pictures: crate::pictures::Pictures,
+    pictures: Pictures,
 }
 
 impl BackdropCache {
-    pub fn new(pictures: crate::pictures::Pictures) -> Self {
+    pub fn new(pictures: Pictures) -> Self {
         Self { entries: Vec::new(), pictures }
     }
 
-    pub fn begin_frame(&mut self, window: &mut Window) {
-        self.entries.retain_mut(|entry| {
-            if std::mem::take(&mut entry.used) {
-                return true;
-            }
-            self.pictures.drop_image(window, entry.image.clone());
-            false
-        });
+    pub fn forget_unused(&mut self) {
+        self.entries.retain(|entry| entry.picture.shown_in_last_frame());
     }
 
     fn get(&mut self, key: u64, frame: &mut DrawnText) -> Option<Arc<RenderImage>> {
         let entry = self.entries.iter_mut().find(|e| e.key == key)?;
-        entry.used = true;
         frame.add(&entry.drawn_text);
-        Some(entry.image.clone())
+        Some(entry.picture.show())
     }
 
-    fn insert(&mut self, key: u64, image: Arc<RenderImage>, drawn_text: DrawnText) {
-        if self.entries.len() >= 16 {
-            self.entries.remove(0);
-        }
+    fn insert(&mut self, key: u64, pixels: image::RgbaImage, drawn_text: DrawnText) -> Arc<RenderImage> {
+        let mut picture = self.pictures.make(pixels);
+        let image = picture.show();
         self.entries.push(BackdropEntry {
             key,
-            image,
-            used: true,
+            picture,
             drawn_text,
         });
+        image
     }
 }
 
@@ -284,10 +276,8 @@ pub(crate) fn paint_backdrop_blur(
             return;
         };
         let mut cache = svg_cache.borrow_mut();
-        let render_img = cache.pictures.make(cropped);
         cache.drawn_text.add(&drawn_text);
-        cache.backdrops.insert(key, render_img.clone(), drawn_text);
-        render_img
+        cache.backdrops.insert(key, cropped, drawn_text)
     };
 
     let clamped_r = target.radius;

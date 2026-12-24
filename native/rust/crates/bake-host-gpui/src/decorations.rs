@@ -1,6 +1,7 @@
 //! Device-pixel CSS backgrounds reused across frames and equal-sized elements.
+use crate::pictures::{Picture, Pictures};
 use bake_css::{BackgroundStyle, Rare};
-use gpui::{RenderImage, Window};
+use gpui::RenderImage;
 use std::sync::Arc;
 
 mod sided;
@@ -185,29 +186,22 @@ impl Decoration {
 
 struct Entry {
     key: (Decoration, u32, u32, f32),
-    image: Arc<RenderImage>,
-    used: bool,
+    picture: Picture,
 }
 
 #[derive(Default)]
 pub(crate) struct DecorationCache {
     entries: Vec<Entry>,
-    pictures: crate::pictures::Pictures,
+    pictures: Pictures,
 }
 
 impl DecorationCache {
-    pub fn new(pictures: crate::pictures::Pictures) -> Self {
+    pub fn new(pictures: Pictures) -> Self {
         Self { entries: Vec::new(), pictures }
     }
 
-    pub fn begin_frame(&mut self, window: &mut Window) {
-        self.entries.retain_mut(|entry| {
-            if std::mem::take(&mut entry.used) {
-                return true;
-            }
-            self.pictures.drop_image(window, entry.image.clone());
-            false
-        });
+    pub fn forget_unused(&mut self) {
+        self.entries.retain(|entry| entry.picture.shown_in_last_frame());
     }
 
     pub fn get(
@@ -232,16 +226,12 @@ impl DecorationCache {
         let height = (h * scale).round().max(1.0) as u32;
         let key = (decoration, width, height, scale);
         if let Some(entry) = self.entries.iter_mut().find(|e| e.key == key) {
-            entry.used = true;
-            return Some(entry.image.clone());
+            return Some(entry.picture.show());
         }
         let pixels = key.0.raster(width, height, scale)?;
-        let image = self.pictures.make(pixels);
-        self.entries.push(Entry {
-            key,
-            image: image.clone(),
-            used: true,
-        });
+        let mut picture = self.pictures.make(pixels);
+        let image = picture.show();
+        self.entries.push(Entry { key, picture });
         Some(image)
     }
 }

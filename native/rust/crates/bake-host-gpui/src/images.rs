@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use bake_core::style::Transform2D;
 use gpui::RenderImage;
 
-use crate::pictures::Pictures;
+use crate::pictures::{DecodedPictures, Picture, Pictures};
 
 pub use decode::{
     apply_exif_orientation, decode_media_from_bytes, detect_svg_xml, fetch_and_decode_media,
@@ -103,8 +103,12 @@ impl SharedMediaCache {
 
 type SvgBaseKey = (String, u32, u32, u32, u32, u32, u64);
 
+/// Above this many, the ones the last frame did not show go.
+const SVG_PICTURES: usize = 256;
+const TRANSFORMED_PICTURES: usize = 128;
+
 pub(crate) struct CachedFontLine {
-    pub image: Arc<RenderImage>,
+    picture: Picture,
     pub offset_x: f32,
     pub offset_y: f32,
     pub width: f32,
@@ -112,7 +116,6 @@ pub(crate) struct CachedFontLine {
     pub advance: f32,
     pub ascent: f32,
     pub descent: f32,
-    pub used: bool,
 }
 
 pub struct SvgImageCache {
@@ -125,15 +128,16 @@ pub struct SvgImageCache {
     #[cfg(target_os = "macos")]
     pub(crate) glyphs: crate::mac_glyphs::GlyphCache,
     pub(crate) font_lines: HashMap<crate::fonts::FontLineKey, Option<CachedFontLine>>,
-    canvases:
-        HashMap<usize, (std::sync::Weak<bake_core::custom_view::CanvasFrame>, Arc<RenderImage>)>,
-    svg_entries: HashMap<(String, u32, u32, u32, u32, u32, u8, u64), Arc<RenderImage>>,
+    pub(crate) text_shadows: crate::text_shadows::TextShadows,
+    canvases: HashMap<usize, (std::sync::Weak<bake_core::custom_view::CanvasFrame>, Picture)>,
+    svg_entries: HashMap<(String, u32, u32, u32, u32, u32, u8, u64), Picture>,
     /// Cached un-premultiplied straight BGRA8 pixels keyed without opacity so varying opacity
     /// never triggers redundant `bake_svg::SvgElement::parse` + `bake_svg::rasterize` work.
     svg_base_rasters: HashMap<SvgBaseKey, (u32, u32, Vec<u8>)>,
     svg_rasterize_count: usize,
-    transformed_raster: HashMap<(String, u32, u32, u64), Arc<RenderImage>>,
+    transformed_raster: HashMap<(String, u32, u32, u64), Picture>,
     media: HashMap<String, Option<DecodedMedia>>,
+    decoded: DecodedPictures,
     shared_media: Option<SharedMediaCache>,
     pub base_dir: Option<PathBuf>,
 }
@@ -155,11 +159,13 @@ impl SvgImageCache {
             #[cfg(target_os = "macos")]
             glyphs: crate::mac_glyphs::GlyphCache::new(pictures.clone()),
             font_lines: HashMap::new(),
+            text_shadows: crate::text_shadows::TextShadows::new(pictures.clone()),
             svg_entries: HashMap::new(),
             svg_base_rasters: HashMap::new(),
             svg_rasterize_count: 0,
             transformed_raster: HashMap::new(),
             media: HashMap::new(),
+            decoded: Default::default(),
             shared_media: None,
             base_dir: None,
             pictures,
@@ -182,22 +188,26 @@ impl SvgImageCache {
         self.pictures.live()
     }
 
-    pub fn release_canvas_frames(&mut self, window: &mut gpui::Window) {
-        self.canvases.retain(|_, (frame, image)| {
-            if frame.strong_count() > 0 {
-                return true;
-            }
-            self.pictures.drop_image(window, image.clone());
-            false
-        });
-        self.font_lines.retain(|_, entry| {
-            let Some(line) = entry else { return false };
-            if !std::mem::take(&mut line.used) {
-                self.pictures.drop_image(window, line.image.clone());
-                return false;
-            }
-            true
-        });
+    /// Before the page paints: lets go of the pictures that are not needed any more and drops them
+    /// from the atlas. The modal layer paints later in the same frame, from the same cache.
+    pub(crate) fn begin_frame(&mut self, window: &mut gpui::Window) {
+        #[cfg(target_os = "macos")]
+        self.glyphs.forget_unused();
+        self.decorations.forget_unused();
+        self.backdrops.forget_unused();
+        self.text_shadows.forget_unused();
+        self.canvases.retain(|_, (frame, _)| frame.strong_count() > 0);
+        self.font_lines
+            .retain(|_, line| line.as_ref().is_some_and(|l| l.picture.shown_in_last_frame()));
+        if self.svg_entries.len() > SVG_PICTURES {
+            self.svg_entries.retain(|_, picture| picture.shown_in_last_frame());
+        }
+        if self.transformed_raster.len() > TRANSFORMED_PICTURES {
+            self.transformed_raster
+                .retain(|_, picture| picture.shown_in_last_frame());
+        }
+        self.decoded.forget_unused();
+        self.pictures.start_frame(window);
     }
 
     pub(crate) fn get_or_raster_font_line(
@@ -208,7 +218,7 @@ impl SvgImageCache {
         let slot = self.font_lines.entry(key).or_insert_with(|| {
             let r = raster()?;
             Some(CachedFontLine {
-                image: self.pictures.make(r.image),
+                picture: self.pictures.make(r.image),
                 offset_x: r.offset_x,
                 offset_y: r.offset_y,
                 width: r.width,
@@ -216,13 +226,11 @@ impl SvgImageCache {
                 advance: r.advance,
                 ascent: r.ascent,
                 descent: r.descent,
-                used: true,
             })
         });
         let line = slot.as_mut()?;
-        line.used = true;
         Some((
-            line.image.clone(),
+            line.picture.show(),
             line.offset_x,
             line.offset_y,
             line.width,
@@ -249,7 +257,7 @@ impl SvgImageCache {
                 (Arc::downgrade(frame), self.pictures.make(pixels))
             })
             .1
-            .clone()
+            .show()
     }
 
     pub fn svg_rasterize_count(&self) -> usize {
@@ -301,7 +309,7 @@ impl SvgImageCache {
         redraw: impl FnOnce(),
     ) -> Option<DecodedMedia> {
         let media = self.find_media(src, redraw)?;
-        self.pictures.count_decoded(&media);
+        self.decoded.mark_shown(&media, &self.pictures);
         Some(media)
     }
 
@@ -349,18 +357,14 @@ impl SvgImageCache {
         let oh = out_h.min(2048);
         let th = transform_cache_hash(Some(linear_2x2));
         let key = (cache_key.to_owned(), ow, oh, th);
-        if let Some(img) = self.transformed_raster.get(&key) {
-            return Some(img.clone());
+        if let Some(img) = self.transformed_raster.get_mut(&key) {
+            return Some(img.show());
         }
 
         let dst = resample_transformed_bgra(bgra_src, src_w, src_h, ow, oh, linear_2x2)?;
         let img_buf = image::RgbaImage::from_raw(ow, oh, dst)?;
-        let render_img = self.pictures.make(img_buf);
-        if self.transformed_raster.len() > 128 {
-            self.transformed_raster.clear();
-        }
-        self.transformed_raster.insert(key, render_img.clone());
-        Some(render_img)
+        let picture = self.pictures.make(img_buf);
+        Some(self.transformed_raster.entry(key).or_insert(picture).show())
     }
 
     /// Crop and resample a straight BGRA8 raster image (`object-fit: cover` / positioned box) into
@@ -398,18 +402,14 @@ impl SvgImageCache {
         let oh = out_h.min(2048);
         let h = crop_rounded_hash(cw, ch, dx, dy, dw, dh, radii_px, false, false);
         let key = (cache_key.to_owned(), ow, oh, h);
-        if let Some(img) = self.transformed_raster.get(&key) {
-            return Some(img.clone());
+        if let Some(img) = self.transformed_raster.get_mut(&key) {
+            return Some(img.show());
         }
         let dst =
             crop_rounded_bgra(bgra_src, src_w, src_h, ow, oh, cw, ch, dx, dy, dw, dh, radii_px)?;
         let img_buf = image::RgbaImage::from_raw(ow, oh, dst)?;
-        let render_img = self.pictures.make(img_buf);
-        if self.transformed_raster.len() > 128 {
-            self.transformed_raster.clear();
-        }
-        self.transformed_raster.insert(key, render_img.clone());
-        Some(render_img)
+        let picture = self.pictures.make(img_buf);
+        Some(self.transformed_raster.entry(key).or_insert(picture).show())
     }
 
     /// Tile/crop a straight BGRA8 background raster image into `(out_w, out_h)` and mask it with
@@ -448,19 +448,15 @@ impl SvgImageCache {
         let oh = out_h.min(2048);
         let h = crop_rounded_hash(cw, ch, dx, dy, dw, dh, radii_px, rep_x, rep_y);
         let key = (cache_key.to_owned(), ow, oh, h);
-        if let Some(img) = self.transformed_raster.get(&key) {
-            return Some(img.clone());
+        if let Some(img) = self.transformed_raster.get_mut(&key) {
+            return Some(img.show());
         }
         let dst = crop_rounded_tiled_bgra(
             bgra_src, src_w, src_h, ow, oh, cw, ch, dx, dy, dw, dh, radii_px, rep_x, rep_y,
         )?;
         let img_buf = image::RgbaImage::from_raw(ow, oh, dst)?;
-        let render_img = self.pictures.make(img_buf);
-        if self.transformed_raster.len() > 128 {
-            self.transformed_raster.clear();
-        }
-        self.transformed_raster.insert(key, render_img.clone());
-        Some(render_img)
+        let picture = self.pictures.make(img_buf);
+        Some(self.transformed_raster.entry(key).or_insert(picture).show())
     }
 
     pub fn get_or_rasterize(&mut self, xml: &str, width: u32, height: u32) -> Option<Arc<RenderImage>> {
@@ -553,8 +549,8 @@ impl SvgImageCache {
             op_byte,
             th,
         );
-        if let Some(img) = self.svg_entries.get(&key) {
-            return Some(img.clone());
+        if let Some(img) = self.svg_entries.get_mut(&key) {
+            return Some(img.show());
         }
         let base_key: SvgBaseKey = (
             xml.to_owned(),
@@ -614,12 +610,8 @@ impl SvgImageCache {
             }
         }
         let img_buf = image::RgbaImage::from_raw(raster_w, raster_h, bgra)?;
-        let render_img = self.pictures.make(img_buf);
-        if self.svg_entries.len() > 256 {
-            self.svg_entries.clear();
-        }
-        self.svg_entries.insert(key, render_img.clone());
-        Some(render_img)
+        let picture = self.pictures.make(img_buf);
+        Some(self.svg_entries.entry(key).or_insert(picture).show())
     }
 
     pub(crate) fn raster_svg_bgra(

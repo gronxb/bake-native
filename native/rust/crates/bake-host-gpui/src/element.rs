@@ -441,11 +441,7 @@ impl Element for BakeGpuiRootElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        #[cfg(target_os = "macos")]
-        self.svg_cache.borrow_mut().glyphs.begin_frame(window);
-        self.svg_cache.borrow_mut().decorations.begin_frame(window);
-        self.svg_cache.borrow_mut().backdrops.begin_frame(window);
-        self.svg_cache.borrow_mut().release_canvas_frames(window);
+        self.svg_cache.borrow_mut().begin_frame(window);
         drawn_text::begin(&self.svg_cache, &prepaint.scene.left_out, true);
         let origin = bounds.origin;
         let (default_font, ellipsis_gid, app_fonts, root_bg_argb, separate_modals, cursor_style) = {
