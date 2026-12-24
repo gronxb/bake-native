@@ -1,6 +1,6 @@
 # "…" PR 1 against main: time of text in pieces
 
-Written before the first run. Nothing has been built or run yet.
+Written before the first run. Results are added as they come; the limits do not change.
 
 PR 1 lets the host draw the lines of the core for every text that has texts inside. That is more paint data for the first mount, and one
 more host call when a text of another width comes. An update that keeps all widths makes no more calls than before. The result also decides
@@ -30,9 +30,18 @@ whether #1000 becomes a part of PR 1.
 | `android-mount` | not known yet |
 | `android-update` | not known yet |
 | `android-keep` | not known yet |
-| `ios-mount` | not known yet |
+| `ios-mount` | 12 |
 
 - **Second, the planted slowdown:** old side against `5ca846f67`, with the same number of pairs, before the new side runs. The three kinds in pieces must say "ABOVE 3 %" in each kind of run, and `wrapped` must be ok, because its texts have no texts inside. Otherwise the run cannot see what it is asked for, and says CANNOT ANSWER.
+
+- **`ios-mount`, before the new side ran** (2026-12-25, kit `010e16cb6`):
+
+| Kind | Control, 12 pairs | Planted slowdown, 12 pairs |
+| --- | --- | --- |
+| `wrapped` | +0.09 % [-1.19, +1.15] | ok, as it must be |
+| `pieces` | -0.08 % [-0.74, +0.56] | +7.42 %, ABOVE 3 % |
+| `styles` | +0.06 % [-0.51, +0.85] | +7.67 %, ABOVE 3 % |
+| `clamped` | +0.42 % [-0.31, +0.91] | +6.70 %, ABOVE 3 % |
 
 - **Pictures of the first pair:** 2 to 4 lines in each row, no "…", the second part in green for `styles` and `clamped`. Lines of the old side may break at other places in the kinds in pieces: that is the fault PR 1 repairs. Name those rows.
 - Place: Android on an API 34 emulator on the MacBook Air, iOS on a simulator on the Mac mini. One boot, invalid runs and dropped pairs: as in [rules-1008.md](rules-1008.md).
