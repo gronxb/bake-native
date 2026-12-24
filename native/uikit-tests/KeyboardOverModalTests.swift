@@ -10,6 +10,7 @@ import XCTest
 final class KeyboardOverModalTests: XCTestCase {
   private var window: UIWindow!
   private var root: BakeNativeRootView!
+  private var presenter: ModalPresenter!
   private let keyboard = CGRect(x: 0, y: 508, width: 390, height: 336)
   private var events: [String] = []
 
@@ -24,17 +25,20 @@ final class KeyboardOverModalTests: XCTestCase {
     root = nil
     window?.isHidden = true
     window = nil
+    presenter = nil
   }
 
   private func mount(_ frame: CGRect) {
     unmount()
     events = []
     window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-    let owner = UIViewController()
+    let owner = ModalPresenter()
+    presenter = owner
     window.rootViewController = owner
     window.makeKeyAndVisible()
     root = BakeNativeRootView(frame: frame)
     root.ignoresSafeArea = true
+    owner.serve(root)
     owner.view.addSubview(root)
     root.onJsLog = { [weak self] _, message in
       if message.hasPrefix("keyboard ") { self?.events.append(String(message.dropFirst("keyboard ".count))) }
@@ -124,6 +128,7 @@ final class KeyboardOverModalTests: XCTestCase {
     runUntil { events.last == "didShow 336" }
     events = []
     let presented = try XCTUnwrap(root.presentedModalVC)
+    presenter.finishesTransitions = false
     presented.dismiss(animated: true)
     XCTAssertTrue(presented.isBeingDismissed, "the page closes it while UIKit still does")
     try commit("close()")
@@ -131,6 +136,9 @@ final class KeyboardOverModalTests: XCTestCase {
     runUntil { !events.isEmpty }
     XCTAssertEqual(events, ["didShow 92"])
     XCTAssertEqual(try height(), 92, accuracy: 0.5)
+    presenter.finishTransition()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertEqual(events, ["didShow 92"], "the end of the dismissal adds nothing")
   }
 
   func testAModalOverARootWithTheSameCoveredPartReportsNothing() throws {
