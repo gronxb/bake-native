@@ -7,9 +7,6 @@
 use super::measurement::Measurement;
 use super::*;
 
-/// One layout unit. A line may be this much wider than its box, as in `bake_text::inline`.
-const LAYOUT_UNIT: f32 = 1. / 64.;
-
 /// Whether a line of `n` may only break between words. Otherwise a word is cut where the box ends
 /// (`overflow-wrap`, `break-all`), or no line breaks at the box at all (`nowrap`, `pre`).
 pub(super) fn keeps_words_whole(n: &Node) -> bool {
@@ -20,9 +17,11 @@ pub(super) fn keeps_words_whole(n: &Node) -> bool {
         && i.overflow_wrap == 0
 }
 
-/// `widest`: the widest piece that no line breaks. A width of 0 is a width like any other.
-pub(super) fn is_narrow(width: f32, widest: f32) -> bool {
-    width + LAYOUT_UNIT < widest
+/// `widest`: the widest piece that no line breaks. A width of 0 is a width like any other. Both are whole units of
+/// 1/64 device px, up to the last bits of `f32`: half a unit tells one unit from none. A host would cut a word that
+/// is one unit too wide.
+pub(super) fn is_narrow(width: f32, widest: f32, dpr: f32) -> bool {
+    width + 0.5 / (64. * dpr) < widest
 }
 
 /// The whole text fits in `width`, and so does each word. This takes back what an older text or font needed.
@@ -84,7 +83,7 @@ impl<H: NativeHostConfig> Doc<H> {
             && {
                 let [_, right, _, left] = self.text_insets(node);
                 let width = (frame.w - left - right).max(0.);
-                width == 0. || is_narrow(width, n.narrow_below.get())
+                width == 0. || is_narrow(width, n.narrow_below.get(), self.dpr)
             };
         if narrow {
             state(node);
@@ -101,10 +100,13 @@ mod tests {
     use super::is_narrow;
 
     #[test]
-    fn a_box_is_narrow_when_the_widest_word_sticks_out_by_more_than_a_layout_unit() {
-        assert!(is_narrow(0., 24.) && is_narrow(0.5, 24.) && is_narrow(23.9, 24.));
-        assert!(!is_narrow(24., 24.) && !is_narrow(23.99, 24.) && !is_narrow(100., 24.));
-        // No word: nothing can stick out.
-        assert!(!is_narrow(0., 0.));
+    fn a_box_is_narrow_when_the_widest_word_sticks_out_by_a_layout_unit() {
+        for dpr in [1., 1.25, 1.5, 2., 2.625, 3.] {
+            let narrow = |width| is_narrow(width, 24., dpr);
+            assert!(narrow(0.) && narrow(0.5) && narrow(24. - 1. / (64. * dpr)), "{dpr}");
+            assert!(!narrow(24.) && !narrow(23.999_998) && !narrow(100.), "{dpr}");
+            // No word: nothing can stick out.
+            assert!(!is_narrow(0., 0., dpr));
+        }
     }
 }
