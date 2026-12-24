@@ -122,6 +122,10 @@ impl SvgImageCache {
 
     /// Before the page paints: lets go of the pictures that are not needed any more and drops them
     /// from the atlas. The modal layer paints later in the same frame, from the same cache.
+    pub fn bench_lines(&self) -> (usize, usize, usize) {
+        let l = self.font_lines.values().flatten();
+        (l.clone().count(), l.map(|l| l.picture.bench_bytes()).sum(), self.font_lines.values().filter(|l| l.is_none()).count())
+    }
     pub(crate) fn begin_frame(&mut self, window: &mut gpui::Window) {
         #[cfg(target_os = "macos")]
         self.glyphs.forget_unused();
