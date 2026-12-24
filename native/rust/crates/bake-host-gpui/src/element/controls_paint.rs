@@ -41,6 +41,7 @@ pub(super) struct ControlPaintParams<'a> {
     pub placeholder_color_argb: Option<u32>,
     pub font_variant_numeric: u8,
     pub font_size: f32,
+    pub line_height: f32,
     pub font_weight: u16,
     pub text_align: u8,
     pub letter_spacing: f32,

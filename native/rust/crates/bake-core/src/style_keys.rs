@@ -45,6 +45,8 @@ pub const HANDLER_LIST_BIND_ONLY: u32 = 1 << 18;
 pub const HANDLER_SCROLL_BOX_NONE: u32 = 1 << 19;
 /// `pressin` and `pressout` listeners: the press began or ended to show.
 pub const HANDLER_PRESS_STATE: u32 = 1 << 20;
+/// `KeyboardAwareScrollView`: it brings the focused field into view, so the host must not do it too.
+pub const HANDLER_KEYBOARD_SCROLL: u32 = 1 << 21;
 
 /// Bitflags for `StyleKey::ListFlags` on `<bake-list>` nodes.
 pub const BAKE_LIST_FLAG_DYNAMIC_HEIGHT: u32 = 1 << 0;

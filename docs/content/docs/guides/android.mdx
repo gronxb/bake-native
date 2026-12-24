@@ -89,7 +89,10 @@ class CheckoutActivity : ComponentActivity() {
 ```
 
 ```xml title="Inside the application element"
-<activity android:name=".CheckoutActivity" android:exported="false" />
+<activity
+    android:name=".CheckoutActivity"
+    android:exported="false"
+    android:windowSoftInputMode="adjustResize" />
 ```
 
 From your existing activity, call `startActivity(android.content.Intent(this, CheckoutActivity::class.java))`.
@@ -126,6 +129,8 @@ fun CheckoutScreen() {
 </Tab>
 </Tabs>
 
+Also [set the keyboard mode](/docs/guides/brownfield#android-keyboard) of the activity to `adjustResize`.
+
 The app starts at the first layout with a width, so a view that you create but never lay out does not run.
 
 Open Checkout. Confirm that the screen responds to taps and that images appear.
@@ -149,6 +154,33 @@ You can also call it from a native module method, on the main thread. See [what 
   `setSafeAreaInsets(top, right, bottom, left)`, in dp, only sets the CSS `env(safe-area-inset-*)` values. Space the host itself keeps clear is part of the host's layout.
   For a card inside a scrolling parent, [measure the content height](/docs/guides/brownfield#embedded-views-height-from-content).
 </Callout>
+
+## Draw Chinese characters in the right form [#han-forms]
+
+Some Chinese characters, such as 直 and 骨, look different in Korean, Japanese and Chinese. When your own font does not have them, Android picks a system font by the languages of the phone. The language of your screen does not change that.
+
+On a phone set only to English, they appear in their Chinese form. A Korean app avoids this for its `<Text>` in one of two ways:
+
+- Add a [font of your own](/docs/guides/styling-and-controls#fonts) that has these characters.
+- Give the root a Korean configuration. In `onCreate`, replace the line that creates the root:
+
+```kotlin title="CheckoutActivity.kt · in onCreate"
+// Imports: android.content.res.Configuration, android.view.ContextThemeWrapper, java.util.Locale
+root = BakeNativeRootView(this) // [!code --]
+val korean = ContextThemeWrapper(this, R.style.Theme_MyApp).apply { // [!code ++]
+    applyOverrideConfiguration(Configuration().apply { // [!code ++]
+        fontScale = 0f // [!code ++]
+        setLocale(Locale.KOREA) // [!code ++]
+    }) // [!code ++]
+} // [!code ++]
+root = BakeNativeRootView(korean) // [!code ++]
+```
+
+Replace `Theme_MyApp` with the theme of your activity. `fontScale = 0f` keeps the text size of the phone. In Compose, wrap the `context` that `factory` gives you in the same way.
+
+**Limit:** text that Android draws itself, such as input fields, native header titles, tab labels and dialogs, still follows the languages of the phone.
+
+If `ko` is one of your screen's `locales`, the Korean configuration also opens it in Korean. [`root.language`](/docs/reference/api-locale#host-language) and a choice the user saved come first. [Pass `locale()` to `Intl`](/docs/reference/api-locale#intl), so numbers and dates match the screen.
 
 ## Give the screen a navigation stack [#native-stack]
 

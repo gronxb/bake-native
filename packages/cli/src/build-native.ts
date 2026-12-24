@@ -181,6 +181,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     nativeDeps,
     moduleCheck,
     sourceWarnings,
+    intlUses,
   } = inputs;
   const {
     images,
@@ -673,6 +674,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     ],
   );
   if (notices.warnings.length) res.warnings = [...(res.warnings ?? []), ...notices.warnings];
+  if (intlUses.length) res.intlUses = intlUses;
   // What a host ships (--json: tools copy these; the bundle directory is the OTA unit).
   res.artifacts = Object.fromEntries(
     [

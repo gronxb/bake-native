@@ -403,6 +403,54 @@ fn gpui_wheel_reaches_the_nearest_listener_before_the_scroll_and_can_be_canceled
     assert!(scroll_y(&host) > before);
 }
 
+/// CSS Overflow 3 §3: a scroller that does not contain a box does not cut it, move it, or scroll
+/// under a wheel over it. The page around it does.
+#[test]
+fn gpui_a_box_that_a_scroller_does_not_contain_is_drawn_whole_and_scrolls_the_page() {
+    for (class, contained) in [("scroller", false), ("scroller holds", true)] {
+        let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+        host.load_stylesheet(
+            r#"
+            body { margin: 0; }
+            .page { width: 320px; height: 2000px; }
+            .scroller { width: 200px; height: 100px; overflow-y: auto; }
+            .holds { position: relative; }
+            .item { height: 300px; flex-shrink: 0; }
+            .bar { position: absolute; top: 0; left: 0; width: 300px; height: 16px; background: red; }
+            "#,
+        );
+        let js = format!(
+            r#"
+            var page = __bn.create({div});
+            __bn.className(page, "page");
+            var sc = __bn.create({div});
+            __bn.className(sc, "{class}");
+            for (var name of ["bar", "item"]) {{ var it = __bn.create({div}); __bn.className(it, name); __bn.insert(sc, it, null); }}
+            __bn.insert(page, sc, null);
+            __bn.insert(__bn.root(), page, null);
+            globalThis.__bnDispatch = function() {{ return 0; }};
+            __bn.commit();
+            "#,
+            div = Tag::View as u32,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "gpui_contained.js").expect("eval");
+        host.build_scene(320.0, 480.0, 1.0);
+        let root = host.document().root;
+        let (sc, bar) = unsafe {
+            let sc = (&(*(&(*root).children)[0]).children)[0];
+            (sc, (&(*sc).children)[0])
+        };
+        unsafe { host.document_mut().scroll_to(sc, 0.0, 10.0, false) };
+        let scene = host.build_scene(320.0, 480.0, 1.0);
+        let drawn = scene.records.iter().find(|r| r.node_ptr == bar as usize).expect("the bar is drawn");
+        assert_eq!(drawn.bounds.y, if contained { -10.0 } else { 0.0 }, "{class}");
+        assert_eq!(drawn.clip_rect.expect("a clip").w, if contained { 200.0 } else { 320.0 }, "{class}");
+        assert!(host.handle_scroll(50.0, 4.0, 0.0, 30.0));
+        let offsets = unsafe { ((*sc).scroll_y, (*root).scroll_y) };
+        assert_eq!(offsets, if contained { (40.0, 0.0) } else { (10.0, 30.0) }, "{class}");
+    }
+}
+
 /// A wheel over an inner scroller moves it only within its reachable range (Chromium clamps the
 /// offset); at its edge the scroll passes to the page around it (scroll chaining).
 #[test]

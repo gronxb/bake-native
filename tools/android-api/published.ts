@@ -1,10 +1,12 @@
-// Libraries that only our tests use must not reach an app that uses the AAR.
+// Libraries and code that only our tests use must not reach an app that uses the AAR.
 import { zipEntries } from '../release/stage-toolchain.ts';
 
 const TEST_ONLY: [name: string, pattern: RegExp][] = [
   ['Jetpack Compose', /androidx[./]compose\b/],
   ['Robolectric', /org[./]robolectric\b/],
   ['JUnit', /\bjunit\b/],
+  // native/android/bakenative/src/parity
+  ['The dump of parity5', /com[./]bakenative[./]ParityLayoutDump/],
 ];
 
 /** What the published library names of them: `files` are the POM and the Gradle module file. */

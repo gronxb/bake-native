@@ -609,6 +609,7 @@ test('web Switch renders an accessible input[type="checkbox"][role="switch"] and
   const off = renderToStaticMarkup(h(Switch, { value: false, accessibilityLabel: 'Notifications' }));
   assert.match(off, /^<input /);
   assert.match(off, /type="checkbox"/);
+  assert.match(off, /data-bake-switch=""/);
   assert.match(off, /role="switch"/);
   assert.match(off, /aria-label="Notifications"/);
   assert.doesNotMatch(off, /checked/);
@@ -624,6 +625,19 @@ test('web Switch renders an accessible input[type="checkbox"][role="switch"] and
   assert.match(onDisabled, /class="author-switch"/);
   assert.match(onDisabled, /width:44px/);
   assert.match(onDisabled, /height:24px/);
+
+  // The role is for assistive technology: it never changes the control.
+  for (const [props, role] of [
+    [{ accessibilityRole: 'radio' }, 'radio'],
+    [{ role: 'radio' }, 'radio'],
+    [{ accessibilityRole: 'checkbox' }, 'checkbox'],
+  ] as const) {
+    const html = renderToStaticMarkup(h(Switch, { value: true, ...props }));
+    assert.match(html, /type="checkbox"/, html);
+    assert.match(html, /data-bake-switch=""/, html);
+    assert.match(html, new RegExp(`role="${role}"`), html);
+    assert.match(html, /checked=""/, html);
+  }
 });
 
 test('web ScrollView and KeyboardAwareScrollView apply zero-specificity border-box without overriding author box-sizing', () => {

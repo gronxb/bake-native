@@ -26,7 +26,7 @@ const TARGET_EXT = /\.(?:ts|tsx|tsrx|mts|cts|js|jsx|mjs|cjs|swift|kt|rs|cpp|cc|c
  * Anchored so hand-written production code under e.g. `packages/foo/src/dist/` or `src/target/` cannot bypass the cap.
  */
 const VENDOR_OR_BUILD =
-  /^(?:vendor\/|native\/rust\/vendor\/|native\/rust\/(?:crates\/[^/]+\/)?target\/|packages\/[^/]+\/dist\/|tools\/[^/]+\/dist\/)|(?:^|\/)(?:\.build|node_modules)\//;
+  /^(?:vendor\/|native\/rust\/vendor\/|packages\/cli\/vendor\/|native\/rust\/(?:crates\/[^/]+\/)?target\/|packages\/[^/]+\/dist\/|tools\/[^/]+\/dist\/)|(?:^|\/)(?:\.build|node_modules)\//;
 
 /** TypeScript ambient/declaration files excluded from the file-size gate. */
 const DECLARATION_FILE = /\.d\.(?:ts|mts|cts)$/i;

@@ -113,7 +113,7 @@ internal class BakeCommitBatchDecoder(
             if (index == input.ops) break
             op = index
             val tag = input.tag(index)
-            require(tag in OP_CREATE_VIEW..OP_SET_FOCUS && tag != OP_APPLY_PAINT) { "op $op unknown Android batch opcode $tag" }
+            require(tag in OP_CREATE_VIEW..OP_SET_TEXT_INSETS && tag != OP_APPLY_PAINT) { "op $op unknown Android batch opcode $tag" }
             val view = wide()
             when (tag) {
                 OP_CREATE_VIEW -> {
@@ -149,6 +149,10 @@ internal class BakeCommitBatchDecoder(
                     }
                 }
                 OP_SET_TEXT -> text(view, sink)
+                OP_SET_TEXT_INSETS -> {
+                    val p = takeFloats(4)
+                    sink?.setTextInsets(view, input.float(p), input.float(p + 1), input.float(p + 2), input.float(p + 3))
+                }
                 OP_SET_IMAGE -> {
                     val fit = byte()
                     val src = input.string(takeStrings(1))

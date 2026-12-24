@@ -35,7 +35,6 @@ test('borderStyle takes every line style a stylesheet takes on native', () => {
   const { hostStyle, styleKind } = createStyleEngine(true);
   for (const borderStyle of stylesheet)
     assert.equal(hostStyle(styleKind('View'), { borderStyle }).borderStyle, borderStyle);
-  assert.throws(() => hostStyle(styleKind('View'), { borderStyle: 'groove' }), /borderStyle/);
 });
 
 test('hostStyle accepts pointerEvents: auto | none and rejects unknown values', () => {

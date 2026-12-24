@@ -15,6 +15,9 @@ internal sealed interface BakeFontFile {
     /** The shared bytes. Throws when the file cannot be read. */
     fun bytes(): ByteBuffer
 
+    /** The characters the font has itself. */
+    fun glyphs(): BakeGlyphs
+
     /** The font as Android 9 reads it, which knows no fonts from bytes. */
     fun typefaceBelow29(): Typeface
 
@@ -26,6 +29,7 @@ internal sealed interface BakeFontFile {
         private val file get() = File(path)
         override val exists get() = file.isFile
         override fun bytes() = BakeFontBytes.of(file)
+        override fun glyphs() = BakeFontCoverages.of(file)
         override fun typefaceBelow29(): Typeface = Typeface.createFromFile(file)
     }
 
@@ -42,6 +46,7 @@ internal sealed interface BakeFontFile {
         override fun typeface() = made
         override val exists get() = true
         override fun bytes() = BakeFontBytes.of(assets, packagePath, path)
+        override fun glyphs() = BakeFontCoverages.of(assets, packagePath, path)
         override fun typefaceBelow29(): Typeface = Typeface.createFromAsset(assets, path)
         override fun equals(other: Any?) = other is InAssets && other.source == source
         override fun hashCode() = source.hashCode()

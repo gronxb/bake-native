@@ -181,6 +181,8 @@ struct BakePreparedInlineFragment {
   let color: UIColor
   let originX: CGFloat
   let baselineY: CGFloat
+  /// The exact baseline, also for a given offset. `computeUnderlineRect` rounds it once, to whole CSS px (#1007).
+  let underlineBaselineY: CGFloat
   let width: CGFloat
   let fontSize: Float
   let letterSpacing: Float
@@ -474,7 +476,8 @@ extension BakeText {
           primaryFont: ellPrimaryFont,
           color: color,
           originX: frag.rect.minX,
-          baselineY: CGFloat(frag.baseline),
+          baselineY: BakeTextLayoutLogic.deviceRow(CGFloat(frag.baseline), scale: scale),
+          underlineBaselineY: CGFloat(frag.baseline),
           width: frag.rect.width,
           fontSize: run.fontSize,
           letterSpacing: 0,
@@ -551,7 +554,8 @@ extension BakeText {
         primaryFont: primaryFont,
         color: color,
         originX: frag.rect.minX,
-        baselineY: CGFloat(frag.baseline),
+        baselineY: BakeTextLayoutLogic.deviceRow(CGFloat(frag.baseline), scale: scale),
+        underlineBaselineY: CGFloat(frag.baseline),
         width: frag.rect.width,
         fontSize: run.fontSize,
         letterSpacing: run.letterSpacing,
@@ -622,6 +626,7 @@ extension BakeText {
           lineX: frag.originX,
           lineWidth: frag.width,
           baselineY: frag.baselineY,
+          underlineBaselineY: frag.underlineBaselineY,
           scale: scale,
           in: ctx
         )
