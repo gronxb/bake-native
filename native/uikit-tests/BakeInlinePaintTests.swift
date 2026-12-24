@@ -292,7 +292,9 @@ final class BakeInlinePaintTests: XCTestCase {
       ("line-through", "", "text-decoration: line-through", latin),
       ("text-shadow", "text-shadow: 0 6px 0 red", "", latin),
       ("right-to-left", "direction: rtl", "", hebrew),
+      ("colored word, font 20 px, line 32 px", "font-size: 20px; line-height: 32px", "font-weight: 400; color: red", latin),
     ] {
+      let step = css.contains("line-height: 32px") ? 96 : 78
       func ink(_ clamp: String) throws -> [[Int]] {
         let sheet = """
           .p { width: 120px; font-family: Probe; font-size: 16px; line-height: 26px; color: black; \(css); \(clamp) }
@@ -317,9 +319,9 @@ final class BakeInlinePaintTests: XCTestCase {
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
           ))
           context.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
-          for top in stride(from: 0, to: cg.height, by: 78) {
+          for top in stride(from: 0, to: cg.height, by: step) {
             var box = [Int.max, Int.max, -1, -1]
-            for y in top..<min(top + 78, cg.height) {
+            for y in top..<min(top + step, cg.height) {
               for x in 0..<cg.width where bytes[(y * cg.width + x) * 4 + 3] > 64 {
                 box = [min(box[0], x), min(box[1], y - top), max(box[2], x), max(box[3], y - top)]
               }
