@@ -28,3 +28,10 @@ Each program: 100 changes as warm-up, not counted, then 400 counted ones. Its nu
 30 pairs old/new and 30 control pairs old/old, in turns. Same quiet rule, exceptions and "no pair is dropped" as above.
 CANNOT ANSWER: the control's 95 % range leaves -3 % to +3 % or is more than 3 points wide. PASS: the upper end of the 95 % range is at most +3 %.
 There is no third run. Instructions per change and the counters (nodes, texts, host calls) are printed for both sides. They explain and do not decide; a counter of which the new side has more is named, also when the row passes.
+
+#1060, both rows again at the repaired core, written before their first pair, 25 December 2026.
+Why: places in the page are now added up in device pixels, so the walk of every commit changed. Audit asked for both rows again with the same limits.
+Old side: #901's head ee3f6a8c6, which holds `main` 11450cc79, plus the timing programs (7507573ce). It is a new old side: the new side holds #901 too, and the cost of #901 must not count for #1060.
+New side: ce7a388d0, the same #901 and `main` with #1060 and its repair, plus the same programs (fb9e45518).
+Programs, both unchanged: the first run's for "first mount", the repeat's for "one style change" (100 changes as warm-up, 400 counted, the median).
+Each row: 30 pairs old/new and 30 control pairs old/old, in turns. Same quiet rule, exceptions, "no pair is dropped", CANNOT ANSWER and PASS (upper end of the 95 % range at most +3 %) as above.

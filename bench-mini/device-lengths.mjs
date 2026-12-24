@@ -1,4 +1,4 @@
-// #1060, the repeat of its second row: one style change in a large tree (600 cards of 8 nodes at 2.625x), old against new.
+// #1060, its second row: one style change in a large tree (600 cards of 8 nodes at 2.625x), old against new.
 //   node device-lengths.mjs <out> [--try]
 // The plan is fixed (RULES.txt): 30 pairs old/new and 30 control pairs old/old, in turns; the side that starts changes
 // with every pair. No pair is left out and none is added. Each program prints one JSON line; its `ms` is the median of

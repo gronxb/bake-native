@@ -1,8 +1,8 @@
 #!/bin/zsh
-# The ONE repeat of the style change row of #1060, in `slot bench`. No build. Rules and limits: RULES.txt beside this file.
-#   zsh bench-mini/run-device-lengths.sh <out>      <out> is the folder of build-device-lengths.sh
+# The style change row of #1060 at the repaired core, in `slot bench`. No build. Rules and limits: RULES.txt beside this file.
+#   zsh bench-mini/run-device-lengths.sh <out>/change      <out> is the folder of build-device-lengths.sh
 # Exit 0: it ran, the last line is the answer (also "NOT PASSED" and "CANNOT ANSWER"). 3: not quiet, nothing ran.
-[[ -n "$1" ]] || { echo "usage: run-device-lengths.sh <out>"; exit 2; }
+[[ -n "$1" ]] || { echo "usage: run-device-lengths.sh <out>/change"; exit 2; }
 here=${0:A:h}; out=${1:A}
 for f in old new; do [[ -x $out/$f ]] || { echo "NOT STARTED: no $out/$f"; exit 1; }; done
 [[ ! -e $out/style-change-pairs.json ]] || { echo "NOT STARTED: this folder already holds a measurement; its result counts"; exit 1; }
