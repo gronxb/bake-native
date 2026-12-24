@@ -319,7 +319,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     }
                     narrow = true;
                     (0.0, 0.0)
-                } else if max_lines == 1 {
+                } else if max_lines == 1 && false {
                     // One line is as high cut as whole, so its full width tells. The cut is the core's too: a
                     // host may first break the line where Chromium does not, as Core Text does after a slash.
                     let (whole, line_h) = measure_slice(text, f32::INFINITY, 1);
