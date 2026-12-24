@@ -16,7 +16,7 @@ import java.nio.ByteOrder
 import java.text.FieldPosition
 
 /**
- * Scratch, not for `main`: the fastest right way we know to two answers of `Intl.NumberFormat` on Android 9, with
+ * Scratch, not for `main`: the fastest right way we know to three answers of `Intl.NumberFormat` on Android 9, with
  * nothing but `android.icu`. It is the baseline for the time of the real code, which it shares nothing with.
  *
  * The message in and out, the map and its lock are as in [BakeNativeIntl], so a difference in time is in the formatting.
@@ -28,6 +28,7 @@ internal object IntlReference {
         UNIT_NO_CALL("unit", ::UnitWithoutACall),
         COMPACT("KRW compact", ::CompactCurrency),
         COMPACT_NO_LOOKUP("KRW compact", ::CompactWithoutLookup),
+        COMPACT_TIES("compact ties", ::CompactNumber),
     }
 
     /** The option text of a request, split at spaces. A token that no way here uses is an error. */
@@ -48,7 +49,7 @@ internal object IntlReference {
                 token.startsWith(".#") -> fractionDigits = token.length - 1
                 else -> error("Not in this reference: $token")
             }
-            require(halfUp && (unit != null) != (compact && currency.isNotEmpty()))
+            require(halfUp && (unit != null) != compact)
         }
     }
 
@@ -168,15 +169,28 @@ internal object IntlReference {
         }
     }
 
-    // ---- Compact currency
+    // ---- Compact
 
     /**
-     * Android 9 has this in one object: the compact format takes an amount with its currency. It rounds a half to the
-     * even digit and ignores any other rounding mode. The next number away from zero is no half any more, and rounds
-     * up as the web standard asks.
+     * The compact format of Android 9 rounds a half to the even digit and ignores any other rounding mode. The next
+     * number away from zero is no half any more, and rounds up as the web standard asks.
      */
-    private fun amount(x: Double, currency: Currency) =
-        CurrencyAmount(if (x < 0) Math.nextDown(x) else if (x > 0) Math.nextUp(x) else x, currency)
+    private fun noHalf(x: Double) = if (x < 0) Math.nextDown(x) else if (x > 0) Math.nextUp(x) else x
+
+    /** A number without a currency: one ICU call, which also reports the place of the fraction. */
+    private class CompactNumber(locale: ULocale, @Suppress("UNUSED_PARAMETER") options: Options) : Formatter() {
+        private val compact = CompactDecimalFormat.getInstance(locale, CompactDecimalFormat.CompactStyle.SHORT)
+
+        override fun format(x: Double, out: Answer) {
+            val text = StringBuffer()
+            val fraction = FieldPosition(NumberFormat.FRACTION_FIELD)
+            compact.format(noHalf(x), text, fraction)
+            compactParts(text, "", fraction.beginIndex, out)
+        }
+    }
+
+    /** Android 9 has this in one object: the compact format takes an amount with its currency. */
+    private fun amount(x: Double, currency: Currency) = CurrencyAmount(noHalf(x), currency)
 
     /** Finds the currency by its symbol, and the fraction by the place that ICU reports. */
     private class CompactCurrency(locale: ULocale, options: Options) : Formatter() {

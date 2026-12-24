@@ -1,8 +1,12 @@
 package com.bakenative
 
-/** `formatToParts` of Chromium 159.0.8154.6 for 12345 + i * 98765, i = 0 to 99, one value in a line. */
+/**
+ * One value in a line, i = 0 to 99. "unit" and "KRW compact" are `formatToParts` of Chromium 159.0.8154.6 for
+ * 12345 + i * 98765. "compact ties" is worked out by hand for 105000 + i * 20000: each value is 10.5, 12.5, ... 208.5
+ * times 10000, and half up makes it 11, 13, ... 209.
+ */
 internal object IntlReferenceAnswers {
-    val CHROMIUM = mapOf(
+    val RIGHT = mapOf(
         "unit" to """
             integer:12|group:,|integer:345|unit:km
             integer:111|group:,|integer:110|unit:km
@@ -206,6 +210,108 @@ internal object IntlReferenceAnswers {
             currency:₩|integer:959|compact:만
             currency:₩|integer:969|compact:만
             currency:₩|integer:979|compact:만
+        """.trimIndent(),
+        "compact ties" to """
+            integer:11|compact:만
+            integer:13|compact:만
+            integer:15|compact:만
+            integer:17|compact:만
+            integer:19|compact:만
+            integer:21|compact:만
+            integer:23|compact:만
+            integer:25|compact:만
+            integer:27|compact:만
+            integer:29|compact:만
+            integer:31|compact:만
+            integer:33|compact:만
+            integer:35|compact:만
+            integer:37|compact:만
+            integer:39|compact:만
+            integer:41|compact:만
+            integer:43|compact:만
+            integer:45|compact:만
+            integer:47|compact:만
+            integer:49|compact:만
+            integer:51|compact:만
+            integer:53|compact:만
+            integer:55|compact:만
+            integer:57|compact:만
+            integer:59|compact:만
+            integer:61|compact:만
+            integer:63|compact:만
+            integer:65|compact:만
+            integer:67|compact:만
+            integer:69|compact:만
+            integer:71|compact:만
+            integer:73|compact:만
+            integer:75|compact:만
+            integer:77|compact:만
+            integer:79|compact:만
+            integer:81|compact:만
+            integer:83|compact:만
+            integer:85|compact:만
+            integer:87|compact:만
+            integer:89|compact:만
+            integer:91|compact:만
+            integer:93|compact:만
+            integer:95|compact:만
+            integer:97|compact:만
+            integer:99|compact:만
+            integer:101|compact:만
+            integer:103|compact:만
+            integer:105|compact:만
+            integer:107|compact:만
+            integer:109|compact:만
+            integer:111|compact:만
+            integer:113|compact:만
+            integer:115|compact:만
+            integer:117|compact:만
+            integer:119|compact:만
+            integer:121|compact:만
+            integer:123|compact:만
+            integer:125|compact:만
+            integer:127|compact:만
+            integer:129|compact:만
+            integer:131|compact:만
+            integer:133|compact:만
+            integer:135|compact:만
+            integer:137|compact:만
+            integer:139|compact:만
+            integer:141|compact:만
+            integer:143|compact:만
+            integer:145|compact:만
+            integer:147|compact:만
+            integer:149|compact:만
+            integer:151|compact:만
+            integer:153|compact:만
+            integer:155|compact:만
+            integer:157|compact:만
+            integer:159|compact:만
+            integer:161|compact:만
+            integer:163|compact:만
+            integer:165|compact:만
+            integer:167|compact:만
+            integer:169|compact:만
+            integer:171|compact:만
+            integer:173|compact:만
+            integer:175|compact:만
+            integer:177|compact:만
+            integer:179|compact:만
+            integer:181|compact:만
+            integer:183|compact:만
+            integer:185|compact:만
+            integer:187|compact:만
+            integer:189|compact:만
+            integer:191|compact:만
+            integer:193|compact:만
+            integer:195|compact:만
+            integer:197|compact:만
+            integer:199|compact:만
+            integer:201|compact:만
+            integer:203|compact:만
+            integer:205|compact:만
+            integer:207|compact:만
+            integer:209|compact:만
         """.trimIndent(),
     )
 }

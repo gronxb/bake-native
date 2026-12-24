@@ -6,8 +6,8 @@ import java.nio.ByteOrder
 
 /** Scratch, not for `main`: times one [IntlReference.Way] with the loops of `IntlBench`. It prints no time if one value is wrong. */
 object IntlReferenceBench {
-    const val FIRST = 12345.0
-    const val STEP = 98765
+    /** The numbers of a case, i = 0 to 99. Every number of "compact ties" is exactly between two answers. */
+    private fun number(case: String, i: Int): Double = if (case == "compact ties") 105000.0 + i * 20000 else 12345.0 + i * 98765
 
     private fun request(options: String, x: Double): ByteArray {
         val s = listOf("ko-KR", options).map { it.toByteArray() }
@@ -18,6 +18,7 @@ object IntlReferenceBench {
 
     private fun options(case: String) = when (case) {
         "unit" -> "measure-unit/length-kilometer unit-width-short .### rounding-mode-half-up"
+        "compact ties" -> "compact-short rounding-mode-half-up"
         else -> "currency/KRW compact-short rounding-mode-half-up"
     }
 
@@ -30,12 +31,12 @@ object IntlReferenceBench {
         return parts.joinToString("|")
     }
 
-    /** The values that [format] answers in another way than Chromium. */
+    /** The values that [format] does not answer right. */
     internal fun wrong(case: String, format: (ByteArray) -> ByteArray?): List<String> {
-        val right = IntlReferenceAnswers.CHROMIUM.getValue(case).lines()
+        val right = IntlReferenceAnswers.RIGHT.getValue(case).lines()
         check(right.size == 100)
         return right.mapIndexedNotNull { i, parts ->
-            val x = FIRST + i * STEP
+            val x = number(case, i)
             val got = text(format(request(options(case), x)))
             if (got == parts) null else "$x: $got, not $parts"
         }
@@ -48,7 +49,7 @@ object IntlReferenceBench {
 
     private fun measure(way: IntlReference.Way) {
         val name = "${way.case}, ${way.name}"
-        val requests = List(100) { request(options(way.case), FIRST + it * STEP) }
+        val requests = List(100) { request(options(way.case), number(way.case, it)) }
         repeat(3000) { IntlReference.numberFormat(way, requests[it % 100]) }
         val times = ArrayList<Long>()
         var allocated = 0L
@@ -80,7 +81,7 @@ object IntlReferenceBench {
             System.nanoTime() - t
         }.drop(20).sorted()[100]
         // The checks come after the timed calls, so that they do not warm anything up before them. The first one must
-        // be able to fail: the code of `main` answers every value of both rows wrong on Android 9.
+        // be able to fail: the code of `main` answers every value of each case wrong on Android 9.
         println("INTLREF $name: this app's own code has ${wrong(way.case, BakeNativeIntl::numberFormat).size} of 100 wrong")
         IntlReference.clear()
         val wrong = wrong(way.case) { IntlReference.numberFormat(way, it) }
