@@ -46,16 +46,20 @@ fn at(pixels: &[Pixel], x: usize, y: usize) -> Pixel {
 struct Reference {
     name: &'static str,
     shape: SidedBox,
-    pixels: Vec<Pixel>,
+    colored: Vec<Pixel>,
+    /// How much of each pixel is painted when all four sides have one color.
+    one_color: Vec<u8>,
 }
 
 /// The format is described at the top of the file.
 fn references() -> Vec<Reference> {
     let hex = |text: &str| u32::from_str_radix(text, 16).expect("setup failed: a color");
     let mut references = Vec::<Reference>::new();
+    let mut one_color = false;
     let file = include_str!("../../tests/fixtures/border-sides-chromium.txt");
     for line in file.lines().filter(|line| !line.starts_with("# ")) {
         if let Some(head) = line.strip_prefix("box ") {
+            one_color = false;
             let fields: Vec<Vec<&'static str>> = head
                 .split(" | ")
                 .map(|field| field.split(' ').collect())
@@ -76,8 +80,13 @@ fn references() -> Vec<Reference> {
                     background: 0,
                     padding_clip: false,
                 },
-                pixels: Vec::new(),
+                colored: Vec::new(),
+                one_color: Vec::new(),
             });
+            continue;
+        }
+        if line == "one-color" {
+            one_color = true;
             continue;
         }
         let reference = references
@@ -99,6 +108,8 @@ fn references() -> Vec<Reference> {
             let (length, pixel) = run.split_at(start);
             let [r, g, b, a] = match pixel {
                 "." => [0; 4],
+                "x" => [0, 0, 0, 255],
+                alpha if one_color => [0, 0, 0, hex(&alpha[1..]) as u8],
                 "t" | "r" | "b" | "l" => {
                     let side = "trbl".find(pixel).unwrap();
                     reference.shape.colors[side].rotate_left(8).to_be_bytes()
@@ -110,7 +121,11 @@ fn references() -> Vec<Reference> {
             row.extend(std::iter::repeat_n(pixel, count(length)));
         }
         for _ in 0..count(repeat) {
-            reference.pixels.extend(&row);
+            if one_color {
+                reference.one_color.extend(row.iter().map(|pixel| pixel[3]));
+            } else {
+                reference.colored.extend(&row);
+            }
         }
     }
     references
@@ -119,45 +134,74 @@ fn references() -> Vec<Reference> {
 /// How far a pixel may be off before it counts, of 255: more than the smoothing of an edge.
 const LIMIT: u8 = 64;
 
-/// The pixels that differ from Chromium in how much is painted, and those where as much is
-/// painted but by another side.
-fn differences(actual: &[Pixel], expected: &[Pixel]) -> (usize, usize) {
-    assert_eq!(actual.len(), expected.len(), "setup failed: two sizes");
-    let mut differences = (0, 0);
-    for (a, e) in actual.iter().zip(expected) {
-        if a[3].abs_diff(e[3]) > LIMIT {
-            differences.0 += 1;
-        } else if (0..3).any(|i| a[i].abs_diff(e[i]) > LIMIT) {
-            differences.1 += 1;
-        }
-    }
-    differences
+/// Numbers of pixels.
+#[derive(Debug, PartialEq)]
+struct Differences {
+    /// More or less is painted than Chromium paints with one color.
+    area: usize,
+    /// Chromium painted the pixel in the color of another side.
+    side: usize,
+    /// More or less is painted than Chromium paints with these colors.
+    colored_area: usize,
+    /// Squares of 2 by 2 pixels that all count in `area`: more than the smoothing of an edge.
+    blocks: usize,
 }
 
+fn differences(shape: &SidedBox, reference: &Reference) -> Differences {
+    let actual = paint(shape, 2.);
+    let total = actual.len();
+    assert_eq!(reference.colored.len(), total, "setup failed: two sizes");
+    assert_eq!(reference.one_color.len(), total, "setup failed: two sizes");
+    let count = |differs: &dyn Fn(usize) -> bool| (0..total).filter(|&i| differs(i)).count();
+    let area = |i: usize| actual[i][3].abs_diff(reference.one_color[i]) > LIMIT;
+    // Each color times how much the other one paints: a pixel that one of them leaves empty, or
+    // paints lighter in the same color, does not count.
+    let side = |i: usize| {
+        let (ours, theirs) = (actual[i], reference.colored[i]);
+        let weighted = |v: u8, by: u8| u32::from(v) * u32::from(by) / 255;
+        (0..3).any(|c| {
+            weighted(ours[c], theirs[3]).abs_diff(weighted(theirs[c], ours[3])) > LIMIT.into()
+        })
+    };
+    let width = (shape.w * 2.) as usize;
+    let block = |i: usize| {
+        (i + 1) % width != 0
+            && i + width < total
+            && [i, i + 1, i + width, i + width + 1].into_iter().all(area)
+    };
+    Differences {
+        area: count(&area),
+        side: count(&side),
+        colored_area: count(&|i| actual[i][3].abs_diff(reference.colored[i][3]) > LIMIT),
+        blocks: count(&block),
+    }
+}
+
+/// We draw what the CSS specification describes where Chromium leaves pixels of a border in
+/// several colors unpainted.
 #[test]
 fn rounded_sides_match_chromium() {
     let actual: Vec<_> = references()
         .iter()
         .map(|reference| {
-            let (area, side) = differences(&paint(&reference.shape, 2.), &reference.pixels);
-            println!(
-                "{}: {area} painted differently, {side} by another side",
-                reference.name
-            );
-            (reference.name, area, side)
+            let found = differences(&reference.shape, reference);
+            println!("{}: {found:?}", reference.name);
+            (
+                reference.name,
+                [found.area, found.side, found.colored_area, found.blocks],
+            )
         })
         .collect();
-    // In the last four the curves are cut off by the padding box. Chromium draws that spot in two
-    // forms, depending on the colors, so only which side owns a pixel may differ, and by this much.
+    // In the order of `Differences`. Exact: one pixel more or less in any box has to be explained.
     assert_eq!(
         actual,
         [
-            ("widths-4-16-8-24", 0, 0),
-            ("left-0", 0, 0),
-            ("one-round-corner", 0, 148),
-            ("lens", 0, 241),
-            ("uneven-leaf", 0, 15),
-            ("cut-leaf", 0, 23),
+            ("widths-4-16-8-24", [0; 4]),
+            ("left-0", [0; 4]),
+            ("one-round-corner", [0; 4]),
+            ("lens", [0; 4]),
+            ("uneven-leaf", [0; 4]),
+            ("cut-leaf", [0; 4]),
         ]
     );
 }
@@ -165,21 +209,25 @@ fn rounded_sides_match_chromium() {
 #[test]
 fn the_comparison_with_chromium_rejects_a_wrong_border() {
     for reference in references() {
-        let shape = reference.shape;
+        let (name, shape) = (reference.name, reference.shape);
+        let right = differences(&shape, &reference);
         let mut swapped = shape;
         swapped.colors.rotate_left(2);
-        let (area, side) = differences(&paint(&swapped, 2.), &reference.pixels);
+        let found = differences(&swapped, &reference);
         assert!(
-            area == 0 && side > 500,
-            "{}: {area} and {side} for other colors",
-            reference.name
+            found.side > right.side + 500,
+            "{name}: {found:?} for other colors"
         );
-        let square = SidedBox {
-            corners: shape.corners.map(|r| r.map(|r| r * 0.8)),
-            ..shape
-        };
-        let (area, _) = differences(&paint(&square, 2.), &reference.pixels);
-        assert!(area > 100, "{}: {area} for smaller corners", reference.name);
+        assert_eq!(
+            found.area, right.area,
+            "{name}: other colors paint the same area"
+        );
+        let corners = shape.corners.map(|r| r.map(|r| r * 0.8));
+        let found = differences(&SidedBox { corners, ..shape }, &reference);
+        assert!(
+            found.area > right.area + 100 && found.blocks > right.blocks,
+            "{name}: {found:?} for smaller corners"
+        );
     }
 }
 
