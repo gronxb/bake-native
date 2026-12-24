@@ -5,6 +5,7 @@
  * <Overlay visible level={1}/> // passes outside hits to a lower Modal
  * <Modal visible onPressOutside={fn}/> // one outside tap calls fn and keeps it open
  * <Modal visible trapFocus/> // Tab wraps and removal restores a live opener
+ * <Modal visible/><Overlay visible/> // Tab goes on into the overlay and back to the modal
  * BackHandler.addEventListener('hardwareBackPress', fn) // runs after layers and IME
  * <Modal visible backdropColor="red"/> // red background, children still scroll
  *
@@ -16,15 +17,16 @@
  * runs in reverse registration order only after the IME and layers decline.
  *
  * Enumerate small stacks, every endpoint pair and every two-listener response.
- * Two identities let the model predict each order by comparing levels alone. Focus
- * expectations use a ring. Actual DOM geometry and native color conversion are
- * checked separately by the catalog tests.
+ * Two identities let the model predict each order by comparing levels alone. O3 checks
+ * the policy on a ring. O6 to O8 open and close up to three real layers on a small page,
+ * in every order and in one change or several. A layer that closes gives the focus back
+ * the way it came, also through layers that closed before it. The model counts openers
+ * and knows no events. Actual DOM geometry and native color conversion are checked
+ * separately by the catalog tests.
  */
 import { oracleProperty, differs, pass, type Observation } from '@tanstack/oracles';
 import * as policy from './overlay.js';
 import { hows, Page, type How, type Layer } from '../test/overlay-page-oracle.ts';
-
-const focusOwners = ['packages/core/src/overlay.js', 'packages/core/src/web-overlay.js#syncOverlay'];
 
 function record(observe: (key: string, value: unknown) => void, read: () => unknown) {
   try {
@@ -249,7 +251,7 @@ oracleProperty<{ stack: Stack; color: string | undefined; transparent: boolean }
 });
 
 /** The top focus-trapping layer, or 0 for the page. Layers are numbered from 1 in the order they opened. */
-const topTrap = (layers: Layer[]) => layers.findLastIndex((x) => x.trap) + 1;
+const topTrap = (layers: Layer[]) => layers.map((x) => x.trap).lastIndexOf(true) + 1;
 const lists = <T>(values: T[], n: number): T[][] =>
   n ? lists(values, n - 1).flatMap((list) => values.map((v) => [...list, v])) : [[]];
 const layerStacks = [1, 2, 3].flatMap((n) =>
@@ -260,7 +262,7 @@ const layerStacks = [1, 2, 3].flatMap((n) =>
 
 oracleProperty<{ layers: Layer[]; auto: boolean; reverse: boolean }, unknown>({
   id: 'O6',
-  owns: focusOwners,
+  owns: ['packages/core/src/overlay.js', 'packages/core/src/web-overlay.js#syncOverlay'],
   law: {
     statement:
       'For every stack of layers, the focus may be in the top focus-trapping layer and in every layer above it, and nowhere else. Tab goes through all of these in stack order, first the trapping layer.',
@@ -322,6 +324,10 @@ oracleProperty<{ layers: Layer[]; auto: boolean; reverse: boolean }, unknown>({
   ],
 });
 
+/** Whether layer `n` is, or is around, the layer `at`. */
+const isInside = (layers: Layer[], at: number, n: number): boolean =>
+  at === n || (at > 0 && layers[at - 1].nested && isInside(layers, at - 1, n));
+
 type Closing = { layers: Layer[]; focus: number; order: number[]; how: How; auto: boolean; dead: boolean };
 const orders = (rest: number[]): number[][] => [
   [],
@@ -367,7 +373,7 @@ function closeLayers({ layers, focus, order, how, auto, dead }: Closing, observe
 
 oracleProperty<Closing, unknown>({
   id: 'O7',
-  owns: focusOwners,
+  owns: ['packages/core/src/overlay.js', 'packages/core/src/web-overlay.js#syncOverlay'],
   law: {
     statement:
       'For every closing layer: if the focus was inside it, it goes to the element that had the focus when the layer opened. If that element is in a layer that has closed by then, it goes on to that layer’s opener, and so on. If there is none that can take it, it goes to the last or first focus of the top trap that is open. With no trap open, a closing trap gives it to the root’s first focus, and any other layer leaves it on the body.',
@@ -383,7 +389,7 @@ oracleProperty<Closing, unknown>({
     }
     let at = focus;
     for (const [i, n] of order.entries()) {
-      if (n !== at) continue;
+      if (!isInside(layers, at, n)) continue;
       const open = layers.map((x, l) => ({ ...x, trap: x.trap && !order.slice(0, i + 1).includes(l + 1) }));
       at = topTrap(open);
       if (!at) return layers[n - 1].trap ? '0a' : 'body';
@@ -397,7 +403,7 @@ oracleProperty<Closing, unknown>({
 
 oracleProperty<Closing, unknown>({
   id: 'O8',
-  owns: focusOwners,
+  owns: ['packages/core/src/overlay.js', 'packages/core/src/web-overlay.js#syncOverlay'],
   law: {
     statement: 'For every closing layer: if the focus is in another layer that stays open, it does not move.',
     authority: 'HTML dialog focusing steps: an inert element takes no focus; BakeNative #870',

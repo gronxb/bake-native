@@ -469,7 +469,7 @@ oracleProperty<boolean, unknown>({
     limits: 'An empty root, an opener and a layer that can move to another document.',
   },
   histories: [true, false],
-  model: (remove) => [['Afirst!', ...(remove ? [] : ['Azero!'])], 0, 1],
+  model: (remove) => [['Afirst!', ...(remove ? [] : ['Azero!', 'Aopen!'])], 0, 1],
   driver(remove, observe) {
     const page = browser(),
       a = page.root('A', true);

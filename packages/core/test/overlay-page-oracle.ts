@@ -46,12 +46,15 @@ class El {
     return other?.up((el) => el === this) != null;
   }
   closest(selector: string) {
-    return selector.includes('#root')
-      ? this.up((el) => el === this.page.root)
-      : this.up((el) => el.inert || el.disabled);
+    if (selector.includes('#root')) return this.up((el) => el === this.page.root);
+    if (selector === '.bake-modal') return this.up((el) => el.id.startsWith('layer'));
+    return this.up((el) => el.inert || el.disabled);
+  }
+  get isConnected() {
+    return this.page.body.contains(this);
   }
   checkVisibility() {
-    return this.page.body.contains(this);
+    return this.isConnected;
   }
   querySelectorAll(): El[] {
     return this.children.flatMap((el) => [...(el.tabIndex >= 0 ? [el] : []), ...el.querySelectorAll()]);
@@ -104,7 +107,7 @@ export class Page {
   focused() {
     return this.activeElement.id;
   }
-  /** Opens every layer from `b` of the one below. `auto`: `c` has `autoFocus`, which acts before the layer's effect. */
+  /** Opens every layer from `b` of the one below. `auto`: `c` of every layer but the first has `autoFocus`, which acts before the layer's effect. */
   open(auto: boolean) {
     this.spec.forEach(({ trap, nested }, i) => {
       const n = i + 1;
@@ -113,12 +116,17 @@ export class Page {
       this.fill(el, n);
       this.layers.push(el);
       (nested ? this.layers[i] : this.root).append(el);
-      if (auto) this.control(n + 'c').focus();
+      if (auto && i) this.control(n + 'c').focus();
       syncOverlay(el as never, { level: 0, trapFocus: trap, passThrough: !trap });
     });
   }
   close(order: number[], how: How) {
-    const remove = (ns: number[]) => ns.forEach((n) => this.layers[n].remove());
+    // A layer inside a removed one goes with it, and stays inside it.
+    const remove = (ns: number[]) =>
+      ns
+        .map((n) => this.layers[n])
+        .filter((el, _, all) => !all.some((other) => other !== el && other.contains(el)))
+        .forEach((el) => el.remove());
     if (how === 'removed first') remove(order);
     for (const n of order) {
       if (how === 'one by one') remove([n]);
