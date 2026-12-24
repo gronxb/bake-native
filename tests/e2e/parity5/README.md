@@ -324,7 +324,10 @@ of 0.5 (−0.36 passes, −0.52 fails). A 1 px shift either way fails.
 `rejudge.ts --out <dir> <cell dir>...` judges saved cells again with the current comparator
 (Chromium renders the reference again, with the no-glyph capture). Use it to calibrate a
 platform's bounds from captures of another run or machine (Chromium on the platform the reference
-is for), and to check that captures of a known difference still fail. The same as an e2e run,
+is for), and to check that captures of a known difference still fail. It gives the judge what the leg
+gave it: the scroll or action state from the cell's name, the first frame, the second capture and what
+the host reported (`saved-cell.ts`). `report.notStored` names what a pruned folder lacks, and a cell it
+cannot judge is `NOT JUDGED`, neither passed nor failed. The same as an e2e run,
 one test per cell through `expectParity` (`@bake-native/testing/parity`, the comparator and pass / fail
 rule of the legs): `PARITY5_SAVED=<cell dir or a directory of cells>,... pnpm --filter
 @bake-native/e2e-tests parity5:rejudge` (`rejudge.e2e.ts`; verdicts in `.e2e/parity5/rejudged/`).
