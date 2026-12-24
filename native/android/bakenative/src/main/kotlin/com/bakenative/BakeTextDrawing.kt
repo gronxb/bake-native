@@ -79,7 +79,7 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val lineH = if (lineHeightPx > 0f) lineHeightPx else fm.descent - fm.ascent
     val oneLineBox = maxLines == 1 || ' ' !in textValue || height - insetTopPx - insetBottomPx < lineH * 1.5f
     val whole = staysWhole(
-        BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines),
+        BakeTextLineBreaker.widestLinePx(textValue, paint, runs),
         widthUnits,
         // In a higher box the core has counted more lines.
         if (oneLineBox) 3f else BakeTextLineBreaker.SLACK_DP,
@@ -105,13 +105,14 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val lineEnd = unclamped.getLineEnd(clampLines - 1)
     val prefix = layoutText.substring(0, lineStart)
     var last = layoutText.substring(lineStart, lineEnd).trimEnd('\n', '\r')
-    val limitW = widthUnits / 64f
     val rtl = textDirection == 1
-    while (last.isNotEmpty()) {
-        val candidate = "$last…"
-        val adv = paint.getRunAdvance(candidate, 0, candidate.length, 0, candidate.length, rtl, candidate.length)
-        if (adv <= limitW) break
-        last = BakeTextLayoutMath.dropLastCodePoint(last)
+    BakeTextLineBreaker.atLayoutSize(paint) {
+        while (last.isNotEmpty()) {
+            val candidate = "$last…"
+            val adv = paint.getRunAdvance(candidate, 0, candidate.length, 0, candidate.length, rtl, candidate.length)
+            if (adv <= widthUnits) break
+            last = BakeTextLayoutMath.dropLastCodePoint(last)
+        }
     }
     fun clamped(): StaticLayout {
         val clampedText = "$prefix$last…"
@@ -182,9 +183,11 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
             directLine = null
             directMeasuredWidthPx = widthUnits
             if (!hasMixedRuns && textDirection == 0 && textAlign != 3 && textValue.indexOf('\n') < 0 && textValue.indexOf('\r') < 0) {
-                measuredDirectW = BakeTextLineBreaker.widestLinePx(textValue, paint, null, measuredLines)
-                canUseDirectSingleLine = staysWhole(measuredDirectW, widthUnits)
-                if (canUseDirectSingleLine) directLine = measuredLines?.line(textValue, paint)
+                canUseDirectSingleLine = staysWhole(BakeTextLineBreaker.widestLinePx(textValue, paint, null), widthUnits)
+                if (canUseDirectSingleLine) {
+                    directLine = measuredLines?.line(textValue, paint)
+                    drawnLineW = drawnWidth(directLine)
+                }
             } else {
                 canUseDirectSingleLine = false
             }
@@ -199,6 +202,19 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
     if (!hasEffects) box.drawBorder(canvas, w, h)
 }
 
+/**
+ * The width of the one line as it is drawn, for its place and its underline. It can differ from the measured one by the
+ * rounding of each letter. Android has shaped these words at this size for drawing, or keeps them for it.
+ */
+private fun BakeText.drawnWidth(line: Any?): Float {
+    val end = textValue.length
+    return if (Build.VERSION.SDK_INT >= 29 && line != null) {
+        Text29.width(line, end)
+    } else {
+        paint.getRunAdvance(textValue, 0, end, 0, end, false, end)
+    }
+}
+
 private fun BakeText.drawDirectSingleLine(
     canvas: Canvas,
     w: Float,
@@ -210,7 +226,7 @@ private fun BakeText.drawDirectSingleLine(
     val ascentPx = round(-fm.ascent)
     val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
     val baselineY = BakeTextLayoutMath.lineBaseline(0, insetTopPx, lineHeightPx, ascentPx, textH)
-    val drawX = lineOrigin(measuredDirectW)
+    val drawX = lineOrigin(drawnLineW)
     val save = if (box.overflowClip) canvas.save() else -1
     if (save >= 0) box.clipToPaddingBox(canvas, w, h)
     val line = directLine
@@ -222,7 +238,7 @@ private fun BakeText.drawDirectSingleLine(
             c.drawText(textValue, drawX + ox, baselineY + oy, p)
         }
     }
-    drawTextDecorations(canvas, drawX, measuredDirectW, baselineY)
+    drawTextDecorations(canvas, drawX, drawnLineW, baselineY)
     if (save >= 0) canvas.restoreToCount(save)
 }
 

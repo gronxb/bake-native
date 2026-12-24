@@ -1,10 +1,8 @@
 package com.bakenative
 
-import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import com.bakenative.newer.Text29
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -41,8 +39,12 @@ internal object BakeTextLineBreaker {
     fun staysWhole(widestPx: Float, widthUnits: Int, density: Float, slackDp: Float = SLACK_DP): Boolean =
         ceil(widestPx.toDouble() * 64.0) <= widthUnits + slackDp * density * 64.0
 
-    /** The widest line of [text] when only its own line breaks end its lines, for the size and font of [paint]. */
-    fun widestLinePx(text: String, paint: TextPaint, runs: List<BakeFontRun>?, lines: BakeTextLines?): Float {
+    /**
+     * The widest line of [text] in device pixels when only its own line breaks end its lines, for the size and font of
+     * [paint]. It is measured at the size [breakLines] uses. Android rounds the width of each letter to 1/256 px of the
+     * size it measures at, so at another size a word could be wider than the box it was measured for.
+     */
+    fun widestLinePx(text: String, paint: TextPaint, runs: List<BakeFontRun>?): Float = atLayoutSize(paint) {
         val face = paint.typeface
         var widest = 0f
         var start = 0
@@ -52,13 +54,13 @@ internal object BakeTextLineBreaker {
             if (end > start) {
                 var width = 0f
                 if (runs == null) {
-                    width = advance(text, start, end, paint, lines)
+                    width = advance(text, start, end, paint)
                 } else for (run in runs) {
                     val from = max(start, run.start)
                     val to = min(end, run.end)
                     if (to <= from) continue
                     paint.typeface = run.typeface
-                    width += advance(text, from, to, paint, null)
+                    width += advance(text, from, to, paint)
                 }
                 widest = max(widest, width)
             }
@@ -66,16 +68,11 @@ internal object BakeTextLineBreaker {
             if (start < text.length && text[end] == '\r' && text[start] == '\n') start++
         }
         paint.typeface = face
-        return widest
+        widest / LAYOUT_SCALE
     }
 
-    private fun advance(text: String, start: Int, end: Int, paint: TextPaint, lines: BakeTextLines?): Float {
-        val line = if (start == 0 && end == text.length) lines?.line(text, paint) else null
-        val exact = if (Build.VERSION.SDK_INT >= 29 && line != null) {
-            Text29.width(line, end)
-        } else {
-            paint.getRunAdvance(text, start, end, start, end, false, end)
-        }
+    private fun advance(text: String, start: Int, end: Int, paint: TextPaint): Float {
+        val exact = paint.getRunAdvance(text, start, end, start, end, false, end)
         return if (exact > 0f) exact else paint.measureText(text, start, end)
     }
 
