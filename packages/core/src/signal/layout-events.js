@@ -166,10 +166,10 @@ const nextFrame = (work) =>
  * tick of a transition may come before or after the frame callbacks. After a commit of JavaScript the depth counts
  * until the next frame, as a handler can commit later, for example after an `await`.
  *
- * After a round that told somebody, the boxes are read again if JavaScript committed (`committed` is called for each commit), or if the
- * core counted a change. A handler can make the host commit, and JavaScript hears of that only when the call has ended.
- * Without the reading nothing would be held back then, so that event would start afresh, and the loop would have no
- * end. A handler that commits later, for example after an `await`, starts a new flush, so its boxes are read then.
+ * After a round that told somebody, the boxes are read again if JavaScript committed (each commit calls `committed`), or
+ * if the core counted a change. A handler can make the host commit, and JavaScript hears of that only when the call has
+ * ended. Without the reading nothing would be held back then, so that event would start afresh, and the loop would have
+ * no end. A handler that commits later, for example after an `await`, starts a new flush, so its boxes are read then.
  */
 export function createLayoutRounds({ bn, layoutListeners, elementFn, isDisposed }) {
   let deeperThan = -1;
