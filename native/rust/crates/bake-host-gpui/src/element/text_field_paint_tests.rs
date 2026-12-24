@@ -23,6 +23,7 @@ fn font<'a>(face: &'a FieldFace, app_fonts: &'a Rc<RefCell<AppFontRegistry>>, ow
         weight: 400,
         letter_spacing: 0.0,
         variant_numeric: 0,
+        scale: 1.0,
         own_engine,
     }
 }
@@ -57,12 +58,12 @@ fn a_letter_of_the_second_font_moves_the_whole_text_to_our_engine() {
 fn a_piece_that_cannot_be_cut_must_be_narrower_than_the_widest_picture() {
     let wide = |s: &str| s.chars().count() as f32 * 10.0;
     let words = "שלום ".repeat(30);
-    assert!(fits_in_pictures(&words, longest_piece(20.0, 0.0), wide), "1500 px in one piece");
+    assert!(fits_in_pictures(&words, longest_piece(20.0, 0.0, 1.0), wide), "1500 px in one piece");
     let words = "שלום ".repeat(50);
-    assert!(!fits_in_pictures(&words, longest_piece(20.0, 0.0), wide), "2500 px in one piece");
-    assert!(!fits_in_pictures(&format!("a\n{words}\nb"), longest_piece(20.0, 0.0), wide), "each line counts");
-    assert!(fits_in_pictures(&"한".repeat(5000), longest_piece(20.0, 0.0), wide), "this line can be cut");
-    assert!(fits_in_pictures(&"a".repeat(5000), longest_piece(20.0, 0.0), wide));
+    assert!(!fits_in_pictures(&words, longest_piece(20.0, 0.0, 1.0), wide), "2500 px in one piece");
+    assert!(!fits_in_pictures(&format!("a\n{words}\nb"), longest_piece(20.0, 0.0, 1.0), wide), "each line counts");
+    assert!(fits_in_pictures(&"한".repeat(5000), longest_piece(20.0, 0.0, 1.0), wide), "this line can be cut");
+    assert!(fits_in_pictures(&"a".repeat(5000), longest_piece(20.0, 0.0, 1.0), wide));
 }
 
 /// Long lines with the engine that draws them on Windows, in letters of 20 px.
@@ -70,7 +71,7 @@ fn a_piece_that_cannot_be_cut_must_be_narrower_than_the_widest_picture() {
 mod long_lines {
     use super::*;
     use crate::fonts::RasterizedLine;
-    use crate::fonts::backend::{measure_line_width_with_backend, raster_line_with_backend};
+    use crate::fonts::testing::{measure_line_width_with_backend, raster_line_with_backend};
     use crate::text_field::Scroll;
 
     const ONE_PIECE: Longest = Longest {
@@ -142,13 +143,13 @@ mod long_lines {
     #[test]
     fn what_is_visible_of_a_long_line_has_its_pictures() {
         const WIDTH: f32 = 300.0;
-        for scale in [1.0, 2.0, 4.0] {
+        for scale in [1.0, 2.0, 4.0, 5.0] {
             let engine = Engine::new(scale);
             assert!(engine.raster(&"W".repeat(10_000), 0).is_none(), "one picture of the whole line is too wide");
-            for (letters, unit) in [(200, "Wm"), (2_000, "https://a.b/?q="), (10_000, "W"), (10_000, "한"), (10_000, "some words ")] {
+            for (letters, unit) in [(200, "Wm"), (2_000, "https://a.b/?q="), (10_000, "W"), (10_000, "한"), (500, "⸻"), (10_000, "some words ")] {
                 let text: String = unit.chars().cycle().take(letters).collect();
                 let name = format!("{letters} of {unit} at {scale}");
-                let line = engine.line(&text, WIDTH, longest_piece(20.0, 0.0));
+                let line = engine.line(&text, WIDTH, longest_piece(20.0, 0.0, scale));
                 let end = line.reveal(Scroll::default(), text.len());
                 assert!(end.x > 500.0);
                 for scroll in [Scroll::default(), end] {
@@ -173,11 +174,11 @@ mod long_lines {
             let engine = Engine::new(scale);
             for unit in UNITS {
                 // The longest line that is not wider than the limit, and one unit more.
-                let count = (1..).take_while(|n| engine.measure(&unit.repeat(*n)) <= WIDEST).last().expect("a line");
+                let count = (1..).take_while(|n| engine.measure(&unit.repeat(*n)) <= longest_piece(20.0, 0.0, scale).width).last().expect("a line");
                 let (below, above) = (unit.repeat(count), unit.repeat(count + 1));
-                let now = engine.draw(&below, longest_piece(20.0, 0.0));
+                let now = engine.draw(&below, longest_piece(20.0, 0.0, scale));
                 assert!(now == engine.draw(&below, ONE_PIECE) && now.1 == 1, "{unit} at {scale}");
-                assert!(engine.draw(&above, longest_piece(20.0, 0.0)).1 > 1, "{unit} at {scale}");
+                assert!(engine.draw(&above, longest_piece(20.0, 0.0, scale)).1 > 1, "{unit} at {scale}");
             }
         }
     }
@@ -188,7 +189,7 @@ mod long_lines {
             let engine = Engine::new(scale);
             for (unit, letters) in UNITS.into_iter().flat_map(|unit| [(unit, 200), (unit, 2_000)]) {
                 let text = unit.repeat(letters / unit.chars().count());
-                let line = engine.line(&text, 300.0, longest_piece(20.0, 0.0));
+                let line = engine.line(&text, 300.0, longest_piece(20.0, 0.0, scale));
                 for at in text.char_indices().map(|(at, _)| at).chain([text.len()]).step_by(37) {
                     let off = line.caret(at).x - engine.measure(&text[..at]);
                     assert!(off.abs() <= 0.05, "{letters} of {unit} at {scale}: the caret at {at} is {off} px off");
@@ -206,7 +207,7 @@ mod long_lines {
                 let text = unit.repeat((21_000.0 / engine.measure(&unit.repeat(10))) as usize);
                 let two = Longest {
                     letters: text.chars().count() * 2 / 3,
-                    width: 0.0,
+                    width: 1500.0,
                 };
                 let ((whole, one), (cut, more)) = (engine.draw(&text, ONE_PIECE), engine.draw(&text, two));
                 assert!(one == 1 && more > 1, "{unit}");

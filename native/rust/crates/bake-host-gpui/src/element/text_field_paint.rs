@@ -16,7 +16,7 @@ use crate::host::estimate_text_width;
 use crate::images::SvgImageCache;
 use crate::scene::FieldFace;
 use crate::text_field::{
-    FieldLines, FieldStyle, Longest, Rect, ShownText, WIDEST, field_insets, field_line_height, longest_piece, pieces, quarter_px,
+    FieldLines, FieldStyle, Longest, Rect, ShownText, field_insets, field_line_height, longest_piece, pieces, quarter_px,
 };
 
 use super::controls_paint::{ControlPaintParams, DISABLED_OPACITY, placeholder_color};
@@ -33,6 +33,8 @@ pub(crate) struct FieldFont<'a> {
     pub weight: u16,
     pub letter_spacing: f32,
     pub variant_numeric: u8,
+    /// The device px in a CSS px.
+    pub scale: f32,
     /// Whether our own text engine measures and draws. One answer for the whole text, from [`FieldFont::choose`]:
     /// a part of it alone could get the other engine.
     pub own_engine: bool,
@@ -48,7 +50,7 @@ impl FieldFont<'_> {
     }
 
     pub(crate) fn longest_piece(&self) -> Longest {
-        longest_piece(self.size, self.letter_spacing)
+        longest_piece(self.size, self.letter_spacing, self.scale)
     }
 
     /// The width of a piece of one line. Without a window GPUI cannot measure, and the width is an estimate.
@@ -98,14 +100,12 @@ impl FieldFont<'_> {
     }
 }
 
-/// Whether each piece of the text can be drawn as one picture.
+/// Whether each piece of the text can be drawn as one picture. A line of ASCII can be cut everywhere.
 fn fits_in_pictures(text: &str, longest: Longest, width: impl Fn(&str) -> f32) -> bool {
     text.is_ascii()
-        || text.split('\n').filter(|line| line.len() > longest.letters).all(|line| {
-            pieces(line, longest, &width)
-                .map(|piece| &line[piece.range])
-                .all(|piece| piece.chars().nth(longest.letters).is_none() || width(piece) <= WIDEST)
-        })
+        || text
+            .split('\n')
+            .all(|line| pieces(line, longest, &width).all(|piece| width(&line[piece.range]) <= longest.width))
 }
 
 /// A line of a field as it is drawn. A field with one line can hold a line feed, and shows it as a space.
@@ -160,6 +160,7 @@ pub(super) fn paint_text_control(
         weight: p.font_weight,
         letter_spacing: p.letter_spacing,
         variant_numeric: p.font_variant_numeric,
+        scale: window.scale_factor(),
         own_engine: false,
     }
     .choose(text);

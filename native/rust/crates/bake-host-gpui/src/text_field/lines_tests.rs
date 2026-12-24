@@ -13,7 +13,7 @@ const FIELD: FieldStyle = FieldStyle {
     line_height: 20.0,
     align: 0,
     multiline: true,
-    longest_piece: super::super::Longest { letters: 1000, width: 0.0 },
+    longest_piece: super::super::Longest { letters: 1000, width: 10_000.0 },
 };
 const ONE_LINE: FieldStyle = FieldStyle {
     height: 30.0,
@@ -255,7 +255,7 @@ fn only_lines_in_view_are_drawn() {
 fn a_long_line_is_drawn_measured_and_clicked_in_the_same_pieces() {
     let text = "abcdefgh".repeat(20);
     let style = FieldStyle {
-        longest_piece: super::super::Longest { letters: 8, width: 0.0 },
+        longest_piece: super::super::Longest { letters: 8, width: 80.0 },
         ..ONE_LINE
     };
     let f = FieldLines::of(&text, style, wide);
