@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
 import { hostEmitIssues, swiftUiIssues, swiftUiTargetMessage, uiIssues } from '../src/fail-closed/ui-issues.ts';
-import { UI_COMPONENTS, UI_SCOPE, UI_SWIFT_STYLE_KEYS } from '../src/ui-scope.ts';
+import { SUPPORT } from '../src/fail-closed/support.ts';
+import { SWIFT_UI_TARGETS, UI_COMPONENTS, UI_SCOPE, UI_SWIFT_STYLE_KEYS } from '../src/ui-scope.ts';
 
 describe('fail-closed/ui-issues and ui-scope', () => {
   test('Slider accepts accessibilityLabel, style, class, and className and rejects undeclared props', () => {
@@ -78,6 +79,10 @@ describe('fail-closed/ui-issues and ui-scope', () => {
         swiftUiTargetMessage('@bake-native/octane/ui/swift-ui', target, UI_SCOPE, 'Host'),
         new RegExp(`not supported on ${target}: .* only on ios \\(.*ui-swift-ui-target`),
       );
+  });
+
+  test('the targets of SwiftUI are those of its elements in the support table', () => {
+    assert.deepEqual(SWIFT_UI_TARGETS, SUPPORT.elements.supported['swiftui-*'].targets);
   });
 
   test('reports removed host.emit calls while ignoring comments and strings', () => {

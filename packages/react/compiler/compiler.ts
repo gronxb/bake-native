@@ -17,6 +17,7 @@ import {
   SUPPORT,
   UI_COMPONENTS,
   targetSides,
+  SWIFT_UI_TARGETS,
   UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,
 } from 'bake-native/compiler';
@@ -197,11 +198,11 @@ function checkSource(
       );
       return;
     }
-    if (swift && target !== 'ios') {
+    if (swift && !SWIFT_UI_TARGETS.includes(target)) {
       report(
         tagNode,
         'ui-swift-ui-target',
-        `SwiftUI ${name} only renders on ios. Use @bake-native/react/ui here or guard it with import.meta.env.BAKE_TARGET.`,
+        `SwiftUI ${name} only renders on ${SWIFT_UI_TARGETS.join(' and ')}. Use @bake-native/react/ui here or guard it with import.meta.env.BAKE_TARGET.`,
         name,
       );
       return;
@@ -329,7 +330,7 @@ function checkSource(
           );
         else if (spec?.values?.[key] && v !== undefined && !spec.values[key].includes(v))
           report(at, 'ui-value', `Use one of ${spec.values[key].join(', ')} for ${name}.${key}.`, key);
-        if (universal && target === 'ios' && name !== 'Host' && key === 'style') {
+        if (universal && SWIFT_UI_TARGETS.includes(target) && name !== 'Host' && key === 'style') {
           for (const val of alternatives(value, scope))
             if (
               val?.type !== 'ObjectExpression' ||

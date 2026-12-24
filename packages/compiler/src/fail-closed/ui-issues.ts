@@ -246,7 +246,7 @@ export function uiIssues(
         } else break;
       }
       if (name === 'key' || name === 'ref') continue;
-      if (name === 'style' && comp !== 'Host' && target === 'ios') {
+      if (name === 'style' && comp !== 'Host' && scope.SWIFT_UI_TARGETS.includes(target)) {
         for (const f of swiftStyleIssues(raw, scope))
           add(
             'ui-style',

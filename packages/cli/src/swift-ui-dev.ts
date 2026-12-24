@@ -5,12 +5,10 @@
 // registers each component, and Rolldown does not fold another module's constants into a branch),
 // so its own findings are not that answer. `bake dev` asks the `bake build` bundle instead, and
 // rebuilds in full whenever a hot patch touches a module that can reach the SwiftUI code it settled.
+import { SWIFT_UI_TARGETS } from '@bake-native/compiler';
 import type { BuildFinding, SwiftImport } from './build-checks.ts';
 
 export const SWIFT_UI_RULE = 'ui-swift-ui-target';
-
-/** The targets SwiftUI draws on. */
-export const SWIFT_UI_TARGETS: ReadonlySet<string> = new Set(['ios']);
 
 /** A finding as `throwErrors` reports it (the shape a failed build throws). */
 export type ThrownFinding = { rule?: string; message: string; loc: { file: string; line: number; column: number } };
@@ -18,10 +16,10 @@ export type ThrownFinding = { rule?: string; message: string; loc: { file: strin
 /**
  * The app files a dev build reports SwiftUI in on this target: React's ui-swift-ui-target
  * findings (each module checked as written), and Octane's imports of its SwiftUI module (the dev
- * bundle has no whole-app view of which of its components render). Empty on iOS.
+ * bundle has no whole-app view of which of its components render). Empty where SwiftUI runs.
  */
 export function swiftUiSuspects(target: string, errors: readonly BuildFinding[], imports: readonly SwiftImport[]) {
-  if (SWIFT_UI_TARGETS.has(target)) return [];
+  if (SWIFT_UI_TARGETS.includes(target)) return [];
   const files = [...errors.filter((e) => e.id === SWIFT_UI_RULE).map((e) => e.file), ...imports.map((i) => i.file)];
   return [...new Set(files)];
 }
