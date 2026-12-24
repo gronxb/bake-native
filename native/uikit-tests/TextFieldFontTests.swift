@@ -78,7 +78,8 @@ final class TextFieldFontTests: XCTestCase {
       window.addSubview(root)
       window.makeKeyAndVisible()
       try load("page", """
-        .field { width: 400px; height: 80px; flex-shrink: 0; font-family: inherit; font-size: 40px; color: #000; \(extra) }
+        .field { width: 400px; height: 80px; flex-shrink: 0; font-family: inherit; font-size: 40px; color: #000;
+          border-width: 0; padding: 0; background-color: transparent; \(extra) }
         .field::placeholder { color: #000 }
         """)
       let box = try add(0, "box", to: XCTUnwrap(bake_native_doc_root(doc)))
@@ -134,7 +135,7 @@ final class TextFieldFontTests: XCTestCase {
     return page
   }
 
-  /// From the first to the last column with ink, pt.
+  /// From the first to the last column with ink, pt. A border or a background of the view would count as ink too.
   private func inkWidth(_ view: UIView) -> CGFloat {
     view.setNeedsLayout()
     view.layoutIfNeeded()
@@ -224,11 +225,14 @@ final class TextFieldFontTests: XCTestCase {
 
   /// Neither font has an italic file, so both are drawn slanted.
   func testBothFontsAreSlanted() throws {
-    let slanted = try textWidth("Latin, Korean", "H국", italic: true)
-    XCTAssertGreaterThan(slanted - (try textWidth("Latin, Korean", "H국")), 3, "SETUP: a slant is wider")
     let page = try open("Latin, Korean", css: "font-style: italic")
-    page.set("value", "H국")
-    for field in page.fields { XCTAssertEqual(inkWidth(field.view), slanted, accuracy: 1, field.name) }
+    // The last character decides the width: its top moves to the right.
+    for text in ["H국", "국H"] {
+      let slanted = try textWidth("Latin, Korean", text, italic: true)
+      XCTAssertGreaterThan(slanted - (try textWidth("Latin, Korean", text)), 1, "SETUP: more than the accuracy below, \(text)")
+      page.set("value", text)
+      for field in page.fields { XCTAssertEqual(inkWidth(field.view), slanted, accuracy: 1, "\(field.name) \(text)") }
+    }
   }
 
   func testAnotherFamilyIsUsedAtOnce() throws {
@@ -302,7 +306,7 @@ final class TextFieldFontTests: XCTestCase {
   /// The lines have the height of the first font, whatever fonts are in them, as in a text.
   func testASecondFontDoesNotMoveTheLines() throws {
     for css in ["", "line-height: 50px"] {
-      let tops = try ["HI\nHI\nHI", "HI\n국\nH국"].map { text in
+      let tops = try ["HI\nH\nHI", "HI\n국\nH국"].map { text in
         let page = try open("Latin, Korean", css: css)
         page.set("value", text)
         let area = page.fields[1].view
