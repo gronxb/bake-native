@@ -307,11 +307,6 @@
       "issue": 487
     },
     {
-      "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/DialogHostedAlertTest.kt",
-      "reason": "needs an Android device",
-      "issue": 546
-    },
-    {
       "file": "native/rust/crates/bake-text-windows/src/text_props.rs",
       "reason": "needs Windows: the crate is empty on every other system",
       "issue": 545
