@@ -470,6 +470,30 @@ export function supportMarkdown(css) {
     return [code(p), text];
   });
   out.push(table(['Property', 'Keywords'], rows), '');
+  out.push('What `overflow` does to an absolutely positioned child:', '');
+  out.push(
+    table(
+      ['Parent without `position`', 'In a browser', 'On native targets'],
+      [
+        [
+          '`ScrollView` or `overflow: hidden`',
+          'Neither scrolled nor cut',
+          'As in a browser. Set `position: relative` on the parent to hold the child',
+        ],
+        [
+          'The same with `opacity` below 1, `isolation: isolate`, or `z-index` on a flex item',
+          'Neither scrolled nor cut',
+          'Scrolled and cut: move the child out of the parent',
+        ],
+        [
+          'The same on a button or a link',
+          'Neither scrolled nor cut',
+          'Scrolled and cut: move the child out of the parent',
+        ],
+      ],
+    ),
+    '',
+  );
   out.push(
     'To keep a rule for the web only, wrap it in `@supports not (-bake-native: true)`.',
     '',
