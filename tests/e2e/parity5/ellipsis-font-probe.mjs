@@ -3,6 +3,9 @@
 //   node tests/e2e/parity5/ellipsis-font-probe.mjs     one JSON line for each row, then "ok" or the rows without an answer
 //   … --again     puts the boxes into the page a second time, after every font is loaded: does the loading order matter?
 //
+// The block of a "2" row is in 24 px, its span in 32 px Mono. The rows with Ascii ask for the sign of a block whose first
+// font has no "…": is it still the block that decides, and does the "…" of the span ever count?
+//
 // Each cut text is compared, pixel by pixel, with the same text cut at each letter by hand and a "…" of its own in each
 // font and size it could have. "off" is the number of values in which the nearest one differs, "next" that of the
 // nearest one in another font or size. A row has an answer only when off is at most a tenth of next.
@@ -55,6 +58,13 @@ const nested = {
   "block's font, span's size": '32px Sans',
   "span's font, block's size": '24px Mono',
 };
+const nestedWithout = {
+  "three full stops, block's font, block's size": '24px Sans|...',
+  "three full stops, block's font, span's size": '32px Sans|...',
+  "three full stops, span's font, span's size": '32px Mono|...',
+  "span's font, span's size": '32px Mono',
+  "span's font, block's size": '24px Mono',
+};
 // `left` is the text before the word that is cut. In a left-to-right line the word's right end is cut: for Hebrew that
 // is its first letters.
 const TEXTS = [
@@ -79,6 +89,23 @@ const TEXTS = [
   },
   { name: '2 cut inside the span', font: 'Sans', dir: 'ltr', left: 'nn', word: latin, span: true, fonts: nested },
   { name: '2 cut behind the span', font: 'Sans', dir: 'ltr', left: '<s>nn</s>', word: latin, fonts: nested },
+  {
+    name: '2 cut inside the span, the block has no "…"',
+    font: 'Ascii',
+    dir: 'ltr',
+    left: 'nn',
+    word: latin,
+    span: true,
+    fonts: nestedWithout,
+  },
+  {
+    name: '2 cut behind the span, the block has no "…"',
+    font: 'Ascii',
+    dir: 'ltr',
+    left: '<s>nn</s>',
+    word: latin,
+    fonts: nestedWithout,
+  },
   { name: '3 a name without a font, then Sans, Mono', font: 'Missing, Sans, Mono', word: latin, fonts: listed },
   { name: '3 a name without a font, then no "…"', font: 'Missing, Ascii, Mono', word: latin, fonts: listed },
   { name: '4 the file has no "…", no range', font: 'File, Mono', word: latin, fonts: inFile },
