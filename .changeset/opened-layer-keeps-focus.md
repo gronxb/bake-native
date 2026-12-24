@@ -2,4 +2,6 @@
 "@bake-native/core": patch
 ---
 
-Fix the focus of a `<Modal>`, `<Overlay>` or sheet that opens on Android. The control that got the focus lost it at once, because Android takes the focus from a view that moves to another window, and a `<TextInput>` there told `onBlur` and opened no keyboard. The control now keeps the focus without an extra event, and the keyboard opens as soon as the new window can show it. So a `<Modal>` whose first control is a `<TextInput>` opens with the keyboard up, as on iOS, and the keyboard comes back when a `<Modal>` closes and gives the focus back to a field.
+Fix the focus of a `<Modal>`, `<Overlay>` or sheet that opens on Android, and of the first `<Modal>` that opens on iOS. The control that got the focus lost it at once, because the system takes the focus from a view that moves out of its window, and a `<TextInput>` there told `onBlur` and opened no keyboard. The control now keeps the focus without an extra event, and the keyboard opens as soon as the new window can show it. The keyboard also comes back when a `<Modal>` closes and gives the focus back to a field.
+
+So a `<Modal>` or `BottomSheet` whose first control is a `<TextInput>` now opens with the keyboard up, on both systems. To open it without the keyboard, put another control first, such as a close button. To start in another field, give that field `autoFocus`.

@@ -301,6 +301,7 @@ extension BakeNativeRootView {
 
   func teardownModalOverlay() {
     lastModalBackdropValid = false
+    host.endPendingFocus(in: nil, shown: false)
     restoreAllHoisted(&hoistedModals, from: presentedModalVC?.view)
     if modalViewportActive {
       modalViewportActive = false
@@ -351,6 +352,11 @@ extension BakeNativeRootView {
       }
       record.lastAppliedFrame = hoistedRect
     }
+  }
+
+  /// The commit that opens a layer also focuses a field in it. The layer moves first, then the field gets the focus.
+  func placeLayersBeforeFocus() {
+    if chromeSyncScheduled { syncOverlayBackdrop() }
   }
 
   func syncOverlayBackdrop() {
@@ -613,7 +619,10 @@ extension BakeNativeRootView {
          topVC !== modalVC,
          !topVC.isBeingDismissed
       {
-        topVC.present(modalVC, animated: false)
+        topVC.present(modalVC, animated: false) { [weak self, weak modalVC] in
+          guard let self, let modalVC, self.presentedModalVC === modalVC else { return }
+          self.host.endPendingFocus(in: modalVC.viewIfLoaded, shown: true)
+        }
       }
     }
   }
