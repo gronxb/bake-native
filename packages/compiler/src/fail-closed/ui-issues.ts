@@ -63,7 +63,7 @@ function braceEnd(text: string, i: number): number {
 }
 
 /**
- * The `style` of an @bake-native/octane/ui component on iOS / macOS (a Host's tree is SwiftUI there): an
+ * The `style` of an @bake-native/octane/ui component on iOS (a Host's tree is SwiftUI there): an
  * object literal whose keys SwiftUI draws (`scope.UI_SWIFT_STYLE_KEYS`), lengths in px. `raw` is
  * the attribute's `{…}` source. Returns [{ key, what, instead }].
  */
@@ -246,7 +246,7 @@ export function uiIssues(
         } else break;
       }
       if (name === 'key' || name === 'ref') continue;
-      if (name === 'style' && comp !== 'Host' && scope.SWIFT_UI_TARGETS.includes(target)) {
+      if (name === 'style' && comp !== 'Host' && target === 'ios') {
         for (const f of swiftStyleIssues(raw, scope))
           add(
             'ui-style',

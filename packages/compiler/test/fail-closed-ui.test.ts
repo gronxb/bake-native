@@ -50,6 +50,18 @@ describe('fail-closed/ui-issues and ui-scope', () => {
       }
     `;
     assert.deepEqual(uiIssues(clean, UI_SCOPE, 'ios'), []);
+
+    // Only iOS draws a Host's children with SwiftUI. Everywhere else their style is CSS.
+    const css = `
+      import { Host, Button } from '@bake-native/octane/ui';
+      export function Ok() {
+        return <Host><Button label="Save" style={{ marginTop: 12 }} /></Host>;
+      }
+    `;
+    assert.deepEqual(
+      ['ios', 'mac', 'windows', 'android', 'web'].map((t) => uiIssues(css, UI_SCOPE, t).map((i) => i.id)),
+      [['ui-style'], [], [], [], []],
+    );
   });
 
   test('detects SwiftUI imports, unsupported props, and target messages', () => {

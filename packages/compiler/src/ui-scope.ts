@@ -121,10 +121,10 @@ export const UI_COMPONENTS: Record<string, UiComponentSpec> = {
   },
 };
 
-/** `style` keys a component inside a Host takes on iOS and macOS, where SwiftUI draws the Host's
+/** `style` keys a component inside a Host takes on iOS, where SwiftUI draws the Host's
  *  tree (ui/swift.js maps them to modifiers): padding, size, opacity, background and corner
  *  radius, lengths in px. Another key, or a style that is not an object literal, is a build error
- *  on ios / mac (ui-style). The Host's own `style` is CSS (it places the Host). */
+ *  on ios (ui-style). The Host's own `style` is CSS (it places the Host). */
 export const UI_SWIFT_STYLE_KEYS: string[] = [
   'padding',
   'paddingTop',

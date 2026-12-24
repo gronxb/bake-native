@@ -41,7 +41,7 @@ import '../../src/styles.css';
 const DEFAULT_TAB = 'controls';
 
 function SheetBody({ children }: { children: React.ReactNode }) {
-  if (import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'mac') {
+  if (import.meta.env.BAKE_TARGET === 'ios') {
     return <Column spacing={12}>{children}</Column>;
   }
   return <KeyboardAvoidingView style={{ gap: 12 }}>{children}</KeyboardAvoidingView>;

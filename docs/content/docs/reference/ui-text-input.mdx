@@ -100,8 +100,8 @@ Replace the field and both preview labels with this uncontrolled field, and remo
 ```
 
 <Callout type="warn" title="Keep passwords on one line">
-  Set `secureTextEntry` and leave `multiline` off to mask a password. With `multiline`, Android, Windows and web show plain text and omit the submit handler.
-  Inside an iOS or macOS `Host`, secure fields stay on one line.
+  Set `secureTextEntry` and leave `multiline` off to mask a password. With `multiline`, Android, macOS, Windows and web show plain text and omit the submit handler.
+  Inside an iOS `Host`, secure fields stay on one line.
 </Callout>
 
 ## Props [#props]
@@ -144,7 +144,7 @@ Keyboard layouts and suggestions depend on the input method. Validate the text y
 
 Inside an iOS `Host`, `inputMode="none"` keeps the default keyboard. The `previous` return key hint shows **Continue**.
 
-The [focus controller](/docs/reference/api-keyboard-controller) moves between ordinary inputs and text areas. It skips SwiftUI fields inside an iOS or macOS `Host`.
+The [focus controller](/docs/reference/api-keyboard-controller) moves between ordinary inputs and text areas. It skips SwiftUI fields inside an iOS `Host`.
 
 <Cards>
   <Card title="BottomSheet" href="/docs/reference/ui-bottom-sheet" description="Edit a value in a sheet above the current screen." />

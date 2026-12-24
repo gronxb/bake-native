@@ -1,5 +1,5 @@
-// The Universal UI elements that web, Android and Windows draw with ui.css
-// (packages/core/src/ui/ui.css). iOS and macOS draw SwiftUI instead (swift-host.js).
+// The Universal UI elements that web, Android, macOS and Windows draw with ui.css
+// (packages/core/src/ui/ui.css). Inside a Host, iOS draws SwiftUI instead (swift-host.js).
 import { TAB_ICONS } from '@bake-native/core/host';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -249,6 +249,53 @@ test('macOS Universal UI Slider shares CssSlider both outside and inside Host wh
     );
     assert.match(iosOutside, /^<bake-slider\b/);
     assert.match(iosInside, /<swiftui-slider\b/);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+test('a Host on macOS holds the shared elements, with their names and states, and no SwiftUI element', async () => {
+  try {
+    const page = async (target: string) => {
+      vi.stubGlobal('__BAKE_TARGET__', target);
+      vi.resetModules();
+      const ui = await import('./index.js');
+      return renderToStaticMarkup(
+        h(
+          ui.Host,
+          { matchContents: true },
+          h(
+            ui.Column,
+            { spacing: 8 },
+            h(ui.Row, null, h(ui.Text, null, 'Settings'), h(ui.Spacer, { flexible: true })),
+            h(ui.Switch, { label: 'Wi-Fi', value: true, onValueChange() {} }),
+            h(ui.Checkbox, { label: 'Terms', value: false, disabled: true, onValueChange() {} }),
+            h(ui.Button, { label: 'Save', onPress() {} }),
+            h(ui.TextInput, { accessibilityLabel: 'Name', defaultValue: 'Kim' }),
+            h(
+              ui.Picker,
+              { accessibilityLabel: 'Theme', selectedValue: 'dark' },
+              h(ui.PickerItem, { label: 'Dark', value: 'dark' }),
+            ),
+          ),
+        ),
+      );
+    };
+    const mac = await page('mac');
+    assert.doesNotMatch(mac, /<swiftui-/);
+    assert.equal(mac, await page('windows'), 'macOS and Windows render the same elements');
+    // The opening tag that has `text`.
+    const tag = (text: string) => (mac.match(/<[^>]+>/g) ?? []).find((t) => t.includes(text)) ?? '';
+    assert.match(tag('role="switch"'), /aria-checked="true"/);
+    assert.match(tag('role="switch"'), /aria-label="Wi-Fi"/);
+    assert.match(tag('role="checkbox"'), /aria-disabled="true"/);
+    assert.match(tag('role="checkbox"'), /aria-label="Terms"/);
+    assert.match(tag('role="button"'), /^<bake-container\b/);
+    assert.match(tag('aria-label="Name"'), /^<bake-textinput\b/);
+    assert.match(tag('aria-label="Theme"'), /^<bake-custom\b/);
+
+    assert.match(await page('ios'), /<swiftui-host\b/);
   } finally {
     vi.unstubAllGlobals();
     vi.resetModules();

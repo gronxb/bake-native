@@ -330,7 +330,7 @@ function checkSource(
           );
         else if (spec?.values?.[key] && v !== undefined && !spec.values[key].includes(v))
           report(at, 'ui-value', `Use one of ${spec.values[key].join(', ')} for ${name}.${key}.`, key);
-        if (universal && apple && name !== 'Host' && key === 'style') {
+        if (universal && target === 'ios' && name !== 'Host' && key === 'style') {
           for (const val of alternatives(value, scope))
             if (
               val?.type !== 'ObjectExpression' ||
