@@ -128,3 +128,23 @@ fn inline_ellipsis_uses_block_style_rather_than_cut_span_style() {
         assert_eq!(ell.run.argb, 0xff11_2233);
     }
 }
+
+/// The core sends 2 for a cut text whose font has no "…". The host cuts the text for that value too.
+#[test]
+fn a_text_whose_font_has_no_ellipsis_still_ends_in_a_sign() {
+    unsafe {
+        let mut doc = document();
+        doc.styled_measure = Some(|_, _, text, _, _, _, _, _, _, _| Some((text.chars().count() as f32 * 10., 20.)));
+        doc.ellipsis_width = Some(|_, _, sign, _, _, _, _| (sign == "...").then_some(12.));
+        doc.set_stylesheet("test", ".p { width: 100px; font-family: No Sign; -webkit-line-clamp: 1; overflow: hidden }");
+        let p = doc.create_node(Tag::Text);
+        doc.set_attr(p, "class", Some("p"));
+        doc.set_text(p, "a text that is too long");
+        doc.insert_node(doc.root, p, std::ptr::null_mut());
+        doc.commit(320., 480.);
+        let sent = doc.host.render_state().iter().flatten().filter_map(|v| v.text_runs.as_ref()).any(|r| r.text_overflow == 2);
+        assert!(sent, "SETUP: the core asks for three full stops");
+        let PaintContent::Text { ellipsis, .. } = content(&doc, p) else { panic!("expected Text") };
+        assert!(ellipsis);
+    }
+}
