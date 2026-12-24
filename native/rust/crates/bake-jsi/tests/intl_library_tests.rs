@@ -95,6 +95,11 @@ is('replaced', function () { L.replaceError(function () { throw fromJs; }); }, R
 same('record', L.readRecord(L.makeRecord()), 42);
 is('no record', function () { L.readRecord({}); }, Error, 'Invalid record');
 is('late', L.makeThrower(), RangeError, 'late');
+same('an app names no library', L.libraryFile(''), 'libbakeapp-intl.so');
+same('a feature names its own', L.libraryFile('libcheck-out+2_intl.so'), 'libcheck-out+2_intl.so');
+['libc.so', 'libhermesvm.so', 'lib_intl.so', '/data/libx_intl.so', '../libx_intl.so', 'libx_intl.so.1', 'libx_intl.so\0', 'x_intl.so'].forEach(function (name) {
+  is('file ' + name, function () { L.libraryFile(name); }, Error, '"' + name + '" is not the name of a feature\'s Intl library (lib<prefix>_intl.so)');
+});
 for (var i = 0; i < 10000; i++) if (!(caught(L.throwRange).e instanceof RangeError)) throw new Error('CASE repeat ' + i);
 "#;
 

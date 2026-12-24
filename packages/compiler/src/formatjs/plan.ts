@@ -21,6 +21,8 @@ export interface IntlPlan {
   version: string;
   locales: string[];
   apis: string[];
+  /** The file name of the library that has them, for a feature package. An app's own library has a fixed name. */
+  library?: string;
 }
 
 export interface IntlLink extends IntlPlan {
@@ -104,6 +106,7 @@ export function intlSources(plan: IntlPlan): string[] {
 // The resumable shell runs before any application chunk. Leave each adapter and
 // its registry cold until a QRL, app-main or a lazy route actually reads the API.
 export function intlBootstrap(link: IntlPlan): string {
+  const args = [link.version, link.locales, link.apis, ...(link.library ? [link.library] : [])];
   return `if (!globalThis.__bnPrepareIntl) throw new Error("Rebuild the native host with FormatJS support");
-globalThis.__bnPrepareIntl(${JSON.stringify(link.version)},${JSON.stringify(link.locales)},${JSON.stringify(link.apis)});\n`;
+globalThis.__bnPrepareIntl(${args.map((arg) => JSON.stringify(arg)).join(',')});\n`;
 }

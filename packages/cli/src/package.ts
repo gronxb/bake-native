@@ -1,6 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { RUNTIME_PROVIDES, defaultRuntimeRange, memberSignatures, satisfies } from '@bake-native/compiler';
+import {
+  RUNTIME_PROVIDES,
+  defaultRuntimeRange,
+  memberSignatures,
+  satisfies,
+  type IntlPlan,
+} from '@bake-native/compiler';
 import { productName } from './xcframework.ts';
 import { readCoreJson } from './package-root.ts';
 import { appModuleSpecs, specsSchema, type NativeSchema } from '@bake-native/codegen';
@@ -37,6 +43,8 @@ export interface BundleABI {
   hermesBytecode: number;
   /** The bundle's requirements; `modules`: the first-party modules it uses (compiled into the package). */
   requires?: { modules?: string[]; views?: Record<string, string>; permissions?: string[] };
+  /** The `Intl` APIs and languages it takes from the package's own library, `library`. */
+  intl?: IntlPlan;
 }
 
 /** The runtime version: this toolchain's version (BakeNativeRuntime.version in native/apple). */
@@ -200,6 +208,8 @@ export function packageManifest(
         Object.entries(bundleManifest.requires?.views ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       ),
       ...(perms.length ? { permissions: perms } : {}),
+      // The package's Intl library, for the updates that must run with it.
+      ...(bundleManifest.intl?.library ? { intl: bundleManifest.intl } : {}),
       runtime: RUNTIME_PROVIDES,
     },
     thirdParty: pkg.thirdParty,

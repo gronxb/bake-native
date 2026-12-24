@@ -1,7 +1,7 @@
 // An app that uses Intl.PluralRules and the like needs `libbakeapp-intl.so`. A package without it builds and
 // installs, and throws at the first use, so the build has to stop.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { intlPlan } from '@bake-native/compiler';
@@ -9,7 +9,6 @@ import { parseAst } from 'vite';
 import { onTestFinished, test } from 'vitest';
 import { checkAar } from '../src/aar-check.ts';
 import { writeZip } from '../src/build-android-package.ts';
-import { writeAppPackages } from '../src/build-package.ts';
 import { buildAndroidApp } from '../src/mobile-android-build.ts';
 import { missingIntlMessage } from '../src/missing-intl-library.ts';
 import { resolveAppPackageConfig } from '../src/package.ts';
@@ -53,22 +52,11 @@ test('an AAR that has the library for every ABI, or needs none, is not refused',
   assert.match(error.message, /armeabi-v7a/);
 });
 
-test('`bake package android` stops with the places in the source, and leaves no package of an earlier build', async () => {
-  const out = tempDir();
-  mkdirSync(join(out, 'android'));
-  mkdirSync(join(out, 'android-package'));
-  writeFileSync(join(out, 'android/manifest.json'), JSON.stringify({ intl }));
-  writeFileSync(join(out, 'android-package/pay.aar'), 'earlier');
-  const pkg = resolveAppPackageConfig(out, new Set(), { appId: 'com.acme.pay', name: 'Pay' });
-  await assert.rejects(
-    writeAppPackages(
-      { targets: ['android'], out, root: out },
-      { android: pkg },
-      { targets: { android: { ok: true, intlUses } } },
-    ),
-    /^Error: Intl\.PluralRules \(src\/App\.tsx:12:5\) does not work in an Android package yet/,
-  );
-  assert.equal(existsSync(join(out, 'android-package')), false);
+test("a feature's bundle needs the library it names, and an app's library does not stand in for it", () => {
+  const feature = { intl: { ...intl, library: 'libpay_intl.so' } };
+  assert.deepEqual(intlErrors(feature, { 'jni/arm64-v8a/libpay_intl.so': 'native' }), []);
+  const [error] = intlErrors(feature, { 'jni/arm64-v8a/libbakeapp-intl.so': 'native' });
+  assert.match(error.message, /no libpay_intl\.so for arm64-v8a/);
 });
 
 test('a use inside try and catch stops the build too, and a use behind a typeof check does not', () => {

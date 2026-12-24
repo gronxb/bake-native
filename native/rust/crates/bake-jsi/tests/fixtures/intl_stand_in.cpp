@@ -61,6 +61,10 @@ void addLocale(jsi::Runtime &rt) {
     if (!object.isHostObject<Record>(rt)) throw jsi::JSError(rt, "Invalid record");
     return jsi::Value(object.getHostObject<Record>(rt)->value);
   });
+  // The host's rule for the name of a feature's library. Only the Android host opens one by name.
+  add(rt, locale, "libraryFile", [](jsi::Runtime &rt, const jsi::Value *args) -> jsi::Value {
+    return jsi::String::createFromUtf8(rt, bake::intl::libraryFile(rt, args[0].asString(rt).utf8(rt)));
+  });
   // A function made during a call must stay guarded after that call.
   add(rt, locale, "makeThrower", [](jsi::Runtime &rt, const jsi::Value *) -> jsi::Value {
     return jsi::Function::createFromHostFunction(rt, jsi::PropNameID::forAscii(rt, "late"), 0,

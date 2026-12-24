@@ -2,7 +2,9 @@
 
 #include "bake_intl.h"
 #include <bake_jsi_version.h>
+#include <algorithm>
 #include <cstring>
+#include <string_view>
 
 namespace bake::intl {
 // The installer of a separately built Intl library, and the JSI version that library was compiled
@@ -12,6 +14,23 @@ struct Library {
   Install install = nullptr;
   const char *jsi = nullptr;
 };
+
+/**
+ * The file of the library that a bundle names. A feature package has its own, `lib<prefix>_intl.so`, so that two
+ * features in one app do not share one; an app's own bundle names none. Nothing else is ever opened: no path, and
+ * no other library of the process.
+ */
+inline std::string libraryFile(jsi::Runtime &rt, const std::string &named) {
+  if (named.empty()) return "libbakeapp-intl.so";
+  static constexpr std::string_view start = "lib", end = "_intl.so";
+  const bool plain = std::all_of(named.begin(), named.end(), [](unsigned char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+        c == '_' || c == '+' || c == '-' || c == '.';
+  });
+  if (plain && named.size() > start.size() + end.size() && !named.compare(0, start.size(), start) &&
+      !named.compare(named.size() - end.size(), end.size(), end)) return named;
+  throw jsi::JSError(rt, "\"" + named + "\" is not the name of a feature's Intl library (lib<prefix>_intl.so)");
+}
 
 /** The library's installer, or null when none was found. Throws before the first call into a library of another JSI. */
 inline Install accept(jsi::Runtime &rt, const Library &library) {
