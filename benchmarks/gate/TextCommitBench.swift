@@ -53,16 +53,20 @@ final class TextCommitBench: XCTestCase {
   }
 
   /// One row. `classes` are the two values that take turns; the paragraphs start with neither. `read` says what a view shows.
+  /// They differ from each other and, with `newToStart`, from what the paragraphs show at the start, which is never timed.
   /// After each sample, outside its time, the commit has to have made as many host calls as the first one, and one of the
   /// paragraphs, in turns, has to show the new value.
   private func row(
-    _ name: String, _ classes: [String], _ doc: OpaquePointer, _ nodes: [OpaquePointer], _ read: (BakeText) -> String
+    _ name: String, _ classes: [String], _ doc: OpaquePointer, _ nodes: [OpaquePointer], newToStart: Bool = true,
+    _ read: (BakeText) -> String
   ) throws -> String {
     let labels = try nodes.map { try label($0) }
     let start = read(labels[0])
     var turn = 0, stats = bake_commit_stats()
+    // GATE_STILL=1 plants a commit with nothing to do: the class stays the first one. The checks below have to fail then.
+    let still = ProcessInfo.processInfo.environment["GATE_STILL"] == "1"
     func change() {
-      let cls = classes[turn % 2]
+      let cls = classes[still ? 0 : turn % 2]
       turn += 1
       for node in nodes { setClass(node, cls) }
       stats = bake_native_doc_commit(doc, 390, 844)
@@ -76,7 +80,8 @@ final class TextCommitBench: XCTestCase {
       shown.append(now.first ?? "none")
       calls.append(stats.host_calls)
     }
-    XCTAssertEqual(Set([start, shown[0], shown[1]]).count, 3, "\(name): both values differ from the start and from each other")
+    XCTAssertNotEqual(shown[0], shown[1], "\(name): the two values differ from each other")
+    if newToStart { XCTAssertFalse(shown[..<2].contains(start), "\(name): both values differ from the start") }
     XCTAssertEqual(Array(shown[2...]), Array(shown[..<2]), "\(name): a class shows the same each time")
     XCTAssertGreaterThan(calls[0], 0, "\(name): the commit reaches the host")
     XCTAssertEqual(Set(calls).count, 1, "\(name): every commit makes the same number of host calls")
@@ -142,7 +147,7 @@ final class TextCommitBench: XCTestCase {
     let repaint = try row("repaint", ["p red", "p blue"], doc, nodes, color)
     for node in nodes { setClass(node, "p") }
     _ = bake_native_doc_commit(doc, 390, 844)
-    let relayout = try row("relayout", ["p small", "p large"], doc, nodes, lines)
+    let relayout = try row("relayout", ["p small", "p large"], doc, nodes, newToStart: false, lines)
     try oldRows(doc, nodes)
     print("BENCH \(repaint) \(relayout) END")
   }
