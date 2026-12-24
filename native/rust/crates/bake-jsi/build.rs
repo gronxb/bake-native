@@ -317,12 +317,12 @@ fn main() {
             extra_cxxflags.push(format!("--target={triple}{ANDROID_API}"));
         }
 
-        let cli = strip_win_verbatim(native_dir.join("../packages/cli").canonicalize().unwrap());
-        let jsi_version = cli.join("native/intl");
+        let jsi_version = strip_win_verbatim(native_dir.join("../packages/cli/native/intl").canonicalize().unwrap());
+        let jsi_copy = strip_win_verbatim(native_dir.join("../packages/cli/vendor/jsi").canonicalize().unwrap());
         println!("cargo:rerun-if-changed={}", jsi_version.join("bake_jsi_version.h").display());
         // The compiler takes jsi.h from the first of these that has it.
         let include = candidate_incs.iter().find(|dir| dir.join("jsi/jsi.h").exists());
-        check_jsi_copy(include.expect("Hermes has no jsi/jsi.h for Android. Run `pnpm hermes`"), &cli.join("vendor/jsi"));
+        check_jsi_copy(include.expect("Hermes has no jsi/jsi.h for Android. Run `pnpm hermes`"), &jsi_copy);
         let mut objs = Vec::new();
         for src in JSI_CPP_SOURCES {
             let obj_path = out.join(src).with_extension("o");

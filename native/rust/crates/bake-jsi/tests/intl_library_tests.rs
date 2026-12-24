@@ -13,24 +13,24 @@ use bake_jsi::{BakeRuntime, JsiEnvC};
 
 const HOST_JSI: &str = "f7b0b8632a92";
 
-fn cli() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/cli")
+fn in_repository(path: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
 }
 
 /// Compiles the stand-in with `defines`. Nothing may stay undefined except system symbols: the link
 /// fails if the library needs a JSI symbol of the host.
 fn stand_in(name: &str, defines: &[&str]) -> PathBuf {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("lib{name}.dylib"));
-    let cli = cli();
+    let vendor = in_repository("../../../../packages/cli/vendor/jsi");
     let output = Command::new("xcrun")
         .args(["--sdk", "macosx", "clang++", "-std=c++17", "-O1", "-shared", "-fvisibility=hidden", "-DJSI_EXPORT="])
         .args(["-mmacosx-version-min=14.0", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"])
         .args(defines)
-        .arg("-I").arg(cli.join("native/intl"))
-        .arg("-I").arg(cli.join("../../native/jsi"))
-        .arg("-isystem").arg(cli.join("vendor/jsi"))
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/intl_stand_in.cpp"))
-        .arg(cli.join("vendor/jsi/jsi/jsi.cpp"))
+        .arg("-I").arg(in_repository("../../../../packages/cli/native/intl"))
+        .arg("-I").arg(in_repository("../../../jsi"))
+        .arg("-isystem").arg(&vendor)
+        .arg(in_repository("tests/fixtures/intl_stand_in.cpp"))
+        .arg(vendor.join("jsi/jsi.cpp"))
         .arg("-o").arg(&out)
         .output()
         .expect("xcrun clang++");
