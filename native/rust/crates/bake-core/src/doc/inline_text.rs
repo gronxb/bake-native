@@ -210,7 +210,7 @@ impl ParagraphState {
                 m.letter_spacing,
                 m.line_height,
             )
-            .with_synthesis(inherited_font_synthesis(n))
+            .with_synthesis(inherited_font_synthesis(root))
         }));
         if self.has_ellipsis {
             // CSS Overflow 4 §4.1: ellipsis is styled according to the block (not the cut span).
