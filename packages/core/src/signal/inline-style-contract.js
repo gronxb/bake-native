@@ -314,42 +314,32 @@ export function parseBoxShorthand(val) {
 }
 
 const FLEX_FACTOR_RE = /^\+?(?:\d+|\d*\.\d+)$/;
-const ZERO_RE = /^\+?0*\.?0+$/;
+// Only 0 is a length without a unit. Another number may be a factor that core reads, such as 1e1.
+const FLEX_BASIS_RE = /^(?:auto|\+?0*\.?0+|\+?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?(?:px|%|rem|[dsl]?v[wh]))$/;
 
 /**
  * Writes grow, shrink and basis of a `flex` text (CSS Flexbox 7.1.1) into `map`. False for a text that core has to
  * read as CSS, also one that CSS refuses, such as a negative factor. A number is no text: see `flex` in style.d.ts.
  */
 export function parseFlexShorthand(val, map) {
-  if (typeof val !== 'string' || val.includes('(')) return false;
-  const parts = val.trim().toLowerCase().split(/\s+/);
-  const word = parts.length === 1 ? parts[0] : '';
+  const text = val.trim().toLowerCase();
+  const parts = (text === 'none' ? '0 0 auto' : text === 'initial' ? '0 1 auto' : text).split(/\s+/);
   let grow = 1;
   let shrink = 1;
-  let basis = { value: 0, unit: UNIT_AUTO };
-  if (word === 'none') grow = shrink = 0;
-  else if (word === 'initial') grow = 0;
-  else if (word !== 'auto') {
-    let i = 0;
-    if (FLEX_FACTOR_RE.test(parts[0])) {
-      grow = Number(parts[i++]);
-      if (FLEX_FACTOR_RE.test(parts[1])) shrink = Number(parts[i++]);
-    }
-    // Without a basis it is 0%, which is `content` in a container without a size. 0px is not.
-    if (i < parts.length) {
-      const text = parts[i++];
-      basis = parseDim(text);
-      // Only 0 is a length without a unit. Another number may be a factor that core reads, such as 1e1.
-      if (basis === null || basis.value < 0 || i < parts.length) return false;
-      if (!Number.isNaN(Number(text)) && !ZERO_RE.test(text)) return false;
-    } else basis = { value: 0, unit: UNIT_PERCENT };
+  let i = 0;
+  if (FLEX_FACTOR_RE.test(parts[0])) {
+    grow = Number(parts[i++]);
+    if (FLEX_FACTOR_RE.test(parts[1])) shrink = Number(parts[i++]);
   }
-  if (map) {
+  // Without a basis it is 0%, which is `content` in a container without a size. 0px is not.
+  const basis = parts[i] ?? '0%';
+  const read = parts.length <= i + 1 && FLEX_BASIS_RE.test(basis);
+  if (read && map) {
     map.set(STYLE_KEY.flexGrow, { value: grow, unit: UNIT_POINT });
     map.set(STYLE_KEY.flexShrink, { value: shrink, unit: UNIT_POINT });
-    map.set(STYLE_KEY.flexBasis, basis);
+    map.set(STYLE_KEY.flexBasis, parseDim(basis));
   }
-  return true;
+  return read;
 }
 
 export function parseTextDecoration(val) {

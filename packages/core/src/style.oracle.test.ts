@@ -166,9 +166,13 @@ function inCore(style: Style, texts: Record<string, Style>) {
     flexNumber(number).forEach((value, i) => (out[longhands[i]] = cssText(longhands[i], value)));
   for (const name of longhands) {
     const entry = entries.get(STYLE_KEY[name]);
-    if (entry)
-      out[name] =
-        entry.unit === UNIT_AUTO ? 'auto' : `${entry.value}${name === 'flexBasis' ? flexUnits[entry.unit] : ''}`;
+    if (!entry) continue;
+    const { value, unit } = entry;
+    // A factor is a plain number, and `auto` has the value 0 in its slot. Anything else is no value that core has.
+    const known = name === 'flexBasis' ? (unit === UNIT_AUTO ? value === 0 : unit in flexUnits) : unit === UNIT_POINT;
+    if (!known) out[name] = `value ${value} with unit ${unit}`;
+    else if (unit === UNIT_AUTO) out[name] = 'auto';
+    else out[name] = `${value}${name === 'flexBasis' ? flexUnits[unit] : ''}`;
   }
   return out;
 }
@@ -446,6 +450,9 @@ const flexTexts: Record<string, (n: number) => [string, Style]> = {
   'negative basis': (n) => [`${n} 1 -${n}px`, {}],
   // Only 0 is a length without a unit.
   'unitless basis': (n) => [`1 1 ${n}`, {}],
+  // CSS has no hexadecimal number, and a digit stands after the dot.
+  'hexadecimal basis': (n) => [`1 1 0x${n}px`, {}],
+  'open dot basis': (n) => [`1 1 ${n}.px`, {}],
   'exponent factor': (n) => [`${n} 1e1`, { flexGrow: n, flexShrink: 10, flexBasis: '0%' }],
   function: (n) => whole(`${n} 1 calc(1px + 2px)`),
   exponent: (n) => whole(`${n} 1 1e2px`),
@@ -464,6 +471,9 @@ const flexShapes = [
 // The forms of a text that each need a history of their own.
 const flexForms = [
   'auto',
+  'none',
+  'initial',
+  'zero basis',
   'function',
   'exponent',
   'grow',
@@ -472,6 +482,8 @@ const flexForms = [
   'negative factor',
   'negative basis',
   'unitless basis',
+  'hexadecimal basis',
+  'open dot basis',
   'exponent factor',
 ];
 flexShapes.push(...flexForms.map((form) => `text ${form}`));
