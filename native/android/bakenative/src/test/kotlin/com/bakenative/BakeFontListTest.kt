@@ -257,6 +257,8 @@ class BakeFontListTest {
             view.insetTopPx = 50f
             view.lineHeightPx = lineHeight
             view.maxLines = maxLines
+            // The core sends the sign of a cut text.
+            view.textOverflow = if (maxLines > 0) 1 else 0
             view.layoutDirty = true
             val layout = view.ensureLayout(120f)
             val bitmap = Bitmap.createBitmap(120, 600, Bitmap.Config.ARGB_8888)

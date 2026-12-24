@@ -149,7 +149,9 @@ class TextEllipsisFontTest {
     @Test
     fun noSignWhenTheCoreSendsNone() {
         val text = "HHHH HHHH HHHH"
-        assertEquals(text, view("Sans", text, 0, lines = 2).shown().toString())
+        val view = view("Sans", text, 0, lines = 2)
+        assertEquals("the two lines that are allowed", "HHHH HHHH", view.shown().toString().trimEnd())
+        assertEquals("lines", 2, checkNotNull(view.staticLayout).lineCount)
     }
 
     /** The distances between the last three parts of the ink. */

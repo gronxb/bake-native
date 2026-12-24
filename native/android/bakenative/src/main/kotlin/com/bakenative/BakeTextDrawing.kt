@@ -53,7 +53,8 @@ private fun BakeText.styledLayout(styled: CharSequence, widthPx: Float): StaticL
     if (textAlign == 3) builder.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
     if (clampLines() > 0) {
         builder.setMaxLines(clampLines())
-        if (textOverflow != 0) builder.setEllipsize(TextUtils.TruncateAt.END)
+        // Without it, `setMaxLines` keeps the lines after the clamp.
+        if (textOverflow != 0 || clampLines() > 1) builder.setEllipsize(TextUtils.TruncateAt.END)
     }
     return builder.build()
 }
@@ -98,13 +99,20 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val lineRuns = runs?.let { BakeTextLineBreaker.lineRuns(textValue, layoutText, it) }
     layoutRuns = lineRuns
     val layoutSource = if (lineRuns != null) BakeFontRegistry.toSpannable(layoutText, lineRuns) else layoutText
-    val sign = signOf(textOverflow) ?: return buildLayout(layoutSource, clampLines)
+    val sign = signOf(textOverflow)
+    if (sign == null && clampLines <= 1) return buildLayout(layoutSource, clampLines)
     // Wrap at word boundaries first, then clamp to `clampLines` with a trailing sign,
     // matching Chromium `-webkit-line-clamp` (and GPUI `wrap_text_lines`).
     val unclamped = buildLayout(layoutSource, 0)
     if (unclamped.lineCount <= clampLines) return unclamped
     val lineStart = unclamped.getLineStart(clampLines - 1)
     val lineEnd = unclamped.getLineEnd(clampLines - 1)
+    if (sign == null) {
+        // `setMaxLines` alone keeps the lines after the clamp.
+        var end = lineEnd
+        while (end > lineStart && (layoutText[end - 1] == '\n' || layoutText[end - 1] == '\r')) end--
+        return buildLayout(layoutSource.subSequence(0, end), clampLines)
+    }
     val prefix = layoutText.substring(0, lineStart)
     // No line ends inside the last one, and a zero-width space in it would take room and let the sign go to a line
     // of its own.
