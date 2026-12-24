@@ -83,6 +83,19 @@ final class OverlayAboveModalInCardTests: XCTestCase {
     RunLoop.main.run(until: Date().addingTimeInterval(0.05))
   }
 
+  /// UIKit shows and removes a view controller when it can, not at the call.
+  private func wait(_ what: String, line: UInt = #line, until done: () -> Bool) {
+    let end = Date().addingTimeInterval(5)
+    while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    XCTAssertTrue(done(), what, line: line)
+  }
+
+  /// A commit that opens the modal. Returns when the modal is on the screen.
+  private func commitAndShow(_ js: String, line: UInt = #line) throws {
+    try commit(js, line: line)
+    wait("the modal is on the screen", line: line) { root.presentedModalVC?.viewIfLoaded?.window === window }
+  }
+
   private func view(_ id: String, line: UInt = #line) throws -> UIView {
     func find(_ parent: UIView) -> UIView? {
       if parent.accessibilityIdentifier == id { return parent }
@@ -106,7 +119,7 @@ final class OverlayAboveModalInCardTests: XCTestCase {
   }
 
   func testTheModalAndTheOverlayAboveItHaveTheWindow() throws {
-    try commit("open('modal')")
+    try commitAndShow("open('modal')")
     let presented = try XCTUnwrap(root.presentedModalVC)
     XCTAssertEqual(try box("modal"), window.bounds, "the modal alone")
     try commit("open('upper')")
@@ -125,7 +138,7 @@ final class OverlayAboveModalInCardTests: XCTestCase {
   }
 
   func testTheModalKeepsTheWindowWhenTheOverlayAboveItCloses() throws {
-    try commit("open('modal')")
+    try commitAndShow("open('modal')")
     let presented = try XCTUnwrap(root.presentedModalVC)
     try commit("open('upper')")
     try commit("close('upper')")
@@ -135,13 +148,13 @@ final class OverlayAboveModalInCardTests: XCTestCase {
   }
 
   func testOnlyTheOverlayAboveTheModalHasTheWindow() throws {
-    try commit("open('lower'); open('modal'); open('upper')")
+    try commitAndShow("open('lower'); open('modal'); open('upper')")
     XCTAssertEqual(try ["lower", "modal", "upper"].map { try box($0) }, [card, window.bounds, window.bounds])
     XCTAssertEqual(try ["lower", "modal", "upper"].map { try isInModalWindow($0) }, [false, true, true])
   }
 
   func testAFieldKeepsItsFocusAndTextWhenTheModalBelowItsOverlayCloses() throws {
-    try commit("open('modal'); open('upper')")
+    try commitAndShow("open('modal'); open('upper')")
     XCTAssertEqual(try box("upper"), window.bounds, "while the modal is open")
     let field = try XCTUnwrap(try view("field") as? BakeTextInput)
     XCTAssertTrue(field.becomeFirstResponder())
@@ -162,7 +175,7 @@ final class OverlayAboveModalInCardTests: XCTestCase {
 
   func testAnOverlayThatWasInTheModalsWindowGoesBackToItsParentWhenItCloses() throws {
     let parent = try XCTUnwrap(try view("upper").superview)
-    try commit("open('modal'); open('upper')")
+    try commitAndShow("open('modal'); open('upper')")
     try commit("__bn.attr(layers.upper, 'data-bake-level', '0')")
     XCTAssertEqual(try box("upper"), card, "lowered below the modal")
     XCTAssertTrue(try view("upper").bakeIsHoistedOverlay)
@@ -188,7 +201,7 @@ final class OverlayAboveModalInCardTests: XCTestCase {
     }
     let before = marks()
 
-    try commit("open('modal'); open('upper')")
+    try commitAndShow("open('modal'); open('upper')")
     let presented = try XCTUnwrap(root.presentedModalVC)
     let surface = try XCTUnwrap(presented.viewIfLoaded)
     XCTAssertTrue(surface.window === window)
@@ -198,10 +211,25 @@ final class OverlayAboveModalInCardTests: XCTestCase {
     XCTAssertTrue(try isInModalWindow("upper"), "the overlay is in front of the bars too")
 
     try commit("close('modal')")
-    XCTAssertNil(tabs.presentedViewController)
-    XCTAssertNil(surface.window)
+    wait("the modal is gone") { tabs.presentedViewController == nil && surface.window == nil }
     XCTAssertEqual(marks(), before, "the bars are as they were")
     XCTAssertFalse(try view("upper").accessibilityViewIsModal)
+  }
+
+  /// The page is new, so UIKit has not shown the modal yet when it closes.
+  func testAModalThatClosesBeforeItIsShownDoesNotStay() throws {
+    let page = UIViewController()
+    window.rootViewController = page
+    page.view.addSubview(root)
+    window.layoutIfNeeded()
+    try commit("open('modal'); open('upper')")
+    let surface = try XCTUnwrap(root.presentedModalVC?.viewIfLoaded)
+    try commit("close('modal')")
+    wait("nothing stays above the page") { page.presentedViewController == nil && surface.window == nil }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    XCTAssertNil(page.presentedViewController, "and nothing comes later")
+    XCTAssertNil(surface.window)
+    XCTAssertEqual(try box("upper"), card)
   }
 
   func testAnOverlayWithoutAModalStaysInTheCard() throws {
