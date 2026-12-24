@@ -47,7 +47,7 @@ fn record(border: Border, radius: f32, background: u32) -> PaintRecord {
 }
 
 /// The box on a white page.
-fn painted(rec: &PaintRecord) -> impl Fn(usize, usize) -> [u8; 4] {
+fn painted(rec: &PaintRecord) -> impl Fn(usize, usize) -> [u8; 4] + use<> {
     let mut canvas = BackdropCanvas::new(0, 0, 40, 40, 0xFFFF_FFFF);
     composite_record_box(&mut canvas, rec, 1., [0, 0, 40, 40]);
     let pixels = canvas.rgba;
