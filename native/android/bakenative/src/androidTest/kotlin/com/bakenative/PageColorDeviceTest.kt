@@ -6,11 +6,13 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.SystemClock
+import android.view.View
 import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The window of an app whose root colours it, and which box of a page gives the colour (#1099). Needs the JNI libraries. */
@@ -72,6 +74,7 @@ class PageColorDeviceTest {
         assertEquals("the window and its bars after one commit", before.map { want }, after)
     }
 
+    /** A guard: this one was right before #1099 too, because a root that fills the window commits again when it gets its size. */
     @Test fun aDarkPageColoursTheWindowAfterItsFirstCommit() {
         val (width, height) = activity.resources.configuration.run { screenWidthDp to screenHeightDp }
         aPageColoursTheWindow(DARK, box("root", "width: ${width}px; height: ${height}px; $ON_DARK"), width, height, left = 0, top = 0)
@@ -85,9 +88,40 @@ class PageColorDeviceTest {
     @Test fun aPageWithoutABackgroundLeavesTheWindowWhite() = aPageColoursTheWindow("#ffffff", box("root", FULL))
 
     /**
-     * Which box gives the colour, as the host has always decided it from views that have a size. So each page commits a second
-     * time here: the first look came before the sizes. The sizes stay 1 dp off a limit, because a view has whole pixels.
+     * Unlike before #1099: a box must be as high as 75 % of the page. The bars that Android draws over the root are not part
+     * of the page. The box here is high enough for the page and too low for the whole root.
      */
+    @Test fun theBarsOverTheRootAreNotPartOfThePage() {
+        lateinit var root: BakeNativeRootView
+        main {
+            @Suppress("DEPRECATION")
+            activity.window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            root = BakeNativeRootView(activity)
+            activity.setContentView(root)
+        }
+        settle()
+        var whole = 0f
+        var page = 0f
+        var found = 0
+        main {
+            whole = root.height / density
+            page = root.viewportHDp
+            val height = (whole + page) / 2 * 0.75f
+            val script = BOX + box("root", "width: 100%; height: ${height}px; flex-shrink: 0; $ON_DARK") + "\n__bn.commit();"
+            root.loadBundle(null, script.toByteArray(), root.viewportWDp, page)
+            root.hydrate()
+        }
+        settle()
+        main {
+            found = root.lastSyncedPageBg
+            root.destroy()
+        }
+        assertTrue("SETUP: bars of 8 dp or more over the root, the page has $page of $whole dp", page > 0 && whole - page >= 8)
+        assertEquals("the page has $page of $whole dp", DARK, "#" + Integer.toHexString(found).takeLast(6))
+    }
+
+    /** Which box gives the colour. The sizes stay 1 dp off a limit. Each page commits a second time, which must change nothing. */
     @Test fun theFirstBoxThatFillsThePageGivesTheColour() = everyPageHasItsColour(PAGES)
 
     /** Unlike before #1099: a page that is one list has the colour of the list. */

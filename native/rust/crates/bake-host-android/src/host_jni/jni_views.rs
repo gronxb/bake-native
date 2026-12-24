@@ -6,8 +6,9 @@ use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jfloat, jint, jlong, jobject};
 
 use super::encode::{NODE_KEY_MASK, find_node_by_key, normalize_locale};
 
+/// What the page paints behind and around itself ([`bake_core::doc::DocCore::page_background_argb`]). 0: no document.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRootBgArgb<'local>(
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativePageBackgroundArgb<'local>(
     _env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     handle: jlong,
@@ -15,23 +16,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRootB
     if handle == 0 {
         return 0;
     }
-    let (_held, inst) = hold(handle);
-    inst.doc.root_bg_argb() as jint
-}
-
-/// What the page paints behind everything ([`bake_core::doc::Doc::canvas_argb`]): white unless
-/// the page sets a background or opts into a dark color-scheme, whatever the system's mode.
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCanvasArgb<'local>(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-) -> jint {
-    if handle == 0 {
-        return 0;
-    }
-    let (_held, inst) = hold(handle);
-    inst.doc.canvas_argb() as jint
+    let (_held, inst) = hold_mut(handle);
+    inst.doc.page_background_argb() as jint
 }
 
 #[unsafe(no_mangle)]
