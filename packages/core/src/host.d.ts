@@ -179,6 +179,10 @@ export declare const IMAGE_BACKGROUND_STYLE: Readonly<{
 export declare function imageFit(mode?: string | null): string;
 export declare function imageSource(source: unknown): string | undefined;
 export declare function checkElement(tag: string, props: unknown, handlers: unknown, target?: string): any[];
+export declare function unsentEventIssue(
+  handler: string,
+  target: string,
+): { id: string; subject: string; message: string } | undefined;
 export declare function svgTextIssue(
   tag: string,
   isText?: boolean,

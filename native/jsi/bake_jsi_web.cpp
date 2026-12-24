@@ -22,6 +22,7 @@
 extern "C" void bake_app_install_intl(facebook::jsi::Runtime &, const std::string &,
                                       facebook::jsi::Array &, facebook::jsi::Array &);
 #elif defined(__ANDROID__)
+#include "bake_intl_accept.h"
 #include <dlfcn.h>
 #elif defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -101,8 +102,13 @@ void installIntl(jsi::Runtime &rt) {
   // resident while a runtime may still own its host functions and finalizers.
   intl::bind(rt, [](jsi::Runtime &rt, const std::string &version, jsi::Array &locales, jsi::Array &apis) {
 #if defined(__ANDROID__)
-    static void *library = dlopen("libbakeapp-intl.so", RTLD_NOW | RTLD_LOCAL);
-    static auto install = library ? reinterpret_cast<intl::Install>(dlsym(library, "bake_app_install_intl")) : nullptr;
+    static const intl::Library library = [] {
+      void *lib = dlopen("libbakeapp-intl.so", RTLD_NOW | RTLD_LOCAL);
+      if (!lib) return intl::Library{};
+      return intl::Library{reinterpret_cast<intl::Install>(dlsym(lib, "bake_app_install_intl")),
+                           static_cast<const char *>(dlsym(lib, "bake_app_intl_jsi"))};
+    }();
+    intl::Install install = intl::accept(rt, library);
 #elif defined(__APPLE__)
     intl::Install install = bake_app_install_intl;
 #if TARGET_OS_OSX

@@ -91,8 +91,8 @@ describe('compiler transforms, intl, formatjs, resumable, and layout checks', ()
       sdk: '/tmp/sdk',
       packs: [{ kind: 'PluralRules', locale: 'en', tags: ['en'], json: '{"locale":"en"}' }],
     };
-    assert.match(intlInstaller(link, false), /bake_app_install_intl/);
-    assert.match(intlInstaller(link, true), /constexpr char pack0/);
+    assert.match(intlInstaller(link), /bake_app_install_intl/);
+    assert.match(intlInstaller(link, { msvc: true }), /constexpr char pack0/);
   });
 
   test('checks interaction wake and page list layout', () => {
