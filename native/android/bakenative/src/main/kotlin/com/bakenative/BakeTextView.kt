@@ -84,6 +84,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var lastLetterSpacingPx: Float = Float.NaN
     private var hasAppliedText: Boolean = false
     internal val density: Float = context.resources.displayMetrics.density
+    /** Its positions are in pixels of 8 for each dp for a text in one style, and in device pixels for `styledText`. */
     internal var staticLayout: StaticLayout? = null
     /** The fonts of `staticLayout`'s text at their offsets in it, when it has several. */
     internal var layoutRuns: List<BakeFontRun>? = null

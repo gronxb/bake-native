@@ -237,4 +237,12 @@ class TextLineBreaksTest {
             assertEquals("$spacingDp dp at $density", 1, drawn(case, 16f, width, spacingDp * density).lines)
         }
     }
+
+    /** 1 dp too narrow: Chromium 159 breaks this text, and the core makes a box of two lines for it. */
+    @Test
+    fun aRightToLeftTextWithLetterSpacingBreaksInABoxOfTwoLines() = onEachScreen { measurer ->
+        val case = Case("HHH HHH", direction = 1)
+        val width = (measurer.measured(case, 20f).first + case.text.length - 1f) * density
+        assertEquals("at $density", 2, drawn(case, 20f, width, density).lines)
+    }
 }
