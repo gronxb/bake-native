@@ -88,7 +88,8 @@ class BakeStyledFontsTest {
     @Test
     fun theDefaultFontLooksAsBefore() {
         val base = (if (Build.VERSION.SDK_INT >= 29) Fonts29.typeface(BakeFontBytes.of(sans)) else Typeface.createFromFile(sans)).also { held += it }
-        BakeTypefaceCache.registerFont("Default", sans)
+        // Gone after the test: a registered file is a fallback for every other font.
+        BakeTypefaceCache.registerFont("Default", sans.copyTo(File(folder.root, "d.ttf")))
         BakeTypefaceCache.setDefaultFamily("Default")
         for (weight in listOf(400, 500, 700)) for (italic in listOf(false, true)) for (text in listOf("Hamburg", "한글 HI")) {
             assertSameLook("$text $weight $italic", look(Typeface.create(base, weight, italic), text), look(BakeTypefaceCache.get(weight, italic), text))
