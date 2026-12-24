@@ -160,7 +160,7 @@ mod pictures {
 
     fn page(family: &str) -> BakeDesktopHost {
         let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
-        host.load_stylesheet(&format!(".probe {{ font-family: {family}; font-size: 20px }}"));
+        host.load_stylesheet(&format!(".probe {{ font-family: {family}; font-size: 20px; text-shadow: 2px 3px 4px red }}"));
         let js = format!(
             "var t = __bn.create({}); __bn.className(t, 'probe'); __bn.text(t, 'font probe'); __bn.insert(__bn.root(), t, null);
              var i = __bn.create({}); __bn.className(i, 'probe'); __bn.attr(i, 'value', 'font probe'); __bn.insert(__bn.root(), i, null);
@@ -232,6 +232,30 @@ mod pictures {
         assert!(same(&after[which], &pictures(&mut host, &cache)[which]), "nothing has changed since");
         host.set_bundle_dir(None);
         assert_ne!(bytes(&pictures(&mut host, &cache)[which]), bytes(&after[which]), "without the font again");
+    }
+
+    #[test]
+    fn a_font_registered_later_gives_a_new_shadow() {
+        let _alone = crate::text_measure::alone();
+        let (mut host, cache) = (page("RegistrationProbe"), RefCell::default());
+        let fonts = host.app_fonts();
+        let shadows = |host: &mut BakeDesktopHost| {
+            drawn(host, |line| {
+                let shadow = line.params.rec.css_effects.text_shadow.first().expect("the style has one");
+                line.shadow(shadow, &fonts, &cache).map(|shadow| shadow.image)
+            })
+        };
+        let before = shadows(&mut host);
+        register_probe(&mut host);
+        let after = shadows(&mut host);
+        let bytes = |picture: &Option<std::sync::Arc<gpui::RenderImage>>| picture.as_ref().and_then(|p| p.as_bytes(0).map(<[u8]>::to_vec));
+        let again = shadows(&mut host);
+        for i in 0..2 {
+            assert!(after[i].is_some());
+            assert_ne!(bytes(&after[i]), bytes(&before[i]), "the shadow of the new font's letters");
+            assert!(same(&after[i], &again[i]), "nothing has changed since");
+        }
+        host.set_bundle_dir(None);
     }
 
     /// The fonts of the process and the fonts of the app are two sets, and a new picture is needed after either.

@@ -3,7 +3,7 @@ use super::{TextPaintParams, argb_to_hsla, paint_underline_quad, spaced_width, w
 use crate::element::box_paint::paint_with_opacity;
 use crate::fonts::{AppFontRegistry, FontLineKey, RasterizedLine};
 use crate::images::{FontLinePicture, SvgImageCache};
-use crate::text_shadows::{ShadowedText, TextMask};
+use crate::text_shadows::{ShadowedText, TextMask, TextShadow};
 use gpui::{App, BorderStyle, Bounds, Corners, Edges, Pixels, Window, point, px, quad, size};
 use std::cell::{LazyCell, RefCell};
 use std::rc::Rc;
@@ -65,6 +65,32 @@ impl RasterLine<'_> {
     ) -> Option<FontLinePicture> {
         let key = self.key(argb, app_fonts);
         pictures.borrow_mut().get_or_raster_font_line(key, || self.raster(argb, self.params.color_argb, app_fonts))
+    }
+
+    /// The picture of one shadow of the line, kept as [`Self::picture`] is.
+    pub fn shadow(
+        &self,
+        shadow: &bake_css::CssShadow,
+        app_fonts: &RefCell<AppFontRegistry>,
+        pictures: &RefCell<SvgImageCache>,
+    ) -> Option<TextShadow> {
+        let mask_argb = if shadow.blur > 0.0 {
+            self.params.color_argb
+        } else {
+            let sr = (shadow.color.r.clamp(0.0, 1.0) * 255.0).round() as u32;
+            let sg = (shadow.color.g.clamp(0.0, 1.0) * 255.0).round() as u32;
+            let sb = (shadow.color.b.clamp(0.0, 1.0) * 255.0).round() as u32;
+            0xFF00_0000 | (sr << 16) | (sg << 8) | sb
+        };
+        let text = ShadowedText::Line(FontLineKey { mask_argb, ..self.key(0xFFFF_FFFF, app_fonts) });
+        pictures.borrow_mut().text_shadows.get(text, std::slice::from_ref(shadow), self.scale, || {
+            let line = self.raster(0xFFFF_FFFF, mask_argb, app_fonts)?;
+            Some(TextMask {
+                alpha: line.image.pixels().map(|pixel| pixel[3]).collect(),
+                size: [line.image.width(), line.image.height()],
+                offset: [line.offset_x, line.offset_y],
+            })
+        })
     }
 }
 
@@ -150,30 +176,7 @@ pub(super) fn paint_custom_face_text(
         let quarter_x = ((x_snapped - x_snapped.floor()) * 4.0).floor() as u8;
         let raster_line = RasterLine { params: p, text: paint_str, has_ell: *has_ell, scale, quarter_x };
         for shadow in p.rec.css_effects.text_shadow.iter().rev() {
-            let shadow_mask_argb = if shadow.blur > 0.0 {
-                p.color_argb
-            } else {
-                let sr = (shadow.color.r.clamp(0.0, 1.0) * 255.0).round() as u32;
-                let sg = (shadow.color.g.clamp(0.0, 1.0) * 255.0).round() as u32;
-                let sb = (shadow.color.b.clamp(0.0, 1.0) * 255.0).round() as u32;
-                0xFF00_0000 | (sr << 16) | (sg << 8) | sb
-            };
-            let text = ShadowedText::Line(FontLineKey {
-                mask_argb: shadow_mask_argb,
-                ..raster_line.key(0xFFFF_FFFF, app_fonts)
-            });
-            let shadow = svg_cache
-                .borrow_mut()
-                .text_shadows
-                .get(text, std::slice::from_ref(shadow), scale, || {
-                    let line = raster_line.raster(0xFFFF_FFFF, shadow_mask_argb, app_fonts)?;
-                    Some(TextMask {
-                        alpha: line.image.pixels().map(|pixel| pixel[3]).collect(),
-                        size: [line.image.width(), line.image.height()],
-                        offset: [line.offset_x, line.offset_y],
-                    })
-                });
-            if let Some(shadow) = shadow {
+            if let Some(shadow) = raster_line.shadow(shadow, app_fonts, svg_cache) {
                 let min_x = (x_snapped.floor() + shadow.mask_offset[0] * scale).round() as i32;
                 let min_y = ((target_baseline + shadow.mask_offset[1]) * scale).round() as i32;
                 let s_bounds = Bounds {
