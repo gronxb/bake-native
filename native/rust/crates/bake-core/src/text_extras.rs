@@ -128,6 +128,46 @@ mod tests {
         assert_eq!(compute_underline_rect(288.0, 24.0, Some(6.0)), (294.0, 2.0));
     }
 
+    /// Stand-in until Chromium is measured (#442): what the Windows host draws today. The fix removes it and adds the
+    /// real function beside `compute_underline_rect`.
+    fn compute_line_through_rect(baseline_y: f32, _font_size: f32, ascent: f32) -> (f32, f32) {
+        (baseline_y - ascent * 0.35, 1.0)
+    }
+
+    // UNCONFIRMED: the numbers of the next three tests are calculated from Chromium's source
+    // (`TextDecorationInfo::ComputeLineThroughLineData`, `SnapYAxis`), not measured yet.
+    #[test]
+    fn a_line_through_grows_with_the_font_and_hangs_from_its_ascent() {
+        // (font size, ascent) -> (top, thickness) for a baseline at 100.
+        for (font_size, ascent, want) in [
+            (8.0, 7.0, (97.0, 1.0)),
+            (10.0, 10.0, (96.0, 1.0)),
+            (12.0, 11.0, (96.0, 1.0)),
+            (16.0, 15.0, (94.0, 1.0)),
+            (20.0, 19.0, (93.0, 2.0)),
+            (24.0, 22.0, (91.0, 2.0)),
+            (32.0, 30.0, (88.0, 3.0)),
+            (40.0, 37.0, (86.0, 4.0)),
+            (48.0, 45.0, (83.0, 4.0)),
+        ] {
+            assert_eq!(compute_line_through_rect(100.0, font_size, ascent), want, "{font_size}px");
+        }
+    }
+
+    #[test]
+    fn a_line_through_follows_the_ascent_of_the_font_at_the_same_size() {
+        // Ahem: ascent 0.8 of the size.
+        assert_eq!(compute_line_through_rect(100.0, 40.0, 32.0), (87.0, 4.0));
+        assert_eq!(compute_line_through_rect(100.0, 40.0, 44.0), (83.0, 4.0));
+    }
+
+    #[test]
+    fn a_line_through_starts_from_the_rounded_top_of_its_text() {
+        // Without that rounding the first would be at 95.
+        assert_eq!(compute_line_through_rect(100.4, 16.0, 15.0), (94.0, 1.0));
+        assert_eq!(compute_line_through_rect(100.5, 16.0, 15.0), (95.0, 1.0));
+    }
+
     #[test]
     fn converts_rgba_to_argb_with_clamping() {
         assert_eq!(rgba_to_argb_u32(Rgba::new(1.0, 0.0, 0.0, 1.0)), 0xFFFF_0000);
