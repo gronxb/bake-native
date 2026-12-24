@@ -63,7 +63,7 @@ impl BakeDesktopHost {
             focus_report: Default::default(),
             pressed_at: None,
             press_told: None,
-            overlay_press: None,
+            press_start: None,
             pointer_over: None,
             touch_action_lock: 0,
             visibility_sent: true,
@@ -195,7 +195,7 @@ impl BakeDesktopHost {
         self.sheet_focus = Default::default();
         self.pressed_at = None;
         self.press_told = None;
-        self.overlay_press = None;
+        self.press_start = None;
         self.pointer_over = None;
         self.touch_action_lock = 0;
         self.visibility_sent = true;

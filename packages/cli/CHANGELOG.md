@@ -1,5 +1,270 @@
 # bake-native
 
+## 0.13.0
+
+### Minor Changes
+
+- 1ed63b8: Build Android apps for 32-bit ARM phones: the CLI, the generated Gradle module and the runtime AAR accept `armeabi-v7a` next to `arm64-v8a` and `x86_64`. `bake package android --standalone` still builds `arm64-v8a` and `x86_64` by default; choose the ABIs with `BAKE_ANDROID_ABIS`. A host that compiles the generated Android module for an app that needs the FormatJS `Intl` library stops with a clear message for an ABI its FormatJS SDK has no library for. An app bundle still delivers one architecture to each phone.
+
+  **32-bit ARM is experimental:** the AAR now also has an `armeabi-v7a` library. Its core tests pass as a 32-bit program, but no complete app has run on a 32-bit system yet (#489). A host app without `abiFilters` packs this library: its universal APK grows by about 8 MB, and phones that were refused before may be able to install it. Until it is proven, leave it out with `ndk { abiFilters += listOf("arm64-v8a") }`. The lowest Android version is still 10 (API 29).
+- cd2391e: **Breaking change.** Native builds refuse the HTML `popover` and `popovertarget` attributes, `<dialog>`, `showPopover()`, `showModal()` and `CloseWatcher`. Keep the open state in your app and use `Modal` or `Overlay` from `@bake-native/react` or `@bake-native/octane`.
+  
+  ```diff
+  - <dialog ref={dialog}>…</dialog>
+  - dialog.current.showModal();
+  + <Modal visible={open} onRequestClose={() => setOpen(false)}>…</Modal>
+  + setOpen(true);
+  ```
+  
+  Use `backdropColor` for the scrim. For a panel that is not a `Modal`, handle Back with `BackHandler`. A visible `Modal` locks background scrolling.
+- e360be3: **Breaking change.** Native builds refuse HTML tags such as `<div>`, `<span>`, `<button>`, `<img>`, `<table>` and `<video>`, which 0.12.0 accepted. Web builds refuse them in shared code too; `*.web.*` files keep them. Use the primitives: `<div>` becomes `<View>` or `<view>`, text goes in `<Text>` or `<text>`, and `<button onClick>` becomes `<Pressable onPress>`. The error names the replacement for each tag.
+  
+  Show suggested BakeNative primitives and examples for unsupported HTML tags in shared web and native code. Run `bake migrate-primitives --root <path>` to preview conversions and find cases that need manual changes. Add `--write` to apply the conversions.
+- d36ca89: Publish shared React JSX under the `bake-react` export condition with a `bakeNative.intrinsics` range. BakeNative checks the range and supplies the app's primitives on web and native. Libraries with a renderer peer can also use lowercase tags.
+- 7be2f23: Preserve source tag default styles in `bake migrate-primitives` when converting HTML tags and React Native `View` to BakeNative primitives, resolving inline styles, Tailwind utilities, `<style>` blocks, and CSS resets (including Tailwind Preflight) first and leaving uncertain dynamic expressions untouched with a report.
+- f14528d: **Breaking change.** `View` and `Text` no longer have React Native's layout defaults. They now follow CSS: `flex-shrink` is 1 instead of 0, `min-width` is `auto` instead of 0, and `position` is `static` instead of `relative`. `View` also has `min-height: auto` instead of 0 and `align-content: normal` instead of `flex-start`. To keep the old layout, set these where you need them:
+  
+  ```tsx
+  <View style={{ flexShrink: 0, minWidth: 0, minHeight: 0, position: 'relative', alignContent: 'flex-start' }} />
+  ```
+  
+  An absolutely positioned child needs `position: 'relative'` on the parent it is placed in.
+  
+  Native builds now also refuse `display: inline` and `list-item`, `mask`, `vertical-align`, `user-select`, `list-style`, `border-collapse` and `caption-side`. Use flex or grid containers, or put web-only rules in `@supports not (-bake-native: true)`.
+  
+  Adopt the zero-hop `NativeHostConfig` host reconciler architecture, shared `bake-services` (`TextMeasureCache`, `PrefetchStore`, `TimerScheduler`), and the RN/Lynx-sized W3C CSS subset with strict W3C/WHATWG semantics: align `<View>`/`<view>` across native and web onto the three W3C UA declarations (`display: flex`, `flex-direction: column`, `box-sizing: border-box`) plus CSS initial values; add RN Tier 1 primitives (`SectionList`, `StatusBar`, `Appearance`, `useColorScheme`, and zero-re-render GPU `Animated` via `ViewRef`); add fail-closed `classifyRnImport` compiler and Vite bundler checks; fix four `style.js` cache/validation bugs; and remove legacy document HTML layout modules (`table`, `fieldset`, `inline_ifc`, `strut`, `list_marker`, `pseudo`, `picker`, `offset_metrics`).
+- 3dcfed0: **Breaking change.** Native document listeners now support only `visibilitychange`. Replace document `pointerdown` listeners for dismissal with `onPressOutside` on a blocking Modal or Overlay. Use `onRequestClose` for Back or Escape and update `visible` to close the layer.
+- 291fc15: Octane apps: `bake build` and `bake check` now follow a style object to its properties. `style={styles.a}`, `style={{ ...base }}`, `StyleSheet.create` entries and a computed key with a constant name are checked like a style written on the element, so a property native targets do not support fails the build at the line that sets it. Such an app built before and lost the property on native.
+  
+  In React and Octane, both values of a choice such as `on ? 'solid' : 'dashed'` are checked.
+  
+  The build no longer checks the side of a style choice that another platform runs: `Platform.OS === 'web' ? { userSelect: 'none' } : {}`, the same with `import.meta.env.BAKE_TARGET`, and a constant made from either. React apps refused such a style before.
+  
+  When a style object sets the same name twice, directly or through a later spread, the build checks the last value, which is the one the app uses. React apps checked the first one before.
+  
+  A style property set to `undefined` or `null` sets nothing, so the build no longer refuses it.
+- 2f1c968: **Breaking change.** Every style rule of an app now wins over the default styles of the primitives (`View`, `Text`, `Pressable`, `TextInput`, `Image`), also a rule in a cascade layer (`@layer`). It is so on web and native, with React and Octane. Before, a layered rule could lose, for example Tailwind's `p-4` on a `Pressable`.
+  
+  An app whose stylesheet has no `@layer` does not change. In an app with layers, a rule that had no effect before can now apply, for example a reset like `* { padding: 0 }` in `@layer base`. Remove such a rule if you do not want it.
+- 33c8c67: **Breaking change.** A build now refuses a CSS `filter` that draws something, such as `blur(4px)` or `brightness(0.95)`, with `css-filter-function`. It does so for every target, the web included. This removes `filter` on a box without children, which worked before, including `blur()` and `drop-shadow()` on Android. `filter: none`, a filter without effect such as `blur(0)`, and `backdrop-filter: blur()` still pass.
+  
+  To keep a filter on web, add the `css.webOnly` line that the error prints for a named Tailwind class, such as `'--tw-brightness'`. Wrap a rule you wrote yourself in `@supports not (-bake-native: true)`.
+- 87994da: **Breaking change.** `<text>` and `<tspan>` inside an `<svg>`, which 0.12.0 drew, are refused.
+  
+  Text inside an SVG in your app code now stops the build with a clear error on every platform, instead of being drawn differently or not at all. Place `Text` over the SVG for labels. SVG text elements that plain JavaScript creates at run time are an error on native in development. A release build leaves them out, draws the rest and writes one console error per tag. In development, an SVG loaded at run time that contains text gives one warning.
+- e1f87b9: **Breaking change.** An app that uses `WebView` or `CameraView` for macOS or Windows no longer builds, because the desktop hosts have neither. Put the use behind an `import.meta.env.BAKE_TARGET` branch and offer something else there, such as `Linking.openURL` or a text input, or implement the view for that desktop target in your app.
+  
+  The build also refuses two native views with the same name or type number on every target, and names both files: rename one of them. A view the host did not register is now an error in a checked build and a log entry in release, instead of an empty box. Register each view before the app loads the bundle. Registering the factory is enough. In a starter app, rebuild the app. The build warns when `resumable: 'interaction'` meets `onWheel` on a baked screen: set `resumable: true` in `bake.config.ts` if the wheel must work first. A node with more than 65,535 styles on a baked screen stops the build: give it fewer.
+- d345b29: **Breaking change.** Native builds no longer emulate `document.documentElement` or `document.body` and now fail closed on literal and dynamic reads or writes (and throw a `TypeError` on dynamic native access instead of silently dropping writes). Several native roots can share one app, so a global `html`/`body` element has no clear owner. Web builds and `*.web.*` files continue to use the real DOM.
+  
+  Put theme classes or CSS custom properties on your app's top `<View>` (React) or `<view>` (Octane), and use the `Appearance` API for light and dark mode.
+  
+  Before:
+  
+  ```tsx
+  import { useEffect, useState } from 'react';
+  import { Pressable, Text, View } from '@bake-native/react';
+  
+  export function App() {
+    const [dark, setDark] = useState(false);
+  
+    useEffect(() => {
+      document.documentElement.classList.toggle('dark', dark);
+    }, [dark]);
+  
+    return (
+      <View className="app">
+        <Pressable onPress={() => setDark((value) => !value)}>
+          <Text>Toggle theme</Text>
+        </Pressable>
+      </View>
+    );
+  }
+  ```
+  
+  After:
+  
+  ```tsx
+  import { useState } from 'react';
+  import { Appearance, Pressable, Text, View, useColorScheme } from '@bake-native/react';
+  
+  export function App() {
+    const systemScheme = useColorScheme();
+    const [override, setOverride] = useState<'light' | 'dark' | null>(null);
+    const dark = (override ?? systemScheme) === 'dark';
+  
+    function toggleTheme() {
+      const next = dark ? 'light' : 'dark';
+      setOverride(next);
+      Appearance.setColorScheme(next);
+    }
+  
+    return (
+      <View className={dark ? 'app dark' : 'app'}>
+        <Pressable onPress={toggleTheme}>
+          <Text>Toggle theme</Text>
+        </Pressable>
+      </View>
+    );
+  }
+  ```
+  
+  `createPortal` on native targets no longer accepts `document.body` as a container; omit the container (`createPortal(children)`) or render `<Overlay>` / `<Modal>` instead.
+- 44d0fab: **Breaking change.** Native builds now reject `visualViewport`. Use `useKeyboardState()` to read the keyboard height, `KeyboardController` to manage focus, and `KeyboardAvoidingView` or `KeyboardAwareScrollView` to move content. Web builds keep the browser's `window.visualViewport`.
+  
+  Native TypeScript definitions no longer expose CSSOM geometry measurements on element handles. Use `onLayout` for layout measurements. For a position in the window, use `ref.measureInWindow(callback)` on a `View`, `Text` or `Pressable`.
+
+### Patch Changes
+
+- 87994da: Report every unsupported ref member of an Octane file in one build. Before, a build named only the first.
+- 52e0fd3: An Android card loads its first screen at its own size. `loadBundle` and `loadBundleFromAssets` with 0 x 0 wait for the first layout, and the `createView` of a packaged feature does the same instead of using the display size.
+  
+  A prefetch made with `initialProps` that change before the app starts is no longer handed to the app.
+- f82a20f: The build checks every stylesheet that ends up in the app, not only the files the app imports from JavaScript. CSS that native targets cannot draw is now an error when it comes in through an `@import` (a file, a package, nested, with a layer or a media query), `composes … from`, a `.scss` or `.pcss` file, or a PostCSS plugin. The error names the file and line the rule is written on. `bake check`, the web build and the CSS reload of `bake dev` report the same.
+  
+  An app that calls `registerUniversalStyles` (`@bake-native/octane/renderer`), `sendStyles` (`@bake-native/core/host-runtime`) or `addStylesheet` now gets the error `css-runtime-stylesheet` on native targets. These functions are internal, and the build cannot check CSS that is added while the app runs. Import the stylesheet (`import './styles.css'`) or write a component `<style>`.
+- 18bc62e: Report unresolved dynamic imports in native app and worker bundles before Hermes compilation. The diagnostic points to the original source when a source map is available.
+- 14c382a: Web builds now report unsupported elements and styles using the same checks as native builds.
+- 291fc15: `bake dev` builds saves made together once, also on a busy machine. Before, changes that were read late started a second build.
+- d378bb7: `@bake-native/debugger-frontend` no longer contains Lighthouse and React DevTools, which no BakeNative page uses, and its notices list the third-party code that is in it. The notices of `@bake-native/react`, `create-bake-app`, the Android runtime and the desktop hosts name the copied sources and icons that were missing. For code under MPL-2.0, the notices say where its source is.
+- eb2862a: Unify build-time inline style validation and native Signal runtime style encoding behind a single source of truth backed by `bake-css`:
+  
+  - **Now works inline on native**: All `bake-css`-supported CSS properties and multi-token fallbacks that do not fit a single direct numeric/enum `STYLE_KEY` entry now route cleanly through the inline CSS text path (`border`, `borderTop`/`Right`/`Bottom`/`Left`, `boxShadow`, `isolation`, `transformOrigin`, `backdropFilter`, `textShadow`, `outline`/`outlineStyle`, `justifyItems`, `rotate`, CSS Grid inline properties such as `gridTemplateColumns`/`placeItems`, multi-value `gap`/`borderRadius`/`borderWidth`/`overflow`, `aspectRatio: '16 / 9'`, `maxWidth`/`maxHeight: 'none'`, `fit-content`/`vmin`/`vmax`, CSS Color 4 functions like `oklch(...)`, CSS-wide keywords, `Transform` builder instances in release/signal builds, the 5 missing CSS named colors, and ordered/repeated transforms).
+  - **Visible behavior change for mixed inline styles on native**: Mixed inline styles in the same shorthand/longhand family — such as `{ padding: 16, paddingTop: 'env(safe-area-inset-top)' }` (or `calc()` / `var()`), `{ borderWidth: 3, border: '1px solid red' }`, `{ rowGap: 4, gap: '8px 16px' }`, and `{ backgroundColor: 'red', background: 'linear-gradient(...)' }` — now follow CSS author declaration order on native instead of letting the numeric/direct property override the later CSS declaration. Unrelated numeric families remain on the O(1) numeric fast path.
+  - **Now fails closed at build time and in development**: Unknown or misspelled inline style properties (`backgroudColor`), unsupported CSS properties (`userSelect`, `float`), CSS container queries (`containerType`, `containerName`, `container` — use `@media` for viewport breakpoints or `onLayout` for the size of one element), non-finite numbers (`NaN`, `Infinity`), and values rejected by `bake-css` (`border: 'banana'`, `boxShadow: 'banana'`, `gridTemplateColumns: '1fr 1ff'`, `textDecorationLine: 'wavy'`) fail native builds and throw in dev runtime (via `bake-css-lint` statically / during first-screen bake and `__bn.lintInlineStyle` dynamically in dev, with no duplicate JS CSS-value allowlist). In production builds, dev diagnostics and the property table are stripped (`0` extra dev bytes in Hermes `.hbc`) and an invalid dynamic declaration is ignored individually without crashing.
+  - **Bug fixes**: Fixed `grad` angle parsing (`100grad` = `90deg`), non-finite dimension guards, lenient `textDecoration` parsing, and native `KeyboardToolbar` / `Modal` inline styles.
+- 8e4cca8: A build that cannot download a FormatJS package now says why. A package that is not on npm is named with its version, the `Intl` APIs that need it and what to do; a network failure and a server error have their own messages.
+- a855d91: Use lowercase primitive tags in React and Octane starters. `bake migrate-primitives` now converts HTML and imported primitive components to these tags, removes unused imports, and preserves generic lists and browser-only files.
+- fe00f70: Stop the build when a package uses a BakeNative tag such as `<text>` without the renderer in its `peerDependencies`. The error names the file, the package and the missing peer on every target. On the web such a tag showed nothing.
+- 89d5d2d: Match browser layout for grid alignment, mixed inline and block content, line breaks, and vertically aligned icons. Native inline styles now respect currentColor, unitless line heights, and logical spacing. Native views also honor text masks, gradient background sizing, and the paint and tap order of positioned elements over text.
+- 8866952: Correct the documentation of `locales`, `locale()` and `setLocale()`: on iOS, Android, macOS and Windows, `locale()` is always the first tag of `locales`, first screens are baked in that tag only, and `setLocale()` saves nothing. Only the web follows the user's languages and a saved choice.
+- 18bc62e: Apply CSS `:active` to pressed elements and their ancestors in native views, dialogs, and sheets. Clear the state when a press ends or is cancelled.
+- 390b080: Use lowercase primitives in Octane, including `pressable` and `svg`. Shared code rejects unsupported tags and primitive CSS type selectors. Both renderers export Slider, Svg and WebView from the root.
+- fe00f70: Run Octane hooks in plain `.ts` and `.js` modules on native targets. The build no longer stops with `"hookSlots" is not exported`, and `bake dev` reloads such a module without losing state.
+- 2156fd4: Preserve scoped layout defaults, explicit image dimensions and inline line breaks when migrating HTML to primitives. Octane pickers and sliders support native browser controls with `appearance="native"`.
+- 6c3b624: Expose Text with an aria-level from 1 through 6 as a heading on web and native. Native views with a press action default to buttons, and Octane switches expose the switch role on web. Explicit roles take precedence.
+- 3e0b11c: Use lowercase primitives in React JSX on native and web. The React native TypeScript preset scopes their types to BakeNative apps.
+- 5db3ba9: `bake check` and `bake build` refuse the regular expression flag `v` on native targets, in the app and in its packages. Hermes does not have the flag: such an app built without an error and then stopped with a SyntaxError. A test for the flag in a `try` block with a `catch` still builds.
+- f82a20f: `bake build --json` now reports the rule id, file, line and column when it refuses an element or an input type, as it does for other errors.
+- 4a598f7: The message about a running app that blocks `bake package windows` names the exe without its folder on every operating system.
+- 8a3f6c3: `bake check --typecheck` no longer reports a pass for `.tsrx` files, which TypeScript cannot read. It lists the files that were not type checked, and the JSON report has them in `typecheck.unchecked`. A `.ts` file that imports an existing `.tsrx` file no longer fails the check.
+- 52e0fd3: Native builds accept packages such as `dayjs` whose wrapper reads `self` only where `globalThis` or CommonJS is missing. A `self` that a native target would really read is still an error. `global`, Node's name for the global object, is `globalThis` for packages in a native build: `lodash` works. In app code `global` is an error that names `globalThis`, because a browser does not have it; `typeof global` stays allowed.
+- fe00f70: Give the web `Header` of React and Octane the height the desktop hosts use: 44 px, and 56 px with `largeTitle`. Before, its padding, buttons, border and the page's line height made it 45 to 63 px high, or more when a long title wrapped. A long title is now cut with an ellipsis.
+  
+  Octane: the web `Header` now has its background and bottom border when the app uses no other component of `@bake-native/octane/ui`.
+  
+  `bake build` refuses an unknown `systemImage` of a header item in every chunk of a native bundle. Before, it did not look at a chunk without the text "icon".
+- 8f4a0c5: Warn at build time and in web development mode when `<Pressable>` uses a non-flex/non-grid `display` value (such as `block` or `inline-block`), which HTML `<button>` vertically centers on web, and recommend `display: flex` (or `inline-flex`) with explicit `alignItems` and `justifyContent` for label alignment.
+- f48c58d: `bake build -t web` now copies the app's `public/` folder, which `bake dev` already served. The app's own `vite.publicDir` is used in its place, and a public file with the name of an output file, such as `index.html`, stops the build. `bake dev` also serves public files added while it runs.
+- f01f2bc: Ask Yarn Plug'n'Play to extract the CLI so Gradle can read its bundled Android runtime.
+- Updated dependencies [18bc62e]
+- Updated dependencies [a8f25be]
+- Updated dependencies [55a7192]
+- Updated dependencies [55a7192]
+- Updated dependencies [1ed63b8]
+- Updated dependencies [f82a20f]
+- Updated dependencies [ddb8ead]
+- Updated dependencies [55a7192]
+- Updated dependencies [2f1c968]
+- Updated dependencies [8a3f6c3]
+- Updated dependencies [52e0fd3]
+- Updated dependencies [6788003]
+- Updated dependencies [55a7192]
+- Updated dependencies [87994da]
+- Updated dependencies [55a7192]
+- Updated dependencies [2f1c968]
+- Updated dependencies [4b15d25]
+- Updated dependencies [e136dc2]
+- Updated dependencies [8e95b21]
+- Updated dependencies [f82a20f]
+- Updated dependencies [a008b83]
+- Updated dependencies [18bc62e]
+- Updated dependencies [c71cbc3]
+- Updated dependencies [363bba7]
+- Updated dependencies [7a28dde]
+- Updated dependencies [7a6d587]
+- Updated dependencies [7d4d90f]
+- Updated dependencies [dbb46be]
+- Updated dependencies [07d7195]
+- Updated dependencies [d378bb7]
+- Updated dependencies [18bc62e]
+- Updated dependencies [4571b1c]
+- Updated dependencies [834c3b1]
+- Updated dependencies [32a3872]
+- Updated dependencies [cd2391e]
+- Updated dependencies [eb2862a]
+- Updated dependencies [31b3670]
+- Updated dependencies [2a4fc42]
+- Updated dependencies [92030e1]
+- Updated dependencies [8e4cca8]
+- Updated dependencies [d92a6cd]
+- Updated dependencies [e360be3]
+- Updated dependencies [d36ca89]
+- Updated dependencies [5db3ba9]
+- Updated dependencies [b00aa60]
+- Updated dependencies [761d4b5]
+- Updated dependencies [8c69520]
+- Updated dependencies [92030e1]
+- Updated dependencies [fe00f70]
+- Updated dependencies [d4786fa]
+- Updated dependencies [fb66628]
+- Updated dependencies [54c5336]
+- Updated dependencies [18bc62e]
+- Updated dependencies [f14528d]
+- Updated dependencies [89d5d2d]
+- Updated dependencies [ade1ffa]
+- Updated dependencies [8866952]
+- Updated dependencies [3dcfed0]
+- Updated dependencies [18bc62e]
+- Updated dependencies [390b080]
+- Updated dependencies [1cf6b50]
+- Updated dependencies [291fc15]
+- Updated dependencies [d5b860e]
+- Updated dependencies [c06850d]
+- Updated dependencies [2156fd4]
+- Updated dependencies [f14528d]
+- Updated dependencies [2f1c968]
+- Updated dependencies [d4786fa]
+- Updated dependencies [3e0b11c]
+- Updated dependencies [d4786fa]
+- Updated dependencies [d4786fa]
+- Updated dependencies [33c8c67]
+- Updated dependencies [8a3f6c3]
+- Updated dependencies [87994da]
+- Updated dependencies [e1f87b9]
+- Updated dependencies [5db3ba9]
+- Updated dependencies [c9bea34]
+- Updated dependencies [d345b29]
+- Updated dependencies [44d0fab]
+- Updated dependencies [f82a20f]
+- Updated dependencies [08ae073]
+- Updated dependencies [7e85eb7]
+- Updated dependencies [bff0c31]
+- Updated dependencies [60e8a8a]
+- Updated dependencies [d4786fa]
+- Updated dependencies [87994da]
+- Updated dependencies [8f07c74]
+- Updated dependencies [2f1c968]
+- Updated dependencies [52e0fd3]
+- Updated dependencies [67ff857]
+- Updated dependencies [577e803]
+- Updated dependencies [1d9de8a]
+- Updated dependencies [e56b79f]
+- Updated dependencies [b08e964]
+- Updated dependencies [fe00f70]
+- Updated dependencies [ef24eb6]
+- Updated dependencies [5f819c1]
+- Updated dependencies [8f4a0c5]
+- Updated dependencies [f48c58d]
+- Updated dependencies [b31bc32]
+- Updated dependencies [b69fed4]
+- Updated dependencies [d036724]
+  - @bake-native/core@0.13.0
+  - @bake-native/compiler@0.13.0
+  - @bake-native/codegen@0.13.0
+  - @bake-native/bundler-vite@0.13.0
+  - @bake-native/debugger-frontend@0.2.1
+
 ## 0.12.0
 
 ### Minor Changes
