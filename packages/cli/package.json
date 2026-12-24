@@ -23,6 +23,8 @@
     "android",
     "templates",
     "licenses",
+    "native",
+    "vendor",
     "dist",
     "!dist/internal.js",
     "THIRD_PARTY_NOTICES.txt",

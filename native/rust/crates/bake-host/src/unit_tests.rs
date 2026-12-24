@@ -376,3 +376,31 @@ fn e1_paint_abi() {
         assert!(items[2].stops(content).is_none());
     }
 }
+
+/// A move inside one parent, a move to another one, and a move out of a released one.
+#[test]
+fn a_mock_view_has_one_parent() {
+    let mut host = crate::MockHostConfig::new();
+    let [a, b, x, y, z] = [(); 5].map(|()| host.create_view(HostNodeKind::View, 0));
+    for (index, child) in [x, y, z].into_iter().enumerate() {
+        host.insert_child(a, child, index as u32);
+    }
+    host.insert_child(a, x, 2);
+    assert_eq!(host.views[&a].children, [y, z, x]);
+
+    host.insert_child(b, y, 0);
+    assert_eq!(host.views[&a].children, [z, x]);
+    assert_eq!(host.views[&b].children, [y]);
+    // The old parent has nothing to remove any more.
+    host.remove_child(a, y);
+    assert_eq!(host.views[&b].children, [y]);
+
+    host.release_view(a);
+    host.insert_child(b, z, 0);
+    assert_eq!(host.views[&a].children, [x]);
+    assert_eq!(host.views[&b].children, [z, y]);
+
+    host.remove_child(b, z);
+    host.insert_child(b, z, 1);
+    assert_eq!(host.views[&b].children, [y, z]);
+}

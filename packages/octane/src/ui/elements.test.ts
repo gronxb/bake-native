@@ -291,7 +291,6 @@ test('Octane Header and TabBar route web, macOS, and Windows to shared CSS modul
   assert.match(cssHeaderSrc, /'bake-ui-header'/);
   assert.match(cssHeaderSrc, /height: `\$\{props\.largeTitle \? headerHeights\.large : headerHeights\.standard\}px`/);
   assert.match(cssHeaderSrc, /@if \(!props\.largeTitle && props\.subtitle\)/);
-  assert.match(cssHeaderSrc, /aria-level="1"/);
   assert.match(cssHeaderSrc, /activateOnKey/);
   assert.match(cssTabBarSrc, /tabindex=\{t\.disabled \? -1 : 0\}/);
   assert.match(cssTabBarSrc, /onKeyDown=/);
@@ -356,4 +355,186 @@ test('A badge of the Octane CSS bars is the description of its button or tab, ex
       }
     }
   }
+});
+
+test('A tab of the Octane CSS tab bar shows the text of its badge, and a tab without one draws nothing for it', async () => {
+  const tabs = [
+    { id: 'inbox', title: 'Inbox', badge: 3 },
+    { id: 'home', title: 'Home' },
+  ];
+  for (const target of ['web', 'windows', 'mac'] as const) {
+    const { CssTabBar } = await loadUi(target, 'css-tab-bar.tsrx');
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(CssTabBar, { tabs, selected: 'home' });
+      const textsIn = (parent: number | null): string[] =>
+        commands
+          .filter((c) => c.op === 'insert' && c.parent === parent)
+          .flatMap(({ id }) => {
+            const { type, props } = commands.find((c) => c.op === 'create' && c.id === id);
+            return type === '#text' ? [props.value] : textsIn(id);
+          });
+      assert.deepEqual(textsIn(null), ['Inbox', '3', 'Home'], target);
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
+/** Renders one of the CSS bars on each target that draws it, and gives `check` what it created. */
+async function eachCssBar(
+  file: 'css-header.tsrx' | 'css-tab-bar.tsrx',
+  props: object,
+  check: (target: string, bar: { named(name: string): any[]; commands: any[]; root: any }) => void,
+) {
+  for (const target of ['web', 'windows', 'mac'] as const) {
+    const ui = await loadUi(target, file);
+    const { root, commands } = createTestRoot();
+    const named = (name: string) =>
+      commands.filter(
+        (c) =>
+          c.op === 'create' &&
+          String(c.props.class ?? '')
+            .split(' ')
+            .includes(name),
+      );
+    try {
+      root.render(ui.CssHeader ?? ui.CssTabBar, props);
+      check(target, { named, commands, root });
+    } finally {
+      root.unmount();
+    }
+  }
+}
+
+test('The title of the Octane CSS header is a heading only when there is one, and keeps its place without', async () => {
+  for (const [title, role, level] of [
+    ['Contacts', 'heading', '1'],
+    [undefined, undefined, undefined],
+    [null, undefined, undefined],
+    ['', undefined, undefined],
+    ['  ', undefined, undefined],
+  ] as const) {
+    const props = { title, rightItems: [{ id: 'done', title: 'Done' }] };
+    await eachCssBar('css-header.tsrx', props, (target, { named }) => {
+      const titles = named('bake-ui-header-title');
+      const at = `${target} ${JSON.stringify(title)}`;
+      assert.equal(titles.length, 1, at);
+      assert.equal(titles[0].props.role, role, at);
+      assert.equal(titles[0].props['aria-level'], level, at);
+    });
+  }
+});
+
+test('The title of the Octane CSS header becomes a heading when its text arrives, and stops when it goes', async () => {
+  for (const target of ['web', 'windows', 'mac'] as const) {
+    const { CssHeader } = await loadUi(target, 'css-header.tsrx');
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(CssHeader, {});
+      const { id } = commands.find(
+        (c) => c.op === 'create' && String(c.props.class).split(' ').includes('bake-ui-header-title'),
+      );
+      const roleAfter = (title?: string) => {
+        commands.length = 0;
+        root.render(CssHeader, { title });
+        return commands
+          .filter((c) => c.op === 'update' && c.id === id)
+          .map((c) => [c.props.role, c.props['aria-level']]);
+      };
+      assert.deepEqual(roleAfter('Contacts'), [['heading', '1']], target);
+      assert.deepEqual(roleAfter(), [[undefined, undefined]], target);
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
+test('An empty color of the Octane CSS tab bar is the default color, as a missing one', async () => {
+  const tabs = [
+    { id: 'home', icon: 'home' },
+    { id: 'inbox', icon: 'inbox' },
+  ];
+  for (const [colors, want] of [
+    [{}, ['#007aff', '#8e8e93']],
+    [{ tintColor: '', inactiveTintColor: '' }, ['#007aff', '#8e8e93']],
+    [{ tintColor: '#0f766e', inactiveTintColor: '#334155' }, ['#0f766e', '#334155']],
+  ] as const) {
+    await eachCssBar('css-tab-bar.tsrx', { tabs, selected: 'home', ...colors }, (target, { named, commands }) => {
+      const at = `${target} ${JSON.stringify(colors)}`;
+      assert.deepEqual(
+        named('bake-ui-tab').map((c) => c.props.style.color),
+        want,
+        at,
+      );
+      const paths = commands.filter((c) => c.op === 'create' && c.type === 'path');
+      assert.deepEqual(
+        paths.map((c) => c.props.fill),
+        want,
+        at,
+      );
+    });
+  }
+});
+
+test('A tab of the Octane CSS tab bar without a title is named by its id', () =>
+  eachCssBar('css-tab-bar.tsrx', { tabs: [{ id: 'profile', icon: 'person' }] }, (target, { named, commands }) => {
+    assert.deepEqual(
+      named('bake-ui-tab').map((c) => c.props['aria-label']),
+      ['profile'],
+      target,
+    );
+    const texts = commands.filter((c) => c.op === 'create' && c.type === '#text');
+    assert.deepEqual(
+      texts.map((c) => c.props.value),
+      ['profile'],
+      target,
+    );
+  }));
+
+test('A disabled button of the Octane CSS header takes no press, and an enabled one gives its id', async () => {
+  const pressed: string[] = [];
+  const props = {
+    title: 'Contacts',
+    leftItems: [{ id: 'add', title: 'Add', disabled: true }],
+    rightItems: [{ id: 'star', title: 'Star' }],
+    onItemPress: (id: string) => pressed.push(id),
+  };
+  await eachCssBar('css-header.tsrx', props, (target, { named, commands, root }) => {
+    const [add, star] = named('bake-ui-header-item');
+    const listeners = (id: number) => commands.filter((c) => c.op === 'event' && c.id === id && c.listener);
+    // A browser sends no click to a disabled <button>. The other targets have no such element.
+    if (target === 'web') assert.deepEqual([add.type, add.props.disabled], ['button', true]);
+    else assert.deepEqual(listeners(add.id), [], target);
+    const click = listeners(star.id).find((c) => c.type === 'onClick');
+    assert.ok(click, target);
+    pressed.length = 0;
+    root.dispatchEvent(click.listener.id, {});
+    assert.deepEqual(pressed, ['star'], target);
+  });
+});
+
+test('A tab of the Octane CSS tab bar gives its id, and says when it was selected already', async () => {
+  const picked: unknown[] = [];
+  const props = {
+    tabs: [{ id: 'home', icon: 'home' }, { id: 'inbox' }, { id: 'locked', disabled: true }],
+    selected: 'home',
+    onSelect: (id: string, how: object) => picked.push([id, how]),
+  };
+  await eachCssBar('css-tab-bar.tsrx', props, (target, { named, commands, root }) => {
+    picked.length = 0;
+    for (const tab of named('bake-ui-tab')) {
+      const click = commands.find((c) => c.op === 'event' && c.id === tab.id && c.type === 'onClick' && c.listener);
+      assert.ok(click, target);
+      root.dispatchEvent(click.listener.id, {});
+    }
+    assert.deepEqual(
+      picked,
+      [
+        ['home', { reselect: true }],
+        ['inbox', { reselect: false }],
+      ],
+      target,
+    );
+  });
 });

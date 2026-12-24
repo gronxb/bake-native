@@ -70,6 +70,8 @@ function headerItems(items, p) {
 
 function CssHeader(p) {
   if (p.hidden) return null;
+  // Without a title its element only keeps the place: a heading without a name helps nobody.
+  const heading = String(p.title ?? '').trim() ? { role: 'heading', 'aria-level': 1 } : undefined;
   const headerStyle = {
     height: `${p.largeTitle ? headerHeights.large : headerHeights.standard}px`,
     backgroundColor: p.transparent ? undefined : p.backgroundColor,
@@ -94,8 +96,7 @@ function CssHeader(p) {
         web ? 'div' : 'bake-text',
         {
           className: cls('bake-ui-header-title', p.largeTitle && 'bake-ui-header-title-large'),
-          role: 'heading',
-          'aria-level': 1,
+          ...heading,
         },
         p.title,
       ),
@@ -143,7 +144,7 @@ function CssTabBar(p) {
       { className: 'bake-ui-tabbar' + suffix, role: 'tablist', style: { backgroundColor: p.backgroundColor } },
       (p.tabs ?? []).map((t) => {
         const selected = t.id === p.selected;
-        const color = selected ? (p.tintColor ?? '#007aff') : (p.inactiveTintColor ?? '#8e8e93');
+        const color = selected ? p.tintColor || '#007aff' : p.inactiveTintColor || '#8e8e93';
         const badge = badgeText(t.badge);
         const select = !t.disabled && p.onSelect ? () => p.onSelect(t.id, { reselect: selected }) : undefined;
         return h(

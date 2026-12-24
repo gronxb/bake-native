@@ -1,4 +1,4 @@
-import { Banner, BlockText, Box, HeaderButton, HeadingText, Label } from './bindings.tsrx';
+import { Banner, BlockText, Box, HeaderButton, Label, TitleText } from './bindings.tsrx';
 import { activateOnKey, badgeText, headerHeights, headerIcons } from '@bake-native/core/host';
 import '@bake-native/core/ui.css';
 
@@ -11,6 +11,8 @@ const iconPath = (it) => (it.systemImage ? ICONS?.[it.systemImage]?.path : undef
 const cls = (...names) => names.filter(Boolean).join(' ');
 
 export function CssHeader(props) @{
+  // Without a title its element only keeps the place: a heading without a name helps nobody.
+  const heading = String(props.title ?? '').trim() !== '';
   @if (!props.hidden) {
     <Banner
       class={cls(
@@ -48,12 +50,13 @@ export function CssHeader(props) @{
         </HeaderButton>
       }
       <Box class="bake-ui-header-title-wrap">
-        <HeadingText
+        <TitleText
           class={cls('bake-ui-header-title', props.largeTitle ? 'bake-ui-header-title-large' : '')}
-          aria-level="1"
+          role={heading ? 'heading' : undefined}
+          aria-level={heading ? '1' : undefined}
         >
           {props.title}
-        </HeadingText>
+        </TitleText>
         @if (!props.largeTitle && props.subtitle) {
           <BlockText class="bake-ui-header-subtitle">{props.subtitle}</BlockText>
         }

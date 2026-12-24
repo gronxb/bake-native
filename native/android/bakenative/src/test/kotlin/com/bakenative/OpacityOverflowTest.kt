@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.view.View
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -42,6 +43,24 @@ class OpacityOverflowTest {
     @Test
     fun displayListRedrawKeepsStaticHalfOpacity() {
         Swatch(0.5f).assertRedraw(127)
+    }
+
+    @Test
+    fun anEqualOpacityOrdersNoRedraw() {
+        var redraws = 0
+        val box = object : BakeView(RuntimeEnvironment.getApplication()) {
+            override fun invalidate() {
+                redraws++
+                super.invalidate()
+            }
+        }
+        box.applyFrame(0, 0, 40, 40)
+        redraws = 0
+        box.alpha = 0.5f
+        assertTrue("a new opacity orders a redraw", redraws > 0)
+        redraws = 0
+        box.alpha = 0.5f
+        assertEquals("redraws for the same opacity", 0, redraws)
     }
 
     @Test

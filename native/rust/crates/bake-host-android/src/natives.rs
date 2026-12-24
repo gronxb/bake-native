@@ -15,6 +15,7 @@ pub(crate) struct Class {
 
 // Defined with #[no_mangle] across the host crates; declared here only for their addresses.
 unsafe extern "system" {
+    fn Java_com_bakenative_BakeFontMatch_nativeChain();
     fn Java_com_bakenative_BakeFontMatch_nativeMatch();
     fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror();
     fn Java_com_bakenative_BakeNativeRootView_nativeCanvasArgb();
@@ -32,6 +33,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeEvalScript();
     fn Java_com_bakenative_BakeNativeRootView_nativeFireRaf();
     fn Java_com_bakenative_BakeNativeRootView_nativeFireTimer();
+    fn Java_com_bakenative_BakeNativeRootView_nativeFontsChanged();
     fn Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion();
     fn Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame();
     fn Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson();
@@ -86,6 +88,7 @@ pub(crate) static CLASSES: &[Class] = &[
     Class {
         name: c"com/bakenative/BakeFontMatch",
         methods: &[
+            (c"nativeChain", c"([Ljava/lang/String;[I[Ljava/lang/String;IZ)[I", Java_com_bakenative_BakeFontMatch_nativeChain),
             (c"nativeMatch", c"([IIZ)I", Java_com_bakenative_BakeFontMatch_nativeMatch),
         ],
     },
@@ -108,8 +111,9 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeEvalScript", c"(JLjava/lang/String;Ljava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeEvalScript),
             (c"nativeFireRaf", c"(JID)V", Java_com_bakenative_BakeNativeRootView_nativeFireRaf),
             (c"nativeFireTimer", c"(JI)V", Java_com_bakenative_BakeNativeRootView_nativeFireTimer),
+            (c"nativeFontsChanged", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeFontsChanged),
             (c"nativeHasActiveMotion", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion),
-            (c"nativeKeyboardFrame", c"(JDDDDDIZ)Z", Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame),
+            (c"nativeKeyboardFrame", c"(JDDDDDDIZ)Z", Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame),
             (c"nativeLayoutDumpJson", c"(J)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson),
             (c"nativeLoadBaked", c"(J[B[B)I", Java_com_bakenative_BakeNativeRootView_nativeLoadBaked),
             (c"nativeLoadStylesheet", c"(JLjava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet),

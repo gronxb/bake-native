@@ -19,7 +19,7 @@ mod interaction;
 pub(crate) mod inline_text;
 pub use inline_text::{PaintFragment, RunDirection};
 mod keyboard;
-pub use keyboard::KeyboardFrame;
+pub use keyboard::{KeyboardFrame, SCROLL_FOCUS};
 mod layout_dump;
 mod line_count;
 mod layout_queries;
@@ -36,8 +36,12 @@ mod pseudo;
 mod perf;
 mod presentation;
 mod properties;
+mod snap;
+pub use snap::snap_edge;
 pub use properties::FloatUpdate;
 mod stylesheets;
+mod switch_size;
+pub use switch_size::SwitchSizeFn;
 mod text;
 pub(crate) mod text_breaks;
 mod text_measure;
@@ -166,7 +170,7 @@ pub struct DocCore {
     pub keyboard: keyboard::KeyboardSignal,
     pub layout_runs: u64,
     pub paint_records: u64,
-    paint_scratch: Vec<(*mut Node, i32, usize)>,
+    paint_scratch: Vec<(*mut Node, usize)>,
     /// Nodes moved since the last commit, each with the node whose view holds theirs.
     parked: Vec<(*mut Node, *mut Node)>,
     pub run_advances: Option<RunAdvancesFn>,
@@ -174,6 +178,7 @@ pub struct DocCore {
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub char_advances: Option<CharAdvancesFn>,
     pub ellipsis_width: Option<EllipsisWidthFn>,
+    switch_size: switch_size::SwitchSize,
     pub layout: TaffyLayout,
     pub root: *mut Node,
     // Generated leaves removed during cascade. The host releases them before painting.
@@ -181,6 +186,9 @@ pub struct DocCore {
     pub viewport_w: f32,
     pub viewport_h: f32,
     layout_state: LayoutState,
+    /// Changes of boxes with one of `SILENT_HANDLERS`, and how many of them JS has read or was told to read.
+    layout_changes: u32,
+    layout_reported: u32,
     pub dpr: f32,
     pub dark_mode: bool,
     pub locale: String,
@@ -208,15 +216,6 @@ pub struct DocCore {
     // Includes detached and never-mounted nodes until their last handle is released.
     nodes: std::collections::HashSet<*mut Node>,
     release_queue: ReleaseQueue,
-}
-
-#[inline]
-pub fn snap_edge(v: f32, scale: f32) -> f32 {
-    if scale <= 0.0 || !scale.is_finite() {
-        return v;
-    }
-    let s = scale as f64;
-    ((((v as f64) * s * 64.0).round() / 64.0) + 0.5).floor() as f32 / scale
 }
 
 impl Doc {
@@ -251,6 +250,7 @@ impl DocCore {
             styled_font_metrics: None,
             char_advances: None,
             ellipsis_width: None,
+            switch_size: Default::default(),
             present_canvas: None,
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),
@@ -258,6 +258,8 @@ impl DocCore {
             viewport_w: 0.0,
             viewport_h: 0.0,
             layout_state: LayoutState::new(),
+            layout_changes: 0,
+            layout_reported: 0,
             dpr: 1.0,
             dark_mode: false,
             locale: "en".to_owned(),
@@ -478,7 +480,8 @@ pub unsafe fn flex_trimmed_text<'a>(node: &Node, text: &'a str) -> &'a str {
     }
 }
 
-unsafe fn ordered_child_lids(node: *const Node) -> Vec<LayoutNodeId> {
+/// The children for the layout, and whether an `order` moves them out of document order.
+unsafe fn ordered_child_lids(node: *const Node) -> (Vec<LayoutNodeId>, bool) {
     let n = &*node;
     let is_ordered = matches!(
         n.computed.display,
@@ -487,9 +490,9 @@ unsafe fn ordered_child_lids(node: *const Node) -> Vec<LayoutNodeId> {
     if is_ordered && n.children.iter().any(|&c| (*c).computed.order != 0) {
         let mut sorted = n.children.clone();
         sorted.sort_by_key(|&c| (*c).computed.order);
-        sorted.into_iter().map(|c| (*c).layout_id).collect()
+        (sorted.into_iter().map(|c| (*c).layout_id).collect(), true)
     } else {
-        n.children.iter().map(|&c| (*c).layout_id).collect()
+        (n.children.iter().map(|&c| (*c).layout_id).collect(), false)
     }
 }
 

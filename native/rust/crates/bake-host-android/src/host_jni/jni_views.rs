@@ -269,6 +269,20 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetEn
         .set_environment(dark != JNI_FALSE, dpr, rtl != JNI_FALSE, &loc);
 }
 
+/// The app registered a font or changed the default one: the next commit measures every text again.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeFontsChanged<'local>(
+    _env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    handle: jlong,
+) {
+    if handle == 0 {
+        return;
+    }
+    let (_held, inst) = hold_mut(handle);
+    inst.doc.invalidate_font_metrics();
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFontScale<'local>(
     _env: JNIEnv<'local>,
@@ -279,7 +293,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFo
     if handle == 0 {
         return JNI_FALSE;
     }
-    let _held = hold(handle).0;
+    let _outer = hold(handle).0;
     // Narrow the `&mut` borrow so synchronous JS listeners inside `dispatch_host_event`
     // can re-enter `bake_doc_*` without aliasing `&mut AndroidDirectInstance` / `Box<Doc>`.
     let (changed, _next, committed) = {
@@ -319,6 +333,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFo
             rt.dispatch_host_event("__bakeFontScale", &payload);
         }
     }
+    #[cfg(feature = "hermes")]
+    super::instance::report_layout(&_outer);
     if changed { JNI_TRUE } else { JNI_FALSE }
 }
 

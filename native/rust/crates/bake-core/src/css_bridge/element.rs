@@ -70,6 +70,10 @@ impl CssElement for NodeCssHandle {
                 None if n.kind == Tag::Switch && name.eq_ignore_ascii_case("type") => {
                     Some(Cow::Borrowed("checkbox"))
                 }
+                // The mark that controls.css draws a switch for, whatever its role.
+                None if n.kind == Tag::Switch && name.eq_ignore_ascii_case("data-bake-switch") => {
+                    Some(Cow::Borrowed(""))
+                }
                 None if n.kind == Tag::Switch
                     && name.eq_ignore_ascii_case("role")
                     && n.a11y.role_override.is_none() =>

@@ -151,6 +151,11 @@ final class BakeNativeUIKitHost {
         BakeHostText.apply(runs.pointee, to: v)
       }
     }
+    table.set_text_insets = { ctx, ptr, top, right, bottom, left in
+      withMountedView(ctx, ptr) { _, v in
+        BakeHostText.applyInsets((top, right, bottom, left), to: v)
+      }
+    }
     table.set_image = { ctx, ptr, image in
       withPayload(ctx, ptr, image) { _, v, image in
         guard let v = v as? BakeImageView, let img = image?.pointee else { return }

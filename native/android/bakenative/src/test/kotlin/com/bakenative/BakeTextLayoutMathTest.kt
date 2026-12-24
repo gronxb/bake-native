@@ -1,8 +1,10 @@
 package com.bakenative
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BakeTextLayoutMathTest {
@@ -126,6 +128,12 @@ class BakeTextLayoutMathTest {
         // Multi-line with spaces beyond tolerance stays at availW
         assertEquals(100, BakeTextLayoutMath.computeEffectiveLayoutWidth(100, 120, 6, 0, 0, false, true))
 
+        // A box as wide as its longest line, 100.4 px, keeps that line.
+        assertTrue(BakeTextLayoutMath.isSizedToText(100.4f, 100.39f))
+        assertFalse(BakeTextLayoutMath.isSizedToText(100.4f, 100.8f))
+        assertFalse(BakeTextLayoutMath.isSizedToText(120f, 100.4f))
+        assertEquals(101, BakeTextLayoutMath.computeEffectiveLayoutWidth(100, 101, 6, 0, 0, false, true, sizedToText = true))
+
         assertEquals("ab", BakeTextLayoutMath.dropLastCodePoint("abc"))
         val withEmoji = "hi\uD83D\uDE00"
         assertEquals("hi", BakeTextLayoutMath.dropLastCodePoint(withEmoji))
@@ -134,18 +142,18 @@ class BakeTextLayoutMathTest {
 
     @Test
     fun overflowingNoWrapLineStartsAtThePaddingEdge() {
-        assertEquals(20f, BakeTextLayoutMath.computeLineOrigin(20f, 140, 148f, 1, 0f, false, true), 0f)
-        assertEquals(24f, BakeTextLayoutMath.computeLineOrigin(20f, 148, 140f, 1, 0f, false, true), 0f)
+        assertEquals(20f, BakeTextLayoutMath.computeLineOrigin(20f, 140f, 148f, 1, 0f, false, true), 0f)
+        assertEquals(24f, BakeTextLayoutMath.computeLineOrigin(20f, 148f, 140f, 1, 0f, false, true), 0f)
     }
 
     @Test
     fun lineOriginDecorationAndRtlOffsetMath() {
         // Pre-API-35 shifts start left by half tracking, decorationStartX compensates back
-        val originPre35 = BakeTextLayoutMath.computeLineOrigin(10f, 100, 40f, textAlign = 1, letterSpacingPx = 4f, adjustPreApi35Tracking = true)
+        val originPre35 = BakeTextLayoutMath.computeLineOrigin(10f, 100f, 40f, textAlign = 1, letterSpacingPx = 4f, adjustPreApi35Tracking = true)
         assertEquals(38f, originPre35, 1e-4f)
         assertEquals(40f, BakeTextLayoutMath.computeDecorationStartX(originPre35, 4f, adjustPreApi35Tracking = true), 1e-4f)
 
-        val originApi35 = BakeTextLayoutMath.computeLineOrigin(10f, 100, 40f, textAlign = 2, letterSpacingPx = 4f, adjustPreApi35Tracking = false)
+        val originApi35 = BakeTextLayoutMath.computeLineOrigin(10f, 100f, 40f, textAlign = 2, letterSpacingPx = 4f, adjustPreApi35Tracking = false)
         assertEquals(70f, originApi35, 1e-4f)
 
         val dec = BakeTextLayoutMath.computeDecorationMetrics(baselineY = 20f, textSizePx = 30f)

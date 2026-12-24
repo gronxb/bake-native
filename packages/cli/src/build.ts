@@ -342,7 +342,7 @@ export async function packageCommand(opts: Record<string, any>): Promise<void> {
   for (const t of opts.targets)
     if (!PACKAGED_TARGETS.includes(t))
       throw new Error(`bake package: target ${t} is not packaged (${PACKAGED_TARGETS.join(', ')})`);
-  const packages = Object.fromEntries(
+  const packages = (opts.appPackages = Object.fromEntries(
     opts.targets.map((target: string) => [
       target,
       resolveAppPackageConfig(
@@ -355,13 +355,13 @@ export async function packageCommand(opts: Record<string, any>): Promise<void> {
         { appId: opts.appIds?.(target) ?? opts.defaultAppId, name: opts.name },
       ),
     ]),
-  );
+  ));
   const ui = reporter(opts.json);
   ui.title('BakeNative v' + RUNTIME_VERSION, opts.command + ' · ' + opts.targets.join(', '));
   const report = await ui.task('Preparing project', (update) => buildTargets(opts, update));
   if (report.ok) {
     try {
-      report.appPackages = await writeAppPackages(opts, packages);
+      report.appPackages = await writeAppPackages(opts, packages, report);
     } catch (e: any) {
       report.ok = false;
       report.diagnostics.push(`package: ${e.message}`);
@@ -394,7 +394,7 @@ export async function buildCommand(opts: Record<string, any>): Promise<BuildRepo
   if (opts.packageStandalone && report.ok) {
     try {
       const product = await ui.task('Building standalone app · ' + opts.targets[0], async () =>
-        opts.packageStandalone(report.targets[opts.targets[0]].artifacts),
+        opts.packageStandalone(report.targets[opts.targets[0]].artifacts, report.targets[opts.targets[0]].intlUses),
       );
       if (typeof product === 'string') {
         report.standalone = product;

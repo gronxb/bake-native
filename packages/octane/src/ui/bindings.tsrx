@@ -54,11 +54,11 @@ export function Banner(p) @{
   }
 }
 
-export function HeadingText(p) @{
+export function TitleText(p) @{
   @if (WEB) {
-    <div class={p.class} role="heading" aria-level={p['aria-level']}>{p.children}</div>
+    <div class={p.class} role={p.role} aria-level={p['aria-level']}>{p.children}</div>
   } @else {
-    <bake-text class={p.class} role="heading" aria-level={p['aria-level']}>{p.children}</bake-text>
+    <bake-text class={p.class} role={p.role} aria-level={p['aria-level']}>{p.children}</bake-text>
   }
 }
 

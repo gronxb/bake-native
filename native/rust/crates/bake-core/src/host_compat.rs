@@ -40,7 +40,14 @@ pub(crate) trait HostExtras: NativeHostConfig {
         }
     }
 
-    fn apply_text(&mut self, view: *mut c_void, text: &str, family: &str, m: AppliedTextMeta) {
+    /// `font`: the family and the `font-synthesis`, which the frozen [`AppliedTextMeta`] has no place for.
+    fn apply_text(
+        &mut self,
+        view: *mut c_void,
+        text: &str,
+        (family, synthesis): (&str, u8),
+        m: AppliedTextMeta,
+    ) {
         let run = ResolvedTextRun::from_str(
             text,
             family,
@@ -51,7 +58,8 @@ pub(crate) trait HostExtras: NativeHostConfig {
             m.text_decoration,
             m.letter_spacing,
             m.line_height,
-        );
+        )
+        .with_synthesis(synthesis);
         self.apply_runs(view, std::slice::from_ref(&run), m);
     }
 

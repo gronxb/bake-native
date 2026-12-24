@@ -9,7 +9,7 @@ description: Open a short task in a sheet over the current screen and keep its o
 
 ## Usage [#usage]
 
-On iOS, SwiftUI handles the keyboard for the `Column` inside the sheet. On Android and web, wrap the field and **Done** in [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view). On macOS and Windows, it leaves its children in place.
+On iOS, SwiftUI handles the keyboard for the `Column` inside the sheet. On Android and web, wrap the field and **Done** in [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view). Do the same on iOS for a sheet outside `Host`, because it is not a SwiftUI sheet. On macOS and Windows, `KeyboardAvoidingView` leaves its children in place.
 
 Replace the root component in your [starter app](/docs/quick-start). The parent holds both the name and the open state.
 

@@ -42,12 +42,6 @@
   }
   .bake-ui-checkbox.bake-ui-on { border-color: #007aff; background-color: #007aff; }
 
-  .bake-ui-picker {
-    position: relative; display: flex; flex-direction: row; align-items: center; flex: none;
-    box-sizing: border-box; height: 2.125rem; padding: 0 10px; gap: 10px;
-    border: 1px solid rgba(127, 127, 127, 0.32); border-radius: 8px; font-size: 0.9375rem;
-    line-height: 1.25rem;
-  }
   .bake-ui-chevron { flex: none; }
   .bake-ui-picker-menu {
     position: absolute; left: 0; top: 0; width: 100%; height: 100%; margin: 0; opacity: 0;
@@ -201,23 +195,7 @@
     display: block;
   }
 
-  /* Picker: the field drawn here (the selected label and a chevron), a transparent select over it
-     for the platform's menu. */
-  :where(.bake-ui-picker) {
-    position: relative;
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    flex: none;
-    box-sizing: border-box;
-    height: 2.125rem;
-    padding: 0 10px;
-    gap: 10px;
-    border: 1px solid rgba(127, 127, 127, 0.32);
-    border-radius: 8px;
-    font-size: 0.9375rem;
-    line-height: 1.25rem;
-  }
+  /* The parts of the Picker's field, which has one rule for all targets below. */
   :where(.bake-ui-chevron) {
     display: block;
     flex: none;
@@ -476,4 +454,23 @@ bake-text:where(.bake-ui-badge) {
    app, a `display` of the app's own shows the part. */
 :where(.bake-ui-host, .bake-ui-column, .bake-ui-row):where([hidden]) {
   display: none;
+}
+
+/* Picker: the field drawn here (the selected label and a chevron), a transparent select over it
+   for the platform's menu. The field takes a class of the app, so this look has no specificity:
+   a rule of the app wins over it on every target. */
+:where(.bake-ui-picker) {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex: none;
+  box-sizing: border-box;
+  height: 2.125rem;
+  padding: 0 10px;
+  gap: 10px;
+  border: 1px solid rgba(127, 127, 127, 0.32);
+  border-radius: 8px;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
 }

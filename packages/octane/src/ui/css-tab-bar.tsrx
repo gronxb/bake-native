@@ -15,8 +15,8 @@ const cls = (...names) => names.filter(Boolean).join(' ');
 export function CssTabBar(props) @{
   const tabs = props.tabs ?? [];
   const labeled = props.labeled !== false;
-  const tint = props.tintColor ?? '#007aff';
-  const idle = props.inactiveTintColor ?? '#8e8e93';
+  const tint = props.tintColor || '#007aff';
+  const idle = props.inactiveTintColor || '#8e8e93';
   @if (!props.hidden) {
     <>
     <Box class={cls('bake-ui-tabbar-space', labeled ? '' : 'bake-ui-unlabeled')}></Box>

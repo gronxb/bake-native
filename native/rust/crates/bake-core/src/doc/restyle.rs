@@ -340,7 +340,11 @@ impl DocCore {
                 (*node).dirty |= DIRTY_VISUAL;
             }
             if (*node).kind.is_text_host()
-                && (inherited_changed || css_diff.font_family || text_decoration_changed || clamp_changed)
+                && (inherited_changed
+                    || css_diff.font_family
+                    || css_diff.font_synthesis
+                    || text_decoration_changed
+                    || clamp_changed)
             {
                 (*node).dirty |= DIRTY_TEXT;
                 let text_metrics_changed =

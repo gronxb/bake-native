@@ -45,3 +45,5 @@ On macOS and Windows a header's title is now centered in the space between its b
 Web, macOS and Windows also show the header's `subtitle` when `largeTitle` is off.
 
 The `badge` of a header button or a tab is now its description for screen readers on web, macOS and Windows.
+
+The title of a header is a heading of level 1 for screen readers on the web too, as on macOS and Windows. A header without a title has no heading.

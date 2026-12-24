@@ -22,6 +22,28 @@ fn find_hermes_artifacts(native_dir: &std::path::Path) -> PathBuf {
     );
 }
 
+/// The files of `packages/cli/vendor/jsi` the Android host's own Hermes headers must equal: the app's Intl
+/// library is compiled from that copy, and its objects cross into this host.
+const JSI_COPY: &[&str] = &["decorator.h", "hermes-interfaces.h", "instrumentation.h", "jsi-inl.h", "jsi.h"];
+
+fn check_jsi_copy(include: &std::path::Path, copy: &std::path::Path) {
+    let read = |file: PathBuf| {
+        println!("cargo:rerun-if-changed={}", file.display());
+        let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("cannot read {}: {e}", file.display()));
+        text.replace("\r\n", "\n")
+    };
+    for name in JSI_COPY {
+        let (own, pinned) = (include.join("jsi").join(name), copy.join("jsi").join(name));
+        assert!(
+            read(own.clone()) == read(pinned.clone()),
+            "{} differs from {}. Build the pinned Hermes again (`pnpm hermes`), or update the copy after a new pin \
+             (`node tools/vendor-jsi.ts`)",
+            own.display(),
+            pinned.display()
+        );
+    }
+}
+
 fn strip_win_verbatim(p: PathBuf) -> PathBuf {
     let s = p.display().to_string();
     PathBuf::from(s.trim_start_matches(r"\\?\"))
@@ -83,6 +105,7 @@ const JSI_HEADERS: &[&str] = &[
     "bake_clone_internal.h",
     "bake_console_format.h",
     "bake_intl.h",
+    "bake_intl_accept.h",
     "bake_jsi.h",
     "bake_jsi_c.h",
     "bake_jsi_core.h",
@@ -294,6 +317,12 @@ fn main() {
             extra_cxxflags.push(format!("--target={triple}{ANDROID_API}"));
         }
 
+        let jsi_version = strip_win_verbatim(native_dir.join("../packages/cli/native/intl").canonicalize().unwrap());
+        let jsi_copy = strip_win_verbatim(native_dir.join("../packages/cli/vendor/jsi").canonicalize().unwrap());
+        println!("cargo:rerun-if-changed={}", jsi_version.join("bake_jsi_version.h").display());
+        // The compiler takes jsi.h from the first of these that has it.
+        let include = candidate_incs.iter().find(|dir| dir.join("jsi/jsi.h").exists());
+        check_jsi_copy(include.expect("Hermes has no jsi/jsi.h for Android. Run `pnpm hermes`"), &jsi_copy);
         let mut objs = Vec::new();
         for src in JSI_CPP_SOURCES {
             let obj_path = out.join(src).with_extension("o");
@@ -310,6 +339,8 @@ fn main() {
                 .arg(&jsi_dir)
                 .arg("-I")
                 .arg(&bake_core_inc)
+                .arg("-I")
+                .arg(&jsi_version)
                 .arg(jsi_dir.join(src))
                 .arg("-o")
                 .arg(&obj_path)

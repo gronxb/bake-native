@@ -380,6 +380,19 @@ test('Picker overlays its transparent menu inside the field on both native and w
   assert.match(html, /class="bake-ui-picker-menu"[^>]*aria-label="Color theme"/);
 });
 
+test('Picker puts the class of the app on its field on web and native, as in Octane', () => {
+  const field = (native: boolean) =>
+    renderToStaticMarkup(
+      h(
+        DirectHost.Provider,
+        { value: native },
+        h(Picker, { class: 'chosen', selectedValue: 'a' }, h(PickerItem, { label: 'A', value: 'a' })),
+      ),
+    );
+  assert.match(field(false), /^<div class="bake-ui-picker chosen"/);
+  assert.match(field(true), /^<bake-container class="bake-ui-picker chosen"/);
+});
+
 test('BottomSheet gives native hosts an opaque light/dark scrollable sheet surface and hides when closed', () => {
   const closed = renderToStaticMarkup(
     h(
@@ -538,7 +551,7 @@ test('Shared CSS Header and TabBar cover web, macOS, and Windows with dark mode,
 test('The CSS tab bar draws every tab symbol, at rest and selected, and none for an unknown name', async () => {
   // symbol -> [path at rest, path when selected], as TAB_ICONS pairs them.
   const symbols = new Map(
-    Object.values(TAB_ICONS).flatMap((row) => row.slice(0, 2).map((name) => [name, row.slice(2)])),
+    Object.values<string[]>(TAB_ICONS).flatMap((row) => row.slice(0, 2).map((name) => [name, row.slice(2)] as const)),
   );
   assert.equal(symbols.size, 26);
   try {
@@ -607,3 +620,149 @@ test('A badge of the CSS bars is the description of its button or tab, exactly w
     vi.resetModules();
   }
 });
+
+test('A tab of the CSS tab bar shows the text of its badge, and a tab without one draws nothing for it', async () => {
+  const tabs = [
+    { id: 'inbox', title: 'Inbox', badge: 3 },
+    { id: 'home', title: 'Home' },
+  ];
+  try {
+    for (const target of ['web', 'mac', 'windows']) {
+      vi.stubGlobal('__BAKE_TARGET__', target);
+      vi.resetModules();
+      const { TabBar } = await import('./navigation.js');
+      const html = renderToStaticMarkup(h(TabBar, { tabs, selected: 'home' }));
+      const texts = [...html.matchAll(/>([^<]+)</g)].map((m) => m[1]);
+      assert.deepEqual(texts, ['Inbox', '3', 'Home'], target);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+/** Runs `check` with the CSS bars of each target that draws them. */
+async function eachCssBar(check: (target: string, ui: any) => void) {
+  try {
+    for (const target of ['web', 'mac', 'windows']) {
+      vi.stubGlobal('__BAKE_TARGET__', target);
+      vi.resetModules();
+      check(target, await import('./navigation.js'));
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+}
+const tagOf = (html: string, name: string) => {
+  const tag = html.match(/<[^/][^>]*>/g)?.find((t) => new RegExp(`class="(?:[^"]* )?${name}[ "]`).test(t));
+  assert.ok(tag, `the bar draws ${name}`);
+  return tag;
+};
+
+test('The title of the CSS header is a heading only when there is one, and keeps its place without', () =>
+  eachCssBar((target, { Header }) => {
+    for (const [title, heading] of [
+      ['Contacts', true],
+      [undefined, false],
+      [null, false],
+      ['', false],
+      ['  ', false],
+    ] as const) {
+      const tag = tagOf(
+        renderToStaticMarkup(h(Header, { title, rightItems: [{ id: 'done', title: 'Done' }] })),
+        'bake-ui-header-title',
+      );
+      const at = `${target} ${JSON.stringify(title)}`;
+      assert.equal(tag.includes('role="heading"'), heading, at);
+      assert.equal(tag.includes('aria-level="1"'), heading, at);
+    }
+  }));
+
+test('An empty color of the CSS tab bar is the default color, as a missing one', () =>
+  eachCssBar((target, { TabBar }) => {
+    const tabs = [
+      { id: 'home', icon: 'home' },
+      { id: 'inbox', icon: 'inbox' },
+    ];
+    const bar = (tintColor?: string, inactiveTintColor?: string) =>
+      renderToStaticMarkup(h(TabBar, { tabs, selected: 'home', tintColor, inactiveTintColor }));
+    assert.match(bar(), /fill="#007aff".*fill="#8e8e93"/, target);
+    assert.equal(bar('', ''), bar(), target);
+    assert.match(bar('#0f766e', '#334155'), /fill="#0f766e".*fill="#334155"/, target);
+  }));
+
+test('A tab of the CSS tab bar without a title is named by its id', () =>
+  eachCssBar((target, { TabBar }) => {
+    const html = renderToStaticMarkup(h(TabBar, { tabs: [{ id: 'profile', icon: 'person' }] }));
+    assert.match(tagOf(html, 'bake-ui-tab'), /aria-label="profile"/, target);
+    assert.match(html, /bake-ui-tab-label">profile</, target);
+  }));
+
+/** A root that keeps the host commands, with the listeners of each element. */
+function commandRoot() {
+  const commands: any[] = [];
+  const root = reactRenderer.createRoot({
+    id: 'native',
+    events: { classify: (prop: string) => ({ type: prop.slice(2).toLowerCase(), priority: 'discrete' }) },
+    updates: { classify: () => 'update' },
+    getPublicInstance: (_: unknown, id: number) => ({ id }),
+    prepareBatch: (_: unknown, batch: { commands: any[] }) => ({ apply: () => commands.push(...batch.commands) }),
+  });
+  return { root, commands };
+}
+
+test('A disabled button of the CSS header takes no press, and an enabled one gives its id', () =>
+  eachCssBar((target, { Header }) => {
+    const { root, commands } = commandRoot();
+    const pressed: string[] = [];
+    try {
+      root.render(Header, {
+        title: 'Contacts',
+        leftItems: [{ id: 'add', title: 'Add', disabled: true }],
+        rightItems: [{ id: 'star', title: 'Star' }],
+        onItemPress: (id: string) => pressed.push(id),
+      });
+      const [add, star] = commands.filter(
+        (c) => c.op === 'create' && c.props.className?.split(' ').includes('bake-ui-header-item'),
+      );
+      const listeners = (id: number) => commands.filter((c) => c.op === 'event' && c.id === id && c.listener);
+      assert.deepEqual(listeners(add.id), [], target);
+      const click = listeners(star.id).find((c) => c.type === 'click');
+      assert.ok(click, target);
+      root.dispatchEvent(click.listener.id, {});
+      assert.deepEqual(pressed, ['star'], target);
+    } finally {
+      root.dispose?.();
+    }
+  }));
+
+test('A tab of the CSS tab bar gives its id, and says when it was selected already', () =>
+  eachCssBar((target, { TabBar }) => {
+    const { root, commands } = commandRoot();
+    const picked: unknown[] = [];
+    try {
+      root.render(TabBar, {
+        tabs: [{ id: 'home', icon: 'home' }, { id: 'inbox' }, { id: 'locked', disabled: true }],
+        selected: 'home',
+        onSelect: (id: string, how: object) => picked.push([id, how]),
+      });
+      const tabs = commands.filter((c) => c.op === 'create' && c.props.className?.split(' ').includes('bake-ui-tab'));
+      assert.equal(tabs.length, 3, target);
+      const clicks = tabs.map((tab) =>
+        commands.find((c) => c.op === 'event' && c.id === tab.id && c.type === 'click' && c.listener),
+      );
+      assert.equal(clicks[2], undefined, target);
+      for (const click of clicks.slice(0, 2)) root.dispatchEvent(click.listener.id, {});
+      assert.deepEqual(
+        picked,
+        [
+          ['home', { reselect: true }],
+          ['inbox', { reselect: false }],
+        ],
+        target,
+      );
+    } finally {
+      root.dispose?.();
+    }
+  }));

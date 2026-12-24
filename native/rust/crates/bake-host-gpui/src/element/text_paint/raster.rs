@@ -2,6 +2,7 @@
 use super::{TextPaintParams, argb_to_hsla, paint_underline_quad, spaced_width, wrap_text_lines_styled};
 use crate::element::box_paint::paint_with_opacity;
 use crate::images::SvgImageCache;
+use crate::text_shadows::{ShadowedText, TextMask};
 use gpui::{App, BorderStyle, Bounds, Corners, Edges, Pixels, Window, point, px, quad, size};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -94,52 +95,6 @@ pub(super) fn paint_custom_face_text(
             p.italic, p.font_synthesis_weight, p.font_synthesis_style, argb, mask_argb,
             p.smoothing, scale, quarter_x, ls, p.rtl, p.font_variant_numeric,
         );
-        for shadow in p.rec.css_effects.text_shadow.iter().rev() {
-            let shadow_mask_argb = if shadow.blur > 0.0 {
-                p.color_argb
-            } else {
-                let sr = (shadow.color.r.clamp(0.0, 1.0) * 255.0).round() as u32;
-                let sg = (shadow.color.g.clamp(0.0, 1.0) * 255.0).round() as u32;
-                let sb = (shadow.color.b.clamp(0.0, 1.0) * 255.0).round() as u32;
-                0xFF00_0000 | (sr << 16) | (sg << 8) | sb
-            };
-            if let Some(rl) = raster_line(0xFFFF_FFFF, shadow_mask_argb) {
-                let cw = rl.image.width();
-                let ch = rl.image.height();
-                let combined: Vec<u8> = rl.image.pixels().map(|px_v| px_v[3]).collect();
-                if let Some((simg, ox, oy)) = crate::effects::raster_text_shadows(
-                    &combined,
-                    cw,
-                    ch,
-                    std::slice::from_ref(shadow),
-                    scale,
-                ) {
-                    let sw = simg.width() as f32 / scale;
-                    let sh = simg.height() as f32 / scale;
-                    let render_img = std::sync::Arc::new(gpui::RenderImage::new(
-                        smallvec::smallvec![image::Frame::new(simg)],
-                    ));
-                    let min_x = (x_snapped.floor() + rl.offset_x * scale).round() as i32;
-                    let min_y = ((target_baseline + rl.offset_y) * scale).round() as i32;
-                    let s_bounds = Bounds {
-                        origin: point(
-                            px((min_x + ox) as f32 / scale),
-                            px((min_y + oy) as f32 / scale),
-                        ),
-                        size: size(px(sw), px(sh)),
-                    };
-                    paint_with_opacity(eff_opacity, s_bounds, window, cx, |window, _cx| {
-                        let _ = window.paint_image(
-                            s_bounds,
-                            Corners::all(px(0.0)),
-                            render_img,
-                            0,
-                            false,
-                        );
-                    });
-                }
-            }
-        }
         let key = crate::fonts::FontLineKey {
             text: paint_str.to_owned(),
             has_ell: *has_ell,
@@ -158,6 +113,46 @@ pub(super) fn paint_custom_face_text(
             rtl: p.rtl,
             font_variant_numeric: p.font_variant_numeric,
         };
+        for shadow in p.rec.css_effects.text_shadow.iter().rev() {
+            let shadow_mask_argb = if shadow.blur > 0.0 {
+                p.color_argb
+            } else {
+                let sr = (shadow.color.r.clamp(0.0, 1.0) * 255.0).round() as u32;
+                let sg = (shadow.color.g.clamp(0.0, 1.0) * 255.0).round() as u32;
+                let sb = (shadow.color.b.clamp(0.0, 1.0) * 255.0).round() as u32;
+                0xFF00_0000 | (sr << 16) | (sg << 8) | sb
+            };
+            let text = ShadowedText::Line(crate::fonts::FontLineKey {
+                argb: 0xFFFF_FFFF,
+                mask_argb: shadow_mask_argb,
+                ..key.clone()
+            });
+            let shadow = svg_cache
+                .borrow_mut()
+                .text_shadows
+                .get(text, std::slice::from_ref(shadow), scale, || {
+                    let line = raster_line(0xFFFF_FFFF, shadow_mask_argb)?;
+                    Some(TextMask {
+                        alpha: line.image.pixels().map(|pixel| pixel[3]).collect(),
+                        size: [line.image.width(), line.image.height()],
+                        offset: [line.offset_x, line.offset_y],
+                    })
+                });
+            if let Some(shadow) = shadow {
+                let min_x = (x_snapped.floor() + shadow.mask_offset[0] * scale).round() as i32;
+                let min_y = ((target_baseline + shadow.mask_offset[1]) * scale).round() as i32;
+                let s_bounds = Bounds {
+                    origin: point(
+                        px((min_x + shadow.offset[0]) as f32 / scale),
+                        px((min_y + shadow.offset[1]) as f32 / scale),
+                    ),
+                    size: size(px(shadow.size[0] as f32 / scale), px(shadow.size[1] as f32 / scale)),
+                };
+                paint_with_opacity(eff_opacity, s_bounds, window, cx, |window, _cx| {
+                    let _ = window.paint_image(s_bounds, Corners::all(px(0.0)), shadow.image, 0, false);
+                });
+            }
+        }
         if let Some((img, ox, oy, iw, ih, _, _, _)) =
             svg_cache.borrow_mut().get_or_raster_font_line(key, || {
                 raster_line(eff_argb, p.color_argb)

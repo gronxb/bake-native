@@ -167,9 +167,23 @@ export declare function customViewBindings(spec: {
   readonly serializePayload?: (props: any) => unknown;
   readonly onEvent?: (event: any, props: any) => void;
 }): (props: any) => { customPayload: unknown; onCustomEvent?: (event: any) => void };
+export declare const IMAGE_BACKGROUND_STYLE: Readonly<{
+  position: 'absolute';
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: '100%';
+  height: '100%';
+  zIndex: -1;
+}>;
 export declare function imageFit(mode?: string | null): string;
 export declare function imageSource(source: unknown): string | undefined;
 export declare function checkElement(tag: string, props: unknown, handlers: unknown, target?: string): any[];
+export declare function unsentEventIssue(
+  handler: string,
+  target: string,
+): { id: string; subject: string; message: string } | undefined;
 export declare function svgTextIssue(
   tag: string,
   isText?: boolean,
@@ -466,6 +480,7 @@ export declare const HANDLER_TOUCH_ACTION_PAN_X: number;
 export declare const HANDLER_TOUCH_ACTION_PAN_Y: number;
 export declare const HANDLER_WHEEL: number;
 export declare const HANDLER_LIST_BIND_ONLY: number;
+export declare const HANDLER_PARENT_LAYOUT: number;
 export declare const CUSTOM_TYPE: Readonly<Record<string, number>>;
 /** Why an app-registered custom view refuses `points`, and what to use: one text for the build and the runtime. */
 export declare const CUSTOM_VIEW_POINTS: Readonly<{ what: string; why: string; instead: string }>;

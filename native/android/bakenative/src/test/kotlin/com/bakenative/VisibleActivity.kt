@@ -12,17 +12,23 @@ private const val VISIBLE_WINDOWS = "robolectric.areWindowsMarkedVisible"
 internal const val WINDOW_400_BY_800 = "w400dp-h800dp-mdpi"
 
 /**
- * A resumed activity whose window the user sees, as on a device. Without the property Robolectric's window
+ * The user sees every window that [add] adds, as on a device. Without the property Robolectric's window
  * session answers "the app is hidden", and no view in the window ever gets `onVisibilityAggregated(true)`.
  */
-internal fun visibleActivity(): ActivityController<Activity> {
+internal fun <T> withVisibleWindows(add: () -> T): T {
     val before = System.getProperty(VISIBLE_WINDOWS)
     System.setProperty(VISIBLE_WINDOWS, "true")
     try {
-        val controller = Robolectric.buildActivity(Activity::class.java).setup()
-        assertEquals("the window is hidden", View.VISIBLE, controller.get().window.decorView.windowVisibility)
-        return controller
+        return add()
     } finally {
         if (before == null) System.clearProperty(VISIBLE_WINDOWS) else System.setProperty(VISIBLE_WINDOWS, before)
     }
 }
+
+/** A resumed activity whose window the user sees. */
+internal fun visibleActivity(): ActivityController<Activity> =
+    withVisibleWindows { Robolectric.buildActivity(Activity::class.java).setup() }
+        .also { assertVisible(it.get().window.decorView) }
+
+/** [view] is in its window from the first frame on. */
+internal fun assertVisible(view: View) = assertEquals("the window is hidden", View.VISIBLE, view.windowVisibility)
