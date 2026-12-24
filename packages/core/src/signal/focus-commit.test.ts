@@ -25,6 +25,12 @@ function pageOn(platform, ...commands) {
     platform,
     focus: (h) => (focused = session.byKey.get(h._key).id),
     blur: (h) => (focused = session.byKey.get(h._key).id === focused ? null : focused),
+    // What the host did, as `focus_reported` in the core takes it.
+    focusReport: (h, has) => {
+      const { id } = session.byKey.get(h._key);
+      if (has) focused = id;
+      else if (focused === id) focused = null;
+    },
     attr: (h, name, value) => (host.attr(h, name, value), onAttr?.()),
     commit: () => {
       const focusKey = next && session.keyForId(next);

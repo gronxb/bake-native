@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
+import { parseArgs, stripVTControlCharacters } from 'node:util';
 import {
   assignmentProblems,
   assignTests,
@@ -24,6 +24,7 @@ import {
   type FileResult,
   type StageSteps,
 } from './ci-tests.ts';
+import { listProblems, RUNNER, testNames } from './android-device-tests/list.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { values: o, positionals } = parseArgs({
@@ -89,20 +90,23 @@ function check(): void {
   const a = assignment();
   const list = exceptions();
   const rows: [string, number][] = [...a.jobs].map(([job, files]) => [job, files.length]);
-  rows.push(['copies of registry tests', a.copies.length], ['no job', a.unowned.length]);
+  rows.push(['copies of registry tests', a.copies.length]);
+  rows.push([`run by hand on a device, NOT by CI: ${RUNNER}, ${testNames().length} tests`, a.device.length]);
+  rows.push(['no job', a.unowned.length]);
   for (const [name, count] of rows) console.log(`${String(count).padStart(5)}  ${name}`);
   const sum = rows.reduce((n, [, count]) => n + count, 0);
   console.log(`${String(sum).padStart(5)}  sum; tracked test files: ${a.files.length}`);
   const problems = assignmentProblems(a, list, baseExceptions());
+  problems.push(...listProblems(new Map(a.device.map((f) => [f, readFileSync(join(repo, f), 'utf8')]))));
   if (sum !== a.files.length) problems.push(`the jobs hold ${sum} files, the repository ${a.files.length}`);
-  finish(problems, `every test file has a job or a reason (${list.failing.length} known failures)`);
+  finish(problems, `every test file has a job, is run by hand or has a reason (${list.failing.length} known failures)`);
 }
 
 interface JsonReport {
   testResults: {
     name: string;
     status: string;
-    assertionResults: { ancestorTitles: string[]; title: string; status: string }[];
+    assertionResults: { ancestorTitles: string[]; title: string; status: string; failureMessages?: string[] }[];
   }[];
 }
 
@@ -115,6 +119,7 @@ function readReport(file: string): FileResult[] {
     tests: r.assertionResults.map((t) => ({
       name: [...t.ancestorTitles, t.title].join(' > '),
       status: t.status === 'passed' || t.status === 'failed' ? t.status : 'skipped',
+      error: stripVTControlCharacters((t.failureMessages ?? []).join('\n')),
     })),
   }));
 }
@@ -131,6 +136,9 @@ function run(): void {
       join(repo, 'node_modules/vitest/vitest.mjs'),
       'run',
       ...selected,
+      // A CI runner has 4 CPUs, and one `bake build` uses them all. With 4 files at a time the same
+      // build took 2 to 3 times as long and hit its limit.
+      '--maxWorkers=2',
       ...reporters.map((r) => `--reporter=${r}`),
       `--outputFile.json=${report}`,
     ];

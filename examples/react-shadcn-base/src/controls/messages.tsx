@@ -6,7 +6,7 @@ import { panel, type Part } from './parts';
 export const Avatar = panel('flex flex-row size-9 items-center justify-center overflow-hidden rounded-full');
 export const AvatarFallback = panel('flex flex-row size-full items-center justify-center rounded-full');
 export const CodeBlock = panel('rounded-xl border p-3'),
-  CodeBlockContent = panel('text-sm');
+  CodeBlockContent = panel('font-mono text-sm');
 const Scroll = createContext<{ viewport: ScrollViewHandle | null } | null>(null);
 export function MessageScrollerProvider({ children }: Part) {
   const state = useRef<{ viewport: ScrollViewHandle | null }>({ viewport: null });
@@ -40,10 +40,12 @@ export function MessageScrollerItem({ children }: Part) {
 }
 
 type Notice = { title: string; description?: string; type?: string };
+/** The web toast (Base UI) closes after the same time. */
+const TOAST_MS = 5000;
 const listeners = new Set<(notice: Notice) => void>();
 export const toast = {
   add(notice: Notice) {
-    for (const listener of listeners) listener(notice);
+    for (const listener of listeners) listener({ ...notice });
   },
 };
 export function Toaster({ children }: Part) {
@@ -54,13 +56,20 @@ export function Toaster({ children }: Part) {
       listeners.delete(show);
     };
   }, []);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => show(undefined), TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
   return (
     <>
       {children}
       {notice && (
-        <View role="status" className="absolute inset-x-5 top-5 z-50 rounded-xl bg-primary p-4 text-white shadow-lg">
-          <Text className="font-semibold">{notice.title}</Text>
-          <Text>{notice.description}</Text>
+        <View role="status" className="fixed inset-x-4 bottom-4 z-50 rounded-xl bg-primary p-4 text-white shadow-lg">
+          <Text className="font-semibold" style={{ fontSize: 14 }}>
+            {notice.title}
+          </Text>
+          <Text style={{ fontSize: 14 }}>{notice.description}</Text>
           <Pressable
             className="absolute right-3 top-3 items-center justify-center bg-transparent p-2"
             onPress={() => show(undefined)}

@@ -3,8 +3,12 @@ use super::*;
 impl DocCore {
     unsafe fn clear_node_references(&mut self, node: *mut Node) {
         self.overlays.remove_node(node);
+        self.place_layers();
         self.input.clear_node(node);
         self.motion.remove_node(node);
+        if !self.parked.is_empty() {
+            self.parked.retain(|&(moved, _)| moved != node);
+        }
         self.keyboard.remove(node);
     }
 
@@ -101,20 +105,23 @@ impl DocCore {
 
 impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn detach_view(&mut self, node: *mut Node) -> u32 {
+        // Every node of a removed subtree comes here, and nearly always no view waits for a place.
+        let calls = if self.parked.is_empty() { 0 } else { self.vacate(node) + self.detach_parked_view(node) };
         let n = &mut *node;
         if !n.view_attached {
-            return 0;
+            return calls;
         }
         let parent = n.applied.lifted.map_or(n.parent, |(p, _)| p);
         n.view_attached = false;
+        n.reordered = false;
         n.applied.lifted = None;
         if self.host.supports(|h| h.remove_child.is_some()) {
             if !parent.is_null() && !(*parent).view.is_null() && !n.view.is_null() {
                 self.host.remove_child(H::view_from_raw((*parent).view), H::view_from_raw(n.view));
-                return 1;
+                return calls + 1;
             }
         }
-        0
+        calls
     }
 
     pub unsafe fn insert_node(&mut self, parent: *mut Node, child: *mut Node, before: *mut Node) {
@@ -132,14 +139,19 @@ impl<H: NativeHostConfig> Doc<H> {
             self.input.set_active(std::ptr::null_mut());
         }
         if !old_parent.is_null() {
+            self.forget_moved_press(child);
             if let Some(pos) = (*old_parent).children.iter().position(|&c| c == child) {
                 (*old_parent).children.remove(pos);
             }
             if old_parent != parent {
                 (*child).list_slot_binding = crate::node::ListSlotBinding::Default;
             }
-            self.detach_view(child);
-            self.detach_lifted_descendants_quiet(child);
+            // As the DOM's `moveBefore`: a move keeps the state of the view. A new order under the
+            // same parent is a reorder. For another one the view waits where it is.
+            if (old_parent != parent || !self.reorder_view(child)) && !self.park_view(child) {
+                self.detach_view(child);
+            }
+            self.reorder_lifted_descendants(child, old_parent == parent);
             mark_dirty(old_parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
         }
 
@@ -179,13 +191,14 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 
     pub(super) unsafe fn detach_subtree(&mut self, node: *mut Node) {
+        // Before the children go: they say whether the focus was in this layer.
+        if (*node).kind == Tag::Modal && self.overlays.entries.iter().any(|e| e.node == node && e.explicit) {
+            self.close_layer(node);
+        }
         let children: Vec<*mut Node> = std::mem::take(&mut (*node).children);
         for c in children {
             self.detach_view(c);
             self.detach_subtree(c);
-        }
-        if (*node).kind == Tag::Modal && self.overlays.entries.iter().any(|e| e.node == node && e.explicit) {
-            self.hide_overlay(node);
         }
         self.clear_node_references(node);
         (*node).list_slot_binding = crate::node::ListSlotBinding::Default;

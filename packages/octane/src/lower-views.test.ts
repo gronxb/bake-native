@@ -7,6 +7,8 @@ import {
   guardCases,
   refCases,
   refReplacements,
+  scrollReads,
+  scrollWrites,
   primitiveSource,
   valid,
 } from '../../../tests/fail-closed/element-ref-cases.ts';
@@ -59,6 +61,18 @@ test('Text with a level uses the web component and keeps native role inference i
   const source = screen('<Text aria-level={props.level}>Shipping</Text>');
   assert.equal(lower(source, 'web'), null);
   assert.match(lower(source).code, /<bake-text aria-level=/);
+});
+
+test('a style with two names for one side keeps the component, which writes it in source order', () => {
+  for (const target of ['ios', 'web']) {
+    for (const style of [
+      'borderTopWidth: 1, borderWidth: props.w',
+      "padding: '8px', 'padding-top': '4px'",
+      'inset: 0, top: 4',
+    ])
+      assert.equal(lower(screen(`  <View style={{ ${style} }} />`), target), null, `${target}: ${style}`);
+    assert.equal(lower(screen('  <View style={{ borderTopWidth: 1, borderColor: props.c }} />'), target).count, 1);
+  }
 });
 
 test('a pass-through View and Text become the host elements of the target', () => {
@@ -214,7 +228,7 @@ test('AOT reports component fallbacks inside a host row and leaves host and SVG 
       <view>
         <text>{r.name}</text>
         <text numberOfLines={2}>{r.name}</text>
-        <svg><svg-text>title</svg-text></svg>
+        <svg><title>title</title></svg>
         <input type="range" />
       </view>
     }
@@ -1320,6 +1334,20 @@ test.each(refReplacements)('the error for $use on a View ref names its replaceme
   );
   lower(primitiveSource('view', 'event.currentTarget.' + use, true));
 });
+test.each(scrollWrites)('refuses $body and names scrollTo', ({ body, member, tag = 'view' }) => {
+  const source = primitiveSource(tag, body, true);
+  assert.throws(
+    () => lower(source),
+    (error: Error) =>
+      error.message.includes('element-scroll-write') &&
+      error.message.includes('.' + member) &&
+      /Instead: call scrollTo\(\{ (top|left): … \}\)/.test(error.message),
+  );
+  lower(source, 'web');
+});
+test('keeps reading a scroll offset, scrollTo and a write in a web branch', () => {
+  lower(primitiveSource('view', scrollReads, true));
+});
 test('keeps ViewRef writers, event handles, feature tests and web branches', () => {
   lower(primitiveSource('view', valid, true));
   lower(primitiveSource('view', 'box.current.matches()', true), 'web');
@@ -1346,4 +1374,17 @@ test.each(guardCases)('ref guard $name on $target, live=$live', ({ body, target,
     () => lower(source, target),
     (e: Error) => e.message.includes('App.tsrx:' + line + ':') && e.message.includes('element-ref-member'),
   );
+});
+
+test('a View whose shorthand stands next to one of its sides stays a component, which splits it', () => {
+  for (const target of ['ios', 'web']) {
+    for (const style of [
+      '{ padding: props.n, paddingTop: 4 }',
+      "{ 'marginLeft': 7, color: 'red', margin: props.n }",
+      "{ padding: 'var(--pad)', paddingBottom: 4 }",
+    ])
+      assert.equal(lower(screen(`  <View style={${style}} />`), target), null, `${target} ${style}`);
+    for (const style of ['{ padding: props.n, marginTop: 4 }', '{ paddingTop: props.n, paddingLeft: 4 }'])
+      assert.equal(lower(screen(`  <View style={${style}} />`), target)?.count, 1, `${target} ${style}`);
+  }
 });

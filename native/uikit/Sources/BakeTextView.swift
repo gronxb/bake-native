@@ -21,6 +21,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var lastWasPlainText: Bool = true
   var lastOverflowClip: Bool = false
   var lastMaxLines: UInt8 = 0
+  #if BAKE_DRAWN_LINES
+  var drawnLinesRecord: BakeDrawnLines?
+  #endif
   var lastEllipsis: Bool = false
   var contentInsets = UIEdgeInsets.zero
   private var isDrawingText: Bool = false
@@ -42,6 +45,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var fontVariantNumeric: UInt8 = BakeFontVariantNumeric.normal
   var underlineOffset: CGFloat?
   var resolvedFontFamily: String?
+  /// Nil for a label without inline paint. `applyInlinePaint` alone creates and drops it.
+  var inlinePaint: BakeInlinePaintState?
+  var hasInlinePaint: Bool { inlinePaint != nil }
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -53,6 +59,25 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
+
+  /// The name the core gave. Without one a text answers with all of its text, also when it is clamped.
+  private var givenLabel: String?
+
+  override var accessibilityLabel: String? {
+    get { givenLabel ?? (rawText.isEmpty ? nil : rawText) }
+    set {
+      givenLabel = newValue
+      super.accessibilityLabel = newValue
+    }
+  }
+
+  override var accessibilityAttributedLabel: NSAttributedString? {
+    get { givenLabel == nil ? accessibilityLabel.map { NSAttributedString(string: $0) } : super.accessibilityAttributedLabel }
+    set {
+      super.accessibilityAttributedLabel = newValue
+      givenLabel = newValue?.string
+    }
+  }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     if ((lastVisual?.border_curve ?? 0) & 0x08) != 0 { return nil }
@@ -161,12 +186,12 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     if !customFontFamilyCSV.isEmpty,
        let meta = lastMeta,
        let f = font,
-       BakeFontFaceRegistry.shared.hasCustomMatch(
+       BakeBundleFonts.current.hasCustomMatch(
          familiesCSV: customFontFamilyCSV,
          defaultFamily: BakeFontRegistry.defaultFamily,
          text: rawText.isEmpty ? nil : rawText
        ),
-       let first = BakeFontFaceRegistry.shared.firstAvailableFont(
+       let first = BakeBundleFonts.current.firstAvailableFont(
          familiesCSV: customFontFamilyCSV,
          size: CGFloat(meta.font_size),
          weight: meta.weight,
@@ -184,6 +209,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       lastClampedWidth = -1
       refreshClampedTextIfNeeded()
     }
+    inlinePaint?.textDirty = true
     updateOverflowTextLayer()
     setNeedsDisplay()
   }
@@ -263,6 +289,10 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     if overflowTextView != nil {
       return
     }
+    if hasInlinePaint {
+      drawText(in: bounds)
+      return
+    }
     // A plain label (or undecorated label handled by CoreText) already shapes and positions
     // its own lines. Avoid asking UILabel to lay out the same text first. Use the full bounds even
     // when only part of the layer is dirty.
@@ -280,6 +310,15 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   override func drawText(in rect: CGRect) {
+    #if BAKE_DRAWN_LINES
+    drawnLinesRecord = nil
+    #endif
+    if let inline = inlinePaint, let ctx = UIGraphicsGetCurrentContext() {
+      drawInlineBoxes(in: ctx)
+      if drawInlineFragments(in: ctx) || inline.fragments.isEmpty {
+        return
+      }
+    }
     if hasStyledRuns {
       super.drawText(in: rect.inset(by: contentInsets))
       return

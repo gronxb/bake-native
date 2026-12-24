@@ -2,7 +2,8 @@
 // app's page only while the test app's window has focus. A window over it (an "isn't responding"
 // dialog on a loaded emulator, the notification shade, a permission prompt, another app) would
 // be captured as the page and judged as a difference of tens of percent. So before a capture the
-// focused window (`dumpsys window` mCurrentFocus) must be the test app's; if it is not, the guard
+// focused window (mCurrentFocus of `dumpsys window displays`, on API 28 of `dumpsys window windows`,
+// because only that one prints it there) must be the test app's; if it is not, the guard
 // waits a little (a dialog that goes away on its own), then fails with the window that has focus.
 // It never closes another window and never captures one. A capture is checked again right after
 // it is taken and thrown away if focus moved meanwhile.
@@ -25,10 +26,14 @@ export class FocusLost extends Error {
 /** The focused window of the default display (mCurrentFocus, e.g.
  *  `Window{1a2b u0 com.bakenative.demo/com.bakenative.demo.Parity5Activity}`; '' for null). */
 export async function focusedWindow(adb) {
-  // `dumpsys window displays`, the current display contents: the whole `dumpsys window` starts with
-  // the LAST ANR section, a copy of the dump at the last ANR with that time's mCurrentFocus, so
-  // its first match can be a window long gone. Display 0's line comes first.
-  const line = (await adb.shell('dumpsys window displays | grep mCurrentFocus || true')).split('\n')[0].trim();
+  // One section at a time: the whole `dumpsys window` starts with the LAST ANR section, a copy of
+  // the dump at the last ANR with that time's mCurrentFocus, so its first match can be a window
+  // long gone. Read on an emulator of each level: API 34 prints the line in `displays` and not in
+  // `windows`, API 28 the other way round. Display 0's line comes first.
+  const read = async (section) =>
+    (await adb.shell(`dumpsys window ${section} | grep mCurrentFocus || true`)).split('\n')[0].trim();
+  // A `null` is an answer (nothing has focus), so only a missing line asks `windows`.
+  const line = (await read('displays')) || (await read('windows'));
   const w = line.replace(/^mCurrentFocus=/, '');
   return w === 'null' ? '' : w;
 }

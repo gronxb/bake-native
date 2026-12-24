@@ -22,6 +22,7 @@
 // never add or remove a line.
 // @ts-ignore -- bake-native/compiler is built into packages/cli/dist/compiler.js without .d.ts
 import {
+  authoringError,
   authoringIssue,
   checkElement,
   elementRefIssues,
@@ -31,6 +32,7 @@ import {
   UI_COMPONENTS,
 } from 'bake-native/compiler';
 import { fileURLToPath } from 'node:url';
+import { overlapsStyle } from '@bake-native/core/host';
 import { primitiveName, primitiveTags } from '../src/native-primitives.js';
 import { aliasEdits, intrinsicComponent, type PrimitiveUse } from './primitive-aliases.ts';
 
@@ -147,10 +149,14 @@ function isPassThroughStyle(attr: any): boolean {
   // RN style arrays, StyleSheet.create member lookups, or dynamic style identifiers may contain RN
   // shorthands (paddingHorizontal, flex, numeric fontSize) that the View/Text component normalizes.
   if (expr?.type === 'ObjectExpression') {
+    const names: Record<string, number> = {};
     for (const p of expr.properties ?? []) {
       if (p.type !== 'Property' || p.computed) return false;
       const key = p.key?.name ?? p.key?.value;
       if (RN_STYLE_KEYS.has(key)) return false;
+      // Two names for one side: the component writes them in source order.
+      if (overlapsStyle(names, key)) return false;
+      names[key] = 1;
       if (
         (key === 'fontSize' || key === 'lineHeight') &&
         p.value?.type === 'Literal' &&
@@ -406,8 +412,8 @@ function analyzeViews(
       }
       const name = n.openingElement.name.name;
       if (app && /^[a-z]/.test(name)) {
-        const message = authoringIssue(name, inSvg);
-        if (message) throw new Error(app.file + ':' + app.code.slice(0, n.start).split('\n').length + ': ' + message);
+        const issue = authoringIssue(name, inSvg);
+        if (issue) throw authoringError(issue, app.file, app.code, n.start);
       }
       const tag = tags.get(name);
       if (!inSvg)
@@ -428,8 +434,6 @@ function analyzeViews(
           app.warn(`${app.file}:${app.code.slice(0, item.start).split('\n').length}: ${item.message}`);
         }
       }
-      if (inSvg && name === 'svg-text')
-        svgAliases.push({ element: n, component: 'text', hostTag: 'text', scoped: false });
       if (tag === 'svg') svgAliases.push({ element: n, component: 'Svg', hostTag: 'svg', scoped: false });
       else if (!inSvg && name !== 'svg') uses.push({ element: n, inScope, importedPrimitive: prims.has(name) });
     } else if (n.type === 'JSXElement' && n.openingElement?.name?.type === 'JSXMemberExpression') {
@@ -471,9 +475,10 @@ function analyzeViews(
   };
   visit(program);
   if (app && hostProps.length) {
-    const [issue] = elementRefIssues(program, new Set(), [], undefined, undefined, hostProps, target);
-    if (issue)
-      throw new Error(app.file + ':' + app.code.slice(0, issue.start).split('\n').length + ': ' + issue.message);
+    const issues = elementRefIssues(program, new Set(), [], undefined, undefined, hostProps, target);
+    const [first, ...more] = issues.map((issue) => authoringError(issue, app.file, app.code, issue.start));
+    // A plugin can throw one error only: it carries the others of this file for the report.
+    if (first) throw Object.assign(first, { more });
   }
   const hosts: { element: any; component: ViewComponent }[] = [];
   const aliases: PrimitiveUse[] = svgAliases;
@@ -533,7 +538,7 @@ export function lowerViews(
     const value = (type.value?.expression ?? type.value)?.value;
     if (value === 'text') continue;
     const [issue] = checkElement('input', [['type', value ?? null]], [], target);
-    throw new Error(file + ':' + code.slice(0, type.start).split('\n').length + ': ' + issue.message);
+    throw authoringError(issue, file, code, type.start);
   }
   const edits = aliasEdits(aliases, code, parsed.program, scopedElements);
   for (const attr of omitted)

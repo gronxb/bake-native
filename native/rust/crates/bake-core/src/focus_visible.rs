@@ -102,12 +102,12 @@ impl DocCore {
         let focused = self.input.focused;
         let stays = press_focus_target(hit, &self.overlays) == focused;
         let leaves = focused.as_ref().filter(|_| !stays).map(|n| n.layout_id);
-        self.input.touch_press = Some(TouchPress { before, leaves });
+        self.input.focus_press = Some(TouchPress { before, leaves });
     }
 
     /// The touch became a scroll or was cancelled.
     pub(crate) fn cancel_touch_press(&mut self) {
-        if let Some(touch) = self.input.touch_press.take() {
+        if let Some(touch) = self.input.focus_press.take() {
             self.input.cause = touch.before;
         }
     }
@@ -116,7 +116,7 @@ impl DocCore {
     /// when a press moves focus away. Focus the page moved during the tap is left alone.
     /// Returns whether a commit is needed.
     pub(crate) unsafe fn finish_touch_press(&mut self) -> bool {
-        let Some(touch) = self.input.touch_press.take() else { return false };
+        let Some(touch) = self.input.focus_press.take() else { return false };
         let focused = self.input.focused;
         let left = !focused.is_null() && touch.leaves == Some((*focused).layout_id);
         if !left || !self.input.focus_visible || is_text_entry(focused) {

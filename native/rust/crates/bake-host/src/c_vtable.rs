@@ -189,15 +189,31 @@ impl NativeHostConfig for CHostVTable {
             overflow_clip: v.overflow_clip.into(),
             flat: span.flat.into(),
         };
-        // One slot has at most clip, shadow, fill, gradient, border, contour, ring and four stops.
-        let mut storage = [0u32; 7 * 16 + 4 * 2];
-        let Some(words) = span.words().and_then(|n| storage.get_mut(..n)) else { return };
+        // Normal boxes use a zero-allocation stack buffer; rich inline paragraphs reuse a
+        // thread-local spill buffer so steady-state commits avoid per-call heap allocations.
+        let Some(n) = span.words() else { return };
+        // `record` has one call site for both, so it stays inlined.
+        let mut stack = [0u32; 7 * 16 + 4 * 2];
+        let mut heap = Vec::new();
+        let words = if n <= stack.len() {
+            &mut stack[..n]
+        } else {
+            heap = take_spill(n);
+            &mut heap[..]
+        };
         if span.count != 0 {
             record(words);
         }
         unsafe {
             apply(self.ctx, view, &props, words.as_ptr().cast(), span.count, size_of_val(words), 0)
         }
+        if heap.capacity() != 0 {
+            return_spill(heap);
+        }
+    }
+
+    fn can_move_children(&self) -> bool {
+        true
     }
 
     fn supports_transform(&self) -> bool {
@@ -410,5 +426,75 @@ impl NativeHostConfig for CHostVTable {
         if let Some(f) = self.invoke_module {
             unsafe { f(self.ctx, call as *const ModuleCall) };
         }
+    }
+}
+
+thread_local! {
+    static SPILL: std::cell::Cell<Vec<u32>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+/// `n` zeroed words for a paint call that does not fit on the stack. The buffer leaves its slot,
+/// so a paint call from inside the host callback gets one of its own.
+#[cold]
+fn take_spill(n: usize) -> Vec<u32> {
+    let mut words = SPILL.take();
+    words.clear();
+    words.resize(n, 0);
+    words
+}
+
+/// Keeps the larger buffer for the next call.
+#[cold]
+fn return_spill(words: Vec<u32>) {
+    let kept = SPILL.take();
+    SPILL.set(if kept.capacity() > words.capacity() { kept } else { words });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paint::PaintSpan;
+    use crate::types::ResolvedVisual;
+
+    #[test]
+    fn reentrant_with_paint_spill_never_panics() {
+        struct Ctx {
+            vtable: CHostVTable,
+            calls: usize,
+        }
+        unsafe extern "C" fn apply(
+            ctx: *mut c_void,
+            view: *mut c_void,
+            _props: *const PaintProperties,
+            _items: *const PaintItem,
+            count: u32,
+            _bytes: usize,
+            _index: u32,
+        ) {
+            let state = unsafe { &mut *(ctx as *mut Ctx) };
+            state.calls += 1;
+            if state.calls == 1 {
+                // Trigger a nested spill (> 7 items) while the outer spill call is active.
+                let span = PaintSpan { count: 10, content_bytes: 0, flat: false };
+                let mut nested = state.vtable;
+                nested.with_paint(view, &ResolvedVisual::default(), span, |words| {
+                    words.fill(0x1234_5678);
+                });
+            }
+            assert!(count >= 10);
+        }
+        let mut ctx = Box::new(Ctx {
+            vtable: CHostVTable::default(),
+            calls: 0,
+        });
+        let raw_ctx: *mut c_void = (&mut *ctx as *mut Ctx).cast();
+        ctx.vtable.ctx = raw_ctx;
+        ctx.vtable.apply_paint = Some(apply);
+        let mut outer = ctx.vtable;
+        let span = PaintSpan { count: 12, content_bytes: 0, flat: false };
+        outer.with_paint(std::ptr::null_mut(), &ResolvedVisual::default(), span, |words| {
+            words.fill(0xabcd_ef01);
+        });
+        assert_eq!(ctx.calls, 2);
     }
 }

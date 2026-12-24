@@ -33,6 +33,13 @@ test('a Text with only a fontSize gets a line that grows with it, so a Row can a
   assert.equal(renderToStaticMarkup(h(Text, null, 'min')), '<div class="bake-ui-text">min</div>');
 });
 
+test('a hidden Text with a line clamp has no inline display that would show it', () => {
+  assert.equal(
+    renderToStaticMarkup(h(Text, { numberOfLines: 2, hidden: true }, 'Leave the parcel')),
+    '<div hidden="" class="bake-ui-text">Leave the parcel</div>',
+  );
+});
+
 test('a Text never grows past its container, so numberOfLines ends in an ellipsis at its edge', () => {
   // A Column's children are as wide as their content: a nowrap label was wider than the Column and
   // its ellipsis fell past the screen's edge, where the Host cut the text (ui-text example).
@@ -355,7 +362,7 @@ test('Web Header adapts to dark mode via zero-specificity .bake-ui-header rules 
   assert.match(darkHeader, /color:\s*#f5f5f7;/);
 
   const reactNav = readFileSync(new URL('./navigation.js', import.meta.url), 'utf8');
-  const octaneHeader = readFileSync(new URL('../../../octane/src/ui/header.tsrx', import.meta.url), 'utf8');
+  const octaneHeader = readFileSync(new URL('../../../octane/src/ui/css-header.tsrx', import.meta.url), 'utf8');
   assert.match(reactNav, /className:\s*'bake-ui-header'/);
   assert.doesNotMatch(reactNav, /rgba\(249,\s*249,\s*249/);
   assert.match(octaneHeader, /class="bake-ui-header"/);

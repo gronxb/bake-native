@@ -1,5 +1,5 @@
 // Pure React inline style & static literal extraction shared by `packages/react/compiler/compiler.ts`.
-// Validates primitive styles via `validateStyleProperty` and non-SVG intrinsic styles via
+// Validates primitive styles via `validateStyleProperty` (names of `StyleSheet`, values of the shared contract) and non-SVG intrinsic styles via
 // `@bake-native/compiler`'s `inlineStyleIssues` (the single source of truth shared with runtime).
 
 import { inlineStyleIssues, styleCss } from 'bake-native/compiler';
@@ -47,6 +47,7 @@ export function checkReactStyle(
   inSvg = false,
 ): void {
   const { scope, native, file, source, loc, report, validateStyleProperty, styles } = ctx;
+  const reading = { resolve: (expr: any) => alternatives(expr, scope, new Set(), false), sides: scope.sides };
   for (const val of alternatives(node, scope)) {
     if (val?.type === 'Literal' && !val.value) continue;
     if (val?.type === 'Identifier' && val.name === 'undefined') continue;
@@ -94,7 +95,8 @@ export function checkReactStyle(
       if (component !== null) {
         for (const branch of alternatives(p.value, scope)) {
           try {
-            validateStyleProperty(propName(p), literal(branch), component);
+            // No property of a component takes a list (a React Native `transform` array).
+            validateStyleProperty(propName(p), branch?.type === 'ArrayExpression' ? [] : literal(branch), component);
           } catch (e: any) {
             report(p, 'react-style', e.message, propName(p));
           }
@@ -102,14 +104,12 @@ export function checkReactStyle(
       }
     }
     if (!inSvg) {
-      const css = styleCss(val, (expr: any) => alternatives(expr, scope, new Set(), false));
+      const css = styleCss(val, reading);
       if (css) styles.push({ ...loc(file, source, val.start), css });
     }
     if (component === null) {
       if (native && !inSvg) {
-        for (const err of inlineStyleIssues(val, {
-          resolve: (expr: any) => alternatives(expr, scope, new Set(), false),
-        })) {
+        for (const err of inlineStyleIssues(val, reading)) {
           report({ start: err.start || val.start }, err.id, err.message, err.subject);
         }
       }

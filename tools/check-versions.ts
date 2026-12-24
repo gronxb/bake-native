@@ -3,7 +3,7 @@
 // versions:
 //   node tools/check-versions.ts [--tag vX.Y.Z]   (pnpm check, --quick too; the release workflow
 //                                                   passes the pushed tag)
-// - @bake-native/core's version, the runtime version (Swift BakeNativeRuntime.version) and every
+// - @bake-native/core's version, the runtime version (runtime-provides.json) and every
 //   @bake-native/toolchain-* package move together; @bake-native/core lists each toolchain package as an
 //   optional dependency, each package's publishConfig os / cpu match its key (publishConfig, so pnpm
 //   install does not warn on other hosts; `pnpm pack` writes them into the tarball) and its "files" are its
@@ -12,11 +12,12 @@
 //   only), and a macOS or Linux package names its tools as executable files for `pnpm pack`;
 //   every tool is hermesc or a Rust tool with a cargo binary, every app a binary of
 //   examples/windows
-// - hostProtocol = the Rust core's and the Swift host's supported host protocol
+// - hostProtocol = the one in runtime-provides.json
 // - hermes.commit = the pin in tools/build-hermes/Plugins/BuildHermes/plugin.swift
 // - schemaDigest = the generated Rust host ABI (what the Rust tools report in --version); batchDigest = batch-wire.js BATCH_DIGEST = the generated Rust
 //   batch reader; octane = the pnpm catalog's octane
 // - a release tag names exactly that version
+// - the version is 0.x: BakeNative does not release 1.0.0
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,11 +31,15 @@ const grab = (text, re, what) => {
   return m[1];
 };
 
+/** What is wrong with a version that leaves 0.x; [] for 0.y.z. */
+export const beyondZero = (name: string, version: string): string[] =>
+  version.startsWith('0.') ? [] : [`${name} is ${version}: BakeNative stays on 0.x, so use a minor version`];
+
 /** Mismatches between the table and the repository; [] when everything agrees. */
 export function versionIssues({ tag }: { tag?: any } = {}) {
   const t = json('packages/core/compat.json');
   const v = t['@bake-native/core'];
-  const issues = [];
+  const issues = beyondZero('@bake-native/core', v);
   const expect = (what, actual, wanted) => {
     if (String(actual) !== String(wanted)) issues.push(`${what} is ${actual}; compat.json says ${wanted}`);
   };

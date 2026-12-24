@@ -4,7 +4,9 @@
 // A TypeScript or JavaScript test belongs to the first job whose `pnpm check` stages name it. Every
 // other one belongs to `unit-tests`, so a new test file runs without being named anywhere. Swift,
 // Kotlin and Rust tests belong to the job whose build picks up their directory. A test file that
-// belongs to no job is an error unless tools/ci-test-exceptions.json gives the reason.
+// belongs to no job is an error unless tools/ci-test-exceptions.json gives the reason. The Android tests
+// that need a device are a group of their own: a person runs them, no CI job (tools/android-device-tests/).
+import { isDeviceTest } from './android-device-tests/list.ts';
 
 export const UNIT_JOB = 'unit-tests';
 export const EXCEPTIONS_PATH = 'tools/ci-test-exceptions.json';
@@ -40,7 +42,13 @@ export const CI_JOBS: readonly CiJob[] = [
     platform: 'linux',
     stages: ['android-host', 'android-api', 'kotlin-api'],
     // jvm_test.rs needs the feature `jvm-test`, which only this job turns on.
-    native: [/^native\/android\/bakenative\/src\/test\//, /\/host_jni\/jvm_test\.rs$/],
+    native: [
+      /^native\/android\/bakenative\/src\/test\//,
+      /\/host_jni\/jvm_test\.rs$/,
+      // The modules that the android-host stage names, and their tests in a real root.
+      /^registry\/modules\/(audio|screen-utils)\/\w+Test\.kt$/,
+      /^native\/android\/registry-modules\/root-tests\//,
+    ],
   },
   { name: 'web-and-docs', platform: 'linux', stages: ['web-virtual', 'docs'], native: [] },
   {
@@ -93,6 +101,8 @@ export interface Assignment {
   readonly jobs: ReadonlyMap<string, readonly string[]>;
   /** Copies of a registry module's test in an app: the registry's own file is the one that counts. */
   readonly copies: readonly string[];
+  /** Run by hand on an Android device, not by CI. */
+  readonly device: readonly string[];
   readonly unowned: readonly string[];
 }
 
@@ -112,6 +122,7 @@ export function assignTests(
   });
   const registry = new Set(files.filter((f) => f.startsWith('registry/')).map((f) => blobOf.get(f)));
   const copies: string[] = [];
+  const device: string[] = [];
   const unowned: string[] = [];
   for (const file of files) {
     if (isJsTest(file)) {
@@ -123,16 +134,19 @@ export function assignTests(
     }
     const job = ciJobs.find((j) => j.native.some((r) => r.test(file)));
     if (job) jobs.get(job.name)!.push(file);
+    else if (isDeviceTest(file)) device.push(file);
     else if (!file.startsWith('registry/') && registry.has(blobOf.get(file))) copies.push(file);
     else unowned.push(file);
   }
-  return { jobs, copies, unowned };
+  return { jobs, copies, device, unowned };
 }
 
 export interface FailingTest {
   readonly file: string;
   /** Suite and test names joined with ' > ', or `(file)`. */
   readonly test: string;
+  /** Text of the failure. Any other failure of this test is an error. */
+  readonly error?: string;
   readonly reason: string;
   readonly issue: number;
 }
@@ -175,24 +189,37 @@ export function assignmentProblems(a: Assignment, list: Exceptions, base: Except
   return out;
 }
 
-/** Files of a minute or more, in seconds on a busy Windows PC. Only the proportions matter: they spread the shards. */
+/** Files of 20 s or more, in seconds on a CI runner. Only the proportions matter: they spread the shards. */
 export const SLOW_FILES: Readonly<Record<string, number>> = {
-  'tests/fail-closed/fail-closed.test.ts': 1230,
-  'packages/cli/test/swift-ui-target-dev.test.ts': 974,
-  'packages/cli/test/native-link.test.ts': 690,
-  'tests/aot-check/aot-check.test.ts': 496,
-  'packages/cli/test/native-deps.test.ts': 316,
-  'packages/cli/test/dev.test.ts': 306,
-  'packages/cli/test/web-favicon.test.ts': 138,
-  'tests/bake-config/bake-config.test.ts': 133,
-  'packages/cli/test/symbolication.test.ts': 128,
-  'packages/cli/test/unsupported-noop.test.ts': 98,
-  'tests/e2e/streaming-chat/streaming-chat.test.ts': 92,
-  'packages/octane/test/pressable-display.web.test.ts': 88,
-  'tests/e2e/web-brownfield/web.test.ts': 81,
-  'packages/cli/test/export-condition.test.ts': 77,
-  'packages/cli/test/native-scaffold.test.ts': 71,
-  'packages/cli/test/screens.test.ts': 71,
+  'tests/fail-closed/apps-markup.test.ts': 425,
+  'packages/cli/test/native-link-builds.test.ts': 341,
+  'packages/cli/test/swift-ui-target-dev.test.ts': 314,
+  'tests/fail-closed/apps-first-screen.test.ts': 241,
+  'tests/fail-closed/apps-ui.test.ts': 220,
+  'tests/fail-closed/renderer-rules.test.ts': 201,
+  'packages/cli/test/native-deps.test.ts': 195,
+  'tests/fail-closed/app-rules.test.ts': 187,
+  'tests/fail-closed/apps-globals.test.ts': 174,
+  'tests/aot-check/aot-check.test.ts': 173,
+  'tests/fail-closed/first-frame.test.ts': 152,
+  'tests/fail-closed/platform-files.test.ts': 141,
+  'packages/cli/test/native-link-modules.test.ts': 127,
+  'tests/fail-closed/renderer-first-screen.test.ts': 119,
+  'tests/fail-closed/renderer-output.test.ts': 112,
+  'packages/cli/test/dev.test.ts': 90,
+  'tests/fail-closed/apps-assets.test.ts': 65,
+  'packages/cli/test/symbolication.test.ts': 49,
+  'tests/bake-config/bake-config.test.ts': 44,
+  'packages/cli/test/screens.test.ts': 41,
+  'tests/e2e/streaming-chat/streaming-chat.test.ts': 38,
+  'tests/e2e/web-brownfield/web.test.ts': 37,
+  'packages/octane/test/pressable-display.web.test.ts': 35,
+  'packages/cli/test/web-favicon.test.ts': 35,
+  'packages/cli/test/native.test.ts': 34,
+  'packages/cli/test/unsupported-noop.test.ts': 27,
+  'packages/cli/test/web-prefetch.test.ts': 23,
+  'tests/native-modules/custom-view.test.ts': 23,
+  'packages/cli/test/export-condition.test.ts': 22,
 };
 
 /**
@@ -239,6 +266,7 @@ export function countLines(title: string, files: readonly FileCounts[]): string[
 export interface TestResult {
   readonly name: string;
   readonly status: 'passed' | 'failed' | 'skipped';
+  readonly error?: string;
 }
 
 export interface FileResult {
@@ -273,7 +301,12 @@ export function runProblems(
     }
   }
   for (const e of failing) {
-    if (!wanted.has(e.file) || !byFile.has(e.file) || red.has(keyOf(e))) continue;
+    if (!wanted.has(e.file) || !byFile.has(e.file)) continue;
+    if (red.has(keyOf(e))) {
+      const error = byFile.get(e.file)!.tests.find((t) => t.name === e.test)?.error ?? '';
+      if (e.error && !error.includes(e.error)) out.push(`${keyOf(e)}: failed for another reason than "${e.error}"`);
+      continue;
+    }
     const status = byFile.get(e.file)!.tests.find((t) => t.name === e.test)?.status;
     const why =
       status === 'skipped' ? 'was skipped' : status || e.test === WHOLE_FILE ? 'passes now' : 'does not exist';

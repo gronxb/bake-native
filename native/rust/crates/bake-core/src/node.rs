@@ -129,10 +129,19 @@ pub struct Node {
     pub applied: Applied,
     pub paint_span: bake_host::paint::PaintSpan,
     pub paint_records: u64,
+    /// Inline boxes and text in the node's own drawing. Only a paragraph has any.
+    pub(crate) inline_items: u32,
     pub(crate) paint_colors: [u32; 4],
     pub(crate) paint_ring: (f32, u32),
     pub(crate) paint_order_dirty: bool,
-    pub(crate) move_children: bool,
+    /// Still in its host parent, but no longer at its place there.
+    pub(crate) reordered: bool,
+    /// Some child is `reordered`.
+    pub(crate) children_reordered: bool,
+    /// The view waits in its old host parent for its new place (`doc/parked_views.rs`).
+    pub(crate) parked: bool,
+    /// Parked views may be in this view.
+    pub(crate) holds_parked: bool,
     pub(crate) stack_key: Option<(i32, bool, i32)>,
     /// Valid only alongside an applied matrix. Recreating a view clears that matrix.
     pub(crate) applied_transform_origin: Option<(f32, f32)>,
@@ -217,10 +226,14 @@ impl Node {
             applied: Applied::default(),
             paint_span: Default::default(),
             paint_records: 0,
+            inline_items: 0,
             paint_colors: [0; 4],
             paint_ring: (0., 0),
             paint_order_dirty: true,
-            move_children: false,
+            reordered: false,
+            children_reordered: false,
+            parked: false,
+            holds_parked: false,
             stack_key: None,
             applied_transform_origin: None,
             dirty: DIRTY_INITIAL,

@@ -170,19 +170,25 @@ export const WebWorkspacePreviewTab = memo(function WebWorkspacePreviewTab({
         </Button>
       </View>
       <View style={styles.webViewFrame}>
-        <WebView
-          key={`${webUrl}-${webReloadKey}`}
-          onError={(event) => {
-            setWebNavigationState((s) => ({ ...s, loading: false }));
-            setWebError(event.message || "Unable to load the web preview.");
-          }}
-          onLoad={() => {
-            setWebNavigationState((s) => ({ ...s, loading: false }));
-            setWebError(null);
-          }}
-          style={styles.webView}
-          uri={webUrl}
-        />
+        {import.meta.env.BAKE_TARGET === "mac" || import.meta.env.BAKE_TARGET === "windows" ? (
+          <ThemedText type="small" themeColor="textSecondary">
+            The web preview is not available on desktop.
+          </ThemedText>
+        ) : (
+          <WebView
+            key={`${webUrl}-${webReloadKey}`}
+            onError={(event) => {
+              setWebNavigationState((s) => ({ ...s, loading: false }));
+              setWebError(event.message || "Unable to load the web preview.");
+            }}
+            onLoad={() => {
+              setWebNavigationState((s) => ({ ...s, loading: false }));
+              setWebError(null);
+            }}
+            style={styles.webView}
+            uri={webUrl}
+          />
+        )}
         {webError ? (
           <View style={styles.webErrorOverlay}>
             <View style={styles.webErrorIcon}>

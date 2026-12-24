@@ -1,5 +1,8 @@
 use std::{env, path::PathBuf, process::Command};
 
+/// The API level without cargo-ndk (packages/codegen/src/link/android-abis.ts ANDROID_NATIVE_API).
+const ANDROID_API: u32 = 28;
+
 fn find_hermes_artifacts(native_dir: &std::path::Path) -> PathBuf {
     for var in ["BAKE_HERMES_ARTIFACTS", "HERMES_ARTIFACTS"] {
         if let Some(p) = env::var_os(var) {
@@ -84,6 +87,7 @@ const JSI_HEADERS: &[&str] = &[
     "bake_jsi_c.h",
     "bake_jsi_core.h",
     "bake_jsi_doc.h",
+    "bake_jsi_gate.h",
     "bake_jsi_internal.h",
     "bake_url_bootstrap.h",
     "bake_worker.h",
@@ -249,7 +253,7 @@ fn main() {
                 let ext = if cfg!(windows) { ".cmd" } else { "" };
                 host_dir
                     .join("bin")
-                    .join(format!("{triple}29-clang++{ext}"))
+                    .join(format!("{triple}{ANDROID_API}-clang++{ext}"))
                     .to_string_lossy()
                     .into_owned()
             });
@@ -287,7 +291,7 @@ fn main() {
             .any(|f| f.starts_with("--target") || f == "-target")
             && !cxx.contains(triple)
         {
-            extra_cxxflags.push(format!("--target={triple}29"));
+            extra_cxxflags.push(format!("--target={triple}{ANDROID_API}"));
         }
 
         let mut objs = Vec::new();

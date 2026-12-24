@@ -9,7 +9,7 @@ export const callbacks = {
     ['clearEffectsBitmap', '(Landroid/view/View;)V'],
     ['applyTextExtras', '(Landroid/view/View;Ljava/lang/String;ILjava/lang/String;IF)V'],
     ['applyPlaceholderColor', '(Landroid/view/View;ZI)V'],
-    ['runAdvances', '(Ljava/lang/String;Ljava/lang/String;FIZZI)[F'],
+    ['runAdvances', '(Ljava/lang/String;Ljava/lang/String;FIZZI[I)[F'],
     ['measureStyledText', '(Ljava/lang/String;Ljava/lang/String;FIZIFII)J'],
     ['styledFontMetrics', '(Ljava/lang/String;FIZI)[F'],
     ['applyListPrepend', '(Landroid/view/View;II)V'],
@@ -32,6 +32,7 @@ export const callbacks = {
     ['fetchStartJsi', '(ILjava/lang/String;Ljava/lang/String;Ljava/lang/Object;Ljava/lang/String;)V'],
     ['logJs', '(ILjava/lang/String;)V'],
     ['setScreenGroup', '(Ljava/lang/String;)V'],
+    ['saveLocale', '(Ljava/lang/String;)V'],
     ['loadChunk', '(Ljava/lang/String;)[B'],
     ['wakeMain', '()V'],
     ['rootWindowOrigin', '()[F'],
@@ -46,6 +47,7 @@ export type Write =
   | { floats: string[] }
   | { quad: string }
   | { id: string }
+  | { nodeId: string }
   | { doubles: string[] }
   | { strings: string[] }
   | { slice: string }
@@ -231,7 +233,7 @@ export const operations: Operation[] = [
     name: 'set_handlers',
     inline: true,
     args: 'node_id: NodeId, mask: u32',
-    writes: [{ id: 'node_id' }, { ints: [word('mask')] }],
+    writes: [{ nodeId: 'node_id' }, { ints: [word('mask')] }],
   },
   {
     code: 17,

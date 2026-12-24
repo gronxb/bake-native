@@ -243,6 +243,7 @@ object com.bakenative.modules.BakeNativeModuleError.Companion
 object com.bakenative.modules.BakeNativeTypeMismatch.Companion
 open class com.bakenative.BakeTextInput : EditText, BakeFramedView
 open class com.bakenative.BakeView : ViewGroup, BakeFramedView
+open fun com.bakenative.modules.BakeNativeModule.releaseResources(): Unit
 override fun com.bakenative.BakeChart.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeChart.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeChart.onDraw(canvas: Canvas): Unit
@@ -307,11 +308,17 @@ override fun com.bakenative.BakeText.applyVisual(bgArgb: Int, rTL: Float, rTR: F
 override fun com.bakenative.BakeText.onDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeText.onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo): Unit
 override fun com.bakenative.BakeText.onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int): Unit
+override fun com.bakenative.BakeText.setAccessibilityDelegate(delegate: AccessibilityDelegate?): Unit
 override fun com.bakenative.BakeTextInput.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeTextInput.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
+override fun com.bakenative.BakeTextInput.bringPointIntoView(offset: Int): Boolean
 override fun com.bakenative.BakeTextInput.dispatchKeyEvent(event: KeyEvent): Boolean
 override fun com.bakenative.BakeTextInput.onCreateInputConnection(outAttrs: EditorInfo): InputConnection?
 override fun com.bakenative.BakeTextInput.onDraw(canvas: Canvas): Unit
+override fun com.bakenative.BakeTextInput.onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?): Unit
+override fun com.bakenative.BakeTextInput.onPreDraw(): Boolean
+override fun com.bakenative.BakeTextInput.onSelectionChanged(selStart: Int, selEnd: Int): Unit
+override fun com.bakenative.BakeTextInput.onTouchEvent(event: MotionEvent): Boolean
 override fun com.bakenative.BakeVideoView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeVideoView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeVideoView.onDetachedFromWindow(): Unit
@@ -321,6 +328,7 @@ override fun com.bakenative.BakeView.applyVisual(bgArgb: Int, rTL: Float, rTR: F
 override fun com.bakenative.BakeView.dispatchDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeView.dispatchTouchEvent(ev: MotionEvent): Boolean
 override fun com.bakenative.BakeView.draw(canvas: Canvas): Unit
+override fun com.bakenative.BakeView.drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean
 override fun com.bakenative.BakeView.isTransitionGroup(): Boolean
 override fun com.bakenative.BakeView.onAttachedToWindow(): Unit
 override fun com.bakenative.BakeView.onDraw(canvas: Canvas): Unit
@@ -329,6 +337,7 @@ override fun com.bakenative.BakeView.onLayout(changed: Boolean, l: Int, t: Int, 
 override fun com.bakenative.BakeView.onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int): Unit
 override fun com.bakenative.BakeView.onSetAlpha(alpha: Int): Boolean
 override fun com.bakenative.BakeView.requestDisallowInterceptTouchEvent(disallowIntercept: Boolean): Unit
+override fun com.bakenative.BakeView.setAccessibilityDelegate(delegate: AccessibilityDelegate?): Unit
 override fun com.bakenative.BakeView.setAlpha(alpha: Float): Unit
 override fun com.bakenative.BakeView.setOnTouchListener(l: OnTouchListener?): Unit
 override fun com.bakenative.BakeView.setTransitionAlpha(alpha: Float): Unit
@@ -403,6 +412,7 @@ var com.bakenative.BakeNativeRootView.hostToolbar: Toolbar?
 var com.bakenative.BakeNativeRootView.ignoresSafeArea: Boolean
 var com.bakenative.BakeNativeRootView.initialProps: Map<String, Any?>?
 var com.bakenative.BakeNativeRootView.isAppRoot: Boolean
+var com.bakenative.BakeNativeRootView.language: String?
 var com.bakenative.BakeNativeRootView.measureHermesPss: Boolean
 var com.bakenative.BakeNativeRootView.onContentHeight: ((Float) -> Unit)?
 var com.bakenative.BakeNativeRootView.onMetricsUpdated: ((BakeNativeMetrics) -> Unit)?

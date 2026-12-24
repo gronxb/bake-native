@@ -305,7 +305,7 @@ fn snapshot_preserves_calls_and_views() {
         assert_eq!(a.host.views.len(), 3);
         let loaded = (&(*a.root).children)[0];
         let panel_view = a.host.views[&MockHostConfig::ROOT_ID].children[0];
-        let expected_id = bake_host::NodeId(u64::from((*loaded).layout_id) as usize);
+        let expected_id = bake_core::layout::host_node_id((*loaded).layout_id);
         assert_eq!(a.host.views[&panel_view].handlers, Some((expected_id, HANDLER_PRESS)));
         let handlers = a.host.calls.iter().filter_map(|c| match c {
             HostCall::SetHandlers { view, node_id, mask } => Some((*view, *node_id, *mask)),
@@ -567,6 +567,20 @@ fn warm_measurements_allocate_nothing() {
         assert_eq!(measured, bake_host::Size::new(30., 12.));
         assert_eq!(doc.text_cache.stats().hits, 1);
     }
+}
+
+#[test]
+fn a_box_without_rounded_corners_resolves_its_border_without_an_allocation() {
+    use bake_core::paint_effects::border_sides::BorderSides;
+    let allocations = |radius: f32| {
+        ALLOCATIONS.set(Some(0));
+        let sides = BorderSides::resolve(180., 120., [2., 4., 2., 0.], [0, 0, 0, 3], [[radius; 2]; 4]);
+        let parts = sides.as_ref().map(|sides| sides.part(0, 1.).len());
+        (ALLOCATIONS.replace(None), parts)
+    };
+    assert_eq!(allocations(0.), (Some(0), None));
+    // Calibration: the counter sees the outline of a rounded one.
+    assert!(matches!(allocations(12.), (Some(1..), Some(1..))), "setup failed: nothing was counted");
 }
 
 #[test]

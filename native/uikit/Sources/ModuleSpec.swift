@@ -37,6 +37,17 @@ public protocol BakeNativeModule: AnyObject {
   static var name: String { get }
   /// What JS sees. Generated from the module's spec (the `<Name>Spec` extension); never written by hand.
   var bakeNativeMembers: [BakeNativeMember] { get }
+  /// Lets go of what the module holds open for its root, such as a recorder or an app-wide flag.
+  /// The root calls it when it closes, and when a reload replaces its document.
+  ///
+  /// JavaScript has ended by then, so do not call it. Do not wait or block: closing a screen must
+  /// not stall the app, so give slow work to another queue. The call can come more than once, and
+  /// after a reload the module is used again. An error is logged and stops nothing else.
+  @MainActor func releaseResources() throws
+}
+
+extension BakeNativeModule {
+  @MainActor public func releaseResources() throws {}
 }
 
 /// One function, constant or event of a module (opaque: built by the generated glue).

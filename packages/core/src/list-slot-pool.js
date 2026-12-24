@@ -1,3 +1,4 @@
+import { keepSlots } from './list-slot-order.js';
 import { virtualFirst, virtualPool, virtualSlotRow } from './virtual-window.js';
 
 export function defaultListKey(item, index) {
@@ -19,6 +20,7 @@ class ListSlot {
     this.id = this.index = id;
     this.listener = undefined;
     this.shown = id;
+    this.rowChanges = 0;
   }
 
   // The assigned row and the row the listener has seen can differ. A
@@ -47,10 +49,11 @@ class ListSlot {
 // shared scratch. Project each row on demand so a newer bind or scroll wins
 // even if a render was paused. No row objects or per-frame key maps.
 class ListWindow {
-  constructor(state, slots, data, count, capacity, keyExtractor, recycleItems) {
+  constructor(state, data, count, capacity, keyExtractor, recycleItems) {
     this.state = state;
     this.bindSequence = state.bindSequence;
-    this.slots = slots;
+    this.slots = empty;
+    this.turn = 0;
     this.data = data;
     this.count = count;
     this.capacity = capacity;
@@ -64,12 +67,22 @@ class ListWindow {
 
   row(slot) {
     if (this === this.state.current) return slot.index;
-    if (this.state.page) return virtualSlotRow(this.first, slot.id, this.capacity);
-    return slot.index >= 0 && slot.index < this.count ? slot.index : slot.id;
+    if (this.state.hostBinds) return slot.index >= 0 && slot.index < this.count ? slot.index : slot.id;
+    return virtualSlotRow(this.first, this.slots.indexOf(slot) + this.turn, this.slots.length);
   }
 
   key(index) {
     return listRowKey(this.keyExtractor, this.data[index], index);
+  }
+
+  /**
+   * How often new data put another row in this slot, for `data-bake-row-change` on its element: a
+   * touch on the old row ends. A row the host binds does not count, the host tells the core itself.
+   */
+  rowChange(slot) {
+    const now = this.state.current;
+    const changes = now && now !== this && getsAnotherRow(slot, now, this.row(slot), this) ? 1 : 0;
+    return slot.rowChanges + changes || undefined;
   }
 
   renderKey(index) {
@@ -77,16 +90,62 @@ class ListWindow {
   }
 }
 
+/** Whether row `index` of `next` is another row than the one `slot` shows in `view`. */
+function getsAnotherRow(slot, view, index, next = view) {
+  const key = (window, row) => listRowKey(window.keyExtractor, window.data[row], row, true);
+  return !(slot.index < view.count && index < next.count && key(view, slot.index) === key(next, index));
+}
+
 const empty = [];
 
-export function createListSlotPool(initialCapacity) {
-  const state = { current: null, first: 0, page: false, bindSequence: 0 };
+/** The slots of one List. Without `hostBinds` the list is in a scrolling page: `scroll` picks the
+ * rows, and a key that stays in the window keeps its slot. With it a native list picks the row of
+ * each slot and reports it to `bind`. */
+export function createListSlotPool(initialCapacity, hostBinds = false) {
+  const state = { current: null, first: 0, hostBinds, bindSequence: 0 };
   let capacity = initialCapacity;
   let slots = empty;
+  let created = 0;
   // Native hosts can bind newly mounted children before layout effects run.
   // Reserve pairs of (sequence, row) once. A later render ignores events
   // preceding its own preparation, including those for discarded children.
-  const early = new Array(2 * initialCapacity);
+  const early = new Array(hostBinds ? 2 * initialCapacity : 0);
+  const create = () => new ListSlot(created++);
+
+  // The slots stay in their places: a native list addresses them by number, and with
+  // `recycleItems` the next row reuses the views of the place.
+  function keepPlaces(length) {
+    if (length === slots.length) return slots;
+    const next = slots.slice(0, length);
+    while (next.length < length) next.push(hostBinds ? new ListSlot(next.length) : create());
+    return next;
+  }
+
+  const outOfOrder = (view) => view.turn !== 0 && view.first === 0;
+
+  // Data often changes without touching the rows on the screen.
+  function sameRows(view, length) {
+    const { current } = state;
+    if (length !== slots.length || current.first !== view.first || outOfOrder(current)) return false;
+    return slots.every((slot) => current.key(slot.index) === view.key(slot.index));
+  }
+
+  function place(view) {
+    const { current } = state;
+    const length = Math.min(view.count, view.capacity);
+    if (hostBinds || view.recycleItems) {
+      view.slots = keepPlaces(length);
+    } else if (current && sameRows(view, length)) {
+      view.slots = slots;
+      view.turn = current.turn;
+    } else {
+      const oldKey = (index) => current.key(index);
+      const kept = keepSlots(slots, oldKey, (index) => view.key(index), view.first, length, create);
+      view.slots = kept.slots;
+      view.turn = kept.turn;
+    }
+    return view;
+  }
 
   function prepare(data, size = capacity, keyExtractor = defaultListKey, recycleItems = false) {
     const count = data.length;
@@ -97,34 +156,27 @@ export function createListSlotPool(initialCapacity) {
       current.count === count &&
       current.capacity === size &&
       current.keyExtractor === keyExtractor &&
-      current.recycleItems === recycleItems
+      current.recycleItems === recycleItems &&
+      !outOfOrder(current)
     )
       return current;
-    const length = Math.min(count, size);
-    const next = length === slots.length ? slots : slots.slice(0, length);
-    while (next.length < length) next.push(new ListSlot(next.length));
-    return new ListWindow(state, next, data, count, size, keyExtractor, recycleItems);
+    return place(new ListWindow(state, data, count, size, keyExtractor, recycleItems));
   }
 
   function commit(view) {
     if (state.current === view) return;
-    for (let i = view.slots.length; i < slots.length; i++) {
-      slots[i].listener = undefined;
+    const previous = slots;
+    if (view.slots !== previous) {
+      for (const slot of previous) if (!view.slots.includes(slot)) slot.listener = undefined;
     }
-    const retained = slots.length;
+    for (const slot of view.slots) slot.rowChanges = view.rowChange(slot) ?? 0;
     slots = view.slots;
     capacity = view.capacity;
-    state.first = view.first;
-    for (let i = 0; i < slots.length; i++) {
-      const slot = slots[i];
-      slot.index = view.row(slot);
-    }
+    for (const slot of slots) slot.index = view.row(slot);
     state.current = view;
-    for (let i = 0; i < Math.min(retained, slots.length); i++) {
-      const slot = slots[i];
-      slot.deliver(slot.index);
-    }
-    for (let id = retained; id < slots.length; id++) {
+    for (const slot of slots) if (previous.includes(slot)) slot.deliver(slot.index);
+    if (!hostBinds) return;
+    for (let id = previous.length; id < slots.length; id++) {
       if (early[2 * id] > view.bindSequence) bind(id, early[2 * id + 1]);
     }
   }
@@ -135,36 +187,51 @@ export function createListSlotPool(initialCapacity) {
     return view;
   }
 
-  function bind(id, index) {
-    const slot = slots[id];
-    if (!slot) {
-      if (id >= 0 && id < capacity) {
-        early[2 * id] = ++state.bindSequence;
-        early[2 * id + 1] = index;
-      }
-      return;
-    }
+  function show(slot, index) {
     slot.index = index;
     slot.deliver(index);
   }
 
-  function scroll(y, top, height, itemHeight, overscan) {
-    const count = state.current?.count ?? 0;
-    const next = virtualPool(height, itemHeight, overscan, capacity);
-    const start = virtualFirst(y, top, height, itemHeight, overscan, count, next);
-    const grew = next !== capacity;
-    const from = grew ? 0 : Math.min(state.first, start);
-    const moved = grew ? slots.length : Math.min(capacity, Math.abs(start - state.first));
-    state.page = true;
-    state.first = start;
-    capacity = next;
-    // A growing viewport repositions retained slots now. The next render
-    // creates the additional slots. Otherwise visit only departing rows.
-    for (let row = from; row < from + moved; row++) {
-      const id = row % capacity;
-      bind(id, virtualSlotRow(start, id, capacity));
+  // `endPress` is there only while a press shows in this slot. It runs before the new row is
+  // delivered, so the row that was pressed hears the end, with its own handler and data.
+  function bind(id, index, endPress) {
+    if (slots[id]) {
+      // The host asked for this row before the list got shorter. `commit` has given the slot one that exists.
+      if (index >= state.current.count) return;
+      if (endPress && getsAnotherRow(slots[id], state.current, index)) {
+        endPress();
+        // The app may have rendered a shorter list on it.
+        if (!slots[id] || index >= state.current.count) return;
+      }
+      return show(slots[id], index);
     }
-    return grew;
+    if (hostBinds && id >= 0 && id < capacity) {
+      early[2 * id] = ++state.bindSequence;
+      early[2 * id + 1] = index;
+    }
+  }
+
+  /** True when the List has to render: the viewport needs more slots, or the window came back to
+   * the first row, where a view that is prepared but not committed can have its slots out of order. */
+  function scroll(y, top, height, itemHeight, overscan) {
+    const { current } = state;
+    const next = virtualPool(height, itemHeight, overscan, capacity);
+    const shown = current?.first;
+    // Kept without the end of the data: rows added later may let the window start further down.
+    state.first = virtualFirst(y, top, height, itemHeight, overscan, Infinity, next);
+    capacity = next;
+    if (!current) return false;
+    // The next render gives the larger window its slots. Until then every slot keeps its row.
+    if (capacity !== current.capacity) return true;
+    // Visit only the slots of departing rows.
+    const start = current.first;
+    const from = Math.min(shown, start);
+    const moved = Math.min(slots.length, Math.abs(start - shown));
+    for (let row = from; row < from + moved; row++) {
+      const id = virtualSlotRow(0, row - current.turn, slots.length);
+      show(slots[id], virtualSlotRow(start, id + current.turn, slots.length));
+    }
+    return start === 0 && (current.turn !== 0 || shown !== 0);
   }
 
   return {
@@ -177,11 +244,11 @@ export function createListSlotPool(initialCapacity) {
     scroll,
     bind,
     onBind(event) {
-      bind(event.slot, event.position);
+      bind(event.slot, event.position, event.endPress);
     },
     dispose() {
       update(empty);
-      state.page = false;
+      state.first = 0;
     },
   };
 }

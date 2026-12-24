@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import React, { useEffect, useRef } from 'react';
 import { test } from 'vitest';
 import { checkElement } from '../../packages/core/src/markup-support.js';
-import { encodeExtraInlineCss } from '../../packages/core/src/signal/style-keys.js';
+import { encodeExtraInlineCss, HANDLER_KEY, HANDLER_PRESS } from '../../packages/core/src/signal/style-keys.js';
 import { createStyleEngine, validateStyleProperty } from '../../packages/core/src/style.js';
 import { host, clone } from '../../packages/react/src/checked-host.js';
 import { validatePrimitiveProp } from '../../packages/react/src/primitives.contract.js';
-import { createRenderer } from '@bake-native/react/signal';
+import { createMockHost } from '../../packages/core/src/signal/mock-host.js';
+import { nativeHost } from '../../packages/react/test/native-host.ts';
 
 const NATIVE_TARGETS = ['ios', 'android', 'mac', 'windows'] as const;
 
@@ -391,77 +392,73 @@ test('fail-closed: RN StyleSheet and checked style engine reject unsupported sty
     assert.doesNotThrow(() => hostStyle(textInputKind, { [key]: val }));
   }
 
-  // Invalid values for supported keys
-  assert.throws(() => hostStyle(viewKind, { width: '10px' }), /Unsupported value for style "width"/);
-  assert.throws(() => hostStyle(viewKind, { opacity: 1.5 }), /Unsupported value for style "opacity"/);
-  assert.throws(() => hostStyle(viewKind, { flex: -2 }), /Unsupported value for style "flex"/);
+  // Invalid values for supported keys: the tables of the encoder refuse these without a host.
+  assert.throws(() => hostStyle(viewKind, { width: Number.NaN }), /inline style `width: NaN`/);
+  assert.throws(() => hostStyle(viewKind, { shadowOffset: { x: 1, y: 2 } }), /inline style `shadowOffset: /);
   assert.throws(
-    () => hostStyle(viewKind, { shadowOffset: { x: 1, y: 2 } }),
-    /Unsupported value for style "shadowOffset"/,
+    () => hostStyle(viewKind, { transform: [{ translateX: 4 }] }),
+    /Unsupported value for style "transform"/,
   );
-  assert.throws(() => hostStyle(viewKind, { transform: 'skewX(15deg)' }), /Unsupported value for style "transform"/);
-  assert.throws(() => hostStyle(textKind, { color: 'oklch(0.5 0.2 240)' }), /Unsupported value for style "color"/);
+  assert.throws(() => hostStyle(textKind, { color: 12 }), /Unsupported value for style "color"/);
+  // CSS values pass, and the CSS engine of the host decides the rest (style.oracle.test.ts asks the real one).
+  assert.equal(hostStyle(viewKind, { width: '10px' })?.width, '10px');
+  assert.equal(hostStyle(textKind, { color: 'oklch(0.5 0.2 240)' })?.color, 'oklch(0.5 0.2 240)');
+  const globals = globalThis as { __bn?: unknown };
+  const asked: string[] = [];
+  globals.__bn = {
+    lintInlineStyle(css: string) {
+      asked.push(css);
+      return `\`${css}\` is not supported`;
+    },
+  };
+  try {
+    assert.throws(
+      () => hostStyle(viewKind, { width: '10foo' }),
+      /inline style `width: "10foo"`: `width: 10foo` is not/,
+    );
+    assert.throws(() => hostStyle(viewKind, { flex: -2 }), /inline style `flex: -2`/);
+    assert.throws(() => hostStyle(viewKind, { transform: 'skewX(15deg)' }), /inline style `transform: "skewX/);
+    assert.throws(() => hostStyle(viewKind, { zIndex: 1.5 }), /inline style `zIndex: 1.5`/);
+    assert.doesNotThrow(() => hostStyle(viewKind, { width: 10, flex: -1 }));
+    assert.deepEqual(asked, ['width: 10foo', 'flex: -2', 'transform: skewX(15deg)', 'z-index: 1.5']);
+  } finally {
+    delete globals.__bn;
+  }
 });
 
 test('B1.2: ref.addEventListener registers click without JSX onClick and fails closed on unsupported events', () => {
-  let nextId = 1;
-  const nodes = new Map<number, any>();
-  const makeNode = (tag: number) => {
-    const id = nextId++;
-    const n = { id, tag, key: 0, mask: 0, parent: null, children: [] as any[] };
-    nodes.set(id, n);
-    return n;
-  };
-  const root = makeNode(0);
-  const bn: any = {
-    root: () => root,
-    create: (tag: number) => makeNode(tag),
-    insert: (p: any, c: any) => {
-      c.parent = p;
-      p.children.push(c);
-    },
-    remove: (p: any, c: any) => {
-      p.children = p.children.filter((x: any) => x !== c);
-      c.parent = null;
-    },
-    destroy: () => {},
-    key: (n: any) => n.id,
-    handlers: (n: any, mask: number) => {
-      n.mask = mask;
-    },
-    attr: () => {},
-    style: () => {},
-    text: () => {},
-    className: () => {},
-    clear: (n: any) => {
-      n.children = [];
-    },
-    commit: () => {},
-    takeHydrationTree: () => null,
-  };
-  const renderer = createRenderer(bn);
+  const bn = createMockHost();
+  const renderer = nativeHost(bn);
   const clicks: string[] = [];
   let divRef: any = null;
+  const click = (ev: any) => clicks.push(`${ev.type}:${ev.eventPhase}`);
 
   function App() {
     const ref = useRef<any>(null);
     useEffect(() => {
       divRef = ref.current;
-      const fn = (ev: any) => clicks.push(`${ev.type}:${ev.eventPhase}`);
-      divRef.addEventListener('click', fn);
-      return () => divRef.removeEventListener('click', fn);
+      divRef.addEventListener('click', click);
+      return () => divRef.removeEventListener('click', click);
     }, []);
     // Deliberately NO JSX onClick prop
     return React.createElement('bake-container', { ref }, 'tap me');
   }
 
-  renderer.createRoot().render(React.createElement(App));
+  renderer.render(React.createElement(App));
   assert.ok(divRef, 'expected ref to be populated');
-  const divNode = root.children[0];
-  assert.ok((divNode.mask & 1) !== 0, 'expected HANDLER_PRESS bit set via ref.addEventListener("click")');
+  const divNode = bn.root().children[0];
+  assert.ok((divNode.handlers & 1) !== 0, 'expected HANDLER_PRESS bit set via ref.addEventListener("click")');
 
-  renderer.dispatch(divNode.id, 'press', 0, '');
+  renderer.dispatch(bn.key(divNode), 'press', 0, '');
   assert.deepEqual(clicks, ['click:2']);
+
+  const key = () => {};
+  divRef.addEventListener('keydown', key, true);
+  assert.equal(divNode.handlers, HANDLER_PRESS | HANDLER_KEY);
+  divRef.removeEventListener('click', click);
+  assert.equal(divNode.handlers, HANDLER_KEY);
+  divRef.removeEventListener('keydown', key, true);
+  assert.equal(divNode.handlers, 0);
 
   // Unsupported event MUST fail closed with E_UNSUPPORTED
   assert.throws(
@@ -501,7 +498,18 @@ test('fail-closed: HTML document tags (fieldset, legend, table, s, strike, del) 
       assert.equal(issues[0].id, `element-${tag}`);
     }
     // Calibration: v4 primitives remain supported.
-    assert.deepEqual(checkElement('bake-container', [['role', 'radiogroup'], ['aria-label', 'Profile']], [], target), []);
+    assert.deepEqual(
+      checkElement(
+        'bake-container',
+        [
+          ['role', 'radiogroup'],
+          ['aria-label', 'Profile'],
+        ],
+        [],
+        target,
+      ),
+      [],
+    );
     assert.deepEqual(checkElement('bake-text', [['className', 'price']], [], target), []);
   }
   assert.throws(() => host('Field.tsx:1', 'ios', 'fieldset', { className: 'flex flex-col gap-4' }), /fieldset/);
@@ -581,4 +589,27 @@ test('fail-closed: encodeExtraInlineCss warns (and throws in strict mode) on unr
     if (prevEnv === undefined) delete process.env.BAKE_STRICT_HOST;
     else process.env.BAKE_STRICT_HOST = prevEnv;
   }
+});
+
+test('SVG rejects unsupported attributes and handlers with the native rule ID', () => {
+  for (const [tag, name, rule] of [
+    ['text', 'numberOfLines', 'element-text'],
+    ['path', 'bogus', 'attribute-unknown'],
+    ['path', 'onMouseEnter', 'event-onMouse'],
+    ['svg', 'bogus', 'attribute-unknown'],
+    ['svg', 'onMadeUp', 'event-unknown'],
+  ]) {
+    const handler = name.startsWith('on');
+    const issues = checkElement(tag, handler ? [] : [[name, '2']], handler ? [name] : [], 'ios');
+    assert.deepEqual(
+      issues.map((issue) => issue.id),
+      [rule],
+      name,
+    );
+  }
+  assert.deepEqual(checkElement('path', [], ['onWheel', 'onPointerDown'], 'mac'), []);
+  assert.deepEqual(
+    checkElement('path', [], ['onWheel', 'onPointerDown'], 'ios').map((issue) => issue.id),
+    ['event-target'],
+  );
 });

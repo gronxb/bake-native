@@ -7,3 +7,5 @@
 .title { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; }
 .description { margin: 0; font-size: 14px; line-height: 20px; color: #4b5563; }
 .footer { display: flex; flex-direction: row; justify-content: flex-end; gap: 8px; }
+.neighbours { display: flex; flex-direction: row; }
+.neighbour { align-items: center; justify-content: center; width: 120px; height: 48px; border: 1px solid #d1d5db; background-color: #ffffff; color: #111827; font-size: 14px; }

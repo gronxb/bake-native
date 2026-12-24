@@ -6,6 +6,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -68,6 +69,39 @@ class BakeTransformMathTest {
         )
         // desiredX = 0 + 300 - 10 - 60 = 230 -> dx = -270
         assertEquals(-270f to 0f, rightSticky.offsetForScroll(0f, 0f, 300f, 600f))
+    }
+
+    @Test
+    fun decomposeWithoutSkewKeepsScaleRotationAndMirror() {
+        fun check(sx: Float, sy: Float, degrees: Float, a: Float, b: Float, c: Float, d: Float) {
+            val out = BakeTransformMath.decomposeWithoutSkew(a, b, c, d)
+            assertEquals(sx, out.sx, 1e-4f)
+            assertEquals(sy, out.sy, 1e-4f)
+            assertEquals(degrees, out.rotateDeg, 1e-3f)
+        }
+        val root2 = kotlin.math.sqrt(2f)
+        // skewX(45deg), and the same after scale(2, 3).
+        check(1f, root2, 0f, 1f, 0f, 1f, 1f)
+        check(2f, 3f * root2, 0f, 2f, 0f, 3f, 3f)
+        // skewY(45deg) turns the x axis.
+        check(root2, 1f, 45f, 1f, 1f, 0f, 1f)
+        // Mirrored: the smaller of a and d gets the minus.
+        check(-1f, root2, 0f, -1f, 0f, 1f, 1f)
+        check(1f, -root2, 0f, 1f, 0f, 1f, -1f)
+        // A scale of zero is a number, not NaN.
+        check(0f, 1f, 0f, 0f, 0f, 0f, 1f)
+        check(0f, root2, 0f, 0f, 0f, 1f, 1f)
+        check(1f, 0f, 0f, 1f, 0f, 0f, 0f)
+        check(0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        // Without a skew it is the exact matrix, so nothing changes.
+        for ((a, b, c, d) in listOf(listOf(0f, 2f, -3f, 0f), listOf(2f, 0f, 0f, -3f), listOf(-2f, 0f, 0f, 3f))) {
+            val out = BakeTransformMath.decomposeWithoutSkew(a, b, c, d)
+            val angle = Math.toRadians(out.rotateDeg.toDouble())
+            assertEquals(a, (kotlin.math.cos(angle) * out.sx).toFloat(), 1e-4f)
+            assertEquals(b, (kotlin.math.sin(angle) * out.sx).toFloat(), 1e-4f)
+            assertEquals(c, (-kotlin.math.sin(angle) * out.sy).toFloat(), 1e-4f)
+            assertEquals(d, (kotlin.math.cos(angle) * out.sy).toFloat(), 1e-4f)
+        }
     }
 
     @Test
@@ -139,7 +173,12 @@ class BakeTransformMathTest {
         assertTrue(custom in 1000..60999)
         assertNotEquals(cam, web)
         assertNotEquals(cam, custom)
-        // FNV-1a 32-bit of empty string is 0x811c9dc5 = 2166136261 -> 1000 + (2166136261 % 60000) = 17261
-        assertEquals(17261, BakeTransformMath.customViewTypeId(""))
+        // Unit tests run in the module's directory, native/android/bakenative.
+        val rows = File("../../../tests/fixtures/custom-view-type-ids.tsv").readLines()
+        assertTrue(rows.size > 10)
+        for (row in rows) {
+            val (id, name) = row.split('\t')
+            assertEquals(name, id.toInt(), BakeTransformMath.customViewTypeId(name))
+        }
     }
 }

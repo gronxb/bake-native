@@ -44,12 +44,12 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     internal var bgImgDrawer: BakeBackgroundImageDrawer? = null
     internal var effectsOverlay: BakeEffectsOverlay? = null
-    private var fontFamilies: List<String> = emptyList()
+    internal var fontFamilies: List<String> = emptyList()
     private var fontFamilyCsv: String = ""
-    private var fontSynthesis: Int = FONT_SYNTHESIS_ALL
+    internal var fontSynthesis: Int = FONT_SYNTHESIS_ALL
     internal var textShadows: List<BakeTextShadow> = emptyList()
     private var textShadowSpec: String = ""
-    private var fontVariantNumeric: Int = 0
+    internal var fontVariantNumeric: Int = 0
     internal var underlineOffsetDp: Float = Float.NaN
     private var resolvedFamilyName: String? = null
     internal var resolvedRuns: List<BakeFontRun>? = null
@@ -80,21 +80,23 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var insetBottomPx: Float = 0f
     internal var insetLeftPx: Float = 0f
     internal var lastArgb: Int = 0
-    private var lastFontSizePx: Float = -1f
-    private var lastWeight: Int = -1
-    private var lastItalic: Boolean = false
+    internal var lastFontSizePx: Float = -1f
+    internal var lastWeight: Int = -1
+    internal var lastItalic: Boolean = false
     internal var lastTextDecoration: Int = -1
     internal var lastLetterSpacingPx: Float = Float.NaN
     private var hasAppliedText: Boolean = false
     internal val density: Float = context.resources.displayMetrics.density
     internal var staticLayout: StaticLayout? = null
     internal var styledText: CharSequence? = null
+    /** `styledText` is not built: the text has inline paint and is drawn from `inlineRuns`. */
+    internal var styledTextPending = false
     internal var layoutWidthPx: Int = -1
     internal var layoutDirty: Boolean = true
     internal var canUseDirectSingleLine: Boolean = false
     internal var measuredDirectW: Float = 0f
     internal var measuredLines: BakeTextLines? = null
-    internal var directLine: android.graphics.text.MeasuredText? = null
+    internal var directLine: Any? = null
     private var fontGeneration = BakeTextLines.fontGeneration
     internal var directMeasuredWidthPx: Int = -1
         set(value) {
@@ -103,6 +105,23 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         }
     internal var explicitA11yLabel: String? = null
     internal var inlineProvider: InlineTextProvider? = null
+    internal var inlineBoxes: List<BakeInlineBoxPaint> = emptyList()
+    internal var inlineFragments: List<BakeInlineTextFragment> = emptyList()
+    internal var inlineRuns: List<BakeInlineRun> = emptyList()
+    internal var preparedInlineBoxes: List<PreparedInlineBox> = emptyList()
+    internal var preparedInlineFragments: List<PreparedInlineFragment> = emptyList()
+    internal val inlineCache = InlineCacheTracker()
+    internal val hasInlinePaint: Boolean
+        get() = inlineBoxes.isNotEmpty() || inlineFragments.isNotEmpty()
+
+    /** View's own getter is public only from Android 10. */
+    internal var hasAccessibilityDelegate = false
+        private set
+
+    override fun setAccessibilityDelegate(delegate: AccessibilityDelegate?) {
+        super.setAccessibilityDelegate(delegate)
+        hasAccessibilityDelegate = delegate != null
+    }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -202,12 +221,13 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             layoutDirty = true
             directMeasuredWidthPx = -1
         }
+        invalidateInlineTextCache()
         invalidate()
         if (shadowChanged || offsetChanged) (parent as? View)?.invalidate()
     }
 
     internal fun refreshFontIfNeeded() {
-        if (fontGeneration == BakeTextLines.fontGeneration || styledText != null) return
+        if (fontGeneration == BakeTextLines.fontGeneration || styledText != null || styledTextPending) return
         refreshResolvedFont()
         layoutDirty = true
         directMeasuredWidthPx = -1
@@ -361,8 +381,9 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         insetBottomPx: Float = 0f,
         insetLeftPx: Float = 0f,
     ) {
-        val textChanged = !hasAppliedText || textValue != str || styledText != null
+        val textChanged = !hasAppliedText || textValue != str || styledText != null || styledTextPending
         styledText = null
+        styledTextPending = false
         val fontChanged = !hasAppliedText ||
             lastFontSizePx != fontSizePx ||
             lastWeight != weight ||
@@ -436,15 +457,22 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         setMeasuredDimension(max(0, frameR - frameL), max(0, frameB - frameT))
     }
 
-    internal fun dumpLineCount(): Int {
-        if (textValue.isEmpty()) return 0
-        val existing = staticLayout
-        if (!layoutDirty && existing != null) return existing.lineCount
-        val contentW = max(1, (width.toFloat() - insetLeftPx - insetRightPx).roundToInt())
-        return ensureLayout(contentW).lineCount
-    }
-
     internal fun dumpFontFamily(): String = resolvedFamilyName ?: BakeTypefaceCache.currentDefaultFamily()
+
+    /**
+     * The lines of the layout this text was last drawn with, for the parity dump. Null when the text
+     * changed or was not drawn since: the dump never makes a layout. As in the core's count, a box that
+     * clips leaves out the lines of a mixed paragraph whose middle is below it. Null too for a text with
+     * inline paint: its lines are the core's, and a layout from before is not what is on screen.
+     */
+    internal fun drawnLines(): Int? {
+        val contentW = max(1, (width.toFloat() - insetLeftPx - insetRightPx).roundToInt())
+        if (hasInlinePaint || textValue.isEmpty() || directMeasuredWidthPx != contentW) return null
+        if (canUseDirectSingleLine) return 1
+        val sl = staticLayout?.takeIf { !layoutDirty && layoutWidthPx == contentW } ?: return null
+        if (styledText == null || !box.overflowClip) return sl.lineCount
+        return (0 until sl.lineCount).count { insetTopPx + (sl.getLineTop(it) + sl.getLineBottom(it)) / 2f < height }
+    }
 
     override fun onDraw(canvas: Canvas) {
         drawBakeText(canvas)

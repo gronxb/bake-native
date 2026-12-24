@@ -74,7 +74,7 @@ export async function platforms() {
       options: [
         { value: 'web', label: 'Web', hint: 'Browser DOM (Vite)' },
         { value: 'ios', label: 'iOS', hint: 'iOS 16+ (UIKit / SwiftPM)' },
-        { value: 'android', label: 'Android', hint: 'Android 10+ (Gradle / Views)' },
+        { value: 'android', label: 'Android', hint: 'Android 9+ (Gradle / Views)' },
         { value: 'mac', label: 'macOS', hint: 'macOS 14+ (GPUI / Metal)' },
         { value: 'windows', label: 'Windows', hint: 'Windows 10/11 x64 (GPUI / DirectX 11)' },
       ],

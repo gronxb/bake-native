@@ -28,6 +28,7 @@ bake-host = { path = "../bake-host" }
 bake-services = { path = "../bake-services" }
 bake-jsi = { path = "../bake-jsi", optional = true }
 bake-svg = { path = "../bake-svg", features = ["json", "raster"] }
+bake-text = { path = "../bake-text" }
 jni = { version = "0.21", default-features = false }
 
 [dev-dependencies]

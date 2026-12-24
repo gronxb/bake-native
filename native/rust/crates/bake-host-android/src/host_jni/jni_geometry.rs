@@ -1,13 +1,12 @@
 //! Viewport, scroll and RecyclerView geometry reported by the UI thread.
-use super::instance::AndroidDirectInstance;
+use super::instance::{hold, hold_mut, try_hold};
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::{JNI_TRUE, jboolean, jfloat, jint, jlong};
 
-use super::encode::{
-    is_valid_intrinsic_size, rasterize_svg_image, rasterize_svg_viewport, select_scroll_limit,
-};
+use super::encode::{is_valid_intrinsic_size, rasterize_svg_image, rasterize_svg_viewport};
 use super::instance::AndroidHost;
+use super::node_ops::{live_node, scroll_limit, set_list_slot_row, set_scroll_offset};
 use crate::batch::AndroidViewId;
 use bake_core::node::Node;
 use bake_host::NativeHostConfig;
@@ -40,7 +39,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetIn
     if handle == 0 {
         return;
     }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+    let (_held, inst) = hold_mut(handle);
     inst.doc.set_root_insets(top, right, bottom, left);
 }
 
@@ -127,7 +126,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeConte
     if handle == 0 {
         return 0.0;
     }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
+    let (_held, inst) = hold(handle);
     inst.doc.content_height()
 }
 
@@ -139,15 +138,10 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeScrol
     node_id: jlong,
     horizontal: jboolean,
 ) -> jfloat {
-    let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
+    let Some((_held, inst)) = try_hold(handle) else {
         return 0.0;
     };
-    let node = inst.doc.node_by_id(node_id as u64);
-    if node.is_null() {
-        return 0.0;
-    }
-    let (_, (x, y)) = inst.doc.node_scroll_metrics(node);
-    select_scroll_limit(x, y, horizontal == JNI_TRUE)
+    scroll_limit(&inst.doc, node_id, horizontal == JNI_TRUE)
 }
 
 #[unsafe(no_mangle)]
@@ -164,13 +158,10 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetSc
     if node_id == 0 {
         return;
     }
-    let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
+    let Some((_held, inst)) = try_hold(handle) else {
         return;
     };
-    let node = inst.doc.node_by_id(node_id as u64);
-    if !node.is_null() {
-        inst.doc.set_scroll_offset(node, x, y);
-    }
+    set_scroll_offset(&mut inst.doc, node_id, x, y);
 }
 
 /// The RecyclerView bound the list's slot `slot` (its child at that index) to `row`.
@@ -185,19 +176,10 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetLi
     slot: jint,
     row: jint,
 ) {
-    let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
+    let Some((_held, inst)) = try_hold(handle) else {
         return;
     };
-    let list = inst.doc.node_by_id(list_id as u64);
-    if list.is_null() {
-        return;
-    }
-    if let Some(&child) = usize::try_from(slot)
-        .ok()
-        .and_then(|i| (&(*list).children).get(i))
-    {
-        inst.doc.set_list_slot_row(child, u32::try_from(row).ok());
-    }
+    set_list_slot_row(&mut inst.doc, list_id, slot, row);
 }
 
 /// The RecyclerView placed the list's slot `slot` (its child at that index) at `row` and
@@ -215,10 +197,10 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetLi
     x_dp: jfloat,
     y_dp: jfloat,
 ) {
-    let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
+    let Some((_held, inst)) = try_hold(handle) else {
         return;
     };
-    let list = inst.doc.node_by_id(list_id as u64);
+    let list = live_node(&inst.doc, list_id);
     if list.is_null() {
         return;
     }
@@ -243,10 +225,10 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetLi
     width_dp: jfloat,
     height_dp: jfloat,
 ) {
-    let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
+    let Some((_held, inst)) = try_hold(handle) else {
         return;
     };
-    let list = inst.doc.node_by_id(list_id as u64);
+    let list = live_node(&inst.doc, list_id);
     if list.is_null() {
         return;
     }
@@ -267,10 +249,10 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetIn
     if node_id == 0 || !is_valid_intrinsic_size(w_dp, h_dp) {
         return;
     }
-    let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
+    let Some((_held, inst)) = try_hold(handle) else {
         return;
     };
-    let node = inst.doc.node_by_id(node_id as u64);
+    let node = live_node(&inst.doc, node_id);
     if !node.is_null() && !(*node).removed {
         inst.doc.set_intrinsic_size(node, w_dp, h_dp);
     }
@@ -290,7 +272,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetVi
     if handle == 0 || view_id == 0 || !is_valid_intrinsic_size(w_dp, h_dp) {
         return;
     }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+    let (_held, inst) = hold_mut(handle);
     let node = find_node_by_view(inst.doc.root, AndroidViewId(view_id as usize));
     if !node.is_null() && !(*node).removed {
         inst.doc.set_intrinsic_size(node, w_dp, h_dp);

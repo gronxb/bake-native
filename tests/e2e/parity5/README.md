@@ -53,15 +53,15 @@ at once, every remaining cell failing with "the app installed on <udid> is not t
 `navigation`, `swift-ui`) under `tests/e2e/.out/parity5/variants/`. Every target gets the same
 rules:
 
-- One font: `fonts/BakeParitySans-Regular.ttf` ("Bake Parity Sans", OFL), built by `fonts/build.py`
+- One font family: `fonts/BakeParitySans-Regular.ttf` and `-Bold.ttf` ("Bake Parity Sans", OFL), built by `fonts/build.py`
   from the same pinned Noto Sans KR source and recipe as the corpus face. The corpus face
   (`Bake Corpus Sans`) only has the corpus strings' glyphs (it lacks `7 8 9 D F J K N P Q R V W X
   Y Z` and most punctuation), so it cannot render the examples; it is unchanged because
   `chromium.json` is pinned to it. The web loads it with `@font-face`; native skips `@font-face`,
   so the test hosts register `fonts/*.ttf` from the bundle directory for the process (brownfield
-  E2E mode, the macOS test host). Every element uses it (`font-family: ... !important`), one
-  regular face for the full weight range with `font-synthesis: none` (no synthetic bold on
-  either side). Each text node reports the face it really got (CoreText family name, Chromium's
+  E2E mode, the macOS test host). Every element uses it (`font-family: ... !important`). The faces are
+  declared with `font-weight` 400 and 700, so the CSS rule draws 1 to 500 with the regular one and 501 to
+  1000 with the bold one. `font-synthesis: none` allows no synthetic bold (`fonts.test.ts`). Each text node reports the face it really got (CoreText family name, Chromium's
   CDP platform fonts); a fallback marks the cell invalid.
 - The right-to-left screen (`app-rtl`) adds Hebrew and Arabic faces (`fonts/BakeParityHebrew-Regular.ttf`,
   `fonts/BakeParityArabic-Regular.ttf`, Noto Sans Hebrew / Arabic subsets, OFL, built by
@@ -121,8 +121,91 @@ same per element with `getBoundingClientRect` and `getComputedStyle`. `compare.t
   listed after it ("contains a differing node"). A box whose change is exactly that of a platform
   control next to or inside it (a switch is wider than Chromium's checkbox, by design) is listed
   under "platform controls"; any other amount is a difference
+  (`control-boxes.ts`). The place counts too, also of the control itself: a box may move in its parent only
+  as far as the changed sizes move it from its position in Chromium. `alignment.ts` reads that position (start,
+  center, end) from the computed styles of the box and its parent. Absolute, floated, wrapped, grid, baseline
+  and inline boxes, and one without a parent in the dump, stay open: any of the three passes, and the report names it. A dump without
+  `layout` styles is read from the free space around the web boxes, and is open when both sides are equal.
+  Older dumps can be judged wrong both ways: between unequal paddings a centered box reads as start or end, so
+  its right place fails and a control drawn at that side passes. Capture again before using such a cell as proof.
+  A control elsewhere is reported as "platform control in the wrong place". A label beside a larger control may
+  move both ways at once, by exactly the added width of that one control and to the center of the row it made taller
+- boxes Chromium does not show (`display: none` on the element or an ancestor, or a control of 0 × 0): any
+  native box with an area there is a difference. An empty native control under `display: none` has no place to
+  compare; the report names it, and its children are still checked
+- a control that Chromium shows with an area has one on native too, of any size: none is a difference
 - snapshot frame vs hydrated screen (iOS): exact (2/255, no AA allowance), like tests/e2e/flicker
 - paint: colors within 2/255 per channel, font size, weight, line count
+- text fields: what the field shows (its value, else its placeholder) and its lines
+- exact boxes (`geometry`): every rect, clip and transform of the dump equals Chromium's, without a
+  tolerance. The report also counts per cell the boxes that are off by more than 0.5 px (they block
+  closing an issue) and by less (`geometry.boxes`: `over` and `under`). Both fail the cell
+
+`summary.md` and `summary.json` (`geometry`) also count the cells by two rules and list each cell. They
+change no verdict (`geometry-outcome.ts`):
+
+- **within 0.5 px, pixels ok**: no box is off by more than 0.5 px, the pixels match and nothing else fails
+- **all exact**: the exact check passes too
+- **only exact fails**, in four groups:
+  - distances of at most 0.02 px: rounding, the only group that counts as passed
+  - platform control size: a control has another size than Chromium's by design, and that explains every
+    box above 0.5 px (`control-size.ts`). One other box above 0.5 px, and the cell is in the next group
+  - distances above 0.02 px
+  - a missing clip or a different transform: a real failure
+- **no geometry**: nothing was compared, so the cell is in none of the columns above
+
+To close an issue, its cells have to be within 0.5 px with matching pixels, and each cell above 0.02 px needs
+a named cause in #381.
+
+A line count (`lines`) is the number of lines the Rust core laid out. A host never changes it. A host
+that breaks lines itself adds `drawnLines`, the lines of the layout it drew with. When the two differ,
+the cell fails with `drawn lines`, whatever Chromium has. They are not compared where `lines` is 0 or
+`null`.
+
+| Target | Text | Who breaks the lines that are drawn | `drawnLines` |
+| --- | --- | --- | --- |
+| Android | plain text, and paragraphs with inline children but no inline box | the host, again (`StaticLayout`, or one direct line) | yes |
+| Android | field value | the host, again (`EditText`) | yes |
+| Android | field placeholder | the host, again | no: Android keeps that layout private |
+| iOS | plain text | the host, again (CoreText, while drawing) | no: the lines are not kept |
+| iOS | justified text, and paragraphs with inline children but no inline box | the host, again (`UILabel`) | no: it has no line count |
+| iOS | text fields | the host, again (`UITextView`, `UITextField`) | no: `UITextView` lays out only the visible part |
+| iOS, Android | paragraphs with an inline box (padding, border or background) or an ellipsis from the core | the core: its lines are drawn directly | no |
+| macOS, Windows | paragraphs with inline children, text of several strings (`{count} items`) | the core: its lines are drawn directly | `coreLines` instead |
+| macOS, Windows | plain text | the host, again (while painting) | yes |
+| macOS, Windows | text fields | the host, at line feeds only | yes |
+| macOS, Windows | a box with several texts, such as `::before` and its own | the host, each text again | `drawnTexts`: for each text the lines drawn and the lines the core laid out |
+
+Android also leaves `drawnLines` out for text it has not drawn yet, such as text below the screen, and
+for a box whose text is in several text views. Where a host breaks the lines again and gives
+no `drawnLines`, the result says "lines not compared" with the nodes (`structure.linesNotCompared`), and
+`report.ts` and `recheck.ts` give the number of such cells per platform. That is no pass of the line
+check, and it does not make the cell fail. Only the pixels can show a wrong break there. The pixels of
+text fields are masked, so in an iOS field or an Android placeholder nothing shows it.
+On macOS and Windows the painters count the lines they draw, on screen and again behind a backdrop blur.
+When the two counts differ, `drawnLines` is the one that is not the core's. Only a host built with the Cargo
+feature `layout-dump` (`build.ts` turns it on) records this. In an app the code is not there.
+
+A text of Chromium's side without a weight on the native side is listed as "weight not compared"
+(`structure.weightsNotCompared`): a header title without a node of its own, an inline child folded into its
+paragraph. It does not make the cell fail. The number of such cells has to be 0 before a text issue closes.
+
+A host that leaves a text out says so with `notDrawn` and the reason. The core's lines are still compared with
+Chromium's, and `structure.textCoverage` lists the texts that no pixel shows:
+
+| List | The text | Verdict |
+| --- | --- | --- |
+| `clipped` | not drawn, and Chromium does not show it either (an ancestor clips it, or it is transparent) | right |
+| `outside` | not drawn, beside or below the captured window | no proof that it is right |
+| `outsidePicture` | beside or below the captured window, drawn or not | its lines are compared, its pixels are not |
+| `hidden` | Chromium clips it or makes it invisible, drawn or not: for example the rest of an inner scroller | its lines are compared, its pixels are not |
+
+A text that the host left out and Chromium shows in the window fails the cell with `text not drawn`.
+
+An inline box counts the lines on which it has at least one fragment. An inline-block, and an inline box in it,
+counts the lines laid out in the inline-block. `null` means that no count applies; a
+failed count (`linesError`) stops the comparison at that node. Chromium's side groups text
+fragments into lines (`text-lines.ts`) and lays a textarea's text out again in a box of its width.
 
 ### Matching host elements
 
@@ -173,13 +256,19 @@ one difference parity5 accepts, and only where it can be told apart from everyth
   whose box matches Chromium's, are glyph pixels (a text node: an element with text, or the text
   directly inside an element that also has element children, `ownText` in the dump). Every other pixel is exact within 12/255 (no
   ±1 px neighbour or blur tolerance any more: those accepted a 1 px box shift at 1x).
-  A text node's pixels are only the visible part of its box: boxes painted over it (`occluders`
+  A text node's pixels are only the visible part of its box: boxes painted over it (`layers`
   in the web dump, found by hit testing a grid over the node in Chromium: a fixed footer over a
   row that scrolled under it, a fixed side pad) keep theirs. Before, each pixel went to the
   smallest text box containing it, so a row half under a larger fixed footer counted the footer's
   own glyphs as its ink and could fail for them (tests/sticky's "Row B5" at bigtext on an iPhone
   17 Pro: ink ×1.103, moved 5.39, -5.05 CSS px, no visible difference). A covering box that hit
-  testing finds but that paints nothing (no background, image or svg) is not an occluder.
+  testing finds but that paints nothing keeps none. Painting nothing means a background of alpha 0
+  and no image, border, outline, shadow, filter or backdrop-filter; a 1% tint is paint. Inside a
+  layer that does paint (a menu beside its transparent dismiss backdrop), only the painting boxes
+  keep their pixels, and only when both dumps record `paints` for every box of the layer
+  (`layer-paint.ts`). A box without `paints` counts as painting, and the whole layer keeps its
+  pixels: a native dump saved before the core recorded `paints` (`dump_paints.rs`) is judged that
+  way.
 - **Colour.** Each native glyph pixel must be a mix of the background under it (from the no-glyph
   capture) and the node's colour: per-channel coverage within [-0.15, 1.15], spread ≤ 0.3.
 - **Amount.** Per text node, native ink / Chromium ink within `inkRatio[smoothing]`.
@@ -340,8 +429,8 @@ large `<button>`s whose labels Chromium places by `text-align` (block), `justify
 `align-items` (flex, row and column) and `place-items` (grid), and an `<svg>` whose descendants
 take their `color` (`currentColor`) from classes.
 
-Hit order (`pnpm --filter @bake-native/e2e-tests parity5:hit`, after `build.ts --targets
-web,mac`): for each variant with `hitProbes` (`app-layout`: its overlapping cards), the element a
+Hit order (does not run now: its macOS host was removed, [#669](https://github.com/gronxb/bake-native/issues/669)); `pnpm --filter @bake-native/e2e-tests parity5:hit`, after `build.ts --targets
+web,mac`: for each variant with `hitProbes` (`app-layout`: its overlapping cards), the element a
 click hits at the middle of where two elements overlap, Chromium's `elementFromPoint` against
 the macOS host's view hit test (`Parity5Mac --hit-check`). `Parity5Mac --click-check <label>`
 clicks an element and prints the form controls' applied state and platform slider value
@@ -520,8 +609,7 @@ switch for before / after runs of the same binaries:
   ClearType 3x1 coverage averaged, Skia's mask gamma table (gamma 2.2, contrast 1.0, fitted;
   chosen by the text colour's green channel, as Skia's A8 masks do), `FillOpacityMask` in device
   px. `ink-probe.ts` (24 colour pairs, `opacity` included, 12–28 px): 0.973–1.035×, per-pixel
-  RMS 3.4 instead of 9.2 at 14 px. Cost: about 55 µs per glyph run; `examples/app`'s snapshot
-  first frame 13.5 → 16.5 ms median (`mask.rs`).
+  RMS 3.4 instead of 9.2 at 14 px. Cost: about 55 µs per glyph run (`mask.rs`).
 
 ```powershell
 cargo build --release -p bake-text-windows --example ink_probe
@@ -986,7 +1074,7 @@ instance ran (4 s per `wm` command after a few hours, 17 s per `screencap`).
   context, every `<bundle>/fonts/*.ttf` registered as "Bake Parity Sans" for the process
   (`BakeText.registerFont`), hydration held (`BakeNativeView.hydration = NEVER`, then `hydrate()`).
 - Dump: the core's `inspect {"query":"layout"}` joined by host id with where each `NodeView` is
-  on screen (`BakeNativeView.documentRect`), the line count of the text as the host lays it out and
+  on screen (`BakeNativeView.documentRect`), and
   the font files its glyphs resolved to (`textInfo`: `TextRunShaper`, a registered font by its
   family name).
 - Pixels: `adb exec-out screencap`, cropped to the page (`page` in the dump: the view below the

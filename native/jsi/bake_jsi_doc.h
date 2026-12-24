@@ -10,7 +10,7 @@ extern "C" {
 // Mirrors bake-jsi/src/doc_ops.rs. String arguments are borrowed UTF-8 byte spans.
 enum { JSI_TEXT, JSI_IMAGE, JSI_CLASS, JSI_CUSTOM_PAYLOAD };
 enum { JSI_RECT, JSI_SCROLL_SIZE, JSI_LAYOUT_FRAME, JSI_IS_IN_MODAL };
-enum { JSI_FOCUS, JSI_BLUR };
+enum { JSI_FOCUS, JSI_BLUR, JSI_FOCUS_REPORT };
 enum { JSI_MODAL = 1, JSI_HIDE };
 
 typedef struct JsiDocOps {
@@ -19,7 +19,7 @@ typedef struct JsiDocOps {
   uint8_t (*transform_direct)(void *, bake_node *, const bake_transform2d *);
   void (*opacity_direct)(void *, bake_node *, float);
   void (*set_string)(void *, bake_node *, uint8_t, const uint8_t *, size_t);
-  void (*focus)(void *, bake_node *, uint8_t);
+  void (*focus)(void *, bake_node *, uint8_t, uint8_t);
   void (*scroll_to)(void *, bake_node *, float, float, uint8_t);
   void (*publish_background)(void *, bake_node *);
   void (*publish_custom_floats)(void *, bake_node *);
@@ -53,7 +53,8 @@ uint8_t bake_jsi_core_set_custom_floats(JsiDocHandle, bake_node *, const float *
 void bake_jsi_core_set_attr(void *, bake_node *, const uint8_t *, size_t, const uint8_t *, size_t, uint8_t);
 size_t bake_jsi_core_lint_inline_style(void *, const uint8_t *, size_t, uint8_t *, size_t);
 void bake_jsi_core_set_handlers(void *, bake_node *, uint32_t);
-void bake_jsi_core_insert(JsiDocHandle, bake_node *, bake_node *, bake_node *);
+// 0, or why nothing changed.
+uint8_t bake_jsi_core_insert(JsiDocHandle, bake_node *, bake_node *, bake_node *);
 void bake_jsi_core_remove(JsiDocHandle, bake_node *, bake_node *);
 void bake_jsi_core_clear(JsiDocHandle, bake_node *);
 void bake_jsi_core_geometry(void *, bake_node *, uint8_t, float *);

@@ -8,10 +8,13 @@ import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
 import android.view.View
 import com.bakenative.BakeFontRegistry
+import com.bakenative.BakeInlineRun
 import com.bakenative.BakeText
 import com.bakenative.BakeTypefaceCache
 import com.bakenative.BakeViewHost
 import com.bakenative.FONT_SYNTHESIS_ALL
+import com.bakenative.applyInlineRuns
+import com.bakenative.applyRuns
 import com.bakenative.parseCssFamilyList
 import kotlin.math.roundToInt
 
@@ -31,20 +34,66 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
     )
     if (view !is BakeText) return
     if (text.runs.isNotEmpty()) view.applyRunFamily(first.fontFamily)
+    // Only the pieces of inline paint are drawn from the runs. Core sends the paint first.
+    if (view.hasInlinePaint) {
+        view.applyRuns(text.runs) { take(it) }
+    } else if (view.inlineRuns.isNotEmpty()) {
+        view.applyInlineRuns(emptyList())
+    }
     if (!mixed) return
+    view.styledTextPending = view.hasInlinePaint
+    if (!view.hasInlinePaint) view.styledText = styledText(value, text.runs, density)
+    view.layoutDirty = true
+    view.directMeasuredWidthPx = -1
+    view.invalidate()
+}
+
+/** Takes the values of a decoded run. False when they were equal. */
+private fun BakeInlineRun.take(run: DecodedTextRun): Boolean {
+    val runItalic = run.italic != 0
+    if (text == run.text && fontFamily == run.fontFamily && argb == run.argb && fontSizeDp == run.fontSize &&
+        weight == run.weight && italic == runItalic && textDecoration == run.textDecoration &&
+        letterSpacingDp == run.letterSpacing && lineHeightDp == run.lineHeight
+    ) return false
+    text = run.text
+    fontFamily = run.fontFamily
+    argb = run.argb
+    fontSizeDp = run.fontSize
+    weight = run.weight
+    italic = runItalic
+    textDecoration = run.textDecoration
+    letterSpacingDp = run.letterSpacing
+    lineHeightDp = run.lineHeight
+    return true
+}
+
+/** The styled string of a text with inline paint, built from its runs when something reads it. */
+internal fun BakeText.ensureStyledText() {
+    if (!styledTextPending) return
+    styledTextPending = false
+    styledText = styledText(
+        textValue,
+        inlineRuns.map {
+            DecodedTextRun(
+                it.text, it.fontFamily, it.argb, it.weight, if (it.italic) 1 else 0, it.textDecoration,
+                it.fontSizeDp, it.letterSpacingDp, it.lineHeightDp,
+            )
+        },
+        density,
+    )
+}
+
+private fun styledText(value: String, runs: List<DecodedTextRun>, density: Float): SpannableString {
     val styled = SpannableString(value)
     var start = 0
-    for (run in text.runs) {
+    for (run in runs) {
         if (run.text.isEmpty()) continue
         val end = start + run.text.length
         styled.setSpan(RunSpan(run, density), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         start = end
     }
     styled.setSpan(RunHeights, 0, styled.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
-    view.styledText = styled
-    view.layoutDirty = true
-    view.directMeasuredWidthPx = -1
-    view.invalidate()
+    return styled
 }
 
 // Spans outlive the borrowed run, so capture only the drawing values.

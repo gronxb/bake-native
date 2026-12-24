@@ -43,9 +43,11 @@ pub const HANDLER_WHEEL: u32 = 1 << 17;
 pub const HANDLER_LIST_BIND_ONLY: u32 = 1 << 18;
 /// The scroll box itself is transparent to touches (pointer-events: none or box-none).
 pub const HANDLER_SCROLL_BOX_NONE: u32 = 1 << 19;
+/// `pressin` and `pressout` listeners: the press began or ended to show.
+pub const HANDLER_PRESS_STATE: u32 = 1 << 20;
 /// The view stands for a `<button>`, whatever its role: a press or Tab gives it focus. Core only;
 /// hosts never see it.
-pub const HANDLER_BUTTON: u32 = 1 << 20;
+pub const HANDLER_BUTTON: u32 = 1 << 21;
 
 // A `.baked` row stores 24 handler bits (`baked.rs`), and a release build would drop a higher one
 // without an error. `tools/signal-schema.ts` checks the same limit for a flag missing from this list.
@@ -70,6 +72,7 @@ const _: () = assert!(
         | HANDLER_WHEEL
         | HANDLER_LIST_BIND_ONLY
         | HANDLER_SCROLL_BOX_NONE
+        | HANDLER_PRESS_STATE
         | HANDLER_BUTTON)
         >> 24
         == 0,

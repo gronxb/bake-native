@@ -93,11 +93,17 @@ The Octane tab passes the label as the `children` of `Pressable`; a `Text` child
 
 `Modal` also takes `className`, `nativeID`, `testID` and the accessibility props of [View](/docs/reference/api-view#props). It has no `ref` or `onLayout`.
 
-Your `style` applies to the full-screen layer, but its position, size, margin, padding, display and flex direction stay fixed. Put padding on a child `View`.
+Your `style` applies to the full-screen layer, including its margin and padding. Its position, size, display and flex direction stay fixed.
+
+Use padding to inset the content. A margin moves the layer without making it smaller.
 
 <Callout title="Always add a close button">
   The modal stays open until your state sets `visible` to `false`.
   `Modal` blocks outside taps by default. `Overlay` passes them through by default.
+
+  With the default `level`, an `Overlay` that opens after a `Modal` is drawn above it and still takes taps and clicks. The page behind the `Modal` does not. On the web, the same is true for the keyboard and screen readers.
+
+  On the web, content that you add to the page while the `Modal` is open can be an exception. A screen reader may still read it ([issue #871](https://github.com/gronxb/bake-native/issues/871)).
 
   Use `onPressOutside` for taps and `onRequestClose` for Back or Escape. Drags and cancelled taps trigger neither callback.
 

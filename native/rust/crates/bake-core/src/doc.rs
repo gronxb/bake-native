@@ -9,21 +9,25 @@ mod char_widths;
 mod commit;
 mod restyle;
 mod computed_style;
+mod dump_paints;
 mod font_metrics;
 mod host_apply;
 mod host_content;
+mod child_order;
 mod host_lift;
 mod interaction;
 pub(crate) mod inline_text;
-pub use inline_text::PaintFragment;
+pub use inline_text::{PaintFragment, RunDirection};
 mod keyboard;
 pub use keyboard::KeyboardFrame;
 mod layout_dump;
+mod line_count;
 mod layout_queries;
 mod layout_pass;
 mod layout_state;
 pub(crate) mod line_clamp;
 mod overlays;
+mod parked_views;
 pub use overlays::HostOverlayEntry;
 mod paint;
 mod display_list;
@@ -38,11 +42,13 @@ mod text;
 pub(crate) mod text_breaks;
 mod text_measure;
 mod measurement;
+mod touch;
+pub use touch::*;
 mod transitions;
 mod tree;
 
 pub use callbacks::{
-    CanvasPresenter, CharAdvancesFn, DocHooks, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
+    CanvasPresenter, CharAdvancesFn, DocHooks, EllipsisWidthFn, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
 };
 pub use font_metrics::{HostFontMetrics, half_leading_above, snap_border_width};
 use layout_state::LayoutState;
@@ -147,8 +153,9 @@ impl<H: NativeHostConfig> std::ops::DerefMut for Doc<H> {
     }
 }
 
-/// Shape one inline run into logical advances in UTF-16 order, before letter spacing.
-pub type RunAdvancesFn = fn(&[String], &str, f32, u16, bool, bool, u8) -> Option<Vec<f32>>;
+/// Shape one inline run into logical advances in UTF-16 order, before letter spacing. Each part of
+/// the text is shaped on its own, in its direction.
+pub type RunAdvancesFn = fn(&[String], &str, f32, u16, bool, RunDirection<'_>, u8) -> Option<Vec<f32>>;
 
 /// Tree state and operations shared by all native hosts.
 pub struct DocCore {
@@ -160,10 +167,13 @@ pub struct DocCore {
     pub layout_runs: u64,
     pub paint_records: u64,
     paint_scratch: Vec<(*mut Node, i32, usize)>,
+    /// Nodes moved since the last commit, each with the node whose view holds theirs.
+    parked: Vec<(*mut Node, *mut Node)>,
     pub run_advances: Option<RunAdvancesFn>,
     pub styled_measure: Option<StyledMeasureFn>,
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub char_advances: Option<CharAdvancesFn>,
+    pub ellipsis_width: Option<EllipsisWidthFn>,
     pub layout: TaffyLayout,
     pub root: *mut Node,
     // Generated leaves removed during cascade. The host releases them before painting.
@@ -232,11 +242,13 @@ impl DocCore {
             layout_runs: 0,
             paint_records: 0,
             paint_scratch: Vec::new(),
+            parked: Vec::new(),
             hooks,
             run_advances: None,
             styled_measure: None,
             styled_font_metrics: None,
             char_advances: None,
+            ellipsis_width: None,
             present_canvas: None,
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),

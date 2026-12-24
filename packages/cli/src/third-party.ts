@@ -13,6 +13,8 @@
 //
 // Third-party code a package carries without declaring it is a packaging error either way.
 
+import { ANDROID_ABIS } from '@bake-native/codegen';
+
 /** How the host gets a library: one copy for every package, or the package's own renamed copy. */
 export type ThirdPartyMode = 'shared' | 'isolated';
 export type ThirdPartyPlatform = 'android' | 'ios';
@@ -67,15 +69,13 @@ export interface AndroidPackageIdentity {
 export const ANDROID_RUNTIME = {
   ndk: '>=28.0.0 <29.0.0',
   ndkPinned: '28.2.13676358',
-  minSdk: 29,
-  abis: ['arm64-v8a'],
+  abis: ANDROID_ABIS.filter(({ phone }) => phone).map(({ abi }) => abi),
   javaPackages: ['com.bakenative'],
   so: ['libbakenative.so', 'libbakehermes.so', 'libhermesvm.so'],
 } as const;
 
 export type AndroidRuntime = {
   ndk: string;
-  minSdk: number;
   abis: readonly string[];
   javaPackages: readonly string[];
   so: readonly string[];
@@ -390,6 +390,7 @@ export interface IntegrationPackage {
     authorities: string[];
     namespace: string | null;
     kotlinModules: string[];
+    minSdk: number;
   };
 }
 
@@ -420,7 +421,7 @@ export interface IntegrationResult {
  */
 export function integrateThirdParty(
   packages: IntegrationPackage[],
-  options: { provide?: Record<string, string>; platforms?: ThirdPartyPlatform[] } = {},
+  options: { provide?: Record<string, string>; platforms?: ThirdPartyPlatform[]; minSdk?: number } = {},
 ): IntegrationResult {
   const errors: string[] = [];
   const notes: string[] = [];
@@ -437,6 +438,15 @@ export function integrateThirdParty(
     else byId.set(p.id, p.source);
   }
   if (platforms.includes('android')) {
+    // A library may not need more than the app: Android's own rule, which only an app's minSdk can decide.
+    for (const { name, aar } of packages) {
+      if (!aar?.minSdk) continue;
+      if (options.minSdk === undefined) notes.push(`${name} needs a host app with minSdk ${aar.minSdk} or higher`);
+      else if (aar.minSdk > options.minSdk)
+        errors.push(
+          `${name} needs Android API ${aar.minSdk}, but the host app's minSdk is ${options.minSdk}: Android's manifest merger refuses it. Raise the host's minSdk or build ${name} with minSdk ${options.minSdk}`,
+        );
+    }
     const androidPkgs = packages.filter((p) => p.android);
     for (let i = 0; i < androidPkgs.length; i++)
       for (let j = i + 1; j < androidPkgs.length; j++) {

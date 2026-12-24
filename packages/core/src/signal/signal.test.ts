@@ -1,10 +1,19 @@
-import { test } from 'vitest';
+import { onTestFinished, test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  HANDLER_ANIMATION,
+  HANDLER_CHANGE,
+  HANDLER_DISMISS,
+  HANDLER_LAYOUT,
+  HANDLER_LOAD,
+  HANDLER_SUBMIT,
+  HANDLER_TRANSITION,
+  HANDLER_PRESS_STATE,
+  HANDLER_WHEEL,
   HANDLER_BLUR,
   HANDLER_FOCUS,
   HANDLER_INPUT,
@@ -1350,7 +1359,7 @@ test('nested SVG payloads follow text edits, reordering and moves between roots'
     before,
   });
   apply(
-    ...['svg', 'svg', 'g', 'text', '#text', 'path'].map((type, i) => ({ op: 'create', id: i + 1, type })),
+    ...['svg', 'svg', 'g', 'title', '#text', 'path'].map((type, i) => ({ op: 'create', id: i + 1, type })),
     insert(5, 4),
     insert(4, 3),
     insert(6, 3, 4),
@@ -1360,13 +1369,13 @@ test('nested SVG payloads follow text edits, reordering and moves between roots'
   );
   const [first, second] = bn.root().children;
   apply({ op: 'update', id: 5, props: { value: 'A&B' } });
-  assert.equal(first.customPayload, '<svg><g><path/><text>A&amp;B</text></g></svg>');
+  assert.equal(first.customPayload, '<svg><g><path/><title>A&amp;B</title></g></svg>');
   apply({ op: 'update', id: 6, props: { className: 'lane' } });
-  assert.equal(first.customPayload, '<svg><g><path class="lane"/><text>A&amp;B</text></g></svg>');
+  assert.equal(first.customPayload, '<svg><g><path class="lane"/><title>A&amp;B</title></g></svg>');
   apply({ op: 'update', id: 6, props: { class: 'road' } });
   apply(insert(4, 2));
   assert.equal(first.customPayload, '<svg><g><path class="road"/></g></svg>');
-  assert.equal(second.customPayload, '<svg><text>A&amp;B</text></svg>');
+  assert.equal(second.customPayload, '<svg><title>A&amp;B</title></svg>');
   apply({ op: 'destroy', id: 6 });
   assert.equal(first.customPayload, '<svg><g/></svg>');
   session.dispose();
@@ -1868,9 +1877,8 @@ test('moving focus from JS tells the focus listener even when the host sends no 
   assert.equal(session.activeElementId, 2);
 });
 
-test('an open <bake-modal> (React Native Modal) takes close requests until it is hidden', () => {
-  // Android's back and Escape reach a Modal's onRequestClose (React: requestclose, Octane: close),
-  // newest close entry first; the modal stays open until the app hides it, as in React Native.
+test('a controlled Modal takes close requests until it is hidden', () => {
+  // Back and Escape reach the newest visible Modal until the app hides it.
   const bn = createMockHost();
   const session = createSignalSession(bn);
   const events = [];
@@ -1908,7 +1916,7 @@ test('an open <bake-modal> (React Native Modal) takes close requests until it is
   assert.deepEqual(events, []);
 });
 
-test('an open Octane <bake-modal> gets the close request as close', () => {
+test('an open <bake-modal> with only a close listener gets the close request as close', () => {
   const bn = createMockHost();
   const session = createSignalSession(bn);
   const events = [];
@@ -3339,9 +3347,10 @@ test('encodePropsStyles encodes inline currentColor (case-insensitive) across al
   assert.deepEqual(fromStr.get(STYLE_KEY.backgroundColor), autoEntry);
   assert.deepEqual(fromStr.get(STYLE_KEY.borderColor), autoEntry);
 
-  // `!important` still routes through extraCss (not encoded directly)
+  // `!important` is refused where styles are checked. A release bundle routes it through extraCss.
   const importantStyle = { backgroundColor: 'currentColor !important' };
-  assert.equal(encodePropsStyles({ style: importantStyle }).has(STYLE_KEY.backgroundColor), false);
+  assert.throws(() => encodePropsStyles({ style: importantStyle }), /Put the declaration into a class/);
+  assert.equal(encodePropsStyles({ style: importantStyle }, { checked: false }).has(STYLE_KEY.backgroundColor), false);
   assert.equal(encodeExtraInlineCss(importantStyle), 'background-color:currentColor !important;');
 
   // Non-color CSS strings on color props bypass STYLE_KEY and route to extraCss so bake-css decides validity;
@@ -3438,7 +3447,8 @@ test('encodePropsStyles encodes unitless inline lineHeight as UNIT_FR, normal as
 
   for (const raw of ['var(--lh)', 'calc(1.25 / 0.875)', '1.5 !important']) {
     const s = { lineHeight: raw };
-    assert.equal(encodePropsStyles({ style: s }).has(STYLE_KEY.lineHeight), false);
+    const checked = !raw.includes('!important');
+    assert.equal(encodePropsStyles({ style: s }, { checked }).has(STYLE_KEY.lineHeight), false);
     assert.equal(encodeExtraInlineCss(s), `line-height:${raw};`);
   }
 
@@ -3520,4 +3530,179 @@ test('parentlayout prefers untransformed bn.layoutFrame and deduplicates indepen
   assert.equal(layoutEvents.length, 2);
   assert.equal(parentEvents.length, 2);
   assert.deepEqual(parentEvents[1], { x: 14, y: 8, width: 60, height: 24 });
+});
+
+function eventHost() {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  onTestFinished(() => session.dispose());
+  const calls = [];
+  const elements = new Map();
+  const element = (id) => elements.get(id);
+  const listeners = [];
+  const root = { dispatchEvent: (id, event) => calls.push({ id: listeners[id - 1], event }) };
+  function mount(id, events, type = 'View', props = {}, parent = null) {
+    elements.set(id, { id });
+    session.applyBatch(
+      {
+        commands: [
+          { op: 'create', id, type, props },
+          { op: 'insert', id, parent },
+          ...events.map((type) => ({ op: 'event', id, type, listener: { id: listeners.push(id + ':' + type) } })),
+        ],
+      },
+      root,
+      element,
+    );
+    return session.getHandle(id);
+  }
+  function send(id, type, payload = 0, extra = '') {
+    return session.dispatchFromNative(
+      root,
+      element,
+      null,
+      id ? bn.key(session.getHandle(id)) : 0,
+      type,
+      payload,
+      extra,
+    );
+  }
+  return { bn, session, mount, send, calls, element };
+}
+
+test('each event requests its exact native handler bits', () => {
+  const { mount } = eventHost();
+  let id = 0;
+  for (const [mask, names] of [
+    [HANDLER_PRESS, 'click press dblclick itempress'],
+    [HANDLER_SCROLL, 'scroll bind unbind'],
+    [HANDLER_CHANGE, 'change isonchange valuechange selectionchange tabselect'],
+    [HANDLER_INPUT, 'input textchange'],
+    [HANDLER_INPUT | HANDLER_KEY, 'beforeinput compositionstart compositionupdate compositionend'],
+    [HANDLER_FOCUS, 'focus focusin'],
+    [HANDLER_BLUR, 'blur focusout'],
+    [HANDLER_KEY, 'keydown keyup'],
+    [
+      HANDLER_POINTER,
+      'pointerdown pointermove pointerup pointercancel pointerenter pointerleave pointerover pointerout',
+    ],
+    [HANDLER_PRESS_STATE, 'pressin pressout'],
+    [HANDLER_WHEEL, 'wheel'],
+    [HANDLER_SUBMIT, 'submit'],
+    [HANDLER_LAYOUT, 'layout'],
+    [HANDLER_LOAD, 'load loadedmetadata play pause timeupdate ended error'],
+    [HANDLER_ANIMATION, 'animationend'],
+    [HANDLER_TRANSITION, 'transitionend'],
+    [HANDLER_DISMISS, 'close cancel dismiss toggle requestclose'],
+  ] as const) {
+    for (const name of names.split(' ')) assert.equal(mount(++id, [name]).handlers, mask, name);
+  }
+});
+
+test('ref listeners add and remove captured key and click bits independently', () => {
+  const { session, mount } = eventHost();
+  const node = mount(1, []);
+  const fn = () => {};
+  session.registerRefListener(1, 'click', fn);
+  session.registerRefListener(1, 'keydowncapture', fn);
+  assert.equal(node.handlers, HANDLER_PRESS | HANDLER_KEY);
+  session.unregisterRefListener(1, 'click', fn);
+  assert.equal(node.handlers, HANDLER_KEY);
+  session.unregisterRefListener(1, 'keydowncapture', fn);
+  assert.equal(node.handlers, 0);
+});
+
+test('node dismiss reaches both Modal listeners but closes a sheet before its close event', () => {
+  const { bn, mount, send, calls, session } = eventHost();
+  const listeners = ['requestclose', 'close'];
+  const modal = mount(1, listeners, 'bake-modal', { visible: true, open: true });
+  send(1, 'dismiss');
+  assert.deepEqual(
+    calls.splice(0).map((c) => c.id),
+    ['1:requestclose', '1:close'],
+  );
+  assert.equal(modal.modalOpen, true);
+  const sheet = mount(2, listeners, 'bake-modal', { role: 'dialog', open: true });
+  assert.equal(sheet.attrs.has('open'), true);
+  send(2, 'dismiss');
+  assert.deepEqual(
+    calls.map((c) => [c.id, c.event.type]),
+    [['2:close', 'close']],
+  );
+  assert.equal(sheet.attrs.has('open'), false);
+  assert.equal(session.nodes.get(2).attrs.has('open'), false);
+  assert.equal(bn._stats.hideOverlayCalls, 0);
+});
+
+test('resize at key zero flushes layout listeners immediately', () => {
+  const { bn, mount, send, calls } = eventHost();
+  mount(1, ['layout']);
+  bn.rect = () => ({ width: 42, height: 11 });
+  send(0, 'resize');
+  assert.deepEqual(
+    calls.map((c) => c.event.width),
+    [42],
+  );
+});
+
+test('child scroll stays at its target and updates both offsets on the event and the element', () => {
+  const { mount, send, calls } = eventHost();
+  mount(1, ['scroll']);
+  mount(2, ['scroll'], 'bake-scroll', {}, 1);
+  send(2, 'scroll', 7, { x: 12, y: 88 });
+  assert.deepEqual(
+    calls.map((c) => c.id),
+    ['2:scroll'],
+  );
+  const { event } = calls[0];
+  assert.deepEqual(
+    [event.scrollLeft, event.scrollTop, event.target.scrollLeft, event.target.scrollTop],
+    [12, 88, 12, 88],
+  );
+});
+
+test('plain key strings use the native key code or the legacy fallback', () => {
+  const { mount, send, calls } = eventHost();
+  mount(1, ['keydown']);
+  for (const [key, code] of Object.entries({ Escape: 27, Tab: 9, Backspace: 8, Enter: 13, A: 65, ArrowUp: 38 })) {
+    send(1, 'keydown', key === 'ArrowUp' ? 38 : 0, key);
+    const { event } = calls.shift();
+    assert.deepEqual([event.key, event.code, event.keyCode, event.which], [key, key, code, code]);
+  }
+});
+
+test('a false checkbox string overrides a nonzero numeric change', () => {
+  const { mount, send, calls } = eventHost();
+  mount(1, ['change'], 'Custom', { customTypeId: 10, defaultChecked: true });
+  send(1, 'change', 1, 'false');
+  const { event } = calls[0];
+  assert.equal(event.checked, false);
+  assert.equal(event.target.checked, false);
+});
+
+test('a noncancelable beforeinput keeps its real target and ignores preventDefault', () => {
+  const { mount, send, calls, element } = eventHost();
+  mount(1, ['beforeinput'], 'TextInput');
+  send(1, 'beforeinput', 0, { cancelable: false, target: { id: 42 } });
+  const { event } = calls[0];
+  assert.equal(event.target, element(1));
+  assert.equal(event.cancelable, false);
+  event.preventDefault();
+  assert.equal(event.defaultPrevented, false);
+});
+
+test('object and JSON animation and transition payloads preserve names and elapsed seconds', () => {
+  const { mount, send, calls } = eventHost();
+  mount(1, ['animationend', 'transitionend']);
+  for (const json of [false, true]) {
+    for (const [type, key, value] of [
+      ['animationend', 'animationName', 'fade'],
+      ['transitionend', 'propertyName', 'opacity'],
+    ]) {
+      const extra = { [key]: value, elapsedTime: 0.25 };
+      send(1, type, 900, json ? JSON.stringify(extra) : extra);
+      const { event } = calls.shift();
+      assert.deepEqual([event[key], event.elapsedTime], [value, 0.25]);
+    }
+  }
 });

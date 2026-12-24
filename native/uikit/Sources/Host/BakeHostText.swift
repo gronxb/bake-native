@@ -10,7 +10,7 @@ enum BakeHostText {
   private static func font(_ ptr: UnsafePointer<UInt8>?, _ len: Int, _ size: Float,
                            _ weight: UInt16, _ italic: UInt8) -> UIFont {
     let fallback = bakeFont(size: CGFloat(size), weight: weight, italic: italic != 0)
-    guard len > 0, let face = BakeFontFaceRegistry.shared.firstAvailableFont(
+    guard len > 0, let face = BakeBundleFonts.current.firstAvailableFont(
       familiesCSV: BakeHostPayloads.string(ptr, len), size: CGFloat(size),
       weight: weight, italic: italic != 0, synthesis: bakeFontSynthesisAll, fallbackFont: fallback as CTFont
     ) else { return fallback }
@@ -66,9 +66,11 @@ enum BakeHostText {
       else if let label = (view as? BakeControlContainer)?.authorLabel ?? view as? BakeText {
         if buffer.count == 1 {
           label.applyText(BakeHostPayloads.string(run.text_ptr, run.text_len), meta: meta)
+          if label.hasInlinePaint { label.applyInlineRuns(buffer.map { BakeInlineRun($0) }) }
         } else {
           let value = NSMutableAttributedString()
           for part in buffer {
+            let textStr = BakeHostPayloads.string(part.text_ptr, part.text_len)
             let face = font(part.font_family_ptr, part.font_family_len, part.font_size, part.weight, part.italic)
             var attrs = attributes(face, part.letter_spacing, part.line_height)
             if let paragraph = attrs[.paragraphStyle] as? NSMutableParagraphStyle {
@@ -81,10 +83,12 @@ enum BakeHostText {
             attrs[.foregroundColor] = bakeColor(part.argb)
             if part.text_decoration & 1 != 0 { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
             if part.text_decoration & 2 != 0 { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-            value.append(NSAttributedString(
-              string: BakeHostPayloads.string(part.text_ptr, part.text_len), attributes: attrs
-            ))
+            if !textStr.isEmpty {
+              value.append(NSAttributedString(string: textStr, attributes: attrs))
+            }
           }
+          // The core paints before it sends text, and sends the runs again when inline paint appears.
+          if label.hasInlinePaint { label.applyInlineRuns(buffer.map { BakeInlineRun($0) }) }
           label.applyParagraph(value, meta: meta)
         }
       } else { (view as? BakeControlContainer)?.applySpinnerColor(meta.argb) }

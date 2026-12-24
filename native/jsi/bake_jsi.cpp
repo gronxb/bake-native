@@ -125,9 +125,32 @@ void JsiBridge::setFontScale(float font_scale) {
   }
 }
 
-void JsiBridge::setLocale(const char *locale, const char *dir) {
-  rt_.global().setProperty(rt_, "__bnLocale", jsi::String::createFromUtf8(rt_, locale ? locale : "en"));
-  rt_.global().setProperty(rt_, "__bnDir", jsi::String::createFromUtf8(rt_, dir ? dir : "ltr"));
+// `__bakeAppLocale` is what `locale()`, `dir()` and `setLocale()` of @bake-native/core read.
+// `__bnIntlLocale` is apart from it: `Intl` without a language follows the system (bake_intl.h).
+void JsiBridge::setLocale(const bake_app_locale &locale, const char *host_property, bool can_save) {
+  auto text = [this](const char *value) { return jsi::String::createFromUtf8(rt_, value); };
+  jsi::Object global = rt_.global();
+  jsi::Object app(rt_);
+  app.setProperty(rt_, "tag", text(locale.tag));
+  app.setProperty(rt_, "dir", text(locale.dir));
+  if (host_property && host_property[0]) app.setProperty(rt_, "host", text(host_property));
+  if (locale.host_unmatched[0]) app.setProperty(rt_, "warning", text(locale.host_unmatched));
+  global.setProperty(rt_, "__bakeAppLocale", app);
+  global.setProperty(rt_, "__bnIntlLocale", text(locale.intl));
+  if (!can_save || !env_.save_locale) return;
+  global.setProperty(
+      rt_,
+      "__bakeSetLocale",
+      jsi::Function::createFromHostFunction(
+          rt_,
+          jsi::PropNameID::forAscii(rt_, "__bakeSetLocale"),
+          1,
+          [this](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+            std::string tag;
+            if (count >= 1 && args[0].isString()) tag = args[0].getString(rt).utf8(rt);
+            env_.save_locale(env_.ctx, tag.c_str());
+            return jsi::Value::undefined();
+          }));
 }
 
 void JsiBridge::setScreen(const char *screen) {
@@ -165,7 +188,6 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
   detail::installIntl(rt_);
 
   updateViewport(viewport_w, viewport_h, dpr);
-  setLocale("en", "ltr");
   global.setProperty(
       rt_,
       "__bnPlatform",
@@ -527,6 +549,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
       env_.console_log(env_.ctx, level, msg);
     }
   };
+  wcfg.closed = env_.closed;
   worker_manager_ = std::make_unique<WorkerManager>(std::move(wcfg));
   worker_manager_->install(rt_);
   rt_.drainMicrotasks();

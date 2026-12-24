@@ -218,7 +218,7 @@ jobs:
       - name: Rust
         shell: bash
         run: |
-          rustup toolchain install stable --profile minimal && rustup default stable && cargo --version
+          rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
           if [ "${{ steps.pin.outputs.apple }}" = true ]; then rustup target add aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim; fi
       - name: Build hermesc
         shell: bash
@@ -283,7 +283,7 @@ jobs:
       - name: Build the Android runtime for the CLI
         if: matrix.key == 'linux-x64'
         run: |
-          rustup target add aarch64-linux-android x86_64-linux-android
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
           cargo install cargo-ndk --locked --version 4.1.2
           export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/28.2.13676358"
           BAKE_HERMESC="$PWD/out/toolchain/hermesc" bash tools/build-hermes/android.sh --static
@@ -293,6 +293,7 @@ jobs:
         with:
           name: android-runtime
           path: build/maven/
+          retention-days: 7
           if-no-files-found: error
       # Staging also writes THIRD_PARTY_NOTICES.txt (tools/release/third-party.ts): this job has the
       # crate sources, vendor/hermes, the Rust toolchain and the VC++ redistributable it was built with.
@@ -312,6 +313,7 @@ jobs:
             packages/toolchain-${{ matrix.key }}/THIRD_PARTY_NOTICES.txt
             packages/toolchain-${{ matrix.key }}/bin/
             packages/toolchain-${{ matrix.key }}/apple/
+          retention-days: 7
           if-no-files-found: error
 
   publish:
@@ -363,6 +365,7 @@ jobs:
         with:
           name: npm-tarballs
           path: out/release/
+          retention-days: 7
       - name: Create GitHub release
         if: env.DRY_RUN != 'true'
         env:

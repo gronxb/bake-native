@@ -7,6 +7,8 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextUtils
+import com.bakenative.batch.ensureStyledText
+import com.bakenative.newer.Text29
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -14,6 +16,7 @@ import kotlin.math.round
 import kotlin.math.roundToInt
 
 internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
+    ensureStyledText()
     val existing = staticLayout
     if (!layoutDirty && existing != null && layoutWidthPx == availW) return existing
     val align = when (textAlign) {
@@ -72,11 +75,13 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
         return b.build()
     }
     val clampLines = if (maxLines > 0) maxLines else if (textOverflow == 1) 1 else 0
+    // A clamp to several lines always ends in `…`: `setMaxLines` alone keeps the lines after it.
+    val ellipsis = clampLines > 0 && (textOverflow == 1 || clampLines > 1)
     val layoutText = if (styled != null || (runs != null && runs.size > 1)) textValue else withExplicitHyphenBreaks(textValue)
     val layoutSource = if (layoutText === textValue) desiredSource else layoutText
     val sl = if (styled != null) {
-        buildLayout(styled, clampLines, textOverflow == 1)
-    } else if (clampLines > 0 && textOverflow == 1) {
+        buildLayout(styled, clampLines, ellipsis)
+    } else if (ellipsis) {
         // Wrap at word boundaries first, then clamp to `clampLines` with a trailing `…`,
         // matching Chromium `-webkit-line-clamp` (and GPUI `wrap_text_lines`).
         val unclamped = buildLayout(layoutSource, 0, false)
@@ -95,13 +100,18 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
                 if (adv <= limitW) break
                 last = BakeTextLayoutMath.dropLastCodePoint(last)
             }
-            val clampedText = "$prefix$last…"
-            val clampedSource: CharSequence = if (runs != null && runs.size > 1) {
-                BakeFontRegistry.toSpannable(clampedText, runs)
-            } else {
-                clampedText
+            fun clamped(): StaticLayout {
+                val clampedText = "$prefix$last…"
+                val source = if (runs != null && runs.size > 1) BakeFontRegistry.toSpannable(clampedText, runs) else clampedText
+                return buildLayout(source, clampLines, false)
             }
-            buildLayout(clampedSource, clampLines, false)
+            // `paint` measures one font; with several, `…` can still wrap onto a line of its own.
+            var fitted = clamped()
+            while (fitted.lineCount > clampLines && last.isNotEmpty()) {
+                last = BakeTextLayoutMath.dropLastCodePoint(last)
+                fitted = clamped()
+            }
+            fitted
         }
     } else {
         buildLayout(layoutSource, clampLines, false)
@@ -145,9 +155,21 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
         box.drawBackground(canvas, w, h)
         bgImgDrawer?.draw(canvas, box, w, h, density)
     }
+    if (hasInlinePaint) {
+        val save = if (box.overflowClip) canvas.save() else -1
+        if (save >= 0) box.clipToPaddingBox(canvas, w, h)
+        drawInlineBoxes(canvas)
+        val drewFragments = drawInlineFragments(canvas)
+        if (save >= 0) canvas.restoreToCount(save)
+        if (drewFragments || inlineFragments.isEmpty()) {
+            if (!hasEffects) box.drawBorder(canvas, w, h)
+            return
+        }
+    }
     if (textValue.isNotEmpty()) {
         val contentW = max(1, (w - insetLeftPx - insetRightPx).roundToInt())
         val contentH = (h - insetTopPx - insetBottomPx).coerceAtLeast(0f)
+        ensureStyledText()
         refreshFontIfNeeded()
         val runs = resolvedRuns
         val hasMixedRuns = styledText != null || (runs != null && runs.size > 1)
@@ -158,7 +180,11 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
                 // measureText rounds up to a whole pixel, shifting aligned text.
                 val end = textValue.length
                 val shaped = measuredLines?.line(textValue, paint)
-                val tw = shaped?.getWidth(0, end) ?: paint.getRunAdvance(textValue, 0, end, 0, end, false, end)
+                val tw = if (Build.VERSION.SDK_INT >= 29 && shaped != null) {
+                    Text29.width(shaped, end)
+                } else {
+                    paint.getRunAdvance(textValue, 0, end, 0, end, false, end)
+                }
                 val tolPx = (3f * density).roundToInt().coerceAtLeast(2)
                 measuredDirectW = tw
                 canUseDirectSingleLine = tw <= contentW + tolPx || (maxLines == 1 && textOverflow == 0)
@@ -194,12 +220,12 @@ private fun BakeText.drawDirectSingleLine(
     val baselineY = chromiumBaseline(insetTopPx, lineBoxH, ascentPx, textH)
     val drawX = lineOrigin(contentW, measuredDirectW)
     val save = if (box.overflowClip) canvas.save() else -1
-    if (save >= 0) canvas.clipRect(insetLeftPx, insetTopPx, w - insetRightPx, h - insetBottomPx)
+    if (save >= 0) box.clipToPaddingBox(canvas, w, h)
     val line = directLine
     val end = textValue.length
     drawTextWithShadows(canvas) { c, p, ox, oy ->
-        if (line != null) {
-            c.drawTextRun(line, 0, end, 0, end, drawX + ox, baselineY + oy, false, p)
+        if (Build.VERSION.SDK_INT >= 29 && line != null) {
+            Text29.draw(c, line, end, drawX + ox, baselineY + oy, p)
         } else {
             c.drawText(textValue, drawX + ox, baselineY + oy, p)
         }
@@ -219,9 +245,7 @@ private fun BakeText.drawMultiLineLayout(
 ) {
     val sl = ensureLayout(contentW)
     val save = canvas.save()
-    if (box.overflowClip) {
-        canvas.clipRect(insetLeftPx, insetTopPx, w - insetRightPx, h - insetBottomPx)
-    }
+    if (box.overflowClip) box.clipToPaddingBox(canvas, w, h)
     val fm = paint.fontMetrics
     val ascentPx = round(-fm.ascent)
     val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
@@ -380,10 +404,8 @@ private fun BakeText.drawTextDecorations(
         val metrics = BakeTextLayoutMath.computeDecorationMetrics(
             baselineY = baselineY,
             textSizePx = paint.textSize,
-            underlinePosPx = if (Build.VERSION.SDK_INT >= 29) paint.underlinePosition else 0f,
-            underlineThickPx = if (Build.VERSION.SDK_INT >= 29) paint.underlineThickness else 0f,
-            strikePosPx = if (Build.VERSION.SDK_INT >= 29) paint.strikeThruPosition else 0f,
-            strikeThickPx = if (Build.VERSION.SDK_INT >= 29) paint.strikeThruThickness else 0f,
+            strikePosPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikePosition(paint) else 0f,
+            strikeThickPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikeThickness(paint) else 0f,
         )
         canvas.drawRect(x, metrics.strikeTop, x + lineWidth, metrics.strikeTop + metrics.strikeThickness, decorationPaint)
     }

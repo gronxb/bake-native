@@ -163,6 +163,121 @@ Add `@permission camera` on a separate JSDoc line above the spec method. [Declar
 Declare a subscription as `onChange(listener: (value: string) => void): Unsubscribe`.
 Import `Unsubscribe` from `@bake-native/core` and call the returned function when the screen closes.
 
+### Release what the module holds [#release]
+
+On iOS and Android, override `releaseResources()` to close a player, a recorder or anything else that must not outlive the root view. macOS, Windows and web do not call it.
+
+The root view calls it on the main thread when it closes and on a development reload, even if the app's JavaScript has failed. Going to another route does not call it, so give JavaScript its own method for that, such as `stop`.
+
+A module method can close its own root view: call `root.destroy()` on the main thread. The page disappears at once, and the function that is running goes on. It can still call your modules.
+
+Do not count on code after an `await` or in a `.then`: after `destroy()` it may not run. New timers and `fetch` requests do not start. **Save before you close.**
+
+A module that is used after `destroy()` gets `releaseResources()` once more when that JavaScript has ended.
+
+Async methods run in the background by default. Open and release on the main thread, as here, or guard the field with a lock.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+```swift title="RadioModule.swift"
+import AVFoundation
+import BakeNativeKit
+
+final class RadioModule: NativeModule, @unchecked Sendable {
+  @MainActor private var player: AVPlayer?
+
+  func definition() -> ModuleDefinition {
+    Name("Radio")
+    AsyncFunction("play") { (url: String) in try await self.open(url) }
+  }
+
+  @MainActor private func open(_ address: String) throws {
+    guard let url = URL(string: address) else { throw BakeNativeModuleError("Invalid URL") }
+    releaseResources()
+    player = AVPlayer(url: url)
+    player?.play()
+  }
+
+  @MainActor func releaseResources() {
+    player?.pause()
+    player = nil
+  }
+}
+```
+
+</Tab>
+<Tab value="Android">
+
+```kotlin title="RadioModule.kt"
+import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
+import com.bakenative.modules.ModuleDefinition
+import com.bakenative.modules.NativeModule
+import kotlin.coroutines.suspendCoroutine
+
+class RadioModule : NativeModule() {
+    private val main = Handler(Looper.getMainLooper())
+    private var player: MediaPlayer? = null
+
+    override fun definition() = ModuleDefinition {
+        Name("Radio")
+        AsyncFunction("play") { url: String ->
+            suspendCoroutine<Unit> { opened ->
+                main.post { opened.resumeWith(runCatching { open(url) }) }
+            }
+        }
+    }
+
+    private fun open(url: String) {
+        releaseResources()
+        val next = MediaPlayer()
+        player = next
+        next.setOnPreparedListener { it.start() }
+        next.setDataSource(url)
+        next.prepareAsync()
+    }
+
+    override fun releaseResources() {
+        player?.release()
+        player = null
+    }
+}
+```
+
+</Tab>
+</Tabs>
+
+- **Open the resource before the promise resolves.** If an async method is still running, the root view calls `releaseResources()` again when its promise settles. It skips this second call if a newer root view or reloaded document has called the same module object.
+- **Send no events.** They no longer reach JavaScript.
+- **Return quickly.** Move slow work to another thread.
+- **Expect more calls.** After a reload, the root view uses the same module object again.
+- **Errors stop nothing else.** The root view logs an error and still releases the other modules.
+- **Register a separate module instance for each root view.** Otherwise closing one releases what another still uses.
+
+### Finish a write before the app ends [#app-end]
+
+On macOS and Windows, a method that returns a `Promise` gets the time to finish when the app quits or the user signs out. The same holds on Windows when the last window closes. On macOS the app keeps running then.
+
+```ts
+import { FileSystem } from '../native/file-system/FileSystem.native';
+
+async function saveDraft(uri: string, text: string) {
+  await FileSystem.writeAsString(uri, text); // Finishes, even if the app is ending.
+  await FileSystem.writeAsString(`${uri}.done`, '1'); // May never start.
+}
+```
+
+The process waits only while such a call runs, at most 5 seconds. At the limit, one log line names each unfinished `Module.method`.
+
+- **Save when the data changes.** JavaScript gets no event when the app ends.
+- **Make each save one call.** JavaScript stops, so nothing after its `await` runs. Open a file or a database before you need it.
+- **Settle every promise.** A call without an answer costs the full 5 seconds.
+- **Send important data through a module**, such as [FileSystem](/docs/modules/primitives#file-system). A `fetch`, timer, socket, dialog or event listener holds nothing.
+- **Do not count on the main thread.** It is blocked, so an `@MainActor` method on macOS cannot finish.
+- **Nothing runs when the process is killed.** A crash, force quit or power loss loses a running write.
+
 ## Create a native view [#view-spec]
 
 ```npm
@@ -184,6 +299,8 @@ npx bake view gen native/badge-view/BadgeView.native.ts
 ```
 
 Edit the platform files alongside the spec. Regenerating the binding overwrites generated code.
+
+If your view shows children, a text field in a keyed child can lose focus on iOS and Android when you reorder the children. Its text stays.
 
 ### Register a view in an existing host [#host-registration]
 

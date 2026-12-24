@@ -184,7 +184,7 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
                     view,
                     node_id,
                     mask: HANDLER_PRESS,
-                } => Some((view.0, node_id.0 as u64)),
+                } => Some((view.0, node_id.bits())),
                 _ => None,
             })
             .expect("bound handler");
@@ -361,6 +361,84 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
         crate::batch::tests::builtins::check(&batches);
         check_direct_reuse(&mut env, &host, &mut inst);
     }
+    check_holds(&mut env, &host);
+    check_locale_of_a_closed_root(&mut env, &host);
+}
+
+/// Kotlin closes the root while functions further out still use the instance. The last one that returns frees it, once,
+/// whichever that is, and an exception of the closing code still reaches the caller.
+fn check_holds(env: &mut JNIEnv, host: &JObject) {
+    use super::instance::{hold, hold_mut};
+    use super::{
+        Java_com_bakenative_BakeNativeRootView_nativeDestroy as destroy,
+        Java_com_bakenative_BakeNativeRootView_nativeReset as reset,
+    };
+    let freed = |env: &mut JNIEnv| env.get_field(host, "freed", "I").unwrap().i().unwrap();
+    let end = |env: &mut JNIEnv, handle| unsafe {
+        destroy(env.unsafe_clone(), JObject::null().into(), handle) != 0
+    };
+
+    let alone = create_instance(env, host);
+    assert!(end(env, alone), "nothing uses it");
+    assert_eq!(freed(env), 0, "Kotlin knows by the result");
+
+    for (round, thrown) in [false, true].into_iter().enumerate() {
+        let handle = create_instance(env, host);
+        unsafe {
+            let (outer, _) = hold(handle);
+            let (inner, instance) = hold_mut(handle);
+            reset(env.unsafe_clone(), JObject::null().into(), handle);
+            assert!(env.exception_check().unwrap(), "a reset waits for the caller");
+            env.exception_clear().unwrap();
+            assert!(!end(env, handle));
+            if thrown {
+                env.throw_new("java/lang/IllegalStateException", "after").unwrap();
+            }
+            // JavaScript can return first, or the core: the holds do not nest.
+            let (first, last) = if thrown { (outer, inner) } else { (inner, outer) };
+            drop(first);
+            instance.doc.commit(320., 480.);
+            drop(last);
+        }
+        assert_eq!(env.exception_check().unwrap(), thrown);
+        env.exception_clear().unwrap();
+        assert_eq!(freed(env), round as i32 + 1, "once, after the last hold");
+    }
+}
+
+/// The language set after the root was closed: with the handle of a closed root nothing is read or called, and while a
+/// function further out still holds the instance, the call neither fails nor frees it.
+fn check_locale_of_a_closed_root(env: &mut JNIEnv, host: &JObject) {
+    use super::instance::hold;
+    use super::{
+        Java_com_bakenative_BakeNativeRootView_nativeDestroy as destroy,
+        Java_com_bakenative_BakeNativeRootView_nativeSetLocale as set_locale,
+    };
+    fn text<'local>(env: &mut JNIEnv<'local>, value: &str) -> JString<'local> {
+        env.new_string(value).unwrap()
+    }
+    let freed = |env: &mut JNIEnv| env.get_field(host, "freed", "I").unwrap().i().unwrap();
+    let set = |env: &mut JNIEnv, handle| {
+        let (tag, intl) = (text(env, "ar"), text(env, "ar-EG"));
+        let (none, property) = (JString::from(JObject::null()), text(env, "root.language"));
+        unsafe {
+            let class = JObject::null().into();
+            set_locale(env.unsafe_clone(), class, handle, tag, 1, intl, none, property, 1);
+        }
+        assert!(!env.exception_check().unwrap());
+    };
+    let before = freed(env);
+    set(env, 0);
+
+    let handle = create_instance(env, host);
+    unsafe {
+        let (outer, _) = hold(handle);
+        assert_eq!(destroy(env.unsafe_clone(), JObject::null().into(), handle), 0);
+        set(env, handle);
+        assert_eq!(freed(env), before, "the function further out still uses it");
+        drop(outer);
+    }
+    assert_eq!(freed(env), before + 1, "once, after the last hold");
 }
 
 #[cfg(feature = "hermes")]

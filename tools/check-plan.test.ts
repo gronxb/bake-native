@@ -166,6 +166,15 @@ test('Android public API inventory and checker changes run the kotlin-api stage'
   }
 });
 
+test('the app themes run the Android host tests', () => {
+  for (const app of ['examples/android-brownfield', 'packages/create-bake-app/templates/base/android']) {
+    for (const folder of ['values', 'values-night', 'values-v29', 'values-night-v29']) {
+      const file = `${app}/app/src/main/res/${folder}/themes.xml`;
+      assert.ok(ran([file]).includes('android-host'), file);
+    }
+  }
+});
+
 test('Kotlin, Android resources, the app template and the API list run the android-api stage', () => {
   for (const file of [
     'native/android/bakenative/src/main/kotlin/com/bakenative/BakeViews.kt',
@@ -174,6 +183,9 @@ test('Kotlin, Android resources, the app template and the API list run the andro
     'packages/create-bake-app/templates/base/android/app/src/main/res/values/themes.xml',
     'tools/android-api/list.json',
     'tools/check-android-api.ts',
+    'tools/check-android-dex.ts',
+    'tools/android-api/consumer/build.gradle.kts',
+    'native/android/bakenative/consumer-rules.pro',
   ]) {
     assert.ok(ran([file]).includes('android-api'), file);
   }
@@ -311,6 +323,7 @@ test('classify', () => {
     'js',
     'docs',
     'otherhost',
+    'android',
     'android-lint',
   ]);
   assert.deepEqual(classify('registry/modules/app-info/AppInfo.swift').areas, ['js', 'docs', 'apple']);
