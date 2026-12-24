@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { useCoins } from './frames.mjs';
-import { differences, look, mounted, views } from './work.mjs';
+import { complete, differences, look, mounted, views } from './work.mjs';
 
 useCoins(Array.from({ length: 5000 }, (_, i) => ({ ticker: `Q${i}` })));
 const ROW = 168;
@@ -44,8 +44,27 @@ test('counts the rows of the list and all views in them', () => {
   expect(() => mounted(views('View Hierarchy:\n' + line(4, [0, 0, 9, 9])))).toThrow('0 views look like the list');
 });
 
+test('a tree with fewer rows than the page shows, or none, is not read', () => {
+  const at = (scroll: number) => views(page(scroll));
+  // 11 whole rows, and the twelfth is cut off.
+  for (const read of [11, 12]) expect(() => complete(at(0), read)).not.toThrow();
+  for (const read of [0, 10, 13]) expect(() => complete(at(0), read)).toThrow(`screen reader: ${read} rows were read`);
+  expect(() => complete(at(100), 10)).toThrow('11 whole rows and 13');
+  // A list that begins 100 px above its window and ends below it: rows 1 to 5 are whole, 0 and 6 are cut off.
+  const cut = views(
+    [
+      'View Hierarchy:',
+      line(2, [0, 50, 1080, 1050]),
+      line(3, [0, -100, 1080, 1900]),
+      page(0).split('\n').slice(4, -2).join('\n'),
+    ].join('\n'),
+  );
+  for (const read of [5, 6, 7]) expect(() => complete(cut, read)).not.toThrow();
+  for (const read of [4, 8]) expect(() => complete(cut, read)).toThrow('5 whole rows and 7');
+});
+
 /** A phone that drags without momentum and swipes far. */
-function phone({ row = ROW, extra = 0, stuck = false, old = false, coast = 3000 } = {}) {
+function phone({ row = ROW, extra = 0, stuck = false, old = false, coast = 3000, lost = 0 } = {}) {
   let at = 0;
   const go = (by: number) => (at = stuck ? at : Math.min(Math.max(0, at + by), 5000 * row - HEIGHT));
   const shell = (command: string) => {
@@ -53,7 +72,10 @@ function phone({ row = ROW, extra = 0, stuck = false, old = false, coast = 3000 
       const rows = Array.from({ length: Math.ceil(HEIGHT / row) + 1 }, (_, i) => Math.floor(at / row) + i).filter(
         (n) => n < 5000 && n * row - at < HEIGHT,
       );
-      return `<hierarchy>${rows.map((n) => `<node text="Q${n}" bounds="[40,${TOP + n * row - at}][200,${TOP + n * row - at + 50}]" />`).join('')}</hierarchy>`;
+      return `<hierarchy>${rows
+        .slice(lost)
+        .map((n) => `<node text="Q${n}" bounds="[40,${TOP + n * row - at}][200,${TOP + n * row - at + 50}]" />`)
+        .join('')}</hierarchy>`;
     }
     if (command.startsWith('dumpsys activity')) return page(at, row, extra);
     if (command.startsWith('dumpsys gfxinfo')) {
@@ -103,6 +125,14 @@ test('smaller rows, and more rows mounted, are other work', async () => {
 
 test('a list that does not move ends the run', async () => {
   await expect(see({ stuck: true })).rejects.toThrow('did not move');
+});
+
+test('rows that are missing in the tree end the run', async () => {
+  await expect(see({ lost: 4 })).rejects.toThrow('starts at row 4');
+  const { shell, ...rest } = phone();
+  const half = (command: string) =>
+    command.includes('uiautomator') ? shell(command).replaceAll(/<node text="Q[7-9]"[^>]*>/g, '') : shell(command);
+  await expect(look({ shell: half, ...rest }, () => {})).rejects.toThrow('screen reader: 9 rows were read');
 });
 
 test('says whether the device can be read, and does not compare that between the builds', async () => {

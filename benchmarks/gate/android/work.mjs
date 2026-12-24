@@ -1,5 +1,5 @@
 // For scroll.sh: the proof that two builds do the same work in react/coin-list. It measures no time.
-//   work.mjs look <serial> <apk> <fling.jar> <out.json>   writes out.json, out-start.png and out-after.png
+//   work.mjs look <serial> <apk> <fling.jar> <out.json>   writes out.json, and out-start and out-after as .png and .xml
 //   work.mjs again <name> <1.json> <2.json>              one build read twice: exit status 0 the same, 2 it differs from itself
 //   work.mjs same <base.json> <head.json>                 exit status 0 the same work, 2 not, 3 no work times
 // It also says whether this device can be read at all: the list's position, one coast, and the columns for the work times.
@@ -63,7 +63,7 @@ export function views(dump) {
 const all = (list) => list.flatMap((view) => [view, ...all(view.children)]);
 
 /** The list is the view with the most children of one size, each below the other. */
-export function mounted(roots) {
+function listOf(roots) {
   const lists = all(roots).filter(({ children }) => {
     const rows = children.toSorted((a, b) => a.y - b.y);
     return (
@@ -73,6 +73,32 @@ export function mounted(roots) {
   const list = lists.toSorted((a, b) => b.children.length - a.children.length)[0];
   if (!list || lists.some((other) => other !== list && other.children.length === list.children.length))
     throw new Error(`${lists.length} views look like the list`);
+  return list;
+}
+
+/**
+ * Whether the reader gave the whole list. Each row that is completely in the visible part of the list must have been read, and no more than touch
+ * it: a row that is cut off may have its ticker outside.
+ */
+export function complete(roots, read) {
+  const list = listOf(roots);
+  const rows = list.children.filter(({ shown }) => shown);
+  // What the views around the list leave of it, in its own coordinates.
+  let [top, bottom, shift] = [0, list.h, 0];
+  for (let view = list, up; (up = all(roots).find(({ children }) => children.includes(view))); view = up) {
+    shift += view.y;
+    [top, bottom] = [Math.max(top, -shift), Math.min(bottom, up.h - shift)];
+  }
+  const whole = rows.filter(({ y, h }) => y >= top && y + h <= bottom).length;
+  const touching = rows.filter(({ y, h }) => y < bottom && y + h > top).length;
+  if (read === 0 || read < whole || read > touching)
+    throw new Error(
+      `screen reader: ${read} rows were read, but the page shows ${whole} whole rows and ${touching} with the cut ones`,
+    );
+}
+
+export function mounted(roots) {
+  const list = listOf(roots);
   return {
     rows: list.children.length,
     shown: list.children.filter((row) => row.shown).length,
@@ -107,13 +133,16 @@ export async function look({ shell, sleep, height }, picture) {
     const boxes = [...rowsOnScreen(xml).values()];
     return (Math.min(...boxes.map((box) => box[0])) + Math.max(...boxes.map((box) => box[2]))) >> 1;
   };
-  const hierarchy = () => mounted(views(shell(`dumpsys activity ${APP}/${CODE}.ExampleActivity`)));
-  const at = (now) => ({ ...without(now), ...hierarchy() });
+  const at = (now) => {
+    const roots = views(shell(`dumpsys activity ${APP}/${CODE}.ExampleActivity`));
+    complete(roots, now.onScreen);
+    return { ...without(now), ...mounted(roots) };
+  };
   let now = state(shell);
   if (now.first !== 0) throw new Error(`the list starts at row ${now.first}`);
   const origin = now.position;
   const start = at(now);
-  picture('start');
+  picture('start', now.xml);
   const x = middle(now.xml);
   const [down, up] = [0.75, 0.25].map((part) => Math.round(height * part));
   for (let n = 0; n < DRAGS; n++) {
@@ -127,7 +156,7 @@ export async function look({ shell, sleep, height }, picture) {
   now = state(shell);
   const after = { ...at(now), distance: now.position - origin };
   if (after.distance <= 0) throw new Error('the list did not move');
-  picture('after');
+  picture('after', now.xml);
   // One swipe as in a timed run. Only that it can be read counts, so it is not compared between the builds.
   const way = finger(0, now.xml, height);
   liftOf(shell(`CLASSPATH=${TOOL} app_process / Fling ${way.x} ${way.start} ${way.end}`));
@@ -177,11 +206,14 @@ async function main([action, ...args]) {
   const [serial, apk, jar, out] = args;
   await loadCoins();
   const phone = await open(serial, apk, jar);
-  const picture = (name) =>
+  const picture = (name, xml) => {
+    const file = out.replace(/\.json$/, `-${name}`);
     writeFileSync(
-      out.replace(/\.json$/, `-${name}.png`),
+      `${file}.png`,
       execFileSync('adb', ['-s', serial, 'exec-out', 'screencap', '-p'], { maxBuffer: 1 << 26 }),
     );
+    writeFileSync(`${file}.xml`, xml);
+  };
   writeFileSync(out, JSON.stringify(await look(phone, picture), null, 1));
   phone.shell(`am force-stop ${APP}`);
   return 0;

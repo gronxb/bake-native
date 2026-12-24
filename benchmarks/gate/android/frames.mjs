@@ -21,6 +21,8 @@ const SWIPES = 12;
 const MEASURED_NS = 500e6;
 const STILL_NS = 300e6;
 const STILL_LIMIT_MS = 10_000;
+const READ_LIMIT_MS = 10_000;
+const AFTER_READ_MS = 500;
 const FRAME_S = 1 / 60;
 /**
  * `input swipe` does not always leave a list coasting. Fling.java of the device tools does: a move every 8 ms at constant speed, and the lift
@@ -133,7 +135,7 @@ export const loadCoins = async () => {
 };
 
 /**
- * The rows of the list in a `uiautomator dump`: number, from 0 -> [left, top, right, bottom] of the ticker in px of the screen, which are those
+ * The rows of the list in what `screenOf` gives: number, from 0 -> [left, top, right, bottom] of the ticker in px of the screen, which are those
  * of a touch. A row that is read as one text has the ticker as one of its words.
  */
 export function rowsOnScreen(xml) {
@@ -165,7 +167,7 @@ export function finger(n, xml, height) {
 }
 
 /**
- * How far the list is scrolled, in px from an origin that never changes, by a `uiautomator dump`. All rows have the same height. The first and
+ * How far the list is scrolled, in px from an origin that never changes, by what `screenOf` gives. All rows have the same height. The first and
  * the last row on the screen may be cut off, so two rows between them count.
  */
 export function position(xml) {
@@ -230,18 +232,31 @@ export function liftOf(said) {
 
 const uptime = (text) => Number(text.trim().split(/\s+/)[0]) * 1e9;
 
+/** The pause is between two reads: they are at least 300 ms apart. */
+const READ = `sleep 0.3; CLASSPATH=${TOOL}:/system/framework/uiautomator.jar app_process / Screen /data/local/tmp/scroll.xml 2>&1 || true`;
+const places = (xml) => JSON.stringify([...rowsOnScreen(xml)].toSorted(([a], [b]) => a - b));
+
 /**
- * What is on the screen. `uiautomator` waits for a second without a change and gives up after ten, and this page changes about once a second.
- * When it gives up three times, the error says so: then this reader is the wrong one for the page, and neither build is at fault.
+ * What is on the screen, in the format of `uiautomator dump`. That command waits for a second without a change, and this page never has one: a
+ * price changes every second and its colour ends 600 ms later. Screen.java of the device tools reads the same without the wait. So this waits
+ * until two reads at least 300 ms apart, each by a process of its own, have the same rows at the same positions; prices and colours may differ. When this
+ * returns, the last reader has disconnected and ended. `clock` gives ms.
  */
-export function screenOf(shell) {
-  for (let i = 0; i < 3; i++) {
-    const xml = shell(
-      'rm -f /sdcard/scroll.xml; uiautomator dump /sdcard/scroll.xml 2>&1; cat /sdcard/scroll.xml 2>/dev/null || true',
-    );
-    if (xml.includes('<hierarchy')) return xml;
-  }
-  throw new Error('uiautomator found no second without a change: the screen cannot be read this way');
+export function screenOf(shell, clock = Date.now) {
+  const end = clock() + READ_LIMIT_MS;
+  let before;
+  let why = '';
+  do {
+    const said = shell(READ);
+    const xml = said.slice(Math.max(0, said.indexOf('<?xml')));
+    const now = xml.includes('</hierarchy>') ? places(xml) : undefined;
+    if (now === undefined) why = `Screen.java gave no tree: ${said.trim().slice(0, 300) || 'nothing'}`;
+    else if (now === '[]') why = 'no row of the list is in the tree';
+    else if (now === before) return xml;
+    else why = 'no two reads in a row had the same rows at the same positions';
+    before = now;
+  } while (clock() < end);
+  throw new Error(`screen reader: ${why}, within ${READ_LIMIT_MS / 1000} s`);
 }
 
 /** All swipes of an open page. `shell` runs one command on the device, `sleep` waits for ms. */
@@ -266,13 +281,15 @@ export async function observe(shell, sleep, height) {
   let xml = look();
   let from = position(xml);
   for (let n = 0; n < SWIPES; n++) {
+    // An open accessibility connection makes Android do more work. The reader has ended; this lets the app hear of it before the swipe.
+    await sleep(AFTER_READ_MS);
     const { x, start, end } = finger(n, xml, height);
     const said = shell(`CLASSPATH=${TOOL} app_process / Fling ${x} ${start} ${end}`);
     const lift = liftOf(said);
     // Long enough to have the first frame after the measured time even when some are missing.
     await sleep(800);
     const { now, dump } = read();
-    // At rest again, and outside the measured time: reading the position takes about 2 s.
+    // At rest again, and outside the measured time: reading the position takes two processes on the device.
     await standstill(n + 1);
     xml = look();
     const to = position(xml);

@@ -175,6 +175,24 @@ function phone({ momentum = 2500, prices = false, dead = -1, frozen = -1, restar
   return { shell, sleep: async (ms: number) => run(ms) };
 }
 
+test('no swipe starts while the screen is read, nor within 500 ms after it', async () => {
+  const { shell, sleep } = phone();
+  const seen: string[] = [];
+  await observe(
+    (command: string) => (
+      seen.push(command.includes('/ Fling ') ? 'fling' : command.includes('/ Screen ') ? 'read' : 'other'),
+      shell(command)
+    ),
+    async (ms: number) => (seen.push(`sleep ${ms}`), sleep(ms)),
+    2400,
+  );
+  const flings = seen.flatMap((what, i) => (what === 'fling' ? [i] : []));
+  expect(flings.length).toBe(12);
+  expect(
+    flings.every((i) => seen[i - 1] === 'sleep 500' && seen[i - 2] === 'read' && seen[i + 1] === 'sleep 800'),
+  ).toBe(true);
+});
+
 test('waits for the momentum of the swipe before, however long it takes', async () => {
   for (const momentum of [900, 2500, 6000]) {
     const { shell, sleep } = phone({ momentum });
@@ -215,20 +233,64 @@ test('a gesture that the tool does not confirm ends the run', () => {
     expect(() => liftOf(said)).toThrow('did not say');
 });
 
+/** A read of the list as Screen.java gives it: the nodes of `uiautomator dump`, with a price and a colour that differ from read to read. */
+const read = (at: number, price: string, rows = 6) =>
+  `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">${Array.from(
+    { length: rows },
+    (_, i) =>
+      `<node index="${i}" text="" class="android.view.ViewGroup" bounds="[0,${i * 168 - at}][1080,${i * 168 - at + 168}]">` +
+      `<node index="0" text="Q${i}" content-desc="" bounds="[180,${i * 168 - at + 30}][300,${i * 168 - at + 80}]" />` +
+      `<node index="1" text="${price}" content-desc="" selected="${price.length % 2 === 0}" bounds="[800,${i * 168 - at + 30}][1040,${i * 168 - at + 80}]" />` +
+      `</node>`,
+  ).join('')}</hierarchy>\n`;
+/** Gives these reads, then the last one again and again. Each takes 600 ms. */
+const reader = (...reads: string[]) => {
+  let n = 0;
+  const shell = (command: string) => {
+    expect(command).toMatch(/^sleep 0\.3; /);
+    expect(command).toContain(
+      'CLASSPATH=/data/local/tmp/fling.jar:/system/framework/uiautomator.jar app_process / Screen ',
+    );
+    return reads[Math.min(n++, reads.length - 1)]!;
+  };
+  return { shell, clock: () => n * 600, count: () => n };
+};
+
+test('two reads with the same rows at the same positions are a screen at rest, whatever the prices do', () => {
+  const prices = reader(read(0, '$1.00'), read(0, '$1.013'));
+  const xml = screenOf(prices.shell, prices.clock);
+  expect(prices.count()).toBe(2);
+  expect(position(xml)).toBe(position(read(0, '$9')));
+  expect(rowsOnScreen(xml).size).toBe(6);
+  const moving = reader(read(0, '$1'), read(40, '$1'), read(60, '$1'), read(60, '$2'));
+  expect(position(screenOf(moving.shell, moving.clock))).toBe(position(read(60, '$1')));
+  expect(moving.count()).toBe(4);
+});
+
+test('the same positions with a read in between that failed do not count', () => {
+  const { shell, clock, count } = reader(read(0, '$1'), 'no active window', read(0, '$1'), read(0, '$1'));
+  screenOf(shell, clock);
+  expect(count()).toBe(4);
+});
+
+test('a list that keeps moving, an empty tree and a reader that fails each end with an error that names itself', () => {
+  const moving = reader(...Array.from({ length: 40 }, (_, i) => read(i, '$1')));
+  expect(() => screenOf(moving.shell, moving.clock)).toThrow('screen reader: no two reads in a row');
+  expect(moving.count()).toBe(17);
+  const empty = reader('<hierarchy rotation="0"></hierarchy>');
+  expect(() => screenOf(empty.shell, empty.clock)).toThrow('screen reader: no row of the list is in the tree');
+  const cut = reader(read(0, '$1').slice(0, 400));
+  expect(() => screenOf(cut.shell, cut.clock)).toThrow('screen reader: Screen.java gave no tree');
+  const failed = reader('java.lang.IllegalStateException: no active window within 5000 ms');
+  expect(() => screenOf(failed.shell, failed.clock)).toThrow('no active window within 5000 ms, within 10 s');
+});
+
 test('a row is known by its ticker only', () => {
   const node = (text: string) => `<node text="${text}" bounds="[1,2][3,4]" />`;
   expect([...rowsOnScreen(node('Q7') + node('Q7') + node('Volta') + node('Q9 Q8') + node('$1.00'))]).toEqual([
     [7, [1, 2, 3, 4]],
   ]);
   expect(() => useCoins([{ ticker: 'A' }, { ticker: 'A' }])).toThrow('the same ticker');
-});
-
-test('a screen that is never quiet is an error of the reader, after three looks', () => {
-  let looks = 0;
-  const busy = (after: number) => () => (looks++ < after ? 'ERROR: could not get idle state.' : '<hierarchy/>');
-  expect(screenOf(busy(2))).toBe('<hierarchy/>');
-  looks = 0;
-  expect(() => screenOf(busy(3))).toThrow('no second without a change');
 });
 
 const WORK = 'Flags,IntendedVsync,HandleInputStart,SyncQueued,SyncStart,SwapBuffers,DequeueBufferDuration,';
