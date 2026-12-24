@@ -6,6 +6,7 @@ mod decode;
 mod media_cache;
 mod resample;
 mod source;
+mod svg_rasters;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -30,8 +31,7 @@ pub use source::{
 
 use media_cache::Viewer;
 use resample::{crop_rounded_hash, resample_transformed_bgra, transform_cache_hash};
-
-type SvgBaseKey = (String, u32, u32, u32, u32, u32, u64);
+use svg_rasters::{SvgKey, SvgRasters};
 
 /// Above this many, the ones the last frame did not show go. `Pictures` limits their bytes too, but
 /// small pictures have long keys.
@@ -62,10 +62,7 @@ pub struct SvgImageCache {
     pub(crate) text_shadows: crate::text_shadows::TextShadows,
     canvases: HashMap<usize, (std::sync::Weak<bake_core::custom_view::CanvasFrame>, Picture)>,
     svg_entries: HashMap<(String, u32, u32, u32, u32, u32, u8, u64), Picture>,
-    /// Cached un-premultiplied straight BGRA8 pixels keyed without opacity so varying opacity
-    /// never triggers redundant `bake_svg::SvgElement::parse` + `bake_svg::rasterize` work.
-    svg_base_rasters: HashMap<SvgBaseKey, (u32, u32, Vec<u8>)>,
-    svg_rasterize_count: usize,
+    svg_rasters: SvgRasters,
     transformed_raster: HashMap<(String, u32, u32, u64), Picture>,
     media: SharedMediaCache,
     viewer: Viewer,
@@ -94,8 +91,7 @@ impl SvgImageCache {
             font_lines: HashMap::new(),
             text_shadows: crate::text_shadows::TextShadows::new(pictures.clone()),
             svg_entries: HashMap::new(),
-            svg_base_rasters: HashMap::new(),
-            svg_rasterize_count: 0,
+            svg_rasters: Default::default(),
             transformed_raster: HashMap::new(),
             media: Default::default(),
             viewer: Default::default(),
@@ -207,7 +203,7 @@ impl SvgImageCache {
     }
 
     pub fn svg_rasterize_count(&self) -> usize {
-        self.svg_rasterize_count
+        self.svg_rasters.drawn()
     }
 
     pub fn with_shared(base_dir: Option<PathBuf>, shared: SharedMediaCache) -> Self {
@@ -490,7 +486,7 @@ impl SvgImageCache {
         if let Some(img) = self.svg_entries.get_mut(&key) {
             return Some(img.show());
         }
-        let base_key: SvgBaseKey = (
+        let base_key: SvgKey = (
             xml.to_owned(),
             css_w.to_bits(),
             css_h.to_bits(),
@@ -499,49 +495,24 @@ impl SvgImageCache {
             current_color_argb,
             th,
         );
-        let (raster_w, raster_h, mut bgra) =
-            if let Some((w, h, base_bgra)) = self.svg_base_rasters.get(&base_key) {
-                (*w, *h, base_bgra.clone())
-            } else {
-                let svg = bake_svg::SvgElement::parse(xml)?;
-                let xform = if let Some(tr) = extra_transform {
-                    let cx = (css_w as f64) * 0.5;
-                    let cy = (css_h as f64) * 0.5;
-                    let out_cx = (px_w as f64) * 0.5;
-                    let out_cy = (px_h as f64) * 0.5;
-                    let a = tr.a as f64;
-                    let b = tr.b as f64;
-                    let c = tr.c as f64;
-                    let d = tr.d as f64;
-                    let e = out_cx - (a * cx + c * cy) + f64::from(tr.tx);
-                    let f = out_cy - (b * cx + d * cy) + f64::from(tr.ty);
-                    bake_svg::Transform::new(a, b, c, d, e, f)
-                } else {
-                    let sx = (px_w as f64) / (css_w as f64);
-                    let sy = (px_h as f64) / (css_h as f64);
-                    bake_svg::Transform::scale(sx, sy)
-                };
-                let ca = ((current_color_argb >> 24) & 0xFF) as f64 / 255.0;
-                let cr = ((current_color_argb >> 16) & 0xFF) as f64 / 255.0;
-                let cg = ((current_color_argb >> 8) & 0xFF) as f64 / 255.0;
-                let cb = (current_color_argb & 0xFF) as f64 / 255.0;
-                let raster = bake_svg::rasterize(
-                    &svg,
-                    bake_svg::Size::new(css_w as f64, css_h as f64),
-                    px_w,
-                    px_h,
-                    xform,
-                    bake_svg::SvgRgba::new(cr, cg, cb, ca),
-                )?;
-                self.svg_rasterize_count += 1;
-                let base_bgra = straight_bgra(raster.data);
-                if self.svg_base_rasters.len() > 128 {
-                    self.svg_base_rasters.clear();
-                }
-                self.svg_base_rasters
-                    .insert(base_key, (raster.width, raster.height, base_bgra.clone()));
-                (raster.width, raster.height, base_bgra)
-            };
+        let xform = if let Some(tr) = extra_transform {
+            let cx = (css_w as f64) * 0.5;
+            let cy = (css_h as f64) * 0.5;
+            let out_cx = (px_w as f64) * 0.5;
+            let out_cy = (px_h as f64) * 0.5;
+            let a = tr.a as f64;
+            let b = tr.b as f64;
+            let c = tr.c as f64;
+            let d = tr.d as f64;
+            let e = out_cx - (a * cx + c * cy) + f64::from(tr.tx);
+            let f = out_cy - (b * cx + d * cy) + f64::from(tr.ty);
+            bake_svg::Transform::new(a, b, c, d, e, f)
+        } else {
+            bake_svg::Transform::scale((px_w as f64) / (css_w as f64), (px_h as f64) / (css_h as f64))
+        };
+        let (raster_w, raster_h, mut bgra) = self.svg_rasters.get_or_draw(base_key, || {
+            svg_rasters::draw(xml, (css_w, css_h), (px_w, px_h), xform, current_color_argb)
+        })?;
         if op_byte < 255 {
             for chunk in bgra.chunks_exact_mut(4) {
                 chunk[3] = ((chunk[3] as f32) * op).round().clamp(0.0, 255.0) as u8;
@@ -564,7 +535,7 @@ impl SvgImageCache {
         if !(css_w > 0.0 && css_h > 0.0) || px_w == 0 || px_h == 0 {
             return None;
         }
-        let base_key: SvgBaseKey = (
+        let base_key: SvgKey = (
             xml.to_owned(),
             css_w.to_bits(),
             css_h.to_bits(),
@@ -573,31 +544,9 @@ impl SvgImageCache {
             current_color_argb,
             0,
         );
-        if let Some((w, h, base_bgra)) = self.svg_base_rasters.get(&base_key) {
-            return Some((*w, *h, base_bgra.clone()));
-        }
-        let svg = bake_svg::SvgElement::parse(xml)?;
-        let sx = (px_w as f64) / (css_w as f64);
-        let sy = (px_h as f64) / (css_h as f64);
-        let ca = ((current_color_argb >> 24) & 0xFF) as f64 / 255.0;
-        let cr = ((current_color_argb >> 16) & 0xFF) as f64 / 255.0;
-        let cg = ((current_color_argb >> 8) & 0xFF) as f64 / 255.0;
-        let cb = (current_color_argb & 0xFF) as f64 / 255.0;
-        let raster = bake_svg::rasterize(
-            &svg,
-            bake_svg::Size::new(css_w as f64, css_h as f64),
-            px_w,
-            px_h,
-            bake_svg::Transform::scale(sx, sy),
-            bake_svg::SvgRgba::new(cr, cg, cb, ca),
-        )?;
-        self.svg_rasterize_count += 1;
-        let base_bgra = straight_bgra(raster.data);
-        if self.svg_base_rasters.len() > 128 {
-            self.svg_base_rasters.clear();
-        }
-        self.svg_base_rasters
-            .insert(base_key, (raster.width, raster.height, base_bgra.clone()));
-        Some((raster.width, raster.height, base_bgra))
+        let scale = bake_svg::Transform::scale((px_w as f64) / (css_w as f64), (px_h as f64) / (css_h as f64));
+        self.svg_rasters.get_or_draw(base_key, || {
+            svg_rasters::draw(xml, (css_w, css_h), (px_w, px_h), scale, current_color_argb)
+        })
     }
 }

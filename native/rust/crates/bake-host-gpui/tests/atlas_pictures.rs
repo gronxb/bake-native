@@ -375,6 +375,29 @@ fn two_windows(first: WindowHandle<Page>, cx: &mut App) -> Result<String, String
     }
 }
 
+/// A blurred box moves over an SVG. The blur is made again in each frame, the SVG is not drawn again.
+fn an_svg_under_a_moving_blur(window: WindowHandle<Page>, cx: &mut App) -> Result<String, String> {
+    let scene = show(
+        window,
+        ".icon { width: 200px; height: 200px } \
+         .box { position: absolute; top: 20px; width: 40px; height: 40px; backdrop-filter: blur(4px) }",
+        "__bn.customPayload(make(SVG_TAG, 'icon', page), SVG); var box = make(VIEW, 'box', page); \
+         step = function () { __bn.attr(box, 'style', 'left: ' + (20 + n * 5) + 'px'); };",
+        SvgImageCache::default(),
+        cx,
+    );
+    let live = (0..20).map(|_| frame(window, &scene, cx)).last().unwrap();
+    let draws = scene.images.borrow().svg_rasterize_count();
+    let seen = format!("{live} pictures, the SVG drawn {draws} times");
+    // The SVG and the blur of the last two frames: a blur that stays would be one. The SVG is drawn
+    // once for the screen and once for the blur.
+    if (live, draws) == (3, 2) {
+        Ok(seen)
+    } else {
+        Err(format!("{seen}, expected 3 and 2"))
+    }
+}
+
 /// Serves the image for any request and counts them.
 fn image_server() -> (u16, Arc<AtomicUsize>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
@@ -502,6 +525,10 @@ fn main() {
         let name = "two_windows_with_one_decoded_image";
         if runs(name) {
             report(name, two_windows(window, cx));
+        }
+        let name = "an_svg_under_a_moving_blur";
+        if runs(name) {
+            report(name, an_svg_under_a_moving_blur(window, cx));
         }
         for (name, comes_back) in [
             (

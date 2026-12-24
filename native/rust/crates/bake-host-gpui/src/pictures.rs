@@ -17,7 +17,7 @@ use crate::images::DecodedMedia;
 
 /// What a window may keep of pictures its last frame did not show, in bytes of pixels. Above it, all
 /// of those go. What is on screen does not count and stays, however large it is.
-const UNUSED_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const UNUSED_BYTES: usize = 64 * 1024 * 1024;
 
 /// The pictures of one window. Its caches share it.
 #[derive(Clone, Default)]
