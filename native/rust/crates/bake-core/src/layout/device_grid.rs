@@ -10,6 +10,8 @@ const UNITS: f64 = 64.0;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct DeviceGrid {
     scale: f64,
+    /// `1 / scale`: every box goes back to CSS pixels after each layout, and a division costs more.
+    inverse: f64,
 }
 
 /// The whole number that `units` stands for when an `f32` calculation left it `steps` steps beside one.
@@ -24,11 +26,11 @@ fn cut_units(units: f64) -> f32 {
 }
 
 impl DeviceGrid {
-    pub(crate) const ONE: Self = Self { scale: 1.0 };
+    pub(crate) const ONE: Self = Self { scale: 1.0, inverse: 1.0 };
 
     pub(crate) fn new(scale: f32) -> Self {
-        let scale = if scale > 0.0 && scale.is_finite() { scale } else { 1.0 };
-        Self { scale: scale.into() }
+        let scale = f64::from(if scale > 0.0 && scale.is_finite() { scale } else { 1.0 });
+        Self { scale, inverse: 1.0 / scale }
     }
 
     /// A CSS length in device pixels, not cut: part of a sum that is cut as a whole.
@@ -65,7 +67,7 @@ impl DeviceGrid {
 
     /// Back to CSS pixels. Equal lengths give equal bits, and [`Self::cut`] gives the device length again.
     pub(super) fn css(self, device: f32) -> f32 {
-        (f64::from(device) / self.scale) as f32
+        (f64::from(device) * self.inverse) as f32
     }
 }
 
@@ -107,6 +109,32 @@ mod tests {
                 let css = grid.css(device);
                 assert_eq!((grid.cut(css), grid.measured(css)), (device, device), "{unit} units at {scale}");
                 assert_eq!(grid.cut(-css), -device);
+            }
+        }
+    }
+
+    /// The bits of the division, for every length and not only for whole units: a quotient of two `f32` is at
+    /// least 2^-49 of itself away from where the rounding to `f32` changes, and the product is at most 2^-52 off.
+    #[test]
+    fn the_stored_inverse_gives_the_bits_of_a_division() {
+        for scale in SCALES.into_iter().chain([1.25, 2.55, 2.75, 2.812_5]) {
+            let grid = DeviceGrid::new(scale);
+            let check = |device: f32| {
+                let divided = (f64::from(device) / f64::from(scale)) as f32;
+                assert_eq!(grid.css(device).to_bits(), divided.to_bits(), "{device} at {scale}");
+            };
+            // Every `f32` from 1024 to 2048. Another power of two has the same digits.
+            for bits in 1024_f32.to_bits()..2048_f32.to_bits() {
+                check(f32::from_bits(bits));
+            }
+            // Every whole unit up to 20,000 device px, to both sides.
+            for unit in 0..=20_000 * 64 {
+                check(unit as f32 / 64.0);
+                check(-unit as f32 / 64.0);
+            }
+            for device in [0.0, 0.1, 1.0 / 3.0, 1e-30, 16_777_215.0, 33_554_432.0, 1e30, f32::MAX, f32::INFINITY] {
+                check(device);
+                check(-device);
             }
         }
     }
