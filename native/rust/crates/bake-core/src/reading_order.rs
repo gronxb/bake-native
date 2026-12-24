@@ -26,7 +26,7 @@ unsafe fn order_slots(node: &Node) -> Cow<'_, [*mut Node]> {
     let place: unsafe fn(usize, &Node) -> Option<f64> =
         if node.effective_view_kind() == VIEW_KIND_LIST {
             bound_row
-        } else if node.get_attr_exact("data-bake-virtual").is_some() {
+        } else if node.is_virtual_list {
             placed_slot
         } else {
             return Cow::Borrowed(children);
