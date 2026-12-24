@@ -112,11 +112,21 @@ test('the list is what the host looks up', () => {
   for (const [, name] of used) assert.ok(listed.has(name), `the host looks up ${name}, which is not listed`);
 });
 
-test('the consumer app has AppCompat and calls none of these members', () => {
+test('only the second consumer app has AppCompat, and it calls none of these members', () => {
   const folder = join(root, 'tools/android-api/consumer');
-  assert.match(readFileSync(join(folder, 'build.gradle.kts'), 'utf8'), /androidx\.appcompat:appcompat:/);
-  const main = readFileSync(join(folder, 'src/main/java/com/bakenative/consumer/MainActivity.java'), 'utf8');
-  assert.match(main, /extends AppCompatActivity/);
-  for (const member of [...ACTIVITY_MEMBERS, ...BAR_MEMBERS])
-    assert.ok(!main.includes(member.slice(0, member.indexOf('(') + 1)), `${member} would keep its own name`);
+  const gradle = readFileSync(join(folder, 'build.gradle.kts'), 'utf8');
+  assert.deepEqual(
+    gradle
+      .split('\n')
+      .filter((line) => line.includes('androidx.appcompat:'))
+      .map((line) => line.trim().split('(')[0]),
+    ['"appcompatImplementation"'],
+  );
+  const java = (flavor: string, name: string) =>
+    readFileSync(join(folder, `src/${flavor}/java/com/bakenative/consumer/${name}.java`), 'utf8');
+  const bar = java('appcompat', 'BarActivity');
+  assert.match(bar, /extends AppCompatActivity/);
+  for (const source of [bar, java('main', 'MainActivity')])
+    for (const member of [...ACTIVITY_MEMBERS, ...BAR_MEMBERS])
+      assert.ok(!source.includes(member.slice(0, member.indexOf('(') + 1)), `${member} would keep its own name`);
 });
