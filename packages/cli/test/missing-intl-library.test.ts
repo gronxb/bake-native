@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { intlPlan } from '@bake-native/compiler';
+import { parseAst } from 'vite';
 import { onTestFinished, test } from 'vitest';
 import { checkAar } from '../src/aar-check.ts';
 import { writeZip } from '../src/build-android-package.ts';
@@ -67,6 +69,16 @@ test('`bake package android` stops with the places in the source, and leaves no 
     /^Error: Intl\.PluralRules \(src\/App\.tsx:12:5\) does not work in an Android package yet/,
   );
   assert.equal(existsSync(join(out, 'android-package')), false);
+});
+
+test('a use inside try and catch stops the build too, and a use behind a typeof check does not', () => {
+  const refused = (code: string) => intlErrors({ intl: intlPlan([parseAst(code)], ['ko']) }).length;
+  // Decided in #505: the bundler cannot know that the catch block has a fallback.
+  assert.equal(refused('let one; try { one = new Intl.PluralRules("ko").select(1) } catch { one = "other" }'), 1);
+  assert.equal(
+    refused('const one = typeof Intl.PluralRules !== "undefined" ? new Intl.PluralRules("ko").select(1) : "other"'),
+    0,
+  );
 });
 
 test('an app that needs the Intl library is refused when its APK or app bundle lacks it on one ABI', () => {
