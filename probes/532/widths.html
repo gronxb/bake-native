@@ -83,7 +83,7 @@
       box.dataset.name = `${name}, ${dots ? 'with text-overflow: ellipsis' : 'bare clamp'}`;
       box.dataset.lines = natural.length;
       for (const [n, line] of natural.entries())
-        for (const shown of [line, `${line}…`, ...Array.from(line, (_, i) => `${line.slice(0, i)}…`)]) {
+        for (const shown of [line, ...Array.from({ length: line.length + 1 }, (_, i) => `${line.slice(0, i)}…`).filter((cut) => cut.length <= 8)]) {
           add('text one', shown);
           box.lastChild.dataset.line = n;
         }
