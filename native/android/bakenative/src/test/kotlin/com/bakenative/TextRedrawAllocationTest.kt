@@ -16,8 +16,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Drawing an unchanged right-to-left text again makes no object of ours. Robolectric can allocate in Android's own
- * methods, so the same Android calls are measured without our code. An allocation of ours is on one side only.
+ * Drawing an unchanged right-to-left text again makes no object of ours. Android and Robolectric can allocate in
+ * Android's own methods, so the same Android calls are measured without our code. An allocation of ours is on one side
+ * only. Android 9 is such a case: `TextLine` makes a new `char[]` each time a right-to-left line is measured or drawn.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
@@ -70,6 +71,10 @@ class TextRedrawAllocationTest {
         val layout = checkNotNull(view.staticLayout)
         assertTrue("SETUP: the text wraps", layout.lineCount > 1)
 
+        // The layout is larger than the text on the screen. Unscaled, its last lines are outside the canvas, and Android
+        // does not draw them.
+        val toPx = view.density / BakeTextLineBreaker.PX_PER_DP
+        assertTrue("SETUP: both sides draw every line", layout.height * toPx <= canvas.height)
         val paint = view.paint
         val metrics = Paint.FontMetrics()
         val android = bytes {
@@ -77,12 +82,12 @@ class TextRedrawAllocationTest {
             paint.getFontMetrics(metrics)
             for (i in 0 until layout.lineCount) {
                 val size = paint.textSize
-                paint.textSize = size
+                paint.textSize = size / toPx
                 val left = layout.getLineLeft(i)
                 val right = layout.getLineRight(i)
                 val save = canvas.save()
                 canvas.translate(0f * (left + right), 0f * layout.getLineBaseline(i))
-                canvas.scale(1f, 1f)
+                canvas.scale(toPx, toPx)
                 canvas.clipRect(-10000f, layout.getLineTop(i) - 1f, layout.width + 10000f, layout.getLineBottom(i) + 1f)
                 paint.isUnderlineText = false
                 paint.isStrikeThruText = false
