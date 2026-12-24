@@ -440,7 +440,7 @@ test('Shared CSS Header and TabBar cover web, macOS, and Windows with dark mode,
 test('The CSS tab bar draws every tab symbol, at rest and selected, and none for an unknown name', async () => {
   // symbol -> [path at rest, path when selected], as TAB_ICONS pairs them.
   const symbols = new Map(
-    Object.values(TAB_ICONS).flatMap((row) => row.slice(0, 2).map((name) => [name, row.slice(2)])),
+    Object.values<string[]>(TAB_ICONS).flatMap((row) => row.slice(0, 2).map((name) => [name, row.slice(2)] as const)),
   );
   assert.equal(symbols.size, 26);
   try {
