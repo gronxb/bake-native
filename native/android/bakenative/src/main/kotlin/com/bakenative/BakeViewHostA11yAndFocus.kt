@@ -190,6 +190,12 @@ internal fun keepTapsAfterFocus(view: View, took: Boolean) {
     view.onFocusChangeListener = TouchFocusCleanupListener(view.onFocusChangeListener)
 }
 
+/** Diagnosis only, never to be merged: class names and states, no text of the user. */
+internal fun diagFocus(what: String, top: View) {
+    val focused = top.findFocus()
+    android.util.Log.i("BakeDiagFocus", "$what focus=${focused?.javaClass?.simpleName} touchMode=${top.isInTouchMode}")
+}
+
 internal fun BakeViewHost.setFocusImpl(view: View, focused: Boolean) {
     val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     if (focused) {
@@ -210,13 +216,17 @@ internal fun BakeViewHost.setFocusImpl(view: View, focused: Boolean) {
     } else {
         val root = view.rootView
         val token = view.windowToken
+        diagFocus("setFocus false token=${token != null}", root)
         view.clearFocus()
+        diagFocus("cleared", root)
         // Focus transfers send blur and focus in the same turn. Keep the IME
         // attached if the next field has taken focus by the end of that turn.
         if (token == null) return
         mainHandler.post {
+            diagFocus("posted check", root)
             if (root.findFocus() !is EditText) {
-                imm?.hideSoftInputFromWindow(token, 0)
+                val sent = imm?.hideSoftInputFromWindow(token, 0)
+                android.util.Log.i("BakeDiagFocus", "hide returned $sent")
             }
         }
     }

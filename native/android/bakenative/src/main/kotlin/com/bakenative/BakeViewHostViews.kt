@@ -209,6 +209,7 @@ internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int)
 internal fun BakeViewHost.removeChildImpl(parent: View, child: View) {
     // Both display:none and removal detach the subtree. Capture the editor's
     // window before Android clears focus and drops the token.
+    diagFocus("removeChild leaves=${child.javaClass.simpleName} attached=${child.isAttachedToWindow}", child)
     (child.findFocus() as? BakeTextInput)?.let { setFocusImpl(it, false) }
     if (parent is BakeRecyclerList) {
         listSlotParents.remove(child)
@@ -238,6 +239,8 @@ internal fun BakeViewHost.setFrameImpl(view: View, xDp: Float, yDp: Float, wDp: 
     val bounds = computeFrameBoundsPx(xDp, yDp, wDp, hDp, density, frameBounds)
     val prevW = view.width
     val prevH = view.height
+    val hadFocus = view.hasFocus()
+    if (hadFocus) view.post { diagFocus("after setFrame ${wDp}x${hDp}", view.rootView) }
     if (view is BakeSvgView) {
         view.applySvgFrame(bounds.left, bounds.top, bounds.right, bounds.bottom, wDp * density, hDp * density)
     } else if (view is BakeRecyclerList && deferListSync) {
@@ -252,6 +255,7 @@ internal fun BakeViewHost.setFrameImpl(view: View, xDp: Float, yDp: Float, wDp: 
     if (view !is BakeView && view !is BakeText && (view.width != prevW || view.height != prevH)) {
         BakeStickyHelper.reapplyPivot(view)
     }
+    if (hadFocus) diagFocus("setFrame ${wDp}x${hDp} keepsFocus=${view.hasFocus()}", view.rootView)
     val ownerList = listSlotParents[view]
         ?: (view.parent as? BakeRecyclerList)
         ?: (view.parent?.parent as? BakeRecyclerList)
