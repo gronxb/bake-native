@@ -48,7 +48,7 @@ class BakeAndroid9Test {
     }
 
     @Test
-    fun textIsMeasuredForItsLinesAndPlacedByItsLetters() {
+    fun textIsDrawnAtItsMeasuredWidth() {
         for (text in listOf("AV office", "Buy now", "1,234.50", "\u05e9\u05dc\u05d5\u05dd", "A \u05d0 B")) {
             val measured = widthPx(text, 16f)
             val view = textView(text, 16f, rtl = false)
@@ -57,11 +57,8 @@ class BakeAndroid9Test {
             view.drawBakeText(Canvas(pixels))
             assertTrue(text, view.canUseDirectSingleLine)
             assertNull(text, view.directLine)
-            // The measured width is the one lines are broken with, rounded up to 1/64 of a device pixel. The letters are
-            // drawn at their own size, where Android rounds each to 1/256 px (#514).
-            assertEquals(text, BakeTextLineBreaker.widestLinePx(text, view.paint, null), measured, 1f / 64 + 0.001f)
-            val letters = view.paint.getRunAdvance(text, 0, text.length, 0, text.length, false, text.length)
-            assertEquals(text, letters, view.drawnLineW, 0.001f)
+            // The measured width is rounded up to 1/64 of a device pixel.
+            assertEquals(text, view.drawnLineW, measured, 1f / 64 + 0.001f)
             assertTrue(text, (0 until 80).any { y -> (0 until 400).any { x -> pixels.getPixel(x, y) != 0 } })
         }
     }
