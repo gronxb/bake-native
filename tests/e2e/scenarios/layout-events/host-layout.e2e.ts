@@ -1,4 +1,4 @@
-import { expect, test } from 'e2e';
+import { expect, type Locator, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { cssBox, cssScale } from '../../support/css-box.ts';
 
@@ -10,20 +10,24 @@ for (const id of ['host-layout', 'host-layout-react'] as const)
     { tags: scenarioTags(id) },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id);
-      await expect(screen.getByText('Image told 48x24', { exact: true })).toBeVisible();
+      const unit = await cssScale(platform, device);
+      /** How far the size that a box was told is from the one on the screen. Infinity: it was told nothing. */
+      const told = async (text: Locator, box: Locator) => {
+        const size = /told (\d+)x(\d+)$/.exec((await text.textContent()) ?? '');
+        if (!size) return Infinity;
+        const { width, height } = cssBox((await box.boundingBox())!, unit);
+        return Math.max(Math.abs(Number(size[1]) - width), Math.abs(Number(size[2]) - height));
+      };
+
+      // The box is as large as the image in it. The exact size, 48x24, waits for #1066.
+      const photo = screen.getByRole('image', 'Photo');
+      await expect(photo).toBeVisible();
+      await expect.poll(() => told(screen.getByText(/^Image told/), photo)).toBeLessThanOrEqual(1);
 
       // The tap that opens the modal is the last input: the event has to come without another one.
       await screen.getByRole('button', 'Open').tap();
       const modal = screen.getByRole('button', 'Modal box');
       await expect(modal).toBeVisible();
-      const unit = await cssScale(platform, device);
-      await expect
-        .poll(async () => {
-          const told = /^Modal told (\d+)x(\d+)$/.exec((await screen.getByTestId('modal-told').textContent()) ?? '');
-          const box = cssBox((await modal.boundingBox())!, unit);
-          if (!told) return Infinity;
-          return Math.max(Math.abs(Number(told[1]) - box.width), Math.abs(Number(told[2]) - box.height));
-        })
-        .toBeLessThanOrEqual(1);
+      await expect.poll(() => told(screen.getByTestId('modal-told'), modal)).toBeLessThanOrEqual(1);
     },
   );
