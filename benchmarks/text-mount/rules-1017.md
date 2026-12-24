@@ -49,6 +49,6 @@ shasum -c -a 256 results-1017/apks.sha256
 
 ## Limits
 
-- The script and the style of the new color are in `updateMs` too, so a cost in the paint alone is a larger share of the paint than of this number.
+- The two update rows count the whole main-thread time of an update, so a cost in the paint alone shows smaller there.
 - `updateMs` has no work of the render thread. #1017 gives it nothing new for these boxes: the same draw calls.
 - An emulator, not a phone. A border with a color per side is in no row.
