@@ -136,4 +136,40 @@ mod tests {
             "setup failed: no rounding error in these numbers"
         );
     }
+
+    #[test]
+    fn a_piece_keeps_its_bitmap_size_at_125_percent() {
+        let scale = 1.25;
+        let shape = SidedBox {
+            w: 3501.0,
+            h: 41.0,
+            corners: [[12.0; 2]; 4],
+            widths: [3.0, 1.0, 0.0, 5.0],
+            colors: [0xFFE1_1D48, 0xFF16_A34A, 0, 0xFF25_63EB],
+            background: 0xFFFF_FFFF,
+            padding_clip: false,
+        };
+        let full = [shape.w, shape.h].map(|length| (length * scale).round() as u32);
+        let (pieces, _) = frame_pieces(&shape, full, scale);
+        assert!(pieces.len() > 4, "setup failed: the box is not cut");
+        let mut cache = crate::decorations::DecorationCache::default();
+        for area @ [x, y, w, h] in pieces {
+            let bounds = piece_bounds([7.0, 3.0], area, scale, SNAP);
+            let decoration = Decoration::Sided {
+                shape,
+                sub: [0; 2],
+                piece: Some(Piece { full, at: [x, y] }),
+            };
+            let (width, height) = (bounds.size.width.into(), bounds.size.height.into());
+            let image = cache
+                .get(decoration, width, height, scale)
+                .expect("a piece");
+            let size = image.size(0);
+            assert_eq!(
+                [size.width.0, size.height.0],
+                [w as i32, h as i32],
+                "{area:?}"
+            );
+        }
+    }
 }
