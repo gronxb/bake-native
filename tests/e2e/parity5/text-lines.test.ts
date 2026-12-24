@@ -146,12 +146,15 @@ test('the archived editor field has 8 lines', async () => {
 
 test('a field that shows its placeholder has the color the placeholder is drawn with', async () => {
   const nodes = await capture(
-    '<input class="set" placeholder="Mail" /><input placeholder="Mail" /><input class="set" placeholder="Mail" value="a" />',
-    'input { color: #ff0000 } .set::placeholder { color: rgb(0 128 0 / 50%) }',
+    '<input class="set" placeholder="Mail" /><input placeholder="Mail" /><input class="set" placeholder="Mail" value="a" />' +
+      '<input class="set half" placeholder="Mail" />',
+    'input { color: #ff0000 } .set::placeholder { color: rgb(0 128 0 / 50%) } .half::placeholder { opacity: 0.5 }',
   );
   const field = (path: string) => nodes.get(path)!.field;
   expect(nodes.get('0')!.color).toBe('#ff0000ff');
   expect(field('0')).toEqual({ shows: 'placeholder', text: 'Mail', color: '#00800080' });
+  // The opacity of the pseudo-element is in the alpha, once.
+  expect(field('3')).toEqual({ shows: 'placeholder', text: 'Mail', color: '#00800040' });
   // Chromium's own color for a placeholder, not the field's.
   expect(field('1').color).toBe('#757575ff');
   expect(field('2')).toEqual({ shows: 'value', text: 'a' });
