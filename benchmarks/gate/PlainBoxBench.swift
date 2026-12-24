@@ -4,180 +4,131 @@ import CBakeNativeRust
 import UIKit
 import XCTest
 
-/// Four rows about borders that are drawn side by side (#1017): `inline`, the boxes that change changes; `inline-plain`,
-/// `mount` and `change`, boxes without such a border that must not pay for it. One sample is a commit with its writes to the host, and then the drawing
-/// of the views it marked. No JavaScript, no compiler. It prints times and judges nothing.
+/// No bench: a probe that says where the inline boxes of the text rows are lost (#1017). It keeps the name of the bench, so
+/// `build.sh <checkout> <out> boxes` builds it and the command of `gate.py` runs it. Each line is the tree of the bench with
+/// one thing changed. It measures no time and judges nothing: it fails only when a tree cannot be made.
 @MainActor
 final class PlainBoxBench: XCTestCase {
   private static let css = """
   .page { width: 390px; display: flex; flex-direction: row; flex-wrap: wrap }
-  .box { width: 30px; height: 20px; background-color: #dddddd }
   .p { font-size: 16px; line-height: 24px; color: #111111 }
   .sides { padding: 2px 6px; border-style: solid; border-width: 1px 4px 3px 2px; border-color: red green blue magenta; border-radius: 6px; background-color: #dddddd }
   .plain { padding: 2px 6px; background-color: #dddddd }
   """
-  private static let background: UInt16 = 50
-  /// Neither is the color of the style sheet: the first change has to be one too.
-  private static let grays = [0xee, 0xcc]
-  private static func color(_ turn: Int) -> Double { Double(0xff00_0000 + UInt32(grays[turn % 2]) * 0x1_0101) }
 
-  /// A document of its own. `core` is valid while `root` is not destroyed.
-  private struct Page {
-    let root: BakeNativeRootView
-    let core: OpaquePointer
-    private let window: UIWindow?
+  /// The tags of the paint items of each call that carries properties, as the host gets them.
+  private static var calls: [[UInt32]] = []
 
-    /// Text that is drawn is `shown` in a window, so that it has the scale of the screen.
-    @MainActor init(shown: Bool = false) throws {
-      root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-      window = shown ? UIWindow(frame: root.frame) : nil
-      window?.addSubview(root)
-      window?.isHidden = false
-      core = try XCTUnwrap(root.doc?.use { $0 })
-      XCTAssertEqual(bake_native_doc_set_stylesheet(core, "bench", 5, css, css.utf8.count), 0)
-    }
+  private struct Tree {
+    var cls = "plain", shown = true, flex = true, textLast = true, boxes = 5, paragraphs = 40
+  }
 
-    func node(_ kind: UInt32, _ cls: String, _ parent: OpaquePointer?) -> OpaquePointer? {
-      let node = bake_native_node_create(core, kind)
+  private func fill(_ doc: OpaquePointer, _ tree: Tree) -> (paragraphs: [OpaquePointer?], boxes: [OpaquePointer?]) {
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "bench", 5, Self.css, Self.css.utf8.count), 0)
+    func node(_ kind: UInt32, _ cls: String, _ parent: OpaquePointer?, _ text: String? = nil) -> OpaquePointer? {
+      let node = bake_native_node_create(doc, kind)
       bake_native_node_set_attr(node, "class", 5, cls, cls.utf8.count)
+      if let text, !tree.textLast { bake_native_node_set_text(node, text, text.utf8.count) }
       bake_native_node_insert(parent, node, nil)
+      if let text, tree.textLast { bake_native_node_set_text(node, text, text.utf8.count) }
       return node
     }
-
-    func commit() -> bake_commit_stats { bake_native_doc_commit(core, 390, 844) }
-  }
-
-  private func view(_ node: OpaquePointer?) throws -> UIView {
-    bakeMountedView(try XCTUnwrap(bake_native_node_view(try XCTUnwrap(node))))
-  }
-
-  /// Nanoseconds of `work`, once per sample. The first samples fill caches and do not count.
-  private func times(_ samples: Int, warmUp: Int, batch: Int = 1, _ work: () -> Void) -> [UInt64] {
-    var all: [UInt64] = []
-    for i in 0..<(samples + warmUp) {
-      autoreleasepool {
-        let start = DispatchTime.now().uptimeNanoseconds
-        for _ in 0..<batch { work() }
-        let time = DispatchTime.now().uptimeNanoseconds - start
-        if i >= warmUp { all.append(time / UInt64(batch)) }
-      }
-    }
-    return all
-  }
-
-  private func row(_ name: String, _ all: [UInt64]) -> String {
-    let ns = all.sorted(), n = ns.count
-    return "\(name)=\(ns[n / 2]) [\(ns[n / 4]) \(ns[n * 3 / 4])]"
-  }
-
-  /// 40 paragraphs with 5 boxes each: `sides` has a color per side and round corners, `plain` neither border nor corners.
-  /// One commit gives all 200 another background, and the 40 paragraphs are drawn. A paragraph draws in its own layer, or
-  /// in that of its `overflowTextView` when a box reaches beyond its line, as those of `sides` do. It prepares its changed
-  /// boxes while it draws and counts that, so the count says that every sample has drawn every paragraph once.
-  private func inlineBoxes(_ name: String, _ cls: String) throws -> (String, UInt32) {
-    let page = try Page(shown: true)
-    defer { page.root.destroy() }
-    let list = page.node(0, "page", bake_native_doc_root(page.core))
+    let top = bake_native_doc_root(doc), list = tree.flex ? node(0, "page", top) : top
     var paragraphs: [OpaquePointer?] = [], boxes: [OpaquePointer?] = []
-    for p in 0..<40 {
-      paragraphs.append(page.node(1, "p", list))
-      for b in 0..<5 {
-        boxes.append(page.node(1, cls, paragraphs[p]))
-        let text = "Item \(b)"
-        bake_native_node_set_text(boxes[boxes.count - 1], text, text.utf8.count)
-      }
+    for _ in 0..<tree.paragraphs {
+      let p = node(1, "p", list)
+      paragraphs.append(p)
+      for b in 0..<tree.boxes { boxes.append(node(1, tree.cls, p, "Item \(b)")) }
     }
-    _ = page.commit()
-    let labels = try paragraphs.map { try XCTUnwrap(try view($0) as? BakeText) }
-    var turn = 0, stats = bake_commit_stats()
-    func change() {
-      turn += 1
-      for box in boxes { bake_native_node_set_style(box, Self.background, Self.color(turn), 0) }
-      stats = page.commit()
-    }
-    func draw() {
-      for label in labels {
-        label.layer.displayIfNeeded()
-        label.overflowTextView?.layer.displayIfNeeded()
-      }
-    }
-    func drawn() -> [Int] { labels.map { $0.inlinePaint?.boxPrepareCount ?? -1 } }
-    draw()
-    let mounted = drawn()
-    change()
-    let marked = labels.filter { ($0.overflowTextView ?? $0).layer.needsDisplay() }.count
-    XCTAssertEqual(marked, 40, "\(name): the change marks every paragraph")
-    XCTAssertEqual(drawn(), mounted, "\(name): nothing is drawn before it is asked for")
-    draw()
-    let first = drawn()
-    XCTAssertEqual(first, mounted.map { $0 + 1 }, "\(name): every paragraph was drawn again")
-    let all = times(400, warmUp: 40) {
-      change()
-      draw()
-    }
-    XCTAssertEqual(drawn(), first.map { $0 + 440 }, "\(name): every sample drew every paragraph once")
-    let own = labels.filter { $0.overflowTextView == nil }.count
-    print("DRAWN \(name) marked=\(marked) times=\(Set(zip(drawn(), first).map { $0 - $1 }).sorted()) in their own layer=\(own) scale=\(labels[0].contentScaleFactor)")
-    return (row(name, all), stats.host_calls)
+    return (paragraphs, boxes)
   }
 
-  /// 1,000 boxes with a background, without a border or a radius, below a list.
-  private func plainBoxes(_ page: Page) -> [OpaquePointer?] {
-    let list = page.node(0, "page", bake_native_doc_root(page.core))
-    return (0..<1000).map { _ in page.node(0, "box", list) }
+  private func mounted(_ node: OpaquePointer?) -> UIView? {
+    node.flatMap { bake_native_node_view($0) }.map { bakeMountedView($0) }
   }
 
-  /// The first commit of a new document: the nodes are made, laid out, and get their views.
-  private func mount() throws -> (String, UInt32) {
-    var all: [UInt64] = [], calls: UInt32 = 0
-    for i in 0..<110 {
-      try autoreleasepool {
-        let page = try Page()
-        defer { page.root.destroy() }
-        _ = page.commit()
-        let start = DispatchTime.now().uptimeNanoseconds
-        let boxes = plainBoxes(page)
-        let stats = page.commit()
-        let time = DispatchTime.now().uptimeNanoseconds - start
-        XCTAssertEqual(try view(boxes[999]).bounds.size, CGSize(width: 30, height: 20))
-        if i >= 10 { all.append(time) }
-        calls = stats.host_calls
+  /// All labels below `view`, also those that no paragraph names.
+  private func labels(_ view: UIView) -> [BakeText] {
+    view.subviews.flatMap { ($0 as? BakeText).map { [$0] } ?? [] + labels($0) }
+  }
+
+  private func state(_ label: BakeText) -> String {
+    // The field once as this test reads it, and once as the object itself describes it.
+    let field = Mirror(reflecting: label).children.first { $0.label == "inlinePaint" }.map { "\($0.value)" } ?? "no such field"
+    return "inline=\(label.inlinePaint == nil ? "nil" : "\(label.inlinePaint!.boxes.count) boxes, \(label.inlinePaint!.fragments.count) texts, \(label.inlinePaint!.boxPrepareCount) prepared")"
+      + " mirror=\(field.prefix(60)) overflow=\(label.overflowTextView != nil) needsDisplay=\(label.layer.needsDisplay())"
+      + " frame=\(label.frame) text=\(label.rawText.prefix(12))/\((label.attributedText?.string ?? "").prefix(12))"
+  }
+
+  private func change(_ boxes: [OpaquePointer?], _ gray: UInt32) {
+    for box in boxes { bake_native_node_set_style(box, 50, Double(0xff00_0000 + gray * 0x1_0101), 0) }
+  }
+
+  /// The document of a root view, as the bench has it.
+  private func inRoot(_ name: String, _ tree: Tree) throws {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    defer { root.destroy() }
+    let window = tree.shown ? UIWindow(frame: root.frame) : nil
+    window?.addSubview(root)
+    window?.isHidden = false
+    let doc = try XCTUnwrap(root.doc?.use { $0 })
+    let (paragraphs, boxes) = fill(doc, tree)
+    let first = bake_native_doc_commit(doc, 390, 844)
+    let all = paragraphs.map { mounted($0) }
+    let label = try XCTUnwrap(all[0] as? BakeText)
+    func count() -> String { "with inline paint \(all.filter { ($0 as? BakeText)?.inlinePaint != nil }.count)/\(all.count), of all labels \(labels(root).filter { $0.inlinePaint != nil }.count)/\(labels(root).count)" }
+    print("PROBE \(name) mount calls=\(first.host_calls) \(count()) \(state(label)) box view=\(mounted(boxes[0]).map { "\(type(of: $0))" } ?? "none")")
+    label.layer.displayIfNeeded()
+    change(boxes, 0xee)
+    let second = bake_native_doc_commit(doc, 390, 844)
+    let same = zip(all, paragraphs).allSatisfy { $0 === mounted($1) }
+    print("PROBE \(name) change calls=\(second.host_calls) \(count()) \(state(label)) same views=\(same) core still the root's=\(root.doc?.use { $0 } == doc)")
+    if let dump = bake_native_doc_layout_dump_json(doc) {
+      let nodes = String(cString: dump).components(separatedBy: "{\"path\":").dropFirst().prefix(4)
+      print("PROBE \(name) core \(nodes.map { String($0.prefix(420)) }.joined(separator: "\nPROBE \(name) core "))")
+    }
+  }
+
+  /// A document whose paint calls are written down on their way to the same host.
+  private func logged(_ name: String, _ tree: Tree) throws {
+    let services = BakeUIKitHost(), content = BakeView()
+    defer { withExtendedLifetime(services) {} }
+    var table = services.nativeHost.makeVTable()
+    table.apply_paint = { ctx, view, props, items, count, bytes, index in
+      if props != nil {
+        let tags = (0..<Int(count)).map { items![$0].tag }
+        MainActor.assumeIsolated { PlainBoxBench.calls.append(tags) }
       }
+      let owner = Unmanaged<BakeNativeUIKitHost>.fromOpaque(ctx!).takeUnretainedValue()
+      let apply = MainActor.assumeIsolated { owner.makeVTable().apply_paint }
+      apply?(ctx, view, props, items, count, bytes, index)
     }
-    XCTAssertGreaterThanOrEqual(calls, 1000, "every box was given to the host")
-    return (row("mount", all), calls)
-  }
-
-  /// One box among the 1,000 gets another background. 400 changes are timed together, the number is per change.
-  /// `set_style` hands such a background to the host at once, and the commit after it has nothing left to do. So its
-  /// count of host calls is 0, and the color of the view says whether the change arrived.
-  private func change() throws -> (String, UInt32) {
-    let page = try Page()
-    defer { page.root.destroy() }
-    let boxes = plainBoxes(page)
-    _ = page.commit()
-    let box = boxes[500], shown = try view(box)
-    var turn = 0, stats = bake_commit_stats()
-    func change() {
-      turn += 1
-      bake_native_node_set_style(box, Self.background, Self.color(turn), 0)
-      stats = page.commit()
+    let doc = try XCTUnwrap(bake_native_doc_new(&table, Unmanaged.passUnretained(content).toOpaque()))
+    defer { bake_native_doc_free(doc) }
+    let (paragraphs, boxes) = fill(doc, tree)
+    for step in ["mount", "change"] {
+      Self.calls = []
+      if step == "change" { change(boxes, 0xee) }
+      let stats = bake_native_doc_commit(doc, 390, 844)
+      let label = try XCTUnwrap(mounted(paragraphs[0]) as? BakeText)
+      print("PROBE \(name) \(step) calls=\(stats.host_calls) paint calls=\(Self.calls.count) tags=\(Set(Self.calls.map { "\($0)" }).sorted()) \(state(label))")
     }
-    func gray() -> Int { Int(((shown.layer.backgroundColor?.components?.first ?? -1) * 255).rounded()) }
-    XCTAssertEqual(gray(), 0xdd, "the color of the style sheet")
-    for _ in 0..<2 {
-      change()
-      XCTAssertEqual(gray(), Self.grays[turn % 2], "each change arrives at the view")
-    }
-    let all = times(400, warmUp: 40, batch: 400) { change() }
-    change()
-    XCTAssertEqual(gray(), Self.grays[turn % 2], "also the last one")
-    return (row("change", all), stats.host_calls)
   }
 
   func testRows() throws {
-    let rows = [try inlineBoxes("inline", "sides"), try inlineBoxes("inline-plain", "plain"), try mount(), try change()]
-    print("BENCH \(rows.map(\.0).joined(separator: " ")) host calls \(rows.map { "\($0.1)" }.joined(separator: ", ")) END")
+    try inRoot("bench-plain", Tree())
+    try inRoot("bench-sides", Tree(cls: "sides"))
+    try inRoot("no-window", Tree(shown: false))
+    try inRoot("no-flex-parent", Tree(flex: false))
+    try inRoot("text-first", Tree(textLast: false))
+    try inRoot("one-box", Tree(boxes: 1))
+    try inRoot("one-paragraph", Tree(paragraphs: 1))
+    // As the tests of the app do it, which are green in a Debug build.
+    try inRoot("like-the-tests", Tree(shown: false, flex: false, textLast: false, boxes: 1, paragraphs: 1))
+    try logged("logged-plain", Tree(shown: false, paragraphs: 2))
+    try logged("logged-sides", Tree(cls: "sides", shown: false, paragraphs: 2))
+    try logged("logged-one-box", Tree(shown: false, boxes: 1, paragraphs: 2))
+    print("PROBE END")
   }
 }
 #endif
