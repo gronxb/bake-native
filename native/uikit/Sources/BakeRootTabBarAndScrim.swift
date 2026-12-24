@@ -191,9 +191,13 @@ extension BakeNativeRootView {
         "pointerType": "touch",
         "timeStamp": tsMs,
       ]
-      host.onDispatchEvent?(node, "pointerdown", 0, downPayload)
-      host.onDispatchEvent?(node, "pointerup", 0, upPayload)
-      host.onDispatchEvent?(node, "press", 0, nil)
+      // A listener can remove the scrim or close the root, so each event looks its node up again.
+      let events: [(String, [String: Any]?)] = [("pointerdown", downPayload), ("pointerup", upPayload), ("press", nil)]
+      let doc = doc
+      for (type, payload) in events {
+        guard self.doc === doc, host.findNode(for: scrim) == node else { return }
+        host.onDispatchEvent?(node, type, 0, payload)
+      }
     } else {
       dispatchCloseRequest()
     }
