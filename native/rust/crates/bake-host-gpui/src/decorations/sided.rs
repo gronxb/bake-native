@@ -22,7 +22,9 @@ pub(super) fn raster(
     // A shifted box has one more pixel to end in.
     let length = |full: u32, sub: u8| (full as f32 - f32::from(u8::from(sub > 0))).max(1.0);
     let to_piece = Transform::translation(shift(sub[0], x), shift(sub[1], y));
-    let mut canvas = BoxCanvas::new(w, h, to_piece, (0, 0))?;
+    // The curves of a piece are smoothed as in the whole box.
+    let mut canvas =
+        BoxCanvas::new(w, h, to_piece, (x as i32, y as i32))?.part_of(full[0], full[1]);
     let device = SidedBox {
         w: length(full[0], sub[0]),
         h: length(full[1], sub[1]),

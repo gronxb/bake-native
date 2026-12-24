@@ -22,14 +22,21 @@ pub(crate) use blitter::Target;
 /// `SkScan::AntiFillPath` for a device-space path under a rectangular clip (`target.clip`):
 /// adds the path's coverage to `target`.
 pub(crate) fn fill_path(path: &SkPath, target: &mut Target) {
+    let clip = target.clip;
+    fill_path_part(path, target, clip);
+}
+
+/// [`fill_path`] as if the clip were `clip`, of which `target` holds only a part. The steps a
+/// row is walked in depend on every edge in it, so all of them are walked, also outside `target`.
+pub(crate) fn fill_path_part(path: &SkPath, target: &mut Target, clip: (i32, i32, i32, i32)) {
     let Some((bl, bt, br, bb)) = path.bounds() else { return };
     // safeRoundOut
     let ir = (bl.floor() as i32, bt.floor() as i32, br.ceil() as i32, bb.ceil() as i32);
     if ir.0 >= ir.2 || ir.1 >= ir.3 {
         return;
     }
-    let clip = target.clip;
-    let clipped = (ir.0.max(clip.0), ir.1.max(clip.1), ir.2.min(clip.2), ir.3.min(clip.3));
+    let shown = target.clip;
+    let clipped = (ir.0.max(shown.0), ir.1.max(shown.1), ir.2.min(shown.2), ir.3.min(shown.3));
     if clipped.0 >= clipped.2 || clipped.1 >= clipped.3 {
         return;
     }
@@ -48,19 +55,20 @@ pub(crate) fn fill_path(path: &SkPath, target: &mut Target) {
         mask.clear();
         mask.resize((w * h + 2) as usize, 0);
         let mut b = MaskBlitter { target, mask, left: ir.0, top: ir.1, width: w, height: h };
-        fill(path, clip, &mut b, ir, convex, &mut kept);
+        fill(path, clip, shown.3, &mut b, ir, convex, &mut kept);
         kept.coverage = b.finish();
         kept.keep();
     } else {
         let left = clipped.0;
         let width = clipped.2 - clipped.0;
-        let top = clipped.1;
+        // Rows above `target` are walked and dropped.
+        let top = ir.1.max(clip.1);
         let mut kept = KEPT.take();
         let mut row = core::mem::take(&mut kept.coverage);
         row.clear();
         row.resize(width as usize, 0);
         let mut b = RunBlitter { target, row, dirty: (usize::MAX, 0), left, width, top, cur_y: top - 1, safe: !convex };
-        fill(path, clip, &mut b, ir, convex, &mut kept);
+        fill(path, clip, shown.3, &mut b, ir, convex, &mut kept);
         kept.coverage = b.finish();
         kept.keep();
     }
@@ -116,9 +124,10 @@ thread_local! {
     static KEPT: std::cell::Cell<Kept> = const { std::cell::Cell::new(Kept::new()) };
 }
 
-/// `SkScan::AAAFillPath`'s walk of `path`'s edges into `b`, with the storage in `kept`.
+/// `SkScan::AAAFillPath`'s walk of `path`'s edges into `b`, with the storage in `kept`. Rows from
+/// `end_y` on are not needed.
 #[allow(clippy::too_many_arguments)]
-fn fill(path: &SkPath, clip: (i32, i32, i32, i32), b: &mut impl Blitter, ir: (i32, i32, i32, i32), convex: bool, kept: &mut Kept) {
+fn fill(path: &SkPath, clip: (i32, i32, i32, i32), end_y: i32, b: &mut impl Blitter, ir: (i32, i32, i32, i32), convex: bool, kept: &mut Kept) {
     let contained = clip.0 <= ir.0 && clip.1 <= ir.1 && clip.2 >= ir.2 && clip.3 >= ir.3;
     let built = core::mem::take(&mut kept.built);
     let edges = if contained {
@@ -127,7 +136,7 @@ fn fill(path: &SkPath, clip: (i32, i32, i32, i32), b: &mut impl Blitter, ir: (i3
         Builder::build_clipped(path, convex, (clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32), built, &mut kept.quads, &mut kept.clipped)
     };
     let mut list = List { e: core::mem::take(&mut kept.listed) };
-    walk(path, clip, b, ir, convex, contained, &edges, &mut kept.order, &mut list);
+    walk(path, clip, end_y, b, ir, convex, contained, &edges, &mut kept.order, &mut list);
     kept.built = edges;
     kept.listed = list.e;
 }
@@ -153,7 +162,7 @@ fn sort_key(upper_y: Fixed, x: Fixed, dx: Fixed, place: u32) -> u128 {
 
 /// Sorts `edges` into `list` (empty) and walks them. `order` is storage for the sort.
 #[allow(clippy::too_many_arguments)]
-fn walk<B: Blitter>(path: &SkPath, clip: (i32, i32, i32, i32), b: &mut B, ir: (i32, i32, i32, i32), convex: bool, contained: bool, edges: &[Edge], order: &mut Vec<u128>, list: &mut List) {
+fn walk<B: Blitter>(path: &SkPath, clip: (i32, i32, i32, i32), end_y: i32, b: &mut B, ir: (i32, i32, i32, i32), convex: bool, contained: bool, edges: &[Edge], order: &mut Vec<u128>, list: &mut List) {
     let count = edges.len();
     if count == 0 {
         return;
@@ -204,7 +213,7 @@ fn walk<B: Blitter>(path: &SkPath, clip: (i32, i32, i32, i32), b: &mut B, ir: (i
         walk_convex_edges(list, b, start_y, stop_y, left_bound, right_bound);
     } else {
         let skip_intersect = path.pts.len() > ((stop_y - start_y) * 2) as usize;
-        walk_edges(list, path.fill, b, start_y, stop_y, left_bound, right_bound, skip_intersect);
+        walk_edges(list, path.fill, b, start_y, stop_y.min(end_y), left_bound, right_bound, skip_intersect);
     }
 }
 

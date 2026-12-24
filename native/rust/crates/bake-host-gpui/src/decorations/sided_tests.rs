@@ -12,7 +12,7 @@ fn card(w: f32, h: f32) -> SidedBox {
     }
 }
 
-/// Rounding of the position in a piece, and of a translucent color.
+/// Rounding of a translucent color.
 fn near(a: &image::Rgba<u8>, b: &image::Rgba<u8>) -> bool {
     a.0.iter().zip(b.0).all(|(a, b)| a.abs_diff(b) <= 2)
 }
@@ -34,10 +34,7 @@ fn the_pieces_of_a_large_box_are_the_box() {
                 let image = raster(&shape, sub, full, piece, scale).expect("a piece");
                 for (px, py, pixel) in image.enumerate_pixels() {
                     let expected = whole.get_pixel(x + px, y + py);
-                    assert!(
-                        near(pixel, expected),
-                        "({px}, {py}) of {piece:?}: {pixel:?}, not {expected:?}"
-                    );
+                    assert_eq!(pixel, expected, "({px}, {py}) of {piece:?}");
                     covered[((y + py) * full[0] + x + px) as usize] += 1;
                 }
                 assert_eq!(image.dimensions(), (w, h));

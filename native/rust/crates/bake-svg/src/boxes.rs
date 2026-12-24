@@ -8,7 +8,9 @@
 //! Coordinates are CSS px of the box; [`BoxCanvas::new`] maps them to the bitmap like
 //! [`crate::rasterize_at`] (device scale, pixel phase, whole-pixel device origin).
 
+mod coverage;
 mod ring;
+use coverage::Coverage;
 pub use ring::{RingHole, RingPart};
 
 use crate::skia::{Dir, FillType, Matrix, SkPath};
@@ -173,25 +175,6 @@ fn mul_div255_round(a: u32, b: u32) -> u32 {
     (p + (p >> 8)) >> 8
 }
 
-/// A coverage mask over device pixels `left .. left + width`, `top .. top + height` (bitmap
-/// pixels, not absolute device pixels).
-struct Coverage {
-    left: i32,
-    top: i32,
-    width: i32,
-    height: i32,
-    data: Vec<u8>,
-}
-
-impl Coverage {
-    fn at(&self, x: i32, y: i32) -> u8 {
-        if x < self.left || y < self.top || x >= self.left + self.width || y >= self.top + self.height {
-            return 0;
-        }
-        self.data[((y - self.top) * self.width + (x - self.left)) as usize]
-    }
-}
-
 /// How a shadow is clipped: Blink clips an outer shadow out of the border box and an inset
 /// shadow into the padding box.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -208,6 +191,8 @@ pub struct BoxCanvas {
     /// Box px to absolute device px (the bitmap's origin added).
     matrix: Matrix,
     origin: (i32, i32),
+    /// The device pixels a path's edges are cut at: this bitmap, or the one it is a part of.
+    whole: (i32, i32, i32, i32),
     res_scale: f32,
     /// Open clip layers: the pixels under them and the clip coverage.
     layers: Vec<(Vec<u8>, Coverage)>,
@@ -238,6 +223,7 @@ impl BoxCanvas {
             pixels: vec![0; width as usize * height as usize * 4],
             matrix,
             origin: device_origin,
+            whole: (device_origin.0, device_origin.1, device_origin.0 + width as i32, device_origin.1 + height as i32),
             res_scale: if s.is_finite() && s > 0.0 { s } else { 1.0 },
             layers: Vec::new(),
         })
@@ -259,34 +245,6 @@ impl BoxCanvas {
     /// Nothing drawn yet (or only transparent pixels).
     pub fn is_blank(&self) -> bool {
         self.pixels.iter().skip(3).step_by(4).all(|&a| a == 0)
-    }
-
-    /// Coverage of a box-space path, in the bitmap, grown by `margin` px on every side.
-    fn coverage(&self, path: &SkPath, margin: i32) -> Option<Coverage> {
-        let mut device = path.clone();
-        device.transform(&self.matrix);
-        self.device_coverage(&device, margin)
-    }
-
-    fn device_coverage(&self, device: &SkPath, margin: i32) -> Option<Coverage> {
-        let (l, t, r, b) = device.bounds()?;
-        let (ox, oy) = self.origin;
-        let lim = 1 << 20;
-        let x0 = ((l.floor() as i32).clamp(-lim, lim) - ox - 1 - margin).max(-margin);
-        let y0 = ((t.floor() as i32).clamp(-lim, lim) - oy - 1 - margin).max(-margin);
-        let x1 = ((r.ceil() as i32).clamp(-lim, lim) - ox + 1 + margin).min(self.width as i32 + margin);
-        let y1 = ((b.ceil() as i32).clamp(-lim, lim) - oy + 1 + margin).min(self.height as i32 + margin);
-        if x0 >= x1 || y0 >= y1 {
-            return None;
-        }
-        let (width, height) = (x1 - x0, y1 - y0);
-        let mut data = vec![0u8; width as usize * height as usize];
-        {
-            let o = (ox + x0, oy + y0);
-            let mut target = crate::skia::aaa::Target { data: &mut data, width, origin: o, clip: (o.0, o.1, o.0 + width, o.1 + height), touched: None };
-            crate::skia::aaa::fill_path(device, &mut target);
-        }
-        Some(Coverage { left: x0, top: y0, width, height, data })
     }
 
     /// Paints `color` through `coverage` (times the open clip layer's clip): Skia lowp's

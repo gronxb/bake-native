@@ -1,6 +1,6 @@
 //! Borders and outlines: the ring between two shapes, in one color or in parts with their own colors.
 
-use super::{BoxCanvas, Coverage, RoundedRect, div255, mul_div255_round, premul};
+use super::{BoxCanvas, Coverage, RoundedRect, div255, premul};
 use crate::SvgRgba;
 use crate::skia::stroke::{Cap, Join, StrokeRec, stroke_path};
 use crate::skia::{FillType, Pt, SkPath};
@@ -64,17 +64,6 @@ fn add_polygon(path: &mut SkPath, points: &[[f32; 2]]) {
         path.line_to(Pt { x, y });
     }
     path.close();
-}
-
-impl Coverage {
-    /// Multiplies each pixel by `factor` / 255.
-    fn scale_by(&mut self, factor: impl Fn(i32, i32) -> u8) {
-        for (i, value) in self.data.iter_mut().enumerate() {
-            let (x, y) = (i as i32 % self.width, i as i32 / self.width);
-            let factor = u32::from(factor(self.left + x, self.top + y));
-            *value = mul_div255_round(u32::from(*value), factor) as u8;
-        }
-    }
 }
 
 impl BoxCanvas {
