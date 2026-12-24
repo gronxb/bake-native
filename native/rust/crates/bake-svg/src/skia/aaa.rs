@@ -26,8 +26,9 @@ pub(crate) fn fill_path(path: &SkPath, target: &mut Target) {
     fill_path_part(path, target, clip);
 }
 
-/// [`fill_path`] as if the clip were `clip`, of which `target` holds only a part. The steps a
-/// row is walked in depend on every edge in it, so all of them are walked, also outside `target`.
+/// [`fill_path`] as if the clip were `clip`, of which `target` holds only a part. Where
+/// edges are cut changes the steps they are walked in, so they are cut at `clip` only and all
+/// walked, also outside `target`.
 pub(crate) fn fill_path_part(path: &SkPath, target: &mut Target, clip: (i32, i32, i32, i32)) {
     let Some((bl, bt, br, bb)) = path.bounds() else { return };
     // safeRoundOut

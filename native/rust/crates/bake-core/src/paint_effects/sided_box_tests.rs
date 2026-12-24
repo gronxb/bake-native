@@ -177,6 +177,16 @@ fn differences(shape: &SidedBox, reference: &Reference) -> Differences {
     }
 }
 
+/// `one-round-corner`: two triangles at the inner corners, x and y 60 to 73 (74 pixels) and x and
+/// y 186 to 199 (76). Chromium leaves them empty or lighter with several colors and fills them
+/// with one color, as we do.
+const DIFFERS_FROM_CHROMIUM_FILLED_TRIANGLES: usize = 150;
+
+/// `lens`: two spots near the inner corners that both paint, but in the colors of different
+/// sides. x 61 to 73, y 60 to 72 (57 pixels): ours top, Chromium's left. x and y 186 to 199 (75):
+/// mostly ours bottom, Chromium's right.
+const DIFFERS_FROM_CHROMIUM_SIDES_OF_A_LENS: usize = 132;
+
 /// We draw what the CSS specification describes where Chromium leaves pixels of a border in
 /// several colors unpainted.
 #[test]
@@ -196,11 +206,20 @@ fn rounded_sides_match_chromium() {
     assert_eq!(
         actual,
         [
-            ("widths-4-16-8-24", [0; 4]),
+            // Where two sides meet, at (72, 9) and (291, 9), Chromium paints lighter than with one
+            // color.
+            ("widths-4-16-8-24", [0, 0, 2, 0]),
             ("left-0", [0; 4]),
-            ("one-round-corner", [0; 4]),
-            ("lens", [0; 4]),
-            ("uneven-leaf", [0; 4]),
+            (
+                "one-round-corner",
+                [0, 0, DIFFERS_FROM_CHROMIUM_FILLED_TRIANGLES, 0],
+            ),
+            // 202: the four diagonals where two sides meet. Chromium paints 190 of 255 there, and
+            // 255 with one color, as we do.
+            ("lens", [0, DIFFERS_FROM_CHROMIUM_SIDES_OF_A_LENS, 202, 0]),
+            // On the line where two sides meet: (147, 162) and (147, 163), ours bottom,
+            // Chromium's right.
+            ("uneven-leaf", [0, 2, 0, 0]),
             ("cut-leaf", [0; 4]),
         ]
     );

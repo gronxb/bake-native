@@ -33,9 +33,10 @@ impl Coverage {
 
 impl BoxCanvas {
     /// This bitmap is one part of a larger one of `width` × `height` px, whose top-left pixel is
-    /// the device origin: every pixel is painted exactly as there. Without it, only the edges in
-    /// the bitmap are walked, and as all edges in a row are walked in the same steps, a curve is
-    /// smoothed a little differently when the other end of its shape is cut off.
+    /// the device origin: every pixel is painted exactly as there. Without it, a path's edges are
+    /// cut at this bitmap, and that changes how the curves in it are smoothed a little: all edges
+    /// in a row are walked in the same steps, so those of a cut-off corner are missing. A cut
+    /// below a curve was seen to change it too.
     pub fn part_of(mut self, width: u32, height: u32) -> Self {
         self.whole = (0, 0, width as i32, height as i32);
         self
