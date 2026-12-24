@@ -294,7 +294,8 @@ fn native_paint_tracks_gradient_pixels_typography_and_resets() {
             events.labels[2..],
             [
                 ("Times".into(), String::new(), 0, None),
-                Default::default()
+                // The field without its class: its number style is gone, the font is still the user agent's.
+                ("system-ui".into(), String::new(), 0, None)
             ]
         );
         bake_native_doc_free(doc);
