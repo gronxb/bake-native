@@ -317,6 +317,9 @@ extension BakeNativeRootView {
       vc.onEscapeKey = nil
       if vc.presentingViewController != nil && !vc.isBeingDismissed {
         vc.dismiss(animated: false, completion: closed)
+      } else if let closed {
+        // The host app dismisses it already, so UIKit takes no completion from here.
+        host.enqueueCommand(closed)
       }
     }
   }

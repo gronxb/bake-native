@@ -138,6 +138,10 @@ extension BakeNativeRootView {
   /// A `<Modal>` opened or closed under a keyboard that stays, so UIKit may post nothing. As on Android
   /// (`reportKeyboardAtRest()`), a new height is one `didShow`; a keyboard that moves goes on to it.
   func reportKeyboardAfterModalChange() {
+    if host.applyingPatch {
+      host.enqueueCommand { [weak self] in self?.reportKeyboardAfterModalChange() }
+      return
+    }
     guard let rect = keyboardWindowRect else { return }
     let overlap = coveredByKeyboard(rect)
     keyboardOverlap = overlap
