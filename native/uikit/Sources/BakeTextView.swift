@@ -381,6 +381,20 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     setNeedsDisplay()
   }
 
+  /// The insets of the text it has. They go into `lastMeta`, which `applyText` compares with. The size of
+  /// the content box is the same after a move, so the refreshes only undo what `applyFrame` saw with the
+  /// insets of the frame before.
+  func applyTextInsets(_ insets: (top: Float, right: Float, bottom: Float, left: Float)) {
+    guard var meta = lastMeta else { return }
+    (meta.inset_top, meta.inset_right, meta.inset_bottom, meta.inset_left) = insets
+    lastMeta = meta
+    contentInsets = BakeTextLayoutLogic.textMetaEdgeInsets(meta).uiEdgeInsets
+    refreshLineHeightModeIfNeeded()
+    refreshClampedTextIfNeeded()
+    updateOverflowTextLayer()
+    setNeedsDisplay()
+  }
+
   func applyText(_ str: String, meta: bake_text_meta) {
     if hasStyledRuns {
       hasStyledRuns = false

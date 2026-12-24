@@ -36,6 +36,8 @@ mod pseudo;
 mod perf;
 mod presentation;
 mod properties;
+mod snap;
+pub use snap::snap_edge;
 pub use properties::FloatUpdate;
 mod stylesheets;
 mod text;
@@ -206,15 +208,6 @@ pub struct DocCore {
     // Includes detached and never-mounted nodes until their last handle is released.
     nodes: std::collections::HashSet<*mut Node>,
     release_queue: ReleaseQueue,
-}
-
-#[inline]
-pub fn snap_edge(v: f32, scale: f32) -> f32 {
-    if scale <= 0.0 || !scale.is_finite() {
-        return v;
-    }
-    let s = scale as f64;
-    ((((v as f64) * s * 64.0).round() / 64.0) + 0.5).floor() as f32 / scale
 }
 
 impl Doc {

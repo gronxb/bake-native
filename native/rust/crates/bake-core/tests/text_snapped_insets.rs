@@ -320,7 +320,7 @@ fn nothing_is_sent_when_no_edge_changes_its_fraction() {
             ty: 7.3,
             ..bake_core::style::Transform2D::IDENTITY
         });
-        doc.set_attr(node, "style", Some("display: block; height: 20px; transform: translateY(7.3px)"));
+        doc.set_attr(column, "style", Some("width: 400px; transform: translateY(7.3px)"));
         doc.set_attr(below, "style", Some("height: 3px"));
         commit(&mut doc);
         quiet(&doc, "a transform");
