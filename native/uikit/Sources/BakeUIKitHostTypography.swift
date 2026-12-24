@@ -98,6 +98,24 @@ extension BakeUIKitHost {
     return (advance("x"), advance("0"))
   }
 
+  /// The "…" a cut line ends in, as `BakeText` draws it: the font's own glyph. As text, Core Text
+  /// can take another one for the script, with another width.
+  func measureInsertedEllipsis(
+    familiesCSV: String, fontSize: Float, weight: UInt16, italic: Bool, fontVariantNumeric: UInt8
+  ) -> Float {
+    let font = inlineEllipsisFont(
+      familiesCSV: familiesCSV, size: CGFloat(fontSize), weight: weight, italic: italic,
+      synthesis: 0, fontVariantNumeric: fontVariantNumeric
+    )
+    guard let ellipsis = BakeTextLayoutLogic.cmapEllipsisGlyph(for: font) else {
+      return measureDefaultFontText(
+        "…", fontSize: fontSize, weight: weight, italic: italic,
+        maxLines: 1, maxW: .infinity, fontVariantNumeric: fontVariantNumeric
+      ).0
+    }
+    return Float(BakeTextMeasure.width(advance: Double(ellipsis.advance), scale: Double(textScale)))
+  }
+
   func installDocumentHooks(doc: BakeDocument) {
     let metrics: BakeNativeFontMetrics = { ctx, size, weight, ascent, descent, height in
       guard let host = BakeUIKitHost.documentHost(ctx), let ascent, let descent, let height else { return 0 }
@@ -175,7 +193,19 @@ extension BakeUIKitHost {
       (x.pointee, zero.pointee) = result
       return true
     }
-    styleContext = doc.use { core in bake_native_doc_set_styled_text_hooks(core, measure, styledMetrics) }
+    let ellipsisWidth: BakeNativeEllipsisWidth = { ctx, family, count, size, weight, italic, numeric, w in
+      guard let ctx, let w else { return false }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let names = BakeCStringWriter.decodeUTF8(family, length: count)
+      w.pointee = MainActor.assumeIsolated {
+        host.measureInsertedEllipsis(
+          familiesCSV: names, fontSize: size, weight: weight, italic: italic != 0,
+          fontVariantNumeric: numeric & BakeFontVariantNumeric.supportedMask
+        )
+      }
+      return true
+    }
+    styleContext = doc.use { core in bake_native_doc_set_styled_text_hooks(core, measure, styledMetrics, ellipsisWidth) }
     doc.use { core in bake_native_doc_set_char_advances_hook(core, styleContext, advances) }
   }
 
