@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.app.Dialog
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -12,6 +13,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** A page of 300 x 240 at (24, 100) in its window, and a Modal in a dialog that fills the window. */
@@ -25,6 +27,10 @@ class ParityLayoutDumpTest {
 
     init {
         decor.addView(root)
+        placePage()
+    }
+
+    private fun placePage() {
         decor.layout(0, 0, 400, 800)
         root.layout(24, 100, 324, 340)
     }
@@ -32,7 +38,10 @@ class ParityLayoutDumpTest {
     private fun dialog(width: Int, height: Int): View {
         val view = View(activity)
         val dialog = Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar).apply { setContentView(view); show() }
+        // The looper attaches the dialog's window, and lays out both windows in its own way: the sizes come after it.
+        shadowOf(Looper.getMainLooper()).idle()
         dialog.window!!.decorView.layout(0, 0, width, height)
+        placePage()
         return view
     }
 
