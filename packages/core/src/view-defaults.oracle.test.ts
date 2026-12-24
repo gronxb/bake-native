@@ -268,7 +268,7 @@ oracleProperty<string, { layout: readonly (readonly string[])[] }>({
       'flex-shrink: 0',
       'min-width: 0',
       'position: relative',
-      ...(selector.endsWith('text') ? [] : ['align-content: flex-start', 'min-height: 0']),
+      ...(selector.endsWith('text') ? [] : ['align-content: flex-start', 'min-height: 0', 'border-style: solid']),
     ].map((declaration) => ({
       name: selector + ' sets ' + declaration,
       law: sheetLaw,
