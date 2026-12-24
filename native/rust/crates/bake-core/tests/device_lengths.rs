@@ -118,8 +118,9 @@ fn sums_with_a_percentage_are_cut_as_a_whole() {
 }
 
 /// The fixed part of a sum with a percentage has 29 bits with its sign, in 1/1024 device px, so the last one is
-/// 262143.984375 px in whole units. A longer one ends there and never wraps to the other sign. Blink clamps as well,
-/// but at 33554429 px (`kMaxValueForCssLength` in css_primitive_value.cc: `INT_MAX / 64 - 2`).
+/// 262143.984375 px in whole units. A longer one ends there and never wraps to the other sign. Chromium ends as well, but
+/// at its largest `LayoutUnit`, 2^25 device px less one unit: `margin-left: calc(40000000px + 1%)` in a box 0 px wide
+/// is at 33554432 at 1 and at 2, read in `f32`, and 16777215 px at 2 still is at 33554430.
 #[test]
 fn the_fixed_part_of_a_sum_ends_at_its_limit_and_does_not_wrap() {
     const LAST: f32 = 262_143.984_375;
@@ -163,6 +164,77 @@ fn the_fixed_part_of_a_sum_ends_at_its_limit_and_does_not_wrap() {
                 let node = add(&mut doc, outer, Tag::View, &style);
                 commit(&mut doc);
                 assert_eq!(doc.node_rect(node).x * scale, device, "{css}px at {scale}");
+            }
+        }
+    }
+}
+
+/// An `<img>` of 101x67 px in a flex box 300 px wide with `align-items: flex-start`, in Chromium. The natural width
+/// is rounded (17452.8 units at 2.7 are 17453, seen with a ratio of 1/2). The height comes from it and then the
+/// width from that height, so at 2.55 the picture is one unit narrower. In a row the height follows once more.
+#[test]
+fn a_picture_has_the_natural_size_of_chromium() {
+    const COLUMN: &str = "flex-direction: column";
+    const ROW: &str = "flex-direction: row";
+    let rows: [(&str, &str, [[f64; 2]; 4]); 6] = [
+        (COLUMN, "", [[6464., 4288.], [12928., 8576.], [16482., 10934.], [17451., 11577.]]),
+        (ROW, "", [[6464., 4288.], [12928., 8576.], [16482., 10933.], [17451., 11576.]]),
+        (COLUMN, "aspect-ratio: 3/1", [[6462., 2154.], [12927., 4309.], [16482., 5494.], [17451., 5817.]]),
+        (ROW, "aspect-ratio: 3/1", [[6462., 2154.], [12927., 4309.], [16482., 5494.], [17451., 5817.]]),
+        (COLUMN, "aspect-ratio: 1/2", [[6464., 12928.], [12928., 25856.], [16483., 32966.], [17453., 34906.]]),
+        (ROW, "aspect-ratio: 1/2", [[6464., 12928.], [12928., 25856.], [16483., 32966.], [17453., 34906.]]),
+    ];
+    let mut wrong = Vec::new();
+    for (direction, style, expected) in rows {
+        for (scale, expected) in [1., 2., 2.55, 2.7].into_iter().zip(expected) {
+            unsafe {
+                let mut doc = mock(scale);
+                let root = doc.root;
+                let outer = format!("display: flex; align-items: flex-start; width: 300px; {direction}");
+                let outer = add(&mut doc, root, Tag::View, &outer);
+                let picture = add(&mut doc, outer, Tag::Image, &format!("display: block; {style}"));
+                doc.set_intrinsic_size(picture, 101., 67.);
+                commit(&mut doc);
+                let rect = doc.node_rect(picture);
+                let got = [rect.w, rect.h].map(|v| units(v, scale));
+                if got.iter().zip(expected).any(|(got, expected)| (got - expected).abs() >= 0.02) {
+                    wrong.push(format!("{direction}; {style} at {scale}: {got:?}, Chromium {expected:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// `<input type=checkbox>` is 13x13 px, `<input type=range>` 129x16 px and `<video>` 300x150 px, in Chromium. These
+/// are cut: at 2.3333 a video is 44799.36 x 22399.68 units.
+#[test]
+fn a_control_and_a_video_have_the_natural_size_of_chromium() {
+    let rows: [(Tag, &str, [[f64; 2]; 4]); 3] = [
+        (Tag::TextInput, "checkbox", [[832., 832.], [1664., 1664.], [1941., 1941.], [2121., 2121.]]),
+        (Tag::Slider, "range", [[8256., 1024.], [16512., 2048.], [19263., 2389.], [21052., 2611.]]),
+        (Tag::Custom, "video", [[19200., 9600.], [38400., 19200.], [44799., 22399.], [48960., 24480.]]),
+    ];
+    for (tag, kind, expected) in rows {
+        for (scale, expected) in [1., 2., 2.3333, 2.55].into_iter().zip(expected) {
+            unsafe {
+                let mut doc = mock(scale);
+                let root = doc.root;
+                let outer = add(&mut doc, root, Tag::View, "align-items: flex-start; width: 400px");
+                let control = if tag == Tag::Custom {
+                    let video = doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_VIDEO);
+                    doc.insert_node(outer, video, null_mut());
+                    video
+                } else {
+                    let control = add(&mut doc, outer, tag, "margin: 0");
+                    doc.set_attr(control, "type", Some(kind));
+                    control
+                };
+                commit(&mut doc);
+                let rect = doc.node_rect(control);
+                for (got, expected) in [rect.w, rect.h].map(|v| units(v, scale)).into_iter().zip(expected) {
+                    assert!((got - expected).abs() < 0.02, "{kind} at {scale}: {got}, Chromium {expected}");
+                }
             }
         }
     }
