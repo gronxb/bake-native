@@ -11,6 +11,18 @@ internal fun numberRequest(locale: String, skeleton: String, bits: Long): ByteAr
     return request.putLong(bits).array()
 }
 
+/** One set of options for each way to write a number, for the tests of what is kept and what is made anew. */
+internal val numberSkeletons = listOf(
+    ".### rounding-mode-half-up",
+    ".### rounding-mode-half-up sign-always",
+    "percent scale/100 precision-integer rounding-mode-half-up",
+    "currency/KRW precision-integer rounding-mode-half-up",
+    "currency/KRW unit-width-full-name precision-integer rounding-mode-half-up",
+    "currency/KRW compact-short rounding-mode-half-up",
+    "compact-short rounding-mode-half-up",
+    "measure-unit/length-kilometer unit-width-short .### rounding-mode-half-up",
+)
+
 /** One number through the function that Hermes calls: the parts as type and text, or null for no answer. */
 internal fun numberParts(locale: String, skeleton: String, bits: Long): List<Pair<String, String>>? {
     val answer = ByteBuffer.wrap(BakeNativeIntl.numberFormat(numberRequest(locale, skeleton, bits)) ?: return null).order(ByteOrder.LITTLE_ENDIAN)
