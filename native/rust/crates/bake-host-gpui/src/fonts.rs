@@ -4,7 +4,7 @@
 //! `font-stretch`, `unicode-range`, family fallthrough, and variable `wght` axis clamping) so
 //! desktop GPUI picks the exact same face and variation axis as Chromium.
 
-mod backend;
+pub(crate) mod backend;
 #[cfg(target_os = "macos")]
 mod mac_ct;
 #[cfg(any(target_os = "macos", test))]

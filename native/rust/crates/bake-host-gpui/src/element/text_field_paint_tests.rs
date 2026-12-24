@@ -1,0 +1,246 @@
+use super::*;
+use crate::BakeDesktopHost;
+use crate::scene::PaintContent;
+use bake_core::tags::Tag;
+
+fn face(families: &[&str]) -> FieldFace {
+    FieldFace {
+        families: std::sync::Arc::new(families.iter().map(|f| f.to_string()).collect()),
+        italic: false,
+        synthesis_weight: true,
+        synthesis_style: true,
+        smoothing: bake_css::CssFontSmoothing::Auto,
+        bg_argb: 0,
+    }
+}
+
+fn font<'a>(face: &'a FieldFace, app_fonts: &'a Rc<RefCell<AppFontRegistry>>, own_engine: bool) -> FieldFont<'a> {
+    FieldFont {
+        face,
+        default_font: Some("Default"),
+        app_fonts,
+        size: 20.0,
+        weight: 400,
+        letter_spacing: 0.0,
+        variant_numeric: 0,
+        own_engine,
+    }
+}
+
+#[test]
+fn a_part_of_the_text_is_measured_by_the_engine_chosen_for_the_whole() {
+    let face = face(&["Default", "Korean"]);
+    let fonts = Rc::default();
+    // Without a window, the other engine is the estimate, whatever the part would choose alone.
+    let other = font(&face, &fonts, false);
+    for part in ["abc", "한", "abc한"] {
+        assert_eq!(other.measure(None, part), estimate_text_width(part, 20.0, 400), "{part}");
+    }
+}
+
+/// On macOS the default font is drawn by GPUI, and a second `@font-face` by our engine, only when the text needs it.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_letter_of_the_second_font_moves_the_whole_text_to_our_engine() {
+    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/core");
+    let css = |family: &str, file: &str| format!("font-family: {family}; src: url(fonts/{file}); font-weight: 100 900;");
+    let bodies = [css("Default", "Geist-Variable.ttf"), css("Korean", "GeistMono-Variable.ttf")];
+    let fonts = Rc::new(RefCell::new(AppFontRegistry::from_manifest_css(&bodies, &fonts)));
+    let face = face(&["Default", "Korean"]);
+    assert!(!font(&face, &fonts, false).choose("abc").own_engine);
+    let chosen = font(&face, &fonts, false).choose("abc한");
+    assert!(chosen.own_engine);
+    assert_ne!(chosen.measure(None, "abc"), estimate_text_width("abc", 20.0, 400));
+}
+
+#[test]
+fn a_piece_that_cannot_be_cut_must_be_narrower_than_the_widest_picture() {
+    let wide = |s: &str| s.chars().count() as f32 * 10.0;
+    let words = "שלום ".repeat(30);
+    assert!(fits_in_pictures(&words, longest_piece(20.0, 0.0), wide), "1500 px in one piece");
+    let words = "שלום ".repeat(50);
+    assert!(!fits_in_pictures(&words, longest_piece(20.0, 0.0), wide), "2500 px in one piece");
+    assert!(!fits_in_pictures(&format!("a\n{words}\nb"), longest_piece(20.0, 0.0), wide), "each line counts");
+    assert!(fits_in_pictures(&"한".repeat(5000), longest_piece(20.0, 0.0), wide), "this line can be cut");
+    assert!(fits_in_pictures(&"a".repeat(5000), longest_piece(20.0, 0.0), wide));
+}
+
+/// Long lines with the engine that draws them on Windows, in letters of 20 px.
+#[cfg(target_os = "windows")]
+mod long_lines {
+    use super::*;
+    use crate::fonts::RasterizedLine;
+    use crate::fonts::backend::{measure_line_width_with_backend, raster_line_with_backend};
+    use crate::text_field::Scroll;
+
+    const ONE_PIECE: Longest = Longest {
+        letters: usize::MAX,
+        width: f32::INFINITY,
+    };
+    const UNITS: [&str; 7] =
+        ["AVAVA", "To Va, We. ", "https://a.b/?q=AV", "e\u{301}te\u{301}", "👨\u{200D}👩\u{200D}👧", "한국어 문장 ", "fi ffl office "];
+
+    struct Engine {
+        cache: bake_text::TextCache,
+        scale: f32,
+    }
+
+    impl Engine {
+        fn new(scale: f32) -> Self {
+            let backend = bake_text_windows::DirectWriteBackend::with_fonts(&[] as &[&str], Default::default());
+            let cache = bake_text::TextCache::new(std::sync::Arc::new(backend.expect("DirectWrite")));
+            Self { cache, scale }
+        }
+
+        fn measure(&self, s: &str) -> f32 {
+            measure_line_width_with_backend(&self.cache, s, &[], None, 20.0, 400, false, 0, f64::from(self.scale))
+        }
+
+        fn raster(&self, s: &str, quarter: u8) -> Option<RasterizedLine> {
+            let black = 0xFF00_0000;
+            raster_line_with_backend(
+                &self.cache, s, false, &[], None, 20.0, 400, false, true, true, black, black, self.scale, quarter, 0.0, false, 0,
+            )
+        }
+
+        fn line<'a>(&'a self, text: &'a str, width: f32, longest_piece: Longest) -> FieldLines<'a, impl Fn(&str) -> f32 + 'a> {
+            let style = FieldStyle {
+                width,
+                height: 40.0,
+                line_height: 25.0,
+                align: 0,
+                multiline: false,
+                longest_piece,
+            };
+            FieldLines::of(text, style, |s: &str| self.measure(s))
+        }
+
+        /// Where the painter starts a picture, in device px.
+        fn start(&self, in_line: f32) -> f32 {
+            ((8.3 + quarter_px(in_line, self.scale)) * self.scale * 4.0).round() * 0.25
+        }
+
+        /// The bytes of a line as the painter places its pictures, and how many there are.
+        fn draw(&self, text: &str, longest: Longest) -> (Vec<Vec<u8>>, usize) {
+            let mut rows = vec![vec![0u8; (2300.0 * self.scale) as usize]; (60.0 * self.scale) as usize];
+            let line = self.line(text, 2200.0, longest);
+            let pieces = line.visible_pieces(0, Scroll::default());
+            for (piece, at) in &pieces {
+                let x = self.start(at.x);
+                let picture = self.raster(piece, ((x - x.floor()) * 4.0).floor() as u8).expect("a picture");
+                let left = (x.floor() + picture.offset_x * self.scale).round() as i32;
+                let top = ((40.0 + picture.offset_y) * self.scale).round() as i32;
+                for (px, py, pixel) in picture.image.enumerate_pixels() {
+                    let at = &mut rows[(top + py as i32) as usize][(left + px as i32) as usize];
+                    *at = (*at).max(pixel[3]);
+                }
+            }
+            (rows, pieces.len())
+        }
+    }
+
+    #[test]
+    fn what_is_visible_of_a_long_line_has_its_pictures() {
+        const WIDTH: f32 = 300.0;
+        for scale in [1.0, 2.0, 4.0] {
+            let engine = Engine::new(scale);
+            assert!(engine.raster(&"W".repeat(10_000), 0).is_none(), "one picture of the whole line is too wide");
+            for (letters, unit) in [(200, "Wm"), (2_000, "https://a.b/?q="), (10_000, "W"), (10_000, "한"), (10_000, "some words ")] {
+                let text: String = unit.chars().cycle().take(letters).collect();
+                let name = format!("{letters} of {unit} at {scale}");
+                let line = engine.line(&text, WIDTH, longest_piece(20.0, 0.0));
+                let end = line.reveal(Scroll::default(), text.len());
+                assert!(end.x > 500.0);
+                for scroll in [Scroll::default(), end] {
+                    let (mut from, mut to) = (f32::INFINITY, 0.0_f32);
+                    for (piece, at) in line.visible_pieces(0, scroll) {
+                        let picture = engine.raster(piece, 0).unwrap_or_else(|| panic!("{name}: a piece is lost"));
+                        let left = at.x + picture.offset_x;
+                        assert!(from.is_infinite() || left - to < 12.0, "{name}: a hole at {to}");
+                        from = from.min(left);
+                        to = to.max(left + picture.width);
+                    }
+                    assert!(from <= scroll.x + 4.0, "{name}: starts at {from}, scrolled to {}", scroll.x);
+                    assert!(to >= scroll.x + WIDTH - 12.0, "{name}: ends at {to}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_just_below_the_limit_keeps_every_byte_of_its_picture() {
+        for scale in [1.0, 2.0] {
+            let engine = Engine::new(scale);
+            for unit in UNITS {
+                // The longest line that is not wider than the limit, and one unit more.
+                let count = (1..).take_while(|n| engine.measure(&unit.repeat(*n)) <= WIDEST).last().expect("a line");
+                let (below, above) = (unit.repeat(count), unit.repeat(count + 1));
+                let now = engine.draw(&below, longest_piece(20.0, 0.0));
+                assert!(now == engine.draw(&below, ONE_PIECE) && now.1 == 1, "{unit} at {scale}");
+                assert!(engine.draw(&above, longest_piece(20.0, 0.0)).1 > 1, "{unit} at {scale}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_cut_does_not_move_the_caret() {
+        for scale in [1.0, 2.0] {
+            let engine = Engine::new(scale);
+            for (unit, letters) in UNITS.into_iter().flat_map(|unit| [(unit, 200), (unit, 2_000)]) {
+                let text = unit.repeat(letters / unit.chars().count());
+                let line = engine.line(&text, 300.0, longest_piece(20.0, 0.0));
+                for at in text.char_indices().map(|(at, _)| at).chain([text.len()]).step_by(37) {
+                    let off = line.caret(at).x - engine.measure(&text[..at]);
+                    assert!(off.abs() <= 0.05, "{letters} of {unit} at {scale}: the caret at {at} is {off} px off");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_cut_moves_the_letters_after_it_by_an_eighth_of_a_device_px_at_most() {
+        for scale in [1.0, 2.0] {
+            let engine = Engine::new(scale);
+            for unit in UNITS {
+                // About 2100 px, in one piece and in two or more.
+                let text = unit.repeat((21_000.0 / engine.measure(&unit.repeat(10))) as usize);
+                let two = Longest {
+                    letters: text.chars().count() * 2 / 3,
+                    width: 0.0,
+                };
+                let ((whole, one), (cut, more)) = (engine.draw(&text, ONE_PIECE), engine.draw(&text, two));
+                assert!(one == 1 && more > 1, "{unit}");
+                let line = engine.line(&text, 2200.0, two);
+                let pieces = line.visible_pieces(0, Scroll::default());
+                for (_, at) in &pieces {
+                    let moved = engine.start(at.x) - engine.start(0.0) - at.x * scale;
+                    // The sum is of f32 numbers of about 4000.
+                    assert!(moved.abs() <= 0.125 + 1e-3, "{unit} at {scale}: moved by {moved} device px");
+                }
+                let first = ((8.3 + pieces[1].1.x - 2.0) * scale) as usize;
+                assert!(whole.iter().zip(&cut).all(|(a, b)| a[..first] == b[..first]), "{unit} at {scale}: before the cut");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_field_has_its_own_text_shadow_and_none_from_the_page() {
+    for (css, shadows) in [
+        ("body { text-shadow: 1px 1px red }", 0),
+        ("body { text-shadow: 1px 1px red } input { text-shadow: 2px 2px blue }", 1),
+        (".page { text-shadow: 1px 1px red } input { text-shadow: inherit }", 1),
+    ] {
+        let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
+        host.load_stylesheet(css);
+        let js = format!(
+            "var page = __bn.create({}); __bn.className(page, 'page'); __bn.insert(__bn.root(), page, null); var input = __bn.create({}); __bn.attr(input, 'value', 'abc'); __bn.insert(page, input, null); __bn.commit();",
+            Tag::View as u32,
+            Tag::TextInput as u32
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "text-shadow.js").expect("eval the page");
+        let scene = host.build_scene(400.0, 300.0, 1.0);
+        let field = scene.records.iter().find(|r| matches!(r.content, PaintContent::Control { .. })).expect("the field");
+        assert_eq!(field.css_effects.text_shadow.len(), shadows, "{css}");
+    }
+}

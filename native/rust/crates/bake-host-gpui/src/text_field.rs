@@ -2,10 +2,12 @@
 //! No GPUI and no document here. The caller brings the size of the field and a way to measure text.
 
 pub mod lines;
+pub mod pieces;
 pub mod shown;
 pub mod view;
 
 pub use lines::{FieldLine, FieldLines, FieldStyle, Rect, Scroll, kept_lines};
+pub use pieces::{Longest, Piece, WIDEST, longest_piece, pieces, quarter_px};
 pub use shown::ShownText;
 pub use view::FieldView;
 

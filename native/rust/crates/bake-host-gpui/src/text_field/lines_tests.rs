@@ -13,6 +13,7 @@ const FIELD: FieldStyle = FieldStyle {
     line_height: 20.0,
     align: 0,
     multiline: true,
+    longest_piece: super::super::Longest { letters: 1000, width: 0.0 },
 };
 const ONE_LINE: FieldStyle = FieldStyle {
     height: 30.0,
@@ -248,6 +249,27 @@ fn only_lines_in_view_are_drawn() {
     assert_eq!(f.visible(at(0.0, 10.0)), 0..4, "a half line at each edge");
     assert_eq!(f.visible(at(0.0, 60.0)), 3..6);
     assert_eq!(field("a", FIELD).visible(Scroll::default()), 0..1);
+}
+
+#[test]
+fn a_long_line_is_drawn_measured_and_clicked_in_the_same_pieces() {
+    let text = "abcdefgh".repeat(20);
+    let style = FieldStyle {
+        longest_piece: super::super::Longest { letters: 8, width: 0.0 },
+        ..ONE_LINE
+    };
+    let f = FieldLines::of(&text, style, wide);
+    assert_eq!(f.caret(20).x, 200.0);
+    for x in [0.0, 400.0, 1501.5] {
+        let seen = f.visible_pieces(0, at(x, 0.0));
+        let last = seen.last().expect("a piece");
+        assert!(seen[0].1.x <= x && last.1.x + 80.0 >= (x + 100.0).min(1600.0), "{x}");
+        assert!(seen.len() <= 4, "{x}: {} of 20 pieces", seen.len());
+        assert!(seen.iter().all(|(_, r)| r.x % 80.0 == 0.0));
+    }
+    for b in 0..text.len() {
+        assert_eq!(f.hit(f.caret(b).x + 4.0, 15.0), b);
+    }
 }
 
 #[test]

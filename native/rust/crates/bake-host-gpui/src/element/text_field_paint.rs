@@ -15,7 +15,9 @@ use crate::fonts::AppFontRegistry;
 use crate::host::estimate_text_width;
 use crate::images::SvgImageCache;
 use crate::scene::FieldFace;
-use crate::text_field::{FieldLines, FieldStyle, Rect, ShownText, field_insets, field_line_height};
+use crate::text_field::{
+    FieldLines, FieldStyle, Longest, Rect, ShownText, WIDEST, field_insets, field_line_height, longest_piece, pieces, quarter_px,
+};
 
 use super::controls_paint::{ControlPaintParams, DISABLED_OPACITY, placeholder_color};
 use super::geometry::{argb_to_hsla, inset_bounds};
@@ -31,17 +33,31 @@ pub(crate) struct FieldFont<'a> {
     pub weight: u16,
     pub letter_spacing: f32,
     pub variant_numeric: u8,
+    /// Whether our own text engine measures and draws. One answer for the whole text, from [`FieldFont::choose`]:
+    /// a part of it alone could get the other engine.
+    pub own_engine: bool,
 }
 
 impl FieldFont<'_> {
+    /// Chooses the engine for the shown text. Our own draws a piece as one picture, so it leaves a text to GPUI when
+    /// a line has a piece that is too wide and cannot be cut.
+    pub(crate) fn choose(mut self, text: &str) -> Self {
+        self.own_engine = uses_custom_faces(&self.app_fonts.borrow(), &self.face.families, self.default_font, text, false);
+        self.own_engine = self.own_engine && fits_in_pictures(text, self.longest_piece(), |piece| self.measure(None, piece));
+        self
+    }
+
+    pub(crate) fn longest_piece(&self) -> Longest {
+        longest_piece(self.size, self.letter_spacing)
+    }
+
     /// The width of a piece of one line. Without a window GPUI cannot measure, and the width is an estimate.
     pub(crate) fn measure(&self, ts: Option<&WindowTextSystem>, s: &str) -> f32 {
         if s.is_empty() {
             return 0.0;
         }
         let s = &*one_line(s);
-        let own = uses_custom_faces(&self.app_fonts.borrow(), &self.face.families, self.default_font, s, false);
-        let width = if own {
+        let width = if self.own_engine {
             let mut fonts = self.app_fonts.borrow_mut();
             fonts.measure_line_width_directed(
                 s,
@@ -82,6 +98,16 @@ impl FieldFont<'_> {
     }
 }
 
+/// Whether each piece of the text can be drawn as one picture.
+fn fits_in_pictures(text: &str, longest: Longest, width: impl Fn(&str) -> f32) -> bool {
+    text.is_ascii()
+        || text.split('\n').filter(|line| line.len() > longest.letters).all(|line| {
+            pieces(line, longest, &width)
+                .map(|piece| &line[piece.range])
+                .all(|piece| piece.chars().nth(longest.letters).is_none() || width(piece) <= WIDEST)
+        })
+}
+
 /// A line of a field as it is drawn. A field with one line can hold a line feed, and shows it as a space.
 fn one_line(s: &str) -> Cow<'_, str> {
     if s.contains('\n') {
@@ -119,6 +145,13 @@ pub(super) fn paint_text_control(
         0xFF111111
     };
     let color = argb_to_hsla(color_argb, ctrl_opacity);
+    let shown = ShownText::new(p.value, p.secure);
+    let (text, kept, (text_argb, strength)) = if p.value.is_empty() {
+        let color = placeholder_color(p.placeholder_color_argb, color_argb);
+        (p.placeholder, None, color)
+    } else {
+        (shown.as_str(), p.lines, (color_argb, 1.0))
+    };
     let font = FieldFont {
         face: p.face,
         default_font: p.default_font,
@@ -127,7 +160,9 @@ pub(super) fn paint_text_control(
         weight: p.font_weight,
         letter_spacing: p.letter_spacing,
         variant_numeric: p.font_variant_numeric,
-    };
+        own_engine: false,
+    }
+    .choose(text);
     let inner = inset_bounds(p.bounds, field_insets(p.insets));
     let style = FieldStyle {
         width: inner.size.width.into(),
@@ -135,6 +170,7 @@ pub(super) fn paint_text_control(
         line_height: field_line_height(font_size),
         align: p.text_align,
         multiline: matches!(p.kind, ControlKind::TextArea),
+        longest_piece: font.longest_piece(),
     };
     let ts = window.text_system().clone();
     let measure = |s: &str| font.measure(Some(&ts), s);
@@ -143,13 +179,6 @@ pub(super) fn paint_text_control(
         size: size(px(r.w), px(r.h)),
     };
 
-    let shown = ShownText::new(p.value, p.secure);
-    let (text, kept, (text_argb, strength)) = if p.value.is_empty() {
-        let color = placeholder_color(p.placeholder_color_argb, color_argb);
-        (p.placeholder, None, color)
-    } else {
-        (shown.as_str(), p.lines, (color_argb, 1.0))
-    };
     let draw_line = |line: &str, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
         let params = TextPaintParams {
             rec: p.rec,
@@ -181,6 +210,7 @@ pub(super) fn paint_text_control(
             insets: [0.0; 4],
             default_font: p.default_font,
             ellipsis_cmap_glyph: None,
+            own_engine: Some(font.own_engine),
             fade: strength * if p.disabled { DISABLED_OPACITY } else { 1.0 },
         };
         paint_text_content(&params, p.app_fonts, svg_cache, window, cx);
@@ -197,7 +227,11 @@ pub(super) fn paint_text_control(
             {
                 fill(window, place(r), 2.0, rgba(0x3B82F64D).into());
             }
-            draw_line(lines.line_text(index), place(lines.line_box(index)), window, cx);
+            for (piece, at) in lines.visible_pieces(index, p.scroll) {
+                let start = lines.line_x(index);
+                let x = start + quarter_px(at.x - start, window.scale_factor());
+                draw_line(piece, place(Rect { x, ..at }), window, cx);
+            }
             if let Some(r) = composed.as_ref().and_then(|range| lines.span(index, range)) {
                 let under = Rect {
                     y: r.y + r.h - 2.0,
@@ -228,3 +262,7 @@ pub(super) fn paint_text_control(
     });
     lines.count() as u32
 }
+
+#[cfg(test)]
+#[path = "text_field_paint_tests.rs"]
+mod tests;

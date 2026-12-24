@@ -52,6 +52,8 @@ pub(super) struct TextPaintParams<'a> {
     pub ellipsis_cmap_glyph: Option<u32>,
     /// On top of the record's own opacity: a disabled field and a placeholder are paler.
     pub fade: f32,
+    /// Whether our own text engine draws. `None`: the text decides, in [`uses_custom_faces`].
+    pub own_engine: Option<bool>,
 }
 
 impl<'a> TextPaintParams<'a> {
@@ -164,7 +166,10 @@ pub(super) fn paint_text_content(
     if content_w <= 0.5 || content_h <= 0.5 {
         return 0;
     }
-    if uses_custom_faces(&app_fonts.borrow(), p.font_family, p.default_font, p.text, p.rtl) {
+    let own = p.own_engine.unwrap_or_else(|| {
+        uses_custom_faces(&app_fonts.borrow(), p.font_family, p.default_font, p.text, p.rtl)
+    });
+    if own {
         raster::paint_custom_face_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx)
     } else {
         paint_gpui_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx)

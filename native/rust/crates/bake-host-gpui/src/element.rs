@@ -220,6 +220,7 @@ fn paint_record(
                     default_font,
                     ellipsis_cmap_glyph,
                     fade: 1.0,
+                    own_engine: None,
                 };
                 paint_inline_boxes(rec, bounds, inline_boxes, svg_cache, window, cx);
                 if fragments.is_empty() && inline_boxes.is_empty() {
