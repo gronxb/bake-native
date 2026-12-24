@@ -163,6 +163,93 @@ Add `@permission camera` on a separate JSDoc line above the spec method. [Declar
 Declare a subscription as `onChange(listener: (value: string) => void): Unsubscribe`.
 Import `Unsubscribe` from `@bake-native/core` and call the returned function when the screen closes.
 
+### Release what the module holds [#release]
+
+On iOS and Android, override `releaseResources()` to close a player, a recorder or anything else that must not outlive the root view. macOS, Windows and web do not call it.
+
+The root view calls it on the main thread when it closes and on a development reload, even if the app's JavaScript has failed. Going to another route does not call it, so give JavaScript its own method for that, such as `stop`.
+
+Async methods run in the background by default. Open and release on the main thread, as here, or guard the field with a lock.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+```swift title="RadioModule.swift"
+import AVFoundation
+import BakeNativeKit
+
+final class RadioModule: NativeModule, @unchecked Sendable {
+  @MainActor private var player: AVPlayer?
+
+  func definition() -> ModuleDefinition {
+    Name("Radio")
+    AsyncFunction("play") { (url: String) in try await self.open(url) }
+  }
+
+  @MainActor private func open(_ address: String) throws {
+    guard let url = URL(string: address) else { throw BakeNativeModuleError("Invalid URL") }
+    releaseResources()
+    player = AVPlayer(url: url)
+    player?.play()
+  }
+
+  @MainActor func releaseResources() {
+    player?.pause()
+    player = nil
+  }
+}
+```
+
+</Tab>
+<Tab value="Android">
+
+```kotlin title="RadioModule.kt"
+import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
+import com.bakenative.modules.ModuleDefinition
+import com.bakenative.modules.NativeModule
+import kotlin.coroutines.suspendCoroutine
+
+class RadioModule : NativeModule() {
+    private val main = Handler(Looper.getMainLooper())
+    private var player: MediaPlayer? = null
+
+    override fun definition() = ModuleDefinition {
+        Name("Radio")
+        AsyncFunction("play") { url: String ->
+            suspendCoroutine<Unit> { opened ->
+                main.post { opened.resumeWith(runCatching { open(url) }) }
+            }
+        }
+    }
+
+    private fun open(url: String) {
+        releaseResources()
+        val next = MediaPlayer()
+        player = next
+        next.setOnPreparedListener { it.start() }
+        next.setDataSource(url)
+        next.prepareAsync()
+    }
+
+    override fun releaseResources() {
+        player?.release()
+        player = null
+    }
+}
+```
+
+</Tab>
+</Tabs>
+
+- **Open the resource before the promise resolves.** If an async method is still running, the root view calls `releaseResources()` again when its promise settles. It skips this second call if a newer root view or reloaded document has called the same module object.
+- **Send no events.** JavaScript has already ended.
+- **Return quickly.** Move slow work to another thread.
+- **Expect more calls.** After a reload, the root view uses the same module object again.
+- **Errors stop nothing else.** The root view logs an error and still releases the other modules.
+- **Register a separate module instance for each root view.** Otherwise closing one releases what another still uses.
+
 ## Create a native view [#view-spec]
 
 ```npm

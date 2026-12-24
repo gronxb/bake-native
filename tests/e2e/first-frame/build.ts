@@ -3,7 +3,7 @@
 // catalog example baked (each has its frame.baked) plus a showcase copy whose bytecode is padded to
 // about 10 MB (tools/perf/hbc-pad.ts, code that never runs), installed on E2E_IOS_DEVICE.
 //   E2E_IOS_DEVICE=<udid> node tests/e2e/first-frame/build.ts [--pad-statements N]
-//   node tests/e2e/first-frame/build.ts --target mac   (macOS: the bundles and FirstFrameMac, no device)
+// macOS has no host for it (#652).
 // Plus `stale`: an update that replaced app.hbc and not frame.baked. Its app.hbc is examples/app opening
 // on another screen (Stats instead of Starter: build B), its frame.baked the one baked from
 // examples/app itself (build A); first-frame/stale-snapshot.e2e.ts checks A's screen never shows.
@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { paddedApp } from '../../../tools/perf/hbc-pad.ts';
 import { checkFreeSimulator } from '../agent-device-runner.ts';
+import { FIRST_FRAME_MAC, missingMessage } from '../support/missing-host.ts';
 import { STALE_ROWS, assembleStale, staleSource } from './stale-fixture.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -29,11 +30,10 @@ const { values: o } = parseArgs({
     target: { type: 'string', default: 'ios' },
   },
 });
-const mac = o.target === 'mac';
+if (o.target !== 'ios') throw new Error(missingMessage(FIRST_FRAME_MAC));
 const udid = process.env.E2E_IOS_DEVICE;
-if (!mac && !udid)
-  throw new Error('set E2E_IOS_DEVICE to a booted simulator you hold (nothing here picks or creates one)');
-if (!mac && !o['no-install']) checkFreeSimulator(udid);
+if (!udid) throw new Error('set E2E_IOS_DEVICE to a booted simulator you hold (nothing here picks or creates one)');
+if (!o['no-install']) checkFreeSimulator(udid);
 const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { stdio: 'inherit', env });
 
 /** The bytecode of a bundle: app.hbc starts it, the app's own code is in chunks/. */
@@ -49,43 +49,6 @@ paddedApp({ from: join(repo, 'examples/showcase'), to: padded, statements: Numbe
 if (!existsSync(join(repo, 'examples/showcase/node_modules'))) rmSync(join(padded, 'node_modules'), { force: true });
 // Build B of examples/app: the same app opening on Stats.
 const stale = staleSource(join(e2e, '.out/first-frame/stale-app'));
-if (mac) {
-  // macOS (--target mac): every example baked for the host's window (FirstFrameMac, 900x700)
-  // into .out/first-frame/mac/examples/<name>, the stale pairs (stale-fixture.ts), and the host.
-  const out = join(e2e, '.out/first-frame/mac/examples');
-  rmSync(out, { recursive: true, force: true });
-  mkdirSync(out, { recursive: true });
-  const apps = {
-    showcase: 'examples/showcase',
-    norrow: 'examples/norrow',
-    shadcn: 'examples/shadcn',
-    pretext: 'examples/pretext',
-    app: 'examples/app',
-    padded,
-    stale,
-  };
-  for (const [name, dir] of Object.entries(apps)) {
-    const root = resolve(repo, dir);
-    run('node', [
-      join(repo, 'packages/cli/dist/bake.js'),
-      'build',
-      '--root',
-      root,
-      '--target',
-      'mac',
-      '--viewport',
-      '900x700',
-    ]);
-    cpSync(join(root, 'dist/mac'), join(out, name), { recursive: true });
-  }
-  assembleStale(out);
-  console.log(`padded bytecode: ${bytecodeMB(join(out, 'padded'))} MB`);
-  run('swift', ['build', '--package-path', join(here, 'mac'), '--product', 'FirstFrameMac']);
-  console.log(
-    `host: ${execFileSync('swift', ['build', '--package-path', join(here, 'mac'), '--show-bin-path'], { encoding: 'utf8' }).trim()}/FirstFrameMac`,
-  );
-  process.exit(0);
-}
 const extra = [
   `padded|${padded.slice(repo.length + 1)}|Padded showcase (10 MB app.hbc)|The showcase with app.hbc padded by code that never runs`,
   `stale|${stale.slice(repo.length + 1)}|${STALE_ROWS.stale.title}|${STALE_ROWS.stale.subtitle}`,

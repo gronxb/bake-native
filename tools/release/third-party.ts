@@ -50,7 +50,7 @@ import {
   sortComponents,
   writeOutputNotices,
 } from '../../packages/cli/src/notices.ts';
-import { crateComponents, firstParty, sourceMissing, stdSource } from './crates.ts';
+import { crateComponents, firstParty, sourceMissing } from './crates.ts';
 import { frontendInventory } from './devtools-frontend.ts';
 import {
   ALLOWED,
@@ -66,6 +66,7 @@ import {
   SCOPED,
 } from './licenses.ts';
 import { RUNTIME_TRIPLES } from './runtime-triples.ts';
+import { rustStd } from './rust-std.ts';
 import { zipEntries } from './stage-toolchain.ts';
 
 export { ALLOWED, ASSETS, checkLicense, chosenLicenses, firstParty, NOTICES, parseLicense, RUNTIME_TRIPLES, SCOPED };
@@ -83,20 +84,6 @@ export function headerComment(text) {
   }
   const end = lines.findIndex((l) => !l.startsWith('//'));
   return lines.slice(0, end < 0 ? lines.length : end).join('\n');
-}
-/** Readable text of an HTML notice (the Rust standard library's COPYRIGHT-library.html). */
-export function htmlToText(html) {
-  const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-  return html
-    .replace(/<(script|style|head)[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<br\s*\/?>|<\/(p|h\d|li|summary|div|pre|ul|details)>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-    .replace(/&([a-z]+);/gi, (m, n) => named[n.toLowerCase()] ?? m)
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
 }
 const exe = (key, name) => (key.startsWith('win32') ? `${name}.exe` : name);
 // ------------------------------------------------------------------------------------------ the npm packages
@@ -476,28 +463,6 @@ function hermesComponents(where, problems, notes, strict) {
   }));
 }
 
-/** The Rust standard library every Rust binary links: its own notice from the compiler's sysroot. */
-export function rustStd(where) {
-  const sysroot = run('rustc', ['--print', 'sysroot']).trim();
-  const version = run('rustc', ['--version'])
-    .trim()
-    .replace(/^rustc /, '');
-  const html = join(sysroot, 'share/doc/rust/COPYRIGHT-library.html');
-  const text = existsSync(html) ? htmlToText(read(html)) : '';
-  // Every license the notice names (its in-tree files and the crates the library is built from).
-  const licenses = [...new Set([...text.matchAll(/^\s*License: (.+)$/gm)].map((m) => m[1].trim()))];
-  const source = stdSource(text);
-  return {
-    name: 'Rust standard library',
-    version,
-    license: licenses.length ? licenses.map((l) => (/\s/.test(l) ? `(${l})` : l)).join(' AND ') : 'Apache-2.0 OR MIT',
-    url: 'https://github.com/rust-lang/rust',
-    ...(source ? { source } : {}),
-    where,
-    texts: text ? [{ title: 'COPYRIGHT-library.html of the Rust toolchain that built it', text }] : [],
-  };
-}
-
 /** The C/C++ runtime code a key's binaries carry. */
 export const RUNTIMES = {
   'linux-x64': [
@@ -561,7 +526,7 @@ function toolchainInventory(key, strict) {
   const notes = [];
   const components = [
     ...crateComponents(rustBuilds(key)),
-    rustStd([...new Set(rustBuilds(key).map((b) => b.where))].sort()),
+    ...rustStd(rustBuilds(key), { strict, notes }),
     ...hermesComponents(hermesWhere(key), problems, notes, strict),
   ];
   const apps = (compat.toolchain[key].apps ?? []).map((app) => `bin/${exe(key, app)}`);
@@ -685,7 +650,7 @@ export function runtimeInventory(
   const components = [
     bakeNativeComponent(at),
     ...crateComponents([{ ...build, where: at[0], triples }], roots).map((c) => ({ ...c, where: at })),
-    rustStd(at),
+    ...rustStd([{ where: at, triples }], { strict, notes }),
     ...hermesComponents(at, problems, notes, strict),
     ...(kind === 'android' && (strict || existsSync(join(hermesSource(), 'external/llvh/LICENSE.txt')))
       ? [libcxxComponent(at)]
@@ -719,7 +684,7 @@ export function inputsDigest(key) {
   // As text with LF line ends: a Windows checkout may have CRLF, the publish job's (Linux) has LF.
   for (const manifest of [...new Set(rustBuilds(key).map((b) => b.manifest))].sort())
     h.update(manifest).update(read(join(repo, dirname(manifest), 'Cargo.lock')));
-  for (const file of ['third-party.ts', 'crates.ts', 'licenses.ts']) h.update(read(join(repo, 'tools/release', file)));
+  for (const file of ['third-party.ts', 'crates.ts', 'licenses.ts', 'rust-std.ts']) h.update(read(join(repo, 'tools/release', file)));
   return h.digest('hex');
 }
 
@@ -739,7 +704,7 @@ export function publishedPackages(): Record<string, any> {
 /**
  * A package's components and the problems with them: { name, version, key, components, problems,
  * notes }. `strict: false` (--check, --list) only notes a missing Hermes checkout; writing notices
- * needs it.
+ * needs it, and rust-src (rust-std.ts).
  */
 export function inventory(nameOrKey, { strict = true } = {}) {
   const key = toolchainKey(nameOrKey);

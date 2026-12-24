@@ -6,11 +6,14 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowViewGroup
 
 /**
- * The part of the core that knows the open modal. The root asks after each commit and closes a dialog
- * that the core does not know, so a test opens and closes its modal here.
+ * The part of the core that knows the open modal and the open sheet. The root asks after each commit and
+ * closes a dialog that the core does not know, so a test opens and closes them here.
  */
 @Implements(BakeNativeRootView::class, isInAndroidSdk = false)
 open class ShadowRootWithModal : ShadowViewGroup() {
+    @Implementation
+    fun nativeOpenSheetView(handle: Long): View? = sheet
+
     @Implementation
     fun nativeOverlayCount(handle: Long): Int = if (modal != null) 1 else 0
 
@@ -24,6 +27,7 @@ open class ShadowRootWithModal : ShadowViewGroup() {
     companion object {
         var modal: View? = null
             private set
+        private var sheet: View? = null
 
         /** [view] is the open modal of [root] from now on, or no modal is open. */
         fun show(root: BakeNativeRootView, view: View?) {
@@ -31,8 +35,15 @@ open class ShadowRootWithModal : ShadowViewGroup() {
             root.syncOverlayAndScrollLock()
         }
 
+        /** [view] is the open sheet of [root] from now on, or no sheet is open. */
+        fun showSheet(root: BakeNativeRootView, view: View?) {
+            sheet = view
+            root.syncOverlayAndScrollLock()
+        }
+
         fun reset() {
             modal = null
+            sheet = null
         }
     }
 }
