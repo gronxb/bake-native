@@ -52,6 +52,12 @@ function browser() {
   let styles = 0;
   const doc = {
     body: { parentElement: null },
+    defaultView: {
+      MutationObserver: class {
+        observe() {}
+        disconnect() {}
+      },
+    },
     activeElement: null as any,
     elementFromPoint: () => hit,
     head: {
@@ -341,7 +347,7 @@ oracleProperty<boolean | Around, unknown>({
       'For every mounted pair, trapping, reordering and disposal leave the other root interactive and restore only a live local opener.',
     authority: 'W2 J2, O3 and O5',
     limits:
-      'Tab order, containment and listener lifetime in two browser containers. Reach: up to three open layers of one root; the page and what the app made inert do not change while a layer is open.',
+      'Tab order, containment and listener lifetime in two browser containers. Reach: up to three open layers of one root; what the app made inert does not change while a layer is open.',
   },
   histories: [true, false, ...around],
   model: (marked) =>

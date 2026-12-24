@@ -89,6 +89,7 @@ The Octane tab passes the label as the `children` of `Pressable`; a `Text` child
 | `backdropColor` | `string` | none | Sets the full-screen background on web and native. Takes precedence over `transparent`. |
 | `onPressOutside` | `() => void` | none | Runs once when a tap starts and ends outside the children of the same blocking layer. |
 | `onRequestClose` | `() => void` | none | Handles a system close request, such as Android Back or Escape. |
+| `level` | `number` | `0` | Puts the layer above every open layer with a lower level. At the same level, the layer that opened last is on top. |
 | `onKeyDown` | `(event) => void` | none | Receives key presses while the modal is open. |
 
 `Modal` also takes `className`, `nativeID`, `testID` and the accessibility props of [View](/docs/reference/api-view#props). It has no `ref` or `onLayout`.
@@ -97,13 +98,19 @@ Your `style` applies to the full-screen layer, including its margin and padding.
 
 Use padding to inset the content. A margin moves the layer without making it smaller.
 
+## Layers and the page [#layers]
+
+An open `Modal` or `Overlay` is above the whole page. The `opacity`, `transform`, `overflow` and `zIndex` of its parent views do not change it.
+
+On the web this needs Chrome 114, Firefox 125 or Safari 17.4. In an older browser the layer still opens, but the styles of its parents can fade it, clip it or put it under other content.
+
+When a web page around your app shows its own message, such as a toast, an open layer covers it. A high `z-index` does not lift the message above the layer.
+
 <Callout title="Always add a close button">
   The modal stays open until your state sets `visible` to `false`.
   `Modal` blocks outside taps by default. `Overlay` passes them through by default.
 
   With the default `level`, an `Overlay` that opens after a `Modal` is drawn above it and still takes taps and clicks. The page behind the `Modal` does not. On the web, the same is true for the keyboard and screen readers.
-
-  On the web, content that you add to the page while the `Modal` is open can be an exception. A screen reader may still read it ([issue #871](https://github.com/gronxb/bake-native/issues/871)).
 
   Use `onPressOutside` for taps and `onRequestClose` for Back or Escape. Drags and cancelled taps trigger neither callback.
 

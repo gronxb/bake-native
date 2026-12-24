@@ -1,6 +1,8 @@
 // The page the focus laws of overlay.oracle.test.ts run on: layers as the renderers make them on the web,
 // and the parts of a browser that web-overlay.js uses. The focus rules of HTML are here and in no law: an
 // inert, disabled or removed control takes no focus, and removing the focused element leaves it on the body.
+// So are the rules of its popovers: the last one shown is the highest, it gives the focus to an `autofocus`
+// element in it, and one that is removed or moved is closed without an event.
 import { syncOverlay } from '../src/web-overlay.js';
 
 type Listener = { type: string; fn: (event: object) => void };
@@ -18,6 +20,8 @@ export class El {
   inert = false;
   disabled = false;
   tabIndex = -1;
+  autofocus = false;
+  popover: string | null = null;
   readonly page: Page;
   readonly id: string;
   constructor(page: Page, id: string) {
@@ -29,12 +33,16 @@ export class El {
   }
   append(...els: El[]) {
     for (const el of els) {
+      el.remove();
       el.parentElement = this;
       this.children.push(el);
     }
+    this.page.changed(this);
   }
   remove() {
     if (!this.parentElement) return;
+    this.page.changed(this.parentElement);
+    this.page.top = this.page.top.filter((el) => !this.contains(el));
     this.parentElement.children = this.parentElement.children.filter((el) => el !== this);
     this.parentElement = null;
     if (this.contains(this.page.activeElement)) this.page.activeElement = this.page.body;
@@ -56,8 +64,32 @@ export class El {
   checkVisibility() {
     return this.isConnected;
   }
-  querySelectorAll(): El[] {
-    return this.children.flatMap((el) => [...(el.tabIndex >= 0 ? [el] : []), ...el.querySelectorAll()]);
+  querySelectorAll(selector = ''): El[] {
+    const found = (el: El) => (selector === '[autofocus]' ? el.autofocus : el.tabIndex >= 0);
+    return this.children.flatMap((el) => [...(found(el) ? [el] : []), ...el.querySelectorAll(selector)]);
+  }
+  removeAttribute(name: 'autofocus') {
+    this[name] = false;
+  }
+  matches(selector: string) {
+    if (selector !== ':popover-open') throw new Error(selector);
+    return this.page.top.includes(this);
+  }
+  get showPopover() {
+    return this.page.popovers ? () => this.show() : undefined;
+  }
+  private show() {
+    if (this.popover !== 'manual' || !this.isConnected) throw new Error('NotSupportedError or InvalidStateError');
+    if (this.page.top.includes(this)) return;
+    this.page.top.push(this);
+    const control = this.querySelectorAll('[autofocus]').find((el) => !el.closest(':disabled'));
+    if (!control) return;
+    this.page.stolen.push(control.id);
+    control.focus();
+  }
+  hidePopover() {
+    if (this.popover !== 'manual' || !this.isConnected) throw new Error('NotSupportedError or InvalidStateError');
+    this.page.top = this.page.top.filter((el) => el !== this);
   }
   toggleAttribute() {}
   addEventListener(type: string, fn: Listener['fn'], { signal }: { signal: AbortSignal }) {
@@ -84,12 +116,48 @@ export class Page {
   activeElement: El = this.body;
   head = new El(this, 'head');
   layers: El[] = [this.root];
+  popovers = true;
+  /** The open popovers, lowest first, and the controls that got the focus because one was shown. */
+  top: El[] = [];
+  stolen: string[] = [];
+  private readonly observers: { targets: Set<El>; due: boolean; run: () => void }[] = [];
+  readonly defaultView = { MutationObserver: this.observer() };
   private readonly spec: Layer[];
 
   constructor(spec: Layer[]) {
     this.spec = spec;
     this.body.append(this.root);
     this.fill(this.root, 0);
+  }
+  private observer() {
+    const page = this;
+    return class {
+      readonly own: Page['observers'][number];
+      constructor(run: () => void) {
+        this.own = { targets: new Set(), due: false, run };
+        page.observers.push(this.own);
+      }
+      observe(el: El, options: { childList: boolean }) {
+        if (options.childList) this.own.targets.add(el);
+      }
+      disconnect() {
+        this.own.targets.clear();
+        this.own.due = false;
+      }
+    };
+  }
+  /** Children were added to or removed from `el`. The observers hear of it when the script has ended. */
+  changed(el: El) {
+    for (const x of this.observers) x.due ||= x.targets.has(el);
+  }
+  ended() {
+    for (let i = 0, due; (due = this.observers.filter((x) => x.due)).length; i++) {
+      if (i > 10) throw new Error('the observers never end');
+      for (const x of due) {
+        x.due = false;
+        x.run();
+      }
+    }
   }
   createElement() {
     return new El(this, 'style');

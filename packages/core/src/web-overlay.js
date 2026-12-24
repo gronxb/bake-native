@@ -119,11 +119,13 @@ function createContainer(container) {
   // Puts the layers above the whole page. The browser stacks popovers in the order they are shown, so all
   // above the first change are shown again. Without popovers a layer stays where its styles put it.
   function raise() {
-    const next = stack.filter(({ el }) => el.showPopover && el.isConnected);
-    const same = next.findIndex((x, i) => x !== shown[i] || !x.el.matches(':popover-open'));
-    const kept = same < 0 ? next.length : same;
-    for (const { el } of shown.slice(kept)) if (el.matches(':popover-open')) el.hidePopover();
-    for (const { el } of next.slice(kept)) {
+    const next = stack.map((x) => x.el).filter((el) => el.showPopover && el.isConnected);
+    const open = shown.filter((el) => el.matches(':popover-open'));
+    const kept = open.filter((el) => next.includes(el));
+    const same = next.findIndex((el, i) => el !== kept[i]);
+    const above = same < 0 ? [] : next.slice(same);
+    for (const el of open) if (above.includes(el) || !next.includes(el)) el.hidePopover();
+    for (const el of above) {
       // The renderers have given the focus already. The browser would do it again for each show.
       for (const x of el.querySelectorAll('[autofocus]')) x.removeAttribute('autofocus');
       // Never in the HTML of a server: the browser hides a popover until a script shows it.

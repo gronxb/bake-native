@@ -115,7 +115,11 @@ const takesFocus = (page: Page, id: string) =>
   }, at(id));
 
 describe.each(renderers)('%s', (renderer) => {
-  const layers = (name: string, run: (page: Page) => Promise<void>, before = async (_page: Page) => {}) =>
+  const layers = (
+    name: string,
+    run: (page: Page) => Promise<void>,
+    before: (page: Page) => Promise<unknown> = async () => {},
+  ) =>
     test(name, async () => {
       const page = await browser.newPage({ viewport: { width: 400, height: 700 } });
       const errors: string[] = [];
