@@ -26,6 +26,12 @@ path = "src/bin/bakenative_parity5.rs"
 name = "last_window"
 harness = false
 
+# Only by name: it shows a window and takes a picture of it.
+[[test]]
+name = "line_through_paint"
+harness = false
+test = false
+
 [features]
 default = []
 # Records what the painters drew for the parity layout dump. Only the parity host turns it on.
