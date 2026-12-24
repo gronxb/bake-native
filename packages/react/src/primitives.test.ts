@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import { createElement as h, createRef, useLayoutEffect, useState } from 'react';
 import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -42,10 +42,10 @@ test('a nested RN style array and Text subtree preserve spacing, inheritance and
   assert.match(html, /data-testid="summary"/);
   assert.match(html, /role="heading"/);
   for (const declaration of [
-    'flex-grow:1',
-    'flex-basis:0',
+    'flex:1 1 0px',
+    // In source order: the shorthand, then its sides. The browser ends with 4px, 12px, 4px and 8px.
+    'padding:4px',
     'padding-left:8px',
-    'padding-top:4px',
     'padding-right:12px',
     'font-size:1.125rem',
     'line-height:1.375rem',
@@ -272,18 +272,29 @@ test('native activation updates the RN screen, then disabling the button removes
   root.dispose();
 });
 
-test('unsupported runtime input fails with a supported rewrite', () => {
+const REFUSED = ['font-weight: heavy', 'transform: skewX(10deg)'];
+
+test('unsupported runtime input fails with a supported rewrite', (t) => {
+  // The CSS engine of the host decides a text value.
+  vi.stubGlobal('__bn', { lintInlineStyle: (css) => (REFUSED.includes(css) ? `\`${css}\` is refused` : null) });
+  t.onTestFinished(() => vi.unstubAllGlobals());
   assert.throws(() => renderToStaticMarkup(h(Pressable, { onHoverIn() {} })), /onHoverIn.*onPress/);
   assert.throws(() => renderToStaticMarkup(h(View, { style: [{}, { fontSize: 22 }] })), /fontSize.*Text/);
-  assert.throws(() => StyleSheet.create({ title: { fontWeight: 'heavy' } }), /fontWeight.*bold/);
+  assert.throws(
+    () => StyleSheet.create({ title: { fontWeight: 'heavy' } }),
+    /Invalid inline style `fontWeight: "heavy"`: `font-weight: heavy` is refused/,
+  );
 });
 
-test('View takes a CSS transform string of the functions the core draws', () => {
+test('View takes a CSS transform string of the functions the core draws', (t) => {
+  // The CSS engine of the host decides a text value.
+  vi.stubGlobal('__bn', { lintInlineStyle: (css) => (REFUSED.includes(css) ? `\`${css}\` is refused` : null) });
+  t.onTestFinished(() => vi.unstubAllGlobals());
   const html = renderToStaticMarkup(h(View, { style: { transform: 'translate(4px, 8px) rotate(45deg)' } }));
   assert.match(html, /transform:translate\(4px, 8px\) rotate\(45deg\)/);
   assert.throws(
     () => renderToStaticMarkup(h(View, { style: { transform: 'skewX(10deg)' } })),
-    /transform.*translate\(4px, 8px\)/,
+    /Invalid inline style `transform: "skewX\(10deg\)"`: `transform: skewX\(10deg\)` is refused/,
   );
   assert.throws(
     () => renderToStaticMarkup(h(View, { style: { transform: [{ translateX: 4 }] } })),
