@@ -144,8 +144,7 @@ function checkSource(
   let scope = index;
   const report = (node: any, id: any, message: any, subject?: any) =>
     result.errors.push({ ...loc(file, source, node.start), id, subject, message });
-  const native = target !== 'web',
-    apple = target === 'ios' || target === 'mac';
+  const native = target !== 'web';
   // Only app sources shared with native have a portable intrinsic host contract.
   const shared = native || !/(?:^|\/)node_modules\/|\.web\.[^.]+$/.test(file);
   const hostProps: any[] = [];
@@ -198,11 +197,11 @@ function checkSource(
       );
       return;
     }
-    if (swift && !apple) {
+    if (swift && target !== 'ios') {
       report(
         tagNode,
         'ui-swift-ui-target',
-        `SwiftUI ${name} only renders on ios and mac. Use @bake-native/react/ui here or guard it with import.meta.env.BAKE_TARGET.`,
+        `SwiftUI ${name} only renders on ios. Use @bake-native/react/ui here or guard it with import.meta.env.BAKE_TARGET.`,
         name,
       );
       return;

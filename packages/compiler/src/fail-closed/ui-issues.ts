@@ -328,7 +328,7 @@ export function swiftUiIssues(
         id,
         subject: name,
         index: m.index + a.index + a[1].length,
-        message: `the prop \`${name}\` of \`<${comp}>\` (@bake-native/octane/ui/swift-ui) is not drawn on iOS or macOS. Instead: ${instead} (${id}).`,
+        message: `the prop \`${name}\` of \`<${comp}>\` (@bake-native/octane/ui/swift-ui) is not drawn on iOS. Instead: ${instead} (${id}).`,
       });
     }
   }

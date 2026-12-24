@@ -230,7 +230,7 @@ test('Octane Universal UI is SwiftUI inside a Host on iOS only', () => {
   assert.match(sliderSrc, /export const Slider = WEB \|\| DESKTOP \? TrackSlider : RangeSlider;/);
   assert.match(indexSrc, /const SWIFT_UI = import\.meta\.env\.BAKE_TARGET === 'ios';/);
   assert.doesNotMatch(swiftHostSrc, /BAKE_TARGET === |\bMAC\b/);
-  assert.match(swiftUiSrc, /@else if \(MAC\) \{\s*<CssSlider\b/);
+  assert.doesNotMatch(swiftUiSrc, /BAKE_TARGET === 'mac'|\bMAC\b/);
 });
 
 test('Octane controls of the shared elements keep their name, state and press action on macOS', async () => {

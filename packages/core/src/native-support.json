@@ -26,7 +26,7 @@
       "bake-view-video": { "attributes": "*", "internal": "Video custom view" },
       "bake-modal": { "attributes": "*", "internal": "Modal in the React and Octane adapters" },
       "bake-textinput": { "attributes": "*", "internal": "TextInput in the React and Octane adapters" },
-      "swiftui-*": { "attributes": "*", "internal": "the SwiftUI adapters", "targets": ["ios", "mac"],
+      "swiftui-*": { "attributes": "*", "internal": "the SwiftUI adapters", "targets": ["ios"],
                      "kinds": ["host", "vstack", "hstack", "zstack", "arrangementview", "group", "spacer", "divider", "scrollview", "glasseffectcontainer",
                                "text", "label", "contentunavailableview", "labeledcontent", "link", "image", "progressview", "button", "toggle", "slider", "picker", "textfield",
                                "securefield", "menu", "contextmenu", "contextmenutrigger", "contextmenuitems", "contextmenupreview",

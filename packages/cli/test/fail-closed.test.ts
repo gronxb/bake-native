@@ -635,7 +635,7 @@ import type { X } from '@bake-native/octane/ui/swift-ui';
   );
   assert.match(
     swiftUiTargetMessage('@bake-native/octane/ui/swift-ui', 'android', UI_SCOPE, 'Host'),
-    /^`<Host>` of `@bake-native\/octane\/ui\/swift-ui` is not supported on android: SwiftUI components are drawn only on ios and mac .*Instead: the Universal components of `@bake-native\/octane\/ui`.*BAKE_TARGET.*\(ui-swift-ui-target\)\.$/,
+    /^`<Host>` of `@bake-native\/octane\/ui\/swift-ui` is not supported on android: SwiftUI components are drawn only on ios .*Instead: the Universal components of `@bake-native\/octane\/ui`.*BAKE_TARGET.*\(ui-swift-ui-target\)\.$/,
   );
 });
 

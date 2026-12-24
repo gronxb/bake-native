@@ -43,11 +43,6 @@ export function createNodeStore(bn, rootHandle, updateHandlerMask) {
       hiddenState: false,
       wasCollapsedText: false,
       renderedText: undefined,
-      buttonLabelHandle: null,
-      toggleLabelHandle: null,
-      toggleSwitchHandle: null,
-      toggleSwitchKey: 0,
-      swiftDisabled: false,
       listeners: prev?.listeners ?? null,
       refListeners: prev?.refListeners ?? null,
       refListenerKeys: prev?.refListenerKeys ?? null,
@@ -79,27 +74,15 @@ export function createNodeStore(bn, rootHandle, updateHandlerMask) {
     byKey.set(rec.key, rec);
   }
 
-  function bindToggle(rec, handle) {
-    rec.toggleSwitchHandle = handle;
-    rec.toggleSwitchKey = bn.key(handle);
-    byKey.set(rec.toggleSwitchKey, rec);
-  }
-
   function clearHandle(rec) {
     byKey.delete(rec.key);
     rec.handle = null;
     rec.key = 0;
-    if (rec.toggleSwitchHandle) {
-      byKey.delete(rec.toggleSwitchKey);
-      rec.toggleSwitchHandle = null;
-      rec.toggleSwitchKey = 0;
-    }
   }
 
   function destroy(rec) {
     rec.destroyed = true;
     if (rec.handle) byKey.delete(rec.key);
-    if (rec.toggleSwitchHandle) byKey.delete(rec.toggleSwitchKey);
     if (pendingRefListeners.size) pendingRefListeners.delete(rec.id);
     nodes.delete(rec.id);
   }
@@ -155,7 +138,6 @@ export function createNodeStore(bn, rootHandle, updateHandlerMask) {
     create,
     destroy,
     bindHandle,
-    bindToggle,
     clearHandle,
     registerRefListener,
     unregisterRefListener,

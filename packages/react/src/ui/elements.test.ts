@@ -220,19 +220,9 @@ test('macOS Universal UI Slider shares CssSlider both outside and inside Host wh
         h(macUi.Host, null, h(macUi.Slider, { accessibilityLabel: 'Volume', value: 0.4 })),
       ),
     );
-    const macSwiftUi = await import('./swift-ui/index.js');
-    const macDirectSwift = renderToStaticMarkup(
-      h(
-        DirectHost.Provider,
-        { value: true },
-        h(macSwiftUi.Host, null, h(macSwiftUi.Slider, { label: 'Volume', value: 0.4 })),
-      ),
-    );
     assert.match(macOutside, /^<bake-container\b[^>]*class="bake-ui-slider"[^>]*role="slider"/);
     assert.match(macInside, /<bake-container\b[^>]*class="bake-ui-slider"[^>]*role="slider"/);
-    assert.match(macDirectSwift, /<bake-container\b[^>]*class="bake-ui-slider"[^>]*role="slider"/);
     assert.doesNotMatch(macInside, /<swiftui-slider\b|<bake-slider\b/);
-    assert.doesNotMatch(macDirectSwift, /<swiftui-slider\b|<bake-slider\b/);
 
     vi.stubGlobal('__BAKE_TARGET__', 'ios');
     vi.resetModules();

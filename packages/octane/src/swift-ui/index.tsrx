@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'octane';
 import { webStyle, find } from '@bake-native/core/host';
-import { CssSlider } from '../ui/slider-css.tsrx';
 
 export {
   padding, frame, background, foregroundStyle, font, bold,
@@ -13,7 +12,7 @@ export {
 
 // SwiftUI components for BakeNative apps, after @expo/ui (`@expo/ui/swift-ui`): the same names,
 // props and modifiers as SwiftUI. Everything inside a <Host> is one SwiftUI view tree, drawn by
-// SwiftUI on iOS and macOS (UIHostingController / NSHostingView), so it is the system's own UI
+// SwiftUI on iOS (UIHostingController), so it is the system's own UI
 // (Liquid Glass, sheets, tab bars, menus) and follows the OS when its design changes.
 //
 //   import { Host, VStack, Text, Button, BottomSheet, glassEffect, padding } from '@bake-native/octane/ui/swift-ui';
@@ -33,7 +32,6 @@ export {
 // stacks, <button>, <input>, a fixed bottom sheet, a tab bar) so the same screen works there.
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
-const MAC = import.meta.env.BAKE_TARGET === 'mac';
 
 if (WEB && typeof document !== 'undefined' && !document.getElementById('bake-swift-ui')) {
   const el = document.createElement('style');
@@ -176,7 +174,7 @@ export function ScrollView(props) @{
   }
 }
 
-/** SwiftUI `GlassEffectContainer(spacing:)` (iOS 26 / macOS 26): nearby glass shapes blend. */
+/** SwiftUI `GlassEffectContainer(spacing:)` (iOS 26): nearby glass shapes blend. */
 export function GlassEffectContainer(props) @{
   @if (WEB) {
     <div class="sui-hstack" style={{ gap: (props.spacing ?? 8) + 'px', ...webStyle(props.modifiers) }}>{props.children}</div>
@@ -304,9 +302,6 @@ export function Slider(props) @{
   @if (WEB) {
     <input class="native" type="range" min={props.min ?? 0} max={props.max ?? 1} step={props.step ?? 'any'} value={props.value ?? 0} style={webStyle(props.modifiers)}
       onInput={(e) => props.onValueChange?.(Number(e.target.value))} />
-  } @else if (MAC) {
-    <CssSlider value={props.value ?? 0} min={props.min ?? 0} max={props.max ?? 1} step={props.step} accessibilityLabel={props.label}
-      onValueChange={props.onValueChange} />
   } @else {
     <swiftui-slider value={props.value ?? 0} min={props.min ?? 0} max={props.max ?? 1} step={props.step} label={props.label} modifiers={props.modifiers}
       onValueChange={(e) => props.onValueChange?.(e.value)}></swiftui-slider>
@@ -375,9 +370,7 @@ export function Menu(props) @{
 
 /**
  * SwiftUI `.contextMenu(menuItems:preview:)`: long-press context menu with `ContextMenu.Trigger`,
- * `ContextMenu.Items`, and an optional `ContextMenu.Preview` (native preview + menu on iOS 16+;
- * native macOS SwiftUI hosts show the menu without a custom preview, while the macOS GPUI fallback
- * renders only the trigger inline).
+ * `ContextMenu.Items`, and an optional `ContextMenu.Preview` (native preview + menu on iOS 16+).
  */
 export function ContextMenu(props) @{
   @if (WEB) {

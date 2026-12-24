@@ -1,4 +1,4 @@
-// SwiftUI components draw only on iOS and macOS, so a SwiftUI component left in an Android or
+// SwiftUI components draw only on iOS, so a SwiftUI component left in a macOS, Android or
 // Windows bundle fails the build (ui-swift-ui-target). `bake build` decides that after tree
 // shaking: a component reached only through a branch on import.meta.env.BAKE_TARGET is not in the
 // bundle. `bake dev` bundles every module on its own and keeps React Fast Refresh registrations, so
@@ -121,8 +121,8 @@ export function App() @{
 `,
 };
 
-const APPLE = `const APPLE = import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'mac';`;
-const PLATFORM = `export const APPLE = import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'mac';\n`;
+const IOS = `const IOS = import.meta.env.BAKE_TARGET === 'ios';`;
+const PLATFORM = `export const IOS = import.meta.env.BAKE_TARGET === 'ios';\n`;
 
 const cases = {
   react: {
@@ -131,14 +131,14 @@ const cases = {
     shapes: {
       // The dogfood app: the guard is at the import site, the SwiftUI component in another file.
       'guarded at the import site': {
-        files: { 'src/Menu.tsx': react.menu, 'src/App.tsx': react.app('APPLE ? <CardMenu /> : null', APPLE) },
+        files: { 'src/Menu.tsx': react.menu, 'src/App.tsx': react.app('IOS ? <CardMenu /> : null', IOS) },
         expect: [],
       },
       'guarded by a constant from another module': {
         files: {
           'src/platform.ts': PLATFORM,
           'src/Menu.tsx': react.menu,
-          'src/App.tsx': react.app('APPLE ? <CardMenu /> : null', `import { APPLE } from './platform';`),
+          'src/App.tsx': react.app('IOS ? <CardMenu /> : null', `import { IOS } from './platform';`),
         },
         expect: [],
       },
@@ -146,12 +146,12 @@ const cases = {
         files: {
           'src/App.tsx': `import { Text } from '@bake-native/react';
 import { Host, Text as SwiftText } from '@bake-native/react/ui/swift-ui';
-${APPLE}
+${IOS}
 function AppleMenu() {
   return <Host><SwiftText>Apple menu</SwiftText></Host>;
 }
 export function App() {
-  return <>{APPLE ? <AppleMenu /> : null}<Text>Settings</Text></>;
+  return <>{IOS ? <AppleMenu /> : null}<Text>Settings</Text></>;
 }
 `,
         },
@@ -164,7 +164,7 @@ export function App() {
       'guarded once, unguarded once': {
         files: {
           'src/Menu.tsx': react.menu,
-          'src/App.tsx': react.app('<>{APPLE ? <CardMenu /> : null}<CardMenu /></>', APPLE),
+          'src/App.tsx': react.app('<>{IOS ? <CardMenu /> : null}<CardMenu /></>', IOS),
         },
         expect: ['ui-swift-ui-target@src/Menu.tsx:3'],
       },
@@ -175,14 +175,14 @@ export function App() {
     menu: 'src/Menu.tsrx',
     shapes: {
       'guarded at the import site': {
-        files: { 'src/Menu.tsrx': octane.menu, 'src/App.tsrx': octane.app('@if (APPLE) { <CardMenu /> }', APPLE) },
+        files: { 'src/Menu.tsrx': octane.menu, 'src/App.tsrx': octane.app('@if (IOS) { <CardMenu /> }', IOS) },
         expect: [],
       },
       'guarded by a constant from another module': {
         files: {
           'src/platform.ts': PLATFORM,
           'src/Menu.tsrx': octane.menu,
-          'src/App.tsrx': octane.app('@if (APPLE) { <CardMenu /> }', `import { APPLE } from './platform';`),
+          'src/App.tsrx': octane.app('@if (IOS) { <CardMenu /> }', `import { IOS } from './platform';`),
         },
         expect: [],
       },
@@ -190,13 +190,13 @@ export function App() {
         files: {
           'src/App.tsrx': `import { Text } from '@bake-native/octane/ui';
 import { Host, Text as SwiftText } from '@bake-native/octane/ui/swift-ui';
-${APPLE}
+${IOS}
 function AppleMenu() @{
   <Host><SwiftText>Apple menu</SwiftText></Host>
 }
 export function App() @{
   <>
-    @if (APPLE) { <AppleMenu /> }
+    @if (IOS) { <AppleMenu /> }
     <Text>Settings</Text>
   </>
 }
@@ -211,7 +211,7 @@ export function App() @{
       'guarded once, unguarded once': {
         files: {
           'src/Menu.tsrx': octane.menu,
-          'src/App.tsrx': octane.app('@if (APPLE) { <CardMenu /> }\n    <CardMenu />', APPLE),
+          'src/App.tsrx': octane.app('@if (IOS) { <CardMenu /> }\n    <CardMenu />', IOS),
         },
         expect: ['ui-swift-ui-target@src/Menu.tsrx:3'],
       },
@@ -230,7 +230,7 @@ for (const [renderer, { shapes }] of Object.entries(cases)) {
       const cwd = process.cwd();
       onTestFinished(() => process.chdir(cwd));
       process.chdir(root);
-      for (const target of ['android', 'windows']) {
+      for (const target of ['mac', 'android', 'windows']) {
         const build = await findings(root, 'build', target);
         const dev = await findings(root, 'dev', target);
         assert.deepEqual({ target, build, dev }, { target, build: expect, dev: expect });
@@ -251,7 +251,7 @@ for (const [renderer, { file, menu }] of Object.entries(cases)) {
       ...(renderer === 'octane' && { 'bake.config.ts': `export default { compiler: { strong: true } };\n` }),
       [menu]: source.menu,
       'src/label.ts': label,
-      [file]: source.app(renderer === 'octane' ? '@if (APPLE) { <CardMenu /> }' : 'APPLE ? <CardMenu /> : null', `${APPLE}\nimport { label } from './label';\nconsole.log(label);`),
+      [file]: source.app(renderer === 'octane' ? '@if (IOS) { <CardMenu /> }' : 'IOS ? <CardMenu /> : null', `${IOS}\nimport { label } from './label';\nconsole.log(label);`),
     });
     const cwd = process.cwd();
     onTestFinished(() => process.chdir(cwd));

@@ -73,10 +73,11 @@ describe('fail-closed/ui-issues and ui-scope', () => {
     assert.equal(res.imports.length, 1);
     assert.equal(res.issues.length, 1);
     assert.equal(res.issues[0].id, 'ui-swift-ui-prop');
-    assert.match(
-      swiftUiTargetMessage('@bake-native/octane/ui/swift-ui', 'android', UI_SCOPE, 'Host'),
-      /ui-swift-ui-target/,
-    );
+    for (const target of ['android', 'mac'])
+      assert.match(
+        swiftUiTargetMessage('@bake-native/octane/ui/swift-ui', target, UI_SCOPE, 'Host'),
+        new RegExp(`not supported on ${target}: .* only on ios \\(.*ui-swift-ui-target`),
+      );
   });
 
   test('reports removed host.emit calls while ignoring comments and strings', () => {

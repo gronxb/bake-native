@@ -15,7 +15,6 @@ test('Picker.Item keeps data-value separate from the displayed text', () => {
   const writer = createPropertyWriter(
     { customPayload: (_handle: unknown, json: string) => (payload = JSON.parse(json)) },
     null,
-    null,
   );
   const item = (label: string, props: object) => ({
     kind: TAG_ID.Text,

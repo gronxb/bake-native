@@ -14,7 +14,7 @@ import { snapPage } from './web.ts';
 import { ALL, ANDROID_NOT_APPLICABLE, MUTATIONS, VARIANTS, actionCells, onTarget, scrollCells } from './variants.ts';
 
 // parity5, Android leg (pipeline.android-legs.config.ts on this machine's emulator, pipeline.android-legs-pc.config.ts
-// for the PC's): every test variant (swift-ui is n/a: SwiftUI is Apple only) in the parity5
+// for the PC's): every test variant (swift-ui is n/a: SwiftUI is iOS only) in the parity5
 // Android test host (native/android/bakenative-demo `Parity5Activity`, debug APK built by
 // `node tests/e2e/parity5/build.ts --targets web,android`), light and dark, at the size classes
 // below, against Playwright Chromium at the same viewport and device scale.
@@ -340,7 +340,7 @@ for (const c of selected) {
   });
 }
 
-test('parity5 android: SwiftUI is iOS / macOS only', { platforms: ['android'] }, async () => {
+test('parity5 android: SwiftUI is iOS only', { platforms: ['android'] }, async () => {
   // Kept as one visible line in the run, as the old harness printed `n/a` per variant.
   if (ANDROID_NOT_APPLICABLE.some((v: string) => variants.includes(v)))
     throw new Error('a not-applicable variant is in the Android matrix');

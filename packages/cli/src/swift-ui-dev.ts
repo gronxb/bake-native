@@ -1,4 +1,4 @@
-// SwiftUI components draw only on iOS and macOS: one left in another target's bundle fails the
+// SwiftUI components draw only on iOS: one left in another target's bundle fails the
 // build (ui-swift-ui-target). `bake build` decides that after tree shaking, so a component reached
 // only through a branch on import.meta.env.BAKE_TARGET (in its own file or the importing one) is
 // not in the bundle. A `bake dev` bundle keeps every module the app imports (React Fast Refresh
@@ -10,7 +10,7 @@ import type { BuildFinding, SwiftImport } from './build-checks.ts';
 export const SWIFT_UI_RULE = 'ui-swift-ui-target';
 
 /** The targets SwiftUI draws on. */
-export const SWIFT_UI_TARGETS: ReadonlySet<string> = new Set(['ios', 'mac']);
+export const SWIFT_UI_TARGETS: ReadonlySet<string> = new Set(['ios']);
 
 /** A finding as `throwErrors` reports it (the shape a failed build throws). */
 export type ThrownFinding = { rule?: string; message: string; loc: { file: string; line: number; column: number } };
@@ -18,7 +18,7 @@ export type ThrownFinding = { rule?: string; message: string; loc: { file: strin
 /**
  * The app files a dev build reports SwiftUI in on this target: React's ui-swift-ui-target
  * findings (each module checked as written), and Octane's imports of its SwiftUI module (the dev
- * bundle has no whole-app view of which of its components render). Empty on iOS and macOS.
+ * bundle has no whole-app view of which of its components render). Empty on iOS.
  */
 export function swiftUiSuspects(target: string, errors: readonly BuildFinding[], imports: readonly SwiftImport[]) {
   if (SWIFT_UI_TARGETS.has(target)) return [];
