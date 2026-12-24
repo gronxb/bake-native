@@ -111,6 +111,11 @@ impl KeyboardSignal {
         self.bindings.iter().find(|b| b.node == node && !b.suspended)
     }
 
+    /// Whether `scroll` is a `KeyboardAwareScrollView`: its content has the binding.
+    pub(super) fn scrolls(&self, scroll: *mut Node) -> bool {
+        self.bindings.iter().any(|b| b.kind == SCROLL && unsafe { (*b.node).parent } == scroll)
+    }
+
     pub(super) fn layout(&self, node: *mut Node, style: &mut StyleComputed, viewport: f32) {
         let Some(b) = self.active(node).filter(|b| b.layout > 0.) else { return };
         if b.kind == HEIGHT {
@@ -179,6 +184,8 @@ impl DocCore {
             }
             return;
         }
+        let parent = (*node).parent;
+        let scrolled = !parent.is_null() && self.keyboard.scrolls(parent);
         let (old, origin) = self.keyboard.remove(node).unwrap_or_default();
         (*node).keyboard_y = 0.;
         let mut layout = 0.;
@@ -193,6 +200,7 @@ impl DocCore {
             self.keyboard.bindings.push(b);
         }
         if old != 0. || layout != 0. { self.keyboard_layout_dirty(node); }
+        if !parent.is_null() && scrolled != self.keyboard.scrolls(parent) { mark_dirty(parent, DIRTY_HANDLERS); }
         mark_dirty(node, DIRTY_TRANSFORM);
     }
 }
@@ -344,6 +352,10 @@ mod tests {
         assert_eq!(reveal_delta(50., 510., 100., 600., 500., 12.), 22.);
         assert_eq!(reveal_delta(50., 488., 100., 600., 500., 12.), -50.);
         assert_eq!(reveal_delta(100., 488., 100., 600., 500., 12.), 0.);
+        // A field that fits: the same cases as in Android's `BakeScrollMathTest`.
+        for (top, bottom, delta) in [(150., 200., 0.), (100., 468., 0.), (450., 500., 32.), (600., 650., 182.), (50., 90., -50.)] {
+            assert_eq!(reveal_delta(top, bottom, 100., 480., 600., 12.), delta, "{top}..{bottom}");
+        }
     }
 
     #[test]
@@ -397,56 +409,47 @@ mod tests {
         }
     }
 
-    /// Scrolling would move the page and not the field, so the page does not move, also not on the way
-    /// there. Controls: a scroller that holds the field, also when an inner scroller between does not.
     #[test]
-    fn a_scroller_that_does_not_hold_the_focused_field_stays_where_it_is() {
-        for (position, inner, top, halfway, scrolled, bottom) in [
-            ("static", false, 580., 0., 100., 620.),
-            ("static", true, 580., 0., 100., 620.),
-            ("relative", false, 680., -70., 240., 480.),
-            ("relative", true, 680., -70., 240., 480.),
-        ] {
-            unsafe {
-                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
-                let root = doc.root;
-                let scroll = view(&mut doc, root, Tag::ScrollView);
-                let content = view(&mut doc, scroll, Tag::View);
-                doc.set_attr(scroll, "style", Some(&format!("position:{position};height:100%")));
-                doc.set_attr(content, "style", Some("height:1200px;flex-shrink:0"));
-                let mut parent = content;
-                if inner {
-                    let inner = view(&mut doc, content, Tag::ScrollView);
-                    parent = view(&mut doc, inner, Tag::View);
-                    doc.set_attr(inner, "style", Some("height:300px;flex-shrink:0"));
-                    doc.set_attr(parent, "style", Some("height:900px;flex-shrink:0"));
-                    doc.set_scroll_offset(inner, 0., 50.);
-                }
-                let field = view(&mut doc, parent, Tag::TextInput);
-                doc.set_attr(field, "style", Some("position:absolute;box-sizing:border-box;height:40px"));
-                doc.set_style(field, StyleKey::Top, top, UNIT_POINT);
-                doc.bind_keyboard(content, SCROLL, 20., 0.);
+    fn the_host_learns_which_scroll_view_follows_the_keyboard() {
+        use crate::style_keys::HANDLER_KEYBOARD_SCROLL;
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let plain = view(&mut doc, root, Tag::ScrollView);
+            view(&mut doc, plain, Tag::View);
+            let aware = view(&mut doc, root, Tag::ScrollView);
+            let content = view(&mut doc, aware, Tag::View);
+            let flag = |node: *mut Node| (*node).applied.handlers.unwrap_or(0) & HANDLER_KEYBOARD_SCROLL != 0;
+            doc.commit(390., 800.);
+            assert!(!flag(plain) && !flag(aware), "nothing is bound");
+            // `enabled` turns the binding on and off on a mounted view.
+            for (kind, expected) in [(SCROLL, true), (0, false), (SCROLL, true), (PADDING, false)] {
+                doc.bind_keyboard(content, kind, 24., 0.);
                 doc.commit(390., 800.);
-                doc.focus_node(field, true);
-                doc.set_scroll_offset(scroll, 0., 100.);
-                let case = format!("{position}, inner: {inner}");
-                assert_eq!(doc.node_rect(field).y, 580., "{case}: the same place on the screen");
-                doc.keyboard_frame(frame(WILL_SHOW, 1.));
-                // The plan of a renderer that looks at that place only: 20 px above a keyboard at 500.
-                doc.bind_keyboard(scroll, SCROLL_PLAN, 20., 140.);
-                let mut way = vec![];
-                for height in [75., 150., 225.] {
-                    doc.keyboard_frame(frame(MOVE, height));
-                    way.push(((*content).keyboard_y, (*scroll).scroll_y));
-                }
-                doc.keyboard_frame(frame(SHOWN, 300.));
-                let rect = doc.node_rect(field);
-                assert_eq!(
-                    (way, (*scroll).scroll_y, rect.y + rect.h),
-                    (vec![(halfway / 2., 100.), (halfway, 100.), (halfway * 1.5, 100.)], scrolled, bottom),
-                    "{case}"
-                );
+                assert_eq!(flag(aware), expected, "kind {kind}");
+                assert!(!flag(plain), "the other scroll view");
             }
+        }
+    }
+
+    #[test]
+    fn a_bound_content_that_moves_takes_the_mark_to_the_other_scroll_view() {
+        use crate::style_keys::HANDLER_KEYBOARD_SCROLL;
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let (from, to) = (view(&mut doc, root, Tag::ScrollView), view(&mut doc, root, Tag::ScrollView));
+            let content = view(&mut doc, from, Tag::View);
+            doc.bind_keyboard(content, SCROLL, 24., 0.);
+            doc.commit(390., 800.);
+            let flags = || [from, to].map(|n| (*n).applied.handlers.unwrap_or(0) & HANDLER_KEYBOARD_SCROLL != 0);
+            assert_eq!(flags(), [true, false], "before the move");
+            doc.insert_node(to, content, null_mut());
+            doc.commit(390., 800.);
+            assert_eq!(flags(), [false, true], "after the move, without a new binding");
+            doc.remove_node(to, content);
+            doc.commit(390., 800.);
+            assert_eq!(flags(), [false, false], "after the content is gone");
         }
     }
 

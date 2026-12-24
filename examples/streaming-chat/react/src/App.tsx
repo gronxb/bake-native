@@ -438,7 +438,8 @@ export function App() {
               value={draft}
               onChangeText={setDraft}
               onKeyDown={(e: any) => {
-                if (e?.key === 'Enter' && !e?.shiftKey && !e?.isComposing) {
+                // The Enter that ends a word in an input method has keyCode 229. React's event has no isComposing.
+                if (e?.key === 'Enter' && !e?.shiftKey && !e?.isComposing && e?.keyCode !== 229) {
                   if (typeof e?.preventDefault === 'function') e.preventDefault();
                   sendPrompt();
                 }
