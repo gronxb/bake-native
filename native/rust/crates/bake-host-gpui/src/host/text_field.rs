@@ -59,7 +59,7 @@ impl BakeDesktopHost {
         let style = FieldStyle {
             width: (frame.w - left - right).max(0.0),
             height: (frame.h - top - bottom).max(0.0),
-            line_height: field_line_height(font_size),
+            line_height: field_line_height(text.line_height, font_size),
             align: text.text_align,
             multiline: control.kind == ControlKind::TextArea,
         };
