@@ -4,6 +4,12 @@ use std::time::Instant;
 
 impl DocCore {
     unsafe fn prepare_commit(&mut self, w: f32, h: f32, stats: &mut CommitStats) -> bool {
+        // A host can also write `dpr` alone, as the desktop host does when its window goes to another screen.
+        if self.layout.set_scale(self.dpr) {
+            self.clear_measurements();
+            self.css.set_environment(w, h, self.dark_mode, self.dpr);
+            self.mark_all_dirty();
+        }
         if self.layout_state.viewport_changed(w, h) {
             self.layout_state.invalidate();
             (*self.root).dirty |= DIRTY_LAYOUT;
@@ -128,7 +134,6 @@ impl<H: NativeHostConfig> Doc<H> {
                 true,
                 (0.0, 0.0),
                 (0.0, 0.0),
-                (0.0, 0.0),
                 Frame { x: 0.0, y: 0.0, w, h },
                 &mut stats,
             );
@@ -142,7 +147,6 @@ impl<H: NativeHostConfig> Doc<H> {
             self.apply_tree(
                 root,
                 false,
-                (0.0, 0.0),
                 (0.0, 0.0),
                 (0.0, 0.0),
                 Frame { x: 0.0, y: 0.0, w, h },
