@@ -11,7 +11,6 @@ mod a11y_click;
 mod a11y_context_menu;
 mod a11y_scroll;
 mod callbacks;
-mod caret;
 mod commands;
 mod console_sink;
 mod control_activation;
@@ -34,6 +33,7 @@ mod slider_seek;
 mod test_bridge;
 mod text;
 mod text_commit;
+mod text_field;
 mod timers;
 
 use std::collections::HashMap;
@@ -60,7 +60,7 @@ pub(crate) use handle::WakeSignal;
 pub use handle::{
     DesktopHostHandle, DesktopModuleHandler, DesktopModuleResult, KeyDownOutcome, PendingTimer,
 };
-pub(crate) use text::{field_lines, wrap_paragraph_pub};
+pub(crate) use text::wrap_paragraph_pub;
 pub use text::{
     estimate_text_width, ttf_cmap_glyph_id, wrap_text_lines, wrap_text_lines_ex,
     wrap_text_lines_styled,

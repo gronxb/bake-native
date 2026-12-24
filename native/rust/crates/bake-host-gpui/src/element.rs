@@ -8,6 +8,8 @@ mod media_chrome_paint;
 mod pointer;
 #[cfg(test)]
 pub(crate) use pointer::release_primary;
+mod text_field_paint;
+pub(crate) use text_field_paint::FieldFont;
 mod text_paint;
 
 use std::cell::RefCell;
@@ -234,6 +236,7 @@ fn paint_record(
                 fraction,
                 accent,
                 value,
+                lines,
                 placeholder,
                 checked,
                 disabled,
@@ -251,6 +254,7 @@ fn paint_record(
                 text_align,
                 letter_spacing,
                 insets,
+                scroll,
                 dark_mode,
             } => {
                 let lines = paint_control_content(
@@ -267,6 +271,7 @@ fn paint_record(
                         fraction: *fraction,
                         accent: *accent,
                         value,
+                        lines: lines.as_deref(),
                         placeholder,
                         checked: *checked,
                         disabled: *disabled,
@@ -283,6 +288,7 @@ fn paint_record(
                         text_align: *text_align,
                         letter_spacing: *letter_spacing,
                         insets: *insets,
+                        scroll: *scroll,
                         dark_mode: *dark_mode,
                     },
                     window,
