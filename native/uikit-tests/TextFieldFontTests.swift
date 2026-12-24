@@ -229,7 +229,9 @@ final class TextFieldFontTests: XCTestCase {
     // The last character decides the width: its top moves to the right.
     for text in ["H국", "국H"] {
       let slanted = try textWidth("Latin, Korean", text, italic: true)
-      XCTAssertGreaterThan(slanted - (try textWidth("Latin, Korean", text)), 1, "SETUP: more than the accuracy below, \(text)")
+      let slant = slanted - (try textWidth("Latin, Korean", text))
+      print("slant of \(text): \(slant) pt wider")
+      XCTAssertGreaterThan(slant, 1, "SETUP: the slant of \(text) is \(slant) pt, more than the accuracy below")
       page.set("value", text)
       for field in page.fields { XCTAssertEqual(inkWidth(field.view), slanted, accuracy: 1, "\(field.name) \(text)") }
     }
