@@ -14,8 +14,10 @@ export class El {
   children: El[] = [];
   parentElement: El | null = null;
   listeners: Listener[] = [];
-  style = {};
-  inert = false;
+  readonly style: { zIndex: string };
+  hidden = false;
+  private off = false;
+  private readonly attributes = new Set<string>();
   disabled = false;
   tabIndex = -1;
   readonly page: Page;
@@ -23,6 +25,23 @@ export class El {
   constructor(page: Page, id: string) {
     this.page = page;
     this.id = id;
+    let z = '';
+    this.style = {
+      get zIndex() {
+        return z;
+      },
+      set zIndex(value) {
+        z = value;
+        page.records++;
+      },
+    };
+  }
+  get inert() {
+    return this.off;
+  }
+  set inert(on) {
+    if (on || this.off) this.page.records++;
+    this.off = on;
   }
   get ownerDocument() {
     return this.page;
@@ -35,9 +54,10 @@ export class El {
   }
   remove() {
     if (!this.parentElement) return;
+    // Chromium sends `focusout` before the removal, WebKit and Firefox send nothing.
+    if (this.contains(this.page.activeElement)) this.page.activeElement.blur();
     this.parentElement.children = this.parentElement.children.filter((el) => el !== this);
     this.parentElement = null;
-    if (this.contains(this.page.activeElement)) this.page.activeElement = this.page.body;
   }
   up(test: (el: El) => boolean): El | null {
     return test(this) ? this : (this.parentElement?.up(test) ?? null);
@@ -54,16 +74,25 @@ export class El {
     return this.page.body.contains(this);
   }
   checkVisibility() {
-    return this.isConnected;
+    return this.isConnected && !this.up((el) => el.hidden);
   }
   querySelectorAll(): El[] {
     return this.children.flatMap((el) => [...(el.tabIndex >= 0 ? [el] : []), ...el.querySelectorAll()]);
   }
-  toggleAttribute() {}
+  toggleAttribute(name: string, on: boolean) {
+    if (this.attributes.has(name) !== on) this.page.records++;
+    if (on) this.attributes.add(name);
+    else this.attributes.delete(name);
+  }
   addEventListener(type: string, fn: Listener['fn'], { signal }: { signal: AbortSignal }) {
     const listener = { type, fn };
     this.listeners.push(listener);
     signal.addEventListener('abort', () => (this.listeners = this.listeners.filter((l) => l !== listener)));
+  }
+  /** The user clicks beside every control. */
+  blur() {
+    this.page.activeElement = this.page.body;
+    this.fire('focusout', { relatedTarget: null });
   }
   fire(type: string, props: object) {
     for (const l of [...this.page.root.listeners])
@@ -84,12 +113,20 @@ export class Page {
   activeElement: El = this.body;
   head = new El(this, 'head');
   layers: El[] = [this.root];
+  /** What a MutationObserver of the page would have been told about attributes. */
+  records = 0;
+  private tasks: (() => void)[] = [];
+  readonly defaultView = { queueMicrotask: (task: () => void) => void this.tasks.push(task) };
   private readonly spec: Layer[];
 
   constructor(spec: Layer[]) {
     this.spec = spec;
     this.body.append(this.root);
     this.fill(this.root, 0);
+  }
+  /** The script has ended: its microtasks run. */
+  ended() {
+    for (const task of this.tasks.splice(0)) task();
   }
   createElement() {
     return new El(this, 'style');
@@ -100,6 +137,14 @@ export class Page {
       control.tabIndex = 0;
       el.append(control);
     }
+  }
+  /** Adds a control to layer `id[0]` that takes the focus at once. Gives back whether it has it. */
+  mount(id: string) {
+    const control = new El(this, id);
+    control.tabIndex = 0;
+    this.layers[Number(id[0])].append(control);
+    control.focus();
+    return this.activeElement === control;
   }
   control(id: string) {
     return this.layers[Number(id[0])].children.find((el) => el.id === id)!;
@@ -127,12 +172,16 @@ export class Page {
         .map((n) => this.layers[n])
         .filter((el, _, all) => !all.some((other) => other !== el && other.contains(el)))
         .forEach((el) => el.remove());
+    this.ended();
     if (how === 'removed first') remove(order);
+    this.ended();
     for (const n of order) {
       if (how === 'one by one') remove([n]);
       syncOverlay(this.layers[n] as never, null);
+      if (how === 'one by one') this.ended();
     }
     if (how === 'cleaned first') remove(order);
+    this.ended();
   }
   tab(shiftKey: boolean) {
     this.activeElement.fire('keydown', { key: 'Tab', shiftKey });

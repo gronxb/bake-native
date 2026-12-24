@@ -97,7 +97,7 @@ afterAll(async () => {
   await browser?.close();
   server?.close();
   if (dir) rmSync(dir, { recursive: true, force: true });
-});
+}, 60_000);
 
 /** Changes the layers from outside, as a timer or a reply does: the focus is not touched. */
 const setLayers = (page: Page, next: Record<string, boolean>) =>
@@ -188,6 +188,46 @@ describe.each(renderers)('%s', (renderer) => {
     await focusIs(page, 'beside-field');
     await setLayers(page, { beside: false });
     await focusIs(page, 'open');
+  });
+
+  layers('an overlay whose content is hidden before it closes gives the focus back to its opener', async (page) => {
+    await setLayers(page, { first: false });
+    await focusIs(page, 'open');
+    await setLayers(page, { beside: true });
+    await page.getByTestId('beside-field').click();
+    await page
+      .getByTestId('beside-field')
+      .evaluate((el) => void ((el.closest('.bake-modal') as HTMLElement).style.display = 'none'));
+    await focusIs(page, '');
+    await setLayers(page, { beside: false });
+    await focusIs(page, 'open');
+  });
+
+  layers('a render that changes no layer writes nothing to the page', async (page) => {
+    await setLayers(page, { beside: true });
+    await page.getByTestId('beside-field').waitFor();
+    const written = await page.evaluate(async () => {
+      const observer = new MutationObserver(() => {});
+      observer.observe(document.body, { subtree: true, attributes: true, childList: true, characterData: true });
+      const frame = () => new Promise((done) => requestAnimationFrame(done));
+      (globalThis as any).setLayers({});
+      await frame();
+      await frame();
+      return observer.takeRecords().length;
+    });
+    assert.equal(written, 0);
+  });
+
+  layers('an overlay that closes after a click beside every control leaves the focus nowhere', async (page) => {
+    await setLayers(page, { first: false });
+    await focusIs(page, 'open');
+    await setLayers(page, { beside: true });
+    await page.getByTestId('beside-field').click();
+    await page.mouse.click(700, 550);
+    await focusIs(page, '');
+    await setLayers(page, { beside: false });
+    await page.getByTestId('beside-field').waitFor({ state: 'detached' });
+    await focusIs(page, '');
   });
 
   layers(
