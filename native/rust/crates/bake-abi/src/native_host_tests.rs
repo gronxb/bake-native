@@ -48,7 +48,7 @@ const _: () = {
     assert!(size_of::<GradientSpec>() == 40);
     assert!(size_of::<StickyConstraint>() == 52);
     assert!(size_of::<ResolvedVisual>() == 156);
-    assert!(size_of::<ResolvedTextRun>() == 36);
+    assert!(size_of::<ResolvedTextRun>() == 40);
     assert!(size_of::<ResolvedTextRuns>() == 32);
     assert!(size_of::<ResolvedImage>() == 44);
     assert!(size_of::<ControlPatch>() == 64);
