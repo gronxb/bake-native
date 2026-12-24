@@ -65,6 +65,12 @@ test('web numberOfLines ends a word that is too wide in an ellipsis, unless the 
   }
 });
 
+test("web numberOfLines keeps the app's display: none", () => {
+  const html = renderToStaticMarkup(h(Text, { numberOfLines: 2, style: { display: 'none' } }, 'hidden'));
+  assert.match(html, /display:none/);
+  assert.doesNotMatch(html, /display:-webkit-box/);
+});
+
 test('web Text infers heading levels 1 through 6 and respects explicit roles', () => {
   for (const level of [0, 1, 2, 3, 4, 5, 6, 7, 1.5]) {
     const html = renderToStaticMarkup(h(Text, { 'aria-level': level }, 'Shipping'));

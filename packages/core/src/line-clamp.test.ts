@@ -28,6 +28,18 @@ test('a host that clamps by numberOfLines gets no display, which would show a hi
   });
 });
 
+test("a style object keeps the app's display: none, and no other display", () => {
+  expect(lineClampStyle({ display: 'none' }, 2).display).toBe('none');
+  expect(lineClampStyle({ display: 'block' }, 2).display).toBe('-webkit-box');
+});
+
+test("a style text keeps the app's display: none, and no other display", () => {
+  for (const style of ['display:none', 'color:red; DISPLAY : None ;', 'display:block;display:none'])
+    expect(lineClampStyle(style, 2)).not.toContain('-webkit-box;');
+  for (const style of ['display:block', 'display:none;display:block', '--display:none'])
+    expect(lineClampStyle(style, 2)).toContain(';display:-webkit-box;');
+});
+
 test('a style text keeps its declarations, and its own text-overflow comes later', () => {
   expect(lineClampStyle('text-overflow:clip;color:red', 2)).toBe(
     'text-overflow:ellipsis;text-overflow:clip;color:red;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical',

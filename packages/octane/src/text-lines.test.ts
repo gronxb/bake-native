@@ -40,3 +40,10 @@ test('the web gets the CSS line clamp, a native host numberOfLines and no displa
   assert.equal(native.numberOfLines, 2);
   assert.deepEqual(native.style, { textOverflow: 'ellipsis', overflow: 'hidden' });
 });
+
+for (const target of ['web', 'ios'] as const) {
+  test(`${target}: numberOfLines keeps the app's display: none`, async () => {
+    const style = (await hostText(target, { numberOfLines: 2, style: { display: 'none' } })).style as any;
+    assert.equal(style.display, 'none');
+  });
+}

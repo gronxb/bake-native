@@ -198,6 +198,24 @@ test('numberOfLines ends a word that is too wide in an ellipsis, unless the app 
   root.dispose();
 });
 
+test('numberOfLines sends no display, which would show a hidden text', () => {
+  const { root, batches } = nativeRoot();
+  root.render(
+    () =>
+      h(View, null, h(Text, { numberOfLines: 2 }, 'a'), h(Text, { numberOfLines: 2, style: { display: 'none' } }, 'b')),
+    {},
+  );
+  const texts = created(batches[0]).filter(([type]) => type === 'bake-text');
+  assert.deepEqual(
+    texts.map(([, props]) => [props.numberOfLines, props.style.display, props.style.WebkitLineClamp]),
+    [
+      [2, undefined, undefined],
+      [2, 'none', undefined],
+    ],
+  );
+  root.dispose();
+});
+
 test('a View with a ref adds its stacking context; Pressable sends only author styles', () => {
   const { root, batches } = nativeRoot();
   root.render(
