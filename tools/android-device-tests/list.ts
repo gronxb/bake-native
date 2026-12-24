@@ -71,6 +71,12 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aButtonInAnOpenLayerClosesAndNoLayerComesBack: 'all',
     theOtherRootKeepsItsOpenModal: 'all',
   },
+  CommitAllocationDeviceTest: {
+    aCommitOfJavaScriptAllocatesNothing: 'all',
+    aFrameOfAnAnimationAllocatesNothing: 'all',
+    onAWhitePageTheyAllocateNothingToo: 'all',
+    oneNumberInEachCommitIsSeen: 'all',
+  },
   ComposeGrowsDeviceTest: { composeContentThatGrowsIsLaidOutAgain: 'all' },
   DefaultFontWeightDeviceTest: { defaultFamilyTakesTheFaceTheCssRulePicks: 'all' },
   DialogHostedAlertTest: { alertOpensAboveTheHostDialogAndClosesWithItsRoot: 'all' },
@@ -97,6 +103,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aFontRegisteredLateReachesTheField: 'all',
     anOpenSyllableStaysOpenWhenItsFontChanges: 'all',
   },
+  TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
 };
 
 export type DeviceTests = typeof DEVICE_TESTS;

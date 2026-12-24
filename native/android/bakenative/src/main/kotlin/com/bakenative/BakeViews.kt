@@ -321,7 +321,11 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
             handleOnTouchEvent = ::onTouchEvent,
         )
 
-    internal fun currentBackgroundArgb(): Int? = if (box.hasBg) box.bgArgb else null
+    /** Whether [backgroundArgb] is a colour that shows. Two answers, as an `Int?` would be an object on each commit. */
+    internal val hasBackground: Boolean get() = box.hasBg
+
+    /** Only with [hasBackground]: a view without a background holds black here. */
+    internal val backgroundArgb: Int get() = box.bgArgb
 
     internal fun copyCornerRadii(out: FloatArray): Boolean {
         if (!box.hasAnyRadius || out.size < 8) return false
