@@ -137,9 +137,7 @@ enum BakeTextLayoutLogic {
   /// baseline would be rounded twice and the line could move by 1 CSS px. An automatic gap is whole CSS px and takes
   /// the exact baseline. A given offset can have a fraction and takes the rounded one. #1007 ends this.
   static func underlineBaseline(_ y: CGFloat, scale: Double, givenOffset: Bool) -> CGFloat {
-    if givenOffset { return deviceRow(y, scale: scale) }
-    let s = scale.isFinite && scale > 0 ? max(1.0, scale) : 1.0
-    return CGFloat(gridPx(y, s) / s)
+    return deviceRow(y, scale: scale)
   }
 
   private static func gridPx(_ y: CGFloat, _ s: Double) -> Double {
