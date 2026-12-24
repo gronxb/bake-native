@@ -157,7 +157,7 @@ class BakeImeAllocationTest {
     fun aLayoutAndAFrameAllocateNothingWithTheOpenKeyboard() = everyCase(ImeTestScreen.MODES.keys.toList()) { mode ->
         val screen = ImeTestScreen(mode)
         try {
-            screen.main { screen.field.applyFrame(0, screen.root.height - 120, 400, 120) }
+            screen.placeFieldAtTheEnd()
             screen.openKeyboard(screen.field)
             screen.waitUntilQuiet()
             screen.main {
