@@ -26,6 +26,11 @@ path = "src/bin/bakenative_parity5.rs"
 name = "last_window"
 harness = false
 
+# macOS makes windows only on the main thread, and libtest runs tests on others.
+[[test]]
+name = "mac_font_family"
+harness = false
+
 [features]
 default = []
 # Records what the painters drew for the parity layout dump. Only the parity host turns it on.

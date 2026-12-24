@@ -1,5 +1,7 @@
 //! CoreText bindings, descriptor ownership and glyph coverage.
 
+#[path = "mac_ct_installed.rs"]
+mod installed;
 #[path = "mac_ct_raster.rs"]
 mod raster;
 
@@ -7,7 +9,6 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::PathBuf;
 
-use bake_text::faces::used_weight;
 use bake_text::{FaceSource, FontFace};
 use core_graphics::geometry::{CGPoint, CGRect};
 
@@ -184,14 +185,37 @@ impl Drop for OwnedLine {
     }
 }
 
+/// One font of this cache: a bundled file with the weights its rule gives it, an installed face, or
+/// the system font.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct FaceId(u32);
+
+#[derive(PartialEq, Eq, Hash)]
+enum FaceKey {
+    /// The file (none when it is missing) and the bits of the rule's weight range.
+    File(Option<PathBuf>, u32, u32),
+    /// A family in lower case, weight and italic.
+    Installed(String, u16, bool),
+    System { italic: bool },
+}
+
+struct Face {
+    /// Owned. `None`: the font did not load.
+    descriptor: Option<CTFontDescriptorRef>,
+    /// The range of the `wght` axis, for a variable font.
+    axis: Option<(f32, f32)>,
+}
+
 #[derive(Default)]
 pub(super) struct CtFaceCache {
+    ids: HashMap<FaceKey, FaceId>,
+    faces: Vec<Face>,
     lines: HashMap<LineKey, OwnedLine>,
     #[cfg(test)]
-    shape_count: usize,
+    pub(in crate::fonts) shape_count: usize,
     descriptors: HashMap<PathBuf, Option<CTFontDescriptorRef>>,
-    fonts: HashMap<(PathBuf, u32, u32, u8), Option<CTFontRef>>,
-    glyph_coverage: HashMap<(PathBuf, u32), bool>,
+    fonts: HashMap<(FaceId, u32, u32, u8), Option<CTFontRef>>,
+    glyph_coverage: HashMap<(FaceId, u32), bool>,
 }
 
 impl Drop for CtFaceCache {
@@ -201,6 +225,9 @@ impl Drop for CtFaceCache {
                 if !f.is_null() {
                     CFRelease(*f);
                 }
+            }
+            for d in self.faces.iter().filter_map(|face| face.descriptor) {
+                CFRelease(d);
             }
             for d in self.descriptors.values().flatten() {
                 if !d.is_null() {
@@ -376,22 +403,60 @@ impl CtFaceCache {
         loaded
     }
 
+    fn add(&mut self, key: FaceKey, descriptor: Option<CTFontDescriptorRef>, axis: Option<(f32, f32)>) -> FaceId {
+        let id = FaceId(self.faces.len() as u32);
+        self.faces.push(Face { descriptor, axis });
+        self.ids.insert(key, id);
+        id
+    }
+
+    /// A face the app declares. Its file may be missing or broken: see [`Self::loaded`].
+    pub(super) fn bundled(&mut self, face: &FontFace) -> FaceId {
+        let path = face_file_path(face);
+        let (lightest, boldest) = face.rule.weight;
+        let key = FaceKey::File(path.cloned(), lightest.to_bits(), boldest.to_bits());
+        if let Some(&id) = self.ids.get(&key) {
+            return id;
+        }
+        let descriptor = path.and_then(|path| self.descriptor_for(path)).map(|d| unsafe { CFRetain(d) });
+        self.add(key, descriptor, (lightest < boldest).then_some((lightest, boldest)))
+    }
+
+    /// The face of an installed family for `weight` and `italic`. `None`: the system has no such family.
+    pub(super) fn installed(&mut self, family: &str, weight: u16, italic: bool) -> Option<FaceId> {
+        let key = FaceKey::Installed(family.to_ascii_lowercase(), weight, italic);
+        let id = match self.ids.get(&key) {
+            Some(&id) => id,
+            None => self.add(key, installed::find(family, f32::from(weight), italic), None),
+        };
+        self.loaded(id).then_some(id)
+    }
+
+    pub(super) fn system(&mut self, italic: bool) -> FaceId {
+        let key = FaceKey::System { italic };
+        match self.ids.get(&key) {
+            Some(&id) => id,
+            None => self.add(key, installed::system(italic), Some((1.0, 1000.0))),
+        }
+    }
+
+    pub(super) fn loaded(&self, id: FaceId) -> bool {
+        self.faces[id.0 as usize].descriptor.is_some()
+    }
+
     fn font_for(
         &mut self,
-        face: &FontFace,
+        id: FaceId,
         point_size: f32,
         requested_weight: u16,
         font_variant_numeric: u8,
     ) -> Option<CTFontRef> {
-        let path = face_file_path(face)?.clone();
-        let is_variable = face.rule.weight.0 < face.rule.weight.1;
-        let eff_weight = if is_variable {
-            used_weight(face, f32::from(requested_weight))
-        } else {
-            0.0
-        };
+        let Face { descriptor, axis } = &self.faces[id.0 as usize];
+        let base_desc = (*descriptor)?;
+        let is_variable = axis.is_some();
+        let eff_weight = axis.map_or(0.0, |(lightest, boldest)| f32::from(requested_weight).clamp(lightest, boldest));
         let key = (
-            path.clone(),
+            id,
             point_size.to_bits(),
             eff_weight.to_bits(),
             font_variant_numeric,
@@ -399,7 +464,6 @@ impl CtFaceCache {
         if let Some(cached) = self.fonts.get(&key) {
             return *cached;
         }
-        let base_desc = self.descriptor_for(&path)?;
         let ct_font = unsafe {
             let mut attr_keys: Vec<CFTypeRef> = Vec::with_capacity(2);
             let mut attr_vals: Vec<CFTypeRef> = Vec::with_capacity(2);
@@ -485,15 +549,12 @@ impl CtFaceCache {
         ct_font
     }
 
-    pub(super) fn face_has_glyph(&mut self, face: &FontFace, ch: char, weight: u16) -> bool {
-        let Some(path) = face_file_path(face).cloned() else {
-            return false;
-        };
-        let key = (path, ch as u32);
+    pub(super) fn face_has_glyph(&mut self, id: FaceId, ch: char, weight: u16) -> bool {
+        let key = (id, ch as u32);
         if let Some(&cached) = self.glyph_coverage.get(&key) {
             return cached;
         }
-        let covered = self.font_for(face, 16.0, weight, 0).is_some_and(|ct_font| unsafe {
+        let covered = self.font_for(id, 16.0, weight, 0).is_some_and(|ct_font| unsafe {
             let mut u16_buf = [0u16; 2];
             let slice = ch.encode_utf16(&mut u16_buf);
             let mut glyphs = [0u16; 2];
@@ -510,12 +571,12 @@ impl CtFaceCache {
 
     pub(super) fn face_line_metrics(
         &mut self,
-        face: &FontFace,
+        id: FaceId,
         font_size: f32,
         weight: u16,
         scale: f64,
     ) -> Option<(f32, f32, f32)> {
-        let f = self.font_for(face, font_size, weight, 0)?;
+        let f = self.font_for(id, font_size, weight, 0)?;
         let (asc, desc) = unsafe { (CTFontGetAscent(f).abs(), CTFontGetDescent(f).abs()) };
         let a = bake_text::round_device(asc, scale) as f32;
         let d = bake_text::round_device(desc, scale) as f32;

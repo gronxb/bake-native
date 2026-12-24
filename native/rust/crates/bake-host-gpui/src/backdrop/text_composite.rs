@@ -89,7 +89,7 @@ pub(crate) fn composite_record_text(
 
     let use_custom = cfg!(target_os = "macos")
         && app_fonts
-            .borrow()
+            .borrow_mut()
             .should_use_custom_faces(font_family, default_font, Some(text), *rtl);
     if use_custom {
         let s = f64::from(scale).max(1e-3);

@@ -22,22 +22,28 @@ pub(crate) struct FieldFont {
 }
 
 impl FieldFont {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
-        family: Option<&str>,
+        families: &[String],
+        default_font: Option<&str>,
         app_fonts: &AppFontRegistry,
+        ts: Option<&WindowTextSystem>,
         weight: u16,
+        italic: bool,
         variant_numeric: u8,
         size: f32,
         letter_spacing: f32,
     ) -> Self {
-        let family = SharedString::from(family.unwrap_or(".SystemUIFont").to_owned());
-        let weight = app_fonts.gpui_weight(family.as_ref(), weight, false);
+        let family = ts
+            .and_then(|ts| app_fonts.gpui_family(families, ts))
+            .unwrap_or_else(|| SharedString::from(default_font.unwrap_or(".SystemUIFont").to_owned()));
+        let weight = app_fonts.gpui_weight(family.as_ref(), weight, italic);
         let font = Font {
             family,
             features: crate::fonts::font_variant_numeric_to_gpui_features(variant_numeric),
             fallbacks: None,
             weight,
-            style: FontStyle::Normal,
+            style: if italic { FontStyle::Italic } else { FontStyle::Normal },
         };
         Self {
             font,
@@ -127,9 +133,12 @@ pub(super) fn paint_text_control(
     };
     let color = argb_to_hsla(color_argb, ctrl_opacity);
     let font = FieldFont::new(
+        p.font_family,
         p.default_font,
         &p.app_fonts.borrow(),
+        Some(window.text_system()),
         p.font_weight,
+        p.italic,
         p.font_variant_numeric,
         font_size,
         p.letter_spacing,

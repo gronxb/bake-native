@@ -89,7 +89,16 @@ pub(super) unsafe fn gpui_styled_font_metrics(
     let mut reg = st.app_fonts.borrow_mut();
     let use_bake_text_win = cfg!(target_os = "windows") && bake_text::TextSystem::installed().is_some();
     if !use_bake_text_win && !reg.should_use_custom_faces(families, default_font, None, false) {
-        return None;
+        let ts = st.text_system.as_ref()?;
+        let font = named_gpui_font(&reg, ts, families, weight, italic)?;
+        let (ascent, descent, normal_line_height) = gpui_line_metrics(ts, &font, font_size);
+        return Some(bake_core::doc::HostFontMetrics {
+            ascent,
+            descent,
+            normal_line_height,
+            avg_char_width: 0.0,
+            max_char_width: 0.0,
+        });
     }
     let (ascent, descent, normal_line_height) =
         reg.line_metrics(families, default_font, font_size, weight, italic)?;
@@ -126,12 +135,14 @@ pub(super) unsafe fn gpui_styled_measure_text(
     let mut reg = st.app_fonts.borrow_mut();
     let use_bake_text_win = cfg!(target_os = "windows") && bake_text::TextSystem::installed().is_some();
     if !use_bake_text_win && !reg.should_use_custom_faces(families, default_font, Some(text), false) {
-        if font_variant_numeric == 0 && word_break == 0 {
+        let ts = st.text_system.as_ref()?;
+        let named = named_gpui_font(&reg, ts, families, weight, italic);
+        drop(reg);
+        // The unstyled measure knows neither the family nor the slant.
+        if named.is_none() && !italic && font_variant_numeric == 0 && word_break == 0 {
             return None;
         }
-        drop(reg);
-        let ts = st.text_system.as_ref()?;
-        let mut font = gpui_measure_font(Some(st), weight);
+        let mut font = named.unwrap_or_else(|| gpui_measure_font(Some(st), weight));
         font.style = if italic {
             FontStyle::Italic
         } else {
@@ -211,6 +222,28 @@ fn gpui_measure_wrapped_with_text_system(
         if has_max_w { widest.min(max_w) } else { widest }
     };
     (w, (lines.len().max(1) as f32) * line_h)
+}
+
+/// The font GPUI draws the list with when it is not the default one: only on Windows without
+/// DirectWrite, as macOS draws such a list itself.
+fn named_gpui_font(
+    reg: &crate::fonts::AppFontRegistry,
+    ts: &WindowTextSystem,
+    families: &[String],
+    weight: u16,
+    italic: bool,
+) -> Option<Font> {
+    if cfg!(target_os = "macos") {
+        return None;
+    }
+    let family = reg.gpui_family(families, ts)?;
+    Some(Font {
+        weight: reg.gpui_weight(family.as_ref(), weight, italic),
+        family,
+        features: FontFeatures::default(),
+        fallbacks: None,
+        style: if italic { FontStyle::Italic } else { FontStyle::Normal },
+    })
 }
 
 fn gpui_measure_font(st: Option<&DesktopFonts>, weight: u16) -> Font {

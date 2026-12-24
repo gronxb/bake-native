@@ -5,18 +5,27 @@
 //! desktop GPUI picks the exact same face and variation axis as Chromium.
 
 mod backend;
+mod family_order;
+mod gpui_family;
 #[cfg(target_os = "macos")]
 mod mac_ct;
+#[cfg(target_os = "macos")]
+mod mac_lookup;
 #[cfg(any(target_os = "macos", test))]
 mod raster_bounds;
+#[cfg(any(target_os = "macos", test))]
+mod segment;
 mod types;
 mod weight;
 
+use std::cell::RefCell;
 use std::path::Path;
 
 use bake_css::CssFontSmoothing;
-use bake_text::{ChainEntry, FontFaceSet};
-#[cfg(any(test, target_os = "macos"))]
+use bake_text::FontFaceSet;
+#[cfg(any(test, not(target_os = "macos")))]
+use bake_text::ChainEntry;
+#[cfg(test)]
 use bake_text::FontFace;
 
 pub(crate) use backend::{line_advance, line_paint_slice, mask_block};
@@ -39,8 +48,9 @@ use types::extract_manifest_font_css;
 pub(crate) struct AppFontRegistry {
     set: FontFaceSet,
     weights: weight::WeightCache,
+    gpui_families: RefCell<gpui_family::GpuiFamilies>,
     #[cfg(target_os = "macos")]
-    mac: mac_ct::CtFaceCache,
+    mac: mac_lookup::MacFonts,
 }
 
 impl AppFontRegistry {
@@ -56,9 +66,7 @@ impl AppFontRegistry {
         }
         Self {
             set: FontFaceSet::from_manifest_css(&bodies, bundle_dir),
-            weights: Default::default(),
-            #[cfg(target_os = "macos")]
-            mac: mac_ct::CtFaceCache::default(),
+            ..Self::default()
         }
     }
 
@@ -71,21 +79,52 @@ impl AppFontRegistry {
         self.weights.get(&self.set, family, weight, italic)
     }
 
+    /// The first family of the list that GPUI can draw, for text that GPUI shapes itself. `None`: the
+    /// host's default font. With DirectWrite, Windows keeps that font in its fields.
+    pub fn gpui_family(&self, families: &[String], ts: &gpui::WindowTextSystem) -> Option<gpui::SharedString> {
+        if families.is_empty() || (cfg!(target_os = "windows") && bake_text::TextSystem::installed().is_some()) {
+            return None;
+        }
+        self.gpui_families.borrow_mut().get(&self.set, families, ts)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn wanted<'a>(
+        set: &'a FontFaceSet,
+        families: &'a [String],
+        default_font: Option<&'a str>,
+        weight: u16,
+        italic: bool,
+    ) -> mac_lookup::Wanted<'a> {
+        mac_lookup::Wanted { set, families, default_font, weight, italic }
+    }
+
     #[cfg(test)]
     pub fn from_manifest_css(bodies: &[String], dir: &Path) -> Self {
         Self {
             set: FontFaceSet::from_manifest_css(bodies, dir),
-            weights: Default::default(),
-            #[cfg(target_os = "macos")]
-            mac: mac_ct::CtFaceCache::default(),
+            ..Self::default()
         }
+    }
+
+    /// True when `families` draws `text` in another font than `default_font`, bundled or installed.
+    #[cfg(target_os = "macos")]
+    pub fn should_use_custom_faces(
+        &mut self,
+        families: &[String],
+        default_font: Option<&str>,
+        text: Option<&str>,
+        rtl: bool,
+    ) -> bool {
+        self.mac.differs_from_default(Self::wanted(&self.set, families, default_font, 400, false), text, rtl)
     }
 
     /// True when `families` resolves to a declared `@font-face` that differs from `default_font`
     /// (either as the primary family, or as a fallback `@font-face` needed for non-ASCII / RTL text
     /// such as `["Bake Parity Sans", "Bake Parity Hebrew"]`).
+    #[cfg(not(target_os = "macos"))]
     pub fn should_use_custom_faces(
-        &self,
+        &mut self,
         families: &[String],
         default_font: Option<&str>,
         text: Option<&str>,
@@ -185,30 +224,12 @@ impl AppFontRegistry {
     pub fn line_metrics(
         &mut self,
         families: &[String],
-        _default_font: Option<&str>,
+        default_font: Option<&str>,
         font_size: f32,
         weight: u16,
         italic: bool,
     ) -> Option<(f32, f32, f32)> {
-        let chain = self.set.chain(families, f32::from(weight), italic, 100.0);
-        // Pick the first declared `@font-face` covering U+0020 (CSS "first available font"),
-        // skipping undeclared `Platform` fallthrough names like `"Not Declared"`.
-        let face = chain
-            .iter()
-            .filter_map(|e| match e {
-                ChainEntry::Face(f) => Some(*f),
-                ChainEntry::Platform(_) => None,
-            })
-            .find(|f| f.covers(0x20))
-            .or_else(|| {
-                chain.iter().find_map(|e| match e {
-                    ChainEntry::Face(f) => Some(*f),
-                    ChainEntry::Platform(_) => None,
-                })
-            })?
-            .clone();
-        let scale = bake_text::TextSystem::device_scale();
-        self.mac.face_line_metrics(&face, font_size, weight, scale)
+        self.mac.line_metrics(Self::wanted(&self.set, families, default_font, weight, italic), font_size)
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -270,59 +291,8 @@ impl AppFontRegistry {
         )
     }
 
-    /// Exact CoreText single-line advance width for `line` shaped with `@font-face` runs
-    /// (checking both CSS `unicode-range` and each font's actual glyph `cmap` coverage).
-    #[cfg(target_os = "macos")]
-    fn segment_runs_covered(
-        &mut self,
-        text: &str,
-        families: &[String],
-        weight: u16,
-        italic: bool,
-    ) -> Vec<(String, FontFace)> {
-        let faces: Vec<FontFace> = self
-            .set
-            .chain(families, f32::from(weight), italic, 100.0)
-            .into_iter()
-            .filter_map(|e| match e {
-                ChainEntry::Face(f) => Some(f.clone()),
-                ChainEntry::Platform(_) => None,
-            })
-            .collect();
-        if faces.is_empty() || text.is_empty() {
-            return Vec::new();
-        }
-        let mut runs: Vec<(String, FontFace)> = Vec::new();
-        let mut cur_start = 0usize;
-        let mut cur_idx: Option<usize> = None;
-        for (idx, ch) in text.char_indices() {
-            let cp = ch as u32;
-            let chosen = faces
-                .iter()
-                .enumerate()
-                .find(|(_, f)| f.covers(cp) && self.mac.face_has_glyph(f, ch, weight))
-                .or_else(|| faces.iter().enumerate().find(|(_, f)| f.covers(cp)))
-                .map(|(i, _)| i)
-                .unwrap_or(0);
-            match cur_idx {
-                None => {
-                    cur_start = idx;
-                    cur_idx = Some(chosen);
-                }
-                Some(prev) if prev == chosen => {}
-                Some(prev) => {
-                    runs.push((text[cur_start..idx].to_owned(), faces[prev].clone()));
-                    cur_start = idx;
-                    cur_idx = Some(chosen);
-                }
-            }
-        }
-        if let Some(prev) = cur_idx {
-            runs.push((text[cur_start..].to_owned(), faces[prev].clone()));
-        }
-        runs
-    }
-
+    /// Exact CoreText single-line advance width for `line`, each character in the first font of the
+    /// list that has a glyph for it.
     #[cfg(target_os = "macos")]
     #[allow(clippy::too_many_arguments)]
     pub fn measure_line_width(
@@ -353,7 +323,7 @@ impl AppFontRegistry {
         &mut self,
         line: &str,
         families: &[String],
-        _default_font: Option<&str>,
+        default_font: Option<&str>,
         font_size: f32,
         weight: u16,
         italic: bool,
@@ -363,12 +333,8 @@ impl AppFontRegistry {
         if line.is_empty() {
             return Some(0.0);
         }
-        let runs = self.segment_runs_covered(line, families, weight, italic);
-        if runs.is_empty() {
-            return None;
-        }
-        self.mac
-            .measure_runs_width_directed(&runs, font_size, weight, rtl, font_variant_numeric)
+        let wanted = Self::wanted(&self.set, families, default_font, weight, italic);
+        self.mac.line_width(wanted, line, font_size, rtl, font_variant_numeric)
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -579,7 +545,7 @@ impl AppFontRegistry {
         line: &str,
         has_ell: bool,
         families: &[String],
-        _default_font: Option<&str>,
+        default_font: Option<&str>,
         font_size: f32,
         weight: u16,
         italic: bool,
@@ -599,22 +565,18 @@ impl AppFontRegistry {
         } else {
             std::borrow::Cow::Borrowed(line)
         };
-        let runs = self.segment_runs_covered(full.as_ref(), families, weight, italic);
-        if runs.is_empty() {
-            return None;
-        }
-        self.mac.raster_runs(
-            &runs,
-            font_size,
-            weight,
+        let wanted = Self::wanted(&self.set, families, default_font, weight, italic);
+        let paint = mac_lookup::LinePaint {
+            size: font_size,
             argb,
             smoothing,
             scale,
             quarter_x,
             letter_spacing,
             rtl,
-            font_variant_numeric,
-        )
+            numeric: font_variant_numeric,
+        };
+        self.mac.raster_line(wanted, full.as_ref(), paint)
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -682,7 +644,7 @@ mod tests {
 
     #[test]
     fn custom_face_detection_skips_default_parity_font_and_handles_fallthrough() {
-        let reg = sample_registry();
+        let mut reg = sample_registry();
         assert!(!reg.should_use_custom_faces(
             &["Bake Parity Sans".into()],
             Some("Bake Parity Sans"),

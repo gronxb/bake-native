@@ -64,9 +64,12 @@ impl BakeDesktopHost {
             multiline: control.kind == ControlKind::TextArea,
         };
         let font = FieldFont::new(
+            n.css_computed.as_ref().map(|css| css.font_family.as_slice()).unwrap_or_default(),
             self.default_font_family(),
             &self.state.app_fonts.borrow(),
+            self.state.text_system.as_deref(),
             text.font_weight,
+            text.font_style == 1,
             bake_core::text_extras::inherited_font_variant_numeric(node),
             font_size,
             text.letter_spacing,

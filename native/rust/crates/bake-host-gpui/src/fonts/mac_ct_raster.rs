@@ -8,7 +8,7 @@ use core_graphics::context::CGContext;
 impl CtFaceCache {
     fn build_line(
         &mut self,
-        runs: &[(String, FontFace)],
+        runs: &[(String, FaceId)],
         point_size: f32,
         weight: u16,
         letter_spacing_px: f32,
@@ -16,7 +16,7 @@ impl CtFaceCache {
         font_variant_numeric: u8,
     ) -> Option<CTLineRef> {
         let mut resolved: Vec<(&str, CTFontRef)> = Vec::with_capacity(runs.len());
-        for (s, face) in runs {
+        for &(ref s, face) in runs {
             let f = self.font_for(face, point_size, weight, font_variant_numeric)?;
             resolved.push((s.as_str(), f));
         }
@@ -115,7 +115,7 @@ impl CtFaceCache {
 
     pub(in crate::fonts) fn measure_runs_width_directed(
         &mut self,
-        runs: &[(String, FontFace)],
+        runs: &[(String, FaceId)],
         font_size: f32,
         weight: u16,
         rtl: bool,
@@ -133,7 +133,7 @@ impl CtFaceCache {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::fonts) fn raster_runs(
         &mut self,
-        runs: &[(String, FontFace)],
+        runs: &[(String, FaceId)],
         font_size: f32,
         weight: u16,
         argb: u32,
@@ -332,8 +332,8 @@ fn text_measure_and_raster_share_the_same_core_text_line() {
     let css = r#"font-family: "Sample"; src: url("fonts/BakeParitySans-Regular.ttf");"#;
     let faces = bake_text::FontFaceSet::from_manifest_css(&[css.into()], &dir);
     let face = faces.match_family("Sample", 400.0, false, 100.0)[0];
-    let runs = vec![("AV office".to_owned(), face.clone())];
     let mut cache = CtFaceCache::default();
+    let runs = vec![("AV office".to_owned(), cache.bundled(face))];
     let width = cache.measure_runs_width_directed(&runs, 16.0, 400, false, 0).unwrap();
     let paint = |cache: &mut CtFaceCache, scale| {
         cache.raster_runs(&runs, 16.0, 400, 0xff123456, CssFontSmoothing::Auto, scale, 0, 0.0, false, 0).unwrap()
@@ -344,17 +344,21 @@ fn text_measure_and_raster_share_the_same_core_text_line() {
     assert_eq!(cache.shape_count, 2);
 }
 
-/// The first face loads and gives the line its height, but the face that covers the text is missing.
+/// The first face loads and gives the line its height, but the face that covers the text is missing:
+/// the text takes the next font of the list, here the default one.
 #[cfg(test)]
 #[test]
-fn text_whose_face_did_not_load_has_no_width_rather_than_zero() {
+fn text_whose_face_did_not_load_is_as_wide_as_in_the_next_font() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5");
     let bodies = [
         r#"font-family: "Sample"; src: url("fonts/BakeParitySans-Regular.ttf"); unicode-range: U+20;"#.to_owned(),
         r#"font-family: "Sample"; src: url("fonts/not-there.ttf"); unicode-range: U+21-7E;"#.to_owned(),
     ];
     let mut fonts = crate::fonts::AppFontRegistry::from_manifest_css(&bodies, &dir);
-    let mut measure = |text| fonts.measure_wrapped(text, &["Sample".into()], None, 16.0, 400, false, 1, f32::INFINITY, 0, 0);
-    assert!(measure(" ").is_some_and(|(w, _)| w > 0.0));
-    assert_eq!(measure("x"), None);
+    let mut width = |text, family: &str| {
+        fonts.measure_wrapped(text, &[family.into()], None, 16.0, 400, false, 1, f32::INFINITY, 0, 0).unwrap().0
+    };
+    assert!(width(" ", "Sample") > 0.0);
+    assert!(width("x", "Sample") > 0.0);
+    assert_eq!(width("x", "Sample"), width("x", "system-ui"));
 }

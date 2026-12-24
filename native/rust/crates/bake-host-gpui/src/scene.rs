@@ -182,8 +182,10 @@ pub enum PaintContent {
         placeholder_color_argb: Option<u32>,
         /// Inherited CSS `font-variant-numeric` bitmask (`0` == `normal`).
         font_variant_numeric: u8,
+        font_family: std::sync::Arc<Vec<String>>,
         font_size: f32,
         font_weight: u16,
+        italic: bool,
         text_align: u8,
         letter_spacing: f32,
         insets: [f32; 4],

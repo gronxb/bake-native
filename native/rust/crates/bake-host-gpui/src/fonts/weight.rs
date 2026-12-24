@@ -29,6 +29,25 @@ impl WeightCache {
     }
 }
 
+/// The CSS weight of a face from its `kCTFontWeightTrait` (-1 to 1): the nearest of the nine
+/// `NSFontWeight` values.
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn css_weight_of_trait(weight: f64) -> f32 {
+    const WEIGHTS: [(f64, f32); 9] = [
+        (-0.8, 100.0),
+        (-0.6, 200.0),
+        (-0.4, 300.0),
+        (0.0, 400.0),
+        (0.23, 500.0),
+        (0.3, 600.0),
+        (0.4, 700.0),
+        (0.56, 800.0),
+        (0.62, 900.0),
+    ];
+    let distance = |entry: &(f64, f32)| (entry.0 - weight).abs();
+    WEIGHTS.iter().min_by(|a, b| distance(a).total_cmp(&distance(b))).map_or(400.0, |entry| entry.1)
+}
+
 /// GPUI reads the weight of a CoreText face from its traits, where a medium face is 530, and for
 /// 500 it would prefer a regular one.
 fn gpui_weight_of_face(weight: f32) -> FontWeight {
@@ -65,6 +84,13 @@ mod tests {
                     numbers(&family["drawn"]).iter().map(|&w| gpui_weight_of_face(f32::from(w))).collect();
                 assert_eq!(drawn, expected, "faces {}", family["faces"]);
             }
+        }
+    }
+
+    #[test]
+    fn a_core_text_weight_is_the_nearest_css_weight() {
+        for (weight, css) in [(-1.0, 100.0), (-0.4, 300.0), (0.0, 400.0), (0.23, 500.0), (0.4, 700.0), (1.0, 900.0)] {
+            assert_eq!(css_weight_of_trait(weight), css, "{weight}");
         }
     }
 

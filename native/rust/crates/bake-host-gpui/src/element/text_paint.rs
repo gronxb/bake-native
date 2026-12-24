@@ -76,7 +76,12 @@ impl<'a> TextPaintParams<'a> {
             nowrap: true,
             preserve_spaces: true,
             rtl: fragment.rtl,
-            default_font: fragment.families.first().map(String::as_str).or(self.default_font),
+            // macOS looks up a fragment as any other text. DirectWrite takes the first family here.
+            default_font: if cfg!(target_os = "macos") {
+                self.default_font
+            } else {
+                fragment.families.first().map(String::as_str).or(self.default_font)
+            },
             ..*self
         }
     }
@@ -151,7 +156,7 @@ pub(super) fn paint_text_content(
     let use_custom_faces = use_bake_text_win
         || (cfg!(target_os = "macos")
             && app_fonts
-                .borrow()
+                .borrow_mut()
                 .should_use_custom_faces(p.font_family, p.default_font, Some(p.text), p.rtl));
 
     if use_custom_faces {
@@ -187,6 +192,12 @@ fn paint_gpui_text(
     let mut font = window.text_style().font();
     if let Some(fam) = p.default_font {
         font.family = SharedString::from(fam.to_owned());
+    }
+    // On macOS only text in the default font comes here.
+    if !cfg!(target_os = "macos")
+        && let Some(family) = app_fonts.borrow().gpui_family(p.font_family, window.text_system())
+    {
+        font.family = family;
     }
     font.weight = app_fonts.borrow().gpui_weight(font.family.as_ref(), p.font_weight, p.italic);
     font.style = if p.italic { FontStyle::Italic } else { FontStyle::Normal };
