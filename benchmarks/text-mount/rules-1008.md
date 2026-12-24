@@ -3,7 +3,12 @@
 Written before the first run. Nothing has been built or run yet.
 
 - **Old side:** `d297aa706dde10bbc7c98c0f55efe1f6cb1304fe` (`main`, the base of #1008).
-- **New side:** `a4e5c2a4c1cfc78a68a65fe6b190fd901b871ca8` (the approved head of #1008).
+- **New side of `android-mount`:** `a4e5c2a4c1cfc78a68a65fe6b190fd901b871ca8` (the approved head of #1008, without #514).
+- **New side of `android-update` and `android-scroll`:** `2a1c3fa8eba5e66142b8a220f519538c70909f65` (`keep/1008-with-514`).
+  - Changed on 2026-12-25 from `a4e5c2a4c`, before any run of a new side in these two kinds. The old side, the pairs and the limits did not change.
+  - Why: #514 lands in the same PR and changes how lines are broken and measured. What lands has to be what is measured.
+  - The mount row ran before that. The two mount rows of `rules-514.md` on `keep/514-text-bench` compare `main` with the code that lands.
+  - If a repair changes the product code again, the new side is named here again before a run starts, never after.
 - **Program:** `benchmarks/text-mount`. The same page and the same counters on both sides; `diff` of the two `android-pages.sha256` prints nothing.
 - **Rows that decide:** `text-wrapped-mount firstCommitMs`, `text-wrapped-update updateMs`, `text-wrapped-scroll mainCpuMs`.
 - **Limit:** the whole 95 % range at +3 % or below, in each of the three rows.
