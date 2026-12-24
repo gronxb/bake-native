@@ -1,7 +1,7 @@
 // node --test tests/style-order/bench/judge.test.mjs : the judging with made-up numbers.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { changeOf, controlHolds, judge, rangeOf } from './judge.mjs';
+import { ABSOLUTE, changeOf, controlHolds, judge, rangeOf } from './judge.mjs';
 
 /** 24 pairs. Each side is 100 times its factor; `noise` (in per cent) goes up and down with the pairs. */
 const made = ({ next = 1, noise = 0.5, control = 1, controlNoise = 0.5, base = 100 }) =>
@@ -57,6 +57,21 @@ test('flex: the difference counts, not the ratio', () => {
   assert.equal(verdict({ base: 1, next: 1.3 }, ['row']), 'cannot answer');
   assert.equal(verdict({ base: 1, next: 1.2 }), 'fail');
   assert.equal(judge(made({ base: 1, next: 1.2, control: 1.035 }), ['row']).result, 'no result');
+});
+test('the limit in µs is for flex of React only: the same times pass there and fail in Octane', () => {
+  // 1 µs before and 1.2 µs after: +0.2 µs, which is +20 %.
+  const flex = made({ base: 1, next: 1.2 }).map((pair) =>
+    Object.fromEntries(Object.entries(pair).map(([side, { row }]) => [side, { flex: row, number: row }])),
+  );
+  const verdicts = (name) => judge(flex, ABSOLUTE[name]).rows.map((row) => [row.row, row.verdict]);
+  assert.deepEqual(verdicts('react'), [
+    ['flex', 'pass'],
+    ['number', 'fail'],
+  ]);
+  assert.deepEqual(verdicts('octane'), [
+    ['flex', 'fail'],
+    ['number', 'fail'],
+  ]);
 });
 test('a run is as good as its worst row, and one bad control ends it', () => {
   const join = (...runs) =>

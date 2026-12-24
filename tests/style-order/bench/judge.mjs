@@ -5,10 +5,13 @@
 //    1.5 points. One row that breaks this, and the run has no result.
 // 2. A row passes when its whole range is at or below the limit, and fails when its whole range is above it. A range
 //    with the limit inside cannot answer.
-// 3. The limit is +3 % for the ratio new/old. For `flex` on the web it is 0.3 µs per write for new - old.
+// 3. The limit is +3 % for the ratio new/old. For `flex` of React on the web it is 0.3 µs per write for
+//    new - old. Octane's `flex` keeps +3 %.
 export const LIMIT = 3;
 export const CONTROL = { within: 3, half: 1.5 };
 export const FLEX = 0.3;
+/** The web rows that FLEX judges, by renderer. */
+export const ABSOLUTE = { react: ['flex'], octane: [] };
 
 // Student's t for 95 %, by number of pairs. A number that is not here has to be written down before a run.
 const T = { 12: 2.201, 24: 2.069, 36: 2.03, 48: 2.012 };

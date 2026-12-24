@@ -2,10 +2,11 @@
 // 1,000 views in Chromium, one render per update, a release bundle. Each checkout bundles its own sources with its own
 // compiler. Both need `pnpm install --frozen-lockfile`; Chromium comes from the new one. A value is the time for
 // 1,000 views in ms, so it is also the time for one view in µs.
-// judge.mjs has the limits: +3 % for each row, and for `flex` 0.3 µs per write.
+// judge.mjs has the limits: +3 % for each row, but 0.3 µs per write for `flex` of React.
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { ABSOLUTE } from './judge.mjs';
 import { begin, finish, median, PAIRS, pairs, report, save } from './stats.mjs';
 
 const [old, next, file, trial] = process.argv.slice(2);
@@ -91,7 +92,7 @@ try {
     results.push(
       report(
         `Web update, ${name}`,
-        { unit: 'ms for 1,000 views', write: 'µs per write', absolute: ['flex'] },
+        { unit: 'ms for 1,000 views', write: 'µs per write', absolute: ABSOLUTE[name] },
         data[name],
       ),
     );
