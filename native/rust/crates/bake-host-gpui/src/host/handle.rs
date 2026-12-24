@@ -15,6 +15,7 @@ use bake_core::doc::CommitStats;
 use bake_jsi::JsiValue;
 use gpui::{SharedString, WindowTextSystem};
 
+use super::module_calls::ModuleCalls;
 use super::timers::JsTimers;
 use crate::dev_client::{HostFrame, ServerFrame};
 use crate::image_picker::ImagePicker;
@@ -166,6 +167,8 @@ pub struct DesktopHostHandle {
     pub(super) epoch: u32,
     /// A module subscription belongs to one runtime. Window events survive reload.
     pub(super) subscription: bool,
+    /// Shared by the runtimes of a dev reload: a call of the old one still runs.
+    pub(super) calls: Arc<ModuleCalls>,
 }
 
 impl std::fmt::Debug for DesktopHostHandle {
@@ -218,6 +221,7 @@ impl DesktopHostHandle {
             });
             self.pending.store(true, Ordering::Release);
         }
+        self.calls.answered((self.epoch, req_id));
         self.wake.notify();
     }
 
@@ -310,6 +314,7 @@ impl DesktopHostHandle {
                 wake: Arc::new(WakeSignal::default()),
                 epoch: 0,
                 subscription: false,
+                calls: Default::default(),
             },
             rx,
         )
@@ -472,6 +477,7 @@ impl Default for SharedHostState {
             wake: Arc::new(WakeSignal::default()),
             epoch: 0,
             subscription: false,
+            calls: Default::default(),
         };
         Self {
             logs: Vec::new(),

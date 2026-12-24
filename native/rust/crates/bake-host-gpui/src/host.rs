@@ -24,6 +24,7 @@ mod pointer_stream;
 mod runtime;
 mod image_sync;
 mod measurement;
+mod module_calls;
 pub(crate) use measurement::DesktopFonts;
 mod scene_sync;
 mod select_activation;
