@@ -6,6 +6,7 @@ import { test } from 'vitest';
 import { load } from '../examples/brownfield-catalog.ts';
 import { catalogExamples } from '../tests/e2e/prepare/plan.ts';
 import { catalogShard } from './check-plan.ts';
+import { bundledApps } from './example-apps.ts';
 import { repoRoot } from './ci-github.ts';
 import { MACOS_JOBS, HERMES_JOB_NAME } from './ci-macos-green.ts';
 import {
@@ -283,11 +284,12 @@ test('macos.yml wires plan -> hermes -> the jobs, under the names that the merge
   }
 });
 
-test('the workflow shards partition the entire Brownfield catalog exactly once', () => {
+test('the workflow shards bundle the catalog and every other app exactly once', () => {
   const parity = workflow('parity.yml');
   const shards = JSON.parse(parity.match(/shard: (\[.*\])/)![1]!) as number[];
   assert.deepEqual(shards, [1, 2, 3, 4]);
-  const examples = catalogExamples(load().rows);
+  const examples = bundledApps();
+  assert.deepEqual(examples.slice(0, catalogExamples(load().rows).length), catalogExamples(load().rows));
   assert.deepEqual(shards.flatMap((id) => catalogShard(examples, id)).sort(), examples.sort());
   assert.throws(() => catalogShard(examples, 0));
   assert.throws(() => catalogShard(examples, 5));

@@ -241,7 +241,24 @@ jobs:
           node tools/apple-host-tests.ts "$DEVICE_UDID" "$result"
           # A green build with UIKit compiled out must fail this gate.
           xcrun xcresulttool get test-results tests --path "$result" |
-            jq -e 'any(.. | objects; .name == "BakeUIKitTests" and .result == "Passed" and (.children | length) > 0)'
+            jq -e 'any(.. | objects; .name == "BakeUIKitTests" and .result == "Passed" and (.children | length) > 0) and
+              any(.. | objects; .name == "testANormalBuildRecordsNothing()" and .result == "Passed")'
+      # The parity build records the lines a text drew; the run above builds without that.
+      - name: Drawn line tests of the parity build (iOS Simulator)
+        shell: bash
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: |
+          result="$RUNNER_TEMP/BakeNativeKitDrawnLines.xcresult"
+          node tools/apple-host-tests.ts "$DEVICE_UDID" "$result" \
+            -derivedDataPath "$RUNNER_TEMP/drawn-lines" \
+            -only-testing:BakeNativeKitTests/BakeTextDrawnLinesTests \
+            'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) BAKE_DRAWN_LINES'
+          # At least the six tests of the parity half: a lost test fails. Without the flag the class has
+          # one other test, which would pass here too.
+          xcrun xcresulttool get test-results tests --path "$result" |
+            jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
+              (unique | length) >= 6 and (any(startswith("testANormalBuild")) | not)'
       - name: Upload Apple host diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
@@ -250,6 +267,7 @@ jobs:
           path: |
             ${{ runner.temp }}/apple-host-diagnostics/
             ${{ runner.temp }}/BakeNativeKitTests.xcresult/
+            ${{ runner.temp }}/BakeNativeKitDrawnLines.xcresult/
           retention-days: 14
       - name: Save SwiftPM builds
         if: env.SAVE_CACHES == 'true' && steps.swiftpm.outputs.cache-hit != 'true'

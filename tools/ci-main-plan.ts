@@ -27,7 +27,7 @@ export const LINUX_CACHE_KEY_FILES: readonly string[] = [
 /** `name` of the heavy jobs in `parity.yml`, one per shard. */
 export const HEAVY_JOB_NAMES: readonly string[] = [
   ...[1, 2, 3, 4, 5, 6].map((shard) => `Unit Tests (Linux) ${shard}/6`),
-  ...[1, 2, 3, 4].map((shard) => `Catalog bundles (Linux, ${shard}/4)`),
+  ...[1, 2, 3, 4].map((shard) => `Example bundles (Linux, ${shard}/4)`),
   'Android Host & Kotlin API (Linux)',
   'Web Virtual & Docs (Linux)',
 ];

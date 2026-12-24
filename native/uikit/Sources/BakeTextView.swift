@@ -21,6 +21,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var lastWasPlainText: Bool = true
   var lastOverflowClip: Bool = false
   var lastMaxLines: UInt8 = 0
+  #if BAKE_DRAWN_LINES
+  var drawnLinesRecord: BakeDrawnLines?
+  #endif
   var lastEllipsis: Bool = false
   var contentInsets = UIEdgeInsets.zero
   private var isDrawingText: Bool = false
@@ -280,6 +283,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   override func drawText(in rect: CGRect) {
+    #if BAKE_DRAWN_LINES
+    drawnLinesRecord = nil
+    #endif
     if hasStyledRuns {
       super.drawText(in: rect.inset(by: contentInsets))
       return

@@ -16,6 +16,5 @@ outline and shadows are sampled by the core every frame. The animation events re
 element at the injected clock, so a driven clock gives the same frames and events every run.
 
 ```sh
-node packages/core/bake.ts build --root examples/transitions --target web,ios
-BAKE_APP=examples/transitions examples/ios-brownfield/build-octane.sh
+node packages/cli/dist/bake.js build --root examples/transitions --target web,ios
 ```
