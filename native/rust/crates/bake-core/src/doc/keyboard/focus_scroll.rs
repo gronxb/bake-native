@@ -182,4 +182,65 @@ mod tests {
             }
         }
     }
+
+    /// A root of 700 px starts 100 px below the top of an 800 px window. The Modal fills the window, and the
+    /// keyboard covers 300 px of both. It starts at 100 + 700 - 300 in the window, so the field ends at 480.
+    #[test]
+    fn a_field_in_a_modal_clears_the_keyboard_of_the_window_and_not_of_a_lower_root() {
+        unsafe {
+            for (in_modal, opens_now, scrolled, bottom) in [
+                (true, true, 240., 480.),
+                (true, false, 240., 480.),
+                // The control: the same field in the page, in the coordinates of the root (700 - 300 - 20).
+                (false, true, 340., 380.),
+                (false, false, 340., 380.),
+            ] {
+                let what = format!("in a Modal: {in_modal}, the keyboard opens now: {opens_now}");
+                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                doc.set_modal_viewport(390., 800., 0., 0., 0., 0.);
+                let mut parent = doc.root;
+                if in_modal {
+                    let modal = doc.create_baked_node(Tag::Modal);
+                    doc.insert_node(parent, modal, null_mut());
+                    doc.set_attr(modal, "style", Some("position:fixed;top:0;left:0;width:390px;height:800px"));
+                    doc.show_modal(modal);
+                    parent = modal;
+                }
+                let height = if in_modal { 800 } else { 700 };
+                let page = format!("position:relative;flex-shrink:0;height:{height}px");
+                let mut nodes = [null_mut(); 3];
+                for (node, tag, style) in [
+                    (0, Tag::ScrollView, page.as_str()),
+                    (1, Tag::View, "height:1400px;flex-shrink:0"),
+                    (2, Tag::TextInput, "position:absolute;box-sizing:border-box;height:40px;top:680px"),
+                ] {
+                    nodes[node] = doc.create_baked_node(tag);
+                    doc.insert_node(parent, nodes[node], null_mut());
+                    doc.set_attr(nodes[node], "style", Some(style));
+                    parent = nodes[node];
+                }
+                let [scroll, content, field] = nodes;
+                doc.bind_keyboard(content, SCROLL, 20., 0.);
+                doc.commit(390., 700.);
+                doc.set_scroll_offset(scroll, 0., 100.);
+                assert_eq!(doc.node_rect(field).y, 580., "{what}");
+                if opens_now {
+                    doc.focus_node(field, true);
+                    doc.keyboard_frame(frame(WILL_SHOW, 0.));
+                    doc.scroll_to_focus(scroll, 20., REVEAL);
+                    doc.keyboard_frame(frame(MOVE, 150.));
+                    let way = ((100. - scrolled) / 2., 100.);
+                    assert_eq!(((*content).keyboard_y, (*scroll).scroll_y), way, "{what}, on the way");
+                    doc.keyboard_frame(frame(SHOWN, 300.));
+                    doc.scroll_to_focus(scroll, 20., REVEAL);
+                } else {
+                    doc.keyboard_frame(frame(SHOWN, 300.));
+                    doc.focus_node(field, true);
+                    doc.scroll_to_focus(scroll, 20., REVEAL_SMOOTH);
+                }
+                let rect = doc.node_rect(field);
+                assert_eq!(((*scroll).scroll_y, rect.y + rect.h), (scrolled, bottom), "{what}");
+            }
+        }
+    }
 }
