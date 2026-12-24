@@ -1,4 +1,4 @@
-import pathlib, plistlib, tempfile, unittest
+import gzip, pathlib, plistlib, tempfile, unittest
 from unittest import mock
 
 import settings
@@ -7,12 +7,18 @@ CLEAN = {f"program/{k}": "no" for k in settings.WATCH}
 
 
 class Settings(unittest.TestCase):
-    def run_check(self, a, b, programs=(CLEAN, CLEAN)):
+    def run_check(self, a, b, programs=(CLEAN, CLEAN), flags=("-O", "-O"), rust=("opt-level = 3", "opt-level = 3")):
         with tempfile.TemporaryDirectory() as t:
-            for side, run in (("a", a), ("b", b)):
+            for i, (side, run) in enumerate((("a", a), ("b", b))):
                 p = pathlib.Path(t) / side / "ios/Build/Products/Release"
                 (p / "BakeNativeKitTests.xctest").mkdir(parents=True)
                 (p / "BakeNativeKitTests.xctest/BakeNativeKitTests").write_text("")
+                if flags[i]:
+                    logs = pathlib.Path(t) / side / "ios/Logs/Build"
+                    logs.mkdir(parents=True)
+                    line = f"    builtin-Swift-Compilation -- /x/swiftc -module-name Kit {flags[i]} -I/{side}/include -working-directory /co/{side}"
+                    (logs / "1.xcactivitylog").write_bytes(gzip.compress(f"note\r{line}\r".encode()))
+                (pathlib.Path(t) / side / "ios.rust").write_text(rust[i] + "\n")
                 (p.parent / "x.xctestrun").write_bytes(plistlib.dumps({"T": run}))
             with mock.patch.object(settings, "watched", side_effect=list(programs)):
                 return settings.check(f"{t}/a", f"{t}/b", "ios")
@@ -33,6 +39,20 @@ class Settings(unittest.TestCase):
 
     def test_the_folder_of_the_checkout_may_differ(self):
         self.assertTrue(self.run_check({"BlueprintProviderRelativePath": "base"}, {"BlueprintProviderRelativePath": "main"})[1])
+
+    def test_another_build_stops(self):
+        for change in ({"flags": ("-O", "-Osize")}, {"flags": ("-O", "-O -DTRACE")}, {"flags": ("-O", "-O -enable-testing")}, {"rust": ("opt-level = 3", "opt-level = 2")}):
+            with self.subTest(change):
+                text, ok = self.run_check({}, {}, **change)
+                self.assertFalse(ok)
+                self.assertEqual(len([l for l in text if l.startswith("SETTINGS DIFFER")]) >= 1, True)
+
+    def test_code_without_optimisation_stops_even_on_both_sides(self):
+        self.assertFalse(self.run_check({}, {}, flags=("-Onone", "-Onone"))[1])
+
+    def test_a_build_without_its_log_stops(self):
+        with self.assertRaises(SystemExit):
+            self.run_check({}, {}, flags=("-O", ""))
 
     def test_a_watched_program_stops_even_on_both_sides(self):
         on = CLEAN | {"program/code coverage": "yes"}

@@ -53,6 +53,7 @@ pub extern "C" fn bake_gate_size(of: u32) -> usize {
 }
 R
   BAKE_RUST_SLICES=ios-sim BAKE_RUST_PROFILE=release bash tools/build-rust-apple.sh
+  BAKE_RUST_PROFILE=release bash "$kit/rustbuild.sh" "$src" > "$out/$3.rust"
   xcodebuild build-for-testing -quiet -scheme BakeNativeKitTests -configuration Release ENABLE_TESTABILITY=YES \
     ONLY_ACTIVE_ARCH=YES ARCHS=arm64 -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/ios"
   # Xcode's injected libraries slow the test down and are not part of the app.
@@ -95,6 +96,7 @@ start|scroll)
     test -s "$assets/${a%%:*}/app.hbc"
   done
   BAKE_RUST_SLICES=ios-sim BAKE_RUST_PROFILE=release bash tools/build-rust-apple.sh
+  BAKE_RUST_PROFILE=release bash "$kit/rustbuild.sh" "$src" > "$out/$3.rust"
   (cd benchmarks/ios-device && xcodegen generate)
   xcodebuild -quiet -project benchmarks/ios-device/BakeBenchIOS.xcodeproj -scheme BakeBenchIOS -configuration Release \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/$3" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES build
