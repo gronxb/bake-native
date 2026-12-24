@@ -208,7 +208,7 @@ export async function run(history: History): Promise<Run> {
       },
       {
         scheduleMicrotask: signal.scheduleAfterCommit,
-        onUncaughtError: reporter,
+        onUncaughtError: rootEnd.report,
       },
     );
     signal.setHostContext(own, element);

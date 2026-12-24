@@ -37,6 +37,34 @@ test('what a cleanup still changes is not committed, and its module call goes ou
   expect(calls).toEqual(['FileSystem.writeAsString']);
 });
 
+test('once the end has begun an error goes to the console, not to the error overlay of the page', () => {
+  const shown: string[] = [];
+  const end = createRootEnd((error: Error) => void shown.push(error.message));
+  end.add({ dispose: () => end.report!(new Error('a cleanup')) });
+  end.add({
+    dispose() {
+      throw new Error('a root');
+    },
+  });
+  const later: (() => void)[] = [];
+  const { queueMicrotask } = globalThis;
+  globalThis.queueMicrotask = (work) => void later.push(work);
+  try {
+    end.report!(new Error('before'));
+    end.end();
+  } finally {
+    globalThis.queueMicrotask = queueMicrotask;
+  }
+  expect(shown).toEqual(['before']);
+  expect(later).toHaveLength(2);
+  expect(later[0]).toThrow('a root');
+  expect(later[1]).toThrow('a cleanup');
+});
+
+test('a release build has no reporter to give to its roots', () => {
+  expect(createRootEnd().report).toBeUndefined();
+});
+
 test('without a reporter the error of a root is thrown later, and the other roots end', async () => {
   const ended: string[] = [];
   const end = createRootEnd();
