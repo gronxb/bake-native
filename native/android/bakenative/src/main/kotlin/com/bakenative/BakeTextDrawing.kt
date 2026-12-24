@@ -115,12 +115,10 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     var last = withoutLineBreakMarks(layoutText, lineStart, lineEnd).trimEnd('\n', '\r')
     val clampedRuns = lineRuns?.let { BakeTextLineBreaker.runsWithoutBreaks(layoutText, lineStart, it) }
     layoutRuns = clampedRuns
-    val rtl = textDirection == 1
     BakeTextLineBreaker.atLayoutSize(paint) {
         while (last.isNotEmpty()) {
             val candidate = "$last…"
-            val adv = paint.getRunAdvance(candidate, 0, candidate.length, 0, candidate.length, rtl, candidate.length)
-            if (adv <= widthUnits) break
+            if (paint.drawnAdvance(candidate, 0, candidate.length) <= widthUnits) break
             last = BakeTextLayoutMath.dropLastCodePoint(last)
         }
     }
@@ -290,12 +288,9 @@ private fun BakeText.drawMultiLineLayout(
                 hasBreaks -> {
                     // As it is drawn: the paint adds its spacing to an added character too.
                     val shown = withoutLineBreakMarks(src, start, sl.getLineVisibleEnd(i))
-                    paint.getRunAdvance(shown, 0, shown.length, 0, shown.length, false, shown.length)
+                    paint.drawnAdvance(shown, 0, shown.length)
                 }
-                else -> {
-                    val visibleEnd = sl.getLineVisibleEnd(i)
-                    paint.getRunAdvance(src, start, visibleEnd, start, visibleEnd, false, visibleEnd)
-                }
+                else -> paint.drawnAdvance(src, start, sl.getLineVisibleEnd(i))
             }
             val lineX = lineOrigin(if (textAlign == 0) 0f else advance)
             if (runs != null) {
@@ -393,7 +388,7 @@ private fun BakeText.measureMixedRunsAdvance(
     var total = 0f
     forEachDrawnPart(src, start, end, runs) { from, to, typeface ->
         rp.typeface = typeface
-        total += rp.getRunAdvance(src, from, to, from, to, false, to)
+        total += rp.drawnAdvance(src, from, to)
     }
     return total
 }
@@ -480,6 +475,6 @@ private fun BakeText.drawMixedRunsSegment(
     forEachDrawnPart(src, start, end, runs) { from, to, typeface ->
         rp.typeface = typeface
         canvas.drawText(src, from, to, curX, baselineY, rp)
-        curX += rp.getRunAdvance(src, from, to, from, to, false, to)
+        curX += rp.drawnAdvance(src, from, to)
     }
 }

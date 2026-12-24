@@ -73,7 +73,7 @@ internal object BakeTextLineBreaker {
     }
 
     private fun advance(text: String, start: Int, end: Int, paint: TextPaint): Float {
-        val exact = paint.getRunAdvance(text, start, end, start, end, false, end)
+        val exact = paint.drawnAdvance(text, start, end)
         return if (exact > 0f) exact else paint.measureText(text, start, end)
     }
 

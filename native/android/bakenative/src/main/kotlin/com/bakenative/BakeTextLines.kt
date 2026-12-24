@@ -35,11 +35,10 @@ internal class BakeTextLines {
         }
         val key = Key(text, paint.typeface, paint.textSize, paint.letterSpacing, paint.fontFeatureSettings, paint.textLocales)
         lines.get(key)?.let { return it }
-        val chars = text.toCharArray()
         // drawTextRun has an explicit direction. Keep Canvas.drawText's bidi resolution
         // for mixed-direction labels even when their containing box is LTR.
-        if (java.text.Bidi.requiresBidi(chars, 0, chars.size)) return null
-        val shaped = Text29.shape(chars, paint)
+        if (text.canRunFromRightToLeft(0, text.length)) return null
+        val shaped = Text29.shape(text.toCharArray(), paint)
         shapeCount++
         lines.put(key, shaped)
         return shaped
