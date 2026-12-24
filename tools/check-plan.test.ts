@@ -319,6 +319,8 @@ test('classify', () => {
   assert.deepEqual(classify('native\\rust\\crates\\bake-css\\src\\lib.rs').areas, ['rust']);
   assert.deepEqual(classify('native/jsi/bake_jsi.cpp').areas, ['rust']);
   assert.deepEqual(classify('native/jsi/bake_console_format.h').areas, ['rust', 'js']);
+  for (const path of ['packages/cli/native/intl/bake_jsi_version.h', 'packages/cli/vendor/jsi/jsi/jsi.h'])
+    assert.deepEqual(classify(path).areas, ['rust', 'js']);
   assert.deepEqual(classify('Package.swift').areas, ['apple']);
   assert.deepEqual(classify('registry/modules/clipboard/Clipboard.kt').areas, [
     'js',

@@ -495,6 +495,18 @@ internal fun BakeNativeRootView.onConfigurationChangedImpl(newConfig: Configurat
     val isDark = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     if (lastSyncedPageBg == 0) setBackgroundColor(if (isDark) Color.BLACK else Color.WHITE)
     syncEnvironmentFromContext(newConfig)
+    commitOpenDocument()
+}
+
+/** The core measures every text again and sends it, so its view takes the new font. */
+internal fun BakeNativeRootView.layOutWithNewFonts() {
+    val h = nativeHandle
+    if (h == 0L) return
+    jniFontsChanged(h)
+    commitOpenDocument()
+}
+
+private fun BakeNativeRootView.commitOpenDocument() {
     val h = nativeHandle
     if (h != 0L && viewportWDp > 0f && viewportHDp > 0f) {
         jniCommit(h, viewportWDp, viewportHDp, density)

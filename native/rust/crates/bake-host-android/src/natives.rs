@@ -33,6 +33,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeEvalScript();
     fn Java_com_bakenative_BakeNativeRootView_nativeFireRaf();
     fn Java_com_bakenative_BakeNativeRootView_nativeFireTimer();
+    fn Java_com_bakenative_BakeNativeRootView_nativeFontsChanged();
     fn Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion();
     fn Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame();
     fn Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson();
@@ -110,6 +111,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeEvalScript", c"(JLjava/lang/String;Ljava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeEvalScript),
             (c"nativeFireRaf", c"(JID)V", Java_com_bakenative_BakeNativeRootView_nativeFireRaf),
             (c"nativeFireTimer", c"(JI)V", Java_com_bakenative_BakeNativeRootView_nativeFireTimer),
+            (c"nativeFontsChanged", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeFontsChanged),
             (c"nativeHasActiveMotion", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion),
             (c"nativeKeyboardFrame", c"(JDDDDDIZ)Z", Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame),
             (c"nativeLayoutDumpJson", c"(J)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson),

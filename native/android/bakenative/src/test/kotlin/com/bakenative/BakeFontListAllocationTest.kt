@@ -1,17 +1,22 @@
 package com.bakenative
 
+import android.app.Activity
+import com.bakenative.batch.DecodedTextRuns
+import com.bakenative.batch.applyBatchText
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Finding the font of a text that its first font covers makes no object. */
+/** Finding the font of a text that its first font covers makes no object, and an unchanged text looks for none. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -69,5 +74,29 @@ class BakeFontListAllocationTest {
         assertEquals("bytes for 1000 texts", 0L, bytesPer1000 { resolve() })
         val planted = bytesPer1000 { kept = Any(); resolve() }
         assertTrue("one object of 16 B for each text is seen: $planted B", planted >= 16_000)
+    }
+
+    /** Both fonts come from `registerFont` (#1009), and the second one draws a part of the text. */
+    @Test
+    fun anUnchangedTextInRegisteredFontsAllocatesNothing() {
+        BakeTypefaceCache.registerFont("Own Latin", font("face/BakeFace-Regular.ttf"))
+        BakeTypefaceCache.registerFont("Own Korean", font("BakeCorpusSans-Regular.ttf"))
+        val host = createPointerTestHost(Robolectric.buildActivity(Activity::class.java).setup().get())
+        val view = host.createView(VIEW_KIND_TEXT) as BakeText
+        val runs = DecodedTextRuns(runs = listOf(fontRun("HI 국규", "Own Latin, Own Korean")))
+        host.applyBatchText(view, runs)
+        val parts = view.resolvedRuns
+        assertEquals("SETUP: a part in each font", 2, parts?.size)
+
+        assertEquals("bytes for 1000 commits", 0L, bytesPer1000 { host.applyBatchText(view, runs) })
+        assertTrue("the fonts were not looked up again", parts === view.resolvedRuns)
+
+        // The planted fault: each commit makes the font of the list again. It is compared with 0, not with the row above.
+        val planted = bytesPer1000 {
+            host.applyBatchText(view, runs)
+            kept = BakeTypefaceCache.registeredFont("own korean", 400, false, FONT_SYNTHESIS_ALL)
+        }
+        assertNotNull("SETUP: the planted lookup finds the font", kept)
+        assertTrue("a font made in each commit is seen: $planted B", planted >= 16_000)
     }
 }

@@ -1,10 +1,15 @@
 package com.bakenative
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.nio.ByteBuffer
@@ -186,6 +191,94 @@ class SecondFontFamilyDeviceTest {
         BakeTypefaceCache.setDefaultFamily(korean)
         open(latin to latinFile, korean to koreanFile)
         checkLine("$latin, $korean")
+    }
+
+    /** The app calls `registerFont` for the Korean font, and no `@font-face` rule has its name (#1009). */
+    @Test
+    fun theKoreanFontNamedSecondIsOnlyRegistered() {
+        open(latin to latinFile)
+        BakeNativeRootView.registerFont(korean, koreanFile)
+        checkLine("$latin, $korean")
+    }
+
+    /** From Android 10 the first registered font is also the first fallback, so it must not be the named one. */
+    @Test
+    fun theKoreanFontNamedSecondIsRegisteredAfterAnUnnamedOne() {
+        open(latin to latinFile)
+        BakeNativeRootView.registerFont(other, otherFile)
+        BakeNativeRootView.registerFont(korean, koreanFile)
+        checkLine("$latin, $korean")
+    }
+
+    @Test
+    fun bothFontsAreOnlyRegistered() {
+        BakeNativeRootView.registerFont(other, otherFile)
+        BakeNativeRootView.registerFont(latin, latinFile)
+        BakeNativeRootView.registerFont(korean, koreanFile)
+        checkLine("$latin, $korean")
+    }
+
+    /**
+     * The text stands in a box that does not stretch it: right under the root, which lays out as a block, it would be
+     * as wide as the page. It is on screen in the system's font first, in a root that is smaller than the window and not at its corner.
+     */
+    @Test
+    fun aFontRegisteredLateReachesTheTextOnScreen() {
+        val activity = instrumentation.startActivitySync(
+            Intent(instrumentation.targetContext, ImeTestPlainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        val dp = activity.resources.displayMetrics.density
+        lateinit var root: BakeNativeRootView
+        fun text(view: View): BakeText? = view as? BakeText
+            ?: (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { text(g.getChildAt(it)) } }
+        /** Every view under the root with its place, for a failure in the setup. */
+        fun tree(view: View, depth: Int = 0): String = "\n" + "  ".repeat(depth) +
+            "${view.javaClass.simpleName} ${view.left},${view.top} ${view.width}x${view.height}" +
+            ((view as? ViewGroup)?.let { g -> (0 until g.childCount).joinToString("") { tree(g.getChildAt(it), depth + 1) } } ?: "")
+        fun shownWidth(): Int {
+            SystemClock.sleep(300)
+            instrumentation.waitForIdleSync()
+            var width = 0
+            instrumentation.runOnMainSync { width = checkNotNull(text(root)) { "SETUP: no text" }.width }
+            return width
+        }
+        try {
+            BakeNativeRootView.registerFont(latin, latinFile)
+            instrumentation.runOnMainSync {
+                root = BakeNativeRootView(activity)
+                val place = FrameLayout.LayoutParams((280 * dp).toInt(), (160 * dp).toInt())
+                place.leftMargin = (24 * dp).toInt()
+                place.topMargin = (120 * dp).toInt()
+                activity.setContentView(FrameLayout(activity).apply { addView(root, place) })
+                root.loadBundle(
+                    null,
+                    """
+                    var box = __bn.create(0), line = __bn.create(1);
+                    var read = __bn.stylesheet('.box { align-items: flex-start; } .line { font-size: 40px; font-family: "$latin", "$korean"; }', 'app.css');
+                    if (!read) throw new Error('SETUP: the style sheet was refused');
+                    __bn.className(box, 'box');
+                    __bn.className(line, 'line');
+                    __bn.text(line, '$KOREAN');
+                    __bn.insert(box, line, null);
+                    __bn.insert(__bn.root(), box, null);
+                    __bn.commit();
+                    """.trimIndent().toByteArray(),
+                    280f, 160f,
+                )
+                root.hydrate()
+            }
+            fun expected(source: String) = width(sources.getValue(source), KOREAN) * 40 * dp / SIZE
+            val before = shownWidth()
+            assertTrue(
+                "SETUP: $before px, ${expected("system")} px in the system's font${tree(root)}",
+                abs(before - expected("system")) < 3f,
+            )
+            instrumentation.runOnMainSync { BakeNativeRootView.registerFont(korean, koreanFile) }
+            val after = shownWidth()
+            assertTrue("$after px, in its own font ${expected("korean")} px", abs(after - expected("korean")) < 3f)
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
     }
 
     /** What an app can write today: both files under one family name, each with its own `unicode-range`. */

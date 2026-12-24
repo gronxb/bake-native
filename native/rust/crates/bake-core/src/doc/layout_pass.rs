@@ -10,6 +10,7 @@ impl DocCore {
             dpr: self.dpr,
             external_header: self.external_header,
             external_tabbar: self.external_tabbar,
+            switch_size: self.switch_size.known(),
         });
 
         // Release the cache borrow between passes so queries can restyle the document.
@@ -163,6 +164,16 @@ impl DocCore {
         if ((*node).dirty & DIRTY_LAYOUT) != 0 || children_relaid {
             let mut computed_for_layout = (*node).computed;
             self.keyboard.layout(node, &mut computed_for_layout, eff_h);
+            // `auto` is the platform's own size for a switch, as a browser's theme sets it for a
+            // checkbox: a definite size, so a column does not stretch the box around the control.
+            if let Some(ctrl) = (*node).control.as_ref().filter(|c| c.kind == ControlKind::Toggle) {
+                let size = ctrl.intrinsic_size((*node).computed.inherited.font_size, self.switch_size.get());
+                if let Some((w, h)) = size {
+                    let or_own = |dim: Dim, own: f32| if dim == Dim::Auto { Dim::Point(own) } else { dim };
+                    computed_for_layout.width = or_own(computed_for_layout.width, w);
+                    computed_for_layout.height = or_own(computed_for_layout.height, h);
+                }
+            }
             if computed_for_layout.aspect_ratio.is_none() {
                 let nat = if (*node).kind == Tag::Image {
                     (*node).image_natural_size

@@ -187,6 +187,10 @@ impl Reader<'_> {
                 view,
                 runs: self.text(),
             },
+            tag::SET_TEXT_INSETS => Op::SetTextInsets {
+                view,
+                insets: self.quad(),
+            },
             tag::SET_IMAGE => Op::SetImage {
                 view,
                 image: OwnedImage {

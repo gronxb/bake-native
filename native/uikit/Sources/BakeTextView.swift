@@ -247,7 +247,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   /// Effective rect passed to `UILabel.drawText(in:)` after applying `contentInsets`,
   /// single-line tolerance widening, and CSS half-leading vertical alignment.
   func effectiveDrawTextRect(for rect: CGRect) -> CGRect {
-    let insets = BakeViewEdgeInsets(contentInsets)
+    let insets = BakeTextLayoutLogic.onDeviceRows(
+      BakeViewEdgeInsets(contentInsets), height: rect.height, scale: textScale
+    )
     let insetBox = insets.inset(rect)
     let widen = singleLineToleranceWidth(for: insetBox.width)
     var singleLineDeltaY: CGFloat = 0
@@ -326,7 +328,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       }
     }
     if hasStyledRuns {
-      super.drawText(in: rect.inset(by: contentInsets))
+      super.drawText(in: BakeTextLayoutLogic.onDeviceRows(
+        BakeViewEdgeInsets(contentInsets), height: rect.height, scale: textScale
+      ).inset(rect))
       return
     }
     if let ctx = UIGraphicsGetCurrentContext(),
@@ -384,6 +388,20 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     syncLineBreakMode()
     updateOverflowTextLayer()
     attributedText = value
+    setNeedsDisplay()
+  }
+
+  /// The insets of the text it has. They go into `lastMeta`, which `applyText` compares with. The size of
+  /// the content box is the same after a move, so the refreshes only undo what `applyFrame` saw with the
+  /// insets of the frame before.
+  func applyTextInsets(_ insets: (top: Float, right: Float, bottom: Float, left: Float)) {
+    guard var meta = lastMeta else { return }
+    (meta.inset_top, meta.inset_right, meta.inset_bottom, meta.inset_left) = insets
+    lastMeta = meta
+    contentInsets = BakeTextLayoutLogic.textMetaEdgeInsets(meta).uiEdgeInsets
+    refreshLineHeightModeIfNeeded()
+    refreshClampedTextIfNeeded()
+    updateOverflowTextLayer()
     setNeedsDisplay()
   }
 

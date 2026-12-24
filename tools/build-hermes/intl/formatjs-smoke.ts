@@ -72,7 +72,7 @@ codegen-units = 1
   );
   writeFileSync(join(work, 'lib.rs'), 'pub use formatjs_intl_pluralrules::ffi::*;\n');
   execFileSync('cargo', ['build', '--release'], { ...options, stdio: 'inherit' });
-  writeFileSync(join(work, 'install.cpp'), intlInstaller({ ...plan, sdk, packs }, true));
+  writeFileSync(join(work, 'install.cpp'), intlInstaller({ ...plan, sdk, packs }, { msvc: true }));
   execFileSync(
     'cl.exe',
     [

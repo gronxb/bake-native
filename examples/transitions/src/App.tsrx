@@ -66,7 +66,6 @@ export function App() @{
       <view
         class={DIALOG[dialog]}
         testID="dialog"
-        onAnimationStart={(e) => setLog('dialog: animationstart ' + e.animationName)}
         onAnimationEnd={ended('dialog', setDialog)}
       >
         <text accessibilityRole="heading" aria-level={2} class="heading">{'Are you absolutely sure?'}</text>
