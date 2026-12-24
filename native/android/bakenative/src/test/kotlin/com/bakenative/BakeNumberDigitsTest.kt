@@ -74,6 +74,7 @@ class BakeNumberDigitsTest {
                     if (read != listOf(own(integer), own(fraction))) faults += "$tag $x: ${show(shown)}"
                 }
             }
+            emptyIcuCaches()
         }
         println("API $api: $numbers numbers in ${locales.size} locales and ${systems.size} systems, ${faults.size} faults")
         assertTrue("only $numbers numbers", numbers > 70_000)
