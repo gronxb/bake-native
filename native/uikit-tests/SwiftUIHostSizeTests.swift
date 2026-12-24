@@ -197,6 +197,7 @@ final class SwiftUIHostSizeTests: XCTestCase {
   @MainActor
   func testAFittedHostKeepsTheSizeSwiftUIMeasures() {
     let js = """
+      // `body` has the 8 px margin of the browser defaults, so without this only 144 of a root of 160 are free.
       __bn.stylesheet("body { margin: 0 } .host { display: flex; flex-direction: column } .fit { width: fit-content; max-width: 100% }");
       var root = __bn.root();
       var box = __bn.create(0);
