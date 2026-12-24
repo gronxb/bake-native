@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -71,10 +72,13 @@ class HostHearsEachDragDeviceTest {
         val (width, height) = (240 * dp).toInt() to (400 * dp).toInt()
         lateinit var pager: Pager
         lateinit var list: BakeRecyclerList
+        lateinit var around: BakeView
         try {
             instrumentation.runOnMainSync {
                 // Off the corner of the page and smaller than it, as a root of an app can be.
-                val around = BakeView(activity)
+                around = BakeView(activity)
+                // Its parent gives a BakeView only its place. The size is the frame from the core.
+                around.applyFrame(0, 0, width, height)
                 list = BakeRecyclerList(activity)
                 around.addView(list)
                 val page = FrameLayout(activity)
@@ -98,6 +102,7 @@ class HostHearsEachDragDeviceTest {
             val at = IntArray(2)
             instrumentation.runOnMainSync {
                 list.getLocationOnScreen(at)
+                assertEquals("SETUP: the size of the view around the list", width to height, around.width to around.height)
                 assertTrue("SETUP: the pager can scroll", pager.canScrollHorizontally(1))
                 assertTrue("SETUP: the list can scroll", list.canScrollVertically(1))
             }
@@ -106,6 +111,7 @@ class HostHearsEachDragDeviceTest {
                 pager.asked = 0
                 upAndThenLeft(at[0] + width * 0.8f, at[1] + height * 0.8f, 120 * dp)
                 val asked = pager.asked
+                Log.i("HostHearsEachDrag", "gesture $gesture: the list from $before to ${list.computeVerticalScrollOffset()} px, the pager at ${pager.computeHorizontalScrollOffset()} px, asked $asked times")
                 assertTrue("SETUP: the list moves in gesture $gesture", list.computeVerticalScrollOffset() > before)
                 assertEquals("the pager stays in gesture $gesture, asked $asked times", 0, pager.computeHorizontalScrollOffset())
                 assertTrue("the pager is asked in gesture $gesture: $asked times", asked > 0)
