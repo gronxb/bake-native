@@ -131,7 +131,7 @@ export function flushNodeLayoutListeners({
         x += origin.x;
         y += origin.y;
       }
-      if (tell(rec, 'layout', createLayoutEvent(x, y, box.width, box.height, y - box.y))) rec.lastLayout = box;
+      if (tell(rec, 'layout', createLayoutEvent(x, y, box.width + (box.width > 200 ? 2 : 0), box.height, y - box.y))) rec.lastLayout = box;
       if (isDisposed()) return round;
     }
     if (parentBox) {
