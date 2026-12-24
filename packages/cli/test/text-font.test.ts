@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'vitest';
+import { WEB_PAGE_STYLE } from '../src/web-page-style.ts';
 import { app, build, newPage, open, openNative, read, RENDERERS, repo, type Renderer } from './built-app.ts';
 
 const IDS = ['text', 'nested', 'label'];
@@ -51,6 +52,26 @@ for (const renderer of RENDERERS) {
       CASES.map(([css, font]) => ({ css, web: all(font), native: all(font) })),
     );
   });
+
+  test(
+    `${renderer}: a built page has its own font before every stylesheet of the app`,
+    { timeout: 120_000 },
+    async () => {
+      const css = '@layer base { html { font-family: Georgia; } }\n';
+      const root = app(renderer, { 'src/styles.css': css }, source(renderer));
+      await build(root, renderer);
+      const page = await open(root);
+      assert.deepEqual(await read(page, FONTS), all('Georgia'));
+      // The build names our layer at the top of a stylesheet with layers, so the font alone does not show the order.
+      const sheets: string[] = await page.evaluate(() =>
+        [...document.querySelectorAll('style, link[rel="stylesheet"]')].map((sheet) =>
+          sheet.localName === 'link' ? 'app' : sheet.textContent!,
+        ),
+      );
+      assert.ok(sheets.includes('app'), 'the page links the stylesheet of the app');
+      assert.equal(`<style>${sheets[0]}</style>`, WEB_PAGE_STYLE);
+    },
+  );
 
   test(`${renderer}: a page that is not ours keeps its fonts`, async () => {
     const ours = ['packages/core/src/controls.css', `packages/${renderer}/src/primitives.css`]
