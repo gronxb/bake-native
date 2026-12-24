@@ -444,6 +444,8 @@ internal class BakePrefetchStore(
     /**
      * Ends the requests that nobody claims within [graceMs]. The waiting task does not hold this store,
      * and with it the root. A request that still runs holds the store itself, so it is always ended.
+     * Call it after [startFromResolvedJson], on the same thread: without an unclaimed request it schedules
+     * nothing, and would miss one that starts later.
      */
     fun scheduleGraceCleanup(graceMs: Long = 3_000L) {
         synchronized(lock) {
