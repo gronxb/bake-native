@@ -117,12 +117,65 @@ fn a_text_keeps_the_name_of_the_app() {
     }
 }
 
+/// The host answers with the text it was sent, so that has to be the app's text. Preserved white space
+/// differs only where nothing is spoken: a tab arrives as spaces, a last line break not at all.
+#[test]
+fn the_shown_text_is_the_text_of_the_app() {
+    let cases = [
+        ("normal", "a\tb", "a\tb"),
+        ("normal", "10\u{a0}km", "10\u{a0}km"),
+        ("normal", "\u{a0}edge\u{a0}", "\u{a0}edge\u{a0}"),
+        ("normal", "hyphen\u{ad}ation", "hyphen\u{ad}ation"),
+        ("pre-wrap", "10\u{a0}km", "10\u{a0}km"),
+        ("pre-wrap", "hyphen\u{ad}ation", "hyphen\u{ad}ation"),
+        ("pre-wrap", "a\tb", "a       b"),
+        ("pre-wrap", "a\nb\n", "a\nb"),
+    ];
+    for (white_space, text, shown) in cases {
+        for fixed in [false, true] {
+            unsafe {
+                let mut doc = mock_doc();
+                let root = doc.root;
+                let style = format!("white-space: {white_space}");
+                let node = line(&mut doc, root, fixed, &[("style", &style)]);
+                doc.commit(393.0, 852.0);
+                let calls = change(&mut doc, node, text);
+                assert!(names(&calls, node).is_empty());
+                let sent: String = calls
+                    .iter()
+                    .filter_map(|call| match call {
+                        HostCall::SetText { runs, .. } => Some(runs.runs[0].text.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(sent, shown, "{white_space}, fixed {fixed}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_heading_that_becomes_plain_gives_its_name_back() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let text = line(&mut doc, root, true, &[("role", "heading"), ("aria-level", "2")]);
+        doc.commit(393.0, 852.0);
+        doc.set_attr(text, "role", None);
+        doc.set_attr(text, "aria-level", None);
+        doc.commit(393.0, 852.0);
+        assert_eq!(names(&doc.host.calls, text), [OLD, ""]);
+        let calls = change(&mut doc, text, NEW);
+        assert!(names(&calls, text).is_empty(), "{calls:?}");
+    }
+}
+
 type Build = unsafe fn(&mut MockDoc, bool) -> (*mut Node, *mut Node);
 
 #[test]
 fn a_name_made_from_text_follows_it() {
     // Each builds its tree and returns the text and the node that has its name from it.
-    let cases: [(&str, Build); 7] = [
+    let cases: [(&str, Build); 8] = [
         ("heading", |doc, fixed| unsafe {
             let root = doc.root;
             let text = line(doc, root, fixed, &[("role", "heading"), ("aria-level", "2")]);
@@ -137,6 +190,11 @@ fn a_name_made_from_text_follows_it() {
         ("text with break-all", |doc, fixed| unsafe {
             let root = doc.root;
             let text = line(doc, root, fixed, &[("style", "word-break: break-all")]);
+            (text, text)
+        }),
+        ("text with balanced lines", |doc, fixed| unsafe {
+            let root = doc.root;
+            let text = line(doc, root, fixed, &[("style", "text-wrap: balance")]);
             (text, text)
         }),
         ("box with a press", |doc, fixed| unsafe {

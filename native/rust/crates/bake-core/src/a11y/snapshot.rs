@@ -59,13 +59,15 @@ pub(crate) unsafe fn named_by_content(node: *const Node) -> bool {
 }
 
 /// A plain `<Text>` whose name is the text on the screen: the host answers with it when it is asked,
-/// so a new text needs no new name. `word-break: break-all` puts invisible breaks into the shown text.
+/// so a new text needs no new name. `word-break: break-all` and `text-wrap: balance | pretty` put breaks
+/// into the shown text that are not in the app's.
 pub(crate) fn shown_text_is_name(n: &Node) -> bool {
     n.kind == Tag::Text
         && n.a11y.label.is_none()
         && n.a11y.labelled_by.is_none()
         && n.handlers & HANDLER_PRESS == 0
         && n.computed.inherited.word_break != 1
+        && !matches!(n.computed.inherited.text_wrap, 2 | 3)
         && AxRole::from_node(n) == AxRole::Text
 }
 

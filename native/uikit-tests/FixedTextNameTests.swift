@@ -62,6 +62,32 @@ final class FixedTextNameTests: XCTestCase {
     }
   }
 
+  func testAHeadingThatBecomesPlainLosesItsLevel() throws {
+    for own in [nil, "Price"] {
+      let page = try Page(fixed, old, attributes: ["role": "heading", "aria-level": "2"])
+      page.remove("role")
+      page.remove("aria-level")
+      if let own { bake_native_node_set_attr(page.text, "aria-label", 10, own, own.utf8.count) }
+      page.set(new)
+      XCTAssertEqual(try page.name(page.text), own ?? new)
+      let read = try XCTUnwrap(page.view(page.text).accessibilityAttributedLabel)
+      XCTAssertNil(read.attribute(.accessibilityTextHeadingLevel, at: 0, effectiveRange: nil), own ?? "no own name")
+      page.root.destroy()
+    }
+  }
+
+  func testSpecialCharactersAreToldAsTheAppWroteThem() throws {
+    for size in [free, fixed] {
+      for next in ["a\tb", "10\u{a0}km", "hyphen\u{ad}ation"] { try check(size, next) }
+    }
+  }
+
+  func testAddedLineBreaksAreNotTold() throws {
+    for size in [free, fixed] {
+      for style in ["; text-wrap: balance", "; word-break: break-all"] { try check(size + style, long) }
+    }
+  }
+
   func testATextWithAPressTellsItsNewText() throws {
     for size in [free, fixed] {
       let page = try Page(size, old)
@@ -133,6 +159,10 @@ final class FixedTextNameTests: XCTestCase {
     func set(_ value: String) {
       bake_native_node_set_text(text, value, value.utf8.count)
       _ = bake_native_doc_commit(doc, 393, 852)
+    }
+
+    func remove(_ key: String) {
+      bake_native_node_set_attr(text, key, key.utf8.count, nil, 0)
     }
 
     func view(_ node: OpaquePointer) throws -> UIView {
