@@ -113,6 +113,13 @@ pub fn family_name(raw: &str) -> &str {
     raw.trim_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace())
 }
 
+/// Whether a family is a name of the system's own interface font. It is no font of its own: the host has one for it.
+pub fn is_system_ui(family: &str) -> bool {
+    ["system-ui", "-apple-system", "blinkmacsystemfont", "ui-sans-serif", "ui-rounded"]
+        .iter()
+        .any(|name| family.eq_ignore_ascii_case(name))
+}
+
 impl FontFaceSet {
     pub fn new(mut faces: Vec<FontFace>) -> FontFaceSet {
         faces.sort_by_key(|f| f.order);

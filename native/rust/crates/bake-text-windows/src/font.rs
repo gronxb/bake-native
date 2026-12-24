@@ -196,7 +196,7 @@ pub fn wide(s: &str) -> Vec<u16> {
 /// The family Chromium's default Windows settings use for a generic family name.
 fn generic(name: &str) -> Option<&'static str> {
     Some(match name {
-        "system-ui" | "-apple-system" | "blinkmacsystemfont" | "ui-sans-serif" | "ui-rounded" => "Segoe UI",
+        name if bake_text::faces::is_system_ui(name) => "Segoe UI",
         "sans-serif" => "Arial",
         "serif" | "ui-serif" | "-webkit-standard" => "Times New Roman",
         "monospace" | "ui-monospace" => "Consolas",

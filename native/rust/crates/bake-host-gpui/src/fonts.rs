@@ -96,9 +96,19 @@ impl AppFontRegistry {
         text: Option<&str>,
         rtl: bool,
     ) -> bool {
-        if self.set.is_empty() || families.is_empty() {
-            return false;
-        }
+        !self.set.is_empty() && self.names_another_font(families, default_font, text, rtl, false)
+    }
+
+    /// The rule of [`Self::should_use_custom_faces`]. With `installed` a font of the system counts like an
+    /// `@font-face`, and the names of the system's interface font mean the default one.
+    pub fn names_another_font(
+        &self,
+        families: &[String],
+        default_font: Option<&str>,
+        text: Option<&str>,
+        rtl: bool,
+        installed: bool,
+    ) -> bool {
         let chain = self.set.chain(families, 400.0, false, 100.0);
         let mut saw_default = false;
         for entry in chain {
@@ -120,8 +130,12 @@ impl AppFontRegistry {
                     }
                 }
                 ChainEntry::Platform(name) => {
-                    if default_font.is_some_and(|def| name.eq_ignore_ascii_case(def)) {
+                    if default_font.is_some_and(|def| name.eq_ignore_ascii_case(def))
+                        || (installed && bake_text::faces::is_system_ui(&name))
+                    {
                         saw_default = true;
+                    } else if installed && !saw_default {
+                        return true;
                     }
                 }
             }

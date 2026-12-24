@@ -134,16 +134,20 @@ fn paint_underline_quad(
     ));
 }
 
-/// Whether our own text engine draws `text`, and not GPUI's.
+/// Whether our own text engine draws `text`, and not GPUI's. GPUI draws every text in the default font. On Windows a
+/// `<Text>` has our engine in any font, as the core lays it out with that one, and a `field` only for another font
+/// than the default: GPUI keeps the letters it has drawn, so typing costs less.
 pub(super) fn uses_custom_faces(
     app_fonts: &crate::fonts::AppFontRegistry,
     families: &[String],
     default_font: Option<&str>,
     text: &str,
     rtl: bool,
+    field: bool,
 ) -> bool {
     if cfg!(target_os = "windows") {
-        bake_text::TextSystem::installed().is_some()
+        (!field || app_fonts.names_another_font(families, default_font, Some(text), rtl, true))
+            && bake_text::TextSystem::installed().is_some()
     } else {
         cfg!(target_os = "macos") && app_fonts.should_use_custom_faces(families, default_font, Some(text), rtl)
     }
@@ -167,7 +171,7 @@ pub(super) fn paint_text_content(
         return 0;
     }
     let own = p.own_engine.unwrap_or_else(|| {
-        uses_custom_faces(&app_fonts.borrow(), p.font_family, p.default_font, p.text, p.rtl)
+        uses_custom_faces(&app_fonts.borrow(), p.font_family, p.default_font, p.text, p.rtl, false)
     });
     if own {
         raster::paint_custom_face_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx)

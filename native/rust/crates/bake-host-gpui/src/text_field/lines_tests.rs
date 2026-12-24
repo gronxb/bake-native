@@ -13,7 +13,7 @@ const FIELD: FieldStyle = FieldStyle {
     line_height: 20.0,
     align: 0,
     multiline: true,
-    longest_piece: super::super::Longest { letters: 1000, width: 10_000.0 },
+    longest_piece: Some(super::super::Longest { letters: 1000, width: 10_000.0 }),
 };
 const ONE_LINE: FieldStyle = FieldStyle {
     height: 30.0,
@@ -255,7 +255,7 @@ fn only_lines_in_view_are_drawn() {
 fn a_long_line_is_drawn_measured_and_clicked_in_the_same_pieces() {
     let text = "abcdefgh".repeat(20);
     let style = FieldStyle {
-        longest_piece: super::super::Longest { letters: 8, width: 80.0 },
+        longest_piece: Some(super::super::Longest { letters: 8, width: 80.0 }),
         ..ONE_LINE
     };
     let f = FieldLines::of(&text, style, wide);
@@ -332,4 +332,19 @@ fn kept_lines_of_another_text_or_for_one_line_are_not_used() {
     assert_eq!(lines.line_of(6), 3);
     let one = FieldLines::kept("ab\ncd", Some(&kept), ONE_LINE, wide);
     assert_eq!(one.line_text(0), "ab\ncd");
+}
+
+#[test]
+fn a_line_for_an_engine_that_draws_any_length_is_one_piece() {
+    let text = "ab ".repeat(5000);
+    let style = FieldStyle { longest_piece: None, ..ONE_LINE };
+    let measured = std::cell::Cell::new(0);
+    let field = FieldLines::of(&text, style, |s| {
+        measured.set(measured.get() + 1);
+        wide(s)
+    });
+    let pieces = field.visible_pieces(0, at(500.0, 0.0));
+    assert_eq!(pieces.len(), 1);
+    assert_eq!((pieces[0].0, pieces[0].1.x), (&text[..], 0.0));
+    assert_eq!(measured.get(), 0, "drawing needs no width");
 }

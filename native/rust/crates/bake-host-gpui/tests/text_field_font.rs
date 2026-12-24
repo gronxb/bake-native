@@ -36,6 +36,7 @@ const CSS: &str = "
     input, .text { font-size: 20px; line-height: 24px }
     input { box-sizing: border-box; width: 300px; height: 40px; padding: 8px; border: 0;
         font-family: inherit; font-weight: inherit; letter-spacing: inherit }
+    .plain { font-family: system-ui }
     .even { font-family: 'No Such Font', Even }
     .uneven { font-family: Uneven }
     .wide { letter-spacing: 3px }
@@ -131,4 +132,37 @@ fn spacing_and_weight_count_for_the_caret_and_a_click() {
             assert_eq!(cursor, at, "{class}: a click at {x}");
         }
     }
+}
+
+/// The default font is drawn by GPUI and `Even` by our own engine, so the engine changes under a focused field.
+#[test]
+fn a_change_between_the_default_font_and_another_keeps_the_value_the_caret_and_the_selection() {
+    let mut host = with_value("plain", "Wave iii");
+    for _ in 0..3 {
+        assert!(host.handle_key_down("ArrowLeft", true));
+    }
+    let edit = |host: &BakeDesktopHost| {
+        let (value, state) = host.focused_text_edit_state().expect("focus");
+        (value, state.anchor, state.cursor)
+    };
+    let before = (edit(&host), width_of(&host, 0..5));
+    assert_eq!(before.0, ("Wave iii".to_owned(), 8, 5));
+    for class in ["even", "plain"] {
+        restyle(&mut host, class);
+        assert_eq!(edit(&host), before.0, "{class}");
+        assert_eq!(width_of(&host, 0..5) == before.1, class == "plain", "{class}: the place of the caret is of its font");
+        assert!(host.insert_text_at_cursor("x"));
+        assert_eq!(edit(&host), ("Wave x".to_owned(), 6, 6), "{class}: the selection is replaced");
+        assert!(host.handle_key_down_with_modifiers("z", false, cfg!(not(target_os = "macos")), false, cfg!(target_os = "macos")));
+        host.handle_key_down("End", false);
+        for _ in 0..3 {
+            assert!(host.handle_key_down("ArrowLeft", true));
+        }
+    }
+}
+
+/// How far the end of a range of the text is from its start.
+fn width_of(host: &BakeDesktopHost, range: std::ops::Range<usize>) -> f32 {
+    let x = |at: usize| host.ime_bounds_for_utf16_range(at..at).expect("a place").x;
+    x(range.end) - x(range.start)
 }

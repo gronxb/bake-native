@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use bake_core::controls::ControlKind;
 use gpui::{
-    App, BorderStyle, Bounds, ContentMask, Corners, Edges, Font, FontStyle, Hsla, Pixels,
+    App, BorderStyle, Bounds, ContentMask, Corners, Edges, Font, FontStyle, Hsla, Pixels, ShapedLine,
     SharedString, TextRun, Window, WindowTextSystem, point, px, quad, rgba, size,
 };
 
@@ -23,8 +23,7 @@ use super::controls_paint::{ControlPaintParams, DISABLED_OPACITY, placeholder_co
 use super::geometry::{argb_to_hsla, inset_bounds};
 use super::text_paint::{TextPaintParams, paint_text_content, spaced_width, uses_custom_faces};
 
-/// The font of a field. It measures with the text engine that [`paint_text_content`] draws with, so a place in the
-/// text is where the letter is.
+/// The font of a field. It measures with the text engine that draws it, so a place in the text is where the letter is.
 pub(crate) struct FieldFont<'a> {
     pub face: &'a FieldFace,
     pub default_font: Option<&'a str>,
@@ -35,22 +34,24 @@ pub(crate) struct FieldFont<'a> {
     pub variant_numeric: u8,
     /// The device px in a CSS px.
     pub scale: f32,
-    /// Whether our own text engine measures and draws. One answer for the whole text, from [`FieldFont::choose`]:
-    /// a part of it alone could get the other engine.
-    pub own_engine: bool,
+    /// The font that GPUI measures and draws the whole text with, from [`FieldFont::choose`]. `None`: our own text
+    /// engine does. A part of the text alone could get the other engine.
+    pub gpui: Option<Font>,
 }
 
 impl FieldFont<'_> {
     /// Chooses the engine for the shown text. Our own draws a piece as one picture, so it leaves a text to GPUI when
     /// a line has a piece that is too wide and cannot be cut.
     pub(crate) fn choose(mut self, text: &str) -> Self {
-        self.own_engine = uses_custom_faces(&self.app_fonts.borrow(), &self.face.families, self.default_font, text, false);
-        self.own_engine = self.own_engine && fits_in_pictures(text, self.longest_piece(), |piece| self.measure(None, piece));
+        let own = uses_custom_faces(&self.app_fonts.borrow(), &self.face.families, self.default_font, text, false, true)
+            && fits_in_pictures(text, longest_piece(self.size, self.letter_spacing, self.scale), |piece| self.measure(None, piece));
+        self.gpui = (!own).then(|| self.default_gpui_font());
         self
     }
 
-    pub(crate) fn longest_piece(&self) -> Longest {
-        longest_piece(self.size, self.letter_spacing, self.scale)
+    /// GPUI draws a line of any length.
+    pub(crate) fn longest_piece(&self) -> Option<Longest> {
+        self.gpui.is_none().then(|| longest_piece(self.size, self.letter_spacing, self.scale))
     }
 
     /// The width of a piece of one line. Without a window GPUI cannot measure, and the width is an estimate.
@@ -58,45 +59,84 @@ impl FieldFont<'_> {
         if s.is_empty() {
             return 0.0;
         }
-        let s = &*one_line(s);
-        let width = if self.own_engine {
-            let mut fonts = self.app_fonts.borrow_mut();
-            fonts.measure_line_width_directed(
-                s,
-                &self.face.families,
-                self.default_font,
-                self.size,
-                self.weight,
-                self.face.italic,
-                false,
-                self.variant_numeric,
-            )
-        } else {
-            None
-        };
-        let width = width.or_else(|| ts.map(|ts| self.gpui_width(ts, s))).unwrap_or_else(|| estimate_text_width(s, self.size, self.weight));
-        spaced_width(s, width, self.letter_spacing)
+        if let Some(font) = &self.gpui {
+            return self.gpui_width(font, ts, s);
+        }
+        let line = &*one_line(s);
+        let width = self.app_fonts.borrow_mut().measure_line_width_directed(
+            line,
+            &self.face.families,
+            self.default_font,
+            self.size,
+            self.weight,
+            self.face.italic,
+            false,
+            self.variant_numeric,
+        );
+        match width {
+            Some(width) => spaced_width(line, width, self.letter_spacing),
+            None => self.gpui_width(&self.default_gpui_font(), ts, s),
+        }
     }
 
-    fn gpui_width(&self, ts: &WindowTextSystem, s: &str) -> f32 {
+    fn gpui_width(&self, font: &Font, ts: Option<&WindowTextSystem>, s: &str) -> f32 {
+        let Some(ts) = ts else {
+            return spaced_width(s, estimate_text_width(s, self.size, self.weight), self.letter_spacing);
+        };
+        self.shaped_alone(s)
+            .map(|part| f32::from(self.shape(font, ts, part, gpui::black()).width) + self.after_part())
+            .sum::<f32>()
+            .max(0.0)
+    }
+
+    fn default_gpui_font(&self) -> Font {
         let family = self.default_font.unwrap_or(".SystemUIFont");
         let italic = self.face.italic;
+        Font {
+            family: SharedString::from(family.to_owned()),
+            features: crate::fonts::font_variant_numeric_to_gpui_features(self.variant_numeric),
+            fallbacks: None,
+            weight: self.app_fonts.borrow().gpui_weight(family, self.weight, italic),
+            style: if italic { FontStyle::Italic } else { FontStyle::Normal },
+        }
+    }
+
+    fn shape(&self, font: &Font, ts: &WindowTextSystem, s: &str, color: Hsla) -> ShapedLine {
         let run = TextRun {
             len: s.len(),
-            font: Font {
-                family: SharedString::from(family.to_owned()),
-                features: crate::fonts::font_variant_numeric_to_gpui_features(self.variant_numeric),
-                fallbacks: None,
-                weight: self.app_fonts.borrow().gpui_weight(family, self.weight, italic),
-                style: if italic { FontStyle::Italic } else { FontStyle::Normal },
-            },
-            color: gpui::black(),
+            font: font.clone(),
+            color,
             background_color: None,
             underline: None,
             strikethrough: None,
         };
-        let line = SharedString::from(s.to_owned());
-        ts.shape_line(line, px(self.size), &[run], None).width.into()
+        let line = SharedString::from(one_line(s).into_owned());
+        ts.shape_line(line, px(self.size), &[run], None)
+    }
+
+    /// The parts that GPUI shapes alone: the whole text, or each character when they are spaced.
+    fn shaped_alone<'s>(&self, s: &'s str) -> impl Iterator<Item = &'s str> + use<'s> {
+        let spaced = self.is_spaced();
+        let whole = (!spaced && !s.is_empty()).then_some(s);
+        let each = if spaced { s } else { "" };
+        whole.into_iter().chain(each.split_inclusive(|_: char| true))
+    }
+
+    fn is_spaced(&self) -> bool {
+        self.letter_spacing.abs() > 0.01
+    }
+
+    fn after_part(&self) -> f32 {
+        if self.is_spaced() { self.letter_spacing } else { 0.0 }
+    }
+
+    fn paint_with_gpui(&self, font: &Font, s: &str, line: Bounds<Pixels>, color: Hsla, window: &mut Window, cx: &mut App) {
+        let mut x = line.origin.x;
+        for part in self.shaped_alone(s) {
+            let shaped = self.shape(font, window.text_system(), part, color);
+            let _ = shaped.paint(point(x, line.origin.y), line.size.height, window, cx);
+            x += shaped.width + px(self.after_part());
+        }
     }
 }
 
@@ -161,7 +201,7 @@ pub(super) fn paint_text_control(
         letter_spacing: p.letter_spacing,
         variant_numeric: p.font_variant_numeric,
         scale: window.scale_factor(),
-        own_engine: false,
+        gpui: None,
     }
     .choose(text);
     let inner = inset_bounds(p.bounds, field_insets(p.insets));
@@ -181,6 +221,10 @@ pub(super) fn paint_text_control(
     };
 
     let draw_line = |line: &str, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+        if let Some(gpui) = &font.gpui {
+            let color = argb_to_hsla(text_argb, ctrl_opacity * strength);
+            return font.paint_with_gpui(gpui, line, bounds, color, window, cx);
+        }
         let params = TextPaintParams {
             rec: p.rec,
             bounds,
@@ -211,7 +255,7 @@ pub(super) fn paint_text_control(
             insets: [0.0; 4],
             default_font: p.default_font,
             ellipsis_cmap_glyph: None,
-            own_engine: Some(font.own_engine),
+            own_engine: Some(true),
             fade: strength * if p.disabled { DISABLED_OPACITY } else { 1.0 },
         };
         paint_text_content(&params, p.app_fonts, svg_cache, window, cx);
@@ -229,8 +273,12 @@ pub(super) fn paint_text_control(
                 fill(window, place(r), 2.0, rgba(0x3B82F64D).into());
             }
             for (piece, at) in lines.visible_pieces(index, p.scroll) {
-                let start = lines.line_x(index);
-                let x = start + quarter_px(at.x - start, window.scale_factor());
+                let x = if font.gpui.is_some() {
+                    at.x
+                } else {
+                    let start = lines.line_x(index);
+                    start + quarter_px(at.x - start, window.scale_factor())
+                };
                 draw_line(piece, place(Rect { x, ..at }), window, cx);
             }
             if let Some(r) = composed.as_ref().and_then(|range| lines.span(index, range)) {

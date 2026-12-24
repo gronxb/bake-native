@@ -15,7 +15,7 @@ fn face(families: &[&str]) -> FieldFace {
 }
 
 fn font<'a>(face: &'a FieldFace, app_fonts: &'a Rc<RefCell<AppFontRegistry>>, own_engine: bool) -> FieldFont<'a> {
-    FieldFont {
+    let mut font = FieldFont {
         face,
         default_font: Some("Default"),
         app_fonts,
@@ -24,8 +24,10 @@ fn font<'a>(face: &'a FieldFace, app_fonts: &'a Rc<RefCell<AppFontRegistry>>, ow
         letter_spacing: 0.0,
         variant_numeric: 0,
         scale: 1.0,
-        own_engine,
-    }
+        gpui: None,
+    };
+    font.gpui = (!own_engine).then(|| font.default_gpui_font());
+    font
 }
 
 #[test]
@@ -48,10 +50,42 @@ fn a_letter_of_the_second_font_moves_the_whole_text_to_our_engine() {
     let bodies = [css("Default", "Geist-Variable.ttf"), css("Korean", "GeistMono-Variable.ttf")];
     let fonts = Rc::new(RefCell::new(AppFontRegistry::from_manifest_css(&bodies, &fonts)));
     let face = face(&["Default", "Korean"]);
-    assert!(!font(&face, &fonts, false).choose("abc").own_engine);
-    let chosen = font(&face, &fonts, false).choose("abc한");
-    assert!(chosen.own_engine);
+    assert!(font(&face, &fonts, true).choose("abc").gpui.is_some());
+    let chosen = font(&face, &fonts, true).choose("abc한");
+    assert!(chosen.gpui.is_none());
     assert_ne!(chosen.measure(None, "abc"), estimate_text_width("abc", 20.0, 400));
+}
+
+/// GPUI draws the default font as fast as before fields had fonts, and knows no other.
+#[cfg(target_os = "windows")]
+#[test]
+fn gpui_draws_a_field_in_the_default_font_and_our_engine_one_in_a_font_of_its_own() {
+    let _host = BakeDesktopHost::new(400.0, 300.0, 1.0);
+    assert!(bake_text::TextSystem::installed().is_some());
+    let css = |family: &str| format!("font-family: {family}; src: url(fonts/Geist-Variable.ttf); font-weight: 100 900;");
+    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/core");
+    let registry = |bodies: &[String]| Rc::new(RefCell::new(AppFontRegistry::from_manifest_css(bodies, &core)));
+    let gpui = |families: &[&str], fonts: &Rc<RefCell<AppFontRegistry>>, text: &str| {
+        let face = face(families);
+        let chosen = font(&face, fonts, true).choose(text);
+        assert_eq!(chosen.longest_piece().is_none(), chosen.gpui.is_some(), "only our engine needs pieces");
+        chosen.gpui.is_some()
+    };
+    for fonts in [registry(&[]), registry(&[css("Own")])] {
+        for text in ["abc", "한글"] {
+            for default in [&[][..], &["system-ui"], &["-apple-system", "BlinkMacSystemFont", "Georgia"], &["Default"], &["ui-sans-serif", "Arial"]] {
+                assert!(gpui(default, &fonts, text), "{default:?}, {text}");
+            }
+            for named in [&["Georgia"][..], &["Georgia", "system-ui"], &["No Such Font", "system-ui"], &["monospace"], &["Own", "Default"]] {
+                assert!(!gpui(named, &fonts, text), "{named:?}, {text}");
+            }
+        }
+    }
+    // An `@font-face` behind the default font is for letters that the default has not.
+    let behind = ["system-ui", "Own"];
+    assert!(gpui(&behind, &registry(&[css("Own")]), "abc"));
+    assert!(!gpui(&behind, &registry(&[css("Own")]), "한글"));
+    assert!(gpui(&behind, &registry(&[]), "한글"), "before the font is registered");
 }
 
 #[test]
@@ -111,7 +145,7 @@ mod long_lines {
                 line_height: 25.0,
                 align: 0,
                 multiline: false,
-                longest_piece,
+                longest_piece: Some(longest_piece),
             };
             FieldLines::of(text, style, |s: &str| self.measure(s))
         }

@@ -51,8 +51,9 @@ pub struct FieldStyle {
     pub align: u8,
     /// A field with one line has it in the middle of the box, and shows no line feed as a break.
     pub multiline: bool,
-    /// What is drawn and measured in one piece, from [`super::longest_piece`].
-    pub longest_piece: super::Longest,
+    /// What is drawn and measured in one piece, from [`super::longest_piece`]. `None` with an engine that draws a line
+    /// of any length.
+    pub longest_piece: Option<super::Longest>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -176,11 +177,20 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
     pub fn visible_pieces(&self, index: usize, scroll: Scroll) -> Vec<(&'a str, Rect)> {
         let line = self.line_text(index);
         let mut x = self.line_x(index);
+        let place = |x| Rect {
+            x,
+            y: self.line_top(index),
+            w: self.style.width,
+            h: self.style.line_height,
+        };
+        let Some(longest) = self.style.longest_piece else {
+            return vec![(line, place(x))];
+        };
         // A letter can be drawn a little outside its own width.
         let near = self.style.line_height;
         let (from, to) = (scroll.x - near, scroll.x + self.style.width + near);
         let mut seen = Vec::new();
-        for piece in pieces(line, self.style.longest_piece, &self.measure) {
+        for piece in pieces(line, longest, &self.measure) {
             x += piece.kerning;
             if x > to {
                 break;
@@ -188,15 +198,7 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
             let text = &line[piece.range];
             let width = (self.measure)(text);
             if x + width >= from {
-                seen.push((
-                    text,
-                    Rect {
-                        x,
-                        y: self.line_top(index),
-                        w: self.style.width,
-                        h: self.style.line_height,
-                    },
-                ));
+                seen.push((text, place(x)));
             }
             x += width;
         }
@@ -210,7 +212,10 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
     fn advance(&self, index: usize, at: usize) -> f32 {
         let line = self.line_text(index);
         let at = at.saturating_sub(self.lines[index].start).min(line.len());
-        pieces(line, self.style.longest_piece, &self.measure)
+        let Some(longest) = self.style.longest_piece else {
+            return (self.measure)(&line[..at]);
+        };
+        pieces(line, longest, &self.measure)
             .take_while(|piece| piece.range.start < at)
             .map(|piece| piece.kerning + (self.measure)(&line[piece.range.start..piece.range.end.min(at)]))
             .sum()
