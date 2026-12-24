@@ -198,6 +198,8 @@ def main(kind, mode, base, other, results, pairs):
         print("\n".join(text), flush=True)
         if not same:
             sys.exit(1)
+    else:
+        print("\n".join(settings.mocks(base, other)), flush=True)
     if mode == "compare":
         with open(name.format("control.json")) as f:
             before = json.load(f)

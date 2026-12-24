@@ -52,10 +52,10 @@ All numbers are nanoseconds, start-up is in milliseconds. Lower is better.
 | `ios` | `all` | background change on 40 paragraphs of five texts, one commit |
 | | `one` | the same on one paragraph; 400 commits are timed together, the number is per commit |
 | | `flex` | commit after the width of nested flex boxes with 24 texts changed |
-| `boxes` | `inline` | another background on 200 boxes inside text, each with a color per side and round corners: one commit, and the drawing of the 40 paragraphs. Its limit is 1 ms, not 3 % |
+| `boxes` | `inline` | another background on 200 boxes inside text, each with a color per side and round corners: one commit, and the drawing of the 40 paragraphs in a window. Its limit is 1 ms, not 3 % |
 | | `inline-plain` | the same 200 boxes without a border and with square corners |
 | | `mount` | 1,000 plain boxes in a new document, no border and no radius: the nodes are made, and the first commit lays them out and gives them views |
-| | `change` | another background on one of the 1,000; 400 commits are timed together, the number is per commit |
+| | `change` | another background on one of the 1,000, which `set_style` hands to the host at once, and the commit after it, which has nothing left to do (0 host calls); 400 are timed together, the number is per change |
 | `start` | `<renderer> firstCommitMs` | the host's own time of the first commit, one cold start |
 | | `<renderer> processHydratedMs` | age of the process when the app can be used, one cold start |
 | `scroll` | `<renderer> mainCpuMs` | CPU time of the main thread during one scroll |

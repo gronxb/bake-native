@@ -17,15 +17,22 @@ final class PlainBoxBench: XCTestCase {
   .plain { padding: 2px 6px; background-color: #dddddd }
   """
   private static let background: UInt16 = 50
-  private static let colors: [Double] = [Double(0xffee_eeee as UInt32), Double(0xffdd_dddd as UInt32)]
+  /// Neither is the color of the style sheet: the first change has to be one too.
+  private static let grays = [0xee, 0xcc]
+  private static func color(_ turn: Int) -> Double { Double(0xff00_0000 + UInt32(grays[turn % 2]) * 0x1_0101) }
 
   /// A document of its own. `core` is valid while `root` is not destroyed.
   private struct Page {
     let root: BakeNativeRootView
     let core: OpaquePointer
+    private let window: UIWindow?
 
-    @MainActor init() throws {
+    /// Text that is drawn is `shown` in a window, so that it has the scale of the screen.
+    @MainActor init(shown: Bool = false) throws {
       root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+      window = shown ? UIWindow(frame: root.frame) : nil
+      window?.addSubview(root)
+      window?.isHidden = false
       core = try XCTUnwrap(root.doc?.use { $0 })
       XCTAssertEqual(bake_native_doc_set_stylesheet(core, "bench", 5, css, css.utf8.count), 0)
     }
@@ -40,8 +47,8 @@ final class PlainBoxBench: XCTestCase {
     func commit() -> bake_commit_stats { bake_native_doc_commit(core, 390, 844) }
   }
 
-  private func layer(_ node: OpaquePointer?) throws -> CALayer {
-    bakeMountedView(try XCTUnwrap(bake_native_node_view(try XCTUnwrap(node)))).layer
+  private func view(_ node: OpaquePointer?) throws -> UIView {
+    bakeMountedView(try XCTUnwrap(bake_native_node_view(try XCTUnwrap(node))))
   }
 
   /// Nanoseconds of `work`, once per sample. The first samples fill caches and do not count.
@@ -64,9 +71,11 @@ final class PlainBoxBench: XCTestCase {
   }
 
   /// 40 paragraphs with 5 boxes each: `sides` has a color per side and round corners, `plain` neither border nor corners.
-  /// One commit gives all 200 another background, and the 40 paragraphs are drawn.
+  /// One commit gives all 200 another background, and the 40 paragraphs are drawn. A paragraph draws in its own layer, or
+  /// in that of its `overflowTextView` when a box reaches beyond its line, as those of `sides` do. It prepares its changed
+  /// boxes while it draws and counts that, so the count says that every sample has drawn every paragraph once.
   private func inlineBoxes(_ name: String, _ cls: String) throws -> (String, UInt32) {
-    let page = try Page()
+    let page = try Page(shown: true)
     defer { page.root.destroy() }
     let list = page.node(0, "page", bake_native_doc_root(page.core))
     var paragraphs: [OpaquePointer?] = [], boxes: [OpaquePointer?] = []
@@ -79,22 +88,36 @@ final class PlainBoxBench: XCTestCase {
       }
     }
     _ = page.commit()
-    let layers = try paragraphs.map { try layer($0) }
+    let labels = try paragraphs.map { try XCTUnwrap(try view($0) as? BakeText) }
     var turn = 0, stats = bake_commit_stats()
     func change() {
       turn += 1
-      for box in boxes { bake_native_node_set_style(box, Self.background, Self.colors[turn % 2], 0) }
+      for box in boxes { bake_native_node_set_style(box, Self.background, Self.color(turn), 0) }
       stats = page.commit()
     }
-    layers.forEach { $0.displayIfNeeded() }
+    func draw() {
+      for label in labels {
+        label.layer.displayIfNeeded()
+        label.overflowTextView?.layer.displayIfNeeded()
+      }
+    }
+    func drawn() -> [Int] { labels.map { $0.inlinePaint?.boxPrepareCount ?? -1 } }
+    draw()
+    let mounted = drawn()
     change()
-    XCTAssertTrue(layers.allSatisfy { $0.needsDisplay() }, "every paragraph has to be drawn again")
-    layers.forEach { $0.displayIfNeeded() }
-    XCTAssertTrue(layers.allSatisfy { !$0.needsDisplay() && $0.contents != nil }, "every paragraph was drawn")
+    let marked = labels.filter { ($0.overflowTextView ?? $0).layer.needsDisplay() }.count
+    XCTAssertEqual(marked, 40, "\(name): the change marks every paragraph")
+    XCTAssertEqual(drawn(), mounted, "\(name): nothing is drawn before it is asked for")
+    draw()
+    let first = drawn()
+    XCTAssertEqual(first, mounted.map { $0 + 1 }, "\(name): every paragraph was drawn again")
     let all = times(400, warmUp: 40) {
       change()
-      for layer in layers { layer.displayIfNeeded() }
+      draw()
     }
+    XCTAssertEqual(drawn(), first.map { $0 + 440 }, "\(name): every sample drew every paragraph once")
+    let own = labels.filter { $0.overflowTextView == nil }.count
+    print("DRAWN \(name) marked=\(marked) times=\(Set(zip(drawn(), first).map { $0 - $1 }).sorted()) in their own layer=\(own) scale=\(labels[0].contentScaleFactor)")
     return (row(name, all), stats.host_calls)
   }
 
@@ -116,7 +139,7 @@ final class PlainBoxBench: XCTestCase {
         let boxes = plainBoxes(page)
         let stats = page.commit()
         let time = DispatchTime.now().uptimeNanoseconds - start
-        XCTAssertEqual(try layer(boxes[999]).bounds.size, CGSize(width: 30, height: 20))
+        XCTAssertEqual(try view(boxes[999]).bounds.size, CGSize(width: 30, height: 20))
         if i >= 10 { all.append(time) }
         calls = stats.host_calls
       }
@@ -125,21 +148,30 @@ final class PlainBoxBench: XCTestCase {
     return (row("mount", all), calls)
   }
 
-  /// One box among the 1,000 gets another background. 400 commits are timed together, the number is per commit.
+  /// One box among the 1,000 gets another background. 400 changes are timed together, the number is per change.
+  /// `set_style` hands such a background to the host at once, and the commit after it has nothing left to do. So its
+  /// count of host calls is 0, and the color of the view says whether the change arrived.
   private func change() throws -> (String, UInt32) {
     let page = try Page()
     defer { page.root.destroy() }
     let boxes = plainBoxes(page)
     _ = page.commit()
-    let box = boxes[500], view = try layer(box)
+    let box = boxes[500], shown = try view(box)
     var turn = 0, stats = bake_commit_stats()
-    let all = times(400, warmUp: 40, batch: 400) {
+    func change() {
       turn += 1
-      bake_native_node_set_style(box, Self.background, Self.colors[turn % 2], 0)
+      bake_native_node_set_style(box, Self.background, Self.color(turn), 0)
       stats = page.commit()
-      view.displayIfNeeded()
     }
-    XCTAssertGreaterThan(stats.host_calls, 0, "the box was painted again")
+    func gray() -> Int { Int(((shown.layer.backgroundColor?.components?.first ?? -1) * 255).rounded()) }
+    XCTAssertEqual(gray(), 0xdd, "the color of the style sheet")
+    for _ in 0..<2 {
+      change()
+      XCTAssertEqual(gray(), Self.grays[turn % 2], "each change arrives at the view")
+    }
+    let all = times(400, warmUp: 40, batch: 400) { change() }
+    change()
+    XCTAssertEqual(gray(), Self.grays[turn % 2], "also the last one")
     return (row("change", all), stats.host_calls)
   }
 

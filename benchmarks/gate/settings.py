@@ -1,6 +1,6 @@
 """settings.py <out A> <out B> ios|boxes|start|scroll : prints the settings both sides of an iOS row run with and stops (exit 1) when they differ.
 Every key of the test run file is compared, so a new variable needs no change here. Only names of folders may differ (FOLDER)."""
-import glob, gzip, os, plistlib, re, subprocess, sys
+import difflib, glob, gzip, hashlib, os, plistlib, re, subprocess, sys
 
 FOLDER = ("BlueprintProviderRelativePath", "ContainerInfo/ContainerName")  # the name of the checkout, no setting
 # What the compiler leaves in a program that is built to be watched, by section or linked library.
@@ -117,6 +117,25 @@ def check(a, b, kind):
     on = sorted(k for k in a if k.startswith("program/") and a[k] == "yes") if not bad else []
     return ([f"settings of the first side ({kind}):", *lines, *(f"SETTINGS DIFFER, first | second: {d}" for d in bad), *(f"SETTINGS: both sides run with {k[8:]}" for k in on),
              "settings: the same on both sides" if not bad and not on else "NOT STARTED: settings"], not bad and not on)
+
+
+def mocks(a, b):
+    """The lines of a core row about the stand-in host of both sides. Another one is named and does not stop the run."""
+    sides = []
+    for out in (a, b):
+        found = {os.path.basename(p): open(p, "rb").read() for p in glob.glob(f"{out}/mock/*.rs")}
+        if not found:
+            sys.exit(f"SETTINGS: {out} does not hold its mock host, build it again")
+        sides.append(found)
+    digest = [hashlib.sha256(b"".join(k.encode() + side[k] for k in sorted(side))).hexdigest()[:12] for side in sides]
+    if sides[0] == sides[1]:
+        return [f"mock host: the same on both sides, {digest[0]}"]
+    lines = [f"MOCK HOST DIFFERS: {digest[0]} | {digest[1]}, so a change of these rows can come from the bench"]
+    for name in sorted(sides[0].keys() | sides[1].keys()):
+        old, new = (side.get(name, b"").decode().splitlines() for side in sides)
+        if old != new:
+            lines += [f"  {name}: {l}" for l in difflib.unified_diff(old, new, "first", "second", n=0, lineterm="")]
+    return lines
 
 
 if __name__ == "__main__":

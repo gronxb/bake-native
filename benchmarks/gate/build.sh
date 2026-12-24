@@ -26,6 +26,8 @@ core)
   program() { cargo test --release -p bake-core "$@" --no-run --message-format json | python3 -c 'import json,sys; print([m["executable"] for m in map(json.loads, sys.stdin) if m.get("executable")][-1])'; }
   p=$(program --test layout_scale); cp "$p" "$out/scale"
   p=$(program --lib); cp "$p" "$out/perf"
+  # The stand-in for a real host belongs to each commit and runs inside the timed part, so gate.py says whether both sides have the same one.
+  rm -rf "$out/mock"; mkdir "$out/mock"; cp "$src"/native/rust/crates/bake-host/src/mock*.rs "$out/mock/"
   ;;
 ios|boxes)
   # `boxes` is `ios` with another test program. Needs native/hermes/artifacts in the checkout. The bench is built alone: other tests use functions of Debug builds, which Release does not have.
