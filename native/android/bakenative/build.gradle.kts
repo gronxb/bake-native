@@ -66,6 +66,9 @@ dependencies {
 // Robolectric keeps an Android framework in memory for each API level: about 550 MB in all, over Gradle's default of 512 MB.
 tasks.withType<Test>().configureEach {
     maxHeapSize = "1g"
+    // The highest heap in use, measured on 2026-12-25: 961 MB of 1 GB on main (484741c59), and 1,246 MB of 1,280 MB for
+    // #827 merged with main (18ce8292c). Java keeps more when it has more room: that run held 905 MB strongly at its end.
+    if (name == "testDebugUnitTest") maxHeapSize = "1280m"
     // AppThemeParentTest reads these: a changed theme runs the tests again.
     for (app in listOf("packages/create-bake-app/templates/base/android/app", "examples/android-brownfield/app")) {
         inputs.files(fileTree("../../../$app/src/main/res") { include("**/themes.xml") })
