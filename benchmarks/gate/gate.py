@@ -1,12 +1,12 @@
 """Compares two builds of build.sh. See README.md.
 
-  gate.py scale|perf|ios|start|scroll control <base-out> <base-out> <results-dir> <pairs>
+  gate.py scale|perf|ios|boxes|start|scroll control <base-out> <base-out> <results-dir> <pairs>
   gate.py scroll prove <base-out> <base-out> <results-dir> <pairs>
-  gate.py scale|perf|ios|start|scroll compare <base-out> <head-out> <results-dir> <pairs>
+  gate.py scale|perf|ios|boxes|start|scroll compare <base-out> <head-out> <results-dir> <pairs>
 
 The control runs first: base against itself. compare needs its result and the same number of pairs.
 prove is a control whose second side does 1 ms of extra work in each of the 480 steps: the program must see it.
-ios, start and scroll need SIM, the simulator's id.
+ios, boxes, start and scroll need SIM, the simulator's id.
 """
 import filecmp, glob, json, math, os, random, re, statistics as st, subprocess, sys, tempfile, time
 
@@ -77,6 +77,9 @@ def mounted(text):
 PERF = ("following_siblings", "preceding_siblings", "sparse_update", "balanced_heading")
 
 
+TESTS = {"ios": "FullCommitBench", "boxes": "PlainBoxBench"}
+
+
 def command(kind, out):
     if kind == "scale":
         return [f"{out}/scale", "commit_scenes", "--ignored", "--nocapture", "--test-threads=1"]
@@ -84,9 +87,9 @@ def command(kind, out):
         return [f"{out}/perf", "--exact", *(f"doc::perf::{name}" for name in PERF), "--nocapture", "--test-threads=1"]
     if kind in APPS:
         return [sys.executable, os.path.abspath(__file__), "launch", kind, out]
-    run = glob.glob(f"{out}/ios/Build/Products/*.xctestrun")
+    run = glob.glob(f"{out}/{kind}/Build/Products/*.xctestrun")
     return ["xcodebuild", "test-without-building", "-xctestrun", run[0], "-destination", f"platform=iOS Simulator,id={os.environ['SIM']}",
-            "-only-testing:BakeNativeKitTests/FullCommitBench"]
+            "-only-testing:BakeNativeKitTests/" + TESTS[kind]]
 
 
 def simctl(*args):
@@ -173,7 +176,7 @@ def main(kind, mode, base, other, results, pairs):
     control = {}
     if mode != "compare" and os.path.realpath(base) != os.path.realpath(other):
         sys.exit("control and prove compare one build with itself")
-    if kind in ("ios", *APPS):
+    if kind in (*TESTS, *APPS):
         text, same = settings.check(base, other, kind)
         print("\n".join(text), flush=True)
         if not same:
@@ -226,6 +229,6 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["launch"] and len(a) == 3:
         sys.exit(launch(*a[1:]))
-    if len(a) != 6 or a[0] not in ("scale", "perf", "ios", "start", "scroll") or a[1] not in ("control", "compare", "prove") or (a[1] == "prove" and a[0] != "scroll"):
+    if len(a) != 6 or a[0] not in ("scale", "perf", *TESTS, *APPS) or a[1] not in ("control", "compare", "prove") or (a[1] == "prove" and a[0] != "scroll"):
         sys.exit(__doc__)
     sys.exit(main(*a))

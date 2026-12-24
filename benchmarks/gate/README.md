@@ -52,6 +52,9 @@ All numbers are nanoseconds, start-up is in milliseconds. Lower is better.
 | `ios` | `all` | background change on 40 paragraphs of five texts, one commit |
 | | `one` | the same on one paragraph; 400 commits are timed together, the number is per commit |
 | | `flex` | commit after the width of nested flex boxes with 24 texts changed |
+| `boxes` | `inline` | another background on 200 boxes inside text, each with a color per side and round corners: one commit, and the drawing of the 40 paragraphs |
+| | `mount` | 1,000 plain boxes in a new document, no border and no radius: the nodes are made, and the first commit lays them out and gives them views |
+| | `change` | another background on one of the 1,000; 400 commits are timed together, the number is per commit |
 | `start` | `<renderer> firstCommitMs` | the host's own time of the first commit, one cold start |
 | | `<renderer> processHydratedMs` | age of the process when the app can be used, one cold start |
 | `scroll` | `<renderer> mainCpuMs` | CPU time of the main thread during one scroll |
@@ -67,7 +70,8 @@ program refuses the row if one of them wrote nothing to the host. For `scroll` a
 the cache of the core, so the row times layout, not the measuring of fonts. A scroll without an
 anchored box gives the core nothing to do, so there is no time to compare for it.
 
-`ios` takes the median of 4,000 samples (`one`: 400).
+`ios` takes the median of 4,000 samples (`one`: 400). `boxes` takes the median of 400 (`mount`: 100, each in a new document). It is for #1017 and knows only
+commits since #907. The hand-over to the system's compositor is in none of its rows.
 
 A scroll is 480 steps of a timer with 60 steps a second: 9,600 points down, one second of rest and back, while four
 visible prices change 20 times a second. The offsets are the same in every run. **It shows whether we do more work per
@@ -82,7 +86,7 @@ The report names it for each row (#738).
 | Rows | Measures | Taken from each side | The same on both sides |
 | --- | --- | --- | --- |
 | `scale`, `perf` | the Rust core alone, with a mock host | core | the scenes |
-| `ios` `all`, `one`, `flex` | host and core: Swift calls the C interface; no JavaScript, no compiler, no page | core, iOS host | the test program |
+| `ios` `all`, `one`, `flex`, `boxes` | host and core: Swift calls the C interface; no JavaScript, no compiler, no page | core, iOS host | the test program |
 | `start` `firstCommitMs` | host and core: the first commit after the first-screen snapshot was read. The snapshot is made by that side's compiler, so its content is not the host's alone | core, iOS host, compiler | the page source, that of `31b367050`, and the bench app's code |
 | `start` `processHydratedMs` | the whole version | core, iOS host, runtime, renderer, compiler | the page source and the bench app's code |
 | `scroll` `mainCpuMs`, `commits`, `hostCalls` | the whole version | core, iOS host, runtime, renderer, compiler | the page source, that of `31b367050`, and the scripted scroll |

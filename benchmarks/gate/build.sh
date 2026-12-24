@@ -1,5 +1,5 @@
 #!/bin/bash
-# build.sh <checkout> <out> core|ios|start|scroll : builds the bench programs of one checkout into <out>.
+# build.sh <checkout> <out> core|ios|boxes|start|scroll : builds the bench programs of one checkout into <out>.
 # The checkout must be clean. The two bench files are copied in and removed again.
 set -euo pipefail
 kit=$(cd "$(dirname "$0")" && pwd); src=$(cd "$1" && pwd); mkdir -p "$2"; out=$(cd "$2" && pwd)
@@ -27,14 +27,17 @@ core)
   p=$(program --test layout_scale); cp "$p" "$out/scale"
   p=$(program --lib); cp "$p" "$out/perf"
   ;;
-ios)
-  # Needs native/hermes/artifacts in the checkout. The bench is built alone: other tests use functions of Debug builds, which Release does not have.
+ios|boxes)
+  # `boxes` is `ios` with another test program. Needs native/hermes/artifacts in the checkout. The bench is built alone: other tests use functions of Debug builds, which Release does not have.
   abi=native/rust/crates/bake-abi/src/lib.rs
   trap 'cd "$src"; rm -f $rs $sw; git checkout -q -- native/uikit-tests $abi' EXIT
+  bench=FullCommitBench; [ "$3" = ios ] || bench=PlainBoxBench
+  sw=native/uikit-tests/$bench.swift
   rm -r native/uikit-tests; mkdir native/uikit-tests
-  cp "$kit/FullCommitBench.swift" $sw
+  cp "$kit/$bench.swift" $sw
   # Since #907 `root.doc` is an object that lends its pointer. The bench takes the pointer once, before anything is timed; the test holds the root.
-  if [ -e native/uikit/Sources/BakeDocument.swift ]; then
+  # `boxes` knows only the new form.
+  if [ "$3" = ios ] && [ -e native/uikit/Sources/BakeDocument.swift ]; then
     sed -i '' 's/XCTUnwrap(root\.doc)/XCTUnwrap(root.doc?.use { $0 })/' $sw
     grep -qF 'XCTUnwrap(root.doc?.use { $0 })' $sw
     python3 -I "$kit/use_patch.py" $sw
@@ -55,9 +58,9 @@ R
   BAKE_RUST_SLICES=ios-sim BAKE_RUST_PROFILE=release bash tools/build-rust-apple.sh
   BAKE_RUST_PROFILE=release bash "$kit/rustbuild.sh" "$src" > "$out/$3.rust"
   xcodebuild build-for-testing -quiet -scheme BakeNativeKitTests -configuration Release ENABLE_TESTABILITY=YES \
-    ONLY_ACTIVE_ARCH=YES ARCHS=arm64 -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/ios"
+    ONLY_ACTIVE_ARCH=YES ARCHS=arm64 -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/$3"
   # Xcode's injected libraries slow the test down and are not part of the app.
-  python3 - "$out"/ios/Build/Products/*.xctestrun <<'P'
+  python3 - "$out/$3"/Build/Products/*.xctestrun <<'P'
 import plistlib, sys
 def drop(o):
     if isinstance(o, dict):
@@ -102,6 +105,6 @@ start|scroll)
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/$3" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES build
   ditto "$out/$3/Build/Products/Release-iphonesimulator/BakeBenchIOS.app" "$out/$app"
   ;;
-*) echo "usage: build.sh <checkout> <out> core|ios|start|scroll" >&2; exit 2 ;;
+*) echo "usage: build.sh <checkout> <out> core|ios|boxes|start|scroll" >&2; exit 2 ;;
 esac
 echo "built $3 in $out"

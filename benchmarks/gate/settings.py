@@ -1,4 +1,4 @@
-"""settings.py <out A> <out B> ios|start|scroll : prints the settings both sides of an iOS row run with and stops (exit 1) when they differ.
+"""settings.py <out A> <out B> ios|boxes|start|scroll : prints the settings both sides of an iOS row run with and stops (exit 1) when they differ.
 Every key of the test run file is compared, so a new variable needs no change here. Only names of folders may differ (FOLDER)."""
 import glob, gzip, os, plistlib, re, subprocess, sys
 
@@ -6,6 +6,7 @@ FOLDER = ("BlueprintProviderRelativePath", "ContainerInfo/ContainerName")  # the
 # What the compiler leaves in a program that is built to be watched, by section or linked library.
 WATCH = {"code coverage": ("__llvm_prf", "__llvm_covmap"), "a sanitizer": ("libclang_rt.", "__asan_", "__tsan_", "__ubsan_"),
          "Main Thread Checker": ("libMainThreadChecker",), "guarded malloc": ("libgmalloc",)}
+TESTS = ("ios", "boxes")  # programs of xcodebuild, each in the folder of its name
 APP = {"start": "BakeBenchIOS.app", "scroll": "BakeScrollIOS.app"}
 
 
@@ -79,8 +80,8 @@ def settings(out, kind):
 
 
 def started(out, kind):
-    if kind == "ios":
-        products = f"{out}/ios/Build/Products"
+    if kind in TESTS:
+        products = f"{out}/{kind}/Build/Products"
         return read(one(f"{products}/*.xctestrun")) | watched(one(f"{products}/*/BakeNativeKitTests.xctest/BakeNativeKitTests"))
     app = f"{out}/{APP[kind]}"
     # `simctl launch` gives the app only variables with this prefix; both sides get them from the same shell.
@@ -119,7 +120,7 @@ def check(a, b, kind):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4 or sys.argv[3] not in ("ios", *APP):
+    if len(sys.argv) != 4 or sys.argv[3] not in (*TESTS, *APP):
         sys.exit(__doc__)
     text, ok = check(*sys.argv[1:])
     print("\n".join(text))
