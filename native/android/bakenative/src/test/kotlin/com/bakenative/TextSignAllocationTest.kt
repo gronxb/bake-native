@@ -7,6 +7,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +23,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [28, 34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TextSignAllocationTest {
+    @get:Rule val core = CoreFontAnswers()
+
     @Volatile private var kept: Any? = null
     private val bean = allocationCounter()
 
@@ -78,6 +81,7 @@ class TextSignAllocationTest {
     private fun assertNoObject(name: String, argb: (Int) -> Int) {
         val whole = text(0, "H")
         val cut = text(2, "...")
+        val asked = core.questions
         val without = bytes { whole.commit(0, argb(it)) }
         val with = bytes { cut.commit(2, argb(it)) }
         val planted = bytes {
@@ -85,6 +89,8 @@ class TextSignAllocationTest {
             kept = Any()
         }
         val measured = "without a sign $without B, with a sign $with B, with a sign and one object $planted B"
+        // The answers of the rule are objects too, so no commit may ask for a font again.
+        assertEquals("SETUP: a commit asks the core for no font", asked, core.questions)
         println("commit of $name, $measured")
         assertEquals("SETUP: one object of 16 B in each commit is seen, $measured", 16.0, planted - with, 0.5)
         assertEquals("bytes the sign adds to one commit, $measured", 0.0, with - without, 0.5)
