@@ -243,6 +243,7 @@ object com.bakenative.modules.BakeNativeModuleError.Companion
 object com.bakenative.modules.BakeNativeTypeMismatch.Companion
 open class com.bakenative.BakeTextInput : EditText, BakeFramedView
 open class com.bakenative.BakeView : ViewGroup, BakeFramedView
+open fun com.bakenative.modules.BakeNativeModule.releaseResources(): Unit
 override fun com.bakenative.BakeChart.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeChart.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeChart.onDraw(canvas: Canvas): Unit
@@ -322,6 +323,7 @@ override fun com.bakenative.BakeView.applyVisual(bgArgb: Int, rTL: Float, rTR: F
 override fun com.bakenative.BakeView.dispatchDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeView.dispatchTouchEvent(ev: MotionEvent): Boolean
 override fun com.bakenative.BakeView.draw(canvas: Canvas): Unit
+override fun com.bakenative.BakeView.drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean
 override fun com.bakenative.BakeView.isTransitionGroup(): Boolean
 override fun com.bakenative.BakeView.onAttachedToWindow(): Unit
 override fun com.bakenative.BakeView.onDraw(canvas: Canvas): Unit

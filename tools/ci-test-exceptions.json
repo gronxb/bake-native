@@ -188,31 +188,10 @@
     },
     {
       "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > effects-android-min-sdk-29",
-      "reason": "product bug: Android accepts a CSS filter",
-      "error": "the build reports no error",
-      "issue": 574
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > effects-android-min-sdk-31",
-      "reason": "product bug: Android accepts a CSS filter",
-      "error": "the build reports no error",
-      "issue": 574
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
       "test": "every app fixture fails with its errors (and escape-hatches builds clean) > attribute-dir-rtl",
       "reason": "it is not decided whether Text supports dir",
       "error": "the prop `dir` on <Text>",
       "issue": 627
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-scroll-write",
-      "reason": "the renderer reports only the first of the two errors, and the check expects the older message and lines",
-      "error": "'scrollLeft'",
-      "issue": 580
     },
     {
       "file": "tests/fail-closed/apps-markup.test.ts",
@@ -278,18 +257,6 @@
       "issue": 561
     },
     {
-      "file": "tests/native-modules/custom-view.test.ts",
-      "test": "react binds named props and native events to a locally defined view without a spec",
-      "reason": "the mock host of the test does not load lazy chunks",
-      "issue": 487
-    },
-    {
-      "file": "tests/native-modules/custom-view.test.ts",
-      "test": "octane binds named props and native events to a locally defined view without a spec",
-      "reason": "the mock host of the test does not load lazy chunks",
-      "issue": 487
-    },
-    {
       "file": "tests/native-modules/registry-modules/enriched-markdown.test.ts",
       "test": "enriched-markdown registry view: spec, GFM parser, URL sanitization, and rendering > URL sanitization blocks XSS/disallowed schemes in isSafeLinkUrl, parseInline, and MarkdownBlocks",
       "reason": "it renders with the desktop renderer and expects an <a> tag",
@@ -338,11 +305,6 @@
       "file": "native/android/bakenative-demo/src/test/kotlin/com/bakenative/demo/RegistrySourcesTest.kt",
       "reason": "no CI job runs the unit tests of this Gradle project yet",
       "issue": 487
-    },
-    {
-      "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/DialogHostedAlertTest.kt",
-      "reason": "needs an Android device",
-      "issue": 546
     },
     {
       "file": "native/rust/crates/bake-text-windows/src/text_props.rs",
@@ -421,11 +383,6 @@
     },
     {
       "file": "registry/modules/arrangement-view/ArrangementViewTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
-    },
-    {
-      "file": "registry/modules/audio/AudioTest.kt",
       "reason": "registry module tests: the next change of #487 gives them a job",
       "issue": 487
     },
@@ -636,11 +593,6 @@
     },
     {
       "file": "registry/modules/permissions/permissions.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
-    },
-    {
-      "file": "registry/modules/screen-utils/ScreenUtilsTest.kt",
       "reason": "registry module tests: the next change of #487 gives them a job",
       "issue": 487
     },

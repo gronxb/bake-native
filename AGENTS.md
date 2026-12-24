@@ -15,6 +15,41 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 - **Inject external dependencies explicitly.** Pass clocks/time, filesystem/network I/O, host bridges, and OS APIs via explicit parameters, protocols, or interfaces instead of global lookups so isolated unit tests run in milliseconds without full runtimes, emulators, or devices.
 - **Keep entrypoints thin and always pair splits with unit tests.** Host, view, and CLI entrypoint files should contain only thin composition, wiring, and platform bindings. Whenever you split a file or extract a logic module, add focused unit tests verifying the extracted pure module in isolation in the same change.
 
+## Pull requests and the merge queue
+
+`main` is merged by a queue (`mk`, on the Mac mini). It watches labels. **Do not merge, and do not mark a pull request ready to start CI.** Keep it a draft; the queue tests it together with others.
+
+**CI runs the heavy jobs once per train, not per pull request.** A single pull request, draft or ready, runs only the fast checks: rules, fail-closed, the support list, and scaffold when it changes a file that scaffold uses. Its `CI gate` is always red with "fast checks only, the train runs the rest", so read the other checks. The label `ci: full` starts one full Linux run of the branch, and `gh workflow run parity.yml --ref <branch>` does the same. The gate stays red after it too, with "every Linux job passed, only a train merges". Only a train, the version pull request and `main` can have a green one.
+
+**The macOS jobs run on `main` after the merge** (`macos.yml`), and only for files that changed since they last passed. The commit statuses `macos/<job id>` count as such a pass: only `mk` writes them, never set one yourself. So a pull request that changes Swift, Objective-C or anything under `native/uikit` names in its text the green run on a Mac at its commit: the command, the commit and the result.
+
+| Label | Set it when |
+|---|---|
+| `queue: approved` | The review of the **current commit** is finished and nothing is left but CI. Only the reviewer sets it, never the author for their own work |
+| `queue: alone` | It must merge by itself: large, or risky to undo |
+| `queue: waiting` | It waits on purpose. Add the comment below, or it is listed as an error |
+
+The label `queue: repair` is for the repair of a red `main`, and only the audit thread sets it.
+
+- **A new commit ends the approval.** The queue removes the label and says so. Ask for a new review. Merging `main` in without a conflict keeps it.
+- **Take it back** by removing the label. This works until the train merges. The time of the label is the place in the queue, so setting it again gives a new, later place.
+- **After the merge** a pull request shows as closed, not as merged: the train is what GitHub merges. A comment links the train and the commit.
+- **Order:** first the pull requests that others wait for, then the oldest approval. An older pull request that is approved later passes nobody.
+- **What rides together:** up to 8 pull requests per train, one CI run for all. Device code limits it: at most 3 with Android code and 3 with Apple code, and no two that change the same file. One with shared device code (Rust, JSI, Hermes, C and C++, or both sides at once) is the only one with device code in its train. So keep a pull request to one side when you can. TypeScript in `packages/` is no device code.
+- **Stacks:** approve each pull request of a stack by itself. One rides only with, or after, the one it stands on; then the queue moves its base to `main`. The queue never takes a GitHub stack apart. If it says that one blocks a merge, its owner takes it apart.
+- **Waiting:** one comment with these lines. The queue removes the label when the date or the pull request arrives.
+
+      queue: waiting
+      until: 2026-12-26
+      why: needs the font change first
+
+  Use `for: #617` instead of `until:` to wait for a pull request.
+- **Owner:** all agents share one account, so write `Owner: <machine, thread>` in a comment when you take over a pull request.
+- **12 hours without a commit, review or comment** and it is listed as stale. Finish it, hand it over, or let it wait with a reason.
+- **Benches on the Mac mini:** the queue merges nothing while `~/.merge-keeper/quiet` exists there. The text of that file names the bench and its expected end. A measurement longer than 20 minutes removes the file between two parts until `~/.merge-keeper/looked` is newer than the removal, but 10 minutes at most, then sets it again. The queue writes `looked` after a look after which it had nothing left to do. Remove it at the end, also after an error.
+- **Push your work.** Commits that exist on one machine only are reported.
+- `mk status` shows every pull request with its state and next step, `mk plan` the next trains. Both take `--json`.
+
 ## Docs (clear structure, visual public docs, adversarial review)
 
 - Write every doc you are asked for with the [`doc-page`](.agents/skills/doc-page/SKILL.md) skill:
@@ -54,7 +89,9 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 
 - Keep implementation files under `src/`, build-only compiler sources under `compiler/`, and tests beside their modules or under `test/`. Reserve package roots for manifests, configuration, documentation, and release metadata. Use names that describe the module's role and avoid legacy `rn-*` filenames.
 - Declare **directories** in `package.json#files` (`src`, `dist`, `fonts`, `templates`, etc.). Adding a runtime module should never require editing `files`. Exclude colocated tests with a glob. List individual files only for required root metadata or configuration.
+- **Never write `major` in a changeset unless the user explicitly asks for it.** BakeNative stays on 0.x, and `major` would release 1.0.0. Use `patch` or `minor`; a breaking change is `minor` and starts with `**Breaking change.**`. `tools/check-changeset.ts` and `tools/check-versions.ts` refuse `major` and 1.x.
 - Check the actual `pnpm pack` tarball for missing runtime files, declarations, and assets, and for accidental inclusion of tests or build-only sources.
+- No workflow, also not on a probe branch, uploads a build that contains third-party code unless it is listed in `tools/workflow-uploads.ts`.
 
 ## Package boundaries & subpaths (minimal `@bake-native/core` exports)
 

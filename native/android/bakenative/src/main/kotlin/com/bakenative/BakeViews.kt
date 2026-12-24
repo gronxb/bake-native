@@ -87,6 +87,11 @@ object BakeNativeCustomViewRegistry {
         }
     }
 
+    /** Whether a view can be created now. An app may register views while the bundle runs. */
+    internal fun isRegistered(typeId: Int): Boolean =
+        factories.containsKey(typeId) || builtins.containsKey(typeId) ||
+            typeId == BakeCameraView.CUSTOM_TYPE_ID || typeId == BakeWebView.CUSTOM_TYPE_ID
+
     fun create(typeId: Int, context: Context): View? = factories[typeId]?.make?.invoke(context)
 }
 
@@ -162,17 +167,29 @@ internal class BakePaintGroup(context: Context) : BakeView(context) {
         canvas.restoreToCount(save)
         return false
     }
-
-    // Moving an attached child must not clear focus or dispatch a window detach.
-    fun move(child: View, index: Int) {
-        if (getChildAt(index) === child) return
-        detachViewFromParent(child)
-        attachViewToParent(child, index, child.layoutParams)
-        invalidate()
-    }
 }
 
 open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
+    // Moving an attached child must not clear focus or dispatch a window detach.
+    internal fun move(child: View, index: Int) {
+        val at = index.coerceIn(0, childCount - 1)
+        if (getChildAt(at) === child) return
+        detachViewFromParent(child)
+        attachViewToParent(child, at, child.layoutParams)
+        invalidate()
+    }
+
+    /** Takes [child] over from another parent in the same window. It never detaches from the window, so it keeps the focus. */
+    internal fun adopt(child: View, from: BakeView, index: Int) {
+        val focused = child.findFocus()
+        from.detachViewFromParent(child)
+        if (focused != null) from.clearChildFocus(child)
+        from.invalidate()
+        attachViewToParent(child, index.coerceIn(0, childCount), child.layoutParams)
+        if (focused != null) requestChildFocus(child, focused)
+        invalidate()
+    }
+
     private var frameL = 0
     private var frameT = 0
     private var frameR = 0
@@ -574,6 +591,14 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         // Core positions children directly via setFrame.
     }
 
+    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean =
+        if (BackdropCaptureSuppression.capturing) drawCapturedChild(canvas, child, drawingTime)
+        else super.drawChild(canvas, child, drawingTime)
+
+    private fun drawCapturedChild(canvas: Canvas, child: View, drawingTime: Long): Boolean =
+        if (child is BakeView) super.drawChild(canvas, child, drawingTime)
+        else BackdropCaptureSuppression.drawNative(canvas, child) { super.drawChild(canvas, child, drawingTime) }
+
     override fun dispatchDraw(canvas: Canvas) {
         if (BackdropCaptureSuppression.isHidden(this)) return
         val clip = box.overflowClip && width > 0 && height > 0
@@ -584,7 +609,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
             super.dispatchDraw(canvas)
         } else {
             val time = drawingTime
-            for (child in children) super.drawChild(canvas, child, time)
+            for (child in children) drawCapturedChild(canvas, child, time)
         }
         if (clip) canvas.restoreToCount(save)
     }

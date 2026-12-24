@@ -52,7 +52,6 @@ impl BakeDesktopHost {
             active_screen: None,
             active_screen_group: None,
             active_screen_params_json: None,
-            views: HashMap::new(),
             synced_images: HashMap::new(),
             bundle_image_sizes: None,
             decoded_image_notified: HashMap::new(),
@@ -63,7 +62,7 @@ impl BakeDesktopHost {
             sheet_focus: Default::default(),
             focus_report: Default::default(),
             pressed_at: None,
-            overlay_press: None,
+            press_start: None,
             pointer_over: None,
             touch_action_lock: 0,
             visibility_sent: true,
@@ -194,7 +193,7 @@ impl BakeDesktopHost {
         self.a11y_tracker = A11yLiveTracker::default();
         self.sheet_focus = Default::default();
         self.pressed_at = None;
-        self.overlay_press = None;
+        self.press_start = None;
         self.pointer_over = None;
         self.touch_action_lock = 0;
         self.visibility_sent = true;

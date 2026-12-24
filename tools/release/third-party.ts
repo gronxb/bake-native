@@ -5,9 +5,9 @@
 //   node tools/release/third-party.ts --write <package>     write <package dir>/THIRD_PARTY_NOTICES.txt
 //   node tools/release/third-party.ts --runtime <kind> --out <dir>   a runtime's notices (txt + json) for app outputs
 // <package> is an npm name (@bake-native/core) or a toolchain key (win32-x64). The check fails when
-// a shipped third-party component has no license text, or a license outside ALLOWED (an SPDX
+// a shipped third-party component has no license text, or a license outside ALLOWED (licenses.ts; an SPDX
 // expression: one allowed choice of each OR, every part of an AND). Two licenses outside it are
-// allowed for one named component each (SCOPED) and printed on every run: the GCC runtime that
+// allowed for one named component each (licenses.ts SCOPED) and printed on every run: the GCC runtime that
 // the Linux hermesc links statically and the Microsoft Visual C++ runtime of the Windows package.
 //
 // What a package ships, found from the build itself where the build can say so:
@@ -39,7 +39,6 @@ import { fileURLToPath } from 'node:url';
 import {
   ASSETS,
   assetComponent,
-  canonicalLicense,
   licenseFiles,
   mergeComponents,
   NOTICES,
@@ -51,132 +50,31 @@ import {
   sortComponents,
   writeOutputNotices,
 } from '../../packages/cli/src/notices.ts';
+import { crateComponents, firstParty, sourceMissing } from './crates.ts';
+import { frontendInventory } from './devtools-frontend.ts';
+import {
+  ALLOWED,
+  canonical,
+  checkLicense,
+  chosenLicenses,
+  LICENSES,
+  componentProblems,
+  parseLicense,
+  read,
+  repo,
+  run,
+  SCOPED,
+} from './licenses.ts';
+import { RUNTIME_TRIPLES } from './runtime-triples.ts';
+import { rustStd } from './rust-std.ts';
 import { zipEntries } from './stage-toolchain.ts';
 
-export { ASSETS, NOTICES };
+export { ALLOWED, ASSETS, checkLicense, chosenLicenses, firstParty, NOTICES, parseLicense, RUNTIME_TRIPLES, SCOPED };
 
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const compat = JSON.parse(readFileSync(join(repo, 'packages/core/compat.json'), 'utf8'));
-const LICENSES = join(repo, 'tools/release/licenses');
-
-// ------------------------------------------------------------------------------------------ licenses
-
-/** SPDX licenses (and `<license> WITH <exception>` pairs) a shipped component may use. */
-export const ALLOWED = new Set([
-  '0BSD',
-  'Apache-2.0',
-  'Apache-2.0 WITH LLVM-exception',
-  'BSD-2-Clause',
-  'BSD-3-Clause',
-  'BSL-1.0',
-  'CC0-1.0',
-  'dtoa',
-  'ISC',
-  'MIT',
-  'MIT-0',
-  'MPL-2.0',
-  'NCSA',
-  'OFL-1.1',
-  'Unicode-3.0',
-  'Unicode-DFS-2016',
-  'Unlicense',
-  'Zlib',
-]);
-
-/** Licenses outside ALLOWED, each allowed for one component only, with why (printed by --check). */
-export const SCOPED = {
-  'GCC runtime (libstdc++, libgcc)': {
-    license: 'GPL-3.0-or-later WITH GCC-exception-3.1',
-    why: 'linked statically into the Linux hermesc (-static-libstdc++ -static-libgcc); the GCC Runtime Library Exception covers a program compiled with GCC',
-  },
-  'Microsoft Visual C++ runtime': {
-    license: 'LicenseRef-Microsoft-VC-Runtime',
-    why: 'the Windows package carries the VC++ runtime DLLs app-local and links the static CRT into hermesc.exe: Microsoft terms, not an open source license (requires a maintainer license review before redistribution)',
-  },
-};
-
-/** An SPDX expression as a tree: { or: [...] } | { and: [...] } | { id } ("/" is read as OR). */
-export function parseLicense(expression) {
-  const tokens = String(expression ?? '').match(/\(|\)|\/|[^\s()/]+/g) ?? [];
-  let at = 0;
-  const peek = () => tokens[at];
-  const fail = (why) => {
-    throw new Error(`license "${expression}": ${why}`);
-  };
-  const atom = () => {
-    const t = tokens[at++];
-    if (t === undefined) fail('ends early');
-    if (t === '(') {
-      const e = or();
-      if (tokens[at++] !== ')') fail('a ( without )');
-      return e;
-    }
-    if (/^(AND|OR|WITH|\)|\/)$/i.test(t)) fail(`unexpected ${t}`);
-    if (/^with$/i.test(peek() ?? '')) {
-      at++;
-      const exception = tokens[at++];
-      if (!exception || /^(AND|OR|\(|\)|\/)$/i.test(exception)) fail('WITH without an exception');
-      return { id: `${t} WITH ${exception}` };
-    }
-    return { id: t };
-  };
-  const and = () => {
-    const parts = [atom()];
-    while (/^and$/i.test(peek() ?? '')) {
-      at++;
-      parts.push(atom());
-    }
-    return parts.length === 1 ? parts[0] : { and: parts };
-  };
-  const or = () => {
-    const parts = [and()];
-    while (/^(or|\/)$/i.test(peek() ?? '')) {
-      at++;
-      parts.push(and());
-    }
-    return parts.length === 1 ? parts[0] : { or: parts };
-  };
-  if (!tokens.length) fail('empty');
-  const tree = or();
-  if (at !== tokens.length) fail(`unexpected ${tokens[at]}`);
-  return tree;
-}
-
-/**
- * Whether a license expression is acceptable: { ok, why }. `scoped`: a license outside ALLOWED this
- * component may use (SCOPED). A copyleft or unknown part fails unless an OR offers an allowed choice.
- */
-export function checkLicense(expression, scoped?: any) {
-  let tree;
-  try {
-    tree = parseLicense(expression);
-  } catch (e) {
-    return { ok: false, why: e.message };
-  }
-  const bad = [];
-  const ok = (node) => {
-    if (node.or) return node.or.some(ok);
-    if (node.and) return node.and.map(ok).every(Boolean);
-    if (ALLOWED.has(node.id) || node.id === scoped) return true;
-    bad.push(node.id);
-    return false;
-  };
-  return ok(tree)
-    ? { ok: true }
-    : {
-        ok: false,
-        why: `${[...new Set(bad)].join(', ')} ${bad.length === 1 ? 'is' : 'are'} not on the allowlist (tools/release/third-party.ts ALLOWED)`,
-      };
-}
 
 // ------------------------------------------------------------------------------------------ helpers
 
-const read = (file) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-/** A license text: bake-native's licenses/ (shipped: app outputs use them too), else tools/release/licenses/. */
-const canonical = (id) =>
-  existsSync(join(repo, 'packages/cli/licenses', `${id}.txt`))
-    ? canonicalLicense(id)
-    : { title: `${id} (tools/release/licenses/${id}.txt)`, text: read(join(LICENSES, `${id}.txt`)) };
 /** The leading comment block of a source file (its license header). */
 export function headerComment(text) {
   const lines = text.replace(/\r\n/g, '\n').split('\n');
@@ -187,30 +85,7 @@ export function headerComment(text) {
   const end = lines.findIndex((l) => !l.startsWith('//'));
   return lines.slice(0, end < 0 ? lines.length : end).join('\n');
 }
-/** Readable text of an HTML notice (the Rust standard library's COPYRIGHT-library.html). */
-export function htmlToText(html) {
-  const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-  return html
-    .replace(/<(script|style|head)[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<br\s*\/?>|<\/(p|h\d|li|summary|div|pre|ul|details)>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-    .replace(/&([a-z]+);/gi, (m, n) => named[n.toLowerCase()] ?? m)
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
 const exe = (key, name) => (key.startsWith('win32') ? `${name}.exe` : name);
-const run = (cmd, args, opts = {}) => {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 256 << 20, ...opts });
-  if (r.status !== 0)
-    throw new Error(
-      `${cmd} ${args.join(' ')} failed: ${(r.stderr || r.error?.message || `exit ${r.status}`).trim().split('\n').slice(-3).join(' / ')}`,
-    );
-  return r.stdout;
-};
-
 // ------------------------------------------------------------------------------------------ the npm packages
 
 const JS_PACKAGES = {
@@ -259,7 +134,8 @@ async function prefetchPackedFiles(dirs: string[]) {
             PACK,
             { cwd: dir, encoding: 'utf8', maxBuffer: 256 << 20, shell: process.platform === 'win32' },
             (err, stdout, stderr) => {
-              if (err) return fail(new Error(`npm ${PACK.join(' ')} failed in ${dir}: ${(stderr || err.message).trim()}`));
+              if (err)
+                return fail(new Error(`npm ${PACK.join(' ')} failed in ${dir}: ${(stderr || err.message).trim()}`));
               try {
                 packed.set(dir, packList(stdout));
                 done();
@@ -288,7 +164,8 @@ export function bundledAndroidRuntimeNotices(aarFile, relPath) {
   let raw;
   try {
     const entry = zipEntries(readFileSync(aarFile)).get(ANDROID_RUNTIME_NOTICES_ENTRY);
-    if (!entry) return { components: [], problems: [`bake-native: ${relPath} is missing ${ANDROID_RUNTIME_NOTICES_ENTRY}`] };
+    if (!entry)
+      return { components: [], problems: [`bake-native: ${relPath} is missing ${ANDROID_RUNTIME_NOTICES_ENTRY}`] };
     raw = entry().toString('utf8');
   } catch (e) {
     return { components: [], problems: [`bake-native: ${relPath} cannot be read (${e.message})`] };
@@ -367,6 +244,18 @@ function jsInventory(name) {
       problems.push(`${name}: ${a.name}: ${missing.join(', ')} not found (packages/cli/src/notices.ts ASSETS)`);
     components.push(assetComponent(a, dir, { zip }));
   }
+  if (name === '@bake-native/debugger-frontend') {
+    const frontend = frontendInventory(dir, (id) =>
+      typeof id === 'string'
+        ? {
+            title: `${id} (tools/release/licenses/devtools-frontend/${id}.txt)`,
+            text: read(join(LICENSES, 'devtools-frontend', `${id}.txt`)),
+          }
+        : canonical(id.canonical),
+    );
+    components.push(...frontend.components);
+    problems.push(...frontend.problems);
+  }
   return { components, problems, assets, coveredFiles };
 }
 
@@ -380,8 +269,6 @@ const TRIPLE = {
 };
 /** The Rust tools that link the Hermes VM (`--features host-hermes`). */
 export const HERMES_TOOLS = [];
-/** The Apple runtime's Rust core (tools/build-xcframework/build.ts): bake-abi with hermes, per iOS slice. */
-const APPLE_TRIPLES = ['aarch64-apple-ios', 'aarch64-apple-ios-sim'];
 
 /**
  * The features of the desktop host app (bakenative-app, unified Rust GPUI host `bake-host-gpui`).
@@ -416,131 +303,9 @@ export function rustBuilds(key) {
       manifest: 'native/rust/Cargo.toml',
       pkg: 'bake-abi',
       features: ['hermes'],
-      triples: APPLE_TRIPLES,
+      triples: RUNTIME_TRIPLES.apple,
     });
   return builds;
-}
-
-const metadataCache = new Map();
-/** A build's Cargo.toml: repository-relative, or absolute (an app's own host). */
-const manifestPath = (manifest) => (isAbsolute(manifest) ? manifest : join(repo, manifest));
-function cargoMetadata(manifest) {
-  if (!metadataCache.has(manifest)) {
-    const out = run(
-      'cargo',
-      ['metadata', '--locked', '--format-version', '1', '--manifest-path', manifestPath(manifest)],
-      { cwd: dirname(manifestPath(manifest)) },
-    );
-    const meta = JSON.parse(out);
-    metadataCache.set(manifest, new Map(meta.packages.map((p) => [`${p.name}@${p.version}`, p])));
-  }
-  return metadataCache.get(manifest);
-}
-
-/** The packages one build links: `cargo tree` with the build's package, features and target. */
-function cargoTree({ manifest, pkg, features }, triple) {
-  const args = [
-    'tree',
-    '--locked',
-    '--manifest-path',
-    manifestPath(manifest),
-    '-p',
-    pkg,
-    '-e',
-    'normal',
-    '--target',
-    triple,
-    '--prefix',
-    'none',
-    '--format',
-    '{p}',
-  ];
-  if (features.length) args.push('--features', features.join(','));
-  const ids = new Set();
-  for (const line of run('cargo', args, { cwd: dirname(manifestPath(manifest)) }).split('\n')) {
-    const m = line.trim().match(/^(\S+) v(\S+)/);
-    if (m) ids.add(`${m[1]}@${m[2]}`);
-  }
-  return ids;
-}
-
-/**
- * This package's own code: a path crate inside this repository, not under a vendor/ directory. A
- * crate from a registry or git never is (on Windows the cargo home can be on another drive, where
- * relative() returns an absolute path).
- */
-export const firstParty = (p, roots = [repo]) => {
-  if (p.source != null) return false;
-  return roots.some((root) => {
-    const path = relative(root, p.manifest_path);
-    return !isAbsolute(path) && !path.startsWith('..') && !path.split(sep).includes('vendor');
-  });
-};
-
-/** The third-party crates `builds` link (first-party: inside one of `roots`, not under vendor/). */
-function crateComponents(builds, roots = [repo]) {
-  const crates = new Map();
-  for (const build of builds) {
-    const meta = cargoMetadata(build.manifest);
-    for (const triple of build.triples) {
-      for (const id of cargoTree(build, triple)) {
-        const p = meta.get(id);
-        if (!p) throw new Error(`cargo tree lists ${id}, cargo metadata does not (${build.manifest})`);
-        if (firstParty(p, roots)) continue;
-        const c = crates.get(id) ?? crates.set(id, { p, where: new Set() }).get(id);
-        c.where.add(build.where);
-      }
-    }
-  }
-  return [...crates.values()].map(({ p, where }) => {
-    const dir = dirname(p.manifest_path);
-    const vendored =
-      p.source == null
-        ? ` (vendored: ${relative(repo, dir).split(sep).join('/')}, with this repository's patches)`
-        : '';
-    let texts = licenseFiles(dir, [p.license_file]);
-    // A crate published without its license files (a proc-macro split out of its repository, such
-    // as jni-sys-macros): the files of the crate of the same repository, version and license that
-    // has them.
-    if (!texts.length && p.repository) {
-      for (const meta of new Set<any>(builds.map((b) => cargoMetadata(b.manifest)))) {
-        const sibling = [...meta.values()].find(
-          (q) =>
-            q !== p &&
-            q.repository === p.repository &&
-            q.version === p.version &&
-            q.license === p.license &&
-            licenseFiles(dirname(q.manifest_path), [q.license_file]).length,
-        );
-        if (!sibling) continue;
-        texts = licenseFiles(dirname(sibling.manifest_path), [sibling.license_file]).map((t) => ({
-          ...t,
-          title: `${t.title} of ${sibling.name} ${sibling.version} (${p.name} is published from the same repository without license files)`,
-        }));
-        break;
-      }
-    }
-    // Crates published on crates.io without a bundled LICENSE file (e.g. lyon, stacksafe, taffy):
-    // reproduce the canonical SPDX license text for the chosen allowed license(s).
-    if (!texts.length && p.license) {
-      for (const id of chosenLicenses(p.license, SCOPED[p.name]?.license)) {
-        if (existsSync(join(repo, 'packages/cli/licenses', `${id}.txt`)) || existsSync(join(LICENSES, `${id}.txt`))) {
-          texts.push(canonical(id));
-        }
-      }
-    }
-    return {
-      name: p.name,
-      version: p.version,
-      license: p.license ?? (p.license_file ? `LicenseRef-file:${p.license_file}` : null),
-      url:
-        (p.source?.startsWith('registry+')
-          ? `https://crates.io/crates/${p.name}/${p.version}`
-          : (p.repository ?? p.homepage ?? '')) + vendored,
-      where: [...where].sort(),
-      texts,
-    };
-  });
 }
 
 /** vendor/hermes (BAKE_HERMES_BUILD_ROOT/hermes, as tools/build-hermes/hermesc.ts). */
@@ -698,26 +463,6 @@ function hermesComponents(where, problems, notes, strict) {
   }));
 }
 
-/** The Rust standard library every Rust binary links: its own notice from the compiler's sysroot. */
-function rustStd(where) {
-  const sysroot = run('rustc', ['--print', 'sysroot']).trim();
-  const version = run('rustc', ['--version'])
-    .trim()
-    .replace(/^rustc /, '');
-  const html = join(sysroot, 'share/doc/rust/COPYRIGHT-library.html');
-  const text = existsSync(html) ? htmlToText(read(html)) : '';
-  // Every license the notice names (its in-tree files and the crates the library is built from).
-  const licenses = [...new Set([...text.matchAll(/^\s*License: (.+)$/gm)].map((m) => m[1].trim()))];
-  return {
-    name: 'Rust standard library',
-    version,
-    license: licenses.length ? licenses.map((l) => (/\s/.test(l) ? `(${l})` : l)).join(' AND ') : 'Apache-2.0 OR MIT',
-    url: 'https://github.com/rust-lang/rust',
-    where,
-    texts: text ? [{ title: 'COPYRIGHT-library.html of the Rust toolchain that built it', text }] : [],
-  };
-}
-
 /** The C/C++ runtime code a key's binaries carry. */
 export const RUNTIMES = {
   'linux-x64': [
@@ -781,9 +526,11 @@ function toolchainInventory(key, strict) {
   const notes = [];
   const components = [
     ...crateComponents(rustBuilds(key)),
-    rustStd([...new Set(rustBuilds(key).map((b) => b.where))].sort()),
+    ...rustStd(rustBuilds(key), { strict, notes }),
     ...hermesComponents(hermesWhere(key), problems, notes, strict),
   ];
+  const apps = (compat.toolchain[key].apps ?? []).map((app) => `bin/${exe(key, app)}`);
+  if (apps.length) components.push(hostIconsComponent(apps));
   for (const r of RUNTIMES[key] ?? [])
     components.push({
       name: r.name,
@@ -798,15 +545,8 @@ function toolchainInventory(key, strict) {
 
 // ------------------------------------------------------------------------------------------ the runtime in an app
 
-/** The Rust targets of each runtime an app output can contain. */
-export const RUNTIME_TRIPLES = {
-  apple: APPLE_TRIPLES,
-  android: ['aarch64-linux-android', 'x86_64-linux-android'],
-  windows: ['x86_64-pc-windows-msvc'],
-};
-
 /** BakeNative itself: an app output that contains its runtime reproduces its Apache-2.0 notice. */
-function bakeNativeComponent(where) {
+export function bakeNativeComponent(where) {
   return {
     name: 'BakeNative',
     version: compat['@bake-native/core'],
@@ -815,6 +555,12 @@ function bakeNativeComponent(where) {
     where,
     texts: [{ title: 'LICENSE', text: read(join(repo, 'packages/core/LICENSE')) }],
   };
+}
+
+/** Google's icon geometry inside a host: HeaderIcons.kt (Android), header_icons.rs (the macOS and Windows host). */
+function hostIconsComponent(where) {
+  const icons = ASSETS['@bake-native/core'].find((a) => a.files.includes('src/header-icons.json'));
+  return assetComponent(icons, join(repo, 'packages/core'), { where });
 }
 
 /** The NDK's libc++, linked statically into the Android runtime's libbakenative.so (ANDROID_STL=c++_static). */
@@ -904,21 +650,15 @@ export function runtimeInventory(
   const components = [
     bakeNativeComponent(at),
     ...crateComponents([{ ...build, where: at[0], triples }], roots).map((c) => ({ ...c, where: at })),
-    rustStd(at),
+    ...rustStd([{ where: at, triples }], { strict, notes }),
     ...hermesComponents(at, problems, notes, strict),
     ...(kind === 'android' && (strict || existsSync(join(hermesSource(), 'external/llvh/LICENSE.txt')))
       ? [libcxxComponent(at)]
       : []),
+    ...(kind !== 'apple' || triples.includes('aarch64-apple-darwin') ? [hostIconsComponent(at)] : []),
     ...(kind === 'windows' ? [vcRuntimeComponent(at, dlls)] : []),
   ];
-  for (const c of components) {
-    if (!c.license) problems.push(`${c.name} ${c.version ?? ''}: no license declared`);
-    else {
-      const verdict = checkLicense(c.license, SCOPED[c.name]?.license);
-      if (!verdict.ok) problems.push(`${c.name} ${c.version ?? ''} (${c.license}): ${verdict.why}`);
-    }
-    if (!c.texts.some((t) => t.text.trim())) problems.push(`${c.name} ${c.version ?? ''}: no license text found`);
-  }
+  problems.push(...componentProblems(components, sourceMissing));
   return { components: sortComponents(components), problems };
 }
 
@@ -944,7 +684,7 @@ export function inputsDigest(key) {
   // As text with LF line ends: a Windows checkout may have CRLF, the publish job's (Linux) has LF.
   for (const manifest of [...new Set(rustBuilds(key).map((b) => b.manifest))].sort())
     h.update(manifest).update(read(join(repo, dirname(manifest), 'Cargo.lock')));
-  h.update(read(fileURLToPath(import.meta.url)));
+  for (const file of ['third-party.ts', 'crates.ts', 'licenses.ts', 'rust-std.ts']) h.update(read(join(repo, 'tools/release', file)));
   return h.digest('hex');
 }
 
@@ -964,7 +704,7 @@ export function publishedPackages(): Record<string, any> {
 /**
  * A package's components and the problems with them: { name, version, key, components, problems,
  * notes }. `strict: false` (--check, --list) only notes a missing Hermes checkout; writing notices
- * needs it.
+ * needs it, and rust-src (rust-std.ts).
  */
 export function inventory(nameOrKey, { strict = true } = {}) {
   const key = toolchainKey(nameOrKey);
@@ -989,33 +729,9 @@ export function inventory(nameOrKey, { strict = true } = {}) {
           `${name}: ${file} ships in the tarball and is not declared (packages/cli/src/notices.ts ASSETS: its source, license and license text)`,
         );
   }
-  for (const c of components) {
-    const scoped = SCOPED[c.name]?.license;
-    if (!c.license) problems.push(`${name}: ${c.name} ${c.version ?? ''}: no license declared`);
-    else {
-      const verdict = checkLicense(c.license, scoped);
-      if (!verdict.ok) problems.push(`${name}: ${c.name} ${c.version ?? ''} (${c.license}): ${verdict.why}`);
-    }
-    if (!c.texts.some((t) => t.text.trim()))
-      problems.push(
-        `${name}: ${c.name} ${c.version ?? ''}: no license text found (a LICENSE file in its source, or tools/release/licenses/)`,
-      );
-  }
+  problems.push(...componentProblems(components, sourceMissing).map((p) => `${name}: ${p}`));
   sortComponents(components);
   return { name, version: pkg.version, key, components, problems, notes };
-}
-
-/** The licenses an expression is used under: the first allowed choice of each OR, every part of an AND. */
-export function chosenLicenses(expression, scoped?: any) {
-  const allowed = (node) =>
-    node.or ? node.or.some(allowed) : node.and ? node.and.every(allowed) : ALLOWED.has(node.id) || node.id === scoped;
-  const pick = (node) =>
-    node.or ? pick(node.or.find(allowed) ?? node.or[0]) : node.and ? node.and.flatMap(pick) : [node.id];
-  try {
-    return [...new Set(pick(parseLicense(expression)))];
-  } catch {
-    return [String(expression)];
-  }
 }
 
 /** THIRD_PARTY_NOTICES.txt of an inventory. Identical license texts are printed once. */

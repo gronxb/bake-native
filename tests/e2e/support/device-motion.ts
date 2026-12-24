@@ -20,6 +20,8 @@ import {
   normalizeAnimationScales,
   type Shell,
 } from './animation-scale.ts';
+import { expectSoftKeyboard } from './ios-keyboard.ts';
+import { expectRealKeyboard } from './test-keyboard.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 type Exec = (file: string, args: string[], env?: Record<string, string>) => string;
@@ -81,23 +83,25 @@ export function androidMotionPlan(env: Env, { attached, leasedBy }: AndroidDevic
 }
 
 const notes: string[] = [];
-const note = (line: string) => {
+const note = (line: string, topic = 'animation speed') => {
   notes.push(line);
   // Not stdout: a JSON reporter or a measuring script may own it.
-  console.error(`animation speed: ${line}`);
+  console.error(`${topic}: ${line}`);
 };
 
 /**
  * The start check of one device. An emulator is set to normal speed and to its own display; a phone
  * is only read. Throws when an animation scale in use is not 1, or when an override stays.
+ * `keyboard`: also throw on an emulator that uses agent-device's test keyboard (test-keyboard.ts).
  */
-export function checkAndroidDevice(serial: string, server?: string, run?: Exec): void {
+export function checkAndroidDevice(serial: string, server?: string, run?: Exec, keyboard?: { session?: string }): void {
   try {
     const shell = adbShell(serial, server, run);
     if (isEmulator(shell)) {
       const scales = formatScales(normalizeAnimationScales(shell));
       const removed = normalizeDisplay(shell);
       note(`android ${serial}: in use ${scales}${removed && `; removed a left-over override (${removed})`}`);
+      if (keyboard) note(`android ${serial}: ${expectRealKeyboard(shell, serial, keyboard.session)}`, 'keyboard');
     } else {
       const scales = formatScales(expectNormalScales(shell));
       const kept = describeOverrides(readDisplayOverrides(shell));
@@ -141,10 +145,16 @@ const checked = new Set<string>();
 /**
  * The start check of a config's Android target. Each device once, in the main process only.
  * `serial`: the adb device the config's own tests use, when they name it another way.
+ * `realKeyboard`: the run needs a keyboard with a window on an emulator.
  */
 export function checkAndroidRun(
   name: string,
-  { serial, env = process.env, argv }: { serial?: string; env?: Env; argv?: readonly string[] } = {},
+  {
+    serial,
+    env = process.env,
+    argv,
+    realKeyboard = false,
+  }: { serial?: string; env?: Env; argv?: readonly string[]; realKeyboard?: boolean } = {},
 ): void {
   if (!startsRun(name, argv)) return;
   const server = env.E2E_ADB_SERVER_SOCKET || undefined;
@@ -152,9 +162,11 @@ export function checkAndroidRun(
     ? { serials: [serial], server }
     : androidMotionPlan(env, { attached: () => attachedDevices(server), leasedBy: attachedSessionSerial });
   if ('unread' in plan) return note(`android: NOT READ, ${plan.unread}`);
-  for (const serial of plan.serials) {
+  // One serial per session, in the same order.
+  const sessions = csv(env.E2E_ANDROID_CLOUD_SESSIONS);
+  for (const [i, serial] of plan.serials.entries()) {
     if (checked.has(serial)) continue;
-    checkAndroidDevice(serial, plan.server);
+    checkAndroidDevice(serial, plan.server, undefined, realKeyboard ? { session: sessions[i] } : undefined);
     checked.add(serial);
   }
 }
@@ -202,17 +214,46 @@ export function checkIosSimulator(udid: string, set = process.env.E2E_IOS_DEVICE
     );
 }
 
+const leasesIos = (env: Env) => env.E2E_IOS_CLOUD === '1' || csv(env.E2E_IOS_CLOUD_SESSIONS).length > 0;
+
+/** The simulators a run uses, or why this machine cannot ask them. */
+function iosPlan(env: Env): { udids: string[]; set?: string } | { unread: string } {
+  const udids = csv(env.E2E_IOS_DEVICE);
+  const set = env.E2E_IOS_DEVICE_SET || undefined;
+  if (leasesIos(env)) {
+    if (udids.length && set) return { udids, set };
+    return { unread: 'set E2E_IOS_DEVICE and E2E_IOS_DEVICE_SET (tests/e2e/README.md, "Animation speed")' };
+  }
+  if (env.E2E_IOS_PHYSICAL === '1') return { unread: 'simctl cannot ask a USB iPhone' };
+  return udids.length ? { udids, set } : { unread: 'no E2E_IOS_DEVICE' };
+}
+
 /** The start check of a leased iOS session or a USB iPhone, which `iosRun` does not look at. */
 export function checkIosLease(env: Env = process.env, argv?: readonly string[]): void {
   if (!startsRun('ios', argv)) return;
-  const udids = csv(env.E2E_IOS_DEVICE);
-  const leased = env.E2E_IOS_CLOUD === '1' || csv(env.E2E_IOS_CLOUD_SESSIONS).length > 0;
-  if (leased && udids.length && env.E2E_IOS_DEVICE_SET) {
-    for (const udid of udids) checkIosSimulator(udid, env.E2E_IOS_DEVICE_SET);
-  } else if (leased)
-    note('ios: NOT READ, set E2E_IOS_DEVICE and E2E_IOS_DEVICE_SET (tests/e2e/README.md, "Animation speed")');
-  else if (env.E2E_IOS_PHYSICAL === '1') note('ios: NOT READ, simctl cannot ask a USB iPhone');
-  else if (!udids.length) note('ios: NOT READ, no E2E_IOS_DEVICE');
+  const plan = iosPlan(env);
+  if ('unread' in plan) note(`ios: NOT READ, ${plan.unread}`);
+  else if (leasesIos(env)) for (const udid of plan.udids) checkIosSimulator(udid, plan.set);
+}
+
+/** What each simulator of the run says about its on-screen keyboard (ios-keyboard.ts). Only reads. */
+export function iosKeyboardLines(env: Env, run: Exec = exec): string[] {
+  const plan = iosPlan(env);
+  if ('unread' in plan) return [`ios: NOT READ, ${plan.unread}`];
+  return plan.udids.map((udid) => {
+    const simctl = ['simctl', ...(plan.set ? ['--set', plan.set] : []), 'spawn', udid];
+    try {
+      const said = expectSoftKeyboard((...args) => run('xcrun', [...simctl, ...args]), `xcrun ${simctl.join(' ')}`);
+      return `ios ${udid}: ${said}`;
+    } catch (error) {
+      throw new Error(`simulator ${udid} ${(error as Error).message}`, { cause: error });
+    }
+  });
+}
+
+/** The start check of the on-screen keyboard, for a run whose tests need one. */
+export function checkIosKeyboard(env: Env = process.env, argv?: readonly string[]): void {
+  if (startsRun('ios', argv)) for (const line of iosKeyboardLines(env)) note(line, 'keyboard');
 }
 
 /** For a control layer whose devices this machine never reaches. */

@@ -74,6 +74,8 @@ class BakeDeletedFontFileTest {
         open("kept", "Kept Default", regular, italic)
         assertDefaultIs(regular, italic)
         assertTrue("SETUP: not deleted", other.deleteRecursively())
+        // Naming the same family again makes nothing new, so another one comes first.
+        BakeTypefaceCache.setDefaultFamily(null)
         BakeTypefaceCache.setDefaultFamily("Kept Default")
         assertDefaultIs(regular, italic)
     }

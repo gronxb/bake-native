@@ -100,6 +100,14 @@ describe('one job per file', () => {
     assert.deepEqual(unowned, ['registry/modules/m/MTest.kt', 'app/changed/MTest.kt']);
   });
 
+  test('an Android test that needs a device is in no job and in its own group', () => {
+    const file = 'native/android/bakenative/src/androidTest/kotlin/com/bakenative/ATest.kt';
+    const { jobs, device, unowned } = assign([file, 'other/src/androidTest/kotlin/ATest.kt']);
+    assert.deepEqual([...jobs.values()].flat(), []);
+    assert.deepEqual(device, [file]);
+    assert.deepEqual(unowned, ['other/src/androidTest/kotlin/ATest.kt']);
+  });
+
   test('a stage that check.ts does not have is an error', () => {
     assert.throws(() => assignTests([], new Map(), () => ({ a: [] }), JOBS), /no stage b/);
   });

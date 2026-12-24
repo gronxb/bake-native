@@ -606,7 +606,7 @@ function DiffPatchBlock({ patch }: { patch: string }) {
     >
       <View style={styles.patchLines}>
         {lines.map((line) => (
-          <UiText key={line.id} selectable style={[styles.patchLine, patchLineStyle(line.text)]}>
+          <UiText className="whitespace-pre-wrap" key={line.id} selectable style={[styles.patchLine, patchLineStyle(line.text)]}>
             {line.text || " "}
           </UiText>
         ))}

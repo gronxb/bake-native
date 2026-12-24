@@ -98,6 +98,12 @@ extension BakeUIKitHost {
       ])
     case "Platform.getOS":
       return .sync("ios")
+    // Core asks when it creates the first node of a view (views.js). The first answer is no when the
+    // baked first screen already needed the view and got an empty box for it.
+    case "BakeViews.isRegistered":
+      guard let typeId = (args.first as? NSNumber)?.uint32Value else { return .sync(false) }
+      let wasMissing = missingViewTypes.remove(typeId) != nil
+      return .sync(!wasMissing && BakeNativeCustomViewRegistry.shared.isRegistered(typeId: typeId))
     case "Platform.delay":
       let ms: Double = if let num = args.first as? NSNumber, num.doubleValue.isFinite {
         max(0, num.doubleValue)

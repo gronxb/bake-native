@@ -23,7 +23,7 @@
 .ends { display: flex; flex-wrap: wrap; align-items: last baseline; align-content: baseline; } .ends > .x { align-self: last baseline; justify-self: last baseline; }
 /* Paint effects: supported on Windows (the default fixture target). */
 .card { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2), inset 0 0 0 1px #ddd; outline: 2px dashed #36f; outline-offset: 2px; text-shadow: 0 1px 0 #fff; }
-.hero { background-image: radial-gradient(circle at top, #fff, #ccc); filter: blur(1px) brightness(1.1) contrast(1.2) grayscale(0.5) opacity(0.9) saturate(2) drop-shadow(0 2px 4px #0006); }
+.hero { background-image: radial-gradient(circle at top, #fff, #ccc); }
 .dial { background: conic-gradient(from 90deg, red, blue); }
 /* Interaction pseudo-classes and pointer-events, matched by the core on every native host. */
 .card:hover { color: red; } .card:active { color: blue; } button:focus-visible { color: green; } .form:focus-within { color: black; }

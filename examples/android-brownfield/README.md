@@ -42,7 +42,7 @@ One command from a checkout (run it again after main changes). `make.ts`:
    file meanwhile. The app stays installed.
 
 Options: `--no-run`, `--skip-bundles`, `--bundles-only`, `--skip-rust`, `--only <name,...>`,
-`--abis <list>` (default `arm64-v8a`), `--extra <row>` (below). Needs what [`examples/android`](../android/README.md)
+`--abis <list>` (`arm64-v8a` by default, `armeabi-v7a`, `x86_64`), `--extra <row>` (below). Needs what [`examples/android`](../android/README.md)
 needs: `pnpm install`, Android Hermes (`pnpm hermes -- --android`), the SDK and NDK 28.2, JDK 17+,
 Rust with the Android targets and cargo-ndk.
 
@@ -171,9 +171,7 @@ opened, Appearance at once.
 | Setting | What it does |
 | --- | --- |
 | Perf monitor | Above |
-| Hydration delay | Off, 1s, 3s, 5s: the screen opens with `Hydration.NEVER` and calls `hydrate()` that long after the snapshot shows (from the second open, once the first frame is cached) |
-| Use cached first screens | `BakeNativeView.cachesFrames` (on by default, BakeNativeView's default) |
-| Clear cached first screens | Deletes `<cacheDir>/bakenative/frames` |
+| Hydration delay | Off, 1s, 3s, 5s: the screen opens with `Hydration.NEVER` and calls `hydrate()` that long after the snapshot shows |
 | Section outline | The embedded screens' outline |
 | Appearance | System / Light / Dark: `UiModeManager.setApplicationNightMode` |
 | Build | The commit the bundles were built from, the device, the display rate |

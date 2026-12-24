@@ -46,6 +46,8 @@ pub struct InputState {
     pub(crate) host_focused: *mut Node,
     pub focus_visible: bool,
     pub pointer_capture: *mut Node,
+    /// The mouse press, until its click.
+    pub press: crate::press::Press,
     pub(crate) arena: crate::gesture::Arena<*mut Node>,
 }
 
@@ -66,6 +68,7 @@ impl InputState {
             self.focused = std::ptr::null_mut();
             self.focus_visible = false;
         }
+        self.press.forget(u64::from((*node).layout_id));
         if self.pointer_capture == node {
             self.pointer_capture = std::ptr::null_mut();
         }
@@ -78,7 +81,13 @@ impl InputState {
         if !target.is_null() && (*target).removed {
             return (prev, prev);
         }
-        if prev == target && self.focus_visible == visible {
+        // A text field always shows the focus. A host report repeats what is so already, and a style
+        // must not become dirty for that.
+        let is_text_input = !target.is_null()
+            && (*target).kind == crate::tags::Tag::TextInput
+            && (*target).effective_view_kind() != crate::tags::VIEW_KIND_CONTROL;
+        let effective_visible = visible || is_text_input;
+        if prev == target && self.focus_visible == effective_visible {
             return (prev, target);
         }
         if !prev.is_null() && !(*prev).removed {
@@ -89,10 +98,6 @@ impl InputState {
                 .without(ElementState::FOCUS_VISIBLE);
             mark_dirty(prev, DIRTY_STYLE);
         }
-        let is_text_input = !target.is_null()
-            && (*target).kind == crate::tags::Tag::TextInput
-            && (*target).effective_view_kind() != crate::tags::VIEW_KIND_CONTROL;
-        let effective_visible = visible || is_text_input;
         self.focused = target;
         self.focus_visible = effective_visible;
         if !target.is_null() {

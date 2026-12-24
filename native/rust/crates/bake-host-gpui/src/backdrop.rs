@@ -17,6 +17,7 @@ use bake_core::paint_effects::blur_premul_rgba_mirror;
 use gpui::{App, Bounds, Corners, Pixels, RenderImage, Window, point, px, size};
 use smallvec::smallvec;
 
+use crate::drawn_text::DrawnText;
 use crate::element::{compute_object_fit_box, paint_with_opacity, snapped_box};
 use crate::fonts::AppFontRegistry;
 use crate::images::{DecodedMedia, SvgImageCache};
@@ -34,6 +35,8 @@ struct BackdropEntry {
     key: u64,
     image: Arc<RenderImage>,
     used: bool,
+    /// What was drawn into `image`: a kept image draws it again.
+    drawn_text: DrawnText,
 }
 
 #[derive(Default)]
@@ -50,13 +53,14 @@ impl BackdropCache {
         });
     }
 
-    fn get(&mut self, key: u64) -> Option<Arc<RenderImage>> {
+    fn get(&mut self, key: u64, frame: &mut DrawnText) -> Option<Arc<RenderImage>> {
         let entry = self.0.iter_mut().find(|e| e.key == key)?;
         entry.used = true;
+        frame.add(&entry.drawn_text);
         Some(entry.image.clone())
     }
 
-    fn insert(&mut self, key: u64, image: Arc<RenderImage>) {
+    fn insert(&mut self, key: u64, image: Arc<RenderImage>, drawn_text: DrawnText) {
         if self.0.len() >= 16 {
             self.0.remove(0);
         }
@@ -64,6 +68,7 @@ impl BackdropCache {
             key,
             image,
             used: true,
+            drawn_text,
         });
     }
 }
@@ -105,11 +110,16 @@ pub(crate) fn paint_backdrop_blur(
             cache.media_dimensions_if_ready(src)
         })
     };
-    let cached = svg_cache.borrow_mut().backdrops.get(key);
+    let cached = {
+        let mut cache = svg_cache.borrow_mut();
+        let SvgImageCache { backdrops, drawn_text, .. } = &mut *cache;
+        backdrops.get(key, drawn_text)
+    };
     let img = if let Some(cached) = cached {
         cached
     } else {
         let mut canvas = BackdropCanvas::new(cx0, cy0, cw, ch, root_bg_argb);
+        let mut drawn_text = DrawnText::default();
         for bg in behind {
             let Some(scissor) = canvas.intersect_scissor(bg.clip_rect, scale) else {
                 continue;
@@ -120,7 +130,7 @@ pub(crate) fn paint_backdrop_blur(
                 .unwrap_or(scissor);
             match &bg.content {
                 PaintContent::Text { .. } => {
-                    composite_record_text(
+                    let lines = composite_record_text(
                         &mut canvas,
                         bg,
                         origin,
@@ -133,6 +143,9 @@ pub(crate) fn paint_backdrop_blur(
                         svg_cache,
                         window,
                     );
+                    if lines > 0 {
+                        drawn_text.lines(bg.node_ptr, lines);
+                    }
                 }
                 PaintContent::Svg { xml, color_argb } => {
                     let sw = (bg.bounds.w * scale).round().max(1.0) as u32;
@@ -267,10 +280,9 @@ pub(crate) fn paint_backdrop_blur(
             return;
         };
         let render_img = Arc::new(RenderImage::new(smallvec![image::Frame::new(cropped)]));
-        svg_cache
-            .borrow_mut()
-            .backdrops
-            .insert(key, render_img.clone());
+        let mut cache = svg_cache.borrow_mut();
+        cache.drawn_text.add(&drawn_text);
+        cache.backdrops.insert(key, render_img.clone(), drawn_text);
         render_img
     };
 
