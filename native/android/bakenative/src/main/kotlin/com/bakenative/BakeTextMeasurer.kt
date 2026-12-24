@@ -65,8 +65,13 @@ internal class BakeTextMeasurer(
                 return BakeTextLayoutMath.packFloats(width, unbrokenLines(text, maxLines) * naturalLineHDp)
             }
 
-            val layoutText = if (runs == null) withExplicitHyphenBreaks(text) else BakeFontRegistry.toSpannable(text, runs)
-            val sl = BakeTextLineBreaker.breakLines(layoutText, paint, widthUnits, whole = false) {
+            val lineText = BakeTextLineBreaker.lineText(text, runs)
+            val source = if (runs == null) {
+                lineText
+            } else {
+                BakeFontRegistry.toSpannable(lineText, BakeTextLineBreaker.lineRuns(text, lineText, runs))
+            }
+            val sl = BakeTextLineBreaker.breakLines(source, paint, widthUnits, whole = false) {
                 if (maxLines > 0) {
                     setMaxLines(maxLines)
                     setEllipsize(TextUtils.TruncateAt.END)

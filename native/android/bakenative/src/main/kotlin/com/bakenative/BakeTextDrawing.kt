@@ -2,6 +2,7 @@ package com.bakenative
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
@@ -28,6 +29,7 @@ internal fun BakeText.ensureLayout(widthPx: Float): StaticLayout {
     val widthUnits = BakeTextLineBreaker.widthUnits(widthPx.toDouble())
     val existing = staticLayout
     if (!layoutDirty && existing != null && layoutWidthPx == widthUnits) return existing
+    layoutRuns = null
     val sl = styledText?.let { styledLayout(it, widthPx) } ?: plainLayout(widthUnits)
     staticLayout = sl
     layoutWidthPx = widthUnits
@@ -87,15 +89,19 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     // Lines drawn by the layout are cut out one by one, so they must not lie over each other.
     val extra = (lineHeightPx - (fm.descent - fm.ascent)).coerceAtLeast(0f) * BakeTextLineBreaker.LAYOUT_SCALE
     fun buildLayout(src: CharSequence, limitLines: Int): StaticLayout =
-        BakeTextLineBreaker.breakLines(src, paint, widthUnits, whole) {
+        BakeTextLineBreaker.breakLines(
+            if (lastLetterSpacingPx == 0f) src else withoutSpacingAtBreaks(src), paint, widthUnits, whole,
+        ) {
             setTextDirection(directionHeuristic())
             setLineSpacing(extra, 1f)
             if (textAlign == 3) setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
             if (limitLines > 0) setMaxLines(limitLines)
         }
     val clampLines = clampLines()
-    val layoutText = if (runs != null) textValue else withExplicitHyphenBreaks(textValue)
-    val layoutSource = if (runs != null) BakeFontRegistry.toSpannable(textValue, runs) else layoutText
+    val layoutText = BakeTextLineBreaker.lineText(textValue, runs)
+    val lineRuns = runs?.let { BakeTextLineBreaker.lineRuns(textValue, layoutText, it) }
+    layoutRuns = lineRuns
+    val layoutSource = if (lineRuns != null) BakeFontRegistry.toSpannable(layoutText, lineRuns) else layoutText
     if (!endsInEllipsis()) return buildLayout(layoutSource, clampLines)
     // Wrap at word boundaries first, then clamp to `clampLines` with a trailing `…`,
     // matching Chromium `-webkit-line-clamp` (and GPUI `wrap_text_lines`).
@@ -104,7 +110,11 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val lineStart = unclamped.getLineStart(clampLines - 1)
     val lineEnd = unclamped.getLineEnd(clampLines - 1)
     val prefix = layoutText.substring(0, lineStart)
-    var last = layoutText.substring(lineStart, lineEnd).trimEnd('\n', '\r')
+    // No line ends inside the last one, and an added character in it would take room and let `…` go to a line
+    // of its own.
+    var last = withoutLineBreakMarks(layoutText, lineStart, lineEnd).trimEnd('\n', '\r')
+    val clampedRuns = lineRuns?.let { BakeTextLineBreaker.runsWithoutBreaks(layoutText, lineStart, it) }
+    layoutRuns = clampedRuns
     val rtl = textDirection == 1
     BakeTextLineBreaker.atLayoutSize(paint) {
         while (last.isNotEmpty()) {
@@ -116,7 +126,7 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     }
     fun clamped(): StaticLayout {
         val clampedText = "$prefix$last…"
-        val source = if (runs != null) BakeFontRegistry.toSpannable(clampedText, runs) else clampedText
+        val source = if (clampedRuns != null) BakeFontRegistry.toSpannable(clampedText, clampedRuns) else clampedText
         return buildLayout(source, clampLines)
     }
     // `paint` measures one font; with several, `…` can still wrap onto a line of its own.
@@ -197,7 +207,7 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
             if (!hasEffects) box.drawBorder(canvas, w, h)
             return
         }
-        drawMultiLineLayout(canvas, w, h, contentW, runs, hasMixedRuns)
+        drawMultiLineLayout(canvas, w, h, contentW)
     }
     if (!hasEffects) box.drawBorder(canvas, w, h)
 }
@@ -247,10 +257,9 @@ private fun BakeText.drawMultiLineLayout(
     w: Float,
     h: Float,
     contentW: Float,
-    runs: List<BakeFontRun>?,
-    hasMixedRuns: Boolean,
 ) {
     val sl = ensureLayout(contentW)
+    val runs = layoutRuns
     val save = canvas.save()
     if (box.overflowClip) box.clipToPaddingBox(canvas, w, h)
     paint.getFontMetrics(drawnFont)
@@ -270,25 +279,31 @@ private fun BakeText.drawMultiLineLayout(
             }
             val baselineY = BakeTextLayoutMath.lineBaseline(i, insetTopPx, lineHeightPx, ascentPx, textH)
             val hasDecoration = (lastTextDecoration and 3) != 0
+            val hasBreaks = runs == null && nextLineBreakMark(src, start, end) < end
             val advance = when {
                 textAlign == 0 && !hasDecoration -> 0f
-                hasMixedRuns && runs != null && lastLetterSpacingPx != 0f -> {
+                runs != null && lastLetterSpacingPx != 0f -> {
                     measureMixedRunsAdvance(src, start, sl.getLineVisibleEnd(i), runs)
                 }
                 // Measured now, with the paint back at its size in device pixels.
                 lastLetterSpacingPx == 0f -> sl.getLineMax(i)
+                hasBreaks -> {
+                    // As it is drawn: the paint adds its spacing to an added character too.
+                    val shown = withoutLineBreakMarks(src, start, sl.getLineVisibleEnd(i))
+                    paint.getRunAdvance(shown, 0, shown.length, 0, shown.length, false, shown.length)
+                }
                 else -> {
                     val visibleEnd = sl.getLineVisibleEnd(i)
                     paint.getRunAdvance(src, start, visibleEnd, start, visibleEnd, false, visibleEnd)
                 }
             }
             val lineX = lineOrigin(if (textAlign == 0) 0f else advance)
-            if (hasMixedRuns && runs != null) {
+            if (runs != null) {
                 drawTextWithShadows(canvas) { c, p, ox, oy ->
                     drawMixedRunsSegment(c, src, start, end, lineX + ox, baselineY + oy, p, runs)
                 }
-            } else if (src.indexOf('\u200B', start).let { it in start until end }) {
-                val cleaned = src.substring(start, end).replace("\u200B", "")
+            } else if (hasBreaks) {
+                val cleaned = withoutLineBreakMarks(src, start, end)
                 drawTextWithShadows(canvas) { c, p, ox, oy ->
                     c.drawText(cleaned, lineX + ox, baselineY + oy, p)
                 }
@@ -376,14 +391,30 @@ private fun BakeText.measureMixedRunsAdvance(
     val rp = runPaint ?: TextPaint(paint).also { runPaint = it }
     rp.set(paint)
     var total = 0f
-    for (run in runs) {
-        val rs = max(start, run.start)
-        val re = min(end, run.end)
-        if (re <= rs) continue
-        rp.typeface = run.typeface
-        total += rp.getRunAdvance(src, rs, re, rs, re, false, re)
+    forEachDrawnPart(src, start, end, runs) { from, to, typeface ->
+        rp.typeface = typeface
+        total += rp.getRunAdvance(src, from, to, from, to, false, to)
     }
     return total
+}
+
+/** The parts of a line in one font each, without the characters that are only there to break lines. */
+private inline fun forEachDrawnPart(
+    src: CharSequence,
+    start: Int,
+    end: Int,
+    runs: List<BakeFontRun>,
+    part: (from: Int, to: Int, typeface: Typeface) -> Unit,
+) {
+    for (run in runs) {
+        var from = max(start, run.start)
+        val runEnd = min(end, run.end)
+        while (from < runEnd) {
+            val to = nextLineBreakMark(src, from, runEnd)
+            if (to > from) part(from, to, run.typeface)
+            from = to + 1
+        }
+    }
 }
 
 private fun BakeText.drawTextDecorations(
@@ -446,12 +477,9 @@ private fun BakeText.drawMixedRunsSegment(
     val rp = runPaint ?: TextPaint(basePaint).also { runPaint = it }
     rp.set(basePaint)
     var curX = x
-    for (run in runs) {
-        val rs = max(start, run.start)
-        val re = min(end, run.end)
-        if (re <= rs) continue
-        rp.typeface = run.typeface
-        canvas.drawText(src, rs, re, curX, baselineY, rp)
-        curX += rp.getRunAdvance(src, rs, re, rs, re, false, re)
+    forEachDrawnPart(src, start, end, runs) { from, to, typeface ->
+        rp.typeface = typeface
+        canvas.drawText(src, from, to, curX, baselineY, rp)
+        curX += rp.getRunAdvance(src, from, to, from, to, false, to)
     }
 }
