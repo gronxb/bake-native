@@ -2,9 +2,10 @@
 import UIKit
 
 /// The accessibility elements of a window that VoiceOver should reach, as JSON for the E2E dump: nested
-/// `{kind, containerType, label, value, identifier, traits, children}`, where `kind` is `element` (an
+/// `{kind, containerType, frame, label, value, identifier, traits, children}`, where `kind` is `element` (an
 /// accessibility element) or `container` (a view with an accessibility container type, e.g. a dialog's
-/// semantic group). A view that is neither passes its children up.
+/// semantic group). A view that is neither passes its children up. Only a container has a `frame`, in window
+/// coordinates: XCUITest leaves out a plain view that is a container, so its box is found nowhere else.
 ///
 /// This is our reading of UIKit's rules, not VoiceOver itself. `UIAccessibility.h` says about
 /// `accessibilityViewIsModal`: "elements outside this view will be ignored". So the topmost such view
@@ -84,6 +85,11 @@ enum E2EAccessibility {
       case .semanticGroup: "semanticGroup"
       default: "none"
       }
+      let frame = v.convert(v.bounds, to: nil)
+      d["frame"] = [
+        "x": Double(frame.minX), "y": Double(frame.minY),
+        "width": Double(frame.width), "height": Double(frame.height),
+      ]
     }
     if let l = o.accessibilityLabel { d["label"] = l }
     if let label = o.accessibilityAttributedLabel, label.length > 0,
