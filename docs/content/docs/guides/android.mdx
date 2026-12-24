@@ -89,7 +89,10 @@ class CheckoutActivity : ComponentActivity() {
 ```
 
 ```xml title="Inside the application element"
-<activity android:name=".CheckoutActivity" android:exported="false" />
+<activity
+    android:name=".CheckoutActivity"
+    android:exported="false"
+    android:windowSoftInputMode="adjustResize" />
 ```
 
 From your existing activity, call `startActivity(android.content.Intent(this, CheckoutActivity::class.java))`.
