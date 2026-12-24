@@ -84,7 +84,7 @@ For the phase, target height and duration, use [`useKeyboardState`](/docs/refere
 
 ## Platform differences [#platforms]
 
-- iOS and Android send updates during the animation, so `progress` passes through values between `0` and `1`.
+- iOS and Android send updates during the animation, so `progress` passes through values between `0` and `1`. From Android 11 on, `progress` jumps between `0` and `1` in a window that is not edge-to-edge and has an action bar.
 - Mobile browsers report only the final value: `progress` jumps between `0` and `1`. Desktop browsers report no keyboard, so both fields stay `0`.
 - On macOS and Windows no keyboard is reported: both fields stay `0`.
 

@@ -2,7 +2,7 @@
 '@bake-native/core': patch
 ---
 
-Android: the keyboard API, `KeyboardStickyView`, `KeyboardToolbar`, `KeyboardAvoidingView` and `KeyboardAwareScrollView` work in every window, also in one that is not edge-to-edge and in a host that uses up the window insets. On Android 11 and newer the page was told nothing where no insets reached it, for example in a window without an action bar. The height is now read from the window itself, and BakeNative moves to it in 160 ms, as on Android 10 and older. In a window with an action bar the page hears only the end of each opening and closing, as before.
+Android: the keyboard API, `KeyboardStickyView`, `KeyboardToolbar`, `KeyboardAvoidingView` and `KeyboardAwareScrollView` work in every window, also in one that is not edge-to-edge and in a host that uses up the window insets. On Android 11 and newer the page was told nothing where no insets reached it. An example is a window that is not edge-to-edge and has no action bar. The height is now read from the window itself, and BakeNative moves to it in 160 ms, as on Android 10 and older. In a window that is not edge-to-edge but has an action bar, the page still hears only the end of each opening and closing.
 
 When the system moves the window up for the focused field (`adjustPan`), the height that the page is told is what the keyboard still covers after that move. Bars stand on the keyboard and are no longer lifted twice.
 
