@@ -349,6 +349,22 @@ class BakeScreenStackTest {
         assertEquals(0f, detached.translationX, 0f)
     }
 
+    /** The host's own container has the device's direction; the page has its root's. */
+    @Test
+    fun aPageSlidesInTheDirectionOfItsRootsLanguage() {
+        activity.applicationInfo.flags =
+            activity.applicationInfo.flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
+        container.layout(0, 0, 400, 800)
+        for (rtl in listOf(true, false)) {
+            container.layoutDirection = if (rtl) View.LAYOUT_DIRECTION_LTR else View.LAYOUT_DIRECTION_RTL
+            val page = FrameLayout(activity)
+            val host = BakePageContainer(activity, page, rtl)
+            assertEquals(if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR, host.layoutDirection)
+            assertEquals(rtl, ScreenLayoutMetrics.of(host, container).isRTL)
+            assertEquals(rtl, ScreenLayoutMetrics.of(page, container).isRTL)
+        }
+    }
+
     @Test
     fun mixedTransitionsRestoreEachPagesTransitionGroupOnResume() {
         push(held = false)

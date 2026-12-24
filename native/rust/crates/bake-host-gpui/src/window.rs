@@ -170,7 +170,8 @@ impl BakeGpuiView {
             let scale = window.scale_factor();
             {
                 let mut h = view.host.borrow_mut();
-                h.set_environment(dark, scale, false, "en-US");
+                let rtl = h.is_right_to_left();
+                h.set_environment(dark, scale, rtl, "en-US");
                 if !font_scale_locked {
                     h.set_font_scale(crate::font_scale::read_system_font_scale());
                 }
