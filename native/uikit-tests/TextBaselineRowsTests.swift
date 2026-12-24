@@ -101,7 +101,8 @@ final class TextBaselineRowsTests: XCTestCase {
     let insetTop = whole.truncatingRemainder(dividingBy: 2) == 0 ? 0.25 : -0.25
     let feet = whole + (insetTop > 0 ? 1 : 0)
     let drawn = try draw(insetTop: insetTop, decoration: 1)
-    let want = (0..<3).flatMap { line in [feet + Double(line) * 80, feet + Double(line) * 80 + 7] }
+    let rows: [Double] = [feet, feet + 80, feet + 160]
+    let want: [Double] = rows.flatMap { [$0, $0 + 7] }
     XCTAssertEqual(drawn.count, want.count)
     for (got, want) in zip(drawn, want) { XCTAssertEqual(got, want, accuracy: 0.05, "lines: \(drawn)") }
   }
