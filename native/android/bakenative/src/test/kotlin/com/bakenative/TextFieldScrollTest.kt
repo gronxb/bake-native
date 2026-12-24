@@ -9,6 +9,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.widget.FrameLayout
@@ -193,6 +194,31 @@ class TextFieldScrollTest {
             }
         }
     }
+
+    /** The app writes while a Korean syllable is open (#771) and the user has scrolled the caret away. */
+    private fun writeDuringASyllable(afterwards: (BakeTextInput) -> Unit) {
+        for ((multiline, text) in listOf(false to digits, true to lines)) {
+            for (end in listOf("ㄱ", "가나")) {
+                val field = mount(multiline, text)
+                checkNotNull(field.onCreateInputConnection(EditorInfo())).setComposingText("ㅎ", 1)
+                frames()
+                assertCaretInView(field)
+                val seen = if (multiline) 0 to 18 else 100 to 0
+                field.scrollTo(seen.first, seen.second)
+                assertTrue("a syllable is open", BaseInputConnection.getComposingSpanStart(field.text) >= 0)
+                field.applyControlValue(text + end, disabled = false)
+                assertEquals("the syllable has ended", -1, BaseInputConnection.getComposingSpanStart(field.text))
+                afterwards(field)
+                assertEquals("multiline $multiline, $end", seen, field.scroll)
+            }
+        }
+    }
+
+    @Test
+    fun aValueWrittenDuringASyllableLeavesTheScroll() = writeDuringASyllable { frames() }
+
+    @Test
+    fun aValueWrittenDuringASyllableDoesNotAskForTheCaret() = writeDuringASyllable { it.bringPointIntoView(it.selectionEnd) }
 
     @Test
     fun manyLinesScrollOnlyAsFarAsTheCaretLineNeeds() {
