@@ -249,6 +249,30 @@ class CloseFromInsideDeviceTest {
         }
     }
 
+    /** The frames of a transition that leaves every box alone make no call for the layout listeners. */
+    @Test fun aFrameThatChangesNoBoxTellsNoLayoutListener() {
+        val page = page(
+            OBSERVED + """
+            function told() { save("told"); }
+            var others = globalThis.__bnDispatch;
+            globalThis.__bnDispatch = function (key, type) {
+              if (type === "transitionend") save("end");
+              return others(key, type);
+            };
+            __bn.handlers(watched, ${1 shl 9 or (1 shl 12)});
+            __bn.attr(watched, "style", "height: 20px; opacity: 1; transition: opacity 200ms linear");
+            __bn.commit();
+            setTimeout(function () {
+              __bn.attr(watched, "style", "height: 20px; opacity: 0.2; transition: opacity 200ms linear");
+              __bn.commit();
+            }, 5);
+            """.trimIndent(),
+        )
+        rest(800)
+        assertEquals(listOf("end"), page.notes.saved)
+        main { page.root.destroy() }
+    }
+
     /** JavaScript can be in the middle of an update when a module makes the host commit. */
     @Test fun aCommitInsideJavaScriptTellsTheListenerAfterIt() {
         val page = page(

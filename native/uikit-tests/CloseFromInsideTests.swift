@@ -379,6 +379,30 @@ final class CloseFromInsideTests: XCTestCase {
     }
   }
 
+  /// The frames of a transition that leaves every box alone make no call for the layout listeners.
+  func testAFrameThatChangesNoBoxTellsNoLayoutListener() throws {
+    let page = page()
+    try page.load(Self.observed + """
+      function told() { console.log("told"); }
+      var others = globalThis.__bnDispatch;
+      globalThis.__bnDispatch = function (key, type) {
+        if (type === "transitionend") console.log("end");
+        return others(key, type);
+      };
+      __bn.handlers(watched, \(1 << 9 | 1 << 12));
+      __bn.attr(watched, "style", "height: 20px; opacity: 1; transition: opacity 200ms linear");
+      __bn.commit();
+      setTimeout(function () {
+        __bn.attr(watched, "style", "height: 20px; opacity: 0.2; transition: opacity 200ms linear");
+        __bn.commit();
+      }, 5);
+      """)
+    spin(0.6)
+    XCTAssertEqual(page.logs, ["end"])
+    page.root.destroy()
+    page.root.removeFromSuperview()
+  }
+
   /// JavaScript can be in the middle of an update when a module makes the host commit. The module may even wait in
   /// a run loop of its own. The listener is told when that JavaScript has ended, and needs no further commit for it.
   func testACommitInsideJavaScriptTellsTheListenerAfterIt() throws {
