@@ -18,13 +18,14 @@
 //
 // Needs the variants built for web and windows (node parity5/build.ts --targets web,windows)
 // and an interactive desktop (the host opens its window). --core-only skips the host and reads
-// the last core dumps.
+// the last core dumps, whatever they were built from.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { serve } from '../../parity/lib/serve.ts';
+import { requireSameSources } from './inputs.ts';
 import { VARIANTS, out, repo } from './variants.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -322,6 +323,8 @@ function coreSnapshot(variant, size) {
   if (!existsSync(host)) {
     throw new Error(`${host} missing: node tests/e2e/parity5/build.ts --targets web,${bundleTarget}`);
   }
+  const dist = join(out, 'variants', variant, 'dist');
+  requireSameSources(join(dist, bundleTarget), join(dist, 'web'));
   const raw = join(artifacts, variant, 'raw');
   rmSync(raw, { recursive: true, force: true });
   mkdirSync(raw, { recursive: true });

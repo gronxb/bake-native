@@ -273,7 +273,6 @@ pub(super) fn paint_svg_content(
             ph,
             Some(scaled_tr),
             color_argb,
-            1.0,
         ) {
             paint_with_opacity(rec.opacity, bounds, window, cx, |window, _cx| {
                 let _ = window.paint_image(bounds, Corners::all(px(0.0)), img, 0, false);
@@ -289,7 +288,6 @@ pub(super) fn paint_svg_content(
             ph,
             Some(transform),
             color_argb,
-            1.0,
         ) {
             paint_with_opacity(rec.opacity, bounds, window, cx, |window, _cx| {
                 let _ = window.paint_image(bounds, corners, img, 0, false);
@@ -361,7 +359,6 @@ pub(super) fn paint_image_content(
                         ph,
                         Some(scaled_tr),
                         0xFF000000,
-                        1.0,
                     )
                 }
             };

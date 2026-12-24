@@ -35,6 +35,9 @@ import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { comparePixels, DEFAULTS } from '../../parity/lib/compare.ts';
 import { layerCuts } from './layer-paint.ts';
+import { clipMasks, withoutMargin } from './mask-clip.ts';
+import { NATIVE_CONTAINER, containerMasks, withNativeContainers } from './native-container.ts';
+import { shownPage, visibleParts } from './page-view.ts';
 
 export const RECT_TOLERANCE = 0.5;
 export const COLOR_TOLERANCE = 2;
@@ -233,10 +236,12 @@ function sameElement(n, w) {
 export function compareTrees(native, web, o: Record<string, any> = {}) {
   validateTree(native, 'native');
   validateTree(web, 'web');
+  native = { ...native, nodes: withNativeContainers(native.nodes) };
   const tol = o.rectTolerance ?? RECT_TOLERANCE;
   const scale = o.scale ?? native.scale;
   finite(tol, 'rectTolerance');
   if (scale != null) finite(scale, 'scale');
+  const shown = shownPage(native, web);
   const roles = platformRolesFor(o.platform ?? native?.source);
   const leafRoles = new Set([...BASE_LEAF_ROLES, ...roles]);
   // Before the rounding below, which can move a centered box half a pixel to one side.
@@ -262,6 +267,8 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
     anonymousText.set(box, [...(anonymousText.get(box) ?? []), n]);
   }
   const notCompared: string[] = [];
+  /** Placeholders whose colour the native dump does not have: no pass of that check, no failure of the cell. */
+  const placeholdersNotCompared: string[] = [];
   const shape = [],
     rects = [],
     paint = [],
@@ -294,12 +301,12 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
     }
     // Platform UI is a different element on each side by design (swiftui-host vs the web's HTML
     // approximation): only its box is compared.
-    if (!sameElement(n, w) && !roles.has(n.role)) {
+    const platform = roles.has(n.role) || n.role === NATIVE_CONTAINER;
+    if (!sameElement(n, w) && !platform) {
       shape.push({ path: n.path, sel: w.sel, kind: 'different element', native: n.tag, web: w.tag });
       continue;
     }
     compared++;
-    const platform = roles.has(n.role);
     // Geometry.
     const props = ['x', 'y', 'width', 'height'].filter(
       (_, i) => finite(Math.abs(n.rect[i] - w.rect[i]), n.path + '.rect[' + i + ']') > tol,
@@ -347,9 +354,10 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
     } else if (!platform && Array.isArray(n.visibleRect) && n.visibleRect.length >= 4) {
       // Real host clipping (e.g. iOS UIView clipsToBounds): catch views clipped smaller than
       // Chromium's visible box even when their unclipped layout rect matches (#392).
-      const wVis = visibleRect(w);
+      // Both cut at the edge of the screen: a host reports what its window shows.
+      const { native: nVis, web: wVis } = visibleParts(n.visibleRect, visibleRect(w), shown);
       const visProps = ['visibleX', 'visibleY', 'visibleWidth', 'visibleHeight'].filter(
-        (_, i) => finite(Math.abs(n.visibleRect[i] - wVis[i]), n.path + '.visibleRect[' + i + ']') > tol,
+        (_, i) => finite(Math.abs(nVis[i] - wVis[i]), n.path + '.visibleRect[' + i + ']') > tol,
       );
       if (visProps.length && wVis[2] > tol && wVis[3] > tol) {
         rects.push({
@@ -363,9 +371,9 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
           clipped: true,
           lineHeight: [n.lineHeight ?? null, w.lineHeight ?? null],
           lines: [n.lines ?? null, w.lines ?? null],
-          native: n.visibleRect,
+          native: nVis,
           web: wVis,
-          delta: Math.max(...[0, 1, 2, 3].map((i) => Math.abs(n.visibleRect[i] - wVis[i]))),
+          delta: Math.max(...[0, 1, 2, 3].map((i) => Math.abs(nVis[i] - wVis[i]))),
           platform: false,
         });
       }
@@ -398,6 +406,10 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
     if (n.field && w.field) {
       if (n.field.shows !== w.field.shows) pd.push(['field shows', n.field.shows, w.field.shows]);
       if (n.field.text !== w.field.text) pd.push(['field text', n.field.text, w.field.text]);
+      // The mask over a field hides its pixels, so a wrong placeholder colour shows only here.
+      if (w.field.color && !n.placeholderColor) placeholdersNotCompared.push(n.path);
+      else if (w.field.color && colorDelta(n.placeholderColor, w.field.color) > COLOR_TOLERANCE)
+        pd.push(['placeholder color', n.placeholderColor, w.field.color]);
     } else if (n.field || w.field || n.role === 'input') notCompared.push(n.path + '.field');
     for (const [prop, nv, wv] of pd)
       paint.push({
@@ -547,6 +559,7 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
     cascades,
     notCompared,
     linesNotCompared: linesNotCompared(native.nodes, o.platform ?? native.source),
+    placeholdersNotCompared,
     weightsNotCompared: weightsNotCompared(native.nodes, web.nodes, roles),
     textCoverage: coverage,
     documentDelta: docDelta,
@@ -595,15 +608,24 @@ export function scrollEdgeMask(dump, scroll, width, platform = 'ios') {
 const nativeField = (n) => n.role === 'input';
 
 /** Masks (CSS px rects) for nodes drawn by the OS/platform. `'header'` is masked only on iOS and
- *  Android (where the OS draws the bar); macOS and Windows GPUI draw the header in `chrome.rs`. */
-export function platformMasks(native, extra = [], platform = undefined) {
+ *  Android (where the OS draws the bar); macOS and Windows GPUI draw the header in `chrome.rs`.
+ *  With `web`, a mask covers only what Chromium shows of its element: a field scrolled half out of
+ *  its list does not hide the text below the list. `extra` masks stay as they are. */
+export function platformMasks(native, extra = [], platform = undefined, web = undefined) {
   validateGeometry(native, 'native');
   for (const mask of extra) vector(mask.rect, 'mask.rect');
   const roles = platformRolesFor(platform ?? native?.source);
+  const nodes = withNativeContainers(native.nodes as MeasuredNode[]);
   return [
-    ...native.nodes
-      .filter((n) => (roles.has(n.role) || nativeField(n)) && !coreDrawn(n) && n.rect[2] > 0 && n.rect[3] > 0)
-      .map((n) => ({ id: `${n.role} ${n.path}`, rect: n.rect })),
+    ...clipMasks(
+      [
+        ...nodes
+          .filter((n) => (roles.has(n.role) || nativeField(n)) && !coreDrawn(n) && n.rect[2] > 0 && n.rect[3] > 0)
+          .map((n) => ({ path: n.path, id: `${n.role} ${n.path}`, rect: n.rect })),
+        ...containerMasks(nodes),
+      ],
+      web,
+    ),
     ...extra,
   ];
 }
@@ -621,6 +643,7 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
   validateGeometry(native, 'native');
   validateGeometry(web, 'web');
   finite(scale, 'scale');
+  native = { ...native, nodes: withNativeContainers(native.nodes) };
   const byControl = opts.byPlatformControl ?? new Set();
   const A = readPNG(nativePNG),
     B = readPNG(webPNG),
@@ -771,7 +794,7 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
   for (const k of order) claim(k, nodes[k].own);
   // What the platform draws (a native field's value, a control: platformMasks, left out of the
   // pixel layer) is no text node's ink: a field inside a <label> is not the label's glyphs.
-  for (const m of platformMasks(native, [], opts.platform)) {
+  for (const m of platformMasks(native, [], opts.platform, web)) {
     const [mx, my, mw, mh] = m.rect;
     const x0 = Math.max(0, Math.floor((mx - sx) * scale)),
       x1 = Math.min(W, Math.ceil((mx - sx + mw) * scale));
@@ -1087,7 +1110,8 @@ export function comparePixelsAttributed(
 ): Record<string, any> {
   finite(scale, 'scale');
   for (const mask of masks) vector(mask.rect, 'mask.rect');
-  masks = shiftMasks(masks, web?.scroll);
+  // `comparePixels` adds 2 device px around a mask. An `exact` side ends where it says.
+  masks = (shiftMasks(masks, web?.scroll) ?? []).map((m) => withoutMargin(m, 2 / scale));
   const p = comparePixels(
     nativePNG,
     webPNG,
@@ -1395,7 +1419,7 @@ export function controlShift(nativePNG, native, web, tr, scale, outPNG, webPNG =
   // A control drawn at its platform size covers more (or other) pixels than Chromium's box: its
   // mask is the union of Chromium's box and the native box moved with its parent (CSS px,
   // document coordinates, as platformMasks).
-  const masks = sized
+  const nativeSize = sized
     .map((r) => {
       const n = nat.get(r.path)?.rect,
         w = webRect.get(r.path),
@@ -1407,9 +1431,10 @@ export function controlShift(nativePNG, native, web, tr, scale, outPNG, webPNG =
         y0 = Math.min(w[1], n[1] - oy);
       const x1 = Math.max(w[0] + w[2], n[0] - ox + n[2]),
         y1 = Math.max(w[1] + w[3], n[1] - oy + n[3]);
-      return { id: `control (native size) ${r.path}`, rect: [x0, y0, x1 - x0, y1 - y0] };
+      return { path: r.path, id: `control (native size) ${r.path}`, rect: [x0, y0, x1 - x0, y1 - y0] };
     })
     .filter(Boolean);
+  const masks = clipMasks(nativeSize, web);
   const ok = copiedContentPixels === 0;
   const reason = ok
     ? null

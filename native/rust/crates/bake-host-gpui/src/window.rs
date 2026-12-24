@@ -343,8 +343,9 @@ impl BakeGpuiView {
     fn sync_document(host: &BakeDesktopHost, svg_cache: &RefCell<SvgImageCache>, seen: &mut u64) {
         if *seen != host.document_epoch() {
             *seen = host.document_epoch();
-            *svg_cache.borrow_mut() =
-                SvgImageCache::with_shared(host.bundle_dir.clone(), host.shared_media_cache());
+            svg_cache
+                .borrow_mut()
+                .start_document(host.bundle_dir.clone(), host.shared_media_cache());
         }
     }
 }

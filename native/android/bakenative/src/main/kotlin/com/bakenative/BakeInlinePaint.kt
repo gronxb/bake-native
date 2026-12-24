@@ -340,7 +340,7 @@ internal fun BakeText.ensureInlineTextCache() {
         fp.fontFeatureSettings = numericFeatures
         fp.typeface = resolved?.primaryTypeface
             ?: BakeTypefaceCache.getForText(slice, run.weight, run.italic, fontSynthesis)
-        val fontRuns = resolved?.runs?.takeIf { it.size > 1 }
+        val fontRuns = resolved?.runs
         val drawX = frag.x * d
         val baselineY = frag.baseline * d
         val fragW = frag.w * d

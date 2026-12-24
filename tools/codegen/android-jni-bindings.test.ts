@@ -47,6 +47,7 @@ describe('Android JNI bindings', () => {
       'SET_HANDLERS',
       'SET_A11Y',
       'SET_FOCUS',
+      'SET_TEXT_INSETS',
     ];
     expect(operations).toHaveLength(names.length);
     names.forEach((name, i) => {

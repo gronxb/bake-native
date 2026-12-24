@@ -125,6 +125,11 @@ export const RULES = [
     why: 'native console formatter (JSI bridge + Vitest)',
   },
   { test: /^native\/jsi\//, areas: ['rust'], why: 'direct JSI C++ bridge' },
+  {
+    test: /^packages\/cli\/(?:native\/intl|vendor\/jsi)\//,
+    areas: ['rust', 'js'],
+    why: 'JSI of the Intl libraries of apps (bake-jsi compares it with the host)',
+  },
   { test: /^native\/rust\//, areas: ['rust'], why: 'Rust core' },
   { test: /^(Package\.swift|Package\.resolved)$/, areas: ['apple'], why: 'SwiftPM package' },
   { test: /^native\/(uikit|uikit-tests|hermes)\//, areas: ['apple'], why: 'Apple host' },

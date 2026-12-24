@@ -26,12 +26,13 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
     }
     val runs = resolvedRuns
     val styled = styledText
-    val desiredSource: CharSequence = styled ?: if (runs != null && runs.size > 1) {
+    val desiredSource: CharSequence = styled ?: if (runs != null) {
         BakeFontRegistry.toSpannable(textValue, runs)
     } else {
         textValue
     }
-    val desiredW = ceil(Layout.getDesiredWidth(desiredSource, paint).toDouble()).toInt()
+    val desired = Layout.getDesiredWidth(desiredSource, paint)
+    val desiredW = ceil(desired.toDouble()).toInt()
     val tolPx = (3f * resources.displayMetrics.density).roundToInt().coerceAtLeast(2)
     val contentH = (height - insetTopPx - insetBottomPx).coerceAtLeast(0f)
     val fmSingle = paint.fontMetrics
@@ -45,6 +46,7 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
         textOverflow = textOverflow,
         singleLineBox = singleLineBox,
         hasSpaces = textValue.contains(' '),
+        sizedToText = BakeTextLayoutMath.isSizedToText(contentWidthPx(), desired),
     )
     fun buildLayout(src: CharSequence, limitLines: Int, ellipsizeEnd: Boolean): StaticLayout {
         val b = StaticLayout.Builder.obtain(src, 0, src.length, paint, effW)
@@ -55,8 +57,8 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
             val fm = paint.fontMetrics
             val naturalLineH = (fm.descent - fm.ascent).coerceAtLeast(1f)
             // Keep non-negative spacing when StaticLayout will be drawn line-by-line (RTL /
-            // justify) so adjacent lines never overlap inside each line's clip strip.
-            val extra = if (textDirection == 1 || textAlign == 3) {
+            // justify / several fonts) so adjacent lines never overlap inside each line's clip strip.
+            val extra = if (textDirection == 1 || textAlign == 3 || runs != null) {
                 (lineHeightPx - naturalLineH).coerceAtLeast(0f)
             } else {
                 lineHeightPx - naturalLineH
@@ -77,7 +79,7 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
     val clampLines = if (maxLines > 0) maxLines else if (textOverflow == 1) 1 else 0
     // A clamp to several lines always ends in `…`: `setMaxLines` alone keeps the lines after it.
     val ellipsis = clampLines > 0 && (textOverflow == 1 || clampLines > 1)
-    val layoutText = if (styled != null || (runs != null && runs.size > 1)) textValue else withExplicitHyphenBreaks(textValue)
+    val layoutText = if (styled != null || runs != null) textValue else withExplicitHyphenBreaks(textValue)
     val layoutSource = if (layoutText === textValue) desiredSource else layoutText
     val sl = if (styled != null) {
         buildLayout(styled, clampLines, ellipsis)
@@ -102,7 +104,7 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
             }
             fun clamped(): StaticLayout {
                 val clampedText = "$prefix$last…"
-                val source = if (runs != null && runs.size > 1) BakeFontRegistry.toSpannable(clampedText, runs) else clampedText
+                val source = if (runs != null) BakeFontRegistry.toSpannable(clampedText, runs) else clampedText
                 return buildLayout(source, clampLines, false)
             }
             // `paint` measures one font; with several, `…` can still wrap onto a line of its own.
@@ -172,7 +174,7 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
         ensureStyledText()
         refreshFontIfNeeded()
         val runs = resolvedRuns
-        val hasMixedRuns = styledText != null || (runs != null && runs.size > 1)
+        val hasMixedRuns = styledText != null || runs != null
         if (directMeasuredWidthPx != contentW) {
             directLine = null
             directMeasuredWidthPx = contentW
@@ -194,7 +196,7 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
             }
         }
         if (canUseDirectSingleLine) {
-            drawDirectSingleLine(canvas, w, h, contentW, contentH)
+            drawDirectSingleLine(canvas, w, h, contentH)
             if (!hasEffects) box.drawBorder(canvas, w, h)
             return
         }
@@ -207,7 +209,6 @@ private fun BakeText.drawDirectSingleLine(
     canvas: Canvas,
     w: Float,
     h: Float,
-    contentW: Int,
     contentH: Float,
 ) {
     val fm = paint.fontMetrics
@@ -218,7 +219,7 @@ private fun BakeText.drawDirectSingleLine(
     // content box is that line's box.
     val lineBoxH = if (lineHeightPx > 0f && contentH <= lineHeightPx) lineHeightPx else contentH
     val baselineY = chromiumBaseline(insetTopPx, lineBoxH, ascentPx, textH)
-    val drawX = lineOrigin(contentW, measuredDirectW)
+    val drawX = lineOrigin(measuredDirectW)
     val save = if (box.overflowClip) canvas.save() else -1
     if (save >= 0) box.clipToPaddingBox(canvas, w, h)
     val line = directLine
@@ -253,7 +254,7 @@ private fun BakeText.drawMultiLineLayout(
     if (styledText != null) {
         canvas.translate(insetLeftPx, insetTopPx)
         sl.draw(canvas)
-    } else if (textDirection == 0 && textAlign != 3) {
+    } else if (textDirection == 0 && textAlign != 3 && (runs == null || !sl.hasRunFromRightToLeft(runs))) {
         val src = sl.text
         for (i in 0 until sl.lineCount) {
             val start = sl.getLineStart(i)
@@ -275,7 +276,7 @@ private fun BakeText.drawMultiLineLayout(
                     paint.getRunAdvance(src, start, visibleEnd, start, visibleEnd, false, visibleEnd)
                 }
             }
-            val lineX = lineOrigin(contentW, if (textAlign == 0) 0f else advance)
+            val lineX = lineOrigin(if (textAlign == 0) 0f else advance)
             if (hasMixedRuns && runs != null) {
                 drawTextWithShadows(canvas) { c, p, ox, oy ->
                     drawMixedRunsSegment(c, src, start, end, lineX + ox, baselineY + oy, p, runs)
@@ -298,7 +299,7 @@ private fun BakeText.drawMultiLineLayout(
         // RTL / justified text uses StaticLayout for full UAX #9 BiDi reordering, Arabic
         // shaping, and inter-word justification, while placing each line at its exact
         // Chromium baseline (`lineStep`) and subpixel horizontal alignment inside contentWF.
-        val contentWF = (w - insetLeftPx - insetRightPx).coerceAtLeast(0f)
+        val contentWF = contentWidthPx()
         for (i in 0 until sl.lineCount) {
             val lineBox = BakeTextLayoutMath.computeLineBox(i, sl.lineCount, insetTopPx, contentH, lineStep)
             val targetBaseline = chromiumBaseline(lineBox.top, lineBox.height, ascentPx, textH)
@@ -345,10 +346,19 @@ private fun BakeText.drawMultiLineLayout(
     canvas.restoreToCount(save)
 }
 
-private fun BakeText.lineOrigin(width: Int, advance: Float): Float =
+/** The exact width. The line breaker takes the nearest whole pixel. */
+private fun BakeText.contentWidthPx(): Float = (width - insetLeftPx - insetRightPx).coerceAtLeast(0f)
+
+/** True when the runs of a line are not drawn in the order of the text. Then `StaticLayout` puts them in order. */
+private fun StaticLayout.hasRunFromRightToLeft(runs: List<BakeFontRun>): Boolean {
+    for (i in runs.indices) if (runs[i].start < text.length && isRtlCharAt(runs[i].start)) return true
+    return false
+}
+
+private fun BakeText.lineOrigin(advance: Float): Float =
     BakeTextLayoutMath.computeLineOrigin(
         insetLeftPx = insetLeftPx,
-        width = width,
+        width = contentWidthPx(),
         advance = advance,
         textAlign = textAlign,
         noWrap = maxLines == 1 && textOverflow == 0,

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
@@ -64,6 +65,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         insetRightPx: Float,
         insetBottomPx: Float,
         insetLeftPx: Float,
+        lineHeightPx: Float = 0f,
     ) {
         setTextColor(argb)
         isCursorVisible = !isReadOnly && Color.alpha(argb) != 0
@@ -76,13 +78,43 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         }
         gravity = (if (isMultiline) Gravity.TOP else Gravity.CENTER_VERTICAL) or hGrav
         includeFontPadding = false
+        insets.set(insetLeftPx.roundToInt(), insetTopPx.roundToInt(), insetRightPx.roundToInt(), insetBottomPx.roundToInt())
+        cssLineHeight = lineHeightPx.roundToInt()
+        placeLines()
+    }
+
+    /**
+     * The lines of a field with several are their CSS line-height apart; 0 is `normal`, the font's own. Android adds
+     * the space of a line below its text, and none below the last line. The padding moves the text to the middle of
+     * its line, and gives the last line its space.
+     */
+    private fun placeLines() {
+        var space = 0
+        var above = 0
+        val setsLineHeight = isMultiline && cssLineHeight > 0
+        if (setsLineHeight) {
+            // The lines of a layout leave out the font's own line gap, which `getFontMetricsInt` returns.
+            paint.getFontMetricsInt(fontMetrics)
+            val textHeight = fontMetrics.descent - fontMetrics.ascent
+            space = cssLineHeight - textHeight
+            above = BakeTextInputLogic.halfLeading(cssLineHeight, textHeight)
+        }
+        // `setLineHeight` keeps an old spacing when the new height is the font's own.
+        setLineSpacing(space.toFloat(), 1f)
+        // A character from another font must not make its line higher.
+        isFallbackLineSpacing = !setsLineHeight
         setPadding(
-            insetLeftPx.roundToInt().coerceAtLeast(0),
-            insetTopPx.roundToInt().coerceAtLeast(0),
-            insetRightPx.roundToInt().coerceAtLeast(0),
-            insetBottomPx.roundToInt().coerceAtLeast(0),
+            insets.left.coerceAtLeast(0),
+            (insets.top + above).coerceAtLeast(0),
+            insets.right.coerceAtLeast(0),
+            (insets.bottom + space - above).coerceAtLeast(0),
         )
     }
+
+    /** The insets of the content box from the core, px. */
+    private val insets = Rect(16, 8, 16, 8)
+    private var cssLineHeight = 0
+    private val fontMetrics = Paint.FontMetricsInt()
 
     private var frameL = 0
     private var frameT = 0
@@ -118,9 +150,11 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     internal var onSubmitListener: ((String) -> Unit)? = null
 
     init {
+        // Before the first layout. The placeholder is drawn with the same paint.
+        paint.placeLettersExactly()
         layoutParams = ViewGroup.LayoutParams(0, 0)
         background = null
-        setPadding(16, 8, 16, 8)
+        placeLines()
         if (multiline) {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             isSingleLine = false
@@ -260,6 +294,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
                 (if (multiline) Gravity.TOP else Gravity.CENTER_VERTICAL)
             traits = traits.copy(isMultiline = multiline)
             applyEffectiveInputType()
+            placeLines()
         }
         applyReadOnly(readOnly)
     }

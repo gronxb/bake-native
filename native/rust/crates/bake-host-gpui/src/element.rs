@@ -255,6 +255,7 @@ fn paint_record(
                 placeholder_color_argb,
                 font_variant_numeric,
                 font_size,
+                line_height,
                 font_weight,
                 text_align,
                 letter_spacing,
@@ -289,6 +290,7 @@ fn paint_record(
                         placeholder_color_argb: *placeholder_color_argb,
                         font_variant_numeric: *font_variant_numeric,
                         font_size: *font_size,
+                        line_height: *line_height,
                         font_weight: *font_weight,
                         text_align: *text_align,
                         letter_spacing: *letter_spacing,
@@ -374,6 +376,13 @@ fn paint_record(
     }
 }
 
+fn load_missing_images(host: &RefCell<BakeDesktopHost>, images: &RefCell<SvgImageCache>) {
+    let missing = images.borrow_mut().take_missing();
+    if !missing.is_empty() {
+        host.borrow().load_images_again(missing);
+    }
+}
+
 impl Element for BakeGpuiRootElement {
     type RequestLayoutState = ();
     type PrepaintState = BakePrepaintState;
@@ -434,11 +443,7 @@ impl Element for BakeGpuiRootElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        #[cfg(target_os = "macos")]
-        self.svg_cache.borrow_mut().glyphs.begin_frame(window);
-        self.svg_cache.borrow_mut().decorations.begin_frame(window);
-        self.svg_cache.borrow_mut().backdrops.begin_frame(window);
-        self.svg_cache.borrow_mut().release_canvas_frames(window);
+        self.svg_cache.borrow_mut().begin_frame(window);
         drawn_text::begin(&self.svg_cache, &prepaint.scene.left_out, true);
         let origin = bounds.origin;
         let (default_font, ellipsis_gid, app_fonts, root_bg_argb, separate_modals, cursor_style) = {
@@ -494,6 +499,8 @@ impl Element for BakeGpuiRootElement {
                 cx,
             );
         }
+
+        load_missing_images(&self.host, &self.svg_cache);
 
         if separate_modals {
             self.svg_cache.borrow_mut().page_backdrop_snapshot =
@@ -661,6 +668,7 @@ impl Element for BakeGpuiModalOverlayElement {
                 cx,
             );
         }
+        load_missing_images(&self.host, &self.svg_cache);
 
         if let Some(register) = &self.ime_register {
             if self.host.borrow().focused_is_text_input() {

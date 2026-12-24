@@ -266,6 +266,7 @@ export const SLOW_FILES: Readonly<Record<string, number>> = {
   'tests/fail-closed/apps-markup.test.ts': 425,
   'packages/cli/test/native-link-builds.test.ts': 341,
   'packages/cli/test/swift-ui-target-dev.test.ts': 314,
+  'tests/fail-closed/filter-shadcn.test.ts': 281,
   'tests/fail-closed/apps-first-screen.test.ts': 241,
   'tests/fail-closed/apps-ui.test.ts': 220,
   'tests/fail-closed/renderer-rules.test.ts': 201,
@@ -273,6 +274,7 @@ export const SLOW_FILES: Readonly<Record<string, number>> = {
   'tests/fail-closed/app-rules.test.ts': 187,
   'tests/fail-closed/apps-globals.test.ts': 174,
   'tests/aot-check/aot-check.test.ts': 173,
+  'packages/cli/test/lazy-chunks.test.ts': 156,
   'tests/fail-closed/first-frame.test.ts': 152,
   'tests/fail-closed/platform-files.test.ts': 141,
   'packages/cli/test/native-link-modules.test.ts': 127,
@@ -288,10 +290,12 @@ export const SLOW_FILES: Readonly<Record<string, number>> = {
   'packages/octane/test/pressable-display.web.test.ts': 35,
   'packages/cli/test/web-favicon.test.ts': 35,
   'packages/cli/test/native.test.ts': 34,
+  'packages/cli/test/first-screen-bake.test.ts': 32,
   'packages/cli/test/unsupported-noop.test.ts': 27,
   'packages/cli/test/web-prefetch.test.ts': 23,
   'tests/native-modules/custom-view.test.ts': 23,
   'packages/cli/test/export-condition.test.ts': 22,
+  'packages/cli/test/native-dev.test.ts': 21,
 };
 
 /**

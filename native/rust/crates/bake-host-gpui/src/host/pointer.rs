@@ -615,3 +615,7 @@ impl BakeDesktopHost {
 #[cfg(test)]
 #[path = "pointer_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "pointer/inline_link_tests.rs"]
+mod inline_link_tests;

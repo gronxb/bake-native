@@ -5,8 +5,6 @@
 :where(input[data-bake-switch]:not(.native)) {
   box-sizing: border-box;
   flex-shrink: 0;
-  width: 51px;
-  height: 31px;
   margin: 0;
   padding: 0;
 }
@@ -55,6 +53,13 @@
 }
 :where(.bake-ui-slider.bake-ui-disabled) {
   opacity: 0.4;
+}
+
+/* The box of an <ImageBackground>: its picture (IMAGE_BACKGROUND_STYLE, z-index -1) fills this box and stays
+   above its background and below every child. A rule, not a style, so a class such as `absolute` wins. */
+:where(.bake-image-background) {
+  position: relative;
+  isolation: isolate;
 }
 
 /* Web-only resets and visuals. Native controls use host appearance and core UA layout defaults;
@@ -107,8 +112,11 @@
     font-size: 0.875em;
     margin: 0;
   }
-  /* Web Switch paint & interaction (keeps `border: 0` web-only so native Switch retains `native_appearance`). */
+  /* Web Switch size, paint & interaction (keeps `border: 0` web-only so native Switch retains `native_appearance`).
+     A native Switch has the size that its platform draws, which the core gets from the host. */
   :where(input[data-bake-switch]:not(.native)) {
+    width: 51px;
+    height: 31px;
     appearance: none;
     -webkit-appearance: none;
     position: relative;

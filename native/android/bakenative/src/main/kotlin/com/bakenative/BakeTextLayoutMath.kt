@@ -1,5 +1,6 @@
 package com.bakenative
 
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -153,13 +154,23 @@ internal object BakeTextLayoutMath {
         textOverflow: Int,
         singleLineBox: Boolean,
         hasSpaces: Boolean,
+        sizedToText: Boolean = false,
     ): Int = if (maxLines == 1 && textOverflow == 0) {
         max(1, max(availW, desiredW))
-    } else if (desiredW > availW && desiredW - availW <= tolPx && (maxLines == 1 || singleLineBox || !hasSpaces)) {
+    } else if (desiredW > availW && desiredW - availW <= tolPx &&
+        (maxLines == 1 || singleLineBox || !hasSpaces || sizedToText)
+    ) {
         desiredW
     } else {
         max(1, availW)
     }
+
+    /**
+     * The box got its width from its longest line. [StaticLayout][android.text.StaticLayout] takes whole
+     * pixels, so a box of 94.4 px, laid out at 94, would break a line that fits.
+     */
+    fun isSizedToText(contentW: Float, desiredW: Float): Boolean =
+        abs(contentW - desiredW) <= 1f / 16f
 
     fun dropLastCodePoint(text: String): String {
         if (text.isEmpty()) return text
@@ -177,7 +188,7 @@ internal object BakeTextLayoutMath {
 
     fun computeLineOrigin(
         insetLeftPx: Float,
-        width: Int,
+        width: Float,
         advance: Float,
         textAlign: Int,
         letterSpacingPx: Float,

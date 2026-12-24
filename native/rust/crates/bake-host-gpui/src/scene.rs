@@ -130,6 +130,8 @@ pub enum PaintContent {
         /// Inherited CSS `font-variant-numeric` bitmask (`0` == `normal`).
         font_variant_numeric: u8,
         font_size: f32,
+        /// The CSS `line-height` of the text (`0` == `normal`).
+        line_height: f32,
         font_weight: u16,
         text_align: u8,
         letter_spacing: f32,
