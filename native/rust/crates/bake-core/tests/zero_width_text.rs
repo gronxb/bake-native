@@ -293,31 +293,66 @@ fn a_word_that_is_one_unit_too_wide_is_not_cut_at_any_scale() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+thread_local! { static SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.) }; }
+
+/// The mock's font from a host that adds one layout unit to a word when it is asked for a box.
+unsafe extern "C" fn measure_a_unit_wider(
+    _: *mut std::ffi::c_void, text: *const u8, len: usize, size: f32, _: u16, _: u8, max_w: f32,
+    w: *mut f32, h: *mut f32,
+) {
+    unsafe {
+        let count = std::str::from_utf8(std::slice::from_raw_parts(text, len)).unwrap().chars().count() as f64;
+        let units = 64. * f64::from(SCALE.get());
+        let full = (count * f64::from(size) * 0.6 * units).ceil() / units;
+        let asked = full + if max_w.is_finite() { 1. / units } else { 0. };
+        *w = (full as f32).min(max_w);
+        *h = if asked > f64::from(max_w) + 0.5 / units { 24. } else { 12. };
+    }
+}
+
+/// The boxes as wide as their word `Mina` that are not one line of the host, and how many there are.
+unsafe fn boxes_of_their_own_width(a_unit_wider: bool) -> (Vec<String>, usize) {
+    let (mut wrong, mut boxes) = (Vec::new(), 0);
+    for scale in SCALES {
+        for tenths in 90..=200 {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.dpr = scale;
+            if a_unit_wider {
+                SCALE.set(scale);
+                doc.hooks_mut().measure_text = Some(measure_a_unit_wider);
+            }
+            let size = f64::from(tenths) / 10.;
+            doc.load_stylesheet(&format!("{CSS} .own {{ width: max-content; font-size: {size}px }}"));
+            let root = doc.root;
+            let node = add(&mut doc, root, Tag::Text, "text own", Some("Mina"));
+            doc.commit(300., 200.);
+            let rect = doc.node_rect(node);
+            assert!(rect.w < 100., "{size}px at {scale}: the box is {}px wide, not as wide as its word", rect.w);
+            let by_core = !(*node).text_fragments().is_empty();
+            boxes += 1;
+            if rect.h != 12. || by_core {
+                wrong.push(format!("{size}px at {scale}: {}px wide, {}px high, by the core: {by_core}", rect.w, rect.h));
+            }
+        }
+    }
+    (wrong, boxes)
+}
+
 /// The control: a box that is as wide as its word, because the word made it so, is never too narrow. Most of these
 /// words are no whole number of units wide.
 #[test]
 fn a_word_in_a_box_of_its_own_width_stays_with_its_host() {
-    let mut wrong = Vec::new();
-    for scale in SCALES {
-        for tenths in 90..=200 {
-            unsafe {
-                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
-                doc.dpr = scale;
-                let size = f64::from(tenths) / 10.;
-                doc.load_stylesheet(&format!("{CSS} .own {{ width: max-content; font-size: {size}px }}"));
-                let root = doc.root;
-                let node = add(&mut doc, root, Tag::Text, "text own", Some("Mina"));
-                doc.commit(300., 200.);
-                let rect = doc.node_rect(node);
-                assert!(rect.w < 100., "{size}px at {scale}: the box is {}px wide, not as wide as its word", rect.w);
-                let by_core = !(*node).text_fragments().is_empty();
-                if rect.h != 12. || by_core {
-                    wrong.push(format!("{size}px at {scale}: {}px wide, {}px high, by the core: {by_core}", rect.w, rect.h));
-                }
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{} boxes:\n{}", wrong.len(), wrong.join("\n"));
+    let (wrong, boxes) = unsafe { boxes_of_their_own_width(false) };
+    assert!(wrong.is_empty(), "{} of {boxes} boxes:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The check above sees a fault of one whole unit: a host that takes each word for one unit wider than it said. At 2.625
+/// the core rounds 8 of the words up twice in `f32`, so their boxes have that one unit to spare.
+#[test]
+fn a_host_that_is_one_unit_off_is_seen() {
+    let (wrong, boxes) = unsafe { boxes_of_their_own_width(true) };
+    println!("OWN WIDTH, one unit off: {} of {boxes} boxes are red", wrong.len());
+    assert!(boxes - wrong.len() <= 8, "only {} of {boxes} boxes are red", wrong.len());
 }
 
 /// A line limit holds, its last line ends in "…", and the host still has the whole text to select and read out.

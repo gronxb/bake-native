@@ -1,7 +1,7 @@
 //! How often the core asks its host for a size before a text is drawn (#532). To know whether a word is wider than its
 //! box costs next to nothing when no word is: a list mounts and binds such rows all the time.
 //! The letters are as wide as Helvetica's (its AFM file), so a cut is searched for as on a device.
-use bake_core::doc::Doc;
+use bake_core::doc::{Doc, HostFontMetrics};
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 use bake_host::MockHostConfig;
@@ -178,6 +178,78 @@ fn the_widest_letter_is_asked_for_each_font_and_counts_as_the_text_is_drawn() {
             doc.commit(390., 844.);
             assert_eq!((*node).text_fragments().first().map(|f| f.text.trim()), word, "{style}");
         }
+    }
+}
+
+/// "W" belongs to the `font-family` too: in a font with letters twice as wide, the bound is twice as wide.
+#[test]
+fn the_widest_letter_is_asked_for_each_font_family() {
+    unsafe {
+        let (mut doc, _) = text(false, "text", "");
+        doc.styled_measure = Some(|_, families, text, size, _, _, max_lines, max_w, _, _| {
+            let family = if families[0] == "Wide" { 2. } else { 1. };
+            let (mut w, mut h) = (0., 0.);
+            measure(std::ptr::null_mut(), text.as_ptr(), text.len(), size * family, 400, max_lines, max_w, &mut w, &mut h);
+            Some((w, h))
+        });
+        doc.styled_font_metrics = Some(|_, _, _, _, _| Some(HostFontMetrics { normal_line_height: 20., ..HostFontMetrics::default() }));
+        // (the family, how often "W" is asked, whether the core breaks the lines). "mmmm" is 50 or 100px wide, and 1 em
+        // for each character would be 60px.
+        for (n, (family, count, core)) in
+            [("Plain", 1, false), ("Wide", 1, true), ("Plain", 0, false), ("Wide", 0, true)].into_iter().enumerate()
+        {
+            let node = doc.create_node(Tag::Text);
+            doc.set_class_list(node, "text");
+            doc.set_attr(node, "style", Some(&format!("width: 90px; font-family: {family}")));
+            doc.set_text(node, &format!("mmmm mmmm {n}"));
+            doc.insert_node(doc.root, node, std::ptr::null_mut());
+            ASKED.take();
+            doc.commit(390., 844.);
+            let asked = ASKED.take();
+            assert_eq!(asked.iter().filter(|text| *text == "W").count(), count, "{family} {n}: {asked:?}");
+            assert_eq!(!(*node).text_fragments().is_empty(), core, "{family} {n}");
+        }
+    }
+}
+
+/// "W" and "…" are asked once for each font, not once for each text: also after a page of more texts than the text cache
+/// keeps (2,048), none of which needs them.
+#[test]
+fn the_widest_letter_and_the_ellipsis_are_asked_once_for_each_font() {
+    let shared = |asked: &[String]| asked.iter().filter(|text| matches!(&***text, "W" | "…")).count();
+    unsafe {
+        let (mut doc, wrapped) = text(false, "text", WRAPPED);
+        let address = doc.create_node(Tag::Text);
+        doc.set_class_list(address, "text cut");
+        doc.set_text(address, ADDRESS);
+        doc.insert_node(doc.root, address, std::ptr::null_mut());
+        doc.commit(390., 844.);
+        assert_eq!(shared(&ASKED.take()), 2, "SETUP: the first texts of the font ask for both");
+
+        // Another row of the same kind: how often "W" and "…" are asked.
+        let bind = |doc: &mut Doc<MockHostConfig>, node, content: &str, n: usize| {
+            doc.set_text(node, &format!("R{n:04}{}", &content[5..]));
+            doc.commit(390., 844.);
+            let asked = ASKED.take();
+            assert!(!asked.is_empty(), "SETUP: row {n} was not measured");
+            shared(&asked)
+        };
+        for page in 0..2 {
+            for (node, content) in [(wrapped, WRAPPED), (address, ADDRESS)] {
+                assert_eq!(bind(&mut doc, node, content, page + 1), 0, "after {page} pages: {content}");
+            }
+            for n in 0..2100 {
+                doc.set_text(wrapped, &format!("bana {page} {n}"));
+                doc.commit(390., 844.);
+            }
+            ASKED.take();
+        }
+        // SETUP: the page was long enough. The text cache has dropped a text from before it.
+        assert!(bind(&mut doc, wrapped, WRAPPED, 1) == 0 && bind(&mut doc, address, ADDRESS, 1) == 0);
+        // A new stylesheet can bring new fonts, so both are asked again.
+        doc.load_stylesheet(&format!("{CSS} .new {{ color: red }}"));
+        ASKED.take();
+        assert_eq!(bind(&mut doc, wrapped, WRAPPED, 3) + bind(&mut doc, address, ADDRESS, 3), 2, "after a new stylesheet");
     }
 }
 
