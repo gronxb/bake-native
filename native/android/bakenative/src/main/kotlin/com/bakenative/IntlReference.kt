@@ -23,11 +23,33 @@ import java.text.FieldPosition
  */
 internal object IntlReference {
     /** One way to answer. A formatter is made once for its locale and options, then kept. */
-    enum class Way(val case: String, val make: (ULocale) -> Formatter) {
-        UNIT_ONE_CALL("unit", { UnitWithOneCall(it, MeasureUnit.KILOMETER) }),
-        UNIT_NO_CALL("unit", { UnitWithoutACall(it, MeasureUnit.KILOMETER) }),
-        COMPACT("KRW compact", { CompactCurrency(it, "KRW") }),
-        COMPACT_NO_LOOKUP("KRW compact", { CompactWithoutLookup(it, "KRW") }),
+    enum class Way(val case: String, val make: (ULocale, Options) -> Formatter) {
+        UNIT_ONE_CALL("unit", ::UnitWithOneCall),
+        UNIT_NO_CALL("unit", ::UnitWithoutACall),
+        COMPACT("KRW compact", ::CompactCurrency),
+        COMPACT_NO_LOOKUP("KRW compact", ::CompactWithoutLookup),
+    }
+
+    /** The option text of a request, split at spaces. A token that no way here uses is an error. */
+    class Options(text: String) {
+        var unit: MeasureUnit? = null
+        var currency = ""
+        var fractionDigits = -1
+        var compact = false
+        var halfUp = false
+
+        init {
+            for (token in text.split(' ')) when {
+                token == "rounding-mode-half-up" -> halfUp = true
+                token == "compact-short" -> compact = true
+                token.startsWith("currency/") -> currency = token.substring("currency/".length)
+                token == "measure-unit/length-kilometer" -> unit = MeasureUnit.KILOMETER
+                token == "unit-width-short" -> {}
+                token.startsWith(".#") -> fractionDigits = token.length - 1
+                else -> error("Not in this reference: $token")
+            }
+            require(halfUp && (unit != null) != (compact && currency.isNotEmpty()))
+        }
     }
 
     abstract class Formatter {
@@ -68,7 +90,6 @@ internal object IntlReference {
 
     fun clear() = synchronized(formatters) { formatters.clear() }
 
-    /** [way] stands for the reading of the option text, which takes no ICU call. */
     fun numberFormat(way: Way, request: ByteArray): ByteArray? = try {
         val r = Request(request)
         val tag = r.str()
@@ -76,7 +97,7 @@ internal object IntlReference {
         val x = r.num()
         val out = Answer()
         synchronized(formatters) {
-            formatters.getOrPut("$tag\u0000$options") { way.make(ULocale.forLanguageTag(tag)) }.format(x, out)
+            formatters.getOrPut("$tag\u0000$options") { way.make(ULocale.forLanguageTag(tag), Options(options)) }.format(x, out)
         }
         out.bytes()
     } catch (e: Exception) { null }
@@ -84,9 +105,9 @@ internal object IntlReference {
     // ---- Unit
 
     /** The text around the number is the same for every number of a language with one plural form, such as Korean. */
-    private open class UnitWithOneCall(locale: ULocale, unit: MeasureUnit) : Formatter() {
+    private open class UnitWithOneCall(locale: ULocale, options: Options) : Formatter() {
         protected val number = (NumberFormat.getInstance(locale) as DecimalFormat).apply {
-            maximumFractionDigits = 3
+            maximumFractionDigits = options.fractionDigits
             setRoundingMode(HALF_UP)
         }
         private val before: String
@@ -94,7 +115,7 @@ internal object IntlReference {
 
         init {
             require(PluralRules.forLocale(locale).keywords.size == 1) { "The unit depends on the number" }
-            val one = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT, number).formatMeasures(Measure(1, unit))
+            val one = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT, number).formatMeasures(Measure(1, options.unit))
             before = one.substring(0, one.indexOfFirst(Char::isDigit))
             after = one.substring(one.indexOfLast(Char::isDigit) + 1)
         }
@@ -117,7 +138,7 @@ internal object IntlReference {
     }
 
     /** Writes a whole number itself, with the signs that ICU gave once. Any other number takes the one ICU call. */
-    private class UnitWithoutACall(locale: ULocale, unit: MeasureUnit) : UnitWithOneCall(locale, unit) {
+    private class UnitWithoutACall(locale: ULocale, options: Options) : UnitWithOneCall(locale, options) {
         private val zero = number.decimalFormatSymbols.zeroDigit
         private val group = number.decimalFormatSymbols.groupingSeparator.toString()
         private val inThrees = number.isGroupingUsed && number.groupingSize == 3 &&
@@ -158,8 +179,8 @@ internal object IntlReference {
         CurrencyAmount(if (x < 0) Math.nextDown(x) else if (x > 0) Math.nextUp(x) else x, currency)
 
     /** Finds the currency by its symbol, and the fraction by the place that ICU reports. */
-    private class CompactCurrency(locale: ULocale, code: String) : Formatter() {
-        private val currency = Currency.getInstance(code)
+    private class CompactCurrency(locale: ULocale, options: Options) : Formatter() {
+        private val currency = Currency.getInstance(options.currency)
         private val symbol = currency.getSymbol(locale)
         private val compact = CompactDecimalFormat.getInstance(locale, CompactDecimalFormat.CompactStyle.SHORT)
 
@@ -172,8 +193,8 @@ internal object IntlReference {
     }
 
     /** One ICU call less for a new formatter: ICU reports the place of the currency, and two digits give the fraction. */
-    private class CompactWithoutLookup(locale: ULocale, code: String) : Formatter() {
-        private val currency = Currency.getInstance(code)
+    private class CompactWithoutLookup(locale: ULocale, options: Options) : Formatter() {
+        private val currency = Currency.getInstance(options.currency)
         private val compact = CompactDecimalFormat.getInstance(locale, CompactDecimalFormat.CompactStyle.SHORT)
 
         override fun format(x: Double, out: Answer) {

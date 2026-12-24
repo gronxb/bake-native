@@ -73,13 +73,19 @@ object IntlReferenceBench {
             System.nanoTime() - t
         }.drop(20).sorted()
         firstBytes = (bytes() - firstBytes) / 200
+        // How much of a first use is the reading of the option text.
+        val reading = List(220) {
+            val t = System.nanoTime()
+            IntlReference.Options(options(way.case))
+            System.nanoTime() - t
+        }.drop(20).sorted()[100]
         // The checks come after the timed calls, so that they do not warm anything up before them. The first one must
         // be able to fail: the code of `main` answers every value of both rows wrong on Android 9.
         println("INTLREF $name: this app's own code has ${wrong(way.case, BakeNativeIntl::numberFormat).size} of 100 wrong")
         IntlReference.clear()
         val wrong = wrong(way.case) { IntlReference.numberFormat(way, it) }
         if (wrong.isNotEmpty()) return println("INTLREF $name: NO TIME, ${wrong.size} of 100 wrong, ${wrong[0]}\nINTLREF END")
-        println("INTLREF $name: 100 of 100 right; format ${times.sorted()[7]} ns, $allocated bytes; first use of a formatter ${made[100]} ns, $firstBytes bytes; $objects objects")
+        println("INTLREF $name: 100 of 100 right; format ${times.sorted()[7]} ns, $allocated bytes; first use of a formatter ${made[100]} ns, $firstBytes bytes, $reading ns of it for the option text; $objects objects")
         println("INTLREF END")
     }
 }
