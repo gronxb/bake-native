@@ -291,7 +291,14 @@ export const STAGES = [
     areas: ['js', 'rust'],
     needs: ['js-build'],
     cargo: true,
-    title: 'Signal Engine: bake-core, bake-jsi (Hermes), bake-host-gpui, JS/React/Octane/RN & baked adoption',
+    title: 'Signal Engine: bake-core, bake-jsi (Hermes), bake-host-gpui, baked adoption, native programs',
+  },
+  {
+    id: 'signal-js',
+    areas: ['js', 'rust'],
+    needs: ['js-build'],
+    cargo: true,
+    title: 'Signal protocol, React and Octane on the mock host (no native program)',
   },
   {
     id: 'rust',

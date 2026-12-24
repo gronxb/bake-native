@@ -443,7 +443,7 @@ desktop like every variant; no `targets`, so iOS, macOS and Android build them t
 | --- | --- | --- |
 | `examples/norrow` (the shop demo) | `norrow-shop`, `norrow-browse`, `norrow-orders` (first screens), `norrow-orders-lost`; `norrow-shop` and `norrow-browse` also scrolled (`root` 360 / 900 px) | a delivery being tracked with the courier's signal lost (notice, map, steps), the storefront below the fold, Browse's List after it rebound its rows to the scrolled window |
 | `examples/showcase` (markets) | `showcase` (also scrolled 1,200 px), `showcase-losers`, `showcase-motion` | 5,000-row List after a page scroll, a filtered list, the gradient cards tab |
-| `tests/inbox` (a mail app made for this gate) | `inbox` (also scrolled 700 px), `inbox-settings` | mostly text: a message list, a reading pane with `<strong>` / `<em>` / `<code>` inside paragraphs, a numbered list, a `<br>`, two columns from 760 px; a settings form with a text field, a textarea, a select, radios and checkboxes |
+| `tests/inbox` (a mail app made for this gate) | `inbox` (also scrolled 700 px), `inbox-settings` | mostly text: a message list, a reading pane with `<strong>` / `<em>` / `<code>` inside paragraphs, a numbered list, a `<br>`, two columns from 760 px; a settings form with a text field, a textarea, a select, two radios drawn with a `Pressable`, and switches |
 
 Modals are not a state here: a `<dialog>` is a platform sheet on every native host (masked).
 
@@ -784,7 +784,9 @@ What the real apps show on Windows, by cause (no cell hidden; counts overlap):
   all); the Windows radio is 20×20 with none, so the label starts 1 px left. The comparator accepts
   a neighbour moved by exactly a platform control's size change (+7 px here) and so reports this
   −1 px. The checkbox in the same form has no horizontal margin in Chromium and is accepted. Left:
-  whether native controls should keep Chromium's UA margins is a host decision.
+  whether native controls should keep Chromium's UA margins is a host decision. Since then a role no
+  longer changes the control, and the screen draws its two radios with a `Pressable`, the same on
+  every target: the row no longer applies.
 
 ### Line fit and glyph overflow (2026-11-27)
 

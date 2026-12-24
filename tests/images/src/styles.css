@@ -40,4 +40,4 @@
 .svg-fill-sentinel { margin: 0 0 16px; font-size: 12px; line-height: 16px; color: #37474f; }
 
 /* The look before text without a style used the system font at 16px (#576). */
-.page { font-family: Times; }
+.page { font-family: var(--font-sans, Times); }

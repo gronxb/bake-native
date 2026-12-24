@@ -64,6 +64,7 @@ test('JS only: no Rust tests and no Apple host tests; JS and signal-engine check
     'swift-api',
     'kotlin-api',
     'signal-engine',
+    'signal-js',
     'react',
     'licenses',
     'web-virtual',
@@ -194,7 +195,7 @@ test('Kotlin, Android resources, the app template and the API list run the andro
   }
 });
 
-test('Rust core: signal-engine, rust, apple-host, apple-text, licenses, web-virtual', () => {
+test('Rust core: signal-engine, signal-js, rust, apple-host, apple-text, licenses, web-virtual', () => {
   for (const crate of ['bake-core', 'bake-jsi', 'bake-host-gpui']) {
     assert.deepEqual(
       ran([`native/rust/crates/${crate}/src/lib.rs`]),

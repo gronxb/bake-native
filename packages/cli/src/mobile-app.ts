@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, cpSync } from '
 import { basename, join } from 'node:path';
 import { buildAndroidApp } from './mobile-android-build.js';
 import { buildIosApp } from './mobile-ios-build.js';
+import type { IntlUse } from './build-checks.ts';
 import type { ResolvedPermissions } from '@bake-native/codegen';
 import { execTool, ToolError } from './tool-run.js';
 
@@ -28,6 +29,8 @@ export type MobileBuildOptions = {
   iosMinimumOSVersion?: string;
   permissions?: ResolvedPermissions;
   artifacts?: Record<string, string>;
+  /** Where the app reads the APIs of its Intl library, for the error when the package lacks it. */
+  intlUses?: IntlUse[];
 };
 
 export type MobileBuildTools = {
