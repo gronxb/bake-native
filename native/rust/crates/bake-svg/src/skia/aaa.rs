@@ -7,9 +7,10 @@ mod builder;
 mod clipper;
 mod edge;
 mod fixed;
+mod tiles;
 mod walk;
 
-use super::{Pt, SkPath};
+use super::{Pt, Seg, SkPath};
 use blitter::{Blitter, MaskBlitter, RunBlitter};
 use builder::Builder;
 use clipper::Clipped;
@@ -34,6 +35,57 @@ pub(crate) fn fill_path(path: &SkPath, target: &mut Target) {
         return;
     }
     let convex = path.known_convex || path.compute_convex();
+    if tiles::fits(clip.0, clip.2) && tiles::fits(clip.1, clip.3) {
+        fill_tile(path, target, ir, convex);
+    } else {
+        fill_tiles(path, target, ir, clipped, convex);
+    }
+}
+
+/// [`fill_path`] of the `shown` part of `path` in tiles, each moved to its own origin unless its
+/// coordinates fit as they are. `ir` are the path's bounds.
+fn fill_tiles(path: &SkPath, target: &mut Target, ir: (i32, i32, i32, i32), shown: (i32, i32, i32, i32), convex: bool) {
+    let (mut across, mut down) = (Vec::new(), Vec::new());
+    for seg in path.segs() {
+        let curve = match &seg {
+            Seg::Quad(points) | Seg::Conic(points, _) => &points[..],
+            Seg::Cubic(points) => &points[..],
+            Seg::Move(_) | Seg::Line(..) | Seg::Close => continue,
+        };
+        let span = |of: fn(&Pt) -> f32| {
+            let (from, to) = curve.iter().map(of).fold((f32::MAX, f32::MIN), |(from, to), v| (from.min(v), to.max(v)));
+            (from.floor() as i32, to.ceil() as i32)
+        };
+        across.push(span(|p| p.x));
+        down.push(span(|p| p.y));
+    }
+    let columns = tiles::cuts(shown.0, shown.2, across);
+    let rows = tiles::cuts(shown.1, shown.3, down);
+    let move_by = |from: i32, to: i32| if tiles::fits(from, to) { 0 } else { from };
+    for row in rows.windows(2) {
+        for column in columns.windows(2) {
+            let (dx, dy) = (move_by(column[0], column[1]), move_by(row[0], row[1]));
+            let mut moved = path.clone();
+            for p in &mut moved.pts {
+                *p = Pt::new(p.x - dx as f32, p.y - dy as f32);
+            }
+            let mut tile = Target {
+                data: &mut *target.data,
+                width: target.width,
+                origin: (target.origin.0 - dx, target.origin.1 - dy),
+                clip: (column[0] - dx, row[0] - dy, column[1] - dx, row[1] - dy),
+                touched: target.touched.as_deref_mut(),
+            };
+            let ir = (ir.0.saturating_sub(dx), ir.1.saturating_sub(dy), ir.2.saturating_sub(dx), ir.3.saturating_sub(dy));
+            fill_tile(&moved, &mut tile, ir, convex);
+        }
+    }
+}
+
+/// [`fill_path`] where every coordinate of `target.clip` fits. The path's bounds `ir` meet it.
+fn fill_tile(path: &SkPath, target: &mut Target, ir: (i32, i32, i32, i32), convex: bool) {
+    let clip = target.clip;
+    let clipped = (ir.0.max(clip.0), ir.1.max(clip.1), ir.2.min(clip.2), ir.3.min(clip.3));
     // AAAFillPath
     let w = ir.2 - ir.0;
     let h = ir.3 - ir.1;

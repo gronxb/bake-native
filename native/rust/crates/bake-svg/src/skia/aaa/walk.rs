@@ -228,6 +228,10 @@ pub(super) fn walk_convex_edges<B: Blitter>(l: &mut List, b: &mut B, _start_y: i
             local_bot = ceil_to_fixed(local_bot);
         }
         local_bot = local_bot.min(int_to_fixed(stop_y));
+        // Every step goes down. One that does not would be repeated for ever.
+        if local_bot <= y {
+            return;
+        }
         let mut left = l.e[left_e].x.clamp(left_bound, rite_bound.max(left_bound));
         let d_left = l.e[left_e].dx;
         let mut rite = l.e[rite_e].x.clamp(left_bound, rite_bound.max(left_bound));
@@ -382,6 +386,9 @@ pub(super) fn walk_edges<B: Blitter>(l: &mut List, fill: FillType, b: &mut B, st
             next_y = y + (ONE >> 2);
         } else if (next_y - y) & (ONE >> 1) != 0 {
             y_shift = 1;
+        }
+        if next_y <= y {
+            return;
         }
         let full = fixed_to_alpha(next_y - y);
         let no_real_base = false;
