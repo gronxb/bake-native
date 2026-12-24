@@ -146,6 +146,16 @@ class BakeFontListTest {
             width(resolve(listOf(own, latin), "국")!!.primaryTypeface, "국"), 0.01f)
     }
 
+    /** A bundle's own fonts are registered too, but a page finds only the names that its own bundle declares. */
+    @Test
+    fun aFontOfAnotherBundleIsNotFoundByItsName() {
+        val other = "Other $turn"
+        BakeTypefaceCache.registerFont(other, koreanFile, byApp = false)
+        assertNull(resolve(listOf(other), "국"))
+        BakeTypefaceCache.registerFont(other, koreanFile)
+        assertNotNull("the app registers the same file", resolve(listOf(other), "국"))
+    }
+
     /** CSS Fonts 4, "font matching": an `@font-face` rule hides an installed family of the same name. */
     @Test
     fun aDeclaredFontIsTakenBeforeARegisteredOneOfTheSameName() {

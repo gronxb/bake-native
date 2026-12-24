@@ -401,9 +401,11 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             this.insetBottomPx != insetBottomPx ||
             this.insetLeftPx != insetLeftPx
         val colorChanged = !hasAppliedText || lastArgb != argb
-        if (!textChanged && !fontChanged && !layoutPropsChanged && !colorChanged) return
+        // After a new font the core sends equal values again.
+        val fontsChanged = fontGeneration != BakeTextLines.fontGeneration
+        if (!textChanged && !fontChanged && !layoutPropsChanged && !colorChanged && !fontsChanged) return
 
-        val typefaceNeedsUpdate = !hasAppliedText || textChanged || lastWeight != weight || lastItalic != italic
+        val typefaceNeedsUpdate = !hasAppliedText || textChanged || fontsChanged || lastWeight != weight || lastItalic != italic
         hasAppliedText = true
         if (colorChanged) {
             lastArgb = argb
@@ -446,7 +448,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             this.insetBottomPx = insetBottomPx
             this.insetLeftPx = insetLeftPx
         }
-        if (textChanged || fontChanged || layoutPropsChanged) {
+        if (textChanged || fontChanged || layoutPropsChanged || fontsChanged) {
             layoutDirty = true
             directMeasuredWidthPx = -1
         }
