@@ -56,6 +56,17 @@ class BakeTextLayoutMathTest {
         assertEquals("a\u200B \u200C.b", withSignBreaks("a\u200B .b", sdk = 28))
     }
 
+    /** Android ends a line there without help. On Android 9 an added character would hide the URL from it. */
+    @Test
+    fun onlyASignThatAndroidKeepsWithTheWordGetsABreak() {
+        val signs = (0x21..0x7e).map { it.toChar() }.filterNot { it.isLetterOrDigit() }
+        for (sdk in listOf(28, 29)) {
+            assertEquals("API $sdk", "!),./:;?]}", signs.filter { withSignBreaks("a ${it}b", sdk) != "a ${it}b" }.joinToString(""))
+            val url = "HH \"https://ab.cd/HH"
+            assertSame(url, withSignBreaks(url, sdk))
+        }
+    }
+
     @Test
     fun offsetsMoveBehindTheAddedCharacters() {
         val text = "ab .c , d"
