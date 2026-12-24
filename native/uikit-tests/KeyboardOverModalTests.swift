@@ -117,6 +117,22 @@ final class KeyboardOverModalTests: XCTestCase {
     XCTAssertEqual(try height(), 92, accuracy: 0.5)
   }
 
+  func testAModalThatTheHostAppDismissesFirstReportsTheNewHeightWhenItCloses() throws {
+    mount(endsAbove)
+    try openModal()
+    root.handleKeyboardFrameChange(kbScreenRect: keyboard, duration: 0)
+    runUntil { events.last == "didShow 336" }
+    events = []
+    let presented = try XCTUnwrap(root.presentedModalVC)
+    presented.dismiss(animated: true)
+    XCTAssertTrue(presented.isBeingDismissed, "the page closes it while UIKit still does")
+    try commit("close()")
+    XCTAssertNil(root.presentedModalVC)
+    runUntil { !events.isEmpty }
+    XCTAssertEqual(events, ["didShow 92"])
+    XCTAssertEqual(try height(), 92, accuracy: 0.5)
+  }
+
   func testAModalOverARootWithTheSameCoveredPartReportsNothing() throws {
     mount(startsLower)
     root.handleKeyboardFrameChange(kbScreenRect: keyboard, duration: 0)
