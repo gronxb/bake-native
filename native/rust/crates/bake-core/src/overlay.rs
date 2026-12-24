@@ -105,12 +105,26 @@ impl OverlayStack {
         None
     }
 
+    /// The layers that the focus and assistive technology reach while one traps the focus: the top
+    /// one that does, then each layer above it. `None` without such a layer: nothing is covered.
+    pub(crate) fn reachable(&self) -> Option<&[TopLayerEntry]> {
+        let trap = self.entries.iter().rposition(|e| e.trap)?;
+        Some(&self.entries[trap..])
+    }
+
+    /// Whether `node` is in one of the [`Self::reachable`] layers, or nothing is covered.
+    pub unsafe fn is_reachable(&self, node: *const Node) -> bool {
+        self.reachable().is_none_or(|layers| {
+            let layer = self.layer_of(node.cast_mut());
+            layers.iter().any(|e| Some(e.node) == layer)
+        })
+    }
+
     /// The controls that may have the focus while a layer traps it, in the order of the tab key:
     /// those of the trapping layer, then those of each layer above it. `None` without such a layer.
     pub(crate) unsafe fn focus_order(&self) -> Option<Vec<*mut Node>> {
-        let trap = self.entries.iter().rposition(|e| e.trap)?;
         let mut order = Vec::new();
-        for entry in &self.entries[trap..] {
+        for entry in self.reachable()? {
             // A layer can be a descendant of another one. Each control counts for its own layer.
             let controls = crate::events::collect_focus_order(entry.node);
             order.extend(controls.into_iter().filter(|&n| self.layer_of(n) == Some(entry.node)));
