@@ -37,6 +37,7 @@ const CSS: &str = "
     input { box-sizing: border-box; width: 300px; height: 40px; padding: 8px; border: 0;
         font-family: inherit; font-weight: inherit; letter-spacing: inherit }
     .plain { font-family: system-ui }
+    .behind { font-family: system-ui, Even }
     .even { font-family: 'No Such Font', Even }
     .uneven { font-family: Uneven }
     .wide { letter-spacing: 3px }
@@ -165,4 +166,34 @@ fn a_change_between_the_default_font_and_another_keeps_the_value_the_caret_and_t
 fn width_of(host: &BakeDesktopHost, range: std::ops::Range<usize>) -> f32 {
     let x = |at: usize| host.ime_bounds_for_utf16_range(at..at).expect("a place").x;
     x(range.end) - x(range.start)
+}
+
+/// GPUI draws ASCII in the default font. With the first other letter our own engine draws the whole text, because the
+/// `@font-face` behind the default may have that letter.
+#[test]
+fn a_letter_that_is_not_ascii_changes_the_engine_while_it_is_composed() {
+    let mut host = with_value("behind", "Wave iii!");
+    let gpui = width_of(&host, 0..8);
+    assert!(host.handle_key_down("ArrowLeft", false));
+    let state = |host: &BakeDesktopHost| {
+        let (value, edit) = host.focused_text_edit_state().expect("focus");
+        (value, host.ime_marked_text_range(), edit.anchor, edit.cursor)
+    };
+    let mut own = Vec::new();
+    for syllable in ["ㅎ", "하", "한"] {
+        assert!(host.ime_replace_and_mark_text_in_range(None, syllable, None));
+        host.commit_current();
+        let _ = host.build_scene(400.0, 300.0, 1.0);
+        assert_eq!(state(&host), (format!("Wave iii{syllable}!"), Some(8..9), 11, 11), "{syllable}");
+        own.push(width_of(&host, 0..8));
+        assert!(width_of(&host, 0..9) > own[0] + 1.0, "the caret is behind the syllable");
+    }
+    assert_ne!(own[0], gpui, "another engine measures now");
+    assert_eq!(own, [own[0]; 3]);
+
+    assert!(host.ime_replace_text_in_range(None, "한"));
+    assert_eq!(state(&host), ("Wave iii한!".to_owned(), None, 11, 11));
+    assert!(host.handle_key_down("Backspace", false));
+    assert_eq!(state(&host), ("Wave iii!".to_owned(), None, 8, 8));
+    assert_eq!(width_of(&host, 0..8), gpui, "ASCII alone is GPUI's again");
 }

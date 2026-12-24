@@ -101,6 +101,7 @@ impl AppFontRegistry {
 
     /// The rule of [`Self::should_use_custom_faces`]. With `installed` a font of the system counts like an
     /// `@font-face`, and the names of the system's interface font mean the default one.
+    /// A field asks this in each frame, so it allocates nothing.
     pub fn names_another_font(
         &self,
         families: &[String],
@@ -109,35 +110,19 @@ impl AppFontRegistry {
         rtl: bool,
         installed: bool,
     ) -> bool {
-        let chain = self.set.chain(families, 400.0, false, 100.0);
         let mut saw_default = false;
-        for entry in chain {
-            match entry {
-                ChainEntry::Face(f) => {
-                    let is_def =
-                        default_font.is_some_and(|def| f.rule.family.eq_ignore_ascii_case(def));
-                    if is_def {
-                        saw_default = true;
-                        continue;
-                    }
-                    if !saw_default {
-                        return true;
-                    }
-                    // Secondary `@font-face` behind `default_font` (e.g. Hebrew/Arabic fallback):
-                    // engage whenever the text has non-ASCII codepoints or RTL bidi layout.
-                    if rtl || text.is_some_and(|t| !t.is_ascii()) {
-                        return true;
-                    }
-                }
-                ChainEntry::Platform(name) => {
-                    if default_font.is_some_and(|def| name.eq_ignore_ascii_case(def))
-                        || (installed && bake_text::faces::is_system_ui(&name))
-                    {
-                        saw_default = true;
-                    } else if installed && !saw_default {
-                        return true;
-                    }
-                }
+        for name in families.iter().map(|raw| bake_text::faces::family_name(raw)) {
+            let declared = self.set.has_family(name);
+            if default_font.is_some_and(|def| name.eq_ignore_ascii_case(def))
+                || (installed && !declared && bake_text::faces::is_system_ui(name))
+            {
+                saw_default = true;
+            } else if !saw_default && (declared || installed) {
+                return true;
+            } else if declared && (rtl || text.is_some_and(|t| !t.is_ascii())) {
+                // An `@font-face` behind the default font (e.g. for Hebrew or Arabic) draws the letters that the
+                // default font may not have.
+                return true;
             }
         }
         false
