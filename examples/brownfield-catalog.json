@@ -1316,11 +1316,33 @@
       "bundle": "layer-focus"
     },
     {
+      "id": "tilted-images",
+      "renderer": "octane",
+      "category": "media",
+      "section": "screen",
+      "order": 104,
+      "title": "Tilted images",
+      "description": "Images under a turned clip and a half-transparent box, as in a tilted card (tests/e2e/scenarios/tilted-images)",
+      "example": "tests/tilted-images/octane",
+      "bundle": "tilted-images"
+    },
+    {
+      "id": "tilted-images",
+      "renderer": "react",
+      "category": "media",
+      "section": "screen",
+      "order": 105,
+      "title": "Tilted images",
+      "description": "Images under a turned clip and a half-transparent box, as in a tilted card (tests/e2e/scenarios/tilted-images)",
+      "example": "tests/tilted-images/react",
+      "bundle": "tilted-images"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 104,
+      "order": 106,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

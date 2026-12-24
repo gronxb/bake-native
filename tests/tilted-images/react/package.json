@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-tilted-images-react",
+  "private": true,
+  "type": "module",
+  "description": "An image under a turned clip, below a half-transparent box with overflow: hidden that has an image too, and the same without the turn. tests/e2e/scenarios/tilted-images reads its colors on every host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

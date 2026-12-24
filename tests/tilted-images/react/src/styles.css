@@ -1,0 +1,17 @@
+.page { padding: 8px; gap: 8px; font-family: sans-serif; background-color: #ffffff; }
+.button { height: 36px; justify-content: center; padding: 0 12px; background-color: #dde6f5; }
+.row { display: flex; flex-direction: row; gap: 8px; }
+/* The blue of a stage shows where nothing is drawn over it. */
+.stage { position: relative; width: 160px; height: 200px; flex-shrink: 0; overflow: hidden; background-color: #2050c0; }
+.layer { position: absolute; left: 0; top: 0; width: 160px; height: 200px; }
+/* A clip turned by 30 degrees, whose edge cuts the top right corner of the stage. The content turns back by the
+   same amount, so the print in it is upright and in its place. */
+.tilted-clip { position: absolute; left: -80px; top: -100px; width: 320px; height: 400px; overflow: hidden;
+  transform: rotate(30deg) translate(0px, 120px); }
+.upright { position: absolute; left: 0; top: 0; width: 320px; height: 400px; transform: translate(0px, -120px) rotate(-30deg); }
+.print { position: absolute; width: 160px; height: 200px; border-radius: 14px; overflow: hidden; }
+.upright .print { left: 80px; top: 100px; }
+.layer > .print { left: 0; top: 0; }
+.photo { position: absolute; left: 0; top: 0; width: 160px; height: 200px; border-radius: 14px; }
+.veil { position: absolute; left: 0; top: 0; width: 160px; height: 200px; border-radius: 14px; overflow: hidden; }
+.tint { position: absolute; left: 0; top: 0; width: 80px; height: 200px; }

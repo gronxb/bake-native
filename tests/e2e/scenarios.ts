@@ -99,6 +99,8 @@ export const SCENARIOS = {
   'effect-focus-react': scenario('react/effect-focus'),
   'layer-focus': scenario('octane/layer-focus'),
   'layer-focus-react': scenario('react/layer-focus'),
+  'tilted-images': scenario('octane/tilted-images'),
+  'tilted-images-react': scenario('react/tilted-images'),
   'event-targets-react': scenario('react/event-targets'),
   'field-focus-value': scenario('octane/field-focus-value'),
   'visual-viewport': scenario('react/visual-viewport', english),
