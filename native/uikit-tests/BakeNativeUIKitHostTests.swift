@@ -186,7 +186,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
   @MainActor
   private func mount(_ tag: UInt32, in root: BakeNativeRootView, mask: UInt32) throws
     -> (node: OpaquePointer, handle: UnsafeMutableRawPointer, id: UInt64) {
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let node = try XCTUnwrap(bake_native_node_create(doc, tag))
     bake_native_node_set_handlers(node, mask)
     bake_native_node_insert(bake_native_doc_root(doc), node, nil)
@@ -434,7 +434,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
   func testFirstDocumentCommitTransformsConcreteEditorsAndChrome() throws {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     bake_native_doc_set_external_chrome(doc, 0, 0)
     var matrix = BakeTransform2D(a: 2, b: 0, c: 0, d: 3, tx: 4, ty: 5)
     let bytes = UIKitBakedFixture.encodeBaked(
@@ -535,7 +535,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
   func testFieldErrorsResolveAfterCommitAndRespectBindingIdentity() throws {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let parent = try XCTUnwrap(bake_native_doc_root(doc))
     let error = try XCTUnwrap(bake_native_node_create(doc, 1))
     bake_native_node_set_text(error, "Required", 8)
@@ -574,7 +574,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
   func testMotionListenersCanRemoveTheirOwnNodes() throws {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let parent = try XCTUnwrap(bake_native_doc_root(doc))
     let box = try XCTUnwrap(bake_native_node_create(doc, 0))
     let text = try XCTUnwrap(bake_native_node_create(doc, 1))
@@ -609,7 +609,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
   func testCSSBackgroundImagesInstallReplaceAndClear() throws {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let nodes = try [UInt32(0), 1].map { tag in
       try XCTUnwrap(bake_native_node_create(doc, tag))
     }
@@ -643,7 +643,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
   func testReusedSheetDismissesCurrentViewAndIgnoresStaleController() throws {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let node = try XCTUnwrap(bake_native_node_create(doc, 0))
     bake_native_node_insert(bake_native_doc_root(doc), node, nil)
     _ = bake_native_doc_commit(doc, 320, 480)

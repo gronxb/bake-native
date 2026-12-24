@@ -303,11 +303,16 @@ internal fun BakeNativeRootView.dismissSoftKeyboardOnEscape(event: KeyEvent, foc
 
 /** Android dispatch chooses the native recipient before the CSS commit can move it. */
 internal inline fun BakeActivePress.dispatchPress(
-    ev: MotionEvent, surface: BakePressSurface, originX: Float, originY: Float, density: Float,
+    container: ViewGroup, ev: MotionEvent, surface: BakePressSurface, originX: Float, originY: Float, density: Float,
     dispatch: () -> Boolean,
 ): Boolean {
     var activated = false
-    if (ev.actionMasked != MotionEvent.ACTION_DOWN && !owns(surface)) return dispatch()
+    if (ev.actionMasked != MotionEvent.ACTION_DOWN && !owns(surface)) {
+        val handled = dispatch()
+        stream?.after(container, ev)
+        return handled
+    }
+    stream?.before(container, ev)
     when (ev.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
             if (density > 0f && (ev.buttonState == 0 || ev.isButtonPressed(MotionEvent.BUTTON_PRIMARY))) {
@@ -326,6 +331,8 @@ internal inline fun BakeActivePress.dispatchPress(
     }
     val handled = dispatch()
     if (activated) flushDown()
+    if (ev.actionMasked == MotionEvent.ACTION_DOWN) tellDown()
+    stream?.after(container, ev)
     // Android delivers no terminal event if neither the target nor CSS took this down.
     if (ev.actionMasked == MotionEvent.ACTION_DOWN && !handled && !activated && owns(surface)) clear()
     return handled || activated
@@ -335,7 +342,7 @@ internal fun BakeNativeRootView.dispatchTouchEventImpl(
     ev: MotionEvent,
     callSuper: (MotionEvent) -> Boolean,
 ): Boolean = dispatchEditingTouch(this, ev) {
-    activePress.dispatchPress(ev, BakePressSurface.PAGE, pageScrollView.x, pageScrollView.y, density) {
+    activePress.dispatchPress(this, ev, BakePressSurface.PAGE, pageScrollView.x, pageScrollView.y, density) {
         callSuper(ev)
     }
 }
@@ -365,6 +372,7 @@ internal inline fun BakeNativeRootView.dispatchEditingTouch(
         imeState.tapDownFocusedEdit = null
         // A press whose pointerdown default the page prevented keeps the focus where it is.
         if (wasTap && prevFocused != null && windowRoot.findFocus() === prevFocused &&
+            !host.stoppedScroll(ev) &&
             !host.pointerDownPrevented(ev.downTime)
         ) {
             prevFocused.getLocationOnScreen(imeState.tapHitLoc)

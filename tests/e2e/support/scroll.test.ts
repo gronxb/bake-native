@@ -15,8 +15,17 @@ function fakes(visibleAfter: number) {
       calls.push(['scrollUntilVisible', options]);
     },
   };
-  const target = { isVisible: async () => swipes >= visibleAfter, toString: () => 'getByText("Invite people")' };
-  return { calls, screen, target };
+  let coast = 2;
+  const target = {
+    isVisible: async () => swipes >= visibleAfter,
+    // The page goes on for two more looks after the finger left it.
+    boundingBox: async () => {
+      if (coast > 0) coast--;
+      return { x: 0, y: coast * 40, width: 100, height: 40 };
+    },
+    toString: () => 'getByText("Invite people")',
+  };
+  return { calls, screen, target, coasts: () => coast > 0 };
 }
 
 test('a step scrolls the content the named way: the finger moves the other way, down the middle', () => {
@@ -33,6 +42,12 @@ test('on a phone the page is swiped at explicit points until the target shows', 
     const swipe = ['swipe', { ...pageSwipe('up'), duration: PAGE_SWIPE_MS }];
     assert.deepEqual(calls, [swipe, swipe], platform);
   }
+});
+
+test('after a swipe it returns only once the target stands still', async () => {
+  const { screen, target, coasts } = fakes(1);
+  await scrollPageUntilVisible(screen, true, target as any);
+  assert.equal(coasts(), false);
 });
 
 test('a target already on screen takes no swipe', async () => {

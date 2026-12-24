@@ -175,4 +175,23 @@ class ModuleReleaseTest {
         new.destroy()
         assertEquals(false, device.open)
     }
+
+    /** JavaScript that closed its own root goes on to its end, and can open something again (#890). */
+    @Test fun whatWasCalledAfterTheEndIsReleasedOnceMore() {
+        val log = mutableListOf<String>()
+        val used = Device("Used", log)
+        val quiet = Device("Quiet", log)
+        val installed = InstalledModules({ it() }, { _, error -> throw error })
+        installed.add(used)
+        installed.add(quiet)
+        installed.use(quiet)
+        installed.releaseAll()
+        installed.use(used)
+        log.clear()
+
+        installed.releaseUsedSinceTheEnd()
+        installed.releaseUsedSinceTheEnd()
+
+        assertEquals(listOf("Used"), log)
+    }
 }

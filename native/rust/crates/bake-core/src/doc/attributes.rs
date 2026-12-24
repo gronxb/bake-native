@@ -354,6 +354,11 @@ impl DocCore {
             let ctrl = (*node).control.get_or_insert_with(ControlState::default);
             ctrl.max_length = ml;
             mark_dirty(node, DIRTY_CONTROL);
+        } else if name == super::touch::ROW_CHANGE_ATTR {
+            // Unknown to CSS and to the hosts, so nothing is restyled for it.
+            (*node).set_attr(name, value);
+            self.end_press_in(node);
+            return;
         } else if name.eq_ignore_ascii_case(STYLE_SCOPE_ATTR) {
             // A style scope (`css_bridge::scope`): the subtree restyles against its sheet alone.
             if let Some(key) = value.filter(|k| !k.is_empty()) {

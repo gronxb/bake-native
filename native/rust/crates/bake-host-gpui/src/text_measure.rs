@@ -122,7 +122,9 @@ mod tests {
     #[test]
     fn measures_what_chromium_lays_out() {
         let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5");
-        super::install(Some(&fonts));
+        let regular = r#"font-family: "Regular only"; src: url("BakeParitySans-Regular.ttf"); font-weight: 400"#;
+        let regular = bake_text::FontFaceSet::from_manifest_css(&[regular.into()], &fonts.join("fonts"));
+        super::install_with_faces(Some(&fonts), regular);
         let family = Some("Bake Parity Sans");
         let label = "Label text that runs past its box";
         // `.label { font-size: 20px; line-height: 24px; white-space: nowrap }`: 288.46875 wide.
@@ -137,9 +139,12 @@ mod tests {
         let (_, clamped) = super::measure(label, family, 20.0, 400, 1, 120.0).unwrap();
         assert_eq!(clamped, one);
         // tests/rn-parity-suite `<Text style={{fontWeight: '700'}}>Outer bold{' '}<Text>accent</Text></Text>`
-        // at 14px: Chromium starts "accent" 73.1875 after the line start (the run's space included).
-        let (lead, _) = super::measure("Outer bold ", family, 14.0, 700, 0, f32::INFINITY).unwrap();
-        assert_eq!(lead, 73.1875);
+        // at 14px: where Chromium starts "accent" (the run's space included). With the bold file, and
+        // with the regular one alone, which is emboldened and keeps its advances.
+        for (family, chromium) in [("Bake Parity Sans", 77.0625), ("Regular only", 73.1875)] {
+            let (lead, _) = super::measure("Outer bold ", Some(family), 14.0, 700, 0, f32::INFINITY).unwrap();
+            assert_eq!(lead, chromium, "{family}");
+        }
     }
 
     /// Chromium's inline box content areas for Bake Parity Sans (rounded ascent + descent):
