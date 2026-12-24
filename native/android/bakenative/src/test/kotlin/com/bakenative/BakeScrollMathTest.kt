@@ -48,6 +48,14 @@ class BakeScrollMathTest {
         assertEquals("the box shows nothing else", 0, BakeScrollMath.revealDelta(-10, 200, 0, 100))
     }
 
+    /** The same cases as in the core's `keyboard.rs`: the box is 100..480 with a gap of 12. */
+    @Test
+    fun aRangeThatFitsScrollsAsInTheCore() {
+        for ((start, end, delta) in listOf(
+            Triple(150, 200, 0), Triple(100, 468, 0), Triple(450, 500, 32), Triple(600, 650, 182), Triple(50, 90, -50),
+        )) assertEquals("$start..$end", delta, BakeScrollMath.revealDelta(start, end, 100, 468))
+    }
+
     @Test
     fun clampScrollOffsetAndFlingVelocity() {
         assertEquals(0, BakeScrollMath.clampScrollOffset(-50, 300))

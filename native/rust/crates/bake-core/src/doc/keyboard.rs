@@ -340,6 +340,10 @@ mod tests {
         assert_eq!(reveal_delta(50., 510., 100., 600., 500., 12.), 22.);
         assert_eq!(reveal_delta(50., 488., 100., 600., 500., 12.), -50.);
         assert_eq!(reveal_delta(100., 488., 100., 600., 500., 12.), 0.);
+        // A field that fits: the same cases as in Android's `BakeScrollMathTest`.
+        for (top, bottom, delta) in [(150., 200., 0.), (100., 468., 0.), (450., 500., 32.), (600., 650., 182.), (50., 90., -50.)] {
+            assert_eq!(reveal_delta(top, bottom, 100., 480., 600., 12.), delta, "{top}..{bottom}");
+        }
     }
 
     #[test]
@@ -413,6 +417,27 @@ mod tests {
                 assert_eq!(flag(aware), expected, "kind {kind}");
                 assert!(!flag(plain), "the other scroll view");
             }
+        }
+    }
+
+    #[test]
+    fn a_bound_content_that_moves_takes_the_mark_to_the_other_scroll_view() {
+        use crate::style_keys::HANDLER_KEYBOARD_SCROLL;
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let (from, to) = (view(&mut doc, root, Tag::ScrollView), view(&mut doc, root, Tag::ScrollView));
+            let content = view(&mut doc, from, Tag::View);
+            doc.bind_keyboard(content, SCROLL, 24., 0.);
+            doc.commit(390., 800.);
+            let flags = || [from, to].map(|n| (*n).applied.handlers.unwrap_or(0) & HANDLER_KEYBOARD_SCROLL != 0);
+            assert_eq!(flags(), [true, false], "before the move");
+            doc.insert_node(to, content, null_mut());
+            doc.commit(390., 800.);
+            assert_eq!(flags(), [false, true], "after the move, without a new binding");
+            doc.remove_node(to, content);
+            doc.commit(390., 800.);
+            assert_eq!(flags(), [false, false], "after the content is gone");
         }
     }
 

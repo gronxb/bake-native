@@ -502,13 +502,11 @@ class HostIsolationAndPointerTest {
         // The window is lower than the page: the field is cut off at its end, so the focus scrolls to it.
         val port = root.pageScrollView
         val first = placeOfButton()
-        println("page ${port.height} high, scroll ${port.scrollY}, field ${field.top}..${field.bottom}, button $first")
         assertTrue("the field ends at ${field.bottom}, the page at ${port.height}", field.bottom > port.height)
         assertEquals(0, port.scrollY)
         assertTrue(field.requestFocus())
         tapButton()
         assertEquals("the button heard its pointerdown", listOf(77L), downs)
-        println("after the focus: scroll ${port.scrollY}, button ${placeOfButton()}, its first middle was at ${first.centerY()}")
         assertTrue("the focus scrolled the page", port.scrollY > 0)
         assertFalse("the button is not at its first place", placeOfButton().contains(first.centerX(), first.centerY()))
         assertTrue("a prevented pointerdown keeps the field's focus", field.hasFocus())
