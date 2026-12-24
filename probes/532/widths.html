@@ -77,6 +77,9 @@
       [`spaced, anywhere, ${width}px`, 'spaced anywhere', width, 'Kim'],
       [`spaced, tiny, anywhere, ${width}px`, 'spaced tiny anywhere', width, 'abcd'],
     );
+  // Which spaces hang: 20px hold 3 characters.
+  for (const [name, space] of [['no-break', '\u00a0'], ['narrow no-break', '\u202f'], ['ideographic', '\u3000']])
+    cases.push([`${name} space, anywhere`, 'anywhere', 20, `aaa${space}bbb`]);
   // name, class, width, value: only the height of the field is read, 12px for each line. The characters are 0.3px wide.
   // A field lays its text out in at least 1px.
   const fields = [0, 0.3, 0.6, 1].map((width) => [`textarea, small characters, ${width}px`, 'half', width, 'abcdabcd']);

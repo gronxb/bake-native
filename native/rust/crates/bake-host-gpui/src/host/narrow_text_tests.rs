@@ -70,3 +70,32 @@ fn an_app_font_breaks_narrow_lines_as_chromium() {
     let wrong = wrong_cases(&mut host, r#"font-family: "Bake Parity Sans""#);
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
+
+/// The measure cuts a word that is too wide, but the min-content width still counts whole words, so a flex item does not
+/// get narrower than its word (CSS Sizing 3 §5.1, Flexbox §4.5).
+#[test]
+fn an_item_is_at_least_as_wide_as_its_word_in_the_default_font() {
+    let mut host = BakeDesktopHost::new(390., 844., 1.);
+    let doc = &mut host.doc;
+    // SAFETY: the nodes belong to this document and are used only here.
+    unsafe {
+        doc.load_stylesheet(
+            ".row { display: flex; flex-direction: row; width: 10px } .min { align-self: flex-start; width: min-content }
+             .max { align-self: flex-start; width: max-content } .text { font-size: 16px; line-height: 20px }",
+        );
+        let sizes = ["max", "min", "row"].map(|class| {
+            let bx = doc.create_node(Tag::View);
+            doc.set_class_list(bx, class);
+            doc.insert_node(doc.root, bx, std::ptr::null_mut());
+            let node = doc.create_node(Tag::Text);
+            doc.set_class_list(node, "text");
+            doc.set_text(node, "extraordinary");
+            doc.insert_node(bx, node, std::ptr::null_mut());
+            doc.commit(390., 844.);
+            let rect = doc.node_rect(node);
+            (rect.w, rect.h)
+        });
+        assert!(sizes[0].0 > 60. && sizes[0].1 == 20., "{sizes:?}");
+        assert_eq!(sizes, [sizes[0]; 3], "max-content, min-content, an item in a row of 10px");
+    }
+}
