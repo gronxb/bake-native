@@ -77,6 +77,8 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
     private var digits: Digits? = null
     private var money: MoneySeparators? = null
     private val around = arrayOfNulls<NumberParts>(3)
+    /** By the count of whole digits of a number: how many digits its compact form shows, or 0 when no number asked yet. */
+    private val compactDigits = ByteArray(if (o.compact) 17 else 0)
     /** Where ICU says the number is in a text. Its characters do not tell: a name can have digits, "Boliviano (1863–1963)". */
     private val integer by lazy(LazyThreadSafetyMode.NONE) { FieldPosition(NumberFormat.Field.INTEGER) }
     private val fraction by lazy(LazyThreadSafetyMode.NONE) { FieldPosition(NumberFormat.Field.FRACTION) }
@@ -129,8 +131,7 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
 
     /** [x] with the digits that are shown. The plural form follows them: 0.5 without a fraction is "1 day". */
     private fun rounded(x: Double): BigDecimal {
-        // Most numbers are whole, and need no detour over their text.
-        if (x < 1e15 && x == Math.rint(x)) return BigDecimal.valueOf(x.toLong()).setScale(o.minimumDigits)
+        if (isWhole(x)) return BigDecimal.valueOf(x.toLong()).setScale(o.minimumDigits)
         var v = BigDecimal.valueOf(x).setScale(o.maximumDigits, RoundingMode.HALF_UP)
         while (v.scale() > o.minimumDigits && v.unscaledValue().mod(BigInteger.TEN).signum() == 0) v = v.setScale(v.scale() - 1)
         return v
@@ -262,14 +263,16 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
 
     /** The digits of [x] in the notation, without a sign. */
     private fun number(x: Double): NumberParts {
-        var v = BigDecimal.valueOf(Math.abs(x))
-        if (o.percent) v = v.movePointRight(2)
-        if (v.signum() == 0) v = BigDecimal.ZERO
-        val out = when (o.notation) {
-            Notation.STANDARD -> decimal(v)
-            Notation.SCIENTIFIC -> power(v, 1)
-            Notation.ENGINEERING -> power(v, 3)
-            else -> compact(v)
+        val out = if (o.compact && !o.percent && isWhole(x)) compact(Math.abs(x).toLong()) else {
+            var v = BigDecimal.valueOf(Math.abs(x))
+            if (o.percent) v = v.movePointRight(2)
+            if (v.signum() == 0) v = BigDecimal.ZERO
+            when (o.notation) {
+                Notation.STANDARD -> decimal(v)
+                Notation.SCIENTIFIC -> power(v, 1)
+                Notation.ENGINEERING -> power(v, 3)
+                else -> compact(v)
+            }
         }
         if (o.currency != null) for (i in out.types.indices) when (out.types[i]) {
             "group" -> money().group?.let { out.texts[i] = it }
@@ -326,21 +329,18 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
         add("fraction", text.substring(fractionStart, fractionEnd))
     }
 
-    /** ICU has no public field for the word of a compact number here: it is what stands around the number. */
-    private fun compact(v: BigDecimal): NumberParts {
-        var text = write(integer) { compact().format(v, StringBuffer(), it) }
-        val whole = v.precision() - v.scale()
-        // Galician has a word for 999 million and none for 1000. Android 9 rounds 999.5 million up to the second and keeps
-        // the word of the first: "999.500.000 mill.". With a word, a right text never has as many digits as the number.
-        if (whole > 6 && integer.endIndex - integer.beginIndex >= whole && compactDigits(text) == whole && hasWord(text)) {
-            text = write(integer) { compact().format(BigDecimal.ONE.scaleByPowerOfTen(whole), StringBuffer(), it) }
-        } else if (o.minimumDigits < 0 && v.signum() != 0) {
-            // Without digit options, a compact number ignores the rounding mode: a tie goes to the even digit, 12.5 to 12.
-            val exact = v.stripTrailingZeros()
-            if (exact.unscaledValue().toLong() % 5 == 0L) {
-                val shown = compactDigits(text)
-                if (exact.precision() == shown + 1) text = write(integer) { compact().format(v.round(MathContext(shown, RoundingMode.HALF_UP)), StringBuffer(), it) }
-            }
+    /**
+     * [v], a Long or a BigDecimal that is not negative. ICU has no public field for the word of a compact number here: it
+     * is what stands around the number.
+     */
+    private fun compact(v: Number): NumberParts {
+        val size = if (v is Long) digitCount(v) else (v as BigDecimal).run { precision() - scale() }
+        val text = if (o.minimumDigits < 0) roundedCompact(v, size) else {
+            val text = writeCompact(v)
+            // Galician has a word for 999 million and none for 1000. Android 9 rounds 999.5 million up to the second and keeps
+            // the word of the first: "999.500.000 mill.". With a word, a right text never has as many digits as the number.
+            if (size > 6 && integer.endIndex - integer.beginIndex >= size && compactDigits(text) == size && hasWord(text)) writeCompact(BigDecimal.ONE.scaleByPowerOfTen(size))
+            else text
         }
         val out = NumberParts()
         if (integer.endIndex == 0) return out.apply { addTrimmed("compact", text) }
@@ -353,6 +353,34 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
         val shown = out.shownValue(digits())
         if (shown != null && shown.signum() != 0) out.exponent = Math.round(Math.log10(v.toDouble() / shown.toDouble())).toInt()
         return out
+    }
+
+    private fun writeCompact(v: Number) = write(integer) { compact().format(v, StringBuffer(), it) }
+
+    /**
+     * [v] with two digits, or with all whole digits that stand before its word. ICU does the same, but without digit options
+     * it rounds a tie to the even digit, 12.5 to 12. So it gets the rounded number. How many digits stand before the word
+     * depends only on the [size] of the number, its count of whole digits: read once from a text, then kept.
+     */
+    private fun roundedCompact(v: Number, size: Int): String {
+        var digits = if (size in compactDigits.indices) compactDigits[size].toInt() else 0
+        if (digits > 0) return writeCompact(round(v, size, digits))
+        var shown = round(v, size, 2)
+        // 996 thousand is a million with two digits: the size is another one.
+        val first = if (shown.toDouble() < Math.pow(10.0, size.toDouble())) shown else BigDecimal.ONE.scaleByPowerOfTen(size - 1)
+        val text = writeCompact(first)
+        digits = compactDigits(text)
+        if (size in compactDigits.indices) compactDigits[size] = digits.toByte()
+        shown = round(v, size, digits)
+        return if (shown == first) text else writeCompact(shown)
+    }
+
+    /** [v], of this [size], with so many digits. */
+    private fun round(v: Number, size: Int, digits: Int): Number {
+        if (v !is Long) return (v as BigDecimal).round(MathContext(digits, RoundingMode.HALF_UP))
+        var unit = 1L
+        for (i in digits until size) unit *= 10
+        return if (unit == 1L) v else (v + unit / 2) / unit * unit
     }
 
     /** Whether a letter stands before or after the [integer] of [text]. */
@@ -491,6 +519,19 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
 
         /** Currency.NARROW_SYMBOL_NAME, a public constant from API 30; getName already takes its value in ICU 60. */
         private const val NARROW_SYMBOL_NAME = 3
+
+        /** Most numbers are whole and below 10^15. They need no BigDecimal, which Android makes from the text of a Double. */
+        private fun isWhole(x: Double) = x == Math.rint(x) && Math.abs(x) < 1e15
+
+        private fun digitCount(v: Long): Int {
+            var count = 1
+            var rest = v / 10
+            while (rest > 0) {
+                count++
+                rest /= 10
+            }
+            return count
+        }
 
         /** A locale's `positive;negative` number pattern as the one pattern for this sign. */
         fun signed(pattern: String, sign: Int): String {
