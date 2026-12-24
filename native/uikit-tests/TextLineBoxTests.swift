@@ -37,6 +37,10 @@ final class TextLineBoxTests: XCTestCase {
     meta.direction = direction
     label.applyFrame(CGRect(x: 0, y: 0, width: 200, height: height))
     label.applyText(text, meta: meta)
+    let lines = text.contains("\n") ? 2 : 1
+    let frame = label.overflowTextView.map { "\($0.frame)" } ?? "none"
+    print("LINE-BOX lines=\(lines) line-height=\(Int(lineHeight)) box=\(Int(height)) direction=\(direction) "
+      + "overlay=\(label.overflowTextView != nil) frame=\(frame)")
 
     let format = UIGraphicsImageRendererFormat()
     format.scale = scale
