@@ -70,6 +70,10 @@ internal object NativeCalls {
 /** Stands in for the JNI library; every other external function returns 0, false or null. */
 @Implements(BakeNativeRootView::class, isInAndroidSdk = false)
 class ShadowNativeRoot : ShadowViewGroup() {
+    /** No JavaScript runs in these tests, so the document is always freed at once. False takes the page out of the root. */
+    @Implementation
+    fun nativeDestroy(handle: Long): Boolean = true
+
     @Implementation
     fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int {
         NativeCalls.loaded = true
