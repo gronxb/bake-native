@@ -50,6 +50,11 @@ unsafe fn build(doc: &mut MockDoc, parent: *mut Node, spec: &Spec) -> *mut Node 
     node
 }
 
+unsafe fn on_root(doc: &mut MockDoc, spec: &Spec) -> *mut Node {
+    let root = doc.root;
+    build(doc, root, spec)
+}
+
 fn new_doc() -> Box<MockDoc> {
     Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID)
 }
@@ -58,7 +63,7 @@ fn colour(specs: &[Spec]) -> u32 {
     let mut doc = new_doc();
     unsafe {
         for spec in specs {
-            build(&mut doc, doc.root, spec);
+            on_root(&mut doc, spec);
         }
         doc.commit(PAGE.0, PAGE.1);
         doc.page_background_argb()
@@ -137,7 +142,7 @@ fn the_root_goes_first_unless_it_shows_only_a_little() {
         let mut doc = new_doc();
         doc.load_stylesheet(css);
         if let Some(style) = page {
-            build(&mut doc, doc.root, &view(FULL, style));
+            on_root(&mut doc, &view(FULL, style));
         }
         doc.commit(PAGE.0, PAGE.1);
         doc.page_background_argb()
@@ -154,7 +159,7 @@ fn the_root_goes_first_unless_it_shows_only_a_little() {
 fn a_box_in_the_page_can_be_the_page() {
     unsafe {
         let mut doc = new_doc();
-        let screen = build(&mut doc, doc.root, &around(
+        let screen = on_root(&mut doc, &around(
             "position: absolute; top: 50px; left: 20px; width: 200px; height: 100px", BG_RED,
             vec![view("width: 200px; height: 100px; flex-shrink: 0", BG)],
         ));
@@ -169,12 +174,12 @@ type Build = unsafe fn(&mut MockDoc) -> *mut Node;
 type Act = unsafe fn(&mut MockDoc, *mut Node);
 
 unsafe fn one_dark(doc: &mut MockDoc) -> *mut Node {
-    build(doc, doc.root, &view(ON_TOP, BG))
+    on_root(doc, &view(ON_TOP, BG))
 }
 
 unsafe fn dark_before_red(doc: &mut MockDoc) -> *mut Node {
     let dark = one_dark(doc);
-    build(doc, doc.root, &view(ON_TOP, BG_RED));
+    on_root(doc, &view(ON_TOP, BG_RED));
     dark
 }
 
@@ -187,54 +192,54 @@ unsafe fn style(doc: &mut MockDoc, node: *mut Node, more: &str) {
 #[test]
 fn each_change_is_seen_and_each_place_is_needed() {
     let cases: [(&str, Change, u32, Build, Act); 12] = [
-        ("a smaller box", Frame, WHITE, one_dark, |doc, dark| style(doc, dark, "height: 50px; background-color: #101014")),
-        ("another colour", Paint, RED, one_dark, |doc, dark| style(doc, dark, BG_RED)),
-        ("no opacity", Paint, WHITE, one_dark, |doc, dark| style(doc, dark, "opacity: 0; background-color: #101014")),
-        ("a colour without a commit", DirectColor, RED, one_dark, |doc, dark| {
+        ("a smaller box", Frame, WHITE, one_dark, |doc, dark| unsafe { style(doc, dark, "height: 50px; background-color: #101014") }),
+        ("another colour", Paint, RED, one_dark, |doc, dark| unsafe { style(doc, dark, BG_RED) }),
+        ("no opacity", Paint, WHITE, one_dark, |doc, dark| unsafe { style(doc, dark, "opacity: 0; background-color: #101014") }),
+        ("a colour without a commit", DirectColor, RED, one_dark, |doc, dark| unsafe {
             doc.set_style(dark, StyleKey::BackgroundColor, f64::from(RED), UNIT_POINT);
         }),
-        ("a box that becomes a text", Kind, WHITE, |doc| {
-            build(doc, doc.root, &boxed(Tag::Text, ON_TOP, "display: flex; background-color: #101014", vec![]))
-        }, |doc, dark| {
+        ("a box that becomes a text", Kind, WHITE, |doc| unsafe {
+            on_root(doc, &boxed(Tag::Text, ON_TOP, "display: flex; background-color: #101014", vec![]))
+        }, |doc, dark| unsafe {
             doc.set_text(dark, "a");
             doc.commit(PAGE.0, PAGE.1);
         }),
-        ("another order", Moved, RED, dark_before_red, |doc, dark| {
+        ("another order", Moved, RED, dark_before_red, |doc, dark| unsafe {
             doc.insert_node(doc.root, dark, null_mut());
             doc.commit(PAGE.0, PAGE.1);
         }),
-        ("a removed box", Removed, RED, dark_before_red, |doc, dark| {
+        ("a removed box", Removed, RED, dark_before_red, |doc, dark| unsafe {
             doc.remove_node(doc.root, dark);
             doc.commit(PAGE.0, PAGE.1);
         }),
-        ("an emptied box", Cleared, WHITE, |doc| {
-            build(doc, doc.root, &around(ON_TOP, "", vec![view(ON_TOP, BG)]))
-        }, |doc, parent| {
+        ("an emptied box", Cleared, WHITE, |doc| unsafe {
+            on_root(doc, &around(ON_TOP, "", vec![view(ON_TOP, BG)]))
+        }, |doc, parent| unsafe {
             doc.clear_children(parent);
             doc.commit(PAGE.0, PAGE.1);
         }),
-        ("no ::before any more", Generated, WHITE, |doc| {
+        ("no ::before any more", Generated, WHITE, |doc| unsafe {
             doc.load_stylesheet(".dark::before { content: ''; position: absolute; top: 0; left: 0; width: 280px; height: 160px; background-color: #101014 }");
-            let node = build(doc, doc.root, &view(ON_TOP, ""));
+            let node = on_root(doc, &view(ON_TOP, ""));
             doc.set_class_list(node, "dark");
             node
-        }, |doc, node| {
+        }, |doc, node| unsafe {
             doc.set_class_list(node, "");
             doc.commit(PAGE.0, PAGE.1);
         }),
-        ("a box that opens as a modal", Layer, WHITE, one_dark, |doc, dark| {
+        ("a box that opens as a modal", Layer, WHITE, one_dark, |doc, dark| unsafe {
             doc.show_modal(dark);
             doc.commit(PAGE.0, PAGE.1);
         }),
-        ("a modal that closes and stays", Layer, DARK, |doc| {
+        ("a modal that closes and stays", Layer, DARK, |doc| unsafe {
             let dark = one_dark(doc);
             doc.show_modal(dark);
             dark
-        }, |doc, dark| {
+        }, |doc, dark| unsafe {
             doc.hide_overlay(dark);
             doc.commit(PAGE.0, PAGE.1);
         }),
-        ("a larger page", Viewport, WHITE, one_dark, |doc, _| {
+        ("a larger page", Viewport, WHITE, one_dark, |doc, _| unsafe {
             doc.commit(400., 400.);
         }),
     ];
@@ -275,7 +280,7 @@ fn a_thousand_text_commits_search_the_page_once() {
         unsafe {
             let mut doc = new_doc();
             doc.hooks_mut().measure_text = Some(measure);
-            let page = build(&mut doc, doc.root, &around(FULL, BG, vec![boxed(Tag::Text, text_style, "", vec![])]));
+            let page = on_root(&mut doc, &around(FULL, BG, vec![boxed(Tag::Text, text_style, "", vec![])]));
             let text = (&(*page).children)[0];
             doc.set_text(text, "0");
             doc.commit(PAGE.0, PAGE.1);
