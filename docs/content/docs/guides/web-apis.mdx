@@ -85,6 +85,55 @@ Binary messages default to `Blob`. Keep each socket's pending sends within 16 Mi
 
 On Android, `bufferedAmount` tracks handoff to OkHttp. Native WebSocket events inherit from `Event`, and `extensions` returns an empty string.
 
+## Format dates, prices and plurals [#intl]
+
+```ts title="src/format.ts"
+export function describeOrder(day: Date, total: number) {
+  const date = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', timeZone: 'Asia/Seoul' });
+  const price = new Intl.NumberFormat('ko-KR', { style: 'currency', currency: 'KRW' });
+  return `${date.format(day)}: ${price.format(total)}`;
+}
+```
+
+`describeOrder(new Date('2026-12-23T06:00:00Z'), 12000)` returns `2026년 12월 23일: ₩12,000`. Call it in an event handler or effect, after the [initial render](/docs/concepts/instant-first-frame#runtime-values).
+
+| `Intl` API | On native targets |
+|---|---|
+| `DateTimeFormat`, `NumberFormat`, `Collator`, `getCanonicalLocales` | Built in |
+| `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `DisplayNames` | Build error that names a replacement |
+| `Segmenter`, `Locale`, `DurationFormat`, `supportedValuesOf` | Build error that names a replacement |
+
+The build error starts like this. Use the replacement after `Instead:`. For plurals, choose the form in your translations.
+
+```text
+`Intl.PluralRules` is not supported on android: Hermes has no Intl.PluralRules on any native target
+```
+
+The error also suggests [`locales`](/docs/reference/config-startup#locales), which adds these eight APIs from FormatJS packages. Those packages are not on npm yet, so today the build then stops and says so.
+
+### Keep a fallback for a missing API
+
+```ts title="src/plural.ts"
+export function plural(count: number) {
+  if (typeof Intl.PluralRules !== 'undefined') return new Intl.PluralRules('en').select(count);
+  return count === 1 ? 'one' : 'other';
+}
+```
+
+A `typeof` check leaves the API out of the app, and the build goes on. A `try` and `catch` does not: the build cannot know that the `catch` block has a fallback.
+
+<Accordions type="single">
+<Accordion title="Android feature packages with these APIs">
+
+Once the FormatJS packages are available, [`bake package android`](/docs/guides/binary-distribution) puts the APIs your code uses into the AAR. The host app builds nothing.
+
+- Install the compiler first: `sdkmanager "ndk;28.2.13676358"`. Code without these APIs does not need it.
+- Each feature carries its own copy for `arm64-v8a` and `armeabi-v7a`. An x86_64 emulator has none, and the first use throws there.
+- Build an [update](/docs/guides/updates) for such a feature with `bake package android` and the same `--name`, and ship `dist/android`. `bake release check` refuses an update that does not fit.
+
+</Accordion>
+</Accordions>
+
 ## Generate an ID and confirm an action
 
 Generate IDs and random bytes in event handlers, after the [initial render](/docs/concepts/instant-first-frame#runtime-values).
