@@ -15,10 +15,10 @@ const STYLES = `${TAILWIND}
 const PAGE = { width: 400, height: 600 };
 
 type Box = { name?: string; style?: Record<string, string | number>; imageStyle?: Record<string, string | number> };
-/** Every box is in a page that is taller than the box. */
+/** Every box is in a page that is taller than the box. No box lies over another, or its picture would be on top there. */
 const BOXES: Record<string, Box> = {
   plain: { style: { height: 60 } },
-  styled: { style: { position: 'absolute', top: 100, left: 20, width: 120, height: 40 } },
+  styled: { style: { position: 'absolute', top: 130, left: 20, width: 120, height: 40 } },
   utility: { name: 'absolute', style: { top: 200, left: 10, width: 80, height: 30 } },
   classed: { name: 'pinned' },
   half: { style: { height: 60 }, imageStyle: { width: '50%' } },
@@ -26,7 +26,7 @@ const BOXES: Record<string, Box> = {
 /** The box, its picture, and what lies on top at the middle of its text: `[x, y, width, height]` in the page. */
 const EXPECTED = {
   plain: { position: 'relative', box: [0, 0, 400, 60], picture: [0, 0, 400, 60], top: 'text' },
-  styled: { position: 'absolute', box: [20, 100, 120, 40], picture: [20, 100, 120, 40], top: 'text' },
+  styled: { position: 'absolute', box: [20, 130, 120, 40], picture: [20, 130, 120, 40], top: 'text' },
   utility: { position: 'absolute', box: [10, 200, 80, 30], picture: [10, 200, 80, 30], top: 'text' },
   classed: { position: 'absolute', box: [30, 300, 100, 50], picture: [30, 300, 100, 50], top: 'text' },
   half: { position: 'relative', box: [0, 60, 400, 60], picture: [0, 60, 200, 60], top: 'text' },
