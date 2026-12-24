@@ -1,6 +1,6 @@
 package com.bakenative
 
-private const val ZERO_WIDTH_SPACE = '\u200B'
+internal const val ZERO_WIDTH_SPACE = '\u200B'
 
 /**
  * [text] with a break allowed at each space before a sign, as in Chromium: "and the / .tsrx". Android follows

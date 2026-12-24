@@ -83,6 +83,13 @@ internal object BakeTextLineBreaker {
         return runs.mapIndexed { i, run -> run.copy(start = offsets[i * 2], end = offsets[i * 2 + 1]) }
     }
 
+    /** [runs] of [lineText] when the characters added to break lines are taken out from [from] on. */
+    fun runsWithoutBreaks(lineText: String, from: Int, runs: List<BakeFontRun>): List<BakeFontRun> {
+        if (lineText.indexOf(ZERO_WIDTH_SPACE, from) < 0) return runs
+        fun moved(offset: Int) = offset - (from until offset).count { lineText[it] == ZERO_WIDTH_SPACE }
+        return runs.map { it.copy(start = moved(it.start), end = moved(it.end)) }
+    }
+
     /**
      * Breaks [text] into the lines of a box of [widthUnits]. [paint] has the size in device pixels. The layout's
      * positions are in its own pixels, which [atLayoutSize] turns into device pixels. The offsets need no change.

@@ -25,6 +25,7 @@ internal fun BakeText.ensureLayout(widthPx: Float): StaticLayout {
     val widthUnits = BakeTextLineBreaker.widthUnits(widthPx.toDouble())
     val existing = staticLayout
     if (!layoutDirty && existing != null && layoutWidthPx == widthUnits) return existing
+    layoutRuns = null
     val sl = styledText?.let { styledLayout(it, widthPx) } ?: plainLayout(widthUnits)
     staticLayout = sl
     layoutWidthPx = widthUnits
@@ -96,7 +97,11 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val lineStart = unclamped.getLineStart(clampLines - 1)
     val lineEnd = unclamped.getLineEnd(clampLines - 1)
     val prefix = layoutText.substring(0, lineStart)
-    var last = layoutText.substring(lineStart, lineEnd).trimEnd('\n', '\r')
+    // No line ends inside the last one, and a zero-width space in it would take room and let `…` go to a line
+    // of its own.
+    var last = layoutText.substring(lineStart, lineEnd).replace("\u200B", "").trimEnd('\n', '\r')
+    val clampedRuns = lineRuns?.let { BakeTextLineBreaker.runsWithoutBreaks(layoutText, lineStart, it) }
+    layoutRuns = clampedRuns
     val limitW = widthUnits / 64f
     val rtl = textDirection == 1
     while (last.isNotEmpty()) {
@@ -107,7 +112,7 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     }
     fun clamped(): StaticLayout {
         val clampedText = "$prefix$last…"
-        val source = if (lineRuns != null) BakeFontRegistry.toSpannable(clampedText, lineRuns) else clampedText
+        val source = if (clampedRuns != null) BakeFontRegistry.toSpannable(clampedText, clampedRuns) else clampedText
         return buildLayout(source, clampLines)
     }
     // `paint` measures one font; with several, `…` can still wrap onto a line of its own.

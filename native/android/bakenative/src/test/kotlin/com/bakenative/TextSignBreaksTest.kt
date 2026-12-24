@@ -3,11 +3,14 @@ package com.bakenative
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.text.SpannableString
 import java.io.File
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -54,12 +57,12 @@ class TextSignBreaksTest {
         BakeTypefaceCache.setDefaultFamily(null)
     }
 
-    private fun view(text: String, width: Float, family: String): BakeText {
+    private fun view(text: String, width: Float, family: String, clamp: Int = 0, spacing: Float = 0f): BakeText {
         val view = BakeText(RuntimeEnvironment.getApplication())
         val frame = ceil(width).toInt()
         view.applyText(
-            str = text, argb = Color.BLACK, fontSizePx = SIZE, weight = 400, maxLines = 0, textAlign = 0,
-            insetRightPx = frame - width,
+            str = text, argb = Color.BLACK, fontSizePx = SIZE, weight = 400, maxLines = clamp, textAlign = 0,
+            textOverflow = if (clamp > 0) 1 else 0, letterSpacingPx = spacing, insetRightPx = frame - width,
         )
         view.applyTextExtras(family, FONT_SYNTHESIS_ALL, "")
         view.applyFrame(0, 0, frame, 400)
@@ -139,6 +142,56 @@ class TextSignBreaksTest {
     @Test
     fun aNoBreakSpaceStillKeepsTheSignWithItsWord() =
         assertEquals(listOf("HH", "HHH\u00A0.H"), lines("HH HHH\u00A0.H", "HH HHH"))
+
+    /** The lines of [text] cut after [clamp] lines, in a box with 1 px more room than its last line [cut] needs. */
+    private fun cutLines(text: String, cut: String, clamp: Int, spacing: Float): List<String> {
+        val width = measure(cut, -1f, "").first + cut.length * spacing + 1f
+        val layout = checkNotNull(view(text, width, "", clamp, spacing).staticLayout)
+        return (0 until layout.lineCount).map {
+            layout.text.substring(layout.getLineStart(it), layout.getLineEnd(it)).trimEnd()
+        }
+    }
+
+    @Test
+    fun aCutBeforeASignLosesNoMoreThanBeforeAWord() {
+        val cut = "HH HHH\u2026"
+        for (spacing in listOf(0f, 2f)) for (end in listOf("HHHHH", ".HHHH")) {
+            assertEquals("$end, spacing $spacing", listOf("HH HHH", cut), cutLines("HH HHH HH HHH $end", cut, 2, spacing))
+        }
+    }
+
+    @Test
+    fun aCutBehindASignLosesNoLetter() {
+        for (spacing in listOf(0f, 2f)) {
+            assertEquals("spacing $spacing", listOf("H .H\u2026"), cutLines("H .H HHHHH", "H .H\u2026", 1, spacing))
+        }
+    }
+
+    @Test
+    fun aCutTextOfTwoFontsKeepsEachFontOnItsLetters() {
+        val width = measure("H .H \u05e9\u05dc\u05d5\u05dd\u2026", -1f, "Two Files").first + 4f
+        val view = view("H .H \u05e9\u05dc\u05d5\u05dd HHHHHHHH", width, "Two Files", clamp = 1)
+        val text = checkNotNull(view.staticLayout).text.toString()
+        assertEquals("one line, cut: $text", 1 to '\u2026', view.staticLayout!!.lineCount to text.last())
+        val hebrew = checkNotNull(view.layoutRuns)
+            .map { text.substring(it.start.coerceAtMost(text.length), it.end.coerceAtMost(text.length)) }
+            .filter { part -> part.any { it in '\u0590'..'\u05ff' } }
+        assertEquals("parts with Hebrew: $hebrew", 1, hebrew.size)
+        assertEquals("only Hebrew: $hebrew", hebrew[0], hebrew[0].filter { it in '\u0590'..'\u05ff' })
+    }
+
+    @Test
+    fun aStyledTextKeepsNoFontsOfTheTextBefore() {
+        val text = "HH \u05e9\u05dc\u05d5\u05dd .HH"
+        val view = view(text, measure("HH \u05e9\u05dc\u05d5\u05dd", -1f, "Two Files").first + 2f, "Two Files")
+        assertNotNull(view.layoutRuns)
+        view.styledText = SpannableString(text)
+        view.layoutDirty = true
+        view.directMeasuredWidthPx = -1
+        view.drawBakeText(Canvas(Bitmap.createBitmap(view.width, 400, Bitmap.Config.ARGB_8888)))
+        assertEquals(text, checkNotNull(view.staticLayout).text.toString())
+        assertNull(view.layoutRuns)
+    }
 
     private companion object {
         const val SIZE = 40f
