@@ -145,6 +145,12 @@ pub(super) fn uses_custom_faces(
     rtl: bool,
     field: bool,
 ) -> bool {
+    // On macOS our engine knows only `@font-face` fonts, so it would draw every letter in one that stands behind the
+    // system's font.
+    #[cfg(target_os = "macos")]
+    if field && app_fonts.starts_with_a_system_font(families) {
+        return false;
+    }
     if cfg!(target_os = "windows") {
         (!field || app_fonts.names_another_font(families, default_font, Some(text), rtl, true))
             && bake_text::TextSystem::installed().is_some()

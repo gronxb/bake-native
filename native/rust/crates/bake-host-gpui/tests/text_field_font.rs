@@ -38,6 +38,7 @@ const CSS: &str = "
         font-family: inherit; font-weight: inherit; letter-spacing: inherit }
     .plain { font-family: system-ui }
     .behind { font-family: system-ui, Even }
+    .generic { font-family: sans-serif, Even }
     .even { font-family: 'No Such Font', Even }
     .uneven { font-family: Uneven }
     .wide { letter-spacing: 3px }
@@ -105,6 +106,14 @@ fn the_caret_stands_where_the_fonts_of_the_list_put_it() {
 }
 
 #[test]
+fn a_font_face_behind_a_font_of_the_system_does_not_draw_ascii() {
+    for class in ["behind", "generic"] {
+        let widths = ["iiiiiiii", "WWWWWWWW"].map(|text| width(&with_value(class, text)));
+        assert!(widths[0] * 1.5 < widths[1], "{class}: not the font with equally wide letters: {widths:?}");
+    }
+}
+
+#[test]
 fn a_family_that_changes_later_moves_the_caret() {
     let mut host = with_value("uneven", "iiiiiiii");
     let before = width(&host);
@@ -168,12 +177,13 @@ fn width_of(host: &BakeDesktopHost, range: std::ops::Range<usize>) -> f32 {
     x(range.end) - x(range.start)
 }
 
-/// GPUI draws ASCII in the default font. With the first other letter our own engine draws the whole text, because the
-/// `@font-face` behind the default may have that letter.
+/// GPUI draws ASCII in the default font. On Windows our own engine draws the whole text with the first other letter,
+/// because the `@font-face` behind the default may have that letter.
 #[test]
 fn a_letter_that_is_not_ascii_changes_the_engine_while_it_is_composed() {
     let mut host = with_value("behind", "Wave iii!");
     let gpui = width_of(&host, 0..8);
+    assert_eq!(gpui, width_of(&with_value("plain", "Wave iii!"), 0..8), "as without the `@font-face`");
     assert!(host.handle_key_down("ArrowLeft", false));
     let state = |host: &BakeDesktopHost| {
         let (value, edit) = host.focused_text_edit_state().expect("focus");
@@ -188,7 +198,9 @@ fn a_letter_that_is_not_ascii_changes_the_engine_while_it_is_composed() {
         own.push(width_of(&host, 0..8));
         assert!(width_of(&host, 0..9) > own[0] + 1.0, "the caret is behind the syllable");
     }
-    assert_ne!(own[0], gpui, "another engine measures now");
+    // On macOS our engine cannot draw the system's font, so the letters before the syllable would jump to `Even`.
+    let changes = cfg!(target_os = "windows");
+    assert_eq!(own[0] != gpui, changes, "whether another engine measures now: {gpui} -> {}", own[0]);
     assert_eq!(own, [own[0]; 3]);
 
     assert!(host.ime_replace_text_in_range(None, "한"));

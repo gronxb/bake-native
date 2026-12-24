@@ -113,6 +113,15 @@ impl AppFontRegistry {
         !self.set.is_empty() && self.names_another_font(families, default_font, text, rtl, false)
     }
 
+    /// Whether the list has a name that the system always has a font for, before any `@font-face`. A field asks this in
+    /// each frame, so it allocates nothing.
+    #[cfg(target_os = "macos")]
+    pub fn starts_with_a_system_font(&self, families: &[String]) -> bool {
+        let mut names = families.iter().map(|raw| bake_text::faces::family_name(raw));
+        let first = names.find(|name| self.set.has_family(name) || bake_text::faces::is_generic(name));
+        first.is_some_and(|name| !self.set.has_family(name))
+    }
+
     /// The rule of [`Self::should_use_custom_faces`]. With `installed` a font of the system counts like an
     /// `@font-face`, and the names of the system's interface font mean the default one.
     /// A field asks this in each frame, so it allocates nothing.

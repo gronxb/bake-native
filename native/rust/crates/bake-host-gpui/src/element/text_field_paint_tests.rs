@@ -57,6 +57,29 @@ fn a_letter_of_the_second_font_moves_the_whole_text_to_our_engine() {
     assert_ne!(chosen.measure(None, "abc"), estimate_text_width("abc", 20.0, 400));
 }
 
+/// On macOS our engine draws every letter in the `@font-face`, so it gets a field only when that font comes first.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_font_of_the_system_before_the_first_font_face_leaves_the_field_to_gpui() {
+    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/core");
+    let css = |family: &str| format!("font-family: {family}; src: url(fonts/GeistMono-Variable.ttf); font-weight: 100 900;");
+    let fonts = Rc::new(RefCell::new(AppFontRegistry::from_manifest_css(&[css("Default"), css("Web")], &core)));
+    let gpui = |families: &[&str], default_font: Option<&str>, text: &str| {
+        let face = face(families);
+        let field = FieldFont { default_font, ..font(&face, &fonts, true) };
+        field.choose(text, false, None).gpui.is_some()
+    };
+    for text in ["abc", "한글", "abc한"] {
+        for system in ["system-ui", "-apple-system", "sans-serif", "serif", "monospace", "ui-monospace"] {
+            assert!(gpui(&[system, "Web"], None, text), "{system}, {text}");
+            assert!(gpui(&["No Such Font", system, "Web"], None, text), "{system}, {text}");
+            assert!(!gpui(&["Web", system], None, text), "{system}, {text}");
+        }
+        assert!(!gpui(&["No Such Font", "Web"], None, text), "{text}");
+        assert_eq!(gpui(&["Default", "Web"], Some("Default"), text), text.is_ascii(), "a declared default font, {text}");
+    }
+}
+
 /// GPUI draws the default font as fast as before fields had fonts, and knows no other.
 #[cfg(target_os = "windows")]
 #[test]

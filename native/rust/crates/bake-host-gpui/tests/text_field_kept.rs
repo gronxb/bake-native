@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard};
 use bake_core::tags::Tag;
 use bake_host_gpui::BakeDesktopHost;
 
-/// A bundle with the font `Own`, from one of the files in the repository.
+/// A bundle with the font `Own`, from one of the files in the repository. Its italic is the other file.
 fn bundle(file: &str) -> PathBuf {
     let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/core/fonts");
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("text-field-kept-{file}"));
@@ -20,9 +20,13 @@ fn bundle(file: &str) -> PathBuf {
         return dir;
     }
     std::fs::create_dir_all(dir.join("fonts")).expect("a folder");
-    std::fs::copy(fonts.join(file), dir.join("fonts").join(file)).expect("the font");
-    let css = format!("font-family: Own; src: url(fonts/{file}); font-weight: 100 900;");
-    let manifest = serde_json::json!({ "fonts": [{ "css": css }] }).to_string();
+    let italic = if file == UNEVEN { EVEN } else { UNEVEN };
+    let faces = [(file, "normal"), (italic, "italic")].map(|(file, style)| {
+        std::fs::copy(fonts.join(file), dir.join("fonts").join(file)).expect("the font");
+        let css = format!("font-family: Own; src: url(fonts/{file}); font-weight: 100 900; font-style: {style};");
+        serde_json::json!({ "css": css })
+    });
+    let manifest = serde_json::json!({ "fonts": faces }).to_string();
     std::fs::write(dir.join("manifest.json"), manifest).expect("the manifest");
     written.push(dir.clone());
     dir
@@ -37,8 +41,7 @@ const CSS: &str = "
     .other { font-family: 'Courier New', monospace }
     .large { font-size: 23px }
     .heavy { font-weight: 800 }
-    .slanted { font-family: Georgia; font-style: italic }
-    .upright { font-family: Georgia }
+    .slanted { font-style: italic }
     .wide { letter-spacing: 1px }
     .tabular { font-variant-numeric: tabular-nums }
 ";
@@ -133,7 +136,7 @@ fn another_weight() {
 
 #[test]
 fn another_style() {
-    follows_style("the style", "upright", "slanted");
+    follows_style("the style", "", "slanted");
 }
 
 #[test]
