@@ -14,7 +14,6 @@ import com.bakenative.batch.DecodedTransform2D
 import java.io.File
 import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
-import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -87,8 +86,7 @@ class BakeViewHost(
 
     /** False while Rust holds the document, for a batch or another JNI call. */
     internal fun canCallNative(): Boolean = !deferListSync && !batchRegistry.applying
-    internal val activeLists: MutableSet<BakeRecyclerList> =
-        Collections.newSetFromMap(WeakHashMap<BakeRecyclerList, Boolean>())
+    internal val activeLists = BakeActiveLists()
     internal val pendingListSyncs = LinkedHashSet<BakeRecyclerList>()
     internal var flushingListUpdates: Boolean = false
 

@@ -2,6 +2,8 @@ package com.bakenative
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
@@ -9,16 +11,37 @@ import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.fragment.app.FragmentActivity
 import androidx.test.platform.app.InstrumentationRegistry
+import com.bakenative.elsewhere.ToolbarBars
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
+
+/** The kind of activity that an app of `create-bake-app` has. */
+class FragmentTestActivity : FragmentActivity()
+
+/** Has the method of AppCompat that the host looks for by name. */
+class NamedBarTestActivity : FragmentActivity() {
+    fun getSupportActionBar(): Any? = bar
+
+    companion object {
+        var bar: Any? = null
+    }
+}
+
+/** As the bar of an AppCompat theme: its class is public. The bar of a toolbar is not, see [ToolbarBars]. */
+class HiddenThemeBar {
+    fun isShowing() = false
+}
 
 /**
  * What a commit that moves views costs Android: no Java memory once it is warm, for a commit of JavaScript and for a
  * frame of an animation. A press is an event too, which has its own cost, so a press that commits is held against the
- * same press that does nothing. Needs the JNI libraries. Android's own counter sees the objects of the main thread
- * only: the memory of Rust and of JavaScript is not counted, and neither is what Android draws after the commit.
+ * same press that does nothing. A page with a list pays in both, so its presses are held against those of the page
+ * without one, and so are those of an app that colours the bars of its window like the page. Needs the JNI libraries.
+ * Android's own counter sees the objects of the main thread only: the memory of Rust and of JavaScript is not counted,
+ * and neither is what Android draws after the commit.
  */
 class CommitAllocationDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -26,6 +49,15 @@ class CommitAllocationDeviceTest {
 
     /** The commits so far. A field: a function type with an Int would make an object of it on each call. */
     private var done = 0
+
+    /**
+     * An app whose root colours the window: its kind of activity, and the bar that AppCompat gives it.
+     * While that one [shows], the window keeps its colour.
+     */
+    private class App(val activity: Class<out Activity>, val bar: Any? = null, val shows: Boolean = false)
+
+    /** Without one: a plain activity, which keeps its colour. */
+    private var app: App? = null
 
     private fun main(work: () -> Unit) = instrumentation.runOnMainSync(work)
 
@@ -38,35 +70,64 @@ class CommitAllocationDeviceTest {
         if (view is BakeView && view.width == width) view
         else (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { box(g.getChildAt(it), width) } }
 
+    private fun lists(view: View): List<BakeRecyclerList> =
+        if (view is BakeRecyclerList) listOf(view)
+        else (view as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { lists(g.getChildAt(it)) } }.orEmpty()
+
     /**
      * The bytes of [BLOCKS] blocks of [COMMITS] commits, each part after [WARM_UP] blocks that are not judged. With
      * [quietFirst] there are two parts on the same page, and in the first one nothing may move. [planted] makes one
      * `Integer` in each commit of the last part.
      */
     private fun run(
-        name: String, page: String, start: String = "", quietFirst: Boolean = false, planted: Boolean = false,
+        name: String, page: Page, start: String = "", quietFirst: Boolean = false, planted: Boolean = false,
         commit: (BakeNativeRootView, View) -> Unit,
     ): List<List<Int>> {
+        val app = app
+        NamedBarTestActivity.bar = app?.bar
         val activity: Activity = instrumentation.startActivitySync(
-            Intent(instrumentation.targetContext, ImeTestPlainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(
+                instrumentation.targetContext,
+                app?.activity ?: ImeTestPlainActivity::class.java,
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         lateinit var root: BakeNativeRootView
         var boxWidth = 0
+        var windowBefore: Int? = null
         main {
+            windowBefore = (activity.window.decorView.background as? ColorDrawable)?.color
             val parent = FrameLayout(activity)
             activity.setContentView(parent)
             root = BakeNativeRootView(activity)
+            root.syncsHostWindowChrome = app != null
             val dp = activity.resources.displayMetrics.density
             boxWidth = Math.round(BOX_WIDTH * dp)
             val size = FrameLayout.LayoutParams((280 * dp).toInt(), (160 * dp).toInt())
             size.leftMargin = (24 * dp).toInt()
             size.topMargin = (120 * dp).toInt()
             parent.addView(root, size)
-            root.loadBundle(null, (page(page) + start).toByteArray(), 280f, 160f)
+            root.loadBundle(null, (page(page.color) + lists(page.rows) + start).toByteArray(), 280f, 160f)
             root.hydrate()
         }
         SystemClock.sleep(300)
         instrumentation.waitForIdleSync()
+        // After the first commit the window is still white when the page is dark. That is a fault of its own, #1099,
+        // with its own test. Here a second commit gives the window its colour, so that these rows count what a commit costs then.
+        if (app != null) main { root.scheduleIntrinsicCommit() }
+        // Read there and judged here: an assertion on the main thread would end the whole run.
+        var rows = emptyList<String>()
+        var window: Int? = null
+        main {
+            rows = lists(root).map { list -> "${list.metrics.rowExtentDp(0)} dp, ${(0 until 6).count { list.boundRowForSlotForTest(it) >= 0 } > 1}" }
+            window = (activity.window.decorView.background as? ColorDrawable)?.color
+        }
+        assertEquals("SETUP, $name: the first row in each list, and whether rows show", page.rows.map { "${it.toFloat()} dp, true" }, rows)
+        if (app?.shows == true) {
+            assertNotEquals("SETUP, $name: the window had another colour than the page", Color.parseColor(page.color), windowBefore)
+            assertEquals("$name: the window keeps its colour while the bar shows", windowBefore, window)
+        } else if (app != null) {
+            assertEquals("SETUP, $name: the colour of the window", Color.parseColor(page.color), window)
+        }
         val parts = List(if (quietFirst) 2 else 1) { IntArray(WARM_UP + BLOCKS) }
         val moved = IntArray(parts.size)
         done = 0
@@ -105,14 +166,28 @@ class CommitAllocationDeviceTest {
         return parts.map { it.drop(WARM_UP) }
     }
 
+    /** The blocks of quiet presses, and those of presses that commit. */
+    private fun presses(name: String, page: Page, planted: Boolean = false): List<List<Int>> {
+        val blocks = run(name, page, quietFirst = true, planted = planted) { _, button -> button.performClick() }
+        assertEquals("$name: each block of quiet presses costs the same", 1, blocks[0].toSet().size)
+        return blocks
+    }
+
     /** What the commit adds to the press, for each block. */
-    private fun commitsOfPresses(name: String, page: String = DARK, planted: Boolean = false): List<Int> {
-        val (quiet, commits) = run(name, page, quietFirst = true, planted = planted) { _, button -> button.performClick() }
-        assertEquals("$name: each block of quiet presses costs the same", 1, quiet.toSet().size)
+    private fun commitsOfPresses(name: String, page: Page = DARK, planted: Boolean = false): List<Int> {
+        val (quiet, commits) = presses(name, page, planted)
         return commits.map { it - quiet[0] }
     }
 
-    private fun framesOfAnAnimation(name: String, page: String = DARK, planted: Boolean = false): List<Int> {
+    /** What a page adds to each press that commits, against the plain page in a plain activity. */
+    private fun morePerPress(name: String, page: Page, inApp: App? = null, planted: Boolean = false): List<Int> {
+        val plain = presses("$name, the plain page", DARK)[1]
+        assertEquals("$name: each block on the plain page costs the same", 1, plain.toSet().size)
+        app = inApp
+        return presses(name, page, planted)[1].map { it - plain[0] }
+    }
+
+    private fun framesOfAnAnimation(name: String, page: Page = DARK, planted: Boolean = false): List<Int> {
         val start = SystemClock.uptimeMillis()
         return run(name, page, GROW, planted = planted) { root, _ -> frame(root, start, done) }.single()
     }
@@ -128,6 +203,35 @@ class CommitAllocationDeviceTest {
         assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, white", WHITE))
     }
 
+    private fun aPageAddsNothing(name: String, page: Page, inApp: App? = null) {
+        assertEquals("bytes that the page adds to the presses", List(BLOCKS) { 0 }, morePerPress("press, $name", page, inApp))
+        assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, $name", page))
+        val one = List(BLOCKS) { 16 * COMMITS }
+        // The control on this page. Its plain side stays without the number.
+        app = null
+        assertEquals("one number in each press", one, morePerPress("press, $name, planted", page, inApp, planted = true))
+        assertEquals("one number in each frame", one, framesOfAnAnimation("animation, $name, planted", page, planted = true))
+    }
+
+    @Test fun aListAddsNothing() = aPageAddsNothing("one list", Page(rows = listOf(FIXED)))
+
+    @Test fun twoListsAddNothing() = aPageAddsNothing("two lists", Page(rows = listOf(FIXED, FIXED)))
+
+    /** Limit: rows below 128. From there on the list still makes a key of 16 B for each row on the screen (#1070). */
+    @Test fun aListThatMeasuresItsRowsAddsNothing() = aPageAddsNothing("a list that measures its rows", Page(rows = listOf(MEASURED)))
+
+    @Test fun anAppThatColoursItsWindowAddsNothing() =
+        aPageAddsNothing("the app of the template", DARK, App(FragmentTestActivity::class.java))
+
+    @Test fun anAppCompatAppThatColoursItsWindowAddsNothing() =
+        aPageAddsNothing("a hidden bar", DARK, App(NamedBarTestActivity::class.java, HiddenThemeBar()))
+
+    @Test fun anAppWithAHiddenToolbarBarAddsNothing() =
+        aPageAddsNothing("a hidden toolbar bar", DARK, App(NamedBarTestActivity::class.java, ToolbarBars.of(false)))
+
+    @Test fun anAppWithAToolbarBarKeepsItsWindowAndAddsNothing() =
+        aPageAddsNothing("a toolbar bar that shows", DARK, App(NamedBarTestActivity::class.java, ToolbarBars.of(true), shows = true))
+
     /** The control: both rows see one small object in each commit, and nothing else. */
     @Test fun oneNumberInEachCommitIsSeen() {
         val one = List(BLOCKS) { 16 * COMMITS }
@@ -141,6 +245,9 @@ class CommitAllocationDeviceTest {
         Choreographer.getInstance().removeFrameCallback(root.motionFrameCallback)
     }
 
+    /** [rows]: a list for each, with the height of its rows. */
+    private class Page(val color: String = "#101014", val rows: List<Int> = emptyList())
+
     private companion object {
         const val COMMITS = 200
         const val WARM_UP = 10
@@ -151,8 +258,12 @@ class CommitAllocationDeviceTest {
         const val PLANT = 1000
 
         /** The host reads the page's colour. White is -1, which Java keeps ready, so only another colour can cost. */
-        const val DARK = "#101014"
-        const val WHITE = "#ffffff"
+        val DARK = Page()
+        val WHITE = Page("#ffffff")
+
+        /** The height of a row: as the list says, or measured, where the list says 10 too. */
+        const val FIXED = 10
+        const val MEASURED = 8
 
         /**
          * A box in a parent that hides what does not fit, so the page keeps its size. The first presses do nothing, and each later one changes the box.
@@ -180,6 +291,30 @@ class CommitAllocationDeviceTest {
             __bn.commit();
 
         """.trimIndent()
+
+        /** 15 dp for each list, below the button. A list as the renderers make it: size, 20 rows, their height, flags, handlers. */
+        fun lists(rows: List<Int>) = rows.joinToString("") { height ->
+            """
+            (function () {
+              var list = __bn.create(4);
+              __bn.style(list, 3, 100, 0);
+              __bn.style(list, 4, 15, 0);
+              __bn.style(list, 110, 20, 0);
+              __bn.style(list, 111, $FIXED, 0);
+              __bn.style(list, 113, ${if (height == FIXED) 0 else 1}, 0);
+              __bn.handlers(list, 2);
+              for (var i = 0; i < 6; i++) {
+                var row = __bn.create(0);
+                __bn.style(row, 3, 90, 0);
+                __bn.style(row, 4, $height, 0);
+                __bn.insert(list, row, null);
+              }
+              __bn.insert(page, list, null);
+              __bn.commit();
+            })();
+
+            """.trimIndent()
+        }
 
         /** One dp in each frame of 100 ms. */
         val GROW = """
