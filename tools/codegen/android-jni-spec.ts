@@ -32,6 +32,7 @@ export const callbacks = {
     ['fetchStartJsi', '(ILjava/lang/String;Ljava/lang/String;Ljava/lang/Object;Ljava/lang/String;)V'],
     ['logJs', '(ILjava/lang/String;)V'],
     ['setScreenGroup', '(Ljava/lang/String;)V'],
+    ['saveLocale', '(Ljava/lang/String;)V'],
     ['loadChunk', '(Ljava/lang/String;)[B'],
     ['wakeMain', '()V'],
     ['rootWindowOrigin', '()[F'],

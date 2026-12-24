@@ -68,8 +68,8 @@ export function framePlan(
       .map((e) => fileFor(e.name)) ?? []),
     ...(notFoundIsBaked ? ['frames/__notFound.baked'] : []),
   ];
-  // One first screen, baked in locales[0]: the native hosts render `locale()` as the first
-  // configured tag until per-locale baking returns (docs/design/first-screen-locales.md).
+  // One first screen, baked in locales[0]. The core gives a host no first screen in another
+  // language, until per-locale baking returns (docs/design/first-screen-locales.md).
 
   return { frameFiles, fileFor, registeredHasNotFound, declaredScreens, defaultScreenIsBaked, locales };
 }

@@ -207,6 +207,11 @@ void c_set_screen_group(void *ctx, const char *group) {
   if (r->env_c.set_screen_group && !r->gate.closed()) r->env_c.set_screen_group(r->env_c.ctx, group);
 }
 
+void c_save_locale(void *ctx, const char *tag) {
+  auto *r = static_cast<bake_jsi_runtime *>(ctx);
+  if (r->env_c.save_locale && !r->gate.closed()) r->env_c.save_locale(r->env_c.ctx, tag);
+}
+
 class CallbackBuffer final : public facebook::jsi::Buffer {
 public:
   CallbackBuffer(const uint8_t *ptr, size_t len,
@@ -440,6 +445,7 @@ bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi
     jsi_env.invoke_module = rt->env_c.invoke_module ? c_invoke_module : nullptr;
     jsi_env.invoke_view_command = rt->env_c.invoke_view_command ? c_invoke_view_command : nullptr;
     jsi_env.set_screen_group = rt->env_c.set_screen_group ? c_set_screen_group : nullptr;
+    jsi_env.save_locale = rt->env_c.save_locale ? c_save_locale : nullptr;
     jsi_env.platform_os = rt->env_c.platform_os ? rt->env_c.platform_os : "macos";
     jsi_env.load_chunk = rt->env_c.load_chunk ? c_load_chunk : nullptr;
     jsi_env.wake_main = rt->env_c.wake_main ? c_wake_main : nullptr;
@@ -485,8 +491,9 @@ void bake_jsi_set_font_scale(bake_jsi_runtime *rt, float font_scale) {
   if (Call entered(rt); entered) rt->bridge->setFontScale(font_scale);
 }
 
-void bake_jsi_set_locale(bake_jsi_runtime *rt, const char *locale, const char *dir) {
-  if (Call entered(rt); entered) rt->bridge->setLocale(locale, dir);
+void bake_jsi_set_locale(bake_jsi_runtime *rt, const bake_app_locale *locale,
+                         const char *host_property, uint8_t can_save) {
+  if (Call entered(rt); entered && locale) rt->bridge->setLocale(*locale, host_property, can_save != 0);
 }
 
 void bake_jsi_set_screen(bake_jsi_runtime *rt, const char *screen) {
