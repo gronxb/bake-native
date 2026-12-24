@@ -115,19 +115,27 @@ final class FixedTextNameTests: XCTestCase {
     let image = try XCTUnwrap(bake_native_node_create(page.doc, 2))
     let box = "display: inline-block; width: 16px; height: 16px"
     bake_native_node_set_attr(image, "style", 5, box, box.utf8.count)
+    bake_native_node_set_attr(image, "alt", 3, "Visa", 4)
     bake_native_node_insert(page.text, image, nil)
     _ = try page.run(" 30 EUR ")
     let last = try page.run("today")
     page.commit()
-    XCTAssertEqual(try page.read().map(\.words), ["Paid", "30 EUR", "today"])
+    XCTAssertEqual(try page.read().map(\.words), ["Paid", "Visa", "30 EUR", "today"])
     page.set("Got ", in: first)
-    XCTAssertEqual(try page.read().map(\.words), ["Got", "30 EUR", "today"])
+    XCTAssertEqual(try page.read().map(\.words), ["Got", "Visa", "30 EUR", "today"])
     page.set("yesterday", in: last)
     let read = try page.read()
-    XCTAssertEqual(read.map(\.words), ["Got", "30 EUR", "yesterday"])
+    XCTAssertEqual(read.map(\.words), ["Got", "Visa", "30 EUR", "yesterday"])
     for (one, next) in zip(read, read.dropFirst()) {
       XCTAssertTrue(one.frame.maxY <= next.frame.minY || one.frame.maxX <= next.frame.minX, "\(one) then \(next)")
     }
+    // Without the image it is one view with one name again.
+    bake_native_node_remove(page.text, image)
+    page.commit()
+    XCTAssertEqual(try page.read().map(\.words), ["Got 30 EUR yesterday"])
+    XCTAssertEqual(try page.name(page.text), "Got 30 EUR yesterday")
+    page.set("Paid ", in: first)
+    XCTAssertEqual(try page.name(page.text), "Paid 30 EUR yesterday")
   }
 
   func testANameThatGoesAwayLeavesTheText() throws {
