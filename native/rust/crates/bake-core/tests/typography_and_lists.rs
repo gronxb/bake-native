@@ -4,6 +4,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 mod support;
 use support::mock_doc;
 use support::MockDoc as Doc;
+use bake_host::HostCall;
+use bake_core::baked::{encode_baked_from_doc, load_baked};
 use bake_core::tags::Tag;
 use bake_core::text_extras::{
     inherited_font_variant_numeric, inherited_underline_offset, placeholder_color_argb,
@@ -95,6 +97,45 @@ fn the_placeholder_text_color_of_a_field_reaches_its_control() {
             assert_eq!(placeholder_color_argb(input), Some(0xFF75_7575), "{none:?}");
         }
     }
+}
+
+/// The first screen of a `.baked` file is drawn before JavaScript runs. 0 is transparent for a host, so the first
+/// patch of a field must already have the color.
+#[test]
+fn a_field_of_a_baked_first_screen_has_its_placeholder_color_in_the_first_patch() {
+    let css = ".rule::placeholder { color: #336699; }";
+    let cases = [
+        ("", None, false, 0xFF75_7575),
+        ("", None, true, 0xFF75_7575),
+        ("", Some("#9A9A9A80"), false, 0x809A_9A9A),
+        ("rule", None, true, 0xFF33_6699),
+    ];
+    let bytes = unsafe {
+        let mut src = make_doc();
+        for (class, prop, multiline, _) in cases {
+            let field = src.create_node(Tag::TextInput);
+            src.set_class_list(field, class);
+            src.set_attr(field, "multiline", multiline.then_some("true"));
+            src.set_attr(field, "placeholder", Some("Name"));
+            src.set_attr(field, "placeholderTextColor", prop);
+            src.insert_node(src.root, field, std::ptr::null_mut());
+        }
+        encode_baked_from_doc(&src, css, 0, 0, 390.0, 844.0)
+    };
+    let mut doc = make_doc();
+    load_baked(&mut doc, &bytes, None).expect("load .baked");
+    unsafe { doc.commit(390.0, 844.0) };
+
+    let patches: Vec<_> = doc
+        .host
+        .calls
+        .iter()
+        .filter_map(|call| match call {
+            HostCall::SetControl { patch, .. } => Some((patch.placeholder.as_str(), patch.placeholder_argb)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(patches, cases.map(|(.., color)| ("Name", color)), "one patch for each field, with its color");
 }
 
 /// The prop wins over the rule as an inline style does, but only for the color: the opacity of the rule stays.
