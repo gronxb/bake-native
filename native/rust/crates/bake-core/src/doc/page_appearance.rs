@@ -1,6 +1,6 @@
 use super::page_look::Signal;
 use super::*;
-use crate::page_appearance::{covers_page, named_scheme, Surface};
+use crate::page_appearance::{covers_page, named_scheme, Opacity, Surface};
 use bake_css::ColorScheme;
 
 /// How many boxes inside each other may stand between a page and the one that paints it.
@@ -73,7 +73,8 @@ impl DocCore {
 
     /// The surface and scheme of the boxes in `parent` that fill the page: an app often paints its
     /// page on a wrapper. Of siblings the first that paints wins (a later one is another page of a
-    /// stack), and a box inside it wins over it. None: no box fills the page.
+    /// stack), and a box inside it wins over it. One at opacity 0 is not there, and one that is
+    /// partly transparent has no colour that is known. None: no box fills the page.
     unsafe fn inner_surface(
         &self,
         parent: *const Node,
@@ -101,11 +102,15 @@ impl DocCore {
                 continue;
             }
             page_look::mark(child, page_look::READ);
+            let opacity = Opacity::of((*child).computed.opacity);
+            if opacity == Opacity::Zero {
+                continue;
+            }
             let own = node_surface(child);
             let scheme = node_scheme(child, scheme);
             let (inner, scheme) =
                 self.inner_surface(child, top, size, scheme, depth - 1).unwrap_or((Surface::Clear, scheme));
-            let seen = (inner.over(own), scheme);
+            let seen = (inner.over(own).seen_at(opacity), scheme);
             if seen.0 != Surface::Clear {
                 return Some(seen);
             }

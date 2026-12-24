@@ -317,6 +317,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if (*node).direct_opacity == Some(clamped) && ((*node).computed.opacity - clamped).abs() <= f32::EPSILON {
             return;
         }
+        self.page_look_faded(node, clamped);
         let n = &mut *node;
         let svg = n.effective_view_kind() == VIEW_KIND_SVG;
         let first_override = n.direct_opacity.is_none();

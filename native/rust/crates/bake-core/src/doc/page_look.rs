@@ -6,7 +6,7 @@
 //! tree for it. When in doubt it is raised: that costs one search, a missed change a wrong answer.
 use super::page_appearance::{node_scheme, node_surface};
 use super::*;
-use crate::page_appearance::{FillRange, Surface};
+use crate::page_appearance::{FillRange, Opacity, Surface};
 use bake_css::ColorScheme;
 use std::cell::Cell;
 
@@ -28,10 +28,12 @@ pub(super) fn mark(node: *const Node, bits: u8) {
 pub(super) enum Signal {
     /// The stylesheets, the system's mode, the viewport or another input of every style.
     Document,
-    /// A marked box restyled to another background or `color-scheme`, or was hidden or shown.
+    /// A marked box restyled to another background, `color-scheme` or opacity, or was hidden or shown.
     Style,
     /// An inline background, which can skip the restyle.
     InlineBackground,
+    /// An opacity from a `ViewRef`, which skips the restyle and the commit.
+    DirectOpacity,
     /// A transition or animation painted a marked box.
     Motion,
     /// The first frame of an animation, painted before its first tick.
@@ -74,7 +76,7 @@ impl PageLookVersion {
 /// What the search reads on one node besides its frame. How the scheme around it is passed on
 /// shows with one and without one.
 #[derive(PartialEq)]
-pub(super) struct Facts(Surface, Option<ColorScheme>, Option<ColorScheme>, bool);
+pub(super) struct Facts(Surface, Option<ColorScheme>, Option<ColorScheme>, bool, Opacity);
 
 impl DocCore {
     /// The number to compare with the one kept next to an answer of [`Self::page_look`]: while
@@ -102,6 +104,7 @@ impl DocCore {
                 node_scheme(node, None),
                 node_scheme(node, Some(ColorScheme::Light)),
                 (*node).computed.is_hidden(),
+                Opacity::of((*node).computed.opacity),
             )
         })
     }
@@ -109,6 +112,16 @@ impl DocCore {
     pub(super) unsafe fn page_facts_changed(&self, node: *const Node, before: Option<Facts>, signal: Signal) {
         if before.is_some() && before != self.page_facts(node) {
             self.page_look.raise(signal);
+        }
+    }
+
+    /// A direct write takes `node` to `opacity`. A fade raises the number only where the answer can
+    /// change, not on each of its frames.
+    pub(super) unsafe fn page_look_faded(&self, node: *const Node, opacity: f32) {
+        if (*node).page_search.get() & READ != 0
+            && Opacity::of((*node).computed.opacity) != Opacity::of(opacity)
+        {
+            self.page_look.raise(Signal::DirectOpacity);
         }
     }
 

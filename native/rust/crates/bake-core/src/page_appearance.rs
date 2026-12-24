@@ -39,6 +39,15 @@ impl Surface {
         if self == Self::Clear { behind } else { self }
     }
 
+    /// This box's surface, with everything in it, at an opacity.
+    pub(crate) fn seen_at(self, opacity: Opacity) -> Self {
+        match opacity {
+            Opacity::Full => self,
+            Opacity::Partial if self != Self::Clear => Self::Unknown,
+            Opacity::Partial | Opacity::Zero => Self::Clear,
+        }
+    }
+
     /// The colour, 0 when it is not known.
     pub(crate) fn color(self) -> u32 {
         if let Self::Color(argb) = self { argb } else { 0 }
@@ -50,6 +59,26 @@ impl Surface {
             Self::Color(argb) => is_dark_argb(argb),
             Self::Clear => scheme == Some(ColorScheme::Dark),
             Self::Unknown => scheme.map_or(system_dark, |s| s == ColorScheme::Dark),
+        }
+    }
+}
+
+/// What a box's `opacity` says about the colour behind the text over it. A fade changes it twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Opacity {
+    /// The box and what is in it are not there.
+    Zero,
+    /// What is behind the box shows through all of it.
+    Partial,
+    Full,
+}
+
+impl Opacity {
+    pub(crate) fn of(opacity: f32) -> Self {
+        match opacity {
+            o if o >= 1.0 => Self::Full,
+            o if o > 0.0 => Self::Partial,
+            _ => Self::Zero,
         }
     }
 }
@@ -163,6 +192,20 @@ mod tests {
         assert_eq!(Surface::Clear.over(behind), behind);
         assert_eq!(Surface::Unknown.over(behind), Surface::Unknown);
         assert_eq!(Surface::Color(0xffff_ffff).over(behind), Surface::Color(0xffff_ffff));
+    }
+
+    #[test]
+    fn only_full_opacity_keeps_a_color() {
+        let black = Surface::Color(0xff00_0000);
+        for (opacity, seen) in [
+            (1.0, black),
+            (0.999, Surface::Unknown),
+            (0.001, Surface::Unknown),
+            (0.0, Surface::Clear),
+        ] {
+            assert_eq!(black.seen_at(Opacity::of(opacity)), seen, "{opacity}");
+            assert_eq!(Surface::Clear.seen_at(Opacity::of(opacity)), Surface::Clear, "{opacity}");
+        }
     }
 
     #[test]

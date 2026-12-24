@@ -7,10 +7,11 @@ use std::ptr::null_mut;
 
 type TestDoc = Doc<MockHostConfig>;
 
-const ALL: [Signal; 11] = [
+const ALL: [Signal; 12] = [
     Signal::Document,
     Signal::Style,
     Signal::InlineBackground,
+    Signal::DirectOpacity,
     Signal::Motion,
     Signal::InitialPaint,
     Signal::Frame,
@@ -30,8 +31,8 @@ const SHEET: &str = "
     .black { background: #000 } .white { background: #fff } .veil { background: rgba(0, 0, 0, 0.5) }
     .photo { background: url(photo.png) }
     .is-dark { color-scheme: dark } .is-light { color-scheme: light } .is-normal { color-scheme: normal }
-    .gone { display: none } .unseen { visibility: hidden }
-    .fades { transition: background-color 100ms linear }
+    .gone { display: none } .unseen { visibility: hidden } .zero { opacity: 0 } .faint { opacity: 0.5 }
+    .fades { transition: background-color 100ms linear, opacity 100ms linear }
     .flips { animation: flip 200ms linear }
     @keyframes flip { from { background-color: #000 } to { background-color: #fff } }";
 
@@ -68,7 +69,7 @@ impl Rng {
             self.pick(&["fill", "fill", "part", "part", "half", "low", "flow", "flow", "gap", ""]),
             self.pick(&["", "", "black", "white", "veil", "photo"]),
             self.pick(&["", "", "", "is-dark", "is-light", "is-normal"]),
-            self.pick(&["", "", "", "", "gone", "unseen"]),
+            self.pick(&["", "", "", "", "", "", "gone", "unseen", "zero", "faint"]),
             self.pick(&["", "", "fades", "flips"]),
         ]
         .join(" ")
@@ -78,7 +79,7 @@ impl Rng {
 struct Kept {
     page: *mut Node,
     version: u64,
-    dark: bool,
+    look: PageLook,
 }
 
 struct World {
@@ -102,16 +103,16 @@ unsafe fn version(doc: &TestDoc) -> u64 {
 }
 
 /// The answer of a search that leaves no marks, so that it cannot help the one under test.
-unsafe fn fresh(doc: &TestDoc, page: *mut Node) -> bool {
+unsafe fn fresh(doc: &TestDoc, page: *mut Node) -> PageLook {
     let nodes = || std::iter::once(doc.root).chain(doc.nodes.iter().copied());
     let marks: Vec<u8> = nodes().map(|n| (*n).page_search.get()).collect();
     let fills = doc.page_look.fills.get();
-    let dark = doc.page_look(page, 0).page_is_dark;
+    let look = doc.page_look(page, 0);
     for (node, mark) in nodes().zip(marks) {
         (*node).page_search.set(mark);
     }
     doc.page_look.fills.set(fills);
-    dark
+    look
 }
 
 impl World {
@@ -149,7 +150,7 @@ impl World {
 
     unsafe fn step(&mut self) -> &'static str {
         let node = if self.nodes.is_empty() { null_mut() } else { self.rng.pick(&self.nodes) };
-        match self.rng.below(22) {
+        match self.rng.below(24) {
             _ if node.is_null() => self.add(),
             0 | 1 if self.nodes.len() < 12 => self.add(),
             2 | 3 => {
@@ -234,6 +235,15 @@ impl World {
                 }
                 "inline size or order"
             }
+            20 => {
+                self.doc.set_opacity_direct(node, self.rng.pick(&[0., 0.5, 1.]));
+                "direct opacity"
+            }
+            21 => {
+                let (value, unit) = self.rng.pick(&[(0., UNIT_POINT), (0.5, UNIT_POINT), (1., UNIT_POINT), (0., UNIT_UNSET)]);
+                self.doc.set_style(node, StyleKey::Opacity, value, unit);
+                "inline opacity"
+            }
             _ => {
                 self.commit();
                 "commit"
@@ -260,9 +270,9 @@ impl World {
             history.push(self.step());
             let now = version(&self.doc);
             for kept in &self.kept {
-                if kept.version == now && kept.dark != fresh(&self.doc, kept.page) {
+                if kept.version == now && kept.look != fresh(&self.doc, kept.page) {
                     let page = if kept.page.is_null() { "the root" } else { "a page" };
-                    return Some(format!("{page} is no longer dark: {}, after {history:?}", kept.dark));
+                    return Some(format!("{page} is no longer {:?}, after {history:?}", kept.look));
                 }
             }
             // Not after every step, so that one signal does not hide that another one is missing.
@@ -271,7 +281,7 @@ impl World {
             }
             let page = self.rng.pick(&self.pages);
             self.kept.retain(|k| k.page != page);
-            self.kept.push(Kept { page, version: now, dark: self.doc.page_look(page, 0).page_is_dark });
+            self.kept.push(Kept { page, version: now, look: self.doc.page_look(page, 0) });
         }
         None
     }
@@ -525,6 +535,29 @@ fn a_color_animation_needs_one_search_per_frame_and_none_after_it() {
             doc.commit(390., 844.);
         }
         assert_eq!(version(&doc), before);
+    }
+}
+
+/// A fade from a `ViewRef` skips the commit. It costs a search where the page starts to show through
+/// the box and where the box is gone, and none on the frames between.
+#[test]
+fn a_direct_fade_raises_the_number_only_at_its_ends() {
+    unsafe {
+        let mut doc = new_doc();
+        doc.load_stylesheet(SHEET);
+        let page = doc.create_node(Tag::View);
+        doc.set_class_list(page, "fill black");
+        doc.insert_node(doc.root, page, null_mut());
+        doc.commit(390., 844.);
+        assert_eq!(doc.page_look(null_mut(), 0).page_argb, 0xff00_0000);
+        for (opacity, rises, argb) in
+            [(0.9, 1, 0), (0.5, 0, 0), (0.1, 0, 0), (0., 1, 0), (0.1, 1, 0), (0.9, 0, 0), (1., 1, 0xff00_0000)]
+        {
+            let before = version(&doc);
+            doc.set_opacity_direct(page, opacity);
+            assert_eq!(version(&doc), before + rises, "to {opacity}");
+            assert_eq!(doc.page_look(null_mut(), 0).page_argb, argb, "at {opacity}");
+        }
     }
 }
 
