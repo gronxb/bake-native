@@ -1,6 +1,6 @@
 # Underlines as Chromium draws them
 
-> **TL;DR** An underline is one rect per run: thickness `max(1, size / 10)`, a gap of `max(1, ceil(T / 2))` below the baseline, snapped to whole CSS px. It matches Chromium 159 in all 39 measured cases; no host draws it yet.
+> **TL;DR** An underline is one rect per run: thickness `max(1, size / 10)`, a gap of `max(1, ceil(T / 2))` below the baseline, snapped to whole CSS px. It matches Chromium 159 in all 39 measured cases. Hosts draw it wherever they place the text.
 
 Status: Accepted · Owner: gronxb · Date: 2026-12-12 · Type: reference
 
@@ -10,7 +10,8 @@ Scope: `text-decoration: underline` with `text-decoration-thickness`, `text-unde
 
 Core Text's own underline (`kCTUnderlineStyleAttributeName`) is thinner than Chromium's and not on whole pixels.
 That made an underlined link fail parity5: norrow `p.link` "See all", ink ×0.888 (×0.991 on iOS with this rule, commit `d2dbb2254`).
-The current hosts still draw platform underlines, so the rule needs one written source.
+
+Four places in the code hold the rule, so it needs one written source. A line-through has [a rule of its own](text-line-through.md).
 
 ## Decision
 
@@ -43,11 +44,13 @@ Where the rule is drawn today:
 
 | Code | Underline | Follows the rule |
 |---|---|---|
-| Core Text backend, `native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift` `drawUnderlines` | the rule; glyph baselines still round to whole device px | yes; linked only by `BakeTextAppleTests`, no host |
-| iOS host, `native/uikit/Sources/BakeViews.swift` | UIKit `NSUnderlineStyle.single` | no |
-| macOS and Windows host, `native/rust/crates/bake-host-gpui/src/element.rs` | GPUI `UnderlineStyle`, 1 px | no |
-| Android host, `native/android/bakenative/src/main/kotlin/com/bakenative/BakeViews.kt` | `Paint.isUnderlineText` | no |
-| `native/rust/crates/bake-text-windows/src/draw.rs` `decorate` | font underline metrics, unsnapped; GPUI uses this crate only to measure | no |
+| The core, `compute_underline_rect` in `native/rust/crates/bake-core/src/text_extras.rs` | the rule; macOS and Windows draw its numbers | yes |
+| iOS, `computeUnderlineRect` in `native/uikit/Sources/BakeTextTypography.swift` | a copy of the rule | yes |
+| iOS, a label with several styles, `native/uikit/Sources/Host/BakeHostText.swift` | UIKit `NSUnderlineStyle.single` | no |
+| Android, `computeUnderlineRectCss` in `native/android/bakenative/src/main/kotlin/com/bakenative/BakeTextTypography.kt` | a copy of the rule | yes |
+| Android, text with several styles, `native/android/bakenative/src/main/kotlin/com/bakenative/batch/AndroidBatchText.kt` | `Paint.isUnderlineText` | no |
+| Core Text backend, `drawUnderlines` in `native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift` | a copy of the rule; glyph baselines still round to whole device px | yes; linked only by `BakeTextAppleTests`, no host |
+| `decorate` in `native/rust/crates/bake-text-windows/src/draw.rs` | font underline metrics, unsnapped; GPUI uses this crate only to measure | no |
 
 Measured with [`underline-probe.ts`](../../tests/e2e/parity5/underline-probe.ts) on Chromium 159 and Bake Parity Sans.
 Each size is one line of transparent underlined text, `line-height: normal`, at top `10 + n × 100.37` px.
@@ -77,14 +80,13 @@ Baselines and rows are device px; the number in parentheses is the thickness in 
 | E2 | The rule predicts every measured case | the Decision formula on each E1 line, with `B` = that line's baseline / scale (CSS px); compare `top × scale` and `floor(T) × scale` | 39 of 39 start rows and thicknesses match | ✅ 2026-12-12 |
 | E3 | The Core Text backend implements the rule | `native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift:550-553` | `max(1, size / 10)`, `max(1, (thickness / 2).rounded(.up))`, `(baseline + gap + 0.5).rounded(.down)`, `max(1, thickness.rounded(.down))` | ✅ 2026-12-12 |
 | E4 | No host links the Core Text backend | `rg -l BakeTextCoreText native/uikit native/android native/rust/crates/bake-host-gpui Package.swift` | no match, exit 1 | ✅ 2026-12-12 |
-| E5 | iOS uses the platform underline | `native/uikit/Sources/BakeViews.swift:2347`, `:2665` | `attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue` | ✅ 2026-12-12 |
-| E6 | GPUI draws a fixed 1 px underline | `native/rust/crates/bake-host-gpui/src/element.rs:897-898` | `UnderlineStyle { thickness: px(1.0)` | ✅ 2026-12-12 |
-| E7 | Android uses the platform underline | `native/android/bakenative/src/main/kotlin/com/bakenative/BakeViews.kt:1431` | `paint.isUnderlineText = (textDecoration and 1) != 0` | ✅ 2026-12-12 |
+| E5 | iOS and Android have the same rule as the core | `computeUnderlineRect` and `computeUnderlineRectCss`, compared with `compute_underline_rect` | the same four lines: `T`, height, gap, top | ✅ 2026-12-24 |
+| E6 | The desktop draws the core's numbers | `rg compute_underline_rect native/rust/crates/bake-host-gpui/src` | 1 match, in `decoration.rs` | ✅ 2026-12-24 |
 
 ## Risks
 
 | Risk | Signal | Response |
 |---|---|---|
-| Hosts keep platform underlines | parity5 cells with underlined links fail on ink, as norrow "See all" did | port `drawUnderlines` to each host's text path |
+| The copies of the rule drift apart | a test of one host fails, or parity5 cells with underlined links fail on ink, as norrow "See all" did | let iOS and Android ask the core, as they do for a line-through |
 | Chromium changes the rule | E1 output differs from the table | rerun the probe, update the table and the formula |
 | Snapping in a text view's local px instead of the page's | underlines jump 1 CSS px between views at fractional tops | draw in document coordinates, as the Decision says |
