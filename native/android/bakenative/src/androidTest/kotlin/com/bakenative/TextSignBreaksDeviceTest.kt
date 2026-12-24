@@ -3,6 +3,8 @@ package com.bakenative
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
 import android.os.Build
 import android.text.Layout
 import android.text.SpannableString
@@ -11,6 +13,7 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -234,22 +237,55 @@ class TextSignBreaksDeviceTest {
         assertEquals("Chromium's width of the line", 283.83f + text.length * spacing, added.getLineWidth(0), 0.5f)
     }
 
+    /** Notes each piece that Android gives to the canvas: its place, and where each of its letters starts on the screen. */
+    private inner class PiecesCanvas(bitmap: Bitmap, private val name: String) : Canvas(bitmap) {
+        private val values = FloatArray(9)
+
+        private fun note(text: String, x: Float, rtl: Boolean, paint: Paint) {
+            @Suppress("DEPRECATION")
+            matrix.getValues(values)
+            val toPx = values[Matrix.MSCALE_X]
+            // A letter is drawn at a quarter of a device pixel, so the part behind the last quarter decides which one.
+            val letters = text.indices.joinToString(" ") { at ->
+                val place = values[Matrix.MTRANS_X] + (x + paint.getRunAdvance(text, 0, text.length, 0, text.length, rtl, at)) * toPx
+                "%.4f".format(place)
+            }
+            val codes = text.map { "%04X".format(it.code) }.joinToString(" ")
+            device.say("$name: piece $codes at $x, right to left $rtl, size ${paint.textSize} times $toPx, spacing ${paint.letterSpacing}, letters at $letters px")
+        }
+
+        override fun drawTextRun(
+            text: CharArray, index: Int, count: Int, contextIndex: Int, contextCount: Int, x: Float, y: Float, isRtl: Boolean, paint: Paint,
+        ) {
+            note(String(text, index, count), x, isRtl, paint)
+            super.drawTextRun(text, index, count, contextIndex, contextCount, x, y, isRtl, paint)
+        }
+
+        override fun drawTextRun(
+            text: CharSequence, start: Int, end: Int, contextStart: Int, contextEnd: Int, x: Float, y: Float, isRtl: Boolean, paint: Paint,
+        ) {
+            note(text.substring(start, end), x, isRtl, paint)
+            super.drawTextRun(text, start, end, contextStart, contextEnd, x, y, isRtl, paint)
+        }
+    }
+
     private fun marksIn(layout: Layout) = layout.text.indices.count { isLineBreakMark(layout.text, it) }
 
     /** For the log: each column that one of the two layouts draws otherwise, and each letter that stands elsewhere. */
     private fun sayWhereTheyDiffer(view: BakeText, added: StaticLayout, plain: StaticLayout, runs: List<BakeFontRun>) {
-        fun strongest(layout: StaticLayout, layoutRuns: List<BakeFontRun>): List<Int> {
+        fun strongest(name: String, layout: StaticLayout, layoutRuns: List<BakeFontRun>): List<Int> {
             view.staticLayout = layout
             view.layoutRuns = layoutRuns
             val bitmap = Bitmap.createBitmap(view.width, 100, Bitmap.Config.ARGB_8888)
-            view.drawBakeText(Canvas(bitmap))
+            view.drawBakeText(PiecesCanvas(bitmap, name))
             return (0 until bitmap.width).map { x -> (0 until 100).maxOf { Color.alpha(bitmap.getPixel(x, it)) } }
         }
-        val with = strongest(added, BakeTextLineBreaker.lineRuns(view.textValue, added.text.toString(), runs))
-        val without = strongest(plain, runs)
+        val with = strongest("with the added breaks", added, BakeTextLineBreaker.lineRuns(view.textValue, added.text.toString(), runs))
+        val without = strongest("without", plain, runs)
         with.indices.filter { with[it] != without[it] }.forEach {
             device.say("column $it: strongest alpha ${with[it]} with the added breaks, ${without[it]} without")
         }
+        device.say("the same picture in the layout's own pixels: ${samePicture(added, plain)}")
         var at = 0
         for (letter in plain.text.indices) {
             while (added.text[at] != plain.text[letter]) at++
@@ -260,8 +296,18 @@ class TextSignBreaksDeviceTest {
     }
 
     /** What [layout] itself draws, without the host's own way to draw a line. */
-    private fun pictureOf(layout: Layout): Bitmap = Bitmap.createBitmap(1200, 120, Bitmap.Config.ARGB_8888).also {
-        layout.draw(Canvas(it))
+    private fun samePicture(added: Layout, plain: Layout): Boolean {
+        // In the layout's own pixels a letter is many times its size on the screen.
+        val (width, height) = ceil(plain.getLineMax(0)).toInt() + 8 to plain.height
+        fun picture(of: Layout?) = Bitmap.createBitmap(width, height, Bitmap.Config.ALPHA_8).also { of?.draw(Canvas(it)) }
+        // At most two at a time: they are large.
+        fun sameAs(of: Layout?, other: Bitmap): Boolean {
+            val bitmap = picture(of)
+            return bitmap.sameAs(other).also { bitmap.recycle() }
+        }
+        val without = picture(plain)
+        assertFalse("SETUP: the picture has ink", sameAs(null, without))
+        return sameAs(added, without).also { without.recycle() }
     }
 
     /** What the added character changes in a line of [family]: its width, its height or its picture. */
@@ -275,7 +321,7 @@ class TextSignBreaksDeviceTest {
         assertEquals("SETUP: lines of \"$text\"", 1 to 1, added.lineCount to plain.lineCount)
         val wider = added.getLineMax(0) - plain.getLineMax(0)
         val higher = (added.getLineBottom(0) - added.getLineTop(0)) - (plain.getLineBottom(0) - plain.getLineTop(0))
-        val same = pictureOf(added).sameAs(pictureOf(plain))
+        val same = samePicture(added, plain)
         device.say("$name, spacing $spacing, \"$text\": $wider wider, $higher higher, same picture: $same")
         if (wider == 0f && higher == 0 && same) null else "\"$text\": $wider wider, $higher higher, same picture: $same"
     }
