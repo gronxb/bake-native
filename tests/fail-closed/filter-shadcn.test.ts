@@ -2,7 +2,6 @@
 // tw-animate-css has `filter: blur(var(--tw-enter-blur,0))` in its keyframes, which draws nothing
 // until a class such as `blur-in` sets the variable (#574). The rule does not read `minSdk`.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -19,38 +18,12 @@ import { fileURLToPath } from 'node:url';
 import { onTestFinished, test } from 'vitest';
 import { addDefaultModules, createApp, type BakeTarget } from '../../packages/create-bake-app/src/create.ts';
 import { RENDERERS, TEMPLATES } from '../../packages/create-bake-app/src/templates.ts';
+import { check } from './fixtures.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const catalog = join(repo, 'examples/react-shadcn-base');
 const NATIVE = ['ios', 'android', 'mac', 'windows'];
-// Vitest's `test` would make Tailwind write CSS that no `bake` command of an app sees.
-const { NODE_ENV: _, ...env } = process.env;
 const TIMEOUT = 300_000;
-
-interface Finding {
-  id: string;
-  file: string;
-  line: number;
-  message: string;
-}
-
-function check(root: string, targets: string[]): Promise<Record<string, { ok: boolean; errors?: Finding[] }>> {
-  return new Promise((done, fail) => {
-    const args = [join(repo, 'packages/cli/dist/bake.js'), 'check', '--root', root, '--target', targets.join()];
-    const child = spawn(process.execPath, [...args, '--json'], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '',
-      err = '';
-    child.stdout.on('data', (d) => (out += d));
-    child.stderr.on('data', (d) => (err += d));
-    child.on('close', () => {
-      try {
-        done(JSON.parse(out).targets);
-      } catch {
-        fail(new Error(`no JSON report:\n${out}\n${err}`));
-      }
-    });
-  });
-}
 
 function temporary(name: string): string {
   const dir = mkdtempSync(join(tmpdir(), `bake-filter-${name}-`));
