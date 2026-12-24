@@ -114,6 +114,7 @@ fn gpui_draws_a_field_in_the_default_font_and_our_engine_one_in_a_font_of_its_ow
 
 /// The place of a line's letters in its height comes from these numbers, asked once in each frame. Only differences are
 /// checked: the scale they are rounded at belongs to the process, and other tests set it.
+/// The letters are large because Arial and the fallback, Times New Roman, round to the same numbers at 20 px.
 #[test]
 fn the_metrics_of_a_field_follow_its_size_its_font_and_a_font_registered_later() {
     let _alone = crate::text_measure::alone();
@@ -124,7 +125,7 @@ fn the_metrics_of_a_field_follow_its_size_its_font_and_a_font_registered_later()
         let field = FieldFont { size, ..font(&face, &fonts, true) };
         field.line_metrics()
     };
-    let before = metrics("RegistrationProbe", 20.0);
+    let before = metrics("RegistrationProbe", 200.0);
     let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     host.set_bundle_dir(Some(core.join("tests/fixtures/font-registration")));
     #[cfg(target_os = "macos")]
@@ -132,13 +133,13 @@ fn the_metrics_of_a_field_follow_its_size_its_font_and_a_font_registered_later()
         let css = "font-family: RegistrationProbe; src: url(fonts/Geist-Variable.ttf); font-weight: 100 900;".to_owned();
         *fonts.borrow_mut() = AppFontRegistry::from_manifest_css(&[css], &core.join("../../../../packages/core"));
     }
-    let after = metrics("RegistrationProbe", 20.0);
+    let after = metrics("RegistrationProbe", 200.0);
     assert!(after.is_some());
     assert_ne!(after, before, "a font registered later");
-    assert_ne!(after, metrics("RegistrationProbe", 40.0), "another size");
-    assert_ne!(after, metrics("No Such Font", 20.0), "another font");
+    assert_ne!(after, metrics("RegistrationProbe", 400.0), "another size");
+    assert_ne!(after, metrics("No Such Font", 200.0), "another font");
     host.set_bundle_dir(None);
-    assert_ne!(metrics("RegistrationProbe", 20.0), after, "without the font again");
+    assert_ne!(metrics("RegistrationProbe", 200.0), after, "without the font again");
 }
 
 /// Long lines with the engine that draws them on Windows, in letters of 20 px.
