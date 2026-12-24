@@ -29,7 +29,7 @@ export const BAR_MEMBERS = [
 
 type Method = { name: string; parameters: string; isPublic: boolean };
 type DexClass = { residual: string; base: string; methods: Method[] };
-type Dex = { classes: Map<string, DexClass>; strings: Set<string> };
+type Dex = { classes: Map<string, DexClass>; strings: Set<string>; literals: Set<string> };
 
 const dotted = (name: string) => name.replaceAll('/', '.');
 
@@ -37,6 +37,7 @@ const dotted = (name: string) => name.replaceAll('/', '.');
 function readDex(lines: Iterable<string>, names: Names): Dex {
   const classes = new Map<string, DexClass>();
   const strings = new Set<string>();
+  const literals = new Set<string>();
   const original = (type: string) => names.classOf(dotted(type));
   let current: DexClass | undefined;
   let inMethods = false;
@@ -45,6 +46,11 @@ function readDex(lines: Iterable<string>, names: Names): Dex {
     const text = /: const-string(?:\/jumbo)? v\d+, "(.*)" \/\/ string@/.exec(line);
     if (text) {
       strings.add(text[1]);
+      continue;
+    }
+    const literal = /: const-class v\d+, L([^;]+); /.exec(line);
+    if (literal) {
+      literals.add(dotted(literal[1]));
       continue;
     }
     const heading = /^ {2}(Interfaces|(?:Static|Instance) fields|(?:Direct|Virtual) methods) +-$/.exec(line);
@@ -74,7 +80,7 @@ function readDex(lines: Iterable<string>, names: Names): Dex {
       method!.isPublic = /\bPUBLIC\b/.test(value);
     }
   }
-  return { classes, strings };
+  return { classes, strings, literals };
 }
 
 /** Null when `Class.getMethod` finds the member on the class or a parent, or where R8 put its code. */
@@ -117,11 +123,12 @@ export function missingByName(lines: Iterable<string>, names: Names): string[] {
   check(WINDOW_BAR, BAR_MEMBERS);
   if (dex.classes.has(TOOLBAR_BAR)) check(TOOLBAR_BAR, BAR_MEMBERS);
 
-  // Class.forName: R8 may write the new class name into the string.
+  // Class.forName: R8 may write the new class name into the string, or a class literal in its place.
   const params = dex.classes.get(LAYOUT_PARAMS);
   if (!params) problems.push(`${LAYOUT_PARAMS}: removed`);
   else {
-    if (!dex.strings.has(params.residual)) problems.push(`${LAYOUT_PARAMS}: renamed to ${params.residual}`);
+    if (!dex.strings.has(params.residual) && !dex.literals.has(params.residual))
+      problems.push(`${LAYOUT_PARAMS}: renamed to ${params.residual}`);
     if (!params.methods.some((m) => m.isPublic && m.name === '<init>' && m.parameters === '(III)'))
       problems.push(`${LAYOUT_PARAMS}.<init>(III): removed or not public`);
   }

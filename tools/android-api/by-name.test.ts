@@ -76,6 +76,9 @@ ${PARAMS} -> a.e:`;
   assert.deepEqual(check([host, ...parts], mapping), [renamed, `${PARAMS}: renamed to a.e`]);
   // R8 wrote the new class name into Class.forName.
   assert.deepEqual(check([strings('getSupportActionBar', 'a.e'), ...parts], mapping), [renamed]);
+  // R8 replaced Class.forName with a class literal.
+  const literal = '108a66: 1c05 1902      |0036: const-class v5, La/e; // type@0219';
+  assert.deepEqual(check([strings('getSupportActionBar'), literal, ...parts], mapping), [renamed]);
 });
 
 test('the class for the button row needs its name and its constructor', () => {
