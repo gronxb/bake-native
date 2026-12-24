@@ -470,30 +470,6 @@ export function supportMarkdown(css) {
     return [code(p), text];
   });
   out.push(table(['Property', 'Keywords'], rows), '');
-  out.push('What `overflow` does to an absolutely positioned child:', '');
-  out.push(
-    table(
-      ['Parent without `position`', 'In a browser', 'On native targets'],
-      [
-        [
-          '`ScrollView` or `overflow: hidden`',
-          'Neither scrolled nor cut',
-          'As in a browser. Set `position: relative` on the parent to hold the child',
-        ],
-        [
-          'The same with `opacity` below 1, `isolation: isolate`, or `z-index` on a flex item',
-          'Neither scrolled nor cut',
-          'Scrolled and cut: move the child out of the parent',
-        ],
-        [
-          'The same on a button or a link',
-          'Neither scrolled nor cut',
-          'Scrolled and cut: move the child out of the parent',
-        ],
-      ],
-    ),
-    '',
-  );
   out.push(
     'To keep a rule for the web only, wrap it in `@supports not (-bake-native: true)`.',
     '',
@@ -510,6 +486,34 @@ export function supportMarkdown(css) {
         r.instead,
         r.targets.length === NATIVE.length ? 'every target, the web included' : names(r.targets),
       ]),
+    ),
+    '',
+  );
+  out.push('### Overflow and absolutely positioned children [#overflow-children]', '');
+  out.push('An absolutely positioned child inside boxes without `position`:', '');
+  out.push(
+    table(
+      ['Box without `position`', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          '`ScrollView`, or a box with `overflow: hidden`',
+          'Does not scroll or cut the child',
+          'As in a browser',
+          'To hold the child, set `position: relative` on this box',
+        ],
+        [
+          'The same box, or one between it and the child, with `opacity` below 1, `isolation: isolate`, or `z-index` as a flex item',
+          'Does not hold the child',
+          'Holds the child, which scrolls and is cut with it',
+          '`position: relative` on this box holds the child on every target. To free the child, move it out of this box',
+        ],
+        [
+          'The same box, or one between it and the child, that is a link or a button, such as a `Pressable` by default. Only for a child without `z-index`',
+          'Does not hold the child',
+          'Holds the child, which scrolls and is cut with it',
+          '`position: relative` on this box holds the child on every target. To free the child, move it out of this box',
+        ],
+      ],
     ),
     '',
   );

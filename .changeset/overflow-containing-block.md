@@ -12,4 +12,4 @@ An absolutely positioned child of a `ScrollView` without `position: relative` no
 </ScrollView>
 ```
 
-A box that also has `opacity` below 1 still cuts such a child on these targets. The support list names the other cases.
+Some boxes still hold such a child on these targets, also when they stand between the scroller and the child: a box with `opacity` below 1, a `Pressable`, and the other cases in the support list.

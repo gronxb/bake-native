@@ -47,7 +47,7 @@ unsafe fn page() -> Box<MockDoc> {
 #[test]
 fn a_box_is_clipped_only_between_it_and_its_containing_block() {
     unsafe {
-        let cases: [(&[&str], &str, Option<usize>); 14] = [
+        let cases: [(&[&str], &str, Option<usize>); 20] = [
             // Its containing block is the page, so no box here clips it.
             (&["clip"], "bar", None),
             (&["clip", "clip"], "bar", None),
@@ -69,6 +69,14 @@ fn a_box_is_clipped_only_between_it_and_its_containing_block() {
             (&["clip alone"], "bar", Some(0)),
             (&["clip up"], "bar", Some(0)),
             (&["clip button"], "bar", Some(0)),
+            // The same boxes between the clipping box and the child: it goes with them.
+            (&["clip", "faded"], "bar", Some(1)),
+            (&["clip", "alone"], "bar", Some(1)),
+            (&["clip", "up"], "bar", Some(1)),
+            (&["clip", "button"], "bar", Some(1)),
+            // A button does not hold a child with a `z-index`.
+            (&["clip button"], "bar up", None),
+            (&["clip", "button"], "bar up", None),
         ];
         for (around, class, parent) in cases {
             let mut doc = page();
