@@ -6,8 +6,8 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-/** Agreed for 13ad5b785. They may change with what merges; the checkout decides. */
-export const AGREED = { e2e: { 28: 374, 34: 374 }, device: { 28: [30, 0], 34: [21, 9] }, parity5: { 28: 96, 34: 454 } };
+/** Counted at 8498af62f (main, train 44). They may change with what merges; the checkout decides. */
+export const AGREED = { e2e: { 28: 392, 34: 392 }, device: { 28: [47, 0], 34: [38, 9] }, parity5: { 28: 98, 34: 462 } };
 
 /** What the device suite does on `api`: [passed, skipped]. */
 export function deviceCounts(list, api) {
@@ -51,10 +51,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       say('parity5', tests.length, AGREED.parity5[api]);
       const mini = name === 'mini' && { exit: ['parity5-phone.exit', 'parity5-wide.exit'], logs: ['parity5-phone.log', 'parity5-wide.log'], once: tests.find((t) => t.name.endsWith(NO_CELL))?.id };
       out.push({ ...base, kind: 'e2e', passed: tests.length, tests, files: mini ? ['parity5-out-phone/report.json', 'parity5-out-wide/report.json'] : ['parity5-out/report.json'], ...mini,
-        cells: { dir: 'parity5-cells/android', count: cells(tests).length, names: cells(tests) } });
+        cells: { dir: 'parity5-cells/android', names: cells(tests), checkout: resolve(checkout) } });
     } else if (name === 'caret') out.push({ ...base, kind: 'caret', passed: 1, files: ['caret-out/nofix.txt', 'caret-out/fix.txt'] });
     else if (name === 'bytes844') out.push({ ...base, kind: 'bytes', passed: 1, files: ['bytes844-out/before.txt', 'bytes844-out/after.txt'] });
-    else out.push({ ...base, kind: 'script', passed: 1, files: [`${name}.log`] });
+    else if (name === 'starter') out.push({ ...base, kind: 'starter', passed: 1, files: ['starter.log'] });
+    else if (name === 'bytes861') out.push({ ...base, kind: 'bytes861', passed: 1, files: ['bytes861-out/lines.txt', 'bytes861-out/result.txt', 'bytes861.log'] });
+    else throw new Error(`no stage ${name}`);
   }
   writeFileSync(join(dir, 'expected.json'), JSON.stringify({ commit, api, stages: out }, null, 1));
   if (differ) process.exitCode = 3;
