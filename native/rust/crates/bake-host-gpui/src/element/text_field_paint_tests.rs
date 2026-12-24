@@ -121,7 +121,8 @@ fn a_field_changes_its_engine_with_everything_it_depends_on() {
     let _alone = crate::text_measure::alone();
     let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
     let style = |host: &mut BakeDesktopHost, family: &str| {
-        host.load_stylesheet(&format!("input {{ font-family: {family}; font-size: 20px }}"));
+        // By name, so that a style can come back: `load_stylesheet` skips a text that is already loaded.
+        unsafe { host.doc.set_stylesheet("style.css", &format!("input {{ font-family: {family}; font-size: 20px }}")) };
     };
     style(&mut host, "system-ui, RegistrationProbe");
     let js = format!("var i = __bn.create({}); __bn.attr(i, 'value', '한글'); __bn.insert(__bn.root(), i, null); __bn.commit();", Tag::TextInput as u32);
