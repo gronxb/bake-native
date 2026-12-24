@@ -411,7 +411,7 @@ export function Switch(props) @{
       : undefined;
   @if (WEB) {
     <input
-      type={(props.accessibilityRole ?? props.role) === 'radio' ? 'radio' : 'checkbox'}
+      type="checkbox"
       name={props.name}
       value={props.formValue}
       class={cls}
