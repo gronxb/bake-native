@@ -24,9 +24,9 @@ private const val LINE_HEIGHT = 24
  * one string without inline content. A `StaticLayout` takes whole pixels, so a host that breaks such lines itself has
  * to round the box. Rounded down, a word that fits is cut. Rounded up, a line that is too wide stays.
  *
- * Each expected line is Chromium 159.0.8154.6's, measured with `probes/514/lines.cjs` at 1, 2, 2.625 and 3. There a word
- * is never cut: in a box that is too narrow it sticks out. A line of several words, or of Korean syllables, loses its
- * last part when the box is 2 units of 1/64 device px too narrow.
+ * Each expected line is Chromium 159.0.8154.6's, measured with `probes/514/lines.cjs` at 1, 2, 2.625 and 3, for first
+ * lines of 84 to 105 px. There a word is never cut: in a box that is too narrow it sticks out. A line of several words,
+ * or of Korean syllables, loses its last part when the box is 2 units of 1/64 device px too narrow.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
@@ -46,7 +46,7 @@ class TextLinesInANarrowBoxTest {
     private class Shown(val case: Case, val density: Float, val sizePx: Float, val box: Float) {
         val lines get() = case.lines
         val text = lines.joinToString(case.space)
-        override fun toString() = "at $density, ${case.name}, box $box"
+        override fun toString() = "at $density, ${case.name}, font size $sizePx, box $box"
     }
 
     /** What a view of [frame] pixels drew. [own]: the lines its host made. Null when it made none. */
@@ -108,25 +108,65 @@ class TextLinesInANarrowBoxTest {
         return (height(0, shown.box / shown.density) / height(1, -1f)).roundToInt()
     }
 
+    /** The width in 1/64 px that the host measures for the first line of [case]. */
+    private fun firstLineUnits(case: Case, density: Float, sizePx: Float): Int =
+        (measured(density, case.first, sizePx, 0, -1f).first * density * 64f).roundToInt()
+
     /**
-     * [case] at the font size that makes its first line [boxPx] wide, less a third of the core's unit of 1/64 px. The
-     * box is the width that the host measures for that line, on that unit, less [narrower].
+     * The font sizes that make the first line of [case] about 85 to 105 px wide, each with its width in 1/64 px. The
+     * library cuts a font size to 1/64 px, so there are no sizes between these. It also cuts the width of each letter
+     * and the space of each pair to 1/256 px. So one step makes the line 3 to 9 units wider, and a wanted width has
+     * to be looked for: it cannot be computed from the width at another size.
+     */
+    private fun widths(case: Case, density: Float): List<Pair<Float, Int>> {
+        useFont(case.font)
+        val steps = 64f * 1000f / (measured(density, case.first, 1000f, 0, -1f).first * density)
+        return ((82 * steps).toInt()..(106 * steps).toInt()).map { it / 64f }
+            // The core's size is in dp. Only sizes that come back as they are.
+            .filter { (it / density) * density == it }
+            .map { it to firstLineUnits(case, density, it) }
+    }
+
+    /**
+     * [case] in a box that is exactly as wide as its first line, less [narrower]. The box ends where one of [boxPx]
+     * ends between two pixels, and is the nearest such box of 85 to 105 px. Chromium has the same lines in all of
+     * them. No box here is a whole number of steps of 1/8 dp at 2.625: only 84 and 105 px are.
      */
     private fun show(case: Case, density: Float, boxPx: Float, narrower: Float): Shown {
-        useFont(case.font)
-        val widthAt1000 = measured(density, case.first, 1000f, 0, -1f).first * density
-        val sizePx = (boxPx - 0.005f) / widthAt1000 * 1000f
-        val units = (measured(density, case.first, sizePx, 0, -1f).first * density * 64f).roundToInt()
-        assertEquals("SETUP: ${case.name} at $density, the first line", boxPx, units / 64f, 1f / 64f)
+        val wanted = (boxPx * 64f).roundToInt()
+        val found = widths(case, density)
+            .filter { (_, units) -> units in 85 * 64 until 105 * 64 && (units - wanted) % 64 == 0 }
+            .minByOrNull { (_, units) -> abs(units - wanted) }
+        assertTrue("SETUP: ${case.name} at $density, a first line that ends as $boxPx px does", found != null)
+        val (sizePx, units) = found!!
         return Shown(case, density, sizePx, (units - (narrower * 64f).roundToInt()) / 64f)
+    }
+
+    /**
+     * [case] at the largest font size whose first line is at least 1/8 px narrower than a box of [boxPx]. At another
+     * size the library cuts less off the letters, and the line is up to 1/256 px wider for each letter and pair.
+     */
+    private fun showWithRoom(case: Case, density: Float, boxPx: Float): Shown {
+        val limit = (boxPx * 64f).roundToInt() - 8
+        val (sizePx, units) = widths(case, density).last { (_, units) -> units <= limit }
+        assertTrue("SETUP: ${case.name} at $density, the room is under 1/2 px: ${boxPx - units / 64f}", units > limit - 24)
+        return Shown(case, density, sizePx, boxPx)
     }
 
     /** Runs [check] for each text, box and density. Its answer is what is wrong. */
     private fun rows(cases: List<Case>, boxes: List<Float>, narrower: Float, check: (Shown) -> List<String>): List<String> =
+        rows(cases, boxes, { case, density, box -> show(case, density, box, narrower) }, check)
+
+    private fun rows(
+        cases: List<Case>,
+        boxes: List<Float>,
+        show: (Case, Float, Float) -> Shown,
+        check: (Shown) -> List<String>,
+    ): List<String> =
         densities.flatMap { (dpi, density) ->
             RuntimeEnvironment.setQualifiers("+${dpi}dpi")
             assertEquals(density, RuntimeEnvironment.getApplication().resources.displayMetrics.density, 0f)
-            cases.flatMap { case -> boxes.flatMap { check(show(case, density, it, narrower)) } }
+            cases.flatMap { case -> boxes.flatMap { check(show(case, density, it)) } }
         }
 
     private fun view(shown: Shown, text: String, maxLines: Int, frame: Int, height: Int) =
@@ -201,7 +241,7 @@ class TextLinesInANarrowBoxTest {
         assertTrue("${wrong.size} wrong rows ($each)\n${wrong.joinToString("\n")}", wrong.isEmpty())
     }
 
-    // 90 px is whole, but at 2.625 it is no whole number of 1/8 dp, the steps in which the host rounds a box.
+    // The part after the point is what counts, see [show]: a whole number of pixels, and below, at and above the half.
     private val boxes = listOf(90f, 90.4f, 90.5f, 90.6f)
 
     @Test
@@ -221,8 +261,8 @@ class TextLinesInANarrowBoxTest {
     fun aWordALittleWiderThanItsBoxIsNotCut() =
         assertNone(rows(listOf(fullSecond, hebrewSecond), listOf(90.5f), 0.1f, ::notAsInChromium))
 
-    /** The control: 84 px are whole pixels and whole steps of 1/8 dp at each density. */
+    /** The control: 84 px are whole pixels and whole steps of 1/8 dp at each density, and the line has a little room. */
     @Test
-    fun aLineAsWideAsABoxThatNeedsNoRoundingStaysWhole() =
-        assertNone(rows(exact, listOf(84f), 0f) { notAsMeasured(it) + notAsInChromium(it) })
+    fun aLineWithRoomInABoxThatNeedsNoRoundingStaysWhole() =
+        assertNone(rows(exact, listOf(84f), ::showWithRoom) { notAsMeasured(it) + notAsInChromium(it) })
 }

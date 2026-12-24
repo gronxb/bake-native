@@ -22,7 +22,7 @@ const CASES = [
   ['two Hebrew words', 'Hebrew', `${shalom} ${shalom}`, `${shalom} ${shalom} \u05e9\u05dc`],
 ];
 // Device px of the first line. Chromium cuts a font size to 0.01 device px, so the box is the width it really has.
-const WIDTHS = [84, 90, 90.4, 90.5, 90.6];
+const WIDTHS = [84, 85, 88, 90, 90.4, 90.5, 90.6, 92.4, 95, 97, 98.5, 102, 105];
 const NARROWER = [0, 1, 2, 6.4]; // units of 1/64 device px; 6.4 is 0.1 px
 
 async function measure(scale) {
