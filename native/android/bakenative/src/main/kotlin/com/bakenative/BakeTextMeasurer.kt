@@ -21,7 +21,7 @@ internal class BakeTextMeasurer(
     val lines = BakeTextLines()
 
     // Rust caches layout sizes. Reuse the paint needed to shape a miss.
-    private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+    internal val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
         hinting = Paint.HINTING_OFF
         if (textLocale != null) {
             this.textLocale = textLocale
