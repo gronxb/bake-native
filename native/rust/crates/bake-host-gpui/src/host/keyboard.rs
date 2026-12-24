@@ -305,28 +305,26 @@ impl BakeDesktopHost {
 
             match norm_key.as_str() {
                 "ArrowLeft" => {
-                    let ed = self
-                        .text_edits
-                        .entry(id)
-                        .or_insert_with(|| TextEditState::at_end(&val));
                     if cfg!(target_os = "macos") && primary {
-                        ed.move_home(&val, shift, multiline);
+                        self.move_caret_to_line_edge(focused, false, shift);
                     } else {
-                        ed.move_left(&val, shift, word_mod);
+                        self.text_edits
+                            .entry(id)
+                            .or_insert_with(|| TextEditState::at_end(&val))
+                            .move_left(&val, shift, word_mod);
                     }
                     self.sync_control_selection(focused);
                     self.commit_current();
                     return handled;
                 }
                 "ArrowRight" => {
-                    let ed = self
-                        .text_edits
-                        .entry(id)
-                        .or_insert_with(|| TextEditState::at_end(&val));
                     if cfg!(target_os = "macos") && primary {
-                        ed.move_end(&val, shift, multiline);
+                        self.move_caret_to_line_edge(focused, true, shift);
                     } else {
-                        ed.move_right(&val, shift, word_mod);
+                        self.text_edits
+                            .entry(id)
+                            .or_insert_with(|| TextEditState::at_end(&val))
+                            .move_right(&val, shift, word_mod);
                     }
                     self.sync_control_selection(focused);
                     self.commit_current();
@@ -344,35 +342,22 @@ impl BakeDesktopHost {
                     self.commit_current();
                     return handled;
                 }
-                "Home" => {
-                    let ed = self
-                        .text_edits
-                        .entry(id)
-                        .or_insert_with(|| TextEditState::at_end(&val));
-                    ed.move_home(&val, shift, multiline);
-                    self.sync_control_selection(focused);
-                    self.commit_current();
-                    return handled;
-                }
-                "End" => {
-                    let ed = self
-                        .text_edits
-                        .entry(id)
-                        .or_insert_with(|| TextEditState::at_end(&val));
-                    ed.move_end(&val, shift, multiline);
+                "Home" | "End" => {
+                    self.move_caret_to_line_edge(focused, norm_key == "End", shift);
                     self.sync_control_selection(focused);
                     self.commit_current();
                     return handled;
                 }
                 "Backspace" => {
                     if !read_only {
+                        let to_line_start = cfg!(target_os = "macos") && primary;
+                        if to_line_start && self.text_edits.get(&id).is_none_or(|ed| ed.anchor == ed.cursor) {
+                            self.move_caret_to_line_edge(focused, false, true);
+                        }
                         let ed = self
                             .text_edits
                             .entry(id)
                             .or_insert_with(|| TextEditState::at_end(&val));
-                        if cfg!(target_os = "macos") && primary && ed.anchor == ed.cursor {
-                            ed.move_home(&val, true, multiline);
-                        }
                         if ed.backspace(&mut val, word_mod) {
                             self.commit_text_mutation(focused, val, true);
                             return handled;

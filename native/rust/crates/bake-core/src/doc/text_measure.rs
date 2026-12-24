@@ -121,6 +121,8 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     ctrl.placeholder.as_str()
                 };
                 let max_w = match width_mode {
+                    // `nowrap` and `pre`
+                    _ if matches!(n.computed.inherited.white_space, 1 | 2) => f32::INFINITY,
                     MeasureWidth::Definite(w) => w.max(1.0),
                     MeasureWidth::MinContent => 1.0,
                     MeasureWidth::MaxContent => f32::INFINITY,
@@ -134,7 +136,14 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     let lines = content.split('\n').count().max(1) as f32;
                     return (0.0, lines * line_h);
                 };
-                let (_, one_h) = metrics.measure(Some(n), "Ag", fs, weight, 1, f32::INFINITY);
+                // The font and the `word-break` that the host draws the field with.
+                let numeric = crate::text_extras::inherited_font_variant_numeric(node_ptr);
+                let mut fit = |text: &str, lines: u8, width: f32| {
+                    styled_measure
+                        .and_then(|sm| metrics.styled(sm, n, text, lines, width, numeric))
+                        .unwrap_or_else(|| metrics.measure(Some(n), text, fs, weight, lines, width))
+                };
+                let (_, one_h) = fit("Ag", 1, f32::INFINITY);
                 let line_h = if n.computed.inherited.line_height > 0.0 {
                     n.computed.inherited.line_height
                 } else {
@@ -143,7 +152,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 if content.is_empty() {
                     return (0.0, line_h);
                 }
-                let (tw, th) = metrics.measure(Some(n), content, fs, weight, 0, max_w);
+                let (tw, th) = fit(content, 0, max_w);
                 let lines = if one_h > 0.0 { (th / one_h).round().max(1.0) } else { 1.0 };
                 return ((tw * dpr).ceil() / dpr, lines * line_h);
             }

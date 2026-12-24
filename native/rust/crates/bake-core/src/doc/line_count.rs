@@ -147,7 +147,9 @@ impl DocCore {
         let fvn = crate::text_extras::inherited_font_variant_numeric(n as *const Node);
         let measure_with = |s: &str, mw: f32| -> (f32, f32) {
             if let Some(sm) = self.styled_measure {
-                if !families.is_empty() || fvn != 0 || n.computed.inherited.word_break != 0 {
+                // A field with several lines always asks with its own font, as its layout does.
+                let field = n.effective_view_kind() == VIEW_KIND_TEXTAREA;
+                if field || !families.is_empty() || fvn != 0 || n.computed.inherited.word_break != 0 {
                     if let Some(pair) = sm(
                         self.hooks.ctx,
                         families,

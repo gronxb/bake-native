@@ -10,7 +10,7 @@ use bake_jsi::JsiValue;
 
 use super::BakeDesktopHost;
 use crate::drawn_text::DrawnText;
-use crate::text_field::kept_lines;
+use super::kept_lines;
 
 pub(super) unsafe fn find_live_node(
     node: *mut Node,
@@ -266,16 +266,14 @@ impl BakeDesktopHost {
                     if has_text && is_text_role {
                         obj.insert("font".into(), serde_json::Value::String(font_name.clone()));
                     }
-                    // Fields break lines themselves, at line feeds only. A field with one line has no break, and
-                    // neither have the bullets of a secure value.
+                    // Fields break lines themselves. A field with one line has no break, and neither have the
+                    // bullets of a secure value.
                     let part = |key: &str| obj.get("field").and_then(|f| f.get(key)).and_then(|v| v.as_str());
                     let shown = part("text").filter(|text| !text.is_empty());
-                    let drawn = shown.map(|text| {
+                    let drawn = shown.map(|_| {
                         let ptr = obj.get("node_ptr").and_then(|v| v.as_i64()).unwrap_or(0) as u64 as usize;
-                        let control = unsafe { (ptr as *const Node).as_ref() }.and_then(|n| n.control.as_ref());
-                        let multiline = control.is_some_and(|c| c.multiline);
-                        let bullets = part("shows") == Some("value") && control.is_some_and(|c| c.secure);
-                        kept_lines(text, multiline, bullets).map_or(1, |lines| lines.len())
+                        let node = unsafe { (ptr as *const Node).as_ref() };
+                        node.and_then(|n| kept_lines(&self.doc, n)).map_or(1, |lines| lines.len())
                     });
                     if let Some(drawn) = drawn {
                         obj.insert("drawnLines".into(), drawn.into());

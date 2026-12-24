@@ -5,7 +5,7 @@ pub mod lines;
 pub mod shown;
 pub mod view;
 
-pub use lines::{FieldLine, FieldLines, FieldStyle, Rect, Scroll, kept_lines};
+pub use lines::{FieldLine, FieldLines, FieldStyle, Place, Rect, Scroll, wraps};
 pub use shown::ShownText;
 pub use view::FieldView;
 

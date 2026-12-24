@@ -2,20 +2,20 @@
 //! method agree on where the text is. The calls are the ones GPUI makes.
 use super::*;
 
-const TOP: f32 = 40.0;
-const LEFT: f32 = 30.0;
-const WIDTH: f32 = 120.0;
+pub(super) const TOP: f32 = 40.0;
+pub(super) const LEFT: f32 = 30.0;
+pub(super) const WIDTH: f32 = 120.0;
 
 /// A field at (30, 40), 120 wide, on a page that scrolls.
 fn field(attrs: &[(&str, &str)], height: f32, value: &str) -> BakeDesktopHost {
     field_at(2.0, attrs, height, value)
 }
 
-fn field_at(scale: f32, attrs: &[(&str, &str)], height: f32, value: &str) -> BakeDesktopHost {
+pub(super) fn field_at(scale: f32, attrs: &[(&str, &str)], height: f32, value: &str) -> BakeDesktopHost {
     styled_field_at(scale, attrs, &[], height, value)
 }
 
-fn styled_field_at(
+pub(super) fn styled_field_at(
     scale: f32,
     attrs: &[(&str, &str)],
     styles: &[(StyleKey, f32)],
@@ -65,16 +65,16 @@ fn styled_field_at(
     host
 }
 
-fn key(host: &mut BakeDesktopHost, name: &str) {
+pub(super) fn key(host: &mut BakeDesktopHost, name: &str) {
     assert!(host.handle_key_down(name, false), "{name}");
 }
 
-fn cursor(host: &BakeDesktopHost) -> usize {
+pub(super) fn cursor(host: &BakeDesktopHost) -> usize {
     host.focused_text_edit_state().expect("focus").1.cursor
 }
 
 /// Where the text of the field is drawn: how far it has scrolled.
-fn drawn_scroll(host: &mut BakeDesktopHost) -> (f32, f32) {
+pub(super) fn drawn_scroll(host: &mut BakeDesktopHost) -> (f32, f32) {
     let scale = host.document().dpr;
     host.build_scene(400.0, 300.0, scale)
         .records
@@ -87,7 +87,7 @@ fn drawn_scroll(host: &mut BakeDesktopHost) -> (f32, f32) {
 }
 
 /// The caret's box, as the input method gets it. It must be inside the field.
-fn caret_in_view(host: &mut BakeDesktopHost, height: f32) -> (f32, f32) {
+pub(super) fn caret_in_view(host: &mut BakeDesktopHost, height: f32) -> (f32, f32) {
     let _ = drawn_scroll(host);
     let (at, _) = host.ime_selected_text_range().expect("focus");
     let b = host.ime_bounds_for_utf16_range(at.end..at.end).expect("bounds");

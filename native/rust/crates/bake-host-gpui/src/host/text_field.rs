@@ -5,19 +5,27 @@
 
 use std::ops::Range;
 
-use bake_core::controls::ControlKind;
 use bake_core::events::bounding_client_rect;
 use bake_core::node::Node;
 use bake_core::style::Frame;
 
-use crate::element::FieldFont;
 use crate::text_edit::{TextEditState, utf16_range_to_utf8, word_range_at};
-use crate::text_field::{FieldLines, FieldStyle, ShownText, field_insets, field_line_height};
+use crate::text_field::{FieldLines, FieldView, Place, ShownText};
 
 use super::BakeDesktopHost;
-use super::text::estimate_text_width;
+use super::field_layout::{field_style, kept_lines, with_measure};
 
 type Lines<'a> = FieldLines<'a, &'a dyn Fn(&str) -> f32>;
+
+/// `place` in the drawn text, in the value.
+fn in_value(shown: &ShownText<'_>, place: Place) -> Place {
+    Place { at: shown.to_value(place.at), ..place }
+}
+
+/// The caret of a field, in the drawn text.
+fn drawn_caret(shown: &ShownText<'_>, view: &FieldView, cursor: usize) -> Place {
+    view.place(shown.of_value(cursor))
+}
 
 /// The top left corner of a field's text in the viewport, and the scale its transform gives it.
 #[derive(Clone, Copy)]
@@ -49,35 +57,7 @@ impl BakeDesktopHost {
         let n = &*node;
         let control = n.control.as_ref()?;
         let frame = n.applied.frame.unwrap_or_default();
-        let [top, right, bottom, left] = field_insets(self.doc.layout.content_insets(n.layout_id));
-        let text = &n.computed.inherited;
-        let font_size = if text.font_size > 0.0 {
-            text.font_size
-        } else {
-            14.0
-        };
-        let style = FieldStyle {
-            width: (frame.w - left - right).max(0.0),
-            height: (frame.h - top - bottom).max(0.0),
-            line_height: field_line_height(text.line_height, font_size),
-            align: text.text_align,
-            multiline: control.kind == ControlKind::TextArea,
-        };
-        let font = FieldFont::new(
-            self.default_font_family(),
-            &self.state.app_fonts.borrow(),
-            text.font_weight,
-            bake_core::text_extras::inherited_font_variant_numeric(node),
-            font_size,
-            text.letter_spacing,
-        );
-        let measure = |s: &str| match self.state.text_system.as_ref() {
-            Some(ts) => font.measure(ts, s),
-            None => {
-                let spacing = s.chars().count() as f32 * text.letter_spacing;
-                (estimate_text_width(s, font_size, text.font_weight) + spacing).max(0.0)
-            }
-        };
+        let (style, [top, _, _, left]) = field_style(&self.doc, n, control);
         let shown = ShownText::new(&control.value, control.secure);
         let on_screen = bounding_client_rect(node);
         let (scale_x, scale_y) = (
@@ -90,14 +70,11 @@ impl BakeDesktopHost {
             scale_x,
             scale_y,
         };
-        let kept = self.doc.host.field_lines(n).map(|lines| &**lines);
-        let lines = FieldLines::kept(
-            shown.as_str(),
-            kept,
-            style,
-            &measure as &dyn Fn(&str) -> f32,
-        );
-        Some(f(&shown, &lines, placed))
+        let kept = kept_lines(&self.doc, n);
+        Some(with_measure(&self.doc, n, |measure| {
+            let lines = FieldLines::kept(shown.as_str(), kept.as_deref(), style, measure);
+            f(&shown, &lines, placed)
+        }))
     }
 
     /// What the user edits in the field `node`: its value, and the caret in it.
@@ -141,15 +118,19 @@ impl BakeDesktopHost {
             self.with_field(node, |shown, lines, placed| {
                 let x = (x - placed.x) / placed.scale_x + scroll.x;
                 let y = (y - placed.y) / placed.scale_y + scroll.y;
-                shown.to_value(lines.hit(x, y))
+                in_value(shown, lines.hit(x, y))
             })
         };
         let Some((value, edit)) = self.edit_state(node) else {
             return false;
         };
-        let at = at.unwrap_or(0);
+        let place = at.unwrap_or_default();
+        let at = place.at;
         match click_count {
-            0 | 1 => edit.set_cursor(&value, at, extend),
+            0 | 1 => {
+                edit.set_cursor(&value, at, extend);
+                edit.view.caret_placed(place);
+            }
             2 => {
                 let word = word_range_at(&value, at);
                 edit.set_selection(&value, word.start, word.end);
@@ -166,17 +147,36 @@ impl BakeDesktopHost {
             return;
         };
         edit.clamp_to(&value);
-        let (cursor, goal_x) = (edit.cursor, edit.view.goal_x());
+        let (cursor, view) = (edit.cursor, edit.view);
         let next = unsafe {
             self.with_field(node, |shown, lines, _| {
-                let from = shown.of_value(cursor);
-                let x = goal_x.unwrap_or_else(|| lines.caret(from).x);
-                (shown.to_value(lines.vertical(from, x, down)), x)
+                let from = drawn_caret(shown, &view, cursor);
+                let x = view.goal_x().unwrap_or_else(|| lines.caret(from).x);
+                (in_value(shown, lines.vertical(from, x, down)), x)
             })
         };
-        if let (Some((at, x)), Some((value, edit))) = (next, self.edit_state(node)) {
-            edit.set_cursor(&value, at, extend);
+        if let (Some((place, x)), Some((value, edit))) = (next, self.edit_state(node)) {
+            edit.set_cursor(&value, place.at, extend);
+            edit.view.caret_placed(place);
             edit.view.line_changed(x);
+        }
+    }
+
+    /// Home or End in the field `node`: the first or the last place on the line of the caret.
+    pub(super) fn move_caret_to_line_edge(&mut self, node: *mut Node, end: bool, extend: bool) {
+        let Some((value, edit)) = self.edit_state(node) else {
+            return;
+        };
+        edit.clamp_to(&value);
+        let (cursor, view) = (edit.cursor, edit.view);
+        let next = unsafe {
+            self.with_field(node, |shown, lines, _| {
+                in_value(shown, lines.edge(drawn_caret(shown, &view, cursor), end))
+            })
+        };
+        if let (Some(place), Some((value, edit))) = (next, self.edit_state(node)) {
+            edit.set_cursor(&value, place.at, extend);
+            edit.view.caret_placed(place);
         }
     }
 
@@ -191,7 +191,7 @@ impl BakeDesktopHost {
         let (cursor, mut view) = (edit.cursor, edit.view);
         let moved = unsafe {
             self.with_field(node, |shown, lines, _| {
-                view.wheel(lines, dx, dy, shown.of_value(cursor))
+                view.wheel(lines, dx, dy, drawn_caret(shown, &view, cursor))
             })
         };
         if moved == Some(true)
@@ -217,7 +217,7 @@ impl BakeDesktopHost {
             let (cursor, mut view) = (edit.cursor, edit.view);
             unsafe {
                 self.with_field(node, |shown, lines, _| {
-                    view.settle(lines, shown.of_value(cursor))
+                    view.settle(lines, drawn_caret(shown, &view, cursor))
                 })
             };
             if let Some(edit) = self.text_edits.get_mut(&id) {
@@ -235,8 +235,10 @@ impl BakeDesktopHost {
         unsafe {
             self.with_field(self.doc.input.focused, |shown, lines, placed| {
                 let range = shown.of_value(range.start)..shown.of_value(range.end);
-                let caret = lines.caret(range.start);
-                let span = lines.span(lines.line_of(range.start), &range);
+                // An empty range is the caret's own place. A range with text starts where its first character is.
+                let from = if range.is_empty() { edit.view.place(range.start) } else { range.start.into() };
+                let caret = lines.caret(from);
+                let span = lines.span(lines.line_of(from), &range);
                 Frame {
                     x: placed.x + (caret.x - scroll.x) * placed.scale_x,
                     y: placed.y + (caret.y - scroll.y) * placed.scale_y,

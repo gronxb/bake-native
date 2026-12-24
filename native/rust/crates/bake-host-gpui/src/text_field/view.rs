@@ -1,6 +1,6 @@
 //! What a field remembers between two keys: its scroll, and the x that Up and Down keep.
 
-use super::{FieldLines, Scroll};
+use super::{FieldLines, Place, Scroll};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FieldView {
@@ -9,6 +9,8 @@ pub struct FieldView {
     reveal: bool,
     /// Where the first of several Up and Down keys began.
     goal_x: Option<f32>,
+    /// See [`Place::ends_line`].
+    ends_line: bool,
 }
 
 impl FieldView {
@@ -20,6 +22,17 @@ impl FieldView {
     pub fn caret_moved(&mut self) {
         self.reveal = true;
         self.goal_x = None;
+        self.ends_line = false;
+    }
+
+    /// The caret has moved to a place that says which of two lines it is on.
+    pub fn caret_placed(&mut self, place: Place) {
+        self.ends_line = place.ends_line;
+    }
+
+    /// The place of the caret, which is at `at` in the text.
+    pub fn place(&self, at: usize) -> Place {
+        Place { at, ends_line: self.ends_line }
     }
 
     /// The selection changed without a move of the caret to show, so the next Up or Down begins anew.
@@ -45,11 +58,12 @@ impl FieldView {
 
     /// Fits the scroll to the text as it is laid out now, with the caret at `at`. Shows the caret when it has
     /// moved; otherwise the user's own scroll stays.
-    pub fn settle<M: Fn(&str) -> f32>(&mut self, lines: &FieldLines<'_, M>, at: usize) {
+    pub fn settle<M: Fn(&str) -> f32>(&mut self, lines: &FieldLines<'_, M>, at: impl Into<Place>) {
         // A field that is not laid out yet shows the caret once it is.
         if !lines.has_room() {
             return;
         }
+        let at = at.into();
         self.scroll = if std::mem::take(&mut self.reveal) {
             lines.reveal(self.scroll, at)
         } else {
@@ -63,7 +77,7 @@ impl FieldView {
         lines: &FieldLines<'_, M>,
         dx: f32,
         dy: f32,
-        at: usize,
+        at: impl Into<Place>,
     ) -> bool {
         let next = lines.wheel(self.scroll, dx, dy, at);
         self.scroll = next.unwrap_or(self.scroll);
@@ -93,6 +107,8 @@ mod tests {
             line_height: 20.0,
             align: 0,
             multiline,
+            wraps: false,
+            word_break: 0,
         };
         FieldLines::of(text, style, |s| s.len() as f32 * 10.0)
     }
@@ -125,6 +141,8 @@ mod tests {
             line_height: 20.0,
             align: 0,
             multiline: false,
+            wraps: false,
+            word_break: 0,
         };
         let measure = |s: &str| s.len() as f32 * 10.0;
         let mut view = FieldView::default();

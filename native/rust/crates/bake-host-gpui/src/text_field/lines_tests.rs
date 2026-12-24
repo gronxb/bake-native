@@ -13,7 +13,10 @@ const FIELD: FieldStyle = FieldStyle {
     line_height: 20.0,
     align: 0,
     multiline: true,
+    wraps: false,
+    word_break: 0,
 };
+const WRAPS: FieldStyle = FieldStyle { wraps: true, ..FIELD };
 const ONE_LINE: FieldStyle = FieldStyle {
     height: 30.0,
     multiline: false,
@@ -65,7 +68,7 @@ fn every_offset_becomes_a_point_and_the_same_offset_again() {
             for offset in stops(text) {
                 let c = f.caret(offset);
                 assert_eq!(
-                    f.hit(c.x, c.y + 1.0),
+                    f.hit(c.x, c.y + 1.0).at,
                     offset,
                     "{text:?} align {align} offset {offset}"
                 );
@@ -78,7 +81,7 @@ fn every_offset_becomes_a_point_and_the_same_offset_again() {
 fn a_point_takes_the_nearer_edge_of_a_character() {
     let f = field("a한b", FIELD);
     assert_eq!(
-        [4.0, 6.0, 19.0, 21.0, 34.0, 36.0].map(|x| f.hit(x, 5.0)),
+        [4.0, 6.0, 19.0, 21.0, 34.0, 36.0].map(|x| f.hit(x, 5.0).at),
         [0, 1, 1, 4, 4, 5]
     );
 }
@@ -86,15 +89,15 @@ fn a_point_takes_the_nearer_edge_of_a_character() {
 #[test]
 fn a_point_outside_the_text_is_on_the_nearest_line() {
     let f = field("ab\ncd", FIELD);
-    assert_eq!(f.hit(-50.0, -50.0), 0);
+    assert_eq!(f.hit(-50.0, -50.0).at, 0);
     assert_eq!(
-        f.hit(15.0, -50.0),
+        f.hit(15.0, -50.0).at,
         2,
         "above: the first line, at the same x"
     );
-    assert_eq!(f.hit(500.0, 5.0), 2);
-    assert_eq!(f.hit(-5.0, 500.0), 3, "below: the last line");
-    assert_eq!(f.hit(500.0, 500.0), 5);
+    assert_eq!(f.hit(500.0, 5.0).at, 2);
+    assert_eq!(f.hit(-5.0, 500.0).at, 3, "below: the last line");
+    assert_eq!(f.hit(500.0, 500.0).at, 5);
 }
 
 #[test]
@@ -125,7 +128,7 @@ fn one_line_is_in_the_middle_and_keeps_a_line_feed() {
             h: 20.0
         }
     );
-    assert_eq!(f.hit(41.0, 500.0), 4);
+    assert_eq!(f.hit(41.0, 500.0).at, 4);
     assert_eq!(f.visible(Scroll::default()), 0..1);
 }
 
@@ -143,23 +146,23 @@ fn up_and_down_keep_the_x_the_move_began_with() {
     let text = "abcdefgh\nab\n한글한글\nx";
     let f = field(text, FIELD);
     let x = f.caret(6).x;
-    let short = f.vertical(6, x, true);
+    let short = f.vertical(6, x, true).at;
     assert_eq!(short, 11, "the end of the short line");
-    let wide = f.vertical(short, x, true);
+    let wide = f.vertical(short, x, true).at;
     assert_eq!(
         &text[..wide],
         "abcdefgh\nab\n한글한",
         "x 60 is after three syllables of 20"
     );
-    assert_eq!(f.vertical(wide, x, false), 11);
-    assert_eq!(f.vertical(11, x, false), 6);
+    assert_eq!(f.vertical(wide, x, false).at, 11);
+    assert_eq!(f.vertical(11, x, false).at, 6);
 }
 
 #[test]
 fn up_from_the_first_line_is_the_start_and_down_from_the_last_the_end() {
     let f = field("abc\ndef", FIELD);
-    assert_eq!(f.vertical(2, 20.0, false), 0);
-    assert_eq!(f.vertical(5, 10.0, true), 7);
+    assert_eq!(f.vertical(2, 20.0, false).at, 0);
+    assert_eq!(f.vertical(5, 10.0, true).at, 7);
 }
 
 /// The numbers Chromium gives a field 100 wide with 10 wide letters, but for its caret of 1 px.
@@ -288,26 +291,17 @@ fn a_syllable_composed_at_the_end_of_a_full_field_does_not_move_the_text() {
 }
 
 #[test]
-fn kept_lines_are_the_ones_a_new_search_finds() {
-    for text in ["", "\n", "ab\n가😀\n\ncd", "ab\n"] {
-        let kept = kept_lines(text, true, false).expect("several lines");
-        assert_eq!(kept[..], break_at_line_feeds(text)[..]);
-        let field = FieldLines::kept(text, Some(&kept), FIELD, wide);
-        assert!(std::ptr::eq(&*field.lines, &*kept), "no search");
-    }
-    assert!(kept_lines("ab", false, false).is_none());
-    assert!(
-        kept_lines("a\nb", true, true).is_none(),
-        "bullets have offsets of their own"
-    );
-}
-
-#[test]
 fn kept_lines_of_another_text_or_for_one_line_are_not_used() {
     let kept = break_at_line_feeds("ab\ncd");
+    let same = FieldLines::kept("ab\ncd", Some(&kept), FIELD, wide);
+    assert!(std::ptr::eq(&*same.lines, &*kept), "no search");
     let lines = FieldLines::kept("a\nb\nc\n", Some(&kept), FIELD, wide);
     assert_eq!(lines.visible(at(0.0, 0.0)), 0..3);
     assert_eq!(lines.line_of(6), 3);
     let one = FieldLines::kept("ab\ncd", Some(&kept), ONE_LINE, wide);
     assert_eq!(one.line_text(0), "ab\ncd");
 }
+
+
+#[path = "wrapping_tests.rs"]
+mod wrapping;

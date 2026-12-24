@@ -124,16 +124,6 @@ pub fn word_range_at(s: &str, idx: usize) -> Range<usize> {
     start..end
 }
 
-pub fn line_start(s: &str, idx: usize) -> usize {
-    let i = clamp_char_boundary(s, idx);
-    s[..i].rfind('\n').map_or(0, |pos| pos + 1)
-}
-
-pub fn line_end(s: &str, idx: usize) -> usize {
-    let i = clamp_char_boundary(s, idx);
-    s[i..].find('\n').map_or(s.len(), |off| i + off)
-}
-
 fn truncate_to_max_chars(replacement: &str, current_len_chars: usize, removed_chars: usize, max_length: Option<u32>) -> &str {
     let Some(limit) = max_length else {
         return replacement;
@@ -267,26 +257,6 @@ impl TextEditState {
             next_char_boundary(text, self.cursor)
         };
         self.set_cursor(text, next, extend);
-    }
-
-    pub fn move_home(&mut self, text: &str, extend: bool, multiline: bool) {
-        self.clamp_to(text);
-        let pos = if multiline {
-            line_start(text, self.cursor)
-        } else {
-            0
-        };
-        self.set_cursor(text, pos, extend);
-    }
-
-    pub fn move_end(&mut self, text: &str, extend: bool, multiline: bool) {
-        self.clamp_to(text);
-        let pos = if multiline {
-            line_end(text, self.cursor)
-        } else {
-            text.len()
-        };
-        self.set_cursor(text, pos, extend);
     }
 
     pub fn replace_range_utf8(

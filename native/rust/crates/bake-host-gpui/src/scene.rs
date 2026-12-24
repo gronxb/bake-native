@@ -10,6 +10,7 @@
 mod builder;
 mod chrome;
 mod content;
+pub(crate) use content::field_face;
 mod geometry;
 pub mod retained;
 
@@ -105,6 +106,18 @@ pub struct InlineBoxRecord {
     pub border_is_ring: bool,
 }
 
+/// What decides the glyphs of a text field's text, besides its size, weight and spacing.
+#[derive(Debug, Clone)]
+pub struct FieldFace {
+    pub families: std::sync::Arc<Vec<String>>,
+    pub italic: bool,
+    pub synthesis_weight: bool,
+    pub synthesis_style: bool,
+    pub smoothing: bake_css::CssFontSmoothing,
+    /// What the text stands on, see `bg_argb` of [`PaintContent::Text`].
+    pub bg_argb: u32,
+}
+
 #[derive(Debug, Clone)]
 pub enum PaintContent {
     Box,
@@ -166,7 +179,7 @@ pub enum PaintContent {
         fraction: f32,
         accent: Option<u32>,
         value: String,
-        /// The lines of `value` in a field with several, see [`crate::text_field::kept_lines`].
+        /// The lines of the text that a field with several shows, see [`crate::host::kept_lines`].
         lines: Option<std::sync::Arc<[crate::text_field::FieldLine]>>,
         placeholder: String,
         checked: bool,
@@ -175,6 +188,8 @@ pub enum PaintContent {
         focused: bool,
         focus_visible: bool,
         cursor_utf8: usize,
+        /// See [`crate::text_field::Place::ends_line`].
+        caret_ends_line: bool,
         selection_utf8: (usize, usize),
         marked_utf8: Option<(usize, usize)>,
         color_argb: u32,
@@ -182,12 +197,16 @@ pub enum PaintContent {
         placeholder_color_argb: Option<u32>,
         /// Inherited CSS `font-variant-numeric` bitmask (`0` == `normal`).
         font_variant_numeric: u8,
+        face: FieldFace,
         font_size: f32,
         /// The CSS `line-height` of the text (`0` == `normal`).
         line_height: f32,
         font_weight: u16,
         text_align: u8,
         letter_spacing: f32,
+        /// Whether a line that is wider than the field breaks, and how (CSS `word-break`).
+        wraps: bool,
+        word_break: u8,
         insets: [f32; 4],
         /// How far a text field has scrolled its text, at the scale of `bounds`.
         scroll: crate::text_field::Scroll,

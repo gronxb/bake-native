@@ -26,8 +26,10 @@ mod pointer_stream;
 mod press_events;
 mod runtime;
 mod image_sync;
+mod field_layout;
 mod measurement;
 mod module_calls;
+pub(crate) use field_layout::{KeptLines, kept_lines};
 pub(crate) use measurement::DesktopFonts;
 mod scene_sync;
 mod select_activation;
@@ -64,7 +66,7 @@ pub(crate) use handle::WakeSignal;
 pub use handle::{
     DesktopHostHandle, DesktopModuleHandler, DesktopModuleResult, KeyDownOutcome, PendingTimer,
 };
-pub(crate) use text::wrap_paragraph_pub;
+pub(crate) use text::{wrap_paragraph_pub, wrap_ranges};
 pub use text::{
     estimate_text_width, ttf_cmap_glyph_id, wrap_text_lines, wrap_text_lines_ex,
     wrap_text_lines_styled,

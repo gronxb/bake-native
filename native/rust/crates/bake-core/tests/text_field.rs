@@ -263,6 +263,34 @@ fn field_sizing_content_sizes_textarea_and_input_to_their_value() {
     }
 }
 
+/// The host draws a field in its own font, so the height has to come from that font as well, and `nowrap` has no
+/// wrapped lines to make room for.
+#[test]
+fn a_textarea_as_high_as_its_text_is_measured_as_it_is_drawn() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.hooks_mut().measure_text = Some(measure);
+        // Letters 10 wide, lines 20 high. The plain measure above gives one line whatever the width.
+        doc.styled_measure = Some(|_, _, s, _, _, _, _, width, _, _| {
+            let lines = s.split('\n').map(|l| (l.len() as f32 * 10.0 / width).ceil().max(1.0)).sum::<f32>();
+            Some((s.len() as f32 * 10.0, lines * 20.0))
+        });
+        doc.load_stylesheet(
+            "input[multiline] { box-sizing:border-box; width:100px; line-height:20px; padding:0; border:0;
+                                field-sizing:content }
+             .nowrap { white-space:nowrap }",
+        );
+        let node = field(&mut doc, Tag::TextInput, "");
+        doc.set_attr(node, "multiline", Some("true"));
+        doc.set_attr(node, "value", Some("0123456789abcdefghijklmno"));
+        doc.commit(390., 844.);
+        assert_eq!((*node).applied.frame.unwrap().h, 60.);
+        doc.set_class_list(node, "nowrap");
+        doc.commit(390., 844.);
+        assert_eq!((*node).applied.frame.unwrap().h, 20.);
+    }
+}
+
 #[test]
 fn textarea_rows_size_the_content_box_and_track_attribute_changes() {
     unsafe {

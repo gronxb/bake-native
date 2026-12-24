@@ -25,6 +25,13 @@ impl DesktopFonts {
         self.default_font_family.as_ref().map(|s| s.as_ref())
     }
 
+    /// The window's text system and font, and the fonts of the app.
+    pub(super) fn parts(
+        &self,
+    ) -> (Option<&WindowTextSystem>, Option<&str>, &Rc<RefCell<crate::fonts::AppFontRegistry>>) {
+        (self.text_system.as_deref(), self.window_font(), &self.app_fonts)
+    }
+
     pub(super) fn install(
         state: &SharedHostState,
         host: &mut crate::native_host::GpuiNativeHost,

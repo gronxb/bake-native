@@ -3,14 +3,13 @@
 mod paint;
 pub use paint::{BoxPaint, LayerProperties, PaintList};
 use bake_host::paint::{PaintItem, PaintSpan};
-use crate::host::DesktopFonts;
+use crate::host::{DesktopFonts, KeptLines};
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::text_field::{FieldLine, kept_lines};
 use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState};
 
 use bake_host::{
@@ -49,8 +48,8 @@ pub struct GpuiRetainedView {
     pub text_runs: Option<OwnedTextRuns>,
     pub image: Option<OwnedImage>,
     pub control: Option<OwnedControlPatch>,
-    /// The lines of `control.value`, see [`kept_lines`].
-    field_lines: Option<Arc<[FieldLine]>>,
+    /// The lines of [`GpuiRetainedView::shown_text`], see [`crate::host::kept_lines`].
+    pub(crate) field_lines: RefCell<KeptLines>,
     pub custom: Option<OwnedCustomPayload>,
     pub sticky: Option<StickyConstraint>,
     /// Current viewport position, independent of the last programmatic request.
@@ -63,6 +62,10 @@ pub struct GpuiRetainedView {
     pub handlers: Option<(NodeId, u32)>,
     pub a11y: Option<OwnedA11y>,
     pub focused: bool,
+}
+
+fn shown_text(control: &OwnedControlPatch) -> &str {
+    if control.value.is_empty() { &control.placeholder } else { &control.value }
 }
 
 impl GpuiRetainedView {
@@ -81,7 +84,7 @@ impl GpuiRetainedView {
             text_runs: None,
             image: None,
             control: None,
-            field_lines: None,
+            field_lines: RefCell::default(),
             custom: None,
             sticky: None,
             scroll_offset: (0., 0.),
@@ -93,6 +96,11 @@ impl GpuiRetainedView {
             a11y: None,
             focused: false,
         }
+    }
+
+    /// What a text field shows: its value, or its placeholder.
+    pub(crate) fn shown_text(&self) -> Option<&str> {
+        self.control.as_ref().map(shown_text)
     }
 
     pub fn paint_transform(&self) -> GpuiTransform {
@@ -118,6 +126,7 @@ pub struct GpuiNativeHost {
     commits: u64,
     created: u32,
     measurement: Option<Rc<RefCell<DesktopFonts>>>,
+    font_changes: u32,
     desktop: Option<crate::host::DesktopHostHandle>,
     requests: Vec<DesktopRequest>,
     pub timers: TimerScheduler<u64>,
@@ -141,6 +150,7 @@ impl GpuiNativeHost {
             commits: 0,
             created: 0,
             measurement: None,
+            font_changes: 0,
             desktop: None,
             requests: Vec::new(),
             timers: TimerScheduler::new(),
@@ -154,6 +164,7 @@ impl GpuiNativeHost {
     // The document holds a pointer to the contents. Refresh between commits
     // without moving the allocation when fonts or the text system change.
     pub(crate) fn set_measurement(&mut self, fonts: DesktopFonts) -> &RefCell<DesktopFonts> {
+        self.font_changes = self.font_changes.wrapping_add(1);
         match &mut self.measurement {
             Some(current) => {
                 current.replace(fonts);
@@ -171,12 +182,13 @@ impl GpuiNativeHost {
         self.view(Self::view_from_raw(node.view))
     }
 
-    /// The kept lines of the text field `node`. `None` while its value waits for the next commit.
-    pub(crate) fn field_lines(&self, node: &bake_core::node::Node) -> Option<&Arc<[FieldLine]>> {
-        if node.dirty & bake_core::node::DIRTY_CONTROL != 0 {
-            return None;
-        }
-        self.retained(node)?.field_lines.as_ref()
+    pub(crate) fn font_changes(&self) -> u32 {
+        self.font_changes
+    }
+
+    /// The fonts that the core measures with.
+    pub(crate) fn fonts(&self) -> Option<std::cell::Ref<'_, DesktopFonts>> {
+        self.measurement.as_ref().map(|fonts| fonts.borrow())
     }
 
     pub(crate) fn record_scroll(&mut self, node: &bake_core::node::Node) {
@@ -452,12 +464,8 @@ impl NativeHostConfig for GpuiNativeHost {
         // SAFETY: Doc lends both control strings until this method returns.
         let control = unsafe { OwnedControlPatch::from_raw(patch) };
         let view = self.view_mut(view);
-        let same = view.control.as_ref().is_some_and(|old| {
-            (old.multiline, old.secure) == (control.multiline, control.secure) && old.value == control.value
-        });
-        if !same {
-            view.field_lines = kept_lines(&control.value, control.multiline != 0, control.secure != 0);
-        }
+        let old = view.control.as_ref().map_or("", shown_text);
+        view.field_lines.get_mut().text_changed(old, shown_text(&control));
         view.control = Some(control);
     }
 

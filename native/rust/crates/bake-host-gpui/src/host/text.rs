@@ -292,6 +292,19 @@ pub(crate) fn wrap_paragraph_pub<F>(
 ) where
     F: FnMut(&str) -> f32,
 {
+    lines.extend(wrap_ranges(para, mw, word_break, measure).into_iter().map(|line| {
+        let line = &para[line];
+        if preserve_spaces { line } else { line.trim_end() }.to_owned()
+    }));
+}
+
+/// The lines of `para`, which holds no line feed, in a box `mw` wide. Together they are the whole of it: a line
+/// keeps the spaces that hang at its end.
+pub(crate) fn wrap_ranges<F>(para: &str, mw: f32, word_break: u8, measure: &mut F) -> Vec<std::ops::Range<usize>>
+where
+    F: FnMut(&str) -> f32,
+{
+    let mut lines = Vec::new();
     let mut ops = wrap_opportunities(para, word_break);
     ops.push(para.len());
     let mut start = 0usize;
@@ -316,14 +329,10 @@ pub(crate) fn wrap_paragraph_pub<F>(
             }
             cut
         });
-        let slice = if preserve_spaces {
-            &para[start..end]
-        } else {
-            para[start..end].trim_end()
-        };
-        lines.push(slice.to_owned());
+        lines.push(start..end);
         start = end;
     }
+    lines
 }
 
 #[cfg(test)]

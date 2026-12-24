@@ -402,6 +402,8 @@ mod composed_text;
 
 #[path = "gpui_host_tests/text_field.rs"]
 mod text_field;
+#[path = "gpui_host_tests/text_field_wrapping.rs"]
+mod text_field_wrapping;
 
 #[path = "gpui_host_tests/text_names.rs"]
 mod text_names;
