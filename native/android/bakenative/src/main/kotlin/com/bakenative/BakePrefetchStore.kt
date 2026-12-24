@@ -2,12 +2,13 @@ package com.bakenative
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -66,8 +67,13 @@ internal class BakePrefetchStore(
     private val netPool = Executors.newCachedThreadPool { r ->
         Thread(r, "BakePrefetch-net").apply { isDaemon = true }
     }
-    private val cleanupExec: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
+    /** Its thread ends after the clean-up, also when nobody calls [shutdown]. */
+    private val cleanupExec = ScheduledThreadPoolExecutor(1) { r ->
         Thread(r, "BakePrefetch-cleanup").apply { isDaemon = true }
+    }.apply {
+        setKeepAliveTime(1, TimeUnit.SECONDS)
+        allowCoreThreadTimeOut(true)
+        removeOnCancelPolicy = true
     }
     private val lock = Any()
     private val unclaimed = ArrayList<Entry>()
@@ -435,18 +441,28 @@ internal class BakePrefetchStore(
         claimedEntries.clear()
     }
 
+    /**
+     * Ends the requests that nobody claims within [graceMs]. The waiting task does not hold this store,
+     * and with it the root. A request that still runs holds the store itself, so it is always ended.
+     */
     fun scheduleGraceCleanup(graceMs: Long = 3_000L) {
         synchronized(lock) {
             if (isShutdown) return
             graceFuture?.cancel(false)
+            graceFuture = null
+            if (unclaimed.isEmpty()) return
             val expectedGen = generation
-            graceFuture = cleanupExec.schedule({
-                synchronized(lock) {
-                    if (generation != expectedGen) return@schedule
-                    unclaimed.forEach(::cancelLocked)
-                    unclaimed.clear()
-                }
-            }, graceMs, TimeUnit.MILLISECONDS)
+            val store = WeakReference(this)
+            graceFuture = cleanupExec.schedule(
+                { store.get()?.dropUnclaimed(expectedGen) }, graceMs, TimeUnit.MILLISECONDS,
+            )
+        }
+    }
+
+    private fun dropUnclaimed(expectedGen: Long) = synchronized(lock) {
+        if (generation == expectedGen) {
+            unclaimed.forEach(::cancelLocked)
+            unclaimed.clear()
         }
     }
 
