@@ -1,5 +1,13 @@
 import { createElement as h, Fragment } from 'react';
-import { activateOnKey, badgeText, headerHeights, headerIcons, tabIcon, tabIconPath, tabLabel } from '@bake-native/core/host';
+import {
+  activateOnKey,
+  badgeText,
+  headerHeights,
+  headerIcons,
+  tabIcon,
+  tabIconPath,
+  tabLabel,
+} from '@bake-native/core/host';
 
 const target = typeof __BAKE_TARGET__ === 'undefined' ? undefined : __BAKE_TARGET__;
 const web = target === 'web';
