@@ -53,6 +53,21 @@ test('no word comes twice on the update page, in the first texts and all updates
   expect(new Set(words).size).toBe(words.length);
 });
 
+test('the lists of the page have the row heights of their texts', () => {
+  const page = readFileSync(new URL('./App.tsrx', import.meta.url), 'utf8');
+  const heights = [...page.matchAll(/itemHeight=\{(\d+)\}/g)].map(([, height]) => Number(height));
+  expect(heights).toEqual([ROW_HEIGHT.wrapped, ROW_HEIGHT.fits]);
+  expect(ROW_HEIGHT.address).toBe(ROW_HEIGHT.fits);
+});
+
+test('the page of a list fits in its root with the margin of body, so a swipe moves the list', () => {
+  const page = readFileSync(new URL('./App.tsrx', import.meta.url), 'utf8');
+  const share = Number(/\.page \{[^}]*height: (\d+)vh;/.exec(page)?.[1]) / 100;
+  const swipes = 0.75; // the lowest point of the finger in ../../gate/android/frames.mjs
+  for (const root of [600, 850, 1000]) expect(8 + share * root + 8).toBeLessThan(root);
+  expect(share).toBeGreaterThan(swipes);
+});
+
 test('each row starts with its name', () => {
   for (const kind of KINDS) for (const { id, text } of rowsOf(kind)) expect(text.split(/[ ,]/)[0]).toBe(nameOf(id));
 });
@@ -75,11 +90,4 @@ test('the words of wrapped and fits are narrower than the box, and the addresses
     expect(text).not.toContain(' ');
     expect(width(text, 0.9)).toBeGreaterThan(BOX);
   }
-});
-
-test('the lists of the page have the row heights of rows.ts', () => {
-  const page = readFileSync(new URL('App.tsrx', import.meta.url), 'utf8');
-  const heights = [...page.matchAll(/itemHeight=\{(\d+)\}/g)].map((m) => Number(m[1]));
-  expect(heights).toEqual([ROW_HEIGHT.wrapped, ROW_HEIGHT.fits]);
-  expect(ROW_HEIGHT.address).toBe(ROW_HEIGHT.fits);
 });

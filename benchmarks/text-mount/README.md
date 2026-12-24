@@ -11,6 +11,7 @@
 | `text-wrapped-update` | 100 | the rows of `text-wrapped-*`; all texts change 60 times, each time to new words | for #1008: a text update |
 
 `fits` and `address` are the two halves of the cut rows. They are reported apart. Every word is used once, so no size comes from a measure cache.
+The page of a list is `90vh` high: with `100vh` it was 8 px taller than its root, and then a `List` does not scroll on Android (#1107).
 `-mount` pages have all rows in the first screen. `-scroll` pages have them in a `List`, which mounts rows on the way.
 
 ## Sides
@@ -53,6 +54,8 @@ for kind in ios-mount ios-scroll android-mount android-scroll; do
   python3 $kit/run.py $kind control out/base out/base results/980 12
 done
 ```
+
+A trial comes first, in a folder of its own: each kind once with `control out/base out/base trial 2`. It shows that every run is valid, that the pictures are right and how long a pair takes. Its times do not count. If a run is invalid, that row stops there.
 
 No run writes over an earlier one: after a run that broke off, take a new results folder.
 
