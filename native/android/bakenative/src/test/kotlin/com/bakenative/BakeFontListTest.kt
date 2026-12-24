@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.TextPaint
 import java.io.File
-import java.nio.ByteBuffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,16 +41,7 @@ class BakeFontListTest {
     private val latin = "Latin $turn"
     private val korean = "Korean $turn"
     private val latinFile = repositoryFile("native/rust/crates/bake-text/corpus/fonts/face/BakeFace-Regular.ttf")
-    private val koreanFile by lazy { smallKorean() }
-
-    /** The Korean font with a larger em. So its characters are narrower than those of every other font. */
-    private fun smallKorean(): File {
-        val bytes = repositoryFile("native/rust/crates/bake-text/corpus/fonts/BakeCorpusSans-Regular.ttf").readBytes()
-        val font = ByteBuffer.wrap(bytes)
-        val head = (0 until font.getShort(4)).map { 12 + 16 * it }.first { String(bytes, it, 4) == "head" }
-        font.putShort(font.getInt(head + 8) + 18, 4096)
-        return folder.newFile("korean.ttf").apply { writeBytes(bytes) }
-    }
+    private val koreanFile by lazy { smallKoreanFont(folder.newFile("korean.ttf")) }
 
     private fun rule(family: String, file: File, ranges: List<IntRange> = emptyList()) = BakeFontFaceRule(
         family = family, familyLower = family.lowercase(), weightMin = 400, weightMax = 400, italic = false,
