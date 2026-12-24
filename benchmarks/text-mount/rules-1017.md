@@ -26,6 +26,7 @@ Written before the first run. Nothing has been built or run yet.
 - Before the control, a trial of 2 pairs of each kind in a folder of its own. It only shows that the kit works and that the pictures are right. Its numbers do not count.
 - **Pictures of the first pair:** `text-boxes-mount`: 28 rows of small boxes in blue, `rgb(0, 80, 160)`, none cut by the screen. The two update pages: "step 60 of 60", and all boxes in pink, `rgb(240, 80, 160)`. `text-spans-update`: 20 lines with a colored bar of 10 boxes behind the letters.
 - **Invalid, and no result:** a reboot or another device between control and comparison; another build or other work on the machine during a run; a different number of pairs or another APK than in the control; pictures that are not as above, or that differ between the two sides.
+- **Every update is painted:** each has a color that no other has, also the first. A run with fewer than 60 frames for the 60 updates stops with an error, and its pair is dropped. The trial also has to show about the same number of `frames=` on both sides.
 - A dropped pair is named with its reason and is not a time. "CANNOT ANSWER" is not a pass.
 
 ## Commands

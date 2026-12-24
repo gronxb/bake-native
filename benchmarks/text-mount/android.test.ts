@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { counting, firstCommit, mainCpu, perUpdate } from './android.mjs';
+import { counting, firstCommit, framesOf, mainCpu, perUpdate } from './android.mjs';
 import { UPDATE, updatedText } from './page/rows.ts';
 
 const PAGE = 'text-wrapped-update';
@@ -41,6 +41,13 @@ test('each update page has a last text of its own', () => {
     expect(perUpdate(times, '<node text="step 60 of 60"/>', page)).toBe(1);
     expect(() => perUpdate(times, '<node text="step 59 of 60"/>', page)).toThrow('not on the screen');
   }
+});
+
+test('every update needs a frame of its own', () => {
+  const said = (frames: number) => `Stats since: 1ns\nTotal frames rendered: ${frames}\nJanky frames: 2 (3%)\n`;
+  expect(framesOf(said(UPDATE.times))).toBe(60);
+  expect(() => framesOf(said(UPDATE.times - 1))).toThrow('59 frames for 60 updates');
+  expect(() => framesOf('No process found')).toThrow('no frames');
 });
 
 test('one update is the CPU time of all updates, divided', () => {

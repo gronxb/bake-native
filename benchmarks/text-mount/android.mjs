@@ -1,7 +1,7 @@
 // For run.py: one observation of the text pages in the example app. It installs the APK and starts a new process for each page.
 //   android.mjs mount|update|scroll <serial> <text.apk> <fling.jar> <page>...
 // mount prints "<page> views=<n> firstCommitMs=<ms>", the host's own numbers for the first screen (build.sh adds the ms to its log line).
-// update prints "<page> updateMs=<ms>": the CPU time of the main thread for one update of all texts of the page, the mean of its 60 updates.
+// update prints "<page> updateMs=<ms> frames=<n>": the CPU time of the main thread for one update of all texts of the page, the mean of its 60 updates.
 // scroll prints "<page> mainCpuMs=<ms>": the CPU time of the main thread over the 8 measured swipes of ../gate/android/frames.mjs, each from
 // before the finger goes down until 800 ms after it lifts. Work outside a frame, as binding a row, is in it.
 import { execFileSync } from 'node:child_process';
@@ -33,6 +33,13 @@ export function mainCpu(shell, pid) {
 /** What a page shows after its last update. */
 export const lastText = (page) =>
   page === 'text-wrapped-update' ? updatedText(UPDATE.times, 0) : stepText(UPDATE.times);
+
+/** The frames the app has drawn since the last reset. Fewer than updates: some of them were never painted. */
+export function framesOf(gfxinfo) {
+  const [, frames] = /^Total frames rendered: (\d+)\s*$/m.exec(gfxinfo) ?? [];
+  if (!frames || Number(frames) < UPDATE.times) throw new Error(`${frames ?? 'no'} frames for ${UPDATE.times} updates`);
+  return Number(frames);
+}
 
 /** ms for one update. The updates run between the first two times; after the second one the page has to rest for a second. */
 export function perUpdate([before, after, rested], screen, page) {
@@ -105,19 +112,22 @@ async function main([action, serial, apk, jar, ...pages]) {
       const { views, ms } = await open(page);
       if (action === 'update') {
         const pid = shell(`pidof ${APP}`).trim();
-        await sleep(UPDATE.startMs / 2);
+        await sleep(UPDATE.startMs / 2 - 500);
+        shell(`dumpsys gfxinfo ${APP} reset`);
+        await sleep(500);
         const times = [mainCpu(shell, pid)];
         // An update can take longer than its turn: twice the time, and a second more.
         await sleep(UPDATE.startMs / 2 + 2 * UPDATE.times * UPDATE.everyMs + 1000);
         times.push(mainCpu(shell, pid));
         await sleep(1000);
         times.push(mainCpu(shell, pid));
+        const frames = framesOf(shell(`dumpsys gfxinfo ${APP}`));
         const screen = shell(
           // A failed dump also exits with 0. Without `rm` the screen of the run before would be read.
           'rm -f /data/local/tmp/text.xml; uiautomator dump /data/local/tmp/text.xml >/dev/null; cat /data/local/tmp/text.xml',
         );
         picture(page);
-        console.log(`${page} updateMs=${perUpdate(times, screen, page)}`);
+        console.log(`${page} updateMs=${perUpdate(times, screen, page)} frames=${frames}`);
         break;
       }
       await sleep(action === 'mount' ? 1000 : 4000);
