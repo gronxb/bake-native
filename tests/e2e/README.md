@@ -123,7 +123,7 @@ so the same commands work on a developer machine, on the device farm and in CI.
 | Target | App | Where it runs |
 | --- | --- | --- |
 | `web` | Chromium | This machine, serving every example's `dist/web` from the repository root. |
-| `windows` | The GPUI desktop host (`bakenative-app.exe`) | This machine, driven through UI Automation. |
+| `windows` | The GPUI desktop host (`bakenative-app.exe`) | This machine, driven through UI Automation. The window moves beside the mouse pointer when it opens; a pointer over it later is an error, because its moves would mix with the test's. |
 | `macos` | The GPUI desktop host app | This machine, driven through the Accessibility API. |
 | `ios`, `android` | The Brownfield host app | Picked by `E2E_CONTROL` (see below). |
 
@@ -191,6 +191,16 @@ prints the commands that bring the real one back. Otherwise a `keyboard:` line n
 - The start check does not see a device whose line says `NOT READ`.
 - On a local emulator without a session, the engine's own first open can switch the test keyboard on
   after the check.
+
+### iOS keyboard
+
+A simulator can keep the on-screen keyboard down while a field has the focus, and every test that waits for
+the keyboard then fails. The Mac's "Connect Hardware Keyboard" does not show it. A run stops at the start when
+the simulator's `AutomaticMinimizationEnabled` is 1, and prints the command that changes it. The run itself
+changes nothing. Otherwise a `keyboard:` line says what the simulator answered.
+
+- `NOT READ` means the same as for the animation speed, with the same variables for a lease.
+- Change the setting only on a simulator that is yours for the run, and put the old value back afterwards.
 
 ### What apksim cannot prove
 

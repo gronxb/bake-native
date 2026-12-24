@@ -88,14 +88,14 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
 
   // Tracks active root.eventScope('discrete', ...) frames including post-handler commit/layout flushes
   // so mobile synthetic focus()/blur() invoked from layout effects defers instead of re-entering.
-  function runInEventScope(root, fn) {
+  function runInEventScope(root, fn, fromCall = false) {
     if (!root?.eventScope) {
       fn();
       return;
     }
     eventScopeDepth += 1;
     try {
-      root.eventScope('discrete', fn);
+      root.eventScope('discrete', fn, fromCall);
     } finally {
       eventScopeDepth -= 1;
     }
@@ -140,7 +140,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (reportedFocusedId != null && reportedFocusedId !== id) emitMobileBlur(reportedFocusedId);
     if (activeElementId !== id || reportedFocusedId === id || !isConnectedToRoot(rec)) return;
     if (!isDisabledRec(rec) && !isTextFieldRec(rec)) {
-      dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'focus');
+      dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'focus', null, true);
     }
   }
 
@@ -149,7 +149,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (activeElementId === id || reportedFocusedId !== id) return;
     const rec = nodes.get(id);
     if (rec && !rec.destroyed && !isTextFieldRec(rec)) {
-      dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'blur');
+      dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'blur', null, true);
     }
   }
 
@@ -206,7 +206,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     syncCloseTargets();
   }
 
-  function dispatchSyntheticEvent(root, elementFn, targetRec, type, extraProps = null) {
+  function dispatchSyntheticEvent(root, elementFn, targetRec, type, extraProps = null, fromCall = false) {
     if (!targetRec || targetRec.destroyed) return null;
     const effElementFn = typeof elementFn === 'function' ? elementFn : (id) => ({ id });
     const targetEl = effElementFn(targetRec.id);
@@ -323,7 +323,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     };
 
     try {
-      runInEventScope(root, run);
+      runInEventScope(root, run, fromCall);
     } finally {
       event.currentTarget = null;
       event.eventPhase = 0;

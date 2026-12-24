@@ -21,6 +21,7 @@ use crate::host::wrap_text_lines_styled;
 use crate::images::SvgImageCache;
 use crate::scene::{PaintContent, PaintRecord};
 
+/// Returns the number of lines drawn, 0 when there is no text or nothing to draw it with.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn composite_record_text(
     canvas: &mut BackdropCanvas,
@@ -34,7 +35,7 @@ pub(crate) fn composite_record_text(
     app_fonts: &Rc<RefCell<AppFontRegistry>>,
     svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
-) {
+) -> u32 {
     let PaintContent::Text {
         text,
         color_argb,
@@ -59,10 +60,10 @@ pub(crate) fn composite_record_text(
         ..
     } = &rec.content
     else {
-        return;
+        return 0;
     };
     if text.is_empty() || rec.opacity <= 0.001 {
-        return;
+        return 0;
     }
 
     let content_x = rec.bounds.x + insets[3];
@@ -224,9 +225,10 @@ pub(crate) fn composite_record_text(
                 );
             }
         }
-        return;
+        return wrapped.len() as u32;
     }
 
+    let lines;
     #[cfg(target_os = "macos")]
     {
         let mut font = window.text_style().font();
@@ -441,6 +443,7 @@ pub(crate) fn composite_record_text(
                 0.0
             };
             blit_line(text, false, content_y + y_off, window);
+            lines = 1;
         } else {
             let text_sys = window.text_system().clone();
             let f_measure = font.clone();
@@ -486,6 +489,7 @@ pub(crate) fn composite_record_text(
                     window,
                 );
             }
+            lines = wrapped.len() as u32;
         }
     }
     #[cfg(not(target_os = "macos"))]
@@ -497,7 +501,7 @@ pub(crate) fn composite_record_text(
             svg_cache,
             window,
         );
-        if let Some(cache) = bake_text::TextSystem::installed_cache() {
+        lines = if let Some(cache) = bake_text::TextSystem::installed_cache() {
             let mut families: Vec<String> = (**font_family).clone();
             if let Some(def) = default_font {
                 if !families.iter().any(|f| f.eq_ignore_ascii_case(def)) {
@@ -536,9 +540,12 @@ pub(crate) fn composite_record_text(
                 eff_opacity,
                 scale,
                 scissor,
-            );
-        }
+            )
+        } else {
+            0
+        };
     }
+    lines
 }
 
 /// Cross-platform `bake_text::TextBackend::glyph_mask` software text compositor for backdrop blur
@@ -575,9 +582,9 @@ fn composite_text_with_bake_text(
     eff_opacity: f32,
     scale: f32,
     scissor: [i32; 4],
-) {
+) -> u32 {
     if text.is_empty() || eff_opacity <= 0.001 {
-        return;
+        return 0;
     }
     let s = f64::from(scale).max(1e-3);
     let r = f64::from((eff_argb >> 16) & 0xFF) / 255.0;
@@ -677,6 +684,7 @@ fn composite_text_with_bake_text(
             }
         }
     }
+    wrapped.len() as u32
 }
 
 #[cfg(test)]

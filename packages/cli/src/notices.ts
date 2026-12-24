@@ -437,6 +437,8 @@ export const REQUIRED = {
   vcRuntime: 'Microsoft Visual C++ runtime',
   geist: 'Geist and Geist Mono fonts',
   libcxx: 'LLVM libc++ (C++ standard library)',
+  formatjs: 'FormatJS Hermes Intl',
+  cldr: 'Unicode CLDR language data',
 };
 
 function walk(dir: string, out: string[] = [], base = dir): string[] {
@@ -472,6 +474,10 @@ export function expectedComponents(dir: string): { component: string; because: s
   need(REQUIRED.libcxx, has(/(^|\/)libbakenative\.so$/));
   need(REQUIRED.vcRuntime, has(/(^|\/)(msvcp|vcruntime)\d[^/]*\.dll$/i));
   need(REQUIRED.geist, has(/(^|\/)Geist(Mono)?(-Italic)?-Variable[^/]*\.(ttf|woff2?)$/));
+  // The FormatJS library and its language data (bake.config.ts `locales`): the host gets this file with them.
+  const intl = has(/(^|\/)FormatJS_NOTICES\.html$/);
+  need(REQUIRED.formatjs, intl);
+  need(REQUIRED.cldr, intl);
   for (const m of files.filter((f) => /(^|\/)manifest\.json$/.test(f))) {
     try {
       const manifest = JSON.parse(readFileSync(join(dir, m), 'utf8'));

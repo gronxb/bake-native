@@ -125,21 +125,22 @@ fn paint_underline_quad(
     ));
 }
 
+/// Returns the number of lines drawn, 0 when there is no text or no room for it.
 pub(super) fn paint_text_content(
     p: &TextPaintParams<'_>,
     app_fonts: &Rc<RefCell<crate::fonts::AppFontRegistry>>,
     svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> u32 {
     if p.text.is_empty() {
-        return;
+        return 0;
     }
     let text_bounds = inset_bounds(p.bounds, p.insets);
     let content_w: f32 = text_bounds.size.width.into();
     let content_h: f32 = text_bounds.size.height.into();
     if content_w <= 0.5 || content_h <= 0.5 {
-        return;
+        return 0;
     }
     let use_bake_text_win = cfg!(target_os = "windows") && bake_text::TextSystem::installed().is_some();
     let use_custom_faces = use_bake_text_win
@@ -149,9 +150,9 @@ pub(super) fn paint_text_content(
                 .should_use_custom_faces(p.font_family, p.default_font, Some(p.text), p.rtl));
 
     if use_custom_faces {
-        raster::paint_custom_face_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx);
+        raster::paint_custom_face_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx)
     } else {
-        paint_gpui_text(p, text_bounds, content_w, content_h, svg_cache, window, cx);
+        paint_gpui_text(p, text_bounds, content_w, content_h, svg_cache, window, cx)
     }
 }
 
@@ -164,7 +165,7 @@ fn paint_gpui_text(
     svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> u32 {
     let (eff_fg_argb, eff_bg_argb, opacity) = p.colors();
     let color = argb_to_hsla(eff_fg_argb, opacity);
     let gamma_boost = if cfg!(target_os = "macos")
@@ -492,6 +493,7 @@ fn paint_gpui_text(
     };
     if fits_single {
         paint_line_str(p.text, false, text_bounds.origin.y, window, cx);
+        1
     } else {
         let text_sys = window.text_system().clone();
         let f_for_measure = font.clone();
@@ -531,6 +533,7 @@ fn paint_gpui_text(
             let y_pos = text_bounds.origin.y + lh * (idx as f32);
             paint_line_str(line, *has_ell, y_pos, window, cx);
         }
+        wrapped.len() as u32
     }
 }
 
