@@ -1,21 +1,21 @@
-// Decides whether CI on `main` needs its two macOS jobs again. A merge train (branch `train/<n>`) already ran
-// them, and its squash commit has the same files, so a second run of 45 minutes tests nothing new.
+// Decides whether CI on `main` needs its heavy Linux jobs again. A merge train (branch `train/<n>`) already ran
+// them, and its squash commit has the same files, so a second run tests nothing new.
 //
-// They still run for every commit that did not come from a train, when a file in the key of a macOS cache
-// changed (these jobs save the caches that pull requests restore), once a day (`schedule` in
-// `.github/workflows/parity.yml`), and whenever a fact is missing.
+// They still run for every commit that did not come from a train, when a file in the key of a cache that they
+// save changed (pull requests restore main's caches), once a day (`schedule` in
+// `.github/workflows/parity.yml`), and whenever a fact is missing. A train never replaces the macOS jobs: it
+// does not run them.
 import { matchesGlob } from 'node:path';
+import { type GithubApi, type GitRunner, lines, mergedPullHead, treeOf } from './ci-github.ts';
 
-/** The files whose content is in the key of a cache that a macOS job saves. */
-export const MACOS_CACHE_KEY_FILES: readonly string[] = [
-  // pnpm store and Playwright
+/** The files whose content is in the key of a cache that a heavy Linux job saves. */
+export const LINUX_CACHE_KEY_FILES: readonly string[] = [
+  // pnpm store, Playwright and the browser packages
   'pnpm-lock.yaml',
-  // SwiftPM
-  'Package.swift',
-  'Package.resolved',
-  // Hermes
-  'tools/build-hermes/Package.swift',
-  'tools/build-hermes/Plugins/**',
+  // Gradle and Robolectric
+  'native/android/gradle/libs.versions.toml',
+  'native/android/gradle/wrapper/gradle-wrapper.properties',
+  'native/android/**/*.gradle.kts',
   // Swatinem/rust-cache reads these by itself
   '**/Cargo.toml',
   '**/Cargo.lock',
@@ -24,10 +24,12 @@ export const MACOS_CACHE_KEY_FILES: readonly string[] = [
   '**/.cargo/config.toml',
 ];
 
-/** `name` of the two jobs in `parity.yml`. */
-export const MACOS_JOB_NAMES: readonly string[] = [
-  'Signal Engine, Hermes Conformance & Rust Workspace (macOS)',
-  'Apple Host & iOS Simulator (macOS)',
+/** `name` of the heavy jobs in `parity.yml`, one per shard. */
+export const HEAVY_JOB_NAMES: readonly string[] = [
+  ...[1, 2, 3, 4, 5, 6].map((shard) => `Unit Tests (Linux) ${shard}/6`),
+  ...[1, 2, 3, 4].map((shard) => `Example bundles (Linux, ${shard}/4)`),
+  'Android Host & Kotlin API (Linux)',
+  'Web Virtual & Docs (Linux)',
 ];
 
 export interface TrainFacts {
@@ -50,7 +52,6 @@ export interface MainFacts {
   readonly repository: string;
   /** null when unknown. */
   readonly changedFiles: readonly string[] | null;
-  readonly hermesCacheHit: boolean;
   /** null when the commit names no pull request. */
   readonly train: TrainFacts | null;
 }
@@ -60,12 +61,11 @@ export interface MainDecision {
   readonly reason: string;
 }
 
-export function decideMainMacosJobs({ repository, changedFiles, hermesCacheHit, train }: MainFacts): MainDecision {
+export function decideMainLinuxJobs({ repository, changedFiles, train }: MainFacts): MainDecision {
   const run = (reason: string): MainDecision => ({ skip: false, reason });
   if (!changedFiles?.length) return run('the changed files are unknown');
-  const key = changedFiles.find((file) => MACOS_CACHE_KEY_FILES.some((glob) => matchesGlob(file, glob)));
-  if (key) return run(`${key} is in the key of a macOS cache`);
-  if (!hermesCacheHit) return run('main has no Hermes cache');
+  const key = changedFiles.find((file) => LINUX_CACHE_KEY_FILES.some((glob) => matchesGlob(file, glob)));
+  if (key) return run(`${key} is in the key of a cache`);
   if (!train) return run('the commit names no pull request');
   const ci = train.runs.find(
     ({ event, branch, repository: from }) =>
@@ -75,27 +75,26 @@ export function decideMainMacosJobs({ repository, changedFiles, hermesCacheHit, 
   if (!train.containsMain) return run(`main moved after #${train.number} was built`);
   if (!train.sameTree) return run(`main has other files than #${train.number}`);
   if (ci.conclusion !== 'success') return run(`CI of #${train.number} is not green`);
-  const missing = MACOS_JOB_NAMES.find(
+  const missing = HEAVY_JOB_NAMES.find(
     (name) => !ci.jobs.some((job) => job.name === name && job.conclusion === 'success'),
   );
   if (missing) return run(`"${missing}" did not pass in #${train.number}`);
-  return { skip: true, reason: `both macOS jobs passed on the same files in train #${train.number}` };
+  return { skip: true, reason: `every heavy job passed on the same files in train #${train.number}` };
 }
 
 export interface MainLookup {
   readonly repository: string;
-  readonly git: (args: string[]) => string;
-  /** GET on `/repos/<repository>/<path>`; throws unless GitHub answers with success. */
-  readonly api: (path: string) => Promise<unknown>;
+  readonly git: GitRunner;
+  readonly api: GithubApi;
 }
 
 /** Reads the facts for the checked-out commit of main. Any problem is a reason to run the jobs. */
-export async function planMain({ repository, git, api }: MainLookup, hermesCacheHit: boolean): Promise<MainDecision> {
+export async function planMain({ repository, git, api }: MainLookup): Promise<MainDecision> {
   try {
-    const changedFiles = git(['diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD']).split(/\r?\n/).filter(Boolean);
-    const number = Number(/\(#(\d+)\)$/.exec(git(['log', '-1', '--format=%s', 'HEAD']).trim())?.[1] ?? 0);
-    const train = number ? await readTrain({ repository, git, api }, number) : null;
-    return decideMainMacosJobs({ repository, changedFiles, hermesCacheHit, train });
+    const changedFiles = lines(git(['diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD']));
+    const pull = mergedPullHead(git);
+    const train = pull && (await readTrain({ git, api }, pull));
+    return decideMainLinuxJobs({ repository, changedFiles, train });
   } catch (error) {
     return { skip: false, reason: `the lookup failed: ${error instanceof Error ? error.message : String(error)}` };
   }
@@ -110,10 +109,10 @@ interface ApiRun {
   conclusion: string | null;
 }
 
-async function readTrain({ git, api }: MainLookup, number: number): Promise<TrainFacts> {
-  git(['fetch', '--quiet', '--no-tags', 'origin', `refs/pull/${number}/head`]);
-  const head = git(['rev-parse', 'FETCH_HEAD']).trim();
-  const tree = (commit: string) => git(['rev-parse', `${commit}^{tree}`]).trim();
+async function readTrain(
+  { git, api }: Pick<MainLookup, 'git' | 'api'>,
+  { number, head }: { readonly number: number; readonly head: string },
+): Promise<TrainFacts> {
   const { workflow_runs } = (await api(`actions/workflows/parity.yml/runs?head_sha=${head}&per_page=20`)) as {
     workflow_runs: ApiRun[];
   };
@@ -135,7 +134,7 @@ async function readTrain({ git, api }: MainLookup, number: number): Promise<Trai
   );
   return {
     number,
-    sameTree: tree(head) === tree('HEAD'),
+    sameTree: treeOf(git, head) === treeOf(git, 'HEAD'),
     containsMain: git(['merge-base', head, 'HEAD^1']).trim() === git(['rev-parse', 'HEAD^1']).trim(),
     runs,
   };

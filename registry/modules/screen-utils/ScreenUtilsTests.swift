@@ -4,6 +4,8 @@ import Foundation
 import XCTest
 #if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
 #endif
 #if canImport(BakeNativeApple)
 import BakeNativeApple
@@ -129,6 +131,110 @@ final class ScreenUtilsTests: XCTestCase {
     _ = try await m.invokeAsync("setKeepAwake", [false])
     let ori = try await m.invokeAsync("getOrientation", []) as? String
     XCTAssertNotNil(ori)
+  }
+
+  func testIosKeepAwakeOwnersGiveTheFlagBackAfterTheLast() {
+    final class Owner {}
+    let (a, b) = (Owner(), Owner())
+    let (first, second) = (ObjectIdentifier(a), ObjectIdentifier(b))
+    for host in [false, true] {
+      var owners = KeepAwakeOwners()
+      // An owner that holds nothing changes nothing.
+      XCTAssertEqual(owners.release(first, current: host), host)
+
+      XCTAssertTrue(owners.hold(first, current: host))
+      XCTAssertTrue(owners.hold(first, current: true))
+      XCTAssertTrue(owners.hold(second, current: true))
+      XCTAssertTrue(owners.release(first, current: true), "the other owner still holds it")
+      XCTAssertTrue(owners.release(first, current: true), "it held it once")
+      XCTAssertEqual(owners.release(second, current: true), host)
+
+      // The next owner starts from the flag as it is then.
+      XCTAssertTrue(owners.hold(first, current: !host))
+      XCTAssertEqual(owners.release(first, current: true), !host)
+
+      // The host app turned it off meanwhile.
+      XCTAssertTrue(owners.hold(first, current: true))
+      XCTAssertFalse(owners.release(first, current: false))
+    }
+    withExtendedLifetime((a, b)) {}
+  }
+
+  /// Stands for the app's one keep-awake flag. These tests run without an app, where the system's
+  /// flag never changes.
+  @MainActor private final class AppFlag {
+    var on: Bool
+    init(_ on: Bool) { self.on = on }
+    func module() -> ScreenUtilsModule {
+      ScreenUtilsModule(isIdleTimerDisabled: { self.on }, setIdleTimerDisabled: { self.on = $0 })
+    }
+  }
+
+  @MainActor
+  func testIosClosingTheRootGivesKeepAwakeBack() async throws {
+    for host in [false, true] {
+      let flag = AppFlag(host)
+      let modules = [flag.module(), flag.module()]
+      let roots = modules.map { module in
+        let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        root.registerModule(module)
+        return root
+      }
+      for module in modules { _ = try await module.invokeAsync("setKeepAwake", [true]) }
+      XCTAssertTrue(flag.on)
+
+      roots[0].destroy()
+      XCTAssertTrue(flag.on, "the other root still holds it")
+
+      roots[1].destroy()
+      roots[1].destroy()
+      XCTAssertEqual(flag.on, host, "host app's flag: \(host)")
+    }
+  }
+
+  /// Keeps the main thread busy while a call that began before the close is waiting for it.
+  @MainActor
+  private func startThenClose(_ module: ScreenUtilsModule, enabled: Bool) -> Task<String?, Never> {
+    let call = Task.detached { () -> String? in
+      do {
+        _ = try await module.invokeAsync("setKeepAwake", [enabled])
+        return nil
+      } catch {
+        return "\(error)"
+      }
+    }
+    Thread.sleep(forTimeInterval: 0.3)
+    module.releaseResources()
+    return call
+  }
+
+  @MainActor
+  func testIosALateKeepAwakeCallChangesNothing() async throws {
+    let flag = AppFlag(false)
+    let module = flag.module()
+
+    let late = await startThenClose(module, enabled: true).value
+    XCTAssertTrue(late?.contains("the screen closed before it ran") == true, late ?? "no error")
+    XCTAssertFalse(flag.on, "a closed screen keeps the device awake")
+
+    // Nor may an old "off" turn off what a new document has on. The module has closed once by now,
+    // so a call that began at 0 is an old one.
+    _ = try await module.invokeAsync("setKeepAwake", [true])
+    XCTAssertTrue(flag.on)
+    XCTAssertThrowsError(try module.setKeepAwake(false, began: 0))
+    XCTAssertTrue(flag.on, "an old call turned off the new document's keep-awake")
+    module.releaseResources()
+    XCTAssertFalse(flag.on)
+  }
+
+  @MainActor
+  func testIosTurningKeepAwakeOffLeavesTheHostAppsOwnFlag() async throws {
+    let flag = AppFlag(true)
+    let module = flag.module()
+    _ = try await module.invokeAsync("setKeepAwake", [true])
+    XCTAssertTrue(flag.on)
+    _ = try await module.invokeAsync("setKeepAwake", [false])
+    XCTAssertTrue(flag.on)
   }
   #endif
 }

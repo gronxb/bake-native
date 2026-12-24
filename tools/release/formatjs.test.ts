@@ -4,7 +4,26 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, test } from 'vitest';
+import { renderComponents, type NoticeComponent } from '../../packages/cli/src/notices.ts';
 import { preparePackages, writePacks } from './formatjs.ts';
+
+const component = (name: string, license: string): NoticeComponent => ({
+  name,
+  version: '1.0.0',
+  license,
+  url: '',
+  where: ['lib/'],
+  texts: [{ title: 'LICENSE', text: `license of ${name}` }],
+});
+const notices = {
+  android: [
+    component('FormatJS Hermes Intl', 'MIT'),
+    component('LLVM libc++ (C++ standard library)', 'Apache-2.0 WITH LLVM-exception'),
+    component('Unicode CLDR language data', 'Unicode-3.0'),
+  ],
+  apple: [component('FormatJS Hermes Intl', 'MIT'), component('foldhash', 'Zlib')],
+  windows: [component('FormatJS Hermes Intl', 'MIT')],
+};
 
 let root: string;
 let out: string;
@@ -38,6 +57,10 @@ test('the four flat packages share an index of exact compressed bytes and upstre
   ]) {
     writeFileSync(join(root, name), name);
   }
+  for (const [platform, components] of Object.entries(notices)) {
+    mkdirSync(join(root, platform));
+    writeFileSync(join(root, platform, 'THIRD_PARTY_NOTICES.json'), JSON.stringify({ format: 1, components }));
+  }
   const nested = { number: { data: { symbols: ['.', ','] } }, plurals: { cardinal: {} } };
   pack('relativetimeformat', 'ko', ['ko-KR'], nested);
   pack('pluralrules', 'jv', [], { cardinal: { one: 'n = 1' } });
@@ -62,9 +85,21 @@ test('the four flat packages share an index of exact compressed bytes and upstre
       const file = 'sdk-' + part + '.tar.gz';
       expect(read(part, file).toString()).toBe(file);
       expect(index.sdk[part]).toEqual({ file, sha256: createHash('sha256').update(read(part, file)).digest('hex') });
-      expect(readdirSync(join(out, part))).toHaveLength(5);
+      expect(readdirSync(join(out, part))).toHaveLength(7);
     }
   }
+  // Each package has the notices of what is in it, and names their licenses.
+  const license = (part: string) => JSON.parse(read(part, 'package.json').toString()).license;
+  const listed = (part: string) => read(part, 'THIRD_PARTY_NOTICES.txt').toString();
+  for (const [part, components] of Object.entries(notices)) {
+    expect(listed(part)).toContain(renderComponents(components).join('\n'));
+  }
+  expect(license('android')).toBe('MIT AND Apache-2.0 WITH LLVM-exception AND Unicode-3.0');
+  expect(license('apple')).toBe('MIT AND Zlib');
+  expect(license('windows')).toBe('MIT');
+  expect(license('data')).toBe('MIT AND Unicode-3.0');
+  expect(listed('data')).toContain('license of Unicode CLDR language data');
+  expect(listed('data')).not.toContain('libc++');
   const { ListFormat, PluralRules, RelativeTimeFormat } = index.packs;
   expect(ListFormat['en-US'].file).toBe('data-en-US.json.gz');
   expect(PluralRules['en-US']).toEqual(PluralRules.en);

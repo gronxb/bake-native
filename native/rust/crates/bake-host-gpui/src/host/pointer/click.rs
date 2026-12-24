@@ -1,5 +1,6 @@
 //! Resolve chrome and overlay hits before dispatching a click to page content.
 use super::*;
+use bake_core::press::Press;
 
 impl ClickRoute {
     /// `None` for the page's own content.
@@ -48,17 +49,18 @@ impl BakeDesktopHost {
         ClickRoute::Node { hit }
     }
 
-    /// Route a mouse click at logical `(x, y)`. The press has already moved the focus, so the release moves none,
-    /// and only what was pressed is clicked, whatever lies under the pointer by now. Without a press before it
-    /// this is a whole click at one point.
+    /// Route the click of a mouse release at logical `(x, y)`. It goes to the nearest common
+    /// ancestor of the pressed and the released node. Without a press released at that point, it is
+    /// a whole click there.
     pub fn handle_click(&mut self, x: f32, y: f32) -> bool {
-        let press = self.overlay_press.take();
+        let start = self.press_start.take().filter(|s| s.released == Some((x, y)));
+        let press = std::mem::take(&mut self.doc.input.press);
+        let press = if start.is_some() { press } else { Press::Idle };
         let outside = self.doc.overlays.take_outside();
         let route = self.click_route(x, y);
-        if let Some(press) = &press
-            && press.control != route.control()
-        {
-            self.doc.input.pressed = std::ptr::null_mut();
+        let control = route.control();
+        // A bar item or a backdrop that was not pressed, or whose press ended, is not clicked.
+        if control.is_some() && start.as_ref().is_some_and(|s| s.control != control) {
             return false;
         }
         match route {
@@ -73,31 +75,30 @@ impl BakeDesktopHost {
             ClickRoute::Chrome(invoke) => self.dispatch_chrome_invoke(invoke),
             ClickRoute::Node { hit } => {
                 // Pointer-up listeners can replace the blocker before click dispatch.
-                if let Some(press) = &press {
-                    let show = self.doc.overlays.press_target(None).map(|(show, _)| show);
-                    if press.show != show || (show.is_some() && press.interrupted) {
-                        self.doc.input.pressed = std::ptr::null_mut();
-                        return true;
-                    }
+                if start.as_ref().is_some_and(|s| s.show != self.modal_show()) {
+                    return true;
                 }
                 if outside == Some(hit) {
-                    self.doc.input.pressed = std::ptr::null_mut();
+                    if start.is_some_and(|s| s.dragged) {
+                        return true;
+                    }
                     if let Some(rt) = &self.runtime {
                         rt.dispatch_event(hit, "pressoutside", 0.0, None);
                         self.commit_current();
                     }
                     return true;
                 }
-                if press.is_none() {
-                    return self.focus_and_click(hit, x, y);
-                }
-                let target = unsafe { self.doc.input.take_click_target(hit) };
+                let Press::Up { pressed, released } = press else {
+                    return self.click_with_focus(hit, x, y);
+                };
+                // The press moved the focus and the caret. The click moves neither.
+                let target = unsafe { self.doc.click_target(pressed, released) };
                 !target.is_null() && self.dispatch_click(target)
             }
         }
     }
 
-    fn focus_and_click(&mut self, hit: *mut Node, x: f32, y: f32) -> bool {
+    fn click_with_focus(&mut self, hit: *mut Node, x: f32, y: f32) -> bool {
         if hit.is_null() {
             self.set_focus_with_events(std::ptr::null_mut(), false);
             return false;
@@ -109,6 +110,7 @@ impl BakeDesktopHost {
         self.dispatch_click(hit)
     }
 
+    /// Activate the control at `hit`, or send `press` to the nearest node that listens for it.
     fn dispatch_click(&mut self, hit: *mut Node) -> bool {
         if let Some(dirty) = self.activate_checkable_control(hit, false) {
             if !dirty {
@@ -143,3 +145,7 @@ impl BakeDesktopHost {
 #[cfg(test)]
 #[path = "click_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "click_target_tests.rs"]
+mod target_tests;
