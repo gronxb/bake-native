@@ -32,8 +32,8 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * A text field draws its value and its placeholder with the fonts of `font-family` (#458). The expected picture has each
  * character in the first font of the list that has it, drawn with the paint of the field itself, so only the choice of the
- * fonts is compared and not how a field places its letters. Only the width of the ink counts: the Korean font of the test is
- * narrower than every other one.
+ * fonts is compared. Its letters stand at the widths that the font files give them, as in Chromium. Only the width of the
+ * ink counts: the Korean font of the test is narrower than every other one.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34], shadows = [KeyboardMessages::class])
@@ -111,35 +111,49 @@ class TextFieldFontTest {
         }
     }
 
-    /** A font file of the test and the characters it may draw. */
-    private class Face(val typeface: Typeface, val has: (Char) -> Boolean)
+    /** A font file of the test and the width it gives each character it may draw: `hmtx` units of [unitsPerEm]. */
+    private class Face(val typeface: Typeface, private val unitsPerEm: Int, private val units: Map<Char, Int>) {
+        fun has(char: Char) = char in units
+
+        /** Null when the system's font draws a character. */
+        fun width(text: String, size: Float): Float? =
+            if (text.all(::has)) text.sumOf { units.getValue(it) } * size / unitsPerEm else null
+    }
 
     private val faces by lazy {
         mutableMapOf(
-            latin to Face(Typeface.createFromFile(latinFile)) { it in ' '..'~' },
-            korean to Face(Typeface.createFromFile(koreanFile)) { it in ' '..'~' || it in "한국규" },
+            latin to Face(Typeface.createFromFile(latinFile), 2048, mapOf(' ' to 576, 'H' to 1522, 'I' to 550)),
+            korean to Face(Typeface.createFromFile(koreanFile), 4096, CORPUS_UNITS),
         )
     }
 
     /** The ink of [text] in the fonts of [families], drawn with the size and the settings of [paint]. */
     private fun expectedWidth(families: String, text: String, paint: Paint): Int {
         val list = families.split(", ").mapNotNull { faces[it] }
-        val first = list.firstOrNull()?.typeface ?: Typeface.DEFAULT
+        return drawnWidth(text, paint) { i -> list.firstOrNull { it.has(text[i]) } ?: list.firstOrNull() }
+    }
+
+    /** The ink of [text] with each character in the font of [faceAt]. Null is the system's font. */
+    private fun drawnWidth(text: String, paint: Paint, faceAt: (Int) -> Face?): Int {
         val pen = Paint(paint).apply { color = Color.BLACK }
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+        var from = 0
         for (line in text.split("\n")) {
-            val fonts = line.map { char -> list.firstOrNull { it.has(char) }?.typeface ?: first }
             var x = 16f
             var start = 0
             while (start < line.length) {
+                val face = faceAt(from + start)
                 var end = start + 1
-                while (end < line.length && fonts[end] === fonts[start]) end++
-                pen.typeface = fonts[start]
-                canvas.drawText(line, start, end, x, HEIGHT / 2f, pen)
-                x += pen.measureText(line, start, end)
+                while (end < line.length && faceAt(from + end) === face) end++
+                val part = line.substring(start, end)
+                pen.typeface = face?.typeface ?: Typeface.DEFAULT
+                canvas.drawText(part, x, HEIGHT / 2f, pen)
+                val width = face?.width(part, pen.textSize)
+                x += width ?: pen.getRunAdvance(part, 0, part.length, 0, part.length, false, part.length)
                 start = end
             }
+            from += line.length + 1
         }
         return inkWidth(bitmap)
     }
@@ -168,16 +182,29 @@ class TextFieldFontTest {
         }
     }
 
+    /** A second control, with the smallest fault: one character in the other font is outside the tolerance of 1 px. */
+    @Test
+    fun oneCharacterInTheOtherFontIsSeen() {
+        val paint = field(latin).paint
+        val (first, second) = listOf(latin, korean).map(faces::getValue)
+        fun right(i: Int) = if (first.has(SPACED[i])) first else second
+        val own = drawnWidth(SPACED, paint, ::right)
+        for (wrong in SPACED.indices) {
+            val width = drawnWidth(SPACED, paint) { i -> if ((i == wrong) == (right(i) === first)) second else first }
+            assertTrue("$SPACED is $own px, and $width px with character $wrong in the other font", abs(own - width) > 1)
+        }
+    }
+
     @Test
     fun theValueTakesTheFontsOfTheList() {
-        for (text in listOf("HI", "국규", MIXED, "국 HI 규")) {
+        for (text in listOf("HI", "국규", MIXED, SPACED)) {
             assertDrawnInItsFonts(text, "$latin, $korean", text, value("$latin, $korean", text))
         }
     }
 
     @Test
     fun thePlaceholderTakesTheFontsOfTheList() {
-        for (text in listOf("HI", "국규", MIXED, "국 HI 규")) {
+        for (text in listOf("HI", "국규", MIXED, SPACED)) {
             assertDrawnInItsFonts(text, "$latin, $korean", text, placeholder("$latin, $korean", text))
         }
     }
@@ -188,7 +215,7 @@ class TextFieldFontTest {
         val wide = "Field wide $turn"
         val wideFile = repositoryFile("native/rust/crates/bake-text/corpus/fonts/BakeCorpusSans-Regular.ttf")
         BakeFontRegistry.replaceManifestFontFaces(listOf(rule(wide, wideFile, listOf(0x0..0x24f)), rule(korean, koreanFile)))
-        faces[wide] = Face(Typeface.createFromFile(wideFile)) { it.code <= 0x24f }
+        faces[wide] = Face(Typeface.createFromFile(wideFile), 2048, CORPUS_UNITS.filterKeys { it.code <= 0x24f })
         assertDrawnInItsFonts("value", "$wide, $korean", MIXED, value("$wide, $korean", MIXED))
         assertDrawnInItsFonts("placeholder", "$wide, $korean", MIXED, placeholder("$wide, $korean", MIXED))
     }
@@ -332,6 +359,10 @@ class TextFieldFontTest {
         const val WIDTH = 400
         const val HEIGHT = 160
         const val MIXED = "HI 국규"
+        const val SPACED = "국 HI 규"
+
+        /** Of BakeCorpusSans-Regular.ttf. The Korean font of the test has the same with twice the units per em. */
+        val CORPUS_UNITS = mapOf(' ' to 459, 'H' to 1491, 'I' to 600, '국' to 1884, '규' to 1884, '한' to 1884)
         var turns = 0
     }
 }
