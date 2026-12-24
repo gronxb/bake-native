@@ -1,13 +1,13 @@
 # The time of text: long lists, for #532 and #1008
 
-#532 measures the longest words of a text that wraps or is cut, to know whether one of them is wider than its box. These variants of
+#532 looks at each word of a text that wraps or is cut, to know whether one of them is wider than its box. These variants of
 `examples/bench-scroll` measure what that costs. #1008 changes how Android breaks lines and uses the same pages. **The first mount of the long list is the number that counts. Scrolling is the second number.**
 
 | Page | Rows | Each row | New work of #532 |
 | --- | --- | --- | --- |
-| `text-wrapped-*` | 1,000 | 2 to 4 lines, no word wider than the box | word measures, then the host's lines as before |
-| `text-fits-*` | 500 | one line, cut, every word fits the box | word measures, then the host's cut as before |
-| `text-address-*` | 500 | one line, cut, an address that is wider than the box | word measures, and the core lays the line out in pieces |
+| `text-wrapped-*` | 1,000 | 2 to 4 lines, no word wider than the box | a look at each word, then the host's lines as before |
+| `text-fits-*` | 500 | one line, cut, every word fits the box | a look at each word, then the host's cut as before |
+| `text-address-*` | 500 | one line, cut, an address that is wider than the box | the core lays the line out in pieces and measures where to cut it |
 | `text-wrapped-update` | 100 | the rows of `text-wrapped-*`; all texts change 60 times, each time to new words | for #1008: a text update |
 
 `fits` and `address` are the two halves of the cut rows. They are reported apart. Every word is used once, so no size comes from a measure cache.
@@ -21,7 +21,7 @@ One session with two builds. #1015 comes later, in a session with its own contro
 | Build | Commit | Is |
 | --- | --- | --- |
 | `base` | `91a04d4468a8769ba966b5b61547c46aa3a154ee` | `main` (#1060 is in it) |
-| `980` | `1dadab65fb8c1f69eab074298461045beea22773` | `base` and #980 (#532), with the widths below 1 px |
+| `980` | `050b9ffb295aa73745b5e8d416ad14389c186be9` | `base` and #980 (#532), which measures only words that may be wider than the box |
 
 Both have the same compiler, examples and bench app. #980 also changes how the components of the packages write `numberOfLines`. The
 pages use plain `<text>` with CSS and never run that code, but it is in their bundle: with #980 it was 304 bytes longer at 2e728f6fa (780,076 to 780,380 bytes,
@@ -132,9 +132,10 @@ Written down before any run. The pairs, the 95 % range and the words "ok", "ABOV
 
 | Rows | Expected | When it is not so |
 | --- | --- | --- |
-| all mounts, and `address` scrolled on Android | "ok": the whole 95 % range at +3 % or below | the limit stays. Then #980 has to skip the word measures where the longest word surely fits |
+| all mounts, and `address` scrolled on Android | "ok": the whole 95 % range at +3 % or below | the limit stays, and the number goes to #532 |
 | calculated scrolls: `wrapped` and `fits` on both targets, `address` on iOS | at most 3 % | that page is timed on both sides |
-| `COUNT mount`, measures of row 11 (three texts) | `base` 1, 1, 1. `980` 9, 9 (the text and its 8 longest words) and for `address` at least 1 | read why before a time counts |
+| `COUNT mount` and `COUNT bind`, measures of one text, with and without `advances` | `base` 1. `980` at most 2 for `wrapped` and `fits`, at most 5 for `address`. The test checks it | no time counts: the reason comes first |
+| `COUNT mount`, shared | `980` has "W" beside those of `base`, and "…" for `address`: once for each font | read why before a time counts |
 | `COUNT mount`, pieces | 0 on `base`. On `980` 0, 0 and 2 for `address` | the draw commands above are wrong: count again |
 | `COUNT bind` | no more calls than the mount: f = 1 | the higher number goes into the limit as f |
 | `core.mjs mutations` | each fault is caught by its own count and by no other | the count proves nothing: repair it first |

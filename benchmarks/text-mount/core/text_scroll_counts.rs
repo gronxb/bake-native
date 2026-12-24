@@ -13,12 +13,25 @@ use bake_core::{
     tags::Tag,
 };
 use bake_host::*;
-use std::{collections::BTreeMap, ptr::null_mut, time::Instant};
+use std::{cell::RefCell, collections::BTreeMap, ptr::null_mut, time::Instant};
 use support::{MockDoc, mock_doc};
 
 /// The two parity devices: Android and iOS.
 const SCALES: [f32; 2] = [2.625, 3.];
 const KINDS: [&str; 3] = ["wrapped", "fits", "address"];
+/// The most measures one text may take, at its mount and when a slot is bound to it. `main` takes one for each kind.
+/// `wrapped` and `fits` may take one more, and `address`, which the core cuts, four more.
+fn limit(kind: &str) -> usize {
+    if kind == "address" { 5 } else { 2 }
+}
+
+/// How a host tells widths: iOS only of a whole text, Android also of each character of a text in one call.
+/// Such a call is a measure like any other here.
+const HOSTS: [bool; 2] = [false, true];
+thread_local! {
+    static ADVANCES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
 /// The rows of a page. More than any threshold of a mutation, and few enough to read.
 const ROWS: usize = 12;
 
@@ -76,9 +89,16 @@ struct Page {
 
 impl Page {
     /// A page without rows, committed once. `list`: the page for scrolling, otherwise the one for the first mount.
-    unsafe fn open(kind: &'static str, dpr: f32, list: bool) -> Self {
+    unsafe fn open(kind: &'static str, dpr: f32, list: bool, advances: bool) -> Self {
         let mut doc = mock_doc();
         doc.dpr = dpr;
+        if advances {
+            doc.run_advances = Some(|_, text, size, _, _, _, _| {
+                ADVANCES.with_borrow_mut(|asked| asked.push(text.to_owned()));
+                // As wide as a character of the mock host. Every text of a page is ASCII.
+                Some(vec![size * 0.6; text.len()])
+            });
+        }
         doc.load_stylesheet(CSS);
         let root = doc.root;
         let page = doc.create_node(Tag::View);
@@ -107,8 +127,19 @@ impl Page {
     /// Commits, and gives the calls the host got.
     unsafe fn commit(&mut self) -> Vec<HostCall> {
         self.doc.host.calls.clear();
+        ADVANCES.take();
+        self.commit_more()
+    }
+
+    /// Commits, and gives the calls since the last `clear`.
+    unsafe fn commit_more(&mut self) -> Vec<HostCall> {
         self.doc.commit(390., 844.);
-        std::mem::take(&mut self.doc.host.calls)
+        let mut calls = std::mem::take(&mut self.doc.host.calls);
+        calls.extend(ADVANCES.take().iter().map(|text| {
+            let req = TextMeasureReq { text_ptr: text.as_ptr(), text_len: text.len(), ..Default::default() };
+            HostCall::MeasureText { req: OwnedTextMeasureReq::from_raw(&req), result: Size::new(0., 0.) }
+        }));
+        calls
     }
 
     /// Adds rows without a commit.
@@ -173,7 +204,7 @@ struct Calls {
     measures: usize,
     /// Everything else: the other rows, the List, the commit itself.
     rest: Kinds,
-    /// Measures of no row: "Ag" and "…". The core keeps their size.
+    /// Measures of no row: "Ag", "W" and "…". The core keeps their size.
     shared: usize,
     /// Measures of the text of another row, or of a part of it.
     others: usize,
@@ -225,7 +256,7 @@ unsafe fn calls_for(calls: &[HostCall], row: Row, text: &str) -> Calls {
     for call in calls {
         if let HostCall::MeasureText { req, .. } = call {
             *(match &*req.text {
-                "Ag" | "…" => &mut found.shared,
+                "Ag" | "W" | "…" => &mut found.shared,
                 own if text.contains(own) => &mut found.measures,
                 _ => &mut found.others,
             }) += 1;
@@ -259,12 +290,12 @@ unsafe fn others_rest(calls: &[HostCall], page: &Page, except: usize) {
 #[test]
 fn a_row_mounted_alone_has_the_calls_of_a_row_in_a_full_page() {
     unsafe {
-        for dpr in SCALES {
+        for (dpr, advances) in SCALES.into_iter().flat_map(|dpr| HOSTS.map(|advances| (dpr, advances))) {
             for kind in KINDS {
                 let last = ROWS - 1;
                 let text = text_of(kind, last);
                 let full = |list| {
-                    let mut page = Page::open(kind, dpr, list);
+                    let mut page = Page::open(kind, dpr, list, advances);
                     page.add(0..ROWS);
                     let calls = page.commit();
                     page.check();
@@ -273,7 +304,7 @@ fn a_row_mounted_alone_has_the_calls_of_a_row_in_a_full_page() {
                 let (first_mount, full_list) = (full(false), full(true));
 
                 // After the other rows, so the sizes that all rows share are known.
-                let mut page = Page::open(kind, dpr, true);
+                let mut page = Page::open(kind, dpr, true, advances);
                 page.add(0..last);
                 page.commit();
                 page.add([last]);
@@ -282,16 +313,17 @@ fn a_row_mounted_alone_has_the_calls_of_a_row_in_a_full_page() {
                 let after = calls_for(&calls, page.mounted[last].1, &text);
 
                 // As the first row, with an empty word cache.
-                let mut page = Page::open(kind, dpr, true);
+                let mut page = Page::open(kind, dpr, true, advances);
                 page.add([last]);
                 let calls = page.commit();
                 let fresh = calls_for(&calls, page.mounted[0].1, &text);
 
                 println!(
-                    "COUNT mount {kind} {dpr}: writes={} measures={} shared={} pieces={} {:?}",
+                    "COUNT mount {kind} {dpr} advances={advances}: writes={} measures={} shared={} pieces={} {:?}",
                     after.writes.values().sum::<usize>(), after.measures, fresh.shared, page.pieces(page.mounted[0].1), after.writes,
                 );
                 assert!(after.measures > 0 && after.writes.contains_key("SetText"), "{kind}: {after:?}");
+                assert!(after.measures <= limit(kind), "{kind} {dpr} advances={advances}: {} measures, not {}", after.measures, limit(kind));
                 for (what, other) in [("in the first mount", &first_mount), ("in a full List", &full_list), ("as the first row", &fresh)] {
                     assert_eq!((&after.writes, after.measures), (&other.writes, other.measures), "{kind} {dpr}: alone and {what}");
                 }
@@ -315,34 +347,36 @@ fn a_row_mounted_alone_has_the_calls_of_a_row_in_a_full_page() {
 #[test]
 fn a_slot_bound_to_another_row_leaves_the_others_alone() {
     unsafe {
-        for dpr in SCALES {
+        for (dpr, advances) in SCALES.into_iter().flat_map(|dpr| HOSTS.map(|advances| (dpr, advances))) {
             for kind in KINDS {
                 // All six lengths of `wrapped`.
                 for next in 20..26 {
                     let text = text_of(kind, next);
-                    let mut alone = Page::open(kind, dpr, true);
+                    let mut alone = Page::open(kind, dpr, true, advances);
                     alone.add([next]);
                     let calls = alone.commit();
                     let mount = calls_for(&calls, alone.mounted[0].1, &text);
 
-                    let mut page = Page::open(kind, dpr, true);
+                    let mut page = Page::open(kind, dpr, true, advances);
                     page.add(0..ROWS);
                     page.commit();
                     let slot = page.mounted[0].1;
                     page.doc.host.calls.clear();
                     page.doc.set_text(slot.text, &text);
                     page.doc.set_list_slot_row(slot.slot, Some(next as u32));
-                    page.doc.commit(390., 844.);
-                    let calls = std::mem::take(&mut page.doc.host.calls);
+                    let calls = page.commit_more();
                     page.mounted[0].0 = next;
                     page.check();
                     others_rest(&calls, &page, next);
                     let bind = calls_for(&calls, slot, &text);
                     println!(
-                        "COUNT bind {kind} {dpr} row {next}: bind={} mount={} measures={} of {} pieces={} {:?} rest={:?}",
+                        "COUNT bind {kind} {dpr} advances={advances} row {next}: bind={} mount={} measures={} of {} pieces={} {:?} rest={:?}",
                         bind.total(), mount.total(), bind.measures, mount.measures, page.pieces(slot), bind.writes, bind.rest,
                     );
                     assert!(bind.writes.contains_key("SetText"), "{kind} {dpr}: the new text is sent");
+                    for (when, measures) in [("bind", bind.measures), ("mount", mount.measures)] {
+                        assert!(measures <= limit(kind), "{when} {kind} {dpr} advances={advances} row {next}: {measures} measures, not {}", limit(kind));
+                    }
                     assert_eq!(page.pieces(slot), alone.pieces(alone.mounted[0].1), "{kind} {dpr}: drawn as a new row");
                 }
             }
@@ -356,7 +390,7 @@ fn a_scroll_step_without_a_new_row_does_nothing() {
     unsafe {
         for dpr in SCALES {
             for kind in KINDS {
-                let mut page = Page::open(kind, dpr, true);
+                let mut page = Page::open(kind, dpr, true, false);
                 page.add(0..ROWS);
                 page.commit();
                 let list = page.rows;
@@ -398,7 +432,7 @@ fn time_of_a_visit() {
     unsafe {
         for kind in KINDS {
             let mut pages = [FEW, MANY, 20].map(|rows| {
-                let mut page = Page::open(kind, 2.625, true);
+                let mut page = Page::open(kind, 2.625, true, false);
                 page.add(0..rows);
                 page.commit();
                 page.check();
