@@ -1,7 +1,7 @@
 // Which inputs a Windows run may see and still count. A run counts only when nobody touched the PC and no other
 // thread had a host of its own open.
-// The runner's log has the time of each UI Automation `Invoke` it calls, and Windows itself sends one key for it.
-// So for each Invoke, one press and then one release of exactly that key pass, marked by Windows as sent by a
+// The runner's log has the time of each UI Automation `Invoke` and `Value` it calls, and Windows itself sends one key
+// for it. So for each such call, one press and then one release of exactly that key pass, marked by Windows as sent by a
 // program, within 500 ms after the call. Everything else stops the run.
 import { basename } from 'node:path';
 
@@ -24,7 +24,11 @@ export function parseInput(line) {
 
 export const isProbe = (file) => /^bakenative-win-probe(\.exe)?$/i.test(basename(String(file).replaceAll('\\', '/')));
 
-/** Whether each request to the probe calls Invoke. A `tap` does when the node offers it, which the trees tell. */
+/**
+ * Whether each request to the probe makes Windows send its key: `Invoke`, and `Value`, which sets the text of a field
+ * (measured once: the press came 65 ms after the call, the release 8 ms later). A `tap` calls Invoke when the node offers
+ * it, which the trees tell.
+ */
 export function createInvokes() {
   const offers = new Map();
   const walk = (value) => {
@@ -36,7 +40,7 @@ export function createInvokes() {
     reply: (line) => walk(JSON.parse(line)),
     isInvoke(line) {
       const { cmd, pattern, rid } = JSON.parse(line);
-      return cmd === 'uia-act' && (pattern === 'Invoke' || (pattern === 'tap' && offers.get(String(rid)) === true));
+      return cmd === 'uia-act' && (pattern === 'Invoke' || pattern === 'Value' || (pattern === 'tap' && offers.get(String(rid)) === true));
     },
   };
 }

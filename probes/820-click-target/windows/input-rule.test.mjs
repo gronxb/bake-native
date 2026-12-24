@@ -129,12 +129,15 @@ test('hosts.ps1 sees a second process of that name start and end', { skip: proce
   }
 });
 
-test('a tap counts as Invoke only on a node that offers it', () => {
+test('which requests make Windows send its key: Invoke, Value, and a tap on a node that offers Invoke', () => {
   const invokes = createInvokes();
   invokes.reply(JSON.stringify({ id: 1, ok: true, root: { rid: [1], children: [{ rid: [1, 2], patterns: ['Invoke'] }, { rid: [1, 3], patterns: ['Toggle'] }] } }));
   const asks = (request) => invokes.isInvoke(JSON.stringify(request));
   assert.equal(asks({ cmd: 'uia-act', pattern: 'tap', rid: [1, 2] }), true);
   assert.equal(asks({ cmd: 'uia-act', pattern: 'tap', rid: [1, 3] }), false);
+  assert.equal(asks({ cmd: 'uia-act', pattern: 'Value', rid: [1, 3] }), true);
+  assert.equal(asks({ cmd: 'uia-act', pattern: 'Toggle', rid: [1, 3] }), false);
+  assert.equal(asks({ cmd: 'text', text: 'Value' }), false);
   assert.equal(asks({ cmd: 'uia-act', pattern: 'tap', rid: [9] }), false);
   assert.equal(asks({ cmd: 'uia-act', pattern: 'Invoke' }), true);
   assert.equal(asks({ cmd: 'uia-act', pattern: 'SetFocus', rid: [1, 2] }), false);
