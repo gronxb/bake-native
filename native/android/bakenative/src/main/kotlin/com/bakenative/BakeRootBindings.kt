@@ -260,6 +260,7 @@ internal fun BakeNativeRootView.jniSetScreenParams(h: Long, params: Any?) = ifOp
 internal fun BakeNativeRootView.jniSetLocale(h: Long, tag: String?, rtl: Boolean, intl: String?, hostUnmatched: String?, hostProperty: String?, canSave: Boolean) = ifOpen(h, Unit) { nativeSetLocale(h, tag, rtl, intl, hostUnmatched, hostProperty, canSave) }
 internal fun BakeNativeRootView.jniPrefetchInputKeys(manifestJson: String?, resolvedScreen: String?): String? = nativePrefetchInputKeys(manifestJson, resolvedScreen)
 internal fun BakeNativeRootView.jniResolvePrefetches(manifestJson: String?, resolvedScreen: String?, frameParamsJson: String?, initialPropsJson: String?, storageJson: String?, allowHttp: Boolean): String? = nativeResolvePrefetches(manifestJson, resolvedScreen, frameParamsJson, initialPropsJson, storageJson, allowHttp)
+internal fun BakeNativeRootView.jniFontsChanged(h: Long) = ifOpen(h, Unit) { nativeFontsChanged(h) }
 internal fun BakeNativeRootView.jniLayoutDumpJson(h: Long): String? = ifOpen(h, null) { nativeLayoutDumpJson(h) }
 internal fun BakeNativeRootView.jniViewForNode(h: Long, nodePtr: Long): View? = ifOpen(h, null) { nativeViewForNode(h, nodePtr) }
 

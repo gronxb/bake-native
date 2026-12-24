@@ -256,6 +256,14 @@ impl NativeHostConfig for MockHostConfig {
         self.calls.push(HostCall::SetText { view, runs: owned });
     }
 
+    fn set_text_insets(&mut self, view: Self::View, insets: [f32; 4]) -> bool {
+        if let Some(runs) = self.views.get_mut(&view).and_then(|state| state.text_runs.as_mut()) {
+            runs.insets = insets;
+        }
+        self.calls.push(HostCall::SetTextInsets { view, insets });
+        true
+    }
+
     fn set_image(&mut self, view: Self::View, img: &ResolvedImage) {
         let owned = unsafe { OwnedImage::from_raw(img) };
         if let Some(state) = self.views.get_mut(&view) {

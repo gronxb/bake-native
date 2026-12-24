@@ -1,5 +1,4 @@
-//! macOS window borderless setup, native AppKit tab toolbar attachment, and CGWindowID
-//! `screencapture` + ColorSync sRGB matching.
+//! macOS window borderless setup and CGWindowID `screencapture` + ColorSync sRGB matching.
 
 #![allow(unexpected_cfgs)]
 
@@ -145,84 +144,6 @@ pub fn make_window_borderless(width: f64, height: f64) {
                 let _: () = msg_send![win, setContentSize: NSSize { width, height }];
             }
         }
-    }
-}
-
-/// Attach a real AppKit `NSToolbar` with a centered `NSSegmentedControl` tab group
-/// (`BakeNativeTabToolbar`) for the active `<TabBar>` and return its inspected state.
-pub fn sync_tab_toolbar(tab_bar: &bake_host_gpui::TabBarPaint) -> Option<serde_json::Value> {
-    use objc::{class, msg_send, runtime::Object, sel, sel_impl};
-    use std::ffi::CString;
-    if tab_bar.items.is_empty() {
-        return None;
-    }
-    unsafe {
-        let make_nsstr = |s: &str| -> *mut Object {
-            let c = CString::new(s).unwrap_or_else(|_| CString::new("").unwrap());
-            msg_send![class!(NSString), stringWithUTF8String: c.as_ptr()]
-        };
-        let toolbar_id = make_nsstr("BakeNativeTabToolbar");
-        let item_id = make_nsstr("BakeNativeTabGroup");
-        let toolbar: *mut Object = msg_send![class!(NSToolbar), alloc];
-        let toolbar: *mut Object = msg_send![toolbar, initWithIdentifier: toolbar_id];
-        if toolbar.is_null() {
-            return None;
-        }
-        let _: () = msg_send![toolbar, setAllowsUserCustomization: false];
-        let _: () = msg_send![toolbar, setDisplayMode: 1usize];
-
-        let seg: *mut Object = msg_send![class!(NSSegmentedControl), alloc];
-        let seg: *mut Object = msg_send![seg, init];
-        if seg.is_null() {
-            return None;
-        }
-        let count = tab_bar.items.len() as isize;
-        let _: () = msg_send![seg, setSegmentCount: count];
-        let mut selected_idx: isize = 0;
-        for (i, item) in tab_bar.items.iter().enumerate() {
-            let label = make_nsstr(&item.title);
-            let _: () = msg_send![seg, setLabel: label forSegment: i as isize];
-            if item.selected {
-                selected_idx = i as isize;
-            }
-        }
-        let _: () = msg_send![seg, setSelectedSegment: selected_idx];
-
-        let tb_item: *mut Object = msg_send![class!(NSToolbarItem), alloc];
-        let tb_item: *mut Object = msg_send![tb_item, initWithItemIdentifier: item_id];
-        if !tb_item.is_null() {
-            let _: () = msg_send![tb_item, setView: seg];
-        }
-        let centered_set: *mut Object = msg_send![class!(NSSet), setWithObject: item_id];
-        let _: () = msg_send![toolbar, setCenteredItemIdentifiers: centered_set];
-
-        let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
-        if !app.is_null() {
-            let windows: *mut Object = msg_send![app, windows];
-            if !windows.is_null() {
-                let wcount: usize = msg_send![windows, count];
-                if wcount > 0 {
-                    let win: *mut Object = msg_send![windows, objectAtIndex: 0usize];
-                    if !win.is_null() {
-                        let _: () = msg_send![win, setToolbar: toolbar];
-                    }
-                }
-            }
-        }
-
-        let actual_segments: isize = msg_send![seg, segmentCount];
-        let actual_selected: isize = msg_send![seg, selectedSegment];
-        let read_centered: *mut Object = msg_send![toolbar, centeredItemIdentifiers];
-        let is_centered: bool = if read_centered.is_null() {
-            false
-        } else {
-            msg_send![read_centered, containsObject: item_id]
-        };
-        Some(serde_json::json!({
-            "segments": actual_segments,
-            "centered": is_centered,
-            "selected": actual_selected,
-        }))
     }
 }
 

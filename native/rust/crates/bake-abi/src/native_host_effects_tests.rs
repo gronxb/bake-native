@@ -91,6 +91,42 @@ fn character_advances_reach_the_document_until_its_hooks_are_replaced() {
     });
 }
 
+thread_local! {
+    static SWITCH_ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+unsafe extern "C" fn fake_switch_size(width: *mut f32, height: *mut f32) -> bool {
+    SWITCH_ASKED.set(SWITCH_ASKED.get() + 1);
+    (*width, *height) = (63., 28.);
+    true
+}
+
+#[test]
+fn the_platform_switch_size_reaches_the_layout_until_the_hooks_are_replaced() {
+    use crate::native_host::*;
+    let mut mock = bake_host::MockHostConfig::new();
+    let root = mock.root_view().0 as *mut c_void;
+    mock.with_c_vtable(|table| unsafe {
+        let doc = bake_native_doc_new(table, root);
+        bake_native_doc_set_hooks(doc, std::ptr::null_mut(), None, None, None);
+        let document = &mut *doc;
+        let toggle = document.create_node(bake_core::tags::Tag::Switch);
+        document.insert_node(document.root, toggle, std::ptr::null_mut());
+        let size = |document: &mut NativeDoc| {
+            document.commit(390., 844.);
+            let frame = (*toggle).applied.frame.unwrap();
+            (frame.w, frame.h)
+        };
+        assert_eq!(size(document), (51., 31.));
+        bake_native_doc_set_switch_size_hook(document, Some(fake_switch_size));
+        assert_eq!([size(document), size(document)], [(63., 28.); 2]);
+        assert_eq!(SWITCH_ASKED.get(), 1);
+        bake_native_doc_set_hooks(document, std::ptr::null_mut(), None, None, None);
+        assert_eq!(size(document), (51., 31.));
+        bake_native_doc_free(doc);
+    });
+}
+
 unsafe extern "C" fn fake_ellipsis(
     ctx: *mut c_void, _: *const c_char, families_len: usize, font_size: f32, weight: u16, italic: u8, numeric: u8,
     out_w: *mut f32,
@@ -444,6 +480,46 @@ fn filtered_gradient_child_keeps_its_color_stops_in_the_group() {
         bake_native_doc_free(doc);
         bake_native_style_free(state);
     });
+}
+
+/// `onLayout` on a child does not change how a filtered group is drawn (#901).
+#[test]
+fn a_child_that_only_onlayout_observes_stays_in_the_filtered_group() {
+    use crate::native_host::*;
+    use bake_core::style_keys::{HANDLER_LAYOUT, HANDLER_PARENT_LAYOUT, HANDLER_PRESS};
+    use bake_core::tags::Tag;
+    let bitmaps = |handlers: u32| {
+        let mut events = Events::default();
+        let mut host = bake_host::MockHostConfig::new();
+        let root = host.root_view().0 as Ptr;
+        host.with_c_vtable(|table| unsafe {
+            let doc = bake_native_doc_new(table, root);
+            bake_native_doc_set_hooks(doc, std::ptr::from_mut(&mut events).cast(), None, None, None);
+            let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
+            let panel = (*doc).create_node(Tag::View);
+            let child = (*doc).create_node(Tag::View);
+            (*doc).set_class_list(panel, "panel");
+            (*doc).set_handlers(child, handlers);
+            (*doc).insert_node((*doc).core.root, panel, std::ptr::null_mut());
+            (*doc).insert_node(panel, child, std::ptr::null_mut());
+            (*doc).load_stylesheet("
+                bake-container { width:40px; height:40px }
+                .panel { filter:grayscale(1) }
+                .panel > bake-container { background-image:radial-gradient(circle, white, black) }
+            ");
+            bake_native_doc_commit(doc, 100., 100.);
+            bake_native_doc_apply_effects(doc, state, 1., Some(paint), Some(clear), None);
+            bake_native_doc_free(doc);
+            bake_native_style_free(state);
+        });
+        events.bitmaps
+    };
+    let group = bitmaps(0);
+    assert_eq!(group.len(), 1);
+    for silent in [HANDLER_LAYOUT, HANDLER_PARENT_LAYOUT, HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT] {
+        assert!(bitmaps(silent) == group, "{silent}: the same picture of the whole group");
+        assert!(bitmaps(silent | HANDLER_PRESS) != group, "{silent}: a child that can be pressed is drawn by itself");
+    }
 }
 
 #[test]

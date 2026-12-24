@@ -71,6 +71,11 @@ internal fun BakeViewHost.setTextImpl(
     }
 }
 
+internal fun BakeViewHost.setTextInsets(view: View, topDp: Float, rightDp: Float, bottomDp: Float, leftDp: Float) {
+    val text = (view as? BakeControlView)?.authorLabel ?: view as? BakeText ?: return
+    text.applyTextInsets(topDp * density, rightDp * density, bottomDp * density, leftDp * density)
+}
+
 internal fun BakeViewHost.setImageImpl(
     view: View,
     src: String,

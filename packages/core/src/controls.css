@@ -5,8 +5,6 @@
 :where(input[data-bake-switch]:not(.native)) {
   box-sizing: border-box;
   flex-shrink: 0;
-  width: 51px;
-  height: 31px;
   margin: 0;
   padding: 0;
 }
@@ -114,8 +112,11 @@
     font-size: 0.875em;
     margin: 0;
   }
-  /* Web Switch paint & interaction (keeps `border: 0` web-only so native Switch retains `native_appearance`). */
+  /* Web Switch size, paint & interaction (keeps `border: 0` web-only so native Switch retains `native_appearance`).
+     A native Switch has the size that its platform draws, which the core gets from the host. */
   :where(input[data-bake-switch]:not(.native)) {
+    width: 51px;
+    height: 31px;
     appearance: none;
     -webkit-appearance: none;
     position: relative;

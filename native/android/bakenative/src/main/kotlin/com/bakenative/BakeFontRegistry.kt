@@ -210,7 +210,7 @@ internal object BakeFontRegistry {
         var at = 0
         while (at < order.size) {
             if (order[at] < 0) {
-                platformFont(families[-1 - order[at]], weight, italic)?.let(fonts::add)
+                platformFont(families[-1 - order[at]], weight, italic, fontSynthesis)?.let(fonts::add)
                 at++
                 continue
             }
@@ -239,8 +239,8 @@ internal object BakeFontRegistry {
         return BakeListedFont(family, { glyphs.has(it) }, hasSpace = true, isDefault = true) { null }
     }
 
-    /** The default font of an app that registered it itself, or a generic family. */
-    private fun platformFont(family: String, weight: Int, italic: Boolean): BakeListedFont? {
+    /** A font that the app registered itself, or a generic family. */
+    private fun platformFont(family: String, weight: Int, italic: Boolean, fontSynthesis: Int): BakeListedFont? {
         val lower = family.lowercase(Locale.US)
         if (BakeTypefaceCache.isDefaultFont(lower)) return defaultFont(lower, weight, italic)
         val generic = lower.removePrefix("ui-")
@@ -248,7 +248,7 @@ internal object BakeFontRegistry {
             "monospace" -> Typeface.MONOSPACE
             "serif" -> Typeface.SERIF
             "sans-serif" -> Typeface.SANS_SERIF
-            else -> return null
+            else -> return BakeTypefaceCache.registeredFont(lower, weight, italic, fontSynthesis)
         }
         val typeface = resolveGenericTypeface(lower, base, weight, italic)
         return BakeListedFont(lower, BakeSystemGlyphs(generic, typeface), hasSpace = true, isDefault = false) { typeface }
@@ -296,65 +296,41 @@ internal object BakeFontRegistry {
         val key = "v=${rule.isVariable}|i=${rule.italic}|w=$targetWeight|fb=$needFakeBold|fi=$needFakeItalic"
         typefaces[source, key]?.let { return it }
 
-        val built = buildTypeface(rule, targetWeight, needFakeBold, needFakeItalic) ?: return null
+        val built = buildTypeface(rule, source, targetWeight, needFakeBold, needFakeItalic) ?: return null
         typefaces[source, key] = built
         return built
     }
 
     private fun buildTypeface(
         rule: BakeFontFaceRule,
+        source: String,
         targetWeight: Int,
         fakeBold: Boolean,
         fakeItalic: Boolean,
     ): Typeface? {
         val variation = if (rule.isVariable) "'wght' $targetWeight" else null
-        val base: Typeface? = if (Build.VERSION.SDK_INT >= 29) {
-            if (rule.file == null && (rule.assets == null || rule.assetPath == null)) return null
-            // With the fallback script faces (e.g. Hebrew/Arabic) that are registered.
-            runCatching {
-                Fonts29.typeface(rule, targetWeight.coerceIn(100, 900), variation, BakeTypefaceCache.fallbackFiles())
-            }.getOrNull() ?: runCatching {
-                when {
-                    rule.file != null -> Typeface.createFromFile(rule.file)
-                    rule.assets != null && rule.assetPath != null -> Typeface.createFromAsset(rule.assets, rule.assetPath)
-                    else -> null
-                }
-            }.getOrNull()
-        } else if (Build.VERSION.SDK_INT >= 26) {
-            runCatching {
-                val tb = when {
-                    rule.file != null -> Typeface.Builder(rule.file)
-                    rule.assets != null && rule.assetPath != null -> Typeface.Builder(rule.assets, rule.assetPath)
-                    else -> return null
-                }
-                if (variation != null) {
-                    tb.setFontVariationSettings(variation)
-                }
-                tb.build()
-            }.getOrNull()
-        } else {
-            runCatching {
-                when {
-                    rule.file != null -> Typeface.createFromFile(rule.file)
-                    rule.assets != null && rule.assetPath != null -> Typeface.createFromAsset(rule.assets, rule.assetPath)
-                    else -> null
-                }
-            }.getOrNull()
+        val fileWeight = targetWeight.coerceIn(100, 900)
+        // With the fallback script faces (e.g. Hebrew/Arabic) that are registered.
+        val direct = if (Build.VERSION.SDK_INT < 29) null else { weight: Int, italic: Boolean ->
+            Fonts29.typeface(rule, fileWeight, variation, BakeTypefaceCache.fallbackFiles(), weight, italic)
         }
-
-        if (base == null) return null
-        if (!fakeBold && !fakeItalic) return base
-        return if (Build.VERSION.SDK_INT >= 28) {
-            Typeface.create(base, if (fakeBold) 700 else targetWeight.coerceIn(100, 900), fakeItalic)
-        } else {
-            val style = when {
-                fakeBold && fakeItalic -> Typeface.BOLD_ITALIC
-                fakeBold -> Typeface.BOLD
-                else -> Typeface.ITALIC
-            }
-            Typeface.create(base, style)
+        if (fakeBold || fakeItalic) {
+            val base = BakeStyledFonts.Base(source, typefaces.stamp(source), variation)
+            return BakeStyledFonts.of(base, if (fakeBold) 700 else fileWeight, fakeItalic, direct) { typefaceBelow29(rule, variation) }
         }
+        return direct?.let { runCatching { it(400, false) }.getOrNull() } ?: typefaceBelow29(rule, variation)
     }
+
+    /** The font as Android 9 reads it. Null when the file cannot be read. */
+    private fun typefaceBelow29(rule: BakeFontFaceRule, variation: String?): Typeface? = runCatching {
+        val builder = when {
+            rule.file != null -> Typeface.Builder(rule.file)
+            rule.assets != null && rule.assetPath != null -> Typeface.Builder(rule.assets, rule.assetPath)
+            else -> return null
+        }
+        if (variation != null) builder.setFontVariationSettings(variation)
+        builder.build()
+    }.getOrNull()
 
     /** [text] with the font of each run, for `StaticLayout`, which breaks its lines. */
     fun toSpannable(text: String, runs: List<BakeFontRun>): CharSequence =

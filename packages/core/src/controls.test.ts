@@ -261,8 +261,6 @@ test('Switch, range and slider geometry is shared by web and native, declared on
     [':where(input[data-bake-switch]:not(.native))']: {
       'box-sizing': 'border-box',
       'flex-shrink': '0',
-      width: '51px',
-      height: '31px',
       margin: '0',
       padding: '0',
     },
@@ -276,6 +274,11 @@ test('Switch, range and slider geometry is shared by web and native, declared on
     // Exact: a border here would turn off the native Switch's own appearance.
     assert.deepEqual(Object.fromEntries(rules[0].decls), decls);
   }
+
+  // A platform draws its switch in its own size, so only the web's has one here.
+  const switchSelector = ':where(input[data-bake-switch]:not(.native))';
+  const webSwitch = parseRules(web).find((r) => r.selector === switchSelector);
+  assert.deepEqual([webSwitch?.decls.get('width'), webSwitch?.decls.get('height')], ['51px', '31px']);
 
   // A web rule may add to a shared one, but never repeats one of its declarations.
   for (const rule of parseRules(web)) {

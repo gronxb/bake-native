@@ -36,8 +36,12 @@ mod pseudo;
 mod perf;
 mod presentation;
 mod properties;
+mod snap;
+pub use snap::snap_edge;
 pub use properties::FloatUpdate;
 mod stylesheets;
+mod switch_size;
+pub use switch_size::SwitchSizeFn;
 mod text;
 pub(crate) mod text_breaks;
 mod text_measure;
@@ -174,6 +178,7 @@ pub struct DocCore {
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub char_advances: Option<CharAdvancesFn>,
     pub ellipsis_width: Option<EllipsisWidthFn>,
+    switch_size: switch_size::SwitchSize,
     pub layout: TaffyLayout,
     pub root: *mut Node,
     // Generated leaves removed during cascade. The host releases them before painting.
@@ -181,6 +186,9 @@ pub struct DocCore {
     pub viewport_w: f32,
     pub viewport_h: f32,
     layout_state: LayoutState,
+    /// Changes of boxes with one of `SILENT_HANDLERS`, and how many of them JS has read or was told to read.
+    layout_changes: u32,
+    layout_reported: u32,
     pub dpr: f32,
     pub dark_mode: bool,
     pub locale: String,
@@ -197,6 +205,8 @@ pub struct DocCore {
     labels_dirty: bool,
     pub external_header: bool,
     pub external_tabbar: bool,
+    banners: Vec<*mut Node>,
+    has_visible_banner: bool,
     pub live_nodes: u32,
     pub css: CssEngine,
     pub custom_views: CustomViewRegistry,
@@ -206,15 +216,6 @@ pub struct DocCore {
     // Includes detached and never-mounted nodes until their last handle is released.
     nodes: std::collections::HashSet<*mut Node>,
     release_queue: ReleaseQueue,
-}
-
-#[inline]
-pub fn snap_edge(v: f32, scale: f32) -> f32 {
-    if scale <= 0.0 || !scale.is_finite() {
-        return v;
-    }
-    let s = scale as f64;
-    ((((v as f64) * s * 64.0).round() / 64.0) + 0.5).floor() as f32 / scale
 }
 
 impl Doc {
@@ -249,6 +250,7 @@ impl DocCore {
             styled_font_metrics: None,
             char_advances: None,
             ellipsis_width: None,
+            switch_size: Default::default(),
             present_canvas: None,
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),
@@ -256,6 +258,8 @@ impl DocCore {
             viewport_w: 0.0,
             viewport_h: 0.0,
             layout_state: LayoutState::new(),
+            layout_changes: 0,
+            layout_reported: 0,
             dpr: 1.0,
             dark_mode: false,
             locale: "en".to_owned(),
@@ -267,6 +271,8 @@ impl DocCore {
             labels_dirty: false,
             external_header: false,
             external_tabbar: false,
+            banners: Vec::new(),
+            has_visible_banner: false,
             live_nodes: 0,
             css: CssEngine::new(),
             custom_views: CustomViewRegistry::new(),

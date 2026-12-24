@@ -149,6 +149,15 @@ async function webCapture(browser: any, url: string, { width, height, scale, sch
   }
 }
 
+/**
+ * The dump without what lies below a platform view. The view is masked as a whole and the web reference draws
+ * a stand-in there, so its elements are not judged: neither against Chromium nor by the audits.
+ */
+function withoutPlatformContent(nodes: any[]): any[] {
+  const platform = nodes.filter((node) => platformRoles.has(node.role)).map((node) => node.path + '/');
+  return nodes.filter((node) => !platform.some((above) => node.path.startsWith(above)));
+}
+
 function flattenA11y(root: any): any[] {
   return [root, ...(root.children ?? []).flatMap(flattenA11y)];
 }
@@ -165,7 +174,7 @@ async function nativeCapture(ask: (q: any) => Promise<any>, { scheme, fontScale,
   if (!root || !nodes?.length || ![width, height, scale].every((value) => Number.isFinite(value) && value > 0))
     throw new Error('The native debug host did not provide a rendered root, layout and accessibility tree.');
   return {
-    nodes,
+    nodes: withoutPlatformContent(nodes),
     a11y: flattenA11y(root),
     canvasBackground: [canvasBackground ?? '#00000000'],
     width: Math.round(width / scale),

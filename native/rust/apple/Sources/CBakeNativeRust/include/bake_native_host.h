@@ -70,6 +70,8 @@ typedef struct BakeResolvedTextRun {
   uint16_t weight;
   uint8_t italic, text_decoration;
   float letter_spacing, line_height;
+  // CSS font-synthesis: bit 0 allows a synthetic bold, bit 1 a synthetic slant.
+  uint8_t synthesis;
 } BakeResolvedTextRun;
 
 typedef struct BakeResolvedTextRuns {
@@ -208,6 +210,8 @@ typedef struct BakeCHostVTable {
    * Otherwise count items precede the stop bytes. Zero items retain local paint. */
   void (*apply_paint)(void *, void *, const BakePaintProperties *, const BakePaintItem *,
                       uint32_t count, size_t bytes, uint32_t index);
+  /* New insets, in points, for the text of the last set_text. NULL gets set_text instead. */
+  void (*set_text_insets)(void *, void *, float top, float right, float bottom, float left);
 } BakeCHostVTable;
 
 /* Main thread, non-reentrant. The table is copied. Keep ctx and the borrowed
@@ -337,6 +341,10 @@ typedef bool (*BakeNativeCharAdvances)(
     float *out_x,
     float *out_zero);
 void bake_native_doc_set_char_advances_hook(BakeNativeDoc *, BakeNativeStyle *, BakeNativeCharAdvances);
+/// Write the size that the platform draws its switch in, in CSS px, or return false. The core asks once
+/// per document, at its first switch. Install after set_hooks.
+typedef bool (*BakeNativeSwitchSize)(float *out_width, float *out_height);
+void bake_native_doc_set_switch_size_hook(BakeNativeDoc *, BakeNativeSwitchSize);
 void *bake_native_style_context(const BakeNativeStyle *);
 void bake_native_style_free(BakeNativeStyle *);
 void bake_native_doc_apply_effects(const BakeNativeDoc *, BakeNativeStyle *, float dpr,
@@ -376,6 +384,8 @@ int      bake_native_doc_set_stylesheet(BakeNativeDoc *doc, const char *key, siz
  * From bit 8: the delay in ms of the one wake-up, 0 for none. */
 uint32_t bake_native_doc_touch(BakeNativeDoc *doc, float x, float y, uint8_t step, uint8_t facts,
                                uint64_t now_ms, uint64_t *target_id);
+/* The number of running animations. The bit is set when bake_native_doc_take_layout_report has something to give. */
+#define BAKE_MOTION_LAYOUT_REPORT 0x80000000u
 uint32_t bake_native_doc_tick_motion(BakeNativeDoc *doc, double now_ms);
 void     bake_native_doc_set_modal_viewport(BakeNativeDoc *doc, float w, float h, float top, float right, float bottom, float left);
 void     bake_native_doc_clear_modal_viewport(BakeNativeDoc *doc);
@@ -394,6 +404,7 @@ uint32_t bake_native_doc_live_node_count(const BakeNativeDoc *doc);
 void    *bake_native_doc_view_by_id(const BakeNativeDoc *doc, const char *id_utf8, size_t id_len);
 bake_node *bake_native_doc_hit_test(const BakeNativeDoc *doc, float x, float y);
 uint8_t  bake_native_doc_has_active_motion(const BakeNativeDoc *doc);
+uint8_t  bake_native_doc_take_layout_report(BakeNativeDoc *doc);
 uint32_t bake_native_doc_root_bg_argb(const BakeNativeDoc *doc);
 uint8_t  bake_native_doc_root_scroll_locked(const BakeNativeDoc *doc);
 uint32_t bake_native_doc_overlay_backdrop_argb(const BakeNativeDoc *doc);
