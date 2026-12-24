@@ -108,7 +108,7 @@ class ShadowNativeRoot : ShadowViewGroup() {
 
     @Implementation
     fun nativeKeyboardFrame(
-        handle: Long, height: Double, target: Double, inset: Double, progress: Double, duration: Double,
+        handle: Long, height: Double, target: Double, pan: Double, inset: Double, progress: Double, duration: Double,
         phase: Int, visible: Boolean,
     ): Boolean {
         NativeCalls.keyboard.add(height)

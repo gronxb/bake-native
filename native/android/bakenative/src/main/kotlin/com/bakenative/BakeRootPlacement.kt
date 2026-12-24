@@ -99,7 +99,7 @@ internal class BakeRootPlacement {
         lastFrame = NOWHERE
     }
 
-    private companion object {
+    companion object {
         const val NOWHERE = Long.MIN_VALUE
 
         /** Differs from every real place, and from none. */

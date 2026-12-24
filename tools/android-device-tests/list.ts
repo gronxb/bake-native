@@ -18,6 +18,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   BakeImeAllocationTest: {
     aLayoutWithoutAChangeAllocatesNothing: 'all',
     aLayoutAllocatesNothingWithTheKeyboardInEachMode: ANDROID_9_AND_10,
+    aLayoutAndAFrameAllocateNothingWithTheOpenKeyboard: 'all',
   },
   BakeImeBothEndsDeviceTest: { theExtraWindowEndsWhereThePageDoes: ANDROID_9_AND_10 },
   BakeImeDeviceTest: {

@@ -466,6 +466,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             }
             if (Build.VERSION.SDK_INT >= 30) {
                 ImeAnimation30.observe(this, this@presentOrUpdateModalDialog)
+                addOnAttachStateChangeListener(BakeImeInsetWatcher(this@presentOrUpdateModalDialog, this))
             } else {
                 addOnAttachStateChangeListener(BakeImeWatcher(this@presentOrUpdateModalDialog, this))
             }
@@ -678,6 +679,7 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
             clipToPadding = false
             if (Build.VERSION.SDK_INT >= 30) {
                 ImeAnimation30.observe(this, this@presentOrUpdateSheetDialog)
+                addOnAttachStateChangeListener(BakeImeInsetWatcher(this@presentOrUpdateSheetDialog, this))
             } else {
                 addOnAttachStateChangeListener(BakeImeWatcher(this@presentOrUpdateSheetDialog, this))
             }

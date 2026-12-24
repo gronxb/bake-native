@@ -46,6 +46,7 @@ internal class RootDevState {
     var displayListener: DisplayManager.DisplayListener? = null
     var lastDisplayRotation: Int = -1
     var imeWatcher: BakeImeWatcher? = null
+    var imeInsetWatcher: BakeImeInsetWatcher? = null
     var motionCallbackPosted: Boolean = false
     var intrinsicCommitPending: Boolean = false
     var backdropBlurFn: (java.nio.ByteBuffer, Int, Int, Float) -> Unit = BakeNativeRootView::blurBackdropMirror
@@ -284,9 +285,13 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
     requestApplyInsets()
 }
 
-/** Below API 30 only a visible root follows the keyboard. From there on the insets do. */
+/** Only a visible root follows the keyboard of its window. */
 internal fun BakeNativeRootView.watchImeWhileVisible(visible: Boolean) {
-    if (Build.VERSION.SDK_INT >= 30) return
+    if (Build.VERSION.SDK_INT >= 30) {
+        if (visible) (devState.imeInsetWatcher ?: BakeImeInsetWatcher(this, this).also { devState.imeInsetWatcher = it }).start()
+        else devState.imeInsetWatcher?.stop()
+        return
+    }
     if (visible) (devState.imeWatcher ?: BakeImeWatcher(this, this).also { devState.imeWatcher = it }).start()
     else devState.imeWatcher?.stop()
 }
@@ -302,6 +307,7 @@ internal fun BakeNativeRootView.unregisterLifecycleAndImeObservers() {
         ImeAnimation30.stop(this)
     }
     devState.imeWatcher?.stop()
+    devState.imeInsetWatcher?.stop()
     devState.displayListener?.let { listener ->
         (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
             ?.unregisterDisplayListener(listener)

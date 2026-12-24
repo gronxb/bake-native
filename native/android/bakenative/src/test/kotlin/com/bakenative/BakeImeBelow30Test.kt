@@ -45,7 +45,7 @@ class BakeImeBelow30Test {
             BakeNativeRootView.skipNativeInitForTest = false
         }
         root.imeState.keyboardEventForTest = { state, overlap -> events += state to overlap }
-        root.imeState.below30.animationsAreOn = { false }
+        root.imeState.movement.animationsAreOn = { false }
         // The system has nothing else to say here. [BakeImeResizeTest] has a window that is behind.
         root.imeState.below30.layOutAgain = {
             root.reportImeBelow30(it)

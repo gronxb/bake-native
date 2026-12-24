@@ -79,7 +79,7 @@ class BakeImeWindowTest {
             BakeNativeRootView.skipNativeInitForTest = false
         }
         root.imeState.keyboardEventForTest = { state, overlap -> events += state to overlap }
-        root.imeState.below30.animationsAreOn = { false }
+        root.imeState.movement.animationsAreOn = { false }
         // The system has nothing else to say here. [BakeImeResizeTest] has a window that is behind.
         root.imeState.below30.layOutAgain = {
             root.reportImeBelow30(it)
@@ -238,7 +238,7 @@ class BakeImeWindowTest {
         refuse = WindowManager.BadTokenException("gone")
         // The host had another mode before, and its keyboard was open.
         root.imeBottomInsetPx = 300
-        root.imeState.below30.overlapPx = 300
+        root.imeState.movement.overlapPx = 300
         root.field.requestFocus()
         decor.viewTreeObserver.dispatchOnGlobalLayout()
         repeat(2) { decor.viewTreeObserver.dispatchOnGlobalLayout() }
