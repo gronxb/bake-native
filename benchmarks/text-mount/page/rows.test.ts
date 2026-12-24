@@ -1,0 +1,77 @@
+import { expect, test } from 'vitest';
+import { BOX, FONT, ROW_HEIGHT, ROWS, UPDATE, nameOf, rowsOf, updatedText, type TextKind } from './rows.ts';
+
+const KINDS: TextKind[] = ['wrapped', 'fits', 'address'];
+/** Widths in em, near those of San Francisco and Roboto. Not measured: the pictures of the first pair show the real lines. */
+const EM: Record<string, number> = {
+  m: 0.86,
+  k: 0.52,
+  s: 0.5,
+  v: 0.5,
+  z: 0.5,
+  ' ': 0.25,
+  '.': 0.27,
+  '/': 0.35,
+  R: 0.64,
+};
+const width = (text: string, scale = 1) => [...text].reduce((sum, c) => sum + (EM[c] ?? 0.56), 0) * FONT * scale;
+
+function lines(text: string, scale: number) {
+  let count = 1;
+  let x = 0;
+  for (const word of text.split(' ')) {
+    const next = x ? x + width(` ${word}`, scale) : width(word, scale);
+    if (next > BOX && x) {
+      count++;
+      x = width(word, scale);
+    } else x = next;
+  }
+  return count;
+}
+
+test('1,000 wrapped rows, and 1,000 cut rows in two halves', () => {
+  expect(ROWS.wrapped).toBe(1000);
+  expect(ROWS.fits).toBe(500);
+  expect(ROWS.address).toBe(500);
+  for (const kind of KINDS) expect(rowsOf(kind)).toHaveLength(ROWS[kind]);
+});
+
+test('no word of a page is there twice, so no measured size is used again', () => {
+  for (const kind of KINDS) {
+    const words = rowsOf(kind).flatMap(({ text }) => text.split(/[ ,./]/).filter((word) => word !== 'com'));
+    expect(new Set(words).size).toBe(words.length);
+  }
+});
+
+test('no word comes twice on the update page, in the first texts and all updates', () => {
+  const words = Array.from({ length: UPDATE.times + 1 }, (_, time) =>
+    Array.from({ length: UPDATE.rows }, (_, row) => updatedText(time, row)),
+  )
+    .flat()
+    .flatMap((text) => text.split(' '));
+  expect(new Set(words).size).toBe(words.length);
+});
+
+test('each row starts with its name', () => {
+  for (const kind of KINDS) for (const { id, text } of rowsOf(kind)) expect(text.split(/[ ,]/)[0]).toBe(nameOf(id));
+});
+
+test('every wrapped row has 2 to 4 lines, with fonts 5 % narrower and wider too, and all three numbers occur', () => {
+  for (const scale of [0.95, 1, 1.05]) {
+    const counts = new Set(rowsOf('wrapped').map(({ text }) => lines(text, scale)));
+    expect([...counts].toSorted()).toEqual([2, 3, 4]);
+  }
+  expect(ROW_HEIGHT.wrapped).toBeGreaterThanOrEqual(4 * 20);
+});
+
+test('the words of wrapped and fits are narrower than the box, and the addresses wider', () => {
+  for (const kind of ['wrapped', 'fits'] as const)
+    // 1 em for each letter: no font of these pages has a wider one.
+    for (const { text } of rowsOf(kind))
+      for (const word of text.split(' ')) expect(word.length * FONT).toBeLessThan(BOX);
+  for (const { text } of rowsOf('fits')) expect(width(text, 0.9)).toBeGreaterThan(BOX);
+  for (const { text } of rowsOf('address')) {
+    expect(text).not.toContain(' ');
+    expect(width(text, 0.9)).toBeGreaterThan(BOX);
+  }
+});
