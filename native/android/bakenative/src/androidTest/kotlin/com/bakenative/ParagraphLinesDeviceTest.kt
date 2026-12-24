@@ -56,7 +56,12 @@ class ParagraphLinesDeviceTest {
     }
 
     @Test
-    fun aClampOfTwoLinesLosesNoWord() {
+    fun aClampOfTwoLinesLosesNoWord() = drawsTheTwoLinesOfTheCore("display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;")
+
+    @Test
+    fun aParagraphWithoutAClampStaysInItsBox() = drawsTheTwoLinesOfTheCore("")
+
+    private fun drawsTheTwoLinesOfTheCore(css: String) {
         instrumentation.context.assets.open("BakeParitySans-Regular.ttf").use { from -> file.outputStream().use(from::copyTo) }
         activity = instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, ImeTestPlainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -64,7 +69,7 @@ class ParagraphLinesDeviceTest {
         read {
             BakeNativeRootView.registerFont("Paragraph lines", file)
             BakeNativeRootView.setDefaultFontFamily("Paragraph lines")
-            show("display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;")
+            show(css)
         }
         SystemClock.sleep(500)
         read {

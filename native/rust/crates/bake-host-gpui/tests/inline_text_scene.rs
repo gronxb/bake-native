@@ -149,8 +149,7 @@ fn a_text_whose_font_has_no_ellipsis_still_ends_in_a_sign() {
     }
 }
 
-/// With a clamp the scene is made of the pieces the core sends, without one of the pieces of the node. A clamp that cuts
-/// nothing must not be seen: same places, same runs, no sign.
+/// A clamp that cuts nothing must not be seen: same places, same runs, no sign.
 #[test]
 fn a_clamp_that_cuts_nothing_paints_the_same_scene() {
     unsafe {

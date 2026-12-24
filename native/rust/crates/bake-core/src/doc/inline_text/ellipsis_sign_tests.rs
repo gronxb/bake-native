@@ -151,25 +151,23 @@ fn an_uncut_paragraph_has_no_sign() {
     }
 }
 
-/// A host that breaks the lines itself can get more of them than the core. Under a clamp the words of the last one
-/// would be gone without a sign.
+/// A host that breaks the lines itself can get more of them than the core made room for. Under a clamp the words of the
+/// last one would be gone without a sign, and without a clamp they would stand below the box.
 #[test]
-fn an_uncut_paragraph_with_a_clamp_is_drawn_with_the_lines_of_the_core() {
+fn an_uncut_paragraph_is_drawn_with_the_lines_of_the_core() {
     unsafe {
-        let mut doc = new_doc(false);
-        doc.load_stylesheet(CSS);
-        let p = add_paragraph(&mut doc, "p clamp2", &[("", "one two "), ("", "three four")]);
-        doc.commit(300., 200.);
-        assert_eq!((*p).applied.frame.map(|f| f.h), Some(40.), "SETUP: two lines");
-        assert_eq!(sent(&doc, p).text_overflow, 0, "SETUP: nothing is cut");
-        let lines: std::collections::BTreeSet<i32> =
-            decoded_paint(&doc, p).inline_texts.iter().map(|t| t.xywh[1] as i32).collect();
-        assert_eq!(lines.len(), 2, "the host has the place of both lines");
-
-        // Without the clamp the host may break them: nothing is lost then.
-        doc.set_class_list(p, "p");
-        doc.commit(300., 200.);
-        assert!(decoded_paint(&doc, p).inline_texts.is_empty(), "no clamp");
+        for (classes, second) in [("p clamp2", ""), ("p clamp2", "own"), ("p", ""), ("p", "own")] {
+            let mut doc = new_doc(false);
+            doc.load_stylesheet(CSS);
+            doc.load_stylesheet(".own { font-size: 16px; }");
+            let p = add_paragraph(&mut doc, classes, &[("", "one two "), (second, "three four")]);
+            doc.commit(300., 200.);
+            assert_eq!((*p).applied.frame.map(|f| f.h), Some(40.), "SETUP: two lines, {classes} {second}");
+            assert_eq!(sent(&doc, p).text_overflow, 0, "SETUP: nothing is cut, {classes} {second}");
+            let lines: std::collections::BTreeSet<u32> =
+                decoded_paint(&doc, p).inline_texts.iter().map(|t| t.line).collect();
+            assert_eq!(lines.into_iter().collect::<Vec<_>>(), [0, 1], "the host has both lines, {classes} {second}");
+        }
     }
 }
 
