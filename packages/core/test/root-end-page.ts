@@ -112,7 +112,7 @@ const kinds: Record<History['renderer'], [any, unknown]> = {
 const message = (error: unknown) => (error as Error)?.message ?? String(error);
 /** Real turns of the event loop: React runs its effects in a task of its own. */
 const until = async (done: () => boolean, turns = 200) => {
-  for (; turns > 0 && !done(); turns--) await new Promise((next) => setTimeout(next, 0));
+  for (; turns > 0 && !done(); turns--) await new Promise((next) => setImmediate(next));
 };
 
 /** The names of the effects that still run when the app has done everything before the end. */
