@@ -5,12 +5,14 @@ const throwLater = (error) =>
 
 /**
  * Ends the roots of one runtime before the host frees it. Each effect cleanup of the app runs before `end` returns.
- * `report` gets what a root throws, `bn` is the native document.
+ * `report` shows an error on the page, where the build has that. `bn` is the native document.
  */
-export function createRootEnd(report = throwLater, bn) {
+export function createRootEnd(report, bn) {
   const roots = [];
   let ended = false;
   return {
+    /** For the errors of the roots. Once the end has begun nobody sees the page, so they go to the console. */
+    report: report && ((error) => (ended ? throwLater : report)(error)),
     add(root) {
       roots.push(root);
     },
@@ -24,7 +26,7 @@ export function createRootEnd(report = throwLater, bn) {
         try {
           root.dispose();
         } catch (error) {
-          report(error);
+          throwLater(error);
         }
       }
     },

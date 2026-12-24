@@ -753,7 +753,7 @@ export function mountNative(App, adapter) {
   }
   const root = adapter.createRoot(driver, {
     scheduleMicrotask: signalSession?.scheduleAfterCommit ?? queueMicrotask,
-    onUncaughtError: reportRender,
+    onUncaughtError: rootEnd.report,
     onCaughtError: createCaughtErrorReporter(globalThis, post),
   });
   mountedRoot = root;
