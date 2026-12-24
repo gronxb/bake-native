@@ -80,6 +80,7 @@ export const AROUND: {
   { page: 'guides/ui.mdx', first: '<Header', from: 'ui', names: { setEnabled: '(_on: boolean) => {}' } },
   { page: 'guides/ui.mdx', first: '<TabBar', from: 'ui', names: { tab: `'home'`, setTab: '(_id: string) => {}' } },
   { page: 'modules/registry.mdx', first: '<Pressable', names: { showConnection: '() => {}' } },
+  { page: 'reference/ui-header.mdx', first: '<Header', from: 'ui' },
   { page: 'reference/ui-text-input.mdx', first: '<TextInput', from: 'ui' },
   { page: 'reference/api-pressable.mdx', first: '<Pressable', names: { insertBold: '() => {}' } },
   { page: 'reference/api-locale.mdx', first: '<Pressable', names: { setLocale: '(_locale: string | null) => {}' } },
