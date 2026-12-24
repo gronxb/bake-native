@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { atRest } from '../../support/at-rest.ts';
 import { isMobile, MACOS_NO_POINTER_GESTURE, only } from '../../support/platform.ts';
 import { gutter, stageBox, underLoad } from '../../support/stress-views.ts';
 
@@ -33,6 +34,7 @@ for (const renderer of ['octane', 'react']) {
       if (platform === 'web') await count.scrollIntoView();
       else await screen.swipe({ from: bottom, to: top, duration: 450 });
       await expect(count).toBeVisible(underLoad);
+      await atRest(count);
       await check('Touch', 105, 164);
       const after = await stageBox(screen);
       if (needsScroll) expect(after.y).toBeLessThan(before.y);
