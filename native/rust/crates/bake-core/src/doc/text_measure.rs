@@ -322,7 +322,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     measure_slice(text, if nowrap { f32::INFINITY } else { v }, max_lines)
                 } else if v <= 0.0 {
                     if is_flex_text(n) {
-                        n.narrow_below.set(min_content_width(text, false, keep_all, &mut measure_slice));
+                        n.narrow_below.set(widest_token(min_content_tokens(text, false, keep_all), &mut measure_slice));
                     }
                     narrow = true;
                     (0.0, 0.0)
@@ -331,9 +331,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     // host may first break the line where Chromium does not, as Core Text does after a slash.
                     let (whole, line_h) = measure_slice(text, f32::INFINITY, 1);
                     if narrow_text::is_narrow(v, whole, dpr) {
-                        let widest = min_content_width(text, false, keep_all, &mut measure_slice);
-                        n.narrow_below.set(widest);
-                        narrow = narrow_text::is_narrow(v, widest, dpr);
+                        narrow = narrow_text::settle(n, text, v, dpr, &mut measure_slice);
                     } else {
                         narrow_text::fits(n, v);
                     }
@@ -347,9 +345,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     };
                     // One line that is not cut holds the whole text, so every word fits.
                     if size.1 > one_line * 1.5 {
-                        let widest = min_content_width(text, false, keep_all, &mut measure_slice);
-                        n.narrow_below.set(widest);
-                        narrow = narrow_text::is_narrow(v, widest, dpr);
+                        narrow = narrow_text::settle(n, text, v, dpr, &mut measure_slice);
                     } else {
                         narrow_text::fits(n, v);
                     }
@@ -388,17 +384,9 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
     }
 }
 
-/// The width of the widest piece of `text` that no line breaks: its min-content width. `measure` takes a text,
-/// a width and a line limit.
-fn min_content_width(
-    text: &str, break_all: bool, keep_all: bool, measure: &mut impl FnMut(&str, f32, u8) -> (f32, f32),
-) -> f32 {
-    widest_token(min_content_tokens(text, break_all, keep_all), measure)
-}
-
-/// Measures up to the 8 longest tokens by approximate width weight, so min-content stays O(1) even for large
-/// paragraphs.
-fn widest_token(mut tokens: Vec<&str>, measure: &mut impl FnMut(&str, f32, u8) -> (f32, f32)) -> f32 {
+/// The width of the widest token. Measures up to the 8 longest ones by approximate width weight, so min-content stays
+/// O(1) even for large paragraphs. `measure` takes a text, a width and a line limit.
+pub(super) fn widest_token(mut tokens: Vec<&str>, measure: &mut impl FnMut(&str, f32, u8) -> (f32, f32)) -> f32 {
     tokens.sort_unstable_by(|a, b| {
         min_content_token_weight(b).cmp(&min_content_token_weight(a)).then_with(|| b.cmp(a))
     });

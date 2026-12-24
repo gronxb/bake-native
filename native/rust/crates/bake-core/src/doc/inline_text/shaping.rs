@@ -1,6 +1,8 @@
 //! Snapshot host measurements before passing an owned, thread-safe backend to bake-text.
 use super::*;
-use bake_text::{FixedBackend, FontMetrics, LineBox, PaintTarget, Paragraph, ShapeRun, Shaped, TextBackend};
+use bake_text::{
+    FixedBackend, FontMetrics, LineBox, PaintTarget, Paragraph, ShapeRun, Shaped, TextBackend, soft_wrap_opportunities,
+};
 
 /// The direction of a text that a host shapes in one call.
 #[derive(Clone, Copy, Debug)]
@@ -38,6 +40,8 @@ pub(super) struct Advances {
     fonts: Vec<(TextStyle, FontMetrics)>,
     pub(super) widths: Vec<f64>,
     pub(super) has_tabs: bool,
+    /// No line breaks inside a word, so nobody reads the width of a part of one (`narrow_text`).
+    pub(super) whole_words: bool,
 }
 
 impl Advances {
@@ -96,10 +100,11 @@ impl Advances {
         if text.is_empty() {
             return;
         }
-        let direction = levels.map_or(RunDirection::One { rtl: false }, |levels| {
+        let levels = levels.map(|levels| {
             let first = self.widths.len();
-            RunDirection::of(&levels[first..first + text.encode_utf16().count()])
+            &levels[first..first + text.encode_utf16().count()]
         });
+        let direction = levels.map_or(RunDirection::One { rtl: false }, RunDirection::of);
         if let Some(widths) = m.run_advances.and_then(|shape| shape_run(n, text, direction, shape)) {
             let spacing = n.computed.inherited.letter_spacing;
             self.widths
@@ -112,17 +117,25 @@ impl Advances {
         // Limit each measurement to a short prefix, including for unbroken text.
         let mut start = 0;
         let mut previous = 0.;
+        let ends = self.whole_words.then(|| piece_ends(text, levels));
+        // The piece since the last measure: its characters, and the unit that gets its width.
+        let (mut chars, mut first) = (0, self.widths.len());
+        let mut unit = 0;
         for (at, c) in text.char_indices() {
             let end = at + c.len_utf8();
+            chars += 1;
+            unit += c.len_utf16();
+            self.widths.extend(std::iter::repeat_n(0., c.len_utf16()));
+            if ends.as_ref().is_some_and(|ends| ends.binary_search(&unit).is_err()) {
+                continue;
+            }
             let part = &text[start..end];
             let w = styled
                 .and_then(|cb| m.styled(cb, n, part, 1, f32::INFINITY, numeric))
                 .unwrap_or_else(|| m.measure(Some(n), part, i.font_size, i.font_weight, 1, f32::INFINITY))
                 .0;
-            self.widths.push((w - previous + i.letter_spacing) as f64);
-            if c.len_utf16() == 2 {
-                self.widths.push(0.);
-            }
+            self.widths[first] = (w - previous + chars as f32 * i.letter_spacing) as f64;
+            (chars, first) = (0, self.widths.len());
             previous = w;
             if c == '\n' || part.len() >= 128 {
                 start = end;
@@ -130,6 +143,21 @@ impl Advances {
             }
         }
     }
+}
+
+/// The UTF-16 offsets in `text` where a line can end or a piece of a line can: at each break opportunity, around each
+/// space, where the direction changes, and at the end. In order.
+fn piece_ends(text: &str, levels: Option<&[u8]>) -> Vec<usize> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let space = |unit: u16| char::from_u32(unit.into()).is_some_and(char::is_whitespace);
+    let mut ends = soft_wrap_opportunities(&units, FixedBackend.line_breaks(&units));
+    ends.extend((1..units.len()).filter(|&i| {
+        space(units[i - 1]) || space(units[i]) || levels.is_some_and(|levels| levels[i - 1] != levels[i])
+    }));
+    ends.push(units.len());
+    ends.sort_unstable();
+    ends.dedup();
+    ends
 }
 
 /// The advance of each UTF-16 unit of `text`, in the font of `n`, without letter spacing.
@@ -163,7 +191,23 @@ impl TextBackend for Advances {
 
 #[cfg(test)]
 mod tests {
-    use super::RunDirection;
+    use super::{RunDirection, piece_ends};
+
+    #[test]
+    fn a_word_is_one_piece() {
+        let pieces = |text: &str| {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            let mut start = 0;
+            let ends = piece_ends(text, None);
+            ends.iter().map(|&end| String::from_utf16(&units[std::mem::replace(&mut start, end)..end]).unwrap()).collect::<Vec<_>>()
+        };
+        assert_eq!(pieces("a.com/b/c?d=1"), ["a.com/b/c?d=1"]);
+        assert_eq!(pieces("Mina  Kim\tis"), ["Mina", " ", " ", "Kim", "\t", "is"]);
+        assert_eq!(pieces("well-known 合同"), ["well-", "known", " ", "合", "同"]);
+        assert_eq!(pieces("a😀 b\nc"), ["a", "😀", " ", "b", "\n", "c"]);
+        // "ab" and "(" in a text from right to left.
+        assert_eq!(piece_ends("ab(", Some(&[2, 2, 1])), [2, 3]);
+    }
 
     #[test]
     fn a_run_is_cut_where_its_level_changes() {

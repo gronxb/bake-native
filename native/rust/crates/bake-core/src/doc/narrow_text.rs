@@ -5,6 +5,8 @@
 //! breaks these lines itself and sends the hosts finished pieces, as it does for a text with inline boxes.
 //! Every other text stays with its host.
 use super::measurement::Measurement;
+use super::text::each_token;
+use super::text_measure::widest_token;
 use super::*;
 
 /// Whether a line of `n` may only break between words. Otherwise a word is cut where the box ends
@@ -27,6 +29,68 @@ pub(super) fn is_narrow(width: f32, widest: f32, dpr: f32) -> bool {
 /// The whole text fits in `width`, and so does each word. This takes back what an older text or font needed.
 pub(super) fn fits(n: &Node, width: f32) {
     n.narrow_below.set(n.narrow_below.get().min(width));
+}
+
+/// Whether a word of `text` does not fit in `width`, for a text that does not fit on one line there. Most texts have no
+/// word that could be too wide: they cost no measure and no allocation. Any other word is measured, so the answer is exact.
+pub(super) fn settle(
+    n: &Node, text: &str, width: f32, dpr: f32, measure: &mut impl FnMut(&str, f32, u8) -> (f32, f32),
+) -> bool {
+    let i = &n.computed.inherited;
+    // Asked once for each font: the text cache keeps it.
+    let char_width = CharWidth::new(i.font_size, measure("W", f32::INFINITY, 1).0, i.letter_spacing);
+    // A measured width is rounded up to a layout unit.
+    let room = width - 1. / (64. * dpr);
+    let mut words = Vec::new();
+    each_token(text, false, i.word_break == 2, |word| {
+        if !char_width.surely_fits(word, room) {
+            words.push(word);
+        }
+    });
+    if words.is_empty() {
+        fits(n, width);
+        return false;
+    }
+    let widest = widest_token(words, measure);
+    n.narrow_below.set(widest);
+    is_narrow(width, widest, dpr)
+}
+
+/// How wide a character of a font can be, to know without a measure that a word fits.
+#[derive(Clone, Copy)]
+struct CharWidth {
+    /// The larger one of 1 em and the font's "W".
+    widest: f32,
+    spacing: f32,
+}
+
+impl CharWidth {
+    /// `w`: the width of "W" with its letter spacing.
+    fn new(em: f32, w: f32, spacing: f32) -> Self {
+        Self { widest: em.max(w - spacing), spacing }
+    }
+
+    /// Whether `word` is no wider than `room` in any case. "No" says only that it has to be measured.
+    ///
+    /// Known limit: the average character of a word is taken to be no wider than 1 em and "W", twice that outside of ASCII.
+    /// A word that breaks this, such as "mmmm" in a font with an "m" of 2 em, can stay with its host, which cuts it.
+    /// Other scripts, ligature signs such as U+FDFD and the icons of a font have no such bound.
+    fn surely_fits(self, word: &str, room: f32) -> bool {
+        let mut width = 0.;
+        for c in word.chars() {
+            let bound = match c {
+                '!'..='~' => self.widest,
+                // Latin, Greek, Cyrillic and their marks; dashes, quotes and "…"; joined emoji.
+                '\u{A1}'..='\u{52F}' | '\u{2010}'..='\u{2027}' | '\u{200D}' | '\u{FE0F}' | '\u{1F000}'..='\u{1FAFF}'
+                // Kana, ideographs, Hangul and full-width forms.
+                | '\u{3001}'..='\u{30FF}' | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{AC00}'..='\u{D7A3}'
+                | '\u{F900}'..='\u{FAFF}' | '\u{FF01}'..='\u{FF60}' => 2. * self.widest,
+                _ => return false,
+            };
+            width += bound + self.spacing;
+        }
+        width <= room
+    }
 }
 
 /// The width in which the lines of `n` break, in a content box `width` wide. The text of a flex container is
@@ -97,7 +161,107 @@ impl<H: NativeHostConfig> Doc<H> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_narrow;
+    use super::{CharWidth, is_narrow};
+
+    /// The advances of Helvetica (its AFM file) from "!" to "~", in 1/1000 em.
+    const HELVETICA: [u16; 94] = [
+        278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556,
+        556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722,
+        778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556,
+        278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260,
+        334, 584,
+    ];
+
+    fn helvetica(c: u8) -> f32 {
+        f32::from(HELVETICA[usize::from(c - b'!')]) / 1000.
+    }
+
+    #[test]
+    fn a_word_surely_fits_by_its_characters() {
+        // 1 em is 10px and "W" is 9px: 10px for each ASCII character, 20px for each other known one.
+        let font = CharWidth::new(10., 9., 0.);
+        for (word, width) in [
+            ("Mina", 40.),
+            ("a/b-c.d", 70.),
+            ("Žluť", 60.),          // "l" and "u" are ASCII
+            ("Ωμέγα", 100.),
+            ("Щука", 80.),
+            ("한국", 40.),
+            ("合", 20.),
+            ("カナ", 40.),
+            ("ＡＢ", 40.),
+            ("“a”…", 70.),
+            ("e\u{301}", 30.),      // a combining mark
+            ("a\u{1F600}", 30.),    // two UTF-16 units, one character
+            ("\u{1F468}\u{200D}\u{1F469}", 60.),
+        ] {
+            assert!(font.surely_fits(word, width), "{word} in {width}px");
+            assert!(!font.surely_fits(word, width - 0.1), "{word} in less than {width}px");
+        }
+        // A wide "W" counts for all characters.
+        assert!(!CharWidth::new(10., 13., 0.).surely_fits("abc", 38.9));
+        assert!(CharWidth::new(10., 13., 0.).surely_fits("abc", 39.));
+    }
+
+    #[test]
+    fn a_character_without_a_bound_is_always_measured() {
+        let font = CharWidth::new(10., 9., 0.);
+        // A ligature sign, a no-break space, a tab, an icon of a font, Arabic, Hebrew, Devanagari, Thai, cuneiform.
+        for c in ['\u{FDFD}', '\u{A0}', '\u{202F}', '\t', '\u{E001}', '\u{F0000}', 'ب', 'א', 'क', 'ก', '\u{1242B}'] {
+            assert!(!font.surely_fits(&format!("a{c}"), 1e6), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn letter_spacing_counts_for_each_character() {
+        assert!(CharWidth::new(10., 11., 2.).surely_fits("abc", 36.));
+        assert!(!CharWidth::new(10., 11., 2.).surely_fits("abc", 35.9));
+        assert!(CharWidth::new(10., 6., -3.).surely_fits("abc", 21.));
+        assert!(!CharWidth::new(10., 6., -3.).surely_fits("abc", 20.9));
+        // The host's widths end at 0, so a "W" of 9px with -12px says only "at most 12px".
+        assert!(!CharWidth::new(10., 0., -12.).surely_fits("abc", -0.1));
+        assert!(CharWidth::new(10., 0., -12.).surely_fits("abc", 0.));
+    }
+
+    /// Against the exact way: a word that surely fits is never wider than its box, as long as its average character is no
+    /// wider than 1 em and "W". Random words, sizes, spacings and boxes with the advances of Helvetica.
+    #[test]
+    fn a_word_that_surely_fits_is_never_wider_than_its_box() {
+        let mut seed = 0x532_u64;
+        let mut random = |below: usize| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as usize % below
+        };
+        let (mut fits, mut spared, mut outside) = (0, 0, 0);
+        for _ in 0..200_000 {
+            // One word in four is of the widest letters only: "@" is wider than 1 em.
+            let letters: &[u8] = if random(4) == 0 { b"@WM%m" } else { b"" };
+            let word: String = (0..1 + random(24))
+                .map(|_| char::from(if letters.is_empty() { b'!' + random(94) as u8 } else { letters[random(5)] }))
+                .collect();
+            let em = 8. + random(40) as f32 / 2.;
+            let spacing = [0., 0., 1.5, -1.][random(4)];
+            let measured = |word: &str| word.bytes().map(|c| helvetica(c) * em + spacing).sum::<f32>();
+            let width = measured(&word);
+            let room = random(400) as f32;
+            fits += u32::from(width <= room);
+            if !CharWidth::new(em, measured("W"), spacing).surely_fits(&word, room) {
+                continue;
+            }
+            spared += 1;
+            let average = width / word.len() as f32 - spacing;
+            if average > em {
+                outside += 1;
+            } else {
+                assert!(width <= room + 0.01, "{word:?}, {em}px, spacing {spacing}: {width}px in {room}px");
+            }
+        }
+        println!("{fits} words fit, {spared} of them without a measure, {outside} outside the named limit");
+        assert!(spared * 2 > fits, "it says so too rarely to test anything: {spared} of {fits}");
+        assert!(outside > 0 && outside * 100 < spared, "the named limit: {outside} of {spared}");
+        // The check catches a bound that is too small.
+        assert!(CharWidth::new(5., 5., 0.).surely_fits("WWWW", 20.) && 4. * helvetica(b'W') * 10. > 20.);
+    }
 
     #[test]
     fn a_box_is_narrow_when_the_widest_word_sticks_out_by_a_layout_unit() {

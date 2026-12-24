@@ -508,6 +508,7 @@ unsafe fn prepare(
     let backend = bake_text::TextSystem::installed().unwrap_or_else(|| {
         let mut backend = Advances::default();
         backend.has_tabs = b.state.runs.iter().any(|r| r.text.contains('\t'));
+        backend.whole_words = root.paragraph.as_ref().is_some_and(|p| p.plain);
         backend.add_font(root, &block.text, metrics, font);
         for (&(child, _), bx) in b.state.boxes.iter().zip(&b.boxes) {
             backend.add_font(&*child, &bx.style, metrics, font);

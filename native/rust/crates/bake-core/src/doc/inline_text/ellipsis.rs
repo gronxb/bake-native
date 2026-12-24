@@ -405,23 +405,24 @@ fn fit_piece(
         0 => 0..text.len(),
         gone => end(gone - 1)..text.len(),
     };
-    // Every probe measures text. Start where an average character width puts the cut, go away
-    // from there in doubling steps, and halve what is left once a step passes its middle.
+    // Every probe measures text. Start where the average character width puts the cut, and go on with
+    // the room that the last probe left. Letters far from the average need more: then halve what is left.
+    let average = width / count as f32;
     let (mut lo, mut hi) = (0, count);
-    let mut mid = ((avail / width * count as f32) as usize).min(count - 1);
-    let mut step = 1;
+    let mut mid = ((avail / average) as usize).min(count - 1);
+    let mut probes = 0;
     let mut best = None;
     while lo < hi {
         let w = measure(&text[part(mid)]);
+        probes += 1;
+        let guess = (mid as f32 + ((avail - w) / average).floor()) as usize;
         if w <= avail + 0.05 {
             best = Some((part(mid), w));
             lo = mid + 1;
-            mid = (mid + step).min((lo + hi) / 2);
         } else {
             hi = mid;
-            mid = mid.saturating_sub(step).max((lo + hi) / 2);
         }
-        step *= 2;
+        mid = if probes < 4 { guess.clamp(lo, hi.max(lo + 1) - 1) } else { (lo + hi) / 2 };
     }
     best.or_else(|| keep_one.then(|| (part(0), measure(&text[part(0)]))))
 }
