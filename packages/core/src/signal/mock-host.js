@@ -2,6 +2,7 @@
 // Used for build-time `.baked` generation (same reconciler/adapter!) and fast Node tests.
 
 import { INSERT_REFUSED } from './host-tree.js';
+import { inlineStyleError } from './inline-style-check.js';
 import { CUSTOM_TYPE, STYLE_KEY_NAMES, TAG_ID, TAG_NAMES, UNIT_UNSET } from './style-keys.js';
 
 export function createMockHost(options = {}) {
@@ -381,6 +382,8 @@ export function createMockHost(options = {}) {
   if (typeof options.lintInlineStyle === 'function') {
     bn.lintInlineStyle = options.lintInlineStyle;
   }
+  // The check that a release bundle leaves out, for the build's render of its first screen.
+  bn.inlineStyleError = (key, value) => inlineStyleError(bn, key, value);
 
   return bn;
 }

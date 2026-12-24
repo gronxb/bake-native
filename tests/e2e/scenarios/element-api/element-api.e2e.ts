@@ -32,6 +32,20 @@ for (const [label, id] of [
   );
 
   test(
+    `a padding of var() and its top side keep the order of the style when the variable changes (${label})`,
+    { tags: scenarioTags(id) },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      // Left and top of { padding: var(), paddingTop: 4 }, then of { paddingTop: 4, padding: var() }.
+      await expect(screen.getByText('gaps: 6,4 6,6', { exact: true })).toBeVisible();
+      await screen.getByRole('button', 'Toggle theme').tap();
+      await expect(screen.getByText('gaps: 14,4 14,14', { exact: true })).toBeVisible();
+      await screen.getByRole('button', 'Toggle theme').tap();
+      await expect(screen.getByText('gaps: 6,4 6,6', { exact: true })).toBeVisible();
+    },
+  );
+
+  test(
     `toggling a theme class on the top View updates inherited CSS custom properties (${label})`,
     { tags: scenarioTags(id) },
     async ({ app, device, platform, screen }: Fixtures) => {

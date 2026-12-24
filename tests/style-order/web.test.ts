@@ -8,6 +8,7 @@ import {
   firstRenders,
   longhands,
   styleOf,
+  TEXT_FAMILIES,
   updates,
   VARIABLES,
   WHOLE_FAMILIES,
@@ -167,8 +168,8 @@ for (const name of ['react', 'octane'] as const) {
           for (const [form, renders] of Object.entries(updates(family)))
             test(`${title} over the class .${name}: ${form}`, () => check(renders, family, { name }));
       }
-      if (name === 'react') return;
-      for (const [title, family] of Object.entries(WHOLE_FAMILIES))
+      for (const [title, family] of Object.entries(WHOLE_FAMILIES)) {
+        if (name === 'react' && !family.react) continue;
         for (const rtl of title.includes('logical') ? [false, true] : [false]) {
           const all = { ...firstRenders(family), ...updates(family) } as Record<string, Part[] | [Part[], Part[]]>;
           for (const [form, value] of Object.entries(all)) {
@@ -176,6 +177,19 @@ for (const name of ['react', 'octane'] as const) {
             test(`${title}, ${rtl ? 'rtl' : 'ltr'}: ${form}`, () => check(renders, family, { rtl }));
           }
         }
+      }
+      for (const [title, { short, long, split }] of Object.entries(TEXT_FAMILIES)) {
+        const family = {
+          short: [...short, 0],
+          long: [...long, 0],
+          react: true,
+          read: split.map(([key]) => key),
+        } as any;
+        for (const parts of [[[short, long]], [[long, short]], [[short], [long]], [[long], [short]]] as Part[][])
+          test(`${title}: ${JSON.stringify(styleOf(parts))}`, () => check([parts], family));
+        test(`${title}: the longhand goes`, () => check([[[short, long]], [[short]]], family));
+        test(`${title}: only the longhand changes`, () => check([[[short, [long[0], 9]]], [[short, long]]], family));
+      }
     });
   }
 }
