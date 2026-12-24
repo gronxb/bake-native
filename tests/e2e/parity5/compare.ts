@@ -35,6 +35,7 @@ import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { comparePixels, DEFAULTS } from '../../parity/lib/compare.ts';
 import { layerCuts } from './layer-paint.ts';
+import { clipMasks, withoutMargin } from './mask-clip.ts';
 
 export const RECT_TOLERANCE = 0.5;
 export const COLOR_TOLERANCE = 2;
@@ -586,15 +587,20 @@ export function scrollEdgeMask(dump, scroll, width, platform = 'ios') {
 const nativeField = (n) => n.role === 'input';
 
 /** Masks (CSS px rects) for nodes drawn by the OS/platform. `'header'` is masked only on iOS and
- *  Android (where the OS draws the bar); macOS and Windows GPUI draw the header in `chrome.rs`. */
-export function platformMasks(native, extra = [], platform = undefined) {
+ *  Android (where the OS draws the bar); macOS and Windows GPUI draw the header in `chrome.rs`.
+ *  With `web`, a mask covers only what Chromium shows of its element: a field scrolled half out of
+ *  its list does not hide the text below the list. `extra` masks stay as they are. */
+export function platformMasks(native, extra = [], platform = undefined, web = undefined) {
   validateGeometry(native, 'native');
   for (const mask of extra) vector(mask.rect, 'mask.rect');
   const roles = platformRolesFor(platform ?? native?.source);
   return [
-    ...native.nodes
-      .filter((n) => (roles.has(n.role) || nativeField(n)) && !coreDrawn(n) && n.rect[2] > 0 && n.rect[3] > 0)
-      .map((n) => ({ id: `${n.role} ${n.path}`, rect: n.rect })),
+    ...clipMasks(
+      native.nodes
+        .filter((n) => (roles.has(n.role) || nativeField(n)) && !coreDrawn(n) && n.rect[2] > 0 && n.rect[3] > 0)
+        .map((n) => ({ path: n.path, id: `${n.role} ${n.path}`, rect: n.rect })),
+      web,
+    ),
     ...extra,
   ];
 }
@@ -762,7 +768,7 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
   for (const k of order) claim(k, nodes[k].own);
   // What the platform draws (a native field's value, a control: platformMasks, left out of the
   // pixel layer) is no text node's ink: a field inside a <label> is not the label's glyphs.
-  for (const m of platformMasks(native, [], opts.platform)) {
+  for (const m of platformMasks(native, [], opts.platform, web)) {
     const [mx, my, mw, mh] = m.rect;
     const x0 = Math.max(0, Math.floor((mx - sx) * scale)),
       x1 = Math.min(W, Math.ceil((mx - sx + mw) * scale));
@@ -1078,7 +1084,8 @@ export function comparePixelsAttributed(
 ): Record<string, any> {
   finite(scale, 'scale');
   for (const mask of masks) vector(mask.rect, 'mask.rect');
-  masks = shiftMasks(masks, web?.scroll);
+  // `comparePixels` adds 2 device px around a mask. An `exact` side ends where it says.
+  masks = (shiftMasks(masks, web?.scroll) ?? []).map((m) => withoutMargin(m, 2 / scale));
   const p = comparePixels(
     nativePNG,
     webPNG,
@@ -1386,7 +1393,7 @@ export function controlShift(nativePNG, native, web, tr, scale, outPNG, webPNG =
   // A control drawn at its platform size covers more (or other) pixels than Chromium's box: its
   // mask is the union of Chromium's box and the native box moved with its parent (CSS px,
   // document coordinates, as platformMasks).
-  const masks = sized
+  const nativeSize = sized
     .map((r) => {
       const n = nat.get(r.path)?.rect,
         w = webRect.get(r.path),
@@ -1398,9 +1405,10 @@ export function controlShift(nativePNG, native, web, tr, scale, outPNG, webPNG =
         y0 = Math.min(w[1], n[1] - oy);
       const x1 = Math.max(w[0] + w[2], n[0] - ox + n[2]),
         y1 = Math.max(w[1] + w[3], n[1] - oy + n[3]);
-      return { id: `control (native size) ${r.path}`, rect: [x0, y0, x1 - x0, y1 - y0] };
+      return { path: r.path, id: `control (native size) ${r.path}`, rect: [x0, y0, x1 - x0, y1 - y0] };
     })
     .filter(Boolean);
+  const masks = clipMasks(nativeSize, web);
   const ok = copiedContentPixels === 0;
   const reason = ok
     ? null

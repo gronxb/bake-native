@@ -258,6 +258,7 @@ export async function judge(c) {
     judged,
     [...scrollEdgeMask(h, web.scroll, width, c.platform), ...(hydratedShift?.masks ?? [])],
     c.platform,
+    web,
   );
   // Glyph anti-aliasing is the only pixel allowance (TEXT_AA): per text node, judged against the
   // same Chromium page without glyphs.

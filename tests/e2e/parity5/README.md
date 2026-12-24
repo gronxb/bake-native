@@ -311,7 +311,9 @@ that, apart:
 
 - **Pixels of the control.** Nodes of role `control` (switches, checkboxes, selects, sliders) and
   native text fields (role `input`) are masked inside their own rect, like a native view. Their
-  boxes stay in the structure comparison: a field must be where Chromium has it.
+  boxes stay in the structure comparison: a field must be where Chromium has it. A mask ends where
+  Chromium's overflow clip ends (`clip` in the web dump, `mask-clip.ts`): a field scrolled out of its
+  list does not hide the text below the list, and one that does not show at all has no mask.
 - **Boxes the control moved or resized.** A box whose change is explained by a nearby control's
   exact size change (every component 0 or ± that change; `byPlatformControl` in `compareTrees`) is
   not a structure failure, and a text node among them keeps the text allowance although its box
