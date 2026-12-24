@@ -29,11 +29,22 @@ test('equal builds are within the limits', () => {
   });
 });
 
-test('a median more than 3 % slower is too slow, a faster one is not', () => {
+test('a whole range above 3 % is too slow, a faster build is not', () => {
   for (const row of ['mainMedian', 'renderMedian', 'main90', 'render90']) {
     expect(status(even({ [row]: slower(2.9) })).status).toBe(0);
-    expect(status(even({ [row]: slower(3.1) }))).toMatchObject({ status: 1, answers: { [row]: 'TOO SLOW' } });
+    expect(status(even({ [row]: slower(3.1) }))).toMatchObject({ status: 1, answers: { [row]: 'ABOVE 3 %' } });
     expect(status(even({ [row]: slower(-20) })).status).toBe(0);
+  }
+});
+
+test('a range that crosses 3 % cannot answer, whatever its middle is', () => {
+  const crossing = 'CANNOT ANSWER (range crosses 3 %)';
+  for (const middle of [-1, 2.9, 5]) {
+    const rows = twelve((i): [number, number] => [100, 100 + middle + (i < 6 ? -5 : 5)]);
+    expect(status(even({ renderMedian: rows }))).toMatchObject({ status: 2, answers: { renderMedian: crossing } });
+    // The 90th percentile is then only reported, and a row above the limit still fails the run.
+    expect(status(even({ render90: rows }))).toMatchObject({ status: 0, answers: { render90: crossing } });
+    expect(status(even({ renderMedian: rows, mainMedian: slower(9) })).status).toBe(1);
   }
 });
 
@@ -41,12 +52,12 @@ test('a control wider than 3 points, or away from 0 in either direction, cannot 
   for (const base of [wide(3.2), slower(3.1), slower(-3.1)]) {
     expect(status(even({ mainMedian: slower(9) }), even({ mainMedian: base }))).toMatchObject({
       status: 2,
-      answers: { mainMedian: 'cannot answer', renderMedian: 'ok' },
+      answers: { mainMedian: 'CANNOT ANSWER (control)', renderMedian: 'ok' },
     });
     // The 90th percentile is then only reported.
     expect(status(even({ main90: slower(9) }), even({ main90: base }))).toMatchObject({
       status: 0,
-      answers: { main90: 'cannot answer' },
+      answers: { main90: 'CANNOT ANSWER (control)' },
     });
   }
   expect(status(even(), even({ mainMedian: wide(3) })).status).toBe(0);
@@ -57,7 +68,7 @@ test('at most 10 more missed frames in total, and a longer longest gap in at mos
   const longer = (n: number) => even({ longestGap: twelve((i) => [20, i < n ? 30 : 20]) });
   expect([status(missed(10)).status, status(missed(11)).status]).toEqual([0, 1]);
   expect([status(longer(8)).status, status(longer(9)).status]).toEqual([0, 1]);
-  expect(status(even(), missed(11))).toMatchObject({ status: 2, answers: { missed: 'cannot answer' } });
+  expect(status(even(), missed(11))).toMatchObject({ status: 2, answers: { missed: 'CANNOT ANSWER (control)' } });
   const fewer = even({ missed: twelve((i) => [i === 0 ? 12 : 1, 1]) });
   expect(control(fewer, summary).missed).toBe(false);
   expect(missedOf(longer(3) as never)).toEqual({ base: 12, head: 12, longer: 3, shorter: 0 });

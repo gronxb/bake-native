@@ -21,8 +21,8 @@
 # control  12 pairs of base against base. A measure that breaks its limit here cannot answer.
 # change   12 pairs of base against head, alternating which build goes first. It takes only a control of the same base, fling.jar, device and
 #          scripts, on the same boot and at most 2 hours after the control ended, and a work step of the same two builds there (an earlier boot is
-#          fine: it times nothing). The median work of a frame on the main and on the render thread decides, with
-#          3 % on the median of the paired differences; the 90th percentile too, if base against base stays within 3 points there. At most 10 more
+#          fine: it times nothing). The median work of a frame on the main and on the render thread decides:
+#          the whole 95 % range of its change is at 3 % or below; the 90th percentile too, if it can answer. By fixed limits, not a range: at most 10 more
 #          missed frames in total, and a longer longest gap in at most 8 of 12 pairs.
 # About 100 s for each observation, not measured: 40 minutes for the control and 40 for the change, without a pause.
 # One observation is a new process, 4 swipes to warm up and 8 measured ones, each from the finger's lift for 500 ms: about 240 frames at 60 Hz.
@@ -30,7 +30,7 @@
 # run ends it. Only the list's position decides that. Missing frames never make a repeat: they count against their build.
 # The folder of a step holds the device's own IDs (the file "identity") and stays on this machine. A report or an issue gets only the hashes and
 # the Android version.
-# Exit status: 0 within the limits, 1 TOO SLOW or a failed run, 2 CANNOT ANSWER.
+# Exit status: 0 within the limits, 1 TOO SLOW, ABOVE 3 % or a failed run, 2 CANNOT ANSWER.
 set -eu
 case "$#${8:-}" in 8work | 9control | 10change) ;; *) sed -n 2,3p "$0"; exit 1 ;; esac
 [ -f "$2" ] && [ -f "$4" ] && [ -f "$6" ] || { echo "STOP: a file is missing"; exit 1; }
@@ -90,7 +90,7 @@ same_boot() { [ "$(boot_id)" = "$BOOT" ] || { echo "STOP: the device restarted d
 identity() {
   echo "base $BASE_SUM"; echo "head $HEAD_SUM"; echo "fling.jar $JAR_SUM"; echo "work times ${WORK_TIMES:-yes}"; echo "boot $BOOT"
   echo "device $SERIAL $($A shell 'getprop ro.build.fingerprint; settings get secure android_id; wm size; wm density' | tr -d '\r' | paste -sd' ' -)"
-  echo "scripts $(cat "$(dirname "$0")"/{scroll.sh,frames.mjs,work.mjs,judge.mjs} | shasum -a 256 | cut -d ' ' -f 1)"
+  echo "scripts $(cat "$(dirname "$0")"/{scroll.sh,frames.mjs,work.mjs,judge.mjs,../style-order/verdict.mjs} | shasum -a 256 | cut -d ' ' -f 1)"
 }
 identity >"$O/identity"
 echo "PRIVATE: $O holds the device's own IDs and stays on this machine. A report or an issue gets only the hashes and the Android version."

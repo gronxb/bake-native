@@ -10,7 +10,21 @@ ios, start and scroll need SIM, the simulator's id.
 """
 import filecmp, glob, json, os, random, re, statistics as st, subprocess, sys, tempfile, time
 
-LIMIT = 3  # %, for the median change of a row, and points, for the width of its control
+LIMIT = 3  # %, for the whole 95 % range of the change, and points, for the width of its control
+
+
+def steady(n):
+    """Old against old: the 95 % range is at most 3 points wide, and within 3 % on both sides of 0."""
+    return "change" in n and n["high"] - n["low"] <= LIMIT and max(-n["low"], n["high"]) <= LIMIT
+
+
+def verdict(n, control):
+    """The rule of #738, the same as in style-order/verdict.mjs. The whole range decides, not its middle."""
+    if not steady(control):
+        return "CANNOT ANSWER (control)"
+    if n["high"] <= LIMIT:
+        return "ok"
+    return "ABOVE 3 %" if n["low"] > LIMIT else "CANNOT ANSWER (range crosses 3 %)"
 UNIT = {"ns": 1, "µs": 1e3, "ms": 1e6}
 
 
@@ -119,25 +133,24 @@ def rows_of(pairs):
     return found
 
 
-def line(row, n, control=None):
+def line(row, n, control=None, mode="compare"):
     if "refused" in n:
-        return f"{row}: refused, a commit or update did no work in {n['refused'][0]} and {n['refused'][1]} runs: cannot answer"
+        return f"{row}: refused, a commit or update did no work in {n['refused'][0]} and {n['refused'][1]} runs: CANNOT ANSWER (refused)"
     text = f"{row}: {n['base']:.1f} -> {n['other']:.1f} ns"
     if row.endswith(("commits", "hostCalls")):
         text = f"{row}: {n['base']:.1f} -> {n['other']:.1f}"
     if row.endswith("Ms"):  # a percentage of a short time says little
         text = f"{row}: {n['base'] / 1e6:.2f} -> {n['other'] / 1e6:.2f} ms, {(n['other'] - n['base']) / 1e6:+.2f} ms"
     if "change" not in n:
-        return f"{text}, too short for the clock: cannot answer"
+        return f"{text}, too short for the clock: CANNOT ANSWER (clock)"
     width = n["high"] - n["low"]
     text += f", {n['change']:+.2f} % [{n['low']:+.2f}, {n['high']:+.2f}], width {width:.2f}"
     if control is None:
-        return text + (": too wide" if width > LIMIT else "")
-    if "change" not in control or control["high"] - control["low"] > LIMIT:
-        return f"{text}: cannot answer (control)"
-    if row.endswith(("commits", "hostCalls")) and n["change"] < -LIMIT:
-        return f"{text}: pass, but far lower: look for lost updates"
-    return text + (": above the limit" if n["change"] > LIMIT else ": pass")
+        return text + ("" if mode == "prove" or steady(n) else ": CANNOT ANSWER (control)")
+    answer = verdict(n, control)
+    if answer == "ok" and row.endswith(("commits", "hostCalls")) and n["change"] < -LIMIT:
+        answer += ", but far lower: look for lost updates"
+    return f"{text}: {answer}"
 
 
 def main(kind, mode, base, other, results, pairs):
@@ -171,7 +184,7 @@ def main(kind, mode, base, other, results, pairs):
                 if len(views[side]) != 2 or any(set(v) != {"viewsBeforeHermes", "adoptedNodes"} for v in views[side].values()):
                     sys.exit(f"{side} does not say what it mounted: {views[side]}")
         if len(views) == 2 and views["base"] != views["other"]:
-            sys.exit(f"cannot answer: the two sides mount other pages: {views['base']} and {views['other']}")
+            sys.exit(f"CANNOT ANSWER (the two sides mount other pages): {views['base']} and {views['other']}")
         bad = [s for s, v in got.items() if v is None]
         if bad:
             dropped.append((i, bad))
@@ -181,7 +194,7 @@ def main(kind, mode, base, other, results, pairs):
     with open(name.format(f"{mode}.json"), "x") as f:
         json.dump({"pairs": pairs, "dropped": dropped, "rows": found}, f, indent=1)
     lines = [f"== {kind} {mode}: {len(good)} of {pairs} pairs, dropped {dropped or 'none'}"]
-    lines += [line(r, n, control[r] if mode == "compare" else None) for r, n in found.items()]
+    lines += [line(r, n, control[r] if mode == "compare" else None, mode) for r, n in found.items()]
     with open(name.format(f"{mode}.txt"), "x") as f:
         f.write("\n".join(lines) + "\n")
     print("\n".join(lines))

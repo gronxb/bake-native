@@ -1,5 +1,5 @@
-"""python3 gate_test.py : the start row stops when the two sides mount different pages. Needs no simulator."""
-import os, sys, tempfile, unittest
+"""python3 gate_test.py : what a row says, and that the start row stops when the two sides mount different pages. Needs no simulator."""
+import json, os, subprocess, sys, tempfile, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -9,6 +9,45 @@ import gate
 def said(views, nodes=90):
     return "".join(f"{app}-norrow BAKE_IOS_HYDRATED label={app}-norrow baked=true viewsBeforeHermes={views} viewsCreatedOnAdopt=0 "
                    f"adoptedNodes={nodes} firstCommitMs=1.5 processHydratedMs=80.0\n" for app in ("react", "octane"))
+
+
+def row(low, high, **more):
+    return {"base": 100.0, "other": 100.0, "change": (low + high) / 2, "low": low, "high": high} | more
+
+
+QUIET = row(-1, 1)
+RANGES = [-9, -3.1, -3, -1.6, -1.4, -1, 0, 1, 1.4, 1.6, 2, 2.9, 3, 3.1, 9]
+
+
+class Verdict(unittest.TestCase):
+    def test_the_whole_range_decides(self):
+        for low, high, answer in ((-1, 3, "ok"), (-9, -5, "ok"), (-1, 7, "CANNOT ANSWER (range crosses 3 %)"), (3, 9, "CANNOT ANSWER (range crosses 3 %)"),
+                                  (3.1, 3.2, "ABOVE 3 %")):
+            self.assertTrue(gate.line("1x first", row(low, high), QUIET).endswith(f": {answer}"), (low, high))
+
+    def test_a_control_that_is_not_steady_never_answers(self):
+        for control in (row(-1.6, 1.6), row(1, 3.1), row(-3.1, -1), {"base": 0.0, "other": 0.0}, {"refused": [1, 0]}):
+            for change in (row(-1, 0), row(5, 6)):
+                self.assertTrue(gate.line("1x first", change, control).endswith(": CANNOT ANSWER (control)"), control)
+
+    def test_rows_without_a_time(self):
+        self.assertTrue(gate.line("1x first", {"refused": [0, 2]}, QUIET).endswith(": CANNOT ANSWER (refused)"))
+        self.assertTrue(gate.line("1x first", {"base": 0.0, "other": 1.0}, QUIET).endswith(": CANNOT ANSWER (clock)"))
+
+    def test_the_control_says_it_itself_but_prove_does_not(self):
+        self.assertTrue(gate.line("1x first", row(1, 3.1), None, "control").endswith(": CANNOT ANSWER (control)"))
+        self.assertNotIn("ANSWER", gate.line("1x first", QUIET, None, "control") + gate.line("react mainCpuMs", row(40, 60), None, "prove"))
+
+    def test_far_fewer_commits_are_named(self):
+        self.assertIn("ok, but far lower", gate.line("react commits", row(-9, -5), QUIET))
+
+    def test_the_javascript_programs_say_the_same(self):
+        pairs = [(a, b) for a in RANGES for b in RANGES if a <= b]
+        cases = [(change, control) for change in pairs for control in pairs]
+        code = "import(process.argv[1]).then(m => { let s=''; process.stdin.on('data', d => s+=d).on('end', () => console.log(JSON.stringify(JSON.parse(s).map(c => m.verdictOf(...c))))) })"
+        file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "style-order/verdict.mjs")
+        said = subprocess.run(["node", "-e", code, file], input=json.dumps(cases), capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(said), [gate.verdict(row(*change), row(*control)) for change, control in cases])
 
 
 class Start(unittest.TestCase):
@@ -42,7 +81,7 @@ class Start(unittest.TestCase):
 
     def test_other_views_or_nodes_cannot_answer(self):
         for other in (said(60), said(61, 91)):
-            self.assertIn("cannot answer", str(self.run_pairs(said(61), other)[0]))
+            self.assertIn("CANNOT ANSWER", str(self.run_pairs(said(61), other)[0]))
 
     def test_a_side_that_does_not_say_it_ends_the_run(self):
         self.assertIn("does not say", str(self.run_pairs(said(61), said(61).replace("adoptedNodes=90 ", ""))[0]))

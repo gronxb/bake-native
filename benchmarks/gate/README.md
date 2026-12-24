@@ -92,7 +92,7 @@ The report names it for each row (#738).
 page in React has `fontSize: 14` written on some texts (#630, in #760), so that the default of `Text` can go away later (#576). While that default
 is there, the old source needs no change. If #576 lands before the gate, build with `PAGES_FROM=own` and list the change in the report.
 
-**The same page on both sides.** `start` stops with "cannot answer" when `viewsBeforeHermes` or `adoptedNodes` differ between the sides. The first
+**The same page on both sides.** `start` stops with "CANNOT ANSWER" when `viewsBeforeHermes` or `adoptedNodes` differ between the sides. The first
 pair leaves one picture for each side and page in the results folder. A reader looks at them.
 
 ## Android scrolling
@@ -117,8 +117,10 @@ The two rows of work are judged one by one and never added up, because the threa
 - A pair is one run of each side; the order alternates. A pair with a failed run or a missing row is dropped and
   named, also when the start did not take over the first-screen snapshot, and the script then ends with exit code 1. All other pairs count.
 - The change is the median of the change within each pair. In brackets: the 95 % range from a bootstrap over the
-  pairs with a fixed seed. The limit is 3 % for the change.
-- If the range of the control is wider than 3 points, the row says "cannot answer". That is not a pass.
+  pairs with a fixed seed.
+- The whole 95 % range decides. At 3 % or below: "ok". All of it above: "ABOVE 3 %". Between: "CANNOT ANSWER (range crosses 3 %)".
+- If the range of the control is wider than 3 points, or leaves the 3 % on either side of 0, the row says "CANNOT ANSWER (control)".
+- "CANNOT ANSWER" is a result of its own, never a pass.
 - Start-up and the CPU time of a scroll also give the difference in milliseconds.
 - The number of pairs may change after the control, but not after the first comparison.
 

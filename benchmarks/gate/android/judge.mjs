@@ -2,14 +2,14 @@
 //   judge.mjs init <log.jsonl>                      the plan: 12 pairs, taking turns in who goes first
 //   judge.mjs values <out.json of frames.mjs>       the numbers of one observation
 //   judge.mjs control <log> <control.json>          the old side against itself: which measures can answer. Exit status 0, or 2 when none can
-//   judge.mjs change <log> <control.json>           exit status 0 within the limits, 1 TOO SLOW, 2 CANNOT ANSWER
+//   judge.mjs change <log> <control.json>           exit status 0 within the limits, 1 TOO SLOW or ABOVE 3 %, 2 CANNOT ANSWER
 // It uses paired-runs.mjs and scroll-adapter.mjs of the shared kit, whose folder is in SHARED. With WORK_TIMES=none only missed frames count.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { CONTROL, steady, verdictOf } from '../style-order/verdict.mjs';
 import { WORK_FIELDS } from './frames.mjs';
 
 export const PAIRS = 12;
-const LIMIT = 3; // %, for the median of the paired differences, and points, for the width of the control
 const MISSED = 10; // more in total
 const LONGER = 8; // of 12 pairs
 const TIMES = ['mainMedian', 'renderMedian', 'main90', 'render90'];
@@ -39,29 +39,36 @@ export function missedOf({ missed, longestGap }) {
 
 /**
  * For each measure whether the old side against itself stays within the limits, in both directions. `summary` is that of paired-runs.mjs: the
- * median of the paired differences in %, and its 95 % range.
+ * median of the paired differences in %, and its 95 % range. Missed frames and the longest gap have no range, only fixed limits.
  */
 export function control(rows, summary) {
   const found = {};
   for (const name of TIMES.filter((row) => rows[row])) {
-    const { change, low, high } = summary(rows[name]);
-    found[name] = Math.abs(change) <= LIMIT && high - low <= LIMIT;
+    const { low, high } = summary(rows[name]);
+    found[name] = steady(low, high);
   }
   const { base, head, longer, shorter } = missedOf(rows);
   found.missed = Math.abs(head - base) <= MISSED && Math.max(longer, shorter) <= LONGER;
   return found;
 }
 
-/** { measure: 'ok' | 'TOO SLOW' | 'cannot answer' }, and the exit status. A 90th percentile that cannot answer is only reported. */
+/** { measure: 'ok' | 'TOO SLOW' | 'ABOVE 3 %' | 'CANNOT ANSWER (...)' }, and the exit status. A 90th percentile that cannot answer is only reported. */
 export function judge(able, rows, summary) {
   const answers = {};
   for (const name of [...TIMES.filter((row) => rows[row]), 'missed']) {
-    const { base, head, longer } = missedOf(rows);
-    const slow = name === 'missed' ? head - base > MISSED || longer > LONGER : summary(rows[name]).change > LIMIT;
-    answers[name] = !able[name] ? 'cannot answer' : slow ? 'TOO SLOW' : 'ok';
+    if (!able[name]) answers[name] = CONTROL;
+    else if (name === 'missed') {
+      const { base, head, longer } = missedOf(rows);
+      answers[name] = head - base > MISSED || longer > LONGER ? 'TOO SLOW' : 'ok';
+    } else {
+      const { low, high } = summary(rows[name]);
+      answers[name] = verdictOf([low, high], [0, 0]); // the control has already been judged
+    }
   }
-  const open = Object.entries(answers).some(([name, answer]) => answer === 'cannot answer' && !name.endsWith('90'));
-  return { answers, status: Object.values(answers).includes('TOO SLOW') ? 1 : open ? 2 : 0 };
+  const all = Object.entries(answers);
+  const slow = all.some(([, answer]) => answer === 'TOO SLOW' || answer === 'ABOVE 3 %');
+  const open = all.some(([name, answer]) => answer.startsWith('CANNOT ANSWER') && !name.endsWith('90'));
+  return { answers, status: slow ? 1 : open ? 2 : 0 };
 }
 
 function print(rows, summary, answers) {
@@ -107,7 +114,7 @@ async function main([action, file, saved]) {
     print(
       rows,
       summary,
-      Object.fromEntries(Object.entries(able).map(([k, v]) => [k, v ? 'can answer' : 'cannot answer'])),
+      Object.fromEntries(Object.entries(able).map(([k, v]) => [k, v ? 'can answer' : CONTROL])),
     );
     process.exitCode = Object.entries(able).some(([name, ok]) => ok && !name.endsWith('90')) ? 0 : 2;
     return;
