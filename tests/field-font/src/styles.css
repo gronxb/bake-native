@@ -4,4 +4,4 @@
 .field { width: 340px; height: 44px; padding: 0 8px; border: 0 solid #fff; background-color: #eee; color: #111; font-size: 20px; }
 .field::placeholder { color: #444; }
 .area { height: 56px; padding: 8px; }
-.mono { font-family: monospace; }
+.mono { font-family: "Geist Mono"; }

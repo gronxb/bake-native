@@ -2,7 +2,7 @@ import { Pressable, Text, TextInput, View } from '@bake-native/octane';
 import { useState } from 'octane';
 
 // The value and the placeholder of a text field use its font-family (tests/e2e/scenarios/field-font).
-// In a font with one width for all characters ten "i" are as wide as ten "W"; in the default font
+// In Geist Mono, where all characters have one width, ten "i" are as wide as ten "W"; in the default font
 // they are much narrower. So the width of the text on the screen says which font it is drawn in.
 const NARROW = 'iiiiiiiiii';
 const WIDE = 'WWWWWWWWWW';
