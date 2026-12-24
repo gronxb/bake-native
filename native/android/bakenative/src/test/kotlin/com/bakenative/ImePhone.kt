@@ -118,8 +118,8 @@ internal class ImePhone(private val case: ImeCase) {
             BakeNativeRootView.skipNativeInitForTest = false
         }
         root.imeState.keyboardEventForTest = { state, overlap -> events += state to overlap }
+        root.imeState.movement.animationsAreOn = { false }
         root.imeState.below30.run {
-            animationsAreOn = { false }
             // Until the windows are attached and laid out by Robolectric, nothing covers them.
             visibleBottom = VisibleBottom { decor.height }
             post = { _, action -> posted += action }
