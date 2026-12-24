@@ -5,6 +5,7 @@ element only the properties that changed.
 ```ts
 webSourceOrder({ paddingTop: 4, padding: 16 }) // → both values carry a comment with both
 webSourceOrder({ paddingInline: 6, paddingBlock: 4 }) // → the style object itself
+webSourceOrder(webSourceOrder(style)) // → the texts of webSourceOrder(style)
 addWhole(style, 'padding', '5 2px') // → padding: '5 2px', as it is: the browser refuses it
 addWhole(style, 'paddingVertical', 8) // → its two sides; and flex: 2 is the text '2 1 0px'
 ```
@@ -26,6 +27,12 @@ For every style in which no two names set the same side, the style object itself
 style no input is changed (Decision by Audit on Issue #584, 2026-12-23). A renderer compares styles by
 identity, and a copy with comments costs time and bytes. The model lists what CSS says each name sets, in
 both text directions; the limit is horizontal writing.
+
+For every style, ordering it twice gives the same text as ordering it once (Decision by Audit on PR #763,
+2026-12-24): the order is only a mark for the browser. A component can merge a style that has the comments
+already. If the old comment stayed, the browser would still read the right value, but the text would grow with
+every merge. So this law compares the names, their order and the texts with their comments, which the update law
+leaves out. The driver orders each style again, and also merges it into a new one.
 
 The model is a plain element that gets the same steps: at each step the keys that are gone are removed, and
 then every declaration is written in source order. The element keeps one value for each longhand and refuses an
@@ -717,6 +724,25 @@ const identities = fc.record({
   ),
 });
 
+// Every two names of a group in both orders, with a value that can be split and one that cannot.
+const everyTwo = Object.entries(NAMES).map(([group, own]) => ({
+  name: `every two names of ${group}`,
+  enters: [group],
+  build: (): Identity => ({
+    group,
+    styles: own.flatMap((a) =>
+      own.flatMap((b) =>
+        a === b
+          ? []
+          : [4, 'var(--v)'].map((value): Declaration[] => [
+              [a, value],
+              [b, 5],
+            ]),
+      ),
+    ),
+  }),
+}));
+
 oracleProperty<Identity, Record<string, unknown>>({
   id: 'style-order-identity',
   owns: ['packages/core/src/style-order.js'],
@@ -731,24 +757,7 @@ oracleProperty<Identity, Record<string, unknown>>({
     states: Object.keys(NAMES),
     runs: 200,
     fixedSeeds: [20261210],
-    // Every two names of a group in both orders, with a value that can be split and one that cannot.
-    constructed: Object.entries(NAMES).map(([group, own]) => ({
-      name: `every two names of ${group}`,
-      enters: [group],
-      build: (): Identity => ({
-        group,
-        styles: own.flatMap((a) =>
-          own.flatMap((b) =>
-            a === b
-              ? []
-              : [4, 'var(--v)'].map((value): Declaration[] => [
-                  [a, value],
-                  [b, 5],
-                ]),
-          ),
-        ),
-      }),
-    })),
+    constructed: everyTwo,
   },
   reached: ({ group }) => [group],
   model: ({ styles }) =>
@@ -778,4 +787,48 @@ oracleProperty<Identity, Record<string, unknown>>({
         value: { ...(value as object), '0 width,4 height,5': wrong },
       })),
   })),
+});
+
+const AGAIN = 'style-order-again';
+oracleProperty<Identity, Record<string, unknown>>({
+  id: AGAIN,
+  owns: ['packages/core/src/style-order.js'],
+  law: {
+    statement: 'For every style, ordering it twice gives the same text as ordering it once.',
+    authority: 'Decision by Audit on PR #763, 2026-12-24',
+    limits: 'The order for the web. The names and values are the ones of the law above.',
+  },
+  histories: {
+    arbitrary: identities,
+    states: Object.keys(NAMES),
+    runs: 200,
+    fixedSeeds: [20261210],
+    constructed: everyTwo,
+  },
+  reached: ({ group }) => [group],
+  model: ({ styles }) => Object.fromEntries(styles.map((style, i) => [`${i} ${style.join(' ')}`, 'the same'])),
+  driver({ styles }, observe) {
+    const seen: Record<string, unknown> = {};
+    for (const [i, list] of styles.entries()) {
+      const text = (style: object) => Object.entries(style).join('; ');
+      const once = api.webSourceOrder(Object.fromEntries(list));
+      // Ordered again as it is, and merged into a new style, as a component does with a style it is given.
+      const again = [api.webSourceOrder(once), api.mergeStyle({}, once)].map(text);
+      seen[`${i} ${list.join(' ')}`] = again.find((twice) => twice !== text(once)) ?? 'the same';
+    }
+    observe('styles', seen);
+  },
+  check: (_, trace, expected) => differs('styles', AGAIN, trace, [{ checkpoint: 'styles', value: expected }]) ?? pass,
+  calibrations: [
+    {
+      name: 'the comment of the first time stays in the text',
+      law: AGAIN,
+      history: { constructed: 'every two names of gap' },
+      corrupt: (trace: readonly Observation[]) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), '0 gap,4 rowGap,5': 'gap,4px/*gap:4px;rowGap:5px*//*gap:4px;rowGap:5px*/' },
+        })),
+    },
+  ],
 });
