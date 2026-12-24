@@ -12,7 +12,8 @@ export function Host(p) {
     p,
     h(
       'swiftui-host',
-      { colorScheme: p.colorScheme },
+      // Absent, not `false`, which would turn the measuring of the height off too.
+      { colorScheme: p.colorScheme, matchContents: p.matchContents || undefined },
       h(
         'swiftui-vstack',
         {

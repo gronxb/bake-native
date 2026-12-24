@@ -15,10 +15,11 @@ const InHost = createContext(false);
 const PickerValues = createContext(null);
 
 /** The Host's SwiftUI tree. The `swiftui-host` has no CSS size: it is as tall as its content (as
- *  wide too with `matchContents`), measured by SwiftUI on the first screen and after changes.
+ *  wide too with `matchContents`), measured by SwiftUI on the first screen and after changes; without the prop nothing is passed, since
+ *  `false` turns measuring off.
  *  Its children stack top to bottom from the top leading corner, as blocks in the Host's box. */
 function SwiftHost(p) @{
-  <swiftui-host colorScheme={p.props.colorScheme}>
+  <swiftui-host colorScheme={p.props.colorScheme} matchContents={p.props.matchContents || undefined}>
     <swiftui-vstack alignment="leading" spacing={0} modifiers={[S.frame({ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' })]}>
       <InHost value="block">{p.props.children}</InHost>
     </swiftui-vstack>

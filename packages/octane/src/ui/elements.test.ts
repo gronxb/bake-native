@@ -228,6 +228,8 @@ test('Octane Universal UI is SwiftUI inside a Host on iOS only', () => {
   const swiftUiSrc = readFileSync(new URL('../swift-ui/index.tsrx', import.meta.url), 'utf8');
   assert.match(sliderSrc, /BAKE_TARGET === 'windows' \|\| import\.meta\.env\.BAKE_TARGET === 'mac'/);
   assert.match(sliderSrc, /export const Slider = WEB \|\| DESKTOP \? TrackSlider : RangeSlider;/);
+  // `false` would turn SwiftUI's measuring off, so it is not passed on.
+  assert.match(swiftHostSrc, /<swiftui-host\b[^>]*matchContents=\{p\.props\.matchContents \|\| undefined\}/);
   assert.match(indexSrc, /const SWIFT_UI = import\.meta\.env\.BAKE_TARGET === 'ios';/);
   assert.doesNotMatch(swiftHostSrc, /BAKE_TARGET === |\bMAC\b/);
   assert.doesNotMatch(swiftUiSrc, /BAKE_TARGET === 'mac'|\bMAC\b/);

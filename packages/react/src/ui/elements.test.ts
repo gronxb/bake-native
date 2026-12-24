@@ -3,7 +3,7 @@
 import { TAB_ICONS } from '@bake-native/core/host';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createElement as h } from 'react';
+import { createElement as h, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { test, vi } from 'vitest';
 import { DirectHost } from '../host-target.js';
@@ -286,6 +286,25 @@ test('a Host on macOS holds the shared elements, with their names and states, an
     assert.match(tag('aria-label="Theme"'), /^<bake-custom\b/);
 
     assert.match(await page('ios'), /<swiftui-host\b/);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+test('a Host on iOS lets SwiftUI measure its width with `matchContents` only', async () => {
+  vi.stubGlobal('__BAKE_TARGET__', 'ios');
+  vi.resetModules();
+  try {
+    const ui = await import('./index.js');
+    // What the element gets: markup would hide a `false`, which means "do not measure" to the iOS host.
+    const swiftHost = (props: { matchContents?: boolean }) => {
+      const box = ui.Host(props) as ReactElement<{ children: ReactElement<{ matchContents?: boolean }> }>;
+      return box.props.children.props;
+    };
+    assert.equal(swiftHost({ matchContents: true }).matchContents, true);
+    assert.equal(swiftHost({ matchContents: false }).matchContents, undefined);
+    assert.equal(swiftHost({}).matchContents, undefined);
   } finally {
     vi.unstubAllGlobals();
     vi.resetModules();

@@ -192,6 +192,55 @@ final class SwiftUIHostSizeTests: XCTestCase {
     XCTAssertGreaterThan(hostView.frame.height, 45, "padded host must keep full text + padding height when a portal mounts dynamically")
   }
 
+  /// Universal `<Host matchContents>`: the box takes the size SwiftUI measures, follows its content
+  /// when that grows, and wraps it in a root that is narrower. The root is offset in its window.
+  @MainActor
+  func testAFittedHostKeepsTheSizeSwiftUIMeasures() {
+    let js = """
+      __bn.stylesheet(".host { display: flex; flex-direction: column } .fit { width: fit-content; max-width: 100% }");
+      var root = __bn.root();
+      var box = __bn.create(0);
+      __bn.className(box, "host fit");
+      var host = __bn.createCustom(5);
+      var show = function (text) {
+        __bn.customPayload(host, JSON.stringify({
+          id: 1, kind: "host", props: { matchContents: true }, text: "",
+          children: [{
+            id: 2, kind: "vstack", props: { alignment: "leading", spacing: 0 }, text: "",
+            children: [{ id: 3, kind: "text", props: {}, text: text, children: [] }]
+          }]
+        }));
+      };
+      show("Wi-Fi");
+      __bn.insert(box, host, null);
+      __bn.insert(root, box, null);
+      __bn.commit();
+    """
+    let grow = "show('Wi-Fi and Bluetooth stay on in flight mode'); __bn.commit();"
+    for width in [CGFloat(360), 160] {
+      for (name, script) in [("short", js), ("grown", js + grow)] {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        let root = BakeNativeRootView(frame: CGRect(x: 20, y: 120, width: width, height: 400))
+        window.addSubview(root)
+        let size = CGSize(width: width, height: 400)
+        root.loadBundle(baked: nil, bundle: Data(script.utf8), initialSize: size, deferHermes: false)
+        defer { root.destroy() }
+        guard let host = findHost(in: root), let box = host.superview else { return XCTFail("no BakeSwiftUIHostView") }
+        let wanted = SUIMeasure.size(of: host.model.root, width: nil)
+        let fitted = min(wanted.width, width)
+        let height = SUIMeasure.size(of: host.model.root, width: Double(fitted)).height
+        XCTAssertEqual(host.frame.width, fitted, accuracy: 0.5, "\(name) text in \(width)")
+        XCTAssertEqual(host.frame.height, height, accuracy: 0.5, "\(name) text in \(width)")
+        XCTAssertEqual(box.frame.width, fitted, accuracy: 0.5, "the CSS box of \(name) text in \(width)")
+        if name == "short" {
+          XCTAssertLessThan(wanted.width, 160)
+        } else {
+          XCTAssertGreaterThan(wanted.width, 160, "the long text has to wrap in the narrow root")
+        }
+      }
+    }
+  }
+
   @MainActor
   private func findHost(in view: UIView) -> BakeSwiftUIHostView? {
     findAllHosts(in: view).first
