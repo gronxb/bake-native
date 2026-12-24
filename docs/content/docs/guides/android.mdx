@@ -138,7 +138,15 @@ With Views, call `root.destroy()` when you take a root out of an activity that s
 You can also call it from a native module method, on the main thread. See [what JavaScript can still do](/docs/guides/native-modules#release).
 
 <Callout type="info" title="When the host handles system bars">
-  Pass the remaining insets to `setSafeAreaInsets(top, right, bottom, left)` in dp.
+  The root keeps its content clear of the part of a system bar that covers it. A card that touches no bar gets no extra space.
+
+  The root uses its place from the layout, so a `translationY` that stays on the root or its parent does not count. The space then stays as it is until the place in the layout changes.
+
+  While a list, a sheet or a transition moves the root, its page stays as it is. The space is updated once the root rests.
+
+  A Material `BottomSheetBehavior` created in code opens its sheet right below the status bar. A sheet as tall as the window then ends below the window. Attach it in XML with `app:layout_behavior` and `app:paddingTopSystemWindowInsets="true"` to let the sheet reach the top.
+
+  `setSafeAreaInsets(top, right, bottom, left)`, in dp, only sets the CSS `env(safe-area-inset-*)` values. Space the host itself keeps clear is part of the host's layout.
   For a card inside a scrolling parent, [measure the content height](/docs/guides/brownfield#embedded-views-height-from-content).
 </Callout>
 

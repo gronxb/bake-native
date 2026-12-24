@@ -199,6 +199,42 @@ class BakeImeMotionTest {
         root.destroy()
     }
 
+    /** Something else moves the root up by 100 px, without a layout. A keyboard of 300 px covers 200 px of it there. */
+    private fun BakeNativeRootView.restsHigher() {
+        offsetTopAndBottom(-100)
+        reportKeyboardAtRest()
+    }
+
+    @Test
+    fun aRootThatRestsElsewhereHearsOnceHowMuchIsCoveredThere() {
+        val root = root()
+        root.restsHigher()
+        assertEquals("closed", emptyList<Any>(), events)
+        root.offsetTopAndBottom(100)
+        tell(500)
+        pass(400)
+        events.clear()
+        root.restsHigher()
+        // A layout that changes nothing has nothing to add.
+        tell(500)
+        pass(400)
+        assertEquals(listOf("didShow" to 200), events)
+        root.destroy()
+    }
+
+    @Test
+    fun aRootThatRestsElsewhereWhileTheKeyboardMovesHearsOneEnd() {
+        val root = root()
+        tell(500)
+        pass(48)
+        assertTrue("on the way: $events", events.last().first == "move" && events.last().second in 1..299)
+        root.restsHigher()
+        pass(400)
+        assertEquals(listOf("willShow" to 0, "didShow" to 200), events.filter { it.first != "move" })
+        assertEquals("didShow" to 200, events.last())
+        root.destroy()
+    }
+
     /** What a hidden page hears when it is shown again is in [BakeImeReturnTest]. */
     @Test
     fun aRootRemovedOnTheWayHearsNothingMore() {
