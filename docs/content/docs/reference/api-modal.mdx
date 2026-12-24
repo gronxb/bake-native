@@ -101,6 +101,8 @@ Use padding to inset the content. A margin moves the layer without making it sma
   The modal stays open until your state sets `visible` to `false`.
   `Modal` blocks outside taps by default. `Overlay` passes them through by default.
 
+  An `Overlay` that opens after a `Modal` is drawn above it and still takes taps and clicks. The page behind the `Modal` does not. On the web, the same is true for the keyboard and screen readers.
+
   Use `onPressOutside` for taps and `onRequestClose` for Back or Escape. Drags and cancelled taps trigger neither callback.
 
   Give every modal a button that closes it, so it works on every platform.
