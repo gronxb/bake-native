@@ -614,6 +614,7 @@ enum BakeResourceLoader {
     }
 
     var bundleFamilies: [String] = []
+    var registered = false
     for url in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
       let ext = url.pathExtension.lowercased()
       guard ext == "ttf" || ext == "otf" else { continue }
@@ -629,11 +630,13 @@ enum BakeResourceLoader {
         let ct = CTFontCreateWithGraphicsFont(cgFont, 12, nil, nil)
         familyName = CTFontCopyFamilyName(ct) as String
         registeredFontFamiliesByPath[path] = familyName
+        registered = true
       }
       if !familyName.isEmpty && !bundleFamilies.contains(familyName) {
         bundleFamilies.append(familyName)
       }
     }
+    if registered { BakeFontRegistry.invalidateCaches() }
     BakeFontRegistry.setFallbackFamilies(bundleFamilies)
   }
 

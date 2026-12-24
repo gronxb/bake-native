@@ -317,16 +317,28 @@ class FocusedFieldResizeTest {
         assertEquals("one scroll", listOf(SCROLL to 154f), ShadowRootWithForm.offsets)
     }
 
-    /** React sets the value of the field inside a batch, while Rust holds the document. */
+    /** The app sets the value, so the user keeps the place, as in a browser. */
     @Test
-    fun aValueSetInABatchScrollsAfterIt() {
+    fun aValueFromTheAppMovesNothing() {
         show(top = 100)
         scroll.moveTo(500)
-        root.host.batchRegistry.commit {
-            field.applyControlValue("a new value", disabled = false)
-            assertEquals("inside the batch", 500, scroll.scrollY)
-        }
+        root.host.batchRegistry.commit { field.applyControlValue("a new value", disabled = false) }
         rest()
+        assertEquals(500, scroll.scrollY)
+    }
+
+    /** `element.focus()`: JS runs inside a JNI call, and Rust holds the document until it returns. */
+    @Test
+    fun aFocusFromJsScrollsAfterTheCall() {
+        show(top = 900, height = 100)
+        field.clearFocus()
+        scroll.moveTo(0)
+        root.host.deferListSync = true
+        assertTrue(field.requestFocus())
+        assertEquals("inside the call", 0, scroll.scrollY)
+        root.host.deferListSync = false
+        rest()
+        assertTrue("the page scrolled", scroll.scrollY > 0)
         assertCaretIsVisible(BEFORE)
     }
 

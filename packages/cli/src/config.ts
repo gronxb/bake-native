@@ -183,7 +183,7 @@ export interface BakeIosTarget {
 /** Configured `android` entry inside `targets`. */
 export interface BakeAndroidTarget {
   target: 'android';
-  /** Lowest Android API level (29–37). Same meaning as top-level `android.minSdk`. Default: `29`. */
+  /** Lowest Android API level (28–37). Same meaning as top-level `android.minSdk`. Default: `28`. */
   minSdk?: number;
   /** Android-specific permission overrides merged on top of top-level `permissions`. */
   permissions?: BakePermissionsConfig;
