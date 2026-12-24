@@ -61,42 +61,40 @@ function sanitizingPath(): string {
   return `${dir}${delimiter}${process.env.PATH}`;
 }
 
-function buildAll(builds: string[]) {
+let rust = '';
+function make(build: string) {
   if (!existsSync(join(repo, 'native/hermes/artifacts')))
     throw new Error('native/hermes/artifacts is missing: pnpm hermes');
-  let rust = '';
-  for (const build of builds) {
-    const want = build === 'asan' ? 'asan' : 'plain';
-    if (rust !== want) {
-      say(`Rust core and native/jsi, ${want}`);
-      const now = new Date();
-      utimesSync(join(repo, 'native/jsi/bake_jsi_c.cpp'), now, now);
-      const env: Record<string, string> = { BAKE_RUST_SLICES: 'ios-sim', CARGO_TARGET_DIR: join(out, 'cargo') };
-      Object.assign(env, { CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16' });
-      if (want === 'asan') env['PATH'] = sanitizingPath();
-      run('sh', ['tools/build-rust-apple.sh'], env, join(out, `logs/rust-${want}.log`));
-      const lib = join(out, 'cargo/aarch64-apple-ios-sim/release/libbake_abi.a');
-      const hits = run('sh', ['-c', `nm -u "${lib}" 2>/dev/null | grep -c ___asan_report_load || true`]).trim();
-      say(`${hits} objects of the library call Address Sanitizer`);
-      if ((want === 'asan') !== Number(hits) > 0) throw new Error('native/jsi has the wrong instrumentation');
-      rust = want;
-    }
-    say(`xcodebuild build-for-testing, ${build}`);
-    const extra = { debug: [], opt: ['SWIFT_OPTIMIZATION_LEVEL=-O'], asan: ['-enableAddressSanitizer', 'YES'] }[build]!;
-    const args = [
-      'build-for-testing',
-      '-scheme',
-      'BakeNativeKitTests',
-      '-destination',
-      `platform=iOS Simulator,id=${udid}`,
-    ];
-    run(
-      'xcodebuild',
-      [...args, '-derivedDataPath', join(out, `dd-${build}`), ...extra],
-      {},
-      join(out, `logs/xcode-${build}.log`),
-    );
+  const want = build === 'asan' ? 'asan' : 'plain';
+  if (rust !== want) {
+    say(`Rust core and native/jsi, ${want}`);
+    const now = new Date();
+    utimesSync(join(repo, 'native/jsi/bake_jsi_c.cpp'), now, now);
+    const env: Record<string, string> = { BAKE_RUST_SLICES: 'ios-sim', CARGO_TARGET_DIR: join(out, 'cargo') };
+    Object.assign(env, { CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16' });
+    if (want === 'asan') env['PATH'] = sanitizingPath();
+    run('sh', ['tools/build-rust-apple.sh'], env, join(out, `logs/rust-${want}.log`));
+    const lib = join(out, 'cargo/aarch64-apple-ios-sim/release/libbake_abi.a');
+    const hits = run('sh', ['-c', `nm -u "${lib}" 2>/dev/null | grep -c ___asan_report_load || true`]).trim();
+    say(`${hits} objects of the library call Address Sanitizer`);
+    if ((want === 'asan') !== Number(hits) > 0) throw new Error('native/jsi has the wrong instrumentation');
+    rust = want;
   }
+  say(`xcodebuild build-for-testing, ${build}`);
+  const extra = { debug: [], opt: ['SWIFT_OPTIMIZATION_LEVEL=-O'], asan: ['-enableAddressSanitizer', 'YES'] }[build]!;
+  const args = [
+    'build-for-testing',
+    '-scheme',
+    'BakeNativeKitTests',
+    '-destination',
+    `platform=iOS Simulator,id=${udid}`,
+  ];
+  run(
+    'xcodebuild',
+    [...args, '-derivedDataPath', join(out, `dd-${build}`), ...extra],
+    {},
+    join(out, `logs/xcode-${build}.log`),
+  );
 }
 
 const platform = join(run('xcode-select', ['-p']).trim(), 'Platforms/iPhoneSimulator.platform/Developer');
@@ -144,13 +142,13 @@ const builds = o.builds.split(',');
 say(
   `commit ${run('git', ['rev-parse', 'HEAD']).trim()}, ${run('git', ['status', '--porcelain']).trim() ? 'with local changes' : 'clean'}`,
 );
-if (!o['skip-build']) buildAll(builds);
 run('xcrun', ['simctl', 'bootstatus', udid, '-b']);
 say(`iOS ${run('xcrun', ['simctl', 'getenv', udid, 'SIMULATOR_RUNTIME_VERSION']).trim()}`);
 const source = readFileSync(join(repo, 'native/uikit-tests/CloseFromModuleTests.swift'), 'utf8');
 const tests = [...source.matchAll(/func (test\w+)\(\)/g)].map((m) => m[1]!).filter((t) => t.startsWith(o.only));
 const table: Record<string, Record<string, Result[]>> = {};
 for (const build of builds) {
+  if (!o['skip-build']) make(build);
   const results: Record<string, Result[]> = (table[build] = Object.fromEntries(tests.map((t) => [t, []])));
   const queue = tests.flatMap((test) => Array.from({ length: Number(o.tries) }, (_, n) => ({ test, n })));
   const worker = async () => {
@@ -169,5 +167,7 @@ for (const build of builds) {
         .join(', ')} ${details.slice(0, 2).join(' | ')} ${notes.slice(0, 2).join(' | ')}`,
     );
   }
+  say(`${build} is through`);
 }
+say('all builds are through');
 writeFileSync(join(out, 'results.json'), JSON.stringify(table, null, 2));
