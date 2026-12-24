@@ -12,7 +12,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ErrorCollector
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -58,6 +60,10 @@ class ShadowRootWithLayers : ShadowViewGroup() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], shadows = [ShadowRootWithLayers::class], instrumentedPackages = ["com.bakenative"])
 class OverlayAboveModalInCardTest {
+    /** Tells every wrong result of a test, not only the first one. */
+    @get:Rule
+    val results = ErrorCollector()
+
     private val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
     private val decor = activity.window.decorView
     private val root = run {
@@ -99,6 +105,10 @@ class OverlayAboveModalInCardTest {
         show()
         root.nativeHandle = 0L
         root.destroy()
+    }
+
+    private fun check(result: () -> Unit) {
+        results.checkSucceeds { result() }
     }
 
     private fun rest() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
@@ -181,25 +191,25 @@ class OverlayAboveModalInCardTest {
     fun anOverlayThatOpensTogetherWithTheModalHasTheWindowsSizeAtOnce() {
         ShadowRootWithLayers.layers = listOf(ShadowRootWithLayers.Layer(modal, true, 300f, 240f), card(overlay))
         root.syncOverlayAndScrollLock()
-        assertEquals("the modal's window", placeOf(overlay))
-        assertEquals(decor.width to decor.height, overlay.width to overlay.height)
+        check { assertEquals("the modal's window", placeOf(overlay)) }
+        check { assertEquals(decor.width to decor.height, overlay.width to overlay.height) }
     }
 
     @Test
     fun aFieldKeepsItsFocusAndTextWhenTheModalBelowItsOverlayCloses() {
         show(window(modal, isModal = true), window(overlay, isModal = false))
-        assertEquals("the modal's window", placeOf(field))
+        check { assertEquals("the modal's window", placeOf(field)) }
         assertTrue(field.requestFocus())
         field.setText("half a wo")
         field.setSelection(4)
         focusEvents.clear()
         show(card(overlay))
-        assertEquals("the card", placeOf(field))
-        assertTrue("the field has the focus", field.isFocused)
-        assertEquals("half a wo" to 4, field.text.toString() to field.selectionStart)
-        assertEquals("no focus event", emptyList<String>(), focusEvents)
+        check { assertEquals("the card", placeOf(field)) }
+        check { assertTrue("the field has the focus", field.isFocused) }
+        check { assertEquals("half a wo" to 4, field.text.toString() to field.selectionStart) }
+        check { assertEquals("no focus event", emptyList<String>(), focusEvents) }
         field.clearFocus()
-        assertEquals("a later blur is told", listOf("blur"), focusEvents)
+        check { assertEquals("a later blur is told", listOf("blur"), focusEvents) }
     }
 
     @Test
@@ -209,10 +219,10 @@ class OverlayAboveModalInCardTest {
         field.setText("half a wo")
         focusEvents.clear()
         show(window(modal, isModal = true), window(overlay, isModal = false))
-        assertEquals("the modal's window", placeOf(field))
-        assertTrue("the field has the focus", field.isFocused)
-        assertEquals("half a wo", field.text.toString())
-        assertEquals("no focus event", emptyList<String>(), focusEvents)
+        check { assertEquals("the modal's window", placeOf(field)) }
+        check { assertTrue("the field has the focus", field.isFocused) }
+        check { assertEquals("half a wo", field.text.toString()) }
+        check { assertEquals("no focus event", emptyList<String>(), focusEvents) }
     }
 
     @Test
@@ -220,9 +230,9 @@ class OverlayAboveModalInCardTest {
         val parent = overlay.parent
         show(window(modal, isModal = true), window(overlay, isModal = false))
         show(card(overlay), window(modal, isModal = true))
-        assertEquals("lowered below the modal", "the card", placeOf(overlay))
-        assertTrue(BakeHoistedOverlays.isHoisted(overlay))
+        check { assertEquals("lowered below the modal", "the card", placeOf(overlay)) }
+        check { assertTrue("hoisted while it is lowered", BakeHoistedOverlays.isHoisted(overlay)) }
         show(window(modal, isModal = true))
-        assertSame("closed", parent, overlay.parent)
+        check { assertSame("closed", parent, overlay.parent) }
     }
 }
