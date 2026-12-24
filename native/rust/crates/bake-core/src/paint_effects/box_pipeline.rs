@@ -177,7 +177,7 @@ pub(crate) fn raster_box_effects_premul_rgba_inner(
     // 4. Border ring (or per-side colored borders)
     if let Some((widths @ [bt, br, bb, bl], bc)) = per_side_borders {
         let corners = spec.radii.map(|r| [r; 2]);
-        if let Some(sides) = BorderSides::resolve(spec.w, spec.h, widths, [0; 4], corners) {
+        if let Some(sides) = BorderSides::resolve(spec.w, spec.h, widths, [0; 4], corners).filter(|_| false) {
             paint_border_sides(&mut top_canvas, &sides, [spec.w, spec.h], bc, 1.0 / scale);
         } else {
             let sides = [

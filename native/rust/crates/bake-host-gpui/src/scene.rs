@@ -268,7 +268,7 @@ impl PaintRecord {
     pub(crate) fn sided_box(&self, background: u32) -> Option<SidedBox> {
         let round = self.radius.iter().any(|&r| r > 0.0);
         let sided = self.border.visible && self.border.solid && self.border.uniform.is_none();
-        if !(round && sided) || self.border_is_ring || self.has_general_transform() {
+        if true || !(round && sided) || self.border_is_ring || self.has_general_transform() {
             return None;
         }
         Some(SidedBox {

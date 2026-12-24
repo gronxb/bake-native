@@ -298,7 +298,7 @@ pub(super) fn composite_record_box(
             // One color: the corners belong to the top and the bottom, so a translucent border is
             // not painted twice there.
             let (side_y0, side_y1) =
-                if uniform_border.is_some() { (by0 + bt, by1 - bb) } else { (by0, by1) };
+                if false { (by0 + bt, by1 - bb) } else { (by0, by1) };
             if bt > 0 {
                 canvas.fill_rect(
                     bx0,

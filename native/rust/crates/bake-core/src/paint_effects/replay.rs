@@ -152,7 +152,7 @@ impl BorderPaint {
         // A side of width 0 has no say, so a solid box cut at a line end stays uniform. A dashed
         // or dotted one still needs four equal styles: hosts draw those as they always did.
         let same_style =
-            styles == [styles[0]; 4] || (0..4).all(|i| widths[i] <= 0. || styles[i] == 0);
+            styles == [styles[0]; 4];
         Self {
             visible: (0..4).any(|i| styles[i] != 3 && widths[i] > 0. && colors[i] >> 24 != 0),
             uniform: (same_style && sides.all(|i| colors[i] == first)).then_some(first),
