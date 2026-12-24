@@ -40,6 +40,13 @@ pub(super) struct AtomicBox {
     pub content: (f64, f64),
 }
 
+impl AtomicBox {
+    /// The bottom of the box, from the top of its content.
+    pub fn content_bottom(&self) -> f64 {
+        f64::from(self.rect.y + self.rect.h) - self.content.1
+    }
+}
+
 pub(super) fn atomic(s: &StyleComputed, b: &InlineBox, basis: f32, layout: &InlineLayout) -> AtomicBox {
     let px = |d| f64::from(dim_px(d, basis));
     let border = |w| if s.border_is_ring { 0. } else { f64::from(w) };

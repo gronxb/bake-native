@@ -383,6 +383,9 @@ extension BakeText {
           )
         }
         ctx.restoreGState()
+        #if BAKE_DRAWN_LINES
+        recordDrawnLines(1)
+        #endif
         return true
       }
     }
@@ -470,6 +473,9 @@ extension BakeText {
       }
     }
     ctx.restoreGState()
+    #if BAKE_DRAWN_LINES
+    recordDrawnLines(lines.count)
+    #endif
     return true
   }
 
@@ -574,6 +580,9 @@ extension BakeText {
       }
     }
     ctx.restoreGState()
+    #if BAKE_DRAWN_LINES
+    recordDrawnLines(lines.count)
+    #endif
     return true
   }
 

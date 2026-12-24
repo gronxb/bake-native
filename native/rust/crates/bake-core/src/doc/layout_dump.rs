@@ -1,5 +1,6 @@
 use super::*;
 use super::computed_style::format_num;
+use super::line_count::LineCount;
 
 fn format_argb_hex(argb: u32) -> String {
     let a = (argb >> 24) & 0xFF;
@@ -40,100 +41,9 @@ fn layout_dump_tag_and_role(node: &Node) -> (&'static str, &'static str) {
 }
 
 impl DocCore {
-    /// Deterministic parity5 layout dump JSON matching `tests/e2e/parity5/compare.mjs`.
-    /// How many lines `n`'s own text takes at border-box width `w`: the host's text measure at the
-    /// content-box width, in units of one line of the same font (not the box height, which
-    /// padding, a fixed height or centering make taller than its text).
-    unsafe fn text_line_count(&self, n: &Node, raw: &str, w: f32, h_box: f32) -> Option<u32> {
-        if raw.is_empty() {
-            return None;
-        }
-        let transformed = apply_text_transform(raw, n.computed.inherited.text_transform);
-        let text = flex_trimmed_text(n, transformed.as_ref());
-        if text.is_empty() {
-            return None;
-        }
-        let insets = self.layout.content_insets(n.layout_id);
-        let content_w = w - insets[1] - insets[3];
-        let content_h = h_box - insets[0] - insets[2];
-        let max_lines = if n.computed.inherited.white_space == 1 { 1 } else { n.computed.number_of_lines };
-        let fs = n.computed.inherited.font_size;
-        let weight = n.computed.inherited.font_weight;
-        let italic = n.computed.inherited.font_style != 0;
-        let families = super::text_measure::node_font_families(n);
-        let one = self.hooks
-            .query_node_font_metrics(self.styled_font_metrics, n)
-            .map(|m| m.normal_line_height)
-            .unwrap_or_else(|| self.measure_text_readonly("Ag", fs, weight, 1, f32::INFINITY).1);
-        if one <= 0.0 || content_w <= 0.0 {
-            return None;
-        }
-        // Match Chromium `lines()` in web.ts: when vertical overflow clips the box and even the
-        // first line's midpoint lies at or below `box.bottom` (e.g. `.sr-only` 1x1px), 0 lines draw.
-        if n.computed.overflow_y != 0 && content_h <= one * 0.5 {
-            return Some(0);
-        }
-        let ws = n.computed.inherited.white_space;
-        let (text, trailing_breaks) = super::text_breaks::strip_trailing_hard_breaks_for_ws(text, ws);
-        if text.is_empty() && trailing_breaks > 0 {
-            let lines = if max_lines > 0 {
-                trailing_breaks.min(max_lines as usize)
-            } else {
-                trailing_breaks
-            };
-            return Some(lines as u32);
-        }
-        let letter_spacing = n.computed.inherited.letter_spacing;
-        let extra_w = if letter_spacing.abs() > 0.001 {
-            (text.chars().count() as f32) * letter_spacing
-        } else {
-            0.0
-        };
-        let eff_max_w = if ws == 1 {
-            f32::INFINITY
-        } else if extra_w < 0.0 {
-            content_w - extra_w
-        } else {
-            content_w
-        };
-        let fvn = crate::text_extras::inherited_font_variant_numeric(n as *const Node);
-        let measure_with = |s: &str, mw: f32| -> (f32, f32) {
-            if let Some(sm) = self.styled_measure {
-                if !families.is_empty() || fvn != 0 || n.computed.inherited.word_break != 0 {
-                    if let Some(pair) = sm(
-                        self.hooks.ctx,
-                        families,
-                        s,
-                        fs,
-                        weight,
-                        italic,
-                        max_lines,
-                        mw,
-                        n.computed.inherited.word_break,
-                        fvn,
-                    ) {
-                        return pair;
-                    }
-                }
-            }
-            self.measure_text_readonly(s, fs, weight, max_lines, mw)
-        };
-        let (out_w, mut h) = measure_with(text, eff_max_w);
-        if eff_max_w.is_finite() && extra_w > 0.0 && out_w > 0.0 && out_w + extra_w > eff_max_w {
-            let scaled_w = (eff_max_w * (out_w / (out_w + extra_w))).max(1.0);
-            let (_, wrap_h) = measure_with(text, scaled_w);
-            h = wrap_h.max(h);
-        }
-        let mut lines = (h / one).round().max(1.0) as u32;
-        if trailing_breaks > 1 {
-            lines = lines.saturating_add((trailing_breaks - 1) as u32);
-            if max_lines > 0 {
-                lines = lines.min(u32::from(max_lines));
-            }
-        }
-        Some(lines)
-    }
-
+    /// Deterministic parity5 layout dump JSON matching `tests/e2e/parity5/compare.ts`. Capture only:
+    /// a commit or a draw never calls it. Two fields that only this dump reads are the exception: an
+    /// ordinary layout keeps `ParagraphState::nested` and `Atom::lines`.
     pub unsafe fn layout_dump_json(&self) -> String {
         use std::fmt::Write;
         let mut out = String::with_capacity(4096);
@@ -333,18 +243,26 @@ impl DocCore {
                 } else {
                     out.push_str("\"normal\"");
                 }
-                if matches!(role, "text" | "styledButton" | "button") && !txt.is_empty() {
-                    let mut para_lines = None;
-                    let mut anc = n.parent;
-                    while !anc.is_null() {
-                        if let Some(p) = (*anc).paragraph.as_deref() {
-                            para_lines = p.child_line_count(ptr.cast_const());
-                            break;
-                        }
-                        anc = (*anc).parent;
-                    }
-                    if let Some(lines) = para_lines.or_else(|| doc.text_line_count(n, raw_for_lines, f.w, f.h)) {
+                let field = super::line_count::shown_field(n);
+                if let Some((shows, shown)) = field {
+                    let _ = write!(out, ",\"field\":{{\"shows\":\"{shows}\",\"text\":");
+                    json_escape(shown, out);
+                    out.push('}');
+                }
+                let count = match field {
+                    Some((_, shown)) => doc.field_line_count(n, shown, f.w),
+                    None => doc.line_count(ptr, if role == "text" { raw_for_lines } else { "" }, f.w, f.h),
+                };
+                match count {
+                    LineCount::Lines(lines) => {
                         let _ = write!(out, ",\"lines\":{lines}");
+                    }
+                    LineCount::NotText => out.push_str(",\"lines\":null"),
+                    LineCount::NoLine => out.push_str(",\"lines\":null,\"noLine\":true"),
+                    // Never a guess and never silent: the comparison stops at this node.
+                    LineCount::Failed(why) => {
+                        out.push_str(",\"linesError\":");
+                        json_escape(why, out);
                     }
                 }
                 if has_tf {

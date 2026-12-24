@@ -252,7 +252,8 @@ fn an_inline_block_the_ellipsis_hides_is_not_painted_and_keeps_its_place() {
 
             let frame = (*chip).applied.frame.unwrap();
             assert_eq!((frame.x, frame.y, frame.h), (x, 0.0, 20.0), "{text}");
-            assert_eq!(state.child_line_count(chip), Some(1), "{text}");
+            let lines = state.child_line_count(chip, f64::INFINITY);
+            assert!(matches!(lines, Some(line_count::LineCount::Lines(1))), "{text}");
             // The part inside the paragraph still takes a click. `elementFromPoint` in Chromium 159, the same
             // boxes: the chip at 56..100 of its 48..128, and at 0..51 of its -20..60 from right to left.
             // Known limit: on the "…" itself (48..56, 51..60) Chromium gives the text, here it is the chip.
