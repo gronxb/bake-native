@@ -14,11 +14,11 @@ export default function App() {
       <Pressable testID="change" onPress={() => setN((v) => v + 1)} style={{ width: 160, height: 44 }}>
         <Text>Change</Text>
       </Pressable>
-      <Text style={{ display: 'block', width: 330 }}>
+      <Text style={{ width: 330 }}>
         Paid <Text style={bold}>{changed ? '40 EUR' : '30 EUR'}</Text> {changed ? 'yesterday' : 'today'}
       </Text>
-      <Text style={{ display: 'block', width: 330 }}>
-        Card <Image source={CARD} alt="Visa" style={{ display: 'inline-block', width: 24, height: 16 }} /> ends{' '}
+      <Text style={{ width: 330 }}>
+        Card <Image source={CARD} alt="Visa" style={{ width: 24, height: 16 }} /> ends{' '}
         <Text style={bold}>{changed ? '43' : '42'}</Text> {changed ? 'refused' : 'accepted'}
       </Text>
       <Text style={{ width: 190, height: 20 }}>{`Held ${n}`}</Text>
