@@ -97,19 +97,24 @@ export function describeOrder(day: Date, total: number) {
 
 `describeOrder(new Date('2026-12-23T06:00:00Z'), 12000)` returns `2026년 12월 23일: ₩12,000`. Call it in an event handler or effect, after the [initial render](/docs/concepts/instant-first-frame#runtime-values).
 
-| `Intl` API | On native targets |
-|---|---|
-| `DateTimeFormat`, `NumberFormat`, `Collator`, `getCanonicalLocales` | Built in |
-| `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `DisplayNames` | Build error that names a replacement |
-| `Segmenter`, `Locale`, `DurationFormat`, `supportedValuesOf` | Build error that names a replacement |
+`DateTimeFormat`, `NumberFormat`, `Collator` and `getCanonicalLocales` are built in on native targets. Eight other APIs stop the build:
 
-The build error starts like this. Use the replacement after `Instead:`. For plurals, choose the form in your translations.
+| `Intl` API | Use instead |
+|---|---|
+| `PluralRules` | Choose the plural form in your translations |
+| `RelativeTimeFormat` | A `NumberFormat` number with a translated unit, or a date |
+| `ListFormat` | Join the items with separators from your translations |
+| `DisplayNames` | A table of names in your translations |
+| `Segmenter` | `Array.from(text)` for code points, `split` for words |
+| `Locale` | The language tag itself, such as `ko-KR` |
+| `DurationFormat` | Format each part with `NumberFormat` and a translated unit |
+| `supportedValuesOf` | A fixed list of the values your app uses |
 
 ```text
 `Intl.PluralRules` is not supported on android: Hermes has no Intl.PluralRules on any native target
 ```
 
-The error also suggests [`locales`](/docs/reference/config-startup#locales), which adds these eight APIs from FormatJS packages. Those packages are not on npm yet, so today the build then stops and says so.
+If your config already sets [`locales`](/docs/reference/config-startup#locales), the error says `is not on npm` and names no replacement. `locales` is meant to add these APIs from FormatJS packages, which are not published yet. Keep `locales`, and use the table or a fallback.
 
 ### Keep a fallback for a missing API
 
@@ -125,11 +130,11 @@ A `typeof` check leaves the API out of the app, and the build goes on. A `try` a
 <Accordions type="single">
 <Accordion title="Android feature packages with these APIs">
 
-Once the FormatJS packages are available, [`bake package android`](/docs/guides/binary-distribution) puts the APIs your code uses into the AAR. The host app builds nothing.
+Once the FormatJS packages are available, [`bake package android`](/docs/guides/binary-distribution) puts the APIs your code uses into the AAR. The host app builds nothing. A standalone Android app cannot include them yet.
 
 - Install the compiler first: `sdkmanager "ndk;28.2.13676358"`. Code without these APIs does not need it.
-- Each feature carries its own copy for `arm64-v8a` and `armeabi-v7a`. An x86_64 emulator has none, and the first use throws there.
-- Build an [update](/docs/guides/updates) for such a feature with `bake package android` and the same `--name`, and ship `dist/android`. `bake release check` refuses an update that does not fit.
+- Each feature carries its own copy for `arm64-v8a` and `armeabi-v7a` ([experimental](/docs/guides/binary-distribution#choose-the-architectures)). An x86_64 emulator has none, and the first use throws there.
+- Build an [update](/docs/guides/updates) for such a feature with `bake package android` and the same `--name`, and ship `dist/android`. `bake build` warns about such a bundle, or stops when `package.json` declares the package. `bake release check` refuses an update that does not fit.
 
 </Accordion>
 </Accordions>

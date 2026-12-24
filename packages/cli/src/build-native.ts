@@ -5,7 +5,7 @@ import { emitProductionSymbols, type BundleSourceMapInput } from './symbolicatio
 import { BATCH_DIGEST } from '@bake-native/core/host';
 import { intlBootstrap } from '@bake-native/compiler';
 import { intlSdk } from '@bake-native/compiler';
-import { androidNdk, featureIntl, intlNotices } from './android-intl-library.ts';
+import { androidNdk, featureIntl, intlNotices, unnamedIntl } from './android-intl-library.ts';
 import {
   buildMultiScreenResumableQrlBundle,
   buildResumableQrlBootShell,
@@ -215,6 +215,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   // bake check: the last fail-closed check is a packaged app's own native calls against its
   // modules (as below); then no bundle, bytecode or registration.
   const pkg = PACKAGED_TARGETS.includes(target) ? packageConfig(opts.root, support.absent) : null;
+  const unnamed = unnamedIntl(intl, target, { command: opts.command, packaged: !!pkg });
+  if (unnamed) sourceWarnings.push(unnamed);
   // A packaged app's native dependencies come from the host: each one is a shared thirdParty entry.
   if (pkg)
     withDepsFindings(target, () => {

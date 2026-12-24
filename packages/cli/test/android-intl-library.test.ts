@@ -12,6 +12,7 @@ import {
   buildAndroidIntlLibraries,
   featureIntl,
   intlNotices,
+  unnamedIntl,
 } from '../src/android-intl-library.ts';
 import { packageManifest, resolveAppPackageConfig } from '../src/package.ts';
 
@@ -181,4 +182,21 @@ test('the clang arguments take the ABI folder of FormatJS and end with the outpu
   assert.ok(args.includes(join('/sdk', 'lib/aarch64-linux-android/libformatjs_intl_hermes.a')));
   assert.ok(args.includes(join('/sdk', 'src/locale.cpp')));
   assert.deepEqual(args.slice(-2), ['-o', '/w/a.so']);
+});
+
+test('`bake build` stops a declared feature package and warns any other project, because the bundle names no library', () => {
+  const build = { target: 'android', command: 'build', packaged: false };
+  assert.match(
+    unnamedIntl(plan, build)!,
+    /^Intl\.PluralRules: this bundle does not name an Intl library.*`bake package android`/,
+  );
+  assert.throws(
+    () => unnamedIntl(plan, { ...build, packaged: true }),
+    /`bake build` cannot build this feature.*`bake package android`/,
+  );
+  // Nothing to say: no such API, a named library, another command or another platform.
+  assert.equal(unnamedIntl(undefined, { ...build, packaged: true }), null);
+  assert.equal(unnamedIntl({ ...plan, library: 'libcheckout_intl.so' }, { ...build, packaged: true }), null);
+  assert.equal(unnamedIntl(plan, { ...build, command: 'run', packaged: true }), null);
+  assert.equal(unnamedIntl(plan, { ...build, target: 'ios', packaged: true }), null);
 });

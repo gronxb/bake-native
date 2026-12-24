@@ -26,6 +26,27 @@ export function featureIntl(
   return intl && feature ? { ...intl, library: intlLibraryName(feature.android) } : intl;
 }
 
+/**
+ * `bake build --target android` does not know a feature's name, so its bundle cannot name the feature's library,
+ * and the first use throws in the host app. A project that declares a package (`bakenative.package`) is told so
+ * by an error. Any other project may be an app of its own or a feature that is named on the command line only:
+ * it gets a warning, which this returns.
+ */
+export function unnamedIntl(
+  intl: IntlPlan | undefined,
+  { target, command, packaged }: { target: string; command?: string; packaged: boolean },
+): string | null {
+  if (!intl || intl.library || target !== 'android' || command !== 'build') return null;
+  const apis = intl.apis.map((api) => `Intl.${api}`).join(', ');
+  const fix =
+    'Build it with `bake package android` and the same package name, ship dist/android, and run `bake release check` against the AAR you shipped.';
+  if (packaged)
+    throw new Error(
+      `${apis}: \`bake build\` cannot build this feature for Android, because the bundle would not name the Intl library in the feature's AAR and the first use would throw. ${fix}`,
+    );
+  return `${apis}: this bundle does not name an Intl library. As an update of a feature package, its first use would throw. ${fix}`;
+}
+
 /** The folder of the pinned NDK. Without it the build stops, and says which code needs it and how to go on. */
 export function androidNdk(apis: string[], uses: IntlUse[] = [], env: NodeJS.ProcessEnv = process.env): string {
   const version = ANDROID_RUNTIME.ndkPinned;
