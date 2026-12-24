@@ -1,8 +1,9 @@
 import { createElement as h, useEffect, useLayoutEffect, useState } from 'react';
+import { flushUniversalSync } from 'octane/universal/native';
 import { loadPrimitives } from '../../octane/test/native-templates.ts';
 import { octaneRenderer } from '../../octane/src/octane-renderer.js';
 import { List, Modal, View } from '../../react/src/index.js';
-import { reactRenderer } from '../../react/src/native-reconciler.js';
+import { flushSync as reactFlushSync, reactRenderer } from '../../react/src/native-reconciler.js';
 import { createRootEnd } from '../src/root-end.js';
 import { createMockHost } from '../src/signal/mock-host.js';
 import { createSignalSession } from '../src/signal/signal-driver.js';
@@ -12,7 +13,7 @@ export const renderers = ['react', 'octane', 'plain'] as const;
 export const places = ['view', 'modal', 'row'] as const;
 export const hooks = ['effect', 'layout'] as const;
 /** What a cleanup does besides writing its name. */
-export const acts = ['nothing', 'throws', 'sets state', 'ends again'] as const;
+export const acts = ['nothing', 'throws', 'sets state', 'flushes state', 'ends again'] as const;
 /**
  * What happens to an effect before the end: nothing, it runs again, the app removes it, or its list row scrolls away
  * and comes back in the same native cell.
@@ -31,6 +32,8 @@ export interface History {
   roots: Effect[][];
   /** The host ends the runtime a second time after the first. */
   twice: boolean;
+  /** The app sets state right before the end: every root has an update that has not been rendered. */
+  waits: boolean;
 }
 
 interface Item extends Effect {
@@ -51,17 +54,17 @@ interface Props {
   page: PageApi;
 }
 
-function ReactItem({ item, page }: { item: Item; page: PageApi }) {
-  useLayoutEffect(() => (item.hook === 'layout' ? page.start(item) : undefined), [item.version]);
-  useEffect(() => (item.hook === 'effect' ? page.start(item) : undefined), [item.version]);
+function ReactItem({ item, page, turn }: { item: Item; page: PageApi; turn: number }) {
+  useLayoutEffect(() => (item.hook === 'layout' ? page.start(item) : undefined), [item.version, turn]);
+  useEffect(() => (item.hook === 'effect' ? page.start(item) : undefined), [item.version, turn]);
   return h(View);
 }
 function ReactPage({ items, page }: Omit<Props, 'shown'>) {
-  const [, setTurn] = useState(0);
+  const [turn, setTurn] = useState(0);
   page.redraw = () => setTurn((turn) => turn + 1);
   page.rendered();
   const at = (place: Effect['place']) => items.filter((item) => item.place === place);
-  const show = (item: Item) => h(ReactItem, { key: item.id, item, page });
+  const show = (item: Item) => h(ReactItem, { key: item.id, item, page, turn });
   return h(
     View,
     null,
@@ -79,9 +82,12 @@ function ReactPage({ items, page }: Omit<Props, 'shown'>) {
 }
 const ReactApp = ({ shown, items, page }: Props) => (shown ? h(ReactPage, { items, page }) : null);
 
-/** An app without a framework: it keeps its own cleanups and hands the runtime one `dispose()`. */
+/**
+ * An app without a framework: it keeps its own cleanups and hands the runtime one `dispose()`. As the guide says, it
+ * runs all of them itself, also when one throws, and reports the errors.
+ */
 const plainRenderer = {
-  createRoot() {
+  createRoot(_: unknown, { onUncaughtError }: { onUncaughtError(error: unknown): void }) {
     const running = new Map<string, { version: number; stop: () => void }>();
     const stop = (id: string) => {
       const { stop } = running.get(id)!;
@@ -96,17 +102,23 @@ const plainRenderer = {
           if (!running.has(item.id)) running.set(item.id, { version: item.version, stop: page.start(item) });
       },
       dispose() {
-        for (const id of [...running.keys()]) stop(id);
+        for (const id of [...running.keys()])
+          try {
+            if (running.has(id)) stop(id);
+          } catch (error) {
+            onUncaughtError(error);
+          }
       },
     };
   },
 };
 
 const { App: OctaneApp } = await loadPrimitives('ios', '../test/root-end');
-const kinds: Record<History['renderer'], [any, unknown]> = {
-  react: [reactRenderer, ReactApp],
-  octane: [octaneRenderer, OctaneApp],
-  plain: [plainRenderer, null],
+type FlushSync = (work: () => void) => void;
+const kinds: Record<History['renderer'], [any, unknown, FlushSync]> = {
+  react: [reactRenderer, ReactApp, reactFlushSync],
+  octane: [octaneRenderer, OctaneApp, flushUniversalSync],
+  plain: [plainRenderer, null, (work) => work()],
 };
 
 const message = (error: unknown) => (error as Error)?.message ?? String(error);
@@ -135,7 +147,7 @@ export interface Run {
 
 /** Mounts the roots of a history with the real renderer, lets the app do its part, then ends them. */
 export async function run(history: History): Promise<Run> {
-  const [renderer, App] = kinds[history.renderer];
+  const [renderer, App, flushSync] = kinds[history.renderer];
   const log: Run = { returned: [], late: [], thrown: null, errors: [], started: [], renders: 0, commits: 0 };
   let ending = false;
   let returned = false;
@@ -196,6 +208,7 @@ export async function run(history: History): Promise<Run> {
           (returned ? log.late : log.returned).push(item.id);
           if (item.act === 'throws') throw new Error(`cleanup ${item.id}`);
           if (item.act === 'sets state') page.redraw?.();
+          if (item.act === 'flushes state') flushSync(() => page.redraw?.());
           if (item.act === 'ends again') rootEnd.end();
         };
       },
@@ -253,6 +266,7 @@ export async function run(history: History): Promise<Run> {
             await settle(row === cell ? [] : [rows[cell].id]);
           }
     }
+    if (history.waits) for (const { page } of mounted) page.redraw?.();
     ending = true;
     try {
       rootEnd.end();

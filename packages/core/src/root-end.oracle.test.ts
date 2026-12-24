@@ -16,7 +16,7 @@
  *
  * Three parts make the rule necessary. The roots of a runtime live in one list, in the order in which they were
  * mounted. Each renderer keeps its own effects and decides when to run cleanups. The end may come at any time, also
- * from inside a cleanup, or twice, because a host does not know what the app is doing.
+ * from inside a cleanup, twice, or right after the app set state, because a host does not know what the app is doing.
  *
  * For every effect that has run and was not cleaned up before, its cleanup runs exactly once before `end()` returns.
  * This holds for an effect that ran again after an update, in an open Modal, and in a list row that scrolled away and
@@ -74,8 +74,17 @@ const twoRoots = acts.flatMap((act) =>
 );
 /** Every way for an effect to be on the page and to have a past, then every act beside other effects and roots. */
 const histories: History[] = renderers.flatMap((renderer) => [
-  ...[...alone, ...together].map((effects) => ({ renderer, roots: [effects], twice: false })),
-  ...twoRoots.flatMap((roots) => [false, true].map((twice) => ({ renderer, roots, twice }))),
+  ...[...alone, ...together].map((effects) => ({ renderer, roots: [effects], twice: false, waits: false })),
+  ...twoRoots.flatMap((roots) => [false, true].map((twice) => ({ renderer, roots, twice, waits: false }))),
+  // An app without a framework has no update that waits.
+  ...(renderer === 'plain'
+    ? []
+    : [...alone.map((effects) => [effects]), ...twoRoots].map((roots) => ({
+        renderer,
+        roots,
+        twice: false,
+        waits: true,
+      }))),
 ]);
 
 const named = ({ roots }: History) =>
