@@ -61,3 +61,32 @@ fn the_pieces_of_a_large_box_are_the_box() {
         }
     }
 }
+
+/// Only measures: the time to paint every piece of one tall box.
+#[test]
+fn time_the_pieces_of_a_tall_box() {
+    let shape = card(30., 20_000.);
+    for scale in [1., 2.] {
+        let full = [30 * scale as u32, 20_000 * scale as u32];
+        let (pieces, _) = frame_pieces(&shape, full, scale);
+        let mut times: Vec<_> = (0..25)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                for &piece in &pieces {
+                    std::hint::black_box(
+                        raster(&shape, [0, 0], full, piece, scale).expect("a piece"),
+                    );
+                }
+                start.elapsed()
+            })
+            .collect();
+        times.sort();
+        println!(
+            "scale {scale}: {} pieces, median {:?}, fastest {:?}, slowest {:?}",
+            pieces.len(),
+            times[12],
+            times[0],
+            times[24]
+        );
+    }
+}
