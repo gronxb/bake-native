@@ -1,0 +1,35 @@
+.page { padding: 8px; gap: 8px; font-family: sans-serif; background-color: #ffffff; }
+.button { height: 36px; justify-content: center; padding: 0 12px; background-color: #dde6f5; }
+/* One picture holds both: the stage with the condition, and the control beside it. */
+.bench { position: relative; width: 328px; height: 390px; flex-shrink: 0; background-color: #ffffff; }
+/* The blue shows where nothing is drawn over it. */
+.stage { position: absolute; left: 0; top: 0; width: 280px; height: 390px; overflow: hidden; background-color: #2050c0; }
+.stage-small { position: absolute; left: 0; top: 0; width: 160px; height: 200px; overflow: hidden; background-color: #2050c0; }
+.control { position: absolute; left: 288px; top: 0; width: 40px; height: 50px; background-color: #2050c0; }
+.control-photo { position: absolute; left: 0; top: 0; width: 40px; height: 50px; }
+
+.tile { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.tile-skewed { position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  transform: rotate(20deg) scale(1.04, 0.96) rotate(-12deg); }
+/* A clip twice the size of the stage, moved down along its own axis, so that its top edge cuts the top right
+   corner of the stage. The content goes back by the same amount, so the print in it stays in its place. */
+.clip-turned { position: absolute; left: -50%; top: -50%; width: 200%; height: 200%; overflow: hidden;
+  transform: rotate(30deg) translate(0px, 234px); }
+.content-turned { position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  transform: translate(0px, -234px) rotate(-30deg); }
+.clip-straight { position: absolute; left: -50%; top: -50%; width: 200%; height: 200%; overflow: hidden;
+  transform: translate(0px, 234px); }
+.content-straight { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform: translate(0px, -234px); }
+.stage-small .clip-turned { transform: rotate(30deg) translate(0px, 120px); }
+.stage-small .content-turned { transform: translate(0px, -120px) rotate(-30deg); }
+.stage-small .clip-straight { transform: translate(0px, 120px); }
+.stage-small .content-straight { transform: translate(0px, -120px); }
+
+.print { position: absolute; left: 25%; top: 25%; width: 50%; height: 50%; overflow: hidden; }
+.photo { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.veil-clip { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }
+.veil-group { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.tint { position: absolute; left: 0; top: 0; width: 50%; height: 100%; }
+.tint-view { position: absolute; left: 0; top: 0; width: 50%; height: 100%; background-color: #20a060; }
+/* The part of the veil that moves, away from the spots that are read. */
+.glint { position: absolute; left: 10%; top: 25%; width: 20px; height: 20px; background-color: #ffffff; }

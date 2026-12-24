@@ -1322,7 +1322,7 @@
       "section": "screen",
       "order": 104,
       "title": "Tilted images",
-      "description": "Images under a turned clip and a half-transparent box, as in a tilted card (tests/e2e/scenarios/tilted-images)",
+      "description": "Images in a turned card, one condition at a time (tests/e2e/scenarios/tilted-images)",
       "example": "tests/tilted-images/octane",
       "bundle": "tilted-images"
     },
@@ -1333,7 +1333,7 @@
       "section": "screen",
       "order": 105,
       "title": "Tilted images",
-      "description": "Images under a turned clip and a half-transparent box, as in a tilted card (tests/e2e/scenarios/tilted-images)",
+      "description": "Images in a turned card, one condition at a time (tests/e2e/scenarios/tilted-images)",
       "example": "tests/tilted-images/react",
       "bundle": "tilted-images"
     },

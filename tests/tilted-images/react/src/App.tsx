@@ -1,69 +1,87 @@
-import { Image, Pressable, Text, View } from '@bake-native/react';
-import { useState } from 'react';
+import { Image, Pressable, Text, View, type ViewRef, transform } from '@bake-native/react';
+import { useEffect, useRef, useState } from 'react';
+import { CONDITIONS, type Condition } from '../../shared/conditions';
 import photo from './images/photo.png';
 import tint from './images/tint.png';
 import './styles.css';
 
-// Images inside a clip that is turned, as in a flipped or tilted card, for #995
-// (tests/e2e/scenarios/tilted-images, every platform). A red photo fills each print. The veil over it is a
-// box with `overflow: hidden` and an opacity between 0 and 1, and its green image covers the left half.
-//   tilted  one print, its clip turned by 30 degrees
-//   stack   the same print eight times in one place, as the eight tiles of a card
-//   plain   the same print without a turned clip
-// EXPECTED on Android 9 (API 28), not proven yet: in `tilted` and `stack` the photo is missing, and the
-// green image in the veil may be too, until "Veil" makes the veil opaque. `plain` tells whether the turn
-// matters. The blue of the stage then shows in place of the photo.
-// The same page in Octane is ../../octane.
+// Images in a turned card, one condition at a time, for #995 (tests/e2e/scenarios/tilted-images, every platform).
+// ../../shared/conditions.ts says what each condition is. A red photo fills the print, and a green image or
+// view covers the left half of it through the veil. The small photo at the right is the control: it has no
+// clip, no turn and no veil. The same page in Octane is ../../octane.
 
-function Print({ veil }: { veil: number }) {
+function Tile({ condition }: { condition: Condition }) {
+  const { alpha, inside, moving, rounded, skewed, turned, veil } = condition;
+  const tile = useRef<ViewRef>(null);
+  const glint = useRef<ViewRef>(null);
+  useEffect(() => {
+    if (!moving) return;
+    let count = 0;
+    let frame = requestAnimationFrame(function step() {
+      const by = 2 * Math.sin(count++ / 20);
+      const pose = transform().translate(by, 0);
+      tile.current?.setTransform(skewed ? pose.rotate(20).scale(1.04, 0.96).rotate(-12) : pose);
+      glint.current?.setTransform(by, by);
+      frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [moving, skewed]);
+
+  const borderRadius = rounded ? 14 : 0;
   return (
-    <View className="print">
-      <Image className="photo" source={photo} alt="" />
-      <View className="veil" style={{ opacity: veil }}>
-        <Image className="tint" source={tint} alt="" />
-      </View>
-    </View>
-  );
-}
-
-function Tilted({ veil }: { veil: number }) {
-  return (
-    <View className="layer">
-      <View className="tilted-clip">
-        <View className="upright">
-          <Print veil={veil} />
-        </View>
-      </View>
-    </View>
-  );
-}
-
-const STACK = [0, 1, 2, 3, 4, 5, 6, 7];
-
-export default function App() {
-  const [solid, setSolid] = useState(false);
-  const veil = solid ? 1 : 0.5;
-  return (
-    <View className="page">
-      <Pressable className="button" onPress={() => setSolid((value) => !value)}>
-        <Text>Veil</Text>
-      </Pressable>
-      <Text>{solid ? 'veil: solid' : 'veil: half'}</Text>
-      <View className="row">
-        <View className="stage" testID="tilted">
-          <Tilted veil={veil} />
-        </View>
-        <View className="stage" testID="plain">
-          <View className="layer">
-            <Print veil={veil} />
+    <View className={skewed ? 'tile-skewed' : 'tile'} ref={tile}>
+      <View className={turned ? 'clip-turned' : 'clip-straight'}>
+        <View className={turned ? 'content-turned' : 'content-straight'}>
+          <View className="print" style={{ borderRadius }}>
+            <Image className="photo" source={photo} alt="" style={{ borderRadius }} />
+            {veil === 'none' ? (
+              <Image className="tint" source={tint} alt="" style={{ opacity: alpha }} />
+            ) : (
+              <View
+                className={veil === 'clip' ? 'veil-clip' : 'veil-group'}
+                style={{ borderRadius, opacity: alpha }}
+              >
+                {inside === 'image' ? (
+                  <Image className="tint" source={tint} alt="" />
+                ) : (
+                  <View className="tint-view" />
+                )}
+                <View className="glint" ref={glint} />
+              </View>
+            )}
           </View>
         </View>
       </View>
-      <View className="stage" testID="stack">
-        {STACK.map((i) => (
-          <Tilted key={i} veil={veil} />
+    </View>
+  );
+}
+
+function Bench({ condition }: { condition: Condition }) {
+  const tiles = Array.from({ length: condition.copies }, (_, i) => i);
+  return (
+    <View className="bench" testID="bench">
+      <View className={condition.small ? 'stage-small' : 'stage'}>
+        {tiles.map((i) => (
+          <Tile key={i} condition={condition} />
         ))}
       </View>
+      <View className="control">
+        <Image className="control-photo" source={photo} alt="" />
+      </View>
+    </View>
+  );
+}
+
+export default function App() {
+  const [index, setIndex] = useState(0);
+  const condition = CONDITIONS[index];
+  return (
+    <View className="page">
+      <Pressable className="button" onPress={() => setIndex((value) => (value + 1) % CONDITIONS.length)}>
+        <Text>Next</Text>
+      </Pressable>
+      <Text>{`condition: ${condition.id}`}</Text>
+      <Bench key={condition.id} condition={condition} />
     </View>
   );
 }
