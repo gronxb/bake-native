@@ -166,7 +166,9 @@ For longer forms, [use a scrolling form](/docs/reference/api-keyboard-aware-scro
 
 In an existing Android app, [set `adjustResize` on the activity](/docs/guides/brownfield#android-keyboard).
 
-Before Android 11, BakeNative times the keyboard movement itself, so it does not follow the keyboard frame by frame.
+Before Android 11, and in an Android window that is not edge-to-edge, the movement does not follow the keyboard frame by frame. BakeNative times it instead.
+
+The exception is a window on Android 11 or newer that is not edge-to-edge and has an action bar. There the page hears only that the keyboard has opened or closed.
 
 ### Animations [#from-a-tap-to-a-native-update]
 

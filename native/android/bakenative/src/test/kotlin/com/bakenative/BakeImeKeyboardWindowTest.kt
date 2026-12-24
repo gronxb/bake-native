@@ -82,7 +82,7 @@ class BakeImeKeyboardWindowTest {
                 val phone = ImePhone(ImeCase("mode $mode", mode, listOf(hidden), false))
                 ShadowChoreographer.setPaused(true)
                 ShadowChoreographer.setFrameDelay(Duration.ofMillis(FRAME.toLong()))
-                phone.root.imeState.below30.animationsAreOn = { true }
+                phone.root.imeState.movement.animationsAreOn = { true }
                 for ((step, wait) in steps.zip(listOf(first, second, 0))) {
                     phone.systemHas(step)
                     // One message for each window that has something new.
