@@ -330,6 +330,17 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     XCTAssertEqual(makeCalls, 0)
   }
 
+  func testAFieldHasItsTextInTheMiddleOfItsLine() {
+    func shift(_ line: CGFloat, _ font: CGFloat, _ scale: CGFloat) -> CGFloat {
+      BakeTextLayoutLogic.fieldLineShift(lineHeight: line, fontLineHeight: font, scale: scale)
+    }
+    XCTAssertEqual(shift(20, 14, 2), 3, accuracy: 1e-5)
+    XCTAssertEqual(shift(19, 14, 2), 2.5, accuracy: 1e-5)
+    XCTAssertEqual(shift(19, 14, 1), 3, accuracy: 1e-5, "2 above and 3 below the text")
+    XCTAssertEqual(shift(10, 14, 2), -2, accuracy: 1e-5, "a line lower than its text")
+    XCTAssertEqual(shift(0, 14, 2), 0, "line-height: normal")
+  }
+
   func testSingleLineFitAndAlignedLineX() {
     XCTAssertFalse(BakeTextLayoutLogic.isSingleLineFit(hasNewline: true, maxLines: 0, lineWidth: 10, availWidth: 100, availHeight: 20, lineHeight: 20))
     XCTAssertTrue(BakeTextLayoutLogic.isSingleLineFit(hasNewline: false, maxLines: 1, lineWidth: 200, availWidth: 100, availHeight: 20, lineHeight: 20))

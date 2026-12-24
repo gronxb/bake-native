@@ -153,4 +153,12 @@ class BakeTextInputLogicTest {
         assertEquals(20, BakeTextInputLogic.revealScroll(scroll = 0, top = 20, bottom = 90, view = 50))
         assertEquals(20, BakeTextInputLogic.revealScroll(scroll = 60, top = 20, bottom = 90, view = 50))
     }
+
+    @Test
+    fun aLineHasHalfOfItsSpaceAboveTheTextAndTheOddPixelBelow() {
+        assertEquals(3, BakeTextInputLogic.halfLeading(20, 14))
+        assertEquals(2, BakeTextInputLogic.halfLeading(19, 14))
+        assertEquals(0, BakeTextInputLogic.halfLeading(14, 14))
+        assertEquals(-2, BakeTextInputLogic.halfLeading(11, 14))
+    }
 }

@@ -26,6 +26,8 @@ pub(crate) struct LayoutEnv {
     pub dpr: f32,
     pub external_header: bool,
     pub external_tabbar: bool,
+    /// The size that the host draws a switch in.
+    pub switch_size: Option<(f32, f32)>,
 }
 
 impl Default for LayoutEnv {
@@ -36,6 +38,7 @@ impl Default for LayoutEnv {
             dpr: 1.0,
             external_header: false,
             external_tabbar: false,
+            switch_size: None,
         }
     }
 }
@@ -255,8 +258,9 @@ where
                 height: known_dims.height.unwrap_or(grid.measured(h)),
             };
         }
-        if let Some((iw, ih)) = ctrl.intrinsic_size(node.computed.inherited.font_size) {
-            let by_host = ctrl.measured_size.is_some();
+        if let Some((iw, ih)) = ctrl.intrinsic_size(node.computed.inherited.font_size, env.switch_size) {
+            // The host measured this control, or the switch that it draws.
+            let by_host = ctrl.measured_size.is_some() || (ctrl.kind == ControlKind::Toggle && env.switch_size.is_some());
             return Size {
                 width: known_dims.width.unwrap_or(grid.natural(iw, by_host)),
                 height: known_dims.height.unwrap_or(grid.natural(ih, by_host)),

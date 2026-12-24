@@ -91,6 +91,42 @@ fn character_advances_reach_the_document_until_its_hooks_are_replaced() {
     });
 }
 
+thread_local! {
+    static SWITCH_ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+unsafe extern "C" fn fake_switch_size(width: *mut f32, height: *mut f32) -> bool {
+    SWITCH_ASKED.set(SWITCH_ASKED.get() + 1);
+    (*width, *height) = (63., 28.);
+    true
+}
+
+#[test]
+fn the_platform_switch_size_reaches_the_layout_until_the_hooks_are_replaced() {
+    use crate::native_host::*;
+    let mut mock = bake_host::MockHostConfig::new();
+    let root = mock.root_view().0 as *mut c_void;
+    mock.with_c_vtable(|table| unsafe {
+        let doc = bake_native_doc_new(table, root);
+        bake_native_doc_set_hooks(doc, std::ptr::null_mut(), None, None, None);
+        let document = &mut *doc;
+        let toggle = document.create_node(bake_core::tags::Tag::Switch);
+        document.insert_node(document.root, toggle, std::ptr::null_mut());
+        let size = |document: &mut NativeDoc| {
+            document.commit(390., 844.);
+            let frame = (*toggle).applied.frame.unwrap();
+            (frame.w, frame.h)
+        };
+        assert_eq!(size(document), (51., 31.));
+        bake_native_doc_set_switch_size_hook(document, Some(fake_switch_size));
+        assert_eq!([size(document), size(document)], [(63., 28.); 2]);
+        assert_eq!(SWITCH_ASKED.get(), 1);
+        bake_native_doc_set_hooks(document, std::ptr::null_mut(), None, None, None);
+        assert_eq!(size(document), (51., 31.));
+        bake_native_doc_free(doc);
+    });
+}
+
 unsafe extern "C" fn fake_ellipsis(
     ctx: *mut c_void, _: *const c_char, families_len: usize, font_size: f32, weight: u16, italic: u8, numeric: u8,
     out_w: *mut f32,
