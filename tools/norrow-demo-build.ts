@@ -151,7 +151,7 @@ const jsSource = `(function() {
   var SK_RTR = ${StyleKey.borderTopRightRadius};
   var SK_RBR = ${StyleKey.borderBottomRightRadius};
   var SK_RBL = ${StyleKey.borderBottomLeftRadius};
-  var SK_BW = ${StyleKey.borderWidth};
+  var SK_BW = ${StyleKey.borderWidth}, SK_BS = ${StyleKey.borderStyle};
   var SK_BBW = ${StyleKey.borderBottomWidth};
   var SK_BC = ${StyleKey.borderColor};
   var SK_GAP = ${StyleKey.gap};
@@ -553,7 +553,7 @@ const jsSource = `(function() {
   st(perk.h, SK_PR, 16);
   st(perk.h, SK_GAP, 14);
   st(perk.h, SK_BG, 0xFFFAFAFA);
-  st(perk.h, SK_BW, 1);
+  st(perk.h, SK_BW, 1); st(perk.h, SK_BS, 0);
   st(perk.h, SK_BC, 0xFFE4E4E7);
   rad(perk.h, 14);
   var perkCur = { list: perk.children, idx: 0 };
@@ -619,6 +619,7 @@ function mkNode(kind, styles, extra: Record<string, any> = {}) {
     children: extra.children || [],
   };
 }
+const solidLine = (c) => [[StyleKey.borderWidth, 1], [StyleKey.borderStyle, 0], [StyleKey.borderColor, c]];
 function mkRad(r) {
   return [
     [StyleKey.borderTopLeftRadius, r],
@@ -1160,8 +1161,7 @@ const bakedTree = {
                           [StyleKey.paddingRight, 16],
                           [StyleKey.gap, 14],
                           [StyleKey.backgroundColor, 0xfffafafa],
-                          [StyleKey.borderWidth, 1],
-                          [StyleKey.borderColor, 0xffe4e4e7],
+                          ...solidLine(0xffe4e4e7),
                           ...mkRad(14),
                         ],
                         {

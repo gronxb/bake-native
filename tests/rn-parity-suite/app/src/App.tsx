@@ -180,6 +180,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
     borderRadius: 10,
     borderWidth: 1,
+    borderStyle: 'solid',
     borderColor: '#e2e8f0',
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -219,7 +220,9 @@ const styles = StyleSheet.create({
     color: '#ffffff',
   },
   hairlineDivider: {
+    borderWidth: 0,
     borderBottomWidth: StyleSheet.hairlineWidth,
+    borderStyle: 'solid',
     borderBottomColor: '#cbd5e1',
   },
   nestedOuter: {
@@ -320,6 +323,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
     borderRadius: 8,
     borderWidth: 1,
+    borderStyle: 'solid',
     borderColor: '#e2e8f0',
     overflow: 'hidden',
   },
@@ -329,7 +333,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 12,
+    borderWidth: 0,
     borderBottomWidth: StyleSheet.hairlineWidth,
+    borderStyle: 'solid',
     borderBottomColor: '#f1f5f9',
   },
   listLabel: {

@@ -62,7 +62,7 @@ export interface ViewStyle {
   borderTopRightRadius?: number;
   borderBottomRightRadius?: number;
   borderBottomLeftRadius?: number;
-  borderStyle?: 'solid' | 'dashed' | 'dotted';
+  borderStyle?: 'none' | 'hidden' | 'solid' | 'dashed' | 'dotted';
   backgroundColor?: string;
   overflow?: 'visible' | 'hidden' | 'scroll';
   overflowX?: 'visible' | 'hidden' | 'scroll';

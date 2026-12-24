@@ -114,8 +114,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
   const inputSelector = ':where(bake-textinput, .bake-textinput)';
   assert.deepEqual([...native.keys()], ['bake-image', inputSelector, 'bake-text', 'bake-text bake-text']);
   assert.deepEqual(native.get('bake-image'), [
-    'border-style:solid',
-    'border-width:0',
+    'border:none',
     'box-sizing:border-box',
     'object-fit:cover',
   ]);
@@ -126,8 +125,6 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     rules.get(':where(bake-text:not(bake-text bake-text), .bake-text)')?.filter((d) => d !== 'display:block'),
   );
   assert.deepEqual(native.get('bake-text bake-text'), [
-    'border-style:initial',
-    'border-width:initial',
     'box-sizing:initial',
     'font-family:inherit',
     'font-size:inherit',
@@ -151,7 +148,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     'appearance:none',
     'background-color:transparent',
     'border-radius:0',
-    'border:0 solid',
+    'border:none',
     'box-sizing:border-box',
     'color:inherit',
     'display:flex',
@@ -185,8 +182,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
   // A TextInput's box is its border box with no margin, padding or border of its own (React
   // Native: `height: 36` is 36 tall), not a browser input's.
   assert.deepEqual(rules.get(':where(bake-textinput, .bake-textinput)'), [
-    'border-style:solid',
-    'border-width:0',
+    'border:none',
     'box-sizing:border-box',
     'margin:0',
     'padding:0',
@@ -197,8 +193,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     'flex-direction:column',
   ]);
   assert.deepEqual(rules.get(':where(bake-text:not(bake-text bake-text), .bake-text)'), [
-    'border-style:solid',
-    'border-width:0',
+    'border:none',
     'box-sizing:border-box',
     'display:block',
     'font-family:var(--font-sans, system-ui)',

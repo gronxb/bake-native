@@ -281,6 +281,81 @@ for (const renderer of RENDERERS) {
   );
 }
 
+// A border needs a style (CSS Backgrounds 3 §3.3), on every primitive and in every state of a field.
+// The base styles of an app may give one to every element, as Tailwind's do.
+const BORDERS = {
+  width: ['0px none', '4px solid'],
+  style: ['3px solid', '0px solid'],
+  both: ['4px solid', '4px solid'],
+  border: ['1px solid', '1px solid'],
+  'border-b-2': ['0px none', '0px solid'],
+} as const;
+const BASE = '@layer theme, base, utilities;\n@layer base { * { border: 0 solid; } }\n';
+const OWN = '.width { border-width: 4px; } .style { border-style: solid; } .both { border: 4px solid; }\n';
+const FIELDS = { on: '', off: 'editable={false}' };
+
+for (const renderer of RENDERERS)
+  for (const [i, where] of ['without base styles', 'with base styles'].entries())
+    test(`${renderer}: a border needs a style on each primitive, ${where}`, { timeout: 120_000 }, async () => {
+      const boxes = Object.keys(PRIMITIVES).flatMap((primitive) =>
+        Object.keys(BORDERS).flatMap((name) =>
+          Object.entries(primitive === 'TextInput' || primitive === 'Multiline' ? FIELDS : { on: '' }).map(
+            ([state, prop]) => ({ id: `${primitive} ${name} ${state}`, primitive, name, state, prop }),
+          ),
+        ),
+      );
+      const [attributes, elements] = [0, 1].map((at) =>
+        Object.fromEntries(Object.entries(PRIMITIVES).map(([name, both]) => [name, both[at]!])),
+      );
+      const jsx = boxes.map(({ id, primitive, name, prop }) => {
+        const tag = primitive === 'Multiline' ? 'TextInput' : primitive;
+        const text = tag === 'Text' ? 'text' : tag === 'Pressable' ? '<Text>press</Text>' : '';
+        const open = `<${tag} ${attributes![primitive]} ${prop} nativeID="${id}" class="${name}"`;
+        return text ? `${open}>${text}</${tag}>` : `${open} />`;
+      });
+      const rows = '<View class="divide-y"><View nativeID="row 1" /><View nativeID="row 2" /></View>';
+      const root = app(
+        renderer,
+        { 'src/styles.css': (i ? BASE : '') + TAILWIND + (i ? `@layer utilities { ${OWN} }\n` : OWN) },
+        component(renderer, `<View>${jsx.join('\n')}${rows}</View>`),
+      );
+      const native = await build(root, renderer);
+      const body =
+        boxes
+          .map(({ id, primitive, name, state }) =>
+            elements![primitive]!
+              .replace('CLASS', name)
+              .replace(/^<\S+/, (tag) => `${tag} id="${id}"${state === 'off' ? ' disabled' : ''}`),
+          )
+          .join('') +
+        '<bake-container class="divide-y"><bake-container id="row 1"></bake-container><bake-container id="row 2"></bake-container></bake-container>';
+      const top = ['border-top-width', 'border-top-style'];
+      const bottom = ['border-bottom-width', 'border-bottom-style'];
+      const wanted = {
+        ...Object.fromEntries(boxes.map(({ id }) => [id, top])),
+        ...Object.fromEntries(['row 1', 'row 2'].map((id) => [id, bottom])),
+      };
+      const expected = {
+        ...Object.fromEntries(boxes.map(({ id, name }) => [id, BORDERS[name as keyof typeof BORDERS][i]])),
+        'row 1': '1px solid',
+        'row 2': i ? '0px solid' : '0px none',
+      };
+      const pages = { web: await open(root), native: await openNative(native, body) };
+      for (const [target, page] of Object.entries(pages)) {
+        assert.deepEqual({ [target]: await read(page, wanted) }, { [target]: expected });
+        for (const primitive of ['TextInput', 'Multiline'])
+          for (const name of Object.keys(BORDERS)) {
+            const id = `${primitive} ${name} on`;
+            await page.locator(`[id="${id}"]`).focus();
+            assert.deepEqual(await read(page, { [id]: top }), { [id]: expected[id] }, `${target}, focused`);
+          }
+        for (const primitive of Object.keys(PRIMITIVES)) {
+          const id = `${primitive} border-b-2 on`;
+          assert.deepEqual(await read(page, { [id]: bottom }), { [id]: '2px solid' }, target);
+        }
+      }
+    });
+
 // ---------------------------------------------------------------- the order of the stylesheets
 
 const DEFAULTS = ['packages/core/src/controls.css', 'packages/react/src/primitives.css'].map((file) =>

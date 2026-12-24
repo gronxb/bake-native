@@ -71,7 +71,7 @@
       "h6": { "why": "native targets do not render HTML document tags", "instead": "Text with heading level 6, e.g. `<Text accessibilityRole=\"heading\" aria-level={6}>Title</Text>`" },
       "header": { "why": "native targets do not render HTML document tags", "instead": "a landmark View, e.g. `<View accessibilityRole=\"banner\">{children}</View>`" },
       "hgroup": { "why": "native targets do not render HTML document tags", "instead": "View, e.g. `<View>{children}</View>`" },
-      "hr": { "why": "native targets do not render HTML document tags", "instead": "a View with a border, e.g. `<View role=\"separator\" style={{ borderTopWidth: 1 }} />`" },
+      "hr": { "why": "native targets do not render HTML document tags", "instead": "a View with a border, e.g. `<View role=\"separator\" style={{ borderWidth: 0, borderTopWidth: 1, borderStyle: 'solid' }} />`" },
       "i": { "why": "native targets do not render HTML document tags", "instead": "italic Text, e.g. `<Text style={{ fontStyle: \"italic\" }}>Note</Text>`" },
       "img": { "why": "native targets do not render HTML document tags", "instead": "Image with one selected source, e.g. `<Image source={url} alt=\"Portrait\" />`" },
       "input": { "why": "native targets do not render HTML document tags", "instead": "TextInput for text, Switch or Slider for other controls, e.g. `<TextInput value={name} onChangeText={setName} />`" },
