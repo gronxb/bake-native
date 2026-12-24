@@ -14,6 +14,8 @@ use crate::images::SvgImageCache;
 use crate::scene::PaintRecord;
 
 mod raster;
+#[cfg(test)]
+pub(super) use raster::RasterLine;
 use super::geometry::{
     argb_to_hsla, blink_aligned_paint_y, inset_bounds,
     letter_spaced_glyph_x, light_on_dark_gamma_boost, preblend_argb_over_backdrop, raw_glyph_id,

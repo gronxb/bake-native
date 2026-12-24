@@ -114,6 +114,9 @@ pub(crate) struct CachedFontLine {
     pub used: bool,
 }
 
+/// The picture of a line, and its offset, size, advance, ascent and descent in CSS px.
+pub(crate) type FontLinePicture = (Arc<RenderImage>, f32, f32, f32, f32, f32, f32, f32);
+
 pub struct SvgImageCache {
     /// What the painters drew in the last frame, for the parity layout dump.
     pub drawn_text: crate::drawn_text::DrawnText,
@@ -181,7 +184,7 @@ impl SvgImageCache {
         &mut self,
         key: crate::fonts::FontLineKey,
         raster: impl FnOnce() -> Option<crate::fonts::RasterizedLine>,
-    ) -> Option<(Arc<RenderImage>, f32, f32, f32, f32, f32, f32, f32)> {
+    ) -> Option<FontLinePicture> {
         let slot = self.font_lines.entry(key).or_insert_with(|| {
             let r = raster()?;
             Some(CachedFontLine {

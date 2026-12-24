@@ -1,10 +1,70 @@
 //! Rasterize custom faces and DirectWrite lines, including shadows and decorations.
 use super::{TextPaintParams, argb_to_hsla, paint_underline_quad, spaced_width, wrap_text_lines_styled};
 use crate::element::box_paint::paint_with_opacity;
-use crate::images::SvgImageCache;
+use crate::fonts::{AppFontRegistry, FontLineKey, RasterizedLine};
+use crate::images::{FontLinePicture, SvgImageCache};
 use gpui::{App, BorderStyle, Bounds, Corners, Edges, Pixels, Window, point, px, quad, size};
 use std::cell::{LazyCell, RefCell};
 use std::rc::Rc;
+
+/// One line that our own engine draws, at a place that is known to a quarter of a device px.
+pub(in crate::element) struct RasterLine<'a> {
+    pub params: &'a TextPaintParams<'a>,
+    pub text: &'a str,
+    pub has_ell: bool,
+    pub scale: f32,
+    pub quarter_x: u8,
+}
+
+impl RasterLine<'_> {
+    fn raster(&self, argb: u32, mask_argb: u32, app_fonts: &RefCell<AppFontRegistry>) -> Option<RasterizedLine> {
+        let p = self.params;
+        app_fonts.borrow_mut().raster_line(
+            self.text, self.has_ell, p.font_family, p.default_font, p.font_size, p.font_weight,
+            p.italic, p.font_synthesis_weight, p.font_synthesis_style, argb, mask_argb,
+            p.smoothing, self.scale, self.quarter_x, p.letter_spacing, p.rtl, p.font_variant_numeric,
+        )
+    }
+
+    /// Everything the picture of the line depends on, drawn in the color `argb`.
+    pub fn key(&self, argb: u32) -> FontLineKey {
+        let p = self.params;
+        FontLineKey {
+            text: self.text.to_owned(),
+            has_ell: self.has_ell,
+            families: p.font_family.as_ref().clone(),
+            font_size_bits: p.font_size.to_bits(),
+            weight: p.font_weight,
+            italic: p.italic,
+            font_synthesis_weight: p.font_synthesis_weight,
+            font_synthesis_style: p.font_synthesis_style,
+            argb,
+            mask_argb: p.color_argb,
+            smoothing: match p.smoothing {
+                bake_css::CssFontSmoothing::Auto => 0,
+                bake_css::CssFontSmoothing::Antialiased => 1,
+                bake_css::CssFontSmoothing::SubpixelAntialiased => 2,
+                bake_css::CssFontSmoothing::None => 3,
+            },
+            scale_bits: self.scale.to_bits(),
+            quarter_x: self.quarter_x,
+            letter_spacing_bits: p.letter_spacing.to_bits(),
+            rtl: p.rtl,
+            font_variant_numeric: p.font_variant_numeric,
+        }
+    }
+
+    /// The picture of the line, the kept one when nothing of it has changed.
+    pub fn picture(
+        &self,
+        argb: u32,
+        app_fonts: &RefCell<AppFontRegistry>,
+        pictures: &RefCell<SvgImageCache>,
+    ) -> Option<FontLinePicture> {
+        let key = self.key(argb);
+        pictures.borrow_mut().get_or_raster_font_line(key, || self.raster(argb, self.params.color_argb, app_fonts))
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_custom_face_text(
@@ -63,12 +123,6 @@ pub(super) fn paint_custom_face_text(
     let asc_r = bake_text::round_device(f64::from(font_asc.abs()), s) as f32;
     let desc_r = bake_text::round_device(f64::from(font_desc.abs()), s) as f32;
     let above = bake_core::doc::half_leading_above(lh_f - (asc_r + desc_r), s as f32);
-    let smooth_u8 = match p.smoothing {
-        bake_css::CssFontSmoothing::Auto => 0,
-        bake_css::CssFontSmoothing::Antialiased => 1,
-        bake_css::CssFontSmoothing::SubpixelAntialiased => 2,
-        bake_css::CssFontSmoothing::None => 3,
-    };
     let (eff_argb, _, eff_opacity) = p.colors();
     for (idx, (line, has_ell)) in wrapped.iter().enumerate() {
         if line.is_empty() && !*has_ell {
@@ -92,11 +146,7 @@ pub(super) fn paint_custom_face_text(
         let target_baseline = bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
         let x_snapped = (x_pos * scale * 4.0).round() * 0.25;
         let quarter_x = ((x_snapped - x_snapped.floor()) * 4.0).floor() as u8;
-        let raster_line = |argb, mask_argb| app_fonts.borrow_mut().raster_line(
-            paint_str, *has_ell, p.font_family, p.default_font, p.font_size, p.font_weight,
-            p.italic, p.font_synthesis_weight, p.font_synthesis_style, argb, mask_argb,
-            p.smoothing, scale, quarter_x, ls, p.rtl, p.font_variant_numeric,
-        );
+        let raster_line = RasterLine { params: p, text: paint_str, has_ell: *has_ell, scale, quarter_x };
         for shadow in p.rec.css_effects.text_shadow.iter().rev() {
             let shadow_mask_argb = if shadow.blur > 0.0 {
                 p.color_argb
@@ -106,7 +156,7 @@ pub(super) fn paint_custom_face_text(
                 let sb = (shadow.color.b.clamp(0.0, 1.0) * 255.0).round() as u32;
                 0xFF00_0000 | (sr << 16) | (sg << 8) | sb
             };
-            if let Some(rl) = raster_line(0xFFFF_FFFF, shadow_mask_argb) {
+            if let Some(rl) = raster_line.raster(0xFFFF_FFFF, shadow_mask_argb, app_fonts) {
                 let cw = rl.image.width();
                 let ch = rl.image.height();
                 let combined: Vec<u8> = rl.image.pixels().map(|px_v| px_v[3]).collect();
@@ -143,29 +193,7 @@ pub(super) fn paint_custom_face_text(
                 }
             }
         }
-        let key = crate::fonts::FontLineKey {
-            text: paint_str.to_owned(),
-            has_ell: *has_ell,
-            families: p.font_family.as_ref().clone(),
-            font_size_bits: p.font_size.to_bits(),
-            weight: p.font_weight,
-            italic: p.italic,
-            font_synthesis_weight: p.font_synthesis_weight,
-            font_synthesis_style: p.font_synthesis_style,
-            argb: eff_argb,
-            mask_argb: p.color_argb,
-            smoothing: smooth_u8,
-            scale_bits: scale.to_bits(),
-            quarter_x,
-            letter_spacing_bits: ls.to_bits(),
-            rtl: p.rtl,
-            font_variant_numeric: p.font_variant_numeric,
-        };
-        if let Some((img, ox, oy, iw, ih, _, _, _)) =
-            svg_cache.borrow_mut().get_or_raster_font_line(key, || {
-                raster_line(eff_argb, p.color_argb)
-            })
-        {
+        if let Some((img, ox, oy, iw, ih, _, _, _)) = raster_line.picture(eff_argb, app_fonts, svg_cache) {
             let img_bounds = Bounds {
                 origin: point(
                     px(x_snapped.floor() / scale + ox),
