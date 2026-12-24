@@ -59,8 +59,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var bundleAssetPrefix: String? = null
     internal var bundleDir: File? = null
 
-    internal val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
-        hinting = Paint.HINTING_OFF
+    internal val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        placeLettersExactly()
         shader = evenCoverage
         useLanguagesOf(context)
     }
