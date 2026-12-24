@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false, ref: 2b31cf83a7b3afb5f0a324ded7c4d02e8e364256 }
+        with: { persist-credentials: false, ref: b0612283e352da5e33ec394574816e29cb2a82f2 }
       - working-directory: native/rust
         run: git rev-parse HEAD && cargo test --locked --no-fail-fast -p bake-core
   kit:
@@ -20,7 +20,7 @@ jobs:
       matrix: { os: [ubuntu-latest, macos-latest] }
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false, ref: 5f655906a770ddf339894c5524df0345105a4ed0 }
+        with: { persist-credentials: false, ref: 65bd3b84cd3ea04c876ec54dfef9808cffcf5a72 }
       - working-directory: native/rust
         run: |
           set -o pipefail
