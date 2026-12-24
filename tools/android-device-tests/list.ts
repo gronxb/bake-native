@@ -97,6 +97,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
   NarrowTextMeasureDeviceTest: { narrowLinesBreakAsInChromium: 'all' },
+  OwnWidthDeviceTest: {
+    aWordInAnAppFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
+    aWordInTheSystemFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
+  },
   SecondFontFamilyDeviceTest: {
     theKoreanFontAlone: 'all',
     theKoreanFontNamedSecond: 'all',
