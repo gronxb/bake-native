@@ -336,9 +336,12 @@ final class BakeSwiftUIHostView: UIView, SUIPortalProvider {
     let laidOut: CGFloat? = bounds.width >= 1 ? bounds.width : nil
     var size: CGSize
     if matchContentsHorizontal {
+      // The box is too narrow only if layout gave less than the last report asked for. A box that is
+      // narrower than new content is still the old content's, and layout widens it.
+      let gotLess = laidOut.map { $0 < lastIntrinsicSize.width - 0.5 } ?? false
       size = SUIMeasure.size(of: root, width: nil, portals: self)
       lastMeasuredWidth = size.width
-      if let laidOut, laidOut < size.width - 0.5 {
+      if gotLess, let laidOut, laidOut < size.width - 0.5 {
         size.height = SUIMeasure.size(of: root, width: Double(laidOut), portals: self).height
         lastMeasuredWidth = laidOut
       }
