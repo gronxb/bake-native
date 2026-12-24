@@ -42,7 +42,7 @@ ios)
   # One more function, called once after the last timed part: the sizes of three types, as the compiler laid them out in this very build.
   cat >> $abi <<'R'
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn bake_gate_size(of: u32) -> usize {
     match of {
         0 => std::mem::size_of::<bake_core::node::Node>(),
