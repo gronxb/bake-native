@@ -245,6 +245,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_box_with_sided_borders_is_drawn_once_while_nothing_changes() {
+        let shape = bake_core::paint_effects::sided_box::SidedBox {
+            w: 100.0,
+            h: 60.0,
+            corners: [[12.0, 8.0]; 4],
+            widths: [3.0, 1.0, 0.0, 5.0],
+            colors: [0xFFE1_1D48, 0xFF16_A34A, 0, 0xFF25_63EB],
+            background: 0xFFFF_FFFF,
+            padding_clip: false,
+        };
+        let mut recolored = shape;
+        recolored.colors[3] = 0xFF25_63EC;
+        let piece = Some(Piece {
+            full: [100, 200],
+            at: [0, 0],
+        });
+        let mut cache = DecorationCache::default();
+        let mut paint = |shape, sub, piece, w, h, scale| {
+            cache
+                .get(Decoration::Sided { shape, sub, piece }, w, h, scale)
+                .expect("a bitmap")
+        };
+        let first = paint(shape, [0; 2], None, 100.0, 60.0, 1.0);
+        let others = [
+            ("a color", paint(recolored, [0; 2], None, 100.0, 60.0, 1.0)),
+            ("the size", paint(shape, [0; 2], None, 101.0, 60.0, 1.0)),
+            ("the shift", paint(shape, [1, 0], None, 100.0, 60.0, 1.0)),
+            // As many device pixels as before.
+            ("the scale", paint(shape, [0; 2], None, 50.0, 30.0, 2.0)),
+            ("the piece", paint(shape, [0; 2], piece, 100.0, 60.0, 1.0)),
+        ];
+        for (what, other) in others {
+            assert!(!Arc::ptr_eq(&first, &other), "{what} does not count");
+        }
+        // Found again behind all of them.
+        let again = paint(shape, [0; 2], None, 100.0, 60.0, 1.0);
+        assert!(Arc::ptr_eq(&first, &again), "drawn a second time");
+    }
+
+    #[test]
     fn rounded_card_blends_its_border_once_over_the_inset_fill() {
         let card = Decoration::Rounded {
             radii: [14.0; 4],

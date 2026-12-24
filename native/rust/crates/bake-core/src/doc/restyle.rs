@@ -29,7 +29,7 @@ impl DocCore {
         let old_in_display_none = parent_old_display_none || old_self_display_none;
         let mut new_in_display_none = parent_new_display_none || old_self_display_none;
 
-        let in_modal = in_modal || self.overlays.is_modal(node);
+        let in_modal = in_modal || self.overlays.in_window(node);
         let modal = if in_modal { self.overlays.modal_viewport() } else { None };
         let (eff_w, eff_h) = modal.map_or((w, h), |vp| vp.size);
         let use_modal_css = modal.is_some();

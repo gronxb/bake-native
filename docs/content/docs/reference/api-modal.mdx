@@ -101,6 +101,10 @@ Use padding to inset the content. A margin moves the layer without making it sma
   The modal stays open until your state sets `visible` to `false`.
   `Modal` blocks outside taps by default. `Overlay` passes them through by default.
 
+  With the default `level`, an `Overlay` that opens after a `Modal` is drawn above it and still takes taps and clicks. The page behind the `Modal` does not. On the web, the same is true for the keyboard and screen readers.
+
+  On the web, content that you add to the page while the `Modal` is open can be an exception. A screen reader may still read it ([issue #871](https://github.com/gronxb/bake-native/issues/871)).
+
   Use `onPressOutside` for taps and `onRequestClose` for Back or Escape. Drags and cancelled taps trigger neither callback.
 
   Give every modal a button that closes it, so it works on every platform.

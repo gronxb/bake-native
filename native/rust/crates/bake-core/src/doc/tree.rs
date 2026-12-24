@@ -51,6 +51,7 @@ impl DocCore {
             self.sync_banner_role(node, false);
         }
         self.overlays.remove_node(node);
+        self.place_layers();
         self.input.clear_node(node);
         self.motion.remove_node(node);
         if !self.parked.is_empty() {
@@ -241,13 +242,14 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 
     pub(super) unsafe fn detach_subtree(&mut self, node: *mut Node) {
+        // Before the children go: they say whether the focus was in this layer.
+        if (*node).kind == Tag::Modal && self.overlays.entries.iter().any(|e| e.node == node && e.explicit) {
+            self.close_layer(node);
+        }
         let children: Vec<*mut Node> = std::mem::take(&mut (*node).children);
         for c in children {
             self.detach_view(c);
             self.detach_subtree(c);
-        }
-        if (*node).kind == Tag::Modal && self.overlays.entries.iter().any(|e| e.node == node && e.explicit) {
-            self.hide_overlay(node);
         }
         self.clear_node_references(node);
         (*node).list_slot_binding = crate::node::ListSlotBinding::Default;

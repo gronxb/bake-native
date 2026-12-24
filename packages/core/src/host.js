@@ -10,6 +10,7 @@ export { NO_DIRECT, getStyleOverlay, setStyleOverlay } from './direct-style.js';
 export {
   addDeclarations,
   addLonghands,
+  addWhole,
   encoderOrder,
   inSourceOrder,
   mergeStyle,

@@ -46,6 +46,10 @@ impl BakeDesktopHost {
         if target.is_null() {
             return false;
         }
+        // A client can still hold a node from before a modal covered it.
+        if unsafe { !self.doc.overlays.is_reachable(target) } {
+            return false;
+        }
         // Scrolling shows a node, it does not use it: a disabled one scrolls like any other.
         if let Some(moved) = self.a11y_scroll(target, action) {
             return moved;

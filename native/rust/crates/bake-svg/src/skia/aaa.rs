@@ -7,9 +7,10 @@ mod builder;
 mod clipper;
 mod edge;
 mod fixed;
+mod tiles;
 mod walk;
 
-use super::{Pt, SkPath};
+use super::{Pt, Seg, SkPath};
 use blitter::{Blitter, MaskBlitter, RunBlitter};
 use builder::Builder;
 use clipper::Clipped;
@@ -31,8 +32,10 @@ pub(crate) fn fill_path(path: &SkPath, target: &mut Target) {
 /// walked, also outside `target`.
 pub(crate) fn fill_path_part(path: &SkPath, target: &mut Target, clip: (i32, i32, i32, i32)) {
     let Some((bl, bt, br, bb)) = path.bounds() else { return };
-    // safeRoundOut
-    let ir = (bl.floor() as i32, bt.floor() as i32, br.ceil() as i32, bb.ceil() as i32);
+    // safeRoundOut: the width and the height of the bounds must fit an `i32` too.
+    const LIMIT: i32 = i32::MAX >> 2;
+    let pin = |v: f32| (v as i32).clamp(-LIMIT, LIMIT);
+    let ir = (pin(bl.floor()), pin(bt.floor()), pin(br.ceil()), pin(bb.ceil()));
     if ir.0 >= ir.2 || ir.1 >= ir.3 {
         return;
     }
@@ -42,6 +45,67 @@ pub(crate) fn fill_path_part(path: &SkPath, target: &mut Target, clip: (i32, i32
         return;
     }
     let convex = path.known_convex || path.compute_convex();
+    if tiles::fits(clip.0, clip.2) && tiles::fits(clip.1, clip.3) {
+        fill_tile(path, target, clip, ir, convex, false);
+    } else {
+        fill_tiles(path, target, clip, ir, convex);
+    }
+}
+
+/// [`fill_path_part`] in tiles, each moved to its own origin unless its coordinates fit as they
+/// are. They depend on the path and `clip` only, so every part sees the same ones. `ir` are the
+/// path's bounds.
+fn fill_tiles(path: &SkPath, target: &mut Target, clip: (i32, i32, i32, i32), ir: (i32, i32, i32, i32), convex: bool) {
+    let shown = target.clip;
+    let (mut across, mut down) = (Vec::new(), Vec::new());
+    for seg in path.segs() {
+        let curve = match &seg {
+            Seg::Quad(points) | Seg::Conic(points, _) => &points[..],
+            Seg::Cubic(points) => &points[..],
+            Seg::Move(_) | Seg::Line(..) | Seg::Close => continue,
+        };
+        let span = |of: fn(&Pt) -> f32| {
+            let (from, to) = curve.iter().map(of).fold((f32::MAX, f32::MIN), |(from, to), v| (from.min(v), to.max(v)));
+            (from.floor() as i32, to.ceil() as i32)
+        };
+        across.push(span(|p| p.x));
+        down.push(span(|p| p.y));
+    }
+    let columns = tiles::cuts(ir.0.max(clip.0), ir.2.min(clip.2), across);
+    let rows = tiles::cuts(ir.1.max(clip.1), ir.3.min(clip.3), down);
+    let move_by = |from: i32, to: i32| if tiles::fits(from, to) { 0 } else { from };
+    for row in rows.windows(2) {
+        for column in columns.windows(2) {
+            // What the target holds of this tile.
+            let held = (column[0].max(shown.0), row[0].max(shown.1), column[1].min(shown.2), row[1].min(shown.3));
+            if held.0 >= held.2 || held.1 >= held.3 {
+                continue;
+            }
+            let (dx, dy) = (move_by(column[0], column[1]), move_by(row[0], row[1]));
+            let mut moved = path.clone();
+            for p in &mut moved.pts {
+                *p = Pt::new(p.x - dx as f32, p.y - dy as f32);
+            }
+            let mut tile = Target {
+                data: &mut *target.data,
+                width: target.width,
+                origin: (target.origin.0 - dx, target.origin.1 - dy),
+                clip: (held.0 - dx, held.1 - dy, held.2 - dx, held.3 - dy),
+                touched: target.touched.as_deref_mut(),
+            };
+            let clip = (column[0] - dx, row[0] - dy, column[1] - dx, row[1] - dy);
+            let ir = (ir.0.saturating_sub(dx), ir.1.saturating_sub(dy), ir.2.saturating_sub(dx), ir.3.saturating_sub(dy));
+            fill_tile(&moved, &mut tile, clip, ir, convex, true);
+        }
+    }
+}
+
+/// [`fill_path_part`] where every coordinate of `clip` fits. The path's bounds `ir` meet
+/// `target.clip`. `cut`: `clip` is a part of a larger one, and what it holds is drawn as
+/// without a clip.
+fn fill_tile(path: &SkPath, target: &mut Target, clip: (i32, i32, i32, i32), ir: (i32, i32, i32, i32), convex: bool, cut: bool) {
+    let shown = target.clip;
+    let clipped = (ir.0.max(shown.0), ir.1.max(shown.1), ir.2.min(shown.2), ir.3.min(shown.3));
     // AAAFillPath
     let w = ir.2 - ir.0;
     let h = ir.3 - ir.1;
@@ -56,7 +120,7 @@ pub(crate) fn fill_path_part(path: &SkPath, target: &mut Target, clip: (i32, i32
         mask.clear();
         mask.resize((w * h + 2) as usize, 0);
         let mut b = MaskBlitter { target, mask, left: ir.0, top: ir.1, width: w, height: h };
-        fill(path, clip, shown.3, &mut b, ir, convex, &mut kept);
+        fill(path, clip, shown.3, &mut b, ir, convex, cut, &mut kept);
         kept.coverage = b.finish();
         kept.keep();
     } else {
@@ -69,7 +133,7 @@ pub(crate) fn fill_path_part(path: &SkPath, target: &mut Target, clip: (i32, i32
         row.clear();
         row.resize(width as usize, 0);
         let mut b = RunBlitter { target, row, dirty: (usize::MAX, 0), left, width, top, cur_y: top - 1, safe: !convex };
-        fill(path, clip, shown.3, &mut b, ir, convex, &mut kept);
+        fill(path, clip, shown.3, &mut b, ir, convex, cut, &mut kept);
         kept.coverage = b.finish();
         kept.keep();
     }
@@ -128,13 +192,13 @@ thread_local! {
 /// `SkScan::AAAFillPath`'s walk of `path`'s edges into `b`, with the storage in `kept`. Rows from
 /// `end_y` on are not needed.
 #[allow(clippy::too_many_arguments)]
-fn fill(path: &SkPath, clip: (i32, i32, i32, i32), end_y: i32, b: &mut impl Blitter, ir: (i32, i32, i32, i32), convex: bool, kept: &mut Kept) {
+fn fill(path: &SkPath, clip: (i32, i32, i32, i32), end_y: i32, b: &mut impl Blitter, ir: (i32, i32, i32, i32), convex: bool, cut: bool, kept: &mut Kept) {
     let contained = clip.0 <= ir.0 && clip.1 <= ir.1 && clip.2 >= ir.2 && clip.3 >= ir.3;
     let built = core::mem::take(&mut kept.built);
     let edges = if contained {
         Builder::build(path, convex, built, &mut kept.quads)
     } else {
-        Builder::build_clipped(path, convex, (clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32), built, &mut kept.quads, &mut kept.clipped)
+        Builder::build_clipped(path, convex, cut, (clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32), built, &mut kept.quads, &mut kept.clipped)
     };
     let mut list = List { e: core::mem::take(&mut kept.listed) };
     walk(path, clip, end_y, b, ir, convex, contained, &edges, &mut kept.order, &mut list);
@@ -270,6 +334,9 @@ fn blit_fat_anti_rect(t: &mut Target, (l, top, r, b): (f32, f32, f32, f32)) {
         row(t, bb - 1, partial_b);
     }
 }
+
+#[cfg(test)]
+mod large_tests;
 
 #[cfg(test)]
 mod tests {

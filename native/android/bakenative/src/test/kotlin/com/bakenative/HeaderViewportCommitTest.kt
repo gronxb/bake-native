@@ -26,6 +26,8 @@ import org.robolectric.shadows.ShadowViewGroup
 internal object NativeCalls {
     val log = mutableListOf<String>()
     var sizeInJs = 0f to 0f
+    /** Height of the keyboard (dp) in each keyboard event. */
+    val keyboard = mutableListOf<Double>()
     /** Height of the document (dp) once it is loaded; before that it has none. */
     var contentHeight = 0f
     var loaded = false
@@ -42,6 +44,7 @@ internal object NativeCalls {
 
     fun reset() {
         log.clear()
+        keyboard.clear()
         sizeInJs = 0f to 0f
         contentHeight = 0f
         loaded = false
@@ -70,6 +73,10 @@ internal object NativeCalls {
 /** Stands in for the JNI library; every other external function returns 0, false or null. */
 @Implements(BakeNativeRootView::class, isInAndroidSdk = false)
 class ShadowNativeRoot : ShadowViewGroup() {
+    /** No JavaScript runs in these tests, so the document is always freed at once. False takes the page out of the root. */
+    @Implementation
+    fun nativeDestroy(handle: Long): Boolean = true
+
     @Implementation
     fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int {
         NativeCalls.loaded = true
@@ -94,6 +101,15 @@ class ShadowNativeRoot : ShadowViewGroup() {
             NativeCalls.inNextCommit.also { NativeCalls.inNextCommit = null }?.invoke()
         }
         return null
+    }
+
+    @Implementation
+    fun nativeKeyboardFrame(
+        handle: Long, height: Double, target: Double, inset: Double, progress: Double, duration: Double,
+        phase: Int, visible: Boolean,
+    ): Boolean {
+        NativeCalls.keyboard.add(height)
+        return false
     }
 
     @Implementation

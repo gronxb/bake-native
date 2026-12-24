@@ -20,7 +20,13 @@ fn near(a: &image::Rgba<u8>, b: &image::Rgba<u8>) -> bool {
 #[test]
 fn the_pieces_of_a_large_box_are_the_box() {
     for sub in [[0, 0], [1, 2]] {
-        for (w, h) in [(1300., 200.), (200., 1300.), (30., 1300.)] {
+        for (w, h) in [
+            (1300., 200.),
+            (200., 1300.),
+            (30., 1300.),
+            (30., 4500.),
+            (4500., 30.),
+        ] {
             let shape = card(w, h);
             let scale = 2.;
             let full = [w as u32 * 2 + 1, h as u32 * 2 + 1];

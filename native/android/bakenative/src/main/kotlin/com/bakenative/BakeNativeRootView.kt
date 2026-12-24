@@ -104,8 +104,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     /** Set before loading only for the standalone application's root. */
     var isAppRoot: Boolean = false
     internal var isContainerMounted = false
-    internal var mountedInsets: WindowInsets? = null
-    internal var mountedWindowInsets: WindowInsets? = null
+    internal var windowBars: BakeWindowBars? = null
+    internal val placeWatch = BakeRootPlaceWatch(this)
     internal var pendingMount: MountLoader? = null
 
     internal var viewportWDp: Float = 0f
@@ -552,8 +552,6 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeCanvasArgb(handle: Long): Int
     @PublishedApi internal external fun nativeRootScrollLocked(handle: Long): Boolean
     @PublishedApi internal external fun nativeOverlayBackdropArgb(handle: Long): Int
-    @PublishedApi internal external fun nativeHasModal(handle: Long): Boolean
-    @PublishedApi internal external fun nativeTopModalView(handle: Long): View?
     @PublishedApi internal external fun nativeOverlayCount(handle: Long): Int
     @PublishedApi internal external fun nativeOverlayViewAt(handle: Long, index: Int, outMeta: FloatArray): View?
     @PublishedApi internal external fun nativeOpenSheetView(handle: Long): View?

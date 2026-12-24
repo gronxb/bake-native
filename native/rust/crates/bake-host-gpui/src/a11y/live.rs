@@ -1,15 +1,19 @@
 use super::{A11yAnnouncement, DesktopA11yNode};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Tracks `aria-live` regions across commits and records announcements whenever their text changes.
+/// A region that a modal covered comes back silently, whatever its text is then, as in Chromium.
 #[derive(Debug, Default)]
 pub struct A11yLiveTracker {
     last_text: HashMap<u64, String>,
+    /// The regions a modal covered when the tree was last seen.
+    covered: HashSet<u64>,
     pub announcements: Vec<A11yAnnouncement>,
 }
 
 impl A11yLiveTracker {
-    pub fn observe(&mut self, tree: &DesktopA11yNode) {
+    /// `covered`: the regions that are not in `tree` because a modal covers them.
+    pub fn observe(&mut self, tree: &DesktopA11yNode, covered: HashSet<u64>) {
         let mut live_keys = HashMap::new();
         fn walk(n: &DesktopA11yNode, seen: &mut HashMap<u64, (&'static str, String, String)>) {
             if let Some(politeness) = n.live_region {
@@ -26,7 +30,7 @@ impl A11yLiveTracker {
         for (key, (politeness, text, test_id)) in live_keys {
             let changed = match self.last_text.get(&key) {
                 Some(prev) => prev != &text,
-                None => !text.is_empty(),
+                None => !self.covered.contains(&key),
             };
             if changed && !text.is_empty() {
                 self.announcements.push(A11yAnnouncement {
@@ -41,6 +45,7 @@ impl A11yLiveTracker {
             }
             self.last_text.insert(key, text);
         }
+        self.covered = covered;
     }
 }
 
@@ -53,13 +58,13 @@ fn live_region_announces_changes_and_forgets_removed_nodes() {
         live_region: Some("polite"),
         ..Default::default()
     };
-    tracker.observe(&node);
-    tracker.observe(&node);
+    tracker.observe(&node, HashSet::new());
+    tracker.observe(&node, HashSet::new());
     assert_eq!(tracker.announcements.len(), 1);
     node.label = "Two".into();
-    tracker.observe(&node);
+    tracker.observe(&node, HashSet::new());
     assert_eq!(tracker.announcements[1].text, "Two");
-    tracker.observe(&DesktopA11yNode::default());
-    tracker.observe(&node);
+    tracker.observe(&DesktopA11yNode::default(), HashSet::new());
+    tracker.observe(&node, HashSet::new());
     assert_eq!(tracker.announcements.len(), 3);
 }
