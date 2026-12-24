@@ -36,13 +36,14 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { test, onTestFailed, onTestFinished } from 'vitest';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { defaultHermesc } from '../dist/internal.js';
 import { adbDevices, pickAndroid, pickSimulator } from '../src/devices.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
 const bake = join(here, '../dist/bake.js');
+const hold = pathToFileURL(join(here, 'dev-hold.ts')).href;
 
 /** App.tsrx whose bundle logs `bake-dev-marker <label>` when it loads and shows `Hello <label>`. */
 const app = (label, extra = '') => `${extra}
@@ -64,11 +65,16 @@ function tempApp(t, text, file = 'src/App.tsrx') {
 const save = (root, text) => writeFileSync(join(root, 'src/App.tsrx'), text);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Runs `bake dev --json`; `next(pred)` resolves with the first event from now on that matches. */
+/**
+ * Runs `bake dev --json`; `next(pred)` resolves with the first event from now on that matches.
+ * `saves(write)` makes one burst of the files that `write` saves. `bake dev` joins changes less than 20 ms
+ * apart, and one `writeFileSync` can take longer on a busy machine: it empties the file, then writes it.
+ * So `bake dev` stands still while the files are written, and reads all their changes afterwards.
+ */
 function startDev(t, root, args) {
-  const child = spawn(process.execPath, [bake, 'dev', '--json', '--root', root, ...args], {
+  const child = spawn(process.execPath, ['--import', hold, bake, 'dev', '--json', '--root', root, ...args], {
     cwd: repo,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
   const events = [];
   const waiters = [];
@@ -97,6 +103,7 @@ function startDev(t, root, args) {
   );
   // Killing bake dev on Windows skips its exit handler: stop the apps it started too.
   onTestFinished(async () => {
+    if (child.connected) child.disconnect();
     child.kill('SIGINT');
     await Promise.race([exited, sleep(5000)]);
     child.kill();
@@ -127,7 +134,19 @@ function startDev(t, root, args) {
         },
       });
     });
-  return { events, next };
+  const gate = `${root}.hold`;
+  const saves = async (write: () => void) => {
+    writeFileSync(gate, '');
+    try {
+      child.send(gate);
+      while (child.exitCode === null && child.signalCode === null && !existsSync(`${gate}.held`)) await sleep(2);
+      write();
+    } finally {
+      rmSync(`${gate}.held`, { force: true });
+      rmSync(gate, { force: true });
+    }
+  };
+  return { events, next, saves };
 }
 
 test('dev exits when a second target fails after the web server starts', (t) => {
@@ -162,7 +181,7 @@ test('web: saves build with no page open, and the server gives the page of the l
   for (const build of [2, 3]) {
     const built = dev.next((e) => e.event === 'build' && e.build === build, 'build ' + build);
     await sleep(200);
-    save(root, app('v' + build));
+    await dev.saves(() => save(root, app('v' + build)));
     assert.equal((await built).ok, true);
   }
   const page = await fetch(url);
@@ -189,7 +208,7 @@ test('web dev rejects invalid shared tags and CSS on save, then recovers', async
   for (const [index, [edit, expected]] of changes.entries()) {
     await sleep(200);
     const next = round(index + 2);
-    edit();
+    await dev.saves(edit);
     const result = await next;
     assert.equal(result.ok, !expected, JSON.stringify(result));
     if (expected) assert.ok(JSON.stringify(result.targets.web.diagnostics).includes(expected), JSON.stringify(result));
@@ -340,7 +359,7 @@ for (const renderer of ['octane', 'react'])
 
       // A saved change: the same page load shows it, and the mounted component kept its state.
       const updated = dev.next(shown('web', 2), 'the hot update to v2');
-      write(app('v2'));
+      await dev.saves(() => write(app('v2')));
       const r2 = await updated;
       assert.equal(r2.text, 'v2 mounts 1', 'the new component with the state it had');
       assert.equal(r2.hmr, true);
@@ -350,7 +369,7 @@ for (const renderer of ['octane', 'react'])
       // A syntax error: the round fails, the page keeps what it shows, and the fix is a hot
       // update on the state the component still has.
       const failed = dev.next((e) => e.event === 'build' && !e.ok, 'the failed build');
-      write(broken(app('v3')));
+      await dev.saves(() => write(broken(app('v3'))));
       const f = await failed;
       assert.equal(f.build, 3);
       assert.ok(f.targets.web.diagnostics.length > 0, JSON.stringify(f));
@@ -361,7 +380,7 @@ for (const renderer of ['octane', 'react'])
         'the failed round reached no page',
       );
       const fixed = dev.next(shown('web', 4), 'the hot update after the fix');
-      write(app('v4'));
+      await dev.saves(() => write(app('v4')));
       const r4 = await fixed;
       assert.equal(r4.text, 'v4 mounts 1', 'the state survived the failed round');
       assert.equal(r4.hmr, true);
@@ -369,8 +388,10 @@ for (const renderer of ['octane', 'react'])
 
       // A new file: the module graph changed, and the page loads again.
       const reloaded = dev.next(shown('web', 5), 'the reload for the new file');
-      writeFileSync(join(root, 'src/more.ts'), `export const more = 'more';\n`);
-      write(app('v5', `import { more } from './more';\nconsole.log(more);`));
+      await dev.saves(() => {
+        writeFileSync(join(root, 'src/more.ts'), `export const more = 'more';\n`);
+        write(app('v5', `import { more } from './more';\nconsole.log(more);`));
+      });
       const r5 = await reloaded;
       assert.equal(r5.text, 'v5 mounts 1', 'a new page load starts over');
       assert.equal(r5.hmr, false);
@@ -427,12 +448,12 @@ for (const renderer of ['octane', 'react'])
 
       // A save that still crashes: the new code runs into a render error again.
       const still = dev.next(shown('web', 2), 'the save that still crashes');
-      write(app('v2', 'always'));
+      await dev.saves(() => write(app('v2', 'always')));
       assert.equal((await still).text, '', 'the new code ran into the same crash');
 
       // A save that fixes it: the same page load renders the app again.
       const fixed = dev.next(shown('web', 3), 'the save that fixes the crash');
-      write(app('v3', 'never'));
+      await dev.saves(() => write(app('v3', 'never')));
       const r3 = await fixed;
       assert.equal(r3.text, 'v3 rendered', 'the fixed app is on the page');
       assert.equal(r3.page, first.page, 'the page did not load again');
@@ -465,7 +486,7 @@ export default {};
     const first = await dev.next(shown('web', 1, 'Hello v1'), 'the first screen');
 
     const built = dev.next((e) => e.event === 'build' && e.build === 2 && e.ok, 'the build of the save');
-    save(root, app('v2'));
+    await dev.saves(() => save(root, app('v2')));
     await built;
     await sleep(300);
     assert.equal(dev.events.filter((e) => e.event === 'shown').length, 1, 'the page is not connected yet');
@@ -485,17 +506,19 @@ test(
     openPage(url);
     await dev.next(shown('web', 1, 'Hello v1'), 'the first screen');
 
-    // Three saves inside the debounce window: one build, and the page shows it.
+    // Three saves together: one build, and the page shows it.
     const reloaded = dev.next(shown('web', 2, 'Hello v2'), 'the update to v2');
-    save(root, app('draft-a'));
-    save(root, app('draft-b'));
-    save(root, app('v2'));
+    await dev.saves(() => {
+      save(root, app('draft-a'));
+      save(root, app('draft-b'));
+      save(root, app('v2'));
+    });
     const r2 = await reloaded;
     console.info(`web save → screen ${Math.round(r2.ms)} ms`);
 
     // A syntax error: the build fails and the page keeps build 2.
     const failed = dev.next((e) => e.event === 'build' && !e.ok, 'the failed build');
-    save(root, app('v3').replace('</text>', '</span>'));
+    await dev.saves(() => save(root, app('v3').replace('</text>', '</span>')));
     const f = await failed;
     assert.equal(f.build, 3);
     assert.ok(f.targets.web.diagnostics.length > 0, JSON.stringify(f));
@@ -546,8 +569,10 @@ test(
 
     const loaded = marker('w2');
     const reloaded = dev.next(shown('windows', 2), 'w2 on screen');
-    save(root, app('draft-a'));
-    save(root, app('w2'));
+    await dev.saves(() => {
+      save(root, app('draft-a'));
+      save(root, app('w2'));
+    });
     const r2 = await reloaded;
     await loaded;
     const launches = () => dev.events.filter((e) => e.event === 'launch');
@@ -569,7 +594,7 @@ test(
 
     // An unsupported global fails closed: the build reports it and the app keeps running.
     const failed = dev.next((e) => e.event === 'build' && !e.ok, 'the failed build');
-    save(root, app('w3', `const title = document.title;\nconsole.log(title);`));
+    await dev.saves(() => save(root, app('w3', `const title = document.title;\nconsole.log(title);`)));
     const f = await failed;
     assert.equal(f.targets.windows.errors[0].id, 'global-document', JSON.stringify(f.targets.windows));
     await sleep(300);
@@ -581,7 +606,7 @@ test(
 
     const fixedLoad = marker('w4');
     const fixed = dev.next(shown('windows', 4), 'w4 on screen');
-    save(root, app('w4'));
+    await dev.saves(() => save(root, app('w4')));
     const r4 = await fixed;
     await fixedLoad;
     assert.equal(Boolean(r4.hmr), Boolean(r2.hmr));
@@ -619,8 +644,10 @@ async function nativeRound(t, target, args) {
 
   const loaded = marker('n2');
   const reloaded = shownAfter(first.build, 'the restart onto n2');
-  save(root, app('draft-a'));
-  save(root, app('n2'));
+  await dev.saves(() => {
+    save(root, app('draft-a'));
+    save(root, app('n2'));
+  });
   const r2 = await reloaded;
   await loaded;
   if (r2.hmr) {
@@ -640,7 +667,7 @@ async function nativeRound(t, target, args) {
 
   // An unsupported global fails closed: the build reports it and the app keeps running.
   const failed = dev.next((e) => e.event === 'build' && !e.ok, 'the failed build');
-  save(root, app('n3', `const title = document.title;\nconsole.log(title);`));
+  await dev.saves(() => save(root, app('n3', `const title = document.title;\nconsole.log(title);`)));
   const f = await failed;
   assert.equal(f.targets[target].errors[0].id, 'global-document', JSON.stringify(f.targets[target]));
   await sleep(500);
@@ -659,7 +686,7 @@ async function nativeRound(t, target, args) {
 
   const fixedLoad = marker('n4');
   const fixed = shownAfter(f.build, 'the restart after the fix');
-  save(root, app('n4'));
+  await dev.saves(() => save(root, app('n4')));
   const r4 = await fixed;
   await fixedLoad;
   console.info(`${target} save → screen after a fix ${Math.round(r4.ms)} ms`);

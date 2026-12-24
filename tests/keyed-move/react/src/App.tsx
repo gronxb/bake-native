@@ -7,6 +7,8 @@ import { useState } from 'react';
 // another parent. React then mounts the row again, as on the web.
 // "Tap: …" makes the next tap on a field start the same move, with no key before it. A hardware key and
 // `adb shell input` end Android's touch mode, and with it the state that #638 needs (#550).
+// "Tap: hide" hides the row in the focus event.
+// The state then says whether the row was hidden when the blur came, as the app sees it (#784).
 type Move = 'last' | 'other' | 'hide';
 export default function App() {
   const [rows, setRows] = useState(['A', 'B', 'C']);
@@ -14,6 +16,7 @@ export default function App() {
   const [blur, setBlur] = useState(0);
   const [other, setOther] = useState('');
   const [hidden, setHidden] = useState('');
+  const [late, setLate] = useState('');
   const [armed, setArmed] = useState<Move | ''>('');
   const move = (row: string, to: Move | '') => {
     if (to === 'last') setRows((r) => [...r.filter((other) => other !== row), row]);
@@ -33,7 +36,10 @@ export default function App() {
           setFocus((n) => n + 1);
           move(row, armed);
         }}
-        onBlur={() => setBlur((n) => n + 1)}
+        onBlur={() => {
+          setBlur((n) => n + 1);
+          if (row === hidden) setLate(' after the row was hidden');
+        }}
         onChangeText={(text) => {
           if (text.endsWith('z')) move(row, 'last');
           if (text.endsWith('y')) move(row, 'other');
@@ -62,7 +68,7 @@ export default function App() {
           </Pressable>
         ))}
       </View>
-      <Text testID="state">{`Order ${rows.join('')} focus ${focus} blur ${blur}`}</Text>
+      <Text testID="state">{`Order ${rows.join('')} focus ${focus} blur ${blur}${late}`}</Text>
       {rows.filter((row) => row !== other).map(view)}
       <View>{rows.filter((row) => row === other).map(view)}</View>
     </View>

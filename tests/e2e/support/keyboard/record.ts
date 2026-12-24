@@ -9,6 +9,7 @@ import type { Device } from '@e2e-dev/mobile';
 import { withAnimationScales } from '../animation-scale.ts';
 import { adbShell } from '../device-motion.ts';
 
+/** `scale`: how much slower Android's animations ran in the recording. */
 export async function recordKeyboard<T>(device: Device, action: () => Promise<T>) {
   const { client, platform } = device.unstable_raw;
   const dir = process.env.AGENT_TMP ?? tmpdir();
@@ -30,7 +31,7 @@ export async function recordKeyboard<T>(device: Device, action: () => Promise<T>
       ]);
       const path = name + '.h264';
       writeFileSync(path, video);
-      return { path, result };
+      return { path, result, scale: 4 };
     });
   }
 
@@ -51,7 +52,7 @@ export async function recordKeyboard<T>(device: Device, action: () => Promise<T>
   };
   await record('start');
   try {
-    return { path, result: await capture() };
+    return { path, result: await capture(), scale: 1 };
   } finally {
     await record('stop');
   }

@@ -173,14 +173,13 @@ internal object BakeFontRegistry {
         text: String,
     ): BakeResolvedFont? {
         if (families.isEmpty()) return null
-        val defaultLower = BakeTypefaceCache.currentDefaultFamily().lowercase(Locale.US)
         val clampedW = weight.coerceIn(100, 900)
 
         for (fam in families) {
             val lower = fam.lowercase(Locale.US)
             // Let the default parity family use BakeTypefaceCache so process-registered
             // script fallbacks (Hebrew/Arabic) stay attached in CustomFallbackBuilder.
-            if (lower == defaultLower) return null
+            if (BakeTypefaceCache.isDefaultFont(lower)) return null
             val family = rulesByFamily[lower]
             if (family != null) {
                 val order = family.order(clampedW, italic)

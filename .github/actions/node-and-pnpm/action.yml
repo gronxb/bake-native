@@ -2,7 +2,7 @@ name: Node and pnpm
 description: Sets up Node 24 and pnpm, and installs the workspace with the pnpm store from the cache.
 
 # `actions/setup-node` with `cache: pnpm` saves a copy for every pull request that misses, which only that
-# pull request can read. This one saves on main and on manual runs only. The key is the one of setup-node,
+# pull request can read. This one saves on main only. The key is the one of setup-node,
 # so e2e.yml, which still uses it, reads the same entries.
 runs:
   using: composite
@@ -17,7 +17,7 @@ runs:
       run: |
         echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
         echo "prefix=node-cache-$RUNNER_OS-$(node -p process.arch)-pnpm-" >> "$GITHUB_OUTPUT"
-    # With a new lockfile a pull request starts from main's store and downloads only what is new. Main starts
+    # With a new lockfile a branch starts from main's store and downloads only what is new. Main starts
     # empty then, so the store does not keep the packages of every old lockfile.
     - name: Restore the pnpm store
       id: cache
@@ -25,12 +25,12 @@ runs:
       with:
         path: ${{ steps.store.outputs.path }}
         key: ${{ steps.store.outputs.prefix }}${{ hashFiles('pnpm-lock.yaml') }}
-        restore-keys: ${{ github.event_name == 'pull_request' && steps.store.outputs.prefix || '' }}
+        restore-keys: ${{ github.ref != 'refs/heads/main' && steps.store.outputs.prefix || '' }}
     - name: Install the workspace
       shell: bash
       run: pnpm install --frozen-lockfile
     - name: Save the pnpm store
-      if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
+      if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:
         path: ${{ steps.store.outputs.path }}

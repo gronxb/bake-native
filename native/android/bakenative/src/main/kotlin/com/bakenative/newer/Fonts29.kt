@@ -7,7 +7,7 @@ import android.graphics.fonts.FontStyle
 import androidx.annotation.RequiresApi
 import com.bakenative.BakeFontBytes
 import com.bakenative.BakeFontFaceRule
-import java.io.File
+import com.bakenative.BakeFontFile
 import java.nio.ByteBuffer
 
 /** Typefaces from the shared bytes of font files, with the fallback families that only Android 10 can attach. */
@@ -15,7 +15,7 @@ import java.nio.ByteBuffer
 internal object Fonts29 {
     /** As `Typeface.createFromFile` makes it: the style of the file, with [fallbacks] and the system's fallback fonts. */
     @JvmStatic
-    fun typeface(bytes: ByteBuffer, fallbacks: List<List<File>> = emptyList()): Typeface {
+    fun typeface(bytes: ByteBuffer, fallbacks: List<List<BakeFontFile>> = emptyList()): Typeface {
         val font = Font.Builder(bytes).build()
         val builder = Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build()).setStyle(font.style)
         for (files in fallbacks) family(files)?.let { builder.addCustomFallback(it) }
@@ -24,7 +24,7 @@ internal object Fonts29 {
 
     /** The one face of [rule]. Throws when its file cannot be read. */
     @JvmStatic
-    fun typeface(rule: BakeFontFaceRule, weight: Int, variation: String?, fallbacks: List<List<File>>): Typeface {
+    fun typeface(rule: BakeFontFaceRule, weight: Int, variation: String?, fallbacks: List<List<BakeFontFile>>): Typeface {
         val bytes = if (rule.file != null) BakeFontBytes.of(rule.file)
         else BakeFontBytes.of(rule.assets!!, rule.assetPackage, rule.assetPath!!)
         val font = Font.Builder(bytes)
@@ -37,12 +37,12 @@ internal object Fonts29 {
     }
 
     /** One family from the [files] that can be read, the first file of each style. */
-    private fun family(files: List<File>): FontFamily? {
+    private fun family(files: List<BakeFontFile>): FontFamily? {
         var family: FontFamily.Builder? = null
         val seenStyles = HashSet<Long>()
         for (file in files) {
             val font = try {
-                Font.Builder(BakeFontBytes.of(file)).build()
+                Font.Builder(file.bytes()).build()
             } catch (_: Throwable) {
                 continue
             }
