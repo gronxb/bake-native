@@ -185,8 +185,12 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
      * Android asks for the caret after each new layout of the text too. A page that only got another size must
      * not scroll back to a field that the user has scrolled away. An accessibility service asks with [immediate].
      */
-    override fun requestRectangleOnScreen(rectangle: Rect?, immediate: Boolean): Boolean =
-        (immediate || caretMoved) && super.requestRectangleOnScreen(rectangle, immediate)
+    override fun requestRectangleOnScreen(rectangle: Rect?, immediate: Boolean): Boolean {
+        if (!immediate && !caretMoved) return false
+        // The caret's line and the padding can be higher than the field. A field that is visible moves nothing.
+        rectangle?.intersect(scrollX, scrollY, scrollX + width, scrollY + height)
+        return super.requestRectangleOnScreen(rectangle, immediate)
+    }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         return dispatchSoftKeyEvent(event) { super.dispatchKeyEvent(it) }

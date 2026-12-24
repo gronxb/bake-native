@@ -278,6 +278,16 @@ class FocusedFieldResizeTest {
         assertEquals(listOf(130), resize(AFTER))
     }
 
+    /** As in a browser. The field touches the end of the page, and its line is higher than the field. */
+    @Test
+    fun theFocusOfAVisibleFieldMovesNothing() {
+        show(top = BEFORE - 20, height = 20)
+        assertEquals(0, scroll.scrollY)
+        field.append("a")
+        rest()
+        assertEquals("typing", 0, scroll.scrollY)
+    }
+
     @Test
     fun theFocusBringsTheCaretIntoView() {
         show(top = 900, height = 100)

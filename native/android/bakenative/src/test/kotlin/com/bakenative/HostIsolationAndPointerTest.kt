@@ -477,11 +477,16 @@ class HostIsolationAndPointerTest {
         }
         root.host.setHandlers(button, 77L, (1 shl 7) or (1 shl 0)) // HANDLER_POINTER | HANDLER_PRESS
 
+        fun placeOfButton() = android.graphics.Rect(0, 0, button.width, button.height).also {
+            root.offsetDescendantRectToMyCoords(button, it)
+        }
+
         var time = 1000L
         fun tapButton() {
-            // The button's middle in the root view. The focus scrolls the page to the field, which is below the window's end.
-            val x = (root.pageScrollView.left + page.left + button.left + button.width / 2).toFloat()
-            val y = (root.pageScrollView.top - root.pageScrollView.scrollY + page.top + button.top + button.height / 2).toFloat()
+            // The button's middle, where the root shows it now.
+            val place = placeOfButton()
+            val x = place.exactCenterX()
+            val y = place.exactCenterY()
             time += 100
             for ((action, t) in listOf(MotionEvent.ACTION_DOWN to time, MotionEvent.ACTION_UP to time + 10)) {
                 val ev = MotionEvent.obtain(time, t, action, x, y, 0)
@@ -494,9 +499,18 @@ class HostIsolationAndPointerTest {
             shadowOf(Looper.getMainLooper()).idle()
         }
 
+        // The window is lower than the page: the field is cut off at its end, so the focus scrolls to it.
+        val port = root.pageScrollView
+        val first = placeOfButton()
+        println("page ${port.height} high, scroll ${port.scrollY}, field ${field.top}..${field.bottom}, button $first")
+        assertTrue("the field ends at ${field.bottom}, the page at ${port.height}", field.bottom > port.height)
+        assertEquals(0, port.scrollY)
         assertTrue(field.requestFocus())
         tapButton()
         assertEquals("the button heard its pointerdown", listOf(77L), downs)
+        println("after the focus: scroll ${port.scrollY}, button ${placeOfButton()}, its first middle was at ${first.centerY()}")
+        assertTrue("the focus scrolled the page", port.scrollY > 0)
+        assertFalse("the button is not at its first place", placeOfButton().contains(first.centerX(), first.centerY()))
         assertTrue("a prevented pointerdown keeps the field's focus", field.hasFocus())
 
         // Calibration: without preventDefault the tap outside blurs the field.
