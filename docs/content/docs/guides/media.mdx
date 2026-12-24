@@ -97,6 +97,9 @@ export function AlbumHeader() @{
 </FrameworkTab>
 </FrameworkTabs>
 
+This uses the same `src/cover.png`. Render `<AlbumHeader />` in your root component and [launch the screen](/docs/quick-start#run-the-counter):
+the title stands at the bottom left, on top of the cover.
+
 `style` and your class apply to the box, `imageStyle` to the picture. To place the box, set `position: 'absolute'` as on any `<View>`.
 
 ### Sources, sizes and loading [#image-options]
@@ -105,7 +108,7 @@ export function AlbumHeader() @{
 |---|---|
 | **Sources & formats** | Local `./path` (content-hashed into `assets/`), `https://`, `data:image/…`; PNG, JPEG, WebP, GIF (frame 1), SVG (`image-format`/`image-missing`/`image-outside` and [`image-svg-text`](/docs/reference/support#svg-text) fail builds) |
 | **Sizing & clipping** | Give remote images `width`/`height` or `aspect-ratio`; supports `resizeMode` (`cover`/`contain`/`stretch`/`center`), `object-fit` and `object-position` (in React, only in a `className`), `border-radius`, single-layer `background-image` |
-| **Loading & callbacks** | Native decodes images off-thread; `onLoad` / `onError` report completion; React first screens still need visible text/foreground |
+| **Loading & callbacks** | Native decodes images off-thread; `onLoad` / `onError` on `<Image>` report completion; React first screens still need visible text/foreground |
 
 ### Network images on Android [#network-images-on-android]
 
