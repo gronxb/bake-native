@@ -1,0 +1,151 @@
+#if canImport(UIKit)
+@testable import BakeNativeKit
+import CBakeNativeRust
+import UIKit
+import XCTest
+
+/// VoiceOver reads the text that is on the screen, whatever the size of its box.
+@MainActor
+final class FixedTextNameTests: XCTestCase {
+  private let old = "held 0: none"
+  private let new = "held 1: 354 ms"
+  private let long = "held 1: events 354 ms, handlers 352 ms, and more words than two lines of this box can show"
+
+  func testAFreeBoxTellsItsNewText() throws { try check(free, new) }
+  func testAFixedBoxTellsItsNewText() throws { try check(fixed, new) }
+  func testAFixedBoxTellsItsNewTextWhenThatWraps() throws { try check(fixed, long) }
+  func testAFreeClampedTextTellsAllOfIt() throws { try check(free + "; -webkit-line-clamp: 1; overflow: hidden", long) }
+  func testAFixedClampedTextTellsAllOfIt() throws { try check(fixed + "; -webkit-line-clamp: 1; overflow: hidden", long) }
+
+  func testATextKeepsTheLabelOfTheApp() throws {
+    for size in [free, fixed] {
+      let page = try Page(size, old, attributes: ["aria-label": "Price"])
+      XCTAssertEqual(try page.name(page.text), "Price", size)
+      page.set(new)
+      XCTAssertEqual(try page.name(page.text), "Price", size)
+      page.root.destroy()
+    }
+  }
+
+  func testAButtonTellsTheNewTextInside() throws {
+    for size in [free, fixed] {
+      let page = try Page(size, old, inButton: true)
+      XCTAssertEqual(try page.name(page.button), old, size)
+      page.set(new)
+      XCTAssertEqual(try page.name(page.button), new, size)
+      page.root.destroy()
+    }
+  }
+
+  func testAButtonAroundAGroupTellsTheNewTextInside() throws {
+    for size in [free, fixed] {
+      let page = try Page(size, old, inButton: true, inGroup: true)
+      XCTAssertEqual(try page.name(page.button), old, size)
+      for next in [new, "", old] {
+        page.set(next)
+        XCTAssertEqual(try page.name(page.button) ?? "", next, size)
+      }
+      page.root.destroy()
+    }
+  }
+
+  func testAHeadingTellsItsNewTextAndKeepsItsLevel() throws {
+    for size in [free, fixed] {
+      let page = try Page(size, old, attributes: ["role": "heading", "aria-level": "2"])
+      page.set(new)
+      XCTAssertEqual(try page.name(page.text), new, size)
+      let read = try XCTUnwrap(page.view(page.text).accessibilityAttributedLabel)
+      XCTAssertEqual(read.string, new, size)
+      let level = read.attribute(.accessibilityTextHeadingLevel, at: 0, effectiveRange: nil) as? Int
+      XCTAssertEqual(level, 2, size)
+      page.root.destroy()
+    }
+  }
+
+  func testATextWithAPressTellsItsNewText() throws {
+    for size in [free, fixed] {
+      let page = try Page(size, old)
+      bake_native_node_set_handlers(page.text, UInt32(BAKE_HANDLER_PRESS))
+      page.set(new)
+      XCTAssertEqual(try page.name(page.text), new, size)
+      page.root.destroy()
+    }
+  }
+
+  func testATextGoesEmptyAndComesBack() throws {
+    for size in [free, fixed] {
+      let page = try Page(size, old)
+      page.set("")
+      XCTAssertEqual(try page.name(page.text) ?? "", "", "\(size), empty")
+      page.set(new)
+      XCTAssertEqual(try page.name(page.text), new, "\(size), back")
+      page.root.destroy()
+    }
+  }
+
+  private let free = "width: 190px"
+  private let fixed = "width: 190px; height: 20px"
+
+  private func check(_ size: String, _ next: String) throws {
+    let page = try Page(size, old)
+    defer { page.root.destroy() }
+    XCTAssertEqual(try page.name(page.text), old)
+    page.set(next)
+    XCTAssertEqual(try page.name(page.text), next, "what VoiceOver reads")
+  }
+
+  @MainActor
+  private struct Page {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+    let doc: OpaquePointer
+    let text: OpaquePointer
+    let button: OpaquePointer
+
+    init(
+      _ size: String, _ first: String, attributes: [String: String] = [:], inButton: Bool = false,
+      inGroup: Bool = false
+    ) throws {
+      doc = try XCTUnwrap(root.doc)
+      let css = "body { margin: 0 } .line { font-size: 14px; \(size) }"
+      XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+      button = try XCTUnwrap(bake_native_node_create(doc, 0))
+      text = try XCTUnwrap(bake_native_node_create(doc, 1))
+      let top = bake_native_doc_root(doc)
+      if inButton {
+        bake_native_node_set_handlers(button, UInt32(BAKE_HANDLER_PRESS))
+        bake_native_node_insert(top, button, nil)
+      }
+      var parent = inButton ? button : top
+      if inGroup {
+        let group = try XCTUnwrap(bake_native_node_create(doc, 0))
+        bake_native_node_set_attr(group, "role", 4, "group", 5)
+        bake_native_node_insert(parent, group, nil)
+        parent = group
+      }
+      bake_native_node_set_attr(text, "class", 5, "line", 4)
+      for (key, value) in attributes {
+        bake_native_node_set_attr(text, key, key.utf8.count, value, value.utf8.count)
+      }
+      bake_native_node_insert(parent, text, nil)
+      set(first)
+    }
+
+    func set(_ value: String) {
+      bake_native_node_set_text(text, value, value.utf8.count)
+      _ = bake_native_doc_commit(doc, 393, 852)
+    }
+
+    func view(_ node: OpaquePointer) throws -> UIView {
+      bakeMountedView(try XCTUnwrap(bake_native_node_view(node)))
+    }
+
+    /// VoiceOver may ask for either; both must tell the same.
+    func name(_ node: OpaquePointer) throws -> String? {
+      let view = try view(node)
+      XCTAssertTrue(view.isAccessibilityElement)
+      XCTAssertEqual(view.accessibilityAttributedLabel?.string ?? "", view.accessibilityLabel ?? "")
+      return view.accessibilityLabel
+    }
+  }
+}
+#endif
