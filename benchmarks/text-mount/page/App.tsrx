@@ -8,6 +8,7 @@ import { BOX, FONT, ROW_HEIGHT, rowsOf, UPDATE, updatedText, type TextKind } fro
 const TEXT = import.meta.env.VITE_BENCH_TEXT as TextKind;
 const VIRTUAL = import.meta.env.VITE_BENCH_LIST === 'virtual';
 const UPDATES = import.meta.env.VITE_BENCH_LIST === 'update';
+// The lists below write their row height as a number: the build does not take an entry of a table. rows.test.ts compares the two.
 const HEIGHT = ROW_HEIGHT[TEXT];
 const rows = rowsOf(TEXT);
 const textClass = TEXT === 'wrapped' ? 'text' : 'text cut';
@@ -44,11 +45,19 @@ export function App() @{
       <UpdatedRows />
     } @else if (VIRTUAL) {
       <view class="page">
-        <list style={{ flex: 1 }} data={rows} itemHeight={HEIGHT} renderItem={({ item: r }) => (
-          <view class="row" style={{ height: HEIGHT + 'px' }}>
-            <text class={textClass} style={{ width: BOX + 'px', fontSize: FONT + 'px' }}>{r.text as string}</text>
-          </view>
-        )} />
+        @if (TEXT === 'wrapped') {
+          <list style={{ flex: 1 }} data={rows} itemHeight={96} renderItem={({ item: r }) => (
+            <view class="row" style={{ height: HEIGHT + 'px' }}>
+              <text class={textClass} style={{ width: BOX + 'px', fontSize: FONT + 'px' }}>{r.text as string}</text>
+            </view>
+          )} />
+        } @else {
+          <list style={{ flex: 1 }} data={rows} itemHeight={48} renderItem={({ item: r }) => (
+            <view class="row" style={{ height: HEIGHT + 'px' }}>
+              <text class={textClass} style={{ width: BOX + 'px', fontSize: FONT + 'px' }}>{r.text as string}</text>
+            </view>
+          )} />
+        }
       </view>
     } @else {
       <view>

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { BOX, FONT, ROW_HEIGHT, ROWS, UPDATE, nameOf, rowsOf, updatedText, type TextKind } from './rows.ts';
 
@@ -50,6 +51,13 @@ test('no word comes twice on the update page, in the first texts and all updates
     .flat()
     .flatMap((text) => text.split(' '));
   expect(new Set(words).size).toBe(words.length);
+});
+
+test('the lists of the page have the row heights of their texts', () => {
+  const page = readFileSync(new URL('./App.tsrx', import.meta.url), 'utf8');
+  const heights = [...page.matchAll(/itemHeight=\{(\d+)\}/g)].map(([, height]) => Number(height));
+  expect(heights).toEqual([ROW_HEIGHT.wrapped, ROW_HEIGHT.fits]);
+  expect(ROW_HEIGHT.address).toBe(ROW_HEIGHT.fits);
 });
 
 test('each row starts with its name', () => {
