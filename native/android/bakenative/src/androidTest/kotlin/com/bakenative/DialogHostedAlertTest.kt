@@ -3,6 +3,7 @@ package com.bakenative
 import android.app.Activity
 import android.app.Dialog
 import android.content.Intent
+import android.os.Build
 import android.view.View
 import android.view.inspector.WindowInspector
 import android.widget.TextView
@@ -13,6 +14,14 @@ import org.junit.Test
 class DialogAlertActivity : Activity()
 
 class DialogHostedAlertTest {
+    /** WindowInspector came with Android 10. Before that the same list is a private field, which Android 9 lets an app read. */
+    private fun windowViews(): List<View> {
+        if (Build.VERSION.SDK_INT >= 29) return WindowInspector.getGlobalWindowViews()
+        val global = Class.forName("android.view.WindowManagerGlobal")
+        val views = global.getDeclaredField("mViews").apply { isAccessible = true }
+        return (views.get(global.getMethod("getInstance").invoke(null)) as List<*>).map { it as View }
+    }
+
     @Test fun alertOpensAboveTheHostDialogAndClosesWithItsRoot() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val intent = Intent(instrumentation.targetContext, DialogAlertActivity::class.java)
@@ -49,7 +58,7 @@ class DialogHostedAlertTest {
             instrumentation.waitForIdleSync()
             lateinit var alert: View
             instrumentation.runOnMainSync {
-                alert = WindowInspector.getGlobalWindowViews().single {
+                alert = windowViews().single {
                     it.findViewById<TextView>(android.R.id.message)?.text?.toString() == message
                 }
                 assertNotSame(dialog.window!!.decorView, alert)
