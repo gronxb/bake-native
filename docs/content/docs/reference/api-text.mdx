@@ -97,6 +97,8 @@ A theme variable such as `--font-sans` changes nothing until a rule uses it: `:r
 
 The system font is a default of the document root (`html`), so any rule on `html`, `body` or an element wins over it. `font-family: initial` gives `Times`, as in a browser.
 
+On the web, a Content Security Policy that forbids inline styles blocks this default. Set `font-family` in your own stylesheet there.
+
 <TypeTable id="text-props" type={{
   children: {
     type: 'ReactNode',
