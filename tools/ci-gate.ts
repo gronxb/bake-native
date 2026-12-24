@@ -1,14 +1,16 @@
 // Decides the result of the last job of `.github/workflows/parity.yml` ("CI gate").
 //
 // GitHub counts a skipped job as passing, and skips a job whose dependency failed. So the gate reads
-// every job's result itself: a job may be skipped only when the plan job said this change does not
-// need it (`tools/ci-parity-plan.ts`). Every other result except success fails, and so does a job
-// this file does not know.
+// every job's result itself. Every result except success fails, and so does a job this file does not know.
 //
-// A draft pull request never passes: its macOS jobs do not run, and GitHub keeps the result for the
-// commit when the draft is marked ready, until the new run has its own.
+// The heavy jobs may be skipped only on `main`, when the plan job says that a merge train passed them on the
+// same files (`tools/ci-main-plan.ts`). On a single pull request they do not run, and the gate is red then:
+// it is a required check, so a green one would let anybody merge without the full run. For the same reason a
+// run by hand of a branch is red after every job passed: its result is on the head commit of a pull request.
+import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FAST_ONLY } from './ci-linux-plan.ts';
 
 export interface JobNeed {
   readonly result: string;
@@ -17,36 +19,38 @@ export interface JobNeed {
 
 export interface GateDecision {
   readonly passed: boolean;
+  /** One sentence for the annotation. */
+  readonly summary: string;
   readonly lines: readonly string[];
 }
 
-/** Every CI job the gate waits for. A planned job names the `plan` output that says if it must run. */
-export const GATED_JOBS: Readonly<Record<string, { readonly planOutput?: string }>> = {
-  'js-and-rules': {},
-  'catalog-bundles': { planOutput: 'catalog_bundles' },
-  android: {},
-  'web-and-docs': {},
-  'unit-tests': {},
-  plan: {},
-  hermes: { planOutput: 'hermes' },
-  'signal-engine-and-rust': { planOutput: 'signal_engine_and_rust' },
-  'apple-host': { planOutput: 'apple_host' },
+/** Every CI job the gate waits for. */
+export const GATED_JOBS: Readonly<Record<string, { readonly heavy: boolean }>> = {
+  plan: { heavy: false },
+  'js-and-rules': { heavy: false },
+  'catalog-bundles': { heavy: true },
+  android: { heavy: true },
+  'web-and-docs': { heavy: true },
+  'unit-tests': { heavy: true },
 };
 
-/** `draft` is 'true' or 'false', as the workflow writes it. Any other value fails. */
+/** `event` is `github.event_name`, `ref` is `github.ref`. */
 export function decideGate(
   needs: Readonly<Record<string, JobNeed | undefined>>,
-  draft: string | undefined,
+  event: string | undefined,
+  ref?: string,
 ): GateDecision {
   const lines: string[] = [];
-  let passed = true;
+  const failed: string[] = [];
+  const notRun: string[] = [];
   const report = (ok: boolean, job: string, text: string): void => {
-    passed &&= ok;
+    if (!ok) failed.push(job);
     lines.push(`${ok ? 'ok  ' : 'FAIL'} ${job}: ${text}`);
   };
 
   const plan = needs['plan'];
-  for (const [job, { planOutput }] of Object.entries(GATED_JOBS)) {
+  const planned = plan?.result === 'success' && plan.outputs?.['heavy'] === 'false';
+  for (const [job, { heavy }] of Object.entries(GATED_JOBS)) {
     const result = needs[job]?.result;
     // A matrix has one aggregate result. Require a distinct completion output from each runner.
     if (job === 'catalog-bundles' && result === 'success') {
@@ -56,12 +60,13 @@ export function decideGate(
         continue;
       }
     }
-    if (result !== 'skipped' || planOutput === undefined) {
+    if (result !== 'skipped' || !heavy) {
       report(result === 'success', job, result ?? 'no result');
-    } else if (plan?.result === 'success' && plan.outputs?.[planOutput] === 'false') {
-      report(true, job, 'skipped, this change does not need it');
-    } else if (draft === 'true') {
-      report(false, job, 'did not run, this pull request is a draft');
+    } else if (planned && event === 'push') {
+      report(true, job, `skipped, ${plan.outputs?.['reason']}`);
+    } else if (planned && event === 'pull_request') {
+      notRun.push(job);
+      lines.push(`     ${job}: did not run`);
     } else {
       report(false, job, 'skipped, but the plan did not say so');
     }
@@ -69,24 +74,25 @@ export function decideGate(
   for (const job of Object.keys(needs)) {
     if (!Object.hasOwn(GATED_JOBS, job)) report(false, job, 'not listed in tools/ci-gate.ts');
   }
-  if (draft === 'true') {
-    report(false, 'not complete', 'this pull request is a draft. Mark it ready for review to start the full run');
-  } else if (draft !== 'false') {
-    report(false, 'draft state', `expected true or false, got ${draft ?? 'nothing'}`);
+
+  const parts: string[] = [];
+  if (failed.length) parts.push(`these jobs did not pass: ${failed.join(', ')}.`);
+  if (notRun.length) {
+    parts.push(`${FAST_ONLY}. ${failed.length ? '' : 'The fast checks passed. '}Did not run: ${notRun.join(', ')}.`);
   }
-  return { passed, lines };
+  if (!parts.length && event === 'workflow_dispatch' && ref !== 'refs/heads/main') {
+    parts.push('every Linux job passed, only a train merges.');
+  }
+  return { passed: parts.length === 0, summary: `CI gate: ${parts.join(' ') || 'every job passed.'}`, lines };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const draft = process.env.DRAFT;
-  const { passed, lines } = decideGate(JSON.parse(process.env.NEEDS ?? '{}'), draft);
+  const { NEEDS, EVENT, REF } = process.env;
+  const { passed, summary, lines } = decideGate(JSON.parse(NEEDS ?? '{}'), EVENT, REF);
   console.log(lines.join('\n'));
-  if (!passed) {
-    console.log(
-      draft === 'true'
-        ? '::error::CI gate: not complete, this pull request is a draft. Mark it ready for review to start the full run'
-        : '::error::CI gate: a job did not pass, see the FAIL lines above',
-    );
-    process.exitCode = 1;
+  console.log(passed ? summary : `::error::${summary}`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n`);
   }
+  if (!passed) process.exitCode = 1;
 }

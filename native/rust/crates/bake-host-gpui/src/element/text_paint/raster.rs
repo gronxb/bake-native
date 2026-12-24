@@ -16,7 +16,7 @@ pub(super) fn paint_custom_face_text(
     svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> u32 {
     let scale = window.scale_factor();
     let s = f64::from(scale).max(1.0);
     let (font_asc, font_desc, natural_lh) = app_fonts
@@ -198,4 +198,5 @@ pub(super) fn paint_custom_face_text(
             }
         }
     }
+    wrapped.len() as u32
 }
