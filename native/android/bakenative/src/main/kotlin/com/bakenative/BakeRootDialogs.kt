@@ -551,6 +551,8 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             val window = decor?.rootWindowInsets
             val h = nativeHandle
             updateModalViewport(seedW, seedH, window, window, forceSyncCommit = true)
+            // That commit can close the root, which took this dialog out of the state. Shown now, it would lock the app.
+            if (h != nativeHandle) return
             // That commit gave the layers of this window their new boxes.
             if (entries === modalState.activeScratch) collectActiveOverlaysIntoScratch(h)
         }

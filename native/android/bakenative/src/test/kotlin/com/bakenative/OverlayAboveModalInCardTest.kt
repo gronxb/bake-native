@@ -10,6 +10,7 @@ import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -22,6 +23,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowViewGroup
 
 /** The open layers as the core tells them, from the lowest to the highest. */
@@ -51,7 +53,15 @@ class ShadowRootWithLayers : ShadowViewGroup() {
         it.height = h
     }
 
+    @Implementation
+    fun nativeCommit(handle: Long, wDp: Float, hDp: Float, dpr: Float): LongArray? {
+        inNextCommit.also { inNextCommit = null }?.invoke()
+        return null
+    }
+
     companion object {
+        /** What the app does while the next commit runs. */
+        var inNextCommit: (() -> Unit)? = null
         var layers: List<Layer> = emptyList()
     }
 }
@@ -102,6 +112,7 @@ class OverlayAboveModalInCardTest {
 
     @After
     fun reset() {
+        ShadowRootWithLayers.inNextCommit = null
         show()
         root.nativeHandle = 0L
         root.destroy()
@@ -247,5 +258,23 @@ class OverlayAboveModalInCardTest {
         check { assertTrue("hoisted while it is lowered", BakeHoistedOverlays.isHoisted(overlay)) }
         show(window(modal, isModal = true))
         check { assertSame("closed", parent, overlay.parent) }
+    }
+
+    /** The first commit in the modal's window can run code of the app that closes the screen. */
+    @Test
+    fun noDialogIsShownWhenTheModalsFirstCommitClosesTheRoot() {
+        val parent = modal.parent
+        ShadowDialog.reset()
+        var handleInCommit = 0L
+        ShadowRootWithLayers.inNextCommit = {
+            handleInCommit = root.nativeHandle
+            root.destroy()
+        }
+        show(window(modal, isModal = true))
+        assertEquals("the commit ran and closed the root", 1L to 0L, handleInCommit to root.nativeHandle)
+        check { assertEquals("dialogs shown", 0, ShadowDialog.getShownDialogs().size) }
+        check { assertNull("the dialog in the state", root.modalState.dialog) }
+        check { assertNull("its container in the state", root.modalState.container) }
+        check { assertSame("the modal's parent", parent, modal.parent) }
     }
 }
