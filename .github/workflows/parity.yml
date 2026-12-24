@@ -125,7 +125,7 @@ jobs:
           workspaces: native/rust -> target/tools
           shared-key: ci-js-rules-tools
           save-if: 'false'
-      - name: Bundle for Android, iOS, macOS and Windows
+      - name: Bundle for Android, iOS, macOS, Windows and the web
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
           CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
