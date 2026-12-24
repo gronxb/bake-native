@@ -458,6 +458,7 @@ internal fun BakeNativeRootView.releaseDocumentChrome() {
     teardownInlineOverlays()
     dismissModalDialog(clearNativeViewport = false)
     dismissSheetDialog(notifyJs = false)
+    touchStream.close()
     devState.pendingHostEvents.clear()
     devState.pendingPreHermesEvents.clear()
     if (devState.motionCallbackPosted) {

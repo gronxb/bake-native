@@ -77,6 +77,7 @@ public final class BakeNativeRootView: UIView {
     fitsContent || (scrollsPage && (hasExplicitScrollsPage || !host.hasSafeAreaSwiftUIScene))
   }
   var doc: BakeDocument?
+  let touchStream = BakeTouchStream()
   var runtime: BakeRuntime?
   var viewportSize: CGSize = .zero
   var pendingBundle: Data?
@@ -489,12 +490,13 @@ public final class BakeNativeRootView: UIView {
         }
       }
     }
-    return bakeHitTest(
+    let hit = bakeHitTest(
       container: self,
       point: point,
       with: event,
       passesPointerThrough: false
     )
+    return hit != nil && BakeCoasting.takesAround(self, event) ? self : hit
   }
 
   public override func layoutSubviews() {
@@ -539,6 +541,7 @@ public final class BakeNativeRootView: UIView {
   func releaseDocument() {
     // First, so that a dismiss or blur callback of what closes below does not start JavaScript again.
     runtime?.close()
+    touchStream.close()
     host.dismissDialogs()
     pendingDeferredHermes = false
     deferredHermesFallback?.cancel()

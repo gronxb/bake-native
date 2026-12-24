@@ -140,19 +140,19 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal val devState = RootDevState()
     internal val viewportRequests = BakeViewportRequests()
     internal val imeState = RootImeState(tapTouchSlopPx)
-    internal val activePress = BakeActivePress(tapTouchSlopPx, commit = {
-        val h = nativeHandle
-        if (h != 0L) {
-            jniCommit(h, viewportWDp, viewportHDp, density)
-            onAfterNativeMutation()
-        }
-    }) { x, y, surface ->
-        val h = nativeHandle
-        val result = if (h == 0L) 0L else nativeSetTouchActive(h, x, y, surface?.code ?: 0)
-        val outside = result ushr 1
-        if (outside != 0L) host.onDispatchEvent(outside, "pressoutside", 0.0, null)
-        result and 1L != 0L
+    internal val touchStream by lazy(LazyThreadSafetyMode.NONE) {
+        BakeTouchStream(
+            host, mainHandler,
+            step = { x, y, step, time -> nativeHandle.let { if (it == 0L) 0 else nativeTouch(it, x, y, step, time) } },
+            commitNow = {
+                jniCommit(nativeHandle, viewportWDp, viewportHDp, density)
+                onAfterNativeMutation()
+            },
+        )
     }
+    internal val activePress = BakeActivePress(
+        tapTouchSlopPx, commit = { touchStream.commit() }, tell = { touchStream.tell() },
+    ) { x, y, surface -> touchStream.update(x, y, surface) }
     internal val modalState = ModalOverlayState()
     internal val sheetState = SheetOverlayState()
     internal var decorOuterScrimView: BakeDecorOuterScrimView? = null
@@ -283,6 +283,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     init {
         if (!skipNativeInitForTest) ensureLibsLoaded()
         bindViewHost()
+        activePress.stream = touchStream
         if (!skipNativeInitForTest) {
             nativeHandle = nativeCreate(host)
             if (nativeHandle != 0L) {
@@ -543,7 +544,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeOpenSheetView(handle: Long): View?
     @PublishedApi internal external fun nativeSetModalViewport(handle: Long, w: Float, h: Float, top: Float, right: Float, bottom: Float, left: Float)
     @PublishedApi internal external fun nativeClearModalViewport(handle: Long)
-    private external fun nativeSetTouchActive(handle: Long, xDp: Float, yDp: Float, surface: Int): Long
+    private external fun nativeTouch(handle: Long, xDp: Float, yDp: Float, step: Int, timeMs: Long): Int
     private external fun nativeViewById(handle: Long, id: String): View?
     private external fun nativeViewByIdWithin(handle: Long, scope: String, id: String): View?
     @PublishedApi internal external fun nativeSetExternalChrome(handle: Long, externalHeader: Boolean, externalTabBar: Boolean)

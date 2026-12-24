@@ -13,33 +13,34 @@ use super::instance::{hold, hold_mut, try_hold};
 #[cfg(feature = "hermes")]
 use super::jsi_values::jobject_to_jsi_value;
 
+/// One step of the primary touch, see `DocCore::touch_step`. `step` carries the facts from bit 4 on.
+/// Returns the flags in bits 0..8 and the wake-up delay from bit 8 on, so a touch costs one JNI call
+/// and no allocation. The node of the events stays here: Kotlin sends them to node 0.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetTouchActive(
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTouch(
     _env: JNIEnv<'_>,
     _thiz: JClass<'_>,
     handle: jlong,
     x: f32,
     y: f32,
-    surface: jint,
-) -> jlong {
+    step: jint,
+    time_ms: jlong,
+) -> jint {
     let Some((_held, inst)) = try_hold(handle) else {
         return 0;
     };
-    // Bit zero requests a CSS commit. Return the target id in the same JNI
-    // call that ends :active, so dispatch uses the host's normal event path.
-    if surface == 4 {
-        let (changed, outside) = inst.doc.release_touch(x, y);
-        let id = outside.as_ref().map_or(0, |n| u64::from(n.layout_id));
-        return ((id << 1) | u64::from(changed)) as jlong;
-    }
-    let changed = inst.doc.set_host_touch_active(x, y, surface as u8);
-    if surface != 0 {
-        // Android can post performClick after the active chain was cleared.
-        let hit = inst.doc.input.active;
+    let kind = (step & 0xf) as u8;
+    let report = inst.doc.touch_step(x, y, kind, (step >> 4) as u8, time_ms as u64);
+    if matches!(kind, 1..=3) {
+        // Android can post performClick after the touch ended.
+        let hit = inst.doc.touch_target();
         inst.text_press.set((!hit.is_null() && (*hit).kind.is_text_host())
             .then(|| u64::from((*hit).layout_id)));
     }
-    jlong::from(changed)
+    if let Some(node) = report.node.as_ref() {
+        inst.touch_node.set(u64::from(node.layout_id));
+    }
+    (jint::from(report.wake_ms) << 8) | jint::from(report.flags)
 }
 
 #[unsafe(no_mangle)]
@@ -90,6 +91,11 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispa
             return 0;
         };
         // Hover exit and window close requests have no target. Stale IDs still fail closed.
+        let node_id = if node_id == 0 && matches!(ev_type.to_bytes(), b"pressin" | b"pressout" | b"pressoutside") {
+            inst.touch_node.get() as jlong
+        } else {
+            node_id
+        };
         let node = if node_id == 0 {
             if !matches!(ev_type.to_bytes(), b"pointerover" | b"closerequest") {
                 return 0;
