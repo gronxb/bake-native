@@ -375,6 +375,35 @@ fn two_windows(first: WindowHandle<Page>, cx: &mut App) -> Result<String, String
     }
 }
 
+/// The opacity of an SVG changes in each frame. It is painted with the picture, not drawn into it.
+fn an_svg_that_fades_in(window: WindowHandle<Page>, cx: &mut App) -> Result<String, String> {
+    let scene = show(
+        window,
+        ".icon { width: 136px; height: 136px }",
+        "var icon = make(SVG_TAG, 'icon', page); __bn.customPayload(icon, SVG); \
+         step = function () { __bn.attr(icon, 'style', 'opacity: ' + n / 20); };",
+        SvgImageCache::default(),
+        cx,
+    );
+    for n in 1..=20u8 {
+        let live = frame(window, &scene, cx);
+        let host = scene.host.borrow();
+        // SAFETY: the page and the icon are in the document, and nothing else runs.
+        let opacity = unsafe {
+            let page = (&(*host.document().root).children)[0];
+            (*(&(*page).children)[0]).computed.opacity
+        };
+        if live != 1 || (opacity - f32::from(n) / 20.0).abs() > 0.001 {
+            return Err(format!("frame {n}: {live} pictures, opacity {opacity}"));
+        }
+    }
+    let draws = scene.images.borrow().svg_rasterize_count();
+    match draws {
+        1 => Ok("20 steps, the SVG drawn once".into()),
+        _ => Err(format!("20 steps, the SVG drawn {draws} times, expected 1")),
+    }
+}
+
 /// A blurred box moves over an SVG. The blur is made again in each frame, the SVG is not drawn again.
 fn an_svg_under_a_moving_blur(window: WindowHandle<Page>, cx: &mut App) -> Result<String, String> {
     let scene = show(
@@ -525,6 +554,10 @@ fn main() {
         let name = "two_windows_with_one_decoded_image";
         if runs(name) {
             report(name, two_windows(window, cx));
+        }
+        let name = "an_svg_that_fades_in";
+        if runs(name) {
+            report(name, an_svg_that_fades_in(window, cx));
         }
         let name = "an_svg_under_a_moving_blur";
         if runs(name) {

@@ -61,8 +61,9 @@ pub struct SvgImageCache {
     pub(crate) font_lines: HashMap<crate::fonts::FontLineKey, Option<CachedFontLine>>,
     pub(crate) text_shadows: crate::text_shadows::TextShadows,
     canvases: HashMap<usize, (std::sync::Weak<bake_core::custom_view::CanvasFrame>, Picture)>,
-    svg_entries: HashMap<(String, u32, u32, u32, u32, u32, u8, u64), Picture>,
+    svg_entries: HashMap<(String, u32, u32, u32, u32, u32, u64), Picture>,
     svg_rasters: SvgRasters,
+    svg_draws: usize,
     transformed_raster: HashMap<(String, u32, u32, u64), Picture>,
     media: SharedMediaCache,
     viewer: Viewer,
@@ -92,6 +93,7 @@ impl SvgImageCache {
             text_shadows: crate::text_shadows::TextShadows::new(pictures.clone()),
             svg_entries: HashMap::new(),
             svg_rasters: Default::default(),
+            svg_draws: 0,
             transformed_raster: HashMap::new(),
             media: Default::default(),
             viewer: Default::default(),
@@ -202,8 +204,9 @@ impl SvgImageCache {
             .show()
     }
 
+    /// How many SVGs were drawn from their source.
     pub fn svg_rasterize_count(&self) -> usize {
-        self.svg_rasters.drawn()
+        self.svg_draws
     }
 
     pub fn with_shared(base_dir: Option<PathBuf>, shared: SharedMediaCache) -> Self {
@@ -405,7 +408,7 @@ impl SvgImageCache {
         px_w: u32,
         px_h: u32,
     ) -> Option<Arc<RenderImage>> {
-        self.get_or_rasterize_colored(xml, css_w, css_h, px_w, px_h, 0xFF000000, 1.0)
+        self.get_or_rasterize_colored(xml, css_w, css_h, px_w, px_h, 0xFF000000)
     }
 
     /// Rasterize an SVG used as an external image (`<img>` or CSS `background-image`).
@@ -425,7 +428,7 @@ impl SvgImageCache {
                 (vp.width as f32, vp.height as f32)
             })
             .unwrap_or((css_w, css_h));
-        self.get_or_rasterize_colored(xml, vp_w, vp_h, px_w, px_h, 0xFF000000, 1.0)
+        self.get_or_rasterize_colored(xml, vp_w, vp_h, px_w, px_h, 0xFF000000)
     }
 
     pub fn get_or_rasterize_colored(
@@ -436,22 +439,13 @@ impl SvgImageCache {
         px_w: u32,
         px_h: u32,
         current_color_argb: u32,
-        opacity: f32,
     ) -> Option<Arc<RenderImage>> {
-        self.get_or_rasterize_transformed(
-            xml,
-            css_w,
-            css_h,
-            px_w,
-            px_h,
-            None,
-            current_color_argb,
-            opacity,
-        )
+        self.get_or_rasterize_transformed(xml, css_w, css_h, px_w, px_h, None, current_color_argb)
     }
 
     /// Rasterize an SVG with optional 2D affine transform (rotation / scale / skew) centered in
-    /// the destination `(px_w, px_h)` buffer.
+    /// the destination `(px_w, px_h)` buffer. The opacity is not part of the picture: it is painted
+    /// with it, so a fade does not draw the SVG again.
     #[allow(clippy::too_many_arguments)]
     pub fn get_or_rasterize_transformed(
         &mut self,
@@ -462,17 +456,10 @@ impl SvgImageCache {
         px_h: u32,
         extra_transform: Option<Transform2D>,
         current_color_argb: u32,
-        opacity: f32,
     ) -> Option<Arc<RenderImage>> {
         if xml.is_empty() || px_w == 0 || px_h == 0 || css_w <= 0.0 || css_h <= 0.0 {
             return None;
         }
-        let op = opacity.clamp(0.0, 1.0);
-        let op_byte = (op * 255.0).round() as u8;
-        if op_byte == 0 {
-            return None;
-        }
-        let th = transform_cache_hash(extra_transform);
         let key = (
             xml.to_owned(),
             css_w.to_bits(),
@@ -480,21 +467,11 @@ impl SvgImageCache {
             px_w,
             px_h,
             current_color_argb,
-            op_byte,
-            th,
+            transform_cache_hash(extra_transform),
         );
         if let Some(img) = self.svg_entries.get_mut(&key) {
             return Some(img.show());
         }
-        let base_key: SvgKey = (
-            xml.to_owned(),
-            css_w.to_bits(),
-            css_h.to_bits(),
-            px_w,
-            px_h,
-            current_color_argb,
-            th,
-        );
         let xform = if let Some(tr) = extra_transform {
             let cx = (css_w as f64) * 0.5;
             let cy = (css_h as f64) * 0.5;
@@ -510,19 +487,15 @@ impl SvgImageCache {
         } else {
             bake_svg::Transform::scale((px_w as f64) / (css_w as f64), (px_h as f64) / (css_h as f64))
         };
-        let (raster_w, raster_h, mut bgra) = self.svg_rasters.get_or_draw(base_key, || {
-            svg_rasters::draw(xml, (css_w, css_h), (px_w, px_h), xform, current_color_argb)
-        })?;
-        if op_byte < 255 {
-            for chunk in bgra.chunks_exact_mut(4) {
-                chunk[3] = ((chunk[3] as f32) * op).round().clamp(0.0, 255.0) as u8;
-            }
-        }
+        let (raster_w, raster_h, bgra) =
+            svg_rasters::draw(xml, (css_w, css_h), (px_w, px_h), xform, current_color_argb)?;
+        self.svg_draws += 1;
         let img_buf = image::RgbaImage::from_raw(raster_w, raster_h, bgra)?;
         let picture = self.pictures.make(img_buf);
         Some(self.svg_entries.entry(key).or_insert(picture).show())
     }
 
+    /// The pixels of an SVG below a blurred box.
     pub(crate) fn raster_svg_bgra(
         &mut self,
         xml: &str,
@@ -535,18 +508,21 @@ impl SvgImageCache {
         if !(css_w > 0.0 && css_h > 0.0) || px_w == 0 || px_h == 0 {
             return None;
         }
-        let base_key: SvgKey = (
+        let key: SvgKey = (
             xml.to_owned(),
             css_w.to_bits(),
             css_h.to_bits(),
             px_w,
             px_h,
             current_color_argb,
-            0,
         );
+        if let Some(raster) = self.svg_rasters.get(&key) {
+            return Some(raster);
+        }
         let scale = bake_svg::Transform::scale((px_w as f64) / (css_w as f64), (px_h as f64) / (css_h as f64));
-        self.svg_rasters.get_or_draw(base_key, || {
-            svg_rasters::draw(xml, (css_w, css_h), (px_w, px_h), scale, current_color_argb)
-        })
+        let raster = svg_rasters::draw(xml, (css_w, css_h), (px_w, px_h), scale, current_color_argb)?;
+        self.svg_draws += 1;
+        self.svg_rasters.insert(key, raster.clone());
+        Some(raster)
     }
 }

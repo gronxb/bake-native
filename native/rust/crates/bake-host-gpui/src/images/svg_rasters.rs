@@ -1,40 +1,55 @@
-//! The pixels of drawn SVGs in main memory, without their opacity. The same SVG at another opacity,
-//! or behind a blurred box, is not drawn from its source again.
+//! The pixels of drawn SVGs in main memory, for the blurred boxes above them: a blur that moves is made
+//! again in each frame, the SVG below it is not. The painters keep pictures instead.
 
 use std::collections::HashMap;
 
-/// Source, CSS size, device size, `currentColor` and a hash of the transform.
-pub(super) type SvgKey = (String, u32, u32, u32, u32, u32, u64);
+use crate::pictures::UNUSED_BYTES;
+
+/// Small SVGs have long keys: the whole source.
+const LIMIT: usize = 128;
+
+/// Source, CSS size, device size and `currentColor`.
+pub(super) type SvgKey = (String, u32, u32, u32, u32, u32);
 /// Width, height and straight BGRA8 pixels.
 pub(super) type SvgRaster = (u32, u32, Vec<u8>);
 
+struct Kept {
+    raster: SvgRaster,
+    last_used: u64,
+}
+
+/// At most `LIMIT` of them and `UNUSED_BYTES` together. The one not used for the longest time goes
+/// first. The newest stays, also when it alone is larger than that.
 #[derive(Default)]
 pub(super) struct SvgRasters {
-    kept: HashMap<SvgKey, SvgRaster>,
-    drawn: usize,
+    kept: HashMap<SvgKey, Kept>,
+    bytes: usize,
+    clock: u64,
 }
 
 impl SvgRasters {
-    /// How many were drawn from their source.
-    pub fn drawn(&self) -> usize {
-        self.drawn
+    pub fn get(&mut self, key: &SvgKey) -> Option<SvgRaster> {
+        self.clock += 1;
+        let kept = self.kept.get_mut(key)?;
+        kept.last_used = self.clock;
+        Some(kept.raster.clone())
     }
 
-    pub fn get_or_draw(
-        &mut self,
-        key: SvgKey,
-        draw: impl FnOnce() -> Option<SvgRaster>,
-    ) -> Option<SvgRaster> {
-        if let Some(raster) = self.kept.get(&key) {
-            return Some(raster.clone());
+    /// Keeps a raster that `get` did not find.
+    pub fn insert(&mut self, key: SvgKey, raster: SvgRaster) {
+        let bytes = raster.2.len();
+        while self.kept.len() >= LIMIT || self.bytes + bytes > UNUSED_BYTES {
+            let oldest = self.kept.iter().min_by_key(|(_, kept)| kept.last_used);
+            let Some(key) = oldest.map(|(key, _)| key.clone()) else {
+                break;
+            };
+            if let Some(gone) = self.kept.remove(&key) {
+                self.bytes -= gone.raster.2.len();
+            }
         }
-        let raster = draw()?;
-        self.drawn += 1;
-        if self.kept.len() > 128 {
-            self.kept.clear();
-        }
-        self.kept.insert(key, raster.clone());
-        Some(raster)
+        self.bytes += bytes;
+        let last_used = self.clock;
+        self.kept.insert(key, Kept { raster, last_used });
     }
 }
 
@@ -73,7 +88,7 @@ mod tests {
 
     fn kept_bytes(cache: &SvgImageCache) -> usize {
         let kept = cache.svg_rasters.kept.values();
-        kept.map(|raster| raster.2.len()).sum()
+        kept.map(|kept| kept.raster.2.len()).sum()
     }
 
     /// A blurred box reads `SVG` with `side` pixels a side.
@@ -98,16 +113,7 @@ mod tests {
             };
             // 8 MB, as for 1000 x 1000 pixels at 45 degrees.
             cache
-                .get_or_rasterize_transformed(
-                    SVG,
-                    1000.0,
-                    1000.0,
-                    1448,
-                    1448,
-                    Some(turned),
-                    BLACK,
-                    1.0,
-                )
+                .get_or_rasterize_transformed(SVG, 1000.0, 1000.0, 1448, 1448, Some(turned), BLACK)
                 .expect("a picture");
             assert_eq!(kept_bytes(&cache), 0, "bytes after {turn} turns");
         }

@@ -16,7 +16,8 @@ use smallvec::smallvec;
 use crate::images::DecodedMedia;
 
 /// What a window may keep of pictures its last frame did not show, in bytes of pixels. Above it, all
-/// of those go. What is on screen does not count and stays, however large it is.
+/// of those go. What is on screen does not count and stays, however large it is. The drawn SVGs in main
+/// memory (`images/svg_rasters.rs`) have the same limit.
 pub(crate) const UNUSED_BYTES: usize = 64 * 1024 * 1024;
 
 /// The pictures of one window. Its caches share it.
