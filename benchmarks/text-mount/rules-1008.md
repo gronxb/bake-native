@@ -13,10 +13,14 @@ Written before the first run. Nothing has been built or run yet.
 
 | Kind | Pairs |
 | --- | --- |
-| `android-mount` | 86 (first control, 12 pairs: -0.72 % [-5.14, +2.85], CANNOT ANSWER; it is repeated with 86) |
-| `android-update` | 18 (first control, 12 pairs: +0.40 % [-1.98, +1.65], CANNOT ANSWER; it is repeated with 18) |
+| `android-mount` | 86 (first control, 12 pairs: -0.72 % [-5.14, +2.85], CANNOT ANSWER; it is repeated with 86; repeated: +0.18 % [-1.22, +1.08], good) |
+| `android-update` | 40, see below. Two controls said CANNOT ANSWER: 12 pairs +0.40 % [-1.98, +1.65], 18 pairs +0.37 % [-1.61, +2.07] |
 | `android-scroll` | not known yet |
 
+- **One last control for `android-update`** (2026-12-25, agreed before it starts; the new side has not run in this kind): 18 pairs were not narrower than 12, 3.68 points against 3.63. So the number is not raised step by step, because a control that is repeated until it passes can pass by chance.
+  - It has 40 pairs. It is good when its 95 % range is at most 3 points wide and stays within -3 % and +3 %, as before.
+  - Good: the comparison follows with 40 pairs on the same boot. The limit is the same.
+  - Not good: there is no further control of this kind on this device. The row says CANNOT ANSWER, and instruction counts are proposed for it instead of time.
 - **Change of the page, for `android-scroll` alone** (2026-12-25, after the trial of 2 pairs, before any scroll control and before any run of the new side):
   - What: `.page` in `page/App.tsrx` is `90vh` high. It was `100vh`. Nothing else of the page changed.
   - Why: all four trial runs, old side only, were invalid: "the list did not coast", it moved 21 px where the finger went 720 px. The page stands inside the 8 px margin of `body`, so with `100vh` it was taller than its root. It could scroll by 8 px (21 px on this screen) and took the first swipe. This is read in the code. Two swipes by hand on the old side have to confirm it: the second one must move the list by many rows. Without that nothing is built.
