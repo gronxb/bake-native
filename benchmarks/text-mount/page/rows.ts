@@ -57,5 +57,12 @@ export const UPDATE = { rows: 100, times: 60, everyMs: 100, startMs: 4000 };
 /** Row `row` of the update page after `time` updates. Its words are on no other row and in no other update. */
 export const updatedText = (time: number, row: number) => textOf('wrapped', time * UPDATE.rows + row);
 
+/**
+ * The same page with an update that keeps every width: only the number in the name is another one, and the digits of
+ * Roboto all have one width. No text comes twice, as above, but its words do.
+ */
+export const keptText = (time: number, row: number) =>
+  textOf('wrapped', row).replace(nameOf(row), nameOf(time * UPDATE.rows + row));
+
 export const rowsOf = (kind: TextKind) =>
   Array.from({ length: ROWS[kind] }, (_, id) => ({ id, text: textOf(kind, id) }));

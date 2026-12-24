@@ -33,13 +33,14 @@ class Parse(unittest.TestCase):
 
     def test_update(self):
         self.assertEqual(run.parse("android-update", "text-wrapped-update updateMs=7.5\n"), {"text-wrapped-update updateMs": 7.5e6})
+        self.assertEqual(run.parse("android-keep", "text-styles-keep updateMs=2.5\n"), {"text-styles-keep updateMs": 2.5e6})
 
     def test_the_kit_takes_the_kinds(self):
-        self.assertEqual(run.KINDS, ("ios-mount", "ios-scroll", "android-mount", "android-update", "android-scroll"))
+        self.assertEqual(run.KINDS, ("ios-mount", "ios-scroll", "android-mount", "android-update", "android-keep", "android-scroll"))
 
     def test_without_text_kinds_the_pages_of_1008_run(self):
         self.assertEqual(run.MOUNT, ("text-wrapped-mount", "text-fits-mount", "text-address-mount"))
-        self.assertEqual(run.UPDATE, ("text-wrapped-update",))
+        self.assertEqual(run.UPDATE + run.KEEP, ("text-wrapped-update", "text-wrapped-keep"))
 
 
 class Problems(unittest.TestCase):

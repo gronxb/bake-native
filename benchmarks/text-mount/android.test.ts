@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { counting, firstCommit, mainCpu, perUpdate } from './android.mjs';
-import { UPDATE, updatedText } from './page/rows.ts';
+import { keptText, UPDATE, updatedText } from './page/rows.ts';
 
 const LINE = 'I BakeNative: firstCommit=8123 views=2003 visited=2004 hostCalls=9000 layoutMs=70.1 firstCommitMs=93.25';
 
@@ -39,6 +39,9 @@ test('one update is the CPU time of all updates, divided', () => {
   expect(perUpdate([100, 100 + 7 * UPDATE.times, 101 + 7 * UPDATE.times], last)).toBe(7);
   expect(() => perUpdate([100, 520, 521], `<node text="${updatedText(1, 0)}"/>`)).toThrow('not on the screen');
   expect(() => perUpdate([100, 520, 620], last)).toThrow('still worked');
+  const kept = `<node text="${keptText(UPDATE.times, 0)}"/>`;
+  expect(perUpdate([100, 100 + 7 * UPDATE.times, 101 + 7 * UPDATE.times], kept, keptText)).toBe(7);
+  expect(() => perUpdate([100, 520, 521], last, keptText)).toThrow('not on the screen');
   expect(mainCpu(() => '5000000 1 2\n', '7')).toBe(5);
   expect(() => mainCpu(() => 'No such file', '7')).toThrow('no CPU time');
 });

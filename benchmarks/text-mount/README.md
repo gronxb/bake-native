@@ -9,6 +9,7 @@
 | `text-fits-*` | 500 | one line, cut, every word fits the box | word measures, then the host's cut as before |
 | `text-address-*` | 500 | one line, cut, an address that is wider than the box | word measures, and the core lays the line out |
 | `text-wrapped-update` | 100 | the rows of `text-wrapped-*`; all texts change 60 times, each time to new words | for #1008: a text update |
+| `text-wrapped-keep` | 100 | the same, but only the digits at the start of each text change, so its width stays | for the "…" rules: a text update that moves nothing |
 
 `fits` and `address` are the two halves of the cut rows. They are reported apart. Every word is used once, so no size comes from a measure cache.
 `-mount` pages have all rows in the first screen. `-scroll` pages have them in a `List`, which mounts rows on the way.
@@ -73,7 +74,7 @@ Hold the Android display at 60 Hz: the run stops at another rate.
 | Kind | Row | Is |
 | --- | --- | --- |
 | `ios-mount`, `android-mount` | `firstCommitMs` | the host's own time of the first commit: styles, layout with all text measures, and the views. A new process each time |
-| `android-update` | `updateMs` | CPU time of the main thread for one update of all 100 texts: the mean of 60. The run stops when the last text is not on the screen |
+| `android-update`, `android-keep` | `updateMs` | CPU time of the main thread for one update of all 100 texts: the mean of 60. The run stops when the last text is not on the screen |
 | `ios-scroll` | `mainCpuMs` | CPU time of the main thread in the gate's scroll: 480 steps, 9,600 points down and back |
 | `android-scroll` | `mainCpuMs` | CPU time of the main thread in 8 swipes, each until 800 ms after the lift |
 

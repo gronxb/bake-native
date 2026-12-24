@@ -1,12 +1,12 @@
 """The text rows of #532, two builds of build.sh against each other. See README.md.
 
-  run.py ios-mount|ios-scroll|android-mount|android-update|android-scroll control <old-out> <old-out> <results-dir> <pairs>
-  run.py ios-mount|ios-scroll|android-mount|android-update|android-scroll compare <old-out> <new-out> <results-dir> <pairs>
+  run.py ios-mount|ios-scroll|android-mount|android-update|android-keep|android-scroll control <old-out> <old-out> <results-dir> <pairs>
+  run.py ios-mount|ios-scroll|android-mount|android-update|android-keep|android-scroll compare <old-out> <new-out> <results-dir> <pairs>
 
 The pairs, their order, the 95 % range and the rule are those of ../gate/gate.py, which is used as it is.
 ios needs SIM, the simulator's id. android needs SERIAL and FLING_JAR (tools/android-fling of keep/738-fling at d94d09280).
 TEXT_KINDS, for example "wrapped", leaves the pages of the other texts out. Without it wrapped, fits and address run.
-"wrapped pieces styles clamped" are the four kinds of rules-ellipsis.md. They have mount and update pages; only wrapped can scroll.
+"wrapped pieces styles clamped" are the four kinds of rules-ellipsis.md. They have mount, update and keep pages; only wrapped can scroll.
 """
 import os, re, shutil, subprocess, sys
 
@@ -25,11 +25,13 @@ if not set(TEXTS) <= set(ROWS):
 MOUNT = tuple(f"text-{kind}-mount" for kind in TEXTS)
 SCROLL = tuple(f"text-{kind}-scroll" for kind in TEXTS if kind not in IN_PIECES)
 UPDATE = tuple(f"text-{kind}-update" for kind in TEXTS if kind == "wrapped" or kind in IN_PIECES)
+KEEP = tuple(page.replace("-update", "-keep") for page in UPDATE)
 gate.APPS |= {
     "ios-mount": ("BakeTextIOS.app", MOUNT, "cold-norrow", "BAKE_IOS_HYDRATED ", 30),  # the mode of the gate's start: no scrolling
     "ios-scroll": ("BakeTextIOS.app", SCROLL, "coinlist", "GATE_SCROLL ", 40),
     "android-mount": MOUNT,  # android.mjs opens them
     "android-update": UPDATE,
+    "android-keep": KEEP,
     "android-scroll": SCROLL,
 }
 KINDS = tuple(kind for kind in gate.APPS if "-" in kind)
@@ -67,7 +69,7 @@ def parse(kind, text):
     found = {}
     for page, line in re.findall(r"(?m)^(text-\S+) (.*)$", text):
         fields = dict(f.split("=", 1) for f in line.split() if "=" in f)
-        if kind.endswith("update"):
+        if kind.endswith(("update", "keep")):
             found[f"{page} updateMs"] = float(fields["updateMs"]) * 1e6
             continue
         if kind.endswith("scroll"):

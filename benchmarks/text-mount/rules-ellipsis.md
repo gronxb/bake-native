@@ -3,11 +3,13 @@
 Written before the first run. Nothing has been built or run yet.
 
 PR 1 lets the host draw the lines of the core for every text that has texts inside. That is more paint data for the first mount, and one
-more host call when a text of another width comes.
+more host call when a text of another width comes. An update that keeps all widths makes no more calls than before. The result also decides
+whether #1000 becomes a part of PR 1.
 
-- **Old side:** `main` with #1008, #1012 and #1086. Not known yet.
-- **New side:** the head of PR 1 on that `main`. Not known yet.
-- **Program:** `benchmarks/text-mount` with `TEXT_KINDS="wrapped pieces styles clamped"`. The same page and the same counters on both sides; `diff` of the two `android-pages.sha256` prints nothing.
+- **Old side:** `e9e8f7ee587e59602d0bf48b8a908efce6f06a12`: `main` at `11450cc79`, with #1008, #1012 and #1086 (`9f30f0aad`) and the repair of #1093 (`311507fd3`).
+- **New side:** `9b9a88dde8dc0d9af58c536828a7427043e4762f`: the old side with PR 1, and nothing else.
+- **Planted slowdown:** `5ca846f67e43791f3c4502ff889484568fcf18aa`: the old side with 50 microseconds of work for each text with texts inside that the core places. Not for `main`.
+- **Program:** `benchmarks/text-mount` with `TEXT_KINDS="wrapped pieces styles clamped"`. The same page and the same counters on both sides; `diff` of the `android-pages.sha256` (on iOS `ios-pages.sha256`) of any two sides prints nothing.
 - **All four kinds have the same texts**, 2 to 4 lines each. They differ only in this:
 
 | Kind | Each row | What changes for it |
@@ -17,16 +19,21 @@ more host call when a text of another width comes.
 | `styles` | the second one has another color | the same |
 | `clamped` | `styles` with a clamp of 4 lines, which cuts nothing | the same |
 
-- **Rows that decide:** `firstCommitMs` of the four `-mount` pages (1,000 rows) and `updateMs` of the four `-update` pages (100 rows).
-- **Limit:** the whole 95 % range at +3 % or below, in each of the eight rows. If only the kinds without a clamp are above it, PR 1 keeps the clamp rule and the rest gets its own PR.
-- **First, the control:** old side against old side, 12 pairs, for `android-mount` and `android-update`. It is good when its 95 % range is at most 3 points wide and stays within -3 % and +3 %. Otherwise the row says CANNOT ANSWER.
+- **Rows that decide on Android, twelve:** `firstCommitMs` of the four `-mount` pages (1,000 rows), `updateMs` of the four `-update` pages (100 rows, every update has new words, so the pieces move) and `updateMs` of the four `-keep` pages (100 rows, only the digits of the name change, so no piece moves).
+- **Rows that decide on iOS, four:** `firstCommitMs` of the four `-mount` pages. The kit has no update row for iOS.
+- **Limit:** the whole 95 % range at +3 % or below, in each of these rows. If only the kinds without a clamp are above it, PR 1 keeps the clamp rule and the rest gets its own PR.
+- **First, the control:** old side against old side, 12 pairs, for `android-mount`, `android-update`, `android-keep` and `ios-mount`. It is good when its 95 % range is at most 3 points wide and stays within -3 % and +3 %. Otherwise the row says CANNOT ANSWER.
 - **Number of pairs:** the last line of each control gives it. If it is above 12, the control is repeated with that number in a new results folder. The numbers go here and into the PR text **before the new side runs**, and do not change after that:
 
 | Kind | Pairs |
 | --- | --- |
 | `android-mount` | not known yet |
 | `android-update` | not known yet |
+| `android-keep` | not known yet |
+| `ios-mount` | not known yet |
+
+- **Second, the planted slowdown:** old side against `5ca846f67`, with the same number of pairs, before the new side runs. The three kinds in pieces must say "ABOVE 3 %" in each kind of run, and `wrapped` must be ok, because its texts have no texts inside. Otherwise the run cannot see what it is asked for, and says CANNOT ANSWER.
 
 - **Pictures of the first pair:** 2 to 4 lines in each row, no "…", the second part in green for `styles` and `clamped`. Lines of the old side may break at other places in the kinds in pieces: that is the fault PR 1 repairs. Name those rows.
-- Place, one boot, invalid runs and dropped pairs: as in [rules-1008.md](rules-1008.md).
+- Place: Android on an API 34 emulator on the MacBook Air, iOS on a simulator on the Mac mini. One boot, invalid runs and dropped pairs: as in [rules-1008.md](rules-1008.md).
 - `firstCommitMs` ends before the first frame is drawn. The time to draw is not in these numbers.

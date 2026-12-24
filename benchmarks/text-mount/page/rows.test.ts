@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { BOX, FONT, ROW_HEIGHT, ROWS, UPDATE, nameOf, piecesOf, rowsOf, updatedText, type TextKind } from './rows.ts';
+import { BOX, FONT, ROW_HEIGHT, ROWS, UPDATE, keptText, nameOf, piecesOf, rowsOf, updatedText, type TextKind } from './rows.ts';
 
 const KINDS: TextKind[] = ['wrapped', 'fits', 'address'];
 /** Widths in em, near those of San Francisco and Roboto. Not measured: the pictures of the first pair show the real lines. */
@@ -51,6 +51,20 @@ test('no word comes twice on the update page, in the first texts and all updates
     .flat()
     .flatMap((text) => text.split(' '));
   expect(new Set(words).size).toBe(words.length);
+});
+
+test('the other update changes only the digits of the name, and no text comes twice', () => {
+  const texts = Array.from({ length: UPDATE.times + 1 }, (_, time) =>
+    Array.from({ length: UPDATE.rows }, (_, row) => keptText(time, row)),
+  );
+  expect(texts[0]).toEqual(rowsOf('wrapped').slice(0, UPDATE.rows).map(({ text }) => text));
+  expect(new Set(texts.flat()).size).toBe(UPDATE.rows * (UPDATE.times + 1));
+  for (const at of texts) {
+    at.forEach((text, row) => {
+      expect(text).toMatch(/^R\d{4} /);
+      expect(text.slice(5)).toBe(texts[0]![row]!.slice(5));
+    });
+  }
 });
 
 test('the lists of the page have the row heights of their texts', () => {
