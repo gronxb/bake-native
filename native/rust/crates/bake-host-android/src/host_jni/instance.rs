@@ -31,6 +31,7 @@ pub(super) fn document(sink: JniAndroidSink<AndroidServices>) -> Box<AndroidDoc>
     let mut doc = Doc::new_with_host(AndroidHostBridge::new(sink), AndroidViewId::ROOT);
     doc.run_advances = Some(services::run_advances);
     doc.styled_measure = Some(services::styled_measure);
+    doc.ellipsis_width = Some(services::sign_width);
     doc.styled_font_metrics = Some(services::font_metrics);
     doc.char_advances = Some(services::char_advances);
     doc
