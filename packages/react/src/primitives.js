@@ -123,10 +123,11 @@ function safeAreaHost({ edges, ...props }) {
   return host;
 }
 
+// Native targets only: the host clamps by `numberOfLines`.
 function applyLineClamp(host, numberOfLines) {
   if (typeof numberOfLines === 'number' && Number.isInteger(numberOfLines) && numberOfLines >= 0) {
     host.numberOfLines = numberOfLines;
-    host.style = lineClampStyle(host.style, numberOfLines);
+    host.style = lineClampStyle(host.style, numberOfLines, true);
   }
 }
 

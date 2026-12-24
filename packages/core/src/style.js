@@ -35,7 +35,7 @@ for (const name of (
 ).split(' '))
   register(name, AS_IS);
 // `text`: a property of Text and TextInput only.
-for (const name of ['color', 'fontStyle', 'fontWeight', 'letterSpacing', 'textTransform', 'whiteSpace'])
+for (const name of ['color', 'fontStyle', 'fontWeight', 'letterSpacing', 'textOverflow', 'textTransform', 'whiteSpace'])
   register(name, AS_IS, true);
 register('fontSize', REM, true);
 register('lineHeight', REM, true);
