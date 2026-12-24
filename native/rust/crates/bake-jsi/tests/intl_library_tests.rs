@@ -40,14 +40,21 @@ fn stand_in(name: &str, defines: &[&str]) -> PathBuf {
 
 /// Runs `script` in a new process whose runtime loads `library`. The error is the process output.
 fn run(library: &Path, script: &str) -> Result<(), String> {
+    run_in_runtimes(library, script, 1)
+}
+
+/// The same, in `runtimes` runtimes of that process: each one is closed before the next one opens.
+fn run_in_runtimes(library: &Path, script: &str, runtimes: usize) -> Result<(), String> {
     let output = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "script_of_a_case", "--ignored", "--nocapture"])
         .env("BAKE_APP_INTL_LIB", library)
         .env("BAKE_INTL_SCRIPT", script)
+        .env("BAKE_INTL_RUNTIMES", runtimes.to_string())
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr);
-    if output.status.success() && text.contains("1 passed") { Ok(()) } else { Err(text) }
+    let all_ran = text.contains(&format!("CASE ran in {runtimes} runtimes")) && text.contains("1 passed");
+    if output.status.success() && all_ran { Ok(()) } else { Err(text) }
 }
 
 #[test]
@@ -55,14 +62,14 @@ fn run(library: &Path, script: &str) -> Result<(), String> {
 fn script_of_a_case() {
     let Ok(script) = std::env::var("BAKE_INTL_SCRIPT") else { return };
     let env = JsiEnvC { platform_os: c"macos".as_ptr(), ..Default::default() };
-    // Twice: closing the first runtime frees what the library stored in it, and the library stays
-    // loaded for the second one, as when an app opens its screen again.
-    for _ in 0..2 {
+    let runtimes: usize = std::env::var("BAKE_INTL_RUNTIMES").unwrap().parse().unwrap();
+    for _ in 0..runtimes {
         let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         let rt = unsafe { BakeRuntime::new(&mut *doc, &env, 390.0, 844.0, 2.0) };
         rt.eval_bundle(script.as_bytes(), "case.js").unwrap();
         drop(rt);
     }
+    println!("CASE ran in {runtimes} runtimes");
 }
 
 const ERRORS: &str = r#"
@@ -107,6 +114,18 @@ fn errors_of_the_library_keep_their_type_and_message() {
       var got; try { Intl.Locale; } catch (e) { got = e; }
       if (!(got instanceof RangeError) || got.message !== 'Rebuild the host for this version') throw new Error('CASE ' + got);
     "#).unwrap();
+}
+
+/// The first error of a runtime stores a function in it. Closing the runtime must free that function
+/// before the heap it lives in, and the next runtime needs one of its own: the library stays loaded.
+#[test]
+fn a_runtime_closes_after_an_error_and_the_next_one_starts_clean() {
+    let library = stand_in("intl_many_runtimes", &[]);
+    run_in_runtimes(&library, r#"
+      __bnPrepareIntl('1', ['ko'], ['Locale']);
+      var got; try { Intl.Locale.throwRange(); } catch (e) { got = e; }
+      if (!(got instanceof RangeError) || got.message !== 'bad locale') throw new Error('CASE ' + got);
+    "#, 100).unwrap();
 }
 
 #[test]
