@@ -9,7 +9,6 @@ use bake_core::{
     style_keys::{StyleKey, UNIT_POINT},
     tags::Tag,
 };
-use bake_host::*;
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
 
@@ -43,8 +42,8 @@ fn list_size(scale: f32, around: &str, before: Option<&str>, style: &str) -> [f3
         for slot in slots {
             assert_eq!(doc.node_rect(slot).h, 36., "a row keeps its height in a List that shrinks");
         }
-        let Frame { w, h, .. } = doc.node_rect(list);
-        [w, h]
+        let rect = doc.node_rect(list);
+        [rect.w, rect.h]
     }
 }
 
