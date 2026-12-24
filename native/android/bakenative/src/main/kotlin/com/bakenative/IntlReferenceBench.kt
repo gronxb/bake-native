@@ -4,7 +4,7 @@ import android.os.Debug
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Scratch, not for `main`: times one [IntlReference.Way] with the loops of `IntlBench`, after a check of every value. */
+/** Scratch, not for `main`: times one [IntlReference.Way] with the loops of `IntlBench`. It prints no time if one value is wrong. */
 object IntlReferenceBench {
     const val FIRST = 12345.0
     const val STEP = 98765
@@ -48,14 +48,6 @@ object IntlReferenceBench {
 
     private fun measure(way: IntlReference.Way) {
         val name = "${way.case}, ${way.name}"
-        // The check must be able to fail: the code of `main` answers every value of both rows wrong on Android 9.
-        println("INTLREF $name: this app's own code has ${wrong(way.case, BakeNativeIntl::numberFormat).size} of 100 wrong")
-        IntlReference.clear()
-        val format = { request: ByteArray -> IntlReference.numberFormat(way, request) }
-        val wrong = wrong(way.case, format)
-        if (wrong.isNotEmpty()) return println("INTLREF $name: NO TIME, ${wrong.size} of 100 wrong, ${wrong[0]}\nINTLREF END")
-        IntlReference.clear()
-
         val requests = List(100) { request(options(way.case), FIRST + it * STEP) }
         repeat(3000) { IntlReference.numberFormat(way, requests[it % 100]) }
         val times = ArrayList<Long>()
@@ -81,6 +73,12 @@ object IntlReferenceBench {
             System.nanoTime() - t
         }.drop(20).sorted()
         firstBytes = (bytes() - firstBytes) / 200
+        // The checks come after the timed calls, so that they do not warm anything up before them. The first one must
+        // be able to fail: the code of `main` answers every value of both rows wrong on Android 9.
+        println("INTLREF $name: this app's own code has ${wrong(way.case, BakeNativeIntl::numberFormat).size} of 100 wrong")
+        IntlReference.clear()
+        val wrong = wrong(way.case) { IntlReference.numberFormat(way, it) }
+        if (wrong.isNotEmpty()) return println("INTLREF $name: NO TIME, ${wrong.size} of 100 wrong, ${wrong[0]}\nINTLREF END")
         println("INTLREF $name: 100 of 100 right; format ${times.sorted()[7]} ns, $allocated bytes; first use of a formatter ${made[100]} ns, $firstBytes bytes; $objects objects")
         println("INTLREF END")
     }
