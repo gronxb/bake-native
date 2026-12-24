@@ -3,10 +3,10 @@ import { Pressable, Text, TextInput, View } from '@bake-native/octane';
 // A command palette in the style of shadcn's Command (cmdk inside a Dialog). @octanejs/shadcn has
 // no command family (cmdk measures and scrolls DOM nodes), so the list is app-owned: the screen
 // passes the groups and the query, the palette filters by label and keywords, Arrow keys move the
-// active option and Enter runs it (keydown from the focused field), a tap runs one. As cmdk: the
-// field is a combobox whose aria-activedescendant is the active option of the listbox it controls
-// (screen readers follow the active option while the focus stays in the field). Rendered inside
-// <Dialog> (dialog.tsrx), which moves the focus to the field when it opens.
+// active option (keydown from the focused field), Enter submits the field and runs it, a tap runs
+// one. As cmdk: the field is a combobox whose aria-activedescendant is the active option of the
+// listbox it controls (screen readers follow the active option while the focus stays in the field).
+// Rendered inside <Dialog> (dialog.tsrx), which moves the focus to the field when it opens.
 export function Command(props) @{
   const q = props.query.trim().toLowerCase();
   const groups = props.groups
@@ -34,8 +34,8 @@ export function Command(props) @{
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); props.onActiveChange(Math.min(active + 1, flat.length - 1)); }
           if (e.key === 'ArrowUp') { e.preventDefault(); props.onActiveChange(Math.max(active - 1, 0)); }
-          if (e.key === 'Enter' && flat[active]) props.onRun(flat[active]);
         }}
+        onSubmitEditing={() => { if (flat[active]) props.onRun(flat[active]); }}
       />
     </View>
     <View accessibilityRole="listbox" nativeID="command-list" accessibilityLabel="Commands" class="flex max-h-72 flex-col overflow-y-auto p-1">

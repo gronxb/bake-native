@@ -142,6 +142,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
 
     /** An edit, a key or the focus asks once for the caret; nothing else moves the text under the user. */
     private var revealsCaret = false
+    private var asksPage = false
     private var showsStart = false
     private val caretRect = Rect()
     internal var lastCommittedValue = ""
@@ -167,6 +168,8 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     internal var onSubmitListener: ((String) -> Unit)? = null
 
     init {
+        // Before the first layout. The placeholder is drawn with the same paint.
+        paint.placeLettersExactly()
         layoutParams = ViewGroup.LayoutParams(0, 0)
         background = null
         placeLines()
@@ -430,6 +433,24 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
 
     /** Scrolls as Chromium does: to the caret when asked, a line without the focus to its start, else it stays. */
     override fun bringPointIntoView(offset: Int): Boolean {
+        asksPage = isFocused && revealsCaret
+        val moved = showPoint(offset)
+        asksPage = false
+        return moved
+    }
+
+    /**
+     * The field's own scroll asks the page to follow, but only for the caret that the user moved: after another size or
+     * value the page stays where the user has it. An accessibility service asks with [immediate].
+     */
+    override fun requestRectangleOnScreen(rectangle: Rect?, immediate: Boolean): Boolean {
+        if (!immediate && !asksPage) return false
+        // The caret's line and the padding can be higher than the field. A field that is visible moves nothing.
+        rectangle?.intersect(scrollX, scrollY, scrollX + width, scrollY + height)
+        return super.requestRectangleOnScreen(rectangle, immediate)
+    }
+
+    private fun showPoint(offset: Int): Boolean {
         val content = layout
         if (suppressWatcher || content == null || isLayoutRequested || width <= 0 || height <= 0) return false
         val reveals = isFocused && revealsCaret

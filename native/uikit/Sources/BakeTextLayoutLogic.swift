@@ -133,6 +133,38 @@ enum BakeTextLayoutLogic {
     return BakeTextBaselineMetrics(baselineY: baselineY, lineHeight: lineH)
   }
 
+  /// The device pixel in which Chromium draws a baseline that lies at `y` (pt): the exact sum of the box, the
+  /// lines above and the ascent, on the 1/64 px grid of the core (`snap.rs`), rounded once, a half towards the
+  /// bottom of the screen (Skia's `SkFont::setBaselineSnap`). Core Graphics draws a glyph where it is told,
+  /// between two pixels too.
+  static func deviceRow(_ y: CGFloat, scale: Double) -> CGFloat {
+    let s = scale.isFinite && scale > 0 ? max(1.0, scale) : 1.0
+    return CGFloat((gridPx(y, s) + 0.5).rounded(.down) / s)
+  }
+
+  /// Where an underline of a line with its baseline at `y` (pt) counts from. Chromium counts from the rounded
+  /// baseline, in device pixels. `computeUnderlineRect` still rounds to whole CSS px, so at an even scale a rounded
+  /// baseline would be rounded twice and the line could move by 1 CSS px. An automatic gap is whole CSS px and takes
+  /// the exact baseline. A given offset can have a fraction and takes the rounded one. #1007 ends this.
+  static func underlineBaseline(_ y: CGFloat, scale: Double, givenOffset: Bool) -> CGFloat {
+    if givenOffset { return deviceRow(y, scale: scale) }
+    let s = scale.isFinite && scale > 0 ? max(1.0, scale) : 1.0
+    return CGFloat(gridPx(y, s) / s)
+  }
+
+  private static func gridPx(_ y: CGFloat, _ s: Double) -> Double {
+    (Double(y) * s * 64.0).rounded() / 64.0
+  }
+
+  /// `insets` for a text that `UILabel` paints in a view of `height`. It places the lines from the edges of its
+  /// box, so these are on device pixels.
+  static func onDeviceRows(_ insets: BakeViewEdgeInsets, height: CGFloat, scale: Double) -> BakeViewEdgeInsets {
+    BakeViewEdgeInsets(
+      top: deviceRow(insets.top, scale: scale), left: insets.left,
+      bottom: height - deviceRow(height - insets.bottom, scale: scale), right: insets.right
+    )
+  }
+
   /// Vertical adjustment (pt) aligning single-line UILabel round-half-up centering with Blink's
   /// floored `half_leading_above` whenever `(line_height - content_area) * scale` is odd.
   static func singleLineHalfLeadingDelta(

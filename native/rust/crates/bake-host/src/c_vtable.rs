@@ -120,6 +120,10 @@ pub struct CHostVTable {
             items: *const PaintItem, count: u32, bytes: usize, index: u32,
         ),
     >,
+    /// Null gets `set_text` instead.
+    pub set_text_insets: Option<
+        unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, top: f32, right: f32, bottom: f32, left: f32),
+    >,
 }
 
 impl Default for CHostVTable {
@@ -152,6 +156,7 @@ impl Default for CHostVTable {
             start_http: None,
             invoke_module: None,
             apply_paint: None,
+            set_text_insets: None,
         }
     }
 }
@@ -302,6 +307,13 @@ impl NativeHostConfig for CHostVTable {
         if let Some(f) = self.set_text {
             unsafe { f(self.ctx, view, runs as *const ResolvedTextRuns) };
         }
+    }
+
+    #[inline(always)]
+    fn set_text_insets(&mut self, view: Self::View, [top, right, bottom, left]: [f32; 4]) -> bool {
+        let Some(f) = self.set_text_insets else { return false };
+        unsafe { f(self.ctx, view, top, right, bottom, left) };
+        true
     }
 
     #[inline(always)]

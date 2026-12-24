@@ -68,7 +68,7 @@ pub(crate) fn shown_text_is_name(n: &Node) -> bool {
         && n.handlers & HANDLER_PRESS == 0
         && n.computed.inherited.word_break != 1
         && !matches!(n.computed.inherited.text_wrap, 2 | 3)
-        && AxRole::from_node(n) == AxRole::Text
+        && AxRole::is_text(n)
 }
 
 fn is_snapshot_content_named_role(role: AxRole) -> bool {
@@ -258,9 +258,10 @@ pub unsafe fn build_a11y_snapshot(
     }
     let f = n.applied.frame.unwrap_or_default();
     let (lx, ly) = crate::node::list_slot_offset(node);
+    let (px, py) = crate::paint_order::passed_scroll(node);
     let abs_frame = Frame {
-        x: origin_x + f.x + lx + n.presented_transform().tx,
-        y: origin_y + f.y + ly + n.presented_transform().ty,
+        x: origin_x + px + f.x + lx + n.presented_transform().tx,
+        y: origin_y + py + f.y + ly + n.presented_transform().ty,
         w: f.w,
         h: f.h,
     };

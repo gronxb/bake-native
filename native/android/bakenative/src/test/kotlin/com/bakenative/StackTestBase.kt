@@ -44,8 +44,10 @@ internal class StackDestroyHost : Fragment() {
 abstract class StackTestBase {
     /** With [saved], the activity is created again and waits for [start]. */
     internal class Stage(saved: Bundle? = null) {
-        val controller = Robolectric.buildActivity(FragmentActivity::class.java).also {
-            if (saved == null) it.setup() else it.create(saved)
+        val controller = withVisibleWindows {
+            Robolectric.buildActivity(FragmentActivity::class.java).also {
+                if (saved == null) it.setup() else it.create(saved)
+            }
         }
         val activity: FragmentActivity = controller.get()
         val manager = activity.supportFragmentManager
@@ -54,7 +56,16 @@ abstract class StackTestBase {
             activity.setContentView(it)
         }
 
-        fun start() = controller.start().resume().visible()
+        fun start() = withVisibleWindows { controller.start().resume().visible() }
+
+        /** The app leaves the screen and returns. The system also hides the view of the window meanwhile. */
+        fun background(meanwhile: () -> Unit = {}) {
+            controller.pause().stop()
+            activity.window.decorView.visibility = View.INVISIBLE
+            meanwhile()
+            controller.start().resume()
+            activity.window.decorView.visibility = View.VISIBLE
+        }
 
         fun stopAndSaveState() = Bundle().also {
             controller.pause().stop().saveInstanceState(it)
@@ -73,6 +84,7 @@ abstract class StackTestBase {
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(FRAME)
         frames(100)
+        assertVisible(stage.window)
     }
 
     @After
@@ -146,6 +158,11 @@ abstract class StackTestBase {
             frames(1000)
         }
 
+        fun startPush(key: String) {
+            views[key] = addTo(content)
+            assertEquals("SETUP: push $key", true, stack.call("push", listOf(key, "default", emptyMap<String, Any>())))
+        }
+
         val pageCount get() = stack.pageManager?.backStackEntryCount ?: 0
 
         fun pushed(key: String) = push(key).also { assertTrue("SETUP: $key never entered", key in entered) }
@@ -163,12 +180,12 @@ abstract class StackTestBase {
             assertTrue("SETUP: the page in the tab never entered", "inTab" in entered)
         }
 
-        fun addTab(): ViewGroup = addTo(content).also {
-            views["bn-tab-home"] = it
-            views["bn-root-home"] = addTo(it)
+        fun addTab(id: String = "home"): ViewGroup = addTo(content).also {
+            views["bn-tab-$id"] = it
+            views["bn-root-$id"] = addTo(it)
         }
 
-        fun activateTab(): Any = stack.call("stack", listOf("home", "activate"))
+        fun activateTab(id: String = "home"): Any = stack.call("stack", listOf(id, "activate"))
 
         /** Something of JavaScript that Back closes, as `<Modal>` and `CloseWatcher` report it. Counts the closings. */
         fun openModal() {

@@ -52,6 +52,8 @@ targets:
       - path: ../../registry/modules/enriched-markdown/EnrichedMarkdown.swift
       - path: ../../registry/modules/arrangement-view/ArrangementView.ios.swift
       - path: ../../registry/modules/arrangement-view/SystemLayout.ios.swift
+      # What VoiceOver should reach, for the E2E dump (Debug only). It is with its unit test.
+      - path: ../../native/uikit-tests/E2EAccessibility.swift
       # Geist for the UIKit chrome (AppFont.swift): the files @bake-native/core ships, not a copy.
       - path: ../../packages/core/fonts/Geist-Variable.ttf
         buildPhase: resources

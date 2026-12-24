@@ -218,6 +218,8 @@ internal fun BakeNativeRootView.flushPendingHostEvents() {
 }
 
 internal fun BakeNativeRootView.onAttachedToWindowImpl() {
+    // Outside the window the root heard of no change. Its texts look for themselves.
+    if (host.measurer.useLanguagesOf(context)) onConfigurationChangedImpl(context.resources.configuration)
     val act = hostActivity()
     val app = act?.application
     if (act != null && app != null && devState.activityLifecycleCallbacks == null) {

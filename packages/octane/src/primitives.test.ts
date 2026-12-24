@@ -933,7 +933,7 @@ test('web TextInput and Switch leave their size to controls.css: no inline width
   }
 });
 
-test('web Switch renders an accessible checkbox role="switch" while preserving radio and author overrides', async () => {
+test('web Switch renders an accessible checkbox role="switch" and keeps the control under any role', async () => {
   const { Switch } = await loadPrimitives('web', 'components');
   const cases = [
     {
@@ -952,9 +952,23 @@ test('web Switch renders an accessible checkbox role="switch" while preserving r
     },
     {
       props: { value: true, accessibilityRole: 'radio', name: 'density' },
-      type: 'radio',
+      type: 'checkbox',
       role: 'radio',
       checked: true,
+      disabled: undefined,
+    },
+    {
+      props: { value: true, role: 'radio' },
+      type: 'checkbox',
+      role: 'radio',
+      checked: true,
+      disabled: undefined,
+    },
+    {
+      props: { value: false, accessibilityRole: 'checkbox' },
+      type: 'checkbox',
+      role: 'checkbox',
+      checked: false,
       disabled: undefined,
     },
   ];
@@ -965,6 +979,7 @@ test('web Switch renders an accessible checkbox role="switch" while preserving r
       const host = commands.find((cmd) => cmd.op === 'create');
       assert.equal(host.type, 'input');
       assert.equal(host.props.type, c.type);
+      assert.equal(host.props['data-bake-switch'], '', 'the mark that controls.css draws a switch for');
       assert.equal(host.props.role, c.role);
       assert.equal(host.props.checked, c.checked);
       assert.equal(host.props.disabled, c.disabled);

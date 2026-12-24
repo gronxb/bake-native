@@ -49,6 +49,12 @@ test('Compose in the POM, the Gradle module or the classes is found', () => {
   ]);
 });
 
+test('the dump of our parity5 test host is found', () => {
+  assert.deepEqual(testLibrariesIn(aar(jar('com/bakenative/ParityLayoutDumpKt.class')), {}), [
+    'The dump of parity5 is only for tests, but classes.jar names it',
+  ]);
+});
+
 test('an AAR without classes does not pass', () => {
   assert.deepEqual(testLibrariesIn(writeZip({ 'AndroidManifest.xml': '' }), {}), ['The AAR has no classes.jar']);
 });
