@@ -5,7 +5,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::RenderImage;
-use smallvec::smallvec;
 
 use super::source::load_source_bytes_ex;
 
@@ -207,7 +206,7 @@ pub fn decode_media_from_bytes(bytes: &[u8]) -> Result<DecodedMedia, String> {
         p.0.swap(0, 2);
     }
     let bgra_pixels = Arc::new(rgba.as_raw().clone());
-    let render_img = Arc::new(RenderImage::new(smallvec![image::Frame::new(rgba)]));
+    let render_img = crate::pictures::new_image(rgba);
     Ok(DecodedMedia::Raster {
         image: render_img,
         bgra_pixels,

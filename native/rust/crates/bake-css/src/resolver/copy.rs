@@ -1,5 +1,6 @@
 //! Copying a single longhand from an initial or parent `ComputedStyle` (`inherit`/`initial`/`unset`).
 
+use crate::border::MEDIUM_LINE_WIDTH;
 use crate::colors::system_color;
 use crate::computed::ComputedStyle;
 use crate::properties::{Prop, Wide};
@@ -87,10 +88,10 @@ impl StyleResolver {
             P::ScrollPaddingRight => crate::rare_set!(s.c1, scroll_padding.right, src.c1.scroll_padding.right),
             P::ScrollPaddingBottom => crate::rare_set!(s.c1, scroll_padding.bottom, src.c1.scroll_padding.bottom),
             P::ScrollPaddingLeft => crate::rare_set!(s.c1, scroll_padding.left, src.c1.scroll_padding.left),
-            P::BorderTopWidth => s.border_width.top = if is_initial { 3.0 } else { src.border_width.top },
-            P::BorderRightWidth => s.border_width.right = if is_initial { 3.0 } else { src.border_width.right },
-            P::BorderBottomWidth => s.border_width.bottom = if is_initial { 3.0 } else { src.border_width.bottom },
-            P::BorderLeftWidth => s.border_width.left = if is_initial { 3.0 } else { src.border_width.left },
+            P::BorderTopWidth => s.border_width.top = if is_initial { MEDIUM_LINE_WIDTH } else { src.border_width.top },
+            P::BorderRightWidth => s.border_width.right = if is_initial { MEDIUM_LINE_WIDTH } else { src.border_width.right },
+            P::BorderBottomWidth => s.border_width.bottom = if is_initial { MEDIUM_LINE_WIDTH } else { src.border_width.bottom },
+            P::BorderLeftWidth => s.border_width.left = if is_initial { MEDIUM_LINE_WIDTH } else { src.border_width.left },
             P::BorderTopStyle => s.border_style.top.clone_from(&src.border_style.top),
             P::BorderRightStyle => s.border_style.right.clone_from(&src.border_style.right),
             P::BorderBottomStyle => s.border_style.bottom.clone_from(&src.border_style.bottom),
@@ -220,7 +221,7 @@ impl StyleResolver {
             P::BoxShadow => crate::rare_set!(s.fx, box_shadow, src.fx.box_shadow.clone()),
             P::TextShadow => crate::rare_set!(s.fx, text_shadow, src.fx.text_shadow.clone()),
             P::OutlineStyle => crate::rare_set!(s.fx, outline_style, src.fx.outline_style),
-            P::OutlineWidth => crate::rare_set!(s.fx, outline_width, if is_initial { 3.0 } else { src.fx.outline_width }),
+            P::OutlineWidth => crate::rare_set!(s.fx, outline_width, if is_initial { MEDIUM_LINE_WIDTH } else { src.fx.outline_width }),
             P::OutlineColor => crate::rare_set!(s.fx, outline_color, src.fx.outline_color),
             P::OutlineOffset => crate::rare_set!(s.fx, outline_offset, src.fx.outline_offset),
             P::Filter => crate::rare_set!(s.fx, filter, src.fx.filter.clone()),

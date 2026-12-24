@@ -77,7 +77,7 @@ fn an_author_type_attribute_still_wins_over_the_switch_default() {
 }
 
 #[test]
-fn switch_defaults_role_switch_so_controls_css_zeros_margins_and_preserves_label_width() {
+fn controls_css_gives_a_switch_its_box_under_every_role() {
     unsafe {
         const CONTROLS_CSS: &str = include_str!("../../../../../packages/core/src/controls.css");
         let mut doc = mock_doc();
@@ -97,16 +97,24 @@ fn switch_defaults_role_switch_so_controls_css_zeros_margins_and_preserves_label
         let sw = doc.create_node(Tag::Switch);
         doc.insert_node(row, sw, std::ptr::null_mut());
 
-        // An explicit `role="radio"`, a `.native` opt-out, and a plain checkbox stay untouched.
-        let radio = doc.create_node(Tag::Switch);
-        doc.set_attr(radio, "role", Some("radio"));
-        doc.insert_node(doc.root, radio, std::ptr::null_mut());
+        // A role never changes the drawing.
+        let with_roles = ["radio", "checkbox", "switch"].map(|role| {
+            let sw = doc.create_node(Tag::Switch);
+            doc.set_attr(sw, "role", Some(role));
+            doc.insert_node(doc.root, sw, std::ptr::null_mut());
+            (role, sw)
+        });
+        // A `.native` opt-out and a plain checkbox stay untouched, also one with the role of a switch.
         let native_sw = doc.create_node(Tag::Switch);
         doc.set_class_list(native_sw, "native");
         doc.insert_node(doc.root, native_sw, std::ptr::null_mut());
         let cb = doc.create_node(Tag::TextInput);
         doc.set_attr(cb, "type", Some("checkbox"));
         doc.insert_node(doc.root, cb, std::ptr::null_mut());
+        let cb_switch = doc.create_node(Tag::TextInput);
+        doc.set_attr(cb_switch, "type", Some("checkbox"));
+        doc.set_attr(cb_switch, "role", Some("switch"));
+        doc.insert_node(doc.root, cb_switch, std::ptr::null_mut());
 
         doc.commit(390.0, 844.0);
 
@@ -119,9 +127,14 @@ fn switch_defaults_role_switch_so_controls_css_zeros_margins_and_preserves_label
         // so native Switch keeps `native_appearance = true`.
         assert!((*sw).css_computed.as_ref().unwrap().native_appearance);
 
-        // Explicit role="radio", `.native` switch, and raw checkbox keep UA checkbox margin (left 4px).
-        assert_eq!((*radio).applied.frame.unwrap().x, 4.0);
+        for (role, sw) in with_roles {
+            let f = (*sw).applied.frame.unwrap();
+            assert_eq!((f.x, f.w, f.h), (0.0, 51.0, 31.0), "role {role}");
+        }
+
+        // A `.native` switch and raw checkboxes keep the UA checkbox margin (left 4px).
         assert_eq!((*native_sw).applied.frame.unwrap().x, 4.0);
         assert_eq!((*cb).applied.frame.unwrap().x, 4.0);
+        assert_eq!((*cb_switch).applied.frame.unwrap().x, 4.0);
     }
 }
