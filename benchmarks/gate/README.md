@@ -122,6 +122,13 @@ The two rows of work are judged one by one and never added up, because the threa
 - If the range of the control is wider than 3 points, or leaves the 3 % on either side of 0, the row says "CANNOT ANSWER (control)".
 - "CANNOT ANSWER" is a result of its own, never a pass.
 - Start-up and the CPU time of a scroll also give the difference in milliseconds.
-- The number of pairs may change after the control, but not after the first comparison.
+- **The control gives the number of pairs:** so many that half the width of its 95 % range is at most 1.5 points. `gate.py` and `judge.mjs` print it. With
+  more pairs than before, the control is repeated. The number is written into #738 before the new version runs, and does not change after that.
+- **A row that then still says "CANNOT ANSWER" gets one new, complete run,** control and comparison, with a larger number that is written down before it starts,
+  in a new results folder. The pairs of the first run are not added, and the report has both results.
+- Style order has its control in the same run. So its number comes from a first run with the old commit as both sides:
+  `node style-order/run.mjs <clone> 21df253a08dd5a9be53ce1ac6da1450c59520432`.
+- Android: missed frames and the longest gap have no 95 % range. They are judged by their fixed limits: for 12 pairs at most 10 more missed frames in total,
+  and a longer longest gap in at most 8 pairs. With more pairs both limits grow in proportion.
 
 Every run is kept in `<results>/<program>-<mode>.jsonl` with exit code, load and output.

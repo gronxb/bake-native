@@ -50,6 +50,12 @@ class Verdict(unittest.TestCase):
         self.assertEqual(json.loads(said), [gate.verdict(row(*change), row(*control)) for change, control in cases])
 
 
+class Pairs(unittest.TestCase):
+    def test_the_width_of_the_control_gives_the_number(self):
+        for low, high, pairs in ((-1.5, 1.5, 40), (0, 0, 40), (-1.6, 1.6, 46), (-3, 3, 160)):
+            self.assertEqual(gate.needed(40, row(low, high)), pairs)
+
+
 class Start(unittest.TestCase):
     def run_pairs(self, base, other, pairs=2):
         """The programs of both sides print these texts. Gives the exit value and the names of the pictures."""

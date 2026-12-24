@@ -8,7 +8,7 @@ The control runs first: base against itself. compare needs its result and the sa
 prove is a control whose second side does 1 ms of extra work in each of the 480 steps: the program must see it.
 ios, start and scroll need SIM, the simulator's id.
 """
-import filecmp, glob, json, os, random, re, statistics as st, subprocess, sys, tempfile, time
+import filecmp, glob, json, math, os, random, re, statistics as st, subprocess, sys, tempfile, time
 
 LIMIT = 3  # %, for the whole 95 % range of the change, and points, for the width of its control
 
@@ -16,6 +16,11 @@ LIMIT = 3  # %, for the whole 95 % range of the change, and points, for the widt
 def steady(n):
     """Old against old: the 95 % range is at most 3 points wide, and within 3 % on both sides of 0."""
     return "change" in n and n["high"] - n["low"] <= LIMIT and max(-n["low"], n["high"]) <= LIMIT
+
+
+def needed(pairs, n):
+    """The pairs a control needs for a range of 3 points, half of it 1.5: the width falls with the root of the number. An even number, for the order."""
+    return max(pairs, 2 * math.ceil(pairs * ((n["high"] - n["low"]) / LIMIT) ** 2 / 2))
 
 
 def verdict(n, control):
@@ -195,6 +200,9 @@ def main(kind, mode, base, other, results, pairs):
         json.dump({"pairs": pairs, "dropped": dropped, "rows": found}, f, indent=1)
     lines = [f"== {kind} {mode}: {len(good)} of {pairs} pairs, dropped {dropped or 'none'}"]
     lines += [line(r, n, control[r] if mode == "compare" else None, mode) for r, n in found.items()]
+    if mode == "control":
+        more = [needed(pairs, n) for n in found.values() if "change" in n]
+        lines.append(f"pairs: {max(more)} for all rows, by the widest" if more and max(more) > pairs else f"pairs: {pairs} are enough for the width of all rows")
     with open(name.format(f"{mode}.txt"), "x") as f:
         f.write("\n".join(lines) + "\n")
     print("\n".join(lines))

@@ -1,5 +1,5 @@
 // For scroll.sh: the limits of #738, fixed before any number existed.
-//   judge.mjs init <log.jsonl>                      the plan: 12 pairs, taking turns in who goes first
+//   judge.mjs init <log.jsonl>                      the plan: PAIRS pairs (12), taking turns in who goes first
 //   judge.mjs values <out.json of frames.mjs>       the numbers of one observation
 //   judge.mjs control <log> <control.json>          the old side against itself: which measures can answer. Exit status 0, or 2 when none can
 //   judge.mjs change <log> <control.json>           exit status 0 within the limits, 1 TOO SLOW or ABOVE 3 %, 2 CANNOT ANSWER
@@ -9,9 +9,11 @@ import { pathToFileURL } from 'node:url';
 import { CONTROL, steady, verdictOf } from '../style-order/verdict.mjs';
 import { WORK_FIELDS } from './frames.mjs';
 
-export const PAIRS = 12;
-const MISSED = 10; // more in total
-const LONGER = 8; // of 12 pairs
+/** The control gives the number, and it is fixed before the new build runs. The plan in the log, and scroll.sh, refuse another one afterwards. */
+export const PAIRS = Number(process.env.PAIRS ?? 12);
+if (!Number.isInteger(PAIRS) || PAIRS < 12 || PAIRS % 2) throw new Error('PAIRS is an even number from 12');
+const MISSED = Math.floor((10 * PAIRS) / 12); // more in total: 10 for 12 pairs
+const LONGER = Math.floor((8 * PAIRS) / 12); // pairs: 8 of 12
 const TIMES = ['mainMedian', 'renderMedian', 'main90', 'render90'];
 const FRAMES = ['missed', 'expected', 'longestGap'];
 const NAMES = {
@@ -51,6 +53,9 @@ export function control(rows, summary) {
   found.missed = Math.abs(head - base) <= MISSED && Math.max(longer, shorter) <= LONGER;
   return found;
 }
+
+/** The pairs a control needs for a range of 3 points: the width falls with the root of the number. The same as needed() in gate.py. */
+export const needed = ({ low, high }) => Math.max(PAIRS, 2 * Math.ceil((PAIRS * ((high - low) / 3) ** 2) / 2));
 
 /** { measure: 'ok' | 'TOO SLOW' | 'ABOVE 3 %' | 'CANNOT ANSWER (...)' }, and the exit status. A 90th percentile that cannot answer is only reported. */
 export function judge(able, rows, summary) {
@@ -116,6 +121,8 @@ async function main([action, file, saved]) {
       summary,
       Object.fromEntries(Object.entries(able).map(([k, v]) => [k, v ? 'can answer' : CONTROL])),
     );
+    const more = Math.max(...TIMES.filter((row) => rows[row] && !row.endsWith('90')).map((row) => needed(summary(rows[row]))));
+    console.log(more > PAIRS ? `pairs: ${more}, by the wider of the two medians` : `pairs: ${PAIRS} are enough`);
     process.exitCode = Object.entries(able).some(([name, ok]) => ok && !name.endsWith('90')) ? 0 : 2;
     return;
   }

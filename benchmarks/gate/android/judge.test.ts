@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { control, judge, missedOf, PAIRS } from './judge.mjs';
+import { control, judge, missedOf, needed, PAIRS } from './judge.mjs';
 
 /** The part of the kit's summary that counts: the 3rd and the 10th of 12 differences are its 95 % range. */
 const summary = (pairs: [number, number][]) => {
@@ -72,6 +72,11 @@ test('at most 10 more missed frames in total, and a longer longest gap in at mos
   const fewer = even({ missed: twelve((i) => [i === 0 ? 12 : 1, 1]) });
   expect(control(fewer, summary).missed).toBe(false);
   expect(missedOf(longer(3) as never)).toEqual({ base: 12, head: 12, longer: 3, shorter: 0 });
+});
+
+test('the width of the control gives the number of pairs', () => {
+  const pairs = (low: number, high: number) => needed({ low, high });
+  expect([pairs(-1.5, 1.5), pairs(0, 0), pairs(-1.6, 1.6), pairs(-3, 3)]).toEqual([12, 12, 14, 48]);
 });
 
 test('a device without work times is judged by its missed frames only', () => {

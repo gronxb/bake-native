@@ -18,12 +18,13 @@
 #          a coast and the work times can be read on this device. After the first timing the page is not changed.
 #          A device without the columns for the work times stops here. Then WORK_TIMES=none, in all steps, counts only the missed frames, and the
 #          report says so.
-# control  12 pairs of base against base. A measure that breaks its limit here cannot answer.
-# change   12 pairs of base against head, alternating which build goes first. It takes only a control of the same base, fling.jar, device and
+# control  PAIRS (12) pairs of base against base. It says how many are needed; with more, repeat it with PAIRS=<number>, which holds for change too.
+#          A measure that breaks its limit here cannot answer.
+# change   the same number of pairs of base against head, alternating which build goes first. It takes only a control of the same base, fling.jar, device and
 #          scripts, on the same boot and at most 2 hours after the control ended, and a work step of the same two builds there (an earlier boot is
 #          fine: it times nothing). The median work of a frame on the main and on the render thread decides:
-#          the whole 95 % range of its change is at 3 % or below; the 90th percentile too, if it can answer. By fixed limits, not a range: at most 10 more
-#          missed frames in total, and a longer longest gap in at most 8 of 12 pairs.
+#          the whole 95 % range of its change is at 3 % or below; the 90th percentile too, if it can answer. By fixed limits, not a range: for 12 pairs, at most 10 more
+#          missed frames in total, and a longer longest gap in at most 8 of 12 pairs. Both grow with the number of pairs.
 # About 100 s for each observation, not measured: 40 minutes for the control and 40 for the change, without a pause.
 # One observation is a new process, 4 swipes to warm up and 8 measured ones, each from the finger's lift for 500 ms: about 240 frames at 60 Hz.
 # A swipe after which the list did not coast makes the whole observation invalid: it is repeated and counted, and the fourth invalid one of the
@@ -33,6 +34,8 @@
 # Exit status: 0 within the limits, 1 TOO SLOW, ABOVE 3 % or a failed run, 2 CANNOT ANSWER.
 set -eu
 case "$#${8:-}" in 8work | 9control | 10change) ;; *) sed -n 2,3p "$0"; exit 1 ;; esac
+export PAIRS=${PAIRS:-12}; case $PAIRS in *[!0-9]* | *[13579]) echo "STOP: PAIRS is an even number from 12"; exit 1 ;; esac
+[ "$PAIRS" -ge 12 ] || { echo "STOP: PAIRS is an even number from 12"; exit 1; }
 [ -f "$2" ] && [ -f "$4" ] && [ -f "$6" ] || { echo "STOP: a file is missing"; exit 1; }
 SERIAL=$1 BASE=$2 BASE_SUM=$3 HEAD=$4 HEAD_SUM=$5 JAR=$6 JAR_SUM=$7 STEP=$8
 OLD=31b3670504560800c4dc2810bbed1024900addd5; PAGE="examples/react-coin-list examples/showcase/src"
@@ -88,7 +91,7 @@ boot_id() { $A shell cat /proc/sys/kernel/random/boot_id | tr -d '\r'; }
 BOOT=$(boot_id); [ -n "$BOOT" ] || { echo "STOP: the device gives no boot ID"; exit 1; }
 same_boot() { [ "$(boot_id)" = "$BOOT" ] || { echo "STOP: the device restarted during this step"; return 1; }; }
 identity() {
-  echo "base $BASE_SUM"; echo "head $HEAD_SUM"; echo "fling.jar $JAR_SUM"; echo "work times ${WORK_TIMES:-yes}"; echo "boot $BOOT"
+  echo "base $BASE_SUM"; echo "head $HEAD_SUM"; echo "fling.jar $JAR_SUM"; echo "work times ${WORK_TIMES:-yes}"; echo "boot $BOOT"; echo "pairs $PAIRS"
   echo "device $SERIAL $($A shell 'getprop ro.build.fingerprint; settings get secure android_id; wm size; wm density' | tr -d '\r' | paste -sd' ' -)"
   echo "scripts $(cat "$(dirname "$0")"/{scroll.sh,frames.mjs,work.mjs,judge.mjs,../style-order/verdict.mjs} | shasum -a 256 | cut -d ' ' -f 1)"
 }
@@ -108,8 +111,8 @@ fresh() { # <folder of the control>: the state of a device drifts, so an old con
   [ $age -ge 0 ] && [ $age -le 7200 ] || { echo "STOP: the control ended $age s ago, the limit is 7200. Repeat the control"; exit 1; }
   echo "the control ended $age s ago, on the same boot"
 }
-[ "$STEP" != control ] || same_as work "$9" 'head|boot'
-[ "$STEP" != change ] || { same_as control "$9" head; same_as work "${10}" boot; fresh "$9"; }
+[ "$STEP" != control ] || same_as work "$9" 'head|boot|pairs'
+[ "$STEP" != change ] || { same_as control "$9" head; same_as work "${10}" 'boot|pairs'; fresh "$9"; }
 
 installed() { # <side> <sha256>: what is on the device after an install
   local path at name
@@ -152,14 +155,14 @@ observation() { # <apk> <out without .json> <side>
 campaign() { # <name> <apk of base> <apk of head>. Each step says what a failure does: set -e is off in a function whose status is read.
   local log=$O/$1.jsonl
   node "$HERE/judge.mjs" init "$log" || return 1
-  for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  for n in $(seq 1 "$PAIRS"); do
     local sides="base head"; [ $((n % 2)) = 1 ] || sides="head base"
     for side in $sides; do
       local apk=$2; [ $side = base ] || apk=$3
       observation "$apk" "$O/$1-$n-$side" $side || return 1
       node "$O/paired-runs.mjs" json "$log" $side $n node "$HERE/judge.mjs" values "$O/$1-$n-$side.json" || return 1
     done
-    echo "$1: pair $n of 12"
+    echo "$1: pair $n of $PAIRS"
   done
 }
 if [ "$STEP" = control ]; then
