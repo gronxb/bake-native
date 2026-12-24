@@ -652,8 +652,8 @@ test('after any scroll, data length or viewport change every slot shows its row 
 });
 
 test('on the web a List with a style is its own scrollport with that style, as on native', async () => {
-  // tests/rn-parity-suite: <List style={{ height: 108 }}> is 108 tall on native and scrolls inside
-  // itself; the web took the page-scrolling path and dropped the style (Chromium: 106, flex-shrunk).
+  // tests/rn-parity-suite: <List style={{ height: 108 }}> in a box with 106px inside is 106 tall and
+  // scrolls inside itself; the web took the page-scrolling path and dropped the style.
   vi.resetModules();
   vi.stubGlobal('window', { scrollY: 0, innerHeight: 844, addEventListener() {}, removeEventListener() {} });
   onTestFinished(() => {
