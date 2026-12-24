@@ -44,7 +44,8 @@ fn events(host: &BakeDesktopHost) -> Vec<String> {
 
 /// An image without a size has loaded.
 fn give_image_a_size(host: &mut BakeDesktopHost, height: f32) {
-    unsafe { host.doc.set_intrinsic_size(node(host, &[0, 0]), 100., height) };
+    let image = node(host, &[0, 0]);
+    unsafe { host.doc.set_intrinsic_size(image, 100., height) };
     host.commit_current();
 }
 
@@ -62,7 +63,8 @@ fn a_box_that_grows_in_a_host_commit_gives_one_event_with_the_new_size() {
 #[test]
 fn a_first_layout_that_the_host_starts_reaches_js_without_a_js_commit() {
     let mut host = boot(true, false);
-    unsafe { host.doc.set_intrinsic_size(node(&host, &[0, 0]), 100., 60.) };
+    let image = node(&host, &[0, 0]);
+    unsafe { host.doc.set_intrinsic_size(image, 100., 60.) };
     host.commit_current();
     assert_eq!(events(&host).last().map(String::as_str), Some("layout 60"));
 }
