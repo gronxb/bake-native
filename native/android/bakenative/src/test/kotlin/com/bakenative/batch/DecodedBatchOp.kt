@@ -88,7 +88,7 @@ internal class RecordingBatchSink(private val calls: MutableList<DecodedBatchOp>
 
     override fun applyPaint(view: Long, visual: DecodedPaint) {
         calls.add(DecodedBatchOp.ApplyPaint(view, visual.copy(
-            contour = visual.contour.copyOf(), stroke = visual.stroke.copy(),
+            contour = visual.contour.copyOf(), joins = visual.joins.copyOf(), stroke = visual.stroke.copy(),
             radiusY = visual.radiusY.copy(), endpoints = visual.endpoints.copy(), box = visual.box.copy(),
             radius = visual.radius.copy(), borderWidths = visual.borderWidths.copy(), borderColors = visual.borderColors.copy(),
             shadow = visual.shadow.copy(), gradient = visual.gradient.copy(

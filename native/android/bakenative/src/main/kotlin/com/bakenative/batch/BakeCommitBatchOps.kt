@@ -48,6 +48,8 @@ internal data class DecodedPaint(
     var activeSide: Int = 0,
     var unequal: Boolean = false,
     val contour: FloatArray = FloatArray(8),
+    /** `BORDER_JOINS` of the view's own border. */
+    val joins: FloatArray = FloatArray(8),
     val stroke: FloatQuad = FloatQuad(),
     var dash: Float = 0f,
     var gap: Float = 0f,

@@ -69,6 +69,8 @@ struct BakePaintSpan {
                                         Float(bitPattern: p.2), Float(bitPattern: p.3),
                                         Float(bitPattern: p.4), Float(bitPattern: p.5),
                                         Float(bitPattern: p.6), Float(bitPattern: p.7))
+      case 14 where !box.hasInlinePaint:
+        box.borderPaint.joins = SIMD8(joinsOf: item)
       case 2:
         box.border(item)
       case 3:
@@ -129,11 +131,21 @@ struct BakePaintSpan {
         fragments.append(BakeInlineTextFragment.decode(item))
       case 13:
         if !boxes.isEmpty { boxes[boxes.count - 1].applySplitBorder(item) }
+      case 14:
+        if !boxes.isEmpty { boxes[boxes.count - 1].joins = SIMD8(joinsOf: item) }
       default:
         continue
       }
     }
     return (boxes, fragments)
+  }
+}
+
+extension SIMD8<Float> {
+  init(joinsOf item: BakePaintItem) {
+    let p = item.payload
+    self.init(Float(bitPattern: p.0), Float(bitPattern: p.1), Float(bitPattern: p.2), Float(bitPattern: p.3),
+              Float(bitPattern: p.4), Float(bitPattern: p.5), Float(bitPattern: p.6), Float(bitPattern: p.7))
   }
 }
 
@@ -249,7 +261,7 @@ extension BakeNativeUIKitHost {
 
 @MainActor
 extension BakeViewAuxState {
-  /// Partition the border ring at the four corner diagonals. Each side
+  /// Partition the border ring where its sides meet. Each side
   /// reuses its own stroke layer, clipped to its share of the ring.
   func applyPaintEdges(_ box: BakeBoxPaint, to view: UIView) {
     guard let edges = box.edges else {
@@ -261,11 +273,6 @@ extension BakeViewAuxState {
     let insets = bakeBorderInsets(box.style)
     let inner = bounds.inset(by: insets)
     let ring = box.borderPaint.ring(box.style, bounds: bounds, edge: inner)
-    func corners(_ b: CGRect) -> [CGPoint] {
-      [CGPoint(x: b.minX, y: b.minY), CGPoint(x: b.maxX, y: b.minY),
-       CGPoint(x: b.maxX, y: b.maxY), CGPoint(x: b.minX, y: b.maxY)]
-    }
-    let outerPoints = corners(bounds), innerPoints = corners(inner)
     if edgeLayers == nil {
       edgeLayers = (0..<4).map { _ in
         let layer = CAShapeLayer()
@@ -287,13 +294,9 @@ extension BakeViewAuxState {
       layer.opacity = suppressed ? 0 : 1
       layer.isHidden = !visible
       if !visible { continue }
-      let next = (i + 1) % 4
-      let clip = CGMutablePath()
-      clip.addLines(between: [outerPoints[i], outerPoints[next], innerPoints[next], innerPoints[i]])
-      clip.closeSubpath()
       layer.frame = bounds
       layer.mask?.frame = bounds
-      (layer.mask as? CAShapeLayer)?.path = clip
+      (layer.mask as? CAShapeLayer)?.path = box.borderPaint.sidePath(i, in: bounds, inner: inner)
       let color = bakeColor(edges.colors[i]).cgColor
       if kind == 1 || kind == 2 {
         layer.fillColor = nil

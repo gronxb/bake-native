@@ -97,6 +97,11 @@ internal class BakeBoxVisual {
     private val clipPath: Path get() = shape ?: Path().also { shape = it }
     val radii = FloatArray(8)
     val contour = FloatArray(8)
+    /**
+     * How far the line between two sides goes beyond the padding box, x and y for each corner, px (`BORDER_JOINS`).
+     * Made by the first drawn border that has any: null is 0 everywhere.
+     */
+    private var joins: FloatArray? = null
     private val strokeRadii = FloatArray(8)
     private val endpoints = FloatArray(4)
     internal val colors = IntArray(4)
@@ -108,7 +113,10 @@ internal class BakeBoxVisual {
     fun applyResolved(v: com.bakenative.batch.DecodedPaint, density: Float) {
         unequal = v.unequal
         splitBorder = false
-        for (i in contour.indices) contour[i] = v.contour[i] * density
+        for (i in contour.indices) {
+            contour[i] = v.contour[i] * density
+            setJoin(i, v.joins[i] * density)
+        }
         val path = v.stroke
         strokeRadii[0] = path.first * density; strokeRadii[1] = strokeRadii[0]
         strokeRadii[2] = path.second * density; strokeRadii[3] = strokeRadii[2]
@@ -143,8 +151,7 @@ internal class BakeBoxVisual {
         private set
     var hasUniformRadius = true
         private set
-    var uniformRadiusPx = 0f
-        private set
+    val uniformRadiusPx: Float get() = radii[0]
     var hasAnyRadius = false
         private set
     var borderWidthPx = 0f
@@ -215,7 +222,6 @@ internal class BakeBoxVisual {
         radii[6] = rBL; radii[7] = rBL
         hasAnyRadius = rTL > 0f || rTR > 0f || rBR > 0f || rBL > 0f
         hasUniformRadius = rTL == rTR && rTR == rBR && rBR == rBL
-        uniformRadiusPx = rTL
         this.borderWidthPx = borderWidthPx
         if (hasBorder) {
             val paint = stroke ?: Paint(Paint.ANTI_ALIAS_FLAG).also {
@@ -375,6 +381,10 @@ internal class BakeBoxVisual {
         contour[5] = (bbr - bb).coerceAtLeast(0f)
         contour[6] = (bbl - bl).coerceAtLeast(0f)
         contour[7] = (bbl - bb).coerceAtLeast(0f)
+        setJoin(0, box.joinTlX * density); setJoin(1, box.joinTlY * density)
+        setJoin(2, box.joinTrX * density); setJoin(3, box.joinTrY * density)
+        setJoin(4, box.joinBrX * density); setJoin(5, box.joinBrY * density)
+        setJoin(6, box.joinBlX * density); setJoin(7, box.joinBlY * density)
         val half = maxW * 0.5f
         strokeRadii[0] = (tl - half).coerceAtLeast(0f); strokeRadii[1] = strokeRadii[0]
         strokeRadii[2] = (tr - half).coerceAtLeast(0f); strokeRadii[3] = strokeRadii[2]
@@ -395,6 +405,39 @@ internal class BakeBoxVisual {
     /** Each side's border width, px (after `applyVisual`, which sets them all to the widest). */
     fun applyBorderWidths(top: Float, right: Float, bottom: Float, left: Float) {
         sideWidths[0] = left; sideWidths[1] = top; sideWidths[2] = right; sideWidths[3] = bottom
+    }
+
+    /** After `applyVisual`, which knows whether a border is drawn. */
+    private fun setJoin(i: Int, px: Float) {
+        val own = joins ?: if (hasBorder && px != 0f) FloatArray(8).also { joins = it } else return
+        own[i] = px
+    }
+
+    private fun join(i: Int): Float {
+        val own = joins
+        return if (own == null) 0f else own[i]
+    }
+
+    /** Sets [clipPath] to the part of the box in which `side` (top, right, bottom, left) paints the border. */
+    private fun sidePath(side: Int, w: Float, h: Float) {
+        val next = (side + 1) % 4
+        clipPath.rewind()
+        clipPath.moveTo(if (side == 1 || side == 2) w else 0f, if (side >= 2) h else 0f)
+        clipPath.lineTo(if (next == 1 || next == 2) w else 0f, if (next >= 2) h else 0f)
+        clipPath.lineTo(joinX(next, w), joinY(next, h))
+        clipPath.lineTo(joinX(side, w), joinY(side, h))
+        clipPath.close()
+    }
+
+    /** Where the line between the two sides of `corner` (clockwise from the top left) ends. */
+    private fun joinX(corner: Int, w: Float): Float {
+        val x = join(corner * 2)
+        return if (corner == 1 || corner == 2) w - sideWidths[2] - x else sideWidths[0] + x
+    }
+
+    private fun joinY(corner: Int, h: Float): Float {
+        val y = join(corner * 2 + 1)
+        return if (corner >= 2) h - sideWidths[3] - y else sideWidths[1] + y
     }
 
     fun drawBorder(canvas: Canvas, w: Float, h: Float) {
@@ -421,21 +464,13 @@ internal class BakeBoxVisual {
                 if (rect.width() > 0f && rect.height() > 0f) ringPath.addRoundRect(rect, contour, Path.Direction.CW)
             }
             if (splitBorder) {
-                val (l, t, r, b) = sideWidths
                 val save = canvas.save()
                 canvas.clipPath(ringPath)
                 for (side in 0..3) {
                     val sc = colors[side]
                     if ((sc ushr 24) == 0) continue
                     ringPaint.color = sc
-                    clipPath.rewind()
-                    when (side) {
-                        0 -> { clipPath.moveTo(0f,0f); clipPath.lineTo(w,0f); clipPath.lineTo(w-r,t); clipPath.lineTo(l,t) }
-                        1 -> { clipPath.moveTo(w,0f); clipPath.lineTo(w,h); clipPath.lineTo(w-r,h-b); clipPath.lineTo(w-r,t) }
-                        2 -> { clipPath.moveTo(w,h); clipPath.lineTo(0f,h); clipPath.lineTo(l,h-b); clipPath.lineTo(w-r,h-b) }
-                        3 -> { clipPath.moveTo(0f,h); clipPath.lineTo(0f,0f); clipPath.lineTo(l,t); clipPath.lineTo(l,h-b) }
-                    }
-                    clipPath.close()
+                    sidePath(side, w, h)
                     canvas.drawPath(clipPath, ringPaint)
                 }
                 canvas.restoreToCount(save)
@@ -460,7 +495,6 @@ internal class BakeBoxVisual {
         } else if (hasAnyRadius || splitBorder) {
             // Dashed/dotted or mixed per-side borders on rounded or 3-side wrapped boxes:
             // clip each active side to its corner-diagonal trapezoid and stroke the rounded path.
-            val (l, t, r, b) = sideWidths
             val ringPath = ringShape ?: Path().also { ringShape = it }
             ringPath.rewind()
             rect.set(half, half, w - half, h - half)
@@ -471,14 +505,7 @@ internal class BakeBoxVisual {
                 val sc = if (splitBorder) colors[side] else prevColor
                 if ((sc ushr 24) == 0) continue
                 val save = canvas.save()
-                clipPath.rewind()
-                when (side) {
-                    0 -> { clipPath.moveTo(0f,0f); clipPath.lineTo(w,0f); clipPath.lineTo(w-r,t); clipPath.lineTo(l,t) }
-                    1 -> { clipPath.moveTo(w,0f); clipPath.lineTo(w,h); clipPath.lineTo(w-r,h-b); clipPath.lineTo(w-r,t) }
-                    2 -> { clipPath.moveTo(w,h); clipPath.lineTo(0f,h); clipPath.lineTo(l,h-b); clipPath.lineTo(w-r,h-b) }
-                    3 -> { clipPath.moveTo(0f,h); clipPath.lineTo(0f,0f); clipPath.lineTo(l,t); clipPath.lineTo(l,h-b) }
-                }
-                clipPath.close()
+                sidePath(side, w, h)
                 canvas.clipPath(clipPath)
                 borderPaint.color = sc
                 canvas.drawPath(ringPath, borderPaint)

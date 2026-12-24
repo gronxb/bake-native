@@ -183,8 +183,8 @@ final class BakePaintSpanTests: XCTestCase {
       .appendingPathComponent("native/rust/crates/bake-host/fixtures/inline-paint-items.txt")
     let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").filter { !$0.hasPrefix("#") }
     let words = try lines.flatMap { try $0.split(separator: " ").map { try XCTUnwrap(UInt32($0, radix: 16)) } }
-    XCTAssertEqual(words.count, 5 * 16)
-    let inline = try words.withUnsafeBytes { try XCTUnwrap(BakePaintSpan($0, count: 5)).inlinePaint() }
+    XCTAssertEqual(words.count, 8 * 16)
+    let inline = try words.withUnsafeBytes { try XCTUnwrap(BakePaintSpan($0, count: 8)).inlinePaint() }
     XCTAssertEqual(inline.boxes, [
       BakeInlineBoxPaint(
         rect: CGRect(x: 14.5, y: 3.25, width: 37, height: 30.5),
@@ -207,6 +207,19 @@ final class BakePaintSpanTests: XCTestCase {
         opacity: 1,
         backgroundClip: 0,
         borderIsRing: false
+      ),
+      BakeInlineBoxPaint(
+        rect: CGRect(x: 70, y: 8, width: 48, height: 40),
+        bgArgb: 0xffff_ff00,
+        borderColors: SIMD4(0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0xffff_8800),
+        borderWidths: SIMD4(1, 1.5, 2, 0.5),
+        borderStyles: SIMD4(repeating: 0),
+        radii: SIMD4(6, 7, 8, 9),
+        opacity: 1,
+        backgroundClip: 0,
+        borderIsRing: false,
+        joins: SIMD8(1.0382025, 2.076405, 2.0245502, 1.3497001,
+                     1.5684884, 2.091318, 0.94718945, 3.7887578)
       ),
     ])
     XCTAssertEqual(inline.fragments, [

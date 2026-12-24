@@ -71,6 +71,20 @@ impl InlineBoxPaint {
         }
         false
     }
+
+    /// True when hosts need to know where the sides meet (`BORDER_JOINS`): the sides differ in color,
+    /// are all solid and have a rounded corner between them.
+    pub fn sends_joins(&self) -> bool {
+        self.radii != [0.0; 4]
+            && !self.border_is_ring
+            && (0..4).all(|i| self.border_widths[i] <= 0.0 || self.border_styles[i] == 0)
+            && self.has_split_borders()
+    }
+
+    /// How many paint items the box takes.
+    pub fn item_count(&self) -> usize {
+        1 + usize::from(self.has_split_borders()) + usize::from(self.sends_joins())
+    }
 }
 
 /// Product of ancestor inline span opacities from `node` up to (excluding) `paragraph_root`.

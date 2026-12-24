@@ -32,6 +32,10 @@ const CSS: &str = r#"
 .rtl { direction: rtl; }
 .pill { padding: 0 6px; border: 1px solid #0a84ff; border-radius: 6px; background-color: #eef6ff; }
 .solo { font-family: Three; }
+.sides { border-style: solid; border-width: 1px 4px 3px 2px; border-color: red green blue magenta; border-radius: 6px; }
+.one-color { border-color: red; }
+.dashes { border-style: dashed; }
+.square { border-radius: 0; }
 .pair { font-family: Three, Four; }
 .other { font-family: Three, Five; }
 .unslanted { font-synthesis: weight; }
@@ -113,6 +117,30 @@ fn a_text_or_color_change_with_equal_paint_items_makes_no_paint_call() {
                 assert_eq!(m.commit(), (0, 1), "{class} {span_class}: color {argb:x}");
                 assert_eq!(m.run_text_and_color().1, argb);
             }
+        }
+    }
+}
+
+/// Item 14 follows the sides of a box: how far their joins go beyond each corner of the padding box.
+/// By hand: the inner curve of the first corner is the ellipse 6 - 2 by 6 - 1.
+#[test]
+fn a_rounded_box_with_a_color_per_side_says_where_its_sides_meet() {
+    unsafe {
+        for (class, joined) in
+            [("sides", true), ("sides one-color", false), ("sides dashes", false), ("sides square", false)]
+        {
+            let m = mixed("p", class);
+            let id = MockHostConfig::view_from_raw((*m.p).view);
+            let (items, _) = (*m.p).paint_span.split_ref(&m.doc.host.paint[&id]).unwrap();
+            let at = items.iter().position(|i| i.tag == bake_host::paint::INLINE_BOX).unwrap();
+            let end = items.iter().position(|i| i.tag == bake_host::paint::INLINE_TEXT).unwrap();
+            assert_eq!(items[end..].len(), 3, "{class}: the text comes after the box");
+            let joins: Vec<_> = items[at..end].iter().filter(|i| i.tag == 14).collect();
+            assert_eq!(joins.len(), usize::from(joined), "{class}");
+            let Some(got) = joins.first().map(|i| i.payload.map(f32::from_bits)) else { continue };
+            assert_eq!(items[end - 1].tag, 14, "after the sides of its box");
+            let want = [1.743, 0.872, 1.293, 0.323, 0.8, 0.6, 0.8, 1.2];
+            assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.01), "got {got:?}, want {want:?}");
         }
     }
 }

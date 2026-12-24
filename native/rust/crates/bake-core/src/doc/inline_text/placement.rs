@@ -179,8 +179,8 @@ impl ParagraphState {
             out.push(text_item(f, [id as u32, (id >> 32) as u32], top, left));
         }
         changed |= out.finish();
-        let split = self.box_paint.iter().filter(|b| b.has_split_borders()).count();
-        (*ptr).inline_items = (self.box_paint.len() + split + self.text_paint.len()) as u32;
+        let boxes: usize = self.box_paint.iter().map(InlineBoxPaint::item_count).sum();
+        (*ptr).inline_items = (boxes + self.text_paint.len()) as u32;
         changed
     }
 
@@ -366,6 +366,18 @@ mod tests {
             background_clip: 0,
             border_is_ring: false,
         };
+        let joined = InlineBoxPaint {
+            layout_id: 9,
+            rect: Frame { x: 70., y: 8., w: 48., h: 40. },
+            bg_argb: 0xffff_ff00,
+            border_colors: split.border_colors,
+            border_widths: split.border_widths,
+            border_styles: [0; 4],
+            radii: split.radii,
+            opacity: 1.,
+            background_clip: 0,
+            border_is_ring: false,
+        };
         let text = PaintFragment {
             run: 3,
             text: String::new(),
@@ -397,11 +409,11 @@ mod tests {
             ..text.clone()
         };
         let p = ParagraphState {
-            box_paint: vec![split, plain],
+            box_paint: vec![split, plain, joined],
             text_paint: [&text, &ellipsis].map(|f| text_item(f, [8, 0], 2., 4.)).to_vec(),
             ..Default::default()
         };
-        let mut items = [PaintItem::default(); 5];
+        let mut items = [PaintItem::default(); 8];
         record_inline(&p, items.iter_mut());
         let words: Vec<u32> = items
             .iter()
@@ -413,9 +425,9 @@ mod tests {
         assert_eq!(words.len(), want.len());
 
         // The desktop hosts read them with this.
-        let span = PaintSpan { count: 5, content_bytes: 0, flat: false };
+        let span = PaintSpan { count: 8, content_bytes: 0, flat: false };
         let read = PaintList::borrow(span, &want).unwrap().box_paint().unwrap();
-        for (got, want) in read.inline_boxes.iter().zip([split, plain]) {
+        for (got, want) in read.inline_boxes.iter().zip([split, plain, joined]) {
             assert_eq!(got.xywh, [want.rect.x, want.rect.y, want.rect.w, want.rect.h]);
             assert_eq!((got.bg_argb, got.border_colors), (want.bg_argb, want.border_colors));
             assert_eq!((got.border_widths, got.border_styles), (want.border_widths, want.border_styles));
