@@ -297,6 +297,7 @@ fn a_word_that_is_one_unit_too_wide_is_not_cut_at_any_scale() {
 /// words are no whole number of units wide.
 #[test]
 fn a_word_in_a_box_of_its_own_width_stays_with_its_host() {
+    let mut wrong = Vec::new();
     for scale in SCALES {
         for tenths in 90..=200 {
             unsafe {
@@ -309,11 +310,14 @@ fn a_word_in_a_box_of_its_own_width_stays_with_its_host() {
                 doc.commit(300., 200.);
                 let rect = doc.node_rect(node);
                 assert!(rect.w < 100., "{size}px at {scale}: the box is {}px wide, not as wide as its word", rect.w);
-                assert_eq!(rect.h, 12., "{size}px at {scale}");
-                assert!((*node).text_fragments().is_empty(), "{size}px at {scale}");
+                let by_core = !(*node).text_fragments().is_empty();
+                if rect.h != 12. || by_core {
+                    wrong.push(format!("{size}px at {scale}: {}px wide, {}px high, by the core: {by_core}", rect.w, rect.h));
+                }
             }
         }
     }
+    assert!(wrong.is_empty(), "{} boxes:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// A line limit holds, its last line ends in "…", and the host still has the whole text to select and read out.
