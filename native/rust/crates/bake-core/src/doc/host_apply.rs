@@ -2,16 +2,34 @@ use super::layout_state::page_box;
 use super::*;
 
 impl DocCore {
-    unsafe fn sticky_scrollport(&self, mut parent: *mut Node) -> ((f32, f32), [f32; 4]) {
+    /// The size and insets of the scrollport of a sticky box in `parent`, and the place in it of the
+    /// nearest scroll container. That is zero, unless a box around the sticky one was lifted out of
+    /// that container.
+    unsafe fn sticky_scrollport(&self, mut parent: *mut Node) -> ((f32, f32), [f32; 4], (f32, f32)) {
+        let mut host: *mut Node = std::ptr::null_mut();
+        let (mut passed, mut x, mut y) = (false, 0., 0.);
         while !parent.is_null() && !(*parent).is_root {
             let n = &*parent;
+            let frame = n.applied.frame.unwrap_or_default();
+            if parent == host {
+                host = std::ptr::null_mut();
+            }
             if matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
-                let frame = n.applied.frame.unwrap_or_default();
-                return ((frame.w, frame.h), self.layout.content_insets(n.layout_id));
+                if host.is_null() {
+                    return ((frame.w, frame.h), self.layout.content_insets(n.layout_id), (x, y));
+                }
+                passed = true;
+            }
+            if passed {
+                x += frame.x;
+                y += frame.y;
+            }
+            if host.is_null() {
+                host = n.applied.lifted.map_or(host, |(p, _)| p);
             }
             parent = n.parent;
         }
-        ((self.viewport_w, self.viewport_h), [0.0; 4])
+        ((self.viewport_w, self.viewport_h), [0.0; 4], (x, y))
     }
 }
 
@@ -336,12 +354,15 @@ impl<H: NativeHostConfig> Doc<H> {
                 } else {
                     parent_in_scroll
                 };
-                let (size, insets) = if (*node).computed.position == POSITION_STICKY {
+                let (size, insets, (x, y)) = if (*node).computed.position == POSITION_STICKY {
                     self.sticky_scrollport((*node).parent)
                 } else {
-                    ((self.viewport_w, self.viewport_h), [0.0; 4])
+                    ((self.viewport_w, self.viewport_h), [0.0; 4], (0., 0.))
                 };
-                StickyConstraint::from_computed(&(*node).computed, my_in_scroll, sticky_limit, size, insets)
+                let in_port = |f: Frame| Frame { x: f.x + x, y: f.y + y, ..f };
+                StickyConstraint::from_computed(
+                    &(*node).computed, in_port(my_in_scroll), in_port(sticky_limit), size, insets,
+                )
             };
             if sticky.is_none() && (*node).applied.sticky.is_some() {
                 if self.host.supports(|h| h.set_sticky.is_some()) {

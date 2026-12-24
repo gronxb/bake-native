@@ -116,6 +116,8 @@ public final class BakeNativeRootView: UIView {
   var screenGroupDefaultsKey: String = "bakenative.screenGroup.default"
 
   var keyboardOverlap: CGFloat = 0
+  /// Where the keyboard is or moves to, in the window. `nil` after a hide.
+  var keyboardWindowRect: CGRect?
   var keyboardLink: BakeNativeDisplayLink?
   var keyboardFrameDriver: ((@escaping (TimeInterval) -> Void) -> Void)?
   let keyboardMotion = UIView()
@@ -209,6 +211,8 @@ public final class BakeNativeRootView: UIView {
   var hoistedFixedForegroundViews: [HoistedFixedEntry] = []
 
   var presentedModalVC: BakeModalViewController?
+  /// Makes the controller that UIKit presents for a `<Modal>`. A test gives one that needs no scene.
+  var makeModalController: @MainActor () -> BakeModalViewController = { BakeModalViewController() }
   var hoistedModals: [HoistedOverlayRecord] = []
   var hoistedModalView: UIView? {
     get { hoistedModals.last?.view }

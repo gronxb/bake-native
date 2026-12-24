@@ -225,6 +225,28 @@ In Compose, store the reported height in dp and apply it with `Modifier.height`.
 
 Let the parent scroll. Avoid viewport-relative heights, fixed positioning and scroll listeners inside the card.
 
+## Set the Android keyboard mode [#android-keyboard]
+
+<Availability scope="core" targets="android" />
+
+Set `adjustResize` on every activity that shows a BakeNative screen:
+
+```xml title="AndroidManifest.xml"
+<activity
+    android:name=".CheckoutActivity"
+    android:windowSoftInputMode="adjustResize" />
+```
+
+You can also set it in the activity's `onCreate`. Do not set it later: Android 9 can forget it then and use `adjustPan`.
+
+In the page, keep [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view), [KeyboardStickyView](/docs/reference/api-keyboard-sticky-view) or [KeyboardAwareScrollView](/docs/reference/api-keyboard-aware-scroll-view). In an edge-to-edge window (one that draws behind the system bars), Android does not end the page above the keyboard, so these components do it. There, also pad the host app's own views by `WindowInsetsCompat.Type.ime()`.
+
+<Callout type="warn" title="Do not use another mode, and do not leave it out">
+  - **`adjustPan`:** On Android 9, a `KeyboardStickyView` stops too far above the keyboard. On Android 14, in a window that is not edge-to-edge, it can stop behind the keyboard. We are working on it in [issue 1043](https://github.com/gronxb/bake-native/issues/1043).
+  - **`adjustNothing`:** On Android 14, in a window that is not edge-to-edge, the page is not told about the keyboard. The keyboard then covers a field at the bottom.
+  - **No mode:** Android chooses one, and it can be `adjustPan`.
+</Callout>
+
 ## Embed inside a web page [#web-container]
 
 <Availability scope="core" targets="web" />

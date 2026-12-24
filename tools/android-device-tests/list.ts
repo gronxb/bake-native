@@ -80,6 +80,16 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
+  SecondFontFamilyDeviceTest: {
+    theKoreanFontAlone: 'all',
+    theKoreanFontNamedSecond: 'all',
+    theKoreanFontNamedSecondAfterAnUnnamedOneInTheBundle: 'all',
+    theKoreanFontNamedAfterAGenericFamily: 'all',
+    theFontOfAGenericFamilyIsFound: 'all',
+    theKoreanFontNamedSecondIsTheDefaultFontOfTheApp: 'all',
+    oneFamilyWithAUnicodeRangeForEachFile: 'all',
+    oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp: 'all',
+  },
 };
 
 export type DeviceTests = typeof DEVICE_TESTS;
