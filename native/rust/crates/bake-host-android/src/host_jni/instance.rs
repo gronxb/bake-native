@@ -346,7 +346,8 @@ pub(super) unsafe fn report_layout(held: &Held) {
         (*held.0).layout_waits.set(true);
         return;
     }
-    // While a Java exception from the commit is pending, JS must not call Java. The next commit tells it then.
+    // While a Java exception is pending, JS must not call Java. The note stays, and the next commit tells it. If a view
+    // call of the commit threw, the host stops until `reset_document`, so no commit comes before that.
     if (*held.0).runtime.is_none()
         || (*held.0).env().is_none()
         || !(*held.0).doc.take_layout_report()
