@@ -527,6 +527,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
       env_.console_log(env_.ctx, level, msg);
     }
   };
+  wcfg.closed = env_.closed;
   worker_manager_ = std::make_unique<WorkerManager>(std::move(wcfg));
   worker_manager_->install(rt_);
   rt_.drainMicrotasks();

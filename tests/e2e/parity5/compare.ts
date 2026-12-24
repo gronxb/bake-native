@@ -16,6 +16,7 @@
 // attributed to the deepest node that contains it, so a pixel failure also names nodes.
 // Only glyph pixels get an allowance (TEXT_AA, `textAA`); every other pixel is exact within the
 // channel threshold (no neighbour or blur tolerance: a 1 px box shift fails at 1x too).
+import { explainControlBoxes, isRectDifference, notDisplayed } from './control-boxes.ts';
 import {
   type MeasuredNode,
   drawnLineDifferences,
@@ -229,6 +230,8 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
   if (scale != null) finite(scale, 'scale');
   const roles = platformRolesFor(o.platform ?? native?.source);
   const leafRoles = new Set([...BASE_LEAF_ROLES, ...roles]);
+  // Before the rounding below, which can move a centered box half a pixel to one side.
+  const laidOut = new Map<string, any>(web.nodes.map((n) => [n.path, n]));
   if (scale) {
     const snap = (r) => {
       const x = snapEdge(r[0], scale),
@@ -457,53 +460,38 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
   shape.length = 0;
   shape.push(...top);
   const docDelta = finite(Math.abs((native.document?.[1] ?? 0) - (web.document?.[1] ?? 0)), 'documentDelta');
-  // Platform controls (switches, checkboxes...) keep their platform size by design: a box that
-  // differs only because a platform control next to it (same parent) or inside it is another
-  // size is listed as such, not as an engine difference.
-  // The amount must match, not just the neighbourhood: every component of the box's change
-  // (x, y, width, height) is 0 or ± a change of a nearby control (a sibling's or its parent's
-  // sibling's, which the flex/grid line gives or takes), or, for a box containing controls, the
-  // sum of their height changes. A 1 px padding next to a switch is still reported.
-  const controls = rects
-    .filter((r) => r.platform)
-    .map((r) => ({ path: r.path, d: [0, 1, 2, 3].map((i) => r.native[i] - r.web[i]) }));
-  for (const r of rects) {
-    if (r.platform) continue;
-    const d = [0, 1, 2, 3].map((i) => r.native[i] - r.web[i]);
-    const p = parent(r.path);
-    const near = controls.filter((c) => {
-      const q = parent(c.path);
-      return q === p || q === parent(p);
-    });
-    const inside = controls.filter((c) => c.path.startsWith(r.path + '/'));
-    const amounts = near.flatMap((c) => c.d).filter((x) => Math.abs(x) > tol);
-    const fits = (x) => Math.abs(x) <= tol || amounts.some((a) => Math.abs(Math.abs(x) - Math.abs(a)) <= tol);
-    const nearOK = near.length && d.every(fits);
-    const sumH = inside.reduce((sum, c) => sum + c.d[3], 0);
-    const insideOK = inside.length && Math.abs(d[2]) <= tol && Math.abs(d[3] - sumH) <= tol;
-    // Centered in a row that a platform control child made taller / wider: the box keeps its
-    // size and moves (beyond its parent's own move) by half of the parent's change.
-    const pr = rects.find((x) => x.path === p);
-    let centeredOK = false;
-    if (pr && Math.abs(d[2]) <= tol && Math.abs(d[3]) <= tol && controls.some((c) => parent(c.path) === p)) {
-      const pd = [0, 1, 2, 3].map((i) => pr.native[i] - pr.web[i]);
-      centeredOK = [0, 1].every((i) => {
-        const own = d[i] - pd[i];
-        return Math.abs(own) <= tol || Math.abs(Math.abs(own) - Math.abs(pd[i + 2]) / 2) <= tol;
-      });
-    }
-    if (nearOK || insideOK || centeredOK) r.byPlatformControl = true;
-  }
-  // Innermost causes first: a box that only grew because a descendant did is listed after it
-  // (`contains`), so the first line of a report is the node to look at.
-  for (const r of rects) r.contains = rects.some((x) => x !== r && x.path.startsWith(r.path + '/'));
-  // A box whose differing descendants are all platform controls (or sized by one) only grew
-  // around them.
-  for (const r of [...rects].sort((a, b) => b.path.split('/').length - a.path.split('/').length)) {
-    if (r.platform || r.byPlatformControl || !r.contains) continue;
-    const under = rects.filter((x) => x !== r && x.path.startsWith(r.path + '/'));
-    if (under.length && under.every((x) => x.platform || x.byPlatformControl)) r.byPlatformControl = true;
-  }
+  // Boxes that Chromium does not display (`display: none`, also on an ancestor), or a control without
+  // any size there. One with an area is a difference, whatever it is. An empty one has no place.
+  const hidden = notDisplayed(web.nodes);
+  const notShown = native.nodes
+    .filter((n) => n.rect[2] > 0 && n.rect[3] > 0)
+    .filter((n) => {
+      const w = webBy.get(n.path)?.rect;
+      return hidden(n.path) || (roles.has(n.role) && w && !w[2] && !w[3]);
+    })
+    .map((n) => ({ path: n.path, sel: webBy.get(n.path)?.sel, tag: n.tag, role: n.role, native: n.rect }));
+  // The other way round: any size of a control is right, but not none.
+  const notOnNative = native.nodes
+    .filter((n) => roles.has(n.role) && !(n.rect[2] > 0 && n.rect[3] > 0))
+    .map((n) => ({ n, w: webBy.get(n.path) as any }))
+    .filter(({ w }) => w && w.rect[2] > 0 && w.rect[3] > 0)
+    .map(({ n, w }) => ({ path: n.path, sel: w.sel, tag: n.tag, role: n.role, native: n.rect, web: w.rect }));
+  for (const r of rects) if (r.platform && hidden(r.path) && !(r.native[2] > 0 && r.native[3] > 0)) r.emptyBox = true;
+  const webChildren = new Map<string, any[]>();
+  for (const w of laidOut.values()) webChildren.set(parent(w.path), [...(webChildren.get(parent(w.path)) ?? []), w]);
+  explainControlBoxes(
+    rects,
+    {
+      box: (path) => {
+        const n = natBy.get(path)?.rect,
+          w = webBy.get(path)?.rect;
+        return n && w ? { native: n, web: w } : null;
+      },
+      web: (path) => laidOut.get(path) ?? null,
+      children: (path) => webChildren.get(path) ?? [],
+    },
+    tol,
+  );
   // Page content inside platform UI (BakeView portals in a SwiftUI screen): its subtree is not
   // compared with Chromium, but it must be there and laid out. Without this a SwiftUI screen
   // compares one node (the host's box) and an empty page passes (promo app: an empty
@@ -537,7 +525,9 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
   rects.sort(order);
   const different = !!(
     shape.length ||
-    rects.some((r) => !r.platform && !r.byPlatformControl) ||
+    notShown.length ||
+    notOnNative.length ||
+    rects.some(isRectDifference) ||
     paint.length ||
     fonts.length
   );
@@ -552,6 +542,10 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
     textCoverage: coverage,
     documentDelta: docDelta,
     shape,
+    notShown,
+    notOnNative,
+    emptyBoxes: rects.filter((r) => r.emptyBox).map((r) => r.path),
+    openPlaces: rects.filter((r) => r.openPlace).map((r) => `${r.path} ${r.openPlace.join(', ')}`),
     rects,
     paint,
     fonts,
@@ -1471,10 +1465,16 @@ export function describe(r) {
   const out = (r.notCompared ?? []).map((field) => 'not compared, measure again: ' + field);
   for (const s of r.shape.slice(0, 5))
     out.push(`shape ${s.path} ${s.sel ?? ''}: ${s.kind} (native ${s.native ?? '—'}, web ${s.web ?? '—'})`);
-  for (const x of r.rects.filter((y) => !y.platform && !y.byPlatformControl).slice(0, 8))
+  for (const x of r.notShown.slice(0, 5))
+    out.push(`Chromium shows no such box: ${x.sel ?? x.path} (${x.tag}, ${x.role}): native ${fmt(x.native)}`);
+  for (const x of r.notOnNative.slice(0, 5))
+    out.push(
+      `native shows no such control: ${x.sel ?? x.path} (${x.tag}, ${x.role}): native ${fmt(x.native)} chromium ${fmt(x.web)}`,
+    );
+  for (const x of r.rects.filter(isRectDifference).slice(0, 8))
     out.push(
       `rect ${x.sel ?? x.path} ${x.props.join('/')}: native ${fmt(x.native)} chromium ${fmt(x.web)}` +
-        `${x.contains ? ' (contains a differing node)' : ''}${x.platform ? ' (platform UI)' : ''}`,
+        `${x.contains ? ' (contains a differing node)' : ''}${x.misplaced ? ' (platform control in the wrong place)' : ''}`,
     );
   for (const x of r.paint.slice(0, 8))
     out.push(`paint ${x.sel ?? x.path} ${x.prop}: native ${x.native} chromium ${x.web}`);

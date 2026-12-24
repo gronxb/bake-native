@@ -14,6 +14,7 @@ const FAMILIES: &[&[(u16, bool)]] = &[
     &[(400, false), (500, false), (700, false)],
     &[(700, false), (500, false), (400, false)],
     &[(400, false), (400, true)],
+    &[(400, false), (400, false)],
 ];
 
 /// One line per family: weight and italic of each face, then for each weight asked the index of

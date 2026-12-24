@@ -213,3 +213,16 @@ test('an input has one line of its value or placeholder, and measuring leaves th
     [undefined, undefined, null],
   ]);
 });
+
+test('the dump stores what places a box, for alignment.ts', async () => {
+  const nodes = await capture(
+    '<div id="a">text<p></p></div><div id="b"><p style="margin-left: auto"></p></div><div id="c"></div><div id="d"></div>',
+    '#a { display: flex; justify-content: center } #c::before { content: "" } #d::before { content: ""; position: absolute }',
+  );
+  const layout = (path: string) => nodes.get(path)!.layout;
+  expect(layout('0')).toMatchObject({ display: 'flex', justifyContent: 'center', looseItems: true });
+  expect(layout('1/0').autoMargins).toEqual(['left']);
+  expect(layout('0/0')).not.toHaveProperty('autoMargins');
+  expect(layout('2').looseItems).toBe(true);
+  for (const path of ['1', '3']) expect(layout(path)).not.toHaveProperty('looseItems');
+});

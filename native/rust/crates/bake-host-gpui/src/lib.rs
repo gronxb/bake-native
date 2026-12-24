@@ -37,6 +37,7 @@ use bake_core::paint_effects::radii;
 pub mod scene;
 pub mod select_menu;
 pub mod text_edit;
+pub mod text_field;
 pub mod text_measure;
 mod views;
 pub mod virtual_list;

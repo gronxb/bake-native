@@ -249,6 +249,31 @@ test('a bind for a row that the list no longer has leaves the slot on a row that
   assert.deepEqual(seen, [7, 0, 2]);
 });
 
+test('a press ends before another row is delivered to its slot, and only then', () => {
+  const pool = createListSlotPool(4, true);
+  const rows = Array.from({ length: 20 }, (_, id) => ({ id }));
+  const view = pool.update(rows);
+  const log = [];
+  view.slots[0].subscribe((row) => log.push('row ' + row));
+  const endPress = () => log.push('end at row ' + view.row(view.slots[0]));
+  pool.onBind({ slot: 0, position: 0, endPress });
+  pool.onBind({ slot: 0, position: 20, endPress });
+  assert.deepEqual(log, [], 'the same row, and one that the list does not have');
+  pool.onBind({ slot: 0, position: 7, endPress });
+  assert.deepEqual(log, ['end at row 0', 'row 7']);
+});
+
+test('a press that ends with a shorter list does not get a row that is gone', () => {
+  for (const length of [5, 0]) {
+    const pool = createListSlotPool(4, true);
+    const rows = Array.from({ length: 20 }, (_, id) => ({ id }));
+    const seen = [];
+    pool.update(rows).slots[0].subscribe((row) => seen.push(row));
+    pool.bind(0, 7, () => pool.update(rows.slice(0, length)));
+    assert.deepEqual(seen, []);
+  }
+});
+
 // A List in a scrolling page. The laws come from the web: an element that stays in the document
 // keeps its state, and focus and screen readers follow the document's order.
 //   1. For every change, a key that is in the window before and after keeps its slot.

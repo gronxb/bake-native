@@ -96,6 +96,22 @@ const INLINE_SCREEN = [
   },
 ];
 
+const INLINE_BORDERS_SCREEN = [
+  ...screen('inline-borders', 'InlineBorders'),
+  {
+    file: 'src/styles.css',
+    find: "@import './controls.css';",
+    replace: "@import './controls.css';\n@import './InlineBorders.css';",
+  },
+];
+
+const INLINE_BORDERS_RTL_CSS = `/* parity5 inline-borders rtl */
+@supports not (-bake-native: true) {
+  @font-face { font-family: "Bake Parity Hebrew"; src: url(./fonts/BakeParityHebrew-Regular.ttf) format("truetype"); font-weight: 1 1000; }
+}
+.inline-borders-demo, .inline-borders-demo * { font-family: "Bake Parity Sans", "Bake Parity Hebrew" !important; }
+`;
+
 const IMAGE_FILES = Object.fromEntries(
   ['photo.png', 'photo.jpg', 'photo.webp', 'tall.gif', 'tile.png', 'badge.svg'].map((f) => [
     `src/images/${f}`,
@@ -212,6 +228,20 @@ export const VARIANTS = {
     files: { 'src/Inline.tsrx': 'screens/Inline.tsrx', 'src/Inline.css': 'screens/Inline.css' },
     patches: INLINE_SCREEN,
   },
+  // Inline text shadows, wrapped rounded pills, per-side border colors and widths, and RTL.
+  'app-inline-borders': {
+    dir: 'examples/app',
+    targets: ['web', 'mac', 'ios', 'android', 'windows'],
+    css: INLINE_BORDERS_RTL_CSS,
+    fonts: ['Bake Parity Hebrew'],
+    processFonts: ['fonts/BakeParityHebrew-Regular.ttf'],
+    files: {
+      'src/InlineBorders.tsrx': 'screens/InlineBorders.tsrx',
+      'src/InlineBorders.css': 'screens/InlineBorders.css',
+      'src/fonts/BakeParityHebrew-Regular.ttf': 'fonts/BakeParityHebrew-Regular.ttf',
+    },
+    patches: INLINE_BORDERS_SCREEN,
+  },
   // Web and Windows only: the Windows host is the one that maps the semantic tree (UIA) today.
   'app-a11y': {
     dir: 'examples/app',
@@ -264,7 +294,7 @@ export const VARIANTS = {
     patches: screen('cssc1', 'CssC1'),
     targets: ['web', 'ios', 'mac', 'windows', 'android'],
   },
-  // Full CSS paint effects across all five targets (including Android default minSdk 29+).
+  // Full CSS paint effects across all five targets (including Android 9).
   'css-c1-paint': {
     dir: 'examples/app',
     files: { 'src/CssC1Paint.tsrx': 'screens/CssC1Paint.tsrx' },

@@ -192,7 +192,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if need_text {
                 if self.host.supports(|h| h.set_text.is_some()) {
                     if let Some(p) = &(*node).paragraph {
-                        let runs = p.resolved_runs();
+                        let runs = p.resolved_runs(node as *const Node);
                         if runs.is_empty() {
                             self.host.apply_text(view, "", text_measure::family(&*node), meta);
                         } else {

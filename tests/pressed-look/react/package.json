@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-pressed-look-react",
+  "private": true,
+  "type": "module",
+  "description": "Buttons whose pressed look changes the paint order: a transform, an opacity or a z-index, from the pressed style or from onPressIn, on the page and in a scroll view. Each counts its events on screen. tests/e2e/scenarios/pressed-look drives it on every host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}
