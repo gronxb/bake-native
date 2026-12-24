@@ -60,7 +60,7 @@ internal class ModalOverlayState {
     val activeScratch = ArrayList<ResolvedOverlaySlot>(4)
     val retainedScratch = ArrayList<HoistedOverlayRecord>(4)
     val singleModalScratch = ArrayList<ResolvedOverlaySlot>(1)
-    val metaScratch = FloatArray(7)
+    val metaScratch = FloatArray(8)
     var lastBackdropArgb: Int = 0
     var hasBackdropArgb: Boolean = false
     var lastInlinePassThrough: Boolean = false
@@ -189,6 +189,7 @@ private fun BakeNativeRootView.collectActiveOverlaysIntoScratch(h: Long): Int {
             isModal = meta[4] != 0f,
             explicitLayer = meta[5] != 0f,
             trapFocus = meta[6] != 0f,
+            inWindow = meta[7] != 0f,
         )
         writeIdx++
     }
@@ -199,7 +200,8 @@ private fun BakeNativeRootView.collectActiveOverlaysIntoScratch(h: Long): Int {
 internal fun BakeNativeRootView.teardownInlineOverlays() {
     modalState.hasInlinePassThrough = false
     restoreHoistedOverlayList(modalState.hoistedInlineOverlays, modalState.inlineContainer)
-    if (modalState.hoistedModals.isEmpty()) {
+    // A running sync still reads its list of layers, and clears it at the end.
+    if (modalState.hoistedModals.isEmpty() && !modalState.syncing) {
         clearTrailingOverlaySlots(modalState.activeScratch, 0)
         clearTrailingOverlaySlots(modalState.singleModalScratch, 0)
         modalState.retainedScratch.clear()
@@ -299,7 +301,7 @@ internal fun BakeNativeRootView.syncOverlayAndScrollLock() {
             applyActiveOverlayStack(
                 entries = modalState.activeScratch,
                 activeCount = activeCount,
-                useModalDialog = jniHasModal(h) && jniTopModalView(h) != null,
+                useModalDialog = modalState.activeScratch[activeCount - 1].inWindow,
                 backdropArgb = jniOverlayBackdropArgb(h),
                 openSheetView = jniOpenSheetView(h),
             )
@@ -547,7 +549,12 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
         val seedH = if (decor != null && decor.height > 0) decor.height else height
         if (seedW > 0 && seedH > 0) {
             val window = decor?.rootWindowInsets
+            val h = nativeHandle
             updateModalViewport(seedW, seedH, window, window, forceSyncCommit = true)
+            // That commit can close the root, which took this dialog out of the state. Shown now, it would lock the app.
+            if (h != nativeHandle) return
+            // That commit gave the layers of this window their new boxes.
+            if (entries === modalState.activeScratch) collectActiveOverlaysIntoScratch(h)
         }
         newDialog.show()
         newContainer.requestApplyInsets()
@@ -573,7 +580,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
 internal fun BakeNativeRootView.dismissModalDialog(clearNativeViewport: Boolean) {
     restoreHoistedModalViews()
     clearTrailingOverlaySlots(modalState.singleModalScratch, 0)
-    if (modalState.hoistedInlineOverlays.isEmpty()) {
+    if (modalState.hoistedInlineOverlays.isEmpty() && !modalState.syncing) {
         clearTrailingOverlaySlots(modalState.activeScratch, 0)
         modalState.retainedScratch.clear()
     }

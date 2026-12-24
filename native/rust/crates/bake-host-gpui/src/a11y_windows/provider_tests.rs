@@ -13,6 +13,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows_core::{BSTR, Interface};
 
+use super::mapping::test_node;
 use super::providers::test_root_provider;
 use super::tree::FlattenedUiaTree;
 use crate::host::BakeDesktopHost;
@@ -42,7 +43,7 @@ fn invoking_a_provider_releases_the_tree_before_waking_the_window() {
         scale_factor: 1.0,
         host_handle: host.host_handle(),
         open_select_key: Arc::new(AtomicU64::new(0)),
-        tree: Mutex::default(),
+        tree: Mutex::new(Arc::new(FlattenedUiaTree::from_root(&test_node(7, "button")))),
     });
     let window = Arc::new(Window {
         shared: shared.clone(),

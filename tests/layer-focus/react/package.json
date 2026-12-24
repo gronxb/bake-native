@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-layer-focus",
+  "private": true,
+  "type": "module",
+  "description": "Modals and overlays that close while a field above them has the focus. tests/e2e/scenarios/layer-focus drives it on every host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}
