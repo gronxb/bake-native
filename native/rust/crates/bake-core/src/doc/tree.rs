@@ -190,6 +190,7 @@ impl<H: NativeHostConfig> Doc<H> {
             self.input.set_active(std::ptr::null_mut());
         }
         if !old_parent.is_null() {
+            self.page_background_changed(page_background::Change::Moved);
             self.forget_moved_press(child);
             if let Some(pos) = (*old_parent).children.iter().position(|&c| c == child) {
                 (*old_parent).children.remove(pos);
@@ -219,6 +220,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if let Some(pos) = (*parent).children.iter().position(|&c| c == child) {
             (*parent).children.remove(pos);
         }
+        self.page_background_changed(page_background::Change::Removed);
         self.detach_view(child);
         if touches_label(parent, child, true) {
             self.labels_dirty = true;
@@ -233,6 +235,7 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         let children: Vec<*mut Node> = std::mem::take(&mut (*parent).children);
+        self.page_background_changed(page_background::Change::Cleared);
         for child in children {
             self.detach_view(child);
             self.detach_subtree(child);

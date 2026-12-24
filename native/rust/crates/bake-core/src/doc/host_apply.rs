@@ -221,6 +221,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             (*node).view = std::ptr::null_mut();
             (*node).applied = Applied::default();
+            self.page_background_changed(page_background::Change::Kind);
             (*node).dirty |= DIRTY_INITIAL;
             dirty = (*node).dirty;
             recreated_view = true;

@@ -6,6 +6,7 @@ impl DocCore {
     unsafe fn prepare_commit(&mut self, w: f32, h: f32, stats: &mut CommitStats) -> bool {
         if self.layout_state.viewport_changed(w, h) {
             self.layout_state.invalidate();
+            self.page_background_changed(page_background::Change::Viewport);
             (*self.root).dirty |= DIRTY_LAYOUT;
             if self.css.set_environment(w, h, self.dark_mode, self.dpr) {
                 self.mark_all_dirty();
