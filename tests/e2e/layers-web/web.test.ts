@@ -190,18 +190,25 @@ describe.each(renderers)('%s', (renderer) => {
     await focusIs(page, 'open');
   });
 
-  layers('an overlay whose content is hidden before it closes gives the focus back to its opener', async (page) => {
-    await setLayers(page, { first: false });
-    await focusIs(page, 'open');
-    await setLayers(page, { beside: true });
-    await page.getByTestId('beside-field').click();
-    await page
-      .getByTestId('beside-field')
-      .evaluate((el) => void ((el.closest('.bake-modal') as HTMLElement).style.display = 'none'));
-    await focusIs(page, '');
-    await setLayers(page, { beside: false });
-    await focusIs(page, 'open');
-  });
+  for (const [property, value] of [
+    ['display', 'none'],
+    ['visibility', 'hidden'],
+  ])
+    layers(`an overlay that ${property} hides before it closes gives the focus back to its opener`, async (page) => {
+      await setLayers(page, { first: false });
+      await focusIs(page, 'open');
+      await setLayers(page, { beside: true });
+      await page.getByTestId('beside-field').click();
+      await page
+        .getByTestId('beside-field')
+        .evaluate(
+          (el, [name, value]) => (el.closest('.bake-modal') as HTMLElement).style.setProperty(name, value),
+          [property, value],
+        );
+      await focusIs(page, '');
+      await setLayers(page, { beside: false });
+      await focusIs(page, 'open');
+    });
 
   layers('a render that changes no layer writes nothing to the page', async (page) => {
     await setLayers(page, { beside: true });

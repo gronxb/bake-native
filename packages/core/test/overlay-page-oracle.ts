@@ -10,12 +10,15 @@ export type How = (typeof hows)[number];
 /** `nested`: the layer is inside the element of the layer below it. */
 export type Layer = { trap: boolean; nested: boolean };
 
+/** The CSS property that hides an element. */
+export type Hidden = 'display' | 'visibility';
+
 export class El {
   children: El[] = [];
   parentElement: El | null = null;
   listeners: Listener[] = [];
   readonly style: { zIndex: string };
-  hidden = false;
+  hidden?: Hidden;
   private off = false;
   private readonly attributes = new Set<string>();
   disabled = false;
@@ -73,8 +76,8 @@ export class El {
   get isConnected() {
     return this.page.body.contains(this);
   }
-  checkVisibility() {
-    return this.isConnected && !this.up((el) => el.hidden);
+  checkVisibility({ visibilityProperty = false } = {}) {
+    return this.isConnected && !this.up((el) => el.hidden === 'display' || (visibilityProperty && el.hidden != null));
   }
   querySelectorAll(): El[] {
     return this.children.flatMap((el) => [...(el.tabIndex >= 0 ? [el] : []), ...el.querySelectorAll()]);
@@ -100,7 +103,8 @@ export class El {
   }
   focus() {
     const relatedTarget = this.page.activeElement;
-    if (relatedTarget === this || !this.checkVisibility() || this.closest(':disabled')) return;
+    if (relatedTarget === this || !this.checkVisibility({ visibilityProperty: true }) || this.closest(':disabled'))
+      return;
     this.page.activeElement = this;
     this.fire('focusin', { relatedTarget: relatedTarget === this.page.body ? null : relatedTarget });
   }

@@ -26,7 +26,7 @@
  */
 import { oracleProperty, differs, pass, type Observation } from '@tanstack/oracles';
 import * as policy from './overlay.js';
-import { hows, Page, type How, type Layer } from '../test/overlay-page-oracle.ts';
+import { hows, Page, type Hidden, type How, type Layer } from '../test/overlay-page-oracle.ts';
 
 function record(observe: (key: string, value: unknown) => void, read: () => unknown) {
   try {
@@ -348,7 +348,7 @@ type Closing = {
   /** The user has clicked beside every control. */
   nowhere?: boolean;
   /** The app has hidden the layer that has the focus. */
-  hidden?: boolean;
+  hidden?: Hidden;
 };
 const orders = (rest: number[]): number[][] => [
   [],
@@ -385,7 +385,7 @@ function closeLayers(
       // The top trap has had the focus on `c` before, so that is its last focus.
       if (dead && topTrap(layers)) page.control(topTrap(layers) + 'c').focus();
       page.control(focus + 'c').focus();
-      if (hidden) page.layers[focus].hidden = true;
+      if (hidden) page.layers[focus].hidden = hidden;
       if (nowhere || hidden) page.activeElement.blur();
       if (dead) for (let i = 0; i <= layers.length; i++) page.control(i + 'b').disabled = true;
       page.close(order, how);
@@ -411,7 +411,9 @@ oracleProperty<Closing, unknown>({
   },
   histories: [
     ...inside,
-    ...inside.filter(({ focus, dead }) => focus && !dead).map((closing) => ({ ...closing, hidden: true })),
+    ...inside
+      .filter(({ focus, dead }) => focus && !dead)
+      .flatMap((closing) => (['display', 'visibility'] as const).map((hidden) => ({ ...closing, hidden }))),
   ],
   model({ layers, focus, order, dead }) {
     if (!dead) {
