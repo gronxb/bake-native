@@ -130,7 +130,8 @@ mod tests {
         ShadowedText::Line(crate::fonts::FontLineKey {
             text: text.to_owned(),
             has_ell: false,
-            families: Vec::new(),
+            families: Default::default(),
+            registered: Default::default(),
             font_size_bits: 14.0f32.to_bits(),
             weight: 400,
             italic: false,

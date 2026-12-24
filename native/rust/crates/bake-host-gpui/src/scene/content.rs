@@ -13,7 +13,7 @@ use bake_core::tags::{
 use crate::native_host::GpuiRetainedView;
 use crate::text_edit::TextEditState;
 
-use super::{resolve_physical_text_align, PaintContent};
+use super::{resolve_physical_text_align, FieldFace, PaintContent};
 
 #[derive(Clone, Copy)]
 pub(super) struct PaintScale {
@@ -56,7 +56,7 @@ pub(super) unsafe fn build_node_content(
         },
         VIEW_KIND_IMAGE => build_image_content(doc, n, view, scale),
         VIEW_KIND_CONTROL | VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA => {
-            build_control_content(doc, node, text_edits, scale)
+            build_control_content(doc, node, text_edits, scale, effective_bg_argb)
         }
         VIEW_KIND_CUSTOM | VIEW_KIND_VIDEO => {
             if let Some(frame) = n.custom.as_ref().and_then(|c| c.canvas.as_ref()) {
@@ -264,11 +264,25 @@ fn build_image_content(doc: &Doc, n: &Node, view: &GpuiRetainedView, scale: Pain
     }
 }
 
+/// The face of the text in the field `n`, from the same styles as a text's.
+fn field_face(n: &Node, bg_argb: u32) -> FieldFace {
+    let css = n.css_computed.as_ref();
+    FieldFace {
+        families: css.map(|s| s.font_family.clone()).unwrap_or_default(),
+        italic: n.computed.inherited.font_style != 0,
+        synthesis_weight: css.is_none_or(|s| s.font_synthesis_weight),
+        synthesis_style: css.is_none_or(|s| s.font_synthesis_style),
+        smoothing: css.map_or(bake_css::CssFontSmoothing::Auto, |s| s.font_smoothing),
+        bg_argb,
+    }
+}
+
 unsafe fn build_control_content(
     doc: &Doc,
     node: *mut Node,
     text_edits: &HashMap<u64, TextEditState>,
     scale: PaintScale,
+    effective_bg_argb: u32,
 ) -> PaintContent {
     let n = &*node;
     let Some(ctrl) = &n.control else {
@@ -309,6 +323,7 @@ unsafe fn build_control_content(
             .map(crate::control_paint::argb),
         value: ctrl.value.clone(),
         lines: doc.host.field_lines(n).cloned(),
+        pieces: doc.host.field_pieces(n).cloned(),
         placeholder: ctrl.placeholder.clone(),
         checked: ctrl.checked,
         disabled: ctrl.disabled,
@@ -321,6 +336,7 @@ unsafe fn build_control_content(
         color_argb: n.computed.inherited.color,
         placeholder_color_argb: bake_core::text_extras::placeholder_color_argb(node),
         font_variant_numeric: bake_core::text_extras::inherited_font_variant_numeric(node),
+        face: field_face(n, effective_bg_argb),
         font_size: n.computed.inherited.font_size * scale.font,
         line_height: n.computed.inherited.line_height * scale.y,
         font_weight: n.computed.inherited.font_weight,

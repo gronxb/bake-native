@@ -5,6 +5,11 @@
 //! desktop GPUI picks the exact same face and variation axis as Chromium.
 
 mod backend;
+/// The functions of the text engine that other modules test with.
+#[cfg(all(test, target_os = "windows"))]
+pub(crate) mod testing {
+    pub(crate) use super::backend::{measure_line_width_with_backend, raster_line_with_backend};
+}
 #[cfg(target_os = "macos")]
 mod mac_ct;
 #[cfg(any(target_os = "macos", test))]
@@ -13,11 +18,12 @@ mod types;
 mod weight;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bake_css::CssFontSmoothing;
-use bake_text::{ChainEntry, FontFaceSet};
+use bake_text::FontFaceSet;
 #[cfg(any(test, target_os = "macos"))]
-use bake_text::FontFace;
+use bake_text::{ChainEntry, FontFace};
 
 pub(crate) use backend::{line_advance, line_paint_slice, mask_block};
 #[cfg(not(target_os = "macos"))]
@@ -27,7 +33,7 @@ use backend::{
     raster_line_with_backend,
 };
 pub(crate) use types::{
-    FontLineKey, RasterizedLine, font_variant_numeric_to_gpui_features,
+    AnotherFont, FontLineKey, RasterizedLine, font_variant_numeric_to_gpui_features,
 };
 
 #[cfg(test)]
@@ -37,13 +43,25 @@ use types::extract_manifest_font_css;
 /// Loaded app `@font-face` registry and platform native font handle cache.
 #[derive(Default)]
 pub(crate) struct AppFontRegistry {
+    /// Another number for each set of fonts, 0 without any.
+    id: u64,
     set: FontFaceSet,
     weights: weight::WeightCache,
     #[cfg(target_os = "macos")]
     mac: mac_ct::CtFaceCache,
 }
 
+fn next_id() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 impl AppFontRegistry {
+    /// Changes when a font is registered: the fonts of the process, and the fonts of this app.
+    pub fn registered(&self) -> (u64, u64) {
+        (bake_text::TextSystem::generation(), self.id)
+    }
+
     /// Load `@font-face` rules from `<bundle_dir>/manifest.json` (`fonts[].css`).
     pub fn from_bundle_dir(bundle_dir: &Path) -> Self {
         let manifest_path = bundle_dir.join("manifest.json");
@@ -55,6 +73,7 @@ impl AppFontRegistry {
             return Self::default();
         }
         Self {
+            id: next_id(),
             set: FontFaceSet::from_manifest_css(&bodies, bundle_dir),
             weights: Default::default(),
             #[cfg(target_os = "macos")]
@@ -74,6 +93,7 @@ impl AppFontRegistry {
     #[cfg(test)]
     pub fn from_manifest_css(bodies: &[String], dir: &Path) -> Self {
         Self {
+            id: next_id(),
             set: FontFaceSet::from_manifest_css(bodies, dir),
             weights: Default::default(),
             #[cfg(target_os = "macos")]
@@ -91,37 +111,34 @@ impl AppFontRegistry {
         text: Option<&str>,
         rtl: bool,
     ) -> bool {
-        if self.set.is_empty() || families.is_empty() {
-            return false;
-        }
-        let chain = self.set.chain(families, 400.0, false, 100.0);
+        !self.set.is_empty() && self.another_font(families, default_font, false).is_needed(text, rtl)
+    }
+
+    /// Whether the list has a name that the system always has a font for, before any `@font-face`.
+    #[cfg(target_os = "macos")]
+    pub fn starts_with_a_system_font(&self, families: &[String]) -> bool {
+        let mut names = families.iter().map(|raw| bake_text::faces::family_name(raw));
+        let first = names.find(|name| self.set.has_family(name) || bake_text::faces::is_generic(name));
+        first.is_some_and(|name| !self.set.has_family(name))
+    }
+
+    /// The rule of [`Self::should_use_custom_faces`]. With `installed` a font of the system counts like an
+    /// `@font-face`, and the names of the system's interface font mean the default one.
+    pub fn another_font(&self, families: &[String], default_font: Option<&str>, installed: bool) -> AnotherFont {
         let mut saw_default = false;
-        for entry in chain {
-            match entry {
-                ChainEntry::Face(f) => {
-                    let is_def =
-                        default_font.is_some_and(|def| f.rule.family.eq_ignore_ascii_case(def));
-                    if is_def {
-                        saw_default = true;
-                        continue;
-                    }
-                    if !saw_default {
-                        return true;
-                    }
-                    // Secondary `@font-face` behind `default_font` (e.g. Hebrew/Arabic fallback):
-                    // engage whenever the text has non-ASCII codepoints or RTL bidi layout.
-                    if rtl || text.is_some_and(|t| !t.is_ascii()) {
-                        return true;
-                    }
-                }
-                ChainEntry::Platform(name) => {
-                    if default_font.is_some_and(|def| name.eq_ignore_ascii_case(def)) {
-                        saw_default = true;
-                    }
-                }
+        for name in families.iter().map(|raw| bake_text::faces::family_name(raw)) {
+            let declared = self.set.has_family(name);
+            if default_font.is_some_and(|def| name.eq_ignore_ascii_case(def))
+                || (installed && !declared && bake_text::faces::is_system_ui(name))
+            {
+                saw_default = true;
+            } else if !saw_default && (declared || installed) {
+                return AnotherFont::First;
+            } else if declared {
+                return AnotherFont::Behind;
             }
         }
-        false
+        AnotherFont::No
     }
 
     #[cfg(test)]

@@ -218,6 +218,9 @@ fn paint_record(
                     insets: *insets,
                     default_font,
                     ellipsis_cmap_glyph,
+                    fade: 1.0,
+                    own_engine: None,
+                    line_metrics: None,
                 };
                 paint_inline_boxes(rec, bounds, inline_boxes, svg_cache, window, cx);
                 if fragments.is_empty() && inline_boxes.is_empty() {
@@ -242,6 +245,7 @@ fn paint_record(
                 accent,
                 value,
                 lines,
+                pieces,
                 placeholder,
                 checked,
                 disabled,
@@ -254,6 +258,7 @@ fn paint_record(
                 color_argb,
                 placeholder_color_argb,
                 font_variant_numeric,
+                face,
                 font_size,
                 line_height,
                 font_weight,
@@ -278,6 +283,7 @@ fn paint_record(
                         accent: *accent,
                         value,
                         lines: lines.as_deref(),
+                        pieces: pieces.as_deref(),
                         placeholder,
                         checked: *checked,
                         disabled: *disabled,
@@ -289,6 +295,7 @@ fn paint_record(
                         color_argb: *color_argb,
                         placeholder_color_argb: *placeholder_color_argb,
                         font_variant_numeric: *font_variant_numeric,
+                        face,
                         font_size: *font_size,
                         line_height: *line_height,
                         font_weight: *font_weight,
@@ -298,6 +305,7 @@ fn paint_record(
                         scroll: *scroll,
                         dark_mode: *dark_mode,
                     },
+                    svg_cache,
                     window,
                     cx,
                 );

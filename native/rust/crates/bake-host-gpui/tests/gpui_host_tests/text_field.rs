@@ -308,3 +308,22 @@ fn a_click_in_a_password_counts_bullets_and_not_the_letters_behind_them() {
         "all bullets are equally wide: {xs:?}"
     );
 }
+
+#[test]
+fn the_painter_gets_the_whole_font_list_for_the_value_and_the_placeholder() {
+    for (name, text) in [("value", "abc"), ("placeholder", "abc")] {
+        let mut host = field(&[(name, text)], 36.0, if name == "value" { text } else { "" });
+        let mut families = |css: &str| {
+            host.load_stylesheet(css);
+            host.commit_current();
+            let scene = host.build_scene(400.0, 300.0, 2.0);
+            let face = scene.records.iter().find_map(|r| match &r.content {
+                PaintContent::Control { face, .. } => Some(face.families.to_vec()),
+                _ => None,
+            });
+            face.expect("the field is drawn")
+        };
+        assert_eq!(families("input { font-family: 'First Font', Second }"), ["First Font", "Second"], "{name}");
+        assert_eq!(families("input { font-family: Third }"), ["Third"], "{name}, after a change");
+    }
+}

@@ -4,6 +4,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::ops::Range;
+use std::sync::{Arc, LazyLock};
 
 use bake_core::controls::ControlKind;
 use bake_core::events::bounding_client_rect;
@@ -15,7 +16,9 @@ use crate::text_edit::{TextEditState, utf16_range_to_utf8, word_range_at};
 use crate::text_field::{FieldLines, FieldStyle, ShownText, field_insets, field_line_height};
 
 use super::BakeDesktopHost;
-use super::text::estimate_text_width;
+
+/// The font names of a field without a style.
+static NO_NAMES: LazyLock<Arc<Vec<String>>> = LazyLock::new(Arc::default);
 
 type Lines<'a> = FieldLines<'a, &'a dyn Fn(&str) -> f32>;
 
@@ -56,29 +59,32 @@ impl BakeDesktopHost {
         } else {
             14.0
         };
+        let shown = ShownText::new(&control.value, control.secure);
+        let ts = self.state.text_system.as_deref();
+        let font = FieldFont {
+            families: n.css_computed.as_ref().map_or(&*NO_NAMES, |css| &css.font_family),
+            italic: text.font_style != 0,
+            // Without a window the core measures with the bundled face too.
+            default_font: ts.and(self.default_font_family()),
+            app_fonts: &self.state.app_fonts,
+            size: font_size,
+            weight: text.font_weight,
+            letter_spacing: text.letter_spacing,
+            variant_numeric: bake_core::text_extras::inherited_font_variant_numeric(node),
+            scale: self.doc.dpr,
+            gpui: None,
+            pieces: None,
+        }
+        .choose(shown.as_str(), control.kind == ControlKind::TextArea, self.doc.host.field_pieces(n).map(|kept| &**kept));
         let style = FieldStyle {
             width: (frame.w - left - right).max(0.0),
             height: (frame.h - top - bottom).max(0.0),
             line_height: field_line_height(text.line_height, font_size),
             align: text.text_align,
             multiline: control.kind == ControlKind::TextArea,
+            longest_piece: font.longest_piece(),
         };
-        let font = FieldFont::new(
-            self.default_font_family(),
-            &self.state.app_fonts.borrow(),
-            text.font_weight,
-            bake_core::text_extras::inherited_font_variant_numeric(node),
-            font_size,
-            text.letter_spacing,
-        );
-        let measure = |s: &str| match self.state.text_system.as_ref() {
-            Some(ts) => font.measure(ts, s),
-            None => {
-                let spacing = s.chars().count() as f32 * text.letter_spacing;
-                (estimate_text_width(s, font_size, text.font_weight) + spacing).max(0.0)
-            }
-        };
-        let shown = ShownText::new(&control.value, control.secure);
+        let measure = |s: &str| font.measure(ts, s);
         let on_screen = bounding_client_rect(node);
         let (scale_x, scale_y) = (
             scale_of(on_screen.w, frame.w),
@@ -96,7 +102,8 @@ impl BakeDesktopHost {
             kept,
             style,
             &measure as &dyn Fn(&str) -> f32,
-        );
+        )
+        .with_pieces(font.pieces.clone());
         Some(f(&shown, &lines, placed))
     }
 

@@ -52,6 +52,18 @@ pub struct InlineBoxRecord {
     pub border_is_ring: bool,
 }
 
+/// What decides the glyphs of a text field's text, besides its size, weight and spacing.
+#[derive(Debug, Clone)]
+pub struct FieldFace {
+    pub families: std::sync::Arc<Vec<String>>,
+    pub italic: bool,
+    pub synthesis_weight: bool,
+    pub synthesis_style: bool,
+    pub smoothing: bake_css::CssFontSmoothing,
+    /// What the text stands on, see `bg_argb` of [`PaintContent::Text`].
+    pub bg_argb: u32,
+}
+
 #[derive(Debug, Clone)]
 pub enum PaintContent {
     Box,
@@ -115,6 +127,8 @@ pub enum PaintContent {
         value: String,
         /// The lines of `value` in a field with several, see [`crate::text_field::kept_lines`].
         lines: Option<std::sync::Arc<[crate::text_field::FieldLine]>>,
+        /// The pieces of the shown text, kept by the field.
+        pieces: Option<std::rc::Rc<crate::text_field::KeptPieces>>,
         placeholder: String,
         checked: bool,
         disabled: bool,
@@ -129,6 +143,7 @@ pub enum PaintContent {
         placeholder_color_argb: Option<u32>,
         /// Inherited CSS `font-variant-numeric` bitmask (`0` == `normal`).
         font_variant_numeric: u8,
+        face: FieldFace,
         font_size: f32,
         /// The CSS `line-height` of the text (`0` == `normal`).
         line_height: f32,

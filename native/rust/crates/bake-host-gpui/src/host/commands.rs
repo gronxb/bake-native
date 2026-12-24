@@ -435,6 +435,7 @@ mod tests {
 
     #[test]
     fn font_registration_remeasures_warm_text_at_the_same_viewport() {
+        let _alone = crate::text_measure::alone();
         let mut host = BakeDesktopHost::new(320., 480., 1.);
         let bundle = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/font-registration");
         // SAFETY: the test owns this live document and mutates it between commits.

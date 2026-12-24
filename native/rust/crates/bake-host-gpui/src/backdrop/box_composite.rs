@@ -168,6 +168,7 @@ pub(super) fn fingerprint_backdrop(
                 value,
                 placeholder_color_argb,
                 font_variant_numeric,
+                face,
                 scroll,
                 ..
             } => {
@@ -177,6 +178,8 @@ pub(super) fn fingerprint_backdrop(
                 value.hash(&mut h);
                 placeholder_color_argb.hash(&mut h);
                 font_variant_numeric.hash(&mut h);
+                face.families.hash(&mut h);
+                face.italic.hash(&mut h);
                 scroll.x.to_bits().hash(&mut h);
                 scroll.y.to_bits().hash(&mut h);
             }

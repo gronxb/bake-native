@@ -28,7 +28,10 @@ pub(crate) struct RasterizedLine {
 pub(crate) struct FontLineKey {
     pub text: String,
     pub has_ell: bool,
-    pub families: Vec<String>,
+    /// The style's own list. Two lines of one field compare it by its address, others by its names.
+    pub families: std::sync::Arc<Vec<String>>,
+    /// Changes when a font is registered: the fonts of the process, and the fonts of this app.
+    pub registered: (u64, u64),
     pub font_size_bits: u32,
     pub weight: u16,
     pub italic: bool,
@@ -78,6 +81,27 @@ pub(crate) fn extract_manifest_font_css(manifest_json: &str) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Whether a list of font names has another font than the default one, and where. It is the same for every text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AnotherFont {
+    No,
+    /// Its letters come before those of the default font.
+    First,
+    /// An `@font-face` behind the default font (e.g. for Hebrew or Arabic) draws the letters that the default font may
+    /// not have.
+    Behind,
+}
+
+impl AnotherFont {
+    pub fn is_needed(self, text: Option<&str>, rtl: bool) -> bool {
+        match self {
+            Self::No => false,
+            Self::First => true,
+            Self::Behind => rtl || text.is_some_and(|t| !t.is_ascii()),
+        }
+    }
 }
 
 #[cfg(test)]

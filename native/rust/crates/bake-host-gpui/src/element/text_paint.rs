@@ -9,6 +9,7 @@ use gpui::{
     StrikethroughStyle, TextRun, Window, point, px, quad, size,
 };
 
+use crate::fonts::AnotherFont;
 use crate::host::wrap_text_lines_styled;
 use crate::images::SvgImageCache;
 use crate::scene::PaintRecord;
@@ -16,6 +17,8 @@ use crate::scene::PaintRecord;
 #[cfg(target_os = "macos")]
 mod glyph_shadow;
 mod raster;
+#[cfg(test)]
+pub(super) use raster::RasterLine;
 use super::geometry::{
     argb_to_hsla, blink_aligned_paint_y, inset_bounds,
     letter_spaced_glyph_x, light_on_dark_gamma_boost, preblend_argb_over_backdrop, raw_glyph_id,
@@ -52,6 +55,12 @@ pub(super) struct TextPaintParams<'a> {
     pub insets: [f32; 4],
     pub default_font: Option<&'a str>,
     pub ellipsis_cmap_glyph: Option<u32>,
+    /// On top of the record's own opacity: a disabled field and a placeholder are paler.
+    pub fade: f32,
+    /// Whether our own text engine draws. `None`: the text decides, in [`uses_custom_faces`].
+    pub own_engine: Option<bool>,
+    /// What [`crate::fonts::AppFontRegistry::line_metrics`] says of this font, when the caller has asked already.
+    pub line_metrics: Option<(f32, f32, f32)>,
 }
 
 impl<'a> TextPaintParams<'a> {
@@ -89,10 +98,16 @@ impl<'a> TextPaintParams<'a> {
         });
         if let Some(g) = group {
             let blend = |color| preblend_argb_over_backdrop(color, g.backdrop_argb, g.group_opacity);
-            (blend(self.color_argb), blend(self.bg_argb), g.inner_opacity)
+            (blend(self.color_argb), blend(self.bg_argb), g.inner_opacity * self.fade)
         } else {
-            (self.color_argb, self.bg_argb, self.rec.opacity)
+            (self.color_argb, self.bg_argb, self.rec.opacity * self.fade)
         }
+    }
+
+    /// Whether the text is one line however wide it is: [`wrap_text_lines_styled`] ends a line only for a second one,
+    /// an ellipsis or a line feed.
+    fn is_one_line(&self) -> bool {
+        self.max_lines == 1 && !self.ellipsis && !self.text.contains('\n')
     }
 
     fn fits_single(&self, width: f32, w: f32, h: f32, lh: f32) -> bool {
@@ -100,7 +115,7 @@ impl<'a> TextPaintParams<'a> {
     }
 }
 
-fn spaced_width(text: &str, width: f32, spacing: f32) -> f32 {
+pub(super) fn spaced_width(text: &str, width: f32, spacing: f32) -> f32 {
     if spacing.abs() > 0.01 {
         (width + spacing * text.chars().count() as f32).max(0.0)
     } else {
@@ -132,6 +147,31 @@ fn paint_underline_quad(
     ));
 }
 
+/// Which texts our own text engine draws, and not GPUI's. GPUI draws every text in the default font. On Windows a
+/// `<Text>` has our engine in any font, as the core lays it out with that one, and a `field` only for another font
+/// than the default: GPUI keeps the letters it has drawn, so typing costs less.
+pub(super) fn uses_custom_faces(
+    app_fonts: &crate::fonts::AppFontRegistry,
+    families: &[String],
+    default_font: Option<&str>,
+    field: bool,
+) -> AnotherFont {
+    // On macOS our engine knows only `@font-face` fonts, so it would draw every letter in one that stands behind the
+    // system's font.
+    #[cfg(target_os = "macos")]
+    if field && app_fonts.starts_with_a_system_font(families) {
+        return AnotherFont::No;
+    }
+    if cfg!(target_os = "windows") {
+        let another = if field { app_fonts.another_font(families, default_font, true) } else { AnotherFont::First };
+        if another != AnotherFont::No && bake_text::TextSystem::installed().is_none() { AnotherFont::No } else { another }
+    } else if cfg!(target_os = "macos") {
+        app_fonts.another_font(families, default_font, false)
+    } else {
+        AnotherFont::No
+    }
+}
+
 /// Returns the number of lines drawn, 0 when there is no text or no room for it.
 pub(super) fn paint_text_content(
     p: &TextPaintParams<'_>,
@@ -149,14 +189,10 @@ pub(super) fn paint_text_content(
     if content_w <= 0.5 || content_h <= 0.5 {
         return 0;
     }
-    let use_bake_text_win = cfg!(target_os = "windows") && bake_text::TextSystem::installed().is_some();
-    let use_custom_faces = use_bake_text_win
-        || (cfg!(target_os = "macos")
-            && app_fonts
-                .borrow()
-                .should_use_custom_faces(p.font_family, p.default_font, Some(p.text), p.rtl));
-
-    if use_custom_faces {
+    let own = p.own_engine.unwrap_or_else(|| {
+        uses_custom_faces(&app_fonts.borrow(), p.font_family, p.default_font, false).is_needed(Some(p.text), p.rtl)
+    });
+    if own {
         raster::paint_custom_face_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx)
     } else {
         paint_gpui_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx)
@@ -462,7 +498,19 @@ fn paint_gpui_text(
 
 #[cfg(test)]
 mod tests {
-    use super::spaced_width;
+    use super::{spaced_width, wrap_text_lines_styled};
+
+    /// The rule that [`super::TextPaintParams::is_one_line`] relies on.
+    #[test]
+    fn a_text_of_one_line_without_an_ellipsis_stays_whole_and_is_not_measured() {
+        for text in ["a placeholder ", "  한국어 문장", "abc שלום עולם", "👨\u{200D}👩\u{200D}👧 x", " "] {
+            for (preserve_spaces, nowrap) in [(true, true), (true, false), (false, true), (false, false)] {
+                let measure = |s: &str| -> f32 { panic!("{s:?} is measured") };
+                let lines = wrap_text_lines_styled(text, 1.0, 1, false, preserve_spaces, nowrap, 0, measure);
+                assert_eq!(lines, [(text.to_owned(), false)]);
+            }
+        }
+    }
 
     #[test]
     fn spacing_counts_characters_and_never_makes_a_negative_advance() {

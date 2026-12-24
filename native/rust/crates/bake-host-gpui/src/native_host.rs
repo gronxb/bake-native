@@ -10,7 +10,7 @@ use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::text_field::{FieldLine, kept_lines};
+use crate::text_field::{FieldLine, KeptPieces, kept_lines};
 use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState};
 
 use bake_host::{
@@ -51,6 +51,8 @@ pub struct GpuiRetainedView {
     pub control: Option<OwnedControlPatch>,
     /// The lines of `control.value`, see [`kept_lines`].
     field_lines: Option<Arc<[FieldLine]>>,
+    /// The pieces of what the field shows. It finds out itself when they are old.
+    field_pieces: Option<Rc<KeptPieces>>,
     pub custom: Option<OwnedCustomPayload>,
     pub sticky: Option<StickyConstraint>,
     /// Current viewport position, independent of the last programmatic request.
@@ -82,6 +84,7 @@ impl GpuiRetainedView {
             image: None,
             control: None,
             field_lines: None,
+            field_pieces: None,
             custom: None,
             sticky: None,
             scroll_offset: (0., 0.),
@@ -177,6 +180,10 @@ impl GpuiNativeHost {
             return None;
         }
         self.retained(node)?.field_lines.as_ref()
+    }
+
+    pub(crate) fn field_pieces(&self, node: &bake_core::node::Node) -> Option<&Rc<KeptPieces>> {
+        self.retained(node)?.field_pieces.as_ref()
     }
 
     pub(crate) fn record_scroll(&mut self, node: &bake_core::node::Node) {
@@ -461,6 +468,9 @@ impl NativeHostConfig for GpuiNativeHost {
         });
         if !same {
             view.field_lines = kept_lines(&control.value, control.multiline != 0, control.secure != 0);
+        }
+        if control.kind == bake_host::ControlKind::TextInput {
+            view.field_pieces.get_or_insert_default();
         }
         view.control = Some(control);
     }
