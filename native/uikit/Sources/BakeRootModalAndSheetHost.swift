@@ -299,7 +299,8 @@ extension BakeNativeRootView {
     }
   }
 
-  func teardownModalOverlay() {
+  /// Without `closed` at the end of the document: `self` can be in its `deinit` then, so no closure may take it.
+  func teardownModalOverlay(closed: (() -> Void)? = nil) {
     lastModalBackdropValid = false
     restoreAllHoisted(&hoistedModals, from: presentedModalVC?.view)
     if modalViewportActive {
@@ -315,7 +316,7 @@ extension BakeNativeRootView {
       vc.onViewportChange = nil
       vc.onEscapeKey = nil
       if vc.presentingViewController != nil && !vc.isBeingDismissed {
-        vc.dismiss(animated: false)
+        vc.dismiss(animated: false, completion: closed)
       }
     }
   }
@@ -360,7 +361,7 @@ extension BakeNativeRootView {
     var activeCount = collectActiveOverlaysIntoScratch(doc: doc)
     if activeCount == 0 {
       if presentedModalVC != nil || !hoistedModals.isEmpty {
-        teardownModalOverlay()
+        teardownModalOverlay(closed: { [weak self] in self?.reportKeyboardAfterModalChange() })
       }
       syncLegacyFixedOverlayOrScrim(doc: doc)
       return
@@ -376,7 +377,7 @@ extension BakeNativeRootView {
     if !useModalVC {
       if presentedModalVC != nil || !hoistedModals.isEmpty {
         // Restore views leaving modalVC to their DOM parents before overlayContainerView adopts them.
-        teardownModalOverlay()
+        teardownModalOverlay(closed: { [weak self] in self?.reportKeyboardAfterModalChange() })
       }
     } else {
       if fixedOverlayContainer != nil || !hoistedFixedForegroundViews.isEmpty {
@@ -613,7 +614,7 @@ extension BakeNativeRootView {
          topVC !== modalVC,
          !topVC.isBeingDismissed
       {
-        topVC.present(modalVC, animated: false)
+        topVC.present(modalVC, animated: false) { [weak self] in self?.reportKeyboardAfterModalChange() }
       }
     }
   }

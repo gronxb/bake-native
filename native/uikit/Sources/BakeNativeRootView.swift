@@ -116,6 +116,8 @@ public final class BakeNativeRootView: UIView {
   var screenGroupDefaultsKey: String = "bakenative.screenGroup.default"
 
   var keyboardOverlap: CGFloat = 0
+  /// Where the keyboard is or moves to, in the window. `nil` after a hide.
+  var keyboardWindowRect: CGRect?
   var keyboardLink: BakeNativeDisplayLink?
   var keyboardFrameDriver: ((@escaping (TimeInterval) -> Void) -> Void)?
   let keyboardMotion = UIView()

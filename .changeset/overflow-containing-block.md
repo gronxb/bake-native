@@ -13,3 +13,5 @@ An absolutely positioned child of a `ScrollView` without `position: relative` no
 ```
 
 Some boxes still hold such a child on these targets, also when they stand between the scroller and the child: a box with `opacity` below 1, a `Pressable`, a native view of your app, and the other cases in the support list.
+
+On iOS, while a `<Modal>` is open, `Keyboard` and the keyboard hooks report the part of the window that the keyboard covers, as on Android. Before, they reported the part of the BakeNative view, which is less when that view ends above the bottom of the window.
