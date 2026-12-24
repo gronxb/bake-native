@@ -10,16 +10,21 @@ This bench says what that costs, for 100 paragraphs of two to three lines with t
 
 ## Run
 
-On a Mac with nothing else running. Two clean checkouts `old` and `new`, each with `native/hermes/artifacts`.
+On a Mac with nothing else running. Needed: Python 3.9 or newer (that of Xcode is enough) and a booted simulator. Two clean checkouts `old`
+and `new` in the folder where the commands run, each with `native/hermes/artifacts`.
 
 ```sh
 kit=benchmarks/gate                 # in the checkout of this branch
 export BENCH_SWIFT=$PWD/benchmarks/mixed-fonts/FullCommitBench.swift SIM=<simulator id>
-$kit/build.sh old out/old ios
-$kit/build.sh new out/new ios
+xcrun simctl list devices booted | grep "$SIM"   # expected: one line. Without it each pair is dropped
+bash $kit/build.sh old out/old ios
+bash $kit/build.sh new out/new ios
 python3 $kit/gate.py ios control out/old out/old results 20
 python3 $kit/gate.py ios compare out/old out/new results 20
+grep -o 'boldPieces.*Pieces:[0-9]*' results/ios-compare.jsonl | sort | uniq -c   # expected: 20 times 0, 0, 0 and 20 times 100, 100, 0
 ```
+
+No run writes over an earlier one: after a run that broke off, take a new results folder.
 
 The last line of the control gives the number of pairs. If it is above 20, repeat the control with it in a new results folder, and use both for `compare`.
 
