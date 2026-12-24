@@ -64,6 +64,29 @@ tasks.withType<Test>().configureEach {
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
+// The JVM's C2 compiler can leave out an allocation, and in one run it does and in the next it does not. So the tests
+// that count bytes (*AllocationTest) run in a JVM of their own without C2, otherwise with the settings of the host tests.
+val allocationTests = "*AllocationTest"
+val testDebugAllocation = tasks.register<Test>("testDebugAllocation") {
+    description = "Runs the host tests that count allocated bytes, without the C2 compiler."
+    group = "verification"
+    val host = tasks.named<Test>("testDebugUnitTest").get()
+    testClassesDirs = host.testClassesDirs
+    classpath = host.classpath
+    workingDir = host.workingDir
+    systemProperties(host.systemProperties)
+    jvmArgs(host.jvmArgs.orEmpty() + "-XX:TieredStopAtLevel=1")
+    jvmArgumentProviders.addAll(host.jvmArgumentProviders)
+    filter.includeTestsMatching(allocationTests)
+}
+// They follow every run of the host tests, except when --tests picks some of these. In doubt they run.
+val picksHostTests = Regex("""(^| )(:?bakenative:)?testDebugUnitTest( --(?!tests)\S+)* --tests[ =]""")
+    .containsMatchIn(gradle.startParameter.taskNames.joinToString(" "))
+tasks.withType<Test>().configureEach {
+    if (name != "testDebugAllocation") filter.excludeTestsMatching(allocationTests)
+    if (name == "testDebugUnitTest" && !picksHostTests) finalizedBy(testDebugAllocation)
+}
+
 android { publishing { singleVariant("release") } }
 publishing {
     publications {

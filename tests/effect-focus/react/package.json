@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-effect-focus",
+  "private": true,
+  "type": "module",
+  "description": "focus() of a button in an effect, with an onFocus that sets state. tests/e2e/scenarios/effect-focus drives it on every host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

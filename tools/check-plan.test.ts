@@ -323,6 +323,7 @@ test('classify', () => {
     'js',
     'docs',
     'otherhost',
+    'android',
     'android-lint',
   ]);
   assert.deepEqual(classify('registry/modules/app-info/AppInfo.swift').areas, ['js', 'docs', 'apple']);

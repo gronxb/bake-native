@@ -103,6 +103,12 @@ Continue with [Quick start](/docs/quick-start#source-starter) from the checkout'
 <Accordion title="Build Hermes and native runtimes locally">
 
 Install [Rust and Cargo](https://rustup.rs/) and CMake first.
+Add `rust-src`, which has license texts. Builds fail without it.
+
+```sh
+rustup component add rust-src
+```
+
 Run the commands for your host from the `bakenative` directory.
 
 <Tabs items={['Apple', 'Android', 'Windows']}>
