@@ -30,9 +30,11 @@ internal object Fonts29 {
     @JvmStatic
     fun drawnAs(
         bytes: ByteBuffer, fallbacks: List<List<BakeFontFile>>, plain: UnsynthesizedStyle?,
-    ): (Int, Boolean) -> Typeface {
-        val builder = builder(Font.Builder(bytes).build(), fallbacks, plain)
-        return { weight, italic -> builder.setStyle(FontStyle(weight, slant(italic))).build() }
+    ): (Int, Boolean) -> Typeface = Styles(builder(Font.Builder(bytes).build(), fallbacks, plain))
+
+    /** A class of its own, not a lambda: R8 may merge a lambda with one of a class that Android 9 loads. */
+    private class Styles(private val builder: Typeface.CustomFallbackBuilder) : (Int, Boolean) -> Typeface {
+        override fun invoke(weight: Int, italic: Boolean): Typeface = builder.setStyle(FontStyle(weight, slant(italic))).build()
     }
 
     /**
