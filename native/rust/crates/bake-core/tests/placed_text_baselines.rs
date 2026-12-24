@@ -225,3 +225,51 @@ fn a_new_color_keeps_the_baselines_and_sends_no_paint() {
         assert_eq!(baselines(&doc, node), before);
     }
 }
+
+/// The host moves an ancestor with a running `transform`. The box of the text stays where the layout put it, so
+/// its pieces and its insets stay too: in a frame with the animation alone, and in one that lays out as well.
+#[test]
+fn a_transform_animation_of_an_ancestor_sends_nothing_to_a_placed_text() {
+    for kind in KINDS {
+        for with_layout in [false, true] {
+            unsafe {
+                let mut doc = document();
+                doc.load_stylesheet(
+                    "body { margin: 0 }
+                    @keyframes slide { from { transform: translateY(0px) } to { transform: translateY(10.5px) } }
+                    .slide { animation: slide 1000ms linear }",
+                );
+                let root = doc.root;
+                let mover = add(&mut doc, root, Tag::View, "position: absolute; left: 0; top: 245.8125px");
+                doc.set_class_list(mover, "slide");
+                let node = two_lines(&mut doc, mover, kind, "line-height: 18px");
+                let other = add(&mut doc, root, Tag::View, "height: 1px");
+                commit(&mut doc);
+                doc.tick_motion_and_flush(0.);
+                let before = baselines(&doc, node);
+
+                // 0.65625 CSS px in each frame, 1.72 device pixels.
+                for frame in 1..=15 {
+                    let what = format!("{kind:?}, with a layout: {with_layout}, frame {frame}");
+                    doc.host.calls.clear();
+                    if with_layout {
+                        doc.set_attr(other, "style", Some(&format!("height: {}px", frame + 1)));
+                    }
+                    let without_commit = doc.tick_motion_and_flush(f64::from(frame) * 62.5);
+                    assert_eq!(without_commit, !with_layout, "{what}");
+
+                    let id = view(mover);
+                    let moves = doc.host.calls.iter().filter_map(|call| match call {
+                        HostCall::SetTransform { view, transform, .. } if *view == id => Some(transform.ty),
+                        _ => None,
+                    });
+                    let moves = moves.collect::<Vec<_>>();
+                    assert_eq!(moves.len(), 1, "{what}: {moves:?}");
+                    assert!((moves[0] - frame as f32 * 0.65625).abs() < 1e-3, "{what}: {moves:?}");
+                    assert_eq!(sent(&doc, node), (0, 0, 0), "{what}");
+                    assert_eq!(baselines(&doc, node), before, "{what}");
+                }
+            }
+        }
+    }
+}
