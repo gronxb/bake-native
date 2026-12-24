@@ -1,4 +1,4 @@
-//! Against the fonts every Mac has: Georgia, Times, Helvetica and Menlo.
+//! Against the fonts every Mac has: Georgia, Times, Helvetica, Menlo and Apple Color Emoji.
 
 use super::*;
 
@@ -32,9 +32,13 @@ impl Fonts {
     }
 
     fn picture(&mut self, list: &str, text: &str) -> RasterizedLine {
+        self.picture_in(list, text, BLACK)
+    }
+
+    fn picture_in(&mut self, list: &str, text: &str, argb: u32) -> RasterizedLine {
         let paint = LinePaint {
             size: 40.0,
-            argb: 0xFF00_0000,
+            argb,
             smoothing: CssFontSmoothing::Antialiased,
             scale: 2.0,
             quarter_x: 0,
@@ -52,6 +56,15 @@ impl Fonts {
 
 const WIDE: &str = "WWWWWWWWWW";
 const NARROW: &str = "iiiiiiiiii";
+const BLACK: u32 = 0xFF00_0000;
+/// A yellow face with dark eyes.
+const EMOJI: &str = "😀";
+/// An installed font, a generic one and a bundled one. None has the emoji.
+const LISTS: [&str; 3] = ["Georgia", "sans-serif", "Brand"];
+
+fn is_yellow(&image::Rgba([b, g, r, a]): &image::Rgba<u8>) -> bool {
+    a == 255 && r > 200 && g > 140 && b < 120
+}
 
 #[test]
 fn each_name_is_tried_in_turn() {
@@ -107,6 +120,58 @@ fn hangul_after_georgia_comes_from_the_system() {
     let picture = f.picture("Georgia", "한글");
     assert!(picture.image.pixels().any(|p| p.0[3] > 200));
     assert!((picture.advance - f.width("Georgia", "한글")).abs() < 0.5);
+}
+
+#[test]
+fn an_emoji_keeps_its_own_colours() {
+    let mut f = Fonts::new();
+    for list in LISTS {
+        let picture = f.picture(list, EMOJI);
+        let opaque = picture.image.pixels().filter(|p| p.0[3] == 255);
+        let colours: std::collections::HashSet<_> = opaque.map(|p| p.0).collect();
+        assert!(colours.len() > 1, "{list}: {} colours", colours.len());
+        assert!(picture.image.pixels().any(is_yellow), "{list}");
+    }
+}
+
+#[test]
+fn letters_beside_an_emoji_are_in_the_text_colour() {
+    let mut f = Fonts::new();
+    for list in LISTS {
+        let picture = f.picture_in(list, &format!("AV{EMOJI}"), 0xFF00_00FF);
+        // The picture is 2 pixels a CSS px and starts at its offset. The emoji has room on its left.
+        let letters_end = ((f.width(list, "AV") - picture.offset_x) * 2.0) as u32 - 2;
+        let mut letters = 0;
+        for (x, _, pixel) in picture.image.enumerate_pixels() {
+            if x < letters_end && pixel.0[3] > 0 {
+                assert_eq!(pixel.0[..3], [255, 0, 0], "{list} at {x}");
+                letters += 1;
+            }
+        }
+        assert!(letters > 100, "{list}: {letters} pixels of the letters");
+        let yellow = picture.image.enumerate_pixels().filter(|(x, _, p)| *x >= letters_end && is_yellow(p));
+        assert!(yellow.count() > 100, "{list}");
+    }
+}
+
+#[test]
+fn an_emoji_takes_the_opacity_of_the_text_colour() {
+    let mut f = Fonts::new();
+    for list in LISTS {
+        let full = f.picture(list, EMOJI).image;
+        let half = f.picture_in(list, EMOJI, 0x8000_0000).image;
+        assert_eq!(full.dimensions(), half.dimensions(), "{list}");
+        let mut solid = 0;
+        for (full, half) in full.pixels().zip(half.pixels()).filter(|(full, _)| full.0[3] == 255) {
+            assert_eq!(half.0[3], 128, "{list}");
+            for channel in 0..3 {
+                assert!(full.0[channel].abs_diff(half.0[channel]) <= 1, "{list}: {full:?} {half:?}");
+            }
+            solid += 1;
+        }
+        assert!(solid > 1000, "{list}: {solid} solid pixels");
+        assert!(f.picture_in(list, EMOJI, 0).image.pixels().all(|p| p.0[3] == 0), "{list}");
+    }
 }
 
 #[test]

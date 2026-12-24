@@ -1,7 +1,9 @@
 //! Shape, measure and paint lines using the cached CoreText faces.
 use super::*;
+use crate::fonts::line_pixels::{LineColor, line_image};
 use crate::fonts::types::RasterizedLine;
 use bake_css::CssFontSmoothing;
+use core_graphics::base::{kCGBitmapByteOrder32Little, kCGImageAlphaPremultipliedFirst};
 use core_graphics::color_space::CGColorSpace;
 use core_graphics::context::CGContext;
 
@@ -165,7 +167,10 @@ impl CtFaceCache {
             };
 
             struct DrawnRun {
+                /// The font CoreText took, which need not be the one asked for: it finds one for
+                /// an emoji itself.
                 font: CTFontRef,
+                colored: bool,
                 glyphs: Vec<CGGlyph>,
                 positions: Vec<CGPoint>,
             }
@@ -238,6 +243,7 @@ impl CtFaceCache {
                 }
                 drawn.push(DrawnRun {
                     font,
+                    colored: CTFontGetSymbolicTraits(font) & K_CT_FONT_TRAIT_COLOR_GLYPHS != 0,
                     glyphs,
                     positions,
                 });
@@ -249,10 +255,39 @@ impl CtFaceCache {
                 CFRelease(line);
                 return None;
             };
-            let mut alpha = vec![0u8; w * h];
+            let smooth = matches!(
+                smoothing,
+                CssFontSmoothing::Auto | CssFontSmoothing::SubpixelAntialiased
+            );
+            let draw = |ctx: &CGContext, colored: bool| {
+                ctx.set_allows_font_smoothing(smooth);
+                ctx.set_should_smooth_fonts(smooth);
+                ctx.set_should_antialias(smoothing != CssFontSmoothing::None);
+                ctx.set_allows_font_subpixel_positioning(true);
+                ctx.set_should_subpixel_position_fonts(true);
+                ctx.set_allows_font_subpixel_quantization(false);
+                ctx.set_should_subpixel_quantize_fonts(false);
+                let raw_ctx: CGContextRef =
+                    std::mem::transmute::<&CGContext, *const CGContextRef>(ctx).read();
+                for r in drawn.iter().filter(|r| r.colored == colored) {
+                    let shifted: Vec<CGPoint> = r
+                        .positions
+                        .iter()
+                        .map(|p| CGPoint::new(p.x + shift_x - left, p.y - bottom))
+                        .collect();
+                    CTFontDrawGlyphs(
+                        r.font,
+                        r.glyphs.as_ptr(),
+                        shifted.as_ptr(),
+                        r.glyphs.len(),
+                        raw_ctx,
+                    );
+                }
+            };
             const ALPHA_ONLY: u32 = 7;
+            let mut coverage = vec![0u8; w * h];
             let ctx = CGContext::create_bitmap_context(
-                Some(alpha.as_mut_ptr().cast()),
+                Some(coverage.as_mut_ptr().cast()),
                 w,
                 h,
                 8,
@@ -260,57 +295,29 @@ impl CtFaceCache {
                 &CGColorSpace::create_device_gray(),
                 ALPHA_ONLY,
             );
-            let smooth = matches!(
-                smoothing,
-                CssFontSmoothing::Auto | CssFontSmoothing::SubpixelAntialiased
-            );
-            ctx.set_allows_font_smoothing(smooth);
-            ctx.set_should_smooth_fonts(smooth);
-            ctx.set_should_antialias(smoothing != CssFontSmoothing::None);
-            ctx.set_allows_font_subpixel_positioning(true);
-            ctx.set_should_subpixel_position_fonts(true);
-            ctx.set_allows_font_subpixel_quantization(false);
-            ctx.set_should_subpixel_quantize_fonts(false);
-
-            let raw_ctx: CGContextRef =
-                std::mem::transmute::<&CGContext, *const CGContextRef>(&ctx).read();
-            for r in &drawn {
-                let shifted: Vec<CGPoint> = r
-                    .positions
-                    .iter()
-                    .map(|p| CGPoint::new(p.x + shift_x - left, p.y - bottom))
-                    .collect();
-                CTFontDrawGlyphs(
-                    r.font,
-                    r.glyphs.as_ptr(),
-                    shifted.as_ptr(),
-                    r.glyphs.len(),
-                    raw_ctx,
+            draw(&ctx, false);
+            // Only a line that has such a glyph pays for the second picture.
+            let color_glyphs = drawn.iter().any(|r| r.colored).then(|| {
+                let mut bgra = vec![0u8; w * h * 4];
+                let ctx = CGContext::create_bitmap_context(
+                    Some(bgra.as_mut_ptr().cast()),
+                    w,
+                    h,
+                    8,
+                    w * 4,
+                    &CGColorSpace::create_device_rgb(),
+                    kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little,
                 );
-            }
+                // A colour font may hold plain glyphs too: they take the text colour.
+                let [_, r, g, b] = argb.to_be_bytes().map(|channel| f64::from(channel) / 255.0);
+                ctx.set_rgb_fill_color(r, g, b, 1.0);
+                draw(&ctx, true);
+                bgra
+            });
             CFRelease(line);
 
-            let a = ((argb >> 24) & 0xFF) as u8;
-            let r_c = ((argb >> 16) & 0xFF) as u8;
-            let g_c = ((argb >> 8) & 0xFF) as u8;
-            let b_c = (argb & 0xFF) as u8;
-            let lightness =
-                (0.2126 * r_c as f32 + 0.7152 * g_c as f32 + 0.0722 * b_c as f32) / 255.0;
-            let mut pixels = image::RgbaImage::new(w as u32, h as u32);
-            for (p, cov) in pixels.pixels_mut().zip(alpha) {
-                let cov = if smooth {
-                    let t = cov as f32 / 255.0;
-                    ((t + lightness * lightness * t * (1.0 - t)) * 255.0).round() as u8
-                } else {
-                    cov
-                };
-                *p = image::Rgba([
-                    b_c,
-                    g_c,
-                    r_c,
-                    ((u16::from(a) * u16::from(cov) + 127) / 255) as u8,
-                ]);
-            }
+            let color = LineColor { argb, smooth };
+            let pixels = line_image(w as u32, h as u32, &coverage, color_glyphs.as_deref(), color);
             Some(RasterizedLine {
                 image: pixels,
                 offset_x: (left as f32) / s,

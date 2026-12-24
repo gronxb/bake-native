@@ -51,6 +51,8 @@ const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 const K_CF_NUMBER_SINT32_TYPE: CFIndex = 3;
 const K_CF_NUMBER_FLOAT64_TYPE: CFIndex = 6;
 const K_CT_FONT_ORIENTATION_HORIZONTAL: u32 = 1;
+/// `kCTFontTraitColorGlyphs`: the font draws its glyphs in colours of its own.
+const K_CT_FONT_TRAIT_COLOR_GLYPHS: u32 = 1 << 13;
 const WGHT_AXIS_TAG: i32 = 0x7767_6874; // 'wght'
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -138,6 +140,7 @@ unsafe extern "C" {
         size: f64,
         matrix: *const c_void,
     ) -> CTFontRef;
+    fn CTFontGetSymbolicTraits(font: CTFontRef) -> u32;
     fn CTFontGetAscent(font: CTFontRef) -> f64;
     fn CTFontGetDescent(font: CTFontRef) -> f64;
     fn CTFontGetBoundingRectsForGlyphs(

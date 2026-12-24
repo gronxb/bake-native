@@ -12,6 +12,8 @@ mod mac_ct;
 #[cfg(target_os = "macos")]
 mod mac_lookup;
 #[cfg(any(target_os = "macos", test))]
+mod line_pixels;
+#[cfg(any(target_os = "macos", test))]
 mod raster_bounds;
 #[cfg(any(target_os = "macos", test))]
 mod segment;
