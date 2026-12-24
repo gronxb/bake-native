@@ -245,4 +245,5 @@ export const operations: Operation[] = [
     ],
   },
   { code: 18, name: 'set_focus', inline: true, args: 'focused: bool', writes: [{ ints: [small('focused')] }] },
+  { code: 19, name: 'set_text_insets', inline: true, args: 'insets: [f32; 4]', writes: [{ quad: 'insets' }] },
 ];
