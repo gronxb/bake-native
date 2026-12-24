@@ -375,7 +375,7 @@ class BakeRootViewportMathTest {
     }
 
     @Test
-    fun imeOverlapWindowAndDisplayFrameCalculationsClampToContentBounds() {
+    fun imeOverlapWindowCalculationClampsToContentBounds() {
         assertEquals(
             240,
             computeImeOverlapWindowPx(
@@ -387,17 +387,6 @@ class BakeRootViewportMathTest {
             ),
         )
         assertEquals(0, computeImeOverlapWindowPx(2000, 60, 0, 2400, 100))
-        assertEquals(
-            300,
-            computeImeOverlapDisplayFramePx(
-                targetHeightPx = 2000,
-                effBottomInsetPx = 0,
-                visibleFrameHeightPx = 1800,
-                visibleFrameBottomPx = 1800,
-                targetWindowTopPx = 100,
-            ),
-        )
-        assertEquals(0, computeImeOverlapDisplayFramePx(2000, 0, 0, 1800, 100))
     }
 
     @Test

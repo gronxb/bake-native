@@ -13,7 +13,7 @@ android {
     buildFeatures { buildConfig = true }
 
     defaultConfig {
-        minSdk = 29
+        minSdk = 28
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "BAKENATIVE_RUNTIME_AAR", runtimeAar.toString())
         consumerProguardFiles("consumer-rules.pro")
@@ -27,6 +27,11 @@ android {
         isReturnDefaultValues = true
         // A phone runs Android's ICU without its own assertions.
         all { it.enableAssertions = false }
+    }
+    // The font files and the Chromium record of DefaultFontWeightDeviceTest.
+    sourceSets {
+        getByName("androidTest").assets.directories +=
+            listOf("../../../tests/e2e/parity5/fonts", "../../rust/crates/bake-text/corpus").map { file(it).path }
     }
 }
 
@@ -59,8 +64,36 @@ dependencies {
 // Robolectric keeps an Android framework in memory for each API level: about 550 MB in all, over Gradle's default of 512 MB.
 tasks.withType<Test>().configureEach {
     maxHeapSize = "1g"
+    // AppThemeParentTest reads these: a changed theme runs the tests again.
+    for (app in listOf("packages/create-bake-app/templates/base/android/app", "examples/android-brownfield/app")) {
+        inputs.files(fileTree("../../../$app/src/main/res") { include("**/themes.xml") })
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    }
     // A failed test prints its message (expected and actual), not only its line.
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+}
+
+// The JVM's C2 compiler can leave out an allocation, and in one run it does and in the next it does not. So the tests
+// that count bytes (*AllocationTest) run in a JVM of their own without C2, otherwise with the settings of the host tests.
+val allocationTests = "*AllocationTest"
+val testDebugAllocation = tasks.register<Test>("testDebugAllocation") {
+    description = "Runs the host tests that count allocated bytes, without the C2 compiler."
+    group = "verification"
+    val host = tasks.named<Test>("testDebugUnitTest").get()
+    testClassesDirs = host.testClassesDirs
+    classpath = host.classpath
+    workingDir = host.workingDir
+    systemProperties(host.systemProperties)
+    jvmArgs(host.jvmArgs.orEmpty() + "-XX:TieredStopAtLevel=1")
+    jvmArgumentProviders.addAll(host.jvmArgumentProviders)
+    filter.includeTestsMatching(allocationTests)
+}
+// They follow every run of the host tests, except when --tests picks some of these. In doubt they run.
+val picksHostTests = Regex("""(^| )(:?bakenative:)?testDebugUnitTest( --(?!tests)\S+)* --tests[ =]""")
+    .containsMatchIn(gradle.startParameter.taskNames.joinToString(" "))
+tasks.withType<Test>().configureEach {
+    if (name != "testDebugAllocation") filter.excludeTestsMatching(allocationTests)
+    if (name == "testDebugUnitTest" && !picksHostTests) finalizedBy(testDebugAllocation)
 }
 
 android { publishing { singleVariant("release") } }

@@ -89,6 +89,7 @@ impl BakeDesktopHost {
             last_stats = unsafe { self.doc.commit(w, h) };
             let _ = self.sync_virtual_lists();
         }
+        unsafe { self.doc.blur_hidden_focus() };
         // Focus the page moved itself (`element.focus()`, `blur()`, a dialog handing it back)
         // reaches its blur and focus handlers too, which may change the page.
         if self.report_focus() {
@@ -361,19 +362,8 @@ impl BakeDesktopHost {
     pub fn a11y_tree_in_window(&self, page_top: f32) -> Option<DesktopA11yNode> {
         let mut tree = self.a11y_tree()?;
         if self.separate_modal_layer() && page_top != 0.0 {
-            let entries = &self.doc.overlays.entries;
-            let first_modal = entries
-                .iter()
-                .position(|e| e.is_modal)
-                .unwrap_or(entries.len());
-            for entry in &entries[first_modal..] {
-                crate::a11y::sheet::move_subtree_by(
-                    &mut tree,
-                    crate::a11y::node_key_of(entry.node as usize),
-                    0.0,
-                    -page_top,
-                );
-            }
+            let layers = crate::a11y::layers::layer_places(&self.doc.overlays);
+            crate::a11y::layers::place_window_layers(&mut tree, &layers, page_top);
         }
         Some(tree)
     }

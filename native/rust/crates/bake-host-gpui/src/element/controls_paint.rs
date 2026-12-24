@@ -1,15 +1,19 @@
 //! Native form control painting (Progress, Meter, Toggle, Checkbox, Radio,
 //! TextInput, TextArea) for `BakeGpuiRootElement`.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use bake_core::controls::ControlKind;
 use gpui::{
-    App, BorderStyle, Bounds, BoxShadow, ContentMask, Corners, Edges, FontWeight, Hsla,
+    App, BorderStyle, Bounds, BoxShadow, ContentMask, Corners, Edges, Hsla,
     PathBuilder, Pixels, SharedString, TextRun, Window, point, px, quad, rgba, size,
 };
 
+use crate::host::field_lines;
 use crate::scene::PaintRecord;
 
-use super::geometry::{argb_to_hsla, font_weight_for_gpui_family, inset_bounds};
+use super::geometry::{argb_to_hsla, inset_bounds};
 
 pub(super) struct ControlPaintParams<'a> {
     pub rec: &'a PaintRecord,
@@ -19,7 +23,7 @@ pub(super) struct ControlPaintParams<'a> {
     pub has_bg: bool,
     pub has_border: bool,
     pub default_font: Option<&'a str>,
-    pub single_face_font: bool,
+    pub app_fonts: &'a Rc<RefCell<crate::fonts::AppFontRegistry>>,
     pub kind: ControlKind,
     pub fraction: f32,
     pub accent: Option<u32>,
@@ -68,7 +72,9 @@ pub(super) fn map_display_utf8_offset(raw_value: &str, display_full: &str, raw_o
     }
 }
 
-pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Window, cx: &mut App) {
+/// Returns the lines of text drawn, 0 for a control that shows none.
+pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Window, cx: &mut App) -> u32 {
+    let mut lines = 0;
     let ctrl_opacity = if p.disabled { p.rec.opacity * 0.45 } else { p.rec.opacity };
     let accent_color = p.accent.unwrap_or(if p.dark_mode { 0xFF99C8FF } else { 0xFF0075FF });
     match p.kind {
@@ -214,7 +220,7 @@ pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Win
         }
         ControlKind::Spinner => paint_spinner(p, window),
         ControlKind::None | ControlKind::Slider => {}
-        _ => paint_text_control(p, ctrl_opacity, window, cx),
+        _ => lines = paint_text_control(p, ctrl_opacity, window, cx),
     }
 
     if p.focused && p.rec.ring_width <= 0.0 && !p.rec.border_is_ring {
@@ -232,6 +238,7 @@ pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Win
             BorderStyle::Solid,
         ));
     }
+    lines
 }
 
 fn paint_text_control(
@@ -239,7 +246,8 @@ fn paint_text_control(
     ctrl_opacity: f32,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> u32 {
+    let mut lines = 0;
     let fs = if p.font_size > 0.0 { p.font_size } else { 14.0 };
     let resolved_color = if ((p.color_argb >> 24) & 0xFF) > 0 {
         p.color_argb
@@ -260,11 +268,7 @@ fn paint_text_control(
     if let Some(fam) = p.default_font {
         font.family = SharedString::from(fam.to_owned());
     }
-    font.weight = if p.single_face_font {
-        FontWeight::NORMAL
-    } else {
-        font_weight_for_gpui_family(p.font_weight, font.family.as_ref())
-    };
+    font.weight = p.app_fonts.borrow().gpui_weight(font.family.as_ref(), p.font_weight, false);
     font.features = crate::fonts::font_variant_numeric_to_gpui_features(p.font_variant_numeric);
     let align_x = |line_w: f32| -> Pixels {
         let inner_w: f32 = inner.size.width.into();
@@ -381,6 +385,7 @@ fn paint_text_control(
     window.with_content_mask(Some(ContentMask { bounds: inner }), |window| {
         if p.value.is_empty() {
             if !p.placeholder.is_empty() {
+                lines = 1;
                 let ph_w = measure_prefix(p.placeholder, &font, window);
                 let ph_x = align_x(ph_w);
                 paint_tracked(
@@ -425,7 +430,8 @@ fn paint_text_control(
             });
 
             let mut line_byte_start = 0usize;
-            for (line_idx, line_str) in display_full.split('\n').enumerate() {
+            for (line_idx, line_str) in field_lines(&display_full).enumerate() {
+                lines += 1;
                 let line_byte_end = line_byte_start + line_str.len();
                 let ly = base_y + px((line_idx as f32) * lh_val);
                 let line_w = measure_prefix(line_str, &font, window);
@@ -508,6 +514,7 @@ fn paint_text_control(
             }
         }
     });
+    lines
 }
 
 /// One turn of a spinner, in seconds.

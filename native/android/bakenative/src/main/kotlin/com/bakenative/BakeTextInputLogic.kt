@@ -140,6 +140,13 @@ internal enum class BakeInputBorderVisualMode {
  * and border visual-mode selection.
  */
 internal object BakeTextInputLogic {
+    /** The scroll itself while the text from [start] to [end] fills a view of size [view] there, else the nearest. */
+    fun keepScroll(scroll: Int, start: Int, end: Int, view: Int): Int =
+        scroll.coerceIn(start, maxOf(start, end - view))
+
+    /** The nearest scroll that shows [top] to [bottom] in a view of size [view]; the top of what is larger than it. */
+    fun revealScroll(scroll: Int, top: Int, bottom: Int, view: Int): Int = minOf(maxOf(scroll, bottom - view), top)
+
     // Android KeyEvent keycodes (kept pure to run under plain JUnit without android.view).
     internal const val KEYCODE_0 = 7
     internal const val KEYCODE_9 = 16

@@ -20,6 +20,7 @@ import {
   normalizeAnimationScales,
   type Shell,
 } from './animation-scale.ts';
+import { expectSoftKeyboard } from './ios-keyboard.ts';
 import { expectRealKeyboard } from './test-keyboard.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -213,17 +214,46 @@ export function checkIosSimulator(udid: string, set = process.env.E2E_IOS_DEVICE
     );
 }
 
+const leasesIos = (env: Env) => env.E2E_IOS_CLOUD === '1' || csv(env.E2E_IOS_CLOUD_SESSIONS).length > 0;
+
+/** The simulators a run uses, or why this machine cannot ask them. */
+function iosPlan(env: Env): { udids: string[]; set?: string } | { unread: string } {
+  const udids = csv(env.E2E_IOS_DEVICE);
+  const set = env.E2E_IOS_DEVICE_SET || undefined;
+  if (leasesIos(env)) {
+    if (udids.length && set) return { udids, set };
+    return { unread: 'set E2E_IOS_DEVICE and E2E_IOS_DEVICE_SET (tests/e2e/README.md, "Animation speed")' };
+  }
+  if (env.E2E_IOS_PHYSICAL === '1') return { unread: 'simctl cannot ask a USB iPhone' };
+  return udids.length ? { udids, set } : { unread: 'no E2E_IOS_DEVICE' };
+}
+
 /** The start check of a leased iOS session or a USB iPhone, which `iosRun` does not look at. */
 export function checkIosLease(env: Env = process.env, argv?: readonly string[]): void {
   if (!startsRun('ios', argv)) return;
-  const udids = csv(env.E2E_IOS_DEVICE);
-  const leased = env.E2E_IOS_CLOUD === '1' || csv(env.E2E_IOS_CLOUD_SESSIONS).length > 0;
-  if (leased && udids.length && env.E2E_IOS_DEVICE_SET) {
-    for (const udid of udids) checkIosSimulator(udid, env.E2E_IOS_DEVICE_SET);
-  } else if (leased)
-    note('ios: NOT READ, set E2E_IOS_DEVICE and E2E_IOS_DEVICE_SET (tests/e2e/README.md, "Animation speed")');
-  else if (env.E2E_IOS_PHYSICAL === '1') note('ios: NOT READ, simctl cannot ask a USB iPhone');
-  else if (!udids.length) note('ios: NOT READ, no E2E_IOS_DEVICE');
+  const plan = iosPlan(env);
+  if ('unread' in plan) note(`ios: NOT READ, ${plan.unread}`);
+  else if (leasesIos(env)) for (const udid of plan.udids) checkIosSimulator(udid, plan.set);
+}
+
+/** What each simulator of the run says about its on-screen keyboard (ios-keyboard.ts). Only reads. */
+export function iosKeyboardLines(env: Env, run: Exec = exec): string[] {
+  const plan = iosPlan(env);
+  if ('unread' in plan) return [`ios: NOT READ, ${plan.unread}`];
+  return plan.udids.map((udid) => {
+    const simctl = ['simctl', ...(plan.set ? ['--set', plan.set] : []), 'spawn', udid];
+    try {
+      const said = expectSoftKeyboard((...args) => run('xcrun', [...simctl, ...args]), `xcrun ${simctl.join(' ')}`);
+      return `ios ${udid}: ${said}`;
+    } catch (error) {
+      throw new Error(`simulator ${udid} ${(error as Error).message}`, { cause: error });
+    }
+  });
+}
+
+/** The start check of the on-screen keyboard, for a run whose tests need one. */
+export function checkIosKeyboard(env: Env = process.env, argv?: readonly string[]): void {
+  if (startsRun('ios', argv)) for (const line of iosKeyboardLines(env)) note(line, 'keyboard');
 }
 
 /** For a control layer whose devices this machine never reaches. */

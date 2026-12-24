@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 
 mod chrome;
 mod controls;
+pub(crate) mod layers;
+#[cfg(test)]
+mod layers_tests;
 pub(crate) mod sheet;
 
 pub use chrome::{ChromeInvoke, is_chrome_part_key, node_key_of, resolve_chrome_invoke};

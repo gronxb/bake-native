@@ -4,9 +4,12 @@ import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class BakeFontRegistryTest {
+    @get:Rule val core = CoreFontAnswers()
+
     private fun textShadowSpecsEqual(a: List<BakeTextShadow>, b: List<BakeTextShadow>): Boolean {
         if (a.size != b.size) return false
         for (i in a.indices) {
@@ -64,20 +67,20 @@ class BakeFontRegistryTest {
     }
 
     @Test
-    fun matchCssFontWeightFollowsCssFonts4Spec() {
+    fun appFontsTakeTheFaceOfTheCoreRule() {
         val regular = fakeRule("Bake Face", 400)
         val bold = fakeRule("Bake Face", 700)
         val candidates = listOf(regular, bold)
 
-        assertEquals(regular, matchCssFontWeight(candidates, 400))
-        assertEquals(regular, matchCssFontWeight(candidates, 500))
-        assertEquals(bold, matchCssFontWeight(candidates, 600))
-        assertEquals(bold, matchCssFontWeight(candidates, 700))
-        assertEquals(bold, matchCssFontWeight(candidates, 800))
-        assertEquals(regular, matchCssFontWeight(candidates, 300))
+        assertEquals(regular, BakeFontMatch.order(candidates, 400, false).first())
+        assertEquals(regular, BakeFontMatch.order(candidates, 500, false).first())
+        assertEquals(bold, BakeFontMatch.order(candidates, 600, false).first())
+        assertEquals(bold, BakeFontMatch.order(candidates, 700, false).first())
+        assertEquals(bold, BakeFontMatch.order(candidates, 800, false).first())
+        assertEquals(regular, BakeFontMatch.order(candidates, 300, false).first())
 
         val variable = fakeRule("Bake Face Var", 100, 900)
-        assertEquals(variable, matchCssFontWeight(listOf(variable), 550))
+        assertEquals(variable, BakeFontMatch.order(listOf(variable), 550, false).first())
     }
 
     @Test

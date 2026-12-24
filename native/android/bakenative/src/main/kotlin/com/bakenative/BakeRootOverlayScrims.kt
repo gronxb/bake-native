@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import com.bakenative.newer.Insets30
 import kotlin.math.roundToInt
 
 internal data class FixedScrimMatch(val view: View, val argb: Int)
@@ -199,6 +200,27 @@ private fun BakeNativeRootView.synthesizeTapOnFixedScrim(target: View) {
     }
 }
 
+/** The part of the Activity's content that system bars and cutouts leave free, in [decor]'s pixels. */
+private fun BakeNativeRootView.areaFreeOfBars(decor: ViewGroup, decorLoc: IntArray, rootB: Int): Rect {
+    val free = Rect(0, 0, decor.width, decor.height)
+    decor.rootWindowInsets?.let { insets ->
+        val (top, right, bar, left) = extractSafeAreaInsetsPx(insets, insets)
+        // Before API 30 the system inset includes the keyboard.
+        @Suppress("DEPRECATION")
+        val keyboard = if (Build.VERSION.SDK_INT >= 30) Insets30.imeBottom(insets) else insets.systemWindowInsetBottom
+        free.set(left, top, decor.width - right, bottomFreeOfBars(decor.height, bar, keyboard, rootB))
+    }
+    // An action bar is above the content. The content itself may reach under the system bars.
+    val content = hostActivity()?.findViewById<View>(android.R.id.content) ?: return free
+    if (content.width <= 0 || content.height <= 0) return free
+    val at = IntArray(2)
+    content.getLocationInWindow(at)
+    val left = at[0] - decorLoc[0]
+    val top = at[1] - decorLoc[1]
+    if (!free.intersect(left, top, left + content.width, top + content.height)) free.setEmpty()
+    return free
+}
+
 internal fun BakeNativeRootView.syncDecorOuterScrim(motionActive: Boolean? = null) {
     if (fitsContent || modalState.dialog != null || sheetState.dialog != null ||
         !isAttachedToWindow || width <= 0 || height <= 0
@@ -233,7 +255,11 @@ internal fun BakeNativeRootView.syncDecorOuterScrim(motionActive: Boolean? = nul
     val rt = rootLoc[1] - decorLoc[1]
     val rr = rl + width
     val rb = rt + height
-    if (!shouldPaintOuterScrim(rl, rt, rr, rb, decor.width, decor.height)) {
+    val free = areaFreeOfBars(decor, decorLoc, rb)
+    if (!shouldPaintOuterScrim(
+            rl, rt, rr, rb, decor.width, decor.height, free.left, free.top, free.right, free.bottom,
+        )
+    ) {
         removeDecorOuterScrim()
         return
     }

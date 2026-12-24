@@ -3,6 +3,7 @@
 use super::{Node, VisitEnv, VisitState, lifted_parent_offset};
 use bake_core::paint_effects::replay::{BorderPaint, clip_box};
 use bake_host::paint::{DRAW_VIEW, IMAGE, TEXT};
+use crate::drawn_text::NotDrawn;
 use crate::native_host::{GpuiRetainedView, GpuiViewId};
 use bake_core::tags::{
     VIEW_KIND_HEADER, VIEW_KIND_IMAGE, VIEW_KIND_LIST, VIEW_KIND_SCROLL,
@@ -48,6 +49,7 @@ pub(super) unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: Vis
 unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetainedView, st: VisitState) {
     let n = &*node;
     if n.removed || n.computed.is_hidden() || node == st.skip_node {
+        env.left_out.left_out(node as usize, NotDrawn::Hidden);
         return;
     }
 
@@ -57,6 +59,7 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
     let placed = st.geometry.place(view, raw_f, Some(vp));
     let opacity = placed.world_opacity.clamp(0.0, 1.0);
     if opacity <= 0.0 {
+        env.left_out.left_out(node as usize, NotDrawn::Transparent);
         return;
     }
 
@@ -99,6 +102,7 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
     if layer.overflow_clip && let Some(c) = effective_clip {
         let visible = intersect(world_box, c);
         if visible.w <= 0.0 || visible.h <= 0.0 {
+            env.left_out.left_out(node as usize, NotDrawn::Clipped);
             return;
         }
     }
@@ -191,6 +195,7 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
         let len = list.viewport_len(raw_f.w, raw_f.h);
         for (index, &slot) in n.children.iter().enumerate() {
             let Some((x, y)) = list.slot_visual_offset_in_viewport(index, len) else {
+                env.left_out.left_out(slot as usize, NotDrawn::Clipped);
                 continue;
             };
             let frame = (*slot).applied.frame.unwrap_or_default();
