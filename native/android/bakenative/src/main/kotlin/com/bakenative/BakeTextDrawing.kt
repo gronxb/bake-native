@@ -101,7 +101,7 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     // of its own.
     var last = layoutText.substring(lineStart, lineEnd).replace("\u200B", "").trimEnd('\n', '\r')
     val clampedRuns = lineRuns?.let { BakeTextLineBreaker.runsWithoutBreaks(layoutText, lineStart, it) }
-    layoutRuns = clampedRuns
+    layoutRuns = lineRuns
     val limitW = widthUnits / 64f
     val rtl = textDirection == 1
     while (last.isNotEmpty()) {
