@@ -8,7 +8,7 @@ import { VIEWPORT } from '../../support/viewport.ts';
 // tests/visual-viewport/react, with a text field in focus (the initial viewport is the common test,
 // scenarios/visual-viewport):
 //  - iOS & Android: focusing the text field opens the software keyboard, shrinking
-//    the visible height by >= 120px and firing keyboard frame events; dismissing restores it.
+//    the visible height by >= 120px and firing keyboard frame events; a tap outside the field restores it.
 //  - Web & desktop: a hardware keyboard covers nothing, so focus leaves the visible area as it was.
 
 // The page reads a new height in every frame while the keyboard slides in. A height that stays the same
@@ -61,7 +61,7 @@ test(
 );
 
 test(
-  'The visible area shrinks when keyboard opens and restores when dismissed (mobile)',
+  'The visible area shrinks when the keyboard opens and comes back after a tap outside the field (mobile)',
   {
     tags: scenarioTags('visual-viewport'),
     ...only(['ios', 'android'], 'opens the software keyboard and reads how far it shrinks the visible area'),
@@ -87,15 +87,9 @@ test(
     await expectOpenKeyboard(screen);
     await expect(screen.getByText(sizeText!)).toBeHidden();
 
-    // Dismiss the keyboard and verify the visible area restores.
+    // A tap outside the field already closes the keyboard, so this does not show what the button's own call does.
+    // The checks below wait for the end of the closing animation.
     await screen.getByRole('button', 'Dismiss').tap();
-    if (platform === 'android') {
-      const afterDismiss = await screen.getByText(/^vv kb: \d+$/).textContent();
-      const remaining = Number(/^vv kb: (\d+)$/.exec(afterDismiss ?? '')?.[1] ?? '0');
-      if (remaining > 2) {
-        await device.back();
-      }
-    }
 
     await expect(screen.getByText(/^vv kb: [012]$/)).toBeVisible();
     await expect(screen.getByText(sizeText!)).toBeVisible();
