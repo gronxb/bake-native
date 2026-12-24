@@ -12,6 +12,8 @@ const node = (path: string, rect: number[], more: Record<string, unknown> = {}) 
   tag: 'div',
   rect,
   text: '',
+  fontSize: 12,
+  fontWeight: 400,
   color: '#000000ff',
   background: '#00000000',
   lines: null,
@@ -19,7 +21,7 @@ const node = (path: string, rect: number[], more: Record<string, unknown> = {}) 
 });
 // A custom view of 100 × 100 that draws the 20 px at its right edge itself, and holds two panes.
 const panes = [node('0/0', [0, 0, 80, 60]), node('0/1', [0, 60, 80, 40]), node('0/1/0', [10, 70, 20, 10])];
-const host = node('0', [0, 0, 100, 100], { tag: 'bake-custom', role: 'nativeView', text: 'Folded' });
+const host = node('0', [0, 0, 100, 100], { tag: 'bake-custom', role: 'nativeView', text: 'Folded', lines: 1 });
 const native = { scale: 1, document: [100, 100], nodes: [host, ...panes] };
 const web = { document: [100, 100], nodes: [node('0', [0, 0, 100, 100]), ...panes] };
 const change = (path: string, more: Record<string, unknown>) => ({

@@ -60,8 +60,8 @@ test('the colour of a placeholder is compared where the dump has it', () => {
   const field = (color?: string) => ({ shows: 'placeholder', text: 'Name', ...(color ? { color } : {}) });
   const compare = (color?: string) =>
     compareTrees(
-      { nodes: [node('0', [0, 0, 100, 20], { role: 'input', field: field(), placeholderColor: color })] },
-      { nodes: [node('0', [0, 0, 100, 20], { tag: 'div', field: field('#757575ff') })] },
+      { nodes: [node('0', [0, 0, 100, 20], { role: 'input', lines: 1, field: field(), placeholderColor: color })] },
+      { nodes: [node('0', [0, 0, 100, 20], { lines: 1, field: field('#757575ff') })] },
     );
   const wrong = (color: string) => compare(color).paint.map((p: any) => p.prop);
   expect(wrong('#757575ff')).toEqual([]);
