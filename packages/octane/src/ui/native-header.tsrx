@@ -1,5 +1,6 @@
-// @bake-native/octane/ui's Header where the host draws it (ui/header.tsrx picks it). A module of its own,
-// free of side effects at build (build-plugins.ts pureModules): the web bundle does not contain it.
+// @bake-native/octane/ui's Header on iOS and Android, where the host draws it (ui/header.tsrx picks it). A
+// module of its own, free of side effects at build (build-plugins.ts pureModules): web, macOS and Windows
+// bundles do not contain it.
 
 /** The screen's header. Same props as CssHeader. */
 export function NativeHeader(props) @{
