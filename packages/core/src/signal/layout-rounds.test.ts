@@ -39,6 +39,8 @@ function page(observed: number[], onLayout: (id: number, height: number) => void
   const session: any = createSignalSession(bn);
   const heights: Record<number, number> = { 1: 30, 2: 20, 3: 10 };
   const calls: string[] = [];
+  const tops: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
+  const told: string[] = [];
   let reads = 0;
   let changes = 0;
   const layOut = (next: Record<number, number>) => {
@@ -49,12 +51,13 @@ function page(observed: number[], onLayout: (id: number, height: number) => void
   bn.rect = (handle: unknown) => {
     reads += 1;
     const id = [1, 2, 3].find((n) => session.getHandle(n) === handle)!;
-    return { x: 0, y: 0, width: 100, height: heights[id] };
+    return { x: 0, y: tops[id], width: 100, height: heights[id] };
   };
   const element = (id: number) => ({ id });
   const root = {
     dispatchEvent(id: number, event: any) {
       calls.push(`${id}:${event.height}`);
+      told.push(`${id}:${event.y}`);
       onLayout(id, event.height);
     },
   };
@@ -80,6 +83,12 @@ function page(observed: number[], onLayout: (id: number, height: number) => void
     observe: (id: number) => apply([{ op: 'event', id, type: 'layout', listener: { id } }]),
     /** A commit of the host. `tell`: its `layout` event. */
     hostCommit: layOut,
+    /** A direct transform or a scroll: the box moves, but no layout changes, so the host counts nothing. */
+    move(id: number, y: number) {
+      tops[id] = y;
+    },
+    /** Where the listeners were told each box is. */
+    tops: () => told.splice(0),
     tell: () => session.dispatchFromNative(root, element, null, 0, 'layout'),
     taken: () => calls.splice(0),
     /** How many boxes were read since the last question. */
@@ -405,6 +414,31 @@ test('counting host: a change from before the round is no reason to read again',
   assert.equal(p.reads(), 4, 'one reading for the commit, one for the event');
   p.session.dispose();
 });
+
+for (const observed of [
+  [1, 3],
+  [3, 1],
+]) {
+  test(`counting host: a handler only moves another box, listeners added as ${observed}: no call for it in this round`, async () => {
+    let moves = false;
+    const p = page(observed, (id) => id === 1 && moves && p.move(3, 5), true);
+    p.mount();
+    await task();
+    await frame();
+    p.tops();
+    moves = true;
+    p.hostCommit({ 1: 31 });
+    p.tell();
+    await task();
+    assert.deepEqual(p.tops(), ['1:0']);
+    // The next round tells the place it has by then.
+    await frame();
+    p.commit({});
+    await task();
+    assert.deepEqual(p.tops(), ['3:5']);
+    p.session.dispose();
+  });
+}
 
 test('counting host: a listener that a handler adds is told in the same frame', async () => {
   let add = true;
