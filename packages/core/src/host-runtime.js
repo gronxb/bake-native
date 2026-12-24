@@ -6,6 +6,8 @@
 //   installed by the host before this runs: globalThis.__bn (JSI bridge + module allowlist/constants),
 //   __bakeInitialProps (root component props), __bakeEmit(name, payload) (JS -> host events),
 //   __bakeReportError({kind, message, stack, code}) (debug cores only: the red error overlay)
+import { classifyEvent } from './event-names.js';
+import { createRootEnd } from './root-end.js';
 import { createElementMethods } from './element-methods.js';
 import { createSignalViewRefs } from './signal/view-ref.js';
 import { createSignalSession } from './signal/signal-driver.js';
@@ -449,9 +451,12 @@ if (__BAKE_VIEW_REF__) {
   globalThis.__bakeViewRefs = signalSession ? createSignalViewRefs(signalSession) : createFallbackViewRefs();
 }
 let mountedRoot = null;
+const reportRender = report && ((e) => report('render', e));
+const rootEnd = createRootEnd(reportRender, globalThis.__bn);
+// The host calls this right before it frees the runtime.
+globalThis.__bakeEnd = rootEnd.end;
 
 // --- driver: every accepted commit becomes one batch for the native host ---
-const EVENT_ALIASES = { press: 'click', doubleclick: 'dblclick' };
 const driver = {
   id: 'native',
   signal: signalSession,
@@ -473,13 +478,7 @@ const driver = {
       return 'update';
     },
   },
-  events: {
-    classify(name) {
-      if (!/^on[A-Z]/.test(name)) return null;
-      const type = name.slice(2).toLowerCase();
-      return { type: EVENT_ALIASES[type] ?? type, priority: 'discrete' };
-    },
-  },
+  events: { classify: classifyEvent },
   // Encoded when applied, not when prepared: Octane may hold a prepared batch (suspended) and
   // abort it after later batches were sent, and the stream's definitions must follow the order
   // batches reach the core.
@@ -754,10 +753,11 @@ export function mountNative(App, adapter) {
   }
   const root = adapter.createRoot(driver, {
     scheduleMicrotask: signalSession?.scheduleAfterCommit ?? queueMicrotask,
-    onUncaughtError: report && ((e) => report('render', e)),
+    onUncaughtError: reportRender,
     onCaughtError: createCaughtErrorReporter(globalThis, post),
   });
   mountedRoot = root;
+  rootEnd.add(root);
   if (signalSession) {
     if (typeof signalSession.setHostContext === 'function') {
       signalSession.setHostContext(root, element);

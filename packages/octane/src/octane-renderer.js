@@ -20,6 +20,8 @@ export const octaneRenderer = {
     const hostTemplates = typeof __BAKE_HOST_TEMPLATES__ !== 'undefined' && __BAKE_HOST_TEMPLATES__;
     const mutableBatches = Boolean(driver.signal);
     const mutations = driver.signal?.createHostMutations(directEnabled);
+    const later = options?.scheduleMicrotask ?? ((work) => queueMicrotask(work));
+    let schedule = later;
     const root = createUniversalRoot(
       {},
       {
@@ -47,7 +49,7 @@ export const octaneRenderer = {
         updates: mutations ? undefined : driver.updates,
         mutations,
       },
-      options,
+      { ...options, scheduleMicrotask: (work) => schedule(work) },
     );
     const lifetime = mountRootLifetime();
     // Only shared realms need a provider. Keep the single-root app's
@@ -74,7 +76,17 @@ export const octaneRenderer = {
       dispatchEvent: root.dispatchEvent.bind(root),
       dispatchTransportEvent: root.dispatchTransportEvent.bind(root),
       flushTransport: root.flushTransport.bind(root),
-      dispose: unmount,
+      // Octane schedules the cleanups of `useEffect`. The host frees the runtime right after this, so they run here.
+      dispose() {
+        const waiting = [];
+        schedule = (work) => waiting.push(work);
+        try {
+          unmount();
+        } finally {
+          schedule = later;
+          for (const work of waiting) work();
+        }
+      },
       unmount,
       unmountAsync() {
         lifetime.dispose();

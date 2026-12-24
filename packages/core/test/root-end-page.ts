@@ -4,6 +4,7 @@ import { loadPrimitives } from '../../octane/test/native-templates.ts';
 import { octaneRenderer } from '../../octane/src/octane-renderer.js';
 import { List, Modal, View } from '../../react/src/index.js';
 import { flushSync as reactFlushSync, reactRenderer } from '../../react/src/native-reconciler.js';
+import { classifyEvent } from '../src/event-names.js';
 import { createRootEnd } from '../src/root-end.js';
 import { createMockHost } from '../src/signal/mock-host.js';
 import { createSignalSession } from '../src/signal/signal-driver.js';
@@ -153,11 +154,19 @@ export async function run(history: History): Promise<Run> {
   let returned = false;
   const active = new Set<string>();
   const report = (error: unknown) => void log.errors.push(message(error));
-  const rootEnd = createRootEnd(report);
+  const hosts: any[] = [];
+  // One document in an app. Here each root records its own.
+  const document = {
+    set commit(commit: () => void) {
+      for (const bn of hosts) bn.commit = commit;
+    },
+  };
+  const rootEnd = createRootEnd(report, document);
   const previous = (globalThis as any).__bn;
   const mounted = history.roots.map((effects, root) => {
     const bn: any = createMockHost();
     bn.platform = 'ios';
+    hosts.push(bn);
     const commit = bn.commit;
     bn.commit = (...args: unknown[]) => {
       if (ending) log.commits++;
@@ -172,11 +181,7 @@ export async function run(history: History): Promise<Run> {
         signal,
         updates: { classify: () => 'update' },
         hasPublicInstance: () => true,
-        // Core's own rule in host-runtime.js.
-        events: {
-          classify: (name: string) =>
-            /^on[A-Z]/.test(name) ? { type: name.slice(2).toLowerCase(), priority: 'discrete' } : null,
-        },
+        events: { classify: classifyEvent },
         getPublicInstance: (_: unknown, id: number) => element(id),
         prepareBatch: (_: unknown, batch: object) => ({
           apply: () => signal.applyBatch(batch, own, element),

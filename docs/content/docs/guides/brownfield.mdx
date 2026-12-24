@@ -79,6 +79,53 @@ Call `useAlert()` inside the component. Global `Alert.alert` throws `E_ROOT_CONT
 
 Android supports [up to three buttons](/docs/reference/api-alert#limits). More buttons throw `E_UNSUPPORTED` before the dialog enters the queue.
 
+## Save when a screen closes [#screen-end]
+
+When the host closes a root, BakeNative runs the cleanup of every effect that is still active. Use one to save a draft or to stop what the screen started:
+
+<FrameworkTabs label="Save a draft">
+<FrameworkTab value="React">
+
+```tsx title="src/useDraft.ts"
+import { useEffect, useRef } from 'react';
+import { FileSystem } from '../native/file-system/FileSystem.native';
+
+export function useDraft(uri: string, text: string) {
+  const latest = useRef(text);
+  latest.current = text;
+  useEffect(() => () => {
+    void FileSystem.writeAsString(uri, latest.current); // [!code ++]
+  }, [uri]);
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/useDraft.tsrx"
+import { useEffect, useRef } from 'octane';
+import { FileSystem } from '../native/file-system/FileSystem.native';
+
+export function useDraft(uri, text) {
+  const latest = useRef(text);
+  latest.current = text;
+  useEffect(() => () => {
+    void FileSystem.writeAsString(uri, latest.current); // [!code ++]
+  }, [uri]);
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+- **Make the last write one call.** The module finishes it, but nothing after its `await` runs. Open files and databases early.
+- **Setting state does nothing.** The screen is already gone.
+- **A new `fetch`, socket or timer does not start.** Send important data through a module.
+- **One error stops nothing else.** The other cleanups still run.
+- **Without a framework,** the `dispose()` of your root is the only call you get. Run each of your cleanups there, also when one throws.
+- **A cleanup must end.** One that never returns, or that queues microtasks without end, blocks the app.
+- **Nothing runs when the system kills the app.** Save important changes when they happen.
+
 ## Send data in both directions [#example-an-order-screen]
 
 Start with a working screen from the iOS or Android guide. Set `root.initialProps` before loading for values available at launch.

@@ -665,6 +665,20 @@ function createSession(driver, options) {
     }
   }
 
+  /** Like `render(null)`, but an error that `onUncaughtError` has got is not thrown as well. */
+  function end() {
+    if (options.onUncaughtError) {
+      rendering = true;
+      try {
+        renderer.updateContainerSync(null, root, null, null);
+        renderer.flushSyncWork();
+      } finally {
+        rendering = false;
+        failure = noError;
+      }
+    } else render(null);
+  }
+
   function runInput(fn) {
     if (insideInput) return fn();
     insideInput = true;
@@ -705,6 +719,7 @@ function createSession(driver, options) {
   return {
     render,
     prepare,
+    end,
     runInput,
     flushSync: (fn) => renderer.flushSyncFromReconciler(fn),
     dispatchEvent: (id, payload) => runInput(() => listeners.get(id)?.(payload)),
@@ -739,7 +754,7 @@ export const reactRenderer = {
         disposed = true;
         lifetime.dispose();
         liveSessions.delete(current);
-        current?.render(null);
+        current?.end();
       },
     };
   },
