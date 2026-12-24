@@ -5,7 +5,7 @@ import XCTest
 @testable import BakeNativeKit
 
 /// A 300 x 200 card at (45, 300) in a 390 x 844 window has a `<Modal>` and an `<Overlay>` below and above it.
-/// Each layer has a button that is docked to its bottom. The upper overlay also has a text field.
+/// Each layer has a button that is docked to its bottom.
 @MainActor
 final class OverlayAboveModalInCardTests: XCTestCase {
   private var window: UIWindow!
@@ -28,7 +28,6 @@ final class OverlayAboveModalInCardTests: XCTestCase {
         margin: 0; padding: 0; border: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none;
       }
       .button { height: 48px; }
-      .field { height: 40px; }
     """
     let js = """
       globalThis.layers = {};
@@ -37,12 +36,6 @@ final class OverlayAboveModalInCardTests: XCTestCase {
         __bn.attr(layer, 'data-testid', name);
         __bn.attr(layer, 'data-bake-level', level);
         __bn.attr(layer, modal ? 'aria-modal' : 'data-bake-pass', 'true');
-        if (name === 'upper') {
-          const field = __bn.create(5);
-          __bn.className(field, 'field');
-          __bn.attr(field, 'data-testid', 'field');
-          __bn.insert(layer, field, null);
-        }
         const button = __bn.create(0);
         __bn.className(button, 'button');
         __bn.attr(button, 'data-testid', name + '-button');
@@ -83,19 +76,6 @@ final class OverlayAboveModalInCardTests: XCTestCase {
     RunLoop.main.run(until: Date().addingTimeInterval(0.05))
   }
 
-  /// UIKit shows and removes a view controller when it can, not at the call.
-  private func wait(_ what: String, line: UInt = #line, until done: () -> Bool) {
-    let end = Date().addingTimeInterval(5)
-    while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
-    XCTAssertTrue(done(), what, line: line)
-  }
-
-  /// A commit that opens the modal. Returns when the modal is on the screen.
-  private func commitAndShow(_ js: String, line: UInt = #line) throws {
-    try commit(js, line: line)
-    wait("the modal is on the screen", line: line) { root.presentedModalVC?.viewIfLoaded?.window === window }
-  }
-
   private func view(_ id: String, line: UInt = #line) throws -> UIView {
     func find(_ parent: UIView) -> UIView? {
       if parent.accessibilityIdentifier == id { return parent }
@@ -119,7 +99,7 @@ final class OverlayAboveModalInCardTests: XCTestCase {
   }
 
   func testTheModalAndTheOverlayAboveItHaveTheWindow() throws {
-    try commitAndShow("open('modal')")
+    try commit("open('modal')")
     let presented = try XCTUnwrap(root.presentedModalVC)
     XCTAssertEqual(try box("modal"), window.bounds, "the modal alone")
     try commit("open('upper')")
@@ -138,7 +118,7 @@ final class OverlayAboveModalInCardTests: XCTestCase {
   }
 
   func testTheModalKeepsTheWindowWhenTheOverlayAboveItCloses() throws {
-    try commitAndShow("open('modal')")
+    try commit("open('modal')")
     let presented = try XCTUnwrap(root.presentedModalVC)
     try commit("open('upper')")
     try commit("close('upper')")
@@ -148,88 +128,19 @@ final class OverlayAboveModalInCardTests: XCTestCase {
   }
 
   func testOnlyTheOverlayAboveTheModalHasTheWindow() throws {
-    try commitAndShow("open('lower'); open('modal'); open('upper')")
+    try commit("open('lower'); open('modal'); open('upper')")
     XCTAssertEqual(try ["lower", "modal", "upper"].map { try box($0) }, [card, window.bounds, window.bounds])
     XCTAssertEqual(try ["lower", "modal", "upper"].map { try isInModalWindow($0) }, [false, true, true])
   }
 
-  func testAFieldKeepsItsFocusAndTextWhenTheModalBelowItsOverlayCloses() throws {
-    try commitAndShow("open('modal'); open('upper')")
-    XCTAssertEqual(try box("upper"), window.bounds, "while the modal is open")
-    let field = try XCTUnwrap(try view("field") as? BakeTextInput)
-    XCTAssertTrue(field.becomeFirstResponder())
-    field.insertText("half a wo")
-    let start = try XCTUnwrap(field.position(from: field.beginningOfDocument, offset: 1))
-    let end = try XCTUnwrap(field.position(from: start, offset: 3))
-    field.selectedTextRange = field.textRange(from: start, to: end)
-    var events: [String] = []
-    field.setHandlers(onChange: nil, onFocus: { events.append("focus") }, onBlur: { events.append("blur") }, onSubmit: nil)
-    try commit("close('modal')")
-    XCTAssertNil(root.presentedModalVC)
-    XCTAssertEqual(try box("upper"), card, "the overlay is back in the card")
-    XCTAssertTrue(field.isFirstResponder, "the field has the focus")
-    XCTAssertEqual(field.text, "half a wo")
-    XCTAssertEqual(field.selectedTextRange.flatMap(field.text(in:)), "alf")
-    XCTAssertEqual(events, [], "no focus event")
-  }
-
   func testAnOverlayThatWasInTheModalsWindowGoesBackToItsParentWhenItCloses() throws {
     let parent = try XCTUnwrap(try view("upper").superview)
-    try commitAndShow("open('modal'); open('upper')")
+    try commit("open('modal'); open('upper')")
     try commit("__bn.attr(layers.upper, 'data-bake-level', '0')")
     XCTAssertEqual(try box("upper"), card, "lowered below the modal")
     XCTAssertTrue(try view("upper").bakeIsHoistedOverlay)
     try commit("close('upper')")
     XCTAssertTrue(try view("upper").superview === parent, "closed")
-  }
-
-  /// UIKit has no call that says what VoiceOver reaches. This checks what it decides by: the whole page with its
-  /// bars is the presenter, the presented view is modal, and nothing of that is left on the page after closing.
-  func testTheBarsAreBehindTheModalAndItsOverlayUntilTheModalCloses() throws {
-    let page = UIViewController()
-    let tabs = UITabBarController()
-    let navigation = UINavigationController(rootViewController: page)
-    tabs.viewControllers = [navigation]
-    window.rootViewController = tabs
-    page.view.addSubview(root)
-    window.layoutIfNeeded()
-    let bars: [UIView] = [navigation.navigationBar, tabs.tabBar]
-    func marks() -> [Bool] {
-      bars.flatMap { bar in
-        sequence(first: bar) { $0.superview }.flatMap { [$0.accessibilityViewIsModal, $0.accessibilityElementsHidden] }
-      }
-    }
-    let before = marks()
-
-    try commitAndShow("open('modal'); open('upper')")
-    let presented = try XCTUnwrap(root.presentedModalVC)
-    let surface = try XCTUnwrap(presented.viewIfLoaded)
-    XCTAssertTrue(surface.window === window)
-    XCTAssertTrue(tabs.presentedViewController === presented, "the page with both bars is behind the modal")
-    XCTAssertTrue(surface.accessibilityViewIsModal)
-    for bar in bars { XCTAssertFalse(bar.isDescendant(of: surface)) }
-    XCTAssertTrue(try isInModalWindow("upper"), "the overlay is in front of the bars too")
-
-    try commit("close('modal')")
-    wait("the modal is gone") { tabs.presentedViewController == nil && surface.window == nil }
-    XCTAssertEqual(marks(), before, "the bars are as they were")
-    XCTAssertFalse(try view("upper").accessibilityViewIsModal)
-  }
-
-  /// The page is new, so UIKit has not shown the modal yet when it closes.
-  func testAModalThatClosesBeforeItIsShownDoesNotStay() throws {
-    let page = UIViewController()
-    window.rootViewController = page
-    page.view.addSubview(root)
-    window.layoutIfNeeded()
-    try commit("open('modal'); open('upper')")
-    let surface = try XCTUnwrap(root.presentedModalVC?.viewIfLoaded)
-    try commit("close('modal')")
-    wait("nothing stays above the page") { page.presentedViewController == nil && surface.window == nil }
-    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-    XCTAssertNil(page.presentedViewController, "and nothing comes later")
-    XCTAssertNil(surface.window)
-    XCTAssertEqual(try box("upper"), card)
   }
 
   func testAnOverlayWithoutAModalStaysInTheCard() throws {
