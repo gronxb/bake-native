@@ -64,6 +64,11 @@ interface Capture {
   scale: number;
 }
 
+/** The viewport Chromium is asked for. It takes whole CSS px only, so a native side of 696.333 px
+ *  (a bar of fractional height) becomes 696. The one place that rounds: cell.ts asks with it, and
+ *  `inputFailures` expects exactly it. */
+export const chromiumSide = (nativeSide: number) => Math.round(nativeSide);
+
 export function inputFailures(native: Capture, web: Capture, source: string, reference: string) {
   const failures: string[] = [];
   if (!source || source !== reference) failures.push(`bundle source differs (native ${source}, Chromium ${reference})`);
@@ -71,8 +76,10 @@ export function inputFailures(native: Capture, web: Capture, source: string, ref
     const index = key === 'width' ? 0 : 1;
     const value = (c: Capture) => (key === 'DPR' ? c.scale : c.viewport[index]);
     const a = value(native),
-      b = value(web);
-    if (!Number.isFinite(a) || a <= 0 || a !== b) failures.push(`${key} differs (native ${a}, Chromium ${b})`);
+      b = value(web),
+      expected = key === 'DPR' ? a : chromiumSide(a);
+    if (!Number.isFinite(a) || a <= 0 || expected <= 0 || expected !== b)
+      failures.push(`${key} differs (native ${a}, Chromium ${b})`);
   }
   return failures;
 }

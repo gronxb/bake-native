@@ -23,7 +23,8 @@ import {
   textAA,
 } from './compare.ts';
 import { exactGeometry } from './exact-geometry.ts';
-import { frameworkFindings, frameworkStamp, inputFailures, sourceStamp } from './inputs.ts';
+import { chromiumSide, frameworkFindings, frameworkStamp, inputFailures, sourceStamp } from './inputs.ts';
+import { withUnseenBoxes } from './page-view.ts';
 import { MUTATIONS, VARIANTS, out } from './variants.ts';
 
 /** Web-only stand-ins for platform UI, hidden in the reference: the page under them is what is
@@ -124,8 +125,8 @@ export async function judge(c) {
   const v = variantOf(c.variant);
   const failures = [],
     notes = [];
-  const h = c.hydrated.dump,
-    tree = h.tree;
+  const h = c.hydrated.dump;
+  let tree = h.tree;
   // Always persist the native layout dump (and hydrated capture if present) up front so every cell
   // — passing, masked, or failing — stays re-judgeable even if a later step throws.
   if (h) writeFileSync(join(c.dir, `${c.platform}.json`), JSON.stringify(h, null, 2));
@@ -146,8 +147,8 @@ export async function judge(c) {
     );
   // Chromium takes whole CSS px viewports: a fractional native height (bars of fractional
   // height) is rounded; the pixel diff crops to the common rows.
-  const [width, height] = h.viewport.map((x) => Math.round(x));
-  if (h.viewport.some((x) => Math.abs(x - Math.round(x)) > 0.001))
+  const [width, height] = h.viewport.map(chromiumSide);
+  if (h.viewport.some((x) => Math.abs(x - chromiumSide(x)) > 0.001))
     notes.push(`native viewport ${h.viewport.join('×')} rounded to ${width}×${height} for Chromium`);
   const scale = h.scale,
     scheme = h.colorScheme;
@@ -185,6 +186,8 @@ export async function judge(c) {
   try {
     web = await chromiumSnap({ ...snapOptions, browser });
     validateTree(web, 'web');
+    // The dump in the cell's folder stays as the host wrote it.
+    tree = { ...tree, viewport: h.viewport, nodes: withUnseenBoxes(tree.nodes, web, h) };
   } finally {
     await browser.close();
   }
@@ -247,6 +250,8 @@ export async function judge(c) {
     notes.push(`place not compared, Chromium displays no such box: ${tr.emptyBoxes.join(', ')}`);
   if (tr.openPlaces.length) notes.push(`place not known on Chromium's side: ${tr.openPlaces.join('; ')}`);
   if (tr.linesNotCompared.length) notes.push(`lines not compared: ${tr.linesNotCompared.join(', ')}`);
+  if (tr.placeholdersNotCompared.length)
+    notes.push(`placeholder colour not compared, no value in the dump: ${tr.placeholdersNotCompared.join(', ')}`);
   if (tr.weightsNotCompared.length) notes.push(`weight not compared: ${tr.weightsNotCompared.join(', ')}`);
   // Content a platform control moved is judged where native drew it (controlShift): the capture
   // and the dump mapped into Chromium's layout, only when the structure layer explained every
@@ -429,6 +434,7 @@ export async function judge(c) {
       different: tr.different || !geometry.ok,
       notCompared: tr.notCompared,
       linesNotCompared: tr.linesNotCompared,
+      placeholdersNotCompared: tr.placeholdersNotCompared,
       weightsNotCompared: tr.weightsNotCompared,
       textCoverage: tr.textCoverage,
       compared: tr.compared,

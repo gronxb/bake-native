@@ -51,10 +51,10 @@ test('malformed or empty geometry cannot pass', () => {
   assert.equal(exactGeometry([], [], roles).ok, false);
 });
 
-test('viewport, DPR and source must all agree without rounding', () => {
+test('viewport, DPR and source must all agree', () => {
   const web = { viewport: [390, 844], scale: 2 };
   assert.deepEqual(inputFailures(web, web, 'same', 'same'), []);
-  assert.equal(inputFailures({ viewport: [390.1, 843.9], scale: 2.01 }, web, 'old', 'new').length, 4);
+  assert.equal(inputFailures({ viewport: [391, 843], scale: 2.01 }, web, 'old', 'new').length, 4);
 });
 
 test.each(['fonts/Geist.ttf', 'src/parity5-imports/react/src/norrow.css'])(
@@ -74,6 +74,22 @@ test.each(['fonts/Geist.ttf', 'src/parity5-imports/react/src/norrow.css'])(
     assert.notEqual(stamp('web'), stamp('mac'));
   },
 );
+
+test('a fractional native side is compared with the whole px Chromium was asked for', () => {
+  const of = (native: number[], web: number[], dpr = [3, 3]) =>
+    inputFailures({ viewport: native, scale: dpr[0] }, { viewport: web, scale: dpr[1] }, 'same', 'same');
+  assert.deepEqual(of([402, 696.333], [402, 696]), []);
+  assert.deepEqual(of([402, 686.667], [402, 687]), []);
+  assert.deepEqual(of([402.5, 687], [403, 687]), []);
+  // Planted faults: a whole px off, the wrong neighbour, and a page that was not asked for in whole px.
+  assert.deepEqual(of([402, 696.333], [402, 697]), ['height differs (native 696.333, Chromium 697)']);
+  assert.deepEqual(of([402, 696], [402, 697]), ['height differs (native 696, Chromium 697)']);
+  assert.deepEqual(of([402, 696], [403, 696]), ['width differs (native 402, Chromium 403)']);
+  assert.equal(of([402, 696.333], [402, 696.333]).length, 1);
+  // The scale is never rounded, and a side must be a finite number above 0.
+  assert.equal(of([402, 696], [402, 696], [2.625, 3]).length, 1);
+  for (const side of [0, -1, 0.4, NaN, Infinity]) assert.equal(of([402, side], [402, Math.round(side)]).length, 1);
+});
 
 test('a page and a native build from other packages are named, and a build without a stamp is unknown', () => {
   const root = mkdtempSync(join(tmpdir(), 'parity-framework-'));

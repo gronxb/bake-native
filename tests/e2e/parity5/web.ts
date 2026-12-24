@@ -365,8 +365,12 @@ export const MEASURE = () => {
       const field = fieldOf(c);
       if (field) {
         n.field = { shows: field.shows, text: field.text };
-        // The placeholder's own color: `color` above is the value's.
-        if (field.shows === 'placeholder') n.field.color = hex(getComputedStyle(c, '::placeholder').color);
+        // The placeholder's own color, with its opacity in the alpha: `color` above is the value's.
+        if (field.shows === 'placeholder') {
+          const ps = getComputedStyle(c, '::placeholder');
+          const solid = hex(ps.color);
+          n.field.color = solid.slice(0, 7) + h(parseInt(solid.slice(7), 16) * Number(ps.opacity));
+        }
         n.bands = field.bands;
       } else if (text) n.bands = drawn(c, c.childNodes);
       else n.bands = null;
@@ -526,6 +530,19 @@ export const MEASURE = () => {
   const bodyPE = document.body.style.getPropertyValue('pointer-events');
   const bodyPEPriority = document.body.style.getPropertyPriority('pointer-events');
   if (bodyPE === 'none') document.body.style.removeProperty('pointer-events');
+  // A scrim that lets taps through (`pointer-events: none`, a Modal with passThrough) still dims
+  // the text under it, but hit testing never finds it: let it be hit while the layers are sampled.
+  const passThrough = [...document.body.querySelectorAll<HTMLElement>('*')]
+    .filter((el) => {
+      const cs = getComputedStyle(el);
+      return cs.pointerEvents === 'none' && /^#.{6}(?!00|ff)..$/.test(hex(cs.backgroundColor));
+    })
+    .map((el) => ({
+      el,
+      value: el.style.getPropertyValue('pointer-events'),
+      priority: el.style.getPropertyPriority('pointer-events'),
+    }));
+  for (const { el } of passThrough) el.style.setProperty('pointer-events', 'auto', 'important');
   try {
     const rootCount = walkChildren(root.children, root, '', '', null, 0);
     // React/Radix portals append to `document.body` outside `#root`, while native renders portals
@@ -542,6 +559,10 @@ export const MEASURE = () => {
         return { path: pathOf.get(top) ?? null, rect: [q.left + sx, q.top + sy, q.width, q.height], paints };
       });
   } finally {
+    for (const { el, value, priority } of passThrough) {
+      if (value) el.style.setProperty('pointer-events', value, priority);
+      else el.style.removeProperty('pointer-events');
+    }
     if (bodyPE === 'none') document.body.style.setProperty('pointer-events', bodyPE, bodyPEPriority);
   }
   const de = document.documentElement;

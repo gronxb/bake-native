@@ -70,6 +70,49 @@ test('Chromium records what each layer over a text paints', async () => {
   }
 }, 60_000);
 
+test('Chromium records a scrim that lets taps through, and leaves the page as it was', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-scrim-web-'));
+  try {
+    const site = join(dir, 'site');
+    mkdirSync(site);
+    const layer = (css: string, inner = '') =>
+      `<div style="position: relative; height: 40px"><span style="display: block; height: 40px">text</span>` +
+      `<div style="position: absolute; inset: 0; ${css}">${inner}</div></div>`;
+    writeFileSync(
+      join(site, 'index.html'),
+      `<!doctype html><body style="margin: 0"><div id="root">` +
+        layer('pointer-events: none; background: rgba(0, 0, 0, 0.2)') +
+        layer('background: rgba(0, 0, 0, 0.2)') +
+        layer('pointer-events: none') +
+        layer(
+          'pointer-events: none; background: rgba(0, 0, 0, 0.2)',
+          '<p style="margin: 0; height: 40px; background: white">over</p>',
+        ) +
+        `</div></body>`,
+    );
+    const dump = await chromiumSnap({
+      webDir: site,
+      width: 200,
+      height: 160,
+      scale: 1,
+      scheme: 'light',
+      json: join(dir, 'web.json'),
+      png: join(dir, 'web.png'),
+    });
+    const text = (row: number) => dump.nodes.find((n: any) => n.path === `${row}/0`);
+    // The same dimming, whether or not the scrim takes the taps.
+    assert.deepEqual(text(0).overlays, ['#00000033']);
+    assert.deepEqual(text(1).overlays, ['#00000033']);
+    // Planted faults: nothing is dimmed under a clear layer, and an opaque box on the scrim still
+    // takes the text under it.
+    assert.equal(text(2).overlays, undefined);
+    assert.equal(text(3).overlays, undefined);
+    assert.equal(text(3).layers?.[0].paints, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
 test('a page knows the native target it is compared with before its first script runs', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'parity5-target-'));
   try {

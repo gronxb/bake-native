@@ -36,6 +36,7 @@ import { PNG } from 'pngjs';
 import { comparePixels, DEFAULTS } from '../../parity/lib/compare.ts';
 import { layerCuts } from './layer-paint.ts';
 import { clipMasks, withoutMargin } from './mask-clip.ts';
+import { shownPage, visibleParts } from './page-view.ts';
 
 export const RECT_TOLERANCE = 0.5;
 export const COLOR_TOLERANCE = 2;
@@ -229,6 +230,7 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
   const scale = o.scale ?? native.scale;
   finite(tol, 'rectTolerance');
   if (scale != null) finite(scale, 'scale');
+  const shown = shownPage(native, web);
   const roles = platformRolesFor(o.platform ?? native?.source);
   const leafRoles = new Set([...BASE_LEAF_ROLES, ...roles]);
   // Before the rounding below, which can move a centered box half a pixel to one side.
@@ -254,6 +256,8 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
     anonymousText.set(box, [...(anonymousText.get(box) ?? []), n]);
   }
   const notCompared: string[] = [];
+  /** Placeholders whose colour the native dump does not have: no pass of that check, no failure of the cell. */
+  const placeholdersNotCompared: string[] = [];
   const shape = [],
     rects = [],
     paint = [],
@@ -339,9 +343,10 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
     } else if (!platform && Array.isArray(n.visibleRect) && n.visibleRect.length >= 4) {
       // Real host clipping (e.g. iOS UIView clipsToBounds): catch views clipped smaller than
       // Chromium's visible box even when their unclipped layout rect matches (#392).
-      const wVis = visibleRect(w);
+      // Both cut at the edge of the screen: a host reports what its window shows.
+      const { native: nVis, web: wVis } = visibleParts(n.visibleRect, visibleRect(w), shown);
       const visProps = ['visibleX', 'visibleY', 'visibleWidth', 'visibleHeight'].filter(
-        (_, i) => finite(Math.abs(n.visibleRect[i] - wVis[i]), n.path + '.visibleRect[' + i + ']') > tol,
+        (_, i) => finite(Math.abs(nVis[i] - wVis[i]), n.path + '.visibleRect[' + i + ']') > tol,
       );
       if (visProps.length && wVis[2] > tol && wVis[3] > tol) {
         rects.push({
@@ -355,9 +360,9 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
           clipped: true,
           lineHeight: [n.lineHeight ?? null, w.lineHeight ?? null],
           lines: [n.lines ?? null, w.lines ?? null],
-          native: n.visibleRect,
+          native: nVis,
           web: wVis,
-          delta: Math.max(...[0, 1, 2, 3].map((i) => Math.abs(n.visibleRect[i] - wVis[i]))),
+          delta: Math.max(...[0, 1, 2, 3].map((i) => Math.abs(nVis[i] - wVis[i]))),
           platform: false,
         });
       }
@@ -390,6 +395,10 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
     if (n.field && w.field) {
       if (n.field.shows !== w.field.shows) pd.push(['field shows', n.field.shows, w.field.shows]);
       if (n.field.text !== w.field.text) pd.push(['field text', n.field.text, w.field.text]);
+      // The mask over a field hides its pixels, so a wrong placeholder colour shows only here.
+      if (w.field.color && !n.placeholderColor) placeholdersNotCompared.push(n.path);
+      else if (w.field.color && colorDelta(n.placeholderColor, w.field.color) > COLOR_TOLERANCE)
+        pd.push(['placeholder color', n.placeholderColor, w.field.color]);
     } else if (n.field || w.field || n.role === 'input') notCompared.push(n.path + '.field');
     for (const [prop, nv, wv] of pd)
       paint.push({
@@ -539,6 +548,7 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
     cascades,
     notCompared,
     linesNotCompared: linesNotCompared(native.nodes, o.platform ?? native.source),
+    placeholdersNotCompared,
     weightsNotCompared: weightsNotCompared(native.nodes, web.nodes, roles),
     textCoverage: coverage,
     documentDelta: docDelta,
