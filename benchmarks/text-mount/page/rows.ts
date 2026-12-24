@@ -55,9 +55,9 @@ export const updatedText = (time: number, row: number) => textOf('wrapped', time
  * screen, in two columns, so each is measured and drawn for the first time in every remount.
  */
 export const REMOUNT = {
-  label: { rows: 100, box: 180, height: 14 },
-  wrapped: { rows: 24, box: 180, height: 56 },
-  font: 11,
+  label: { rows: 100, box: 185, height: 14 },
+  wrapped: { rows: 24, box: 185, height: 56 },
+  font: 10,
   lineHeight: 14,
 };
 export type RemountKind = 'label' | 'wrapped';
