@@ -13,11 +13,15 @@ Written before the first run. Nothing has been built or run yet.
 
 | Kind | Pairs |
 | --- | --- |
-| `android-mount` | not known yet |
+| `android-mount` | 86 (first control, 12 pairs: -0.72 % [-5.14, +2.85], CANNOT ANSWER; it is repeated with 86) |
 | `android-update` | not known yet |
 | `android-scroll` | not known yet |
 
-- **Change for `android-scroll` alone, after the trial of 2026-12-25 and before any run of the new side:** all four trial runs were invalid ("the list did not coast", the list moved 21 px). The page was `100vh` high beside the 8 px margin of `body`, so the page itself could scroll and took the first swipe. It is `90vh` now. `android-scroll` runs with APKs of both sides built from this commit, with a trial, a control and a number of pairs of its own. `android-mount` and `android-update` use no swipe and keep the APKs and the numbers of kit `2f1d2f6e0`. The limit is the same.
+- **Change of the page, for `android-scroll` alone** (2026-12-25, after the trial of 2 pairs, before any scroll control and before any run of the new side):
+  - What: `.page` in `page/App.tsrx` is `90vh` high. It was `100vh`. Nothing else of the page changed.
+  - Why: all four trial runs, old side only, were invalid: "the list did not coast", it moved 21 px where the finger went 720 px. The page stands inside the 8 px margin of `body`, so with `100vh` it was taller than its root. It could scroll by 8 px (21 px on this screen) and took the first swipe. This is read in the code. Two swipes by hand on the old side have to confirm it: the second one must move the list by many rows. Without that nothing is built.
+  - Then: APKs of both sides from this kit, a trial of 2 pairs, a control and a number of pairs of its own. The limit and the checks for a valid run are the same.
+  - `android-mount` and `android-update` use no swipe. They keep the APKs and the numbers of kit `2f1d2f6e0`.
 - Only the `wrapped` pages run (`TEXT_KINDS=wrapped`), in the control and in the comparison. No other row decides here.
 - Place: an API 34 emulator on the MacBook Air. One device and one boot for the control and the comparison, the display at 60 Hz, nothing else running on the machine.
 - Before the control, a trial of 2 pairs of each kind in a folder of its own. It only shows that the kit works and that the pictures are right. Its numbers do not count.
