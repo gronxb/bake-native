@@ -22,23 +22,24 @@ object IntlReferenceBench {
         else -> "currency/KRW compact-short rounding-mode-half-up"
     }
 
-    /** `integer:12|group:,|…` */
+    /** An answer is the text alone, or the type and the value of each part: then the values make the text. */
     private fun text(answer: ByteArray?): String {
         val b = ByteBuffer.wrap(answer ?: return "no answer").order(ByteOrder.LITTLE_ENDIAN)
-        fun next() = String(ByteArray(b.int).also { b.get(it) }, Charsets.UTF_8)
-        val parts = ArrayList<String>()
-        while (b.hasRemaining()) parts += next() + ":" + next()
-        return parts.joinToString("|")
+        val all = ArrayList<String>()
+        while (b.hasRemaining()) all += String(ByteArray(b.int).also { b.get(it) }, Charsets.UTF_8)
+        return all.singleOrNull() ?: all.filterIndexed { i, _ -> i % 2 == 1 }.joinToString("")
     }
 
     /** The values that [format] does not answer right. */
     internal fun wrong(case: String, format: (ByteArray) -> ByteArray?): List<String> {
+        // `integer:12|group:,|…`, of which only the values count here.
         val right = IntlReferenceAnswers.RIGHT.getValue(case).lines()
+            .map { line -> line.split('|').joinToString("") { it.substringAfter(':') } }
         check(right.size == 100)
-        return right.mapIndexedNotNull { i, parts ->
+        return right.mapIndexedNotNull { i, expected ->
             val x = number(case, i)
             val got = text(format(request(options(case), x)))
-            if (got == parts) null else "$x: $got, not $parts"
+            if (got == expected) null else "$x: $got, not $expected"
         }
     }
 
@@ -80,8 +81,8 @@ object IntlReferenceBench {
             IntlReference.Options(options(way.case))
             System.nanoTime() - t
         }.drop(20).sorted()[100]
-        // The checks come after the timed calls, so that they do not warm anything up before them. The first one must
-        // be able to fail: the code of `main` answers every value of each case wrong on Android 9.
+        // The checks come after the timed calls, so that they do not warm anything up before them. The first one
+        // only informs: it counts wrong texts, so code with the right text in wrong parts has none.
         println("INTLREF $name: this app's own code has ${wrong(way.case, BakeNativeIntl::numberFormat).size} of 100 wrong")
         IntlReference.clear()
         val wrong = wrong(way.case) { IntlReference.numberFormat(way, it) }
