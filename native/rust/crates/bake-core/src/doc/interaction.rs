@@ -263,6 +263,7 @@ impl DocCore {
 impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn focus_node(&mut self, node: *mut Node, visible: bool) -> (*mut Node, *mut Node) {
         let change = self.input.set_focus(node, visible);
+        self.note_layer_focus();
         self.sync_host_focus();
         change
     }
@@ -285,6 +286,7 @@ impl<H: NativeHostConfig> Doc<H> {
 
     pub unsafe fn focus_next(&mut self, reverse: bool) -> *mut Node {
         let next = move_focus_next(self.root, &self.core.overlays, &mut self.core.input, reverse);
+        self.note_layer_focus();
         self.sync_host_focus();
         next
     }
@@ -321,6 +323,7 @@ impl DocCore {
         };
         if !waits {
             input.set_focus(input.host_focused, false);
+            self.note_layer_focus();
         }
     }
 

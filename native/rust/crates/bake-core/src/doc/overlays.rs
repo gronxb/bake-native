@@ -130,13 +130,21 @@ impl DocCore {
         self.update_focus_scope(before);
     }
 
+    /// A layer that traps the focus remembers which of its own controls had it last.
+    pub(super) unsafe fn note_layer_focus(&mut self) {
+        let focused = self.input.focused;
+        if self.overlays.entries.is_empty() || focused.is_null() {
+            return;
+        }
+        let layer = self.overlays.layer_of(focused);
+        if let Some(entry) = self.overlays.entries.iter_mut().find(|e| e.trap && Some(e.node) == layer) {
+            entry.last_focus = focused;
+        }
+    }
+
     fn update_focus_scope(&mut self, before: Option<*mut Node>) {
         if before == self.overlays.focus_scope() {
             return;
-        }
-        let focused = self.input.focused;
-        if let Some(old) = self.overlays.entries.iter_mut().find(|e| Some(e.node) == before) {
-            old.last_focus = focused;
         }
         self.overlays.pending_focus = Some(std::ptr::null_mut());
         self.overlays.pending_from_overlay = false;
@@ -179,6 +187,7 @@ impl DocCore {
             return false;
         }
         self.input.set_focus(target, false);
+        self.note_layer_focus();
         true
     }
 }
@@ -256,6 +265,7 @@ impl<H: NativeHostConfig> Doc<H> {
         self.overlays.pending_focus = None;
         if self.is_connected(opener) {
             self.input.set_focus(opener, false);
+            self.note_layer_focus();
         }
     }
 }
