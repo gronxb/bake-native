@@ -74,6 +74,14 @@ rules:
   scale; Chromium runs at exactly that (heights rounded to whole CSS px, which Chromium
   requires), sRGB on both sides (`--force-color-profile=srgb`, `preferredRange = .standard`,
   an sRGB bitmap on macOS), grayscale glyph anti-aliasing in Chromium.
+- A Modal fills the whole window, also around a root that is smaller (a page under a navigation
+  bar). For a screen with a presented Modal, Chromium's viewport is that window, with the page at
+  the root's place; the capture is cut to the root and all boxes are in page coordinates.
+  The host says which nodes are in that window and how large it is (iOS and Android; on Android from
+  `native/android/bakenative/src/parity`, which is not in the AAR that apps get).
+  **Limit:** `vh` and the other viewport units then measure the window, where the host measures
+  the root. A page that uses them can differ for that reason alone; the report's notes name the
+  elements that do.
 - Each native dump is taken twice 400 ms apart and must be identical (tree and pixels).
 - The reference is rasterized once more right before the capture (`web.ts` `REPAINT_ALL`): the
   images in the viewport are loaded and decoded, then every element's paint is invalidated (a

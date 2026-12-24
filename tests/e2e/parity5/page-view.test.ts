@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { compareTrees } from './compare.ts';
 import { exactGeometry } from './exact-geometry.ts';
-import { cutTo, shownPage, withUnseenBoxes } from './page-view.ts';
+import { cutTo, inPage, shownPage, windowAround, withUnseenBoxes } from './page-view.ts';
 
 const node = (path: string, rect: number[], more: Record<string, unknown> = {}) => ({
   path,
@@ -68,6 +68,52 @@ test('the colour of a placeholder is compared where the dump has it', () => {
   // No value in the dump: reported by name, not counted as equal.
   expect([compare().placeholdersNotCompared, compare('#757575ff').placeholdersNotCompared]).toEqual([['0'], []]);
   expect(wrong('#99a1b3ff')).toEqual(['placeholder color']);
+});
+
+describe('a Modal over an embedded root', () => {
+  const dump = { scale: 3, viewport: [402, 758], window: [402, 874], viewportInWindow: [0, 116, 402, 758] };
+  const page = node('0', [0, 0, 402, 758]);
+  const menu = node('1', [60, 176, 224, 155], { inPresentedWindow: true, visibleRect: [60, 176, 224, 155] });
+
+  test('its boxes are in page coordinates, the page itself stays', () => {
+    const nodes = inPage([page, menu], windowAround(dump, [page, menu]));
+    expect(nodes[0]).toBe(page);
+    expect(nodes[1]).toMatchObject({ rect: [60, 60, 224, 155], visibleRect: [60, 60, 224, 155] });
+    expect(menu.rect).toEqual([60, 176, 224, 155]);
+    expect(geometry(nodes, [page, node('1', [60, 60, 224, 155])])).toEqual([]);
+  });
+
+  test('planted: a menu 1 px off, or placed by the root, still fails', () => {
+    for (const y of [177, 60]) {
+      const nodes = [page, { ...menu, rect: [60, y, 224, 155] }];
+      expect(geometry(inPage(nodes, windowAround(dump, nodes)), [page, node('1', [60, 60, 224, 155])])).toEqual([
+        'rect.y',
+      ]);
+    }
+  });
+
+  // Android's test host: a page of 392 dp in a window of 411, under a status bar of 24.
+  test('planted: a Modal laid out in the size of the page, not of its window, fails', () => {
+    const android = {
+      scale: 2.625,
+      viewport: [392, 784],
+      window: [411.429, 914.286],
+      viewportInWindow: [0, 24, 392, 784],
+    };
+    const judge = (rect: number[]) => {
+      const nodes = [node('0', [0, 0, 392, 784]), node('1', rect, { inPresentedWindow: true })];
+      const web = [node('0', [0, 0, 392, 784]), node('1', [0, -24, 411.429, 914.286])];
+      return geometry(inPage(nodes, windowAround(android, nodes)), web);
+    };
+    expect(judge([0, 0, 411.429, 914.286])).toEqual([]);
+    expect(judge([0, 0, 392, 784])).toEqual(['rect.width', 'rect.height']);
+  });
+
+  test('without a Modal, or with a root that fills the window, nothing moves', () => {
+    expect(windowAround(dump, [page])).toBe(null);
+    expect(windowAround({ ...dump, viewportInWindow: [0, 0, 402, 874] }, [menu])).toBe(null);
+    expect(windowAround({ ...dump, window: undefined }, [menu])).toBe(null);
+  });
 });
 
 describe('the box of an invisible view', () => {

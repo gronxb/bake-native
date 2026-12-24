@@ -24,7 +24,7 @@ import {
 } from './compare.ts';
 import { exactGeometry } from './exact-geometry.ts';
 import { chromiumSide, frameworkFindings, frameworkStamp, inputFailures, sourceStamp } from './inputs.ts';
-import { withUnseenBoxes } from './page-view.ts';
+import { inPage, windowAround, withUnseenBoxes } from './page-view.ts';
 import { MUTATIONS, VARIANTS, out } from './variants.ts';
 
 /** Web-only stand-ins for platform UI, hidden in the reference: the page under them is what is
@@ -161,6 +161,10 @@ export async function judge(c) {
   const webDir = join(out, 'variants', v.base, 'dist/web');
   if (!existsSync(webDir)) throw new Error(`${webDir} missing: run parity5/build.ts --targets web`);
   const browser = await chromium.launch({ args: chromiumArgs(scale) });
+  // A Modal fills the window, also around a root that is smaller: Chromium gets that window too.
+  const around = windowAround(h, tree.nodes);
+  if (around)
+    notes.push(`a Modal fills the window ${around.window.join('×')}, the root is at ${around.root.join(', ')}`);
   const snapOptions = {
     webDir,
     width,
@@ -184,10 +188,12 @@ export async function judge(c) {
   let ink = null,
     wv = null;
   try {
-    web = await chromiumSnap({ ...snapOptions, browser });
+    web = await chromiumSnap({ ...snapOptions, browser, rootInWindow: around });
     validateTree(web, 'web');
     // The dump in the cell's folder stays as the host wrote it.
-    tree = { ...tree, viewport: h.viewport, nodes: withUnseenBoxes(tree.nodes, web, h) };
+    tree = { ...tree, viewport: h.viewport, nodes: withUnseenBoxes(inPage(tree.nodes, around), web, h) };
+    if (web.viewportUnits?.length)
+      notes.push(`vh measures the window here, not the root (${around.root[3]} px): ${web.viewportUnits.join(', ')}`);
   } finally {
     await browser.close();
   }

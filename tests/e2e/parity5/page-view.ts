@@ -1,6 +1,7 @@
 // Where the native dump and Chromium's do not say the same thing about the same screen, before they
-// are compared: the cut at the screen's edge and the boxes of invisible views. Pure functions over the
-// dumps; none of them has a tolerance of its own, except the device px that the host's own dump rounds by.
+// are compared: the cut at the screen's edge, the boxes of invisible views, and the window that a
+// Modal fills around an embedded root. Pure functions over the dumps; none of them has a tolerance
+// of its own, except the device px that the host's own dump rounds by.
 
 type Rect = number[];
 export interface DumpNode {
@@ -20,6 +21,7 @@ export interface DumpNode {
 interface NativeDump {
   scale: number;
   viewport: number[];
+  window?: number[];
   viewportInWindow?: Rect;
 }
 interface Page {
@@ -52,10 +54,35 @@ export function visibleParts(native: Rect, web: Rect, page: Rect | null) {
   return page ? { native: cutTo(native, page), web: cutTo(web, page) } : { native, web };
 }
 
+/** Whether a Modal of this dump fills the window around a root that is smaller than it. */
+export function windowAround(dump: NativeDump, nodes: DumpNode[]) {
+  const [window, root] = [dump.window, dump.viewportInWindow];
+  if (!window || !root || !nodes.some((n) => n.inPresentedWindow)) return null;
+  const same = root[0] === 0 && root[1] === 0 && root[2] === window[0] && root[3] === window[1];
+  return same ? null : { window, root };
+}
+
+/** The nodes in page coordinates: what a Modal presents is measured from the window's corner. */
+export function inPage<N extends DumpNode>(nodes: N[], around: ReturnType<typeof windowAround>): N[] {
+  if (!around) return nodes;
+  const [x, y] = around.root;
+  const move = (rect: Rect) => [rect[0] - x, rect[1] - y, rect[2], rect[3]];
+  return nodes.map((n) => {
+    // A view that shows nothing has no place either: its empty box stays as the host reports it.
+    if (!n.inPresentedWindow || !(n.rect[2] || n.rect[3])) return n;
+    const moved = { ...n, rect: move(n.rect) };
+    for (const field of ['coreRect', 'visibleRect', 'clip', 'clipRect'] as const) {
+      const rect = n[field];
+      if (rect) moved[field] = move(rect);
+    }
+    return moved;
+  });
+}
+
 /**
  * An invisible view (opacity 0) has a box, and Chromium reports it; the iOS dump reports none, and
  * the box beside it. Only where Chromium does not show the element either: a view that native hides
- * and Chromium shows keeps its empty box, and fails. `scroll`: how far the cell
+ * and Chromium shows keeps its empty box, and fails. `nodes`: after `inPage`. `scroll`: how far the cell
  * scrolled Chromium's page; the dump does not say how far the host's is, and a page elsewhere fails here.
  */
 export function withUnseenBoxes<N extends DumpNode>(

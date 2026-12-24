@@ -2,9 +2,10 @@
 // Needs Chromium, so the root config leaves it out like the other web.test.ts files.
 // Run: pnpm --filter @bake-native/e2e-tests exec vitest run parity5/web.test.ts
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PNG } from 'pngjs';
 import { test } from 'vitest';
 import { layerCuts } from './layer-paint.ts';
 import { chromiumSnap } from './web.ts';
@@ -108,6 +109,54 @@ test('Chromium records a scrim that lets taps through, and leaves the page as it
     assert.equal(text(2).overlays, undefined);
     assert.equal(text(3).overlays, undefined);
     assert.equal(text(3).layers?.[0].paints, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('a fixed layer fills the window around an embedded root, in the coordinates of the page', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-window-'));
+  try {
+    const site = join(dir, 'site');
+    mkdirSync(site);
+    writeFileSync(
+      join(site, 'index.html'),
+      `<!doctype html><body style="margin: 0"><div id="root"><p style="margin: 0; height: 30px">page</p>` +
+        `<div style="position: fixed; inset: 0"><i style="position: absolute; bottom: 0; width: 10px; height: 60px; background: red"></i></div>` +
+        `<b></b><u style="display: block; height: 10vh"></u></div><script>const b = document.querySelector('b'), p = document.querySelector('p');` +
+        `b.style = 'display: block; position: fixed; width: 5px; height: 5px; top: ' + p.getBoundingClientRect().bottom + 'px'</script></body>`,
+    );
+    const snap = (rootInWindow?: unknown) =>
+      chromiumSnap({
+        webDir: site,
+        width: 200,
+        height: 100,
+        scale: 1,
+        scheme: 'light',
+        json: join(dir, 'web.json'),
+        png: join(dir, 'web.png'),
+        rootInWindow,
+      });
+    const boxes = (dump: any) => dump.nodes.map((n: any) => n.rect);
+    const page = [0, 0, 200, 30];
+    const embedded = await snap({ window: [200, 150], root: [0, 40, 200, 100] });
+    // The window is 40 px above and 10 px below the root. What script places by the page is right too.
+    assert.deepEqual(boxes(embedded).slice(0, 3), [page, [0, -40, 200, 150], [0, 50, 10, 60]]);
+    assert.deepEqual(
+      [embedded.viewport, embedded.scroll],
+      [
+        [200, 100],
+        [0, 0],
+      ],
+    );
+    // Named: `vh` is the window's here.
+    assert.deepEqual(embedded.viewportUnits, ['3']);
+    const png = PNG.sync.read(readFileSync(join(dir, 'web.png')));
+    assert.deepEqual([png.width, png.height], [200, 100]);
+    const red = (y: number) => png.data[(y * png.width + 2) * 4 + 1] === 0;
+    assert.deepEqual([red(49), red(50), red(99)], [false, true, true]);
+    // Without a window around it, the layer is as large as the root.
+    assert.deepEqual(boxes(await snap()).slice(0, 3), [page, [0, 0, 200, 100], [0, 40, 10, 60]]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
