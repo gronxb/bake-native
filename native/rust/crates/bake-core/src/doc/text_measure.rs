@@ -378,12 +378,11 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let frame = n.applied.frame?;
         let limit = parent.applied.frame?.w - parent.computed.border_width_right - frame.x;
-        let [top, right, bottom, left] = self.layout.content_insets(n.layout_id);
         let (styled, fonts) = (self.styled_measure, self.styled_font_metrics);
-        let (w, h) = measurer(&mut self.measurement(), styled, fonts, &RefCell::default())(
+        let content = measurer(&mut self.measurement(), styled, fonts, &RefCell::default())(
             node, MeasureWidth::MaxContent,
         );
-        let width = w + (left + right);
-        (frame.x >= 0. && frame.w.max(width) <= limit && h + (top + bottom) == frame.h).then_some(width)
+        let (width, height) = self.layout.border_box(n.layout_id, content);
+        (frame.x >= 0. && frame.w.max(width) <= limit && height == frame.h).then_some(width)
     }
 }

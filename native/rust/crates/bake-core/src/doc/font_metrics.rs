@@ -263,12 +263,8 @@ impl DocCore {
     ) -> [f32; 4] {
         let c = &(*node).computed;
         let lid = (*node).layout_id;
-        let f = layout.frame(lid);
         let pad = layout.content_insets(lid);
-        let (cw, ch) = (
-            (f.w - pad[1] - pad[3]).max(0.0),
-            (f.h - pad[0] - pad[2]).max(0.0),
-        );
+        let (cw, ch) = layout.content_size(lid);
         let row = matches!(c.flex_direction, 0 | 2);
         let stretch = c.align_items == 0;
         let iw = if !row && stretch {

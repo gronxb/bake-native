@@ -8,6 +8,7 @@ use taffy::prelude::{
 };
 use taffy::style::{GridTemplateArea, GridTemplateAreas, GridTemplateRepetition};
 
+use super::device_grid::DeviceGrid;
 use crate::style::StyleComputed;
 use crate::tags::DISPLAY_GRID;
 
@@ -18,16 +19,16 @@ fn fr_track(f: f32) -> GridTemplateComponent<String> {
     })
 }
 
-fn css_len_to_min_track(l: Length) -> MinTrackSizingFunction {
+fn css_len_to_min_track(l: Length, grid: DeviceGrid) -> MinTrackSizingFunction {
     match l {
-        Length::Px(v) => MinTrackSizingFunction::length(v as f32),
+        Length::Px(v) => MinTrackSizingFunction::length(grid.cut(v as f32)),
         Length::Percent(p) => MinTrackSizingFunction::percent((p / 100.0) as f32),
         Length::Calc { px, percent } => {
             if percent == 0.0 {
-                MinTrackSizingFunction::length(px as f32)
+                MinTrackSizingFunction::length(grid.cut(px as f32))
             } else {
                 MinTrackSizingFunction::calc(taffy::length_percentage_calc(
-                    px as f32,
+                    grid.device(px as f32),
                     (percent / 100.0) as f32,
                 ))
             }
@@ -37,16 +38,16 @@ fn css_len_to_min_track(l: Length) -> MinTrackSizingFunction {
     }
 }
 
-fn css_len_to_max_track(l: Length) -> MaxTrackSizingFunction {
+fn css_len_to_max_track(l: Length, grid: DeviceGrid) -> MaxTrackSizingFunction {
     match l {
-        Length::Px(v) => MaxTrackSizingFunction::length(v as f32),
+        Length::Px(v) => MaxTrackSizingFunction::length(grid.cut(v as f32)),
         Length::Percent(p) => MaxTrackSizingFunction::percent((p / 100.0) as f32),
         Length::Calc { px, percent } => {
             if percent == 0.0 {
-                MaxTrackSizingFunction::length(px as f32)
+                MaxTrackSizingFunction::length(grid.cut(px as f32))
             } else {
                 MaxTrackSizingFunction::calc(taffy::length_percentage_calc(
-                    px as f32,
+                    grid.device(px as f32),
                     (percent / 100.0) as f32,
                 ))
             }
@@ -56,30 +57,30 @@ fn css_len_to_max_track(l: Length) -> MaxTrackSizingFunction {
     }
 }
 
-fn css_track_to_min(t: &GridTrack) -> MinTrackSizingFunction {
+fn css_track_to_min(t: &GridTrack, grid: DeviceGrid) -> MinTrackSizingFunction {
     match *t {
-        GridTrack::Length(l) => css_len_to_min_track(l),
+        GridTrack::Length(l) => css_len_to_min_track(l, grid),
         GridTrack::MinContent => MinTrackSizingFunction::min_content(),
         GridTrack::MaxContent => MinTrackSizingFunction::max_content(),
         _ => MinTrackSizingFunction::auto(),
     }
 }
 
-fn css_track_to_max(t: &GridTrack) -> MaxTrackSizingFunction {
+fn css_track_to_max(t: &GridTrack, grid: DeviceGrid) -> MaxTrackSizingFunction {
     match *t {
-        GridTrack::Length(l) => css_len_to_max_track(l),
+        GridTrack::Length(l) => css_len_to_max_track(l, grid),
         GridTrack::Fr(f) => MaxTrackSizingFunction::fr(f as f32),
         GridTrack::MinContent => MaxTrackSizingFunction::min_content(),
         GridTrack::MaxContent => MaxTrackSizingFunction::max_content(),
         GridTrack::FitContent(l) => match l {
-            Length::Px(v) => MaxTrackSizingFunction::fit_content_px(v as f32),
+            Length::Px(v) => MaxTrackSizingFunction::fit_content_px(grid.cut(v as f32)),
             Length::Percent(p) => MaxTrackSizingFunction::fit_content_percent((p / 100.0) as f32),
             Length::Calc { px, percent } => {
                 if percent == 0.0 {
-                    MaxTrackSizingFunction::fit_content_px(px as f32)
+                    MaxTrackSizingFunction::fit_content_px(grid.cut(px as f32))
                 } else {
                     MaxTrackSizingFunction::fit_content_calc(taffy::length_percentage_calc(
-                        px as f32,
+                        grid.device(px as f32),
                         (percent / 100.0) as f32,
                     ))
                 }
@@ -91,11 +92,11 @@ fn css_track_to_max(t: &GridTrack) -> MaxTrackSizingFunction {
     }
 }
 
-fn css_track_to_tsf(t: &GridTrack) -> Option<TrackSizingFunction> {
+fn css_track_to_tsf(t: &GridTrack, grid: DeviceGrid) -> Option<TrackSizingFunction> {
     match t {
         GridTrack::Length(l) => Some(TrackSizingFunction {
-            min: css_len_to_min_track(*l),
-            max: css_len_to_max_track(*l),
+            min: css_len_to_min_track(*l, grid),
+            max: css_len_to_max_track(*l, grid),
         }),
         GridTrack::Fr(f) => Some(TrackSizingFunction {
             min: MinTrackSizingFunction::auto(),
@@ -105,12 +106,12 @@ fn css_track_to_tsf(t: &GridTrack) -> Option<TrackSizingFunction> {
         GridTrack::MinContent => Some(TrackSizingFunction::MIN_CONTENT),
         GridTrack::MaxContent => Some(TrackSizingFunction::MAX_CONTENT),
         GridTrack::Minmax(a, b) => Some(TrackSizingFunction {
-            min: css_track_to_min(a),
-            max: css_track_to_max(b),
+            min: css_track_to_min(a, grid),
+            max: css_track_to_max(b, grid),
         }),
         GridTrack::FitContent(_) => Some(TrackSizingFunction {
             min: MinTrackSizingFunction::auto(),
-            max: css_track_to_max(t),
+            max: css_track_to_max(t, grid),
         }),
         GridTrack::LineNames(_)
         | GridTrack::RepeatCount(_, _)
@@ -147,7 +148,7 @@ fn grid_line_names(tracks: &[GridTrack]) -> Vec<Vec<String>> {
     names
 }
 
-fn css_tracks_to_template_components(tracks: &[GridTrack]) -> Vec<GridTemplateComponent<String>> {
+fn css_tracks_to_template_components(tracks: &[GridTrack], grid: DeviceGrid) -> Vec<GridTemplateComponent<String>> {
     let mut out = Vec::new();
     for t in tracks {
         match t {
@@ -155,7 +156,7 @@ fn css_tracks_to_template_components(tracks: &[GridTrack]) -> Vec<GridTemplateCo
             GridTrack::RepeatCount(n, inner) => {
                 let count = (*n).clamp(0, u16::MAX as i64) as u16;
                 let inner_tsf: Vec<TrackSizingFunction> =
-                    inner.iter().filter_map(css_track_to_tsf).collect();
+                    inner.iter().filter_map(|t| css_track_to_tsf(t, grid)).collect();
                 if count > 0 && !inner_tsf.is_empty() {
                     out.push(GridTemplateComponent::Repeat(GridTemplateRepetition {
                         count: RepetitionCount::Count(count),
@@ -166,7 +167,7 @@ fn css_tracks_to_template_components(tracks: &[GridTrack]) -> Vec<GridTemplateCo
             }
             GridTrack::RepeatAutoFill(inner) => {
                 let inner_tsf: Vec<TrackSizingFunction> =
-                    inner.iter().filter_map(css_track_to_tsf).collect();
+                    inner.iter().filter_map(|t| css_track_to_tsf(t, grid)).collect();
                 if !inner_tsf.is_empty() {
                     out.push(GridTemplateComponent::Repeat(GridTemplateRepetition {
                         count: RepetitionCount::AutoFill,
@@ -177,7 +178,7 @@ fn css_tracks_to_template_components(tracks: &[GridTrack]) -> Vec<GridTemplateCo
             }
             GridTrack::RepeatAutoFit(inner) => {
                 let inner_tsf: Vec<TrackSizingFunction> =
-                    inner.iter().filter_map(css_track_to_tsf).collect();
+                    inner.iter().filter_map(|t| css_track_to_tsf(t, grid)).collect();
                 if !inner_tsf.is_empty() {
                     out.push(GridTemplateComponent::Repeat(GridTemplateRepetition {
                         count: RepetitionCount::AutoFit,
@@ -187,7 +188,7 @@ fn css_tracks_to_template_components(tracks: &[GridTrack]) -> Vec<GridTemplateCo
                 }
             }
             other => {
-                if let Some(tsf) = css_track_to_tsf(other) {
+                if let Some(tsf) = css_track_to_tsf(other, grid) {
                     out.push(GridTemplateComponent::Single(tsf));
                 }
             }
@@ -214,10 +215,15 @@ fn css_grid_line_to_taffy(line: &CssGridLine) -> GridPlacement<String> {
 }
 
 /// Applies CSS Grid container template/auto-track/flow and item placement fields onto `ts`.
-pub(super) fn apply_grid_style(ts: &mut Style, s: &StyleComputed, css: Option<&CssComputed>) {
+pub(super) fn apply_grid_style(
+    ts: &mut Style,
+    s: &StyleComputed,
+    css: Option<&CssComputed>,
+    grid: DeviceGrid,
+) {
     if s.display == DISPLAY_GRID {
         let css_cols = css
-            .map(|c| css_tracks_to_template_components(&c.grid.grid_template_columns))
+            .map(|c| css_tracks_to_template_components(&c.grid.grid_template_columns, grid))
             .unwrap_or_default();
         if !css_cols.is_empty() {
             ts.grid_template_columns = css_cols;
@@ -225,7 +231,7 @@ pub(super) fn apply_grid_style(ts: &mut Style, s: &StyleComputed, css: Option<&C
             ts.grid_template_columns = (0..s.grid_columns).map(|_| fr_track(1.0)).collect();
         }
         let css_rows = css
-            .map(|c| css_tracks_to_template_components(&c.grid.grid_template_rows))
+            .map(|c| css_tracks_to_template_components(&c.grid.grid_template_rows, grid))
             .unwrap_or_default();
         if !css_rows.is_empty() {
             ts.grid_template_rows = css_rows;
@@ -253,11 +259,11 @@ pub(super) fn apply_grid_style(ts: &mut Style, s: &StyleComputed, css: Option<&C
                 });
             if !c.grid.grid_auto_columns.is_empty() {
                 ts.grid_auto_columns =
-                    c.grid.grid_auto_columns.iter().filter_map(css_track_to_tsf).collect();
+                    c.grid.grid_auto_columns.iter().filter_map(|t| css_track_to_tsf(t, grid)).collect();
             }
             if !c.grid.grid_auto_rows.is_empty() {
                 ts.grid_auto_rows =
-                    c.grid.grid_auto_rows.iter().filter_map(css_track_to_tsf).collect();
+                    c.grid.grid_auto_rows.iter().filter_map(|t| css_track_to_tsf(t, grid)).collect();
             }
         }
         ts.grid_auto_flow = match s.grid_auto_flow {
@@ -344,7 +350,7 @@ mod tests {
             )]),
             GridTrack::RepeatAutoFit(vec![GridTrack::Auto]),
         ];
-        let comps = css_tracks_to_template_components(&tracks);
+        let comps = css_tracks_to_template_components(&tracks, DeviceGrid::ONE);
         assert_eq!(comps.len(), 3);
         match &comps[0] {
             GridTemplateComponent::Repeat(r) => {
