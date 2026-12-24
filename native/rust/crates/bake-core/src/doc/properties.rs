@@ -353,7 +353,7 @@ impl<H: NativeHostConfig> Doc<H> {
             && let Some(meta) = (*node).applied.text_meta
         {
             let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
-            self.host.apply_text((*node).view, &s, text_measure::family(&*node), meta);
+            self.host.apply_text((*node).view, &s, text_measure::run_font(&*node), meta);
         }
     }
 

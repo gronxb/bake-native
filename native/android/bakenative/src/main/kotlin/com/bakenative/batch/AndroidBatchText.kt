@@ -13,7 +13,6 @@ import com.bakenative.BakeResolvedFont
 import com.bakenative.BakeText
 import com.bakenative.BakeTypefaceCache
 import com.bakenative.BakeViewHost
-import com.bakenative.FONT_SYNTHESIS_ALL
 import com.bakenative.applyInlineRuns
 import com.bakenative.applyRuns
 import com.bakenative.parseCssFamilyList
@@ -54,7 +53,8 @@ private fun BakeInlineRun.take(run: DecodedTextRun): Boolean {
     val runItalic = run.italic != 0
     if (text == run.text && fontFamily == run.fontFamily && argb == run.argb && fontSizeDp == run.fontSize &&
         weight == run.weight && italic == runItalic && textDecoration == run.textDecoration &&
-        letterSpacingDp == run.letterSpacing && lineHeightDp == run.lineHeight
+        letterSpacingDp == run.letterSpacing && lineHeightDp == run.lineHeight &&
+        synthesis == run.synthesis
     ) return false
     text = run.text
     fontFamily = run.fontFamily
@@ -65,6 +65,7 @@ private fun BakeInlineRun.take(run: DecodedTextRun): Boolean {
     textDecoration = run.textDecoration
     letterSpacingDp = run.letterSpacing
     lineHeightDp = run.lineHeight
+    synthesis = run.synthesis
     return true
 }
 
@@ -77,7 +78,7 @@ internal fun BakeText.ensureStyledText() {
         inlineRuns.map {
             DecodedTextRun(
                 it.text, it.fontFamily, it.argb, it.weight, if (it.italic) 1 else 0, it.textDecoration,
-                it.fontSizeDp, it.letterSpacingDp, it.lineHeightDp,
+                it.fontSizeDp, it.letterSpacingDp, it.lineHeightDp, it.synthesis,
             )
         },
         density,
@@ -91,7 +92,7 @@ private fun styledText(value: String, runs: List<DecodedTextRun>, density: Float
         if (run.text.isEmpty()) continue
         val end = start + run.text.length
         val font = BakeFontRegistry.resolve(
-            parseCssFamilyList(run.fontFamily), run.weight, run.italic != 0, FONT_SYNTHESIS_ALL, run.text,
+            parseCssFamilyList(run.fontFamily), run.weight, run.italic != 0, run.synthesis, run.text,
         )
         styled.setSpan(RunSpan(run, density, font), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         // After the span of the run, whose font they replace.
@@ -109,7 +110,8 @@ private class RunSpan(run: DecodedTextRun, density: Float, font: BakeResolvedFon
     private val color = run.argb
     private val decoration = run.textDecoration
     private val sizePx = run.fontSize * density
-    private val face = font?.primaryTypeface ?: BakeTypefaceCache.getForText(run.text, run.weight, run.italic != 0)
+    private val face = font?.primaryTypeface
+        ?: BakeTypefaceCache.getForText(run.text, run.weight, run.italic != 0, run.synthesis)
 
     override fun updateMeasureState(paint: TextPaint) {
         paint.typeface = face

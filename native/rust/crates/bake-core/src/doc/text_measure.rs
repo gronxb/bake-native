@@ -1,10 +1,16 @@
 use super::measurement::Measurement;
 use super::text_breaks::{split_hard_breaks, strip_trailing_hard_breaks_for_ws};
 use super::*;
+use crate::text_extras::inherited_font_synthesis;
 use std::cell::RefCell;
 
 pub(super) fn family(n: &Node) -> &str {
     node_font_families(n).first().map_or("", String::as_str)
+}
+
+/// The family and the `font-synthesis` of a text that the host gets as one run.
+pub(super) fn run_font(n: &Node) -> (&str, u8) {
+    (family(n), unsafe { inherited_font_synthesis(n) })
 }
 
 pub(super) fn node_font_families(n: &Node) -> &[String] {

@@ -1,6 +1,7 @@
 //! One Taffy leaf per Text paragraph. Descendant Text nodes retain DOM geometry
 //! and event identity, but never create competing host text views.
 use super::*;
+use crate::text_extras::inherited_font_synthesis;
 use bake_host::{ResolvedTextRun, paint::PaintItem};
 use bake_text::inline::{AtomicMetrics, BoxFragment, InlineBox, InlineItem, InlineLayout, InlineLine, InlineParagraph};
 use bake_text::{BlockStyle, LineHeight, TextAlign, TextStyle, WhiteSpace};
@@ -64,8 +65,8 @@ pub(crate) struct ParagraphState {
     /// Placed `boxes`, by the same index.
     spans: Vec<placement::SpanBox>,
     /// What the host has of each run and of the ellipsis run.
-    run_argbs: Vec<u32>,
-    ellipsis_argb: Option<u32>,
+    run_paints: Vec<RunPaint>,
+    ellipsis_paint: Option<RunPaint>,
     /// CSS lists of the runs with more than one font family, by run.
     run_families: Vec<String>,
     block_font_family: String,
@@ -89,6 +90,13 @@ struct Atom {
     lines: Vec<InlineLine>,
     boxes: Vec<BoxFragment>,
     paint: Vec<PaintFragment>,
+}
+
+/// What of a run can change without a change of its text or place.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct RunPaint {
+    argb: u32,
+    synthesis: u8,
 }
 
 #[derive(PartialEq)]
@@ -202,12 +210,13 @@ impl ParagraphState {
                 m.letter_spacing,
                 m.line_height,
             )
+            .with_synthesis(inherited_font_synthesis(n))
         }));
         if self.has_ellipsis {
             // CSS Overflow 4 §4.1: ellipsis is styled according to the block (not the cut span).
             // Empty text leaves plain-text concatenation / a11y unchanged while carrying exact block style.
             let m = build_applied_text_meta(&*root, [0.; 4]);
-            out.push(ResolvedTextRun::from_str(
+            let run = ResolvedTextRun::from_str(
                 "",
                 &self.block_font_family,
                 m.argb,
@@ -217,7 +226,8 @@ impl ParagraphState {
                 0,
                 m.letter_spacing,
                 m.line_height,
-            ));
+            );
+            out.push(run.with_synthesis(inherited_font_synthesis(root)));
         }
         out
     }

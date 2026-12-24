@@ -3,6 +3,9 @@
 use std::sync::Arc;
 
 use bake_css::ComputedStyle as CssComputed;
+use bake_host::FONT_SYNTHESIS_ALL;
+
+use crate::text_extras::font_synthesis_bits;
 
 /// Summary of `bake-css` fields not mirrored in `StyleComputed` that changed between commits.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -11,6 +14,7 @@ pub(crate) struct CssDiff {
     pub grid: bool,
     pub visual: bool,
     pub font_family: bool,
+    pub font_synthesis: bool,
     pub svg: bool,
 }
 
@@ -18,7 +22,7 @@ impl CssDiff {
     /// True when any inherited CSS property tracked here changed and descendants must restyle.
     #[inline]
     pub(crate) fn propagates_to_children(self) -> bool {
-        self.custom_props || self.font_family || self.svg
+        self.custom_props || self.font_family || self.font_synthesis || self.svg
     }
 }
 
@@ -33,6 +37,7 @@ pub(crate) fn diff_css_computed(
         grid: css_grid_changed(prev, next),
         visual: css_visual_changed(prev, next),
         font_family: css_font_family_changed(prev, next),
+        font_synthesis: css_font_synthesis_changed(prev, next),
         svg: css_svg_changed(prev, next),
     }
 }
@@ -104,6 +109,16 @@ pub(crate) fn css_font_family_changed(
     }
 }
 
+/// Whether inherited `font-synthesis` (stored only on `ComputedStyle`) changed. It changes no width.
+#[inline]
+pub(crate) fn css_font_synthesis_changed(
+    prev: Option<&CssComputed>,
+    next: Option<&CssComputed>,
+) -> bool {
+    let bits = |style: Option<&CssComputed>| style.map_or(FONT_SYNTHESIS_ALL, font_synthesis_bits);
+    bits(prev) != bits(next)
+}
+
 /// Whether inherited SVG paint properties (`fill`, `stroke`, opacities, `stroke-width`) changed.
 #[inline]
 pub(crate) fn css_svg_changed(
@@ -126,8 +141,8 @@ mod tests {
     use bake_css::{ComputedStyle, Rgba};
 
     use super::{
-        css_font_family_changed, css_grid_changed, css_svg_changed, css_visual_changed,
-        custom_props_changed,
+        css_font_family_changed, css_font_synthesis_changed, css_grid_changed, css_svg_changed,
+        css_visual_changed, custom_props_changed,
     };
 
     fn with_custom(entries: &[(&str, &str)]) -> ComputedStyle {
@@ -209,6 +224,18 @@ mod tests {
         assert!(css_font_family_changed(Some(&def), Some(&mono)));
         assert!(css_font_family_changed(None, Some(&mono)));
         assert!(css_font_family_changed(Some(&mono), None));
+
+        // font-synthesis: each half by itself, and no style is the initial value
+        assert!(!css_font_synthesis_changed(None, Some(&def)));
+        assert!(!css_font_synthesis_changed(Some(&def), None));
+        for (weight, style) in [(false, true), (true, false), (false, false)] {
+            let mut other = ComputedStyle::default();
+            other.font_synthesis_weight = weight;
+            other.font_synthesis_style = style;
+            assert!(css_font_synthesis_changed(Some(&def), Some(&other)), "{weight} {style}");
+            assert!(css_font_synthesis_changed(Some(&other), None), "{weight} {style}");
+            assert!(!css_font_synthesis_changed(Some(&other), Some(&other)), "{weight} {style}");
+        }
 
         // inherited SVG paint properties (including non-normalized Rare<SvgStyle>)
         assert!(!css_svg_changed(None, None));
