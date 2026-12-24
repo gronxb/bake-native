@@ -173,7 +173,7 @@ root = BakeNativeRootView(korean) // [!code ++]
 
 Replace `Theme_MyApp` with the theme of your activity. `fontScale = 0f` keeps the text size of the phone. In Compose, wrap the `context` that `factory` gives you in the same way.
 
-**Limit:** input fields, native header titles and tab labels still follow the languages of the phone.
+**Limit:** text that Android draws itself, such as input fields, native header titles, tab labels and dialogs, still follows the languages of the phone.
 
 If `ko` is one of your screen's `locales`, the Korean configuration also opens it in Korean. [`root.language`](/docs/reference/api-locale#host-language) and a choice the user saved come first. [Pass `locale()` to `Intl`](/docs/reference/api-locale#intl), so numbers and dates match the screen.
 
