@@ -50,7 +50,7 @@ class RunFontSynthesisTest {
         onNativeCommit = {},
     ).also { it.rootViewProvider = { root } }
     private val registry = host.batchRegistry
-    private var lastId = 1
+    private var lastId = 1L
 
     @Before
     fun oneRegularFile() {
