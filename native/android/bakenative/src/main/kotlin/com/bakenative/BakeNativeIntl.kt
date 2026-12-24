@@ -46,22 +46,20 @@ internal object BakeNativeIntl {
 
         private fun int(x: Int) {
             need(4)
-            for (shift in 0..24 step 8) out[size++] = (x shr shift).toByte()
+            out[size] = x.toByte()
+            out[size + 1] = (x shr 8).toByte()
+            out[size + 2] = (x shr 16).toByte()
+            out[size + 3] = (x shr 24).toByte()
+            size += 4
         }
 
-        /** Names of parts and most digits are ASCII: they go into the answer without an array of their own. */
+        /** No loop over the characters: a new process runs it slowly until Android has compiled it. */
         fun str(s: String): Answer {
-            if (s.all { it.code < 128 }) {
-                int(s.length)
-                need(s.length)
-                for (c in s) out[size++] = c.code.toByte()
-            } else {
-                val b = s.toByteArray(Charsets.UTF_8)
-                int(b.size)
-                need(b.size)
-                b.copyInto(out, size)
-                size += b.size
-            }
+            val b = s.toByteArray(Charsets.UTF_8)
+            int(b.size)
+            need(b.size)
+            System.arraycopy(b, 0, out, size, b.size)
+            size += b.size
             return this
         }
         fun num(x: Double): Answer {
