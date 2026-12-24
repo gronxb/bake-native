@@ -16,7 +16,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativePageB
     if handle == 0 {
         return 0;
     }
-    let (_held, inst) = hold_mut(handle);
+    let (_held, inst) = hold(handle);
     inst.doc.page_background_argb() as jint
 }
 

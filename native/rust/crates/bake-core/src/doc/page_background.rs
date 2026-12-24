@@ -2,6 +2,7 @@
 //! paints its page on a wrapper, and a host paints what is around the page (the window, its bars) alike.
 use super::*;
 use crate::tags::{VIEW_KIND_MODAL, VIEW_KIND_VIEW};
+use std::cell::Cell;
 
 /// How many boxes inside each other are looked at.
 const MAX_LEVELS: u8 = 3;
@@ -25,7 +26,8 @@ pub(super) enum Change {
     DirectColor,
     /// A box got another kind of view.
     Kind,
-    /// A box has another place in the tree.
+    /// A box has another place in the tree. One that was taken out cannot come back: `detach_subtree` marks it as
+    /// removed, and `insert_node` refuses it. So a box that a commit has seen returns only by a move.
     Moved,
     Removed,
     Cleared,
@@ -39,12 +41,12 @@ pub(super) enum Change {
 #[derive(Default)]
 pub(super) struct PageBackground {
     changes: u32,
-    /// The last answer, with the number of changes it was found at.
-    known: Option<(u32, Option<u32>)>,
+    /// The last answer, with the number of changes it was found at. A cell: a host may ask while it reads the document.
+    known: Cell<Option<(u32, Option<u32>)>>,
     #[cfg(test)]
     muted: Option<Change>,
     #[cfg(test)]
-    walks: u32,
+    walks: Cell<u32>,
 }
 
 impl DocCore {
@@ -124,21 +126,21 @@ impl DocCore {
 
     /// What the host paints behind and around the page (ARGB). The root's own colour, or that of `html` or `body`,
     /// goes first, a box that fills the page next, then a root that shows only a little, and last the canvas.
-    pub unsafe fn page_background_argb(&mut self) -> u32 {
+    pub unsafe fn page_background_argb(&self) -> u32 {
         let root = self.root_bg_argb();
         if covers(root) {
             return root;
         }
         let changes = self.page_background.changes;
-        let found = match self.page_background.known {
+        let found = match self.page_background.known.get() {
             Some((at, found)) if at == changes => found,
             _ => {
                 #[cfg(test)]
                 {
-                    self.page_background.walks += 1;
+                    self.page_background.walks.set(self.page_background.walks.get() + 1);
                 }
                 let found = self.page_background_of(self.root);
-                self.page_background.known = Some((changes, found));
+                self.page_background.known.set(Some((changes, found)));
                 found
             }
         };

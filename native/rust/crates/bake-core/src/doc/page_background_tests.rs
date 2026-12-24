@@ -191,8 +191,15 @@ unsafe fn style(doc: &mut MockDoc, node: *mut Node, more: &str) {
 /// Each way to change the answer: with its place muted the old answer stays, so no other place notices it.
 #[test]
 fn each_change_is_seen_and_each_place_is_needed() {
-    let cases: [(&str, Change, u32, Build, Act); 12] = [
+    let cases: [(&str, Change, u32, Build, Act); 14] = [
         ("a smaller box", Frame, WHITE, one_dark, |doc, dark| unsafe { style(doc, dark, "height: 50px; background-color: #101014") }),
+        ("a page that hides", Frame, WHITE, one_dark, |doc, dark| unsafe { style(doc, dark, "display: none; background-color: #101014") }),
+        ("a hidden page that shows again", Frame, DARK, |doc| unsafe {
+            let dark = one_dark(doc);
+            doc.commit(PAGE.0, PAGE.1);
+            style(doc, dark, "display: none; background-color: #101014");
+            dark
+        }, |doc, dark| unsafe { style(doc, dark, BG) }),
         ("another colour", Paint, RED, one_dark, |doc, dark| unsafe { style(doc, dark, BG_RED) }),
         ("no opacity", Paint, WHITE, one_dark, |doc, dark| unsafe { style(doc, dark, "opacity: 0; background-color: #101014") }),
         ("a colour without a commit", DirectColor, RED, one_dark, |doc, dark| unsafe {
@@ -295,11 +302,11 @@ fn a_thousand_text_commits_search_the_page_once() {
             assert!(doc.host.calls.len() >= sent + 1000, "SETUP: each commit changes the text");
             assert_eq!(doc.layout_runs - layouts, if fixed { 0 } else { 1000 }, "SETUP: layouts");
             assert_eq!(doc.page_background_changes() - changes, 0, "fixed size: {fixed}, raises");
-            assert_eq!(doc.page_background.walks, 1, "fixed size: {fixed}, walks");
+            assert_eq!(doc.page_background.walks.get(), 1, "fixed size: {fixed}, walks");
             style(&mut doc, page, BG_RED);
             assert_eq!(doc.page_background_argb(), RED);
             assert_ne!(doc.page_background_changes(), changes, "the number rises");
-            assert_eq!(doc.page_background.walks, 2, "the counter counts");
+            assert_eq!(doc.page_background.walks.get(), 2, "the counter counts");
         }
     }
 }
