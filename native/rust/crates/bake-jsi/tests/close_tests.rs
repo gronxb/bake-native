@@ -158,8 +158,8 @@ fn javascript_goes_on_to_its_end_and_the_runtime_is_freed_once() {
             let host = run(event, free);
             assert_eq!(
                 host.saved,
-                ["now", "saved now"],
-                "modules answer, promise callbacks do not run"
+                ["now", "saved now", "microtask"],
+                "modules answer, promise callbacks run at the end"
             );
             assert_eq!((host.freed_inside, host.freed), (0, 1), "{event:?} {free}");
             assert_eq!(
