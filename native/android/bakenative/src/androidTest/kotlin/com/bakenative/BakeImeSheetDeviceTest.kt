@@ -19,7 +19,7 @@ import org.junit.Test
 /**
  * A floating sheet over the page, with the real keyboard. The system moves the sheet above the keyboard and tells its
  * window nothing below Android 11. So a field in it reports nothing there, but a keyboard that was open for the page
- * stays open for it until it really closes. Newer versions check the opening and log the rest (tag ImeDevice).
+ * stays open for it until it really closes. Newer versions are checked with their insets.
  */
 class BakeImeSheetDeviceTest {
     private val modes = listOf(
@@ -45,11 +45,15 @@ class BakeImeSheetDeviceTest {
         assertEquals("$name: $this", 1 to 0, events.count { it == "didHide" } to events.count { it == "didShow" })
     }
 
-    /** From Android 11 on the sheet's window is given the insets of the keyboard. Once it opens, no closing is told. */
-    private fun Told.openedOnce(name: String) {
-        val opening = events.dropWhile { !it.endsWith("Show") }
-        assertEquals("$name, open, closings after the opening: $this", true to emptyList<String>(), open to opening.filter { it.endsWith("Hide") })
-        assertEquals("$name: $this", "didShow", events.lastOrNull())
+    /**
+     * From Android 11 on: what the page was told last is what the keyboard is, and it heard these ends and no other, so nothing
+     * jumps in between. In 1 of 39 openings, also before #1043, the end of the page's own keyboard came only with the next
+     * opening. So those two steps are read together.
+     */
+    private fun heard(name: String, ends: List<String>, vararg steps: Told) {
+        val last = steps.last()
+        assertEquals("$name, open: $last", last.shown, last.open)
+        assertEquals("$name, ends: ${steps.toList()}", ends, steps.flatMap { it.events }.filter { it.startsWith("did") })
     }
 
     /**
@@ -126,13 +130,14 @@ class BakeImeSheetDeviceTest {
                     assertEquals("$name: the page's height stays", page.height, sheet.height)
                     assertEquals("$name: $sheet", if (opened.shown) emptyList() else listOf("willShow", "didShow"), sheet.events)
                 } else {
-                    sheet.openedOnce(name)
+                    assertEquals("$name: $opened", opened.shown, opened.open)
+                    heard("$name, sheet field", if (opened.shown) emptyList() else listOf("didHide", "didShow"), opened, sheet)
                 }
                 action(screen, field)
                 val after = screen.told("$name, afterwards")
                 if (close == "dismiss") screen.hasWindows("$name, afterwards", ImeTestScreen.ACTIVITY, screen.extraOfPage)
                 else screen.hasWindows("$name, afterwards", ImeTestScreen.ACTIVITY, ImeTestScreen.OUR_DIALOG, screen.extraOfPage)
-                if (api >= 30) return@everyCase
+                if (api >= 30) return@everyCase heard("$name, afterwards", listOf("didHide"), after)
                 assertEquals("$name: $after", after.shown, after.open)
                 if (after.shown) {
                     // The page's field has the focus again and can keep the keyboard.
@@ -180,21 +185,25 @@ class BakeImeSheetDeviceTest {
                 screen.openKeyboard(screen.openInDialog(sheet = true))
                 val sheet = screen.told("$name, sheet field")
                 screen.hasWindows("$name, sheet field", ImeTestScreen.ACTIVITY, ImeTestScreen.OUR_DIALOG)
-                if (api < 30) assertEquals("$name: $sheet", false to emptyList<String>(), sheet.open to sheet.events) else sheet.openedOnce(name)
+                if (api < 30) assertEquals("$name: $sheet", false to emptyList<String>(), sheet.open to sheet.events)
+                else heard("$name, sheet field", listOf("didShow"), sheet)
                 screen.main { screen.root.dismissSheetDialog(notifyJs = false) }
                 val dismissed = screen.told("$name, dismissed")
                 screen.hasWindows("$name, dismissed", ImeTestScreen.ACTIVITY, extraOfFocus)
                 if (api < 30) {
                     assertEquals("$name: $dismissed", dismissed.shown, dismissed.open)
                     assertTrue("$name: $dismissed", dismissed.events.count { it == "didHide" } <= 1)
+                } else {
+                    heard("$name, dismissed", listOf("didHide"), dismissed)
                 }
                 screen.openKeyboard(screen.field)
                 val page = screen.told("$name, page field")
                 screen.hasWindows("$name, page field", ImeTestScreen.ACTIVITY, screen.extraOfPage)
                 if (api < 30) assertTrue("$name: $page", page.shown && page.open)
+                else heard("$name, page field", listOf("didShow"), page)
                 screen.back()
                 val closed = screen.told("$name, closed")
-                if (api < 30) closed.closedOnce(name)
+                closed.closedOnce(name)
             } finally {
                 screen.close()
             }

@@ -233,24 +233,40 @@ class KeyboardOverAWindowTest {
         return ReflectionHelpers.callInstanceMethod(all, "size")
     }
 
-    /** Android moves the sheet above the keyboard, and the inset of its window is 0 again. The page must not hear a closing. */
+    /**
+     * Android moves a floating sheet above the keyboard, and the inset of its window is 0 again while the keyboard is open. The
+     * page still has an open keyboard, until the sheet is given insets without one.
+     */
     @Test
     @Config(sdk = [34])
-    fun theInsetOfAFloatingSheetThatAndroidMovesUpIsNotFollowed() {
+    fun aFloatingSheetHasItsKeyboardUntilItReallyCloses() {
         val root = page()
         val panel = BakeModalView(activity)
         panel.applyFrame(0, 0, 400, 300)
         root.presentOrUpdateSheetDialog(panel)
         frames(3)
         assertTrue(root.isFloatingSheetOnTop())
-        val window = checkNotNull(root.sheetState.container).rootView
+        val sheet = checkNotNull(root.sheetState.container)
+        val window = sheet.rootView
         events.clear()
-        for (height in listOf(300, 0)) {
+        fun told() = root.isOpen() to events.map { it.first }.filter { it != "move" }
+        fun windowHas(height: Int) {
             setViewRootWindowInsets(window, insets(height))
             window.viewTreeObserver.dispatchOnGlobalLayout()
             frames(30)
         }
-        assertEquals(emptyList<Any>(), events)
+        fun sheetIsGiven(height: Int) {
+            sheet.dispatchApplyWindowInsets(insets(height))
+            window.viewTreeObserver.dispatchOnPreDraw()
+            frames(30)
+        }
+        sheetIsGiven(300)
+        windowHas(300)
+        assertEquals("it opens", true to listOf("didShow"), told())
+        windowHas(0)
+        assertEquals("the sheet has moved up", true to listOf("didShow"), told())
+        sheetIsGiven(0)
+        assertEquals("it closes", false to listOf("didShow", "didHide"), told())
     }
 
     // --- a window that Android has moved up --------------------------------------------------------
