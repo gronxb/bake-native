@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
@@ -100,32 +101,32 @@ class ListInPageSwipeDeviceTest {
         }
     }
 
-    /** The finger went [SWIPE] dp. A scroller starts to move after the touch slop. */
-    private fun assertFollows(swipe: String, moved: Int, page: Int) {
-        val room = px(SWIPE - 40)..px(SWIPE)
-        assertTrue("the list follows the finger in $swipe: it moved $moved px, not $room, the page is at $page", moved in room)
+    /**
+     * How far one swipe moves a scroller, px. The finger goes [SWIPE] dp, and a scroller follows it from Android's touch
+     * slop on. With 2.625 px in a dp and a slop of 8 dp: 525 - 21 = 504.
+     */
+    private fun swipe() = px(SWIPE) - ViewConfiguration.get(activity).scaledTouchSlop
+
+    /** Swipes twice, whatever the first swipe does, and compares the places of the list and the page after each. */
+    private fun assertTwoSwipes(name: String, vararg expected: Pair<Int, Int>) {
+        val places = List(2) { swipeUp("$name, swipe ${it + 1}") }
+        assertEquals("$name: (list, page) in px after each swipe", expected.toList(), places)
     }
 
     @Test
     fun twoSwipesMoveTheListAndNotThePage() {
         show(rows = 100)
-        val (first, pageAfterFirst) = swipeUp("long list, swipe 1")
-        assertFollows("swipe 1", first, pageAfterFirst)
-        assertEquals("the page stays in swipe 1", 0, pageAfterFirst)
-        val (second, pageAfterSecond) = swipeUp("long list, swipe 2")
-        assertFollows("swipe 2", second - first, pageAfterSecond)
-        assertEquals("the page stays in swipe 2", 0, pageAfterSecond)
+        assertTwoSwipes("long list", swipe() to 0, 2 * swipe() to 0)
     }
 
     @Test
     fun theSwipeAfterTheEndOfTheListMovesThePage() {
-        show(rows = 7) // 120 dp are left to show, less than a swipe.
-        val (first, pageAfterFirst) = swipeUp("short list, swipe 1")
-        assertEquals("the list is at its end after swipe 1, the page is at $pageAfterFirst", px(7 * ROW - HEIGHT).toFloat(), first.toFloat(), 2f)
-        assertEquals("the page stays in swipe 1", 0, pageAfterFirst)
-        val (second, pageAfterSecond) = swipeUp("short list, swipe 2")
-        assertEquals("the list stays in swipe 2", first, second)
-        assertEquals("the page is at its end after swipe 2", px(MORE), pageAfterSecond)
+        show(rows = 7)
+        // Each box is on whole pixels: 7 rows of 60 dp in a list of 300 dp leave 7 * 158 - 788 = 318 px.
+        val left = 7 * px(ROW) - px(HEIGHT)
+        assertTrue("SETUP: one swipe of ${swipe()} px reaches the end of the list, $left px away", swipe() > left)
+        // The page is 308 dp high in a root of 300 dp: 809 - 788 = 21 px, also less than a swipe.
+        assertTwoSwipes("short list", left to 0, left to px(HEIGHT + MORE) - px(HEIGHT))
     }
 
     private companion object {
