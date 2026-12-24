@@ -318,6 +318,43 @@ fn the_wheel_moves_the_text_to_its_end_and_then_leaves_the_turn_to_the_page() {
     );
 }
 
+/// The place after a turn is the old one and the turn, within the text. The turn is the page's when the text stands
+/// where it would without it.
+#[test]
+fn a_turn_of_the_wheel_ends_within_the_text_from_any_place_and_measures_the_line_once() {
+    let long = "0123456789abcdef";
+    for (text, style, far_x, far_y) in [
+        (long, ONE_LINE, 61.5, 0.0),
+        // The text became shorter: every place but the start is too far now.
+        ("abc", ONE_LINE, 0.0, 0.0),
+        ("", ONE_LINE, 0.0, 0.0),
+        ("a\nb\nc\nd", FIELD, 0.0, 20.0),
+        ("a", FIELD, 0.0, 0.0),
+        ("a\nb\nc\nd\n0123456789abcdef", FIELD, 61.5, 40.0),
+    ] {
+        for align in 0..3 {
+            let measured = std::cell::Cell::new(0);
+            let count = |s: &str| {
+                measured.set(measured.get() + 1);
+                wide(s)
+            };
+            let f = FieldLines::of(text, FieldStyle { align, longest_piece: None, ..style }, count);
+            let inside = |x: f32, y: f32| at(x.max(0.0).min(far_x), y.max(0.0).min(far_y));
+            for x in [0.0, 21.5, 61.5, 500.0, -5.0] {
+                for y in [0.0, 5.0, 20.0, 40.0, 500.0, -5.0] {
+                    for (dx, dy) in [(0.0, 0.0), (40.0, 0.0), (-40.0, 0.0), (0.0, 15.0), (0.0, -15.0), (-1000.0, 1000.0)] {
+                        let (moved, still) = (inside(x + dx, y + dy), inside(x, y));
+                        measured.set(0);
+                        let turned = f.wheel(at(x, y), dx, dy, text.len());
+                        assert_eq!(turned, (moved != still).then_some(moved), "{text:?} from {x}, {y} by {dx}, {dy}");
+                        assert_eq!(measured.get(), 1, "{text:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// ㅎ, 하 and 한 are equally wide, so the text stands still while a syllable at the end is composed.
 #[test]
 fn a_syllable_composed_at_the_end_of_a_full_field_does_not_move_the_text() {

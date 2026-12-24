@@ -72,6 +72,12 @@ pub struct Scroll {
     pub y: f32,
 }
 
+impl Scroll {
+    fn within(self, far: Self) -> Self {
+        Self { x: self.x.clamp(0.0, far.x), y: self.y.clamp(0.0, far.y) }
+    }
+}
+
 pub struct FieldLines<'a, M> {
     text: &'a str,
     lines: Cow<'a, [FieldLine]>,
@@ -342,11 +348,7 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
 
     /// `scroll` within what the text has now.
     pub fn clamp(&self, scroll: Scroll, at: usize) -> Scroll {
-        let far = self.farthest(at);
-        Scroll {
-            x: scroll.x.clamp(0.0, far.x),
-            y: scroll.y.clamp(0.0, far.y),
-        }
+        scroll.within(self.farthest(at))
     }
 
     /// The smallest change of `scroll` that shows the caret at `at`.
@@ -371,14 +373,9 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
     /// `scroll` after a turn of the wheel, with the caret at `at`. `None` when the text cannot move further, so
     /// the page may.
     pub fn wheel(&self, scroll: Scroll, dx: f32, dy: f32, at: usize) -> Option<Scroll> {
-        let next = self.clamp(
-            Scroll {
-                x: scroll.x + dx,
-                y: scroll.y + dy,
-            },
-            at,
-        );
-        (next != self.clamp(scroll, at)).then_some(next)
+        let far = self.farthest(at);
+        let next = Scroll { x: scroll.x + dx, y: scroll.y + dy }.within(far);
+        (next != scroll.within(far)).then_some(next)
     }
 }
 
