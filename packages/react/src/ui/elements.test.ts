@@ -529,3 +529,93 @@ test('A tab of the CSS tab bar shows the text of its badge, and a tab without on
     vi.resetModules();
   }
 });
+
+/** Runs `check` with the CSS bars of each target that draws them. */
+async function eachCssBar(check: (target: string, ui: any) => void) {
+  try {
+    for (const target of ['web', 'mac', 'windows']) {
+      vi.stubGlobal('__BAKE_TARGET__', target);
+      vi.resetModules();
+      check(target, await import('./navigation.js'));
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+}
+const tagOf = (html: string, name: string) => {
+  const tag = html.match(/<[^/][^>]*>/g)?.find((t) => new RegExp(`class="(?:[^"]* )?${name}[ "]`).test(t));
+  assert.ok(tag, `the bar draws ${name}`);
+  return tag;
+};
+
+test('The title of the CSS header is a heading only when there is one, and keeps its place without', () =>
+  eachCssBar((target, { Header }) => {
+    for (const [title, heading] of [
+      ['Contacts', true],
+      [undefined, false],
+      [null, false],
+      ['', false],
+      ['  ', false],
+    ] as const) {
+      const tag = tagOf(
+        renderToStaticMarkup(h(Header, { title, rightItems: [{ id: 'done', title: 'Done' }] })),
+        'bake-ui-header-title',
+      );
+      const at = `${target} ${JSON.stringify(title)}`;
+      assert.equal(tag.includes('role="heading"'), heading, at);
+      assert.equal(tag.includes('aria-level="1"'), heading, at);
+    }
+  }));
+
+test('An empty color of the CSS tab bar is the default color, as a missing one', () =>
+  eachCssBar((target, { TabBar }) => {
+    const tabs = [
+      { id: 'home', icon: 'home' },
+      { id: 'inbox', icon: 'inbox' },
+    ];
+    const bar = (tintColor?: string, inactiveTintColor?: string) =>
+      renderToStaticMarkup(h(TabBar, { tabs, selected: 'home', tintColor, inactiveTintColor }));
+    assert.match(bar(), /fill="#007aff".*fill="#8e8e93"/, target);
+    assert.equal(bar('', ''), bar(), target);
+    assert.match(bar('#0f766e', '#334155'), /fill="#0f766e".*fill="#334155"/, target);
+  }));
+
+test('A tab of the CSS tab bar without a title is named by its id', () =>
+  eachCssBar((target, { TabBar }) => {
+    const html = renderToStaticMarkup(h(TabBar, { tabs: [{ id: 'profile', icon: 'person' }] }));
+    assert.match(tagOf(html, 'bake-ui-tab'), /aria-label="profile"/, target);
+    assert.match(html, /bake-ui-tab-label">profile</, target);
+  }));
+
+test('A disabled button of the CSS header takes no press, and an enabled one gives its id', () =>
+  eachCssBar((target, { Header }) => {
+    const commands: any[] = [];
+    const root = reactRenderer.createRoot({
+      id: 'native',
+      events: { classify: (prop: string) => ({ type: prop.slice(2).toLowerCase(), priority: 'discrete' }) },
+      updates: { classify: () => 'update' },
+      getPublicInstance: (_: unknown, id: number) => ({ id }),
+      prepareBatch: (_: unknown, batch: { commands: any[] }) => ({ apply: () => commands.push(...batch.commands) }),
+    });
+    const pressed: string[] = [];
+    try {
+      root.render(Header, {
+        title: 'Contacts',
+        leftItems: [{ id: 'add', title: 'Add', disabled: true }],
+        rightItems: [{ id: 'star', title: 'Star' }],
+        onItemPress: (id: string) => pressed.push(id),
+      });
+      const [add, star] = commands.filter(
+        (c) => c.op === 'create' && c.props.className?.split(' ').includes('bake-ui-header-item'),
+      );
+      const listeners = (id: number) => commands.filter((c) => c.op === 'event' && c.id === id && c.listener);
+      assert.deepEqual(listeners(add.id), [], target);
+      const click = listeners(star.id).find((c) => c.type === 'click');
+      assert.ok(click, target);
+      root.dispatchEvent(click.listener.id, {});
+      assert.deepEqual(pressed, ['star'], target);
+    } finally {
+      root.dispose?.();
+    }
+  }));

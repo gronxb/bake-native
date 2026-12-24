@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
 
 type Side = 'native' | 'web' | 'shared';
-type Rule = { side: Side; selectors: string[]; declarations: string[] };
+type Rule = { side: Side; dark: boolean; selectors: string[]; declarations: string[] };
 
 const SIDES: Record<string, Side> = {
   '@supports (-bake-native: true)': 'native',
@@ -27,6 +27,7 @@ function rulesOf(css: string): Rule[] {
       if (!prelude.startsWith('@')) {
         rules.push({
           side: open.map((at) => SIDES[at]).find(Boolean) ?? 'shared',
+          dark: open.includes('@media (prefers-color-scheme: dark)'),
           selectors: prelude.split(/,(?![^(]*\))/).map((selector) => selector.trim()),
           declarations: text
             .split(';')
@@ -88,11 +89,44 @@ test('a shared rule has no weight, or that of the one element whose default it r
     assert.match(plain, /^:where\([^()]+\)$/);
     assert.deepEqual(more, []);
     // controls.css styles every plain button, and React's primitives.css sets the size of every Text.
-    const wanted = plain.startsWith(':where(.bake-ui-header-item') && !plain.includes('-icon-svg')
-      ? `button${plain}`
-      : declarations.some((declaration) => declaration.startsWith('font-size:')) && plain !== ':where(.bake-ui-tab)'
-        ? `bake-text${plain}`
-        : undefined;
+    const wanted =
+      plain.startsWith(':where(.bake-ui-header-item') && !plain.includes('-icon-svg')
+        ? `button${plain}`
+        : declarations.some((declaration) => declaration.startsWith('font-size:')) && plain !== ':where(.bake-ui-tab)'
+          ? `bake-text${plain}`
+          : undefined;
     assert.equal(element, wanted, plain);
+  }
+});
+
+test('a transparent header has no background, no blur and no border, in the light and in the dark', () => {
+  const looks = (classes: string[], side: Side, dark: boolean) => {
+    const look: Record<string, string> = {};
+    // No shared rule has more weight than another (the test above), so the last one wins.
+    for (const rule of barRules(css)) {
+      if ((rule.side !== 'shared' && rule.side !== side) || (rule.dark && !dark)) continue;
+      const own = rule.selectors.some((selector) => {
+        const compound = /^:where\(((?:\.[\w-]+)+)\)$/.exec(selector)?.[1];
+        return compound
+          ?.slice(1)
+          .split('.')
+          .every((name) => classes.includes(name));
+      });
+      if (!own) continue;
+      for (const declaration of rule.declarations) {
+        const [name, value] = declaration.split(/:\s*/);
+        if (name === 'border-bottom') look['border-bottom-width'] = value.split(' ')[0];
+        else look[name] = value;
+      }
+    }
+    return [look['background-color'], look['backdrop-filter'], look['border-bottom-width']];
+  };
+  const header = ['bake-ui-header'];
+  const transparent = [...header, 'bake-ui-header-transparent'];
+  for (const side of ['native', 'web'] as const) {
+    assert.deepEqual(looks(header, side, false), ['rgba(249, 249, 249, 0.85)', 'blur(20px)', '1px']);
+    assert.deepEqual(looks(header, side, true), ['rgba(28, 28, 30, 0.85)', 'blur(20px)', '1px']);
+    for (const dark of [false, true])
+      assert.deepEqual(looks(transparent, side, dark), ['transparent', 'none', '0'], `${side} dark=${dark}`);
   }
 });
