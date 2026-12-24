@@ -19,6 +19,7 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
     }
     if (view is BakeScroll) {
         view.scrollLimit = null
+        view.canReport = null
         view.setScrollDetailHandler(null)
     }
     if (view is BakeText) {
@@ -56,6 +57,7 @@ internal fun BakeViewHost.createViewImpl(viewKind: Int): View {
     return when (viewKind) {
         VIEW_KIND_TEXT -> BakeText(context).also { it.measuredLines = measurer.lines }
         VIEW_KIND_SCROLL -> BakeScroll(context).apply {
+            canReport = ::canCallNative
             setScrollDetailHandler { xDp, yDp, heightDp ->
                 onDispatchHostEvent(
                     "scroll",
