@@ -31,7 +31,7 @@ ios)
   # Needs native/hermes/artifacts in the checkout. The bench is built alone: other tests use functions of Debug builds, which Release does not have.
   trap 'cd "$src"; rm -f $rs $sw; git checkout -q -- native/uikit-tests' EXIT
   rm -r native/uikit-tests; mkdir native/uikit-tests
-  cp "$kit/FullCommitBench.swift" $sw
+  cp "${BENCH_SWIFT:-$kit/FullCommitBench.swift}" $sw
   BAKE_RUST_SLICES=ios-sim BAKE_RUST_PROFILE=release bash tools/build-rust-apple.sh
   xcodebuild build-for-testing -quiet -scheme BakeNativeKitTests -configuration Release ENABLE_TESTABILITY=YES \
     ONLY_ACTIVE_ARCH=YES ARCHS=arm64 -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/ios"

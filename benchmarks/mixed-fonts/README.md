@@ -1,0 +1,42 @@
+# The time of #970: paragraphs with two fonts on iOS
+
+Since #970 the core sends iOS the placed pieces of a paragraph whose parts differ in font, and Core Text draws them instead of `UILabel`.
+This bench says what that costs, for 100 paragraphs of two to three lines with three parts each.
+
+## Sides
+
+- old: #980 at `00afe4ad657a4bcb5ecaddcca47d4f1f733e323e`
+- new: #970 at `1be9209ec7e96659c0676a16c8b3f48f14d9f908`
+
+## Run
+
+On a Mac with nothing else running. Two clean checkouts `old` and `new`, each with `native/hermes/artifacts`.
+
+```sh
+kit=benchmarks/gate                 # in the checkout of this branch
+export BENCH_SWIFT=$PWD/benchmarks/mixed-fonts/FullCommitBench.swift SIM=<simulator id>
+$kit/build.sh old out/old ios
+$kit/build.sh new out/new ios
+python3 $kit/gate.py ios control out/old out/old results 20
+python3 $kit/gate.py ios compare out/old out/new results 20
+```
+
+The last line of the control gives the number of pairs. If it is above 20, repeat the control with it in a new results folder, and use both for `compare`.
+
+## Expected result
+
+Written down before any run. The words "ok", "ABOVE 3 %" and "CANNOT ANSWER" are those of [the gate](../gate/README.md).
+
+| Rows | Expected |
+| --- | --- |
+| 12: `bold`, `large` and `link`, each `Mount`, `MountDraw`, `Update`, `UpdateDraw` | "ok": the whole 95 % range at +3 % or below |
+| dropped pairs | none |
+| `boldPieces`, `largePieces`, `linkPieces` in the output of the runs (`results/ios-compare.jsonl`) | old 0, 0, 0; new 100, 100, 0 |
+
+`Mount` and `Update` are the commit alone. With `Draw`, the drawing of all labels is in it too. `link` is another color in one font: #970 must not change it.
+Other numbers of pieces mean that the bench did not time the change: no result.
+
+## Limits
+
+- A simulator, not a phone.
+- Nothing here has been built or run yet.
