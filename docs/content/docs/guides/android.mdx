@@ -150,6 +150,31 @@ You can also call it from a native module method, on the main thread. See [what 
   For a card inside a scrolling parent, [measure the content height](/docs/guides/brownfield#embedded-views-height-from-content).
 </Callout>
 
+## Draw Chinese characters in the right form [#han-forms]
+
+Some Chinese characters, such as 直 and 骨, look different in Korean, Japanese and Chinese. When your own font does not have them, Android picks a system font by the languages of the phone. The language of your screen does not change that.
+
+On a phone set only to English, they appear in their Chinese form. A Korean app avoids this in one of two ways:
+
+- Add a [font of your own](/docs/guides/styling-and-controls#fonts) that has these characters.
+- Give the root a Korean configuration when you create it:
+
+```kotlin title="CheckoutActivity.kt"
+import android.content.res.Configuration
+import android.view.ContextThemeWrapper
+import java.util.Locale
+
+val korean = ContextThemeWrapper(this, R.style.Theme_MyApp).apply {
+    applyOverrideConfiguration(Configuration().apply {
+        fontScale = 0f // Keep the text size of the phone.
+        setLocale(Locale.KOREA)
+    })
+}
+root = BakeNativeRootView(korean) // [!code highlight]
+```
+
+Replace `Theme_MyApp` with the theme of your activity. If your screen has several `locales`, this also opens it in Korean, unless you [set `root.language`](/docs/reference/api-locale#host-language) or the user saved another choice.
+
 ## Give the screen a navigation stack [#native-stack]
 
 ```kotlin
