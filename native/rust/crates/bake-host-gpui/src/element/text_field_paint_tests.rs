@@ -112,6 +112,22 @@ fn gpui_draws_a_field_in_the_default_font_and_our_engine_one_in_a_font_of_its_ow
     assert!(gpui(&behind, &registry(&[]), "한글"), "before the font is registered");
 }
 
+/// Registers the font `RegistrationProbe` in a host that has been drawn before.
+fn register_probe(host: &mut BakeDesktopHost) {
+    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    host.set_bundle_dir(Some(core.join("tests/fixtures/font-registration")));
+    #[cfg(target_os = "macos")]
+    {
+        *host.app_fonts().borrow_mut() = probe_fonts();
+    }
+}
+
+fn probe_fonts() -> AppFontRegistry {
+    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/core");
+    let css = "font-family: RegistrationProbe; src: url(fonts/Geist-Variable.ttf); font-weight: 100 900;".to_owned();
+    AppFontRegistry::from_manifest_css(&[css], &core)
+}
+
 /// The place of a line's letters in its height comes from these numbers, asked once in each frame. Only differences are
 /// checked: the scale they are rounded at belongs to the process, and other tests set it.
 /// The letters are large because Arial and the fallback, Times New Roman, round to the same numbers at 20 px.
@@ -126,13 +142,7 @@ fn the_metrics_of_a_field_follow_its_size_its_font_and_a_font_registered_later()
         field.line_metrics()
     };
     let before = metrics("RegistrationProbe", 200.0);
-    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    host.set_bundle_dir(Some(core.join("tests/fixtures/font-registration")));
-    #[cfg(target_os = "macos")]
-    {
-        let css = "font-family: RegistrationProbe; src: url(fonts/Geist-Variable.ttf); font-weight: 100 900;".to_owned();
-        *fonts.borrow_mut() = AppFontRegistry::from_manifest_css(&[css], &core.join("../../../../packages/core"));
-    }
+    register_probe(&mut host);
     let after = metrics("RegistrationProbe", 200.0);
     assert!(after.is_some());
     assert_ne!(after, before, "a font registered later");
@@ -140,6 +150,139 @@ fn the_metrics_of_a_field_follow_its_size_its_font_and_a_font_registered_later()
     assert_ne!(after, metrics("No Such Font", 200.0), "another font");
     host.set_bundle_dir(None);
     assert_ne!(metrics("RegistrationProbe", 200.0), after, "without the font again");
+}
+
+/// The pictures of the letters of a `<Text>` and a field in one font, for the painter to put in their places.
+mod pictures {
+    use super::*;
+    use crate::element::text_paint::RasterLine;
+
+    fn page(family: &str) -> BakeDesktopHost {
+        let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
+        host.load_stylesheet(&format!(".probe {{ font-family: {family}; font-size: 20px }}"));
+        let js = format!(
+            "var t = __bn.create({}); __bn.className(t, 'probe'); __bn.text(t, 'font probe'); __bn.insert(__bn.root(), t, null);
+             var i = __bn.create({}); __bn.className(i, 'probe'); __bn.attr(i, 'value', 'font probe'); __bn.insert(__bn.root(), i, null);
+             __bn.commit(); globalThis.__bnDispatch = function () {{ return 0; }};",
+            Tag::Text as u32,
+            Tag::TextInput as u32,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "pictures.js").expect("eval the page");
+        host
+    }
+
+    /// Calls `f` with what our engine gets for the `<Text>`, and then for the field.
+    fn drawn<R>(host: &mut BakeDesktopHost, f: impl Fn(&RasterLine<'_>) -> R) -> [R; 2] {
+        let fonts = host.app_fonts();
+        let scene = host.build_scene(400.0, 300.0, 1.0);
+        let rec = |field: bool| {
+            let mut all = scene.records.iter();
+            all.find(|r| if field { matches!(r.content, PaintContent::Control { .. }) } else { matches!(r.content, PaintContent::Text { .. }) })
+                .expect("both are drawn")
+        };
+        let control = params_of(rec(true), &fonts);
+        let field = piece_params(&control, control.value, Bounds::default(), (control.color_argb, 1.0), None);
+        let PaintContent::Text { text, font_family, font_size, font_weight, color_argb, .. } = &rec(false).content else {
+            unreachable!()
+        };
+        let text = TextPaintParams {
+            rec: rec(false),
+            text,
+            font_family,
+            font_size: *font_size,
+            font_weight: *font_weight,
+            color_argb: *color_argb,
+            own_engine: None,
+            ..field
+        };
+        let field = piece_params(&control, control.value, Bounds::default(), (control.color_argb, 1.0), None);
+        [&text, &field].map(|params| f(&RasterLine { params, text: params.text, has_ell: false, scale: 1.0, quarter_x: 0 }))
+    }
+
+    /// The same picture is the same object: nothing was drawn again.
+    fn pictures(host: &mut BakeDesktopHost, cache: &RefCell<SvgImageCache>) -> [Option<std::sync::Arc<gpui::RenderImage>>; 2] {
+        let fonts = host.app_fonts();
+        drawn(host, |line| line.picture(0xFF11_1111, &fonts, cache).map(|picture| picture.0))
+    }
+
+    fn same(a: &Option<std::sync::Arc<gpui::RenderImage>>, b: &Option<std::sync::Arc<gpui::RenderImage>>) -> bool {
+        matches!((a, b), (Some(a), Some(b)) if std::sync::Arc::ptr_eq(a, b))
+    }
+
+    #[test]
+    fn a_font_registered_later_gives_a_text_a_new_picture() {
+        a_font_registered_later_gives_a_new_picture(0);
+    }
+
+    #[test]
+    fn a_font_registered_later_gives_a_field_a_new_picture() {
+        a_font_registered_later_gives_a_new_picture(1);
+    }
+
+    fn a_font_registered_later_gives_a_new_picture(which: usize) {
+        let _alone = crate::text_measure::alone();
+        let (mut host, cache) = (page("RegistrationProbe"), RefCell::default());
+        let bytes = |picture: &Option<std::sync::Arc<gpui::RenderImage>>| picture.as_ref().and_then(|p| p.as_bytes(0).map(<[u8]>::to_vec));
+        let before = pictures(&mut host, &cache);
+        register_probe(&mut host);
+        let after = pictures(&mut host, &cache);
+        assert!(after[which].is_some());
+        assert_ne!(bytes(&after[which]), bytes(&before[which]), "the letters of the new font");
+        assert!(same(&after[which], &pictures(&mut host, &cache)[which]), "nothing has changed since");
+        host.set_bundle_dir(None);
+        assert_ne!(bytes(&pictures(&mut host, &cache)[which]), bytes(&after[which]), "without the font again");
+    }
+
+    /// The fonts of the process and the fonts of the app are two sets, and a new picture is needed after either.
+    #[test]
+    fn each_set_of_fonts_gives_a_new_picture_alone() {
+        let _alone = crate::text_measure::alone();
+        let (mut host, cache) = (page("RegistrationProbe"), RefCell::default());
+        register_probe(&mut host);
+        let first = pictures(&mut host, &cache);
+        *host.app_fonts().borrow_mut() = probe_fonts();
+        let of_the_app = pictures(&mut host, &cache);
+        assert!(of_the_app.iter().all(Option::is_some));
+        assert!((0..2).all(|i| !same(&of_the_app[i], &first[i])), "the fonts of the app");
+        #[cfg(target_os = "windows")]
+        {
+            let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/core");
+            crate::text_measure::install(Some(&core));
+            let of_the_process = pictures(&mut host, &cache);
+            assert!(of_the_process.iter().all(Option::is_some));
+            assert!((0..2).all(|i| !same(&of_the_process[i], &of_the_app[i])), "the fonts of the process");
+        }
+        host.set_bundle_dir(None);
+    }
+
+    #[test]
+    fn two_font_lists_share_a_picture_only_when_their_names_are_equal() {
+        // Fonts registered by another test between two keys would tell them apart as well.
+        let _alone = crate::text_measure::alone();
+        let mut host = page("Georgia");
+        let fonts = host.app_fonts();
+        let key = |list: &[&str], host: &mut BakeDesktopHost| {
+            let list = std::sync::Arc::new(list.iter().map(|name| name.to_string()).collect::<Vec<_>>());
+            drawn(host, |line| {
+                let params = TextPaintParams { font_family: &list, ..*line.params };
+                RasterLine { params: &params, ..*line }.key(0, &fonts)
+            })
+        };
+        let lists: [&[&str]; 7] = [&["A", "B"], &["B", "A"], &["A, B"], &["AB"], &["A"], &["A", "B", ""], &[]];
+        for (i, a) in lists.iter().enumerate() {
+            for (j, b) in lists.iter().enumerate() {
+                assert_eq!(key(a, &mut host) == key(b, &mut host), i == j, "{a:?}, {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_names_of_a_font_list_are_not_copied_for_a_line() {
+        let mut host = page("Georgia, 'Malgun Gothic'");
+        let fonts = host.app_fonts();
+        let kept = drawn(&mut host, |line| std::sync::Arc::ptr_eq(&line.key(0, &fonts).families, line.params.font_family));
+        assert_eq!(kept, [true; 2]);
+    }
 }
 
 /// Long lines with the engine that draws them on Windows, in letters of 20 px.

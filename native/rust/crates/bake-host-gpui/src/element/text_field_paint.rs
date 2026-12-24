@@ -67,7 +67,7 @@ impl FieldFont<'_> {
             letter_spacing: self.letter_spacing,
             variant_numeric: self.variant_numeric,
             scale: (self.scale, bake_text::TextSystem::device_scale()),
-            registered: (bake_text::TextSystem::generation(), self.app_fonts.borrow().id()),
+            registered: self.app_fonts.borrow().registered(),
         };
         let pieces = match kept {
             Some(kept) => kept.of(text, multiline, font),

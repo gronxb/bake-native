@@ -28,7 +28,10 @@ pub(crate) struct RasterizedLine {
 pub(crate) struct FontLineKey {
     pub text: String,
     pub has_ell: bool,
-    pub families: Vec<String>,
+    /// The style's own list. Two lines of one field compare it by its address, others by its names.
+    pub families: std::sync::Arc<Vec<String>>,
+    /// Changes when a font is registered: the fonts of the process, and the fonts of this app.
+    pub registered: (u64, u64),
     pub font_size_bits: u32,
     pub weight: u16,
     pub italic: bool,

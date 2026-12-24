@@ -57,8 +57,9 @@ fn next_id() -> u64 {
 }
 
 impl AppFontRegistry {
-    pub fn id(&self) -> u64 {
-        self.id
+    /// Changes when a font is registered: the fonts of the process, and the fonts of this app.
+    pub fn registered(&self) -> (u64, u64) {
+        (bake_text::TextSystem::generation(), self.id)
     }
 
     /// Load `@font-face` rules from `<bundle_dir>/manifest.json` (`fonts[].css`).

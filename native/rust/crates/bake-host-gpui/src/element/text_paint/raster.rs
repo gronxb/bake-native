@@ -27,12 +27,13 @@ impl RasterLine<'_> {
     }
 
     /// Everything the picture of the line depends on, drawn in the color `argb`.
-    pub fn key(&self, argb: u32) -> FontLineKey {
+    pub fn key(&self, argb: u32, app_fonts: &RefCell<AppFontRegistry>) -> FontLineKey {
         let p = self.params;
         FontLineKey {
             text: self.text.to_owned(),
             has_ell: self.has_ell,
-            families: p.font_family.as_ref().clone(),
+            families: p.font_family.clone(),
+            registered: app_fonts.borrow().registered(),
             font_size_bits: p.font_size.to_bits(),
             weight: p.font_weight,
             italic: p.italic,
@@ -61,7 +62,7 @@ impl RasterLine<'_> {
         app_fonts: &RefCell<AppFontRegistry>,
         pictures: &RefCell<SvgImageCache>,
     ) -> Option<FontLinePicture> {
-        let key = self.key(argb);
+        let key = self.key(argb, app_fonts);
         pictures.borrow_mut().get_or_raster_font_line(key, || self.raster(argb, self.params.color_argb, app_fonts))
     }
 }
