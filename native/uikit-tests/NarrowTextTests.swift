@@ -9,8 +9,10 @@ import XCTest
 /// the box is drawn, unless the box clips it.
 @MainActor
 final class NarrowTextTests: XCTestCase {
-  /// The label of "Mina Kim" in a box `width` wide, in a root away from the window's corner.
-  private func withText(width: Int, css: String = "", check: (BakeText) throws -> Void) throws {
+  /// The label of `text` in a box `width` wide, in a root away from the window's corner.
+  private func withText(
+    _ text: String = "Mina Kim", width: Double, css: String = "", check: (BakeText) throws -> Void
+  ) throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let owner = UIViewController()
     window.rootViewController = owner
@@ -25,7 +27,7 @@ final class NarrowTextTests: XCTestCase {
     }
     let doc = try XCTUnwrap(root.core)
     let node = try XCTUnwrap(bake_native_node_create(doc, 1))
-    bake_native_node_set_text(node, "Mina Kim", 8)
+    bake_native_node_set_text(node, text, text.utf8.count)
     bake_native_node_insert(bake_native_doc_root(doc), node, nil)
     let sheet = """
       body { margin: 0 }
@@ -40,7 +42,7 @@ final class NarrowTextTests: XCTestCase {
   }
 
   func testAWordThatDoesNotFitIsDrawnOutsideTheBox() throws {
-    for width in [0, 10] {
+    for width in [0.0, 10] {
       try withText(width: width) { label in
         XCTAssertEqual(label.bounds.size, CGSize(width: CGFloat(width), height: 40))
         XCTAssertEqual(label.inlinePaint?.fragments.map(\.line), [0, 1])
@@ -49,6 +51,50 @@ final class NarrowTextTests: XCTestCase {
         let widest = label.inlinePaint?.fragments.map(\.rect.maxX).max() ?? 0
         XCTAssertGreaterThan(widest, 20)
         XCTAssertGreaterThanOrEqual(overlay.frame.maxX, widest)
+      }
+    }
+  }
+
+  private struct Case {
+    let name: String
+    let css: String
+    let text: String
+    let lines: Int
+  }
+
+  /// Boxes narrower than one character, with this host's own measure. `narrow_text_tests.rs` and
+  /// `NarrowTextMeasureDeviceTest.kt` have the same cases. The expected lines are the ones of Chromium 159.0.8154.6 at
+  /// device scale 1 and 3 (`probes/532/widths.html`). The core places the lines unless a word may be cut (`anywhere`).
+  func testNarrowLinesBreakAsInChromium() throws {
+    let cases = [
+      Case(name: "two words", css: "", text: "Mina Kim", lines: 2),
+      Case(name: "Korean", css: "", text: "한국 사람", lines: 4),
+      Case(name: "a long word", css: "", text: "extraordinary", lines: 1),
+      Case(name: "a long word that may be cut", css: "overflow-wrap: anywhere;", text: "extraordinary", lines: 13),
+      Case(name: "right to left", css: "direction: rtl;", text: "שלום עולם", lines: 2),
+    ]
+    for font in ["", "font-family: 'Times New Roman';"] {
+      for item in cases {
+        for width in [0, 0.3, 0.6] {
+          let name = "\(item.name) at \(width), \(font)"
+          try withText(item.text, width: width, css: item.css + font) { label in
+            XCTAssertEqual(label.bounds.height, CGFloat(item.lines * 20), accuracy: 0.01, name)
+            guard !item.css.contains("anywhere") else {
+              XCTAssertNil(label.inlinePaint, name)
+              return
+            }
+            let pieces = try XCTUnwrap(label.inlinePaint, name).fragments
+            XCTAssertEqual(Set(pieces.map(\.line)).count, item.lines, name)
+            let left = pieces.map(\.rect.minX).min() ?? 0, right = pieces.map(\.rect.maxX).max() ?? 0
+            if item.css.contains("rtl") {
+              XCTAssertLessThan(left, -8, name)
+              XCTAssertLessThan(right, CGFloat(width) + 0.5, name)
+            } else {
+              XCTAssertEqual(left, 0, accuracy: 0.1, name)
+              XCTAssertGreaterThan(right, 8, name)
+            }
+          }
+        }
       }
     }
   }
