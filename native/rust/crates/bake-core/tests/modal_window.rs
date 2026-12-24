@@ -1,9 +1,10 @@
 mod support;
+use bake_core::node::Node;
 use bake_core::overlay::CloseAction;
 use bake_core::tags::Tag;
 use bake_host::MockViewId;
 use std::ptr::null_mut;
-use support::mock_doc;
+use support::{mock_doc, MockDoc};
 
 #[test]
 fn hoisted_modal_uses_window_coordinates_even_under_an_offset_parent() {
@@ -398,5 +399,59 @@ fn baked_open_overlay_registers_in_top_layer_on_frame_zero_without_sheet_hijack(
         doc.show_modal(upper_node);
         doc.commit(390., 844.);
         assert_eq!(doc.overlay_count(), 2);
+    }
+}
+
+/// A modal that traps the focus and an `<Overlay passThrough>` above it, each with one text field.
+fn overlay_above_a_modal() -> (Box<MockDoc>, *mut Node, *mut Node) {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(
+            "bake-modal { position: fixed; inset: 0; width: 100vw; height: 100dvh; margin: 0 }
+             .field { position: absolute; left: 20px; width: 100px; height: 30px }
+             .low { top: 20px } .high { top: 100px }",
+        );
+        let mut layer = |trap: bool, class: &str| {
+            let node = doc.create_node(Tag::Modal);
+            doc.set_attr(node, "data-bake-level", Some("0"));
+            if trap {
+                doc.set_attr(node, "aria-modal", Some("true"));
+            } else {
+                doc.set_attr(node, "data-bake-pass", Some("true"));
+            }
+            let field = doc.create_node(Tag::TextInput);
+            doc.set_class_list(field, class);
+            doc.insert_node(node, field, null_mut());
+            doc.insert_node(doc.root, node, null_mut());
+            doc.show_modal(node);
+            field
+        };
+        let below = layer(true, "field low");
+        let above = layer(false, "field high");
+        doc.commit(320., 400.);
+        assert_eq!(doc.input.focused, below, "the modal has taken the focus");
+        (doc, below, above)
+    }
+}
+
+#[test]
+fn a_field_in_an_overlay_above_a_modal_takes_and_keeps_the_focus() {
+    unsafe {
+        let (mut doc, _, above) = overlay_above_a_modal();
+        assert_eq!(doc.hit_test(60., 115.), above, "a tap reaches the field");
+        doc.focus_node(above, false);
+        assert_eq!(doc.input.focused, above, "the field takes the focus");
+        doc.set_attr(above, "placeholder", Some("Search"));
+        doc.commit(320., 400.);
+        assert_eq!(doc.input.focused, above, "the field keeps the focus after a commit");
+    }
+}
+
+#[test]
+fn tab_goes_through_a_modal_and_the_overlay_above_it() {
+    unsafe {
+        let (mut doc, below, above) = overlay_above_a_modal();
+        assert_eq!(doc.focus_next(false), above, "Tab goes from the modal to the overlay above it");
+        assert_eq!(doc.focus_next(false), below, "Tab goes from the last layer back to the modal");
     }
 }
