@@ -142,7 +142,7 @@ impl DocCore {
             (*node).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;
             self.layout_state.invalidate();
         } else if (*node).dirty & (DIRTY_TEXT | DIRTY_LAYOUT) != 0 {
-            narrow_text::forget(node);
+            narrow_text::refresh(node);
         }
         // Flex and grid order depends on each child's computed style.
         let children_relaid = (*node)

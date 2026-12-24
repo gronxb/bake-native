@@ -305,13 +305,19 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
 
         let mut narrow = false;
         let (w, mut h) = match width_mode {
-            MeasureWidth::MaxContent => measure_slice(text, f32::INFINITY, max_lines),
+            MeasureWidth::MaxContent => {
+                let size = measure_slice(text, f32::INFINITY, max_lines);
+                narrow_text::fits(n, size.0);
+                size
+            }
             MeasureWidth::Definite(v) => {
                 if !narrow_text::keeps_words_whole(n) || (max_lines == 1 && v > 0.0) {
                     // A clamp to one line cuts a word anyway, so the host's own cut is the right one.
                     measure_slice(text, if nowrap { f32::INFINITY } else { v }, max_lines)
                 } else if v <= 0.0 {
-                    n.narrow_below.set(n.narrow_below.get().max(f32::MIN_POSITIVE));
+                    if is_flex_text(n) {
+                        n.narrow_below.set(min_content_width(text, false, keep_all, &mut measure_slice));
+                    }
                     narrow = true;
                     (0.0, 0.0)
                 } else {
@@ -326,6 +332,8 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                         let widest = min_content_width(text, false, keep_all, &mut measure_slice);
                         n.narrow_below.set(widest);
                         narrow = narrow_text::is_narrow(v, widest);
+                    } else {
+                        narrow_text::fits(n, v);
                     }
                     size
                 }
@@ -347,8 +355,9 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 }
             }
         };
-        if narrow {
-            return narrow_text::layout(node_ptr, width_mode, metrics, styled_measure, styled_font_metrics);
+        if narrow && let MeasureWidth::Definite(v) = width_mode {
+            let width = MeasureWidth::Definite(narrow_text::line_width(n, v.max(0.0)));
+            return narrow_text::layout(node_ptr, width, metrics, styled_measure, styled_font_metrics);
         }
         if trailing_breaks > 1 {
             let line_h = single_line_height(metrics, styled_font_metrics, n);

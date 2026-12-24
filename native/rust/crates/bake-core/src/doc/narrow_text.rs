@@ -25,9 +25,26 @@ pub(super) fn is_narrow(width: f32, widest: f32) -> bool {
     width + LAYOUT_UNIT < widest
 }
 
-/// The text or its style changed: what is known of its words is out of date.
-pub(super) unsafe fn forget(node: *mut Node) {
-    (*node).narrow_below.set(0.);
+/// The whole text fits in `width`, and so does each word. This takes back what an older text or font needed.
+pub(super) fn fits(n: &Node, width: f32) {
+    n.narrow_below.set(n.narrow_below.get().min(width));
+}
+
+/// The width in which the lines of `n` break, in a content box `width` wide. The text of a flex container is
+/// its anonymous item, which is at least as wide as its widest word, unless a column stretches it
+/// (`text_item_insets`).
+pub(super) fn line_width(n: &Node, width: f32) -> f32 {
+    let c = &n.computed;
+    if is_flex_text(n) && (matches!(c.flex_direction, 0 | 2) || c.align_items != 0) {
+        width.max(n.narrow_below.get())
+    } else {
+        width
+    }
+}
+
+/// The text or its style changed. The width of its widest word stays until layout measures the text again:
+/// a new color needs no layout and changes no width.
+pub(super) unsafe fn refresh(node: *mut Node) {
     if let Some(state) = &mut (*node).paragraph {
         state.refresh = true;
     }

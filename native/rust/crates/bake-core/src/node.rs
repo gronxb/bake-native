@@ -104,7 +104,7 @@ pub struct Node {
     pub(crate) default_width: std::cell::Cell<Option<crate::text_field_size::DefaultWidth>>,
     pub(crate) paragraph: Option<Box<crate::doc::inline_text::ParagraphState>>,
     /// In a content box narrower than this, a word of the text sticks out (`doc::narrow_text`). Layout sets
-    /// it once it needed to know. 0: every word fits, or nobody asked.
+    /// it when it measures the text and needs to know. 0: every word fits, or nobody asked.
     pub(crate) narrow_below: std::cell::Cell<f32>,
     /// The text of a flex container is its anonymous flex item: the item's box from the content
     /// box, `[top, right, bottom, left]` ([`crate::doc::Doc`] sets it after layout). The hosts draw

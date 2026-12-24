@@ -209,7 +209,7 @@ impl<H: NativeHostConfig> Doc<H> {
     ) -> HostChanges {
         let insets = self.text_insets(ptr);
         let [top, right, _, left] = insets;
-        let width = (frame.w - left - right).max(0.);
+        let width = narrow_text::line_width(&*ptr, (frame.w - left - right).max(0.));
         let styled = self.styled_measure;
         let font = self.styled_font_metrics;
         layout(

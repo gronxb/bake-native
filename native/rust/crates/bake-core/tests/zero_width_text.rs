@@ -21,6 +21,9 @@ const CSS: &str = "
 .anywhere { overflow-wrap: anywhere; }
 .break-all { word-break: break-all; }
 .keep-all { word-break: keep-all; }
+.flex { display: flex; }
+.column { display: flex; flex-direction: column; }
+.red { color: red; }
 ";
 
 struct Case {
@@ -284,5 +287,81 @@ fn a_new_text_is_broken_anew() {
         assert_eq!(doc.node_rect(node).h, 36.);
         let expected = ["I", "am", "here"].map(|word| (word.to_owned(), 0.));
         assert_eq!(placed_lines(node), expected);
+    }
+}
+
+thread_local! { static STRETCH: std::cell::Cell<f32> = const { std::cell::Cell::new(1.) }; }
+
+/// A font whose characters are `6 * STRETCH` px wide and whose lines are 12px high.
+unsafe extern "C" fn measure_stretched(
+    _: *mut std::ffi::c_void, text: *const u8, len: usize, _: f32, _: u16, max_lines: u8, max_w: f32,
+    w: *mut f32, h: *mut f32,
+) {
+    unsafe {
+        let count = std::str::from_utf8(std::slice::from_raw_parts(text, len)).unwrap().chars().count() as f32;
+        let full = count * 6. * STRETCH.get();
+        let lines = if max_w.is_finite() { (full / max_w).ceil().clamp(1., count.max(1.)) } else { 1. };
+        *w = full.min(max_w);
+        *h = 12. * if max_lines > 0 { lines.min(f32::from(max_lines)) } else { lines };
+    }
+}
+
+/// A font that loads later has other widths. The words are measured again, and the text goes to the core or
+/// back to its host.
+#[test]
+fn a_font_that_loads_later_breaks_the_lines_anew() {
+    unsafe {
+        // Right to left, so the place of a line shows its width.
+        let (mut doc, node) = text_in("rtl", 40., "Mina Kim");
+        doc.hooks_mut().measure_text = Some(measure_stretched);
+        // Words of 24 and 18px, then 48 and 36px, then 72 and 54px, and back. The last one is on one line.
+        for (stretch, height, starts) in [
+            (1., 24., vec![]),
+            (2., 24., vec![40. - 48., 40. - 36.]),
+            (3., 24., vec![40. - 72., 40. - 54.]),
+            (1., 24., vec![]),
+            (0.5, 12., vec![]),
+        ] {
+            STRETCH.set(stretch);
+            doc.invalidate_font_metrics();
+            doc.commit(300., 200.);
+            assert_eq!(doc.node_rect(node).h, height, "font {stretch}");
+            let placed: Vec<_> = placed_lines(node).into_iter().map(|(_, x)| x).collect();
+            assert_eq!(placed, starts, "font {stretch}");
+        }
+        STRETCH.set(1.);
+    }
+}
+
+/// A new color changes no width: the core keeps the lines, and nothing is measured.
+#[test]
+fn a_new_color_keeps_the_lines() {
+    unsafe {
+        for width in [0., 13.] {
+            let (mut doc, node) = text_in("", width, "Mina Kim");
+            doc.host.calls.clear();
+            doc.set_class_list(node, "text red");
+            doc.commit(300., 200.);
+            assert_eq!(placed_lines(node), MINA_KIM.iter().map(|&(l, x)| (l.to_owned(), x)).collect::<Vec<_>>());
+            assert!(measured(&doc).is_empty(), "at {width}px: {:?}", measured(&doc));
+        }
+    }
+}
+
+/// The text of a flex container is an item of its own, at least as wide as its widest word (CSS Flexbox §4,
+/// §4.5). A column stretches it to its own width instead.
+#[test]
+fn the_text_of_a_narrow_flex_container_is_as_wide_as_its_widest_word() {
+    unsafe {
+        for width in [0., 10.] {
+            // 10px hold no two characters, so the column breaks at each space.
+            let row = vec!["I am", "extraordinary"];
+            for (class, lines) in [("flex", row), ("column", vec!["I", "am", "extraordinary"])] {
+                let (doc, node) = text_in(class, width, "I am extraordinary");
+                assert_eq!(doc.node_rect(node).h, lines.len() as f32 * 12., "{class} at {width}px");
+                let expected: Vec<_> = lines.iter().map(|line| ((*line).to_owned(), 0.)).collect();
+                assert_eq!(placed_lines(node), expected, "{class} at {width}px");
+            }
+        }
     }
 }
