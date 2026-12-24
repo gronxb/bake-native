@@ -163,19 +163,14 @@ impl DocCore {
         if ((*node).dirty & DIRTY_LAYOUT) != 0 || children_relaid {
             let mut computed_for_layout = (*node).computed;
             self.keyboard.layout(node, &mut computed_for_layout, eff_h);
-            if computed_for_layout.aspect_ratio.is_none() {
-                let nat = if (*node).kind == Tag::Image {
-                    (*node).image_natural_size
-                } else if (*node).kind == Tag::Svg {
-                    (*node).custom.as_ref().and_then(|c| c.intrinsic_size)
-                } else {
-                    None
-                };
-                if let Some((iw, ih)) = nat {
-                    if iw > 0.0 && ih > 0.0 {
-                        computed_for_layout.aspect_ratio = Some(iw / ih);
-                    }
-                }
+            let natural = match (*node).kind {
+                Tag::Image => (*node).image_natural_size,
+                Tag::Svg => (*node).custom.as_ref().and_then(|c| c.intrinsic_size),
+                _ => None,
+            };
+            let natural = natural.filter(|&(w, h)| w > 0.0 && h > 0.0).map(|(w, h)| w / h);
+            if let Some(ratio) = computed_for_layout.aspect_ratio.used(natural) {
+                computed_for_layout.aspect_ratio = AspectRatio::Fixed(ratio);
             }
             // A bar hosted outside the page has no layout box. Measuring just its
             // height as zero still lets flex stretch it to the viewport width.

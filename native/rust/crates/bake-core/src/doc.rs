@@ -99,7 +99,7 @@ use crate::sticky::{
     POSITION_STICKY,
 };
 use crate::style::{
-    Applied, AppliedImageSpec, Dim, Frame,
+    Applied, AppliedImageSpec, AspectRatio, Dim, Frame,
     InheritedStyle, StyleComputed, Transform2D,
 };
 use crate::style_keys::{StyleKey, HANDLER_PRESS, UNIT_POINT};
