@@ -332,11 +332,6 @@ class BakeViewHost(
         (view as? BakeTextInput)?.applyFontVariantNumeric(fontVariantNumeric)
     }
 
-    @JvmName("applyPlaceholderColor")
-    internal fun applyPlaceholderColor(view: View, hasColor: Boolean, argb: Int) {
-        (view as? BakeTextInput)?.applyPlaceholderColor(hasColor, argb)
-    }
-
     fun setCustomPayload(view: View, customTypeId: Int, payload: String) {
         setCustomPayloadImpl(view, customTypeId, payload)
     }

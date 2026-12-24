@@ -180,7 +180,7 @@ fn layout_passes_service_context_to_both_styled_callbacks() {
 struct Events {
     bitmaps: Vec<(u32, u32, Vec<u8>)>,
     clears: usize,
-    labels: Vec<(String, String, u8, Option<f32>, Option<u32>)>,
+    labels: Vec<(String, String, u8, Option<f32>)>,
 }
 unsafe extern "C" fn paint(
     ctx: Ptr,
@@ -211,8 +211,6 @@ unsafe extern "C" fn text(
     count: usize,
     bits: u8,
     offset: f32,
-    color: u32,
-    has: u8,
 ) {
     let read =
         |p: Str, n| String::from_utf8_lossy(std::slice::from_raw_parts(p.cast(), n)).into_owned();
@@ -221,7 +219,6 @@ unsafe extern "C" fn text(
         read(sh, count),
         bits,
         offset.is_finite().then_some(offset),
-        (has != 0).then_some(color),
     ));
 }
 
@@ -275,8 +272,8 @@ fn native_paint_tracks_gradient_pixels_typography_and_resets() {
         assert_eq!(
             events.labels,
             vec![
-                ("Probe".into(), "2,3,4,4294901760".into(), 8, Some(3.), None),
-                ("".into(), "".into(), 16, None, Some(0xff336699))
+                ("Probe".into(), "2,3,4,4294901760".into(), 8, Some(3.)),
+                ("".into(), "".into(), 16, None)
             ]
         );
         apply(2.);
@@ -295,7 +292,7 @@ fn native_paint_tracks_gradient_pixels_typography_and_resets() {
         assert_eq!(
             events.labels[2..],
             [
-                ("Times".into(), String::new(), 0, None, None),
+                ("Times".into(), String::new(), 0, None),
                 Default::default()
             ]
         );

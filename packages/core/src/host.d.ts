@@ -30,6 +30,7 @@ export {
   encoderOrder,
   inSourceOrder,
   mergeStyle,
+  withPlaceholderColor,
   overlapsStyle,
   webSourceOrder,
 } from './style-order.js';

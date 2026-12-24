@@ -28,7 +28,7 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   private var explicitA11yLabel: String?
   private var suppressTextChange: Bool = false
   private var placeholderTextRaw: String?
-  private var placeholderColorArgb: UInt32?
+  private var placeholderColorArgb: UInt32 = 0
   internal var fontVariantNumeric: UInt8 = 0
   private var lastTextMeta: bake_text_meta?
 
@@ -128,21 +128,17 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
       placeholder = nil
       return
     }
-    if let argb = placeholderColorArgb {
-      var attrs: [NSAttributedString.Key: Any] = [
-        .foregroundColor: bakeColor(argb),
-      ]
-      if let f = font {
-        attrs[.font] = f
-      }
-      attributedPlaceholder = NSAttributedString(string: text, attributes: attrs)
-    } else {
-      attributedPlaceholder = nil
-      placeholder = text
+    var attrs: [NSAttributedString.Key: Any] = [
+      .foregroundColor: bakeColor(placeholderColorArgb),
+    ]
+    if let f = font {
+      attrs[.font] = f
     }
+    attributedPlaceholder = NSAttributedString(string: text, attributes: attrs)
   }
 
-  func applyPlaceholderColor(_ argb: UInt32?) {
+  /// The core names the color of every placeholder; 0 is transparent.
+  func applyPlaceholderColor(_ argb: UInt32) {
     if placeholderTextRaw == nil, let cur = placeholder {
       placeholderTextRaw = cur
     }
@@ -170,12 +166,10 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
         fontVariantNumeric: numericBits
       )
     }
-    if placeholderColorArgb != nil {
-      if placeholderTextRaw == nil, let cur = placeholder {
-        placeholderTextRaw = cur
-      }
-      syncPlaceholderAppearance()
+    if placeholderTextRaw == nil, let cur = placeholder {
+      placeholderTextRaw = cur
     }
+    syncPlaceholderAppearance()
   }
 
   /// The field's text style and content-box insets from the core (set_text's meta).
@@ -187,12 +181,10 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
       italic: meta.italic != 0,
       fontVariantNumeric: fontVariantNumeric
     )
-    if placeholderColorArgb != nil {
-      if placeholderTextRaw == nil, let cur = placeholder {
-        placeholderTextRaw = cur
-      }
-      syncPlaceholderAppearance()
+    if placeholderTextRaw == nil, let cur = placeholder {
+      placeholderTextRaw = cur
     }
+    syncPlaceholderAppearance()
     textColor = bakeColor(meta.argb)
     // Transparent fields can delegate the visible caret to custom input slots.
     tintColor = meta.argb >> 24 == 0 ? .clear : nil

@@ -1,5 +1,13 @@
 //! User-agent defaults for the native primitive tree. Unlisted primitives use CSS initial values.
 
+use crate::types::Rgba;
+
+/// The browser's `color` of `::placeholder`, in light and in dark. Any author rule wins over it. It is no rule of
+/// [`USER_AGENT_CSS`], or every field would resolve a pseudo-element for it.
+pub fn placeholder_color() -> Rgba {
+    Rgba::from_u8(117.0, 117.0, 117.0, 1.0)
+}
+
 pub const USER_AGENT_CSS: &str = r#"
 bake-container, bake-list { box-sizing: border-box; display: flex; flex-direction: column }
 bake-list { flex-shrink: 0; position: relative }

@@ -9,7 +9,7 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   private var onFocusHandler: (@MainActor () -> Void)?
   private var onBlurHandler: (@MainActor () -> Void)?
   private let placeholderLabel = UILabel()
-  private var placeholderColorArgb: UInt32?
+  private var placeholderColorArgb: UInt32 = 0
   internal var fontVariantNumeric: UInt8 = 0
   private var lastTextMeta: bake_text_meta?
   private var valueAtFocus: String = ""
@@ -25,7 +25,7 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
     backgroundColor = .clear
     font = UIFont.systemFont(ofSize: 15)
 
-    placeholderLabel.textColor = .placeholderText
+    placeholderLabel.textColor = .clear
     placeholderLabel.font = font
     placeholderLabel.numberOfLines = 0
     placeholderLabel.isUserInteractionEnabled = false
@@ -78,10 +78,11 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
     set { super.accessibilityHint = newValue }
   }
 
-  func applyPlaceholderColor(_ argb: UInt32?) {
+  /// The core names the color of every placeholder; 0 is transparent.
+  func applyPlaceholderColor(_ argb: UInt32) {
     guard placeholderColorArgb != argb else { return }
     placeholderColorArgb = argb
-    placeholderLabel.textColor = argb.map { bakeColor($0) } ?? .placeholderText
+    placeholderLabel.textColor = bakeColor(argb)
   }
 
   internal func applyFontVariantNumeric(_ bits: UInt8) {

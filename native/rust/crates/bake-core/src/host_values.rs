@@ -97,7 +97,7 @@ pub fn control(c: &ControlState) -> host::ControlPatch {
         value_len: c.value.len(),
         placeholder_ptr: c.placeholder.as_ptr(),
         placeholder_len: c.placeholder.len(),
-        placeholder_argb: c.placeholder_color_argb.unwrap_or_default(),
+        placeholder_argb: c.placeholder_color_argb,
         checked: c.checked.into(),
         disabled: c.disabled.into(),
         read_only: c.read_only.into(),

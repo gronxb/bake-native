@@ -87,6 +87,50 @@ fn the_placeholder_text_color_of_a_field_reaches_its_control() {
         doc.set_attr(input, "placeholderTextColor", Some("#112233"));
         doc.commit(390.0, 844.0);
         assert_eq!(placeholder_color_argb(input), Some(0xFF11_2233));
+
+        // Without the prop, and with a value that is no color, the default is back.
+        for none in [None, Some("no color")] {
+            doc.set_attr(input, "placeholderTextColor", none);
+            doc.commit(390.0, 844.0);
+            assert_eq!(placeholder_color_argb(input), Some(0xFF75_7575), "{none:?}");
+        }
+    }
+}
+
+/// The prop wins over the rule as an inline style does, but only for the color: the opacity of the rule stays.
+#[test]
+fn the_placeholder_text_color_wins_over_the_color_of_a_rule() {
+    unsafe {
+        let mut doc = make_doc();
+        doc.set_stylesheet(
+            "rules",
+            "input { color: #204060; } input::placeholder { color: red; } .half::placeholder { opacity: 0.5; }
+             .none::placeholder { color: transparent; }",
+        );
+        let add = |doc: &mut Doc, class: &str, prop: Option<&str>| {
+            let input = doc.create_node(Tag::TextInput);
+            doc.set_class_list(input, class);
+            doc.set_attr(input, "placeholder", Some("Name"));
+            doc.set_attr(input, "placeholderTextColor", prop);
+            doc.insert_node(doc.root, input, std::ptr::null_mut());
+            input
+        };
+        let cases = [
+            ("", None, 0xFFFF_0000),
+            ("", Some("#9A9A9A"), 0xFF9A_9A9A),
+            ("", Some("currentcolor"), 0xFF20_4060),
+            ("half", Some("#9A9A9A"), 0x809A_9A9A),
+            // A transparent placeholder is a color too, not a missing one.
+            ("none", None, 0),
+        ];
+        let inputs = cases.map(|(class, prop, _)| add(&mut doc, class, prop));
+        doc.commit(390.0, 844.0);
+        for (input, (class, prop, color)) in inputs.into_iter().zip(cases) {
+            assert_eq!(placeholder_color_argb(input), Some(color), "{class} {prop:?}");
+        }
+        // Only a text field has a placeholder.
+        let switch = doc.create_node(Tag::Switch);
+        assert_eq!(placeholder_color_argb(switch), None);
     }
 }
 
@@ -220,8 +264,8 @@ fn placeholder_custom_property_reset_alone_preserves_native_default_and_opacity_
         doc.insert_node(doc.root, op_only, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
 
-        // No color/opacity declared on `::placeholder` -> stays None (never clobbers native default).
-        assert_eq!(placeholder_color_argb(plain), None);
+        // No color/opacity declared on `::placeholder` -> the browser's default.
+        assert_eq!(placeholder_color_argb(plain), Some(0xFF75_7575));
         // Opacity-only `::placeholder` scales Chromium UA gray (#757575), not input text color.
         assert_eq!(placeholder_color_argb(op_only), Some(0x8075_7575));
     }
