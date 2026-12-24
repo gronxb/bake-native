@@ -83,6 +83,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   // Told each time a focus or blur from the host, or a removal, moves activeElementId (setFocusChangeListener).
   let focusChangeListener = null;
   let postBatchFlushPending = false;
+  let commits = 0;
   let eventScopeDepth = 0;
   let disposed = false;
 
@@ -103,6 +104,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
 
   let committedFocus;
   function schedulePostBatchFlush(focusKey) {
+    commits += 1;
     if (focusKey != null) committedFocus = byKey.get(focusKey);
     if (postBatchFlushPending) return;
     const needsFocus = committedFocus || ariaModalNodes.size || activeAriaModals.size || pendingAutoFocus.length;
@@ -441,7 +443,13 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   }
 
   const isDisposed = () => disposed;
-  const flushLayoutListeners = createLayoutRounds({ bn, layoutListeners, elementFn: () => boundElementFn, isDisposed });
+  const flushLayoutListeners = createLayoutRounds({
+    bn,
+    layoutListeners,
+    elementFn: () => boundElementFn,
+    isDisposed,
+    commits: () => commits,
+  });
 
   const unwatchViewport = watchViewportChange(() => {
     if (boundRoot) flushLayoutListeners(boundRoot);

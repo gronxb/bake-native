@@ -2,7 +2,6 @@
 //! draws. The last result stays on the paragraph, so the next one is written over it and the host
 //! is called only for a difference.
 use super::*;
-use crate::doc::layout_state::page_box;
 use bake_host::paint::{INLINE_TEXT, PaintItem};
 
 /// Where one inline box ended up, by index into `ParagraphState::boxes`.
@@ -293,8 +292,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 rect.y -= origin.y;
             }
             stats.host_calls += self.detach_view(child);
-            let place = |f| page_box((0., 0.), f);
-            self.note_layout_box((*child).handlers, (*child).applied.frame.map(place), Some(place(rect)));
+            self.note_layout_box((*child).handlers, (*child).applied.frame != Some(rect));
             (*child).applied.frame = Some(rect);
             (*child).applied.snapped_frame = None;
             let mut meta = build_applied_text_meta(&*child, [0.; 4]);

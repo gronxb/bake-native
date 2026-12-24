@@ -39,6 +39,9 @@ function depthOf(rec) {
   return depth;
 }
 
+/** How many changes of observed boxes the core has seen. Undefined: the host does not count them. */
+const layoutChanges = (bn) => bn.layoutChanges?.();
+
 /** The boxes of `rec` that differ from the ones its listeners know, or null. */
 function readChange(bn, readLocal, rec) {
   const own = rec.listeners?.get('layout')?.size;
@@ -64,7 +67,8 @@ function readChange(bn, readLocal, rec) {
 /**
  * One round: tells every listener whose box changed and whose node is deeper than `deeperThan`. All boxes are read
  * before the first listener runs. Returns the depth of the shallowest node told (Infinity: none), the changed nodes
- * that are not deep enough, and the nodes with a listener that threw, which keep their old box.
+ * that are not deep enough, the nodes with a listener that threw, which keep their old box, and `layoutChanges` before
+ * the first listener.
  */
 export function flushNodeLayoutListeners({
   bn,
@@ -75,17 +79,23 @@ export function flushNodeLayoutListeners({
   deeperThan = -1,
   skip,
 }) {
-  const round = { shallowest: Infinity, held: [], failed: [] };
+  const round = { shallowest: Infinity, held: [], failed: [], changes: undefined };
   if (layoutListeners.size === 0 || !root) return round;
   const hasLocalRect = typeof bn.localRect === 'function';
   const readLocal = hasLocalRect ? bn.localRect : typeof bn.rect === 'function' ? bn.rect : null;
   if (!readLocal && typeof bn.layoutFrame !== 'function') return round;
   const changes = [];
+  // Siblings mostly come one after the other.
+  let parent;
+  let depth = 0;
   for (const rec of layoutListeners) {
     if (rec.destroyed || !rec.handle || skip?.has(rec)) continue;
     const change = readChange(bn, readLocal, rec);
     if (!change) continue;
-    const depth = depthOf(rec);
+    if (rec.parent !== parent) {
+      parent = rec.parent;
+      depth = depthOf(rec);
+    }
     if (depth <= deeperThan) {
       round.held.push(rec);
       continue;
@@ -93,6 +103,8 @@ export function flushNodeLayoutListeners({
     if (depth < round.shallowest) round.shallowest = depth;
     changes.push(change);
   }
+  if (changes.length === 0) return round;
+  round.changes = layoutChanges(bn);
   // Query rootWindowOrigin lazily at most once per round, and only when at least one non-modal
   // `layout` box actually changed in root-local coordinates (0 JNI calls when unchanged).
   let origin = null;
@@ -154,11 +166,12 @@ const nextFrame = (work) =>
  * tick of a transition may come before or after the frame callbacks. After a commit of JavaScript the depth counts
  * until the next frame, as a handler can commit later, for example after an `await`.
  *
- * After a round that told somebody, the boxes are read again even if JavaScript committed nothing. A handler can make
- * the host commit, and JavaScript hears of that only when the call has ended. Without the reading nothing would be
- * held back then, so that event would start afresh, and the loop would have no end.
+ * After a round that told somebody, the boxes are read again if JavaScript committed (`commits` counts that), or if the
+ * core counted a change. A handler can make the host commit, and JavaScript hears of that only when the call has ended.
+ * Without the reading nothing would be held back then, so that event would start afresh, and the loop would have no
+ * end. A handler that commits later, for example after an `await`, starts a new flush, so its boxes are read then.
  */
-export function createLayoutRounds({ bn, layoutListeners, elementFn, isDisposed }) {
+export function createLayoutRounds({ bn, layoutListeners, elementFn, isDisposed, commits }) {
   let deeperThan = -1;
   let held = false;
   let frameAsked = false;
@@ -195,6 +208,7 @@ export function createLayoutRounds({ bn, layoutListeners, elementFn, isDisposed 
     telling = true;
     try {
       for (;;) {
+        const before = commits();
         const round = flushNodeLayoutListeners({
           bn,
           layoutListeners,
@@ -213,6 +227,8 @@ export function createLayoutRounds({ bn, layoutListeners, elementFn, isDisposed 
         if (round.shallowest === Infinity) break;
         told = true;
         deeperThan = round.shallowest;
+        // Asked after the last listener, also after one that threw.
+        if (commits() === before && round.changes !== undefined && layoutChanges(bn) === round.changes) break;
       }
     } finally {
       telling = false;

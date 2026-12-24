@@ -1,7 +1,7 @@
 //! Run the same Hermes history against three concrete document layouts.
 use bake_core::baked::{encode_baked_from_doc, load_baked};
 use bake_core::doc::{CommitStats, Doc, HostCallbacks};
-use bake_core::style_keys::{StyleKey, UNIT_POINT};
+use bake_core::style_keys::{HANDLER_LAYOUT, StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
 use bake_jsi::doc_ops;
@@ -674,6 +674,37 @@ fn layout_frame_preserves_parent_coordinates_under_nested_transforms() {
             frame.width !== 60 || frame.height !== 24) throw Error(JSON.stringify([parent, frame]));
         "#,
     );
+}
+
+#[test]
+fn js_sees_the_changes_of_observed_boxes_by_its_own_commits_and_by_the_host() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(&rt, &format!(r#"
+        var b = __bn, box = b.create(0), at = [b.layoutChanges()];
+        function changed(what, expected) {{
+            at.push(b.layoutChanges());
+            if ((at.at(-1) !== at.at(-2)) !== expected) throw Error(what + ': ' + at);
+        }}
+        b.attr(box, 'style', 'height:20px');
+        b.handlers(box, {HANDLER_LAYOUT});
+        b.insert(b.root(), box, null);
+        changed('before the commit', false);
+        b.commit();
+        changed('the first layout', true);
+        b.commit();
+        changed('nothing new', false);
+        b.attr(box, 'style', 'height:30px');
+        b.commit();
+        changed('a new height', true);
+    "#));
+    unsafe {
+        let node = (&(*doc.root).children)[0];
+        doc.set_attr(node, "style", Some("height:40px"));
+        doc.commit(320., 480.);
+        assert!(doc.take_layout_report(), "a commit of the host leaves its note");
+    }
+    eval(&rt, "changed('a commit of the host', true);");
 }
 
 #[test]

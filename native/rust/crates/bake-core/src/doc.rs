@@ -181,8 +181,9 @@ pub struct DocCore {
     pub viewport_w: f32,
     pub viewport_h: f32,
     layout_state: LayoutState,
-    /// The box of a node with `HANDLER_LAYOUT` changed since JS last read its boxes.
-    layout_report: bool,
+    /// Changes of boxes with `HANDLER_LAYOUT`, and how many of them JS has read or was told to read.
+    layout_changes: u32,
+    layout_reported: u32,
     pub dpr: f32,
     pub dark_mode: bool,
     pub locale: String,
@@ -258,7 +259,8 @@ impl DocCore {
             viewport_w: 0.0,
             viewport_h: 0.0,
             layout_state: LayoutState::new(),
-            layout_report: false,
+            layout_changes: 0,
+            layout_reported: 0,
             dpr: 1.0,
             dark_mode: false,
             locale: "en".to_owned(),

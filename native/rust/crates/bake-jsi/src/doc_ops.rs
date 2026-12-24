@@ -493,6 +493,11 @@ pub unsafe extern "C" fn bake_jsi_core_geometry(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_layout_changes(ctx: Ctx) -> u32 {
+    ctx.cast::<DocCore>().as_ref().map_or(0, |d| d.layout_changes())
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_measure_in_window(
     ctx: Ctx,
     node: *mut Node,

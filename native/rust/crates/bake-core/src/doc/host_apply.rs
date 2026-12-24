@@ -166,18 +166,16 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         };
 
-        // A box moves with its ancestors, so compare its place in the page. Rows of a List start at
-        // the origin: scrolling places them.
+        // `onLayout` tells the place in the page, where a box moves with its ancestors. `onParentLayout` tells the
+        // place inside the parent. Rows of a List start at the origin: scrolling places them.
         let at_origin = (*node).is_root || is_list_slot;
         let old_box = old_frame.map(|f| page_box(old_doc_origin, f));
         let old_place = if at_origin { (0.0, 0.0) } else { old_box.map_or(my_doc_origin, |b| b.0) };
         if !hidden {
             let handlers = (*node).handlers | (*node).paragraph.as_ref().map_or(0, |p| p.handlers);
-            self.note_layout_box(
-                handlers,
-                old_box.map(|(_, size)| (old_place, size)),
-                Some((my_doc_origin, (my_frame.w, my_frame.h))),
-            );
+            let new_box = Some((my_doc_origin, (my_frame.w, my_frame.h)));
+            let moved = !at_origin && old_frame.is_some_and(|f| (f.x, f.y) != (my_frame.x, my_frame.y));
+            self.note_layout_box(handlers, moved || old_box.map(|(_, size)| (old_place, size)) != new_box);
         }
 
         // Recreate host view cleanly if effective view kind changed (e.g. `<input type="range">`

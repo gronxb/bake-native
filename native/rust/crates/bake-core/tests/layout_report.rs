@@ -74,9 +74,25 @@ fn a_change_that_leaves_every_observed_box_alone_is_not_noted() {
     }
 }
 
-/// The page behind a fixed box moves its parent, but not the box.
+/// `onParentLayout` tells the box inside its parent, and that changes when only the parent moves.
 #[test]
-fn a_fixed_box_in_a_parent_that_moves_is_not_noted() {
+fn a_box_that_stays_in_the_page_while_its_parent_moves_is_noted() {
+    unsafe {
+        let (mut doc, [_, wrapper, watched]) = page();
+        commit(&mut doc);
+        doc.set_attr(wrapper, "style", Some("height: 50px; margin-top: 15px"));
+        doc.set_attr(watched, "style", Some("height: 20px; margin-top: -15px"));
+        doc.commit(400., 300.);
+        assert_eq!(doc.node_rect(watched).y, 10., "the same place in the page");
+        assert_eq!(doc.node_layout_frame(watched).y, -15.);
+        assert!(doc.take_layout_report());
+        assert!(!commit(&mut doc));
+    }
+}
+
+/// The page behind a fixed box moves its parent. The box stays, but not its place in the parent.
+#[test]
+fn a_fixed_box_in_a_parent_that_moves_is_noted_and_a_sibling_that_grows_is_not() {
     unsafe {
         let (mut doc, [above, _, watched]) = page();
         doc.set_attr(
@@ -86,7 +102,31 @@ fn a_fixed_box_in_a_parent_that_moves_is_not_noted() {
         );
         commit(&mut doc);
         doc.set_attr(above, "style", Some("height: 40px"));
+        assert!(commit(&mut doc));
+        let root = doc.root;
+        let below = view(&mut doc, root, "height: 10px");
         assert!(!commit(&mut doc));
+        doc.set_attr(below, "style", Some("height: 40px"));
+        assert!(!commit(&mut doc));
+    }
+}
+
+/// JS compares the number before and after its listeners. Whoever takes the note leaves the number alone.
+#[test]
+fn the_number_of_changes_grows_only_with_an_observed_box() {
+    unsafe {
+        let (mut doc, [above, wrapper, _]) = page();
+        let new = doc.layout_changes();
+        commit(&mut doc);
+        let laid_out = doc.layout_changes();
+        assert_ne!(laid_out, new);
+        assert!(!doc.take_layout_report(), "taken by the commit above");
+        doc.set_attr(wrapper, "style", Some("height: 90px"));
+        doc.commit(400., 300.);
+        assert_eq!(doc.layout_changes(), laid_out);
+        doc.set_attr(above, "style", Some("height: 40px"));
+        doc.commit(400., 300.);
+        assert_ne!(doc.layout_changes(), laid_out);
     }
 }
 
