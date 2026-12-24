@@ -65,7 +65,8 @@ unsafe fn write_c_string_buf(s: &str, out_buf: *mut c_char, out_cap: usize) {
         return;
     }
     let bytes = s.as_bytes();
-    let copy_len = bytes.len().min(out_cap - 1);
+    // Never half a character: the reader would get no valid text at all.
+    let copy_len = s.floor_char_boundary(out_cap - 1);
     std::ptr::copy_nonoverlapping(bytes.as_ptr(), out_buf as *mut u8, copy_len);
     *out_buf.add(copy_len) = 0;
 }

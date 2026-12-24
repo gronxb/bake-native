@@ -173,3 +173,14 @@ fn the_languages_of_the_host_choose_the_app_language() {
         assert!(bake_saved_locale_key(null(), 0).is_null());
     }
 }
+
+#[test]
+fn a_long_message_is_cut_between_two_characters() {
+    // 511 bytes fit: 170 characters of 3 bytes and one byte of the next.
+    let locale = BakeAppLocale::from(&crate::locale::AppLocale {
+        host_unmatched: Some("한".repeat(200)),
+        ..Default::default()
+    });
+    let text = unsafe { CStr::from_ptr(locale.host_unmatched.as_ptr()) };
+    assert_eq!(text.to_str(), Ok("한".repeat(170).as_str()));
+}
