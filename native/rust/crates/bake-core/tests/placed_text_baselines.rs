@@ -158,7 +158,8 @@ fn a_painted_box_stays_on_the_snapped_frame() {
     }
 }
 
-/// The pieces go to the host again only when a baseline in them is another one.
+/// The pieces go to the host again only when a baseline in them is another one. A new frame size sends them too,
+/// also one that is new in its last bit alone (40 px at 121 are 39.99999), so the heights here keep every bit.
 #[test]
 fn pieces_are_sent_again_only_when_their_place_between_two_pixels_changes() {
     for kind in KINDS {
@@ -167,22 +168,24 @@ fn pieces_are_sent_again_only_when_their_place_between_two_pixels_changes() {
             let root = doc.root;
             let column = add(&mut doc, root, Tag::View, "width: 400px");
             let above = add(&mut doc, column, Tag::View, "height: 112px");
-            // 105 device pixels high, so the size of its frame never changes.
+            // 105 device pixels high.
             let moved = two_lines(&mut doc, column, kind, "line-height: 18px; height: 40px");
             let still = two_lines(&mut doc, root, kind, "position: absolute; left: 0; top: 245.8125px; line-height: 18px");
             // Its height changes in each step, so that every step lays out and visits all nodes.
             let below = add(&mut doc, column, Tag::View, "height: 1px");
             commit(&mut doc);
             let first = baselines(&doc, moved);
+            let size = |doc: &MockDoc| doc.host.views[&view(moved)].frame.map(|f| (f.w, f.h));
+            let first_size = size(&doc);
 
             // (height above, moved by device pixels, calls for the text that moves)
             for (step, (height, by, calls)) in [
                 (112., 0., (0, 0, 0)),
                 // 8 CSS px are 21 device pixels.
                 (120., 21., (0, 0, 0)),
-                (121., 23.625, (1, 0, 1)),
-                (121., 23.625, (0, 0, 0)),
-                (129., 44.625, (0, 0, 0)),
+                (115., 7.875, (1, 0, 1)),
+                (115., 7.875, (0, 0, 0)),
+                (123., 28.875, (0, 0, 0)),
                 (112., 0., (1, 0, 1)),
             ]
             .into_iter()
@@ -193,6 +196,7 @@ fn pieces_are_sent_again_only_when_their_place_between_two_pixels_changes() {
                 doc.set_attr(above, "style", Some(&format!("height: {height}px")));
                 doc.set_attr(below, "style", Some(&format!("height: {}px", step + 2)));
                 commit(&mut doc);
+                assert_eq!(size(&doc), first_size, "{what}: only the place may change");
                 assert_eq!(sent(&doc, moved), calls, "{what}");
                 assert_eq!(sent(&doc, still), (0, 0, 0), "{what}: a text that did not move");
                 for (now, first) in baselines(&doc, moved).iter().zip(first) {
