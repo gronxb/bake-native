@@ -111,9 +111,6 @@ class CommitAllocationDeviceTest {
         }
         SystemClock.sleep(300)
         instrumentation.waitForIdleSync()
-        // After the first commit the window is still white when the page is dark. That is a fault of its own, #1099,
-        // with its own test. Here a second commit gives the window its colour, so that these rows count what a commit costs then.
-        if (app != null) main { root.scheduleIntrinsicCommit() }
         // Read there and judged here: an assertion on the main thread would end the whole run.
         var rows = emptyList<String>()
         var window: Int? = null
