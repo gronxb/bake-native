@@ -162,7 +162,19 @@ fn a_box_far_away_is_painted_as_a_near_one() {
 /// Points far outside a small bitmap, on both sides of it.
 #[test]
 fn a_shape_from_far_left_to_far_right_fills_a_small_bitmap() {
-    for (l, t, r, b) in [(-50_000.0, -50_000.0, 50_000.0, 50_000.0), (-50_000.0, 10.0, 50_000.0, 20.0), (10.0, -3.0e6, 20.0, 3.0e6)] {
+    for far in [50_000.0, 3.0e6] {
+        fills_a_small_bitmap(far);
+    }
+}
+
+/// Wider than an `i32` can count.
+#[test]
+fn a_shape_without_an_end_fills_a_small_bitmap() {
+    fills_a_small_bitmap(1.0e10);
+}
+
+fn fills_a_small_bitmap(far: f32) {
+    for (l, t, r, b) in [(-far, -far, far, far), (-far, 10.0, far, 20.0), (10.0, -far, 20.0, far)] {
         for curved in [false, true] {
             let mut path = SkPath::new();
             if curved {
