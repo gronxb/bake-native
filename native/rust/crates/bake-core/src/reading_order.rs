@@ -12,7 +12,16 @@ use crate::tags::VIEW_KIND_LIST;
 ///
 /// # Safety
 /// `node` and its children must be live.
+#[inline]
 pub unsafe fn reading_order(node: &Node) -> Cow<'_, [*mut Node]> {
+    // Most nodes are leaves. They must not pay for the question whether they are a list.
+    if node.children.len() < 2 {
+        return Cow::Borrowed(&node.children);
+    }
+    order_slots(node)
+}
+
+unsafe fn order_slots(node: &Node) -> Cow<'_, [*mut Node]> {
     let children = node.children.as_slice();
     let place: unsafe fn(usize, &Node) -> Option<f64> =
         if node.effective_view_kind() == VIEW_KIND_LIST {
