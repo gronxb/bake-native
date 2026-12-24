@@ -255,8 +255,8 @@ internal object BakeNativeIntl {
         val key = "$tag\u0000$skeleton"
         val f = synchronized(numberFormats) { numberFormats.getOrPut(key) { numberFormatter(skeleton, numberLocale(tag)) } }
         val number = if (f is OlderNumberFormat) null else textUnlessIcuCannotName(skeleton) {
-            check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { "no newer formatter on API ${Build.VERSION.SDK_INT}" }
-            Numbers31.format(f, x)
+            // An if, not check(): Android Lint does not read an API level from check().
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Numbers31.format(f, x) else error("no newer formatter on API ${Build.VERSION.SDK_INT}")
         }
         val parts = if (number != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Numbers31.parts(number, x)
