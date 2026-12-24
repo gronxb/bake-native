@@ -87,11 +87,11 @@ class TextFieldFontDeviceTest {
         instrumentation.waitForIdleSync()
     }
 
-    private inline fun <reified T : View> find(): T {
-        fun search(view: View): T? = view as? T
-            ?: (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { search(g.getChildAt(it)) } }
-        return checkNotNull(search(root)) { "SETUP: no ${T::class.java.simpleName}" }
-    }
+    private fun <T : View> search(view: View, type: Class<T>): T? = if (type.isInstance(view)) type.cast(view)
+        else (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { search(g.getChildAt(it), type) } }
+
+    private inline fun <reified T : View> find(): T =
+        checkNotNull(search(root, T::class.java)) { "SETUP: no ${T::class.java.simpleName}" }
 
     /** From the first to the last column with ink, px. On the main thread. */
     private fun inkWidth(view: View): Int {
