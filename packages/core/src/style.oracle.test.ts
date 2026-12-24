@@ -1216,6 +1216,7 @@ oracleProperty({
               : String(weight * 100),
       letterSpacing: -n,
       fontStyle: 'italic',
+      textOverflow: 'ellipsis',
       textTransform: 'uppercase',
       whiteSpace: 'pre-wrap',
     };

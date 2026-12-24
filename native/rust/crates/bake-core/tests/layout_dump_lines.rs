@@ -47,6 +47,13 @@ unsafe extern "C" fn measure(
     *out_h = lines as f32 * 20.;
 }
 
+/// A host whose font has no height.
+unsafe extern "C" fn measure_nothing(
+    _: *mut c_void, _: *const u8, _: usize, _: f32, _: u16, _: u8, _: f32, out_w: *mut f32, out_h: *mut f32,
+) {
+    (*out_w, *out_h) = (0., 0.);
+}
+
 unsafe fn doc_with(css: &str) -> Box<Doc> {
     let mut doc = mock_doc();
     doc.hooks_mut().measure_text = Some(measure);
@@ -239,13 +246,28 @@ fn a_node_without_text_of_its_own_says_null() {
 #[test]
 fn a_text_that_cannot_be_measured_names_the_reason_and_no_count() {
     unsafe {
-        let mut doc = doc_with(".none { display: block; width: 0 }");
+        let mut doc = doc_with(".none { display: block }");
+        doc.hooks_mut().measure_text = Some(measure_nothing);
         let root = doc.root;
         let t = el(&mut doc, root, Tag::Text, "none");
         doc.set_text(t, "aa");
         let n = nodes(&mut doc);
-        assert_eq!(node(&n, "0")["linesError"], "no content width", "{n}");
+        assert_eq!(node(&n, "0")["linesError"], "no line height", "{n}");
         assert!(node(&n, "0").get("lines").is_none(), "{n}");
+    }
+}
+
+/// A width of 0 is a width: a line for each word (#532).
+#[test]
+fn a_box_without_width_has_a_line_for_each_word() {
+    unsafe {
+        let mut doc = doc_with(".none { display: block; width: 0 }");
+        let root = doc.root;
+        let t = el(&mut doc, root, Tag::Text, "none");
+        doc.set_text(t, "aa bb");
+        let n = nodes(&mut doc);
+        assert_eq!(node(&n, "0")["lines"], 2, "{n}");
+        assert!(node(&n, "0").get("linesError").is_none(), "{n}");
     }
 }
 

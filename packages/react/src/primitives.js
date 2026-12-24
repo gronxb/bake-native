@@ -4,6 +4,7 @@ import {
   checkWebPressableDisplay,
   imageFit,
   imageSource,
+  lineClampStyle,
   mergeStyle,
   safeAreaStyle,
   viewRefCallback,
@@ -122,18 +123,11 @@ function safeAreaHost({ edges, ...props }) {
   return host;
 }
 
+// Native targets only: the host clamps by `numberOfLines`.
 function applyLineClamp(host, numberOfLines) {
   if (typeof numberOfLines === 'number' && Number.isInteger(numberOfLines) && numberOfLines >= 0) {
     host.numberOfLines = numberOfLines;
-    if (numberOfLines > 0) {
-      host.style = {
-        ...(host.style || {}),
-        overflow: 'hidden',
-        display: '-webkit-box',
-        WebkitLineClamp: numberOfLines,
-        WebkitBoxOrient: 'vertical',
-      };
-    }
+    host.style = lineClampStyle(host.style, numberOfLines, true);
   }
 }
 
@@ -349,15 +343,7 @@ function useTextElement(props, writer) {
   if (host.role == null && /^[1-6]$/.test(host['aria-level'])) host.role = 'heading';
   if (written) host.ref = viewRefCallback(ref);
   applyPress(host, props.onPress);
-  if (typeof props.numberOfLines === 'number' && props.numberOfLines > 0) {
-    host.style = {
-      ...(host.style || {}),
-      overflow: 'hidden',
-      display: '-webkit-box',
-      WebkitLineClamp: props.numberOfLines,
-      WebkitBoxOrient: 'vertical',
-    };
-  }
+  host.style = lineClampStyle(host.style, props.numberOfLines);
   const child = props.children;
   return createElement(
     textTag,
@@ -472,7 +458,11 @@ function PressableDynamic(props) {
   };
   if (direct) {
     host.onPressOut = compose(end, host.onPressOut);
-    if (!disabled) host.onPressIn = keepsEnd(host.onPressOut, compose((e) => begin(e, e.heldMs), host.onPressIn));
+    if (!disabled)
+      host.onPressIn = keepsEnd(
+        host.onPressOut,
+        compose((e) => begin(e, e.heldMs), host.onPressIn),
+      );
   } else {
     host.onPointerDown = compose((e) => begin(e, 0), host.onPointerDown);
     host.onPointerUp = compose(end, host.onPointerUp);

@@ -55,7 +55,7 @@ where
     if text.is_empty() {
         return Vec::new();
     }
-    if nowrap && ellipsis && max_w.is_finite() && max_w > 0.0 {
+    if nowrap && ellipsis && max_w.is_finite() {
         let single = text.split('\n').next().unwrap_or("");
         if measure(single) <= max_w {
             return vec![(single.to_owned(), false)];
@@ -68,7 +68,7 @@ where
         return vec![(kept, true)];
     }
 
-    let limit_w = if max_w.is_finite() && max_w > 0.0 && (ellipsis || max_lines != 1) {
+    let limit_w = if max_w.is_finite() && (ellipsis || max_lines != 1) {
         Some(max_w)
     } else {
         None

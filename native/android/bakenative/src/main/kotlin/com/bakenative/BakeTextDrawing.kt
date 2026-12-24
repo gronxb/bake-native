@@ -31,7 +31,8 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
     } else {
         textValue
     }
-    val desiredW = ceil(Layout.getDesiredWidth(desiredSource, paint).toDouble()).toInt()
+    val desired = Layout.getDesiredWidth(desiredSource, paint)
+    val desiredW = ceil(desired.toDouble()).toInt()
     val tolPx = (3f * resources.displayMetrics.density).roundToInt().coerceAtLeast(2)
     val contentH = (height - insetTopPx - insetBottomPx).coerceAtLeast(0f)
     val fmSingle = paint.fontMetrics
@@ -45,6 +46,7 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
         textOverflow = textOverflow,
         singleLineBox = singleLineBox,
         hasSpaces = textValue.contains(' '),
+        sizedToText = BakeTextLayoutMath.isSizedToText(contentWidthPx(), desired),
     )
     fun buildLayout(src: CharSequence, limitLines: Int, ellipsizeEnd: Boolean): StaticLayout {
         val b = StaticLayout.Builder.obtain(src, 0, src.length, paint, effW)
@@ -125,13 +127,14 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
 internal fun BakeText.drawBakeText(canvas: Canvas) {
     val w = width.toFloat()
     val h = height.toFloat()
-    if (w <= 0f || h <= 0f) return
+    // A box without width still shows its text: only `overflow` cuts it off.
+    if (h <= 0f) return
     val activeOv = effectsOverlay?.takeIf { it.isActive }
     val opacityLayer = if (activeOv != null && visualOpacity > 0f && visualOpacity < 1f) {
         canvas.saveLayerAlpha(
-            -activeOv.outsetLeftPx,
+            min(-activeOv.outsetLeftPx, inlineTextLeftPx()),
             -activeOv.outsetTopPx,
-            w + activeOv.outsetRightPx,
+            max(w + activeOv.outsetRightPx, inlineTextRightPx()),
             h + activeOv.outsetBottomPx,
             (visualOpacity * 255f).roundToInt().coerceIn(0, 255),
         )
@@ -194,7 +197,7 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
             }
         }
         if (canUseDirectSingleLine) {
-            drawDirectSingleLine(canvas, w, h, contentW, contentH)
+            drawDirectSingleLine(canvas, w, h, contentH)
             if (!hasEffects) box.drawBorder(canvas, w, h)
             return
         }
@@ -207,7 +210,6 @@ private fun BakeText.drawDirectSingleLine(
     canvas: Canvas,
     w: Float,
     h: Float,
-    contentW: Int,
     contentH: Float,
 ) {
     val fm = paint.fontMetrics
@@ -218,7 +220,7 @@ private fun BakeText.drawDirectSingleLine(
     // content box is that line's box.
     val lineBoxH = if (lineHeightPx > 0f && contentH <= lineHeightPx) lineHeightPx else contentH
     val baselineY = chromiumBaseline(insetTopPx, lineBoxH, ascentPx, textH)
-    val drawX = lineOrigin(contentW, measuredDirectW)
+    val drawX = lineOrigin(measuredDirectW)
     val save = if (box.overflowClip) canvas.save() else -1
     if (save >= 0) box.clipToPaddingBox(canvas, w, h)
     val line = directLine
@@ -275,7 +277,7 @@ private fun BakeText.drawMultiLineLayout(
                     paint.getRunAdvance(src, start, visibleEnd, start, visibleEnd, false, visibleEnd)
                 }
             }
-            val lineX = lineOrigin(contentW, if (textAlign == 0) 0f else advance)
+            val lineX = lineOrigin(if (textAlign == 0) 0f else advance)
             if (hasMixedRuns && runs != null) {
                 drawTextWithShadows(canvas) { c, p, ox, oy ->
                     drawMixedRunsSegment(c, src, start, end, lineX + ox, baselineY + oy, p, runs)
@@ -298,7 +300,7 @@ private fun BakeText.drawMultiLineLayout(
         // RTL / justified text uses StaticLayout for full UAX #9 BiDi reordering, Arabic
         // shaping, and inter-word justification, while placing each line at its exact
         // Chromium baseline (`lineStep`) and subpixel horizontal alignment inside contentWF.
-        val contentWF = (w - insetLeftPx - insetRightPx).coerceAtLeast(0f)
+        val contentWF = contentWidthPx()
         for (i in 0 until sl.lineCount) {
             val lineBox = BakeTextLayoutMath.computeLineBox(i, sl.lineCount, insetTopPx, contentH, lineStep)
             val targetBaseline = chromiumBaseline(lineBox.top, lineBox.height, ascentPx, textH)
@@ -345,10 +347,13 @@ private fun BakeText.drawMultiLineLayout(
     canvas.restoreToCount(save)
 }
 
-private fun BakeText.lineOrigin(width: Int, advance: Float): Float =
+/** The exact width. The line breaker takes the nearest whole pixel. */
+private fun BakeText.contentWidthPx(): Float = (width - insetLeftPx - insetRightPx).coerceAtLeast(0f)
+
+private fun BakeText.lineOrigin(advance: Float): Float =
     BakeTextLayoutMath.computeLineOrigin(
         insetLeftPx = insetLeftPx,
-        width = width,
+        width = contentWidthPx(),
         advance = advance,
         textAlign = textAlign,
         noWrap = maxLines == 1 && textOverflow == 0,

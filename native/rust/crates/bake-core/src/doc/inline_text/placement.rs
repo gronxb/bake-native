@@ -111,6 +111,7 @@ impl ParagraphState {
         self.run_families = old.run_families;
         self.block_font_family = old.block_font_family;
         self.ellipsis_argb = old.ellipsis_argb;
+        self.plain = old.plain;
     }
 
     /// Whether what the host has of the runs is out of date: a color, an opacity or the ellipsis.
@@ -139,10 +140,18 @@ impl ParagraphState {
     }
 
     /// Writes the inline items of the paragraph. True when the host has other ones.
-    /// A paragraph without a painted box, inline geometry or an ellipsis has none.
-    unsafe fn sync_paint(&mut self, ptr: *mut Node, frame_w: f32, [top, _, _, left]: [f32; 4]) -> bool {
+    /// A paragraph without a painted box, inline geometry or an ellipsis has none, except a plain one:
+    /// its host would cut the word that does not fit. `snapped`: `snap::snapped_insets` of the paragraph, for the
+    /// text alone. The hosts fill a box where they are told and do not round its edges, so it stays on the frame.
+    unsafe fn sync_paint(
+        &mut self,
+        ptr: *mut Node,
+        frame_w: f32,
+        [top, _, _, left]: [f32; 4],
+        snapped: [f32; 4],
+    ) -> bool {
         let had = (*ptr).inline_items != 0;
-        let mut emits = self.has_ellipsis;
+        let mut emits = self.has_ellipsis || self.plain;
         let mut changed = false;
         if boxes::any_child_has_inline_box_paint(self, ptr) {
             if self.box_order.len() != self.layout.boxes.len() {
@@ -169,7 +178,7 @@ impl ParagraphState {
         let id = crate::layout::host_node_id((*ptr).layout_id).bits();
         let mut out = Rewrite::new(&mut self.text_paint);
         for f in &self.paint {
-            out.push(text_item(f, [id as u32, (id >> 32) as u32], top, left));
+            out.push(text_item(f, [id as u32, (id >> 32) as u32], top + snapped[0], left + snapped[3]));
         }
         changed |= out.finish();
         let split = self.box_paint.iter().filter(|b| b.has_split_borders()).count();
@@ -177,9 +186,15 @@ impl ParagraphState {
         changed
     }
 
-    unsafe fn sync_host(&mut self, ptr: *mut Node, frame_w: f32, insets: [f32; 4]) -> HostChanges {
+    unsafe fn sync_host(
+        &mut self,
+        ptr: *mut Node,
+        frame_w: f32,
+        insets: [f32; 4],
+        snapped: [f32; 4],
+    ) -> HostChanges {
         let had = (*ptr).inline_items != 0;
-        let paint = self.sync_paint(ptr, frame_w, insets);
+        let paint = self.sync_paint(ptr, frame_w, insets, snapped);
         let runs = self.sync_runs(ptr);
         HostChanges { paint, runs: runs || (!had && (*ptr).inline_items != 0) }
     }
@@ -188,10 +203,15 @@ impl ParagraphState {
 impl<H: NativeHostConfig> Doc<H> {
     /// Updates paint and run colors after a visual change of a paragraph or its inline spans,
     /// without shaping or layout.
-    pub(in crate::doc) unsafe fn refresh_paragraph_visuals(&mut self, ptr: *mut Node, frame: Frame) -> HostChanges {
+    pub(in crate::doc) unsafe fn refresh_paragraph_visuals(
+        &mut self,
+        ptr: *mut Node,
+        frame: Frame,
+        snapped: [f32; 4],
+    ) -> HostChanges {
         let insets = self.text_insets(ptr);
         let p = (*ptr).paragraph.as_mut().unwrap();
-        let changes = p.sync_host(ptr, frame.w, insets);
+        let changes = p.sync_host(ptr, frame.w, insets, snapped);
         for &(child, _) in &p.boxes {
             (*child).dirty = 0;
         }
@@ -203,11 +223,12 @@ impl<H: NativeHostConfig> Doc<H> {
         &mut self,
         ptr: *mut Node,
         frame: Frame,
+        snapped: [f32; 4],
         stats: &mut CommitStats,
     ) -> HostChanges {
         let insets = self.text_insets(ptr);
         let [top, right, _, left] = insets;
-        let width = (frame.w - left - right).max(0.);
+        let width = narrow_text::line_width(&*ptr, (frame.w - left - right).max(0.));
         let styled = self.styled_measure;
         let font = self.styled_font_metrics;
         layout(
@@ -282,7 +303,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             span.bounds = Some(union(span.bounds, rect));
         }
-        let changes = p.sync_host(ptr, frame.w, insets);
+        let changes = p.sync_host(ptr, frame.w, insets, snapped);
         for i in (0..p.boxes.len()).rev() {
             let (child, parent) = p.boxes[i];
             let mut rect = p.spans[i].bounds.unwrap_or_default();
