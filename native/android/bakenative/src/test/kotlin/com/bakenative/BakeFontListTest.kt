@@ -249,7 +249,7 @@ class BakeFontListTest {
 
     /** A `line-height` of half the font's own height moves the lines together and changes nothing else. */
     @Test
-    fun aSmallLineHeightKeepsTheLinesAndTheEllipsis() {
+    fun aSmallLineHeightKeepsTheLinesAndTheThreeFullStopsOfTheFirstFont() {
         val text = "HI 국규 12 국규 HI 국 34 HI 국규"
         fun drawn(lineHeight: Float, maxLines: Int): Triple<Int, String, Int> {
             val view = view(text, 120, 600)
