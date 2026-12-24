@@ -91,7 +91,7 @@ keywords('flexDirection', 'row column row-reverse column-reverse');
 keywords('flexWrap', 'wrap nowrap wrap-reverse');
 keywords('overflow overflowX overflowY', 'visible hidden scroll');
 keywords('pointerEvents', 'auto none');
-keywords('borderStyle', 'solid dashed dotted');
+keywords('borderStyle', 'none hidden solid dashed dotted');
 keywords('fontStyle', 'normal italic');
 keywords('textAlign', 'auto left center right justify');
 register(

@@ -349,6 +349,7 @@ impl StyleKey {
                 | StyleKey::BorderRightWidth
                 | StyleKey::BorderBottomWidth
                 | StyleKey::BorderLeftWidth
+                | StyleKey::BorderStyle // `none` takes the width away
                 | StyleKey::FontSize
                 | StyleKey::FontWeight
                 | StyleKey::FontStyle
