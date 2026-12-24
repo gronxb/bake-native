@@ -252,6 +252,51 @@ fn single_flush_reconstructs_all_mutations_in_order() {
     }
 }
 
+// A text of one run, then a text whose first three runs have a value of their own
+// and whose last one inherits.
+unsafe fn synthesis_texts<H: NativeHostConfig>(doc: &mut Doc<H>) -> [*mut Node; 2] {
+    doc.load_stylesheet(
+        ".weight { font-synthesis: weight; }
+        .style { font-synthesis: style; }
+        .none { font-synthesis: none; }",
+    );
+    let single = append(doc, doc.root, Tag::Text);
+    doc.set_text(single, "single");
+    let mixed = append(doc, doc.root, Tag::Text);
+    for class in ["weight", "style", "none", ""] {
+        let run = append(doc, mixed, Tag::Text);
+        doc.set_class_list(run, class);
+        doc.set_text(run, "run ");
+    }
+    [single, mixed]
+}
+
+// Every commit after the first changes nothing but the value. `weight` and `style` alone are the
+// values that show a swap of the two bits, so each is on a text and on a run.
+#[test]
+fn each_run_crosses_with_its_own_font_synthesis() {
+    unsafe {
+        let (mut a, mut m) = (android(), reference());
+        let (live, original) = (synthesis_texts(&mut a), synthesis_texts(&mut m));
+        for (class, own) in [("weight", 1), ("style", 2), ("none", 0), ("", 3)] {
+            for i in 0..2 {
+                a.set_class_list(live[i], class);
+                m.set_class_list(original[i], class);
+            }
+            let sent: Vec<Vec<u8>> = compare_commit(&mut a, &mut m)
+                .iter()
+                .filter_map(|op| match op {
+                    Op::SetText { runs, .. } => {
+                        Some(runs.runs.iter().map(|run| run.synthesis).collect())
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(sent, [vec![own], vec![1, 2, 0, own]], "{class:?}");
+        }
+    }
+}
+
 #[test]
 fn idle_commands_reach_the_sink_without_another_renderer_commit() {
     unsafe {
