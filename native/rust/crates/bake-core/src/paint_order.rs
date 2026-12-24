@@ -6,6 +6,8 @@
 //! and native host view hierarchies (UIKit / Android) paint and route hits in CSS tree order.
 
 
+use std::cmp::Ordering;
+
 use crate::node::Node;
 use crate::overlay::OverlayStack;
 use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC, POSITION_STICKY};
@@ -173,67 +175,99 @@ pub unsafe fn lifted_parent_offset(child: *const Node, host_ancestor: *const Nod
 pub unsafe fn paint_children(parent: *const Node, overlays: &OverlayStack) -> Vec<*mut Node> {
     let mut items = Vec::new();
     collect_order(parent, overlays, &mut items);
-    items.into_iter().map(|(n, _, _)| n).collect()
+    items.into_iter().map(|(n, _)| n).collect()
 }
 
-pub(crate) unsafe fn stack_key(c: *mut Node, parent: *const Node, overlays: &OverlayStack, order: i32) -> (i32,bool,i32) {
+pub(crate) unsafe fn stack_key(c: *mut Node, parent: *const Node, overlays: &OverlayStack) -> (i32, bool) {
     let style = &(*c).computed;
     let positioned = paints_above_flow(&*c)
         || (matches!((*parent).computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID)
             && (*c).parent as *const Node == parent
             && (*c).css_computed.as_ref().is_some_and(|css| css.z_index.is_some()));
     let z = overlays.top_layer_rank(c).map_or(style.z_index, |rank| 100_000 + rank as i32 * 10);
-    (z, z == 0 && positioned, order)
+    (z, z == 0 && positioned)
 }
 
-pub(crate) unsafe fn collect_order(parent: *const Node, overlays: &OverlayStack, items: &mut Vec<(*mut Node,i32,usize)>) {
+pub(crate) unsafe fn collect_order(parent: *const Node, overlays: &OverlayStack, items: &mut Vec<(*mut Node, usize)>) {
     items.clear();
-    visit_children(parent, overlays, |child, order| items.push((child, order, items.len())));
+    let reordered = visit_children(parent, overlays, |child| items.push((child, items.len())));
     // At stack level zero, positioned boxes and stacking contexts paint after
-    // in-flow content. Flex and grid use order-modified document order for ties.
-    items.sort_unstable_by_key(|&(c, order, index)| (stack_key(c,parent,overlays,order), index));
+    // in-flow content. Ties use order-modified document order.
+    items.sort_unstable_by(|&(a, at), &(b, bt)| {
+        let level = stack_key(a, parent, overlays).cmp(&stack_key(b, parent, overlays));
+        let level = if reordered { level.then_with(|| flex_order(a, b, parent)) } else { level };
+        level.then(at.cmp(&bt))
+    });
 }
 
-/// Visit paint children including lifted descendants, without sorting or allocating.
+/// The `order` that counts for painting. A box out of the flow is painted as with `order: 0`
+/// (CSS Display 3 §3).
+pub(crate) fn paint_order_value(node: &Node) -> i32 {
+    if matches!(node.computed.position, POSITION_ABSOLUTE | POSITION_FIXED) { 0 } else { node.computed.order }
+}
+
+/// How `order` places two descendants of `top`: by the two children that hold them in the closest box
+/// that holds both. `Equal` when that box does not reorder its children, or when one holds the other.
+unsafe fn flex_order(mut a: *const Node, mut b: *const Node, top: *const Node) -> Ordering {
+    let depth = |mut node: *const Node| {
+        let mut depth = 0u32;
+        while node != top {
+            node = (*node).parent;
+            depth += 1;
+        }
+        depth
+    };
+    let (da, db) = (depth(a), depth(b));
+    for _ in db..da { a = (*a).parent; }
+    for _ in da..db { b = (*b).parent; }
+    if a == b {
+        return Ordering::Equal;
+    }
+    while (*a).parent != (*b).parent {
+        (a, b) = ((*a).parent, (*b).parent);
+    }
+    if (*(*a).parent).layout_reordered { paint_order_value(&*a).cmp(&paint_order_value(&*b)) } else { Ordering::Equal }
+}
+
+/// Visit paint children including lifted descendants in document order, without sorting or allocating.
+/// Returns whether a box on the way reorders its children.
 pub(crate) unsafe fn visit_children(
     parent: *const Node,
     overlays: &OverlayStack,
-    mut visit: impl FnMut(*mut Node, i32),
-) {
+    mut visit: impl FnMut(*mut Node),
+) -> bool {
     unsafe fn collect(
         cur: *const Node,
         target: *const Node,
         overlays: &OverlayStack,
-        visit: &mut impl FnMut(*mut Node, i32),
-        order: i32,
-    ) {
+        visit: &mut impl FnMut(*mut Node),
+    ) -> bool {
+        let mut reordered = (*cur).layout_reordered;
         for &child in &(*cur).children {
             if lift_target(child, overlays).is_some_and(|t| t as *const Node == target) {
-                visit(child, order);
+                visit(child);
             }
             if (*child).applied.has_lift_candidate
                 && (!overlays.entries.is_empty() || !is_stacking_barrier(child, overlays, true))
             {
-                collect(child, target, overlays, visit, order);
+                reordered |= collect(child, target, overlays, visit);
             }
         }
+        reordered
     }
 
-    let ordered = matches!(
-        (*parent).computed.display,
-        DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
-    );
+    let mut reordered = (*parent).layout_reordered;
     for &child in &(*parent).children {
-        let order = if ordered { (*child).computed.order } else { 0 };
         if lift_target(child, overlays).is_none() {
-            visit(child, order);
+            visit(child);
         }
         if (*child).applied.has_lift_candidate
             && (!overlays.entries.is_empty() || !is_stacking_barrier(child, overlays, true))
         {
-            collect(child, parent, overlays, &mut visit, order);
+            reordered |= collect(child, parent, overlays, &mut visit);
         }
     }
+    reordered
 }
 
 #[cfg(test)]

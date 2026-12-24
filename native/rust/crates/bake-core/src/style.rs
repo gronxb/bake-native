@@ -3,6 +3,7 @@
 
 pub use crate::transform::Transform2D;
 
+use crate::border::{used_border, CascadedBorder};
 use crate::line_height::{
     resolve_inline_or_inherited_line_height, NO_LINE_HEIGHT_FACTOR_BITS,
 };
@@ -255,14 +256,7 @@ impl StyleComputed {
         let defs = tag.defaults();
 
         let num_px = |k: StyleKey, font_size: f32| -> Option<f32> {
-            spec.get(k).and_then(|e| match e.unit {
-                UNIT_POINT => Some(e.value as f32),
-                UNIT_EM => Some((e.value as f32) * font_size),
-                UNIT_REM => Some((e.value as f32) * root_font_size),
-                UNIT_VW => Some((e.value as f32) * viewport_w * 0.01),
-                UNIT_VH => Some((e.value as f32) * viewport_h * 0.01),
-                _ => None,
-            })
+            spec.length_px(k, font_size, root_font_size, viewport_w, viewport_h)
         };
         let angle_rad = |k: StyleKey| -> f32 {
             match spec.get(k) {
@@ -348,7 +342,7 @@ impl StyleComputed {
             })
         };
         let base_r = radius_px(StyleKey::BorderRadius, font_size).unwrap_or(0.0);
-        let base_bw = num_px(StyleKey::BorderWidth, font_size).unwrap_or(0.0);
+        let border = used_border(CascadedBorder::default(), spec.border_style(), |k| num_px(k, font_size));
         let base_bc = color_val(StyleKey::BorderColor, inherited.color, 0x00000000);
 
         let default_ov = if tag.is_scroll_or_list() { 2 } else { 0 };
@@ -465,15 +459,15 @@ impl StyleComputed {
             border_radius_br: radius_px(StyleKey::BorderBottomRightRadius, font_size).unwrap_or(base_r),
             border_radius_bl: radius_px(StyleKey::BorderBottomLeftRadius, font_size).unwrap_or(base_r),
             border_curve: u8_val(StyleKey::BorderCurve, 0),
-            border_width_top: num_px(StyleKey::BorderTopWidth, font_size).unwrap_or(base_bw),
-            border_width_right: num_px(StyleKey::BorderRightWidth, font_size).unwrap_or(base_bw),
-            border_width_bottom: num_px(StyleKey::BorderBottomWidth, font_size).unwrap_or(base_bw),
-            border_width_left: num_px(StyleKey::BorderLeftWidth, font_size).unwrap_or(base_bw),
+            border_width_top: border.widths[0],
+            border_width_right: border.widths[1],
+            border_width_bottom: border.widths[2],
+            border_width_left: border.widths[3],
             border_color_top: color_val(StyleKey::BorderTopColor, inherited.color, base_bc),
             border_color_right: color_val(StyleKey::BorderRightColor, inherited.color, base_bc),
             border_color_bottom: color_val(StyleKey::BorderBottomColor, inherited.color, base_bc),
             border_color_left: color_val(StyleKey::BorderLeftColor, inherited.color, base_bc),
-            border_style: u8_val(StyleKey::BorderStyle, 0),
+            border_style: border.style,
             border_is_ring: false,
             ring_width: 0.0,
             ring_color: 0,
