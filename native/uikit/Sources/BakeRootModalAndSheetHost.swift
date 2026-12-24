@@ -75,10 +75,16 @@ extension BakeNativeRootView {
         ),
         isModal: raw.is_modal != 0,
         explicit: raw.explicit_layer != 0,
-        trapFocus: raw.trap_focus != 0
+        trapFocus: raw.trap_focus != 0,
+        inWindow: raw.in_window != 0
       ))
     }
     return activeOverlayScratch.count
+  }
+
+  /// The first collected layer that belongs to the window, or their count.
+  private func firstWindowLayer() -> Int {
+    activeOverlayScratch.firstIndex { $0.inWindow } ?? activeOverlayScratch.count
   }
 
   private func restoreHoistedRecord(_ rec: HoistedOverlayRecord, from container: UIView?) {
@@ -88,10 +94,12 @@ extension BakeNativeRootView {
     v.accessibilityViewIsModal = rec.prevA11yModal
     v.accessibilityElementsHidden = rec.prevA11yElementsHidden
     if let container, v.superview === container {
-      v.removeFromSuperview()
       if let origParent = rec.originalParent {
+        // No `removeFromSuperview` first: a view that UIKit moves inside the window keeps first responder.
         let idx = max(0, min(rec.originalIndex, origParent.subviews.count))
         origParent.insertSubview(v, at: idx)
+      } else {
+        v.removeFromSuperview()
       }
       let rawFrame = v.bakeLayoutFrame
       if let framed = v as? BakeFramedView {
@@ -184,7 +192,6 @@ extension BakeNativeRootView {
       nextRec.lastTrapFocus = entry.trapFocus
       if !v.bakeIsHoistedOverlay { v.bakeIsHoistedOverlay = true }
       if v.superview !== container {
-        v.removeFromSuperview()
         container.addSubview(v)
         overlayReparentCount += 1
       }
@@ -218,7 +225,8 @@ extension BakeNativeRootView {
       rect: .null,
       isModal: false,
       explicit: false,
-      trapFocus: false
+      trapFocus: false,
+      inWindow: false
     ))
     reconcileHoisted(
       entries: activeOverlayScratch,
@@ -244,7 +252,6 @@ extension BakeNativeRootView {
 
   func teardownOverlayBackdrop() {
     lastOverlayBackdropValid = false
-    lastOverlayInlineRoot = nil
     restoreAllHoisted(&hoistedOverlays, from: overlayContainerView)
     overlayContainerView?.isHidden = true
     overlayContainerView?.removeFromSuperview()
@@ -359,17 +366,9 @@ extension BakeNativeRootView {
       return
     }
 
-    let hasModal = doc.use { core in bake_native_doc_has_modal(core) } != 0
-    let useModalVC = hasModal && doc.use { core in bake_native_doc_top_modal_view(core) } != nil && window != nil
-    var firstModalIdx = activeCount
-    for i in 0..<activeCount {
-      if activeOverlayScratch[i].isModal {
-        firstModalIdx = i
-        break
-      }
-    }
-    let overlayEnd = useModalVC ? firstModalIdx : activeCount
-    var modalStart = useModalVC ? firstModalIdx : activeCount
+    let useModalVC = activeOverlayScratch[activeCount - 1].inWindow && window != nil
+    var modalStart = useModalVC ? firstWindowLayer() : activeCount
+    let overlayEnd = modalStart
 
     if (presentedSheetVC != nil || hoistedSheetView != nil) && doc.use({ core in bake_native_doc_open_sheet_view(core) }) == nil {
       teardownOpenSheet(animated: false)
@@ -383,10 +382,15 @@ extension BakeNativeRootView {
       if fixedOverlayContainer != nil || !hoistedFixedForegroundViews.isEmpty {
         teardownFixedOverlay()
       }
+      // A layer that went below an open modal goes to its own parent first, so the card remembers that one.
+      for i in 0..<overlayEnd {
+        let lowered = activeOverlayScratch[i].view
+        guard let j = hoistedModals.firstIndex(where: { $0.view === lowered }) else { continue }
+        restoreHoistedRecord(hoistedModals.remove(at: j), from: presentedModalVC?.view)
+      }
     }
 
-    // 1. Page-level hoisted overlays (all entries below the first blocking modal, or the full
-    //    ordered stack when a floating layer sits above a modal).
+    // 1. Page-level hoisted overlays: all entries below the first modal.
     let viewportView: UIView = usesPageScrollView ? pageScrollView : pageContentView
     let vpH = viewportView.bounds.height > 0 ? viewportView.bounds.height : viewportSize.height
     let backdropArgb = doc.use { core in bake_native_doc_overlay_backdrop_argb(core) }
@@ -404,19 +408,15 @@ extension BakeNativeRootView {
       }
       let allPassThrough = !anyBlocking
       let scrimHidden = allPassThrough || (backdropAlpha == 0 && allExplicit)
-      let inlineRoot: UIView? = hasModal && !useModalVC ? self : nil
-      let inlineRootId = inlineRoot.map(ObjectIdentifier.init)
-      let expectedParent = inlineRoot ?? hostContainer
 
       let overlayUnchanged: Bool = {
         guard let container = overlayContainerView,
               scrimView != nil,
               !container.isHidden,
-              container.superview === expectedParent,
-              expectedParent.subviews.last === container,
-              container.bounds == expectedParent.bounds,
+              container.superview === hostContainer,
+              hostContainer.subviews.last === container,
+              container.bounds == hostContainer.bounds,
               container.bounds == lastOverlayContainerBounds,
-              lastOverlayInlineRoot == inlineRootId,
               lastOverlayBackdropValid && lastOverlayBackdropArgb == backdropArgb,
               lastOverlayPassThrough == allPassThrough,
               lastOverlayScrimHidden == scrimHidden,
@@ -436,7 +436,7 @@ extension BakeNativeRootView {
       if !overlayUnchanged {
         overlaySyncMutationCount += 1
         let (container, scrim) = ensureOverlayBackdropViews()
-        container.attach(to: hostContainer, aboveInlineModalIn: inlineRoot)
+        container.attach(to: hostContainer, aboveInlineModalIn: nil)
         if container.isHidden { container.isHidden = false }
         if scrim.frame != container.bounds { scrim.frame = container.bounds }
         if !lastOverlayBackdropValid || lastOverlayBackdropArgb != backdropArgb {
@@ -490,7 +490,6 @@ extension BakeNativeRootView {
         lastOverlayRootOrigin = rootOrigin
         lastOverlayViewportHeight = vpH
         lastOverlayContainerBounds = container.bounds
-        lastOverlayInlineRoot = inlineRootId
       }
     } else if overlayContainerView?.superview != nil || !hoistedOverlays.isEmpty {
       teardownOverlayBackdrop()
@@ -507,7 +506,6 @@ extension BakeNativeRootView {
               modalVC.presentingViewController != nil,
               modalVC.overrideUserInterfaceStyle == targetStyle,
               lastModalBackdropValid && lastModalBackdropArgb == backdropArgb,
-              lastModalViewportHeight == vpH,
               let win = window, win.bounds.width > 0, win.bounds.height > 0
         else { return false }
         let refSize = modalVC.view.bounds.width > 0 ? modalVC.view.bounds.size : win.bounds.size
@@ -516,8 +514,6 @@ extension BakeNativeRootView {
               !BakeRootLayoutLogic.viewportSizeChanged(next: refSize, previous: lastModalViewportSize, fitsContent: false),
               edgeInsetsEqual(lastModalSafeInsets, refInsets)
         else { return false }
-        let modalRootOrigin = modalVC.view.convert(viewportView.frame.origin, from: self)
-        guard modalRootOrigin == lastModalRootOrigin else { return false }
         return isHoistedSliceUnchanged(
           entries: activeOverlayScratch,
           range: modalStart..<activeCount,
@@ -531,6 +527,7 @@ extension BakeNativeRootView {
 
       let modalVC = presentedModalVC ?? {
         let vc = BakeModalViewController()
+        locale.applyDirection(to: vc)
         vc.onViewportChange = { [weak self] size, insets in
           self?.applyModalViewportAndCommit(size: size, insets: insets)
         }
@@ -556,13 +553,7 @@ extension BakeNativeRootView {
         if viewportChanged {
           applyModalViewportAndCommit(size: refSize, insets: refInsets)
           activeCount = collectActiveOverlaysIntoScratch(doc: doc)
-          modalStart = activeCount
-          for i in 0..<activeCount {
-            if activeOverlayScratch[i].isModal {
-              modalStart = i
-              break
-            }
-          }
+          modalStart = firstWindowLayer()
           guard modalStart < activeCount else { return }
         }
       }
@@ -582,7 +573,6 @@ extension BakeNativeRootView {
         records: &hoistedModals
       )
 
-      let modalRootOrigin = modalVC.view.convert(viewportView.frame.origin, from: self)
       let modalCount = activeCount - modalStart
       var topTrapIdx: Int? = nil
       for i in stride(from: modalCount - 1, through: 0, by: -1) {
@@ -594,20 +584,17 @@ extension BakeNativeRootView {
       }
       for i in 0..<modalCount {
         let entry = activeOverlayScratch[modalStart + i]
-        if entry.isModal {
-          let targetFrame = (entry.rect.width > 0 || entry.rect.height > 0)
-            ? entry.rect
-            : ((entry.view.bakeLayoutFrame.width > 0 || entry.view.bakeLayoutFrame.height > 0)
-              ? entry.view.bakeLayoutFrame
-              : entry.view.frame)
-          if entry.view.bakeHoistedOriginOffset != .zero { entry.view.bakeHoistedOriginOffset = .zero }
-          if entry.view.bakeStickyOffset != .zero { entry.view.bakeStickyOffset = .zero }
-          if hoistedModals[i].lastAppliedFrame != targetFrame || entry.view.frame != targetFrame {
-            host.applyFrame(entry.view, targetFrame)
-            hoistedModals[i].lastAppliedFrame = targetFrame
-          }
-        } else {
-          applyOverlayEntryFrame(entry, record: &hoistedModals[i], in: modalVC.view, rootOrigin: modalRootOrigin, vpH: vpH)
+        // The core gives window coordinates to each of these layers.
+        let targetFrame = (entry.rect.width > 0 || entry.rect.height > 0)
+          ? entry.rect
+          : ((entry.view.bakeLayoutFrame.width > 0 || entry.view.bakeLayoutFrame.height > 0)
+            ? entry.view.bakeLayoutFrame
+            : entry.view.frame)
+        if entry.view.bakeHoistedOriginOffset != .zero { entry.view.bakeHoistedOriginOffset = .zero }
+        if entry.view.bakeStickyOffset != .zero { entry.view.bakeStickyOffset = .zero }
+        if hoistedModals[i].lastAppliedFrame != targetFrame || entry.view.frame != targetFrame {
+          host.applyFrame(entry.view, targetFrame)
+          hoistedModals[i].lastAppliedFrame = targetFrame
         }
         let desiredHidden = topTrapIdx.map { i < $0 } ?? false
         let desiredModal = topTrapIdx.map { i == $0 && $0 == modalCount - 1 } ?? false
@@ -620,8 +607,6 @@ extension BakeNativeRootView {
           hoistedModals[i].lastAppliedA11yModal = desiredModal
         }
       }
-      lastModalRootOrigin = modalRootOrigin
-      lastModalViewportHeight = vpH
 
       if modalVC.presentingViewController == nil && !modalVC.isBeingPresented,
          let topVC = BakeResourceLoader.topViewController(from: self),

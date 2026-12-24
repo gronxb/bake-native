@@ -246,8 +246,6 @@ internal fun BakeNativeRootView.jniRootBgArgb(h: Long): Int = ifOpen(h, 0) { nat
 internal fun BakeNativeRootView.jniCanvasArgb(h: Long): Int = ifOpen(h, 0) { nativeCanvasArgb(h) }
 internal fun BakeNativeRootView.jniRootScrollLocked(h: Long): Boolean = ifOpen(h, false) { nativeRootScrollLocked(h) }
 internal fun BakeNativeRootView.jniOverlayBackdropArgb(h: Long): Int = ifOpen(h, 0) { nativeOverlayBackdropArgb(h) }
-internal fun BakeNativeRootView.jniHasModal(h: Long): Boolean = ifOpen(h, false) { nativeHasModal(h) }
-internal fun BakeNativeRootView.jniTopModalView(h: Long): View? = ifOpen(h, null) { nativeTopModalView(h) }
 internal fun BakeNativeRootView.jniOverlayCount(h: Long): Int = ifOpen(h, 0) { nativeOverlayCount(h) }
 internal fun BakeNativeRootView.jniOverlayViewAt(h: Long, index: Int, outMeta: FloatArray): View? = ifOpen(h, null) {
     nativeOverlayViewAt(h, index, outMeta)
@@ -259,7 +257,7 @@ internal fun BakeNativeRootView.jniSetExternalChrome(h: Long, externalHeader: Bo
 internal fun BakeNativeRootView.jniSetScreen(h: Long, screen: String?) = ifOpen(h, Unit) { nativeSetScreen(h, screen) }
 internal fun BakeNativeRootView.jniSetScreenGroup(h: Long, group: String?) = ifOpen(h, Unit) { nativeSetScreenGroup(h, group) }
 internal fun BakeNativeRootView.jniSetScreenParams(h: Long, params: Any?) = ifOpen(h, Unit) { nativeSetScreenParams(h, params) }
-internal fun BakeNativeRootView.jniResolveScreen(manifestJson: String?, explicitScreen: String?, savedGroup: String?, explicitParamsJson: String?): Array<String?>? = nativeResolveScreen(manifestJson, explicitScreen, savedGroup, explicitParamsJson)
+internal fun BakeNativeRootView.jniSetLocale(h: Long, tag: String?, rtl: Boolean, intl: String?, hostUnmatched: String?, hostProperty: String?, canSave: Boolean) = ifOpen(h, Unit) { nativeSetLocale(h, tag, rtl, intl, hostUnmatched, hostProperty, canSave) }
 internal fun BakeNativeRootView.jniPrefetchInputKeys(manifestJson: String?, resolvedScreen: String?): String? = nativePrefetchInputKeys(manifestJson, resolvedScreen)
 internal fun BakeNativeRootView.jniResolvePrefetches(manifestJson: String?, resolvedScreen: String?, frameParamsJson: String?, initialPropsJson: String?, storageJson: String?, allowHttp: Boolean): String? = nativeResolvePrefetches(manifestJson, resolvedScreen, frameParamsJson, initialPropsJson, storageJson, allowHttp)
 internal fun BakeNativeRootView.jniLayoutDumpJson(h: Long): String? = ifOpen(h, null) { nativeLayoutDumpJson(h) }
@@ -269,9 +267,8 @@ internal fun BakeNativeRootView.syncEnvironmentFromContext(cfg: Configuration = 
     val h = nativeHandle
     if (h == 0L) return false
     val dark = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    val rtl = cfg.layoutDirection == View.LAYOUT_DIRECTION_RTL
-    val locale = cfg.locales.get(0)?.toLanguageTag() ?: "en-US"
-    nativeSetEnvironment(h, dark, density, rtl, locale)
+    val language = cfg.locales.get(0)?.toLanguageTag() ?: "en-US"
+    nativeSetEnvironment(h, dark, density, locale.rtl, language)
     val fontScale = fontScaleOverride?.takeIf { it.isFinite() && it > 0f } ?: cfg.fontScale
     return withDeferredListSync { nativeSetFontScale(h, fontScale) }
 }

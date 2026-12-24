@@ -1,20 +1,16 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { MACOS_NO_POINTER_GESTURE, isMobile, isWeb, only } from '../../support/platform.ts';
+import { isMobile, isWeb } from '../../support/platform.ts';
 
 // Where a click goes when the pointer moves between press and release (#820). With a mouse it is
 // the nearest common ancestor of the two elements, at any distance: a move inside a button still
 // clicks it, and a release on its neighbour clicks neither. A finger that moves as far makes no
 // tap, so there every moved press leaves the log as it was. The log holds every click in order,
 // so one button too many or too few fails on every target.
-// The macOS host runs the same code; its cases are in bake-host-gpui's click_tests.rs.
 
 test(
   'a press that moves clicks its own button only',
-  {
-    tags: scenarioTags('dialog-clicks-react'),
-    ...only(['ios', 'android', 'web', 'windows'], MACOS_NO_POINTER_GESTURE),
-  },
+  { tags: scenarioTags('dialog-clicks-react') },
   async ({ app, device, browser, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'dialog-clicks-react');
     const names: string[] = [];

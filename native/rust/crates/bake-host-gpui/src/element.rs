@@ -9,6 +9,7 @@ mod media_chrome_paint;
 mod pointer;
 #[cfg(test)]
 pub(crate) use pointer::release_primary;
+mod sided_box;
 mod text_field_paint;
 pub(crate) use text_field_paint::FieldFont;
 mod text_paint;
@@ -364,7 +365,7 @@ fn paint_record(
         }
 
         // 4. Media border re-stroke, outer spread ring, and UA :focus-visible outline
-        paint_box_overlays(rec, &surface, bounds, clamped_r, corners, window);
+        paint_box_overlays(rec, &surface, bounds, clamped_r, corners, svg_cache, window, cx);
     };
 
     if let Some(c) = rec.clip_rect {
