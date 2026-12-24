@@ -41,6 +41,7 @@
 		52AC985F90D8C060EAB69209 /* NativeStarter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C13EA1C907056E1BC00FA62 /* NativeStarter.swift */; };
 		5707F125303154DE91D94364 /* ChangeCue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B865807603FEC372B584059 /* ChangeCue.swift */; };
 		573476FA784E65AA2CF0070D /* StoreReview.ios.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42BBA9485E2227DF55E87C21 /* StoreReview.ios.swift */; };
+		5A7E2D41C09B4F6E8D13A2F7 /* E2EAccessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3E19F0A7B5D42689E0F4D16 /* E2EAccessibility.swift */; };
 		5E9AF0134ED0B2E5461448B1 /* NativeStarter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C13EA1C907056E1BC00FA62 /* NativeStarter.swift */; };
 		6130970886A6EB35A95B73CA /* ShellApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9E0BA61CB29C51E397B1B61 /* ShellApp.swift */; };
 		67068ED4F2D76A14B0D18D37 /* StoreReviewSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7271996D2DF688AF6A656CE4 /* StoreReviewSpec.swift */; };
@@ -154,6 +155,7 @@
 		B941456AEF091B6A45D8079F /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		BC0616858FD30EE305A816EC /* EmbeddedDemos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmbeddedDemos.swift; sourceTree = "<group>"; };
 		C2240692D75523FB10CE841B /* AppInfoSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppInfoSpec.swift; sourceTree = "<group>"; };
+		C3E19F0A7B5D42689E0F4D16 /* E2EAccessibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EAccessibility.swift; sourceTree = "<group>"; };
 		D3034D002C4717A5681AD0ED /* Clipboard.ios.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Clipboard.ios.swift; sourceTree = "<group>"; };
 		D43514823E1223D3E0C9F269 /* BakePerfWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BakePerfWindow.swift; sourceTree = "<group>"; };
 		D47D00C58A2A554D07106B14 /* PerfSamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerfSamples.swift; sourceTree = "<group>"; };
@@ -278,6 +280,15 @@
 			path = App;
 			sourceTree = "<group>";
 		};
+		9D40B7E25C1A4F83B6E27A0C /* uikit-tests */ = {
+			isa = PBXGroup;
+			children = (
+				C3E19F0A7B5D42689E0F4D16 /* E2EAccessibility.swift */,
+			);
+			name = "uikit-tests";
+			path = "../../native/uikit-tests";
+			sourceTree = "<group>";
+		};
 		AF91E3DC13AB599CBF89B7ED /* Packages */ = {
 			isa = PBXGroup;
 			children = (
@@ -351,6 +362,7 @@
 				73D5BC376106E070B9E5C532 /* Performance */,
 				D6199CBB6D598140AD3708E1 /* registry */,
 				27AE278E02463E1023E5867C /* Shell */,
+				9D40B7E25C1A4F83B6E27A0C /* uikit-tests */,
 				F15DAC06ECB548E536641CF7 /* Frameworks */,
 				162FA63037D793324A5092A2 /* Products */,
 			);
@@ -599,6 +611,7 @@
 				EA1FE657473A506BC11ABC3F /* CatalogViewController.swift in Sources */,
 				5707F125303154DE91D94364 /* ChangeCue.swift in Sources */,
 				261B1648ABDFF8F37E8115E6 /* EmbeddedDemos.swift in Sources */,
+				5A7E2D41C09B4F6E8D13A2F7 /* E2EAccessibility.swift in Sources */,
 				F8258B2AC7AB121D25A19335 /* EnrichedMarkdown.swift in Sources */,
 				52AC985F90D8C060EAB69209 /* NativeStarter.swift in Sources */,
 				4AB7E12E75F1770FE7B6CAD0 /* PerfOverlay.swift in Sources */,

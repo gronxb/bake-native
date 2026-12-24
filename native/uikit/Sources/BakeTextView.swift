@@ -62,20 +62,26 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
 
   /// The name the core gave. Without one a text answers with all of its text, also when it is clamped.
   private var givenLabel: String?
+  /// The same name with its attributes (the level of a heading), nil for a plain one. It is kept here because
+  /// UIKit does not promise to give it back: it may answer from the plain label, which has no level.
+  private var givenAttributedLabel: NSAttributedString?
 
   override var accessibilityLabel: String? {
     get { givenLabel ?? (rawText.isEmpty ? nil : rawText) }
     set {
       givenLabel = newValue
+      givenAttributedLabel = nil
       super.accessibilityLabel = newValue
     }
   }
 
   override var accessibilityAttributedLabel: NSAttributedString? {
-    get { givenLabel == nil ? accessibilityLabel.map { NSAttributedString(string: $0) } : super.accessibilityAttributedLabel }
+    get { givenAttributedLabel ?? accessibilityLabel.map { NSAttributedString(string: $0) } }
     set {
       super.accessibilityAttributedLabel = newValue
+      // Last: UIKit may set the plain label on the way.
       givenLabel = newValue?.string
+      givenAttributedLabel = newValue
     }
   }
 

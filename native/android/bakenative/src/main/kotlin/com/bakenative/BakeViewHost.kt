@@ -87,6 +87,9 @@ class BakeViewHost(
     internal var onScrollLimit: ((nodePtr: Long, horizontal: Boolean) -> Float)? = null
     internal val listSlotParents = WeakHashMap<View, BakeRecyclerList>()
     internal var deferListSync: Boolean = false
+
+    /** False while Rust holds the document, for a batch or another JNI call. */
+    internal fun canCallNative(): Boolean = !deferListSync && !batchRegistry.applying
     internal val activeLists: MutableSet<BakeRecyclerList> =
         Collections.newSetFromMap(WeakHashMap<BakeRecyclerList, Boolean>())
     internal val pendingListSyncs = LinkedHashSet<BakeRecyclerList>()
