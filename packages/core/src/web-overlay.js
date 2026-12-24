@@ -127,10 +127,12 @@ function createContainer(container) {
     for (const el of open) if (above.includes(el) || !next.includes(el)) el.hidePopover();
     for (const el of above) {
       // The renderers have given the focus already. The browser would do it again for each show.
-      for (const x of el.querySelectorAll('[autofocus]')) x.removeAttribute('autofocus');
+      const auto = [...el.querySelectorAll('[autofocus]')];
+      for (const x of auto) x.autofocus = false;
       // Never in the HTML of a server: the browser hides a popover until a script shows it.
       el.popover = 'manual';
       el.showPopover();
+      for (const x of auto) x.autofocus = true;
     }
     shown = next;
   }

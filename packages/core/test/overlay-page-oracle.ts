@@ -68,9 +68,6 @@ export class El {
     const found = (el: El) => (selector === '[autofocus]' ? el.autofocus : el.tabIndex >= 0);
     return this.children.flatMap((el) => [...(found(el) ? [el] : []), ...el.querySelectorAll(selector)]);
   }
-  removeAttribute(name: 'autofocus') {
-    this[name] = false;
-  }
   matches(selector: string) {
     if (selector !== ':popover-open') throw new Error(selector);
     return this.page.top.includes(this);
@@ -84,7 +81,7 @@ export class El {
     this.page.top.push(this);
     const control = this.querySelectorAll('[autofocus]').find((el) => !el.closest(':disabled'));
     if (!control) return;
-    this.page.stolen.push(control.id);
+    this.page.stolen.push(this.page.activeElement.id + ' -> ' + control.id);
     control.focus();
   }
   hidePopover() {
@@ -117,7 +114,7 @@ export class Page {
   head = new El(this, 'head');
   layers: El[] = [this.root];
   popovers = true;
-  /** The open popovers, lowest first, and the controls that got the focus because one was shown. */
+  /** The open popovers, lowest first, and each move of the focus because one was shown. */
   top: El[] = [];
   stolen: string[] = [];
   private readonly observers: { targets: Set<El>; due: boolean; run: () => void }[] = [];

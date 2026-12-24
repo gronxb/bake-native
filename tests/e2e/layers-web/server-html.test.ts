@@ -44,11 +44,13 @@ afterAll(async () => {
 
 describe.each(renderers)('%s', (renderer) => {
   let document: string;
+  let client: string;
   beforeAll(async () => {
     const file = join(folder, renderer + '.mjs');
     writeFileSync(file, await bundle(renderer, sources[renderer].server, { server: true }));
     const { html } = await import(/* @vite-ignore */ pathToFileURL(file).href);
     const css = readFileSync(join(import.meta.dirname, `../../../packages/${renderer}/src/primitives.css`), 'utf8');
+    client = await bundle(renderer, sources[renderer].client, {});
     document = `<!doctype html><style>${css}</style><div id="root">${html()}</div>`;
   }, 60_000);
 
@@ -71,7 +73,7 @@ describe.each(renderers)('%s', (renderer) => {
     page.on('pageerror', (error) => messages.push(error.message));
     try {
       await page.setContent(document);
-      await page.addScriptTag({ type: 'module', content: await bundle(renderer, sources[renderer].client, {}) });
+      await page.addScriptTag({ type: 'module', content: client });
       await page.waitForFunction(() => (globalThis as any).start);
       const before = await page.screenshot();
       // The places in every frame from before the hydration to after it.

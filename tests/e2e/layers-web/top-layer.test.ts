@@ -277,6 +277,7 @@ describe.each(renderers)('%s', (renderer) => {
       return [el.dataset.testid, el.selectionStart, el.selectionEnd, (globalThis as any).seen];
     });
     assert.deepEqual(field, ['field-high', 2, 3, []]);
+    assert.ok(await page.locator(at('in-high')).evaluate((el) => el.hasAttribute('autofocus')), 'the app set it');
   });
 
   layers('the dev error screen is above every layer, also one that opens later', async (page) => {

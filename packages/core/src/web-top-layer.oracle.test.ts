@@ -14,12 +14,12 @@
  * The top layer is a stack: the popover shown last is the highest, and nothing else changes the
  * order. A layer that opens below another one is therefore shown first, and the other one again.
  * Being shown gives the focus to an `autofocus` element in the popover. A renderer has given the
- * focus by then, and the user can have moved it since.
+ * focus by then, and the user can have moved it since. The attribute is the app's and stays.
  *
  * O9: for every set of open layers, the drawn order is the active order (O1). A layer drawn above
  * the one that has the focus would hide what the user types in. J2 top layer: for every history of
  * opening, closing, level changes and moves in the page, each open layer is in the top layer and
- * showing it moves no focus, and while a layer traps the focus only that layer and those above it
+ * showing it moves no focus by itself, and while a layer traps the focus only that layer and those above it
  * are usable, also in content that mounts later (#892, #871).
  *
  * The model reads the tree of the plan. It sorts the open layers by level, containment and show,
@@ -131,9 +131,11 @@ function run(history: History, observe: (key: string, value: unknown) => void) {
     syncOverlay(layer(n) as never, { level, trapFocus: layers[n].trap, passThrough: !layers[n].trap });
   const readings: Reading[] = [];
   const tops: number[][] = [];
+  const lost: string[] = [];
   let open: number[] = [];
   try {
     page.root.append(control('page'), make('row'), control('end'));
+    page.root.children[0].focus();
     for (const step of plan(history)) {
       const added = step.open.filter((n) => !open.includes(n));
       const gone = open.filter((n) => !step.open.includes(n));
@@ -157,6 +159,7 @@ function run(history: History, observe: (key: string, value: unknown) => void) {
         usable: usable.map((el) => el.id).sort(),
       });
       tops.push(page.top.map((el) => Number(el.id.slice(5))));
+      lost.push(...open.filter((n) => !layer(n).children[0].autofocus).map((n) => step.name + ' layer' + n));
     }
     observe('drawn', popovers ? tops : readings.map((x) => x.drawn));
     observe(
@@ -168,6 +171,7 @@ function run(history: History, observe: (key: string, value: unknown) => void) {
       readings.map((x) => x.usable),
     );
     observe('stolen', page.stolen);
+    observe('lost', lost);
   } catch (error) {
     observe('drawn', String(error));
   } finally {
@@ -208,7 +212,7 @@ oracleProperty<History, unknown>({
   owns: ['packages/core/src/web-overlay.js#syncOverlay'],
   law: {
     statement:
-      'For every history of opening, closing, level changes and moves in the page, each open layer in the page is in the browser’s top layer and showing it there moves no focus; and while a layer traps the focus, only it and the layers above it are usable, also in content that mounts later, until it closes.',
+      'For every history of opening, closing, level changes and moves in the page, each open layer in the page is in the browser’s top layer and showing it there moves no focus by itself; and while a layer traps the focus, only it and the layers above it are usable, also in content that mounts later, until it closes.',
     authority: 'HTML popover: show popover and removing steps; BakeNative #892 and #871',
     limits:
       'Up to three layers of one root; one move of a part of the page and one mount in each part. Without popovers the layers are not in the top layer. What the app makes inert is J2 containment’s.',
@@ -218,12 +222,14 @@ oracleProperty<History, unknown>({
     predict(history).map((x) => (history.popovers ? [...x.drawn].sort() : [])),
     predict(history).map((x) => x.usable),
     [],
+    [],
   ],
   driver: run,
   check: (history, trace, expected) => {
     const drawn = read(trace, 'drawn');
     const top = Array.isArray(drawn) ? drawn.map((x) => (history.popovers ? [...x].sort() : [])) : drawn;
-    return differs('usable', 'J2 top layer', [top, read(trace, 'usable'), read(trace, 'stolen')], expected) ?? pass;
+    const seen = [top, ...['usable', 'stolen', 'lost'].map((key) => read(trace, key))];
+    return differs('usable', 'J2 top layer', seen, expected) ?? pass;
   },
   calibrations: [
     {
@@ -248,9 +254,15 @@ oracleProperty<History, unknown>({
     },
     {
       law: 'J2 top layer',
-      name: 'being shown again gives the focus away',
+      name: 'being shown gives the focus of a field outside to the `autofocus` child',
       history: { enumerated: 0 },
-      corrupt: (trace) => trace.map((o) => (o.checkpoint === 'stolen' ? { ...o, value: ['layer0'] } : o)),
+      corrupt: (trace) => trace.map((o) => (o.checkpoint === 'stolen' ? { ...o, value: ['page -> layer0'] } : o)),
+    },
+    {
+      law: 'J2 top layer',
+      name: 'the `autofocus` of the app is gone',
+      history: { enumerated: 0 },
+      corrupt: (trace) => trace.map((o) => (o.checkpoint === 'lost' ? { ...o, value: ['open layer0'] } : o)),
     },
   ],
 });
