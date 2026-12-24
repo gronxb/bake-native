@@ -16,6 +16,18 @@ import { FRAME_WIDTH } from './track.ts';
 const waitFor = (test: string, failed: string) =>
   `n=0; until ${test}; do n=$((n+1)); if [ $n -gt 50 ]; then ${failed}; exit 1; fi; sleep 0.1; done`;
 
+/** Ends a recording that nobody stopped. Longer than any action here, shorter than the 120 s a test may take. */
+const RECORDING_LIMIT_S = 60;
+
+/**
+ * Logs the time and the size of the film ($2) while the recording ($1) runs, and stops it at the limit ($3).
+ * Then it also removes the film, so that a recording cut short fails to load and is not measured.
+ * It counts seconds, not rounds: a slow device takes much longer for the same number of rounds.
+ */
+const LOG_SIZES =
+  'while kill -0 $1; do if [ $SECONDS -ge $3 ]; then kill -1 $1; rm -f $2; break; fi; ' +
+  's=$(stat -c %s $2); echo "$EPOCHREALTIME $s"; sleep 0.01; done';
+
 /**
  * Records raw frames to `path` while `action` runs. Only Android 9 (API 28) needs this: the encoder of its emulator
  * fails ("Encoder failed (err=-38)"), and raw frames use none. Later releases keep the encoder. The frames go to a
@@ -28,13 +40,12 @@ async function recordRawFrames<T>(adb: Adb, path: string, action: () => Promise<
   const film = `/data/local/tmp/${basename(path)}`;
   const log = `${film}.log`;
   const errors = `${film}.err`;
-  // In this mode screenrecord knows no time limit and stops on a signal. The loop that logs the size of the file
-  // also ends a recording that nobody stopped, after 30 s or more.
+  // In this mode screenrecord knows no time limit and stops on a signal. LOG_SIZES runs in a shell of its own: on
+  // Android 9 a `( … ) &` keeps the sockets of `adb shell` open, and the call returns only when the loop ends.
   const start = [
     `screenrecord --output-format=frames --size ${FRAME_WIDTH}x${height} ${film} ` +
       `</dev/null >/dev/null 2>${errors} & p=$!`,
-    `(i=0; while kill -0 $p && [ $i -lt 3000 ]; do i=$((i+1)); s=$(stat -c %s ${film}); echo "$EPOCHREALTIME $s"; ` +
-      `sleep 0.01; done; kill -1 $p) </dev/null >${log} 2>/dev/null & ` +
+    `sh -c '${LOG_SIZES}' log-sizes $p ${film} ${RECORDING_LIMIT_S} </dev/null >${log} 2>/dev/null & ` +
       waitFor(`[ -s ${film} ]`, `kill -1 $p; echo no frame: >&2; cat ${errors} >&2`),
     'echo $p',
   ].join('; ');
