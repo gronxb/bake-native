@@ -28,7 +28,7 @@ harness = false
 
 # Only by name: it shows a window and takes a picture of it.
 [[test]]
-name = "line_through_paint"
+name = "text_lines_paint"
 harness = false
 test = false
 

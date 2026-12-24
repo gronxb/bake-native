@@ -1,10 +1,10 @@
-//! Where the desktop painters put a line-through, read from the pixels of a real window (#442).
+//! Where the desktop painters put an underline and a line-through, read from the pixels of a real window (#442, #1007).
 //!
 //! It has its own `main`: AppKit wants the window on the main thread, which libtest does not give. Each case is a
 //! process of its own. It is not in the default test run: it needs a visible window that may be captured.
-//! `cargo test -p bake-host-gpui --test line_through_paint`
+//! `cargo test -p bake-host-gpui --test text_lines_paint`
 //!
-//! Chromium 159 confirmed the rule of the expected numbers in 114 of 114 lines (docs/design/text-line-through.md).
+//! The expected rows are the ones Chromium drew at the scale of the window (`text-lines.tsv`).
 
 #[allow(dead_code)]
 #[path = "../src/bin/bakenative_parity5/capture.rs"]
@@ -25,12 +25,12 @@ use gpui::{
 };
 
 const WIDTH: f32 = 240.0;
-const HEIGHT: f32 = 200.0;
-/// The struck text stands this far below the same text without a line.
+const HEIGHT: f32 = 300.0;
+/// The same text stands here three times, this far apart: without a line, with a line-through, with an underline.
 const STEP: u32 = 100;
 const FONT_SIZE: f32 = 40.0;
-/// Bake Parity Sans at 40 px: 2376 / 2048 * 40 = 46.4.
-const ASCENT: f32 = 46.0;
+/// Bake Parity Sans has an ascent of 2376 units in an em of 2048.
+const ASCENT: f32 = 2376.0 / 2048.0;
 /// The middle of the gap in "H   H", clear of both letters.
 const GAP: u32 = 45;
 
@@ -56,15 +56,20 @@ fn main() {
     std::process::exit(failed.into());
 }
 
-/// Top and thickness in CSS px as Chromium computes them, for a text with this baseline.
-fn chromium(baseline: f32) -> (f32, f32) {
-    let thickness = (FONT_SIZE / 10.0).max(1.0);
-    let box_top = (baseline - ASCENT).round();
-    ((box_top + 2.0 * ASCENT / 3.0 - thickness / 2.0 + 0.5).floor(), thickness.floor())
+/// Top from the baseline and thickness, in device px, as Chromium drew them. A line that was not measured is an error.
+fn chromium(line: &str, offset: &str, scale: f32) -> Result<(i32, i32), String> {
+    let ascent = (ASCENT * FONT_SIZE * scale).round();
+    let key = format!("{line}\t{offset}\t{scale}\t{FONT_SIZE}\t{ascent}\t");
+    let row = include_str!("../../bake-text/corpus/text-lines.tsv").lines().find_map(|row| row.strip_prefix(key.as_str()));
+    let cells: Vec<i32> = row.unwrap_or_default().split('\t').filter_map(|cell| cell.parse().ok()).collect();
+    match cells[..] {
+        [top, thickness] => Ok((top, thickness)),
+        _ => Err(format!("Chromium's line was not measured: {key:?}")),
+    }
 }
 
 fn check(family: &str) -> Result<String, String> {
-    let dir = std::env::temp_dir().join(format!("bake-line-through-{}-{}", std::process::id(), family.replace(' ', "-")));
+    let dir = std::env::temp_dir().join(format!("bake-text-lines-{}-{}", std::process::id(), family.replace(' ', "-")));
     let result = capture_case(family, &dir).and_then(|image| judge(&image));
     let _ = std::fs::remove_dir_all(&dir);
     result
@@ -91,24 +96,24 @@ fn judge(image: &image::RgbaImage) -> Result<String, String> {
     let scale = image.width() as f32 / WIDTH;
     let device = |css: u32| (css as f32 * scale).round() as u32;
     let dark = |x: u32, y: u32| image.get_pixel(x, y).0[0] < 128;
-    let (plain, struck) = (0..device(STEP), device(STEP)..image.height());
-
-    let letter = plain.clone().rev().find(|&y| (0..device(30)).any(|x| dark(x, y)));
-    let baseline = (letter.ok_or("the text was not drawn")? + 1) as f32 / scale + STEP as f32;
-    if plain.clone().any(|y| dark(device(GAP), y)) {
+    let letter = (0..device(STEP)).rev().find(|&y| (0..device(30)).any(|x| dark(x, y)));
+    let baseline = letter.ok_or("the text was not drawn")? + 1;
+    if (0..device(STEP)).any(|y| dark(device(GAP), y)) {
         return Err("the column of the gap has ink without a line: this proves nothing".into());
     }
-    let rows: Vec<u32> = struck.filter(|&y| dark(device(GAP), y)).collect();
-    let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
-        return Err("no line was drawn".into());
-    };
-    let got = (*first as f32 / scale, (last - first + 1) as f32 / scale);
-    let want = chromium(baseline);
-    let seen = format!(
-        "baseline {baseline}, scale {scale}: the line is at {:?} from it and {:?} thick, expected {:?} and {:?}",
-        got.0 - baseline, got.1, want.0 - baseline, want.1
-    );
-    if got == want { Ok(seen) } else { Err(seen) }
+    let (mut seen, mut wrong) = (vec![format!("scale {scale}")], false);
+    for (text, line, offset) in [(1, "line-through", "-"), (2, "underline", "auto")] {
+        let rows: Vec<u32> = (device(text * STEP)..device((text + 1) * STEP)).filter(|&y| dark(device(GAP), y)).collect();
+        let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
+            return Err(format!("no {line} was drawn"));
+        };
+        let got = (*first as i32 - (device(text * STEP) + baseline) as i32, (last - first + 1) as i32);
+        let want = chromium(line, offset, scale)?;
+        wrong |= got != want;
+        seen.push(format!("{line}: {} from the baseline, {} thick, Chromium {} and {}", got.0, got.1, want.0, want.1));
+    }
+    let seen = seen.join("; ");
+    if wrong { Err(seen) } else { Ok(seen) }
 }
 
 struct Page {
@@ -139,11 +144,12 @@ fn child(family: String, dir: PathBuf) {
         host.load_stylesheet(&format!(
             "body {{ margin: 0 }}
              .text {{ height: {STEP}px; font-family: '{family}'; font-size: {FONT_SIZE}px; line-height: 58px; color: #000 }}
-             .struck {{ text-decoration: line-through }}"
+             .struck {{ text-decoration: line-through }}
+             .underlined {{ text-decoration: underline }}"
         ));
         unsafe {
             let doc = host.document_mut();
-            for class in ["text", "text struck"] {
+            for class in ["text", "text struck", "text underlined"] {
                 let row = doc.create_node(Tag::View);
                 doc.set_class_list(row, class);
                 doc.insert_node(doc.root, row, std::ptr::null_mut());
