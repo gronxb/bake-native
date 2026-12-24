@@ -369,3 +369,23 @@ fn text_whose_face_did_not_load_is_as_wide_as_in_the_next_font() {
     assert!(width("x", "Sample") > 0.0);
     assert_eq!(width("x", "Sample"), width("x", "system-ui"));
 }
+
+/// A text that wraps fills the width it was given, as a block does on the web. Its widest line may
+/// be narrower.
+#[cfg(test)]
+#[test]
+fn wrapped_text_in_an_app_font_is_as_wide_as_its_box() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5");
+    let css = r#"font-family: "Sample"; src: url("fonts/BakeParitySans-Regular.ttf");"#;
+    let mut fonts = crate::fonts::AppFontRegistry::from_manifest_css(&[css.into()], &dir);
+    let mut measure = |text, width| {
+        fonts.measure_wrapped(text, &["Sample".into()], None, 20.0, 400, false, 0, width, 0, 0).unwrap()
+    };
+    let label = "Label text that runs past its box";
+    let (word, line) = measure("Label", 120.0);
+    assert!(word < 120.0, "one line keeps its own width: {word}");
+
+    let (width, height) = measure(label, 120.0);
+    assert!(height >= 2.0 * line, "{height} for one line of {line}");
+    assert_eq!(width, 120.0);
+}
