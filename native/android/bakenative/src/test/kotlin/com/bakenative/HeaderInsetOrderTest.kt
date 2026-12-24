@@ -133,10 +133,16 @@ class HeaderInsetOrderTest {
         val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         column.addView(toolbar, LinearLayout.LayoutParams(WIDTH, 48 + 112))
         column.addView(root, LinearLayout.LayoutParams(WIDTH, 0, 1f))
-        activity.setContentView(FrameLayout(activity).apply { addView(column, FrameLayout.LayoutParams(WIDTH, 1160)) })
+        // The column starts at the top of the window, where the status bar is.
+        var current = insets(0)
+        val content = FrameLayout(activity).apply { addView(column, FrameLayout.LayoutParams(WIDTH, 1160)) }
+        content.setOnApplyWindowInsetsListener { _, _ -> current }
+        val plain = Robolectric.buildActivity(PlainActivity::class.java).setup().also { plainController = it }.get()
+        plain.setContentView(content)
         return {
             val covered = toolbar.visibility != View.GONE
-            frame(column, insets(if (covered) 0 else 48), 1160)
+            current = insets(if (covered) 0 else 48)
+            frame(column, current, 1160)
             shadowOf(activity.mainLooper).idle()
         }
     }
@@ -269,7 +275,7 @@ class HeaderInsetOrderTest {
     fun aRootDetachedWhileItsSizeIsHeldLeavesNothingOnTheWindow() {
         val nextFrame = toolbarHost(ignoresSafeArea = false)
         nextFrame()
-        val window = activity.window.decorView.viewTreeObserver
+        val window = root.rootView.viewTreeObserver
         root.dispatchApplyWindowInsets(insets(top = 0, bottom = 96))
         assertTrue(root.viewportRequests.awaitingLayout)
         NativeCalls.take()
@@ -335,19 +341,20 @@ class HeaderInsetOrderTest {
         assertEquals(320f to 484f, root.viewportDpForTest)
         NativeCalls.take()
 
-        // The Toolbar's 56dp and a 20dp inset in the same frame.
+        // The card ends 60dp above the window's bottom, so an 80dp bar covers 20dp of it.
+        // The Toolbar's 56dp and those 20dp in the same frame.
         updateHeader("hidden")
-        repeat(3) { nextFrame(insets(top = 0, bottom = 40)) }
+        repeat(3) { nextFrame(insets(top = 0, bottom = 160)) }
         assertEquals(listOf("js") + once("320.0 x 520.0"), NativeCalls.take())
         // Only the inset, then only the Toolbar.
-        repeat(2) { nextFrame(insets(top = 0, bottom = 80)) }
+        repeat(2) { nextFrame(insets(top = 0, bottom = 200)) }
         assertEquals(once("320.0 x 500.0"), NativeCalls.take())
         updateHeader("large")
-        repeat(3) { nextFrame(insets(top = 0, bottom = 80)) }
+        repeat(3) { nextFrame(insets(top = 0, bottom = 200)) }
         assertEquals(listOf("js", "commit 320.0 x 444.0", "resize 320.0 x 444.0"), NativeCalls.take())
         // Neither changes.
         updateHeader("inline")
-        repeat(3) { nextFrame(insets(top = 0, bottom = 80)) }
+        repeat(3) { nextFrame(insets(top = 0, bottom = 200)) }
         assertEquals(listOf("js"), NativeCalls.take())
     }
 

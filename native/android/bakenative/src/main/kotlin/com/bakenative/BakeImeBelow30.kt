@@ -303,3 +303,18 @@ internal fun BakeNativeRootView.reportImeBelow30(laidOut: View?) {
     val moves = nextPx != previousPx || motion.isRunning
     if (animate && moves && state.animationsAreOn()) motion.start(overlap, nextPx > 0) else motion.settle(overlap, nextPx > 0)
 }
+
+/**
+ * The root rests at another place, and the keyboard has not moved. The page hears how much it covers there. A movement
+ * that still runs gets that as its aim, so the page hears one end.
+ */
+internal fun BakeNativeRootView.reportMovedRootBelow30() {
+    val state = imeState.below30
+    // Without one the page never heard of a keyboard.
+    val motion = state.motion ?: return
+    val overlap = computeImeOverlapPx()
+    if (overlap == state.overlapPx) return
+    state.overlapPx = overlap
+    val open = imeBottomInsetPx > 0
+    if (motion.isRunning) motion.start(overlap, open) else motion.settle(overlap, open)
+}
