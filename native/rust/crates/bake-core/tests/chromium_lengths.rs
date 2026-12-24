@@ -251,7 +251,7 @@ unsafe extern "C" fn parity_sans(
 
 /// Letters in a field with `field-sizing: content` at a font size of 16 device px, and the width of the field in
 /// device px: the width of its text, at each of the scales. Chromium does not round it to a whole pixel.
-const FIELDS: [(usize, f64); 10] = [
+const FITTED_FIELDS: [(usize, f64); 10] = [
     (32, 255.),
     (64, 510.),
     (96, 765.),
@@ -268,7 +268,7 @@ const FIELDS: [(usize, f64); 10] = [
 fn a_field_that_fits_its_content_is_as_wide_as_its_text() {
     let mut wrong = Vec::new();
     for scale in SCALES {
-        for (letters, expected) in FIELDS {
+        for (letters, expected) in FITTED_FIELDS {
             unsafe {
                 let css = ".f { position: absolute; margin: 0; border: 0; padding: 0; line-height: 20px; field-sizing: content }";
                 let mut doc = mock(scale, &format!("{css} .f {{ font-size: {}px }}", 16. / scale));
