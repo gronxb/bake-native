@@ -528,3 +528,35 @@ fn keyboard_frame_scroll_reveal_stays_invariant_under_offset_root_window_origin(
         assert!(((*scroller).scroll_y - 196.).abs() < 0.5, "scroll_y={}", (*scroller).scroll_y);
     }
 }
+
+/// A sheet is a surface of its own, which the system places. `height` is the part of the sheet that the keyboard covers, so
+/// the edge that the field has to stay above follows from the sheet, whatever the size of the card that opened it.
+#[test]
+fn a_field_in_a_sheet_is_compared_with_the_sheet_and_not_with_the_card() {
+    for (card, sheet) in [(300., 500.), (300., 280.), (844., 500.)] {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let modal = view(&mut doc, root, Tag::Modal);
+            doc.set_attr(modal, "open", Some(""));
+            let scroll = view(&mut doc, modal, Tag::ScrollView);
+            let content = view(&mut doc, scroll, Tag::View);
+            let field = view(&mut doc, content, Tag::TextInput);
+            doc.set_attr(modal, "style", Some(&format!("position:absolute;top:0;left:0;width:350px;height:{sheet}px")));
+            doc.set_attr(scroll, "style", Some("height:100%"));
+            doc.set_attr(content, "style", Some("height:1200px;flex-shrink:0"));
+            doc.set_attr(field, "style", Some("position:absolute;top:400px;box-sizing:border-box;height:40px"));
+            doc.bind_keyboard(content, SCROLL, 16., 0.);
+            doc.commit(350., card);
+            assert!(!doc.is_in_modal_overlay(field));
+            assert_eq!(doc.node_rect(modal).h, sheet, "the test's own geometry");
+            assert_eq!(doc.node_rect(field).h, 40., "the test's own geometry");
+            doc.focus_node(field, true);
+            doc.keyboard_frame(frame(WILL_SHOW, 1.));
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 16., 1.);
+            doc.keyboard_frame(frame(SHOWN, 200.));
+            // The field ends at 440, and 16 below it have to be free above the keyboard.
+            assert_eq!((*scroll).scroll_y, 440. + 16. - (sheet - 200.), "card {card}, sheet {sheet}");
+        }
+    }
+}
