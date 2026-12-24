@@ -216,6 +216,8 @@ unsafe extern "C" fn commit_current<H: NativeHostConfig>(
     };
     let before = doc.input.focused;
     let stats = doc.commit(doc.viewport_w, doc.viewport_h);
+    // JS reads its observed boxes after its own commit, also those a host commit changed before.
+    doc.take_layout_report();
     if before != doc.input.focused {
         focus.write(doc.input.focused);
     }
@@ -490,6 +492,11 @@ pub unsafe extern "C" fn bake_jsi_core_geometry(
         _ => return,
     };
     out.cast::<[f32; 4]>().write(values);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_layout_changes(ctx: Ctx) -> u32 {
+    ctx.cast::<DocCore>().as_ref().map_or(0, |d| d.layout_changes())
 }
 
 #[unsafe(no_mangle)]

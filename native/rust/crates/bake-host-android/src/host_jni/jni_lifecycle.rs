@@ -99,7 +99,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCommi
     if handle == 0 {
         return std::ptr::null_mut();
     }
-    let _held = hold(handle).0;
+    let _outer = hold(handle).0;
     let stats = {
         let (_held, inst) = hold_mut(handle);
         let _fonts = inst.services.enter();
@@ -114,8 +114,12 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCommi
         inst.last_commit = stats;
         stats
     };
-    let (_held, inst) = hold(handle);
-    crate::css_extras::sync_android_css_extras(inst);
+    {
+        let (_held, inst) = hold(handle);
+        crate::css_extras::sync_android_css_extras(inst);
+    }
+    #[cfg(feature = "hermes")]
+    super::instance::report_layout(&_outer);
     stats_array(&env, encode_commit_stats(&stats))
 }
 
