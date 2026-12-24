@@ -21,6 +21,9 @@ const LIMIT: Duration = Duration::from_secs(5);
 /// What the end itself may take on a busy PC.
 const SLACK: Duration = Duration::from_millis(1500);
 const CLOSING: &str = "closing";
+/// The window code is done, its wait for module calls included. Only the end of the process is left.
+/// Not every way out comes here: AppKit and a sign-out end the process themselves.
+const RETURNED: &str = "returned";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Way {
@@ -128,37 +131,60 @@ fn check(case: &Case) -> Result<String, String> {
         text
     });
     let mut closing = None;
+    let mut returned = None;
     let mut too_early = false;
     for line in BufReader::new(child.stdout.take().unwrap()).lines().map_while(Result::ok) {
         if line == CLOSING {
             closing = Some(Instant::now());
             too_early = saved(&dir);
+        } else if line == RETURNED {
+            returned = closing.map(|at| at.elapsed());
         }
     }
-    child.wait().map_err(|e| e.to_string())?;
+    let status = child.wait().map_err(|e| e.to_string())?;
     let took = closing.map(|at| at.elapsed());
     let errors = errors.join().unwrap();
     let saved = saved(&dir);
     let _ = std::fs::remove_dir_all(&dir);
 
-    let took = took.ok_or_else(|| format!("the window never opened: {errors}"))?;
+    let returned = returned.map_or("never".into(), |at| format!("after {} ms", at.as_millis()));
+    let ended = took.map_or("unknown".into(), |at| format!("after {} ms", at.as_millis()));
+    let seen = format!("window code returned: {returned}, process ended: {ended}, {status}, saved: {saved}");
+    match judge(case, took, too_early, status.success(), saved, &errors) {
+        Ok(()) => Ok(seen),
+        // What the app printed tells a call it waited for from a slow end or a crash.
+        Err(why) => Err(format!("{why}\n  {seen}\n  stderr of the app:\n{errors}")),
+    }
+}
+
+fn judge(
+    case: &Case,
+    took: Option<Duration>,
+    too_early: bool,
+    success: bool,
+    saved: bool,
+    errors: &str,
+) -> Result<(), String> {
+    let took = took.ok_or("the window never opened")?;
     if too_early {
         return Err("the write was over before the app was told to end: this proves nothing".into());
     }
-    let seen = format!("ended after {} ms, saved: {saved}", took.as_millis());
+    if !success {
+        return Err("the app did not end with exit code 0".into());
+    }
     if saved != case.saved {
-        return Err(format!("{seen}, expected saved: {}", case.saved));
+        return Err(format!("expected saved: {}", case.saved));
     }
     if !case.ends.contains(&took) {
-        return Err(format!("{seen}, expected {:?}", case.ends));
+        return Err(format!("expected the end within {:?}", case.ends));
     }
     let lines: Vec<_> = errors.lines().filter(|l| l.contains("Store.")).collect();
     match case.log {
         Some(name) if lines.len() != 1 || !lines[0].contains(name) => {
-            Err(format!("{seen}, expected one line with {name}, got {lines:?}"))
+            Err(format!("expected one line with {name}, got {lines:?}"))
         }
-        None if !lines.is_empty() => Err(format!("{seen}, unexpected {lines:?}")),
-        _ => Ok(seen),
+        None if !lines.is_empty() => Err(format!("unexpected {lines:?}")),
+        _ => Ok(()),
     }
 }
 
@@ -223,6 +249,7 @@ fn child(case: &'static Case, dir: PathBuf, port: &str) {
         ..Default::default()
     })
     .expect("a window");
+    println!("{RETURNED}");
 }
 
 #[cfg(target_os = "windows")]
