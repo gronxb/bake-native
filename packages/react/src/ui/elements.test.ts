@@ -281,6 +281,19 @@ test('Picker overlays its transparent menu inside the field on both native and w
   assert.match(html, /class="bake-ui-picker-menu"[^>]*aria-label="Color theme"/);
 });
 
+test('Picker puts the class of the app on its field on web and native, as in Octane', () => {
+  const field = (native: boolean) =>
+    renderToStaticMarkup(
+      h(
+        DirectHost.Provider,
+        { value: native },
+        h(Picker, { class: 'chosen', selectedValue: 'a' }, h(PickerItem, { label: 'A', value: 'a' })),
+      ),
+    );
+  assert.match(field(false), /^<div class="bake-ui-picker chosen"/);
+  assert.match(field(true), /^<bake-container class="bake-ui-picker chosen"/);
+});
+
 test('BottomSheet gives native hosts an opaque light/dark scrollable sheet surface and hides when closed', () => {
   const closed = renderToStaticMarkup(
     h(

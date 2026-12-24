@@ -110,7 +110,11 @@ body { background-color: var(--bg); color: var(--text); font-size: 15px; line-he
   color: var(--text); font-size: 15px; box-sizing: border-box; }
 .area { height: 76px; padding: 8px 10px; line-height: 20px; }
 .select { height: 36px; }
-.radio-input { width: 13px; height: 13px; margin: 3px 3px 0 5px; }
+.ring { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1px solid var(--text-3);
+  border-radius: 8px; box-sizing: border-box; }
+.ring-on { border-color: var(--accent); }
+.ring-dot { width: 8px; height: 8px; border-radius: 4px; }
+.ring-dot-on { background-color: var(--accent); }
 .radios { display: flex; flex-direction: column; gap: 8px; }
 .radio, .check { display: flex; flex-direction: row; align-items: center; gap: 10px; font-size: 15px; line-height: 20px; }
 .g-note { font-size: 13px; line-height: 18px; color: var(--text-3); }

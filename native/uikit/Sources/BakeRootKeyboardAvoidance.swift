@@ -120,6 +120,48 @@ extension BakeNativeRootView {
     }
   }
 
+  /// The covered part of what the user types in, as on Android (`imeOverlay()`): the window of an open
+  /// `<Modal>`, else this root. The core clears a field in either one with the same number.
+  private func coveredByKeyboard(_ windowRect: CGRect) -> CGFloat {
+    if let modal = presentedModalVC?.viewIfLoaded, modal.window != nil, modal.bounds.height > 0 {
+      return BakeKeyboardAvoidanceLogic.computeOverlap(
+        keyboardMinYInView: modal.convert(windowRect, from: nil).minY,
+        referenceMaxY: modal.bounds.maxY
+      )
+    }
+    return BakeKeyboardAvoidanceLogic.computeOverlap(
+      keyboardMinYInView: convert(windowRect, from: nil).minY,
+      referenceMaxY: bounds.height > 0 ? bounds.maxY : viewportSize.height
+    )
+  }
+
+  /// A `<Modal>` opened or closed under a keyboard that stays, so UIKit may post nothing. As on Android
+  /// (`reportKeyboardAtRest()`), a new height is one `didShow`; a keyboard that moves goes on to it.
+  func reportKeyboardAfterModalChange() {
+    if host.applyingPatch {
+      host.enqueueCommand { [weak self] in self?.reportKeyboardAfterModalChange() }
+      return
+    }
+    guard let rect = keyboardWindowRect else { return }
+    let overlap = coveredByKeyboard(rect)
+    keyboardOverlap = overlap
+    if keyboardLink != nil {
+      driveKeyboardTransition(to: overlap, duration: keyboardAnimation.duration)
+      return
+    }
+    guard abs(overlap - keyboardCurrentRenderedH) >= 0.5 else { return }
+    keyboardAnimTargetH = overlap
+    keyboardCurrentRenderedH = overlap
+    let shown = overlap > 0.5
+    emitKeyboardEvent(BakeKeyboardEventSpec(
+      state: shown ? "didShow" : "didHide",
+      height: overlap,
+      targetHeight: overlap,
+      progress: shown ? 1 : 0,
+      durationMs: 0
+    ))
+  }
+
   func handleKeyboardFrameChange(kbScreenRect: CGRect, duration: Double, curve: UInt = 7) {
     if host.applyingPatch {
       host.enqueueCommand { [weak self] in
@@ -127,12 +169,8 @@ extension BakeNativeRootView {
       }
       return
     }
-    let kbInSelf = convert(kbScreenRect, from: nil)
-    let refMaxY = bounds.height > 0 ? bounds.maxY : viewportSize.height
-    let overlap = BakeKeyboardAvoidanceLogic.computeOverlap(
-      keyboardMinYInView: kbInSelf.minY,
-      referenceMaxY: refMaxY
-    )
+    keyboardWindowRect = kbScreenRect
+    let overlap = coveredByKeyboard(kbScreenRect)
     keyboardOverlap = overlap
     keyboardAnimation = (duration, UIView.AnimationOptions(rawValue: curve << 16))
     driveKeyboardTransition(to: overlap, duration: duration)
@@ -144,6 +182,7 @@ extension BakeNativeRootView {
       return
     }
     let duration = keyboardAnimation.0
+    keyboardWindowRect = nil
     keyboardOverlap = 0
     driveKeyboardTransition(to: 0, duration: duration)
   }

@@ -110,6 +110,9 @@ impl DocCore {
                 if n.computed.display == DISPLAY_NONE || crate::node::is_list_slot_unbound(ptr) {
                     continue;
                 }
+                let (px, py) = crate::paint_order::passed_scroll(ptr);
+                let origin = (origin.0 + px, origin.1 + py);
+                let accumulated_scroll = (accumulated_scroll.0 - px, accumulated_scroll.1 - py);
                 // The host's snapped frame is only for painting.
                 let f = n.applied.frame.unwrap_or_default();
                 let (lx, ly) = crate::node::list_slot_offset(ptr);

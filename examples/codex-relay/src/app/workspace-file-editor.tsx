@@ -1,7 +1,7 @@
 import type { WorkspaceFileContentResponse } from "codex-relay/api-schema";
 import { router, useLocalSearchParams } from "@/lib/app-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   useAlert,
@@ -27,6 +27,9 @@ import {
   workspaceFilesQueryKeyPrefix,
 } from "@/lib/workspace-file-queries";
 
+/** What the user typed into one file and has not saved. */
+type FileEdit = { path: string; text: string; workspacePath: string | undefined };
+
 export default function WorkspaceFileEditorScreen() {
   const alerts = useAlert();
   const params = useLocalSearchParams<{ path?: string; workspacePath?: string }>();
@@ -35,7 +38,7 @@ export default function WorkspaceFileEditorScreen() {
   const queryClient = useQueryClient();
   const keyboardState = useKeyboardState();
   const keyboardAvoidingEnabled = keyboardState.visible && keyboardState.height > 120;
-  const [draftContent, setDraftContent] = useState("");
+  const [edit, setEdit] = useState<FileEdit | null>(null);
   const fileContentQueryKey = useMemo(
     () => workspaceFileContentQueryKey(workspacePath, path ?? null),
     [path, workspacePath],
@@ -49,22 +52,32 @@ export default function WorkspaceFileEditorScreen() {
   const fileContent = fileContentQuery.data;
   const canEditFile = Boolean(fileContent && !fileContent.binary && !fileContent.truncated);
   const savedContent = fileContent?.content ?? "";
+  // An edit of another file is not shown: this screen stays mounted when its file changes.
+  const draftContent =
+    edit && edit.path === path && edit.workspacePath === workspacePath ? edit.text : savedContent;
   const isDirty = canEditFile && draftContent !== savedContent;
   const editorLanguage = fileContent?.language || languageFromPath(fileContent?.path ?? path ?? "");
-  const lineCount = lineCountFor(draftContent || fileContent?.content || "");
+  const lineCount = lineCountFor(draftContent);
   const saveFileMutation = useMutation({
-    mutationFn: (input: { content: string; path: string }) =>
+    mutationFn: (input: FileEdit) =>
       updateWorkspaceFileContent({
-        content: input.content,
+        content: input.text,
         path: input.path,
-        workspacePath,
+        workspacePath: input.workspacePath,
       }),
     onSuccess: (nextFile, input) => {
-      const nextFileContentQueryKey = workspaceFileContentQueryKey(workspacePath, input.path);
+      const nextFileContentQueryKey = workspaceFileContentQueryKey(input.workspacePath, input.path);
       queryClient.setQueryData(nextFileContentQueryKey, nextFile);
       void queryClient.invalidateQueries({ queryKey: nextFileContentQueryKey });
-      void queryClient.invalidateQueries({ queryKey: workspaceFilesQueryKeyPrefix(workspacePath) });
-      setDraftContent(nextFile.content);
+      void queryClient.invalidateQueries({ queryKey: workspaceFilesQueryKeyPrefix(input.workspacePath) });
+      // Keep what was typed while the save ran.
+      setEdit((current) =>
+        current?.text === input.text &&
+        current.path === input.path &&
+        current.workspacePath === input.workspacePath
+          ? null
+          : current,
+      );
       hapticSelection();
     },
   });
@@ -73,9 +86,16 @@ export default function WorkspaceFileEditorScreen() {
   const canSaveFile = isDirty && !isSavingFile;
   const mutateSaveFile = saveFileMutation.mutate;
 
-  useEffect(() => {
-    setDraftContent(fileContent?.content ?? "");
-  }, [fileContent?.content, fileContent?.path]);
+  const changeText = useCallback(
+    (text: string) => {
+      if (!path) {
+        return;
+      }
+      // Text equal to the file is no edit, except during a save, which is about to change the file.
+      setEdit(!isSavingFile && text === savedContent ? null : { path, text, workspacePath });
+    },
+    [isSavingFile, path, savedContent, workspacePath],
+  );
 
   const closeEditor = useCallback(() => {
     Keyboard.dismiss();
@@ -101,8 +121,8 @@ export default function WorkspaceFileEditorScreen() {
       return;
     }
     Keyboard.dismiss();
-    mutateSaveFile({ content: draftContent, path });
-  }, [canEditFile, canSaveFile, draftContent, mutateSaveFile, path]);
+    mutateSaveFile({ path, text: draftContent, workspacePath });
+  }, [canEditFile, canSaveFile, draftContent, mutateSaveFile, path, workspacePath]);
 
   return (
     <SafeAreaView edges={["top", "left", "right", "bottom"]} style={styles.screen}>
@@ -186,7 +206,7 @@ export default function WorkspaceFileEditorScreen() {
               lineNumbers
               mode="editor"
               value={draftContent}
-              onChangeText={setDraftContent}
+              onChangeText={changeText}
             />
           ) : (
             <EditorState

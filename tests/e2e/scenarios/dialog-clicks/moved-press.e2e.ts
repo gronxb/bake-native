@@ -45,10 +45,11 @@ test(
     await button('Right').tap();
     await expectLog('right');
 
-    // The same inside an open Modal.
+    // The same inside an open Modal. The log is on the page behind it, which assistive technology must not
+    // reach, so it is read after the Modal closes: it then holds every click since, in order.
     await button('Delete file').tap();
     await expect(screen.getByText('Delete the file?')).toBeVisible();
-    await expectLog('opened');
+    names.push('opened');
     await drag(['Plain button', 0.2], ['Plain button', 0.7]);
     if (mouse) names.push('plain');
     await drag(['Cancel', 0.5], ['Continue', 0.5]);
@@ -56,6 +57,7 @@ test(
     names.push('plain');
     await button('Cancel').tap();
     names.push('cancel');
+    await expect(screen.getByText('Delete the file?')).toBeHidden();
     await expectLog('closed');
     await expect(screen.getByText('Behind pressed 0')).toBeVisible();
   },

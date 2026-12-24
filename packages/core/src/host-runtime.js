@@ -324,7 +324,7 @@ if (signalSession) {
     for (const fn of [...focusWatchers]) fn(handle(id));
   });
   globalThis.__bakeTextFields = {
-    planScroll: bindKeyboard && ((el, from, to) => bindKeyboard(signalSession.getHandle(el.id), 7, from, to)),
+    scrollToFocus: bindKeyboard && ((el, gap, action) => bindKeyboard(signalSession.getHandle(el.id), 8, gap, action)),
     order: () => signalSession.textFieldIds().map(handle),
     active: () => handle(signalSession.activeElementId),
     last: () => handle(lastTextFieldId),
