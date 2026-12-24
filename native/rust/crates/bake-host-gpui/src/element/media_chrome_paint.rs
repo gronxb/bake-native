@@ -323,6 +323,7 @@ pub(super) fn paint_svg_content(
     window: &mut Window,
     cx: &mut App,
 ) {
+    svg_cache.borrow_mut().opacity_in_key = rec.opacity.to_bits();
     let scale = window.scale_factor();
     if general_xform {
         let pw = (aabb.w * scale).round().max(1.0) as u32;

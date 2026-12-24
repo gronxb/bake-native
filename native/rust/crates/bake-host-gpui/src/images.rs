@@ -64,6 +64,7 @@ pub struct SvgImageCache {
     svg_entries: HashMap<(String, u32, u32, u32, u32, u32, u64), Picture>,
     svg_rasters: SvgRasters,
     svg_draws: usize,
+    pub(crate) opacity_in_key: u32,
     transformed_raster: HashMap<(String, u32, u32, u64), Picture>,
     media: SharedMediaCache,
     viewer: Viewer,
@@ -94,6 +95,7 @@ impl SvgImageCache {
             svg_entries: HashMap::new(),
             svg_rasters: Default::default(),
             svg_draws: 0,
+            opacity_in_key: 0,
             transformed_raster: HashMap::new(),
             media: Default::default(),
             viewer: Default::default(),
@@ -467,7 +469,7 @@ impl SvgImageCache {
             px_w,
             px_h,
             current_color_argb,
-            transform_cache_hash(extra_transform),
+            transform_cache_hash(extra_transform) ^ u64::from(self.opacity_in_key),
         );
         if let Some(img) = self.svg_entries.get_mut(&key) {
             return Some(img.show());
