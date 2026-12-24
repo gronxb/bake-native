@@ -73,6 +73,10 @@ export class El {
     if (selector === '.bake-modal') return this.up((el) => el.id.startsWith('layer'));
     return this.up((el) => el.inert || el.disabled);
   }
+  /** Asked for links without an address. Every control here is a button. */
+  matches() {
+    return false;
+  }
   get isConnected() {
     return this.page.body.contains(this);
   }
