@@ -615,7 +615,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
         assets: emitted.manifest,
         // The @font-face faces hosts register (app-scoped) before the first frame, in source
         // order: descriptors, sources (url: a file in this directory) and `css`, the canonical rule
-        // body every host parses (bake_css::parse_font_face). See native/rust/schema/README.md.
+        // body every host parses (bake_css::parse_font_face).
         fonts: fontFaces,
         // The first configured locale is the default.
         ...(opts.locales?.length ? { locales: opts.locales } : {}),

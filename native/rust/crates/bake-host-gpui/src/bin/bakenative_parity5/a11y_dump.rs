@@ -91,7 +91,9 @@ pub(crate) fn run_a11y_only(args: &Args, hbc_bytes: &[u8], baked_bytes: Option<&
         host.commit_current();
     }
     let tree = host.a11y_tree();
-    let payload = build_a11y_payload(tree.as_ref());
+    let mut payload = build_a11y_payload(tree.as_ref());
+    // `core` and `host` are both this host's tree. This is the core's own, before any host.
+    payload["coreTree"] = serde_json::from_str(&host.core_a11y_json()).unwrap_or(Value::Null);
     let p = args.out.join("a11y.json");
     if let Err(e) = std::fs::write(&p, serde_json::to_string_pretty(&payload).unwrap_or_default()) {
         eprintln!("bakenative-parity5 --a11y-only: write {}: {e}", p.display());

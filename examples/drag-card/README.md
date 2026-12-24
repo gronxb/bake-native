@@ -10,7 +10,7 @@ Drag the top card. One `.tsrx` for the web and every native target:
   `:focus-visible` styles (Tab focuses it through the core's focus model).
 
 On native targets the core hit-tests the raw mouse / touch / pen input and dispatches the DOM pointer
-events with capture and bubble (native/rust/schema/README.md, "Input contract"); JS runs one
+events with capture and bubble (`native/rust/crates/bake-core/src/events.rs`); JS runs one
 frame behind the finger (the 2026-11-26 memo's path C).
 
 ```powershell

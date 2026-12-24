@@ -20,8 +20,8 @@
 //!
 //! Hosts load each face's first loadable source: `local()` by full or PostScript name from the
 //! device, `url()` from the bundle (`fonts/<name>-<hash>.<ext>`), registered app-scoped before
-//! the first frame (Windows: a DirectWrite custom collection; Apple and Android: see
-//! native/rust/schema/README.md).
+//! the first frame (Windows: a DirectWrite custom collection; Apple: `BakeBundleFonts.swift`;
+//! Android: `BakeFontRegistry.kt`).
 
 use std::path::{Path, PathBuf};
 

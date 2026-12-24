@@ -386,6 +386,11 @@ impl BakeDesktopHost {
             .unwrap_or_else(|| "null".to_owned())
     }
 
+    /// The accessibility tree of the core itself (`Doc::a11y_json`), before this host shapes it.
+    pub fn core_a11y_json(&self) -> String {
+        unsafe { self.doc.a11y_json() }
+    }
+
     /// Recorded `aria-live` announcements observed across commits.
     pub fn a11y_announcements(&self) -> &[A11yAnnouncement] {
         &self.a11y_tracker.announcements
