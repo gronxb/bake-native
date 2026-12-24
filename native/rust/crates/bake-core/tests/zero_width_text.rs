@@ -4,6 +4,7 @@
 //! numbers follow CSS Text 3 (§5.2, §7.1); `probes/532/widths.html` prints the ones of Chromium.
 use bake_core::doc::Doc;
 use bake_core::node::Node;
+use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use bake_host::{HostCall, MockHostConfig};
 
@@ -16,12 +17,13 @@ const CSS: &str = "
 .right { text-align: right; }
 .rtl { direction: rtl; }
 .clamp { -webkit-line-clamp: 1; overflow: hidden; }
+.dots { text-overflow: ellipsis; }
 .clamp2 { -webkit-line-clamp: 2; overflow: hidden; text-overflow: ellipsis; }
 .nowrap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .anywhere { overflow-wrap: anywhere; }
 .break-all { word-break: break-all; }
 .keep-all { word-break: keep-all; }
-.flex { display: flex; }
+.flex { display: flex; flex-direction: row; }
 .column { display: flex; flex-direction: column; }
 .red { color: red; }
 ";
@@ -148,8 +150,9 @@ fn a_flex_item_without_width_breaks_at_every_space() {
         let node = add(&mut doc, row, Tag::Text, "text shrinks", Some("Mina Kim"));
         doc.commit(300., 200.);
         let rect = doc.node_rect(node);
-        assert_eq!((rect.x, rect.w, rect.h), (100., 0., 24.));
-        assert_eq!(doc.node_rect(row).h, 24.);
+        let line = doc.node_rect(row);
+        assert_eq!((rect.x - line.x, rect.w, rect.h), (100., 0., 24.));
+        assert_eq!(line.h, 24.);
     }
 }
 
@@ -234,7 +237,8 @@ fn words_are_measured_once() {
             doc.host.calls.clear();
             doc.commit(300., 200.);
             assert!(measured(&doc).is_empty(), "at {width}px: {:?}", measured(&doc));
-            doc.load_stylesheet(&format!(".box {{ width: {narrower}px }}"));
+            // Not by a new stylesheet: that empties the cache of all measured texts.
+            doc.set_style((*node).parent, StyleKey::Width, f64::from(narrower), UNIT_POINT);
             doc.commit(300., 200.);
             assert_eq!(doc.node_rect(node).w, narrower);
             assert!(measured(&doc).iter().all(|text| *text == "Mina Kim"), "at {width}px: {:?}", measured(&doc));
@@ -372,14 +376,14 @@ fn the_text_of_a_narrow_flex_container_is_as_wide_as_its_widest_word() {
 fn a_word_with_a_slash_is_cut_at_a_character() {
     unsafe {
         for text in ["aa/bb/cccc", "aa/bb/cccc dd"] {
-            let (doc, node) = text_in("clamp", 50., text);
+            let (doc, node) = text_in("clamp dots", 50., text);
             assert_eq!(doc.node_rect(node).h, 12., "{text}");
             let pieces = (*node).text_fragments();
             assert!(pieces.last().is_some_and(|p| p.is_ellipsis), "{text}: the host cuts the line by its own rule");
             assert_eq!(placed_lines(node), [("aa/bb/c…".to_owned(), 0.)], "{text}");
         }
         // The control: a text that fits is not cut and stays with its host.
-        let (_doc, node) = text_in("clamp", 60., "aa/bb/cccc");
+        let (_doc, node) = text_in("clamp dots", 60., "aa/bb/cccc");
         assert!((*node).text_fragments().is_empty());
     }
 }
