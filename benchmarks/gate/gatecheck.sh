@@ -26,10 +26,10 @@ state() { # the checkout is the wanted commit, clean, and has what build.sh need
   esac
   return $n
 }
-android() { # the whole release app with its own compiler and packages, and what scroll.sh asks of an APK
+android() { # the release app with one page, react/coin-list: on the old side another page (pretext) does not build. And what scroll.sh asks of an APK
   local dir=$d/examples/android-brownfield apk name=$out/android.apk c
-  rm -rf "$dir/app/build/outputs/apk/release" "$name" || return 1 # so that an older APK cannot be taken for this one, also when this build fails
-  (cd $d && GRADLE_OPTS="${GRADLE_OPTS:-} -Dorg.gradle.daemon=false" node examples/android-brownfield/make.ts --no-run --abis arm64-v8a) || return 1
+  rm -rf "$dir/app/build/outputs/apk/release" "$dir/build/react" "$dir/build/octane" "$name" || return 1 # so that an older APK cannot be taken for this one, also when this build fails
+  (cd $d && GRADLE_OPTS="${GRADLE_OPTS:-} -Dorg.gradle.daemon=false" node examples/android-brownfield/make.ts --no-run --abis arm64-v8a --only coin-list) || return 1
   apk=$(ls "$dir"/app/build/outputs/apk/release/*.apk) && [ "$(echo "$apk" | wc -l)" -eq 1 ] || { echo "error: not one APK: $apk"; return 1; }
   c=$(unzip -p "$apk" assets/react/build.json | sed -nE 's/^\{"commit":"([^"]+)"\}.*/\1/p')
   [ -n "$c" ] && [ "$(git -C $d rev-parse --verify --quiet "$c^{commit}")" = $want ] || { echo "error: the APK says commit \"$c\", wanted $want"; return 1; }
@@ -58,7 +58,7 @@ import importlib.util as u, subprocess, sys
 sys.dont_write_bytecode = True
 path, kind, out, log = sys.argv[1:]
 spec = u.spec_from_file_location('g', path); g = u.module_from_spec(spec); spec.loader.exec_module(g)
-want = {'scale': 15, 'perf': 5, 'ios': 3, 'start': 4, 'scroll': 6}[kind]
+want = {'scale': 15, 'perf': 5, 'ios': 3, 'start': 4, 'scroll': 3}[kind]
 try:
     x = subprocess.run(g.command(kind, out), capture_output=True, text=True, timeout=600); code, text = x.returncode, x.stdout + x.stderr
 except Exception as e:

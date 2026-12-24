@@ -92,11 +92,10 @@ Unit: ms, with the difference in ms. Pairs used: __ of __. Dropped, with their s
 | `react mainCpuMs` |  |  |  |  |  |  |
 | `react commits` |  |  |  |  |  |  |
 | `react hostCalls` |  |  |  |  |  |  |
-| `octane mainCpuMs` |  |  |  |  |  |  |
-| `octane commits` |  |  |  |  |  |  |
-| `octane hostCalls` |  |  |  |  |  |  |
 
 Unit: ms or counts. Pairs used: __ of __. Dropped, with their side: __.
+
+Not measured: the Octane list. It builds on neither side, because a whole signal as `style` is refused (#562).
 
 `prove` showed __ ms more for 1 ms of extra work in each of 480 steps (about 480 expected).
 

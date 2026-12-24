@@ -61,7 +61,7 @@ start|scroll)
     pages examples/norrow
   else
     lists=benchmarks/apps/bake-native; app=BakeScrollIOS.app; data=benchmarks/.cache/coins.json
-    apps="octane-coinlist20hz:$lists/coinlist-octane react-coinlist20hz:$lists/coinlist-react"
+    apps="react-coinlist20hz:$lists/coinlist-react" # the Octane list builds on neither side (#562)
     trap 'cd "$src"; rm -rf benchmarks/ios-device/BenchAssets; git checkout -q -- native/uikit benchmarks/ios-device $lists' EXIT
     pages $lists
     python3 "$kit/scroll_patch.py" .

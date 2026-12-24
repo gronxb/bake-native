@@ -1,5 +1,5 @@
 """python3 gate_test.py : what a row says, and that the start row stops when the two sides mount different pages. Needs no simulator."""
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, pathlib, re, subprocess, sys, tempfile, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -91,6 +91,13 @@ class Start(unittest.TestCase):
 
     def test_a_side_that_does_not_say_it_ends_the_run(self):
         self.assertIn("does not say", str(self.run_pairs(said(61), said(61).replace("adoptedNodes=90 ", ""))[0]))
+
+
+class Pages(unittest.TestCase):
+    def test_build_and_launch_name_the_same_pages(self):
+        script = (pathlib.Path(__file__).parent / "build.sh").read_text()
+        built = [sorted(re.findall(r"([\w-]+):", x)) for x in re.findall(r'apps="([^"]*)"', script)]
+        self.assertEqual(built, [sorted(gate.APPS[kind][1]) for kind in ("start", "scroll")])
 
 
 if __name__ == "__main__":

@@ -87,18 +87,19 @@ def simctl(*args):
 
 
 APPS = {  # the app, its pages, the host's mode, the line it prints and the seconds to wait for it
-    "start": ("BakeBenchIOS.app", "norrow", "cold-norrow", "BAKE_IOS_HYDRATED ", 15),
-    "scroll": ("BakeScrollIOS.app", "coinlist20hz", "coinlist", "GATE_SCROLL ", 40),
+    "start": ("BakeBenchIOS.app", ("react-norrow", "octane-norrow"), "cold-norrow", "BAKE_IOS_HYDRATED ", 15),
+    "scroll": ("BakeScrollIOS.app", ("react-coinlist20hz",),  # the Octane list builds on neither side (#562)
+               "coinlist", "GATE_SCROLL ", 40),
 }
 
 
 def launch(kind, out):
-    """One launch of the React and the Octane page. Prints the host's line for each, with the page's name in front."""
+    """One launch of each page. Prints the host's line for each, with the page's name in front."""
     file, pages, mode, marker, seconds = APPS[kind]
     sim, bundle, app = os.environ["SIM"], "com.bakenative.bench", f"{out}/{file}"
     simctl("install", sim, app)
     installed = simctl("get_app_container", sim, bundle, "app")
-    for name in (f"react-{pages}", f"octane-{pages}"):
+    for name in pages:
         for file in ("BakeBenchIOS", f"BenchAssets/{name}/app.hbc"):
             if not filecmp.cmp(f"{app}/{file}", f"{installed}/{file}", shallow=False):
                 sys.exit(f"another build is installed: {file}")

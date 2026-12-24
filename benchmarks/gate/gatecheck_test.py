@@ -5,9 +5,10 @@ HERE = pathlib.Path(__file__).resolve().parent
 LIBS = ["libhermesvm.so", "libbakehermes.so", "libc++_shared.so"]
 MAKE = r"""
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 const mode = process.env.MODE, out = 'examples/android-brownfield/app/build/outputs/apk/release', w = 'build/apk';
-if (process.argv.slice(2).join(' ') !== '--no-run --abis arm64-v8a' || !process.env.GRADLE_OPTS.includes('daemon=false')) process.exit(9);
+if (process.argv.slice(2).join(' ') !== '--no-run --abis arm64-v8a --only coin-list' || !process.env.GRADLE_OPTS.includes('daemon=false')) process.exit(9);
+if (existsSync('examples/android-brownfield/build/react/other')) process.exit(8); // --only keeps the pages of an earlier build
 if (mode === 'fails') process.exit(3);
 if (mode === 'no apk') process.exit(0);
 for (const d of [out, w + '/assets/react/coin-list', w + '/lib/arm64-v8a']) mkdirSync(d, { recursive: true });
@@ -40,7 +41,7 @@ class Android(unittest.TestCase):
             if old_apk:
                 release = app / "app/build/outputs/apk/release"
                 copied = root / "gate/out/new/android.apk"
-                for f in (release / "app-release.apk", copied):
+                for f in (release / "app-release.apk", copied, app / "build/react/other"):
                     f.parent.mkdir(parents=True); f.write_text("old")
             script = root / "gatecheck.sh"
             script.write_text(re.sub(r"kit=[0-9a-f]{40}", "kit=" + git(kit, "rev-parse", "HEAD"), (HERE / "gatecheck.sh").read_text()))

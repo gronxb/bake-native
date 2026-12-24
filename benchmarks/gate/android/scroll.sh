@@ -4,7 +4,7 @@
 # Real scrolling frames of react/coin-list in the example app of two builds, judged by the scroll adapter of the shared kit
 # (origin/test/553-scroll-adapter) and the limits of #738 (judge.mjs). Each side is built whole with its own compiler and packages: "whole version, not the host alone".
 # fling.jar is built from tools/android-fling of keep/738-fling at 5280822bc. Another d8 can give another hash.
-# Both are release APKs: node examples/android-brownfield/make.ts --no-run, at each commit.
+# Both are release APKs: node examples/android-brownfield/make.ts --no-run --abis arm64-v8a --only coin-list, at each commit.
 #
 # Every step first checks this:
 # - The files have the given hashes. Both APKs come from a clean commit, have the same ABIs, bytecode version and Gradle release settings (R8),
