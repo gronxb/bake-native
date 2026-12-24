@@ -557,7 +557,8 @@ export const VARIANTS = {
       CODEX_RELAY_STAND_IN,
       CODEX_PAIRING_LIKE_TARGET,
     ],
-    // The page before the answer is the one of codex-relay-chat, which compares its first frame.
+    // The first frame, before the answer, is not compared here. At phone and tablet size it is the one
+    // of codex-relay-chat, which compares it. At desktop size that one has a sidebar, so no cell does.
     hydratedOnly: true,
     readyText: 'Waiting for approval',
   },
