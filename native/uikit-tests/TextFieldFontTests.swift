@@ -177,6 +177,32 @@ final class TextFieldFontTests: XCTestCase {
     XCTAssertEqual(inkWidth(field), try textWidth(families, text), accuracy: 1, what, line: line)
   }
 
+  /// Diagnosis only, never for main: what the label of the placeholder has after the attribute of the core, and after the
+  /// payload that JS sends for every text field.
+  func testDiagPlaceholder() throws {
+    for families in ["system-ui", "Latin, Korean"] {
+      let page = try open(families)
+      page.set("placeholder", Self.mixed)
+      for field in page.fields { diag("\(families) attribute", field.name, field.view) }
+      for field in page.fields {
+        (field.view as? BakeTextInput)?.applyPayload(#"{"placeholder":"HI 국규"}"#)
+        (field.view as? BakeTextArea)?.applyPayload(#"{"multiline":true,"placeholder":"HI 국규"}"#)
+      }
+      page.commit()
+      for field in page.fields { diag("\(families) attribute+payload", field.name, field.view) }
+    }
+  }
+
+  private func diag(_ step: String, _ name: String, _ view: UIView) {
+    let ink = inkWidth(view)
+    print("diag \(step) | \(name) \(type(of: view)) bounds=\(view.bounds) ink=\(ink)")
+    for case let label as UILabel in view.subviews {
+      var alpha: CGFloat = -1
+      label.textColor?.getRed(nil, green: nil, blue: nil, alpha: &alpha)
+      print("diag \(step) | \(name) placeholderLabel isHidden=\(label.isHidden) text=\(label.text ?? "nil") alpha=\(alpha) frame=\(label.frame)")
+    }
+  }
+
   /// The control of the tests below: another font gives another width.
   func testTheFontsAreToldApart() throws {
     let own = try textWidth("Latin, Korean", Self.mixed)
