@@ -21,7 +21,7 @@ One session with two builds. #1015 comes later, in a session with its own contro
 | Build | Commit | Is |
 | --- | --- | --- |
 | `base` | `91a04d4468a8769ba966b5b61547c46aa3a154ee` | `main` (#1060 is in it) |
-| `980` | `050b9ffb295aa73745b5e8d416ad14389c186be9` | `base` and #980 (#532), which measures only words that may be wider than the box |
+| `980` | `df0ed560aae9a8b0b7eab10a0f1c0b5c6107d6dc` | `base` and #980 (#532), which measures only words that may be wider than the box |
 
 Both have the same compiler, examples and bench app. #980 also changes how the components of the packages write `numberOfLines`. The
 pages use plain `<text>` with CSS and never run that code, but it is in their bundle: with #980 it was 304 bytes longer at 2e728f6fa (780,076 to 780,380 bytes,
