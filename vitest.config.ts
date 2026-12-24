@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+import SlowestFirstSequencer from './tools/vitest-slowest-first.ts';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const shadcnRequire = createRequire(resolve(root, 'examples/react-shadcn/package.json'));
@@ -44,6 +45,7 @@ export default defineConfig({
       '**/.cache/**',
       'vendor/**',
     ],
+    ...(process.env.BAKE_TEST_SLOWEST_FIRST && { sequence: { sequencer: SlowestFirstSequencer } }),
     ...(process.env.BAKE_TEST_COUNTS && {
       reporters: [
         'default',

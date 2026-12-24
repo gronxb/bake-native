@@ -142,7 +142,8 @@ function run(): void {
       ...reporters.map((r) => `--reporter=${r}`),
       `--outputFile.json=${report}`,
     ];
-    const r = spawnSync(process.execPath, args, { cwd: repo, stdio: 'inherit' });
+    const env = { ...process.env, BAKE_TEST_SLOWEST_FIRST: '1' };
+    const r = spawnSync(process.execPath, args, { cwd: repo, stdio: 'inherit', env });
     if (r.error) throw r.error;
     return readReport(report);
   });

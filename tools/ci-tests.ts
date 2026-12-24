@@ -189,37 +189,46 @@ export function assignmentProblems(a: Assignment, list: Exceptions, base: Except
   return out;
 }
 
-/** Files of 20 s or more, in seconds on a CI runner. Only the proportions matter: they spread the shards. */
+/**
+ * Files of 20 s or more, in seconds on a CI runner: the middle of several runs, each divided by the speed of
+ * its runner. Only the proportions matter: they spread the shards and order the files in each.
+ */
 export const SLOW_FILES: Readonly<Record<string, number>> = {
-  'tests/fail-closed/apps-markup.test.ts': 425,
-  'packages/cli/test/native-link-builds.test.ts': 341,
-  'packages/cli/test/swift-ui-target-dev.test.ts': 314,
-  'tests/fail-closed/apps-first-screen.test.ts': 241,
-  'tests/fail-closed/apps-ui.test.ts': 220,
-  'tests/fail-closed/renderer-rules.test.ts': 201,
-  'packages/cli/test/native-deps.test.ts': 195,
-  'tests/fail-closed/app-rules.test.ts': 187,
-  'tests/fail-closed/apps-globals.test.ts': 174,
-  'tests/aot-check/aot-check.test.ts': 173,
-  'tests/fail-closed/first-frame.test.ts': 152,
-  'tests/fail-closed/platform-files.test.ts': 141,
-  'packages/cli/test/native-link-modules.test.ts': 127,
-  'tests/fail-closed/renderer-first-screen.test.ts': 119,
-  'tests/fail-closed/renderer-output.test.ts': 112,
-  'packages/cli/test/dev.test.ts': 90,
-  'tests/fail-closed/apps-assets.test.ts': 65,
-  'packages/cli/test/symbolication.test.ts': 49,
-  'tests/bake-config/bake-config.test.ts': 44,
-  'packages/cli/test/screens.test.ts': 41,
-  'tests/e2e/streaming-chat/streaming-chat.test.ts': 38,
-  'tests/e2e/web-brownfield/web.test.ts': 37,
-  'packages/octane/test/pressable-display.web.test.ts': 35,
-  'packages/cli/test/web-favicon.test.ts': 35,
-  'packages/cli/test/native.test.ts': 34,
-  'packages/cli/test/unsupported-noop.test.ts': 27,
-  'packages/cli/test/web-prefetch.test.ts': 23,
-  'tests/native-modules/custom-view.test.ts': 23,
-  'packages/cli/test/export-condition.test.ts': 22,
+  'packages/cli/test/swift-ui-target-dev.test.ts': 303,
+  'tests/fail-closed/apps-markup.test.ts': 294,
+  'tests/fail-closed/apps-globals.test.ts': 257,
+  'tests/fail-closed/filter-shadcn.test.ts': 242,
+  'tests/fail-closed/app-rules.test.ts': 207,
+  'tests/fail-closed/apps-first-screen.test.ts': 205,
+  'packages/cli/test/native-link-builds.test.ts': 156,
+  'tests/fail-closed/renderer-rules.test.ts': 147,
+  'tests/aot-check/aot-check.test.ts': 141,
+  'packages/cli/test/native-deps.test.ts': 135,
+  'tests/fail-closed/apps-assets.test.ts': 117,
+  'tests/e2e/public-folder/public-folder.test.ts': 108,
+  'tests/fail-closed/apps-ui.test.ts': 106,
+  'tests/fail-closed/platform-files.test.ts': 99,
+  'packages/cli/test/first-layer.test.ts': 90,
+  'tests/fail-closed/renderer-output.test.ts': 89,
+  'packages/cli/test/native-link-modules.test.ts': 89,
+  'tests/fail-closed/renderer-first-screen.test.ts': 84,
+  'packages/cli/test/imported-css.test.ts': 76,
+  'packages/cli/test/dev.test.ts': 76,
+  'packages/create-bake-app/test/starter-fields.test.ts': 64,
+  'packages/cli/test/umd-wrappers-build.test.ts': 62,
+  'packages/cli/test/filter-web-only.test.ts': 57,
+  'packages/cli/test/style-numbers.test.ts': 49,
+  'packages/cli/test/ui-hidden.test.ts': 38,
+  'tests/fail-closed/first-frame.test.ts': 38,
+  'packages/cli/test/formatjs-notices.test.ts': 34,
+  'packages/cli/test/builtin-views-desktop.test.ts': 33,
+  'tests/bake-config/bake-config.test.ts': 32,
+  'packages/cli/test/symbolication.test.ts': 30,
+  'tests/e2e/web-brownfield/web.test.ts': 29,
+  'packages/cli/test/screens.test.ts': 26,
+  'packages/cli/test/web-favicon.test.ts': 24,
+  'packages/cli/test/native.test.ts': 21,
+  'packages/octane/test/pressable-display.web.test.ts': 21,
 };
 
 /**
@@ -244,6 +253,16 @@ export function shardFiles(
   let next = 0;
   for (const file of files) if (!shardOf.has(file)) shardOf.set(file, next++ % count);
   return files.filter((file) => shardOf.get(file) === index - 1);
+}
+
+/** The slow files first, slowest at the front; the others keep their order. */
+export function slowestFirst<T>(
+  items: readonly T[],
+  fileOf: (item: T) => string,
+  slow: Readonly<Record<string, number>> = SLOW_FILES,
+): T[] {
+  const seconds = (item: T): number => slow[fileOf(item)] ?? 0;
+  return [...items].sort((a, b) => seconds(b) - seconds(a));
 }
 
 export interface FileCounts {

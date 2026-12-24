@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { describe, test } from 'vitest';
 import {
   assignmentProblems,
@@ -8,6 +9,7 @@ import {
   missingRuns,
   runProblems,
   shardFiles,
+  slowestFirst,
   SLOW_FILES,
   testFiles,
   testFilters,
@@ -17,6 +19,7 @@ import {
   type Exceptions,
   type FileResult,
 } from './ci-tests.ts';
+import SlowestFirstSequencer from './vitest-slowest-first.ts';
 
 const VITEST = '/repo/node_modules/vitest/vitest.mjs';
 const vitestStep = (...args: string[]) => ({ cmd: 'node', args: [VITEST, 'run', ...args] });
@@ -214,6 +217,27 @@ describe('a run', () => {
       ['a', 'b', 'f'],
       ['c', 'd', 'e'],
     ]);
+  });
+
+  test('a shard starts its slow files first, the slowest at the front, and keeps the order of the others', () => {
+    const slow = { b: 20, d: 90, e: 45 };
+    assert.deepEqual(
+      slowestFirst(['a', 'b', 'c', 'd', 'e'], (f) => f, slow),
+      ['d', 'e', 'b', 'a', 'c'],
+    );
+  });
+
+  test('Vitest is given the files of its project in that order', async () => {
+    const [slowest, second] = Object.entries(SLOW_FILES).sort((a, b) => b[1] - a[1]);
+    const root = process.cwd();
+    const spec = (file: string) => ({ moduleId: join(root, file), project: { name: '', config: { sequence: {} } } });
+    const ctx = { config: { root }, cache: { getTestSpecificationResult: () => ({ failed: false, duration: 1 }) } };
+    const files = ['tools/a.test.ts', second![0], slowest![0]].map(spec);
+    const sorted = await new SlowestFirstSequencer(ctx as never).sort(files as never);
+    assert.deepEqual(
+      sorted.map((s) => relative(root, s.moduleId).replaceAll('\\', '/')),
+      [slowest![0], second![0], 'tools/a.test.ts'],
+    );
   });
 
   test('every slow file exists', () => {
