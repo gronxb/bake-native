@@ -120,10 +120,10 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val clampedRuns = lineRuns?.let { BakeTextLineBreaker.runsWithoutBreaks(layoutText, lineStart, it) }
     val signFace = signTypeface(sign, fontFamilies, if (lastWeight > 0) lastWeight else 400, lastItalic, fontSynthesis)
     // The letters and the sign at the size the lines are broken at. Chromium rounds each up to a step of 1/64 px.
-    BakeTextLineBreaker.atLayoutSize(paint) {
-        val limit = widthUnits - ceil(signAdvance(sign, signFace))
+    run {
+        val limit = widthUnits / 64f - signAdvance(sign, signFace)
         while (last.isNotEmpty()) {
-            if (ceil(paint.drawnAdvance(last, 0, last.length)) <= limit) break
+            if (paint.drawnAdvance(last, 0, last.length) <= limit) break
             last = BakeTextLayoutMath.dropLastCodePoint(last)
         }
     }
