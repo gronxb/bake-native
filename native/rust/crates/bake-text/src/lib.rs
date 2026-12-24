@@ -32,6 +32,7 @@
 mod backend;
 mod cache;
 mod counters;
+pub mod face_match;
 pub mod faces;
 pub mod ffi;
 mod fixed;

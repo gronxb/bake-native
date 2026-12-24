@@ -37,7 +37,11 @@ public struct BakeNativeMetrics: Sendable {
 @MainActor
 public final class BakeNativeRootView: UIView {
   let host = BakeUIKitHost()
+  var destroying = false
   var moduleSubscriptions = [String: BakeNativeSubscription]()
+  let installedModules = InstalledModules { module, error in
+    NSLog("[BakeNative] native module %@ failed to release: %@", module.name, String(describing: error))
+  }
   var screenStack: BakeScreenStack?
   var isContainerMounted = false
   var pendingMount: (@MainActor (BakeNativeRootView, CGSize) -> Void)?
@@ -72,8 +76,9 @@ public final class BakeNativeRootView: UIView {
   var usesPageScrollView: Bool {
     fitsContent || (scrollsPage && (hasExplicitScrollsPage || !host.hasSafeAreaSwiftUIScene))
   }
-  var doc: OpaquePointer?
-  var runtime: OpaquePointer?
+  var doc: BakeDocument?
+  let touchStream = BakeTouchStream()
+  var runtime: BakeRuntime?
   var viewportSize: CGSize = .zero
   var pendingBundle: Data?
   var pendingHostEvents: [(String, Any?)] = []
@@ -338,7 +343,7 @@ public final class BakeNativeRootView: UIView {
   public var fitsContent: Bool = false {
     didSet {
       if let doc {
-        bake_native_doc_set_external_chrome(doc, fitsContent ? 0 : 1, fitsContent ? 0 : 1)
+        doc.use { core in bake_native_doc_set_external_chrome(core, fitsContent ? 0 : 1, fitsContent ? 0 : 1) }
       }
       if fitsContent {
         backgroundColor = .clear
@@ -474,8 +479,8 @@ public final class BakeNativeRootView: UIView {
           pageScrollView.isScrollEnabled = false
         }
       } else {
-        let locked = bake_native_doc_root_scroll_locked(doc) != 0
-        let h = CGFloat(bake_native_node_content_height(doc))
+        let locked = doc.use { core in bake_native_doc_root_scroll_locked(core) } != 0
+        let h = CGFloat(doc.use { core in bake_native_node_content_height(core) })
         let safeFrame = effectiveSafeFrame()
         let vpH = safeFrame.height > 0 ? safeFrame.height : viewportSize.height
         let visVpH = max(1, vpH - pageScrollView.adjustedContentInset.top - pageScrollView.adjustedContentInset.bottom)
@@ -485,12 +490,13 @@ public final class BakeNativeRootView: UIView {
         }
       }
     }
-    return bakeHitTest(
+    let hit = bakeHitTest(
       container: self,
       point: point,
       with: event,
       passesPointerThrough: false
     )
+    return hit != nil && BakeCoasting.takesAround(self, event) ? self : hit
   }
 
   public override func layoutSubviews() {
@@ -522,7 +528,7 @@ public final class BakeNativeRootView: UIView {
     let raw = utf8.withUnsafeBufferPointer { buf -> UnsafeMutableRawPointer? in
       guard let base = buf.baseAddress else { return nil }
       return base.withMemoryRebound(to: CChar.self, capacity: buf.count) { cPtr in
-        bake_native_doc_view_by_id(doc, cPtr, buf.count)
+        doc.use { core in bake_native_doc_view_by_id(core, cPtr, buf.count) }
       }
     }
     guard let raw else { return nil }
@@ -530,8 +536,12 @@ public final class BakeNativeRootView: UIView {
   }
 
   /// Ends the mounted document: what it holds outside its own views (overlays, pinned chrome,
-  /// timers), the JS runtime, then the document, whose views leave `pageContentView`.
+  /// timers), the JS runtime, then the document, whose views leave `pageContentView`. Code that the
+  /// document or the runtime called can call this too: then both are freed when that code has returned.
   func releaseDocument() {
+    // First, so that a dismiss or blur callback of what closes below does not start JavaScript again.
+    runtime?.close()
+    touchStream.close()
     host.dismissDialogs()
     pendingDeferredHermes = false
     deferredHermesFallback?.cancel()
@@ -552,27 +562,20 @@ public final class BakeNativeRootView: UIView {
     moduleSubscriptions.removeAll()
     host.cancelAllTimers()
     host.clearPendingCustomEvents()
-    // Free Hermes runtime BEFORE doc so Hades GC finalizers push into live release_queue!
-    if let rt = runtime {
+    if runtime != nil {
       runtime = nil
       updateAppRootBinding()
       lastVisibilitySent = "visible"
-      bake_jsi_runtime_free(rt)
     }
-    if let d = doc {
-      doc = nil
-      host.docPtr = nil
-      _ = bake_native_doc_drain_release_queue(d)
-      withExtendedLifetime((host.nativeHost, pageContentView)) {
-        bake_native_doc_free(d)
-      }
-      bake_native_style_free(host.styleContext)
-      host.styleContext = nil
-      host.fonts.close()
-      host.pendingCommands.removeAll()
-      host.pendingBindings.removeAll()
-      host.handlerBindings.removeAll()
-      host.viewToNode.removeAll()
+    weak var ended = doc
+    host.docPtr = nil
+    doc = nil
+    installedModules.releaseAll()
+    if let ended {
+      // Called from inside the document: the page leaves the screen now, the rest follows. `self` can be in its
+      // `deinit` here, so the closure must not take it.
+      pageContentView.removeFromSuperview()
+      ended.whenFreed = { [installedModules] in installedModules.releaseUsedSinceTheEnd() }
     }
   }
 }

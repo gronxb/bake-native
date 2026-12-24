@@ -46,6 +46,8 @@ class BakeViewHost(
         context.resources.configuration.locales.let { if (!it.isEmpty) it[0] else null },
     )
     internal val mainHandler = Handler(Looper.getMainLooper())
+    /** Those whose node lives. A root that ends does not release its nodes one by one. */
+    internal val webViews = HashSet<BakeWebView>()
     internal val timerRunnables = HashMap<Int, Runnable>()
     internal val rafCallbacks = HashMap<Int, Choreographer.FrameCallback>()
     internal val netPool = Executors.newCachedThreadPool()
@@ -98,6 +100,8 @@ class BakeViewHost(
     internal val wheelViews = WeakHashMap<View, Boolean>()
     // The eventTime of the last pointerdown whose default a listener prevented.
     internal var preventedDownTime = Long.MIN_VALUE
+    // The downTime of the last touch that stopped a coasting scroll (BakeTouchStream).
+    internal var stoppedScrollDownTime = Long.MIN_VALUE
     // The node with pointer handlers last reported under the hovering mouse (0: none).
     internal var hoverPointerNode = 0L
     internal val textRoleContainerMeta = WeakHashMap<View, Boolean>()
@@ -128,6 +132,7 @@ class BakeViewHost(
     internal var onCloseTargetsChanged: ((Boolean) -> Unit)? = null
     internal var onSetScreenGroup: ((String?) -> Unit)? = null
     internal var onConsoleLog: ((Int, String) -> Unit)? = null
+    internal var onDocumentEnded: (() -> Unit)? = null
 
     @Volatile
     var viewsCreated: Int = 0
@@ -382,6 +387,13 @@ class BakeViewHost(
         )
     }
 
+    /** The code that closed the root has returned, and the native document is gone. */
+    @Suppress("unused") // called through JNI
+    private fun onDocumentFreed() {
+        onDocumentEnded?.invoke()
+        onDocumentEnded = null
+    }
+
     fun onMotionEnd(nodePtr: Long, isAnimation: Boolean, name: String, elapsedMs: Double) {
         val ev = if (isAnimation) "animationend" else "transitionend"
         onDispatchEvent(nodePtr, ev, elapsedMs, name)
@@ -405,7 +417,8 @@ class BakeViewHost(
 
     private fun runAdvances(
         families: String, text: String, size: Float, weight: Int, italic: Boolean, rtl: Boolean, numeric: Int,
-    ): FloatArray = measurer.runAdvances(families, text, size, weight, italic, rtl, numeric)
+        parts: IntArray?,
+    ): FloatArray = measurer.runAdvances(families, text, size, weight, italic, rtl, numeric, parts)
 
     private fun measureStyledText(
         fontFamilyCsv: String, text: String, fontSizeDp: Float, weight: Int, italic: Boolean, maxLines: Int,
