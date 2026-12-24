@@ -191,9 +191,13 @@ extension BakeNativeRootView {
         "pointerType": "touch",
         "timeStamp": tsMs,
       ]
-      host.onDispatchEvent?(node, "pointerdown", 0, downPayload)
-      host.onDispatchEvent?(node, "pointerup", 0, upPayload)
-      host.onDispatchEvent?(node, "press", 0, nil)
+      // A listener can remove the scrim or close the root, so each event looks its node up again.
+      let events: [(String, [String: Any]?)] = [("pointerdown", downPayload), ("pointerup", upPayload), ("press", nil)]
+      let doc = doc
+      for (type, payload) in events {
+        guard self.doc === doc, host.findNode(for: scrim) == node else { return }
+        host.onDispatchEvent?(node, type, 0, payload)
+      }
     } else {
       dispatchCloseRequest()
     }
@@ -238,7 +242,7 @@ extension BakeNativeRootView {
     let vpW = safeFrame.width > 0 ? safeFrame.width : viewportSize.width
     let vpH = safeFrame.height > 0 ? safeFrame.height : viewportSize.height
     guard vpW > 1 && vpH > 1 else { return nil }
-    let allowZeroAlpha = (doc != nil && bake_native_doc_has_active_motion(doc!) != 0)
+    let allowZeroAlpha = (doc?.use { core in bake_native_doc_has_active_motion(core) } ?? 0) != 0
 
     if depth == 0,
        container === pageContentView,

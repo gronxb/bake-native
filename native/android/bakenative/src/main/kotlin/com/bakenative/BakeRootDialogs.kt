@@ -116,7 +116,7 @@ internal class BakeModalDialogContainer(
         if (dialog == null) return super.dispatchTouchEvent(ev)
         // Use the pre-transform origin. Core applies the dialog transform in its hit test.
         return press.dispatchPress(
-            ev, BakePressSurface.MODAL, dialog.left.toFloat(), (dialog.top - scrollY).toFloat(), resources.displayMetrics.density,
+            this, ev, BakePressSurface.MODAL, dialog.left.toFloat(), (dialog.top - scrollY).toFloat(), resources.displayMetrics.density,
         ) { super.dispatchTouchEvent(ev) }
     }
 
@@ -543,9 +543,10 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
         val seedH = if (decor != null && decor.height > 0) decor.height else height
         if (seedW > 0 && seedH > 0) {
             val window = decor?.rootWindowInsets
+            val h = nativeHandle
             updateModalViewport(seedW, seedH, window, window, forceSyncCommit = true)
             // That commit gave the layers of this window their new boxes.
-            if (entries === modalState.activeScratch) collectActiveOverlaysIntoScratch(nativeHandle)
+            if (entries === modalState.activeScratch) collectActiveOverlaysIntoScratch(h)
         }
         newDialog.show()
         newContainer.requestApplyInsets()
@@ -638,7 +639,7 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
     if (dlg == null || !dlg.isShowing || container == null) {
         val newContainer = object : FrameLayout(act) {
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
-                activePress.dispatchPress(ev, BakePressSurface.SHEET, 0f, 0f, resources.displayMetrics.density) {
+                activePress.dispatchPress(this, ev, BakePressSurface.SHEET, 0f, 0f, resources.displayMetrics.density) {
                     super.dispatchTouchEvent(ev)
                 }
 

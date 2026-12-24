@@ -69,7 +69,7 @@ final class OverlayAboveModalInCardTests: XCTestCase {
     let bytes = Array((js + "; __bn.commit();").utf8)
     bytes.withUnsafeBufferPointer { code in
       "test.js".withCString { url in
-        _ = bake_jsi_eval_bundle(runtime, code.baseAddress, code.count, url, nil, 0)
+        _ = runtime.use { js in bake_jsi_eval_bundle(js, code.baseAddress, code.count, url, nil, 0) }
       }
     }
     root.syncOverlayBackdrop()

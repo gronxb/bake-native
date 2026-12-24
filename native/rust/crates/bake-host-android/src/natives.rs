@@ -15,9 +15,11 @@ pub(crate) struct Class {
 
 // Defined with #[no_mangle] across the host crates; declared here only for their addresses.
 unsafe extern "system" {
+    fn Java_com_bakenative_BakeFontMatch_nativeMatch();
     fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror();
     fn Java_com_bakenative_BakeNativeRootView_nativeCanvasArgb();
     fn Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport();
+    fn Java_com_bakenative_BakeNativeRootView_nativeClose();
     fn Java_com_bakenative_BakeNativeRootView_nativeCommit();
     fn Java_com_bakenative_BakeNativeRootView_nativeContentHeight();
     fn Java_com_bakenative_BakeNativeRootView_nativeCreate();
@@ -66,12 +68,12 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeSetScreenParams();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetStylesheet();
-    fn Java_com_bakenative_BakeNativeRootView_nativeSetTouchActive();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize();
     fn Java_com_bakenative_BakeNativeRootView_nativeSettlePromise();
     fn Java_com_bakenative_BakeNativeRootView_nativeStartHermesAndHydrate();
     fn Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber();
     fn Java_com_bakenative_BakeNativeRootView_nativeTickMotion();
+    fn Java_com_bakenative_BakeNativeRootView_nativeTouch();
     fn Java_com_bakenative_BakeNativeRootView_nativeTrimMemory();
     fn Java_com_bakenative_BakeNativeRootView_nativeViewById();
     fn Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin();
@@ -80,15 +82,22 @@ unsafe extern "system" {
 
 pub(crate) static CLASSES: &[Class] = &[
     Class {
+        name: c"com/bakenative/BakeFontMatch",
+        methods: &[
+            (c"nativeMatch", c"([IIZ)I", Java_com_bakenative_BakeFontMatch_nativeMatch),
+        ],
+    },
+    Class {
         name: c"com/bakenative/BakeNativeRootView",
         methods: &[
             (c"nativeBlurBackdropMirror", c"(Ljava/nio/ByteBuffer;IIF)V", Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror),
             (c"nativeCanvasArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeCanvasArgb),
             (c"nativeClearModalViewport", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport),
+            (c"nativeClose", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeClose),
             (c"nativeCommit", c"(JFFF)[J", Java_com_bakenative_BakeNativeRootView_nativeCommit),
             (c"nativeContentHeight", c"(J)F", Java_com_bakenative_BakeNativeRootView_nativeContentHeight),
             (c"nativeCreate", c"(Lcom/bakenative/BakeViewHost;)J", Java_com_bakenative_BakeNativeRootView_nativeCreate),
-            (c"nativeDestroy", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeDestroy),
+            (c"nativeDestroy", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeDestroy),
             (c"nativeDispatchEvent", c"(JJLjava/lang/String;DLjava/lang/Object;)Z", Java_com_bakenative_BakeNativeRootView_nativeDispatchEvent),
             (c"nativeDispatchEventFlags", c"(JJLjava/lang/String;DLjava/lang/Object;)I", Java_com_bakenative_BakeNativeRootView_nativeDispatchEventFlags),
             (c"nativeDispatchHostEvent", c"(JLjava/lang/String;Ljava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeDispatchHostEvent),
@@ -133,12 +142,12 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeSetScreenParams", c"(JLjava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeSetScreenParams),
             (c"nativeSetScrollOffset", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset),
             (c"nativeSetStylesheet", c"(JLjava/lang/String;Ljava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeSetStylesheet),
-            (c"nativeSetTouchActive", c"(JFFI)J", Java_com_bakenative_BakeNativeRootView_nativeSetTouchActive),
             (c"nativeSetViewIntrinsicSize", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize),
             (c"nativeSettlePromise", c"(JJZLjava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeSettlePromise),
             (c"nativeStartHermesAndHydrate", c"(J[BFFF)[J", Java_com_bakenative_BakeNativeRootView_nativeStartHermesAndHydrate),
             (c"nativeTakeGlobalNumber", c"(JLjava/lang/String;D)D", Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber),
             (c"nativeTickMotion", c"(JD)I", Java_com_bakenative_BakeNativeRootView_nativeTickMotion),
+            (c"nativeTouch", c"(JFFIJ)I", Java_com_bakenative_BakeNativeRootView_nativeTouch),
             (c"nativeTrimMemory", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeTrimMemory),
             (c"nativeViewById", c"(JLjava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewById),
             (c"nativeViewByIdWithin", c"(JLjava/lang/String;Ljava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin),

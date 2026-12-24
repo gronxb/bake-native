@@ -78,7 +78,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         /** Override the process default font family (e.g., for deterministic parity runs). */
         fun setDefaultFontFamily(family: String?) { BakeTypefaceCache.setDefaultFamily(family) }
 
-        private fun ensureLibsLoaded() {
+        internal fun ensureLibsLoaded() {
             if (libsLoaded) return
             synchronized(this) {
                 if (!libsLoaded) {
@@ -131,6 +131,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var imeBottomInsetPx: Int = 0
     internal val tapTouchSlopPx: Int = ViewConfiguration.get(context).scaledTouchSlop
     internal var measuredContentHeightDp: Float = 0f
+    internal var destroying = false
     internal val moduleSubscriptions = mutableMapOf<String, BakeNativeSubscription>()
     internal val installedModules = com.bakenative.modules.installedModules()
     internal val moduleConstants = HashMap<String, Map<String, Any?>>()
@@ -139,19 +140,22 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal val devState = RootDevState()
     internal val viewportRequests = BakeViewportRequests()
     internal val imeState = RootImeState(tapTouchSlopPx)
-    internal val activePress = BakeActivePress(tapTouchSlopPx, commit = {
-        val h = nativeHandle
-        if (h != 0L) {
-            jniCommit(h, viewportWDp, viewportHDp, density)
-            onAfterNativeMutation()
-        }
-    }) { x, y, surface ->
-        val h = nativeHandle
-        val result = if (h == 0L) 0L else nativeSetTouchActive(h, x, y, surface?.code ?: 0)
-        val outside = result ushr 1
-        if (outside != 0L) host.onDispatchEvent(outside, "pressoutside", 0.0, null)
-        result and 1L != 0L
+    internal val touchStream by lazy(LazyThreadSafetyMode.NONE) {
+        BakeTouchStream(
+            host, mainHandler,
+            step = { x, y, step, time -> nativeHandle.let { if (it == 0L) 0 else nativeTouch(it, x, y, step, time) } },
+            commitNow = {
+                val h = nativeHandle
+                if (h != 0L) {
+                    jniCommit(h, viewportWDp, viewportHDp, density)
+                    onAfterNativeMutation()
+                }
+            },
+        )
     }
+    internal val activePress = BakeActivePress(
+        tapTouchSlopPx, commit = { touchStream.commit() }, tell = { touchStream.tell() },
+    ) { x, y, surface -> touchStream.update(x, y, surface) }
     internal val modalState = ModalOverlayState()
     internal val sheetState = SheetOverlayState()
     internal var decorOuterScrimView: BakeDecorOuterScrimView? = null
@@ -282,6 +286,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     init {
         if (!skipNativeInitForTest) ensureLibsLoaded()
         bindViewHost()
+        activePress.stream = touchStream
         if (!skipNativeInitForTest) {
             nativeHandle = nativeCreate(host)
             if (nativeHandle != 0L) {
@@ -508,7 +513,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeFireRaf(handle: Long, rafId: Int, nowMs: Double)
     @PublishedApi internal external fun nativeResolveFetch(handle: Long, reqId: Int, status: Int, headers: Any?, body: ByteArray, err: String?)
     private external fun nativeTrimMemory(handle: Long)
-    @PublishedApi internal external fun nativeDestroy(handle: Long)
+    @PublishedApi internal external fun nativeClose(handle: Long)
+    @PublishedApi internal external fun nativeDestroy(handle: Long): Boolean
     @PublishedApi internal external fun nativeTickMotion(handle: Long, nowMs: Double): Int
     @PublishedApi internal external fun nativeHasActiveMotion(handle: Long): Boolean
     @PublishedApi internal external fun nativeContentHeight(handle: Long): Float
@@ -539,7 +545,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeOpenSheetView(handle: Long): View?
     @PublishedApi internal external fun nativeSetModalViewport(handle: Long, w: Float, h: Float, top: Float, right: Float, bottom: Float, left: Float)
     @PublishedApi internal external fun nativeClearModalViewport(handle: Long)
-    private external fun nativeSetTouchActive(handle: Long, xDp: Float, yDp: Float, surface: Int): Long
+    private external fun nativeTouch(handle: Long, xDp: Float, yDp: Float, step: Int, timeMs: Long): Int
     private external fun nativeViewById(handle: Long, id: String): View?
     private external fun nativeViewByIdWithin(handle: Long, scope: String, id: String): View?
     @PublishedApi internal external fun nativeSetExternalChrome(handle: Long, externalHeader: Boolean, externalTabBar: Boolean)

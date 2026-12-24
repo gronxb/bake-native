@@ -25,6 +25,9 @@ final class BakeBundleFonts {
 
   let rules: [BakeFontFaceRule]
   private let rulesByFamily: [String: [BakeFontFaceRule]]
+  private var chosen: [String: [Int: [BakeFontFaceRule]]] = [:]
+  /// How often the core was asked.
+  private(set) var questions = 0
   private var descriptorCache: [String: CTFontDescriptor] = [:]
   private var missingDescriptors: Set<String> = []
   /// A font file was there when the bundle was opened, but reading it failed.
@@ -36,6 +39,17 @@ final class BakeBundleFonts {
   init(rules: [BakeFontFaceRule]) {
     self.rules = rules
     rulesByFamily = Dictionary(grouping: rules, by: \.familyLower)
+  }
+
+  /// The faces of a declared family that draw a style, or nil for any other family.
+  private func faces(_ familyLower: String, weight: UInt16, italic: Bool) -> [BakeFontFaceRule]? {
+    guard let candidates = rulesByFamily[familyLower] else { return nil }
+    let style = Int(weight) * 2 + (italic ? 1 : 0)
+    if let known = chosen[familyLower]?[style] { return known }
+    questions += 1
+    let faces = matchCssFontFaces(candidates: candidates, targetWeight: Int(weight), italic: italic)
+    chosen[familyLower, default: [:]][style] = faces
+    return faces
   }
 
   // Layout probes the same inherited stack at multiple widths and font sizes.
@@ -217,11 +231,8 @@ final class BakeBundleFonts {
   ) -> [(rule: BakeFontFaceRule?, platformFamily: String?)] {
     var chain: [(BakeFontFaceRule?, String?)] = []
     for fam in families(familiesCSV) {
-      let lower = fam.lowercased()
-      if let candidates = rulesByFamily[lower], !candidates.isEmpty {
-        for r in matchCssFontFaces(candidates: candidates, targetWeight: Int(weight), italic: italic) {
-          chain.append((r, nil))
-        }
+      if let faces = faces(fam.lowercased(), weight: weight, italic: italic) {
+        for r in faces { chain.append((r, nil)) }
       } else {
         chain.append((nil, fam))
       }
