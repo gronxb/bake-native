@@ -128,6 +128,31 @@ impl Parity5View {
                 return;
             }
 
+            if let Some(text) = &args.ready_text {
+                let spec = format!("text:{text}");
+                let end = std::time::Instant::now() + Duration::from_secs(30);
+                loop {
+                    let ready = this.update(cx, |view, cx| {
+                        let mut h = view.host.borrow_mut();
+                        h.drain_host_commands();
+                        h.flush_due_timers();
+                        h.flush_rafs();
+                        h.commit_current();
+                        cx.notify();
+                        h.has_test_target(&spec)
+                    });
+                    match ready {
+                        Err(_) => return,
+                        Ok(true) => break,
+                        Ok(false) if std::time::Instant::now() > end => {
+                            errors.borrow_mut().push(format!("no text \"{text}\" after 30 s"));
+                            break;
+                        }
+                        Ok(false) => cx.background_executor().timer(Duration::from_millis(50)).await,
+                    }
+                }
+            }
+
             if !args.actions.is_empty() {
                 cx.background_executor().timer(Duration::from_millis(120)).await;
                 for act in &args.actions {
@@ -184,7 +209,7 @@ impl Parity5View {
 
             let dump1 = this.update(cx, |view, _cx| {
                 let h = view.host.borrow();
-                let tree: Value = serde_json::from_str(&h.layout_dump_json())
+                let tree: Value = serde_json::from_str(&h.layout_dump_json_with(&view.svg_cache.borrow().drawn_text))
                     .unwrap_or_else(|_| json!({"nodes": []}));
                 let phase = if h.baked_loaded { "adopted" } else { "mounted" };
                 let diff_count = if h.baked_loaded {
@@ -264,7 +289,7 @@ impl Parity5View {
             }
             let dump2 = this.update(cx, |view, _cx| {
                 let h = view.host.borrow();
-                let tree: Value = serde_json::from_str(&h.layout_dump_json())
+                let tree: Value = serde_json::from_str(&h.layout_dump_json_with(&view.svg_cache.borrow().drawn_text))
                     .unwrap_or_else(|_| json!({"nodes": []}));
                 let phase = if h.baked_loaded { "adopted" } else { "mounted" };
                 json!({

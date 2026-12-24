@@ -2,8 +2,9 @@
 //! and event identity, but never create competing host text views.
 use super::*;
 use bake_host::ResolvedTextRun;
-use bake_text::inline::{AtomicMetrics, BoxFragment, InlineBox, InlineItem, InlineLayout, InlineParagraph};
+use bake_text::inline::{AtomicMetrics, BoxFragment, InlineBox, InlineItem, InlineLayout, InlineLine, InlineParagraph};
 use bake_text::{BlockStyle, LineHeight, TextAlign, TextStyle, WhiteSpace};
+use line_count::LineCount;
 use measurement::Measurement;
 
 mod fragments;
@@ -41,6 +42,9 @@ pub(crate) struct ParagraphState {
     hits: Vec<(usize, LayoutNodeId, Frame)>,
     paint: Vec<PaintFragment>,
     atoms: Vec<Atom>,
+    /// Inline-blocks inside another one, each with the offset of its box indexes. Only their lines
+    /// are read from here, by the layout dump: the paragraph paints their content through the outer one.
+    nested: Vec<(usize, Atom)>,
     basis: f32,
     positioned: bool,
     relative_basis: bool,
@@ -51,6 +55,8 @@ struct Atom {
     item: usize,
     offset: usize,
     geometry: geometry::AtomicBox,
+    /// Its own lines, kept for the layout dump. A fragment in `boxes` names one of them.
+    lines: Vec<InlineLine>,
     boxes: Vec<BoxFragment>,
     paint: Vec<PaintFragment>,
 }
@@ -78,6 +84,58 @@ impl Node {
 }
 
 impl ParagraphState {
+    /// The lines the paragraph was broken into, after its line clamp, down to `bottom` (from the
+    /// content box top). `None` before its first layout.
+    pub(super) fn line_count(&self, bottom: f64) -> Option<usize> {
+        self.width.is_some().then(|| self.layout.lines.iter().filter(|l| l.top + l.height / 2. < bottom).count())
+    }
+
+    /// The lines on which `child`'s inline box has at least one fragment after line breaking and
+    /// clamping, down to `bottom`. Several fragments on one line count once. An inline-block lays out
+    /// lines of its own: it counts those, and so does an inline box in it. `None`: not a box of this
+    /// paragraph.
+    pub(super) unsafe fn child_line_count(&self, child: *const Node, bottom: f64) -> Option<LineCount> {
+        let index = self.boxes.iter().position(|&(n, _)| std::ptr::eq(n, child))?;
+        let shown = |l: &InlineLine, bottom: f64| l.top + l.height / 2. < bottom;
+        let on_lines = |boxes: &[BoxFragment], lines: &[InlineLine], index: usize, bottom: f64| {
+            let on = |i: usize| boxes.iter().any(|b| b.inline_box == index && b.line == i);
+            match lines.iter().enumerate().filter(|&(i, l)| shown(l, bottom) && on(i)).count() {
+                0 => LineCount::NoLine,
+                count => LineCount::Lines(count as u32),
+            }
+        };
+        let Some((base, atom)) = self.atom_around(index) else {
+            return Some(on_lines(&self.layout.boxes, &self.layout.lines, index, bottom));
+        };
+        // A clamp takes the whole inline-block away. Otherwise only its own box can cut its lines.
+        let own = base + atom.index;
+        if let LineCount::NoLine = on_lines(&self.layout.boxes, &self.layout.lines, own, f64::INFINITY) {
+            return Some(LineCount::NoLine);
+        }
+        let bottom = match (*self.boxes[own].0).computed.overflow_y {
+            0 => f64::INFINITY,
+            _ => atom.geometry.content_bottom(),
+        };
+        Some(if own == index {
+            LineCount::Lines(atom.lines.iter().filter(|l| shown(l, bottom)).count() as u32)
+        } else {
+            on_lines(&atom.boxes, &atom.lines, index - base, bottom)
+        })
+    }
+
+    /// The innermost inline-block that is the box `index` or holds it, with its box index offset.
+    fn atom_around(&self, index: usize) -> Option<(usize, &Atom)> {
+        let mut at = Some(index);
+        while let Some(i) = at {
+            let mut atoms = self.atoms.iter().map(|a| (0, a)).chain(self.nested.iter().map(|(base, a)| (*base, a)));
+            if let Some(found) = atoms.find(|(base, a)| base + a.index == i) {
+                return Some(found);
+            }
+            at = self.boxes[i].1;
+        }
+        None
+    }
+
     pub(super) unsafe fn resolved_runs(&self) -> Vec<ResolvedTextRun> {
         self.runs
             .iter()
@@ -268,8 +326,10 @@ impl Builder {
                     self.state.boxes.push((node, Some(p.map_or(index, |i| i + start))));
                 }
                 self.boxes.extend_from_slice(inner.shaped.unwrap().boxes());
+                self.state.nested.extend(inner.nested.into_iter().map(|(base, a)| (base + start, a)));
+                self.state.nested.extend(inner.atoms.into_iter().map(|a| (start, Atom { paint: Vec::new(), ..a })));
                 self.state.atoms.push(Atom {
-                    index, item, offset: 0, geometry, boxes: inner.layout.boxes, paint: inner.paint,
+                    index, item, offset: 0, geometry, lines: inner.layout.lines, boxes: inner.layout.boxes, paint: inner.paint,
                 });
                 continue;
             }

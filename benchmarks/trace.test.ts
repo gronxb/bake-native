@@ -234,3 +234,59 @@ test('buildTraceFromHeadlessRun, pickMedianTrace, and compareTraces work end-to-
   assert.equal(deriveColdStartTrialFromTrace(recon).committedMs, 191);
   assert.equal(traceSlug(['iphone12', 'C', 'Bake Native (Octane)']), 'iphone12-c-bake-native-octane');
 });
+
+const windowFields = { fps: 60, p50Ms: 16, p95Ms: 17, p99Ms: 18, drops25: 0, cpuMsPerSec: 100, memEndMb: 30 };
+const windows = [
+  { section: 'A' as const, workload: 'coinlist20hz', line: 'scrollLine' as const, event: 'scroll_window' },
+  { section: 'B' as const, workload: 'ballsRef', line: 'ballsLine' as const, event: 'balls_window' },
+];
+for (const { section, workload, line, event } of windows) {
+  const ctx = {
+    section,
+    workload,
+    armId: 'arm',
+    armName: 'Arm',
+    shortName: 'Arm',
+    platform: 'ios' as const,
+    deviceKey: 'phone',
+    ...(section === 'B' ? { ballCount: 100 } : {}),
+  };
+  const derive = (trace: ReturnType<typeof buildReconstructedTrace>) =>
+    section === 'A' ? deriveCoinListRunFromTrace(trace) : deriveBallsTrialFromTrace(trace, 100, 60);
+  const capture = (fields: Record<string, unknown>) =>
+    `BAKE_IOS label=arm ${Object.entries(fields)
+      .map(([key, value]) => `${key}=${value}`)
+      .join(' ')}`;
+  test(`${event}: a measured 0 is kept`, () => {
+    assert.equal(derive(buildReconstructedTrace(windowFields, ctx)).drops25, 0);
+    assert.equal(derive(buildTraceFromLaunchCapture({ [line]: capture(windowFields) }, ctx)).drops25, 0);
+  });
+  for (const field of Object.keys(windowFields)) {
+    const error = new RegExp(`Arm.*phone.*${event}\\.${field}`);
+    test(`${event}: missing ${field} is an error with its field and trace`, () => {
+      const { [field]: _, ...rest } = windowFields as Record<string, number>;
+      assert.throws(() => buildReconstructedTrace(rest, ctx), error);
+      assert.throws(() => buildTraceFromLaunchCapture({ [line]: capture(rest) }, ctx), error);
+      assert.throws(() => buildTraceFromLaunchCapture({ [line]: capture({ ...rest, [field]: 'nan' }) }, ctx), error);
+      const stored = buildReconstructedTrace(windowFields, ctx);
+      delete stored.traceEvents.find((e) => e.name === event)!.args![field];
+      assert.throws(() => derive(stored), error);
+    });
+  }
+}
+
+test('a launch without a first-content time or memory is an error, never 0 ms or 0 MB', () => {
+  const ctx = {
+    section: 'C' as const,
+    workload: 'norrow',
+    armId: 'arm',
+    armName: 'Arm',
+    shortName: 'Arm',
+    platform: 'ios' as const,
+  };
+  assert.throws(() => buildReconstructedTrace({ memAtFirstMb: 12 }, ctx), /Arm.*first_content\.firstContentMs/);
+  const noMemory = buildReconstructedTrace({ firstContentMs: 80 }, ctx);
+  assert.throws(() => deriveColdStartTrialFromTrace(noMemory), /Arm.*first_content\.memAtFirstMb/);
+  noMemory.traceEvents = noMemory.traceEvents.filter((e) => e.name !== 'first_content');
+  assert.throws(() => deriveFirstInteractionTrialFromTrace(noMemory), /Arm.*first_content\.firstContentMs/);
+});

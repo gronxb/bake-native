@@ -54,8 +54,8 @@ export default defineConfig({
   actionTimeout: 45000,
   workers: workerCount(process.env, control),
   fullyParallel: process.env.E2E_FULLY_PARALLEL === '1',
-  // As the runner does in CI: one retry, and a test that passes only on it is reported as flaky.
-  retries: 1,
+  // No second try: a test that would pass only on it is a failure.
+  retries: 0,
   trace: resolveTraceMode(process.env),
   reporters: ['list', perfTraceReporter(), deviceMotionReporter()],
 });
