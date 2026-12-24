@@ -348,6 +348,7 @@ internal class BakeViewTouchDispatcher {
             return false
         }
 
+        disallowIntercept = false // Planted fault: cleared at every event.
         val isEnd = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
         val target = activeTouchTarget
         if (target != null) {
