@@ -49,6 +49,8 @@ class CommitAllocationDeviceTest {
 
     /** The commits so far. A field: a function type with an Int would make an object of it on each call. */
     private var done = 0
+    private var firstMiss = 0
+    private var lastMiss = 0
 
     /**
      * An app whose root colours the window: its kind of activity, and the bar that AppCompat gives it.
@@ -117,6 +119,10 @@ class CommitAllocationDeviceTest {
         main {
             rows = lists(root).map { list -> "${list.metrics.rowExtentDp(0)} dp, ${(0 until 6).count { list.boundRowForSlotForTest(it) >= 0 } > 1}" }
             window = (activity.window.decorView.background as? ColorDrawable)?.color
+            fun decor() = (activity.window.decorView.background as? ColorDrawable)?.color
+            val seen = "before $windowBefore, now $window, page ${root.lastSyncedPageBg}, synced ${root.lastSyncedWindowChromeBg}, saved ${root.savedWindowChrome != null}, bar ${hasHostActionBar(activity)}, android bar ${activity.actionBar?.isShowing}, status bar ${activity.window.statusBarColor}, attached ${root.isAttachedToWindow}, ${root.width}x${root.height}"
+            if (app != null) root.syncSystemBarsToPageBackground()
+            Log.i("CommitAlloc", "PROBE $name: $seen; after one more sync: window ${decor()}, page ${root.lastSyncedPageBg}")
         }
         assertEquals("SETUP, $name: the first row in each list, and whether rows show", page.rows.map { "${it.toFloat()} dp, true" }, rows)
         if (app?.shows == true) {
@@ -128,6 +134,7 @@ class CommitAllocationDeviceTest {
         val parts = List(if (quietFirst) 2 else 1) { IntArray(WARM_UP + BLOCKS) }
         val moved = IntArray(parts.size)
         done = 0
+        firstMiss = 0; lastMiss = 0; Log.i("CommitAlloc", "PROBE $name: commits start at ${SystemClock.uptimeMillis()}")
         main {
             val button = checkNotNull(pressable(root))
             val box = checkNotNull(box(root, boxWidth))
@@ -141,6 +148,7 @@ class CommitAllocationDeviceTest {
                     if (plant) sink = PLANT + done
                     commit(root, button)
                     if (box.height != before) moved[part]++
+                    else if (part == parts.lastIndex) { if (firstMiss == 0) firstMiss = done; lastMiss = done }
                 }
                 return Debug.getThreadAllocSize()
             }
@@ -159,6 +167,7 @@ class CommitAllocationDeviceTest {
         for (part in parts.indices) {
             Log.i("CommitAlloc", "$name, part ${part + 1}: ${parts[part].asList()} bytes per $COMMITS commits, the last $BLOCKS count; the box changed in ${moved[part]} of $all")
         }
+        Log.i("CommitAlloc", "PROBE $name: first miss $firstMiss, last miss $lastMiss, of $done")
         assertEquals("$name: how often the box changed", if (quietFirst) listOf(0, all) else listOf(all), moved.asList())
         return parts.map { it.drop(WARM_UP) }
     }
@@ -186,6 +195,7 @@ class CommitAllocationDeviceTest {
 
     private fun framesOfAnAnimation(name: String, page: Page = DARK, planted: Boolean = false): List<Int> {
         val start = SystemClock.uptimeMillis()
+        Log.i("CommitAlloc", "PROBE $name: start $start, first frame at ${start + 1100}")
         return run(name, page, GROW, planted = planted) { root, _ -> frame(root, start, done) }.single()
     }
 
