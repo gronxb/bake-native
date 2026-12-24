@@ -198,7 +198,7 @@ final class TextFieldFontTests: XCTestCase {
   /// The file of the first font has no Korean characters. UIKit draws a field in one font, and CoreText ignores a character
   /// set on a font or on its fallbacks (`kCTFontCharacterSetAttribute`), so a field would also draw the characters outside
   /// `unicode-range` that the file has. `testATextDrawsOnlyItsUnicodeRange` has the rule without this limit.
-  func testAFontDrawsOnlyItsUnicodeRange() throws {
+  func testACharacterTheFirstFileLacksTakesTheNextFont() throws {
     BakeBundleFonts.use(BakeBundleFonts(rules: [try rule("Wide", latin, 0, [0x0...0x24F]), try rule("Korean", korean(), 1)]))
     for name in ["value", "placeholder"] {
       let page = try open("Wide, Korean")
