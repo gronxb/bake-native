@@ -29,7 +29,7 @@ npx bake build --target android
 npx bake release check dist/android --against shipped/checkout.aar
 ```
 
-If the feature includes [`Intl` APIs from `locales`](/docs/guides/web-apis#intl), build the update with the package command instead.
+If the feature includes [`Intl` APIs from `locales`](/docs/guides/web-apis#intl) (not available yet), build the update with the package command instead.
 It adds the name of the feature's `Intl` library to the bundle. Use the name of the shipped package, and publish `dist/android`.
 
 ```npm

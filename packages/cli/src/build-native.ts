@@ -215,7 +215,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   // bake check: the last fail-closed check is a packaged app's own native calls against its
   // modules (as below); then no bundle, bytecode or registration.
   const pkg = PACKAGED_TARGETS.includes(target) ? packageConfig(opts.root, support.absent) : null;
-  const unnamed = unnamedIntl(intl, target, { command: opts.command, packaged: !!pkg });
+  const unnamed = unnamedIntl(intl, { target, command: opts.command, packaged: !!pkg });
   if (unnamed) sourceWarnings.push(unnamed);
   // A packaged app's native dependencies come from the host: each one is a shared thirdParty entry.
   if (pkg)
