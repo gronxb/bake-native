@@ -1,0 +1,96 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>#532: text in a box that is too narrow</title>
+<!-- Open it in Chromium. The page prints JSON: the size of each text box, and for each line its text, its start
+     and its width, from the left edge of the box. `char` is the width of one character: 6 in the core tests. -->
+<style>
+  body { margin: 0 300px; }
+  .box, .row { margin-bottom: 40px; }
+  .text { font: 10px/12px 'Courier New', monospace; }
+  .row { display: flex; width: 100px; }
+  .full { flex: none; width: 100px; height: 10px; }
+  .shrinks { min-width: 0; }
+  .center { text-align: center; }
+  .right { text-align: right; }
+  .rtl { direction: rtl; }
+  .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+  .nowrap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nowrap-visible { white-space: nowrap; }
+  .anywhere { overflow-wrap: anywhere; }
+  .break-all { word-break: break-all; }
+  .keep-all { word-break: keep-all; }
+  .inline-box span { padding: 0 3px; background: #dde; }
+  pre { white-space: pre-wrap; }
+</style>
+<div id="stage"></div>
+<pre id="out"></pre>
+<script>
+  // name, class, width (null: the row of #532), html
+  const cases = [
+    ['row of #532', 'shrinks', null, 'Mina Kim'],
+    ['0px', '', 0, 'Mina Kim'],
+    ['0.5px', '', 0.5, 'Mina Kim'],
+    ['1px', '', 1, 'Mina Kim'],
+    ['just below the widest word', '', 23, 'Mina Kim'],
+    ['one word', '', 0, 'Mina'],
+    ['short words', '', 0, 'I am extraordinary'],
+    ['short words below a long one', '', 77, 'I am extraordinary'],
+    ['after a hyphen', '', 0, 'well-known'],
+    ['between ideographs', '', 0, '合同'],
+    ['keep-all', 'keep-all', 0, '한국 사람'],
+    ['center', 'center', 0, 'Mina Kim'],
+    ['right', 'right', 0, 'Mina Kim'],
+    ['center, one line fits', 'center', 20, 'Mina I'],
+    ['right, one line fits', 'right', 20, 'Mina I'],
+    ['rtl', 'rtl', 0, 'Mina Kim'],
+    ['rtl center', 'rtl center', 0, 'Mina Kim'],
+    ['overflow-wrap: anywhere', 'anywhere', 0, 'Kim'],
+    ['word-break: break-all', 'break-all', 0, 'Kim'],
+    ['inline box', 'inline-box', 0, 'Mina <span>Kim</span>'],
+    ['line-clamp at 0px', 'clamp', 0, 'Mina Kim'],
+    ['line-clamp at 1px', 'clamp', 1, 'Mina Kim'],
+    ['line-clamp at 23px', 'clamp', 23, 'Mina Kim'],
+    ['nowrap, clipped', 'nowrap', 0, 'Mina Kim'],
+    ['nowrap, visible', 'nowrap-visible', 0, 'Mina Kim'],
+    ['nowrap, visible, rtl', 'nowrap-visible rtl', 0, 'Mina Kim'],
+  ];
+  const round = (n) => Math.round(n * 1000) / 1000;
+  const lines = (text) => {
+    const left = text.getBoundingClientRect().left;
+    const found = [];
+    const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let node; (node = walker.nextNode()); )
+      for (let i = 0; i < node.length; i++) {
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const rect = range.getClientRects()[0];
+        if (!rect || !node.data[i].trim()) continue;
+        const middle = (rect.top + rect.bottom) / 2;
+        const last = found.at(-1);
+        const line = last && Math.abs(last.middle - middle) < 3 ? last : found[found.push({ text: '', middle, x: Infinity, end: -Infinity }) - 1];
+        line.text += node.data[i];
+        line.x = Math.min(line.x, rect.left - left);
+        line.end = Math.max(line.end, rect.right - left);
+      }
+    return found.map(({ text, x, end }) => ({ text, x: round(x), width: round(end - x) }));
+  };
+  const stage = document.getElementById('stage');
+  const results = cases.map(([name, className, width, html]) => {
+    const box = document.createElement('div');
+    box.className = width === null ? 'row' : 'box';
+    if (width !== null) box.style.width = `${width}px`;
+    box.innerHTML = `${width === null ? '<div class="full"></div>' : ''}<div class="text ${className}">${html}</div>`;
+    stage.append(box);
+    const text = box.querySelector('.text');
+    const rect = text.getBoundingClientRect();
+    return { name, width: round(rect.width), height: round(rect.height), lines: lines(text) };
+  });
+  const probe = document.createElement('span');
+  probe.className = 'text';
+  probe.textContent = 'M'.repeat(100);
+  stage.append(probe);
+  const char = round(probe.getBoundingClientRect().width / 100);
+  probe.remove();
+  document.getElementById('out').textContent = JSON.stringify({ chromium: navigator.userAgent, dpr: devicePixelRatio, char, results }, null, 1);
+</script>
