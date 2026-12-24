@@ -77,6 +77,23 @@ const nativeDefaults = {
 <View style={[nativeDefaults, styles.card]} /> // [!code ++]
 ```
 
+### Borders [#borders]
+
+A border needs a style, as in CSS. In React Native a width is enough.
+
+```tsx
+<View style={{ borderWidth: 1, borderColor: '#cbd5e1' }} /> // [!code --]
+<View style={{ borderWidth: 1, borderStyle: 'solid', borderColor: '#cbd5e1' }} /> // [!code ++]
+```
+
+`borderStyle` sets all four sides, and a side without a width of its own is 3 px wide. For a line on one side, set the others to 0:
+
+```tsx
+<View style={{ borderWidth: 0, borderBottomWidth: 1, borderStyle: 'solid' }} />
+```
+
+Tailwind's `border` classes work without a change.
+
 ### Style order [#style-order]
 
 The later declaration wins, as in CSS. In React Native, the more specific name, such as `paddingHorizontal`, wins over `padding` in any order.
