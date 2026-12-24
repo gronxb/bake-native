@@ -160,10 +160,10 @@ final class TextFieldFontTests: XCTestCase {
     return CGFloat(last - first + 1) / scale
   }
 
-  private func textWidth(_ families: String, _ text: String) throws -> CGFloat {
-    let fallback = bakeFont(size: size, weight: 400)
+  private func textWidth(_ families: String, _ text: String, italic: Bool = false) throws -> CGFloat {
+    let fallback = bakeFont(size: size, weight: 400, italic: italic)
     let string = BakeBundleFonts.current.buildAttributedString(
-      text: text, familiesCSV: families, size: size, weight: 400, italic: false, synthesis: bakeFontSynthesisAll,
+      text: text, familiesCSV: families, size: size, weight: 400, italic: italic, synthesis: bakeFontSynthesisAll,
       fallbackFont: fallback as CTFont
     )?.attributed ?? NSMutableAttributedString(string: text, attributes: [.font: fallback])
     return inkWidth(CGSize(width: 400, height: 80)) { _ in string.draw(at: .zero) }
@@ -206,6 +206,15 @@ final class TextFieldFontTests: XCTestCase {
         try assertDrawnAsText("\(field.name) \(name)", "Wide, Korean", Self.mixed, field.view)
       }
     }
+  }
+
+  /// Neither font has an italic file, so both are drawn slanted.
+  func testBothFontsAreSlanted() throws {
+    let slanted = try textWidth("Latin, Korean", "H국", italic: true)
+    XCTAssertGreaterThan(slanted - (try textWidth("Latin, Korean", "H국")), 3, "SETUP: a slant is wider")
+    let page = try open("Latin, Korean", css: "font-style: italic")
+    page.set("value", "H국")
+    for field in page.fields { XCTAssertEqual(inkWidth(field.view), slanted, accuracy: 1, field.name) }
   }
 
   func testAnotherFamilyIsUsedAtOnce() throws {

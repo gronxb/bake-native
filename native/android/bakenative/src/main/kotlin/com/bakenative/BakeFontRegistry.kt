@@ -62,7 +62,7 @@ internal data class BakeResolvedFont(
     val family: String,
     /** The first font of the list that can draw a space. It gives the line its height. */
     val primaryTypeface: Typeface,
-    /** The font of each part, for the whole text. Null when all of it is in [primaryTypeface]. */
+    /** The font of each part, for all that was asked for. Null when all of it is in [primaryTypeface]. */
     val runs: List<BakeFontRun>? = null,
 )
 
@@ -173,7 +173,7 @@ internal object BakeFontRegistry {
     }
 
     /**
-     * The fonts that draw [text] in a style. Returns `null` when it is drawn in the app's default font
+     * The fonts that draw [text], or its part from [from] to [to], in a style. Returns `null` when it is drawn in the app's default font
      * ([BakeTypefaceCache]): also when no family of the list has a font.
      */
     @Synchronized
@@ -182,7 +182,9 @@ internal object BakeFontRegistry {
         weight: Int,
         italic: Boolean,
         fontSynthesis: Int,
-        text: String,
+        text: CharSequence,
+        from: Int = 0,
+        to: Int = text.length,
     ): BakeResolvedFont? {
         if (families.isEmpty()) return null
         val used = weight.coerceIn(100, 900)
@@ -194,13 +196,13 @@ internal object BakeFontRegistry {
             chainGeneration = generation
         }
         for (i in chains.indices) {
-            if (chains[i].isFor(families, used, italic, fontSynthesis)) return chains[i].fonts?.resolve(text)
+            if (chains[i].isFor(families, used, italic, fontSynthesis)) return chains[i].fonts?.resolve(text, from, to)
         }
         // An animated weight makes a style for each step.
         if (chains.size == MAX_STYLES) chains.clear()
         val fonts = BakeFontChain.of(listedFonts(families, used, italic, fontSynthesis), used, italic, fontSynthesis)
         chains.add(StyleFonts(families.toList(), used, italic, fontSynthesis, fonts))
-        return fonts?.resolve(text)
+        return fonts?.resolve(text, from, to)
     }
 
     /** The fonts of the list in the core's order, without the families that this app has no font for. */

@@ -136,10 +136,6 @@ unsafe fn text_style(n: &Node) -> TextStyle {
         numeric: inherited_font_variant_numeric(n),
         offset: None,
     };
-    if matches!(n.effective_view_kind(), VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA) {
-        return t;
-    }
-    t.offset = inherited_underline_offset(n);
     let mut styles = std::iter::successors(Some(n), |p| p.parent.as_ref()).filter_map(|p| p.css_computed.as_deref());
     if let Some(s) = styles.clone().next() {
         t.synthesis = s.font_synthesis_weight as u8 | ((s.font_synthesis_style as u8) << 1);
@@ -147,6 +143,11 @@ unsafe fn text_style(n: &Node) -> TextStyle {
     if let Some(s) = styles.clone().find(|s| !s.font_family.is_empty()) {
         t.family = s.font_family.join(",");
     }
+    // A field draws no underline and no shadow.
+    if matches!(n.effective_view_kind(), VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA) {
+        return t;
+    }
+    t.offset = inherited_underline_offset(n);
     if let Some(s) = styles.find(|s| !s.fx.text_shadow.is_empty()) {
         for shadow in &s.fx.text_shadow {
             if !t.shadows.is_empty() {

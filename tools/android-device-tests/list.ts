@@ -87,6 +87,12 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     oneFamilyWithAUnicodeRangeForEachFile: 'all',
     oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp: 'all',
   },
+  TextFieldFontDeviceTest: {
+    theValueTakesTheFontsOfTheList: 'all',
+    thePlaceholderTakesTheFontsOfTheList: 'all',
+    aFontRegisteredLateReachesTheField: 'all',
+    anOpenSyllableStaysOpenWhenItsFontChanges: 'all',
+  },
 };
 
 export type DeviceTests = typeof DEVICE_TESTS;

@@ -329,7 +329,9 @@ class BakeViewHost(
     ) {
         val text = if (view is BakeControlView) view.authorLabel else view as? BakeText
         text?.applyTextExtras(fontFamilyCsv, fontSynthesis, textShadowSpec, fontVariantNumeric, underlineOffsetDp)
-        (view as? BakeTextInput)?.applyFontVariantNumeric(fontVariantNumeric)
+        if (view !is BakeTextInput) return
+        view.applyFontFamily(fontFamilyCsv, fontSynthesis)
+        view.applyFontVariantNumeric(fontVariantNumeric)
     }
 
     fun setCustomPayload(view: View, customTypeId: Int, payload: String) {

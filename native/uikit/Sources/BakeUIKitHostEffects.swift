@@ -78,8 +78,10 @@ extension BakeUIKitHost {
             fontVariantNumeric: numeric, underlineOffset: BakeTextTypography.parseUnderlineOffset(offset)
           )
         } else if let input = v as? BakeTextInput {
+          input.applyFontFamily(names, synthesis: synthesis)
           input.applyFontVariantNumeric(numeric)
         } else if let area = v as? BakeTextArea {
+          area.applyFontFamily(names, synthesis: synthesis)
           area.applyFontVariantNumeric(numeric)
         }
       }

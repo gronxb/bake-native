@@ -68,10 +68,10 @@ unsafe fn text_extras(node: *const Node, input: bool) -> TextExtras {
         numeric: inherited_font_variant_numeric(node),
         ..Default::default()
     };
-    if input {
-        return text;
+    // A field draws no underline and no shadow.
+    if !input {
+        text.underline = canonical_underline_offset_bits(inherited_underline_offset(node));
     }
-    text.underline = canonical_underline_offset_bits(inherited_underline_offset(node));
     // Synthesis comes from the nearest style, family and shadows from
     // their nearest nonempty declarations (which can be different nodes).
     let mut styles = std::iter::successors(node.as_ref(), |n| n.parent.as_ref())
@@ -82,10 +82,10 @@ unsafe fn text_extras(node: *const Node, input: bool) -> TextExtras {
             if text.family.is_empty() && !style.font_family.is_empty() {
                 text.family = style.font_family.join(",");
             }
-            if text.shadows.is_empty() && !style.fx.text_shadow.is_empty() {
+            if !input && text.shadows.is_empty() && !style.fx.text_shadow.is_empty() {
                 text.shadows = format_text_shadows(&style.fx.text_shadow);
             }
-            if !text.family.is_empty() && !text.shadows.is_empty() {
+            if !text.family.is_empty() && (input || !text.shadows.is_empty()) {
                 break;
             }
         }
