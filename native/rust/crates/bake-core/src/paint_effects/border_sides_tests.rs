@@ -153,10 +153,16 @@ fn four_points_a_side_give_the_border_to_the_same_side_as_the_outline() {
         let joins = border.joins();
         let ends: [[f32; 2]; 4] = std::array::from_fn(|corner| {
             let start = border.corner_widths(corner);
-            border.from_corner(corner, [start[0] + joins[corner][0], start[1] + joins[corner][1]])
+            border.from_corner(
+                corner,
+                [start[0] + joins[corner][0], start[1] + joins[corner][1]],
+            )
         });
-        let outer: [[f32; 2]; 4] = std::array::from_fn(|corner| border.from_corner(corner, [0.; 2]));
-        let InnerCurve::Rounded(inner) = border.inner else { panic!("the curves fit") };
+        let outer: [[f32; 2]; 4] =
+            std::array::from_fn(|corner| border.from_corner(corner, [0.; 2]));
+        let InnerCurve::Rounded(inner) = border.inner else {
+            panic!("the curves fit")
+        };
         let in_border = |[x, y]: [f32; 2]| {
             let p = border.padding;
             let inside = |[x, y]: [f32; 2], w: f32, h: f32, radii: [[f32; 2]; 4]| {
@@ -170,7 +176,8 @@ fn four_points_a_side_give_the_border_to_the_same_side_as_the_outline() {
                     dx <= 0. || dy <= 0. || (dx / rx).powi(2) + (dy / ry).powi(2) <= 1.
                 })
             };
-            inside([x, y], size[0], size[1], border.outer) && !inside([x - p.x, y - p.y], p.w, p.h, inner)
+            inside([x, y], size[0], size[1], border.outer)
+                && !inside([x - p.x, y - p.y], p.w, p.h, inner)
         };
         let (mut seen, mut beyond) = (0, 0);
         for i in 0..(size[0] * size[1]) as usize * 4 {
@@ -184,10 +191,15 @@ fn four_points_a_side_give_the_border_to_the_same_side_as_the_outline() {
             let four: Vec<usize> = (0..4)
                 .filter(|&side| {
                     let next = (side + 1) % 4;
-                    widths[side] > 0. && holds(&[outer[side], outer[next], ends[next], ends[side]], point)
+                    widths[side] > 0.
+                        && holds(&[outer[side], outer[next], ends[next], ends[side]], point)
                 })
                 .collect();
-            assert_eq!(four, owners(&border, point), "{widths:?}, {radii:?} at {point:?}");
+            assert_eq!(
+                four,
+                owners(&border, point),
+                "{widths:?}, {radii:?} at {point:?}"
+            );
             let p = border.padding;
             beyond += usize::from(
                 point[0] > p.x && point[1] > p.y && point[0] < p.x + p.w && point[1] < p.y + p.h,
