@@ -62,7 +62,8 @@ fn a_box_that_stays_in_the_page_has_the_same_bits_while_its_parent_moves() {
                     let mut doc = page(scale);
                     let root = doc.root;
                     let outer = match case {
-                        "in a scaled page" => "transform: scale(1.25)",
+                        // From the corner: the page gets higher with the box above, so its middle moves.
+                        "in a scaled page" => "transform: scale(1.25); transform-origin: 0 0",
                         "in a scrolled page" => "height: 300px; overflow: scroll",
                         _ => "",
                     };
@@ -79,6 +80,7 @@ fn a_box_that_stays_in_the_page_has_the_same_bits_while_its_parent_moves() {
                         doc.set_scroll_offset(outer, 0., 37.3);
                     }
                     let (mut commits, mut noted, mut read) = (0, 0, 0);
+                    let mut first = None;
                     for _ in 0..12 {
                         let top = numbers.below(5000) * step;
                         let place = match case {
@@ -118,13 +120,16 @@ fn a_box_that_stays_in_the_page_has_the_same_bits_while_its_parent_moves() {
                             commits += 1;
                             noted += usize::from(note);
                             read += usize::from(now != last);
+                            if now != last {
+                                first.get_or_insert((last, now));
+                            }
                             last = now;
                         }
                         doc.remove_node(parent, still);
                     }
                     if noted + read > 0 {
                         wrong.push(format!(
-                            "{case} at {scale}, steps of {step:.3} px: of {commits} commits {noted} noted, {read} with other bits"
+                            "{case} at {scale}, steps of {step:.3} px: of {commits} commits {noted} noted, {read} with other bits, first {first:?}"
                         ));
                     }
                 }
