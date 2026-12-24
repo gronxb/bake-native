@@ -1,0 +1,69 @@
+/** @jsxImportSource @bake-native/react */
+import { Modal, Overlay, Pressable, Text, TextInput, View } from '@bake-native/react';
+import { useState } from 'react';
+
+// Layers above each other, and who has the focus when one of them closes (#726). A word that ends in
+// "z" closes the first modal, so it closes while the user types in a field above it. The page is not
+// in the accessibility tree while a modal is open, so each layer shows the state that a test reads.
+export default function App() {
+  const [first, setFirst] = useState(false);
+  const [second, setSecond] = useState(false);
+  const [inner, setInner] = useState(false);
+  const [focus, setFocus] = useState('nothing');
+  const [blur, setBlur] = useState(0);
+  const watch = (name: string) => ({
+    accessibilityLabel: name,
+    onFocus: () => setFocus(name),
+    onBlur: () => {
+      setFocus((now) => (now === name ? 'nothing' : now));
+      setBlur((n) => n + 1);
+    },
+  });
+  const button = (name: string, onPress: () => void) => (
+    <Pressable className="btn" {...watch(name)} onPress={onPress}>
+      <Text>{name}</Text>
+    </Pressable>
+  );
+  const field = (name: string) => (
+    <TextInput
+      className="field"
+      {...watch(name)}
+      onChangeText={(text) => {
+        if (text.endsWith('z')) setFirst(false);
+      }}
+    />
+  );
+  return (
+    <View className="page">
+      <Text testID="page-state">{`focus ${focus}`}</Text>
+      {button('Behind', () => {})}
+      {button('Open first', () => {
+        setInner(false);
+        setFirst(true);
+      })}
+      <Modal visible={first} level={1} onRequestClose={() => setFirst(false)}>
+        <View className="card">
+          <Text testID="first-state">{`focus ${focus}`}</Text>
+          {button('Open second', () => {
+            setBlur(0);
+            setSecond(true);
+          })}
+          {button('Open inner', () => setInner(true))}
+        </View>
+        <Overlay visible={inner} level={2}>
+          <View className="inner">
+            <Text testID="inner-state">{`focus ${focus}`}</Text>
+            {field('Inner note')}
+          </View>
+        </Overlay>
+      </Modal>
+      <Modal visible={second} level={3} onRequestClose={() => setSecond(false)}>
+        <View className="card">
+          <Text testID="second-state">{`first ${first ? 'open' : 'closed'} focus ${focus} blur ${blur}`}</Text>
+          {field('Second note')}
+          {button('Close second', () => setSecond(false))}
+        </View>
+      </Modal>
+    </View>
+  );
+}

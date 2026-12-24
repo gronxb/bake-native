@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.Window
 import android.view.WindowInsets
-import com.bakenative.newer.Insets29
 import com.bakenative.newer.Insets30
 import java.lang.ref.WeakReference
 import kotlin.math.max
@@ -21,8 +20,7 @@ internal class SavedWindowChromeState(
     val decorBackgroundColor: Int?,
     val statusBarColor: Int,
     val navigationBarColor: Int,
-    val systemBarsAppearance: Int,
-    val hasSystemBarsAppearance: Boolean,
+    val barIcons: Int,
 )
 
 internal fun BakeNativeRootView.hostActivity(): Activity? {
@@ -57,9 +55,8 @@ internal fun BakeNativeRootView.restoreWindowChrome() {
         win.statusBarColor = saved.statusBarColor
         win.navigationBarColor = saved.navigationBarColor
     }
-    if (Build.VERSION.SDK_INT >= 30 && saved.hasSystemBarsAppearance) {
-        Insets30.setLightBars(win, saved.systemBarsAppearance)
-    }
+    BakeBarIcons.set(win, saved.barIcons)
+    syncModalBarIcons()
 }
 
 private fun BakeNativeRootView.detectOpaquePageBackground(
@@ -116,7 +113,6 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
     if (bg == lastSyncedWindowChromeBg && savedWindowChrome != null) return
     val win = act.window ?: return
     if (savedWindowChrome == null) {
-        val hasController = Build.VERSION.SDK_INT >= 30 && Insets30.hasBarsController(win)
         val existingBg = win.decorView.background
         @Suppress("DEPRECATION")
         savedWindowChrome = SavedWindowChromeState(
@@ -125,8 +121,7 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
             decorBackgroundColor = (existingBg as? ColorDrawable)?.color,
             statusBarColor = win.statusBarColor,
             navigationBarColor = win.navigationBarColor,
-            systemBarsAppearance = if (Build.VERSION.SDK_INT >= 30) Insets30.barsAppearance(win) else 0,
-            hasSystemBarsAppearance = hasController,
+            barIcons = BakeBarIcons.of(win),
         )
     }
     lastSyncedWindowChromeBg = bg
@@ -151,12 +146,12 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
         win.statusBarColor = bg
         win.navigationBarColor = bg
     }
-    if (Build.VERSION.SDK_INT >= 30) {
-        Insets30.setLightBars(win, light = !isDark)
-    }
+    BakeBarIcons.set(win, if (isDark) BakeBarIcons.WHITE else BakeBarIcons.DARK)
+    syncModalBarIcons()
 }
 
-internal fun extractSafeAreaInsetsPx(insets: WindowInsets?): IntArray {
+/** [insets] as they reached a view, and [window], the ones that its window was told in the same message. */
+internal fun extractSafeAreaInsetsPx(insets: WindowInsets?, window: WindowInsets?): IntArray {
     if (insets == null) return intArrayOf(0, 0, 0, 0)
     if (Build.VERSION.SDK_INT >= 30) return Insets30.safeArea(insets)
     @Suppress("DEPRECATION")
@@ -166,7 +161,8 @@ internal fun extractSafeAreaInsetsPx(insets: WindowInsets?): IntArray {
     @Suppress("DEPRECATION")
     val right = max(insets.systemWindowInsetRight, cutout?.safeInsetRight ?: 0)
     @Suppress("DEPRECATION")
-    val bottom = max(insets.systemWindowInsetBottom, cutout?.safeInsetBottom ?: 0)
+    val bar = barBottomBelow30(insets.systemWindowInsetBottom, window?.systemWindowInsetBottom ?: 0, window?.stableInsetBottom ?: 0)
+    val bottom = max(bar, cutout?.safeInsetBottom ?: 0)
     @Suppress("DEPRECATION")
     val left = max(insets.systemWindowInsetLeft, cutout?.safeInsetLeft ?: 0)
     return intArrayOf(top, right, bottom, left)
@@ -237,25 +233,8 @@ internal fun BakeNativeRootView.applyEffectiveNativeInsets(
     commitInsets()
 }
 
-private fun BakeNativeRootView.currentWindowSafeAreaPx(): IntArray =
+internal fun BakeNativeRootView.currentWindowSafeAreaPx(): IntArray =
     intArrayOf(windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx)
-
-/** The bars that cover this root, as [insets] and its place in the window say. */
-private fun BakeNativeRootView.windowSafeAreaPx(insets: WindowInsets): IntArray {
-    // WindowInsets can arrive before layout. A nested container only needs the
-    // portion of the system bars that actually overlaps its bounds.
-    val local = if (isContainerMounted && width > 0 && height > 0) {
-        val pos = IntArray(2)
-        getLocationInWindow(pos)
-        val b = computeContainerInsetBounds(pos[0], pos[1], width, height, rootView.width, rootView.height)
-        // Android 9 has no public WindowInsets.inset, and the one of AndroidX leaves the display cutout as it is.
-        if (Build.VERSION.SDK_INT < 29) return insetSafeAreaPx(extractSafeAreaInsetsPx(insets), b)
-        Insets29.inset(insets, b)
-    } else {
-        insets
-    }
-    return extractSafeAreaInsetsPx(local)
-}
 
 internal fun BakeNativeRootView.updateWindowSafeArea(safePx: IntArray): Boolean {
     val safeChanged = !safePx.contentEquals(currentWindowSafeAreaPx())
@@ -269,42 +248,24 @@ internal fun BakeNativeRootView.updateWindowSafeArea(safePx: IntArray): Boolean 
     return safeChanged
 }
 
-internal fun BakeNativeRootView.onApplyWindowInsetsImpl(insets: WindowInsets) {
-    applyImeWindowInsets(insets, rootImePx = windowImeBottomPx())
-    if (isContainerMounted) mountedInsets = insets
-    val safePx = windowSafeAreaPx(insets)
-    if (!fitsContent && !safePx.contentEquals(currentWindowSafeAreaPx())) holdViewportUntilLayout()
-    val resizesSent = viewportRequests.resizesSent
-    if (!updateWindowSafeArea(safePx) || fitsContent) return
-    if (!ignoresSafeArea) {
-        screenStack?.syncPageHeaders()
-        if (width > 0 && height > 0) {
-            if (!viewportRequests.awaitingLayout) layoutRootChildren(width, height)
-            syncViewportForSize(width, height)
-        }
-    }
-    if (viewportRequests.resizesSent == resizesSent) notifyJsViewportChange()
-    notifyJsSafeAreaChange()
-}
-
 internal fun BakeNativeRootView.effectiveSafeInsetsPx(): IntArray {
     val hdr = pinnedHeader
     val headerVisible = (hdr != null && hdr.parent === this && hdr.visibility == View.VISIBLE) || hasActiveInlineHeader()
-    val bar = pinnedTabBar
-    val tabVisible = bar != null && bar.visibility == View.VISIBLE &&
-        (bar.parent === this || (tabBarHostView != null && bar.parent === tabBarHostView))
     return computeEffectiveSafeInsetsPx(
-        fitsContent, ignoresSafeArea, headerVisible, tabVisible,
+        fitsContent, ignoresSafeArea, headerVisible, tabBarVisible(),
         windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx,
     )
 }
 
-/** A mounted root learns only from its new place in the window how much of it the bars cover. */
-private fun BakeNativeRootView.updateMountedSafeArea() {
-    if (mountedInsets?.let { updateWindowSafeArea(windowSafeAreaPx(it)) } == true) {
-        screenStack?.syncPageHeaders()
-    }
+private fun BakeNativeRootView.tabBarVisible(): Boolean {
+    val bar = pinnedTabBar ?: return false
+    return bar.visibility == View.VISIBLE &&
+        (bar.parent === this || (tabBarHostView != null && bar.parent === tabBarHostView))
 }
+
+/** The bottom of [effectiveSafeInsetsPx] without its array, for the keyboard, which asks on each layout. */
+internal fun BakeNativeRootView.effectiveSafeBottomPx(): Int =
+    if (fitsContent || ignoresSafeArea || tabBarVisible()) 0 else windowSafeBottomPx
 
 /**
  * The page is laid out only for new bounds, so it would keep the request that its new views make when
@@ -320,7 +281,8 @@ private fun BakeNativeRootView.answerLayoutRequestOfPage() {
 
 internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
     viewportRequests.layingOut = true
-    updateMountedSafeArea()
+    updateSafeAreaForLayout()
+    windowBars?.fresh = false
     layoutRootChildren(w, h)
     answerLayoutRequestOfPage()
     if (!viewportRequests.heldWhileLayingOut) viewportRequests.awaitingLayout = false
@@ -350,7 +312,7 @@ internal fun BakeNativeRootView.onSizeChangedImpl(w: Int, h: Int) {
     if (w <= 0 || h <= 0) return
     viewportRequests.layingOut = true
     arrangeChrome {
-        updateMountedSafeArea()
+        updateSafeAreaForLayout()
         syncViewportForSize(w, h)
     }
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {

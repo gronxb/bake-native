@@ -252,7 +252,10 @@ test('a render that changes nothing of a view sends nothing for it', async () =>
   root.dispose();
 });
 
-test('unsupported input fails on a native target as on the web', () => {
+test('unsupported input fails on a native target as on the web', (t) => {
+  // The CSS engine of the host decides a text value.
+  vi.stubGlobal('__bn', { lintInlineStyle: (css) => (css.endsWith(': wide') ? `\`${css}\` is refused` : null) });
+  t.onTestFinished(() => vi.unstubAllGlobals());
   const { root } = nativeRoot();
   assert.throws(
     () => root.render(() => h(View, { style: { fontSize: 22 } }), {}),
@@ -260,7 +263,7 @@ test('unsupported input fails on a native target as on the web', () => {
   );
   assert.throws(
     () => root.render(() => h(Text, { style: { margin: 'wide' } }, 'x'), {}),
-    /Unsupported value for style "margin"/,
+    /Invalid inline style `margin: "wide"`: `margin: wide` is refused/,
   );
   assert.throws(() => root.render(() => h(View, { onPress() {} }), {}), /onPress/);
   assert.throws(() => root.render(() => h(Text, { onLayout() {} }, 'x'), {}), /onLayout/);
@@ -268,12 +271,12 @@ test('unsupported input fails on a native target as on the web', () => {
   // `bake build` calls these in the place of the components (host-calls.ts). A view it read in
   // full is checked first, by the same function, and then hands React its props.
   assert.throws(() => View.$$bakeHost({ style: { fontSize: 22 } }), /Unsupported View style "fontSize"/);
-  assert.throws(() => View.$$bakeAsWritten({ style: { width: 'wide' } }), /Unsupported value for style "width"/);
-  assert.throws(() => View.$$bakeAsWritten({ className: 5 }), /className/);
   assert.throws(
-    () => Text.$$bakeAsWritten({ style: { color: 10n }, children: 'x' }),
-    /Unsupported value for style "color"/,
+    () => View.$$bakeAsWritten({ style: { width: 'wide' } }),
+    /Invalid inline style `width: "wide"`: `width: wide` is refused/,
   );
+  assert.throws(() => View.$$bakeAsWritten({ className: 5 }), /className/);
+  assert.throws(() => Text.$$bakeAsWritten({ style: { color: 10n }, children: 'x' }), /inline style `color: 10`/);
   const props = { className: 'card', style: { width: 10, opacity: 0.5 }, children: 'x' };
   assert.equal(View.$$bakeAsWritten(props), props);
   // A value the adapter supports and leaves out (`null`) takes the conversion, in a checked
@@ -602,45 +605,68 @@ test('native host calls forward standard events and attributes without inline bu
   });
   button.onPointerDown({});
   button.onPointerUp({});
+  assert.deepEqual(calls.splice(0), ['down', 'up'], 'a finger that is down is not yet a press');
+  button.onPressIn({});
+  button.onPressOut({});
   button.onClick({});
-  assert.deepEqual(calls.sort(), ['click', 'down', 'in', 'out', 'press', 'up']);
+  assert.deepEqual(calls.sort(), ['click', 'in', 'out', 'press']);
+  const disabled = Pressable.$$bakeHost({ disabled: true, onPressIn() {}, onPressOut() {} });
+  assert.equal(disabled.onPressIn, undefined);
+  assert.equal(typeof disabled.onPressOut, 'function', 'a press that began before still ends');
 });
 
-test('dynamic Pressable keeps user pointer handlers and cancels pending long presses', () => {
+test('dynamic Pressable follows the press that shows, not the finger', () => {
   vi.useFakeTimers();
   const { root, batches } = nativeRoot((name) => /^on[A-Z]/.test(name) && { type: name, priority: 'discrete' });
   try {
     const seen = [];
     const handlers = Object.fromEntries(eventNames.map((name) => [name, () => seen.push(name)]));
-    root.render(
-      () =>
-        h(Pressable, {
-          ...handlers,
-          onPressIn: () => seen.push('in'),
-          onPressOut: () => seen.push('out'),
-          onLongPress: () => seen.push('long'),
-          style: ({ pressed }) => ({ opacity: pressed ? 0.5 : 1 }),
-        }),
-      {},
-    );
-    const fire = (type, payload = {}) =>
-      root.dispatchEvent(batches[0].commands.find((c) => c.op === 'event' && c.type === type).listener.id, payload);
-    fire('onPointerDown', { __bakeCoreLongPress: true });
-    vi.advanceTimersByTime(600);
-    fire('onPointerUp');
-    assert.deepEqual(seen.splice(0).sort(), ['in', 'onPointerDown', 'onPointerUp', 'out']);
-    for (const end of ['onPointerCancel', 'onPointerLeave', 'onPointerUp']) {
-      fire('onPointerDown');
-      fire(end);
-      vi.advanceTimersByTime(600);
-      assert.deepEqual(
-        seen.splice(0).sort(),
-        ['in', 'onPointerDown', end, ...(end === 'onPointerUp' ? ['out'] : [])].sort(),
-      );
+    const Screen = (props) =>
+      h(Pressable, {
+        ...handlers,
+        onPressIn: () => seen.push('in'),
+        onPressOut: () => seen.push('out'),
+        onLongPress: () => seen.push('long'),
+        style: ({ pressed }) => {
+          seen.push(pressed ? 'look on' : 'look off');
+          return { opacity: pressed ? 0.5 : 1 };
+        },
+        ...props,
+      });
+    const render = (props = {}) => root.render(Screen, props);
+    render();
+    const listeners = new Map();
+    const fire = (type, payload = {}) => {
+      for (const batch of batches.splice(0))
+        for (const c of batch.commands) if (c.op === 'event') listeners.set(c.type, c.listener?.id);
+      root.dispatchEvent(listeners.get(type), payload);
+    };
+    const take = () => seen.splice(0);
+    take();
+    for (const pointer of ['onPointerDown', 'onPointerUp', 'onPointerCancel', 'onPointerLeave']) {
+      fire(pointer);
+      assert.deepEqual(take(), [pointer], 'a pointer event alone presses nothing');
     }
-    fire('onPointerDown');
+    // A quick tap in something that scrolls: the click comes before the look ends.
+    fire('onPressIn', { heldMs: 40 });
+    fire('onClick');
     vi.advanceTimersByTime(600);
-    assert.deepEqual(seen.sort(), ['in', 'long', 'onPointerDown']);
+    fire('onPressOut', { heldMs: 40 });
+    assert.deepEqual(take(), ['in', 'look on', 'onClick', 'out', 'look off']);
+    // The long press counts from the touch, not from the look.
+    fire('onPressIn', { heldMs: 100 });
+    vi.advanceTimersByTime(399);
+    assert.deepEqual(take(), ['in', 'look on']);
+    vi.advanceTimersByTime(1);
+    fire('onPressOut', { heldMs: 600 });
+    fire('onClick');
+    assert.deepEqual(take(), ['long', 'out', 'look off'], 'a long press is no click');
+    // Disabled by its own handler: the look still goes.
+    fire('onPressIn', { heldMs: 0 });
+    render({ disabled: true });
+    take();
+    fire('onPressOut', { heldMs: 10 });
+    assert.deepEqual(take(), ['out', 'look off']);
   } finally {
     root.dispose();
     vi.useRealTimers();

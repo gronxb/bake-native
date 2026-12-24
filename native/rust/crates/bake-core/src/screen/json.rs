@@ -21,6 +21,9 @@ pub(super) enum FrameField {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ManifestScreens {
+    /// The app's name, under which the host saves the language the app chooses.
+    pub(super) app: Option<String>,
+    pub(super) locales: Vec<String>,
     pub(super) default_screen: Option<String>,
     pub(super) default_group: Option<String>,
     pub(super) groups: Option<Vec<(String, String)>>,
@@ -554,6 +557,8 @@ pub(super) fn parse_flat_json_params(input: &str) -> Result<Vec<(String, String)
 pub(super) fn parse_manifest_screens(input: &str) -> Result<ManifestScreens, ()> {
     let mut p = JsonParser::new(input);
     p.expect(b'{')?;
+    let mut app = None;
+    let mut locales = Vec::new();
     let mut default_screen = None;
     let mut default_group = None;
     let mut groups = None;
@@ -568,6 +573,8 @@ pub(super) fn parse_manifest_screens(input: &str) -> Result<ManifestScreens, ()>
             return Err(());
         }
         return Ok(ManifestScreens {
+            app,
+            locales,
             default_screen,
             default_group,
             groups,
@@ -581,6 +588,8 @@ pub(super) fn parse_manifest_screens(input: &str) -> Result<ManifestScreens, ()>
         let key = p.parse_string()?;
         p.expect(b':')?;
         match key.as_str() {
+            "app" if p.peek() == Some(b'"') => app = Some(p.parse_string()?),
+            "locales" if p.peek() == Some(b'[') => locales = p.parse_string_array()?,
             "defaultScreen" => {
                 if p.peek() == Some(b'"') {
                     default_screen = Some(p.parse_string()?);
@@ -655,6 +664,8 @@ pub(super) fn parse_manifest_screens(input: &str) -> Result<ManifestScreens, ()>
     }
 
     Ok(ManifestScreens {
+        app,
+        locales,
         default_screen,
         default_group,
         groups,

@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,10 +36,41 @@ class BakeTextTypographyTest {
         val measurer = BakeTextMeasurer(2.625f)
         val text = "Hello 🌄 world"
         val widths = measurer.runAdvances("", text, 16f, 700, false, false, 0)
-        assertEquals(text.length, widths.size)
         assertEquals(0f, widths[7], 0f)
         val packed = measurer.measure(text, 16f, 700, 1, -1f)
-        assertEquals(Float.fromBits((packed ushr 32).toInt()), widths.sum(), 0.02f)
+        assertEquals(Float.fromBits((packed ushr 32).toInt()), widths.take(text.length).sum(), 0.02f)
+    }
+
+    /** One call for a text in both directions gives the widths its parts have in calls of their own. */
+    @Test
+    fun aTextInBothDirectionsIsMeasuredInOneCall() {
+        val measurer = BakeTextMeasurer(2.625f)
+        val parts = listOf("\u05d0\u05d1 " to true, "120" to false, " " to true, "AVA (x)" to false)
+        val alone = parts.flatMap { (text, rtl) ->
+            measurer.runAdvances("", text, 16f, 400, false, rtl, 0).take(text.length)
+        }
+        val text = parts.joinToString("") { it.first }
+        var end = 0
+        // The array is kept by the core and longer than needed. What is after the last part has no say.
+        val cuts = IntArray(16) { 99 }
+        parts.forEachIndexed { i, (part, rtl) ->
+            end += part.length
+            cuts[i] = end * 2 + if (rtl) 1 else 0
+        }
+        val together = measurer.runAdvances("", text, 16f, 400, false, false, 0, cuts)
+        assertEquals(alone, together.take(text.length))
+        // No new array for the next text.
+        assertSame(together, measurer.runAdvances("", "one", 16f, 400, false, false, 0))
+    }
+
+    /** A text longer than every one before it, then a short one. */
+    @Test
+    fun advancesOfALongTextDoNotStayInAShortOne() {
+        val measurer = BakeTextMeasurer(2.625f)
+        val short = measurer.runAdvances("", "one", 16f, 400, false, false, 0).take(3)
+        val long = measurer.runAdvances("", "W".repeat(200), 16f, 400, false, false, 0)
+        assertTrue(long.size >= 200 && long.take(200).all { it > 0f })
+        assertEquals(short, measurer.runAdvances("", "one", 16f, 400, false, false, 0).take(3))
     }
 
     @Test

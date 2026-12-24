@@ -53,6 +53,10 @@ impl BakeDesktopHost {
         if target.is_null() {
             return false;
         }
+        // A client can still hold a node from before a modal covered it.
+        if unsafe { !self.doc.overlays.is_reachable(target) } {
+            return false;
+        }
         // Scrolling shows a node, it does not use it: a disabled one scrolls like any other.
         if let Some(moved) = self.a11y_scroll(target, action) {
             return moved;
@@ -156,8 +160,10 @@ impl BakeDesktopHost {
     fn invoke_chrome_part(&mut self, part_key: u64) -> bool {
         let (headers, tab_bars) = unsafe { collect_chrome_from_doc(&self.doc) };
         match resolve_chrome_invoke(&headers, &tab_bars, part_key) {
-            Some(invoke) => self.dispatch_chrome_invoke(invoke),
-            None => false,
+            Some(invoke) if unsafe { self.doc.overlays.is_reachable(invoke.node_ptr as *const Node) } => {
+                self.dispatch_chrome_invoke(invoke)
+            }
+            _ => false,
         }
     }
 

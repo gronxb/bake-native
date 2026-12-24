@@ -89,14 +89,14 @@ impl DocCore {
             return;
         };
 
-        let mut modals = Vec::new();
+        let mut layers = Vec::new();
         let mut parents = Vec::new();
         for entry in &overlays.entries {
             let node = entry.node;
-            if !entry.is_modal || node.is_null() || (*node).removed {
+            if !entry.in_window || node.is_null() || (*node).removed {
                 continue;
             }
-            modals.push(node);
+            layers.push(node);
             let parent = (*node).parent;
             if !parent.is_null() && !(*parent).removed && !parents.contains(&parent) {
                 parents.push(parent);
@@ -105,7 +105,7 @@ impl DocCore {
         }
         layout.compute(root_id, w, h, &mut *measure);
         let (mw, mh) = viewport.size;
-        for node in modals {
+        for node in layers {
             layout.compute_overlay((*node).layout_id, mw, mh, &mut *measure);
         }
         for parent in parents {
@@ -123,7 +123,10 @@ impl DocCore {
         let paragraph = inline_text::is_paragraph(&*node);
         let changed = paragraph != (*node).paragraph.is_some();
         if paragraph {
-            if changed || (*node).dirty & (DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_CHILDREN | DIRTY_SUBTREE | DIRTY_STYLE) != 0 {
+            let needs_layout = changed
+                || (*node).dirty & (DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_CHILDREN) != 0
+                || subtree_needs_paragraph_layout(node);
+            if needs_layout {
                 (*node).paragraph.get_or_insert_with(Box::default).refresh = true;
                 (*node).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;
                 self.layout.mark_dirty((*node).layout_id);
@@ -131,6 +134,10 @@ impl DocCore {
             }
         } else if changed {
             (*node).paragraph = None;
+            // The host still has the paragraph's inline items: draw the node again in full.
+            if std::mem::take(&mut (*node).inline_items) != 0 {
+                (*node).applied.visual = None;
+            }
             (*node).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;
             self.layout_state.invalidate();
         }
@@ -206,4 +213,15 @@ impl DocCore {
             );
         }
     }
+}
+
+unsafe fn subtree_needs_paragraph_layout(node: *const Node) -> bool {
+    for &c in &(*node).children {
+        if ((*c).dirty & (DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_CHILDREN)) != 0
+            || subtree_needs_paragraph_layout(c)
+        {
+            return true;
+        }
+    }
+    false
 }

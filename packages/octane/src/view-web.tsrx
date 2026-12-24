@@ -1,7 +1,7 @@
 import { hostAttributes, textAttributes } from './host-attributes.js';
 import { useRef } from 'octane';
 import { imageFit, imageSource, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
-import { inOrder, keepMark, looseStyle, mapRole, octaneStyle } from './style.js';
+import { keepMark, looseStyle, mapRole, octaneStyle } from './style.js';
 import { useWebLayout } from './hooks.tsrx';
 
 function webImageStyle(props) {
@@ -55,7 +55,8 @@ export function ForwardedViewWeb(p) @{
 }
 
 export function BakeNativeSafeAreaViewWeb(props) @{
-  const style = inOrder(safeAreaStyle(looseStyle(props.style), props.edges));
+  // The container puts it in source order.
+  const style = safeAreaStyle(looseStyle(props.style), props.edges);
   <BakeNativeContainerWeb {...props} style={style}>{props.children}</BakeNativeContainerWeb>
 }
 

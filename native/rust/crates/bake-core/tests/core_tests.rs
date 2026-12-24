@@ -2405,6 +2405,7 @@ fn ffi_bake_resolve_screen_baked_unbaked_and_not_found() {
                 exp_c.as_ref().map(|c| c.as_ptr()).unwrap_or(std::ptr::null()),
                 grp_c.as_ref().map(|c| c.as_ptr()).unwrap_or(std::ptr::null()),
                 std::ptr::null(),
+                std::ptr::null(),
                 out_screen.as_mut_ptr(),
                 out_screen.len(),
                 out_group.as_mut_ptr(),
@@ -2413,6 +2414,7 @@ fn ffi_bake_resolve_screen_baked_unbaked_and_not_found() {
                 out_frame.len(),
                 out_params.as_mut_ptr(),
                 out_params.len(),
+                std::ptr::null_mut(),
             )
         };
         let screen = unsafe { CStr::from_ptr(out_screen.as_ptr()) }

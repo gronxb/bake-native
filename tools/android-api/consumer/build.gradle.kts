@@ -10,6 +10,7 @@ android {
 
     defaultConfig {
         minSdk = 28
+        providers.gradleProperty("below").orNull?.let { minSdk = it.toInt() }
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"

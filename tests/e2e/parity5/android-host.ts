@@ -20,7 +20,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { PNG } from 'pngjs';
 import { guardFocus } from '../android/focus.ts';
-import { out, repo } from './variants.ts';
+import { FONT_FILES, out, repo } from './variants.ts';
 
 export const PKG = 'com.bakenative.demo';
 export const ACTIVITY = `${PKG}/.Parity5Activity`;
@@ -98,7 +98,8 @@ export function parity5Host(adb, { log = () => {} } = {}) {
       await sh(`rm -rf ${tmp} && mkdir -p ${tmp}/fonts`);
       for (const f of ['app.hbc', ...(frame ? ['frame.baked', 'app.baked'] : []), 'app.css', 'manifest.json'])
         if (existsSync(join(dist, f))) await adb.push(join(dist, f), `${tmp}/`);
-      await adb.push(join(out, 'variants', variant, 'fonts/BakeParitySans-Regular.ttf'), `${tmp}/fonts/`);
+      for (const file of Object.values(FONT_FILES))
+        await adb.push(join(out, 'variants', variant, 'fonts', basename(file)), `${tmp}/fonts/`);
       for (const dir of ['assets', 'fonts', 'chunks'])
         if (existsSync(join(dist, dir))) await adb.push(join(dist, dir), `${tmp}/`);
       if (badFrame)

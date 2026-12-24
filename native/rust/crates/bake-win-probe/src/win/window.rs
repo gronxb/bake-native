@@ -2,15 +2,18 @@
 
 use serde_json::json;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
-use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::Graphics::Gdi::{
+    ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetClientRect, GetWindow, GetWindowLongW,
-    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, WS_EX_TOPMOST,
+    EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetClientRect, GetCursorPos, GetWindow,
+    GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WS_EX_TOPMOST,
 };
 use windows::core::BOOL;
 
-use crate::geometry::scale_of_dpi;
+use crate::geometry::{Edges, beside_pointer, covers, scale_of_dpi};
 use crate::protocol::{Failure, Reply, Request};
 use crate::uia_retry::owner_chain_reaches;
 
@@ -100,6 +103,58 @@ pub fn client_size(hwnd: HWND) -> (i32, i32) {
         let _ = GetClientRect(hwnd, &mut rect);
     }
     (rect.right, rect.bottom)
+}
+
+/// How far beside the pointer a window is placed: more than the invisible border Windows adds for resizing.
+const POINTER_GAP: i32 = 16;
+
+fn edges(rect: RECT) -> Edges {
+    (rect.left, rect.top, rect.right, rect.bottom)
+}
+
+/// The window's edges and the real pointer, when the pointer is over the window as it is on the screen.
+fn under_pointer(hwnd: HWND) -> Option<(Edges, (i32, i32))> {
+    let (mut rect, mut pointer) = (RECT::default(), POINT::default());
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            return None;
+        }
+        // Another desktop (a locked screen) has the pointer when this fails, so no window here gets its moves.
+        GetCursorPos(&mut pointer).ok()?;
+        GetWindowRect(hwnd, &mut rect).ok()?;
+    }
+    let found = (edges(rect), (pointer.x, pointer.y));
+    covers(found.0, found.1).then_some(found)
+}
+
+/// Fails while the real pointer is over the window. Windows sends the window that pointer's moves too, with its own
+/// position and no button: they end a press and move a drag that the posted messages began.
+pub fn expect_no_pointer(hwnd: HWND) -> Result<(), Failure> {
+    if under_pointer(hwnd).is_none() {
+        return Ok(());
+    }
+    Err(Failure::new(
+        "pointer-over",
+        "the pointer is over the test window, and its moves would mix with the test's. \
+         Move the mouse off the window, and leave free room beside it on its monitor",
+    ))
+}
+
+/// `clear-pointer`: a window under the real pointer goes to the nearest free place beside it on the same monitor, so
+/// its scale stays. It keeps its size and its place in the order, and is not activated. The pointer is never moved.
+pub fn clear_pointer(request: &Request) -> Reply {
+    let hwnd = of(request)?;
+    let Some((window, pointer)) = under_pointer(hwnd) else {
+        return Ok(json!({ "moved": false }));
+    };
+    let mut monitor = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let known = unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut monitor) }.as_bool();
+    if let Some((x, y)) = known.then(|| beside_pointer(window, pointer, edges(monitor.rcWork), POINTER_GAP)).flatten() {
+        unsafe { SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE) }
+            .map_err(|e| format!("the window did not move off the pointer: {e}"))?;
+    }
+    expect_no_pointer(hwnd)?;
+    Ok(json!({ "moved": true }))
 }
 
 fn class_of(hwnd: HWND) -> String {

@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-layer-focus-octane",
+  "private": true,
+  "type": "module",
+  "description": "The Octane version of ../react. Modals and overlays that close while a field above them has the focus. tests/e2e/scenarios/layer-focus drives it on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

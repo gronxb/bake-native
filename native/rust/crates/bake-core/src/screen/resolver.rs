@@ -1,22 +1,18 @@
 //! Fail-closed launch screen, group authorization, and baked frame resolution.
 
-use super::json::{parse_manifest_screens, FrameField, ManifestScreenEntry};
+use super::json::{parse_manifest_screens, FrameField, ManifestScreenEntry, ManifestScreens};
 use super::pattern::{
     is_more_specific, is_safe_frame_rel_path, match_pattern, normalize_opt, split_request_path,
     PatternMatch,
 };
 use super::{ResolvedScreen, ScreenResolveError, NOT_FOUND_SCREEN};
+use crate::locale::{app_locale, Languages};
 
 fn fail_closed(err: ScreenResolveError, group: Option<String>) -> ResolvedScreen {
     ResolvedScreen {
-        screen: None,
         group,
-        frame_rel_path: None,
-        allow_params: false,
-        allowed_params: None,
-        allowed_search: None,
-        path_params: Vec::new(),
         error: Some(err),
+        ..ResolvedScreen::default()
     }
 }
 
@@ -35,7 +31,7 @@ fn finalize_screen_entry(
             allowed_params: entry.params.clone(),
             allowed_search: entry.search.clone(),
             path_params,
-            error: None,
+            ..ResolvedScreen::default()
         };
     }
     let Some(file) = entry.file.as_deref() else {
@@ -55,7 +51,7 @@ fn finalize_screen_entry(
         allowed_params: entry.params.clone(),
         allowed_search: entry.search.clone(),
         path_params,
-        error: None,
+        ..ResolvedScreen::default()
     }
 }
 
@@ -75,11 +71,7 @@ fn resolve_not_found_or_error(
             screen: Some(NOT_FOUND_SCREEN.to_string()),
             group: active_group,
             frame_rel_path: Some(file.to_string()),
-            allow_params: false,
-            allowed_params: None,
-            allowed_search: None,
-            path_params: Vec::new(),
-            error: None,
+            ..ResolvedScreen::default()
         };
     }
     fail_closed(err, active_group)
@@ -102,32 +94,55 @@ fn resolve_active_group(
     groups.first().map(|(name, _)| name.clone())
 }
 
-/// Resolve launch screen/route, active group, extracted `$param`s, and safe relative `.baked` path fail-closed.
+/// The key a host saves the app's own language under (`setLocale`), or `None` when there is nothing
+/// to save: one language only, or a bundle built before the manifest had the app's name.
+pub fn saved_locale_key(manifest_json: &str) -> Option<String> {
+    let manifest = parse_manifest_screens(manifest_json).ok()?;
+    let app = manifest.app.filter(|app| !app.is_empty())?;
+    (manifest.locales.len() > 1).then(|| format!("BakeNativeAppLocale.{app}"))
+}
+
+/// Resolve launch screen/route, active group, extracted `$param`s, safe relative `.baked` path and
+/// the app's language fail-closed.
 pub fn resolve_screen(
     explicit: Option<&str>,
     saved_group: Option<&str>,
     manifest_json: Option<&str>,
+    languages: Languages<'_>,
 ) -> ResolvedScreen {
-    let explicit = normalize_opt(explicit);
-    let saved_group = normalize_opt(saved_group);
+    let manifest = manifest_json.map(parse_manifest_screens);
+    let locale = {
+        let locales = match &manifest {
+            Some(Ok(manifest)) => manifest.locales.iter().map(String::as_str).collect(),
+            _ => Vec::new(),
+        };
+        app_locale(languages, &locales)
+    };
+    let mut resolved = resolve_route(normalize_opt(explicit), normalize_opt(saved_group), manifest);
+    // First screens are baked in the first of `locales` only: another language mounts from JS.
+    if !locale.is_default {
+        resolved.frame_rel_path = None;
+    }
+    resolved.locale = locale;
+    resolved
+}
 
-    let Some(json) = manifest_json else {
+fn resolve_route(
+    explicit: Option<&str>,
+    saved_group: Option<&str>,
+    manifest: Option<Result<ManifestScreens, ()>>,
+) -> ResolvedScreen {
+    let Some(manifest) = manifest else {
         if let Some(cand) = explicit {
             return fail_closed(ScreenResolveError::UnknownScreen(cand.to_string()), None);
         }
         return ResolvedScreen {
-            screen: None,
-            group: None,
             frame_rel_path: Some("frame.baked".to_string()),
-            allow_params: false,
-            allowed_params: None,
-            allowed_search: None,
-            path_params: Vec::new(),
-            error: None,
+            ..ResolvedScreen::default()
         };
     };
 
-    let Ok(manifest) = parse_manifest_screens(json) else {
+    let Ok(manifest) = manifest else {
         return fail_closed(ScreenResolveError::InvalidManifest, None);
     };
 
@@ -223,13 +238,9 @@ pub fn resolve_screen(
                 if is_safe_frame_rel_path(file) {
                     return ResolvedScreen {
                         screen: Some(cand.to_string()),
-                        group: None,
                         frame_rel_path: Some(file.clone()),
                         allow_params: true,
-                        allowed_params: None,
-                        allowed_search: None,
-                        path_params: Vec::new(),
-                        error: None,
+                        ..ResolvedScreen::default()
                     };
                 }
                 return fail_closed(ScreenResolveError::InvalidFramePath(file.clone()), None);
@@ -244,13 +255,8 @@ pub fn resolve_screen(
             if is_safe_frame_rel_path(&file) {
                 ResolvedScreen {
                     screen: manifest.default_screen,
-                    group: None,
                     frame_rel_path: Some(file),
-                    allow_params: false,
-                    allowed_params: None,
-                    allowed_search: None,
-                    path_params: Vec::new(),
-                    error: None,
+                    ..ResolvedScreen::default()
                 }
             } else {
                 fail_closed(ScreenResolveError::InvalidFramePath(file), None)
@@ -261,21 +267,25 @@ pub fn resolve_screen(
         }
         FrameField::Absent => ResolvedScreen {
             screen: manifest.default_screen,
-            group: None,
             frame_rel_path: Some("frame.baked".to_string()),
-            allow_params: false,
-            allowed_params: None,
-            allowed_search: None,
-            path_params: Vec::new(),
-            error: None,
+            ..ResolvedScreen::default()
         },
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::screen::build_frame_params;
+    use super::{saved_locale_key, ScreenResolveError, NOT_FOUND_SCREEN};
+    use crate::locale::Languages;
+    use crate::screen::{build_frame_params, ResolvedScreen};
+
+    fn resolve_screen(
+        explicit: Option<&str>,
+        saved_group: Option<&str>,
+        manifest: Option<&str>,
+    ) -> ResolvedScreen {
+        super::resolve_screen(explicit, saved_group, manifest, Languages::default())
+    }
 
     const SAMPLE_MANIFEST: &str = r#"{
       "target": "ios",
@@ -546,5 +556,64 @@ mod tests {
         assert_eq!(legacy_ok.screen.as_deref(), Some("home"));
         assert_eq!(legacy_ok.frame_rel_path.as_deref(), Some("frames/home.baked"));
         assert!(legacy_ok.allow_params);
+    }
+
+    const TWO_LANGUAGES: &str = r#"{
+      "app": "@shop/checkout",
+      "locales": ["ko", "en"],
+      "defaultScreen": "home",
+      "notFound": { "file": "frames/__notFound.baked" },
+      "screens": { "home": { "file": "frames/home.baked" } }
+    }"#;
+
+    fn open(screen: Option<&str>, languages: Languages<'_>) -> ResolvedScreen {
+        super::resolve_screen(screen, None, Some(TWO_LANGUAGES), languages)
+    }
+
+    #[test]
+    fn only_the_first_language_opens_a_baked_screen() {
+        let system = |system| Languages { system, ..Languages::default() };
+        let ko = open(None, system(&["ko-KR"]));
+        assert_eq!(ko.locale.tag, "ko");
+        assert_eq!(ko.frame_rel_path.as_deref(), Some("frames/home.baked"));
+
+        // The screen opens without an error, and without the picture in the other language.
+        for screen in [None, Some("home"), Some("missing")] {
+            let en = open(screen, system(&["en-US"]));
+            assert_eq!(en.locale.tag, "en");
+            assert!(en.screen.is_some());
+            assert_eq!((en.frame_rel_path, en.error), (None, None));
+        }
+
+        // A language the app does not have is the first one.
+        let fr = open(None, system(&["fr-FR"]));
+        assert_eq!(fr.locale.tag, "ko");
+        assert!(fr.frame_rel_path.is_some());
+    }
+
+    #[test]
+    fn a_screen_that_fails_closed_still_has_a_language() {
+        let languages = Languages { host: "en", ..Languages::default() };
+        let invalid = super::resolve_screen(None, None, Some("{invalid"), languages);
+        assert_eq!(invalid.locale.tag, "en");
+        assert_eq!(invalid.error, Some(ScreenResolveError::InvalidManifest));
+        let missing = super::resolve_screen(None, None, None, languages);
+        assert_eq!(missing.locale.tag, "en");
+        assert_eq!(missing.frame_rel_path.as_deref(), Some("frame.baked"));
+    }
+
+    #[test]
+    fn the_saved_language_belongs_to_one_app() {
+        let key = |json: &str| saved_locale_key(json);
+        assert_eq!(
+            key(TWO_LANGUAGES).as_deref(),
+            Some("BakeNativeAppLocale.@shop/checkout")
+        );
+        // Nothing to save: one language, no name (an older bundle), no manifest that can be read.
+        assert_eq!(key(r#"{"app":"a","locales":["ko"]}"#), None);
+        assert_eq!(key(r#"{"app":"a"}"#), None);
+        assert_eq!(key(r#"{"locales":["ko","en"]}"#), None);
+        assert_eq!(key(r#"{"app":"","locales":["ko","en"]}"#), None);
+        assert_eq!(key("{invalid"), None);
     }
 }

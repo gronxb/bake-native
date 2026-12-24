@@ -4,9 +4,9 @@ import { matchesGlob, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
 import {
-  decideMainMacosJobs,
-  MACOS_CACHE_KEY_FILES,
-  MACOS_JOB_NAMES,
+  decideMainLinuxJobs,
+  HEAVY_JOB_NAMES,
+  LINUX_CACHE_KEY_FILES,
   type MainFacts,
   planMain,
   type TrainFacts,
@@ -21,15 +21,15 @@ const run: TrainFacts['runs'][number] = {
   branch: 'train/7',
   repository: 'o/r',
   conclusion: 'success',
-  jobs: [...MACOS_JOB_NAMES, 'CI gate'].map((name) => ({ name, conclusion: 'success' })),
+  jobs: [...HEAVY_JOB_NAMES, 'CI gate'].map((name) => ({ name, conclusion: 'success' })),
 };
 const train: TrainFacts = { number: 7, sameTree: true, containsMain: true, runs: [run] };
-const facts: MainFacts = { repository: 'o/r', changedFiles: ['native/rust/a.rs'], hermesCacheHit: true, train };
+const facts: MainFacts = { repository: 'o/r', changedFiles: ['native/rust/a.rs'], train };
 
-test('main skips the macOS jobs only for the files that a green train tested', () => {
-  assert.deepEqual(decideMainMacosJobs(facts), {
+test('main skips the heavy jobs only for the files that a green train tested', () => {
+  assert.deepEqual(decideMainLinuxJobs(facts), {
     skip: true,
-    reason: 'both macOS jobs passed on the same files in train #7',
+    reason: 'every heavy job passed on the same files in train #7',
   });
   const withRun = (change: Partial<typeof run>): Partial<MainFacts> => ({
     train: { ...train, runs: [{ ...run, ...change }] },
@@ -37,7 +37,6 @@ test('main skips the macOS jobs only for the files that a green train tested', (
   const cases: [string, Partial<MainFacts>][] = [
     ['files unknown', { changedFiles: null }],
     ['no files', { changedFiles: [] }],
-    ['no Hermes cache', { hermesCacheHit: false }],
     ['no pull request in the title', { train: null }],
     ['other files', { train: { ...train, sameTree: false } }],
     ['main moved', { train: { ...train, containsMain: false } }],
@@ -50,7 +49,7 @@ test('main skips the macOS jobs only for the files that a green train tested', (
     ['fork with a branch of that name', withRun({ repository: 'x/r' })],
     ['push run', withRun({ event: 'push' })],
     ['cancelled', withRun({ conclusion: 'cancelled' })],
-    ...MACOS_JOB_NAMES.flatMap((name): [string, Partial<MainFacts>][] => [
+    ...HEAVY_JOB_NAMES.flatMap((name): [string, Partial<MainFacts>][] => [
       [`${name} absent`, withRun({ jobs: run.jobs.filter((job) => job.name !== name) })],
       ...['skipped', 'failure', 'cancelled', null].map((conclusion): [string, Partial<MainFacts>] => [
         `${name} ${conclusion}`,
@@ -59,48 +58,42 @@ test('main skips the macOS jobs only for the files that a green train tested', (
     ]),
     ...[
       'pnpm-lock.yaml',
-      'Package.swift',
-      'Package.resolved',
       'native/rust/Cargo.lock',
       'native/rust/crates/bake-core/Cargo.toml',
       '.cargo/config.toml',
       'rust-toolchain.toml',
-      'tools/build-hermes/Plugins/BuildHermes/plugin.swift',
+      'native/android/gradle/libs.versions.toml',
+      'native/android/bakenative/build.gradle.kts',
     ].map((file): [string, Partial<MainFacts>] => [file, { changedFiles: ['docs/a.md', file] }]),
   ];
-  for (const [name, change] of cases) assert.equal(decideMainMacosJobs({ ...facts, ...change }).skip, false, name);
+  for (const [name, change] of cases) assert.equal(decideMainLinuxJobs({ ...facts, ...change }).skip, false, name);
 });
 
-/** The jobs of parity.yml that run on a Mac, by their text. */
-const macJobs = parity
+/** The jobs of parity.yml that the plan can skip, by their text. */
+const heavyJobs = parity
   .slice(parity.indexOf('\njobs:\n'))
   .split(/\n(?= {2}[\w-]+:\n)/)
-  .filter((job) => job.includes('runs-on: xcode-27'));
+  .filter((job) => job.includes("if: needs.plan.outputs.heavy == 'true'"));
 
-test('the list names every file in a cache key of a macOS job', () => {
-  assert.equal(macJobs.length, 3);
+test('the list names every file in a cache key of a heavy job', () => {
+  assert.equal(heavyJobs.length, 4);
   const action = read('actions/node-and-pnpm/action.yml');
-  const globs = [...macJobs, action]
+  const globs = [...heavyJobs, action]
     .flatMap((text) => [...text.matchAll(/hashFiles\(([^)]*)\)/g)])
     .flatMap(([, files]) => [...files!.matchAll(/'([^']+)'/g)].map(([, file]) => file!));
-  assert.ok(globs.includes('Package.swift') && globs.includes('pnpm-lock.yaml'));
-  for (const glob of globs) assert.ok(MACOS_CACHE_KEY_FILES.includes(glob), glob);
-  // The Hermes key is made by the plan job.
-  for (const [, glob] of /HERMES_PLUGIN_HASH: (.*)/.exec(parity)![1]!.matchAll(/'([^']+)'/g)) {
-    assert.ok(MACOS_CACHE_KEY_FILES.includes(glob!), glob);
-  }
-  assert.ok(MACOS_CACHE_KEY_FILES.some((glob) => matchesGlob('Cargo.lock', glob)));
+  assert.ok(globs.includes('native/android/**/*.gradle.kts') && globs.includes('pnpm-lock.yaml'));
+  for (const glob of globs) assert.ok(LINUX_CACHE_KEY_FILES.includes(glob), glob);
+  assert.ok(LINUX_CACHE_KEY_FILES.some((glob) => matchesGlob('Cargo.lock', glob)));
 });
 
-test('the job names are the ones in the workflow, and a full run comes every day', () => {
-  for (const name of MACOS_JOB_NAMES)
-    assert.ok(
-      macJobs.some((job) => job.includes(`    name: ${name}\n`)),
-      name,
-    );
+test('the job names are the ones in the workflow, every shard included, and a full run comes every day', () => {
+  const names = heavyJobs.flatMap((job) => {
+    const name = /^ {4}name: (.+)$/m.exec(job)![1]!;
+    const shards = /shard: \[(.+)\]/.exec(job)?.[1]!.split(', ');
+    return shards ? shards.map((shard) => name.replace('${{ matrix.shard }}', shard)) : [name];
+  });
+  assert.deepEqual([...HEAVY_JOB_NAMES].sort(), names.sort());
   assert.match(parity, /\n {2}schedule:\n(?: +#.*\n)* {4}- cron: '\d+ \d+ \* \* \*'\n/);
-  // In main's group a push would replace the daily run while it waits.
-  assert.match(parity, /group: ci-\$\{\{ github\.event_name == 'schedule' && 'daily' \|\| github\.ref \}\}/);
 });
 
 test('the lookup reads the train from the title and runs the jobs when anything fails', async () => {
@@ -131,11 +124,10 @@ test('the lookup reads the train from the title and runs the jobs when anything 
       return { jobs: run.jobs };
     },
   });
-  assert.deepEqual(await planMain(lookup(), true), {
+  assert.deepEqual(await planMain(lookup()), {
     skip: true,
-    reason: 'both macOS jobs passed on the same files in train #716',
+    reason: 'every heavy job passed on the same files in train #716',
   });
-  assert.equal((await planMain(lookup(), false)).skip, false);
   for (const [name, broken] of Object.entries({
     'by hand': lookup({ 'log -1 --format=%s HEAD': 'fix: something' }),
     'other tree': lookup({ 'rev-parse HEAD^{tree}': 'other' }),
@@ -144,6 +136,6 @@ test('the lookup reads the train from the title and runs the jobs when anything 
     'API fails': lookup({}, () => Promise.reject(new Error('HTTP 502'))),
     'API answers something else': lookup({}, async () => ({})),
   })) {
-    assert.equal((await planMain(broken, true)).skip, false, name);
+    assert.equal((await planMain(broken)).skip, false, name);
   }
 });

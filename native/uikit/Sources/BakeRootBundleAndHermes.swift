@@ -26,6 +26,8 @@ extension BakeNativeRootView {
     initialSize: CGSize? = nil,
     deferHermes: Bool = true
   ) {
+    // A closed root reads nothing: not the bundle, not the saved language.
+    guard doc != nil else { return }
     bundleDirectory = directory
     host.bundleDirectory = directory
     bundleScreen = screen
@@ -49,12 +51,16 @@ extension BakeNativeRootView {
     let manifestData = try? Data(contentsOf: directory.appendingPathComponent("manifest.json"))
     let savedGroup = UserDefaults.standard.string(forKey: storageKey)
     let rawParamsJson = BakeManifestLogic.encodeScreenParamsJson(params)
+    var chosenLocale = bake_app_locale()
     let resolved = BakeManifestBridge.resolveScreenFromManifest(
       manifestData: manifestData,
       explicitScreen: screen,
       savedGroup: savedGroup,
-      explicitParamsJson: rawParamsJson
+      explicitParamsJson: rawParamsJson,
+      languages: languages(manifestData: manifestData),
+      locale: &chosenLocale
     )
+    openLocale(chosenLocale)
     resolvedScreen = resolved.screen
     resolvedScreenGroup = resolved.group
     resolvedScreenParamsJson = resolved.paramsJson
@@ -154,7 +160,7 @@ extension BakeNativeRootView {
     #endif
     let extHeader: UInt8 = (!fitsContent && !isContainerMounted && nearestViewController()?.navigationController != nil) ? 1 : 0
     let extTabBar: UInt8 = fitsContent ? 0 : 1
-    bake_native_doc_set_external_chrome(doc, extHeader, extTabBar)
+    doc.use { core in bake_native_doc_set_external_chrome(core, extHeader, extTabBar) }
     syncEnvironment()
     if let dir = bundleDirectory {
       host.bundleDirectory = dir
@@ -175,7 +181,7 @@ extension BakeNativeRootView {
     syncEffectiveCssSafeInsets()
     viewportSize = sz
     viewportCommitGate.begin(with: viewportInputs(rootSize: rawSize, layoutInsets: effInsets, viewport: sz))
-    bake_native_doc_set_viewport(doc, Float(sz.width), Float(sz.height))
+    doc.use { core in bake_native_doc_set_viewport(core, Float(sz.width), Float(sz.height)) }
     pendingBundle = bundle
 
     #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
@@ -196,18 +202,20 @@ extension BakeNativeRootView {
           let pData = Data(paramsJson.utf8)
           return pData.withUnsafeBytes { pRaw -> Int32 in
             let pPtr = pRaw.baseAddress?.assumingMemoryBound(to: CChar.self)
-            return bake_native_doc_load_baked_with_params(doc, ptr, raw.count, expectedId, pPtr, pRaw.count)
+            return doc.use { core in bake_native_doc_load_baked_with_params(core, ptr, raw.count, expectedId, pPtr, pRaw.count) }
           }
         }
-        return bake_native_doc_load_baked_with_params(doc, ptr, raw.count, expectedId, nil, 0)
+        return doc.use { core in bake_native_doc_load_baked_with_params(core, ptr, raw.count, expectedId, nil, 0) }
       }
     }
 
     if bakedRc == BAKE_BAKED_OK {
       metrics.bakedLoaded = true
       let t0 = CFAbsoluteTimeGetCurrent()
-      let stats = bake_native_doc_commit(doc, Float(sz.width), Float(sz.height))
+      let stats = doc.use { core in bake_native_doc_commit(core, Float(sz.width), Float(sz.height)) }
       let settled = settlePendingLayoutUpdates(doc: doc)
+      // A view of the app can close the root while the core makes it.
+      guard self.doc === doc else { return }
       metrics.firstCommitMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
       metrics.viewsBeforeHermes = host.viewsCreated
       metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
@@ -248,7 +256,7 @@ extension BakeNativeRootView {
     _ = cssData.withUnsafeBytes { raw -> Int32 in
       guard let base = raw.baseAddress?.assumingMemoryBound(to: CChar.self) else { return -1 }
       return "app.css".withCString { key in
-        bake_native_doc_set_stylesheet(doc, key, strlen(key), base, raw.count)
+        doc.use { core in bake_native_doc_set_stylesheet(core, key, strlen(key), base, raw.count) }
       }
     }
   }
@@ -316,7 +324,7 @@ extension BakeNativeRootView {
     #if DEBUG
     let framesBefore = metrics.bakedLoaded ? pageViewFrames() : []
     #endif
-    let liveNodes = Int(bake_native_doc_live_node_count(doc))
+    let liveNodes = Int(doc.use { core in bake_native_doc_live_node_count(core) })
     metrics.adoptedNodes = max(0, liveNodes - 1)
 
     let scale = Float(window?.screen.scale ?? UIScreen.main.scale)
@@ -324,13 +332,9 @@ extension BakeNativeRootView {
     var jsiEnv = host.makeJsiEnv()
 
     let t0 = CFAbsoluteTimeGetCurrent()
-    let rt = bake_native_jsi_runtime_new(
-      doc,
-      &jsiEnv,
-      Float(viewportSize.width),
-      Float(viewportSize.height),
-      scale
-    )
+    let width = Float(viewportSize.width), height = Float(viewportSize.height)
+    let rt = doc.use { core in bake_native_jsi_runtime_new(core, &jsiEnv, width, height, scale) }
+      .map { BakeRuntime($0, document: doc) }
     let t1 = CFAbsoluteTimeGetCurrent()
     runtime = rt
 
@@ -338,25 +342,26 @@ extension BakeNativeRootView {
     if let rt {
       if let activeScreen = resolvedScreen, !activeScreen.isEmpty {
         activeScreen.withCString { sPtr in
-          bake_jsi_set_screen(rt, sPtr)
+          rt.use { js in bake_jsi_set_screen(js, sPtr) }
         }
       }
       if let activeGroup = resolvedScreenGroup, !activeGroup.isEmpty {
         activeGroup.withCString { gPtr in
-          bake_jsi_set_screen_group(rt, gPtr)
+          rt.use { js in bake_jsi_set_screen_group(js, gPtr) }
         }
       }
+      giveLocale(to: rt)
       if let paramsDict = BakeManifestLogic.decodeScreenParamsJson(resolvedScreenParamsJson) {
         let rawParams = BakeJsiValueCodec.toRaw(paramsDict)
         defer { bake_jsi_value_free(rawParams) }
-        bake_jsi_set_screen_params(rt, rawParams)
+        rt.use { js in bake_jsi_set_screen_params(js, rawParams) }
       }
       updateAppRootBinding()
       injectBootstrapPrelude(rt: rt)
       let evaluated = bundle.withUnsafeBytes { raw -> Int32 in
         guard let ptr = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return -1 }
         return "app.hbc".withCString { urlPtr in
-          bake_jsi_eval_bundle(rt, ptr, raw.count, urlPtr, &errBuf, errBuf.count)
+          rt.use { js in bake_jsi_eval_bundle(js, ptr, raw.count, urlPtr, &errBuf, errBuf.count) }
         }
       }
       if evaluated != 0 {
@@ -367,6 +372,8 @@ extension BakeNativeRootView {
         #endif
         reportUncaughtError(msg)
       }
+      // The bundle's own code can close this root.
+      guard runtime === rt else { return }
       _ = settlePendingLayoutUpdates(doc: doc)
     }
     let t2 = CFAbsoluteTimeGetCurrent()
@@ -462,7 +469,7 @@ extension BakeNativeRootView {
 
   private func commitForDev() {
     guard let doc, viewportSize.width > 0, viewportSize.height > 0 else { return }
-    let stats = bake_native_doc_commit(doc, Float(viewportSize.width), Float(viewportSize.height))
+    let stats = doc.use { core in bake_native_doc_commit(core, Float(viewportSize.width), Float(viewportSize.height)) }
     let settled = settlePendingLayoutUpdates(doc: doc)
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
@@ -470,7 +477,7 @@ extension BakeNativeRootView {
   }
 
   /// Applies one frame from the dev server and answers it.
-  private func applyDevFrame(_ frame: BakeDevFrame) {
+  func applyDevFrame(_ frame: BakeDevFrame) {
     guard let client = devClient, let doc else { return }
     let t0 = CFAbsoluteTimeGetCurrent()
     func ms() -> Double { (CFAbsoluteTimeGetCurrent() - t0) * 1000.0 }
@@ -478,7 +485,7 @@ extension BakeNativeRootView {
     case let .css(seq, key, css):
       key.withCString { keyPtr in
         css.withCString { cssPtr in
-          _ = bake_native_doc_set_stylesheet(doc, keyPtr, strlen(keyPtr), cssPtr, strlen(cssPtr))
+          _ = doc.use { core in bake_native_doc_set_stylesheet(core, keyPtr, strlen(keyPtr), cssPtr, strlen(cssPtr)) }
         }
       }
       commitForDev()
@@ -495,9 +502,10 @@ extension BakeNativeRootView {
       let rc: Int32 = bytes.withUnsafeBytes { raw -> Int32 in
         guard let ptr = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return -1 }
         return "hmr-\(seq).hbc".withCString { urlPtr in
-          bake_jsi_eval_bundle(rt, ptr, raw.count, urlPtr, &errBuf, errBuf.count)
+          rt.use { js in bake_jsi_eval_bundle(js, ptr, raw.count, urlPtr, &errBuf, errBuf.count) }
         }
       }
+      guard runtime === rt else { return }
       // What the patch did is in the document, also when it threw part of the way: show it.
       commitForDev()
       guard rc == 0 else {
@@ -507,7 +515,7 @@ extension BakeNativeRootView {
       }
       // The HMR runtime leaves the level it applied (1 a boundary took it, 2 the root rendered
       // again); a patch that does not say is a level 1.
-      let left = "__bakeHmrLastLevel".withCString { bake_jsi_take_global_number(rt, $0, 1) }
+      let left = "__bakeHmrLastLevel".withCString { name in rt.use { js in bake_jsi_take_global_number(js, name, 1) } }
       let level = (0.0...3.0).contains(left) ? Int(left) : 1
       client.send(BakeDevProtocol.applied(seq: seq, level: level, ms: ms()))
 
@@ -518,6 +526,11 @@ extension BakeNativeRootView {
       }
       guard hasBundle else {
         client.send(BakeDevProtocol.error(seq: seq, message: "no app.hbc or app.js in \(dir)", needsReload: false))
+        return
+      }
+      // A module method can wait in a run loop of its own, and the frame arrives in there.
+      guard doc.uses == 0 else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.applyDevFrame(frame) }
         return
       }
       devReloading = true

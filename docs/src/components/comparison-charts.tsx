@@ -1,3 +1,4 @@
+import { ballEffectiveRate, type BallCapacity, rankBallsCapacity, rankColdStart } from '../../../benchmarks/ranking.ts';
 import { LaunchReplay } from './large20-replay';
 import rawBenchmarks from '../data/benchmarks.json';
 
@@ -54,14 +55,7 @@ type BallRow = {
   memEndMb: number;
 };
 
-type BallCapacityRow = BallRow & {
-  sustainedBalls: number;
-  minTestedBalls: number;
-  maxTestedBalls: number;
-  firstFailedBalls: number | null;
-  reachedCeiling: boolean;
-  nextRate?: number;
-};
+type BallCapacityRow = BallRow & BallCapacity;
 
 type ColdStartRow = {
   id: string;
@@ -300,107 +294,6 @@ function orderedDevices(): Array<{ key: string; dev: DeviceData }> {
     });
 }
 
-function ballEffectiveRate(r: BallRow): number {
-  if (r.stalledJs) return r.rafPerSec ?? 0;
-  if (typeof r.rafPerSec === 'number') return r.rafPerSec;
-  return r.fps ?? 0;
-}
-
-function isBallCountSustained(r: BallRow, count: number, targetFps = 60): boolean {
-  if (r.stalledJs || r.sustained === false) return false;
-  if (typeof r.renderedBalls === 'number' && r.renderedBalls < Math.floor(count * 0.98)) return false;
-  if (typeof r.movedBalls === 'number' && r.movedBalls < Math.floor(count * 0.95)) return false;
-  const smoothFloor = targetFps - 3.5;
-  const animRate = ballEffectiveRate(r);
-  const displayFps = typeof r.fps === 'number' ? r.fps : animRate;
-  if (animRate < smoothFloor || displayFps < smoothFloor) return false;
-  const maxDrops = Math.max(5, Math.ceil(targetFps * 0.08));
-  if ((r.drops25 ?? 0) > maxDrops) return false;
-  return true;
-}
-
-function rankBallsCapacity(ballsRef: Record<string, BallRow[]>, targetFps = 60): BallCapacityRow[] {
-  const counts = Object.keys(ballsRef)
-    .map(Number)
-    .filter((n) => Number.isFinite(n) && n > 0)
-    .sort((a, b) => a - b);
-  if (counts.length === 0) return [];
-
-  const arms = new Map<
-    string,
-    { id: string; name?: string; shortName: string; entries: Array<{ count: number; row: BallRow }> }
-  >();
-  for (const count of counts) {
-    for (const row of ballsRef[String(count)] ?? []) {
-      const key = row.id || row.shortName;
-      if (!arms.has(key)) {
-        arms.set(key, { id: row.id, name: row.name, shortName: row.shortName, entries: [] });
-      }
-      arms.get(key)!.entries.push({ count, row });
-    }
-  }
-
-  const summaries: BallCapacityRow[] = [];
-  for (const arm of arms.values()) {
-    arm.entries.sort((a, b) => a.count - b.count);
-    let sustainedBalls = 0;
-    let rowAtSustained: BallRow | null = null;
-    for (const { count, row } of arm.entries) {
-      if (isBallCountSustained(row, count, targetFps)) {
-        sustainedBalls = count;
-        rowAtSustained = row;
-      }
-    }
-    const nextEntry =
-      arm.entries.find(({ count, row }) => count > sustainedBalls && !isBallCountSustained(row, count, targetFps)) ??
-      null;
-    const firstEntry = arm.entries[0]!;
-    const lastEntry = arm.entries[arm.entries.length - 1]!;
-    const rep = rowAtSustained ?? firstEntry.row;
-    summaries.push({
-      ...rep,
-      id: arm.id,
-      name: arm.name ?? rep.name,
-      shortName: arm.shortName ?? rep.shortName,
-      sustainedBalls,
-      minTestedBalls: firstEntry.count,
-      maxTestedBalls: lastEntry.count,
-      firstFailedBalls: nextEntry ? nextEntry.count : null,
-      reachedCeiling: sustainedBalls === 0 || nextEntry !== null,
-      nextRate: nextEntry ? ballEffectiveRate(nextEntry.row) : undefined,
-    });
-  }
-
-  return summaries.sort((a, b) => {
-    if (a.sustainedBalls !== b.sustainedBalls) return b.sustainedBalls - a.sustainedBalls;
-    if (
-      a.firstFailedBalls != null &&
-      a.firstFailedBalls === b.firstFailedBalls &&
-      a.nextRate != null &&
-      b.nextRate != null &&
-      Math.abs(a.nextRate - b.nextRate) > 1.0
-    ) {
-      return b.nextRate - a.nextRate;
-    }
-    if (a.sustainedBalls === 0) {
-      const aRate = ballEffectiveRate(a);
-      const bRate = ballEffectiveRate(b);
-      if (Math.abs(aRate - bRate) > 1.0) return bRate - aRate;
-    }
-    const dropA = a.drops25 ?? 0;
-    const dropB = b.drops25 ?? 0;
-    if (dropA !== dropB) return dropA - dropB;
-    return a.cpuMsPerSec - b.cpuMsPerSec;
-  });
-}
-
-function rankColdStart(rows: ColdStartRow[]): ColdStartRow[] {
-  return [...rows].sort((a, b) => {
-    if (a.firstContentMs !== b.firstContentMs) return a.firstContentMs - b.firstContentMs;
-    return (a.memAtFirstMb ?? 99999) - (b.memAtFirstMb ?? 99999);
-  });
-}
-
 function sortAsc<T>(rows: T[], get: (r: T) => number): T[] {
   return [...rows].sort((a, b) => get(a) - get(b));
 }
@@ -518,7 +411,8 @@ function BallCapacityBars({ rows, hz }: { rows: BallCapacityRow[]; hz: number })
             <span className="whitespace-nowrap font-mono">
               {row.sustainedBalls === 0
                 ? `< ${fmtComma(row.minTestedBalls, 0)}`
-                : `${fmtComma(row.sustainedBalls, 0)}${row.reachedCeiling ? '' : '+'}`} balls
+                : `${fmtComma(row.sustainedBalls, 0)}${row.reachedCeiling ? '' : '+'}`}{' '}
+              balls
             </span>
           </div>
           <div className="h-3 rounded bg-slate-800" aria-hidden>
@@ -1570,7 +1464,11 @@ function TraceTimelineStrip({
                   {jsReady != null && <span>· JS {fmt(jsReady, 1)} ms</span>}
                   {idleSpan && <span>· After frame {fmt(idleSpan.durMs, 1)} ms</span>}
                   {presented != null && (
-                    <span className={isBest ? 'font-semibold text-sky-600 dark:text-sky-400' : 'font-semibold text-fd-foreground'}>
+                    <span
+                      className={
+                        isBest ? 'font-semibold text-sky-600 dark:text-sky-400' : 'font-semibold text-fd-foreground'
+                      }
+                    >
                       · Total {fmt(presented, 1)} ms
                     </span>
                   )}
@@ -1737,9 +1635,7 @@ export function Large20Chart({ device = 'iphone12' }: { device?: string }) {
     <figure className="not-prose my-4 rounded-xl border border-fd-border bg-fd-card p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold text-fd-foreground">
-            {shortDevice(dev)} · Large20
-          </span>
+          <span className="text-sm font-semibold text-fd-foreground">{shortDevice(dev)} · Large20</span>
           <span className="rounded-md bg-fd-secondary px-2 py-0.5 text-[11px] text-fd-muted-foreground">
             20 screens · 24,000 indexed items · {rows[0]!.interactionRuns.length} cold launches
           </span>
@@ -1753,7 +1649,12 @@ export function Large20Chart({ device = 'iphone12' }: { device?: string }) {
         device={shortDevice(dev)}
         lanes={byInter.map((row) => ({
           id: row.id,
-          label: row.id === 'bakenative-octane' ? 'Octane + QRL' : row.id === 'bakenative-react' ? 'React Resumable' : row.shortName,
+          label:
+            row.id === 'bakenative-octane'
+              ? 'Octane + QRL'
+              : row.id === 'bakenative-react'
+                ? 'React Resumable'
+                : row.shortName,
           color: armStyle(row.id).bar,
           frame: row.firstContentMs,
           interaction: row.firstSuccessfulInteractionMs,
@@ -1792,7 +1693,8 @@ export function ResumabilityChart() {
           </span>
         </div>
         <p className="mt-1 text-xs text-fd-muted-foreground">
-          {multi.length > 0 && '20 screens. '}Bars show total HBC file size through the first tap, including startup code.
+          {multi.length > 0 && '20 screens. '}Bars show total HBC file size through the first tap, including startup
+          code.
         </p>
       </figcaption>
       <div className={`${columns} hidden text-right text-xs text-fd-muted-foreground @lg:grid`}>
@@ -1866,9 +1768,7 @@ export function DesktopVerificationCard({ summaryOnly = false }: { summaryOnly?:
               Verified
             </span>
           </div>
-          <div className="mt-1 text-xs text-fd-muted-foreground">
-            {d.gpuBackend.split(' (')[0]}
-          </div>
+          <div className="mt-1 text-xs text-fd-muted-foreground">{d.gpuBackend.split(' (')[0]}</div>
           {!summaryOnly && (
             <>
               <div className="mt-2.5 flex flex-wrap gap-1.5 text-[11px]">

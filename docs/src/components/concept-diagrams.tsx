@@ -154,7 +154,7 @@ export function SnapshotAdaptDiagram() {
               items: ['CoreText / SF Pro', 'Dynamic notch insets', 'Live Light / Dark'],
             },
             {
-              name: 'Android 10+',
+              name: 'Android 9+',
               tone: 'emerald' as const,
               items: ['Minikin / Roboto', 'Display cutout & DPR', 'System theme & RTL'],
             },
@@ -270,7 +270,7 @@ export function OneEngineStackDiagram() {
             <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
               {[
                 { os: 'iOS 16+', host: 'UIKit · CoreText' },
-                { os: 'Android 10+', host: 'Views · Minikin' },
+                { os: 'Android 9+', host: 'Views · Minikin' },
                 { os: 'macOS 14+', host: 'GPUI · Metal' },
                 { os: 'Windows x64', host: 'GPUI · DX11' },
               ].map((p) => (

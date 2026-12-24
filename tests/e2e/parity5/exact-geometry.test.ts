@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import { exactGeometry } from './exact-geometry.ts';
-import { inputFailures, sourceStamp, stampInputs } from './inputs.ts';
+import { captureFailures, inputFailures, sourceStamp, stampInputs } from './inputs.ts';
 
 const box = { path: '0/1', rect: [1, 2, 30, 40], sel: '#title' };
 const roles = new Set(['control']);
@@ -66,3 +66,38 @@ test.each(['fonts/Geist.ttf', 'src/parity5-imports/react/src/norrow.css'])(
     assert.notEqual(stamp('web'), stamp('mac'));
   },
 );
+
+test('a box off by more than half a pixel is counted apart from one off by less, and both still fail', () => {
+  const at = (path: string, rect: number[], more = {}) => ({ path, sel: '#' + path, rect, ...more });
+  const web = [at('0', [0, 0, 10, 10]), at('1', [0, 0, 10, 10]), at('2', [0, 0, 10, 10]), at('3', [0, 0, 10, 10])];
+  const result = exactGeometry(
+    [at('0', [0, 0, 10, 10]), at('1', [0.5, 0.01, 10, 10]), at('2', [0.01, 0, 10.501, 10]), at('3', [0.02, 0, 10, 10])],
+    web,
+    roles,
+  );
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.boxes, { over: ['2'], under: ['1', '3'] });
+});
+
+test('a difference that is no distance in px counts as more than half a pixel', () => {
+  const identity = [1, 0, 0, 1, 0, 0];
+  const web = { ...box, clipRect: [0, 0, 10, 10], transform: identity };
+  const boxes = (native: object) => exactGeometry([{ ...web, ...native }], [web], roles).boxes;
+  assert.deepEqual(boxes({}), { over: [], under: [] });
+  for (const native of [
+    { clipRect: null },
+    { rect: [1, NaN, 30, 40] },
+    { transformed: true },
+    { transform: [1.01, 0, 0, 1, 0, 0] },
+  ])
+    assert.deepEqual(boxes(native), { over: ['0/1'], under: [] });
+});
+
+test('a capture that is not the asked window is named', () => {
+  const asked = [390, 844] as const;
+  const full = { name: 'hydrated', size: [780, 1688] };
+  assert.deepEqual(captureFailures(asked, 2, [full]), []);
+  assert.deepEqual(captureFailures(asked, 2, [full, { name: 'snapshot', size: [780, 1600] }]), [
+    'snapshot capture 780×1600 px, the cell asked for 780×1688 px (window clamped?)',
+  ]);
+});

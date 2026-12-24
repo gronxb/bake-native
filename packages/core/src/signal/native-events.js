@@ -1,6 +1,6 @@
 // Which events a host reports by itself, and how each one enters the page.
 import { deferReports } from './commit-reports.js';
-import { EVENT_TO_MASK } from './events.js';
+import { EVENT_TO_MASK } from './event-types.js';
 import { isControlLabel } from './focus-tree.js';
 import { isCheckableRec, isTextFieldRec } from './input-props.js';
 import { HANDLER_BLUR, HANDLER_FOCUS } from './style-keys.js';

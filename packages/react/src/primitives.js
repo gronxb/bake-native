@@ -4,6 +4,7 @@ import {
   checkWebPressableDisplay,
   imageFit,
   imageSource,
+  mergeStyle,
   safeAreaStyle,
   viewRefCallback,
 } from '@bake-native/core/host';
@@ -159,6 +160,14 @@ function compose(first, second) {
   };
 }
 
+// The native press events keep `end` for the case that a List row leaves its slot while it is pressed.
+function keepsEnd(end, begin) {
+  return (event) => {
+    begin?.(event);
+    event.rowEnd = end;
+  };
+}
+
 function applyPress(host, onPress) {
   if (typeof onPress === 'function') {
     host.onClick = compose(host.onClick, (event) => onPress(makePressEvent(event)));
@@ -236,8 +245,18 @@ function pressableAttributes(props, direct = false, written = false) {
     delete host.onKeyUp;
   } else {
     applyPress(host, props.onPress);
-    if (typeof props.onPressIn === 'function') host.onPointerDown = compose(host.onPointerDown, props.onPressIn);
-    if (typeof props.onPressOut === 'function') host.onPointerUp = compose(host.onPointerUp, props.onPressOut);
+    if (typeof props.onPressIn === 'function') {
+      if (direct) host.onPressIn = props.onPressIn;
+      else host.onPointerDown = compose(host.onPointerDown, props.onPressIn);
+    }
+    if (!direct && typeof props.onPressOut === 'function') {
+      host.onPointerUp = compose(host.onPointerUp, props.onPressOut);
+    }
+  }
+  // Also while disabled: a press that began before still ends.
+  if (direct && typeof props.onPressOut === 'function') {
+    host.onPressOut = props.onPressOut;
+    if (disabled !== true) host.onPressIn = keepsEnd(props.onPressOut, host.onPressIn);
   }
   if (props.children !== undefined) host.children = props.children;
   return host;
@@ -310,7 +329,8 @@ export const SafeAreaView = /* @__PURE__ */ primitive(function SafeAreaView(prop
   if (useNativeHost()) return createElement('bake-container', safeAreaHost(props));
   const { edges, ...viewProps } = props;
   const host = useWebView(viewProps);
-  host.style = safeAreaStyle(host.style, edges);
+  // The shorthand of the app can stand in front of a side with an inset.
+  host.style = mergeStyle(safeAreaStyle(host.style, edges));
   return createElement(viewTag, host, props.children);
 }, safeAreaHost);
 
@@ -415,13 +435,13 @@ function PressableDynamic(props) {
   const host = direct ? pressableHost(nextProps) : pressableAttributes(nextProps, false, written);
   const disabled = host.disabled === true;
   const origClick = host.onClick;
-  const origDown = host.onPointerDown;
-  const origUp = host.onPointerUp;
   const onLongPress = !disabled && typeof props.onLongPress === 'function' ? props.onLongPress : null;
   const delayLongPress =
     typeof props.delayLongPress === 'number' && props.delayLongPress >= 0 ? props.delayLongPress : 500;
   if (origClick || onLongPress) {
     host.onClick = (e) => {
+      // The finger is gone, also where the pressed look stays a moment longer.
+      clearLongPress();
       if (longPressFiredRef.current) {
         longPressFiredRef.current = false;
         return;
@@ -429,31 +449,36 @@ function PressableDynamic(props) {
       if (origClick) origClick(e);
     };
   }
-  host.onPointerDown = (e) => {
+  // `heldMs`: how long the finger was down before the press showed.
+  const begin = (e, heldMs) => {
     if (!disabled) setPressed(true);
     longPressFiredRef.current = false;
     clearLongPress();
-    // A migrated host marks pointerdown only when it owns the deadline and activation.
-    if (onLongPress && !(direct && e?.__bakeCoreLongPress === true)) {
+    if (onLongPress) {
       const pressEv = makePressEvent(e);
-      longPressTimerRef.current = setTimeout(() => {
-        longPressTimerRef.current = null;
-        longPressFiredRef.current = true;
-        onLongPress(pressEv);
-      }, delayLongPress);
+      longPressTimerRef.current = setTimeout(
+        () => {
+          longPressTimerRef.current = null;
+          longPressFiredRef.current = true;
+          onLongPress(pressEv);
+        },
+        Math.max(0, delayLongPress - heldMs),
+      );
     }
-    if (origDown) origDown(e);
   };
-  const cancelPointer = () => {
+  const end = () => {
     setPressed(false);
     clearLongPress();
   };
-  host.onPointerUp = (e) => {
-    cancelPointer();
-    if (origUp) origUp(e);
-  };
-  host.onPointerCancel = compose(cancelPointer, host.onPointerCancel);
-  host.onPointerLeave = compose(cancelPointer, host.onPointerLeave);
+  if (direct) {
+    host.onPressOut = compose(end, host.onPressOut);
+    if (!disabled) host.onPressIn = keepsEnd(host.onPressOut, compose((e) => begin(e, e.heldMs), host.onPressIn));
+  } else {
+    host.onPointerDown = compose((e) => begin(e, 0), host.onPointerDown);
+    host.onPointerUp = compose(end, host.onPointerUp);
+    host.onPointerCancel = compose(end, host.onPointerCancel);
+    host.onPointerLeave = compose(end, host.onPointerLeave);
+  }
   if (!direct) {
     useHostLayout(host, props.onLayout);
     usePressableDisplayCheck(host, props.className);
