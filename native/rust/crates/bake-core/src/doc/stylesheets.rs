@@ -1,7 +1,7 @@
 use super::*;
 
 impl DocCore {
-    fn clear_measurements(&mut self) {
+    pub(super) fn clear_measurements(&mut self) {
         self.text_cache.invalidate_all();
         self.field_fonts.clear();
     }

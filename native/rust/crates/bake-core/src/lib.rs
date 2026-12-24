@@ -35,6 +35,7 @@ mod node_release;
 pub mod overlay;
 pub mod paint_effects;
 pub mod paint_order;
+pub mod place;
 pub mod prefetch;
 pub mod press;
 pub mod press_intent;

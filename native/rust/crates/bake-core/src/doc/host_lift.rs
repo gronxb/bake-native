@@ -63,7 +63,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let lifted = crate::paint_order::lift_target(node, &self.overlays)
             .filter(|&target| !(*target).view.is_null())
             .map(|target| {
-                let to = (*target).applied.snapped_origin;
+                let to = self.snapped_origin(target);
                 (target, (my_snapped_origin.0 - to.0, my_snapped_origin.1 - to.1))
             });
         let previous = (*node).applied.lifted;
