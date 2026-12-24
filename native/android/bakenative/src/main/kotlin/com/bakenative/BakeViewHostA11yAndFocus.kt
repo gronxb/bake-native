@@ -210,7 +210,7 @@ internal fun BakeViewHost.setFocusImpl(view: View, focused: Boolean) {
     } else {
         val root = view.rootView
         val token = view.windowToken
-        view.clearFocus()
+        clearFocusToNothing(view)
         // Focus transfers send blur and focus in the same turn. Keep the IME
         // attached if the next field has taken focus by the end of that turn.
         if (token == null) return

@@ -304,13 +304,12 @@ internal fun dismissKeyboardForUserInteraction(source: View) {
 }
 
 /**
- * Clears [focused]'s focus and hides the soft keyboard. In touch mode a plain clearFocus() hands
- * focus to the first focusable view, often another field that keeps the keyboard up; the root
- * blocks its descendants while the focus clears so nothing takes it.
+ * Clears [focused]'s focus. Out of touch mode (after key input) a plain clearFocus() hands it to the
+ * window's first focusable view, often another field, also one of the host app, that keeps the keyboard
+ * up; the root blocks its descendants while the focus clears so nothing takes it.
  */
-internal fun endEditing(focused: EditText, source: View = focused) {
-    val root = source.rootView
-    val rootGroup = root as? ViewGroup
+internal fun clearFocusToNothing(focused: View) {
+    val rootGroup = focused.rootView as? ViewGroup
     val prevFocusability = rootGroup?.descendantFocusability
     if (rootGroup != null) {
         rootGroup.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -322,6 +321,11 @@ internal fun endEditing(focused: EditText, source: View = focused) {
             rootGroup.descendantFocusability = prevFocusability
         }
     }
+}
+
+/** Clears [focused]'s focus and hides the soft keyboard. */
+internal fun endEditing(focused: EditText, source: View = focused) {
+    clearFocusToNothing(focused)
     val imm = source.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     val token = focused.windowToken ?: source.windowToken
     if (token != null) {
