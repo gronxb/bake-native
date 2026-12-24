@@ -194,7 +194,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         let line_h_override = n.computed.inherited.line_height;
         let letter_spacing = n.computed.inherited.letter_spacing;
 
-        let mut measure_slice = |s: &str, eff_max_w: f32, ml: u8| -> (f32, f32) {
+        let measure_slice = |metrics: &mut Measurement<'_, H>, s: &str, eff_max_w: f32, ml: u8| -> (f32, f32) {
             let char_count = s.chars().count();
             let extra_w = if letter_spacing.abs() > 0.001 && char_count > 0 {
                 (char_count as f32) * letter_spacing
@@ -313,40 +313,40 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         let mut narrow = false;
         let (w, mut h) = match width_mode {
             MeasureWidth::MaxContent => {
-                let size = measure_slice(text, f32::INFINITY, max_lines);
+                let size = measure_slice(metrics, text, f32::INFINITY, max_lines);
                 narrow_text::fits(n, size.0);
                 size
             }
             MeasureWidth::Definite(v) => {
                 if !narrow_text::keeps_words_whole(n) {
-                    measure_slice(text, if nowrap { f32::INFINITY } else { v }, max_lines)
+                    measure_slice(metrics, text, if nowrap { f32::INFINITY } else { v }, max_lines)
                 } else if v <= 0.0 {
                     if is_flex_text(n) {
-                        n.narrow_below.set(widest_token(min_content_tokens(text, false, keep_all), &mut measure_slice));
+                        let words = min_content_tokens(text, false, keep_all);
+                        n.narrow_below.set(widest_token(words, &mut |s, w, l| measure_slice(metrics, s, w, l)));
                     }
                     narrow = true;
                     (0.0, 0.0)
                 } else if max_lines == 1 {
                     // One line is as high cut as whole, so its full width tells. The cut is the core's too: a
                     // host may first break the line where Chromium does not, as Core Text does after a slash.
-                    let (whole, line_h) = measure_slice(text, f32::INFINITY, 1);
+                    let (whole, line_h) = measure_slice(metrics, text, f32::INFINITY, 1);
                     if narrow_text::is_narrow(v, whole, dpr) {
-                        narrow = narrow_text::settle(n, text, v, dpr, &mut measure_slice);
+                        narrow = narrow_text::settle(n, text, v, metrics, styled_measure, &measure_slice);
                     } else {
                         narrow_text::fits(n, v);
                     }
                     (whole.min(v), line_h)
                 } else {
-                    let size = measure_slice(text, v, max_lines);
+                    let size = measure_slice(metrics, text, v, max_lines);
                     let one_line = if line_h_override > 0.0 {
                         line_h_override
                     } else {
-                        // As high as any text of the font, and `settle` needs its width.
-                        measure_slice("W", f32::INFINITY, 1).1
+                        metrics.widest_letter(n, styled_measure).1
                     };
                     // One line that is not cut holds the whole text, so every word fits.
                     if size.1 > one_line * 1.5 {
-                        narrow = narrow_text::settle(n, text, v, dpr, &mut measure_slice);
+                        narrow = narrow_text::settle(n, text, v, metrics, styled_measure, &measure_slice);
                     } else {
                         narrow_text::fits(n, v);
                     }
@@ -355,16 +355,16 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
             }
             MeasureWidth::MinContent => {
                 if nowrap || pre {
-                    measure_slice(text, f32::INFINITY, max_lines)
+                    measure_slice(metrics, text, f32::INFINITY, max_lines)
                 } else {
                     let tokens = min_content_tokens(text, break_all, keep_all);
                     if tokens.is_empty() {
-                        measure_slice(text, f32::INFINITY, max_lines)
+                        measure_slice(metrics, text, f32::INFINITY, max_lines)
                     } else if tokens.len() == 1 {
-                        measure_slice(tokens[0], f32::INFINITY, max_lines)
+                        measure_slice(metrics, tokens[0], f32::INFINITY, max_lines)
                     } else {
-                        let min_w = widest_token(tokens, &mut measure_slice);
-                        let (_, mh) = measure_slice(text, min_w.max(1.0), max_lines);
+                        let min_w = widest_token(tokens, &mut |s, w, l| measure_slice(metrics, s, w, l));
+                        let (_, mh) = measure_slice(metrics, text, min_w.max(1.0), max_lines);
                         (min_w, mh)
                     }
                 }

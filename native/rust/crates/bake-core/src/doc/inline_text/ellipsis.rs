@@ -25,13 +25,15 @@ unsafe fn measure_ellipsis(
     }
     let i = &n.computed.inherited;
     let numeric = crate::text_extras::inherited_font_variant_numeric(n);
-    if let Some(width) = own.and_then(|width| m.ellipsis_width(width, n, numeric)) {
-        return width;
-    }
-    styled
-        .and_then(|measure| m.styled(measure, n, "…", 1, f32::INFINITY, numeric))
-        .unwrap_or_else(|| m.measure(Some(n), "…", i.font_size, i.font_weight, 1, f32::INFINITY))
-        .0
+    m.ellipsis(n, numeric, |m| {
+        if let Some(width) = own.and_then(|width| m.ellipsis_width(width, n, numeric)) {
+            return width;
+        }
+        styled
+            .and_then(|measure| m.styled(measure, n, "…", 1, f32::INFINITY, numeric))
+            .unwrap_or_else(|| m.measure(Some(n), "…", i.font_size, i.font_weight, 1, f32::INFINITY))
+            .0
+    })
 }
 
 /// Measures the block's `"…"` and font metrics and runs `apply_inline_ellipsis` in place, only when

@@ -33,19 +33,20 @@ pub(super) fn fits(n: &Node, width: f32) {
 
 /// Whether a word of `text` does not fit in `width`, for a text that does not fit on one line there. Most texts have no
 /// word that could be too wide: they cost no measure and no allocation. Any other word is measured, so the answer is exact.
-pub(super) fn settle(
-    n: &Node, text: &str, width: f32, dpr: f32, measure: &mut impl FnMut(&str, f32, u8) -> (f32, f32),
+pub(super) unsafe fn settle<H: NativeHostConfig>(
+    n: &Node, text: &str, width: f32, metrics: &mut Measurement<'_, H>, styled: Option<StyledMeasureFn>,
+    measure: &impl Fn(&mut Measurement<'_, H>, &str, f32, u8) -> (f32, f32),
 ) -> bool {
-    let i = &n.computed.inherited;
+    let (i, dpr) = (&n.computed.inherited, metrics.dpr);
     let char_width = |w| CharWidth::new(i.font_size, w, i.letter_spacing);
-    // "W" is asked only for a word that fits at 1 em, and once for each font: the text cache keeps it.
+    // "W" is asked only for a word that fits at 1 em, and once for each font.
     let (by_em, mut by_w) = (char_width(0.), None);
     // A measured width is rounded up to a layout unit.
     let room = width - 1. / (64. * dpr);
     let mut words = Vec::new();
     each_token(text, false, i.word_break == 2, |word| {
         let fits = by_em.surely_fits(word, room)
-            && by_w.get_or_insert_with(|| char_width(measure("W", f32::INFINITY, 1).0)).surely_fits(word, room);
+            && by_w.get_or_insert_with(|| char_width(metrics.widest_letter(n, styled).0)).surely_fits(word, room);
         if !fits {
             words.push(word);
         }
@@ -54,7 +55,7 @@ pub(super) fn settle(
         fits(n, width);
         return false;
     }
-    let widest = widest_token(words, measure);
+    let widest = widest_token(words, &mut |word, width, lines| measure(metrics, word, width, lines));
     n.narrow_below.set(widest);
     is_narrow(width, widest, dpr)
 }
@@ -68,9 +69,9 @@ struct CharWidth {
 }
 
 impl CharWidth {
-    /// `w`: the width of "W" with its letter spacing.
+    /// `w`: the width of "W".
     fn new(em: f32, w: f32, spacing: f32) -> Self {
-        Self { widest: em.max(w - spacing), spacing }
+        Self { widest: em.max(w), spacing }
     }
 
     /// Whether `word` is no wider than `room` in any case. "No" says only that it has to be measured.
@@ -217,13 +218,12 @@ mod tests {
 
     #[test]
     fn letter_spacing_counts_for_each_character() {
-        assert!(CharWidth::new(10., 11., 2.).surely_fits("abc", 36.));
-        assert!(!CharWidth::new(10., 11., 2.).surely_fits("abc", 35.9));
-        assert!(CharWidth::new(10., 6., -3.).surely_fits("abc", 21.));
-        assert!(!CharWidth::new(10., 6., -3.).surely_fits("abc", 20.9));
-        // The host's widths end at 0, so a "W" of 9px with -12px says only "at most 12px".
-        assert!(!CharWidth::new(10., 0., -12.).surely_fits("abc", -0.1));
-        assert!(CharWidth::new(10., 0., -12.).surely_fits("abc", 0.));
+        assert!(CharWidth::new(10., 9., 2.).surely_fits("abc", 36.));
+        assert!(!CharWidth::new(10., 9., 2.).surely_fits("abc", 35.9));
+        assert!(CharWidth::new(10., 9., -3.).surely_fits("abc", 21.));
+        assert!(!CharWidth::new(10., 9., -3.).surely_fits("abc", 20.9));
+        // More than the characters are wide: no word is wider than an empty box then.
+        assert!(CharWidth::new(10., 9., -12.).surely_fits("abc", 0.));
     }
 
     /// Against the exact way: a word that surely fits is never wider than its box, as long as its average character is no
@@ -248,7 +248,7 @@ mod tests {
             let width = measured(&word);
             let room = random(400) as f32;
             fits += u32::from(width <= room);
-            if !CharWidth::new(em, measured("W"), spacing).surely_fits(&word, room) {
+            if !CharWidth::new(em, helvetica(b'W') * em, spacing).surely_fits(&word, room) {
                 continue;
             }
             spared += 1;
