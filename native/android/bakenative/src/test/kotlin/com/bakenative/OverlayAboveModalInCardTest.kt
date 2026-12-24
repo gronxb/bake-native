@@ -195,6 +195,19 @@ class OverlayAboveModalInCardTest {
         check { assertEquals(decor.width to decor.height, overlay.width to overlay.height) }
     }
 
+    /** Above the page and not in its own parent, which can clip it. */
+    @Test
+    fun anOverlayIsAboveTheCardsPageAsSoonAsTheModalBelowItCloses() {
+        show(window(modal, isModal = true), window(overlay, isModal = false))
+        ShadowRootWithLayers.layers = listOf(card(overlay))
+        root.syncOverlayAndScrollLock()
+        val layers = root.modalState.inlineContainer
+        assertNotNull(layers)
+        check { assertSame(root, layers?.parent) }
+        check { assertSame(layers, overlay.parent) }
+        check { assertEquals(300 to 240, overlay.width to overlay.height) }
+    }
+
     @Test
     fun aFieldKeepsItsFocusAndTextWhenTheModalBelowItsOverlayCloses() {
         show(window(modal, isModal = true), window(overlay, isModal = false))
