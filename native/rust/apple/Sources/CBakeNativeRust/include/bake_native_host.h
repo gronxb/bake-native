@@ -473,6 +473,22 @@ typedef struct BakePrefetchCallbacks {
   void (*abort)(void *, uint64_t id);
 } BakePrefetchCallbacks;
 
+/// One face of a font family, as the host read it from the file or the `@font-face` rule.
+typedef struct {
+  uint16_t weight_min;
+  uint16_t weight_max;
+  /* 0 upright, 1 italic, 2 oblique. */
+  uint8_t slant;
+  /* OS/2 usWidthClass, 1 to 9; 5 is normal, and so is 0. */
+  uint8_t width_class;
+  /* The value of the wdth axis, 100 is normal. Goes before width_class; 0 without the axis. */
+  float width_percent;
+} BakeNativeFontFace;
+/// Writes the indices of the faces that draw `weight` and `italic` (CSS Fonts 4), last declared
+/// first, and returns how many there are. `out` has room for `count` indices.
+size_t bake_native_match_font_faces(const BakeNativeFontFace *faces, size_t count, uint16_t weight,
+                                    uint8_t italic, size_t *out);
+
 BakePrefetchStoreHandle *bake_prefetch_store_new(const BakePrefetchCallbacks *);
 void bake_prefetch_store_free(BakePrefetchStoreHandle *);
 /* Returns a transport ID or zero for invalid input. */

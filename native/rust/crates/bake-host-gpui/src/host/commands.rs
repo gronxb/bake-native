@@ -362,22 +362,17 @@ impl BakeDesktopHost {
         (total_processed, should_quit)
     }
 
-    pub fn set_default_font_family(&mut self, family: Option<String>, single_face: bool) {
-        if family.as_deref() == self.default_font_family() && self.state.single_face_font == single_face {
+    pub fn set_default_font_family(&mut self, family: Option<String>) {
+        if family.as_deref() == self.default_font_family() {
             return;
         }
         self.state.default_font_family = family.map(SharedString::from);
-        self.state.single_face_font = single_face;
         super::DesktopFonts::install(&self.state, &mut self.doc.host);
         unsafe { self.doc.invalidate_font_metrics() };
     }
 
     pub fn default_font_family(&self) -> Option<&str> {
         self.state.default_font_family.as_ref().map(|s| s.as_ref())
-    }
-
-    pub fn is_single_face_font(&self) -> bool {
-        self.state.single_face_font
     }
 
     pub fn set_ellipsis_cmap_glyph(&mut self, gid: Option<u32>) {
@@ -460,7 +455,7 @@ mod tests {
         assert!(host.doc.layout_runs > runs);
         assert!(!host.doc.text_cache.is_empty());
 
-        host.set_default_font_family(Some("RegistrationProbe".into()), true);
+        host.set_default_font_family(Some("RegistrationProbe".into()));
         assert!(host.doc.text_cache.is_empty());
         unsafe { host.doc.commit(320., 480.) };
         assert!(!host.doc.text_cache.is_empty());

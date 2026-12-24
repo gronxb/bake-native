@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    App, BorderStyle, Bounds, Corners, Edges, FontStyle, FontWeight, Hsla, Pixels, SharedString,
+    App, BorderStyle, Bounds, Corners, Edges, FontStyle, Hsla, Pixels, SharedString,
     StrikethroughStyle, TextRun, Window, point, px, quad, size,
 };
 
@@ -15,7 +15,7 @@ use crate::scene::PaintRecord;
 
 mod raster;
 use super::geometry::{
-    argb_to_hsla, blink_aligned_paint_y, font_weight_for_gpui_family, inset_bounds,
+    argb_to_hsla, blink_aligned_paint_y, inset_bounds,
     letter_spaced_glyph_x, light_on_dark_gamma_boost, preblend_argb_over_backdrop, raw_glyph_id,
 };
 
@@ -49,7 +49,6 @@ pub(super) struct TextPaintParams<'a> {
     pub letter_spacing: f32,
     pub insets: [f32; 4],
     pub default_font: Option<&'a str>,
-    pub single_face_font: bool,
     pub ellipsis_cmap_glyph: Option<u32>,
 }
 
@@ -158,7 +157,7 @@ pub(super) fn paint_text_content(
     if use_custom_faces {
         raster::paint_custom_face_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx)
     } else {
-        paint_gpui_text(p, text_bounds, content_w, content_h, svg_cache, window, cx)
+        paint_gpui_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx)
     }
 }
 
@@ -168,6 +167,7 @@ fn paint_gpui_text(
     text_bounds: Bounds<Pixels>,
     content_w: f32,
     content_h: f32,
+    app_fonts: &Rc<RefCell<crate::fonts::AppFontRegistry>>,
     svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
     cx: &mut App,
@@ -188,11 +188,7 @@ fn paint_gpui_text(
     if let Some(fam) = p.default_font {
         font.family = SharedString::from(fam.to_owned());
     }
-    font.weight = if p.single_face_font {
-        FontWeight::NORMAL
-    } else {
-        font_weight_for_gpui_family(p.font_weight, font.family.as_ref())
-    };
+    font.weight = app_fonts.borrow().gpui_weight(font.family.as_ref(), p.font_weight, p.italic);
     font.style = if p.italic { FontStyle::Italic } else { FontStyle::Normal };
     font.features = crate::fonts::font_variant_numeric_to_gpui_features(p.font_variant_numeric);
     let scale = window.scale_factor();

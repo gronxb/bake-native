@@ -168,7 +168,20 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
     let host_slot = Rc::new(RefCell::new(Some(host)));
     let on_window_ready_slot = Rc::new(RefCell::new(config.on_window_ready.take()));
 
+    let last_calls = host_handle.clone();
     Application::new().run(move |cx: &mut App| {
+        // AppKit exits the process at the end of `terminate:` ("Quit", Cmd+Q, sign-out): `run` does
+        // not return there. The windows are still open at this point, so hide them for the wait.
+        #[cfg(target_os = "macos")]
+        {
+            let handle = host_handle.clone();
+            cx.on_app_quit(move |cx| {
+                cx.hide();
+                handle.finish_module_calls();
+                async {}
+            })
+            .detach();
+        }
         let win_h = if show_titlebar {
             h + TITLEBAR_HEIGHT
         } else {
@@ -240,6 +253,13 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
             },
         );
         if let Ok(window_handle) = handle_res {
+            #[cfg(target_os = "windows")]
+            {
+                let handle = host_handle.clone();
+                let _ = cx.update_window(window_handle.into(), |_, window, _| {
+                    super::session_end::attach(crate::visibility::extract_native_window_handle(window), handle);
+                });
+            }
             if let Some(hook) = on_window_ready_slot.borrow_mut().take() {
                 let _ = cx.update_window(window_handle.into(), |_, window, cx| {
                     hook(window, cx, host_handle);
@@ -250,6 +270,8 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
             cx.activate(true);
         }
     });
+    // Windows: the last window is closed, or the app was asked to quit. No window is left to freeze.
+    last_calls.finish_module_calls();
     Ok(())
 }
 
