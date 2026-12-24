@@ -51,6 +51,12 @@ class RtlWordPictures {
     fun noFonts() = BakeFontRegistry.replaceManifestFontFaces(emptyList())
 
     private fun draw(word: Word, width: Int, height: Int, clip: Boolean): Bitmap {
+        lateinit var drawn: Bitmap
+        instrumentation.runOnMainSync { drawn = drawNow(word, width, height, clip) }
+        return drawn
+    }
+
+    private fun drawNow(word: Word, width: Int, height: Int, clip: Boolean): Bitmap {
         val view = BakeText(context)
         view.applyText(
             str = word.text, argb = Color.BLACK, fontSizePx = word.size * density, weight = 400, maxLines = 0, textAlign = 0,
