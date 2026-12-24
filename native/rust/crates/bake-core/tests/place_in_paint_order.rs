@@ -17,7 +17,7 @@ const CSS: &str = "body { margin: 0 }
     .on { position: relative }
     .fixed { position: fixed }
     .later { order: 2 }
-    .context { position: relative; z-index: 0; width: 300px }";
+    .context { position: relative; z-index: 0; width: 300px; display: flex; flex-direction: column }";
 
 unsafe fn div(doc: &mut Doc, parent: *mut Node, tag: Tag, class: &str) -> *mut Node {
     let n = doc.create_node(tag);
@@ -46,24 +46,30 @@ unsafe fn places(doc: &Doc, parent: *mut Node, nodes: &[*mut Node]) -> Vec<usize
         .map(|c| nodes.iter().position(|&n| (*n).view as usize == c.0).unwrap()).collect()
 }
 
-/// `boxes` boxes in a stacking context.
-unsafe fn page(boxes: usize) -> (Box<Doc>, *mut Node, Vec<*mut Node>) {
+/// `boxes` boxes in a stacking context, which is a `tag`.
+unsafe fn page(tag: Tag, boxes: usize) -> (Box<Doc>, *mut Node, Vec<*mut Node>) {
     let mut doc = mock_doc();
     doc.load_stylesheet(CSS);
     let root = doc.root;
-    let around = div(&mut doc, root, Tag::View, "context");
+    let around = div(&mut doc, root, tag, "context");
     let nodes = (0..boxes).map(|_| div(&mut doc, around, Tag::View, "box")).collect();
     doc.commit(300., 400.);
     (doc, around, nodes)
 }
 
-/// Only a custom view owns the slots of its children, so a box painted out of a wrapper in there is
-/// removed and inserted. The row of a list keeps its own order.
+/// A box that stays inside the wrapper keeps its place in there, so only the wrapper moves, and with it a
+/// list, which is painted out of it. Only a custom view owns the slots of its children, so what it paints
+/// is removed and inserted.
 #[test]
 fn order_of_a_wrapper_moves_the_boxes_painted_out_of_it() {
     unsafe {
-        for (between, expected) in [(None, (3, 0)), (Some(Tag::List), (2, 0)), (Some(Tag::Custom), (2, 1))] {
-            let (mut doc, around, nodes) = page(3);
+        for (outside, between, expected, expected_plain) in [
+            (Tag::View, None, (3, 0), (1, 0)),
+            (Tag::View, Some(Tag::List), (2, 0), (1, 0)),
+            (Tag::View, Some(Tag::Custom), (1, 0), (1, 0)),
+            (Tag::Custom, None, (3, 3), (1, 1)),
+        ] {
+            let (mut doc, around, nodes) = page(outside, 3);
             let mut inside = nodes[0];
             let mut owner = around;
             if let Some(tag) = between {
@@ -77,7 +83,7 @@ fn order_of_a_wrapper_moves_the_boxes_painted_out_of_it() {
             let outer = div(&mut doc, inside, Tag::View, "box on");
             let inner = div(&mut doc, if between.is_none() { outer } else { inside }, Tag::View, "box front");
             commit(&mut doc);
-            let what = format!("{between:?}");
+            let what = format!("{between:?} in {outside:?}");
             let lifted = |n: *mut Node| doc.host.views[&MockViewId((*owner).view as usize)].children
                 .contains(&MockViewId((*n).view as usize));
             assert!(lifted(outer) && lifted(inner), "{what}: both are painted by the owner");
@@ -95,7 +101,7 @@ fn order_of_a_wrapper_moves_the_boxes_painted_out_of_it() {
             let (plain, uncounted_plain) = change(nodes[1], "box later");
             assert_order(&doc, around, &what);
             assert_order(&doc, owner, &what);
-            assert_eq!((moves, plain), (expected, (1, 0)), "{what}");
+            assert_eq!((moves, plain), (expected, expected_plain), "{what}");
             assert_eq!(uncounted, uncounted_plain, "{what}: `host_calls` counts every removal");
         }
     }
@@ -105,7 +111,7 @@ fn order_of_a_wrapper_moves_the_boxes_painted_out_of_it() {
 #[test]
 fn a_box_gets_another_parent_while_its_wrapper_gets_another_order() {
     unsafe {
-        let (mut doc, around, nodes) = page(3);
+        let (mut doc, around, nodes) = page(Tag::View, 3);
         let middle = div(&mut doc, nodes[0], Tag::View, "box");
         let inner = div(&mut doc, middle, Tag::View, "box front");
         let other = div(&mut doc, nodes[1], Tag::View, "box front");
@@ -149,6 +155,46 @@ fn order_of_a_wrapper_in_a_scroll_view_moves_its_fixed_box_in_the_root_at_once()
             assert_eq!(commit(&mut doc).1, 0, "{class}");
             assert_order(&doc, root, class);
             assert_eq!(places(&doc, root, &nodes), order, "{class}");
+        }
+    }
+}
+
+/// The last box that loses its `order` puts the layout back in document order, as the paint order.
+#[test]
+fn the_layout_goes_back_when_no_box_has_an_order_any_more() {
+    unsafe {
+        let one = [("box later", "box", [80., 0., 40.]), ("box", "box", [0., 40., 80.])];
+        // Two boxes have an `order` and go back one after the other.
+        let two = [
+            ("box later", "box later", [40., 80., 0.]),
+            ("box", "box later", [0., 80., 40.]),
+            ("box", "box", [0., 40., 80.]),
+        ];
+        for steps in [&one[..], &two[..]] {
+            let (mut doc, _, nodes) = page(Tag::View, 3);
+            for turn in 0..2 {
+                for (first, second, tops) in steps {
+                    doc.set_class_list(nodes[0], first);
+                    doc.set_class_list(nodes[1], second);
+                    doc.commit(300., 400.);
+                    let got = [0, 1, 2].map(|i| doc.node_rect(nodes[i]).y);
+                    assert_eq!(got, *tops, "{first}, {second}, turn {turn}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_layout_goes_back_when_a_media_query_with_an_order_ends() {
+    unsafe {
+        let (mut doc, _, nodes) = page(Tag::View, 3);
+        doc.load_stylesheet("@media (min-width: 350px) { .wide { order: 2 } }");
+        doc.set_class_list(nodes[0], "box wide");
+        for (width, tops) in [(400., [80., 0., 40.]), (300., [0., 40., 80.]), (400., [80., 0., 40.]), (300., [0., 40., 80.])] {
+            doc.commit(width, 400.);
+            let got = [0, 1, 2].map(|i| doc.node_rect(nodes[i]).y);
+            assert_eq!(got, tops, "{width}");
         }
     }
 }

@@ -225,3 +225,48 @@ unsafe fn subtree_needs_paragraph_layout(node: *const Node) -> bool {
     }
     false
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bake_host::MockHostConfig;
+    use std::ptr::null_mut;
+
+    /// The children of a box are written to the layout once when its last `order` goes. A new layout
+    /// writes nothing after that, and nothing in a box that never had an `order`.
+    #[test]
+    fn the_last_order_that_goes_writes_the_children_once() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let mut boxes = vec![];
+            for _ in 0..2 {
+                let around = doc.create_baked_node(Tag::View);
+                doc.insert_node(root, around, null_mut());
+                for _ in 0..3 {
+                    let child = doc.create_baked_node(Tag::View);
+                    doc.insert_node(around, child, null_mut());
+                    boxes.push(child);
+                }
+            }
+            for &node in &boxes { doc.set_attr(node, "style", Some("height:40px;flex-shrink:0")); }
+            doc.commit(300., 400.);
+            let mut writes = |node: *mut Node, style: &str| {
+                doc.layout.child_writes = 0;
+                let runs = doc.layout.runs;
+                doc.set_attr(node, "style", Some(style));
+                doc.commit(300., 400.);
+                assert!(doc.layout.runs > runs, "{style}: a new layout");
+                (doc.layout.child_writes, doc.node_rect(boxes[0]).y)
+            };
+            assert_eq!(writes(boxes[3], "height:50px;flex-shrink:0"), (0, 0.), "never an order");
+            assert_eq!(writes(boxes[0], "height:40px;flex-shrink:0;order:2"), (1, 80.), "an order comes");
+            assert_eq!(writes(boxes[3], "height:60px;flex-shrink:0"), (0, 80.), "beside a box with an order");
+            assert_eq!(writes(boxes[0], "height:40px;flex-shrink:0"), (1, 0.), "the last order goes");
+            for height in [50, 60] {
+                let style = format!("height:{height}px;flex-shrink:0");
+                assert_eq!(writes(boxes[0], &style), (0, 0.), "a later commit");
+            }
+        }
+    }
+}
