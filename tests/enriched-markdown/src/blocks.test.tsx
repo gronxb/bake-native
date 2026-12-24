@@ -24,6 +24,21 @@ test('desktop exposes plain replies as the paragraph text and preserves heading 
   expect(childrenOf(item).join('')).toBe('3. Next step');
 });
 
+test('desktop keeps the line breaks of a paragraph, a quote and a code block', () => {
+  const lines = { paragraph: 'one\ntwo', quote: 'three\nfour', code: 'if (a) {\n  b();\n}' };
+  const markdown = `${lines.paragraph}\n\n> three\n> four\n\n\`\`\`js\n${lines.code}\n\`\`\``;
+  const [paragraph, quote, codeBlock] = childrenOf(MarkdownBlocks({ blocks: parseMarkdown(markdown) }));
+  const [code] = childrenOf(codeBlock);
+  for (const [text, content] of [
+    [paragraph, lines.paragraph],
+    [quote, lines.quote],
+    [code, lines.code],
+  ] as const) {
+    expect(childrenOf(text).join('')).toBe(content);
+    expect(text).toMatchObject({ type: Text, props: { style: { whiteSpace: 'pre-wrap' } } });
+  }
+});
+
 test('desktop forwards both link gestures and web keeps semantic links and list numbering', () => {
   const url = 'https://example.org/docs';
   const blocks = parseMarkdown(`[Docs](${url})\n\n3. Next step`);

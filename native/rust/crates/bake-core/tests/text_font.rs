@@ -1,4 +1,5 @@
-//! The font of text, whichever renderer made it: the app's when it names one, else the system font.
+//! The font, size and white space of text, whichever renderer made it: the app's when it names them,
+//! else the system font and the CSS initial values.
 //! The same page with the stylesheets a React, an Octane and a plain JavaScript bundle carry on a
 //! native target. The web side: `packages/cli/test/text-font.test.ts`.
 
@@ -7,7 +8,7 @@ mod support;
 use bake_core::baked::{encode_baked_from_doc, load_baked};
 use bake_core::node::Node;
 use bake_core::tags::Tag;
-use bake_css::ComputedStyle;
+use bake_css::{ComputedStyle, CssWhiteSpace};
 use bake_host::MockViewId;
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
@@ -99,6 +100,20 @@ fn every_text_has(app: &str, want: &[&str]) {
     }
 }
 
+/// Every text of the page computes this size and white space, in every bundle.
+fn every_text_is(app: &str, size: f32, white_space: CssWhiteSpace) {
+    for (bundle, sheets) in BUNDLES {
+        unsafe {
+            let page = page(sheets, app);
+            for &(name, node) in &page.texts {
+                let style = css(node);
+                assert_eq!(style.font_size, size, "{bundle}, {name}: {app}");
+                assert_eq!(style.white_space, white_space, "{bundle}, {name}: {app}");
+            }
+        }
+    }
+}
+
 /// The families of every `<Text>` the host was told to draw.
 fn host_families(doc: &MockDoc) -> Vec<String> {
     unsafe fn visit(doc: &MockDoc, node: *mut Node, out: &mut Vec<String>) {
@@ -164,6 +179,60 @@ fn a_font_variable_does_nothing_until_a_rule_uses_it() {
     );
 }
 
+#[test]
+fn text_without_a_size_has_the_initial_size_and_white_space() {
+    every_text_is("", 16.0, CssWhiteSpace::Normal);
+}
+
+#[test]
+fn text_takes_the_size_and_white_space_of_the_app() {
+    for selector in ["html", "body", ":root"] {
+        every_text_is(
+            &format!("{selector} {{ font-size: 20px; white-space: pre-wrap }}"),
+            20.0,
+            CssWhiteSpace::PreWrap,
+        );
+    }
+}
+
+/// A View and a Pressable around a text size it, as every element does in CSS.
+#[test]
+fn a_text_takes_the_size_of_its_parent_and_a_nested_text_follows() {
+    const APP: &str = ".big { font-size: 20px; white-space: pre-wrap }
+        .bake-pressable { font-size: 24px }
+        .block { font-size: 28px }
+        .own { font-size: 32px }";
+    for (bundle, sheets) in BUNDLES {
+        unsafe {
+            let mut page = page(sheets, APP);
+            let outer = page.texts[0].1;
+            let view = (*outer).parent;
+            // The class of the View, the class of the outer text, and what the outer text then has.
+            for (parent, own, size, white_space) in [
+                ("", "", 16.0, CssWhiteSpace::Normal),
+                ("big", "", 20.0, CssWhiteSpace::PreWrap),
+                ("big", "own", 32.0, CssWhiteSpace::PreWrap),
+                ("", "own", 32.0, CssWhiteSpace::Normal),
+                ("", "", 16.0, CssWhiteSpace::Normal),
+            ] {
+                page.doc.set_class_list(view, parent);
+                page.doc.set_class_list(outer, own);
+                page.doc.commit(390.0, 844.0);
+                for &(name, node) in &page.texts {
+                    let want = match name {
+                        "in a pressable" => 24.0,
+                        "in a block" => 28.0,
+                        _ => size,
+                    };
+                    let what = format!("{bundle}, {name}: View {parent:?}, Text {own:?}");
+                    assert_eq!(css(node).font_size, want, "{what}");
+                    assert_eq!(css(node).white_space, white_space, "{what}");
+                }
+            }
+        }
+    }
+}
+
 /// Only the document root has another font than CSS gives it.
 #[test]
 fn the_initial_font_is_still_the_one_of_css() {
@@ -174,7 +243,7 @@ fn the_initial_font_is_still_the_one_of_css() {
 #[test]
 fn a_text_input_keeps_its_own_font() {
     for (bundle, sheets) in BUNDLES {
-        for app in ["", "body { font-family: Georgia }"] {
+        for app in ["", "body { font-family: Georgia; font-size: 20px }"] {
             unsafe {
                 let style = css(page(sheets, app).input);
                 assert_eq!(style.font_family.as_slice(), [SYSTEM_FONT], "{bundle}: {app}");
