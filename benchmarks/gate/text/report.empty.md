@@ -135,7 +135,10 @@ Old side of these rows: `33c8c67f619e2f6622f414f03ecf914df3554b46`.
 | Octane, text, side after |  |  |  |  |  |  |  |
 | Octane, other, side after |  |  |  |  |  |  |  |
 
-Unit: ms for 1,000 views. Pairs used: __ of __. For React `flex`, about 0.2 µs more for one write was accepted before the run.
+Unit: ms for 1,000 views. Pairs used: __ of __. One view is one write.
+
+React `flex` has its own limit, fixed before the run: the upper end of the 95 % range is at most 0.3 µs for one write. Upper end: __ µs. Its change in %: __.
+The program prints the 3 % answer for this row too. The control must be steady for it as for every row.
 
 ## Android scrolling, `react/coin-list`
 
