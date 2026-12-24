@@ -1,6 +1,7 @@
 //! Vendored Taffy 0.16.0 layout engine integration for BakeNative.
-//! Uses `tree.disable_rounding()` for exact logical coordinates plus all 13 local Blink parity patches.
+//! Uses `tree.disable_rounding()` for exact coordinates, in device pixels, plus all local Blink parity patches.
 
+mod device_grid;
 mod flex_text;
 mod grid;
 mod measure;
@@ -12,9 +13,10 @@ use taffy::prelude::{
     TaffyTree,
 };
 
+pub(crate) use device_grid::DeviceGrid;
 pub(crate) use flex_text::flex_text_offset;
 use measure::{apply_leaf_baselines, measure_leaf_node};
-use style_map::{justify_self_to_taffy, to_taffy_style};
+use style_map::{justify_self_to_taffy, set_math_grid, to_taffy_style};
 
 use crate::node::Node;
 use crate::style::{Frame, StyleComputed};
@@ -58,12 +60,15 @@ pub trait LayoutEngine {
     fn frame(&self, id: LayoutNodeId) -> Frame;
 }
 
+/// Taffy's tree. It holds device pixels ([`device_grid`]); everything this type takes and gives is in CSS
+/// pixels.
 pub struct TaffyLayout {
     pub(crate) runs: u64,
     #[cfg(test)]
     pub(crate) child_writes: u32,
     tree: TaffyTree<*mut Node>,
     env: LayoutEnv,
+    grid: DeviceGrid,
 }
 
 impl Default for TaffyLayout {
@@ -75,12 +80,13 @@ impl Default for TaffyLayout {
 impl TaffyLayout {
     pub fn new() -> Self {
         let mut tree = TaffyTree::new();
-        // Keep exact logical coordinates so platform hosts snap to physical pixels
+        // Keep exact coordinates so platform hosts snap to physical pixels
         // (prevents 0.5dp hairlines from rounding out of bounds).
         tree.disable_rounding();
         Self {
             tree,
             env: LayoutEnv::default(),
+            grid: DeviceGrid::ONE,
             runs: 0,
             #[cfg(test)]
             child_writes: 0,
@@ -89,6 +95,30 @@ impl TaffyLayout {
 
     pub(crate) fn set_env(&mut self, env: LayoutEnv) {
         self.env = env;
+    }
+
+    /// The device pixels per CSS pixel of the styles that follow. Styles set at another scale are stale
+    /// after a change: true if there can be any.
+    pub(crate) fn set_scale(&mut self, scale: f32) -> bool {
+        let grid = DeviceGrid::new(scale);
+        std::mem::replace(&mut self.grid, grid) != grid && self.runs > 0
+    }
+
+    pub(crate) fn grid(&self) -> DeviceGrid {
+        self.grid
+    }
+
+    /// The frame of a box, and its offset in device pixels, both from its containing block.
+    pub(crate) fn placed(&self, id: LayoutNodeId) -> (Frame, (f64, f64)) {
+        let Ok(l) = self.tree.layout(id) else { return Default::default() };
+        let css = |v| self.grid.css(v);
+        let frame = Frame {
+            x: css(l.location.x),
+            y: css(l.location.y),
+            w: css(l.size.width),
+            h: css(l.size.height),
+        };
+        (frame, (l.location.x.into(), l.location.y.into()))
     }
 
     /// Resolve a retained paint link using the layout tree's generational key.
@@ -100,7 +130,7 @@ impl TaffyLayout {
     pub fn content_height(&self, id: LayoutNodeId) -> f32 {
         self.tree
             .layout(id)
-            .map(|l| l.scrollable_overflow_rect.bottom().max(0.0))
+            .map(|l| self.grid.css(l.scrollable_overflow_rect.bottom().max(0.0)))
             .unwrap_or(0.0)
     }
 
@@ -118,7 +148,8 @@ impl TaffyLayout {
                     - l.scrollbar_size.height)
                     .max(0.0);
                 let (rx, ry) = (l.scroll_width(), l.scroll_height());
-                ((cw + rx, ch + ry), (rx, ry))
+                let css = |v| self.grid.css(v);
+                ((css(cw + rx), css(ch + ry)), (css(rx), css(ry)))
             })
             .unwrap_or(((0.0, 0.0), (0.0, 0.0)))
     }
@@ -129,7 +160,7 @@ impl TaffyLayout {
     pub fn rtl_left_overflow(&self, id: LayoutNodeId) -> f32 {
         self.tree
             .layout(id)
-            .map(|l| (-l.scrollable_overflow_rect.left()).max(0.0))
+            .map(|l| self.grid.css((-l.scrollable_overflow_rect.left()).max(0.0)))
             .unwrap_or(0.0)
     }
 
@@ -143,8 +174,8 @@ impl TaffyLayout {
                     0.0
                 };
                 (
-                    l.scrollable_overflow_rect.right().max(l.size.width).max(0.0) + left_overflow,
-                    l.scrollable_overflow_rect.bottom().max(l.size.height).max(0.0),
+                    self.grid.css(l.scrollable_overflow_rect.right().max(l.size.width).max(0.0) + left_overflow),
+                    self.grid.css(l.scrollable_overflow_rect.bottom().max(l.size.height).max(0.0)),
                 )
             })
             .unwrap_or((0.0, 0.0))
@@ -154,7 +185,8 @@ impl TaffyLayout {
     where
         F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
     {
-        let env = self.env;
+        let (env, grid) = (self.env, self.grid);
+        set_math_grid(grid);
         self.runs = self.runs.saturating_add(1);
         let _ = self.tree.compute_layout_with_measure(
             root,
@@ -173,21 +205,23 @@ impl TaffyLayout {
                             known_dims,
                             avail_space,
                             env,
+                            grid,
                             &mut measure,
                         )
                     },
                 );
                 // Export host font baselines to flex and grid alignment.
-                apply_leaf_baselines(text_ptr, parent_w, style, env, &mut out);
+                apply_leaf_baselines(text_ptr, parent_w, style, env, grid, &mut out);
                 out
             },
         );
     }
 
-    /// The border-box width of the box's min-content or max-content contribution: its content
-    /// laid out without its own width, min-width and max-width (`max-width: max-content`). It
-    /// lays the subtree out under that constraint; the next `compute` lays it out again.
-    pub fn intrinsic_width<F>(&mut self, id: LayoutNodeId, min: bool, measure: F) -> f32
+    /// The width of the box's min-content or max-content contribution, of its border box or of its
+    /// content box: its content laid out without its own width, min-width and max-width
+    /// (`max-width: max-content`). It lays the subtree out under that constraint; the next `compute`
+    /// lays it out again.
+    pub fn intrinsic_width<F>(&mut self, id: LayoutNodeId, min: bool, content_box: bool, measure: F) -> f32
     where
         F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
     {
@@ -199,7 +233,11 @@ impl TaffyLayout {
         let _ = self.tree.set_style(id, probe);
         let space = if min { AvailableSpace::MinContent } else { AvailableSpace::MaxContent };
         self.compute_in(id, Size { width: space, height: AvailableSpace::MaxContent }, measure);
-        let w = self.tree.layout(id).map_or(0.0, |l| l.size.width);
+        let w = if content_box {
+            self.content_size(id).0
+        } else {
+            self.tree.layout(id).map_or(0.0, |l| self.grid.css(l.size.width))
+        };
         let _ = self.tree.set_style(id, own);
         w
     }
@@ -220,8 +258,8 @@ impl TaffyLayout {
             display: Display::Block,
             position: Position::Relative,
             size: Size {
-                width: Dimension::length(w),
-                height: Dimension::length(h),
+                width: Dimension::length(self.grid.cut(w)),
+                height: Dimension::length(self.grid.cut(h)),
             },
             ..Style::default()
         };
@@ -237,6 +275,10 @@ impl TaffyLayout {
     }
 
     pub fn content_insets(&self, id: LayoutNodeId) -> [f32; 4] {
+        self.device_insets(id).map(|v| self.grid.css(v))
+    }
+
+    fn device_insets(&self, id: LayoutNodeId) -> [f32; 4] {
         match self.tree.layout(id) {
             Ok(l) => [
                 l.padding.top + l.border.top,
@@ -246,6 +288,23 @@ impl TaffyLayout {
             ],
             Err(_) => [0.0; 4],
         }
+    }
+
+    /// The content box. Subtracting the insets from the frame in CSS pixels can miss it by one step of
+    /// `f32`, which is enough to break a line.
+    pub fn content_size(&self, id: LayoutNodeId) -> (f32, f32) {
+        let [top, right, bottom, left] = self.device_insets(id);
+        self.tree.layout(id).map_or((0.0, 0.0), |l| {
+            let css = |v: f32| self.grid.css(v.max(0.0));
+            (css(l.size.width - left - right), css(l.size.height - top - bottom))
+        })
+    }
+
+    /// The border box around measured content, with the bits that the next layout gives it.
+    pub fn border_box(&self, id: LayoutNodeId, (w, h): (f32, f32)) -> (f32, f32) {
+        let [top, right, bottom, left] = self.device_insets(id);
+        let (w, h) = (self.grid.measured(w), self.grid.measured(h));
+        (self.grid.css(w + (left + right)), self.grid.css(h + (top + bottom)))
     }
 }
 
@@ -270,7 +329,7 @@ impl LayoutEngine for TaffyLayout {
         w: f32,
         h: f32,
     ) {
-        let mut ts = to_taffy_style(style, css, is_root, is_top_layer, w, h);
+        let mut ts = to_taffy_style(style, css, is_root, is_top_layer, w, h, self.grid);
         // Resolve physical alignment against the effective layout parent.
         if let Some(&node_ptr) = self.tree.get_node_context(id) {
             if !node_ptr.is_null() {
@@ -321,6 +380,7 @@ impl LayoutEngine for TaffyLayout {
                                     false,
                                     w,
                                     h,
+                                    self.grid,
                                 );
                                 ts.display = Display::Flex;
                                 ts.flex_direction = parent_ts.flex_direction;
@@ -365,21 +425,13 @@ impl LayoutEngine for TaffyLayout {
         F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
     {
         let avail = Size {
-            width: AvailableSpace::Definite(w),
-            height: AvailableSpace::Definite(h),
+            width: AvailableSpace::Definite(self.grid.cut(w)),
+            height: AvailableSpace::Definite(self.grid.cut(h)),
         };
         self.compute_in(root, avail, measure);
     }
 
     fn frame(&self, id: LayoutNodeId) -> Frame {
-        match self.tree.layout(id) {
-            Ok(l) => Frame {
-                x: l.location.x,
-                y: l.location.y,
-                w: l.size.width,
-                h: l.size.height,
-            },
-            Err(_) => Frame::default(),
-        }
+        self.placed(id).0
     }
 }

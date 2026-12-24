@@ -14,7 +14,9 @@ use crate::style_keys::{
 };
 use crate::tags::Tag;
 
+mod aspect_ratio;
 mod specified;
+pub use aspect_ratio::AspectRatio;
 pub use specified::{Dim, ResolveCtx, StyleEntry, StyleSpecified};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -118,7 +120,7 @@ pub struct StyleComputed {
     pub max_width: Dim,
     pub min_height: Dim,
     pub max_height: Dim,
-    pub aspect_ratio: Option<f32>,
+    pub aspect_ratio: AspectRatio,
     pub flex: Option<f32>,
     pub flex_grow: Option<f32>,
     pub flex_shrink: Option<f32>,
@@ -398,7 +400,7 @@ impl StyleComputed {
             max_width: Dim::from_entry(spec.get(StyleKey::MaxWidth), Dim::Auto, ctx),
             min_height: Dim::from_entry(spec.get(StyleKey::MinHeight), Dim::Auto, ctx),
             max_height: Dim::from_entry(spec.get(StyleKey::MaxHeight), Dim::Auto, ctx),
-            aspect_ratio: num_px(StyleKey::AspectRatio, font_size),
+            aspect_ratio: num_px(StyleKey::AspectRatio, font_size).map_or(AspectRatio::Auto, AspectRatio::Fixed),
             flex,
             flex_grow: Some(num_px(StyleKey::FlexGrow, font_size).unwrap_or(grow)),
             flex_shrink: Some(num_px(StyleKey::FlexShrink, font_size).unwrap_or(shrink)),
@@ -759,7 +761,7 @@ pub struct Applied {
     pub handlers: Option<u32>,
     pub sticky: Option<crate::sticky::StickyConstraint>,
     pub has_lift_candidate: bool,
-    pub snapped_origin: (f32, f32),
+    pub place: crate::place::PagePlace,
     pub lifted: Option<(*mut crate::node::Node, (f32, f32))>,
     pub a11y: Option<crate::a11y::AppliedA11y>,
     pub background_image: Option<(String, AppliedBgImageSpec)>,
