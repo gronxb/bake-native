@@ -180,7 +180,7 @@ jobs:
       needs.plan.outputs.apple_host == 'true' &&
       (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       BAKE_RUST_SLICES: macos ios-sim
     steps:
@@ -279,6 +279,19 @@ jobs:
           xcrun xcresulttool get test-results tests --path "$result" |
             jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
               (unique | length) >= 8'
+      # Never for main: OwnWidthTests ran above on main's code. Here it runs on the code of #980, also when it was red.
+      - name: OwnWidthTests on the code of 980 (iOS Simulator)
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        shell: bash
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: |
+          git fetch --no-tags --depth 1 origin 050b9ffb295aa73745b5e8d416ad14389c186be9
+          git checkout FETCH_HEAD -- native/rust native/uikit native/uikit-tests
+          pnpm check --only rust-apple --no-cache
+          node tools/apple-host-tests.ts "$DEVICE_UDID" "$RUNNER_TEMP/BakeNativeKitOwnWidth.xcresult" \
+            -derivedDataPath "$RUNNER_TEMP/own-width" \
+            -only-testing:BakeNativeKitTests/OwnWidthTests
       - name: Upload Apple host diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
