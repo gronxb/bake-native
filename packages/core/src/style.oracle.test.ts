@@ -489,12 +489,15 @@ const flexForms = [
 flexShapes.push(...flexForms.map((form) => `text ${form}`));
 oracleProperty({
   id: 'style-flex',
-  owns: ['packages/core/src/style.js'],
+  owns: ['packages/core/src/style.js', 'packages/core/src/signal/inline-style-contract.js#parseFlexShorthand'],
   law: {
     statement:
       'For every supported flex shorthand, the grow, shrink and basis triple respects later overrides and defaults.',
-    authority: contract + ', packages/react/src/primitives.test.ts (flex column defaults)',
-    limits: 'Defaults supplied by styleKind, before layout. In both builds, web and native, of the React path.',
+    authority:
+      contract +
+      ', CSS Flexbox 7.1.1 (what a text stands for), CSS Values 4 (numbers and lengths), packages/react/src/primitives.test.ts (flex column defaults)',
+    limits:
+      'Defaults supplied by styleKind, before layout. In both builds, web and native, of the React path, and in the native encoder. A number has the basis 0px and a text without a basis 0%, which differ in Chromium too. Issue #864 is a known gap of native layout: with min-height 0 it does not tell them apart in a column without a height.',
   },
   work: { ratio: 1.01 },
   histories: shapes(
