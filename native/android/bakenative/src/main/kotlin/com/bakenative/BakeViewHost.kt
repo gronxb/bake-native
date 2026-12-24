@@ -41,10 +41,7 @@ class BakeViewHost(
     internal val density: Float = context.resources.displayMetrics.density
     internal val backdropBlurViews = LinkedHashSet<BakeView>()
     internal val touchSlopPx: Float = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    internal val measurer = BakeTextMeasurer(
-        density,
-        context.resources.configuration.locales.let { if (!it.isEmpty) it[0] else null },
-    )
+    internal val measurer = BakeTextMeasurer(density, context)
     internal val mainHandler = Handler(Looper.getMainLooper())
     /** Those whose node lives. A root that ends does not release its nodes one by one. */
     internal val webViews = HashSet<BakeWebView>()
