@@ -18,8 +18,8 @@ pub(super) fn keeps_words_whole(n: &Node) -> bool {
 }
 
 /// `widest`: the widest piece that no line breaks. A width of 0 is a width like any other. Both are whole units of
-/// 1/64 device px, up to the last bits of `f32`: half a unit tells one unit from none. A host would cut a word that
-/// is one unit too wide.
+/// 1/64 device px, but their sums in `f32` have noise in the last bits. The half unit is only for that noise. It is
+/// no tolerance towards Chromium: a word that is one whole unit too wide is narrow, because a host would cut it.
 pub(super) fn is_narrow(width: f32, widest: f32, dpr: f32) -> bool {
     width + 0.5 / (64. * dpr) < widest
 }
