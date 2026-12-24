@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { atRest } from '../../support/at-rest.ts';
 import { expectKeyboardWindow } from '../../support/keyboard/frame.ts';
 import { only } from '../../support/platform.ts';
 import { VIEWPORT } from '../../support/viewport.ts';
@@ -10,13 +11,28 @@ import { VIEWPORT } from '../../support/viewport.ts';
 //    the visible height by >= 120px and firing keyboard frame events; dismissing restores it.
 //  - Web & desktop: a hardware keyboard covers nothing, so focus leaves the visible area as it was.
 
-async function expectKeyboardHeight(screen: Fixtures['screen']) {
+// The page reads a new height in every frame while the keyboard slides in. A height that stays the same
+// this long is the last one; the page rests only after it.
+const SAME_HEIGHT_MS = 500;
+
+async function expectOpenKeyboard(screen: Fixtures['screen']) {
+  let height = Number.NaN;
+  let since = 0;
   await expect
-    .poll(async () => {
-      const text = await screen.getByText(/^vv kb: \d+$/).textContent();
-      return Number(/^vv kb: (\d+)$/.exec(text ?? '')?.[1]);
-    })
+    .poll(
+      async () => {
+        const text = await screen.getByText(/^vv kb: \d+$/).textContent();
+        const now = Number(/^vv kb: (\d+)$/.exec(text ?? '')?.[1]);
+        if (now !== height) {
+          height = now;
+          since = Date.now();
+        }
+        return Date.now() - since >= SAME_HEIGHT_MS ? height : 0;
+      },
+      { message: 'the last keyboard height' },
+    )
     .toBeGreaterThanOrEqual(120);
+  await atRest(screen.getByRole('button', 'Dismiss'));
 }
 
 test(
@@ -68,7 +84,7 @@ test(
     await expectKeyboardWindow(device!, 'Message tapped');
     await expect(screen.getByText(/^vv resizes: [1-9]\d*$/)).toBeVisible();
 
-    await expectKeyboardHeight(screen);
+    await expectOpenKeyboard(screen);
     await expect(screen.getByText(sizeText!)).toBeHidden();
 
     // Dismiss the keyboard and verify the visible area restores.
@@ -106,7 +122,7 @@ test(
     await expectKeyboardWindow(device!, 'Message tapped');
     await expect(screen.getByText('focused: yes')).toBeVisible();
     await expect(screen.getByText(/^vv resizes: [1-9]\d*$/)).toBeVisible();
-    await expectKeyboardHeight(screen);
+    await expectOpenKeyboard(screen);
 
     // Drag-scrolling the page must dismiss the soft keyboard, blur the field, and restore the visible area.
     if (platform === 'android') {
@@ -129,6 +145,9 @@ test(
       }
     } else {
       await screen.swipe({ direction: 'down' });
+      // The page coasts on after the finger, so what is in view counts only once it rests. This row stays on
+      // the screen over the whole way of the page.
+      await atRest(screen.getByText('Scroll item 5'));
       // Scroll back to the top metrics so `focused: no` and `vv kb: 0` are back in view.
       if ((await screen.getByText('focused: no').count()) === 0) {
         await screen.swipe({ direction: 'up' });
