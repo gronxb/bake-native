@@ -5,12 +5,15 @@ import { useState } from 'react';
 // Layers above each other, and who has the focus when one of them closes (#726). A word that ends in
 // "z" closes the first modal, so it closes while the user types in a field above it. The page is not
 // in the accessibility tree while a modal is open, so each layer shows the state that a test reads.
+// The memo opens with `autoFocus` on its first control, and counts how often that field loses the focus.
 export default function App() {
   const [first, setFirst] = useState(false);
   const [second, setSecond] = useState(false);
   const [inner, setInner] = useState(false);
   const [focus, setFocus] = useState('nothing');
   const [blur, setBlur] = useState(0);
+  const [memo, setMemo] = useState(false);
+  const [memoBlur, setMemoBlur] = useState(0);
   const watch = (name: string) => ({
     accessibilityLabel: name,
     onFocus: () => setFocus(name),
@@ -41,6 +44,10 @@ export default function App() {
         setInner(false);
         setFirst(true);
       })}
+      {button('Open memo', () => {
+        setMemoBlur(0);
+        setMemo(true);
+      })}
       <Modal visible={first} level={1} onRequestClose={() => setFirst(false)}>
         <View className="card">
           <Text testID="first-state">{`focus ${focus}`}</Text>
@@ -62,6 +69,21 @@ export default function App() {
           <Text testID="second-state">{`first ${first ? 'open' : 'closed'} focus ${focus} blur ${blur}`}</Text>
           {field('Second note')}
           {button('Close second', () => setSecond(false))}
+        </View>
+      </Modal>
+      <Modal visible={memo} level={1} onRequestClose={() => setMemo(false)}>
+        <View className="card">
+          <Text testID="memo-state">{`focus ${focus} blur ${memoBlur}`}</Text>
+          <TextInput
+            className="field"
+            autoFocus
+            {...watch('Memo')}
+            onBlur={() => {
+              setFocus('nothing');
+              setMemoBlur((n) => n + 1);
+            }}
+          />
+          {button('Close memo', () => setMemo(false))}
         </View>
       </Modal>
     </View>
