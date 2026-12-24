@@ -51,53 +51,11 @@ internal fun BakeNativeRootView.restoreWindowChrome() {
     syncModalBarIcons()
 }
 
-/** 0: none found, a found colour always has alpha above 128. An `Int?` would be an object on each commit. */
-private fun BakeNativeRootView.detectOpaquePageBackground(
-    group: ViewGroup,
-    depth: Int = 0,
-    offsetY: Int = 0,
-): Int {
-    if (depth > 2 || width <= 0 || height <= 0) return 0
-    val minW = width * 0.9f
-    val minH = height * 0.75f
-    val maxTopPx = 16f * density
-    for (i in 0 until group.childCount) {
-        val child = group.getChildAt(i)
-        if (child.visibility != View.VISIBLE || child.alpha <= 0.01f) continue
-        val childTopInScroll = offsetY + child.top
-        if (childTopInScroll > maxTopPx) continue
-        if (child is BakeView && child.width >= minW && child.height >= minH) {
-            if (child.hasBackground && ((child.backgroundArgb ushr 24) and 0xFF) > 128) {
-                return child.backgroundArgb
-            }
-        }
-        if (child is ViewGroup && child.width >= minW && child.height >= minH) {
-            val nested = detectOpaquePageBackground(child, depth + 1, childTopInScroll)
-            if (nested != 0) return nested
-        }
-    }
-    return 0
-}
-
 internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: Int? = null) {
     if (fitsContent) return
-    val bg: Int
-    if (overrideBg != null) {
-        bg = overrideBg
-    } else {
-        val h = nativeHandle
-        val rootBg = if (h != 0L) jniRootBgArgb(h) else 0
-        val rootAlpha = (rootBg ushr 24) and 0xFF
-        val found = if (rootAlpha > 128) rootBg else detectOpaquePageBackground(pageScrollView)
-        bg = when {
-            found != 0 -> found
-            rootAlpha > 0 -> rootBg
-            // Nothing the page paints: Chromium's canvas (white unless the page opts into
-            // a dark color-scheme), never the system's dark background.
-            h != 0L -> jniCanvasArgb(h)
-            else -> return
-        }
-    }
+    // The core knows the page from its first commit on, before Android has given a view its size.
+    val h = nativeHandle
+    val bg = overrideBg ?: if (h != 0L) jniPageBackgroundArgb(h) else return
     if (bg != lastSyncedPageBg) {
         lastSyncedPageBg = bg
         setBackgroundColor(bg)
