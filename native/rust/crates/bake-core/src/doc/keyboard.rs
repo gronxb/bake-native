@@ -1,4 +1,5 @@
 use super::*;
+use crate::paint_order::scrolls_with;
 
 // Scalar bridge values in CSS pixels and milliseconds. Phase order matches the JSI reader.
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
@@ -154,11 +155,18 @@ impl DocCore {
             if matches!(phase, WILL_SHOW | WILL_HIDE | MOVE) && offset.is_finite() && closed.is_finite() {
                 let (_, (_, max)) = self.node_scroll_metrics(node);
                 let hiding = self.keyboard.hiding;
+                let field = self.input.focused;
                 if let Some(b) = self.keyboard.bindings.iter_mut().find(|b|
                     b.kind == SCROLL && !b.suspended && (*b.node).parent == node
                 ) {
                     let from = (*node).scroll_y;
-                    let to = if hiding { closed } else { from + closed };
+                    let to = if hiding {
+                        closed
+                    } else if contains_node(b.node, field) && !scrolls_with(field, node) {
+                        from // Scrolling would move the page and not the field.
+                    } else {
+                        from + closed
+                    };
                     b.scroll = Some(ScrollPlan { from, to: to.clamp(0., max), clearance: offset, hiding });
                 }
             }
@@ -219,13 +227,15 @@ impl<H: NativeHostConfig> Doc<H> {
                     let current = (*parent).scroll_y;
                     let y = if next.phase == HIDDEN {
                         plan.to
-                    } else if !plan.hiding && contains_node(node, field) {
+                    } else if plan.hiding || !contains_node(node, field) {
+                        plan.to.max(current)
+                    } else if !scrolls_with(field, parent) {
+                        current
+                    } else {
                         let rect = self.node_rect(field);
                         let port = self.node_rect(parent);
                         current + reveal_delta(rect.y, rect.y + rect.h, port.y, port.y + port.h,
                             window.1 - next.height as f32, plan.clearance)
-                    } else {
-                        plan.to.max(current)
                     };
                     self.scroll_to(parent, (*parent).scroll_x, y, false);
                     settled = true;

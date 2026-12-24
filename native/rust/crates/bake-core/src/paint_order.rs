@@ -185,6 +185,15 @@ pub unsafe fn host_parent(node: *const Node) -> *mut Node {
     (*node).applied.lifted.map_or((*node).parent, |(p, _)| p)
 }
 
+/// Whether the content of `scroller` holds `node`, so that scrolling it moves `node`.
+pub(crate) unsafe fn scrolls_with(node: *const Node, scroller: *const Node) -> bool {
+    let mut at = host_parent(node);
+    while !at.is_null() && at as *const Node != scroller {
+        at = host_parent(at);
+    }
+    !at.is_null()
+}
+
 /// The scroll offsets that move the DOM parent's content but not `node`: those of the boxes it was
 /// lifted out of. A sum of `frame - parent scroll` along the DOM parents adds this for each node.
 pub unsafe fn passed_scroll(node: *const Node) -> (f32, f32) {
