@@ -101,7 +101,7 @@ for (const variant of variants) {
       writeFileSync(join(dir, 'expected.txt'), expected.map(formatLine).join('\n') + '\n');
       writeFileSync(join(dir, 'actual.txt'), actual.map(formatLine).join('\n') + '\n');
       writeFileSync(join(dir, 'diff.txt'), r.diff.join('\n') + '\n');
-      const bad = r.diff.filter((l: string) => !l.startsWith('  ') && !l.startsWith('? '));
+      const bad = r.diff.filter((l: string) => !l.startsWith('  '));
       console.log(
         `[a11y android] ${variant}: ${expected.length} elements${r.ok ? '' : `, ${bad.length} differing lines`}`,
       );

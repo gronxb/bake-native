@@ -196,6 +196,9 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         onSubmitListener = listener
     }
 
+    /** The lines of the value's layout, for the parity dump. Null for a placeholder: Android keeps its layout private. */
+    internal fun drawnLines(): Int? = if (text.isNullOrEmpty()) null else layout?.lineCount
+
     fun applyPlaceholder(placeholder: String) {
         if (hint?.toString() != placeholder) {
             hint = placeholder
@@ -284,13 +287,22 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
                 // onKeyDown, causing the IME's following ACTION_UP key event to be dropped.
                 val editable = text
                 if (editable.isNullOrEmpty()) showsStart = true
-                if (editable != null) {
-                    BaseInputConnection.removeComposingSpans(editable)
-                    editable.replace(0, editable.length, value)
-                } else {
-                    setText(value)
+                // Android tells the keyboard about a change when the caret moves or a batch edit ends. A value
+                // that leaves the caret in place needs the batch, or the keyboard goes on with a syllable that
+                // the field no longer has.
+                val endsComposition = editable != null && BaseInputConnection.getComposingSpanStart(editable) >= 0
+                if (endsComposition) beginBatchEdit()
+                try {
+                    if (editable != null) {
+                        BaseInputConnection.removeComposingSpans(editable)
+                        editable.replace(0, editable.length, value)
+                    } else {
+                        setText(value)
+                    }
+                    setSelection(value.length)
+                } finally {
+                    if (endsComposition) endBatchEdit()
                 }
-                setSelection(value.length)
                 lastCommittedValue = value
                 lastInputSig = value to null
                 composingSent = false

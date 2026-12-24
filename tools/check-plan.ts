@@ -423,7 +423,8 @@ export function needsCatalogBundles(files: readonly string[] | null, examples: r
       return (
         areas.includes('full') ||
         (areas.includes('js') && /^(examples|packages|registry)\//.test(path)) ||
-        /^tools\/(check-catalog-bundles|ci-parity-plan)\.ts$|^tests\/e2e\/prepare\/plan\.ts$/.test(path) ||
+        /^benchmarks\/(apps\/|coin-data\.ts$)/.test(path) ||
+        /^tools\/(check-catalog-bundles|ci-parity-plan|example-apps)\.ts$|^tests\/e2e\/prepare\/plan\.ts$/.test(path) ||
         /^native\/rust\/(Cargo\.(toml|lock)|crates\/bake-css(-lint)?\/)/.test(path) ||
         examples.some((dir) => path.startsWith(dir + '/'))
       );
