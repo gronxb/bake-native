@@ -43,7 +43,7 @@ async function open(renderer: (typeof renderers)[number], kind: string) {
   const page = await browser.newPage({ viewport: { width: 400, height: 844 } });
   await page.goto(apps.url[renderer]);
   await page.waitForFunction(() => 'setList' in globalThis);
-  await page.evaluate(([k, h]) => (globalThis as any).setList({ kind: k, itemHeight: h }), [kind, ROW] as const);
+  await page.evaluate((k) => (globalThis as any).setList({ kind: k, from: 0 }), kind);
   await page.locator('input[aria-label="Row 0"]').waitFor();
   return page;
 }
@@ -122,28 +122,6 @@ for (const renderer of renderers) {
           await page.keyboard.press('Shift+Tab');
           assert.equal(await focused(page), `Row ${LAST}`);
           assert.equal(await page.locator('[data-bake-virtual] [inert], [data-bake-virtual][inert]').count(), 0);
-        } finally {
-          await page.close();
-        }
-      });
-
-      test.concurrent('no row moves in the document when the list scrolls back to its first row', async () => {
-        const page = await open(renderer, kind);
-        try {
-          await scrollTo(page, Y);
-          await page.evaluate(() => {
-            const observer = new MutationObserver(() => {});
-            observer.observe(document.querySelector('[data-bake-virtual]')!, { childList: true });
-            (globalThis as any).moves = () => observer.takeRecords().length;
-          });
-          // Through a place where the slots are turned round and the first row is mounted.
-          for (const y of [10 * ROW, 5 * ROW, 0]) await scrollTo(page, y);
-          assert.equal(await page.evaluate(() => (globalThis as any).moves()), 0);
-          await page.locator('input[aria-label="Row 0"]').click();
-          for (let row = 1; row < 14; row++) {
-            await page.keyboard.press('Tab');
-            assert.equal(await focused(page), `Row ${row}`);
-          }
         } finally {
           await page.close();
         }

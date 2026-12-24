@@ -43,7 +43,7 @@ async function open(browser: Browser, url: string): Promise<Page> {
   });
   await page.goto(url);
   await page.waitForFunction(() => 'setList' in globalThis);
-  await page.evaluate(() => (globalThis as any).setList({ kind: 'page', itemHeight: 40 }));
+  await page.evaluate(() => (globalThis as any).setList({ kind: 'page', from: 0 }));
   await page.locator('input[aria-label="Row 0"]').waitFor();
   await page.waitForTimeout(300);
   return page;
@@ -96,8 +96,8 @@ async function endTimes(browser: Browser, url: string): Promise<{ scrollend: num
   return { scrollend: ends.scrollend.slice(0, POSITIONS), keydown: ends.keydown };
 }
 
-const base = await buildApps(resolve(values.base));
-const head = await buildApps(resolve(values.head));
+const base = await buildApps(resolve(values.base), 40);
+const head = await buildApps(resolve(values.head), 40);
 // One browser, one page at a time: nothing else shares the main thread's core.
 const browser = await chromium.launch();
 try {
