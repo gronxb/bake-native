@@ -1,5 +1,6 @@
 //! Keep GPUI's shaping and cache the CoreText coverage mask for the requested CSS smoothing.
 use crate::pictures::{Picture, Pictures};
+use crate::text_ink::EdgeStrength;
 use bake_css::CssFontSmoothing;
 use core_graphics::{color_space::CGColorSpace, context::CGContext, geometry::CGPoint};
 use core_text::{font::CTFont, font_descriptor::kCTFontOrientationHorizontal};
@@ -23,6 +24,8 @@ struct Key {
     size: u32,
     quarter: u8,
     rgba: u32,
+    /// `TextColors::ink`, without alpha.
+    ink: u32,
     smoothing: CssFontSmoothing,
 }
 
@@ -104,6 +107,7 @@ impl GlyphCache {
         glyph: GlyphId,
         font_size: Pixels,
         color: Hsla,
+        ink: u32,
         smoothing: CssFontSmoothing,
     ) -> Option<()> {
         let font = self
@@ -125,6 +129,7 @@ impl GlyphCache {
             size: (f32::from(font_size) * scale).to_bits(),
             quarter,
             rgba: color.to_rgb().into(),
+            ink,
             smoothing,
         };
         let Some(mask) = self
@@ -248,22 +253,11 @@ fn rasterize_alpha(
 
 fn rasterize(face: &CTFont, key: &Key, pictures: &Pictures) -> Option<Mask> {
     let (left, top, w, h, alpha) = rasterize_alpha(face, key.glyph, key.size, key.quarter, key.smoothing)?;
-    let smooth = matches!(
-        key.smoothing,
-        CssFontSmoothing::Auto | CssFontSmoothing::SubpixelAntialiased
-    );
     let [r, g, b, a] = key.rgba.to_be_bytes();
     let mut pixels = image::RgbaImage::new(w as u32, h as u32);
-    // Alpha-only contexts lose the foreground-dependent darkening of smoothed type.
-    // Interpolate from the original mask to two passes (1 - (1 - t)²) in linear light.
-    let lightness = (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32) / 255.0;
+    let edges = EdgeStrength::new(key.rgba >> 8, key.smoothing);
     for (p, coverage) in pixels.pixels_mut().zip(alpha) {
-        let coverage = if smooth {
-            let t = coverage as f32 / 255.0;
-            ((t + lightness * lightness * t * (1.0 - t)) * 255.0).round() as u8
-        } else {
-            coverage
-        };
+        let coverage = edges.coverage(coverage);
         *p = image::Rgba([
             b,
             g,
@@ -294,6 +288,7 @@ mod tests {
                     size: 18.0f32.to_bits(),
                     quarter: 1,
                     rgba,
+                    ink: rgba >> 8,
                     smoothing,
                 },
                 &Pictures::default(),
@@ -316,6 +311,51 @@ mod tests {
         assert_eq!(ink(Auto, white), ink(SubpixelAntialiased, white));
     }
 
+    /// The ink of an "E" over its own background, 0 to 1 for each pixel: how far it is from the background to the full
+    /// color, as parity5 reads it from a screen.
+    fn ink_over(paint: u32, ink: u32, background: u32) -> f32 {
+        let font = core_text::font::new_from_name("Helvetica-Bold", 24.0).unwrap();
+        let mut mask = rasterize(
+            &font,
+            &Key {
+                face: FontId(0),
+                glyph: crate::element::raw_glyph_id(u32::from(font.get_glyph_with_name("E"))),
+                size: 24.0f32.to_bits(),
+                quarter: 1,
+                rgba: (paint << 8) | 0xFF,
+                ink,
+                smoothing: CssFontSmoothing::Auto,
+            },
+            &Pictures::default(),
+        )
+        .unwrap();
+        let green = |argb: u32| ((argb >> 8) & 0xFF) as f32;
+        let (from, to) = (green(background), green(paint));
+        mask.picture
+            .show()
+            .as_bytes(0)
+            .unwrap()
+            .chunks_exact(4)
+            .map(|p| {
+                let alpha = f32::from(p[3]) / 255.0;
+                let shown = (from + (f32::from(p[1]) - from) * alpha).round();
+                (shown - from) / (to - from)
+            })
+            .sum()
+    }
+
+    /// Chromium 159: 214.0 with `opacity: 0.45` on the parent and 214.0 without. Before, the light text had 194.1 here.
+    #[test]
+    fn a_faded_text_has_the_ink_of_the_text_that_is_not_faded() {
+        // The text, the page, and both under a background of `#ffffff0f`: (color, faded color, background, faded).
+        for (color, faded, background, faded_background) in
+            [(0xF4EEE8, 0x848486, 0x363941, 0x2F323A), (0x292D35, 0x9FA1A4, 0xFFFFFF, 0xFFFFFF)]
+        {
+            let (full, half) = (ink_over(color, color, background), ink_over(faded, color, faded_background));
+            assert!((full - half).abs() < 0.01 * full, "{color:06x}: {full} without opacity, {half} with");
+        }
+    }
+
     #[test]
     fn grayscale_and_aliased_masks_keep_the_same_ink_colour_and_different_coverage() {
         let font = core_text::font::new_from_name("Helvetica", 18.0).unwrap();
@@ -330,6 +370,7 @@ mod tests {
                     size: 18.0f32.to_bits(),
                     quarter: 1,
                     rgba: 0x123456ff,
+                    ink: 0x123456,
                     smoothing,
                 },
                 &Pictures::default(),

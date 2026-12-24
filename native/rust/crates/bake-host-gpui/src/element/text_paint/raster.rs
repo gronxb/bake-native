@@ -68,7 +68,8 @@ pub(super) fn paint_custom_face_text(
         bake_css::CssFontSmoothing::SubpixelAntialiased => 2,
         bake_css::CssFontSmoothing::None => 3,
     };
-    let (eff_argb, _, eff_opacity) = p.colors();
+    let colors = p.rec.text_colors(p.color_argb);
+    let (eff_argb, eff_opacity) = (colors.paint, colors.opacity);
     for (idx, (line, has_ell)) in wrapped.iter().enumerate() {
         if line.is_empty() && !*has_ell {
             continue;
@@ -131,7 +132,9 @@ pub(super) fn paint_custom_face_text(
                 .borrow_mut()
                 .text_shadows
                 .get(text, std::slice::from_ref(shadow), scale, || {
-                    let line = raster_line(0xFFFF_FFFF, shadow_mask_argb)?;
+                    // macOS makes the edges of a shadow as strong as those of white letters.
+                    let ink = if cfg!(target_os = "macos") { 0xFFFF_FFFF } else { shadow_mask_argb };
+                    let line = raster_line(0xFFFF_FFFF, ink)?;
                     Some(TextMask {
                         alpha: line.image.pixels().map(|pixel| pixel[3]).collect(),
                         size: [line.image.width(), line.image.height()],

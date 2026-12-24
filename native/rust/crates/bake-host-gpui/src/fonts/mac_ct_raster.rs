@@ -137,6 +137,7 @@ impl CtFaceCache {
         font_size: f32,
         weight: u16,
         argb: u32,
+        ink_argb: u32,
         smoothing: CssFontSmoothing,
         scale: f32,
         quarter_x: u8,
@@ -294,16 +295,11 @@ impl CtFaceCache {
             let r_c = ((argb >> 16) & 0xFF) as u8;
             let g_c = ((argb >> 8) & 0xFF) as u8;
             let b_c = (argb & 0xFF) as u8;
-            let lightness =
-                (0.2126 * r_c as f32 + 0.7152 * g_c as f32 + 0.0722 * b_c as f32) / 255.0;
+            let _ = ink_argb;
+            let edges = crate::text_ink::EdgeStrength::new(argb, smoothing);
             let mut pixels = image::RgbaImage::new(w as u32, h as u32);
             for (p, cov) in pixels.pixels_mut().zip(alpha) {
-                let cov = if smooth {
-                    let t = cov as f32 / 255.0;
-                    ((t + lightness * lightness * t * (1.0 - t)) * 255.0).round() as u8
-                } else {
-                    cov
-                };
+                let cov = edges.coverage(cov);
                 *p = image::Rgba([
                     b_c,
                     g_c,
@@ -336,12 +332,35 @@ fn text_measure_and_raster_share_the_same_core_text_line() {
     let mut cache = CtFaceCache::default();
     let width = cache.measure_runs_width_directed(&runs, 16.0, 400, false, 0).unwrap();
     let paint = |cache: &mut CtFaceCache, scale| {
-        cache.raster_runs(&runs, 16.0, 400, 0xff123456, CssFontSmoothing::Auto, scale, 0, 0.0, false, 0).unwrap()
+        cache.raster_runs(&runs, 16.0, 400, 0xff123456, 0xff123456, CssFontSmoothing::Auto, scale, 0, 0.0, false, 0).unwrap()
     };
     assert_eq!(paint(&mut cache, 1.0).advance, width);
     assert_eq!(cache.shape_count, 1);
     paint(&mut cache, 2.0);
     assert_eq!(cache.shape_count, 2);
+}
+
+/// As `mac_glyphs`: a text that is painted in a mixed color has the edges of its own color.
+#[cfg(test)]
+#[test]
+fn the_edges_of_a_line_follow_the_ink_and_not_the_painted_color() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5");
+    let css = r#"font-family: "Sample"; src: url("fonts/BakeParitySans-Regular.ttf");"#;
+    let mut fonts = crate::fonts::AppFontRegistry::from_manifest_css(&[css.into()], &dir);
+    let mut line = |argb, ink| {
+        let families = ["Sample".to_owned()];
+        let line = fonts.raster_line(
+            "Express", false, &families, None, 12.0, 400, false, true, true, argb, ink, CssFontSmoothing::Auto, 2.0, 0,
+            0.0, false, 0,
+        );
+        line.unwrap().image
+    };
+    let [light, faded, dark] = [0xFFF4_EEE8, 0xFF84_8486, 0xFF29_2D35];
+    let alpha = |image: &image::RgbaImage| image.pixels().map(|p| p[3]).collect::<Vec<_>>();
+    let (full, mixed) = (line(light, light), line(faded, light));
+    assert_eq!(alpha(&full), alpha(&mixed));
+    assert_ne!(alpha(&full), alpha(&line(dark, dark)), "the color has to matter here");
+    assert!(mixed.pixels().all(|p| p.0[..3] == [0x86, 0x84, 0x84]));
 }
 
 /// The first face loads and gives the line its height, but the face that covers the text is missing.
