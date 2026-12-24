@@ -29,16 +29,12 @@ import { comparedInside } from './native-container.ts';
 import { inPage, pairRows, windowAround, withUnseenBoxes } from './page-view.ts';
 import { MUTATIONS, VARIANTS, out } from './variants.ts';
 
-/** Web-only stand-ins for platform UI, hidden in the reference: the page under them is what is
- *  compared (the native bar is not part of the native viewport either). */
+/** Web-only stand-ins for platform UI, hidden in the reference on mobile (iOS/Android), where
+ *  the OS draws its own navigation/tab bar outside the viewport. */
 export const WEB_PLATFORM_CSS = {
-  // @bake-native/octane/ui renders a sticky <header> approximation on the web.
-  header: '#root > header[style*="z-index"] { display: none !important; }',
-  // ... and the tab bar: @bake-native/octane/ui's TabBar draws a fixed bottom <nav role="tablist">
-  // (.bake-ui-tabbar) with a spacer before it (.bake-ui-tabbar-space) that keeps the page clear of
-  // it; the native page ends at the platform's bar instead, so both go.
+  header: '.bake-ui-header { display: none !important; }',
   tabBar:
-    '#root > header[style*="z-index"], #root > nav[role="tablist"], .bake-ui-tabbar, .bake-ui-tabbar-space { display: none !important; } body { padding-bottom: 0 !important; }',
+    '.bake-ui-header, .bake-ui-tabbar, .bake-ui-tabbar-space { display: none !important; } body { padding-bottom: 0 !important; }',
 };
 
 /**
@@ -80,8 +76,8 @@ function dumpFontScale(platform: string, dump: { fontScale?: unknown }) {
 export function webPlatformCSS(platform: string, platformUI?: string) {
   if (!platformUI) return null;
   // Hide web header/tab-bar stand-ins only where the OS draws the bar (iOS and Android).
-  // Desktop GPUI (macOS and Windows) draws <Header> itself in chrome.rs, so Chromium must keep
-  // the web header visible for pixel and structural comparison.
+  // Desktop (macOS and Windows) renders <Header> and <TabBar> with the shared CSS definition,
+  // so Chromium must keep them visible for 1:1 pixel and structural comparison.
   if (!OS_HEADER_PLATFORMS.has(String(platform).toLowerCase())) return null;
   return WEB_PLATFORM_CSS[platformUI] ?? null;
 }

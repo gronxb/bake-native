@@ -8,12 +8,15 @@
 namespace bake::intl {
 namespace jsi = facebook::jsi;
 using Install = void (*)(jsi::Runtime &, const std::string &, jsi::Array &, jsi::Array &);
+/** The installer of the Intl library that the bundle names, empty when it names none. Throws when there is none. */
+using Find = Install (*)(jsi::Runtime &, const std::string &library);
 
 // No JSI roots in a getter's captures. The host may run several independent bundles.
 struct Plan {
   std::string version;
   std::vector<std::string> tags;
-  Install install;
+  std::string library;
+  Find find;
 };
 
 template <typename T>
@@ -72,7 +75,7 @@ inline void defer(jsi::Runtime &rt, const std::shared_ptr<const Plan> &plan, con
           for (size_t i = 0; i < plan->tags.size(); ++i)
             tags.setValueAtIndex(rt, i, jsi::String::createFromUtf8(rt, plan->tags[i]));
           names.setValueAtIndex(rt, 0, jsi::String::createFromUtf8(rt, api));
-          plan->install(rt, plan->version, tags, names);
+          plan->find(rt, plan->library)(rt, plan->version, tags, names);
           auto ctor = intl.getPropertyAsFunction(rt, api.c_str());
           if (api == "Locale" || api == "supportedValuesOf") return ctor;
           auto wrapped = withDefault(rt, ctor, plan->tags.front());
@@ -87,16 +90,17 @@ inline void defer(jsi::Runtime &rt, const std::shared_ptr<const Plan> &plan, con
       .call(rt, rt.global().getPropertyAsObject(rt, "Intl"), jsi::String::createFromUtf8(rt, api), desc);
 }
 
-inline void bind(jsi::Runtime &rt, Install install) {
+inline void bind(jsi::Runtime &rt, Find find) {
   rt.global().setProperty(rt, "__bnPrepareIntl", jsi::Function::createFromHostFunction(
       rt, jsi::PropNameID::forAscii(rt, "__bnPrepareIntl"), 3,
-      [install](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t n) {
-        if (n != 3) throw jsi::JSError(rt, "Expected Intl version, locales and APIs");
+      [find](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t n) {
+        if (n != 3 && n != 4) throw jsi::JSError(rt, "Expected Intl version, locales and APIs");
         auto tags = args[1].asObject(rt).asArray(rt);
         auto apis = args[2].asObject(rt).asArray(rt);
         if (!tags.size(rt)) throw jsi::JSError(rt, "Expected Intl locales");
         auto plan = std::make_shared<Plan>();
-        plan->install = install;
+        plan->find = find;
+        if (n == 4) plan->library = args[3].asString(rt).utf8(rt);
         plan->version = args[0].asString(rt).utf8(rt);
         for (size_t i = 0; i < tags.size(rt); ++i)
           plan->tags.push_back(tags.getValueAtIndex(rt, i).asString(rt).utf8(rt));

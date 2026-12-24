@@ -316,7 +316,8 @@ impl DocCore {
                     new_computed.layout_differs(&(*node).computed) || css_diff.grid || text_align_changed;
                 // A label that shows or hides names its control or stops naming it (Chromium
                 // reads no name from a hidden label).
-                if new_computed.is_hidden() != (*node).computed.is_hidden() {
+                let hidden_changed = new_computed.is_hidden() != (*node).computed.is_hidden();
+                if hidden_changed {
                     // Inherited visibility can change without a style mutation on this node.
                     (*node).dirty |= DIRTY_A11Y;
                     if touches_label((*node).parent, node, true) {
@@ -324,6 +325,9 @@ impl DocCore {
                     }
                 }
                 (*node).computed = new_computed;
+                if hidden_changed && !self.banners.is_empty() {
+                    self.recompute_visible_banner();
+                }
                 (*node).dirty |= DIRTY_VISUAL | DIRTY_TRANSFORM;
                 if layout_changed {
                     (*node).dirty |= DIRTY_LAYOUT;
