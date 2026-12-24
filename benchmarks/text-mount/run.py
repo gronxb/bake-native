@@ -1,7 +1,7 @@
 """The text rows of #532, two builds of build.sh against each other. See README.md.
 
-  run.py ios-mount|ios-scroll|android-mount|android-update|android-scroll control <old-out> <old-out> <results-dir> <pairs>
-  run.py ios-mount|ios-scroll|android-mount|android-update|android-scroll compare <old-out> <new-out> <results-dir> <pairs>
+  run.py ios-mount|ios-scroll|android-mount|android-update|android-remount|android-scroll control <old-out> <old-out> <results-dir> <pairs>
+  run.py ios-mount|ios-scroll|android-mount|android-update|android-remount|android-scroll compare <old-out> <new-out> <results-dir> <pairs>
 
 The pairs, their order, the 95 % range and the rule are those of ../gate/gate.py, which is used as it is.
 ios needs SIM, the simulator's id. android needs SERIAL and FLING_JAR (tools/android-fling of keep/738-fling at d94d09280).
@@ -27,6 +27,7 @@ gate.APPS |= {
     "ios-scroll": ("BakeTextIOS.app", SCROLL, "coinlist", "GATE_SCROLL ", 40),
     "android-mount": MOUNT,  # android.mjs opens them
     "android-update": ("text-wrapped-update",),
+    "android-remount": ("text-label-remount", "text-wrapped-remount"),
     "android-scroll": SCROLL,
 }
 KINDS = tuple(kind for kind in gate.APPS if "-" in kind)
@@ -66,6 +67,9 @@ def parse(kind, text):
         fields = dict(f.split("=", 1) for f in line.split() if "=" in f)
         if kind.endswith("update"):
             found[f"{page} updateMs"] = float(fields["updateMs"]) * 1e6
+            continue
+        if kind.endswith("remount"):
+            found[f"{page} remountMs"] = float(fields["remountMs"]) * 1e6
             continue
         if kind.endswith("scroll"):
             if fields.get("steps", "480") != "480" or fields.get("distance", "9600") != "9600" or fields.get("commits") == "0":

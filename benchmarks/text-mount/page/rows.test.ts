@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { BOX, FONT, ROW_HEIGHT, ROWS, UPDATE, nameOf, rowsOf, updatedText, type TextKind } from './rows.ts';
+import { BOX, FONT, ROW_HEIGHT, REMOUNT, ROWS, UPDATE, nameOf, remountedText, rowsOf, updatedText, type TextKind } from './rows.ts';
 
 const KINDS: TextKind[] = ['wrapped', 'fits', 'address'];
 /** Widths in em, near those of San Francisco and Roboto. Not measured: the pictures of the first pair show the real lines. */
@@ -17,12 +17,12 @@ const EM: Record<string, number> = {
 };
 const width = (text: string, scale = 1) => [...text].reduce((sum, c) => sum + (EM[c] ?? 0.56), 0) * FONT * scale;
 
-function lines(text: string, scale: number) {
+function lines(text: string, scale: number, box = BOX) {
   let count = 1;
   let x = 0;
   for (const word of text.split(' ')) {
     const next = x ? x + width(` ${word}`, scale) : width(word, scale);
-    if (next > BOX && x) {
+    if (next > box && x) {
       count++;
       x = width(word, scale);
     } else x = next;
@@ -51,6 +51,23 @@ test('no word comes twice on the update page, in the first texts and all updates
     .flat()
     .flatMap((text) => text.split(' '));
   expect(new Set(words).size).toBe(words.length);
+});
+
+test('no word comes twice on a remount page, and all rows fit in a root of 380 x 720 px', () => {
+  for (const kind of ['label', 'wrapped'] as const) {
+    const { rows, box, height } = REMOUNT[kind];
+    const texts = Array.from({ length: (UPDATE.times + 1) * rows }, (_, i) =>
+      remountedText(kind, Math.floor(i / rows), i % rows),
+    );
+    const words = texts.flatMap((text) => text.split(' '));
+    expect(new Set(words).size).toBe(words.length);
+    expect(box * 2).toBeLessThan(380);
+    expect((rows / 2) * height).toBeLessThan(720);
+    const scale = REMOUNT.font / FONT;
+    const counts = new Set(texts.flatMap((text) => [0.95, 1, 1.05].map((wider) => lines(text, scale * wider, box))));
+    if (kind === 'label') expect([...counts]).toEqual([1]);
+    else expect([...counts].every((count) => count >= 2 && count * REMOUNT.lineHeight <= height)).toBe(true);
+  }
 });
 
 test('the lists of the page have the row heights of their texts', () => {

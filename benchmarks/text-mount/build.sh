@@ -1,5 +1,5 @@
 #!/bin/bash
-# build.sh <checkout> <out> ios|android : the seven text pages in the bench app of one checkout. See README.md.
+# build.sh <checkout> <out> ios|android : the nine text pages in the bench app of one checkout. See README.md.
 # The checkout must be clean and have native/hermes/artifacts, node_modules and the built JS packages (pnpm install && pnpm build).
 # The page and the counters are the same on both sides. They are put into the checkout and taken out again.
 set -euo pipefail
@@ -22,9 +22,10 @@ for text in wrapped fits address; do for list in mount scroll; do
   names+=("text-$text-$list"); extras+=(--extra "text-$text-$list|$page|text $text $list|#532")
 done; done
 names+=(text-wrapped-update); extras+=(--extra "text-wrapped-update|$page|text wrapped update|#532")
+for text in label wrapped; do names+=("text-$text-remount"); extras+=(--extra "text-$text-remount|$page|text $text remount|#514"); done
 use() { # <name>: the two settings of App.tsrx, for the next build. Nothing of the page before may stay.
   local rest=${1#text-}; export VITE_BENCH_TEXT=${rest%-*} VITE_BENCH_LIST=plain
-  case "${rest#*-}" in scroll) VITE_BENCH_LIST=virtual ;; update) VITE_BENCH_LIST=update ;; esac
+  case "${rest#*-}" in scroll) VITE_BENCH_LIST=virtual ;; update) VITE_BENCH_LIST=update ;; remount) VITE_BENCH_LIST=remount ;; esac
   rm -rf $page/dist $page/.bake
 }
 checked() { # <folder of the pages>: no two pages are the same. The file is compared between the two sides.

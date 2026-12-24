@@ -1,7 +1,8 @@
 // For run.py: one observation of the text pages in the example app. It installs the APK and starts a new process for each page.
-//   android.mjs mount|update|scroll <serial> <text.apk> <fling.jar> <page>...
+//   android.mjs mount|update|remount|scroll <serial> <text.apk> <fling.jar> <page>...
 // mount prints "<page> views=<n> firstCommitMs=<ms>", the host's own numbers for the first screen (build.sh adds the ms to its log line).
 // update prints "<page> updateMs=<ms>": the CPU time of the main thread for one update of all texts of the page, the mean of its 60 updates.
+// remount prints "<page> remountMs=<ms>": the same for 60 times new views with new texts, all on the screen. Their first drawing is in it.
 // scroll prints "<page> mainCpuMs=<ms>": the CPU time of the main thread over the 8 measured swipes of ../gate/android/frames.mjs, each from
 // before the finger goes down until 800 ms after it lifts. Work outside a frame, as binding a row, is in it.
 import { execFileSync } from 'node:child_process';
@@ -9,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { APP, CODE, Invalid, observe, rows, TOOL, useCoins } from '../gate/android/frames.mjs';
-import { nameOf, ROWS, UPDATE, updatedText } from './page/rows.ts';
+import { nameOf, remountedText, ROWS, UPDATE, updatedText } from './page/rows.ts';
 
 const WARM_UP = 4; // of frames.mjs
 const TRIES = 3; // a swipe that did not coast repeats the page, as in scroll.sh
@@ -30,8 +31,8 @@ export function mainCpu(shell, pid) {
 }
 
 /** ms for one update. The updates run between the first two times; after the second one the page has to rest for a second. */
-export function perUpdate([before, after, rested], screen) {
-  if (!screen.includes(`"${updatedText(UPDATE.times, 0)}"`)) throw new Error('the last text is not on the screen');
+export function perUpdate([before, after, rested], screen, last = updatedText(UPDATE.times, 0)) {
+  if (!screen.includes(`"${last}"`)) throw new Error('the last text is not on the screen');
   const each = (after - before) / UPDATE.times;
   if (rested - after > each) throw new Error(`the page still worked after its updates: ${rested - after} ms`);
   return each;
@@ -61,8 +62,8 @@ export function counting(shell, pid, spent) {
 }
 
 async function main([action, serial, apk, jar, ...pages]) {
-  if (!['mount', 'update', 'scroll'].includes(action) || !pages.length)
-    throw new Error('mount|update|scroll <serial> <apk> <fling.jar> <page>...');
+  if (!['mount', 'update', 'remount', 'scroll'].includes(action) || !pages.length)
+    throw new Error('mount|update|remount|scroll <serial> <apk> <fling.jar> <page>...');
   const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
   const shell = (command) => adb('shell', command);
   adb('push', jar, TOOL);
@@ -98,7 +99,7 @@ async function main([action, serial, apk, jar, ...pages]) {
   for (const page of pages) {
     for (let n = 1; ; n++) {
       const { views, ms } = await open(page);
-      if (action === 'update') {
+      if (action === 'update' || action === 'remount') {
         const pid = shell(`pidof ${APP}`).trim();
         await sleep(UPDATE.startMs / 2);
         const times = [mainCpu(shell, pid)];
@@ -112,7 +113,8 @@ async function main([action, serial, apk, jar, ...pages]) {
           'rm -f /data/local/tmp/text.xml; uiautomator dump /data/local/tmp/text.xml >/dev/null; cat /data/local/tmp/text.xml',
         );
         picture(page);
-        console.log(`${page} updateMs=${perUpdate(times, screen)}`);
+        const last = action === 'remount' ? remountedText(page.split('-')[1], UPDATE.times, 0) : undefined;
+        console.log(`${page} ${action}Ms=${perUpdate(times, screen, last)}`);
         break;
       }
       await sleep(action === 'mount' ? 1000 : 4000);

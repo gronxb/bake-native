@@ -38,6 +38,7 @@ test('one update is the CPU time of all updates, divided', () => {
   const last = `<node text="${updatedText(UPDATE.times, 0)}"/>`;
   expect(perUpdate([100, 100 + 7 * UPDATE.times, 101 + 7 * UPDATE.times], last)).toBe(7);
   expect(() => perUpdate([100, 520, 521], `<node text="${updatedText(1, 0)}"/>`)).toThrow('not on the screen');
+  expect(perUpdate([100, 100 + 7 * UPDATE.times, 101 + 7 * UPDATE.times], '<node text="a b"/>', 'a b')).toBe(7);
   expect(() => perUpdate([100, 520, 620], last)).toThrow('still worked');
   expect(mainCpu(() => '5000000 1 2\n', '7')).toBe(5);
   expect(() => mainCpu(() => 'No such file', '7')).toThrow('no CPU time');

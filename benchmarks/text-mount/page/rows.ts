@@ -50,5 +50,23 @@ export const UPDATE = { rows: 100, times: 60, everyMs: 100, startMs: 4000 };
 /** Row `row` of the update page after `time` updates. Its words are on no other row and in no other update. */
 export const updatedText = (time: number, row: number) => textOf('wrapped', time * UPDATE.rows + row);
 
+/**
+ * The remount pages, for #514: new views with new texts, as often as the update page changes. All of them are on the
+ * screen, in two columns, so each is measured and drawn for the first time in every remount.
+ */
+export const REMOUNT = {
+  label: { rows: 100, box: 180, height: 14 },
+  wrapped: { rows: 24, box: 180, height: 56 },
+  font: 11,
+  lineHeight: 14,
+};
+export type RemountKind = 'label' | 'wrapped';
+
+/** Text `row` after `time` remounts. A label is two words on one line. No word comes twice on a page. */
+export function remountedText(kind: RemountKind, time: number, row: number): string {
+  const at = time * REMOUNT[kind].rows + row;
+  return kind === 'label' ? `${word(at * 2)} ${word(at * 2 + 1)}` : textOf('wrapped', at);
+}
+
 export const rowsOf = (kind: TextKind) =>
   Array.from({ length: ROWS[kind] }, (_, id) => ({ id, text: textOf(kind, id) }));

@@ -34,8 +34,12 @@ class Parse(unittest.TestCase):
     def test_update(self):
         self.assertEqual(run.parse("android-update", "text-wrapped-update updateMs=7.5\n"), {"text-wrapped-update updateMs": 7.5e6})
 
+    def test_remount(self):
+        said = "text-label-remount remountMs=9.5\ntext-wrapped-remount remountMs=4\n"
+        self.assertEqual(run.parse("android-remount", said), {"text-label-remount remountMs": 9.5e6, "text-wrapped-remount remountMs": 4e6})
+
     def test_the_kit_takes_the_kinds(self):
-        self.assertEqual(run.KINDS, ("ios-mount", "ios-scroll", "android-mount", "android-update", "android-scroll"))
+        self.assertEqual(run.KINDS, ("ios-mount", "ios-scroll", "android-mount", "android-update", "android-remount", "android-scroll"))
 
 
 class Problems(unittest.TestCase):
