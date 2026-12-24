@@ -112,6 +112,31 @@ Old side of this row: `21df253a08dd5a9be53ce1ac6da1450c59520432`.
 
 Unit: ns. Pairs used: __ of __. Dropped, with their side: __.
 
+## Web style in Chromium (#763)
+
+Old side of these rows: `33c8c67f619e2f6622f414f03ecf914df3554b46`.
+
+| Row | Old | New | Change | 95 % range | µs for one view | Width of the control | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| React, number |  |  |  |  |  |  |  |
+| React, text |  |  |  |  |  |  |  |
+| React, flex |  |  |  |  |  |  |  |
+| React, other |  |  |  |  |  |  |  |
+| React, number, side after |  |  |  |  |  |  |  |
+| React, side, number after |  |  |  |  |  |  |  |
+| React, text, side after |  |  |  |  |  |  |  |
+| React, other, side after |  |  |  |  |  |  |  |
+| Octane, number |  |  |  |  |  |  |  |
+| Octane, text |  |  |  |  |  |  |  |
+| Octane, flex |  |  |  |  |  |  |  |
+| Octane, other |  |  |  |  |  |  |  |
+| Octane, number, side after |  |  |  |  |  |  |  |
+| Octane, side, number after |  |  |  |  |  |  |  |
+| Octane, text, side after |  |  |  |  |  |  |  |
+| Octane, other, side after |  |  |  |  |  |  |  |
+
+Unit: ms for 1,000 views. Pairs used: __ of __. For React `flex`, about 0.2 µs more for one write was accepted before the run.
+
 ## Android scrolling, `react/coin-list`
 
 Android version: __. Old APK `sha256 __`, new APK `sha256 __`, `fling.jar` `sha256 __`, device hash `__`. Both builds do the same work: __.

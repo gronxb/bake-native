@@ -112,6 +112,13 @@ The two rows of work are judged one by one and never added up, because the threa
 - work outside a frame is not measured, and on an emulator the row of the render thread says little about a phone;
 - the page changes about a tenth of its visible prices once a second, so a frame can also come from a price and not from the list.
 
+## Web style, React and Octane
+
+`web-style/run.mjs <checkout of the new side> <results> <react|octane> <pairs> first`, then the same with `compare`. It runs the style bench of #763 in
+Chromium, unchanged but for one line that saves the pairs, and judges them by the rule below. `first` times the old side (`33c8c67f6`) against itself and
+gives the number of pairs. `compare` has its own control in each pair, and takes only a number that a `first` run has used. A crash ends the run.
+Each time is for 1,000 views, so the report also gives the difference in µs for one view.
+
 ## Reading the result
 
 - A pair is one run of each side; the order alternates. A pair with a failed run or a missing row is dropped and
