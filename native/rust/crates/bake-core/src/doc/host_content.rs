@@ -201,19 +201,19 @@ impl<H: NativeHostConfig> Doc<H> {
                     if let Some(p) = &(*node).paragraph {
                         let runs = p.resolved_runs(node as *const Node);
                         if runs.is_empty() {
-                            self.host.apply_text(view, "", text_measure::family(&*node), sent);
+                            self.host.apply_text(view, "", text_measure::run_font(&*node), sent);
                         } else {
                             self.host.apply_runs(view, &runs, sent);
                         }
                     } else if let Some(bal) = (*node).balanced_text.as_deref() {
                         self.host
-                            .apply_text(view, bal, text_measure::family(&*node), sent);
+                            .apply_text(view, bal, text_measure::run_font(&*node), sent);
                     } else {
                         let raw = (*node).text.as_deref().unwrap_or("");
                         let s =
                             text_breaks::format_host_display_text(&*node, raw, meta.text_transform);
                         self.host
-                            .apply_text(view, &s, text_measure::family(&*node), sent);
+                            .apply_text(view, &s, text_measure::run_font(&*node), sent);
                     }
                     stats.host_calls += 1;
                 }
@@ -232,7 +232,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if (*node).applied.text_meta != Some(meta) {
                 if self.host.supports(|h| h.set_text.is_some()) {
                     self.host
-                        .apply_text(view, "", text_measure::family(&*node), meta);
+                        .apply_text(view, "", text_measure::run_font(&*node), meta);
                     stats.host_calls += 1;
                 }
                 (*node).applied.text_meta = Some(meta);

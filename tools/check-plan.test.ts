@@ -264,6 +264,7 @@ test('JS files the Rust or Swift tests read count for those too', () => {
   assert.ok(ran(['tests/fail-closed/markup-cases.json']).includes('rust'));
   assert.ok(ran(['tests/locale/cases.json']).includes('rust'));
   assert.ok(ran(['packages/react/src/primitives.css']).includes('rust'));
+  assert.ok(ran(['packages/core/src/ui/ui.css']).includes('rust'));
   assert.ok(ran(['tools/check-cargo-outputs.ts']).includes('rust'));
   assert.ok(ran(['tools/check-native-api.ts']).includes('rust'));
   assert.ok(ran(['native/native-public-api.txt']).includes('rust'));
@@ -319,6 +320,8 @@ test('classify', () => {
   assert.deepEqual(classify('native\\rust\\crates\\bake-css\\src\\lib.rs').areas, ['rust']);
   assert.deepEqual(classify('native/jsi/bake_jsi.cpp').areas, ['rust']);
   assert.deepEqual(classify('native/jsi/bake_console_format.h').areas, ['rust', 'js']);
+  for (const path of ['packages/cli/native/intl/bake_jsi_version.h', 'packages/cli/vendor/jsi/jsi/jsi.h'])
+    assert.deepEqual(classify(path).areas, ['rust', 'js']);
   assert.deepEqual(classify('Package.swift').areas, ['apple']);
   assert.deepEqual(classify('registry/modules/clipboard/Clipboard.kt').areas, [
     'js',

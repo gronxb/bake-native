@@ -290,6 +290,53 @@ fn one_commit_sends_the_text_or_its_insets_but_never_both() {
     }
 }
 
+/// A move alone sends only the insets, and `font-synthesis` changes neither the text nor its size. Sent as a move,
+/// the old bold or slant would stay on the screen.
+#[test]
+fn a_text_that_moves_and_changes_its_font_synthesis_is_sent_with_both() {
+    const BLOCK: &str = "display: block; box-sizing: border-box; height: 20px";
+    for (runs, changed) in [(1, "the text"), (1, "its parent"), (2, "the text"), (2, "its parent"), (2, "a run")] {
+        let what = format!("{runs} runs, {changed}");
+        unsafe {
+            let mut doc = mock(ANDROID);
+            let root = doc.root;
+            let column = add(&mut doc, root, Tag::View, "width: 400px");
+            let above = add(&mut doc, column, Tag::View, "height: 112px");
+            let node = add(&mut doc, column, Tag::Text, BLOCK);
+            let mut run = node;
+            if runs == 1 {
+                doc.set_text(node, "Text");
+            } else {
+                for part in ["Text ", "run"] {
+                    run = add(&mut doc, node, Tag::Text, "display: inline");
+                    doc.set_text(run, part);
+                }
+            }
+            let synthesis = |doc: &MockDoc| -> Vec<u8> {
+                let view = MockViewId((*node).view as usize);
+                doc.host.views[&view].text_runs.as_ref().unwrap().runs.iter().map(|r| r.synthesis).collect()
+            };
+            commit(&mut doc);
+            assert_eq!(synthesis(&doc), vec![FONT_SYNTHESIS_ALL; runs], "{what}: the first commit");
+            near(insets(&doc, node).map(|v| v * ANDROID), [0., 0., 0.5, 0.], "the first commit");
+
+            doc.host.calls.clear();
+            let (target, style) = match changed {
+                "the text" => (node, BLOCK),
+                "its parent" => (column, "width: 400px"),
+                _ => (run, "display: inline"),
+            };
+            doc.set_attr(target, "style", Some(&format!("{style}; font-synthesis: none")));
+            doc.set_attr(above, "style", Some("height: 156px"));
+            commit(&mut doc);
+            assert_eq!(sent(&doc, node), (1, 0), "{what}: the text, once, with its insets");
+            let expected = if changed == "a run" { vec![FONT_SYNTHESIS_ALL, 0] } else { vec![0; runs] };
+            assert_eq!(synthesis(&doc), expected, "{what}");
+            near(insets(&doc, node).map(|v| v * ANDROID), [-0.5, 0., 0., 0.], &what);
+        }
+    }
+}
+
 #[test]
 fn nothing_is_sent_when_no_edge_changes_its_fraction() {
     unsafe {
