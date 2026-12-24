@@ -293,7 +293,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFo
     if handle == 0 {
         return JNI_FALSE;
     }
-    let _held = hold(handle).0;
+    let _outer = hold(handle).0;
     // Narrow the `&mut` borrow so synchronous JS listeners inside `dispatch_host_event`
     // can re-enter `bake_doc_*` without aliasing `&mut AndroidDirectInstance` / `Box<Doc>`.
     let (changed, _next, committed) = {
@@ -333,6 +333,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFo
             rt.dispatch_host_event("__bakeFontScale", &payload);
         }
     }
+    #[cfg(feature = "hermes")]
+    super::instance::report_layout(&_outer);
     if changed { JNI_TRUE } else { JNI_FALSE }
 }
 

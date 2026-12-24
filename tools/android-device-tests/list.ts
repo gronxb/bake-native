@@ -69,6 +69,9 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aLayerOfTheClosingCommitDoesNotOpen: 'all',
     aRootClosesAnotherAndWorksOn: 'all',
     aViewOfTheAppClosesWhileTheCoreLaysOut: 'all',
+    aLayoutListenerCloses: 'all',
+    aFrameThatChangesNoBoxTellsNoLayoutListener: 'all',
+    aCommitInsideJavaScriptTellsTheListenerAfterIt: 'all',
     aViewOfTheAppClosesInItsMeasure: 'all',
     aButtonInAnOpenLayerClosesAndNoLayerComesBack: 'all',
     theOtherRootKeepsItsOpenModal: 'all',
@@ -85,6 +88,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   FieldLetterPlaceDeviceTest: { theLettersOfAFieldStandWhereATextHasThem: 'all' },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
+  LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
   PageColorDeviceTest: {
     aDarkPageColoursTheWindowAfterItsFirstCommit: 'all',
     soDoesOneInARootThatIsSmallerThanTheWindow: 'all',

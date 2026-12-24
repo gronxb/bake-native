@@ -47,6 +47,11 @@ pub const HANDLER_SCROLL_BOX_NONE: u32 = 1 << 19;
 pub const HANDLER_PRESS_STATE: u32 = 1 << 20;
 /// `KeyboardAwareScrollView`: it brings the focused field into view, so the host must not do it too.
 pub const HANDLER_KEYBOARD_SCROLL: u32 = 1 << 21;
+/// `parentlayout` listeners: the place inside the parent and the size. `HANDLER_LAYOUT` is for the place in the page.
+pub const HANDLER_PARENT_LAYOUT: u32 = 1 << 22;
+/// Listeners that only ask for a report of a changed box. They hear no input, so a node with nothing else is drawn
+/// and hit as one without a listener.
+pub const SILENT_HANDLERS: u32 = HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT;
 
 /// Bitflags for `StyleKey::ListFlags` on `<bake-list>` nodes.
 pub const BAKE_LIST_FLAG_DYNAMIC_HEIGHT: u32 = 1 << 0;

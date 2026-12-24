@@ -351,7 +351,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTickM
     if handle == 0 {
         return 0;
     }
-    let _held = hold(handle).0;
+    let _outer = hold(handle).0;
     let completions = {
         let (_held, inst) = hold_mut(handle);
         let _fonts = inst.services.enter();
@@ -399,6 +399,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTickM
             ],
         );
     }
+    #[cfg(feature = "hermes")]
+    super::instance::report_layout(&_outer);
     let (_held, inst) = hold(handle);
     inst.doc.motion.active_count() as jint
 }

@@ -10,6 +10,7 @@ import {
   HANDLER_DISMISS,
   HANDLER_LAYOUT,
   HANDLER_LOAD,
+  HANDLER_PARENT_LAYOUT,
   HANDLER_SUBMIT,
   HANDLER_TRANSITION,
   HANDLER_PRESS_STATE,
@@ -876,13 +877,14 @@ test('retiring a host during onLayout stops the current measurement pass', async
       dispatchEvent(id: number) {
         calls.push(id);
         session.dispose();
+        measurements = 0;
       },
     },
     (id) => ({ id }),
   );
   await Promise.resolve();
   assert.deepEqual(calls, [1]);
-  assert.equal(measurements, 1);
+  assert.equal(measurements, 0, 'nothing is read after the end');
 });
 
 test('signal-driver chains __bnOnViewportChange for onLayout', () => {
@@ -3483,6 +3485,8 @@ test('parentlayout prefers untransformed bn.layoutFrame and deduplicates indepen
   assert.deepEqual(layoutEvents, [{ x: 53, y: 41, width: 180, height: 72 }]);
   assert.deepEqual(parentEvents, [{ x: 10, y: 8, width: 60, height: 24 }]);
 
+  const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 20));
+  await nextFrame();
   // Transform change updates painted rect only; parentlayout does not re-fire.
   painted = { x: 70, y: 50, width: 180, height: 72 };
   session.applyBatch({ commands: [] }, root, elementFn);
@@ -3490,6 +3494,7 @@ test('parentlayout prefers untransformed bn.layoutFrame and deduplicates indepen
   assert.equal(layoutEvents.length, 2);
   assert.equal(parentEvents.length, 1);
 
+  await nextFrame();
   // Layout frame change fires parentlayout without refiring layout.
   frame = { x: 14, y: 8, width: 60, height: 24 };
   session.applyBatch({ commands: [] }, root, elementFn);
@@ -3557,13 +3562,21 @@ test('each event requests its exact native handler bits', () => {
     [HANDLER_WHEEL, 'wheel'],
     [HANDLER_SUBMIT, 'submit'],
     [HANDLER_LAYOUT, 'layout'],
+    [HANDLER_PARENT_LAYOUT, 'parentlayout'],
+    [HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT, 'layout,parentlayout'],
     [HANDLER_LOAD, 'load loadedmetadata play pause timeupdate ended error'],
     [HANDLER_ANIMATION, 'animationend'],
     [HANDLER_TRANSITION, 'transitionend'],
     [HANDLER_DISMISS, 'close cancel dismiss toggle requestclose'],
   ] as const) {
-    for (const name of names.split(' ')) assert.equal(mount(++id, [name]).handlers, mask, name);
+    for (const name of names.split(' ')) assert.equal(mount(++id, name.split(',')).handlers, mask, name);
   }
+});
+
+test('addEventListener refuses parentlayout, which no ref listener would hear', () => {
+  const { session, mount } = eventHost();
+  mount(1, []);
+  assert.throws(() => session.registerRefListener(1, 'parentlayout', () => {}), /E_UNSUPPORTED/);
 });
 
 test('ref listeners add and remove captured key and click bits independently', () => {
