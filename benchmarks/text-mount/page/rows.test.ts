@@ -38,13 +38,13 @@ test('1,000 wrapped rows, and 1,000 cut rows in two halves', () => {
 
 test('no word of a page is there twice, so no measured size is used again', () => {
   for (const kind of KINDS) {
-    const words = rowsOf(kind).flatMap(({ text }) => text.split(/[ ./]/).filter((word) => word !== 'com'));
+    const words = rowsOf(kind).flatMap(({ text }) => text.split(/[ ,./]/).filter((word) => word !== 'com'));
     expect(new Set(words).size).toBe(words.length);
   }
 });
 
 test('each row starts with its name', () => {
-  for (const kind of KINDS) for (const { id, text } of rowsOf(kind)) expect(text.split(' ')[0]).toBe(nameOf(id));
+  for (const kind of KINDS) for (const { id, text } of rowsOf(kind)) expect(text.split(/[ ,]/)[0]).toBe(nameOf(id));
 });
 
 test('every wrapped row has 2 to 4 lines, with fonts 5 % narrower and wider too, and all three numbers occur', () => {
@@ -61,5 +61,8 @@ test('the words of wrapped and fits are narrower than the box, and the addresses
     for (const { text } of rowsOf(kind))
       for (const word of text.split(' ')) expect(word.length * FONT).toBeLessThan(BOX);
   for (const { text } of rowsOf('fits')) expect(width(text, 0.9)).toBeGreaterThan(BOX);
-  for (const { text } of rowsOf('address')) expect(width(text.split(' ')[1], 0.9)).toBeGreaterThan(BOX);
+  for (const { text } of rowsOf('address')) {
+    expect(text).not.toContain(' ');
+    expect(width(text, 0.9)).toBeGreaterThan(BOX);
+  }
 });

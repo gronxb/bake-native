@@ -15,7 +15,7 @@ export function App() @{
       .page { width: 100%; height: 100vh; background: #ffffff; }
       .row { padding: 4px 12px; box-sizing: border-box; }
       .text { line-height: 20px; color: #111111; }
-      .cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+      .cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; text-overflow: ellipsis; }
     </style>
     @if (VIRTUAL) {
       <view class="page">

@@ -28,7 +28,7 @@ export function word(k: number): string {
   return text + ['', 'n', 'ns'][k % 3];
 }
 
-/** The name of a row, the first word of its text. android.mjs finds the list's position by it. */
+/** The name of a row, at the start of its text. android.mjs finds the list's position by it. */
 export const nameOf = (row: number) => `R${String(row).padStart(4, '0')}`;
 
 const PER_ROW = 9;
@@ -37,7 +37,8 @@ export function textOf(kind: TextKind, row: number): string {
   const words = (count: number) => Array.from({ length: count }, (_, i) => word(row * PER_ROW + i));
   if (kind === 'address') {
     const [host, ...path] = words(8);
-    return `${nameOf(row)} ${host}.com/${path.join('/')}`;
+    // No space after the name: the line would be cut behind it, and the address would never be on it.
+    return `${nameOf(row)},${host}.com/${path.join('/')}`;
   }
   // `wrapped`: 4 to 9 words, 2 to 4 lines. `fits`: always more than one line, so each row is cut.
   return [nameOf(row), ...words(kind === 'wrapped' ? 4 + (row % 6) : 7)].join(' ');
