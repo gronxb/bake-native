@@ -397,11 +397,12 @@ export function supportMarkdown(css) {
 
   out.push('## Element APIs', '');
   out.push(
-    'Read [element handles](/docs/guides/styling-and-controls#element-apis) synchronously through a ref or an event target. Every element accepts `inert` and `autoFocus`.',
+    'Read [element handles](/docs/guides/styling-and-controls#element-apis) synchronously through a ref or an event target.',
     '',
     table(
       ['API', 'Supported members or values'],
       [
+        ['Attributes of every element', '`inert`, `autoFocus`'],
         [
           'Geometry',
           'getBoundingClientRect(), getClientRects(), offsetLeft, offsetTop, offsetWidth, offsetHeight, offsetParent, clientLeft, clientTop, clientWidth, clientHeight',
@@ -439,19 +440,20 @@ export function supportMarkdown(css) {
   );
 
   out.push('## CSS', '');
-  out.push(table(['CSS', 'Names'], [['Properties', css.properties.map(code).join(', ')]]), '');
   out.push(
-    code('filter') +
-      ' passes only while it changes nothing, such as ' +
-      code('none') +
-      ' or ' +
-      code('blur(0)') +
-      ': native hosts draw no CSS filter (' +
-      code('css-filter-function') +
-      ').',
+    table(
+      ['CSS', 'Names'],
+      [
+        ['Properties', css.properties.map(code).join(', ')],
+        [
+          code('filter'),
+          `Only a value that changes nothing, such as ${code('none')} or ${code('blur(0)')}: native hosts draw no CSS filter (${code('css-filter-function')})`,
+        ],
+        ['Accepted without effect (rendering hints)', css.ignoredHints.map(code).join(', ')],
+      ],
+    ),
     '',
   );
-  out.push('Accepted without effect (rendering hints): ' + css.ignoredHints.map(code).join(', ') + '.', '');
   out.push(
     'Keyword values each property accepts (values only some targets accept are in [Differences between targets](#differences-between-targets)):',
     '',
