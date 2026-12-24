@@ -144,7 +144,7 @@ export default function App() {
 Remove any `Keyboard.setAvoidanceMode` call and `KeyboardAvoidanceMode` type import.
 For longer forms, [use a scrolling form](/docs/reference/api-keyboard-aware-scroll-view) so users can reach the last field.
 
-In an existing Android app, [set the keyboard mode of the activity](/docs/guides/brownfield#android-keyboard).
+In an existing Android app, [set `adjustResize` on the activity](/docs/guides/brownfield#android-keyboard).
 
 Before Android 11, BakeNative times the keyboard movement itself, so it does not follow the keyboard frame by frame.
 
