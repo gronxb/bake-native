@@ -1,5 +1,6 @@
 // Which of the two box rules a finished cell meets: 0.5 px with matching pixels (closes an issue), or
 // the exact check. Only counts what a stored report.json says. It changes no verdict.
+import { explainedByControlSize, type ListedRect } from './control-size.ts';
 import { boxesByDistance, distanceInPx, type Difference } from './exact-geometry.ts';
 
 /** The largest distance that still counts as rounding, in CSS px. */
@@ -11,7 +12,7 @@ interface CellReport {
   structure?: {
     notCompared?: string[];
     shape: unknown[];
-    rects: { platform?: unknown; byPlatformControl?: unknown }[];
+    rects: ListedRect[];
     paint: unknown[];
     fonts: unknown[];
   };
@@ -22,12 +23,20 @@ interface CellReport {
 /**
  * - `exact`: everything passes, without a tolerance
  * - `rounding`: only the exact check fails, by distances of at most ROUNDING_PX
+ * - `controlSize`: only the exact check fails, and a platform control's size explains every box above 0.5 px
  * - `farther`: only the exact check fails, by distances, at least one above ROUNDING_PX
  * - `notDistance`: only the exact check fails, and a clip is missing or a transform differs
  * - `otherFailure`: something else fails too, such as the pixels
  * - `noGeometry`: no box was compared
  */
-export type GeometryResult = 'exact' | 'rounding' | 'farther' | 'notDistance' | 'otherFailure' | 'noGeometry';
+export type GeometryResult =
+  | 'exact'
+  | 'rounding'
+  | 'controlSize'
+  | 'farther'
+  | 'notDistance'
+  | 'otherFailure'
+  | 'noGeometry';
 
 export interface GeometryOutcome {
   result: GeometryResult;
@@ -35,11 +44,14 @@ export interface GeometryOutcome {
   withinHalfPx: boolean;
   /** The largest distance in px, of the differences that are distances. */
   largest: number;
+  /** The same without the boxes above 0.5 px: what is left when a platform control explains those. */
+  largestWithin: number;
   fields: string[];
 }
 
 export function geometryOutcome({ geometry, structure, pixels, failures = [] }: CellReport): GeometryOutcome {
-  if (!geometry?.compared) return { result: 'noGeometry', withinHalfPx: false, largest: 0, fields: [] };
+  if (!geometry?.compared)
+    return { result: 'noGeometry', withinHalfPx: false, largest: 0, largestWithin: 0, fields: [] };
   const { differences } = geometry;
   const distances = differences.map(distanceInPx);
   const largest = Math.max(0, ...distances.filter(Number.isFinite));
@@ -55,12 +67,14 @@ export function geometryOutcome({ geometry, structure, pixels, failures = [] }: 
   const pixelsOk = !!pixels?.hydrated.ok && pixels.snapshot?.ok !== false;
   const restOk = treeOk && pixelsOk && failures.every((f) => f.startsWith('geometry '));
   const over = geometry.boxes?.over ?? boxesByDistance(differences).over;
+  const largestWithin = Math.max(0, ...differences.map((d, i) => (over.includes(d.path) ? 0 : distances[i]!)));
   let result: GeometryResult = 'rounding';
   if (!restOk) result = 'otherFailure';
   else if (!differences.length) result = 'exact';
   else if (!distances.every(Number.isFinite)) result = 'notDistance';
+  else if (over.length && explainedByControlSize(over, differences, structure!.rects)) result = 'controlSize';
   else if (largest > ROUNDING_PX) result = 'farther';
-  return { result, withinHalfPx: restOk && !over.length, largest, fields };
+  return { result, withinHalfPx: restOk && !over.length, largest, largestWithin, fields };
 }
 
 type Counts = Record<GeometryResult, number> & { cells: number; withinHalfPx: number; largestRounding: number };
@@ -68,6 +82,7 @@ type Counts = Record<GeometryResult, number> & { cells: number; withinHalfPx: nu
 const LABEL: Record<GeometryResult, string> = {
   exact: 'all exact',
   rounding: 'only exact fails, rounding',
+  controlSize: 'platform control size',
   farther: `only exact fails, more than ${ROUNDING_PX} px`,
   notDistance: 'only exact fails, clip or transform',
   otherFailure: 'something else fails',
@@ -86,6 +101,7 @@ export function geometrySection(rows: (GeometryOutcome & { target: string; cell:
       exact: 0,
       rounding: 0,
       largestRounding: 0,
+      controlSize: 0,
       farther: 0,
       notDistance: 0,
       otherFailure: 0,
@@ -101,11 +117,11 @@ export function geometrySection(rows: (GeometryOutcome & { target: string; cell:
     '',
     `Only the rounding group counts as passed among the cells where only the exact check fails. Self-test cells are left out.`,
     '',
-    `| target | cells | within 0.5 px, pixels ok | all exact | only exact fails: at most ${ROUNDING_PX} px (largest) | only exact fails: more than ${ROUNDING_PX} px | only exact fails: clip or transform | something else fails | no geometry |`,
-    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    `| target | cells | within 0.5 px, pixels ok | all exact | only exact fails: at most ${ROUNDING_PX} px (largest) | only exact fails: platform control size | only exact fails: more than ${ROUNDING_PX} px | only exact fails: clip or transform | something else fails | no geometry |`,
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
     ...Object.entries(targets).map(
       ([target, t]) =>
-        `| ${target} | ${t.cells} | ${t.withinHalfPx} | ${t.exact} | ${t.rounding}${t.rounding ? ` (${px(t.largestRounding)} px)` : ''} | ${t.farther} | ${t.notDistance} | ${t.otherFailure} | ${t.noGeometry} |`,
+        `| ${target} | ${t.cells} | ${t.withinHalfPx} | ${t.exact} | ${t.rounding}${t.rounding ? ` (${px(t.largestRounding)} px)` : ''} | ${t.controlSize} | ${t.farther} | ${t.notDistance} | ${t.otherFailure} | ${t.noGeometry} |`,
     ),
   ];
   const cells = [
@@ -115,7 +131,7 @@ export function geometrySection(rows: (GeometryOutcome & { target: string; cell:
     '| --- | --- | --- | ---: | --- |',
     ...rows.map((r) => {
       const seen = r.result !== 'noGeometry';
-      return `| ${r.target} ${r.cell} | ${seen ? (r.withinHalfPx ? 'yes' : 'no') : '—'} | ${LABEL[r.result]} | ${seen ? `${px(r.largest)} px` : '—'} | ${r.fields.join(', ') || '—'} |`;
+      return `| ${r.target} ${r.cell} | ${seen ? (r.withinHalfPx ? 'yes' : 'no') : '—'} | ${LABEL[r.result]} | ${seen ? `${px(r.largest)} px${r.result === 'controlSize' ? ` (other boxes ${px(r.largestWithin)} px)` : ''}` : '—'} | ${r.fields.join(', ') || '—'} |`;
     }),
   ];
   return { targets, summary, cells };

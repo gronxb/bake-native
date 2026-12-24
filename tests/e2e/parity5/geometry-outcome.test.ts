@@ -24,7 +24,13 @@ const short = (report: object) => {
 };
 
 test('an exact cell meets both rules', () => {
-  assert.deepEqual(geometryOutcome(cell()), { result: 'exact', withinHalfPx: true, largest: 0, fields: [] });
+  assert.deepEqual(geometryOutcome(cell()), {
+    result: 'exact',
+    withinHalfPx: true,
+    largest: 0,
+    largestWithin: 0,
+    fields: [],
+  });
 });
 
 test('distances of at most 0.02 px are rounding, with the largest one and the fields', () => {
@@ -70,7 +76,11 @@ test('red pixels or any other failure meets neither rule', () => {
   ])
     for (const native of [{}, moved(0.01)]) assert.deepEqual(short(cell(native, rest)), ['otherFailure', false]);
   // The tree check accepts the size of a platform control.
-  const rects = [{ platform: true }, { byPlatformControl: true }];
+  const same = { path: '0/1', native: web.rect, web: web.rect };
+  const rects = [
+    { ...same, platform: true },
+    { ...same, byPlatformControl: true },
+  ];
   assert.deepEqual(short(cell({}, { structure: { ...structure, rects } })), ['exact', true]);
 });
 
@@ -90,7 +100,7 @@ test('the summary counts every cell once and lists each', () => {
   ];
   const rows = reports.map((r, i) => ({ target: 'ios', cell: `c${i}`, ...geometryOutcome(r) }));
   const { targets, summary, cells } = geometrySection(rows);
-  assert.equal(summary.at(-1), '| ios | 5 | 3 | 1 | 1 (0.0179 px) | 1 | 1 | 0 | 1 |');
+  assert.equal(summary.at(-1), '| ios | 5 | 3 | 1 | 1 (0.0179 px) | 0 | 1 | 1 | 0 | 1 |');
   assert.equal(targets.ios.cells, 5);
   assert.deepEqual(cells.slice(-5), [
     '| ios c0 | yes | all exact | 0 px | — |',
