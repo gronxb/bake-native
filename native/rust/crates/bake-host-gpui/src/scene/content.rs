@@ -265,7 +265,7 @@ fn build_image_content(doc: &Doc, n: &Node, view: &GpuiRetainedView, scale: Pain
 }
 
 /// The face of the text in the field `n`, from the same styles as a text's.
-pub(crate) fn field_face(n: &Node, bg_argb: u32) -> FieldFace {
+fn field_face(n: &Node, bg_argb: u32) -> FieldFace {
     let css = n.css_computed.as_ref();
     FieldFace {
         families: css.map(|s| s.font_family.clone()).unwrap_or_default(),

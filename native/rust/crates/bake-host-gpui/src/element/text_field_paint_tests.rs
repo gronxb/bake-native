@@ -1,6 +1,6 @@
 use super::*;
 use crate::BakeDesktopHost;
-use crate::scene::PaintContent;
+use crate::scene::{FieldFace, PaintContent};
 use bake_core::tags::Tag;
 
 fn face(families: &[&str]) -> FieldFace {
@@ -16,7 +16,8 @@ fn face(families: &[&str]) -> FieldFace {
 
 fn font<'a>(face: &'a FieldFace, app_fonts: &'a Rc<RefCell<AppFontRegistry>>, own_engine: bool) -> FieldFont<'a> {
     let mut font = FieldFont {
-        face,
+        families: &face.families,
+        italic: face.italic,
         default_font: Some("Default"),
         app_fonts,
         size: 20.0,

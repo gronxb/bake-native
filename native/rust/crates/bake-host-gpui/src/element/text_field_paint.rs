@@ -14,7 +14,6 @@ use gpui::{
 use crate::fonts::AppFontRegistry;
 use crate::host::estimate_text_width;
 use crate::images::SvgImageCache;
-use crate::scene::FieldFace;
 use crate::text_field::{
     FieldLine, FieldLines, FieldStyle, KeptPieces, Longest, PieceFont, Rect, ShownText, TextPieces, field_insets,
     field_line_height, longest_piece, quarter_px,
@@ -26,7 +25,8 @@ use super::text_paint::{TextPaintParams, paint_text_content, spaced_width, uses_
 
 /// The font of a field. It measures with the text engine that draws it, so a place in the text is where the letter is.
 pub(crate) struct FieldFont<'a> {
-    pub face: &'a FieldFace,
+    pub families: &'a [String],
+    pub italic: bool,
     pub default_font: Option<&'a str>,
     pub app_fonts: &'a Rc<RefCell<AppFontRegistry>>,
     pub size: f32,
@@ -46,7 +46,7 @@ impl FieldFont<'_> {
     /// Chooses the engine for the shown text. Our own draws a piece as one picture, so it leaves a text to GPUI when
     /// a line has a piece that is too wide and cannot be cut.
     pub(crate) fn choose(mut self, text: &str, multiline: bool, kept: Option<&KeptPieces>) -> Self {
-        let own = uses_custom_faces(&self.app_fonts.borrow(), &self.face.families, self.default_font, text, false, true)
+        let own = uses_custom_faces(&self.app_fonts.borrow(), self.families, self.default_font, text, false, true)
             && self.keep(text, multiline, kept);
         self.gpui = (!own).then(|| self.default_gpui_font());
         self
@@ -59,11 +59,11 @@ impl FieldFont<'_> {
             return true;
         }
         let font = PieceFont {
-            families: &self.face.families,
+            families: self.families,
             default_font: self.default_font,
             size: self.size,
             weight: self.weight,
-            italic: self.face.italic,
+            italic: self.italic,
             letter_spacing: self.letter_spacing,
             variant_numeric: self.variant_numeric,
             scale: (self.scale, bake_text::TextSystem::device_scale()),
@@ -88,11 +88,11 @@ impl FieldFont<'_> {
     /// question is enough for all lines of the field in that frame. Nothing is kept for the next.
     fn line_metrics(&self) -> Option<(f32, f32, f32)> {
         self.app_fonts.borrow_mut().line_metrics(
-            &self.face.families,
+            self.families,
             self.default_font,
             self.size,
             self.weight,
-            self.face.italic,
+            self.italic,
         )
     }
 
@@ -107,11 +107,11 @@ impl FieldFont<'_> {
         let line = &*one_line(s);
         let width = self.app_fonts.borrow_mut().measure_line_width_directed(
             line,
-            &self.face.families,
+            self.families,
             self.default_font,
             self.size,
             self.weight,
-            self.face.italic,
+            self.italic,
             false,
             self.variant_numeric,
         );
@@ -133,7 +133,7 @@ impl FieldFont<'_> {
 
     fn default_gpui_font(&self) -> Font {
         let family = self.default_font.unwrap_or(".SystemUIFont");
-        let italic = self.face.italic;
+        let italic = self.italic;
         Font {
             family: SharedString::from(family.to_owned()),
             features: crate::fonts::font_variant_numeric_to_gpui_features(self.variant_numeric),
@@ -285,7 +285,8 @@ pub(super) fn paint_text_control(
     let shown = ShownText::new(p.value, p.secure);
     let (text, kept, (text_argb, strength)) = text_and_color(p, &shown, color_argb);
     let font = FieldFont {
-        face: p.face,
+        families: &p.face.families,
+        italic: p.face.italic,
         default_font: p.default_font,
         app_fonts: p.app_fonts,
         size: font_size,

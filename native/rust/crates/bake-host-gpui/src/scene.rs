@@ -10,7 +10,6 @@
 mod builder;
 mod chrome;
 mod content;
-pub(crate) use content::field_face;
 mod geometry;
 pub mod retained;
 

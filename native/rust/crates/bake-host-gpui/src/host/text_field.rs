@@ -11,7 +11,6 @@ use bake_core::node::Node;
 use bake_core::style::Frame;
 
 use crate::element::FieldFont;
-use crate::scene::field_face;
 use crate::text_edit::{TextEditState, utf16_range_to_utf8, word_range_at};
 use crate::text_field::{FieldLines, FieldStyle, ShownText, field_insets, field_line_height};
 
@@ -58,9 +57,9 @@ impl BakeDesktopHost {
         };
         let shown = ShownText::new(&control.value, control.secure);
         let ts = self.state.text_system.as_deref();
-        let face = field_face(n, 0);
         let font = FieldFont {
-            face: &face,
+            families: n.css_computed.as_ref().map_or(&[][..], |css| &css.font_family),
+            italic: text.font_style != 0,
             // Without a window the core measures with the bundled face too.
             default_font: ts.and(self.default_font_family()),
             app_fonts: &self.state.app_fonts,
