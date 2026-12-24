@@ -40,10 +40,12 @@ export function MessageScrollerItem({ children }: Part) {
 }
 
 type Notice = { title: string; description?: string; type?: string };
+/** The web toast (Base UI) closes after the same time. */
+const TOAST_MS = 5000;
 const listeners = new Set<(notice: Notice) => void>();
 export const toast = {
   add(notice: Notice) {
-    for (const listener of listeners) listener(notice);
+    for (const listener of listeners) listener({ ...notice });
   },
 };
 export function Toaster({ children }: Part) {
@@ -54,11 +56,16 @@ export function Toaster({ children }: Part) {
       listeners.delete(show);
     };
   }, []);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => show(undefined), TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
   return (
     <>
       {children}
       {notice && (
-        <View role="status" className="absolute inset-x-5 top-5 z-50 rounded-xl bg-primary p-4 text-white shadow-lg">
+        <View role="status" className="fixed inset-x-4 bottom-4 z-50 rounded-xl bg-primary p-4 text-white shadow-lg">
           <Text className="font-semibold" style={{ fontSize: 14 }}>
             {notice.title}
           </Text>

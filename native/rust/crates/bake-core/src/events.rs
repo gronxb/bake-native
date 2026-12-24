@@ -41,15 +41,16 @@ pub fn can_replay_pre_hermes(views_created: i32) -> bool {
 pub struct InputState {
     pub hovered: *mut Node,
     pub active: *mut Node,
-    /// What the primary button went down on, until the click. A node that leaves the tree is forgotten.
-    pub pressed: *mut Node,
     pub focused: *mut Node,
     /// Last focus delivered to a mounted view. Cleared before the node is freed.
     pub(crate) host_focused: *mut Node,
     pub focus_visible: bool,
     pub pointer_capture: *mut Node,
+    /// The mouse press, until its click.
+    pub press: crate::press::Press,
     pub(crate) arena: crate::gesture::Arena<*mut Node>,
-    pub(crate) press: crate::press_intent::PressIntent<*mut Node>,
+    /// The touch press: whose it is and when it shows.
+    pub(crate) touch_press: crate::press_intent::PressIntent<*mut Node>,
     /// Someone was told that the press shows, so its end is owed too.
     pub(crate) press_told: bool,
     /// The list slot the touch landed in and the row it showed then.
@@ -61,10 +62,10 @@ pub struct InputState {
 impl InputState {
     pub unsafe fn clear_node(&mut self, node: *mut Node) {
         self.arena.remove(node);
-        if self.press.owner() == Some(node) {
+        if self.touch_press.owner() == Some(node) {
             // Children go first, so the nodes around it are still there.
             let heir = crate::doc::press_listener((*node).parent);
-            self.press.remove(node, (!heir.is_null()).then_some(heir));
+            self.touch_press.remove(node, (!heir.is_null()).then_some(heir));
         }
         if self.pressed_row.is_some_and(|(slot, _)| slot == node) {
             self.pressed_row = None;
@@ -79,9 +80,6 @@ impl InputState {
             // The parent chain is still intact during detach. Clear it before losing the hit.
             self.set_active(std::ptr::null_mut());
         }
-        if self.pressed == node {
-            self.pressed = std::ptr::null_mut();
-        }
         if self.host_focused == node {
             self.host_focused = std::ptr::null_mut();
         }
@@ -89,6 +87,7 @@ impl InputState {
             self.focused = std::ptr::null_mut();
             self.focus_visible = false;
         }
+        self.press.forget(u64::from((*node).layout_id));
         if self.pointer_capture == node {
             self.pointer_capture = std::ptr::null_mut();
         }
@@ -130,36 +129,6 @@ impl InputState {
             mark_dirty(target, DIRTY_STYLE);
         }
         (prev, target)
-    }
-
-    /// The page moves `node` to another place. As in Chromium, a press inside it then makes no click.
-    pub(crate) unsafe fn forget_press_in(&mut self, node: *mut Node) {
-        let mut pressed = self.pressed;
-        while !pressed.is_null() {
-            if pressed == node {
-                self.pressed = std::ptr::null_mut();
-                return;
-            }
-            pressed = (*pressed).parent;
-        }
-    }
-
-    /// What the click of a release on `released` goes to: the nearest common ancestor of it and the pressed node
-    /// (UI Events, `click`). The page can move between the two, so the released node may never have been pressed.
-    /// Null means no click, also when the pressed node has left the tree meanwhile, as in Chromium.
-    pub unsafe fn take_click_target(&mut self, released: *mut Node) -> *mut Node {
-        let mut target = std::mem::replace(&mut self.pressed, std::ptr::null_mut());
-        while !target.is_null() {
-            let mut node = released;
-            while !node.is_null() {
-                if node == target {
-                    return target;
-                }
-                node = (*node).parent;
-            }
-            target = (*target).parent;
-        }
-        target
     }
 
     pub unsafe fn set_hover(&mut self, target: *mut Node) {

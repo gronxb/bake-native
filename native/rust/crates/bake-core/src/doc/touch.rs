@@ -95,7 +95,7 @@ impl DocCore {
 
     /// What the finger is on, also while its press still waits.
     pub fn touch_target(&self) -> *mut Node {
-        self.input.press.owner().unwrap_or_default()
+        self.input.touch_press.owner().unwrap_or_default()
     }
 
     /// `surface` names the coordinate space, see `bake_doc_set_touch_active`. `now` is a monotonic
@@ -120,7 +120,7 @@ impl DocCore {
         let outside = self.overlays.take_outside().filter(|&blocker| {
             crate::events::outside_at(&self.overlays, blocker, x, y)
         });
-        let press = self.input.press.lift(now);
+        let press = self.input.touch_press.lift(now);
         if let Some((_, until @ None)) = &mut self.input.dead_slot {
             // Android posts the click after the touch ended.
             *until = Some(now + MIN_SHOWN_MS);
@@ -132,7 +132,7 @@ impl DocCore {
     pub unsafe fn touch_cancel(&mut self) -> TouchChange {
         self.overlays.cancel_outside();
         self.input.dead_slot = None;
-        let press = self.input.press.cancel();
+        let press = self.input.touch_press.cancel();
         self.show(press)
     }
 
@@ -141,14 +141,14 @@ impl DocCore {
         if self.input.dead_slot.is_some_and(|(_, until)| until.is_some_and(|due| due <= now)) {
             self.input.dead_slot = None;
         }
-        let press = self.input.press.tick(now);
+        let press = self.input.touch_press.tick(now);
         self.show(press)
     }
 
     /// The time of the one wake-up the host has to set, or none to cancel it.
     pub fn touch_deadline(&self) -> Option<u64> {
         let forget = self.input.dead_slot.and_then(|(_, until)| until);
-        self.input.press.deadline().into_iter().chain(forget).min()
+        self.input.touch_press.deadline().into_iter().chain(forget).min()
     }
 
     /// Primary touch in viewport CSS pixels. A release or cancellation always clears the
@@ -196,13 +196,13 @@ impl DocCore {
         }
         self.input.pressed_row = pressed_row(hit);
         self.input.dead_slot = None;
-        let press = self.input.press.down((!hit.is_null()).then_some(hit), now, landing);
+        let press = self.input.touch_press.down((!hit.is_null()).then_some(hit), now, landing);
         self.show(press)
     }
 
     /// Makes `:active` follow the press.
     unsafe fn show(&mut self, press: PressChange<*mut Node>) -> TouchChange {
-        let next = self.input.press.shown().unwrap_or_default();
+        let next = self.input.touch_press.shown().unwrap_or_default();
         let last = self.input.active;
         // A listener may add a class or stylesheet during pointerdown. The index filters
         // immediate commits only; the live state must exist for that listener's restyle.
@@ -271,11 +271,11 @@ impl DocCore {
             return;
         }
         self.input.pressed_row = None;
-        if self.input.press.holds() {
+        if self.input.touch_press.holds() {
             self.input.dead_slot = Some((slot, None));
         }
-        self.input.press.disown();
-        let active = self.input.press.shown().unwrap_or_default();
+        self.input.touch_press.disown();
+        let active = self.input.touch_press.shown().unwrap_or_default();
         self.input.set_active(active);
     }
 

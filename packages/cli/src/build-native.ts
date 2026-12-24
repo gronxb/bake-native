@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { NOTICES, NOTICES_JSON } from './notices.ts';
+import { NOTICES, NOTICES_JSON, placedAt, readNoticesJson } from './notices.ts';
 import { emitProductionSymbols, type BundleSourceMapInput } from './symbolication/compose.ts';
 import { BATCH_DIGEST } from '@bake-native/core/host';
 import { intlBootstrap } from '@bake-native/compiler';
@@ -663,18 +663,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     [...chunks.flatMap((c: any) => c.moduleIds ?? []), ...fontSources],
     [
       ...nativeDepComponents(nativeDeps.libraries, `the ${target} host (app native modules)`),
-      ...(intlLink
-        ? [
-            {
-              name: 'FormatJS Hermes Intl',
-              version: intlLink.version,
-              license: 'MIT',
-              url: 'https://github.com/formatjs/formatjs',
-              where: [`the ${target} host`],
-              texts: [{ title: 'license', text: readFileSync(join(intlLink.sdk, 'LICENSE.md'), 'utf8') }],
-            },
-          ]
-        : []),
+      // Everything inside the FormatJS library, and the language data (tools/release/formatjs-notices.ts).
+      ...(intlLink ? placedAt(readNoticesJson(join(intlLink.sdk, NOTICES_JSON)), `the ${target} host`) : []),
     ],
   );
   if (notices.warnings.length) res.warnings = [...(res.warnings ?? []), ...notices.warnings];
