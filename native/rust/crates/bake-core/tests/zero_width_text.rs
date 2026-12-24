@@ -248,6 +248,69 @@ fn words_are_measured_once() {
     }
 }
 
+/// `Mina` is 24px wide, a whole number of units of 1/64 device px at each of these scales.
+const SCALES: [f32; 6] = [1., 1.25, 1.5, 2., 2.625, 3.];
+
+/// `text` in a box that is `beside` units wider than the word `Mina`.
+unsafe fn beside_mina(scale: f32, class: &str, beside: i32, text: &str) -> (Box<Doc<MockHostConfig>>, *mut Node) {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    doc.dpr = scale;
+    let unit = 1. / (64. * f64::from(scale));
+    doc.load_stylesheet(&format!("{CSS} .box {{ width: {}px }}", 24. + f64::from(beside) * unit));
+    let root = doc.root;
+    let bx = add(&mut doc, root, Tag::View, "box", None);
+    let node = add(&mut doc, bx, Tag::Text, &format!("text {class}"), Some(text));
+    doc.commit(300., 200.);
+    let units = f64::from(doc.node_rect(node).w) / unit;
+    assert!((units - (24. / unit + f64::from(beside))).abs() < 0.01, "the box at {scale}: {units} units");
+    (doc, node)
+}
+
+/// One unit of the layout decides. A word that just fits stays with its host, which draws it on one line. One that
+/// is a unit too wide would be cut there, so the core places it. Chromium 159.0.8154.6 keeps the word on one line
+/// in both boxes at each scale (`probes/532/one-unit.cjs`).
+#[test]
+fn a_word_that_is_one_unit_too_wide_is_not_cut_at_any_scale() {
+    let mut wrong = Vec::new();
+    for scale in SCALES {
+        for (class, text, words) in [("", "Mina", &["Mina"][..]), ("clamp", "Mina", &["Mina"]), ("", "Mina Kim", &["Mina", "Kim"])] {
+            for beside in [1, 0, -1, -2, -3, -4] {
+                unsafe {
+                    let (doc, node) = beside_mina(scale, class, beside, text);
+                    let height = doc.node_rect(node).h;
+                    let placed: Vec<String> = placed_lines(node).into_iter().map(|(line, _)| line).collect();
+                    let by_core = if beside < 0 { words } else { &[] };
+                    if height != words.len() as f32 * 12. || placed != by_core {
+                        wrong.push(format!("{class} {text:?} at {scale}, {beside} units: {height}px high, by the core: {placed:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// The control: a box that is as wide as its word, because the word made it so, is never too narrow. Most of these
+/// words are no whole number of units wide.
+#[test]
+fn a_word_in_a_box_of_its_own_width_stays_with_its_host() {
+    for scale in SCALES {
+        for tenths in 90..=200 {
+            unsafe {
+                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                doc.dpr = scale;
+                let size = f64::from(tenths) / 10.;
+                doc.load_stylesheet(&format!("{CSS} .own {{ align-self: flex-start; font-size: {size}px }}"));
+                let root = doc.root;
+                let node = add(&mut doc, root, Tag::Text, "text own", Some("Mina"));
+                doc.commit(300., 200.);
+                assert_eq!(doc.node_rect(node).h, 12., "{size}px at {scale}");
+                assert!((*node).text_fragments().is_empty(), "{size}px at {scale}");
+            }
+        }
+    }
+}
+
 /// A line limit holds, its last line ends in "…", and the host still has the whole text to select and read out.
 #[test]
 fn a_narrow_text_keeps_its_line_limit_ellipsis_and_text() {
