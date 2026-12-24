@@ -486,8 +486,6 @@ extension BakeNativeRootView {
     for (binding, type, elapsed, name) in ended where host.handlerBinding(binding.node) === binding {
       host.onDispatchEvent?(binding.node, type, elapsed, name)
     }
-    // Last: a listener can close the page.
-    if ticked != remaining { reportLayoutChange() }
     return remaining
   }
 
