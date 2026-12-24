@@ -618,6 +618,7 @@ oracleProperty<boolean, unknown>({
       a.buttons.splice(0);
       a.show();
       const counts = [page.styles(), other.styles()];
+      a.show(0, false); // no control is left that could take the focus
       a.hide();
       observe('result', [calls, ...counts]);
     } catch (e) {

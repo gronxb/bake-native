@@ -139,6 +139,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     [
       ':where(.bake-image)',
       ':where(.bake-modal)',
+      ':where(.bake-modal)::backdrop',
       ':where(.bake-pressable)',
       ':where(.bake-view[data-bake-virtual])::after',
       ':where(bake-container, .bake-view, .bn-view)',
@@ -146,7 +147,12 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
       ':where(bake-textinput, .bake-textinput)',
     ],
   );
-  assert.deepEqual(rules.get(':where(.bake-modal)'), ['outline:none']);
+  assert.deepEqual(rules.get(':where(.bake-modal)'), [
+    'border:0 solid',
+    'color:inherit',
+    'outline:none',
+    'overflow:visible',
+  ]);
   assert.deepEqual(rules.get(':where(.bake-pressable)'), [
     'appearance:none',
     'background-color:transparent',

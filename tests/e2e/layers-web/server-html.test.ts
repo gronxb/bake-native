@@ -40,7 +40,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
   rmSync(folder, { recursive: true, force: true });
-});
+}, 60_000);
 
 describe.each(renderers)('%s', (renderer) => {
   let document: string;

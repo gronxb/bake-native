@@ -66,7 +66,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
   apps?.close();
-});
+}, 60_000);
 
 const at = (id: string) => `[data-testid="${id}"]`;
 const frames = (page: Page) =>

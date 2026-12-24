@@ -96,7 +96,7 @@ test('web Pressable inherits typography and resets button margins at zero specif
   for (const entry of ['font: inherit', 'color: inherit', 'margin: 0']) assert.ok(declarations.includes(entry), entry);
 });
 
-test('web Modal resets focus outline at zero specificity without overriding border', () => {
+test('web Modal resets the focus outline and what the browser gives a popover at zero specificity', () => {
   const css = readFileSync(new URL('./primitives.css', import.meta.url), 'utf8');
   const webBlock = /@supports not \(-bake-native: true\)\s*\{([\s\S]*)\}\s*$/.exec(css);
   assert.ok(webBlock);
@@ -106,7 +106,7 @@ test('web Modal resets focus outline at zero specificity without overriding bord
     .split(';')
     .map((entry) => entry.trim())
     .filter(Boolean);
-  assert.deepEqual(declarations, ['outline: none']);
+  assert.deepEqual(declarations, ['outline: none', 'border: 0 solid', 'color: inherit', 'overflow: visible']);
 });
 
 test('Octane Pressable static display check warns on block/inline-block and ignores allowed values and View', () => {

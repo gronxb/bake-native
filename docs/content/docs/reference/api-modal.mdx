@@ -100,17 +100,19 @@ Use padding to inset the content. A margin moves the layer without making it sma
 
 ## Layers and the page [#layers]
 
+`Overlay` is a `Modal` with a transparent background that lets taps through. Import it from the same package.
+
 An open `Modal` or `Overlay` is above the whole page. The `opacity`, `transform`, `overflow` and `zIndex` of its parent views do not change it.
 
-On the web this needs Chrome 114, Firefox 125 or Safari 17.4. In an older browser the layer still opens, but the styles of its parents can fade it, clip it or put it under other content.
+On the web this needs Chrome 114, Firefox 125 or Safari 17.4. In an older Chrome or Firefox the layer still opens, but its parents can fade it, clip it or put it under other content. `Modal` and `Overlay` need Safari 17.4 or later.
 
-When a web page around your app shows its own message, such as a toast, an open layer covers it. A high `z-index` does not lift the message above the layer.
+When a web page around your app shows its own message, such as a toast, an open layer covers it. A high `z-index` does not lift the message above the layer. Show the message from your app instead, in an `Overlay` with a higher `level`.
 
 <Callout title="Always add a close button">
   The modal stays open until your state sets `visible` to `false`.
   `Modal` blocks outside taps by default. `Overlay` passes them through by default.
 
-  With the default `level`, an `Overlay` that opens after a `Modal` is drawn above it and still takes taps and clicks. The page behind the `Modal` does not. On the web, the same is true for the keyboard and screen readers.
+  With the default `level`, an `Overlay` that opens after a `Modal` is drawn above it and still takes taps and clicks. The rest of your app behind the `Modal` does not. On the web, the same is true for the keyboard and screen readers.
 
   Use `onPressOutside` for taps and `onRequestClose` for Back or Escape. Drags and cancelled taps trigger neither callback.
 
