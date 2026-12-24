@@ -18,8 +18,8 @@ private const val ZERO_WIDTH_NON_JOINER = '\u200C'
  *
  * Android 9 has LB8 for `ZW` alone, so no line ends after the space there. Below [sdk] 29 a zero-width non-joiner
  * goes behind the spaces instead: a line may end between the two, and the non-joiner stays with the sign (LB10,
- * LB13). One side effect: Android 9 does not see a URL or an e-mail address that starts with the sign, as in
- * `"https://`, and ends its lines by the general rules, not before each dot.
+ * LB13). One side effect: Android 9 does not see a URL that stands directly behind such a sign, as in `,https://`,
+ * and ends its lines by the general rules, not before each dot. A quote before a URL is no such sign.
  */
 internal fun withSignBreaks(text: String, sdk: Int): String {
     val afterSpaces = sdk < 29
@@ -40,8 +40,11 @@ internal fun withSignBreaks(text: String, sdk: Int): String {
     return out?.append(text, copied, text.length)?.toString() ?: text
 }
 
-/** The general categories that hold every sign of LB13, and the closing quotes of LB15b in newer Android. */
-private fun isKeptWithWordBefore(c: Char): Boolean = when (c.category) {
+/** The ASCII signs of LB13. Before the others, as `"`, `#` or `@`, Android ends a line at the space too. */
+private const val KEPT_ASCII_SIGNS = "!),./:;?]}"
+
+/** Behind ASCII: the general categories that hold every sign of LB13, and the closing quotes of LB15b in newer Android. */
+private fun isKeptWithWordBefore(c: Char): Boolean = if (c < '\u0080') c in KEPT_ASCII_SIGNS else when (c.category) {
     CharCategory.OTHER_PUNCTUATION, CharCategory.END_PUNCTUATION, CharCategory.FINAL_QUOTE_PUNCTUATION -> true
     else -> false
 }
