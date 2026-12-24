@@ -110,6 +110,33 @@ test('the host makes the box grow on every call: one call and one error per fram
   p.session.dispose();
 });
 
+test('the host sends the event of a commit in a handler at the end of the call: the second reading stops the loop', async () => {
+  // As the hosts do it: nothing reaches JavaScript during the call, and right after it the event comes, again and again
+  // while there is a new commit. JavaScript itself commits nothing, so only reading the boxes shows the change.
+  let waits = false;
+  const p = page([1], (_, height) => {
+    if (height >= END) return;
+    p.hostCommit({ 1: height + 1 });
+    waits = true;
+  });
+  const endOfCall = async () => {
+    while (waits) {
+      waits = false;
+      p.tell();
+      await task();
+    }
+  };
+  p.mount();
+  await task();
+  await endOfCall();
+  assert.deepEqual(p.taken(), ['1:30']);
+  await frame();
+  await endOfCall();
+  assert.deepEqual(p.taken(), ['1:31']);
+  assert.equal(errors.length, 2);
+  p.session.dispose();
+});
+
 test('a handler that commits after an `await` runs once per frame and lets tasks run', async () => {
   const p = page([1], async (_, height) => {
     if (height >= END) return;

@@ -134,8 +134,9 @@ export function flushNodeLayoutListeners({
 /** The message a browser gives. */
 export const LAYOUT_LOOP = 'ResizeObserver loop completed with undelivered notifications.';
 
-// How many microtasks after a round still count as its handlers' work. A larger number only finds more loops: the
-// next task starts after all microtasks, so its commits never count.
+// How many microtasks after a round still count as its handlers' work. This decides only whether LAYOUT_LOOP is
+// printed, never which listener is told or when. A larger number only finds more loops: the next task starts after all
+// microtasks, so its commits never count.
 const HANDLER_MICROTASKS = 8;
 
 const nextFrame = (work) =>
@@ -152,6 +153,10 @@ const nextFrame = (work) =>
  * JavaScript cannot see where a frame begins. An event of the host starts afresh, unless something is held back: a
  * tick of a transition may come before or after the frame callbacks. After a commit of JavaScript the depth counts
  * until the next frame, as a handler can commit later, for example after an `await`.
+ *
+ * After a round that told somebody, the boxes are read again even if JavaScript committed nothing. A handler can make
+ * the host commit, and JavaScript hears of that only when the call has ended. Without the reading nothing would be
+ * held back then, so that event would start afresh, and the loop would have no end.
  */
 export function createLayoutRounds({ bn, layoutListeners, elementFn, isDisposed }) {
   let deeperThan = -1;
