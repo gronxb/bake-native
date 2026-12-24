@@ -21,9 +21,10 @@ afterAll(async () => {
 }, 60_000);
 
 const ROW = 64;
-const ADDED = 14;
-// Both are on the screen at the top. The document has the higher rows, from 14 on, before the lower ones.
-const ROWS = { 'the higher rows': 20, 'the lower rows': 13 };
+const ADDED = 18;
+// Both are on the screen before the window reaches the first row, and after it: the mouse must not have to
+// scroll to them. The document has the higher rows, from 18 on, before the lower ones.
+const ROWS = { 'the higher rows': 20, 'the lower rows': 17 };
 
 async function scrollTo(page: Page, row: number) {
   await page.evaluate((y) => {
