@@ -86,6 +86,9 @@ class BakeTextShapeTest {
         view.applyInlinePaint(emptyList(), fragments)
         view.drawBakeText(canvas)
         assertNull(view.drawnLines())
+        view.applyInlinePaint(emptyList(), emptyList())
+        view.drawBakeText(canvas)
+        assertEquals(1, view.drawnLines())
     }
 
     @Test
