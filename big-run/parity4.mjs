@@ -22,6 +22,8 @@ export function classify(r, outcome) {
   const o = outcome(r);
   if (r.structure.notCompared?.length) return of('notCompared', `${r.structure.notCompared.length} boxes not compared`);
   if (o.result === 'noGeometry') return of('notCompared', 'no box was compared');
+  // No pixel was compared. The report says ok: false for it, but that is no different picture.
+  if (r.pixels.hydrated.fullyMasked || (r.pixels.hydrated.ok && r.pixels.snapshot?.fullyMasked)) return of('notCompared', 'the platform view covers the whole picture');
   if (!r.pixels.hydrated.ok || r.pixels.snapshot?.ok === false) return of('d', '', o.largest);
   if (o.result === 'exact') return of(failures.length ? 'c' : 'a', failures.length ? WHY.otherFailure : '', o.largest);
   return o.result === 'rounding' ? of('b', '', o.largest) : of('c', WHY[o.result] ?? o.result, o.largest);
