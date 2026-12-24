@@ -17,6 +17,37 @@ fn font(families: &[String]) -> PieceFont<'_> {
     }
 }
 
+/// The answer is found once, and again after each change of what it depends on.
+#[test]
+fn whether_a_field_names_another_font_is_asked_again_only_after_a_change() {
+    let kept = KeptPieces::default();
+    let list = || Arc::new(vec!["A".to_owned()]);
+    let (first, second) = (list(), list());
+    let asked = Cell::new(0);
+    let mut expected = 0;
+    for (families, default_font, registered) in [
+        (&first, None, (1, 1)),
+        (&second, None, (1, 1)),
+        (&second, Some("A"), (1, 1)),
+        (&second, Some("B"), (1, 1)),
+        (&second, Some("B"), (2, 1)),
+        (&second, Some("B"), (2, 2)),
+        (&first, None, (1, 1)),
+    ] {
+        expected += 1;
+        // Another answer each time, so an old one is seen.
+        let answer = [AnotherFont::No, AnotherFont::First, AnotherFont::Behind][expected % 3];
+        for _ in 0..3 {
+            let found = kept.another_font(families, default_font, registered, || {
+                asked.set(asked.get() + 1);
+                answer
+            });
+            assert_eq!(found, answer, "{default_font:?}, {registered:?}");
+        }
+        assert_eq!(asked.get(), expected, "{default_font:?}, {registered:?}");
+    }
+}
+
 /// Each character is 10 wide, and 2 less between A and V.
 fn wide(s: &str) -> f32 {
     let kerned = s.as_bytes().windows(2).filter(|w| matches!(*w, b"AV" | b"VA")).count();

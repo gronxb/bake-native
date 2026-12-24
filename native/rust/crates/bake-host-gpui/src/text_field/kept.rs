@@ -4,8 +4,10 @@
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::pieces::{Longest, pieces};
+use crate::fonts::AnotherFont;
 
 /// Everything the width of a letter depends on.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -133,14 +135,45 @@ impl TextPieces {
     }
 }
 
+/// The names that an [`AnotherFont`] was found for, and all else it depends on.
+#[derive(Debug)]
+struct Names {
+    families: Arc<Vec<String>>,
+    default_font: Option<String>,
+    registered: (u64, u64),
+}
+
 /// The kept pieces of one field.
 #[derive(Debug, Default)]
 pub struct KeptPieces {
+    another_font: RefCell<Option<(Names, AnotherFont)>>,
     /// Two, because a scaled field is painted in another size than it is laid out.
     texts: RefCell<[Option<Rc<TextPieces>>; 2]>,
 }
 
 impl KeptPieces {
+    /// Whether the field's list names another font than the default: the kept answer, or `find`'s when anything it
+    /// depends on has changed. The list is compared by its address, as a new style brings a new list.
+    pub(crate) fn another_font(
+        &self,
+        families: &Arc<Vec<String>>,
+        default_font: Option<&str>,
+        registered: (u64, u64),
+        find: impl FnOnce() -> AnotherFont,
+    ) -> AnotherFont {
+        if let Some((names, kept)) = &*self.another_font.borrow()
+            && Arc::ptr_eq(&names.families, families)
+            && names.registered == registered
+            && names.default_font.as_deref() == default_font
+        {
+            return *kept;
+        }
+        let found = find();
+        let names = Names { families: families.clone(), default_font: default_font.map(str::to_owned), registered };
+        self.another_font.replace(Some((names, found)));
+        found
+    }
+
     /// The pieces of `text` in `font`: the kept ones, or new ones when anything has changed.
     pub fn of(&self, text: &str, multiline: bool, font: PieceFont<'_>) -> Rc<TextPieces> {
         let mut texts = self.texts.borrow_mut();

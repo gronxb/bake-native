@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use bake_core::controls::ControlKind;
 use gpui::{
@@ -11,7 +12,7 @@ use gpui::{
     SharedString, TextRun, Window, WindowTextSystem, point, px, quad, rgba, size,
 };
 
-use crate::fonts::AppFontRegistry;
+use crate::fonts::{AnotherFont, AppFontRegistry};
 use crate::host::estimate_text_width;
 use crate::images::SvgImageCache;
 use crate::text_field::{
@@ -25,7 +26,7 @@ use super::text_paint::{TextPaintParams, paint_text_content, spaced_width, uses_
 
 /// The font of a field. It measures with the text engine that draws it, so a place in the text is where the letter is.
 pub(crate) struct FieldFont<'a> {
-    pub families: &'a [String],
+    pub families: &'a Arc<Vec<String>>,
     pub italic: bool,
     pub default_font: Option<&'a str>,
     pub app_fonts: &'a Rc<RefCell<AppFontRegistry>>,
@@ -46,10 +47,18 @@ impl FieldFont<'_> {
     /// Chooses the engine for the shown text. Our own draws a piece as one picture, so it leaves a text to GPUI when
     /// a line has a piece that is too wide and cannot be cut.
     pub(crate) fn choose(mut self, text: &str, multiline: bool, kept: Option<&KeptPieces>) -> Self {
-        let own = uses_custom_faces(&self.app_fonts.borrow(), self.families, self.default_font, text, false, true)
-            && self.keep(text, multiline, kept);
+        let own = self.another_font(kept).is_needed(Some(text), false) && self.keep(text, multiline, kept);
         self.gpui = (!own).then(|| self.default_gpui_font());
         self
+    }
+
+    fn another_font(&self, kept: Option<&KeptPieces>) -> AnotherFont {
+        let fonts = self.app_fonts.borrow();
+        let find = || uses_custom_faces(&fonts, self.families, self.default_font, true);
+        match kept {
+            Some(kept) => kept.another_font(self.families, self.default_font, fonts.registered(), find),
+            None => find(),
+        }
     }
 
     /// Takes the pieces of the text from the field, when it has any. Returns whether our engine can draw them. A line of
@@ -221,6 +230,24 @@ fn text_and_color<'a>(
     }
 }
 
+/// The font of the field with the engine chosen for `text`.
+fn field_font<'a>(p: &ControlPaintParams<'a>, text: &str, scale: f32) -> FieldFont<'a> {
+    FieldFont {
+        families: &p.face.families,
+        italic: p.face.italic,
+        default_font: p.default_font,
+        app_fonts: p.app_fonts,
+        size: font_size(p),
+        weight: p.font_weight,
+        letter_spacing: p.letter_spacing,
+        variant_numeric: p.font_variant_numeric,
+        scale,
+        gpui: None,
+        pieces: None,
+    }
+    .choose(text, matches!(p.kind, ControlKind::TextArea), p.pieces)
+}
+
 /// What our own engine gets to draw a piece of a field's text from the left edge of `bounds`.
 fn piece_params<'a>(
     p: &ControlPaintParams<'a>,
@@ -284,20 +311,7 @@ pub(super) fn paint_text_control(
     let color = argb_to_hsla(color_argb, ctrl_opacity);
     let shown = ShownText::new(p.value, p.secure);
     let (text, kept, (text_argb, strength)) = text_and_color(p, &shown, color_argb);
-    let font = FieldFont {
-        families: &p.face.families,
-        italic: p.face.italic,
-        default_font: p.default_font,
-        app_fonts: p.app_fonts,
-        size: font_size,
-        weight: p.font_weight,
-        letter_spacing: p.letter_spacing,
-        variant_numeric: p.font_variant_numeric,
-        scale: window.scale_factor(),
-        gpui: None,
-        pieces: None,
-    }
-    .choose(text, matches!(p.kind, ControlKind::TextArea), p.pieces);
+    let font = field_font(p, text, window.scale_factor());
     let inner = inset_bounds(p.bounds, field_insets(p.insets));
     let style = FieldStyle {
         width: inner.size.width.into(),

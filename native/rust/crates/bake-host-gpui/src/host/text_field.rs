@@ -4,6 +4,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::ops::Range;
+use std::sync::{Arc, LazyLock};
 
 use bake_core::controls::ControlKind;
 use bake_core::events::bounding_client_rect;
@@ -15,6 +16,9 @@ use crate::text_edit::{TextEditState, utf16_range_to_utf8, word_range_at};
 use crate::text_field::{FieldLines, FieldStyle, ShownText, field_insets, field_line_height};
 
 use super::BakeDesktopHost;
+
+/// The font names of a field without a style.
+static NO_NAMES: LazyLock<Arc<Vec<String>>> = LazyLock::new(Arc::default);
 
 type Lines<'a> = FieldLines<'a, &'a dyn Fn(&str) -> f32>;
 
@@ -58,7 +62,7 @@ impl BakeDesktopHost {
         let shown = ShownText::new(&control.value, control.secure);
         let ts = self.state.text_system.as_deref();
         let font = FieldFont {
-            families: n.css_computed.as_ref().map_or(&[][..], |css| &css.font_family),
+            families: n.css_computed.as_ref().map_or(&*NO_NAMES, |css| &css.font_family),
             italic: text.font_style != 0,
             // Without a window the core measures with the bundled face too.
             default_font: ts.and(self.default_font_family()),

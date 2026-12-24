@@ -33,7 +33,7 @@ use backend::{
     raster_line_with_backend,
 };
 pub(crate) use types::{
-    FontLineKey, RasterizedLine, font_variant_numeric_to_gpui_features,
+    AnotherFont, FontLineKey, RasterizedLine, font_variant_numeric_to_gpui_features,
 };
 
 #[cfg(test)]
@@ -111,11 +111,10 @@ impl AppFontRegistry {
         text: Option<&str>,
         rtl: bool,
     ) -> bool {
-        !self.set.is_empty() && self.names_another_font(families, default_font, text, rtl, false)
+        !self.set.is_empty() && self.another_font(families, default_font, false).is_needed(text, rtl)
     }
 
-    /// Whether the list has a name that the system always has a font for, before any `@font-face`. A field asks this in
-    /// each frame, so it allocates nothing.
+    /// Whether the list has a name that the system always has a font for, before any `@font-face`.
     #[cfg(target_os = "macos")]
     pub fn starts_with_a_system_font(&self, families: &[String]) -> bool {
         let mut names = families.iter().map(|raw| bake_text::faces::family_name(raw));
@@ -125,15 +124,7 @@ impl AppFontRegistry {
 
     /// The rule of [`Self::should_use_custom_faces`]. With `installed` a font of the system counts like an
     /// `@font-face`, and the names of the system's interface font mean the default one.
-    /// A field asks this in each frame, so it allocates nothing.
-    pub fn names_another_font(
-        &self,
-        families: &[String],
-        default_font: Option<&str>,
-        text: Option<&str>,
-        rtl: bool,
-        installed: bool,
-    ) -> bool {
+    pub fn another_font(&self, families: &[String], default_font: Option<&str>, installed: bool) -> AnotherFont {
         let mut saw_default = false;
         for name in families.iter().map(|raw| bake_text::faces::family_name(raw)) {
             let declared = self.set.has_family(name);
@@ -142,14 +133,12 @@ impl AppFontRegistry {
             {
                 saw_default = true;
             } else if !saw_default && (declared || installed) {
-                return true;
-            } else if declared && (rtl || text.is_some_and(|t| !t.is_ascii())) {
-                // An `@font-face` behind the default font (e.g. for Hebrew or Arabic) draws the letters that the
-                // default font may not have.
-                return true;
+                return AnotherFont::First;
+            } else if declared {
+                return AnotherFont::Behind;
             }
         }
-        false
+        AnotherFont::No
     }
 
     #[cfg(test)]

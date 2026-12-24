@@ -113,6 +113,61 @@ fn gpui_draws_a_field_in_the_default_font_and_our_engine_one_in_a_font_of_its_ow
     assert!(gpui(&behind, &registry(&[]), "한글"), "before the font is registered");
 }
 
+/// The field keeps whether it names another font. Each step changes one thing that the engine depends on, and the engine
+/// with it: a style, a font that is registered or taken away, the default font of the window.
+#[cfg(target_os = "windows")]
+#[test]
+fn a_field_changes_its_engine_with_everything_it_depends_on() {
+    let _alone = crate::text_measure::alone();
+    let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
+    let style = |host: &mut BakeDesktopHost, family: &str| {
+        host.load_stylesheet(&format!("input {{ font-family: {family}; font-size: 20px }}"));
+    };
+    style(&mut host, "system-ui, RegistrationProbe");
+    let js = format!("var i = __bn.create({}); __bn.attr(i, 'value', '한글'); __bn.insert(__bn.root(), i, null); __bn.commit();", Tag::TextInput as u32);
+    host.boot_hermes_and_eval(js.as_bytes(), "engine.js").expect("eval the page");
+    type Step<'a> = (&'a str, &'a dyn Fn(&mut BakeDesktopHost), bool);
+    let steps: [Step<'_>; 8] = [
+        ("the default font", &|_| (), false),
+        ("a font is registered", &|host| register_probe(host), true),
+        ("it is gone", &|host| host.set_bundle_dir(None), false),
+        ("another style", &|host| style(host, "Georgia"), true),
+        ("its font is the default", &|host| host.set_default_font_family(Some("Georgia".to_owned())), false),
+        ("another default font", &|host| host.set_default_font_family(Some("Arial".to_owned())), true),
+        ("no default font", &|host| host.set_default_font_family(None), true),
+        ("the first style", &|host| style(host, "system-ui, RegistrationProbe"), false),
+    ];
+    for (what, change, own) in steps {
+        change(&mut host);
+        for frame in 0..2 {
+            let (fonts, default_font) = (host.app_fonts(), host.default_font_family().map(str::to_owned));
+            let scene = host.build_scene(400.0, 300.0, 1.0);
+            let rec = scene.records.iter().find(|r| matches!(r.content, PaintContent::Control { .. })).expect("the field");
+            let p = ControlPaintParams { default_font: default_font.as_deref(), ..params_of(rec, &fonts) };
+            assert!(p.pieces.is_some(), "the field keeps the answer");
+            assert_eq!(field_font(&p, p.value, 1.0).gpui.is_none(), own, "{what}, frame {frame}");
+            // The same rule asked anew.
+            let anew = ControlPaintParams { pieces: None, ..p };
+            assert_eq!(field_font(&anew, anew.value, 1.0).gpui.is_none(), own, "{what}, asked anew");
+        }
+    }
+}
+
+/// A field with an `@font-face` behind the default font has our engine only while it holds a letter outside ASCII.
+#[cfg(target_os = "windows")]
+#[test]
+fn the_kept_answer_is_right_for_each_text() {
+    let _host = BakeDesktopHost::new(400.0, 300.0, 1.0);
+    let fonts = Rc::new(RefCell::new(probe_fonts()));
+    let kept = KeptPieces::default();
+    for (families, own) in [(&["Default", "RegistrationProbe"][..], [false, true, false]), (&["RegistrationProbe"], [true; 3]), (&["Default"], [false; 3])] {
+        let face = face(families);
+        for (text, own) in ["abc", "한글", "abc"].into_iter().zip(own) {
+            assert_eq!(font(&face, &fonts, true).choose(text, false, Some(&kept)).gpui.is_none(), own, "{families:?}, {text}");
+        }
+    }
+}
+
 /// Registers the font `RegistrationProbe` in a host that has been drawn before.
 fn register_probe(host: &mut BakeDesktopHost) {
     let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
