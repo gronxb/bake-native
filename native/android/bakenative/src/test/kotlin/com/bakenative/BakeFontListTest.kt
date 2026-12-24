@@ -64,9 +64,11 @@ class BakeFontListTest {
     private fun parts(families: List<String>, text: String) =
         resolve(families, text)?.runs?.map { text.substring(it.start, it.end) }
 
+    /** `Paint.measureText` rounds up to a whole pixel, so three parts of a line would add up to too much. */
     private fun width(typeface: Typeface, text: String) =
         Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG)
-            .apply { textSize = SIZE; this.typeface = typeface }.measureText(text)
+            .apply { textSize = SIZE; this.typeface = typeface }
+            .getRunAdvance(text, 0, text.length, 0, text.length, false, text.length)
 
     @Before
     fun openBundle() {
