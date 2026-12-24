@@ -1,6 +1,6 @@
 # Underlines as Chromium draws them
 
-> **TL;DR** An underline is one rect per run: thickness `max(1, size / 10)`, a gap of `max(1, ceil(T / 2))` below the baseline, snapped to whole CSS px. It matches Chromium 159 in all 39 measured cases. Hosts draw it wherever they place the text.
+> **TL;DR** An underline is one rect per run: thickness `max(1, size / 10)`, a gap of `max(1, ceil(T / 2))` below the baseline, snapped to whole CSS px. It matches Chromium 159 in all 39 cases. [Some text](#decision) keeps the system's underline.
 
 Status: Accepted · Owner: gronxb · Date: 2026-12-12 · Type: reference
 
@@ -26,7 +26,7 @@ height = max(1, floor(T))               whole CSS px
 x, width: the run's left edge and advance (not snapped)
 ```
 
-The colour is the text colour (`text-decoration-color: auto`); the rect is filled after the glyphs.
+The colour is the text colour (`text-decoration-color: auto`); the rect is filled after the glyphs, but before them in the desktop's painter for system fonts.
 The snapping is in the page's CSS px, not device px.
 At 3x a 13 px underline is 3 device px thick and starts on a whole CSS px.
 
@@ -44,8 +44,9 @@ Where the rule is drawn today:
 
 | Code | Underline | Follows the rule |
 |---|---|---|
-| The core, `compute_underline_rect` in `native/rust/crates/bake-core/src/text_extras.rs` | the rule; macOS and Windows draw its numbers | yes |
+| The core, `compute_underline_rect` in `native/rust/crates/bake-core/src/text_extras.rs` | the rule; macOS and Windows draw its numbers | yes, place and thickness |
 | iOS, `computeUnderlineRect` in `native/uikit/Sources/BakeTextTypography.swift` | a copy of the rule | yes |
+| iOS, justified text without an ellipsis, `text-underline-offset` or a numeric font variant, `native/uikit/Sources/BakeTextView.swift` | UIKit `NSUnderlineStyle.single` | no |
 | iOS, a label with several styles, `native/uikit/Sources/Host/BakeHostText.swift` | UIKit `NSUnderlineStyle.single` | no |
 | Android, `computeUnderlineRectCss` in `native/android/bakenative/src/main/kotlin/com/bakenative/BakeTextTypography.kt` | a copy of the rule | yes |
 | Android, text with several styles, `native/android/bakenative/src/main/kotlin/com/bakenative/batch/AndroidBatchText.kt` | `Paint.isUnderlineText` | no |
@@ -78,9 +79,9 @@ Baselines and rows are device px; the number in parentheses is the thickness in 
 |---|---|---|---|---|
 | E1 | Chromium still draws the measured table | `cd tests/e2e; node parity5/underline-probe.ts` | 39 lines (`underline rows 23..23 (… thick 1)`) whose baseline, rows and thickness equal the table above | ✅ 2026-12-12 |
 | E2 | The rule predicts every measured case | the Decision formula on each E1 line, with `B` = that line's baseline / scale (CSS px); compare `top × scale` and `floor(T) × scale` | 39 of 39 start rows and thicknesses match | ✅ 2026-12-12 |
-| E3 | The Core Text backend implements the rule | `native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift:550-553` | `max(1, size / 10)`, `max(1, (thickness / 2).rounded(.up))`, `(baseline + gap + 0.5).rounded(.down)`, `max(1, thickness.rounded(.down))` | ✅ 2026-12-12 |
+| E3 | The Core Text backend implements the rule | `native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift:554-557` | `max(1, size / 10)`, `max(1, (thickness / 2).rounded(.up))`, `(baseline + gap + 0.5).rounded(.down)`, `max(1, thickness.rounded(.down))` | ✅ 2026-12-12 |
 | E4 | No host links the Core Text backend | `rg -l BakeTextCoreText native/uikit native/android native/rust/crates/bake-host-gpui Package.swift` | no match, exit 1 | ✅ 2026-12-12 |
-| E5 | iOS and Android have the same rule as the core | `computeUnderlineRect` and `computeUnderlineRectCss`, compared with `compute_underline_rect` | the same four lines: `T`, height, gap, top | ✅ 2026-12-24 |
+| E5 | iOS and Android have the same rule as the core | `computeUnderlineRect`, `computeUnderlineRectCss` and `compute_underline_rect` in the files of the table above | the same four lines: `T`, height, gap, top | ✅ 2026-12-24 |
 | E6 | The desktop draws the core's numbers | `rg compute_underline_rect native/rust/crates/bake-host-gpui/src` | 1 match, in `decoration.rs` | ✅ 2026-12-24 |
 
 ## Risks

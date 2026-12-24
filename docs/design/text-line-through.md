@@ -1,6 +1,6 @@
 # Line-throughs as Chromium draws them
 
-> **TL;DR** A line-through is one rect: thickness `max(1, size / 10)`, placed from the rounded top of the text's box, on whole CSS px. The core computes it and every host draws it. Chromium 159 matches in all 114 measured lines.
+> **TL;DR** A line-through is one rect: thickness `max(1, size / 10)`, placed from the rounded top of the text's box, on whole CSS px. The core computes it, and hosts draw it except where the system draws the text. Chromium 159 matches in all 114 lines.
 
 Status: Proposed · Owner: gronxb · Date: 2026-12-24 · Type: decision
 
@@ -44,7 +44,7 @@ Text without a line-through makes no such call. An inline piece on iOS and Andro
 | `paint/text_fragment_painter.cc` | the box top, rounded to a whole CSS px |
 | `paint/decoration_line_painter.cc` `SnapYAxis` | the last rounding of `top` and `thickness` |
 
-Measured with [`underline-probe.ts`](../../tests/e2e/parity5/underline-probe.ts): rows in device px, thickness in parentheses.
+Measured with [`underline-probe.ts`](../../tests/e2e/parity5/underline-probe.ts): rows in device px, thickness in parentheses. Ahem is `fonts/Ahem.ttf` of web-platform-tests; it is not in this repository.
 
 | Font, size, ascent | rows 1x | rows 2x | rows 3x |
 |---|---|---|---|
@@ -64,20 +64,22 @@ Measured with [`underline-probe.ts`](../../tests/e2e/parity5/underline-probe.ts)
 
 ## Expected result
 
+E5 and E6 call the core, so build it from the same commit first: `BAKE_RUST_SLICES=ios-sim tools/build-rust-apple.sh` for iOS, `sh native/android/bakenative/build-rust.sh` for Android.
+
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
 | E1 | Chromium follows the rule | `cd tests/e2e; node parity5/underline-probe.ts line-through <Ahem.ttf>` | 114 lines with `ok`, last line `line-through: 0 differ from the rule` | ✅ 2026-12-24 |
-| E2 | The core has the rule | `cargo test --manifest-path native/rust/Cargo.toml -p bake-core line_through` | 4 passed | ⏳ |
+| E2 | The core has the rule | `cargo test --manifest-path native/rust/Cargo.toml -p bake-core --lib line_through` | 4 passed | ⏳ |
 | E3 | macOS and Windows paint it there | `cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test line_through_paint` | `ok` twice, 17 px above the baseline and 4 px thick | ⏳ |
-| E4 | Android paints it there | `:bakenative:testDebugUnitTest --tests '*LineThroughPlaceTest'` | 6 passed: 3 tests on API 28 and 34 | ⏳ |
-| E5 | iOS paints it there | `BakeLineThroughPlaceTests` | 2 passed | ⏳ |
-| E6 | Android's library gives these numbers | `LineThroughDeviceTest` on a device | 1 passed | ⏳ |
+| E4 | Android paints it there | `sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest --tests '*LineThroughPlaceTest'` | 6 passed: 3 tests on API 28 and 34 | ⏳ |
+| E5 | iOS paints it there | `RUNNER_TEMP=<dir> node tools/apple-host-tests.ts <simulator udid> <new .xcresult path> -only-testing:BakeNativeKitTests/BakeLineThroughPlaceTests` | 2 passed | ⏳ |
+| E6 | Android's library gives these numbers | `sh native/android/gradlew --project-dir native/android :bakenative:assembleDebugAndroidTest`, then `node tools/android-device-tests/run.ts --serial <adb serial>` | `LineThroughDeviceTest` passed | ⏳ |
 
 ## Not doing
 
 - Text that the system draws keeps the system's line. The next pull request changes that:
   - Android: right-to-left text, justified text and text with several styles
-  - iOS: justified text and labels with several styles
+  - iOS: justified text without an ellipsis, `text-underline-offset` or a numeric font variant, and labels with several styles
 - A line that a parent sets uses the parent's font and colour in Chromium. Here each piece of text uses its own (#976).
 
 ## Risks
