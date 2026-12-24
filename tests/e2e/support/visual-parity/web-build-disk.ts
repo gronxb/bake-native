@@ -5,8 +5,10 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { load as loadCatalog } from '../../../../examples/brownfield-catalog.ts';
 import { tryWindowsHost } from '../../control/windows-host.ts';
 import { waitForWindowsHost } from '../../control/windows-policy.ts';
+import { catalogExamples, sourceRoots } from '../../prepare/plan.ts';
 import { sourceDisk, sourceState } from '../source-digest.ts';
 import type { WebBuildDeps, WebBuildRecord } from './web-build.ts';
 
@@ -51,8 +53,9 @@ export function lockFile(file: string, what: string, log: (line: string) => void
   });
 }
 
-/** `roots`: the repository paths whose change makes the page another one (prepare/plan.ts `sourceRoots`). */
-export function webBuildOnDisk(repo: string, example: string, roots: readonly string[]): WebBuildDeps {
+export function webBuildOnDisk(repo: string, example: string): WebBuildDeps {
+  // Every path whose change can make the page another one.
+  const roots = sourceRoots(catalogExamples(loadCatalog().rows));
   const root = join(repo, ...example.split('/'));
   const record = join(repo, 'tests/e2e/.out/visual-parity', `${example.replaceAll('/', '__')}.json`);
   const log = (line: string) => console.error(line);

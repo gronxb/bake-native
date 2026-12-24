@@ -3,10 +3,8 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
-import { load as loadCatalog } from '../../../../examples/brownfield-catalog.ts';
 import { serve } from '../../../parity/lib/serve.ts';
 import { chromiumArgs, NO_TEXT_CSS } from '../../parity5/web.ts';
-import { catalogExamples, sourceRoots } from '../../prepare/plan.ts';
 import type { CssMask, Size } from './geometry.ts';
 import type { Rgba, TextBox } from './text-aa.ts';
 import { webBuildOnDisk } from './web-build-disk.ts';
@@ -350,8 +348,7 @@ export class ChromiumParityPool {
   ensureWebBuild(example: string): Promise<WebBuildRecord> {
     let page = this.webPages.get(example);
     if (!page) {
-      const roots = sourceRoots(catalogExamples(loadCatalog().rows));
-      page = ensureWebPage(example, webBuildOnDisk(REPO_ROOT, example, roots));
+      page = ensureWebPage(example, webBuildOnDisk(REPO_ROOT, example));
       this.webPages.set(example, page);
     }
     return page;

@@ -1,8 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { expect, onTestFinished, test } from 'vitest';
-import { lockFile, pageDigest, readRecord } from './web-build-disk.ts';
+import { lockFile, pageDigest, readRecord, webBuildOnDisk } from './web-build-disk.ts';
 import { ensureWebPage, type WebBuildDeps, type WebBuildRecord } from './web-build.ts';
 
 /** A checkout in memory. `process()` is one test process: they share the page, its record and its lock. */
@@ -148,4 +149,39 @@ test('the lock file lets one in at a time, and one of a process that is gone hol
   (await waiting)();
   expect(second).toBe(true);
   expect(lines).toHaveLength(1);
+});
+
+test('a changed file of the app, the packages, the registry or the lockfile makes the page build again', async () => {
+  const repo = folder();
+  const write = (file: string, text: string) => {
+    mkdirSync(dirname(join(repo, file)), { recursive: true });
+    writeFileSync(join(repo, file), text);
+  };
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { stdio: 'ignore' });
+  const sources = ['examples/app/src/App.tsrx', 'packages/core/src/index.ts', 'registry/index.json', 'pnpm-lock.yaml'];
+  for (const file of [...sources, 'docs/page.md']) write(file, 'one');
+  write('.gitignore', 'dist/\n');
+  git('init', '-q');
+  git('add', '-A');
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'c');
+  let builds = 0;
+  // All of it is real, also the list of what counts as a source; only `bake build` is not.
+  const page = () =>
+    ensureWebPage('examples/app', {
+      ...webBuildOnDisk(repo, 'examples/app'),
+      build: async () => write('examples/app/dist/web/index.html', `page ${++builds}`),
+      log: () => {},
+    });
+  await page();
+  await page();
+  expect(builds).toBe(1);
+  for (const [i, file] of [...sources, 'packages/cli/dist/bake.js'].entries()) {
+    write(file, 'two');
+    await page();
+    expect([file, builds]).toEqual([file, i + 2]);
+  }
+  const before = builds;
+  write('docs/page.md', 'two');
+  await page();
+  expect(builds).toBe(before);
 });
