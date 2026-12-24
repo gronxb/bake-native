@@ -37,11 +37,15 @@ class TextEllipsisFontTest {
 
     @Before
     fun twoFiles() = BakeFontRegistry.replaceManifestFontFaces(
-        listOf("BakeParitySans-Regular.ttf" to 0..0x7f, "BakeParityHebrew-Regular.ttf" to 0x590..0x5ff)
-            .map { (file, range) ->
+        // Sans may draw its own U+2026, as in the probe: without that Chromium draws three full stops.
+        listOf(
+            "BakeParitySans-Regular.ttf" to listOf(0..0x7f, 0x2026..0x2026),
+            "BakeParityHebrew-Regular.ttf" to listOf(0x590..0x5ff),
+        )
+            .map { (file, ranges) ->
                 BakeFontFaceRule(
                     family = "Two Files", familyLower = "two files", weightMin = 400, weightMax = 400,
-                    italic = false, unicodeRanges = listOf(range), file = File(fonts, file), assetPath = null,
+                    italic = false, unicodeRanges = ranges, file = File(fonts, file), assetPath = null,
                     assets = null, isVariable = false,
                 )
             },
