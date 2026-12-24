@@ -250,6 +250,17 @@ class RadioModule : NativeModule() {
 - **Errors stop nothing else.** The root view logs an error and still releases the other modules.
 - **Register a separate module instance for each root view.** Otherwise closing one releases what another still uses.
 
+### Finish a write before the app ends [#app-end]
+
+On macOS and Windows, a method that returns a `Promise` gets the time to finish when the app quits or the user signs out. On Windows this includes closing the last window.
+
+The process ends as soon as the last call is done, after at most 5 seconds. The log names every call that was not done by then.
+
+- **Make the last write one call.** The app's JavaScript no longer runs, so nothing after the `await` happens. Open a file or a database early, not in the last moment.
+- **Settle every promise.** A call that is never answered holds the end of the app for the full 5 seconds.
+- **A `fetch`, a timer, a socket, a dialog or an event listener holds nothing.** Send important data through a module.
+- **Do not count on the main thread on macOS.** It waits for the calls, so an `@MainActor` method cannot finish there.
+
 ## Create a native view [#view-spec]
 
 ```npm
