@@ -191,7 +191,7 @@ export function assignmentProblems(a: Assignment, list: Exceptions, base: Except
 
 /**
  * Files of 20 s or more, in seconds on a CI runner: the middle of several runs, each divided by the speed of
- * its runner. Only the proportions matter: they spread the shards and order the files in each.
+ * its runner. Only the proportions matter: they spread the shards.
  */
 export const SLOW_FILES: Readonly<Record<string, number>> = {
   'packages/cli/test/swift-ui-target-dev.test.ts': 303,
@@ -253,16 +253,6 @@ export function shardFiles(
   let next = 0;
   for (const file of files) if (!shardOf.has(file)) shardOf.set(file, next++ % count);
   return files.filter((file) => shardOf.get(file) === index - 1);
-}
-
-/** The slow files first, slowest at the front; the others keep their order. */
-export function slowestFirst<T>(
-  items: readonly T[],
-  fileOf: (item: T) => string,
-  slow: Readonly<Record<string, number>> = SLOW_FILES,
-): T[] {
-  const seconds = (item: T): number => slow[fileOf(item)] ?? 0;
-  return [...items].sort((a, b) => seconds(b) - seconds(a));
 }
 
 export interface FileCounts {
