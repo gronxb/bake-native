@@ -6,9 +6,10 @@
 
 use std::borrow::Cow;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use super::pieces::pieces;
+use super::kept::{LinePieces, TextPieces};
 
 /// The width of the caret.
 pub const CARET_WIDTH: f32 = 1.5;
@@ -75,6 +76,7 @@ pub struct FieldLines<'a, M> {
     text: &'a str,
     lines: Cow<'a, [FieldLine]>,
     style: FieldStyle,
+    pieces: Option<Rc<TextPieces>>,
     measure: M,
 }
 
@@ -92,8 +94,24 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
             text,
             lines,
             style,
+            pieces: None,
             measure,
         }
+    }
+
+    /// With the kept pieces of this text. Without them, a line is cut each time it is asked for.
+    pub fn with_pieces(mut self, pieces: Option<Rc<TextPieces>>) -> Self {
+        self.pieces = pieces;
+        self
+    }
+
+    /// A line in pieces. `None` when it is drawn and measured as a whole.
+    fn cut(&self, index: usize) -> Option<Rc<LinePieces>> {
+        let (longest, line) = (self.style.longest_piece?, self.line_text(index));
+        Some(match &self.pieces {
+            Some(kept) => kept.line(index, line, longest, &self.measure),
+            None => Rc::new(LinePieces::of(line, longest, &self.measure)),
+        })
     }
 
     /// The field with a new line at each line feed, or with one line when it takes no more.
@@ -175,34 +193,22 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
 
     /// The pieces of a line that can be seen, each with the place where it starts.
     pub fn visible_pieces(&self, index: usize, scroll: Scroll) -> Vec<(&'a str, Rect)> {
-        let line = self.line_text(index);
-        let mut x = self.line_x(index);
+        let (line, start) = (self.line_text(index), self.line_x(index));
         let place = |x| Rect {
-            x,
+            x: start + x,
             y: self.line_top(index),
             w: self.style.width,
             h: self.style.line_height,
         };
-        let Some(longest) = self.style.longest_piece else {
-            return vec![(line, place(x))];
+        let Some(cut) = self.cut(index) else {
+            return vec![(line, place(0.0))];
         };
         // A letter can be drawn a little outside its own width.
         let near = self.style.line_height;
-        let (from, to) = (scroll.x - near, scroll.x + self.style.width + near);
-        let mut seen = Vec::new();
-        for piece in pieces(line, longest, &self.measure) {
-            x += piece.kerning;
-            if x > to {
-                break;
-            }
-            let text = &line[piece.range];
-            let width = (self.measure)(text);
-            if x + width >= from {
-                seen.push((text, place(x)));
-            }
-            x += width;
-        }
-        seen
+        let (from, to) = (scroll.x - near - start, scroll.x + self.style.width + near - start);
+        let first = cut.pieces.partition_point(|piece| piece.x + piece.width < from);
+        let seen = cut.pieces[first..].iter().take_while(|piece| piece.x <= to);
+        seen.map(|piece| (&line[piece.range.clone()], place(piece.x))).collect()
     }
 
     fn line_width(&self, index: usize) -> f32 {
@@ -212,13 +218,10 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
     fn advance(&self, index: usize, at: usize) -> f32 {
         let line = self.line_text(index);
         let at = at.saturating_sub(self.lines[index].start).min(line.len());
-        let Some(longest) = self.style.longest_piece else {
-            return (self.measure)(&line[..at]);
-        };
-        pieces(line, longest, &self.measure)
-            .take_while(|piece| piece.range.start < at)
-            .map(|piece| piece.kerning + (self.measure)(&line[piece.range.start..piece.range.end.min(at)]))
-            .sum()
+        match self.cut(index) {
+            Some(cut) => cut.advance(line, at, &self.measure),
+            None => (self.measure)(&line[..at]),
+        }
     }
 
     /// The caret before the character at `at`. On a line that fits the field it stays inside the field.
@@ -280,17 +283,19 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
         let x = x - self.line_x(index);
         // The character under `x`: widths grow with the offset, so half the rest falls away each time.
         let width_to = |b: usize| self.advance(index, line.start + b);
-        let stops: Vec<usize> = text
+        // In a line that is cut, only the piece under `x` can have it.
+        let within = self.cut(index).and_then(|cut| cut.at(x).map(|piece| piece.range.clone())).unwrap_or(0..text.len());
+        let stops: Vec<usize> = text[within.clone()]
             .char_indices()
-            .map(|(b, _)| b)
-            .chain([text.len()])
+            .map(|(b, _)| within.start + b)
+            .chain([within.end])
             .collect();
         let after = stops.partition_point(|&b| width_to(b) <= x);
         let (Some(&right), Some(&left)) = (
             stops.get(after),
             after.checked_sub(1).and_then(|i| stops.get(i)),
         ) else {
-            return if after == 0 { line.start } else { line.end };
+            return line.start + if after == 0 { within.start } else { within.end };
         };
         let middle = (width_to(left) + width_to(right)) * 0.5;
         line.start + if x < middle { left } else { right }

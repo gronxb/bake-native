@@ -70,8 +70,9 @@ impl BakeDesktopHost {
             variant_numeric: bake_core::text_extras::inherited_font_variant_numeric(node),
             scale: self.doc.dpr,
             gpui: None,
+            pieces: None,
         }
-        .choose(shown.as_str());
+        .choose(shown.as_str(), control.kind == ControlKind::TextArea, self.doc.host.field_pieces(n).map(|kept| &**kept));
         let style = FieldStyle {
             width: (frame.w - left - right).max(0.0),
             height: (frame.h - top - bottom).max(0.0),
@@ -98,7 +99,8 @@ impl BakeDesktopHost {
             kept,
             style,
             &measure as &dyn Fn(&str) -> f32,
-        );
+        )
+        .with_pieces(font.pieces.clone());
         Some(f(&shown, &lines, placed))
     }
 

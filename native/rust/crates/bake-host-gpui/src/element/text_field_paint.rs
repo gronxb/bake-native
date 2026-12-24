@@ -16,7 +16,8 @@ use crate::host::estimate_text_width;
 use crate::images::SvgImageCache;
 use crate::scene::FieldFace;
 use crate::text_field::{
-    FieldLines, FieldStyle, Longest, Rect, ShownText, field_insets, field_line_height, longest_piece, pieces, quarter_px,
+    FieldLines, FieldStyle, KeptPieces, Longest, PieceFont, Rect, ShownText, TextPieces, field_insets, field_line_height,
+    longest_piece, quarter_px,
 };
 
 use super::controls_paint::{ControlPaintParams, DISABLED_OPACITY, placeholder_color};
@@ -37,16 +38,45 @@ pub(crate) struct FieldFont<'a> {
     /// The font that GPUI measures and draws the whole text with, from [`FieldFont::choose`]. `None`: our own text
     /// engine does. A part of the text alone could get the other engine.
     pub gpui: Option<Font>,
+    /// The pieces of the whole text, for our own engine.
+    pub pieces: Option<Rc<TextPieces>>,
 }
 
 impl FieldFont<'_> {
     /// Chooses the engine for the shown text. Our own draws a piece as one picture, so it leaves a text to GPUI when
     /// a line has a piece that is too wide and cannot be cut.
-    pub(crate) fn choose(mut self, text: &str) -> Self {
+    pub(crate) fn choose(mut self, text: &str, multiline: bool, kept: Option<&KeptPieces>) -> Self {
         let own = uses_custom_faces(&self.app_fonts.borrow(), &self.face.families, self.default_font, text, false, true)
-            && fits_in_pictures(text, longest_piece(self.size, self.letter_spacing, self.scale), |piece| self.measure(None, piece));
+            && self.keep(text, multiline, kept);
         self.gpui = (!own).then(|| self.default_gpui_font());
         self
+    }
+
+    /// Takes the pieces of the text from the field, when it has any. Returns whether our engine can draw them. A line of
+    /// ASCII can be cut everywhere.
+    fn keep(&mut self, text: &str, multiline: bool, kept: Option<&KeptPieces>) -> bool {
+        if text.is_empty() {
+            return true;
+        }
+        let font = PieceFont {
+            families: &self.face.families,
+            default_font: self.default_font,
+            size: self.size,
+            weight: self.weight,
+            italic: self.face.italic,
+            letter_spacing: self.letter_spacing,
+            variant_numeric: self.variant_numeric,
+            scale: (self.scale, bake_text::TextSystem::device_scale()),
+            registered: (bake_text::TextSystem::generation(), self.app_fonts.borrow().id()),
+        };
+        let pieces = match kept {
+            Some(kept) => kept.of(text, multiline, font),
+            None => KeptPieces::default().of(text, multiline, font),
+        };
+        let longest = longest_piece(self.size, self.letter_spacing, self.scale);
+        let fits = text.is_ascii() || pieces.fits(longest, |piece| self.measure(None, piece));
+        self.pieces = fits.then_some(pieces);
+        fits
     }
 
     /// GPUI draws a line of any length.
@@ -140,14 +170,6 @@ impl FieldFont<'_> {
     }
 }
 
-/// Whether each piece of the text can be drawn as one picture. A line of ASCII can be cut everywhere.
-fn fits_in_pictures(text: &str, longest: Longest, width: impl Fn(&str) -> f32) -> bool {
-    text.is_ascii()
-        || text
-            .split('\n')
-            .all(|line| pieces(line, longest, &width).all(|piece| width(&line[piece.range]) <= longest.width))
-}
-
 /// A line of a field as it is drawn. A field with one line can hold a line feed, and shows it as a space.
 fn one_line(s: &str) -> Cow<'_, str> {
     if s.contains('\n') {
@@ -202,8 +224,9 @@ pub(super) fn paint_text_control(
         variant_numeric: p.font_variant_numeric,
         scale: window.scale_factor(),
         gpui: None,
+        pieces: None,
     }
-    .choose(text);
+    .choose(text, matches!(p.kind, ControlKind::TextArea), p.pieces);
     let inner = inset_bounds(p.bounds, field_insets(p.insets));
     let style = FieldStyle {
         width: inner.size.width.into(),
@@ -260,7 +283,7 @@ pub(super) fn paint_text_control(
         };
         paint_text_content(&params, p.app_fonts, svg_cache, window, cx);
     };
-    let lines = FieldLines::kept(text, kept, style, measure);
+    let lines = FieldLines::kept(text, kept, style, measure).with_pieces(font.pieces.clone());
     let in_text = |(from, to): (usize, usize)| shown.of_value(from)..shown.of_value(to);
     let selection = in_text(p.selection_utf8);
     let composed = p.marked_utf8.map(in_text);

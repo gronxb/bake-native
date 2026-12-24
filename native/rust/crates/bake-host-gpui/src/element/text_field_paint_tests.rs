@@ -25,6 +25,7 @@ fn font<'a>(face: &'a FieldFace, app_fonts: &'a Rc<RefCell<AppFontRegistry>>, ow
         variant_numeric: 0,
         scale: 1.0,
         gpui: None,
+        pieces: None,
     };
     font.gpui = (!own_engine).then(|| font.default_gpui_font());
     font
@@ -50,8 +51,8 @@ fn a_letter_of_the_second_font_moves_the_whole_text_to_our_engine() {
     let bodies = [css("Default", "Geist-Variable.ttf"), css("Korean", "GeistMono-Variable.ttf")];
     let fonts = Rc::new(RefCell::new(AppFontRegistry::from_manifest_css(&bodies, &fonts)));
     let face = face(&["Default", "Korean"]);
-    assert!(font(&face, &fonts, true).choose("abc").gpui.is_some());
-    let chosen = font(&face, &fonts, true).choose("abc한");
+    assert!(font(&face, &fonts, true).choose("abc", false, None).gpui.is_some());
+    let chosen = font(&face, &fonts, true).choose("abc한", false, None);
     assert!(chosen.gpui.is_none());
     assert_ne!(chosen.measure(None, "abc"), estimate_text_width("abc", 20.0, 400));
 }
@@ -67,7 +68,7 @@ fn gpui_draws_a_field_in_the_default_font_and_our_engine_one_in_a_font_of_its_ow
     let registry = |bodies: &[String]| Rc::new(RefCell::new(AppFontRegistry::from_manifest_css(bodies, &core)));
     let gpui = |families: &[&str], fonts: &Rc<RefCell<AppFontRegistry>>, text: &str| {
         let face = face(families);
-        let chosen = font(&face, fonts, true).choose(text);
+        let chosen = font(&face, fonts, true).choose(text, false, None);
         assert_eq!(chosen.longest_piece().is_none(), chosen.gpui.is_some(), "only our engine needs pieces");
         chosen.gpui.is_some()
     };
@@ -86,18 +87,6 @@ fn gpui_draws_a_field_in_the_default_font_and_our_engine_one_in_a_font_of_its_ow
     assert!(gpui(&behind, &registry(&[css("Own")]), "abc"));
     assert!(!gpui(&behind, &registry(&[css("Own")]), "한글"));
     assert!(gpui(&behind, &registry(&[]), "한글"), "before the font is registered");
-}
-
-#[test]
-fn a_piece_that_cannot_be_cut_must_be_narrower_than_the_widest_picture() {
-    let wide = |s: &str| s.chars().count() as f32 * 10.0;
-    let words = "שלום ".repeat(30);
-    assert!(fits_in_pictures(&words, longest_piece(20.0, 0.0, 1.0), wide), "1500 px in one piece");
-    let words = "שלום ".repeat(50);
-    assert!(!fits_in_pictures(&words, longest_piece(20.0, 0.0, 1.0), wide), "2500 px in one piece");
-    assert!(!fits_in_pictures(&format!("a\n{words}\nb"), longest_piece(20.0, 0.0, 1.0), wide), "each line counts");
-    assert!(fits_in_pictures(&"한".repeat(5000), longest_piece(20.0, 0.0, 1.0), wide), "this line can be cut");
-    assert!(fits_in_pictures(&"a".repeat(5000), longest_piece(20.0, 0.0, 1.0), wide));
 }
 
 /// Long lines with the engine that draws them on Windows, in letters of 20 px.

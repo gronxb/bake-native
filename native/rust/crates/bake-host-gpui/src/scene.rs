@@ -181,6 +181,8 @@ pub enum PaintContent {
         value: String,
         /// The lines of `value` in a field with several, see [`crate::text_field::kept_lines`].
         lines: Option<std::sync::Arc<[crate::text_field::FieldLine]>>,
+        /// The pieces of the shown text, kept by the field.
+        pieces: Option<std::rc::Rc<crate::text_field::KeptPieces>>,
         placeholder: String,
         checked: bool,
         disabled: bool,

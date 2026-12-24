@@ -33,6 +33,7 @@ pub(super) struct ControlPaintParams<'a> {
     pub accent: Option<u32>,
     pub value: &'a str,
     pub lines: Option<&'a [crate::text_field::FieldLine]>,
+    pub pieces: Option<&'a crate::text_field::KeptPieces>,
     pub placeholder: &'a str,
     pub checked: bool,
     pub disabled: bool,

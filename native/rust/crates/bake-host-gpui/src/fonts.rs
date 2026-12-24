@@ -18,11 +18,12 @@ mod types;
 mod weight;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bake_css::CssFontSmoothing;
-use bake_text::{ChainEntry, FontFaceSet};
+use bake_text::FontFaceSet;
 #[cfg(any(test, target_os = "macos"))]
-use bake_text::FontFace;
+use bake_text::{ChainEntry, FontFace};
 
 pub(crate) use backend::{line_advance, line_paint_slice, mask_block};
 #[cfg(not(target_os = "macos"))]
@@ -42,13 +43,24 @@ use types::extract_manifest_font_css;
 /// Loaded app `@font-face` registry and platform native font handle cache.
 #[derive(Default)]
 pub(crate) struct AppFontRegistry {
+    /// Another number for each set of fonts, 0 without any.
+    id: u64,
     set: FontFaceSet,
     weights: weight::WeightCache,
     #[cfg(target_os = "macos")]
     mac: mac_ct::CtFaceCache,
 }
 
+fn next_id() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 impl AppFontRegistry {
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
     /// Load `@font-face` rules from `<bundle_dir>/manifest.json` (`fonts[].css`).
     pub fn from_bundle_dir(bundle_dir: &Path) -> Self {
         let manifest_path = bundle_dir.join("manifest.json");
@@ -60,6 +72,7 @@ impl AppFontRegistry {
             return Self::default();
         }
         Self {
+            id: next_id(),
             set: FontFaceSet::from_manifest_css(&bodies, bundle_dir),
             weights: Default::default(),
             #[cfg(target_os = "macos")]
@@ -79,6 +92,7 @@ impl AppFontRegistry {
     #[cfg(test)]
     pub fn from_manifest_css(bodies: &[String], dir: &Path) -> Self {
         Self {
+            id: next_id(),
             set: FontFaceSet::from_manifest_css(bodies, dir),
             weights: Default::default(),
             #[cfg(target_os = "macos")]

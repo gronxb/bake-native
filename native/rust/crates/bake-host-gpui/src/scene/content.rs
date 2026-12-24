@@ -323,6 +323,7 @@ unsafe fn build_control_content(
             .map(crate::control_paint::argb),
         value: ctrl.value.clone(),
         lines: doc.host.field_lines(n).cloned(),
+        pieces: doc.host.field_pieces(n).cloned(),
         placeholder: ctrl.placeholder.clone(),
         checked: ctrl.checked,
         disabled: ctrl.disabled,
