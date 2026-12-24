@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { NOTICES, NOTICES_JSON } from './notices.ts';
+import { NOTICES, NOTICES_JSON, placedAt, readNoticesJson } from './notices.ts';
 import { emitProductionSymbols, type BundleSourceMapInput } from './symbolication/compose.ts';
 import { BATCH_DIGEST } from '@bake-native/core/host';
 import { intlBootstrap } from '@bake-native/compiler';
@@ -41,7 +41,7 @@ import { buildNativeSources, type NativeSources } from './build-sources.ts';
 import { previewScreens, type NativePreviews } from './build-preview.ts';
 import { framePlan, emitFrames, verifyFrames } from './build-frames.ts';
 import { probeNativePrefetches } from './build-prefetch.ts';
-import { hasInteractiveNode, interactionWakeError } from '@bake-native/compiler';
+import { hasInteractiveNode, hasWheelNode, interactionWakeError, interactionWheelWarning } from '@bake-native/compiler';
 import { writeBundleNotices } from './build-notices.ts';
 import { type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
 import { createNativeHmrGraph, tryIncrementalNativeHmr } from './native-hmr-incremental.ts';
@@ -403,6 +403,11 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       baked.filter(([, p]) => p && !hasInteractiveNode(p.mockBn?._root)).map(([name]) => name),
     );
     if (err) throw err;
+    const wheel = interactionWheelWarning(
+      target,
+      baked.filter(([, p]) => p && hasWheelNode(p.mockBn?._root)).map(([name]) => name),
+    );
+    if (wheel) sourceWarnings.push(wheel);
   }
   const prefetches = await probeNativePrefetches(
     {
@@ -663,18 +668,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     [...chunks.flatMap((c: any) => c.moduleIds ?? []), ...fontSources],
     [
       ...nativeDepComponents(nativeDeps.libraries, `the ${target} host (app native modules)`),
-      ...(intlLink
-        ? [
-            {
-              name: 'FormatJS Hermes Intl',
-              version: intlLink.version,
-              license: 'MIT',
-              url: 'https://github.com/formatjs/formatjs',
-              where: [`the ${target} host`],
-              texts: [{ title: 'license', text: readFileSync(join(intlLink.sdk, 'LICENSE.md'), 'utf8') }],
-            },
-          ]
-        : []),
+      // Everything inside the FormatJS library, and the language data (tools/release/formatjs-notices.ts).
+      ...(intlLink ? placedAt(readNoticesJson(join(intlLink.sdk, NOTICES_JSON)), `the ${target} host`) : []),
     ],
   );
   if (notices.warnings.length) res.warnings = [...(res.warnings ?? []), ...notices.warnings];

@@ -245,9 +245,12 @@ fn baked_roundtrip_and_all_fail_closed_refusals() {
     bad_magic[0..4].copy_from_slice(&(BAKED_MAGIC ^ 1).to_le_bytes());
     assert_eq!(load_baked(&mut doc3, &bad_magic, None).unwrap_err(), BakedError::BadMagic);
 
-    let mut bad_ver = bytes1.clone();
-    bad_ver[4..6].copy_from_slice(&(BAKED_VERSION + 1).to_le_bytes());
-    assert_eq!(load_baked(&mut doc3, &bad_ver, None).unwrap_err(), BakedError::BadVersion);
+    // A newer bundle on this host, and an older one.
+    for version in [BAKED_VERSION + 1, BAKED_VERSION - 1] {
+        let mut bad_ver = bytes1.clone();
+        bad_ver[4..6].copy_from_slice(&version.to_le_bytes());
+        assert_eq!(load_baked(&mut doc3, &bad_ver, None).unwrap_err(), BakedError::BadVersion);
+    }
 
     let mut bad_schema = bytes1.clone();
     bad_schema[12..14].copy_from_slice(&999u16.to_le_bytes());

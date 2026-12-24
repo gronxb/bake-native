@@ -44,6 +44,9 @@ class BakeScreenStackTest {
         onPageChanged = { headerPage = it },
     )
     private val manager = activity.supportFragmentManager
+
+    /** Each root keeps its pages in a manager of its own. The tabs are in [manager]. */
+    private fun pagesOf(stack: BakeScreenStack) = requireNotNull(stack.pageManager)
     private val main = shadowOf(Looper.getMainLooper())
 
     @Test
@@ -281,8 +284,8 @@ class BakeScreenStackTest {
     fun defaultPushAndReturnMoveTheWholePageInOppositeDirections() {
         push(held = false)
         main.idleFor(1, TimeUnit.SECONDS)
-        val base = requireNotNull(manager.findFragmentByTag("bn-screen-0")) as BakePageFragment
-        val detail = requireNotNull(manager.findFragmentByTag("detail")) as BakePageFragment
+        val base = requireNotNull(pagesOf(stack).findFragmentByTag("bn-screen-0")) as BakePageFragment
+        val detail = requireNotNull(pagesOf(stack).findFragmentByTag("detail")) as BakePageFragment
         assertTrue(requireNotNull(base.pageContainer).isTransitionGroup)
         val view = requireNotNull(detail.view) as BakePageContainer
         assertSame(views["detail"], detail.page)
@@ -366,7 +369,7 @@ class BakeScreenStackTest {
     fun mixedTransitionsRestoreEachPagesTransitionGroupOnResume() {
         push(held = false)
         main.idleFor(1, TimeUnit.SECONDS)
-        val detailFrag = requireNotNull(manager.findFragmentByTag("detail")) as BakePageFragment
+        val detailFrag = requireNotNull(pagesOf(stack).findFragmentByTag("detail")) as BakePageFragment
         val detailHost = requireNotNull(detailFrag.pageContainer)
         assertTrue(detailHost.isTransitionGroup)
 
@@ -375,7 +378,7 @@ class BakeScreenStackTest {
         views["photo"] = zoom
         assertEquals(true, stack.call("push", listOf("photo", "zoom", emptyMap<String, Any>())))
         main.idleFor(1, TimeUnit.SECONDS)
-        val photoHost = requireNotNull((manager.findFragmentByTag("photo") as BakePageFragment).pageContainer)
+        val photoHost = requireNotNull((pagesOf(stack).findFragmentByTag("photo") as BakePageFragment).pageContainer)
         assertFalse(detailHost.isTransitionGroup)
         assertFalse(photoHost.isTransitionGroup)
 
@@ -392,14 +395,14 @@ class BakeScreenStackTest {
         views["zoom-base"] = zoomBase
         assertEquals(true, stack.call("push", listOf("zoom-base", "zoom", emptyMap<String, Any>())))
         main.idleFor(1, TimeUnit.SECONDS)
-        val zoomBaseHost = requireNotNull((manager.findFragmentByTag("zoom-base") as BakePageFragment).pageContainer)
+        val zoomBaseHost = requireNotNull((pagesOf(stack).findFragmentByTag("zoom-base") as BakePageFragment).pageContainer)
         assertFalse(zoomBaseHost.isTransitionGroup)
 
         val leaf = FrameLayout(activity).also { container.addView(it) }
         views["leaf"] = leaf
         assertEquals(true, stack.call("push", listOf("leaf", "default", emptyMap<String, Any>())))
         main.idleFor(1, TimeUnit.SECONDS)
-        val leafHost = requireNotNull((manager.findFragmentByTag("leaf") as BakePageFragment).pageContainer)
+        val leafHost = requireNotNull((pagesOf(stack).findFragmentByTag("leaf") as BakePageFragment).pageContainer)
         assertTrue(zoomBaseHost.isTransitionGroup)
         assertTrue(leafHost.isTransitionGroup)
 
@@ -446,7 +449,7 @@ class BakeScreenStackTest {
     @Test
     fun onlyReleaseAfterLayoutAndReturnTheOriginalViewOnSystemBack() {
         push()
-        val detail = requireNotNull(manager.findFragmentByTag("detail"))
+        val detail = requireNotNull(pagesOf(stack).findFragmentByTag("detail"))
         assertFalse(detail.isResumed)
         assertSame(first, headerPage)
         assertTrue(entered.isEmpty())
@@ -458,7 +461,7 @@ class BakeScreenStackTest {
         assertSame(views["detail"], headerPage)
         activity.onBackPressedDispatcher.onBackPressed()
         main.idleFor(1, TimeUnit.SECONDS)
-        assertSame(first, (manager.findFragmentByTag("bn-screen-0") as BakePageFragment).page)
+        assertSame(first, (pagesOf(stack).findFragmentByTag("bn-screen-0") as BakePageFragment).page)
         assertSame(first, headerPage)
         assertEquals(listOf("detail"), popped)
         assertFalse(activity.isFinishing)
@@ -476,12 +479,12 @@ class BakeScreenStackTest {
         host.call("push", listOf("sheet", "sheet", mapOf("context" to mapOf("duration" to 240))))
         views["sheet"] = View(activity).also { container.addView(it) }
         main.idleFor(1, TimeUnit.SECONDS)
-        val sheet = requireNotNull(manager.findFragmentByTag("sheet"))
+        val sheet = requireNotNull(pagesOf(host).findFragmentByTag("sheet"))
         assertEquals(240L, (sheet.enterTransition as Slide).duration)
         host.call("push", listOf("more", "unknown", emptyMap<String, Any>()))
         views["more"] = View(activity).also { container.addView(it) }
         main.idleFor(1, TimeUnit.SECONDS)
-        val more = requireNotNull(manager.findFragmentByTag("more"))
+        val more = requireNotNull(pagesOf(host).findFragmentByTag("more"))
         assertEquals(170L, (more.enterTransition as Fade).duration)
         host.call("pop", emptyList())
         main.idleFor(1, TimeUnit.SECONDS)
@@ -498,16 +501,16 @@ class BakeScreenStackTest {
         assertEquals(true, stack.call("push", listOf("editor", "default", emptyMap<String, Any>())))
         views["editor"] = View(activity).also { container.addView(it) }
         main.idleFor(1, TimeUnit.SECONDS)
-        assertEquals(2, manager.backStackEntryCount)
+        assertEquals(2, pagesOf(stack).backStackEntryCount)
         assertTrue(popped.isEmpty())
         stack.call("pop", emptyList())
         main.idleFor(1, TimeUnit.SECONDS)
-        assertSame(detail, (manager.findFragmentByTag("detail") as BakePageFragment).page)
+        assertSame(detail, (pagesOf(stack).findFragmentByTag("detail") as BakePageFragment).page)
         assertSame(detail, headerPage)
         assertEquals(listOf("editor"), popped)
         activity.onBackPressedDispatcher.onBackPressed()
         main.idleFor(1, TimeUnit.SECONDS)
-        assertSame(first, (manager.findFragmentByTag("bn-screen-0") as BakePageFragment).page)
+        assertSame(first, (pagesOf(stack).findFragmentByTag("bn-screen-0") as BakePageFragment).page)
         assertSame(first, headerPage)
         assertEquals(listOf("editor", "detail"), popped)
     }
@@ -533,7 +536,7 @@ class BakeScreenStackTest {
     fun aNewRuntimeDoesNotRestoreFragmentsFromTheOldViewTree() {
         push(held = false)
         main.idleFor(1, TimeUnit.SECONDS)
-        assertEquals(1, manager.backStackEntryCount)
+        assertEquals(1, pagesOf(stack).backStackEntryCount)
         val saved = Bundle()
         controller.pause().saveInstanceState(saved).stop().destroy()
         val restored = Robolectric.buildActivity(FragmentActivity::class.java).create(saved)
@@ -557,7 +560,7 @@ class BakeScreenStackTest {
         views["photo"] = photo
         views["hero"] = ImageView(activity).also { photo.addView(it, 300, 240) }
         main.idleFor(1, TimeUnit.SECONDS)
-        val fragment = requireNotNull(manager.findFragmentByTag("photo"))
+        val fragment = requireNotNull(pagesOf(stack).findFragmentByTag("photo"))
         assertTrue(fragment.sharedElementEnterTransition is TransitionSet)
         assertTrue(fragment.isResumed)
         assertEquals("photo", views["hero"]?.transitionName)
@@ -619,7 +622,7 @@ class BakeScreenStackTest {
         views["hero"] = ImageView(activity).also { photo.addView(it, 300, 240) }
         zoomStack.call("push", listOf("photo", "morphs", mapOf("context" to mapOf("sourceId" to "thumb", "destinationId" to "hero"))))
         framesFor(1000, tile)
-        assertTrue(manager.findFragmentByTag("photo")?.isResumed == true)
+        assertTrue(pagesOf(zoomStack).findFragmentByTag("photo")?.isResumed == true)
         zoomStack.call("pop", emptyList())
         framesFor(1000, tile)
         assertEquals(listOf("photo"), popped)
@@ -653,7 +656,7 @@ class BakeScreenStackTest {
         pages["detail"] = mutableMapOf("tile-same" to hero)
         sameId.call("push", listOf("detail", "zoom", mapOf("context" to mapOf("sourceId" to "tile-same"))))
         main.idleFor(1, TimeUnit.SECONDS)
-        val fragment = requireNotNull(manager.findFragmentByTag("detail"))
+        val fragment = requireNotNull(pagesOf(sameId).findFragmentByTag("detail"))
         assertTrue(fragment.isResumed)
         assertTrue(fragment.sharedElementEnterTransition is TransitionSet)
         assertEquals("tile-same", tile.transitionName)
@@ -671,9 +674,9 @@ class BakeScreenStackTest {
             pages[key] = mutableMapOf("tile-same" to ImageView(activity).also { page.addView(it, 300, 240) })
             sameId.call("push", listOf(key, "zoom", mapOf("context" to mapOf("sourceId" to "tile-same"))))
             main.idleFor(1, TimeUnit.SECONDS)
-            assertTrue(manager.findFragmentByTag(key)?.isResumed == true)
+            assertTrue(pagesOf(sameId).findFragmentByTag(key)?.isResumed == true)
         }
-        val two = requireNotNull(manager.findFragmentByTag("two"))
+        val two = requireNotNull(pagesOf(sameId).findFragmentByTag("two"))
         assertTrue(two.sharedElementEnterTransition is TransitionSet)
         assertEquals("tile-same", pages["one"]?.get("tile-same")?.transitionName)
         assertEquals("two", pages["two"]?.get("tile-same")?.transitionName)
@@ -701,7 +704,7 @@ class BakeScreenStackTest {
         val context = mapOf("sourceId" to "thumb", "destinationId" to "hero")
         zoomStack.call("push", listOf("photo", "hides", mapOf("context" to context)))
         main.idleFor(1, TimeUnit.SECONDS)
-        assertTrue(manager.findFragmentByTag("photo")?.isResumed == true)
+        assertTrue(pagesOf(zoomStack).findFragmentByTag("photo")?.isResumed == true)
         assertEquals("photo", views["hero"]?.transitionName)
         assertEquals(1f, thumb.transitionAlpha)
     }
@@ -714,7 +717,7 @@ class BakeScreenStackTest {
         val photo = FrameLayout(activity).also { container.addView(it) }
         views["photo"] = photo
         main.idleFor(150, TimeUnit.MILLISECONDS)
-        val fragment = requireNotNull(manager.findFragmentByTag("photo"))
+        val fragment = requireNotNull(pagesOf(stack).findFragmentByTag("photo"))
         assertFalse(fragment.isResumed)
         views["hero"] = ImageView(activity).also { photo.addView(it, 300, 240) }
         stack.call("startPostponedEnterTransition", emptyList())
@@ -729,17 +732,17 @@ class BakeScreenStackTest {
         stack.call("pop", emptyList())
         stack.call("startPostponedEnterTransition", emptyList())
         main.idleFor(4, TimeUnit.SECONDS)
-        assertSame(first, (manager.findFragmentByTag("bn-screen-0") as BakePageFragment).page)
+        assertSame(first, (pagesOf(stack).findFragmentByTag("bn-screen-0") as BakePageFragment).page)
         assertSame(first, headerPage)
         assertEquals(listOf("detail"), popped)
-        assertEquals(0, manager.backStackEntryCount)
+        assertEquals(0, pagesOf(stack).backStackEntryCount)
     }
 
     @Test
     fun missingImageCallbackCannotPermanentlyBlockNavigation() {
         push()
         main.idleFor(4, TimeUnit.SECONDS)
-        assertTrue(manager.findFragmentByTag("detail")?.isResumed == true)
+        assertTrue(pagesOf(stack).findFragmentByTag("detail")?.isResumed == true)
         stack.call("pop", emptyList())
         main.idleFor(1, TimeUnit.SECONDS)
         assertEquals(listOf("detail"), popped)
@@ -1581,8 +1584,8 @@ class BakeScreenStackTest {
 
             val homeContainer = home.parent as BakePageContainer
             val stageContainer = stage.parent as BakePageContainer
-            val stageFragment = activity.supportFragmentManager.findFragmentByTag(stageKey) as BakePageFragment
-            val homeFragment = activity.supportFragmentManager.findFragmentByTag("bn-screen-0") as BakePageFragment
+            val stageFragment = pagesOf(navStack).findFragmentByTag(stageKey) as BakePageFragment
+            val homeFragment = pagesOf(navStack).findFragmentByTag("bn-screen-0") as BakePageFragment
 
             assertEquals("Transitions", requireNotNull(homeContainer.headerView).headerTitleText)
             assertEquals(preset, requireNotNull(stageContainer.headerView).headerTitleText)

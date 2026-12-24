@@ -13,6 +13,12 @@ import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.findViewTreeViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.findViewTreeSavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.bakenative.newer.Back33
 import com.bakenative.newer.ImeAnimation30
 
@@ -30,6 +36,16 @@ private open class BakeInputDialog(
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val decor = window?.decorView ?: return super.dispatchTouchEvent(ev)
         return root.dispatchEditingTouch(decor, ev) { super.dispatchTouchEvent(ev) }
+    }
+
+    /** A plain Dialog has none of the owners that Compose looks for. It gets those of the page's window. */
+    override fun show() {
+        window?.decorView?.let { top ->
+            top.setViewTreeLifecycleOwner(root.findViewTreeLifecycleOwner())
+            top.setViewTreeViewModelStoreOwner(root.findViewTreeViewModelStoreOwner())
+            top.setViewTreeSavedStateRegistryOwner(root.findViewTreeSavedStateRegistryOwner())
+        }
+        super.show()
     }
 }
 
@@ -317,6 +333,7 @@ private fun BakeNativeRootView.updateModalViewport(
     wPx: Int,
     hPx: Int,
     insets: WindowInsets?,
+    window: WindowInsets?,
     forceSyncCommit: Boolean = false,
 ) {
     val h = nativeHandle
@@ -324,8 +341,8 @@ private fun BakeNativeRootView.updateModalViewport(
     val wDp = wPx.toFloat() / density
     val hDp = hPx.toFloat() / density
     val insPx = when {
-        insets != null -> extractSafeAreaInsetsPx(insets)
-        else -> hostActivity()?.window?.decorView?.rootWindowInsets?.let(::extractSafeAreaInsetsPx)
+        insets != null -> extractSafeAreaInsetsPx(insets, window)
+        else -> hostActivity()?.window?.decorView?.rootWindowInsets?.let { extractSafeAreaInsetsPx(it, it) }
             ?: intArrayOf(windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx)
     }
     val topDp = insPx[0].toFloat() / density
@@ -395,6 +412,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
     var dlg = modalState.dialog
     var container = modalState.container
     var backdrop = modalState.backdropView
+    syncModalBarIcons()
     if (dlg != null &&
         dlg.isShowing &&
         container != null &&
@@ -440,15 +458,18 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
                 lastModalInsets = insets
                 val wPx = if (v.width > 0) v.width else act.window?.decorView?.width ?: this@presentOrUpdateModalDialog.width
                 val hPx = if (v.height > 0) v.height else act.window?.decorView?.height ?: this@presentOrUpdateModalDialog.height
-                updateModalViewport(wPx, hPx, insets)
+                updateModalViewport(wPx, hPx, insets, v.rootWindowInsets)
                 applyImeWindowInsets(insets)
                 insets
             }
             if (Build.VERSION.SDK_INT >= 30) {
                 ImeAnimation30.observe(this, this@presentOrUpdateModalDialog)
+            } else {
+                addOnAttachStateChangeListener(BakeImeWatcher(this@presentOrUpdateModalDialog, this))
             }
             addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                updateModalViewport(v.width, v.height, v.rootWindowInsets ?: lastModalInsets)
+                val window = v.rootWindowInsets
+                updateModalViewport(v.width, v.height, window ?: lastModalInsets, window)
             }
         }
         val newDialog = object : BakeInputDialog(act, android.R.style.Theme_Translucent_NoTitleBar, this) {
@@ -520,11 +541,13 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
         dlg = newDialog
         container = newContainer
         backdrop = newBackdrop
+        syncModalBarIcons()
         val decor = act.window?.decorView
         val seedW = if (decor != null && decor.width > 0) decor.width else width
         val seedH = if (decor != null && decor.height > 0) decor.height else height
         if (seedW > 0 && seedH > 0) {
-            updateModalViewport(seedW, seedH, decor?.rootWindowInsets, forceSyncCommit = true)
+            val window = decor?.rootWindowInsets
+            updateModalViewport(seedW, seedH, window, window, forceSyncCommit = true)
         }
         newDialog.show()
         newContainer.requestApplyInsets()
@@ -648,6 +671,8 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
             clipToPadding = false
             if (Build.VERSION.SDK_INT >= 30) {
                 ImeAnimation30.observe(this, this@presentOrUpdateSheetDialog)
+            } else {
+                addOnAttachStateChangeListener(BakeImeWatcher(this@presentOrUpdateSheetDialog, this))
             }
             setOnApplyWindowInsetsListener { _, insets ->
                 applyImeWindowInsets(insets)
@@ -704,7 +729,10 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
         sheetView.translationY = 0f
         container.addView(sheetView)
     }
-    if (!dlg.isShowing) dlg.show()
+    if (!dlg.isShowing) {
+        imeState.below30.pageKeepsKeyboard = imeBottomInsetPx > 0
+        dlg.show()
+    }
     container.requestLayout()
 }
 

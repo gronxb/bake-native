@@ -105,6 +105,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     var isAppRoot: Boolean = false
     internal var isContainerMounted = false
     internal var mountedInsets: WindowInsets? = null
+    internal var mountedWindowInsets: WindowInsets? = null
     internal var pendingMount: MountLoader? = null
 
     internal var viewportWDp: Float = 0f
@@ -131,6 +132,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal val tapTouchSlopPx: Int = ViewConfiguration.get(context).scaledTouchSlop
     internal var measuredContentHeightDp: Float = 0f
     internal val moduleSubscriptions = mutableMapOf<String, BakeNativeSubscription>()
+    internal val installedModules = com.bakenative.modules.installedModules()
     internal val moduleConstants = HashMap<String, Map<String, Any?>>()
     internal val failedConstants = HashMap<String, List<String>>()
 
@@ -489,6 +491,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         if (isAttachedToWindow) updateVisibility(if (isVisible) "visible" else "hidden")
+        watchImeWhileVisible(isVisible && isAttachedToWindow)
     }
 
     override fun onAttachedToWindow() {

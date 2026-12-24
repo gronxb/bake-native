@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
@@ -338,6 +339,7 @@ private fun BakeNativeRootView.loadAutoCssIfAvailable(handle: Long) {
 }
 
 private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
+    BakeTypefaceCache.reportsMissingDefault = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     val manifestText: String? = runCatching {
         val dir = bundleDir
         if (dir != null) {
@@ -384,7 +386,8 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
                 }
             } else if (!prefix.isNullOrEmpty()) {
                 val assetPath = "$prefix/$rawUrl"
-                BakeTypefaceCache.registerAssetFont(entry.family, context.assets, assetPath)
+                val assetPackage = context.packageCodePath.orEmpty()
+                BakeTypefaceCache.registerAssetFont(entry.family, context.assets, assetPackage, assetPath)
                 parsedRules.add(
                     BakeFontFaceRule(
                         family = entry.family,
@@ -397,6 +400,7 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
                         assetPath = assetPath,
                         assets = context.assets,
                         isVariable = entry.isVariable,
+                        assetPackage = assetPackage,
                     ),
                 )
                 break

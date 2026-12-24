@@ -1,8 +1,11 @@
+import { expectKeyboardWindow } from '../../support/keyboard/frame.ts';
 import { recordKeyboard } from '../../support/keyboard/record.ts';
 import { execFileSync } from 'node:child_process';
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
+import { openingProblem } from '../../support/keyboard/motion.ts';
+import { osMajor } from '../../support/os-version.ts';
 import { only } from '../../support/platform.ts';
 import { scrollPageUntilVisible } from '../../support/scroll.ts';
 
@@ -70,16 +73,34 @@ for (const id of ['keyboard', 'keyboard-react'] as const) {
       const start = await atRest(postal);
       const { width } = await device!.viewport();
       const label = await screen.getByText('Postal code', { exact: true }).first().boundingBox();
-      const { path, result: end } = await recordKeyboard(device!, async () => {
+      const {
+        path,
+        result: end,
+        scale,
+      } = await recordKeyboard(device!, async () => {
         await postal.tap();
-        await expect(screen.getByRole('button', 'Done')).toBeVisible();
+        // Read the keyboard only once this has failed: a snapshot could disturb the recorded frames.
+        await expect(screen.getByRole('button', 'Done'))
+          .toBeVisible()
+          .catch(async (error) => {
+            await expectKeyboardWindow(device!, 'Postal code tapped', { timeout: 0 });
+            throw error;
+          });
         return atRest(postal);
       });
+      await expectKeyboardWindow(device!, 'Postal code tapped');
       const travel = start.y - end.y;
       const distance = Math.round((travel * 400) / width);
       expect(distance).toBeGreaterThan(20);
       const samples = positions(path, label!, width, travel);
       console.log(id, { start, end, label, width, distance }, JSON.stringify(samples));
+      // Android 9 and 10 tell only the keyboard's final height, so BakeNative moves the page itself, and the
+      // first frame of that curve is more than half of the way. Its limit is the curve's own largest step.
+      if (platform === 'android' && (await osMajor(device!.unstable_raw)) <= 10) {
+        expect(samples, 'field label visible').not.toContain(null);
+        expect(openingProblem(samples as number[], distance, scale)).toBeNull();
+        return;
+      }
       expect(samples[0]).toBe(0);
       expect(Math.abs(samples.at(-1)! - distance)).toBeLessThanOrEqual(1);
       for (let i = 1; i < samples.length; i++) {

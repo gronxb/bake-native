@@ -230,6 +230,18 @@ extension BakeNativeRootView {
     activeOverlayScratch.removeAll(keepingCapacity: true)
   }
 
+  /// A dialog or sheet that is shown elsewhere got a new core index. It goes back there when it closes.
+  func moveHoistedOverlay(_ child: UIView, to index: Int, in parent: UIView) {
+    let index = index + parent.subviews.prefix { $0 is BakeDecorationView }.count
+    for i in hoistedOverlays.indices where hoistedOverlays[i].view === child {
+      hoistedOverlays[i].originalIndex = index
+    }
+    for i in hoistedModals.indices where hoistedModals[i].view === child {
+      hoistedModals[i].originalIndex = index
+    }
+    if hoistedSheetView === child { hoistedSheetOriginalIndex = index }
+  }
+
   func teardownOverlayBackdrop() {
     lastOverlayBackdropValid = false
     lastOverlayInlineRoot = nil

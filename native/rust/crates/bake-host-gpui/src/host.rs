@@ -60,7 +60,7 @@ pub(crate) use handle::WakeSignal;
 pub use handle::{
     DesktopHostHandle, DesktopModuleHandler, DesktopModuleResult, KeyDownOutcome, PendingTimer,
 };
-pub(crate) use text::wrap_paragraph_pub;
+pub(crate) use text::{field_lines, wrap_paragraph_pub};
 pub use text::{
     estimate_text_width, ttf_cmap_glyph_id, wrap_text_lines, wrap_text_lines_ex,
     wrap_text_lines_styled,
@@ -82,7 +82,6 @@ pub struct BakeDesktopHost {
     active_screen_group: Option<String>,
     active_screen_params_json: Option<String>,
     language: locale::HostLanguage,
-    pub(crate) views: HashMap<u32, crate::ViewDefinition>,
     synced_images: HashMap<u64, String>,
     bundle_image_sizes: Option<HashMap<String, (f32, f32)>>,
     decoded_image_notified: HashMap<u64, String>,

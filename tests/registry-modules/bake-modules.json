@@ -56,29 +56,29 @@
     "audio": {
       "registry": "bakenative",
       "module": "Audio",
-      "version": "1.1.2",
-      "sha256": "cc4cb97208b5b9f1f3bb5fc6a8ce7564b0bd945929a88de224d8938bfc3cb414",
+      "version": "1.1.3",
+      "sha256": "fd6773da99f4dc4f5ddb9ec4dec868a7e90743f9016f589e05f6fec1a6acb551",
       "files": {
-        "Audio.kt": "ac38e57c14167656cb98a06cc0ecc6ca0e2c4e1f2ff99f8f821928836d7fe2df",
+        "Audio.kt": "3f9751ff9bc0a0cfa3ce46e8171c5c2d7dd08d8091b91a473266f5f6701a41c7",
         "Audio.native.ts": "48bc50bc37349dd7a9ba9619f6dd8dd04813ef04d36ce0b7752aa4f4cf69a487",
-        "Audio.swift": "4fa0fc01489131d9d5bf710746c3669cfe2a40fe5d95d955650cce30a2ca7b8f",
+        "Audio.swift": "fd9537b823d5206f9fd8a8a20bc55dee8eedc2c8fc461d92e7038fa1e2612698",
         "Audio.web.ts": "4fa25eb9f38c3aa80e86994e0a1aa5e02bcb537247c1eca2769cb53e9247eeec",
         "AudioTest.kt": "c4c242950b75314645bd468fcabf3479defac06e281d99d6096d740b960648f9",
-        "AudioTests.swift": "329dafdbfb3ef9f753ed12693e2cf3f02d7b0987c791ac0a67478e9906d06e38",
+        "AudioTests.swift": "e25eb94ec713449ceff4404a5f06acb885466e922315d7c1c177ed788846892c",
         "audio.rs": "bbd3930f32f56c4b0204eff51a02517b95435598c829a0de6b997a07d10ec7ba"
       }
     },
     "biometrics": {
       "registry": "bakenative",
       "module": "Biometrics",
-      "version": "1.1.3",
-      "sha256": "c52ecb81d93217a876533e46b5e6d8834d347ab91256afa05a70a30ba132113b",
+      "version": "1.1.4",
+      "sha256": "054623a2605beea7e721e40b4cbfb9aff4255e4a7afb3651d567c9dc7b57bf06",
       "files": {
-        "Biometrics.kt": "48e20b7525bc447d27c1bca27870b949365afa4e2c975e57cae830dcdf1c3bb4",
+        "Biometrics.kt": "9fe7fce8ebcbfb69b5d4e963fe303ceddca8f292b8d3b87c9928ced65138920c",
         "Biometrics.native.ts": "b2ea5e313ac5a40d85adadc1a16e43f2b5d508b2af86e3141316794fa4ee5305",
         "Biometrics.swift": "0b3dd56c7fbfe3798486ab4cb5dc6e70aa85e46fdc5624c51dae39f41ed4e62b",
         "Biometrics.web.ts": "1422e6cd5c384841a50bb77c45a96a92d66054507596bb2b4b1a9332cf4d77ad",
-        "BiometricsTest.kt": "8dce3c96f9745c59af0ded3a4c29189395514af3bec6ac8c2e738b7e6ba6ab7e",
+        "BiometricsTest.kt": "02c4b6b34bf09168837b90a03ea6272484acd6f906136863b9cc69a2e2705a53",
         "BiometricsTests.swift": "e417992bef57e57b20c13f90fd34e22fce21e22409cdf574afd2c78c83c3de58",
         "biometrics.rs": "515cd38e5deee404b0eda7a4c09d808b426717932b17b48c076c82c9794d38c2"
       }
@@ -132,15 +132,15 @@
     "haptics": {
       "registry": "bakenative",
       "module": "Haptics",
-      "version": "2.0.5",
-      "sha256": "f549549fa6ca0807e6ba9c056681e152570f8e3d4790ada18e10c4417e6e07e9",
+      "version": "2.0.6",
+      "sha256": "77644088394cb075850030778fb50b60fa2926f4fa0d06d8fa0d0289c8d873b5",
       "files": {
         "Haptics.ios.swift": "060aeb9bbc7fadd26b2a485dec5238117e636a91ecda8994570967a1e4358c18",
-        "Haptics.kt": "ae85c91325f96f0c8e9696cdbe6441fbcd9b63735b3523bc743130f2b5be209e",
+        "Haptics.kt": "acf1fff2c8d74789dd5601ae515a2a8bc0f40565cb74c3f963ceb9e112be97c9",
         "Haptics.mac.swift": "d317013a08ba46053ad418abf1c3b7840ea0e742101c35a0738727df41fa3955",
         "Haptics.native.ts": "0784eae01d57b9d36b12852dc7fb7e0a0143b6ee4c9a9ca99768468794bf4e12",
         "Haptics.web.ts": "f4e2de7943ab20b95c2dc533037b37ce811d5efcc471b0546b9d9a1f1141ecc0",
-        "HapticsTest.kt": "78d7c368d153cae83d40a90c02a6d2b1db2478709459ac7b98f50720732bf3e8",
+        "HapticsTest.kt": "649324f869bf1c399231cf1dad64944950d714a9c2b303021cc3647fbce9fd5f",
         "HapticsTests.swift": "03cda86442c3b7807afdf87900626ede518c2f67442815dd850cfcbc36907eaa"
       }
     },
@@ -263,16 +263,17 @@
     "screen-utils": {
       "registry": "bakenative",
       "module": "ScreenUtils",
-      "version": "1.1.2",
-      "sha256": "70cfcb9b70c2c63eacf532be67987349b84905cdc23585082067a35cd1e5d315",
+      "version": "1.1.3",
+      "sha256": "df6e41dac0e39d72403cc29e1efca3ba24785c003f2288f4ec9530b4737a0004",
       "files": {
-        "ScreenUtils.ios.swift": "56a57476dc0e8bf60228a1ea73973c83ebf653f1d2c79abcfdcf137ab5904dac",
-        "ScreenUtils.kt": "d1d2be09ac01cb98c799511271de6d5eef54b681f1b565c0410ac1edf53a5171",
+        "KeepAwakeOwners.ios.swift": "9ced1f5ff2d374eca8357cc487f6999fe5152e7b56d361dc309a1bdebca668d1",
+        "ScreenUtils.ios.swift": "7702b711ccfa4a327d2bf31492c924cf89effd6c453ea80a45da75a6a88e5930",
+        "ScreenUtils.kt": "14bf855d7a9ebf5531aa129db83c7ebc69120c91978280a0e2bcaa2bc9abe09f",
         "ScreenUtils.mac.swift": "d7207be69fdbb256754f3083a10e2f53069e2c3b180c2640299e5371208ffdc9",
         "ScreenUtils.native.ts": "f8c838f9abb8d4e1a9a2858ca3f986e5a0b5a4b4f9aa5366a53b719e778e3426",
         "ScreenUtils.web.ts": "23510dbce88e32d981ec8448e784215a3840254e411f6549e4759472f2bcab9b",
-        "ScreenUtilsTest.kt": "966f62769341805f79ffc3940b6bbb8a9bbef5a20aedf6c6a8f32da502978e8c",
-        "ScreenUtilsTests.swift": "fd6d935fcdd18cd1b77058be69e645bc82d80203004976218a34f4975391e082",
+        "ScreenUtilsTest.kt": "c8528fcd35b50f8d3a10761924a3f4345b3b9005549a329fc046947bd34e3d5c",
+        "ScreenUtilsTests.swift": "0694967ccd2c3ac82ea302eda4c98acf1b114af9bfab6c5f013e886a1c17e925",
         "screen_utils.rs": "b88641d6cf80e9b53a36e4c3bb65c163e13167e6ac332b8b1765e5d7d20e2bc0"
       }
     },

@@ -38,6 +38,9 @@ public struct BakeNativeMetrics: Sendable {
 public final class BakeNativeRootView: UIView {
   let host = BakeUIKitHost()
   var moduleSubscriptions = [String: BakeNativeSubscription]()
+  let installedModules = InstalledModules { module, error in
+    NSLog("[BakeNative] native module %@ failed to release: %@", module.name, String(describing: error))
+  }
   var screenStack: BakeScreenStack?
   var isContainerMounted = false
   var pendingMount: (@MainActor (BakeNativeRootView, CGSize) -> Void)?
@@ -585,6 +588,7 @@ public final class BakeNativeRootView: UIView {
       host.handlerBindings.removeAll()
       host.viewToNode.removeAll()
     }
+    installedModules.releaseAll()
   }
 }
 #endif
