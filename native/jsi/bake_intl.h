@@ -28,7 +28,8 @@ inline void define(jsi::Runtime &rt, const jsi::Object &object, const std::strin
 }
 
 // Preserve the SDK's static methods, prototype and subclass construction. Only
-// omitted locales need the app default. Locale and supportedValuesOf take no default.
+// omitted locales need a default: the system's language, as on the web, and not the app's
+// (`__bnIntlLocale`, chosen by bake-core among the packs). Locale and supportedValuesOf take none.
 inline jsi::Object withDefault(jsi::Runtime &rt, const jsi::Object &ctor, const std::string &fallback) {
   jsi::Object handler(rt);
   handler.setProperty(rt, "construct", jsi::Function::createFromHostFunction(
@@ -38,10 +39,7 @@ inline jsi::Object withDefault(jsi::Runtime &rt, const jsi::Object &ctor, const 
         auto params = args[1].asObject(rt).asArray(rt);
         if (!params.size(rt) || params.getValueAtIndex(rt, 0).isUndefined()) {
           auto locale = rt.global().getProperty(rt, "__bakeLocale");
-          if (!locale.isString()) {
-            auto app = rt.global().getProperty(rt, "__bakeAppLocale");
-            if (app.isObject()) locale = app.asObject(rt).getProperty(rt, "tag");
-          }
+          if (!locale.isString()) locale = rt.global().getProperty(rt, "__bnIntlLocale");
           if (!locale.isString()) locale = jsi::String::createFromUtf8(rt, fallback);
           params.setProperty(rt, "0", std::move(locale));
         }

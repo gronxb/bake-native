@@ -19,6 +19,8 @@ import kotlin.math.roundToInt
 internal class BakePageContainer(
     context: Context,
     val page: View,
+    /** The direction of the root's language: the page is outside the root, in the host's own views. */
+    val rtl: Boolean = false,
 ) : FrameLayout(context) {
     private val density = context.resources.displayMetrics.density
 
@@ -48,6 +50,7 @@ internal class BakePageContainer(
     init {
         clipChildren = false
         clipToPadding = false
+        layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         attachPage()
     }
 
