@@ -4,15 +4,26 @@ import { only } from '../../support/platform.ts';
 
 // PROBE, not for main: how long after a native back does the tab bar take a tap? Each round goes
 // back, waits `delay` ms, taps "Notes" once, and taps again 2 s later if that did nothing.
+// `uikit` is a plain UIKit app (uikit-back-probe/build.sh builds it first): a tap that UIKit itself
+// ignores is no fault of ours. That app also says whether UIKit took the tab during the transition.
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-for (const id of ['router', 'router-react'] as const) {
+for (const id of ['uikit', 'router', 'router-react'] as const) {
   test(
     `${id} probe: a tab tapped after a native back`,
-    { tags: scenarioTags(id), timeout: 180000, ...only(['ios'], 'a probe of the UIKit back transition') },
+    {
+      tags: scenarioTags(id === 'uikit' ? 'router' : id),
+      timeout: 180000,
+      ...only(['ios'], 'a probe of the UIKit back transition'),
+    },
     async ({ app, device, platform, screen }: Fixtures) => {
-      await openScenario({ app, device, platform }, id, { clearScreen: true });
-      await screen.getByText('Browse tabs').tap();
+      if (id === 'uikit') {
+        await device!.installApp('platform/router/uikit-back-probe/build/BackProbe.app');
+        await device!.openApp('dev.probe.back', { relaunch: true });
+      } else {
+        await openScenario({ app, device, platform }, id, { clearScreen: true });
+        await screen.getByText('Browse tabs').tap();
+      }
       const open = screen.getByRole('button', 'Go About');
       await expect(open).toBeVisible();
       const centre = async (name: string) => {
@@ -34,7 +45,8 @@ for (const id of ['router', 'router-react'] as const) {
         const first = await read.isVisible();
         if (!first) await screen.tapAt(notes);
         await expect(read, 'the second tap, 2 s later').toBeVisible();
-        const line = `${tapped} ms after back: first tap ${first ? 'works' : 'LOST, the second works'}`;
+        const during = id === 'uikit' && (await screen.getByText('tab taken during back').isVisible()) ? ', during the transition' : '';
+        const line = `${tapped} ms after back: first tap ${first ? 'works' : 'LOST, the second works'}${during}`;
         console.log(`${id}: ${line}`);
         if (!first) lost.push(line);
         await screen.tapAt(places);
