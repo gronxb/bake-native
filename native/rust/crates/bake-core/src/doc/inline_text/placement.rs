@@ -61,7 +61,7 @@ unsafe fn run_paint(n: &Node, root: *const Node) -> RunPaint {
     let op = boxes::effective_span_opacity(n as *const Node, root);
     RunPaint {
         argb: boxes::scale_argb_alpha(n.computed.inherited.color, op),
-        synthesis: inherited_font_synthesis(n),
+        synthesis: inherited_font_synthesis(root),
     }
 }
 
