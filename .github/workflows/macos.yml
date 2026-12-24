@@ -260,7 +260,8 @@ jobs:
             jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
               (unique | length) >= 6 and (any(startswith("testANormalBuild")) | not)'
       # Swift's optimizer dropped borders and gradients that a Debug build draws (#1093). DEBUG stays defined, because
-      # other test files need the host's Debug-only members to compile.
+      # other test files need the host's Debug-only members to compile. Release builds x86_64 too, which the Rust
+      # library of this job does not have.
       - name: Paint tests, optimized with DEBUG defined (iOS Simulator)
         shell: bash
         env:
@@ -269,7 +270,7 @@ jobs:
           result="$RUNNER_TEMP/BakeNativeKitOptimized.xcresult"
           node tools/apple-host-tests.ts "$DEVICE_UDID" "$result" \
             -derivedDataPath "$RUNNER_TEMP/optimized" \
-            -configuration Release ENABLE_TESTABILITY=YES \
+            -configuration Release ENABLE_TESTABILITY=YES ARCHS=arm64 \
             -only-testing:BakeNativeKitTests/PaintPixelTests \
             -only-testing:BakeNativeKitTests/PaintSpanFieldsTests \
             -only-testing:BakeNativeKitTests/BakeScreenAnimationTests/testAnAppsOwnOptionsReachTheTransition \
