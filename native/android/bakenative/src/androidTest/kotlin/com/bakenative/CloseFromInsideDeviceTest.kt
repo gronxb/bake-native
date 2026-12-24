@@ -217,17 +217,21 @@ class CloseFromInsideDeviceTest {
         }
     }
 
-    /** `onLayout` after a commit of the host: a new size, a new text size, and one frame of a transition (#579). */
+    /**
+     * `onLayout` after a commit of the host: a new size, a new text size, and one frame of a transition (#579). `height`
+     * is the only size that has transitions, and this one still runs when the test ends, so only a frame can have told
+     * the listener.
+     */
     @Test fun aLayoutListenerCloses() {
         for (cause in listOf("size", "text", "frame")) {
             val page = page(
                 OBSERVED + """
                 if ("$cause" === "size") __bn.attr(watched, "style", "width: 100%; height: 20px");
-                if ("$cause" === "frame") __bn.attr(watched, "style", "width: 100px; height: 20px; transition: width 200ms linear");
+                if ("$cause" === "frame") __bn.attr(watched, "style", "width: 100px; height: 20px; transition: height 2s linear");
                 function told() { close(); save("end"); }
                 __bn.commit();
                 if ("$cause" === "frame") setTimeout(function () {
-                  __bn.attr(watched, "style", "width: 200px; height: 20px; transition: width 200ms linear");
+                  __bn.attr(watched, "style", "width: 100px; height: 220px; transition: height 2s linear");
                   __bn.commit();
                 }, 5);
                 """.trimIndent(),

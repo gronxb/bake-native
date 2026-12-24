@@ -117,3 +117,21 @@ fn a_box_that_the_screen_size_hides_is_noted_when_it_comes_back() {
         assert_eq!(doc.node_layout_frame(watched).h, 20.);
     }
 }
+
+/// JS hears of a transition from its frames. The commit that starts it still has the old box.
+#[test]
+fn every_frame_of_a_height_transition_is_noted() {
+    unsafe {
+        let (mut doc, [.., watched]) = page();
+        doc.set_attr(watched, "style", Some("height: 20px; transition: height 200ms linear"));
+        commit(&mut doc);
+        doc.set_attr(watched, "style", Some("height: 120px; transition: height 200ms linear"));
+        assert!(!commit(&mut doc), "the start");
+        for (now, height) in [(0., 20.), (50., 45.), (100., 70.), (200., 120.)] {
+            doc.tick_motion_and_flush(now);
+            assert_eq!(doc.node_layout_frame(watched).h, height);
+            assert_eq!(doc.take_layout_report(), now > 0., "{now} ms");
+        }
+        assert!(doc.motion.is_empty());
+    }
+}

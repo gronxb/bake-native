@@ -341,16 +341,17 @@ final class CloseFromInsideTests: XCTestCase {
 
     """
 
-  /// A new size, a new text size, and one frame of a transition.
+  /// A new size, a new text size, and one frame of a transition. `height` is the only size that has transitions, and
+  /// this one still runs when the test ends, so only a frame can have told the listener.
   func testALayoutListenerCloses() throws {
     let causes = [
       "size": "__bn.attr(watched, 'style', 'width: 100%; height: 20px'); __bn.commit();",
       "text": "__bn.commit();",
       "frame": """
-        __bn.attr(watched, "style", "width: 100px; height: 20px; transition: width 200ms linear");
+        __bn.attr(watched, "style", "width: 100px; height: 20px; transition: height 2s linear");
         __bn.commit();
         setTimeout(function () {
-          __bn.attr(watched, "style", "width: 200px; height: 20px; transition: width 200ms linear");
+          __bn.attr(watched, "style", "width: 100px; height: 220px; transition: height 2s linear");
           __bn.commit();
         }, 5);
         """,
