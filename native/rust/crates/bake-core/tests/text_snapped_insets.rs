@@ -172,6 +172,34 @@ fn a_text_is_drawn_from_the_exact_edge_of_its_box() {
     }
 }
 
+/// One line without padding at six tops. The row under the letter H, measured in Chromium 159.0.8154.6 for #456 with the
+/// ascent and descent beside it. This is the half of the core: the insets it sends. The drawing is Android's.
+#[test]
+fn a_line_is_drawn_in_the_row_of_chromium_at_every_top() {
+    const TOPS: [f32; 6] = [16., 16.125, 16.25, 16.5, 16.75, 64.];
+    for (scale, line, ascent, descent, rows) in [
+        (2., 18., 30., 7., [61., 61., 62., 62., 63., 157.]),
+        (2., 20., 35., 9., [65., 65., 66., 66., 67., 161.]),
+        (2., 28., 51., 13., [79., 79., 80., 80., 81., 175.]),
+        (ANDROID, 18., 40., 10., [80., 80., 81., 81., 82., 206.]),
+        (ANDROID, 20., 46., 11., [85., 85., 86., 86., 87., 211.]),
+        (ANDROID, 28., 67., 17., [103., 103., 104., 104., 105., 229.]),
+    ] {
+        for (top, expected) in TOPS.into_iter().zip(rows) {
+            unsafe {
+                let mut doc = mock(scale);
+                let root = doc.root;
+                let style = format!("position: absolute; left: 0; width: 80px; top: {top}px; height: {line}px; line-height: {line}px");
+                let node = text(&mut doc, root, &style);
+                commit(&mut doc);
+                let font = Font { ascent, descent, line: f64::from(line) * f64::from(scale) };
+                let drawn = drawn_baseline(&doc, node, &font, 0);
+                assert_eq!(pixel(drawn), expected, "{line}px at {top}px, scale {scale}: drawn at {drawn}");
+            }
+        }
+    }
+}
+
 /// iOS keeps the line box, so it has only the fault of the snapped edge. A computed row at 3x, not one
 /// from a picture: 300.5625 px, a second line 60.9 px below.
 #[test]
