@@ -96,7 +96,7 @@ A `style` array merges from left to right: when two entries set the same propert
 
 A style object, inline or in `StyleSheet.create`, takes the same values as a stylesheet. A length written as a number is in density-independent pixels, the same as `px`.
 
-In `fontSize` and `lineHeight`, a number also follows the system text size: `20` becomes `1.25rem`. Write `'20px'` for text that stays the same size.
+In `fontSize` and `lineHeight`, a number also follows the system text size: `20` becomes `1.25rem`, which is 20 pixels at the default text size. Write `'20px'` for text that stays the same size.
 
 ```tsx
 <View style={{ height: '100vh', padding: '8px 16px' }}>
@@ -107,17 +107,15 @@ In `fontSize` and `lineHeight`, a number also follows the system text size: `20`
 
 | Write | Meaning |
 | --- | --- |
-| `width: 120` or `width: '120px'` | 120 density-independent pixels. |
-| `fontSize: 20` | `1.25rem`: 20 pixels at the default text size. It grows with the system text size. |
 | `'1.5rem'`, `'50%'`, `'100vh'` | A CSS length with its unit. |
 | `padding: '8px 16px'` | One to four sides, clockwise from the top. Also in `margin` and `borderWidth`. |
 | `borderRadius: '8px 16px'` | One to four corners, clockwise from the top left. |
 | `gap: '8px 16px'` | The gap between rows, then between columns. |
-| `flex: 1` | The number: grow 1, shrink 1, basis `0px`. In a container without a height or width, an item that clips its content (`overflow: 'hidden'`) gets no size there. |
-| `flex: '1'` | The CSS text, as in a stylesheet: grow 1, shrink 1, basis `0%`. The same item keeps the size of its content. |
+| `flex: 1` | Takes the free space of its container (`1 1 0px`). In a column without a height, an item with `overflow: 'hidden'` becomes 0 high. |
+| `flex: '1'` | The same as `flex: 1` in a stylesheet (`1 1 0%`). In that column, the item stays as high as its content. |
 | `'calc(100% - 16px)'`, `'var(--gap)'` | A CSS function. |
 
-A length written as text needs a unit: `'120'` and `'12foo'` are errors. Two values need none: `'0'`, and a `lineHeight` such as `'1.5'`, which is a multiple of the font size.
+A length written as text needs a unit: `width: '120'` and `width: '12foo'` are errors. Only `'0'` needs none. Values that are not lengths have no unit, such as `flex: '1'`, `opacity: '0.5'` or `lineHeight: '1.5'`, a multiple of the font size.
 
 ### Unsupported values [#unsupported-values]
 
@@ -142,7 +140,10 @@ When two names set the same side, the later one wins, as in a stylesheet. The en
 | `[{ paddingTop: 4 }, { padding: 10 }]` | 10 on every side. |
 | `{ padding: 'var(--gap)', paddingTop: 4 }` | Top padding 4, the other sides from `--gap`. |
 | `{ flexGrow: 2, flex: 1 }` | `flexGrow` is 1. |
-| `{ paddingTop: 4, padding: 'wide' }` | Top padding 4: `'wide'` is not valid CSS and sets nothing. |
+
+`padding: 'wide'` is not valid CSS. In your source, `bake build` refuses it.
+
+When such a value is known only at run time, a native development app throws. In a browser it sets nothing, and a `paddingTop: 4` before it stays. A native release app loses that `paddingTop` too, so check such a value before you use it.
 
 A value cannot contain `!important`. Put such a declaration into a class.
 
