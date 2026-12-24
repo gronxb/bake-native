@@ -35,7 +35,16 @@ const web = typeof __BAKE_TARGET__ === 'undefined' ? typeof window !== 'undefine
 
 const DYNAMIC_SLOT_STYLE = Object.freeze({ width: '100%' });
 
-const Slot = /* @__PURE__ */ memo(function Slot({ slot, index, itemHeight, item, itemKey, recycleViews, renderItem }) {
+const Slot = /* @__PURE__ */ memo(function Slot({
+  slot,
+  index,
+  itemHeight,
+  item,
+  itemKey,
+  rowChange,
+  recycleViews,
+  renderItem,
+}) {
   let content = renderItem({ item, index });
   if (itemKey !== null) content = h(Fragment, { key: itemKey }, content);
   return h(
@@ -50,6 +59,7 @@ const Slot = /* @__PURE__ */ memo(function Slot({ slot, index, itemHeight, item,
         height: itemHeight + 'px',
       },
       'data-bake-recycle': recycleViews ? undefined : 'off',
+      'data-bake-row-change': rowChange,
     },
     content,
   );
@@ -70,6 +80,7 @@ const Cell = /* @__PURE__ */ memo(function Cell({ slot, itemHeight, view, recycl
     itemHeight,
     item: view.data[index],
     itemKey: view.renderKey(index),
+    rowChange: web ? undefined : view.rowChange(slot),
     recycleViews,
     renderItem,
   });
@@ -108,6 +119,7 @@ const NativeSlot = /* @__PURE__ */ memo(function NativeSlot({
   return jsx('bake-container', {
     'data-bake-slot': slot.id,
     'data-bake-recycle': recycleViews ? undefined : 'off',
+    'data-bake-row-change': view.rowChange(slot),
     style: getSlotStyle(itemHeight, dynamic),
     children: content,
   });
