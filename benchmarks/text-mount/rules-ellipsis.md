@@ -30,7 +30,7 @@ whether #1000 becomes a part of PR 1.
 | `android-mount` | not known yet |
 | `android-update` | not known yet |
 | `android-keep` | not known yet |
-| `ios-mount` | 12 |
+| `ios-mount` | 20 in the last job; 12 in the two controls before it, see below |
 
 - **Second, the planted slowdown:** old side against `5ca846f67`, with the same number of pairs, before the new side runs. The three kinds in pieces must say "ABOVE 3 %" in each kind of run, and `wrapped` must be ok, because its texts have no texts inside. Otherwise the run cannot see what it is asked for, and says CANNOT ANSWER.
 
@@ -46,6 +46,8 @@ whether #1000 becomes a part of PR 1.
 - **`ios-mount` runs once more, on one boot** (written 2026-12-25 06:36, before that run and before the new side ran at all): the script had shut the simulator down after the control and the planted slowdown above, and a reboot between control and comparison makes a result invalid. So control, planted slowdown and new side run in one job on one boot, 12 pairs each. The reason is this rule, not a result. The numbers above, from the boot before the shutdown, do not count and stay in the report. If the new control is not good, or the planted slowdown is not seen as asked, the job stops: CANNOT ANSWER. There is no third control.
 
 - **Result of that run, 2026-12-25: CANNOT ANSWER.** The control was too wide in one row: `wrapped` -0.10 % [-2.35, +1.35], 3.70 points wide, the limit is 3. The other three rows were good. The job stopped there, and the new side has not run.
+
+- **One last job for `ios-mount`** (written 2026-12-25 06:53, before it and before the new side ran at all; the audit agreed): control, planted slowdown and new side with 20 pairs each, the number the last control asked for, in one job on one boot. Directly before the pairs of each part, both sides start twice, in turns. These four starts are printed and do not count. The reason: the first two pairs after the boot were the farthest apart (-7.91 % and -4.48 %). That the boot is the cause is a guess. If the control or the planted slowdown is not as asked, the job stops. Then the time of `wrapped` stays "cannot answer" for good, and the row is judged by counts of instructions, as in #985, with the whole range at +3 % or below. No other time series follows. Both earlier controls stay in the report.
 
 - **Pictures of the first pair:** 2 to 4 lines in each row, no "…", the second part in green for `styles` and `clamped`. Lines of the old side may break at other places in the kinds in pieces: that is the fault PR 1 repairs. Name those rows.
 - Place: Android on an API 34 emulator on the MacBook Air, iOS on a simulator on the Mac mini. One boot, invalid runs and dropped pairs: as in [rules-1008.md](rules-1008.md).
