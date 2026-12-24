@@ -14,7 +14,8 @@ The rows `all` and `one` of `ios` time a background write straight to the host, 
 | `repaint` | 40 paragraphs of five texts change their class between red and blue text, one commit | whole 95 % range at most +3 % |
 | `relayout` | the same 40 change their class between 12 px and 22 px text, one commit, another number of lines | whole 95 % range at most +3 % |
 
-- The class changes are in the time, because a renderer makes them too. Drawing is not.
+- The class changes are in the time, because a renderer makes them too.
+- **Drawing the text is not in the time.** The clock stops when the commit returns. On iOS a label draws in the display pass after that, and the bench never waits for one: its view is in no window. So a cost in drawing alone does not show in either row. What is in the time: styles, measuring, line breaking, and handing text and frames to the views.
 - **Order:** the kit's tests, both builds, one trial on each side, the control (old against old, 40 pairs), the planted work (40 pairs), the comparison (40 pairs).
 - **Trial:** its times do not count. It says whether each row does its work on both sides.
 - **Control:** at most 3 points wide and within 3 % of 0, otherwise the row says "CANNOT ANSWER". If it asks for more than 40 pairs, control, planted work and comparison all take that number, in a new results folder, once.
