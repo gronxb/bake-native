@@ -2,8 +2,6 @@ package com.bakenative
 
 import android.view.ViewTreeObserver
 import com.bakenative.batch.HostNodeKind
-import com.sun.management.ThreadMXBean
-import java.lang.management.ManagementFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,8 +17,8 @@ import org.robolectric.annotation.Config
     shadows = [ShadowRootWithViews::class],
     instrumentedPackages = ["com.bakenative"],
 )
-class NativeChildIdleCostTest : NativeChildTest() {
-    private val bean = ManagementFactory.getThreadMXBean() as ThreadMXBean
+class NativeChildIdleAllocationTest : NativeChildTest() {
+    private val bean = allocationCounter()
 
     private fun frames(observer: ViewTreeObserver, count: Int) {
         var frame = 0

@@ -285,6 +285,21 @@ class NativeChildLayoutTest : NativeChildTest() {
         assertSeen("300 x 120, child 80, measures 1, layouts 1")
     }
 
+    /** Code of the app can close the root from the layout that its own request asked for (#890). */
+    @Test
+    fun aViewThatClosesTheRootInItsLayoutIsNotLaidOutAgain() {
+        showAtRest()
+        widget.duringLayout = {
+            widget.duringLayout = null
+            root.destroy()
+            widget.grow(120)
+        }
+        widget.grow(80)
+        rest()
+        assertEquals("the root is closed", 0L, root.nativeHandle)
+        assertSeen("400 x 200, child 80, measures 1, layouts 1")
+    }
+
     /** The root reads the insets again right before a frame, and the page can answer with a commit. */
     @Test
     fun aCommitRightBeforeTheFrameIsInThatFrame() {
