@@ -333,19 +333,24 @@ class NativeChildLayoutTest : NativeChildTest() {
     @Test
     fun aViewWithoutASizeIsNamedOnce() {
         val info = activity.applicationInfo
-        info.flags = info.flags or ApplicationInfo.FLAG_DEBUGGABLE
-        create {
-            views.createView(BOX, HostNodeKind.Custom, typeId)
-            views.insertChild(1L, BOX, 0)
+        val flags = info.flags
+        info.flags = flags or ApplicationInfo.FLAG_DEBUGGABLE
+        try {
+            create {
+                views.createView(BOX, HostNodeKind.Custom, typeId)
+                views.insertChild(1L, BOX, 0)
+            }
+            attach()
+            load()
+            rest()
+            val unsized = box
+            detach(unsized).addView(unsized)
+            rest()
+            val warnings = ShadowLog.getLogsForTag("BakeNative")
+            assertEquals(1, warnings.count { it.msg.contains("The native view $NAME is 0 x 0 px") })
+        } finally {
+            info.flags = flags
         }
-        attach()
-        load()
-        rest()
-        val unsized = box
-        detach(unsized).addView(unsized)
-        rest()
-        val warnings = ShadowLog.getLogsForTag("BakeNative")
-        assertEquals(1, warnings.count { it.msg.contains("The native view $NAME is 0 x 0 px") })
     }
 
     /** Not the whole root: that one is destroyed when it leaves its window. */
