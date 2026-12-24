@@ -69,18 +69,24 @@ final class BakeTextShadowTests: XCTestCase {
   /// Draws the label as UIKit does: the overlay paints for it when there is one. `zoom` is the scale of a parent, and
   /// `pixels` the scale of the picture, by default that of the screen.
   private func picture(_ label: BakeText, zoom: CGFloat = 1, pixels: CGFloat? = nil) throws -> Picture {
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = pixels ?? CGFloat(label.textScale)
-    format.preferredRange = .standard
-    let image = UIGraphicsImageRenderer(size: label.bounds.size, format: format).image { renderer in
-      UIColor.white.setFill()
-      renderer.fill(label.bounds)
-      renderer.cgContext.scaleBy(x: zoom, y: zoom)
+    try picture(size: label.bounds.size, pixels: pixels ?? CGFloat(label.textScale)) { context in
+      context.scaleBy(x: zoom, y: zoom)
       label.draw(label.bounds)
       if let overlay = label.overflowTextView {
-        renderer.cgContext.translateBy(x: overlay.frame.minX, y: overlay.frame.minY)
+        context.translateBy(x: overlay.frame.minX, y: overlay.frame.minY)
         overlay.draw(overlay.bounds)
       }
+    }
+  }
+
+  private func picture(size: CGSize, pixels: CGFloat, _ draw: (CGContext) -> Void) throws -> Picture {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = pixels
+    format.preferredRange = .standard
+    let image = UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+      UIColor.white.setFill()
+      renderer.fill(CGRect(origin: .zero, size: size))
+      draw(renderer.cgContext)
     }
     let source = try XCTUnwrap(image.cgImage)
     var bytes = [UInt8](repeating: 0, count: source.width * source.height * 4)
@@ -89,7 +95,7 @@ final class BakeTextShadowTests: XCTestCase {
       space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     ))
     copy.draw(source, in: CGRect(x: 0, y: 0, width: source.width, height: source.height))
-    return Picture(width: source.width, height: source.height, scale: Int(format.scale), bytes: bytes)
+    return Picture(width: source.width, height: source.height, scale: Int(pixels), bytes: bytes)
   }
 
   private func assertColor(
@@ -189,21 +195,55 @@ final class BakeTextShadowTests: XCTestCase {
     }
   }
 
-  /// `backdrop-filter` takes a picture of the views behind it. One of them can be scaled by a parent.
-  func testTheShadowIsScaledWithAScaledParent() throws {
-    let at = try picture(label("H", argb: 0xff00_0000, shadow: "")).inside(0..<50)
-    let got = try picture(label("H", argb: 0xff00_0000, shadow: spec([(60, 0, 0, red)])), zoom: 2)
-    assertColor(got.color(at.x * 2, at.y * 2), [0, 0, 0], "the text")
-    assertColor(got.color((at.x + 60 * got.scale) * 2, at.y * 2), [255, 0, 0], "its shadow")
+  func testAScreenOfAnotherScaleHasTheSameColours() throws {
+    for scale in [CGFloat(2), 3] {
+      func drawn(_ shadow: String) throws -> Picture {
+        let label = self.label("H", argb: halfBlack, shadow: shadow)
+        label.contentScaleFactor = scale
+        label.overflowTextView?.contentScaleFactor = scale
+        return try picture(label)
+      }
+      let at = try drawn("").darkest(0..<50)
+      let got = try drawn(spec([(60, 40, 0, red)]))
+      XCTAssertEqual(got.scale, Int(scale))
+      assertColor(got.color(at.x, at.y), [127, 127, 127], "the text at \(scale)x")
+      assertColor(got.color(at.x + 60 * got.scale, at.y + 40 * got.scale), [255, 0, 0], "its shadow at \(scale)x")
+    }
   }
 
-  /// An app can draw a view that was never on screen into a picture of any scale.
-  func testAPictureOfAnyScaleHasTheShadowInItsPlace() throws {
-    for pixels in [CGFloat(1), 2, 3] {
-      let at = try picture(label("H", argb: halfBlack, shadow: ""), pixels: pixels).darkest(0..<50)
-      let got = try picture(label("H", argb: halfBlack, shadow: spec([(60, 40, 0, red)])), pixels: pixels)
-      assertColor(got.color(at.x, at.y), [127, 127, 127], "the text at \(pixels)x")
-      assertColor(got.color(at.x + 60 * got.scale, at.y + 40 * got.scale), [255, 0, 0], "its shadow at \(pixels)x")
+  /// A picture of a page, as an app and `backdrop-filter` take it, has the drawing that each text made for the screen.
+  func testAPictureOfAPageHasTheShadowInItsPlace() throws {
+    for (pixels, zoom) in [(CGFloat(1), CGFloat(1)), (2, 1), (3, 1), (1, 2), (3, 2)] {
+      func page(_ shadow: String) throws -> Picture {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let page = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 200))
+        page.backgroundColor = .white
+        window.addSubview(page)
+        let parent = UIView(frame: page.bounds)
+        parent.layer.anchorPoint = .zero
+        parent.layer.position = .zero
+        parent.transform = CGAffineTransform(scaleX: zoom, y: zoom)
+        page.addSubview(parent)
+        parent.addSubview(label("H", argb: halfBlack, shadow: shadow))
+        return try picture(size: page.bounds.size, pixels: pixels) { page.layer.render(in: $0) }
+      }
+      let name = "at \(pixels)x in a parent scaled by \(zoom)"
+      let at = try page("").darkest(0..<50 * Int(zoom))
+      let got = try page(spec([(60, 40, 0, red)]))
+      let step = Int(pixels * zoom)
+      assertColor(got.color(at.x, at.y), [127, 127, 127], "the text \(name)")
+      assertColor(got.color(at.x + 60 * step, at.y + 40 * step), [255, 0, 0], "its shadow \(name)")
+    }
+  }
+
+  /// No picture of a page draws a text under another transform. If something does, the shadow may be misplaced, not lost.
+  func testAnotherTransformDoesNotLoseTheShadow() throws {
+    for (zoom, pixels) in [(CGFloat(1), CGFloat(1)), (2, 3), (2, 1)] {
+      let got = try picture(label("H", argb: 0xff00_0000, shadow: spec([(40, 20, 0, red)])), zoom: zoom, pixels: pixels)
+      let shadow = (0..<got.width * got.height).filter { got.color($0 % got.width, $0 / got.width) == [255, 0, 0] }
+      XCTAssertGreaterThan(shadow.count, 20, "scaled by \(zoom) in a picture of \(pixels)x")
     }
   }
 
