@@ -121,12 +121,14 @@ final class CloseFromInsideTests: XCTestCase {
     XCTAssertTrue(try XCTUnwrap(first(view)).accessibilityActivate())
   }
 
-  private func assertAllGone(_ page: Page, _ message: String, line: UInt = #line) {
+  /// `inUse`: the root ran its own code when it was closed, so the free had to wait.
+  private func assertAllGone(_ page: Page, _ message: String, inUse: Bool = true, line: UInt = #line) {
+    XCTAssertEqual(page.stillInUse, inUse, "\(message): the root's own code still ran", line: line)
     XCTAssertTrue(page.goneAtOnce, "\(message): empty at once", line: line)
     XCTAssertNil(page.document, "\(message): the document is freed", line: line)
     XCTAssertNil(page.runtime, "\(message): the runtime is freed", line: line)
     XCTAssertTrue(page.root.pageContentView.subviews.isEmpty, "\(message): no view left", line: line)
-    if page.stillInUse {
+    if inUse {
       XCTAssertNil(page.root.pageContentView.superview, "\(message): the page did not come back", line: line)
     }
   }
@@ -247,8 +249,8 @@ final class CloseFromInsideTests: XCTestCase {
       one.close = closeTwo
       try press(in: one.root.pageContentView)
     }
-    assertAllGone(two, "the other root")
-    XCTAssertFalse(two.stillInUse)
+    // The first root's JavaScript closed it; its own did not run.
+    assertAllGone(two, "the other root", inUse: false)
     XCTAssertEqual(one.logs, ["pressed"])
     try autoreleasepool { try press(in: one.root.pageContentView) }
     XCTAssertEqual(one.logs, ["pressed", "pressed"])
@@ -362,7 +364,9 @@ final class CloseFromInsideTests: XCTestCase {
       assertAllGone(page, sheet ? "sheet" : "modal")
       XCTAssertNil(page.root.presentedSheetVC)
       XCTAssertNil(page.root.presentedModalVC)
-      XCTAssertNil(window.rootViewController?.presentedViewController)
+      // Not for the sheet: these tests run without an app, where UIKit never ends the presentation of any sheet and
+      // so never dismisses it.
+      if !sheet { XCTAssertNil(window.rootViewController?.presentedViewController) }
       page.root.removeFromSuperview()
     }
   }
