@@ -306,6 +306,8 @@ override fun com.bakenative.BakeTabBarView.applyFrame(l: Int, t: Int, r: Int, b:
 override fun com.bakenative.BakeTabBarView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeText.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeText.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
+override fun com.bakenative.BakeText.onAttachedToWindow(): Unit
+override fun com.bakenative.BakeText.onConfigurationChanged(newConfig: Configuration): Unit
 override fun com.bakenative.BakeText.onDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeText.onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo): Unit
 override fun com.bakenative.BakeText.onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int): Unit
