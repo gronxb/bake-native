@@ -1,6 +1,6 @@
 // Which sign does Chromium draw for the "…" of a cut text: the one of a "…" on its own, or the one of a "…" beside a
 // letter? The parity font has two: 2048 units wide on its own, 2169 units beside a letter.
-//   node probes/ellipsis/shape.mjs          one JSON line for each case and scale, then "ok" or what is wrong
+//   node tests/e2e/parity5/ellipsis-probe.mjs          one JSON line for each case and scale, then "ok" or what is wrong
 //
 // Each cut text is compared, pixel by pixel, with every text it could be: each start of the text with a "…" that is
 // shaped alone (an inline-block of its own), and each start with a "…" in the same run of text. "off" is the number of
@@ -8,11 +8,11 @@
 // Control: a "…" that the page itself writes behind a letter has to come out as "beside".
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
-import { chromiumArgs } from '../../tests/e2e/parity5/web.ts';
+import { chromiumArgs } from './web.ts';
 
 const SCALES = [1, 2, 2.625, 3];
 const font = (name) =>
-  `url(data:font/ttf;base64,${readFileSync(new URL(`../../tests/e2e/parity5/fonts/${name}`, import.meta.url)).toString('base64')})`;
+  `url(data:font/ttf;base64,${readFileSync(new URL(`./fonts/${name}`, import.meta.url)).toString('base64')})`;
 
 // 8 px is 21 device px at 2.625x: every box starts on a whole device pixel at every scale.
 const WIDTH = 160;
