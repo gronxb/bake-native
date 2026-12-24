@@ -269,6 +269,19 @@ typedef bool (*BakeNativeStyledMetrics)(
     float *out_descent,
     float *out_normal_line_height);
 
+/// Host-installed width of the "…" that a cut line ends in, for the glyph the host draws there.
+/// Any other text goes to `BakeNativeStyledMeasure`, also a "…" in it.
+/// Returns false to have it measured as text.
+typedef bool (*BakeNativeEllipsisWidth)(
+    void *ctx,
+    const char *families_csv,
+    size_t families_len,
+    float font_size,
+    uint16_t weight,
+    uint8_t italic,
+    uint8_t font_variant_numeric,
+    float *out_w);
+
 /// Called for each view whose CSS paint effects / complex gradients changed since the last sync.
 /// `rgba` is `width * height * 4` bytes of premultiplied RGBA8 (valid only during the callback).
 /// `pad_*` are outsets in CSS points (exact device-pixel multiples).
@@ -311,7 +324,7 @@ typedef void (*BakeNativeTypography)(
  * Free the handle after the document. */
 typedef struct BakeNativeStyle BakeNativeStyle;
 BakeNativeStyle *bake_native_doc_set_styled_text_hooks(
-    BakeNativeDoc *, BakeNativeStyledMeasure, BakeNativeStyledMetrics);
+    BakeNativeDoc *, BakeNativeStyledMeasure, BakeNativeStyledMetrics, BakeNativeEllipsisWidth);
 /// The advances of 'x' and '0' in the font a CSS `font-family` CSV resolves to (empty: the default
 /// font), in CSS px. Do not round them: a text field multiplies them by its `size`.
 typedef bool (*BakeNativeCharAdvances)(
@@ -344,7 +357,8 @@ void bake_native_doc_set_list_slot_layout(BakeNativeDoc *, bake_node *list, void
                                          int32_t row, float x, float y);
 
 /* Use only nodes borrowed from this document. Free returned strings with bake_core_string_free. */
-void bake_native_doc_set_canvas_presenter(BakeNativeDoc *doc, void (*present)(void *, void *, uint32_t, uint32_t, const uint8_t *));
+typedef void (*BakeNativeCanvasPresenter)(void *, void *, uint32_t, uint32_t, const uint8_t *);
+void bake_native_doc_set_canvas_presenter(BakeNativeDoc *doc, BakeNativeCanvasPresenter present);
 int      bake_native_doc_load_baked_with_params(BakeNativeDoc *doc, const uint8_t *bytes, size_t len,
                                                  uint64_t expected_hbc_identity,
                                                  const char *params_utf8, size_t params_len);

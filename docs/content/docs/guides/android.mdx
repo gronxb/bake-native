@@ -135,6 +135,8 @@ With Views, call `root.destroy()` when you take a root out of an activity that s
 
 `destroy()` also removes the screens and tabs of that root. To show the screen again, create a new root.
 
+You can also call it from a native module method, on the main thread. See [what JavaScript can still do](/docs/guides/native-modules#release).
+
 <Callout type="info" title="When the host handles system bars">
   Pass the remaining insets to `setSafeAreaInsets(top, right, bottom, left)` in dp.
   For a card inside a scrolling parent, [measure the content height](/docs/guides/brownfield#embedded-views-height-from-content).

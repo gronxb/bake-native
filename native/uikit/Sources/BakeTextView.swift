@@ -45,6 +45,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var fontVariantNumeric: UInt8 = BakeFontVariantNumeric.normal
   var underlineOffset: CGFloat?
   var resolvedFontFamily: String?
+  /// Nil for a label without inline paint. `applyInlinePaint` alone creates and drops it.
+  var inlinePaint: BakeInlinePaintState?
+  var hasInlinePaint: Bool { inlinePaint != nil }
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -206,6 +209,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       lastClampedWidth = -1
       refreshClampedTextIfNeeded()
     }
+    inlinePaint?.textDirty = true
     updateOverflowTextLayer()
     setNeedsDisplay()
   }
@@ -285,6 +289,10 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     if overflowTextView != nil {
       return
     }
+    if hasInlinePaint {
+      drawText(in: bounds)
+      return
+    }
     // A plain label (or undecorated label handled by CoreText) already shapes and positions
     // its own lines. Avoid asking UILabel to lay out the same text first. Use the full bounds even
     // when only part of the layer is dirty.
@@ -305,6 +313,12 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     #if BAKE_DRAWN_LINES
     drawnLinesRecord = nil
     #endif
+    if let inline = inlinePaint, let ctx = UIGraphicsGetCurrentContext() {
+      drawInlineBoxes(in: ctx)
+      if drawInlineFragments(in: ctx) || inline.fragments.isEmpty {
+        return
+      }
+    }
     if hasStyledRuns {
       super.drawText(in: rect.inset(by: contentInsets))
       return

@@ -19,6 +19,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror();
     fn Java_com_bakenative_BakeNativeRootView_nativeCanvasArgb();
     fn Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport();
+    fn Java_com_bakenative_BakeNativeRootView_nativeClose();
     fn Java_com_bakenative_BakeNativeRootView_nativeCommit();
     fn Java_com_bakenative_BakeNativeRootView_nativeContentHeight();
     fn Java_com_bakenative_BakeNativeRootView_nativeCreate();
@@ -94,10 +95,11 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeBlurBackdropMirror", c"(Ljava/nio/ByteBuffer;IIF)V", Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror),
             (c"nativeCanvasArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeCanvasArgb),
             (c"nativeClearModalViewport", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport),
+            (c"nativeClose", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeClose),
             (c"nativeCommit", c"(JFFF)[J", Java_com_bakenative_BakeNativeRootView_nativeCommit),
             (c"nativeContentHeight", c"(J)F", Java_com_bakenative_BakeNativeRootView_nativeContentHeight),
             (c"nativeCreate", c"(Lcom/bakenative/BakeViewHost;)J", Java_com_bakenative_BakeNativeRootView_nativeCreate),
-            (c"nativeDestroy", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeDestroy),
+            (c"nativeDestroy", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeDestroy),
             (c"nativeDispatchEvent", c"(JJLjava/lang/String;DLjava/lang/Object;)Z", Java_com_bakenative_BakeNativeRootView_nativeDispatchEvent),
             (c"nativeDispatchEventFlags", c"(JJLjava/lang/String;DLjava/lang/Object;)I", Java_com_bakenative_BakeNativeRootView_nativeDispatchEventFlags),
             (c"nativeDispatchHostEvent", c"(JLjava/lang/String;Ljava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeDispatchHostEvent),

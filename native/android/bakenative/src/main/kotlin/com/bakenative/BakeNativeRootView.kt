@@ -131,6 +131,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var imeBottomInsetPx: Int = 0
     internal val tapTouchSlopPx: Int = ViewConfiguration.get(context).scaledTouchSlop
     internal var measuredContentHeightDp: Float = 0f
+    internal var destroying = false
     internal val moduleSubscriptions = mutableMapOf<String, BakeNativeSubscription>()
     internal val installedModules = com.bakenative.modules.installedModules()
     internal val moduleConstants = HashMap<String, Map<String, Any?>>()
@@ -144,8 +145,11 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             host, mainHandler,
             step = { x, y, step, time -> nativeHandle.let { if (it == 0L) 0 else nativeTouch(it, x, y, step, time) } },
             commitNow = {
-                jniCommit(nativeHandle, viewportWDp, viewportHDp, density)
-                onAfterNativeMutation()
+                val h = nativeHandle
+                if (h != 0L) {
+                    jniCommit(h, viewportWDp, viewportHDp, density)
+                    onAfterNativeMutation()
+                }
             },
         )
     }
@@ -509,7 +513,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeFireRaf(handle: Long, rafId: Int, nowMs: Double)
     @PublishedApi internal external fun nativeResolveFetch(handle: Long, reqId: Int, status: Int, headers: Any?, body: ByteArray, err: String?)
     private external fun nativeTrimMemory(handle: Long)
-    @PublishedApi internal external fun nativeDestroy(handle: Long)
+    @PublishedApi internal external fun nativeClose(handle: Long)
+    @PublishedApi internal external fun nativeDestroy(handle: Long): Boolean
     @PublishedApi internal external fun nativeTickMotion(handle: Long, nowMs: Double): Int
     @PublishedApi internal external fun nativeHasActiveMotion(handle: Long): Boolean
     @PublishedApi internal external fun nativeContentHeight(handle: Long): Float
