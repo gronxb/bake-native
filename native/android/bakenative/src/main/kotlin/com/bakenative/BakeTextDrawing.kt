@@ -170,7 +170,6 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
     }
     if (textValue.isNotEmpty()) {
         val contentW = max(1, (w - insetLeftPx - insetRightPx).roundToInt())
-        val contentH = (h - insetTopPx - insetBottomPx).coerceAtLeast(0f)
         ensureStyledText()
         refreshFontIfNeeded()
         val runs = resolvedRuns
@@ -196,11 +195,11 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
             }
         }
         if (canUseDirectSingleLine) {
-            drawDirectSingleLine(canvas, w, h, contentH)
+            drawDirectSingleLine(canvas, w, h)
             if (!hasEffects) box.drawBorder(canvas, w, h)
             return
         }
-        drawMultiLineLayout(canvas, w, h, contentW, contentH, runs, hasMixedRuns)
+        drawMultiLineLayout(canvas, w, h, contentW, runs, hasMixedRuns)
     }
     if (!hasEffects) box.drawBorder(canvas, w, h)
 }
@@ -209,16 +208,12 @@ private fun BakeText.drawDirectSingleLine(
     canvas: Canvas,
     w: Float,
     h: Float,
-    contentH: Float,
 ) {
     val fm = paint.fontMetrics
     // Chromium's content area: ascent and descent each rounded to a device pixel.
     val ascentPx = round(-fm.ascent)
     val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
-    // One line in its line box; in a taller box (the core centres a single line), the
-    // content box is that line's box.
-    val lineBoxH = if (lineHeightPx > 0f && contentH <= lineHeightPx) lineHeightPx else contentH
-    val baselineY = chromiumBaseline(insetTopPx, lineBoxH, ascentPx, textH)
+    val baselineY = BakeTextLayoutMath.lineBaseline(0, insetTopPx, lineHeightPx, ascentPx, textH)
     val drawX = lineOrigin(measuredDirectW)
     val save = if (box.overflowClip) canvas.save() else -1
     if (save >= 0) box.clipToPaddingBox(canvas, w, h)
@@ -240,7 +235,6 @@ private fun BakeText.drawMultiLineLayout(
     w: Float,
     h: Float,
     contentW: Int,
-    contentH: Float,
     runs: List<BakeFontRun>?,
     hasMixedRuns: Boolean,
 ) {
@@ -250,7 +244,6 @@ private fun BakeText.drawMultiLineLayout(
     val fm = paint.fontMetrics
     val ascentPx = round(-fm.ascent)
     val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
-    val lineStep = if (lineHeightPx > 0f) lineHeightPx else textH
     if (styledText != null) {
         canvas.translate(insetLeftPx, insetTopPx)
         sl.draw(canvas)
@@ -262,8 +255,7 @@ private fun BakeText.drawMultiLineLayout(
             while (end > start && (src[end - 1] == '\n' || src[end - 1] == '\r')) {
                 end--
             }
-            val lineBox = BakeTextLayoutMath.computeLineBox(i, sl.lineCount, insetTopPx, contentH, lineStep)
-            val baselineY = chromiumBaseline(lineBox.top, lineBox.height, ascentPx, textH)
+            val baselineY = BakeTextLayoutMath.lineBaseline(i, insetTopPx, lineHeightPx, ascentPx, textH)
             val hasDecoration = (lastTextDecoration and 3) != 0
             val advance = when {
                 textAlign == 0 && !hasDecoration -> 0f
@@ -298,11 +290,10 @@ private fun BakeText.drawMultiLineLayout(
     } else {
         // RTL / justified text uses StaticLayout for full UAX #9 BiDi reordering, Arabic
         // shaping, and inter-word justification, while placing each line at its exact
-        // Chromium baseline (`lineStep`) and subpixel horizontal alignment inside contentWF.
+        // Chromium baseline and subpixel horizontal alignment inside contentWF.
         val contentWF = contentWidthPx()
         for (i in 0 until sl.lineCount) {
-            val lineBox = BakeTextLayoutMath.computeLineBox(i, sl.lineCount, insetTopPx, contentH, lineStep)
-            val targetBaseline = chromiumBaseline(lineBox.top, lineBox.height, ascentPx, textH)
+            val targetBaseline = BakeTextLayoutMath.lineBaseline(i, insetTopPx, lineHeightPx, ascentPx, textH)
             val lineDy = targetBaseline - sl.getLineBaseline(i).toFloat()
             val lineDx = BakeTextLayoutMath.computeRtlLineDx(
                 textDirection = textDirection,

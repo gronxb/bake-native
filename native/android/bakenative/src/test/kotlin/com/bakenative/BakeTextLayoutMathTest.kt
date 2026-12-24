@@ -162,9 +162,10 @@ class BakeTextLayoutMathTest {
         assertEquals(2f, dec.strikeThickness, 1e-4f)
         assertEquals(10f, dec.strikeTop, 1e-4f)
 
-        // Lines start at the top of the content box, also one line in a taller box
-        assertEquals(BakeLineBox(5f, 20f), BakeTextLayoutMath.computeLineBox(0, 1, 5f, 40f, 20f))
-        assertEquals(BakeLineBox(25f, 20f), BakeTextLayoutMath.computeLineBox(1, 2, 5f, 40f, 20f))
+        // Lines start at the top of the content box, however high it is
+        assertEquals(5f + 2f + 12f, BakeTextLayoutMath.lineBaseline(0, 5f, 20f, ascentPx = 12f, textH = 16f), 0f)
+        assertEquals(25f + 2f + 12f, BakeTextLayoutMath.lineBaseline(1, 5f, 20f, ascentPx = 12f, textH = 16f), 0f)
+        assertEquals(21f + 12f, BakeTextLayoutMath.lineBaseline(1, 5f, 0f, ascentPx = 12f, textH = 16f), 0f)
 
         // RTL default start aligns to right edge
         assertEquals(40f, BakeTextLayoutMath.computeRtlLineDx(textDirection = 1, textAlign = 0, contentWF = 100f, lineLeft = 10f, lineRight = 60f), 1e-4f)
