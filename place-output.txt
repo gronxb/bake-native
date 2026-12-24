@@ -1,0 +1,203 @@
+When and from which commit each folder was captured ("not known" = the folder does not say it).
+cells | first dump | last dump | folder | commit
+8 | 12-23 01:35 | 12-23 01:35 | evidence/pr-441/images-7195edf0/3e894106-probe/ios-iPhone-17-Pro | 3e894106
+8 | 12-23 01:35 | 12-23 01:35 | evidence/pr-441/images-7195edf0/3e894106-repo/ios-iPhone-17-Pro | 3e894106
+4 | 12-23 01:42 | 12-23 01:42 | evidence/pr-441/images-7195edf0/577e8031-borders/ios-iPhone-17-Pro | 577e8031
+4 | 12-23 01:42 | 12-23 01:42 | evidence/pr-441/images-7195edf0/577e8031-probe/ios-iPhone-17-Pro | 577e8031
+1 | 12-23 01:37 | 12-23 01:37 | evidence/pr-441/images-7195edf0/577e8031-repo/ios-iPhone-17-Pro | 577e8031
+8 | 12-23 01:35 | 12-23 01:35 | evidence/pr-441/images-7195edf0/7195edf0-probe/ios-iPhone-17-Pro | 7195edf0
+8 | 12-23 01:35 | 12-23 01:35 | evidence/pr-441/images-7195edf0/7195edf0-repo/ios-iPhone-17-Pro | 7195edf0
+18 | 12-24 09:56 | 12-24 09:57 | evidence/pr-441/parity5-e0ffa0ab2/mac-base/mac | 4b15d256e
+24 | 12-24 09:57 | 12-24 09:58 | evidence/pr-441/parity5-e0ffa0ab2/mac-head/mac | e0ffa0ab2
+18 | 12-22 23:14 | 12-22 23:14 | evidence/pr-447/cells-base/mac | not known
+18 | 12-22 23:14 | 12-22 23:14 | evidence/pr-447/cells-head/mac | not known
+1 | 12-22 23:25 | 12-22 23:25 | evidence/pr-447/ios-widths/ios-iPhone-17-Pro | not known
+2 | 12-22 23:21 | 12-22 23:21 | evidence/pr-447/ios/ios-iPhone-17-Pro | not known
+3 | 12-22 23:18 | 12-22 23:18 | evidence/pr-447/probe/size-dropped/mac | not known
+3 | 12-22 23:18 | 12-22 23:18 | evidence/pr-447/probe/size-passed/mac | not known
+3 | 12-23 01:06 | 12-23 01:06 | evidence/pr-447/widths-26b2768c/ios/ios-iPhone-17-Pro | 26b2768c
+3 | 12-23 01:51 | 12-23 01:51 | evidence/pr-447/widths-b376f280/ios/ios-iPhone-17-Pro | b376f280
+12 | 12-22 23:47 | 12-22 23:47 | evidence/pr-472/cells-base/mac | not known
+12 | 12-22 23:47 | 12-22 23:47 | evidence/pr-472/cells-head/mac | not known
+12 | 12-23 06:07 | 12-23 06:07 | evidence/pr-477/run-1b5a8eb2a/par-base/ios-iPhone-17-Pro | not known
+18 | 12-23 06:07 | 12-23 06:07 | evidence/pr-477/run-1b5a8eb2a/par-base/mac | not known
+12 | 12-23 06:07 | 12-23 06:07 | evidence/pr-477/run-1b5a8eb2a/par-head/ios-iPhone-17-Pro | not known
+4 | 12-23 04:48 | 12-23 04:48 | evidence/pr-498/final/app-inline-ios/ios-iPhone-17-Pro | not known
+27 | 12-21 04:26 | 12-21 04:28 | runs/issue261-logs/after | not known
+27 | 12-21 04:19 | 12-21 04:22 | runs/issue261-logs/before | not known
+2 | 12-22 16:54 | 12-22 16:54 | runs/pr-392 | not known
+2 | 12-22 17:58 | 12-22 17:58 | runs/pr-392/rejudged-414 | not known
+128 | 12-21 14:44 | 12-21 14:45 | runs/main-sweep-edd3f90cc/parity5/ios-iPhone-17 | main edd3f90cc
+205 | 12-21 12:01 | 12-21 12:01 | runs/main-sweep-edd3f90cc/parity5/mac | main edd3f90cc
+2 | 12-21 03:18 | 12-21 03:18 | runs/p1b-evidence/parity5-base/ios-iPhone-17 | not known
+2 | 12-21 03:16 | 12-21 03:16 | runs/p1b-evidence/parity5/ios-iPhone-17 | not known
+2 | 12-21 03:15 | 12-21 03:15 | runs/p1b-evidence/unpainted/ios-iPhone-17 | not known
+172 | 12-22 20:03 | 12-22 20:03 | runs/post-361/macos/mac | not known
+6 | 12-22 20:29 | 12-22 20:29 | runs/post-401/macos-shadcn-menu/mac | not known
+61 | 12-22 21:06 | 12-22 21:06 | runs/pr-381/macos/mac | 1b8ef1558b36
+69 | 12-22 22:15 | 12-22 22:15 | runs/pr-381/macos/run-5e71da1767/after-5e71da1767/mac | 5e71da1767
+69 | 12-22 22:03 | 12-22 22:03 | runs/pr-381/macos/run-5e71da1767/before-e1297a5df2-newharness/mac | e1297a5df2
+30 | 12-22 20:49 | 12-22 20:49 | runs/pr-439/macos/mac | not known
+33 | 12-22 21:29 | 12-22 21:29 | runs/pr-441/macos/after-f13c8ca78d/mac | f13c8ca78d
+27 | 12-22 21:28 | 12-22 21:28 | runs/pr-441/macos/before-e1297a5df2/mac | e1297a5df2
+6 | 12-22 21:30 | 12-22 21:30 | runs/pr-441/macos/before-inline-borders-e1297a5df2/mac | e1297a5df2
+1 | 12-22 21:33 | 12-22 21:33 | runs/pr-441/macos/probe-e1297a5df2/mac | e1297a5df2
+1 | 12-22 21:30 | 12-22 21:30 | runs/pr-441/macos/probe-f13c8ca78d/mac | f13c8ca78d
+8 | 12-23 03:05 | 12-23 03:05 | runs/pr-441/run-133ea1c4/full/img-i/ios-iPhone-17-Pro | not known
+8 | 12-23 03:22 | 12-23 03:22 | runs/pr-441/run-133ea1c4/full/img-i6/ios-iPhone-17-Pro | not known
+8 | 12-23 03:11 | 12-23 03:11 | runs/pr-441/run-133ea1c4/full/img-ib/ios-iPhone-17-Pro | not known
+39 | 12-22 22:13 | 12-22 22:13 | runs/pr-441/run-cf5162bdf2/after-cf5162bdf/mac | cf5162bdf
+1 | 12-22 22:42 | 12-22 22:42 | runs/pr-441/run-cf5162bdf2/main-clip4/mac | not known
+1 | 12-22 22:13 | 12-22 22:13 | runs/pr-441/run-cf5162bdf2/probe-a3c8f8b5/mac | a3c8f8b5
+1 | 12-22 22:17 | 12-22 22:17 | runs/pr-441/run-cf5162bdf2/probe-clip-mac/mac | not known
+1 | 12-22 22:28 | 12-22 22:28 | runs/pr-441/run-cf5162bdf2/probe-clip2-mac/mac | not known
+1 | 12-22 22:31 | 12-22 22:31 | runs/pr-441/run-cf5162bdf2/probe-clip3-mac/mac | not known
+3 | 12-22 23:24 | 12-22 23:24 | runs/pr-447/cells-probe/mac | not known
+3 | 12-23 01:52 | 12-23 01:52 | runs/pr-447/w3-trace/ios-iPhone-17-Pro | not known
+12 | 12-23 02:43 | 12-23 02:43 | runs/pr-477/par-base-old/ios-iPhone-17-Pro | not known
+12 | 12-21 02:00 | 12-21 02:00 | runs/verify-p3-text-shape-once/mac-base | not known
+8 | 12-22 11:16 | 12-22 11:17 | runs/pr-356-sweep/base/tests/e2e/.e2e/parity5/ios-iPhone-17 | be44df40
+363 | 12-22 10:35 | 12-22 10:54 | runs/pr-356-sweep/base/tests/e2e/.e2e/parity5/mac | be44df40
+8 | 12-22 11:18 | 12-22 11:20 | runs/pr-356-sweep/head/tests/e2e/.e2e/parity5/ios-iPhone-17 | 64132a3a
+363 | 12-22 10:54 | 12-22 11:11 | runs/pr-356-sweep/head/tests/e2e/.e2e/parity5/mac | 64132a3a
+
+Output of place.mjs (f69c35e55), unchanged but for the start of the folder names:
+
+evidence/pr-441/images-7195edf0/3e894106-probe/ios-iPhone-17-Pro {"cells":8,"notRead":0,"treeOk":4,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-441/images-7195edf0/3e894106-repo/ios-iPhone-17-Pro {"cells":8,"notRead":0,"treeOk":4,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-441/images-7195edf0/577e8031-borders/ios-iPhone-17-Pro {"cells":4,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-441/images-7195edf0/577e8031-probe/ios-iPhone-17-Pro {"cells":4,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-441/images-7195edf0/577e8031-repo/ios-iPhone-17-Pro {"cells":1,"notRead":0,"treeOk":1,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-441/images-7195edf0/7195edf0-probe/ios-iPhone-17-Pro {"cells":8,"notRead":0,"treeOk":4,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-441/images-7195edf0/7195edf0-repo/ios-iPhone-17-Pro {"cells":8,"notRead":0,"treeOk":4,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-441/parity5-e0ffa0ab2/mac-base/mac {"cells":18,"notRead":0,"treeOk":16,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-441/parity5-e0ffa0ab2/mac-head/mac {"cells":24,"notRead":0,"treeOk":22,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-447/cells-base/mac {"cells":18,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":6}
+  red already  mac app-controls-dark-desktop pixels ok: control 0/0/1/1/1/0/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/1/1/1/1 x -3.00 px (size change 0.0x0.0)
+  red already  mac app-controls-dark-phone pixels red: control 0/0/1/1/1/0/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/1/1/1/1 x -3.00 px (size change 0.0x0.0)
+  red already  mac app-controls-dark-tablet pixels ok: control 0/0/1/1/1/0/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/1/1/1/1 x -3.00 px (size change 0.0x0.0)
+  red already  mac app-controls-light-desktop pixels ok: control 0/0/1/1/1/0/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/1/1/1/1 x -3.00 px (size change 0.0x0.0)
+  red already  mac app-controls-light-phone pixels red: control 0/0/1/1/1/0/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/1/1/1/1 x -3.00 px (size change 0.0x0.0)
+  red already  mac app-controls-light-tablet pixels ok: control 0/0/1/1/1/0/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/1/1/1/1 x -3.00 px (size change 0.0x0.0)
+evidence/pr-447/cells-head/mac {"cells":18,"notRead":0,"treeOk":6,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-447/ios-widths/ios-iPhone-17-Pro {"cells":1,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-447/ios/ios-iPhone-17-Pro {"cells":2,"notRead":0,"treeOk":1,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-447/probe/size-dropped/mac {"cells":3,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-447/probe/size-passed/mac {"cells":3,"notRead":0,"treeOk":3,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-447/widths-26b2768c/ios/ios-iPhone-17-Pro {"cells":3,"notRead":0,"treeOk":2,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-447/widths-b376f280/ios/ios-iPhone-17-Pro {"cells":3,"notRead":0,"treeOk":2,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-472/cells-base/mac {"cells":12,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-472/cells-head/mac {"cells":12,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-477/run-1b5a8eb2a/par-base/ios-iPhone-17-Pro {"cells":12,"notRead":0,"treeOk":4,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-477/run-1b5a8eb2a/par-base/mac {"cells":18,"notRead":0,"treeOk":18,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-477/run-1b5a8eb2a/par-head/ios-iPhone-17-Pro {"cells":12,"notRead":0,"treeOk":4,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+evidence/pr-498/final/app-inline-ios/ios-iPhone-17-Pro {"cells":4,"notRead":0,"treeOk":4,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/issue261-logs/after {"cells":27,"notRead":0,"treeOk":19,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/issue261-logs/before {"cells":27,"notRead":0,"treeOk":19,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-392 {"cells":2,"notRead":0,"treeOk":1,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-392/rejudged-414 {"cells":2,"notRead":0,"treeOk":1,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/main-sweep-edd3f90cc/parity5/ios-iPhone-17 {"cells":126,"notRead":81,"treeOk":67,"treeOkWithControl":20,"turnsRed":2,"redAlready":10}
+  red already  ios app-controls-dark-bigtext pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 156.0x-12.0); control 0/1/2/1/1/1/2 x 224.00 px (size change 5.0x2.0)
+  red already  ios app-controls-dark-text pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 156.0x-12.0); control 0/1/2/1/1/1/2 x 134.67 px (size change 5.0x2.0); box 0/1/2/1/1/1 x -115.00 px (size change 149.7x0.0)
+  red already  ios app-controls-light-bigtext pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 156.0x-12.0); control 0/1/2/1/1/1/2 x 224.00 px (size change 5.0x2.0)
+  red already  ios app-controls-light-text pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 156.0x-12.0); control 0/1/2/1/1/1/2 x 134.67 px (size change 5.0x2.0); box 0/1/2/1/1/1 x -115.00 px (size change 149.7x0.0)
+  red already  ios codex-relay-preview-dark-bigtext pixels red: control 0/0/1/0/0/0/1/0/0/0/0/0/0/0/0/1 y 16.00 px (size change 0.0x-9.3)
+  red already  ios codex-relay-preview-light-bigtext pixels red: control 0/0/1/0/0/0/1/0/0/0/0/0/0/0/0/1 y 16.00 px (size change 0.0x-9.3)
+  red already  ios rn-migration-dark-bigtext pixels red: control 0/0/1/1 x 47.33 px (size change 38.0x18.0)
+  red already  ios rn-migration-light-bigtext pixels red: control 0/0/1/1 x 47.33 px (size change 38.0x18.0)
+  red already  ios tabs-dark-bigtext pixels red: control 31 y 2220.00 px (size change 402.0x0.0)
+  PASS -> FAIL ios tabs-dark-text pixels ok: control 31 y 1570.00 px (size change 402.0x0.0)
+  red already  ios tabs-light-bigtext pixels red: control 31 y 2220.00 px (size change 402.0x0.0)
+  PASS -> FAIL ios tabs-light-text pixels ok: control 31 y 1570.00 px (size change 402.0x0.0)
+runs/main-sweep-edd3f90cc/parity5/mac {"cells":203,"notRead":158,"treeOk":90,"treeOkWithControl":0,"turnsRed":0,"redAlready":6}
+  red already  mac app-controls-dark-desktop pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 394.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0)
+  red already  mac app-controls-dark-phone pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 144.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0); box 0/1/2/1/1/1 x -103.00 px (size change 150.0x0.0)
+  red already  mac app-controls-dark-tablet pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 394.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0)
+  red already  mac app-controls-light-desktop pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 394.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0)
+  red already  mac app-controls-light-phone pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 144.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0); box 0/1/2/1/1/1 x -103.00 px (size change 150.0x0.0)
+  red already  mac app-controls-light-tablet pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 394.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0)
+runs/p1b-evidence/parity5-base/ios-iPhone-17 {"cells":2,"notRead":0,"treeOk":2,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/p1b-evidence/parity5/ios-iPhone-17 {"cells":2,"notRead":0,"treeOk":2,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/p1b-evidence/unpainted/ios-iPhone-17 {"cells":2,"notRead":0,"treeOk":2,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/post-361/macos/mac {"cells":172,"notRead":0,"treeOk":73,"treeOkWithControl":0,"turnsRed":0,"redAlready":6}
+  red already  mac app-controls-dark-desktop pixels red: control 0/0/1/1/1/0/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/1/1/1/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/2/1/0/1/0 x 2.00 px (size change 0.0x-12.0)
+  red already  mac app-controls-dark-phone pixels red: control 0/0/1/1/1/0/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/1/1/1/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/2/1/0/1/0 x 2.00 px (size change 0.0x-12.0)
+  red already  mac app-controls-dark-tablet pixels red: control 0/0/1/1/1/0/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/1/1/1/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/2/1/0/1/0 x 2.00 px (size change 0.0x-12.0)
+  red already  mac app-controls-light-desktop pixels red: control 0/0/1/1/1/0/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/1/1/1/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/2/1/0/1/0 x 2.00 px (size change 0.0x-12.0)
+  red already  mac app-controls-light-phone pixels red: control 0/0/1/1/1/0/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/1/1/1/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/2/1/0/1/0 x 2.00 px (size change 0.0x-12.0)
+  red already  mac app-controls-light-tablet pixels red: control 0/0/1/1/1/0/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/1/1/1/1 x -3.00 px (size change 0.0x0.0); control 0/0/1/2/1/0/1/0 x 2.00 px (size change 0.0x-12.0)
+runs/post-401/macos-shadcn-menu/mac {"cells":6,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-381/macos/mac {"cells":61,"notRead":0,"treeOk":61,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-381/macos/run-5e71da1767/after-5e71da1767/mac {"cells":69,"notRead":6,"treeOk":61,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-381/macos/run-5e71da1767/before-e1297a5df2-newharness/mac {"cells":69,"notRead":6,"treeOk":61,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-439/macos/mac {"cells":30,"notRead":0,"treeOk":30,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-441/macos/after-f13c8ca78d/mac {"cells":33,"notRead":0,"treeOk":21,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-441/macos/before-e1297a5df2/mac {"cells":27,"notRead":0,"treeOk":18,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-441/macos/before-inline-borders-e1297a5df2/mac {"cells":6,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-441/macos/probe-e1297a5df2/mac {"cells":1,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-441/macos/probe-f13c8ca78d/mac {"cells":1,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-441/run-133ea1c4/full/img-i/ios-iPhone-17-Pro {"cells":8,"notRead":0,"treeOk":4,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-441/run-133ea1c4/full/img-i6/ios-iPhone-17-Pro {"cells":8,"notRead":0,"treeOk":8,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-441/run-133ea1c4/full/img-ib/ios-iPhone-17-Pro {"cells":8,"notRead":0,"treeOk":4,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-441/run-cf5162bdf2/after-cf5162bdf/mac {"cells":39,"notRead":6,"treeOk":27,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-441/run-cf5162bdf2/main-clip4/mac {"cells":1,"notRead":0,"treeOk":1,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-441/run-cf5162bdf2/probe-a3c8f8b5/mac {"cells":1,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-441/run-cf5162bdf2/probe-clip-mac/mac {"cells":1,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-441/run-cf5162bdf2/probe-clip2-mac/mac {"cells":1,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-441/run-cf5162bdf2/probe-clip3-mac/mac {"cells":1,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-447/cells-probe/mac {"cells":3,"notRead":0,"treeOk":3,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-447/w3-trace/ios-iPhone-17-Pro {"cells":3,"notRead":0,"treeOk":2,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-477/par-base-old/ios-iPhone-17-Pro {"cells":12,"notRead":0,"treeOk":4,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/verify-p3-text-shape-once/mac-base {"cells":12,"notRead":1,"treeOk":10,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-356-sweep/base/tests/e2e/.e2e/parity5/ios-iPhone-17 {"cells":6,"notRead":0,"treeOk":0,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-356-sweep/base/tests/e2e/.e2e/parity5/mac {"cells":361,"notRead":0,"treeOk":221,"treeOkWithControl":0,"turnsRed":0,"redAlready":24}
+  red already  mac app-controls-dark-desktop pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 394.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0)
+  red already  mac app-controls-dark-phone pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 144.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0); box 0/1/2/1/1/1 x -103.00 px (size change 150.0x0.0)
+  red already  mac app-controls-dark-tablet pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 394.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0)
+  red already  mac app-controls-light-desktop pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 394.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0)
+  red already  mac app-controls-light-phone pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 144.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0); box 0/1/2/1/1/1 x -103.00 px (size change 150.0x0.0)
+  red already  mac app-controls-light-tablet pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 394.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0)
+  red already  mac inbox-settings-dark-desktop pixels red: control 0/1/1/2/1/2 x 127.00 px (size change 140.0x34.0); control 0/1/1/2/1/2 y 473.00 px (size change 140.0x34.0); control 0/1/2/2/0 x 4.00 px (size change 38.0x18.0); control 0/1/2/3/0 x 4.00 px (size change 38.0x18.0)
+  red already  mac inbox-settings-dark-phone pixels red: control 0/1/1/2/1/2 x 119.00 px (size change 140.0x34.0); control 0/1/1/2/1/2 y 483.00 px (size change 140.0x34.0); control 0/1/2/2/0 x 4.00 px (size change 38.0x18.0); control 0/1/2/3/0 x 4.00 px (size change 38.0x18.0)
+  red already  mac inbox-settings-dark-tablet pixels red: control 0/1/1/2/1/2 x 127.00 px (size change 140.0x34.0); control 0/1/1/2/1/2 y 473.00 px (size change 140.0x34.0); control 0/1/2/2/0 x 4.00 px (size change 38.0x18.0); control 0/1/2/3/0 x 4.00 px (size change 38.0x18.0)
+  red already  mac inbox-settings-light-desktop pixels red: control 0/1/1/2/1/2 x 127.00 px (size change 140.0x34.0); control 0/1/1/2/1/2 y 473.00 px (size change 140.0x34.0); control 0/1/2/2/0 x 4.00 px (size change 38.0x18.0); control 0/1/2/3/0 x 4.00 px (size change 38.0x18.0)
+  red already  mac inbox-settings-light-phone pixels red: control 0/1/1/2/1/2 x 119.00 px (size change 140.0x34.0); control 0/1/1/2/1/2 y 483.00 px (size change 140.0x34.0); control 0/1/2/2/0 x 4.00 px (size change 38.0x18.0); control 0/1/2/3/0 x 4.00 px (size change 38.0x18.0)
+  red already  mac inbox-settings-light-tablet pixels red: control 0/1/1/2/1/2 x 127.00 px (size change 140.0x34.0); control 0/1/1/2/1/2 y 473.00 px (size change 140.0x34.0); control 0/1/2/2/0 x 4.00 px (size change 38.0x18.0); control 0/1/2/3/0 x 4.00 px (size change 38.0x18.0)
+  red already  mac swift-ui-dark-desktop pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-dark-phone pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-dark-tablet pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-light-desktop pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-light-phone pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-light-tablet pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-sheet-dark-desktop pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-sheet-dark-phone pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-sheet-dark-tablet pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-sheet-light-desktop pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-sheet-light-phone pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-sheet-light-tablet pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+runs/pr-356-sweep/head/tests/e2e/.e2e/parity5/ios-iPhone-17 {"cells":6,"notRead":0,"treeOk":6,"treeOkWithControl":0,"turnsRed":0,"redAlready":0}
+runs/pr-356-sweep/head/tests/e2e/.e2e/parity5/mac {"cells":361,"notRead":0,"treeOk":232,"treeOkWithControl":0,"turnsRed":0,"redAlready":24}
+  red already  mac app-controls-dark-desktop pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 394.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0)
+  red already  mac app-controls-dark-phone pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 144.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0); box 0/1/2/1/1/1 x -103.00 px (size change 150.0x0.0)
+  red already  mac app-controls-dark-tablet pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 394.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0)
+  red already  mac app-controls-light-desktop pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 394.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0)
+  red already  mac app-controls-light-phone pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 144.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0); box 0/1/2/1/1/1 x -103.00 px (size change 150.0x0.0)
+  red already  mac app-controls-light-tablet pixels red: control 0/1/1/1/0/1 x -41.00 px (size change 38.0x18.0); control 0/1/1/1/1/1 x -41.00 px (size change 38.0x18.0); control 0/1/2/1/0/1/0 x 2.00 px (size change 394.0x-12.0); control 0/1/2/1/1/1/2 x 135.00 px (size change 5.0x2.0)
+  red already  mac inbox-settings-dark-desktop pixels red: control 0/1/1/2/1/2 x 127.00 px (size change 140.0x34.0); control 0/1/1/2/1/2 y 473.00 px (size change 140.0x34.0); control 0/1/2/2/0 x 4.00 px (size change 38.0x18.0); control 0/1/2/3/0 x 4.00 px (size change 38.0x18.0)
+  red already  mac inbox-settings-dark-phone pixels red: control 0/1/1/2/1/2 x 119.00 px (size change 140.0x34.0); control 0/1/1/2/1/2 y 483.00 px (size change 140.0x34.0); control 0/1/2/2/0 x 4.00 px (size change 38.0x18.0); control 0/1/2/3/0 x 4.00 px (size change 38.0x18.0)
+  red already  mac inbox-settings-dark-tablet pixels red: control 0/1/1/2/1/2 x 127.00 px (size change 140.0x34.0); control 0/1/1/2/1/2 y 473.00 px (size change 140.0x34.0); control 0/1/2/2/0 x 4.00 px (size change 38.0x18.0); control 0/1/2/3/0 x 4.00 px (size change 38.0x18.0)
+  red already  mac inbox-settings-light-desktop pixels red: control 0/1/1/2/1/2 x 127.00 px (size change 140.0x34.0); control 0/1/1/2/1/2 y 473.00 px (size change 140.0x34.0); control 0/1/2/2/0 x 4.00 px (size change 38.0x18.0); control 0/1/2/3/0 x 4.00 px (size change 38.0x18.0)
+  red already  mac inbox-settings-light-phone pixels red: control 0/1/1/2/1/2 x 119.00 px (size change 140.0x34.0); control 0/1/1/2/1/2 y 483.00 px (size change 140.0x34.0); control 0/1/2/2/0 x 4.00 px (size change 38.0x18.0); control 0/1/2/3/0 x 4.00 px (size change 38.0x18.0)
+  red already  mac inbox-settings-light-tablet pixels red: control 0/1/1/2/1/2 x 127.00 px (size change 140.0x34.0); control 0/1/1/2/1/2 y 473.00 px (size change 140.0x34.0); control 0/1/2/2/0 x 4.00 px (size change 38.0x18.0); control 0/1/2/3/0 x 4.00 px (size change 38.0x18.0)
+  red already  mac swift-ui-dark-desktop pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-dark-phone pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-dark-tablet pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-light-desktop pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-light-phone pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-light-tablet pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-sheet-dark-desktop pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-sheet-dark-phone pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-sheet-dark-tablet pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-sheet-light-desktop pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-sheet-light-phone pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
+  red already  mac swift-ui-sheet-light-tablet pixels red: control 0/0/0/0/0/1/1 y 14.00 px (size change 28.0x-198.0); control 0/0/0/0/0/1/2 y -182.00 px (size change 32.0x9.0)
