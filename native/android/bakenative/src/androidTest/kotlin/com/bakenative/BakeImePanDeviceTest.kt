@@ -14,6 +14,7 @@ class BakeImePanDeviceTest {
         val screen = ImeTestScreen(LayoutParams.SOFT_INPUT_ADJUST_PAN)
         try {
             screen.placeFieldAtTheEnd()
+            screen.lookBeforeEachFrame()
             repeat(3) { round ->
                 screen.openKeyboard(screen.field)
                 screen.waitUntilQuiet()

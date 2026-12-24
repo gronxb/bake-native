@@ -158,6 +158,7 @@ class BakeImeAllocationTest {
         val screen = ImeTestScreen(mode)
         try {
             screen.placeFieldAtTheEnd()
+            screen.lookBeforeEachFrame()
             screen.openKeyboard(screen.field)
             screen.waitUntilQuiet()
             screen.main {

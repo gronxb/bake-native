@@ -138,6 +138,9 @@ internal class ImeTestScreen(
         assertEquals("the height of the field", 120, field.height)
     }
 
+    /** As every root with a page does. This one has no native code, so it does not start that by itself. */
+    fun lookBeforeEachFrame() = main { root.viewTreeObserver.addOnPreDrawListener(root.placeWatch) }
+
     fun rootEnd(): Int {
         val at = IntArray(2)
         root.getLocationOnScreen(at)
