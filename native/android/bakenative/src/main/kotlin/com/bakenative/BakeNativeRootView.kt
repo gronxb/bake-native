@@ -104,8 +104,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     /** Set before loading only for the standalone application's root. */
     var isAppRoot: Boolean = false
     internal var isContainerMounted = false
-    internal var mountedInsets: WindowInsets? = null
-    internal var mountedWindowInsets: WindowInsets? = null
+    internal var windowBars: BakeWindowBars? = null
+    internal val placeWatch = BakeRootPlaceWatch(this)
     internal var pendingMount: MountLoader? = null
 
     internal var viewportWDp: Float = 0f
@@ -224,6 +224,17 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     var onContentHeight: ((Float) -> Unit)? = null
     /** Optional map assigned to `globalThis.__bakeInitialProps` before evaluating `app.hbc`. Set it before loading. */
     var initialProps: Map<String, Any?>? = null
+    internal val locale = RootLocale()
+    /**
+     * The language this app gives the root, for example `"ko"`. It comes before the choice the bundle
+     * saved (`setLocale`) and the system's languages. Set it before the bundle opens; null: those decide.
+     */
+    var language: String?
+        get() = locale.given
+        set(value) {
+            locale.given = value?.trim()?.takeIf { it.isNotEmpty() }
+            warnIfLanguageIsLate()
+        }
     /** Allow cleartext `http://` Frame-0 prefetches for non-loopback hosts (default false; E2E/dev opt-in). */
     var allowHttpPrefetch: Boolean = false
     /** Optional Brownfield hook invoked before each Frame-0 prefetch request starts. Return false to skip. */
@@ -286,6 +297,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     init {
         if (!skipNativeInitForTest) ensureLibsLoaded()
         bindViewHost()
+        syncLayoutDirection()
         activePress.stream = touchStream
         if (!skipNativeInitForTest) {
             nativeHandle = nativeCreate(host)
@@ -540,8 +552,6 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeCanvasArgb(handle: Long): Int
     @PublishedApi internal external fun nativeRootScrollLocked(handle: Long): Boolean
     @PublishedApi internal external fun nativeOverlayBackdropArgb(handle: Long): Int
-    @PublishedApi internal external fun nativeHasModal(handle: Long): Boolean
-    @PublishedApi internal external fun nativeTopModalView(handle: Long): View?
     @PublishedApi internal external fun nativeOverlayCount(handle: Long): Int
     @PublishedApi internal external fun nativeOverlayViewAt(handle: Long, index: Int, outMeta: FloatArray): View?
     @PublishedApi internal external fun nativeOpenSheetView(handle: Long): View?
@@ -555,7 +565,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeSetScreen(handle: Long, screen: String?)
     @PublishedApi internal external fun nativeSetScreenGroup(handle: Long, group: String?)
     @PublishedApi internal external fun nativeSetScreenParams(handle: Long, params: Any?)
-    @PublishedApi internal external fun nativeResolveScreen(manifestJson: String?, explicitScreen: String?, savedGroup: String?, explicitParamsJson: String?): Array<String?>?
+    @PublishedApi internal external fun nativeResolveScreen(manifestJson: String?, explicitScreen: String?, savedGroup: String?, explicitParamsJson: String?, hostLanguage: String?, savedLanguage: String?, systemLanguages: String?): Array<String?>?
+    @PublishedApi internal external fun nativeSavedLocaleKey(manifestJson: String?): String?
+    @PublishedApi internal external fun nativeSetLocale(handle: Long, tag: String?, rtl: Boolean, intl: String?, hostUnmatched: String?, hostProperty: String?, canSave: Boolean)
     @PublishedApi internal external fun nativePrefetchInputKeys(manifestJson: String?, resolvedScreen: String?): String?
     @PublishedApi internal external fun nativeResolvePrefetches(manifestJson: String?, resolvedScreen: String?, frameParamsJson: String?, initialPropsJson: String?, storageJson: String?, allowHttp: Boolean): String?
     @PublishedApi internal external fun nativeSetEnvironment(handle: Long, dark: Boolean, dpr: Float, rtl: Boolean, locale: String)

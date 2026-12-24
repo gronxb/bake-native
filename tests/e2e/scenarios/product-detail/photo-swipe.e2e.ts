@@ -1,11 +1,10 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { MACOS_NO_POINTER_GESTURE, only } from '../../support/platform.ts';
 import { launch } from '../../support/product-detail.ts';
 
 test(
   'a swipe across the photos pages through them',
-  { tags: scenarioTags('product-detail'), ...only(['ios', 'android', 'web', 'windows'], MACOS_NO_POINTER_GESTURE) },
+  { tags: scenarioTags('product-detail') },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'product-detail', launch);
     await expect(screen.getByText('Huawei Matebook X Pro')).toBeVisible({ timeout: 15000 });

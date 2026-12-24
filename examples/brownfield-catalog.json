@@ -1294,6 +1294,28 @@
       "bundle": "effect-focus"
     },
     {
+      "id": "layer-focus",
+      "renderer": "octane",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 102,
+      "title": "Focus in layers",
+      "description": "Modals and overlays that close while a field above them has the focus (tests/e2e/scenarios/layer-focus)",
+      "example": "tests/layer-focus/octane",
+      "bundle": "layer-focus"
+    },
+    {
+      "id": "layer-focus",
+      "renderer": "react",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 103,
+      "title": "Focus in layers",
+      "description": "Modals and overlays that close while a field above them has the focus (tests/e2e/scenarios/layer-focus)",
+      "example": "tests/layer-focus/react",
+      "bundle": "layer-focus"
+    },
+    {
       "id": "layout-loop",
       "renderer": "octane",
       "category": "layout",

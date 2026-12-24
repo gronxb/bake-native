@@ -26,6 +26,8 @@ extension BakeNativeRootView {
     initialSize: CGSize? = nil,
     deferHermes: Bool = true
   ) {
+    // A closed root reads nothing: not the bundle, not the saved language.
+    guard doc != nil else { return }
     bundleDirectory = directory
     host.bundleDirectory = directory
     bundleScreen = screen
@@ -49,12 +51,16 @@ extension BakeNativeRootView {
     let manifestData = try? Data(contentsOf: directory.appendingPathComponent("manifest.json"))
     let savedGroup = UserDefaults.standard.string(forKey: storageKey)
     let rawParamsJson = BakeManifestLogic.encodeScreenParamsJson(params)
+    var chosenLocale = bake_app_locale()
     let resolved = BakeManifestBridge.resolveScreenFromManifest(
       manifestData: manifestData,
       explicitScreen: screen,
       savedGroup: savedGroup,
-      explicitParamsJson: rawParamsJson
+      explicitParamsJson: rawParamsJson,
+      languages: languages(manifestData: manifestData),
+      locale: &chosenLocale
     )
+    openLocale(chosenLocale)
     resolvedScreen = resolved.screen
     resolvedScreenGroup = resolved.group
     resolvedScreenParamsJson = resolved.paramsJson
@@ -344,6 +350,7 @@ extension BakeNativeRootView {
           rt.use { js in bake_jsi_set_screen_group(js, gPtr) }
         }
       }
+      giveLocale(to: rt)
       if let paramsDict = BakeManifestLogic.decodeScreenParamsJson(resolvedScreenParamsJson) {
         let rawParams = BakeJsiValueCodec.toRaw(paramsDict)
         defer { bake_jsi_value_free(rawParams) }

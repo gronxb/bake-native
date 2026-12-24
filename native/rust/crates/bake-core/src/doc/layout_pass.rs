@@ -89,14 +89,14 @@ impl DocCore {
             return;
         };
 
-        let mut modals = Vec::new();
+        let mut layers = Vec::new();
         let mut parents = Vec::new();
         for entry in &overlays.entries {
             let node = entry.node;
-            if !entry.is_modal || node.is_null() || (*node).removed {
+            if !entry.in_window || node.is_null() || (*node).removed {
                 continue;
             }
-            modals.push(node);
+            layers.push(node);
             let parent = (*node).parent;
             if !parent.is_null() && !(*parent).removed && !parents.contains(&parent) {
                 parents.push(parent);
@@ -105,7 +105,7 @@ impl DocCore {
         }
         layout.compute(root_id, w, h, &mut *measure);
         let (mw, mh) = viewport.size;
-        for node in modals {
+        for node in layers {
             layout.compute_overlay((*node).layout_id, mw, mh, &mut *measure);
         }
         for parent in parents {

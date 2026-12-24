@@ -232,6 +232,10 @@ On macOS, the app that starts `e2e` (terminal, IDE or CI agent) needs **Accessib
 `pnpm --filter @bake-native/e2e-tests exec e2e doctor --target macos`. A desktop target runs one
 worker.
 
+On macOS the tests bring the app to the front. They do not move your pointer, but do not type while they
+run: the keys would go to the app under test. The runner does not notice you, so stop the run when
+somebody needs the Mac.
+
 ### Other settings
 
 | Variable | Meaning |
