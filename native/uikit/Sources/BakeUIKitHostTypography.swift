@@ -205,6 +205,8 @@ extension BakeUIKitHost {
     }
     styleContext = doc.use { core in bake_native_doc_set_styled_text_hooks(core, measure, styledMetrics, ellipsisWidth) }
     doc.use { core in bake_native_doc_set_char_advances_hook(core, styleContext, advances) }
+    // UILabel gives a line with two fonts another baseline than CSS does (#970).
+    doc.use { core in bake_native_doc_set_places_mixed_fonts(core, true) }
   }
 
   /// The document is gone, and with it the last reader of what it registered here.

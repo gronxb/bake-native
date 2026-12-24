@@ -20,6 +20,8 @@ mod placement_doc_tests;
 mod rtl_doc_tests;
 mod shaping;
 #[cfg(test)]
+mod mixed_fonts_tests;
+#[cfg(test)]
 mod tests;
 pub use boxes::InlineBoxPaint;
 use shaping::Advances;

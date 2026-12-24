@@ -162,6 +162,9 @@ pub type RunAdvancesFn = fn(&[String], &str, f32, u16, bool, RunDirection<'_>, u
 
 /// Tree state and operations shared by all native hosts.
 pub struct DocCore {
+    /// The host draws a paragraph whose parts differ in font from the pieces the core has placed. Set it
+    /// before the first commit. Without it the host places such a paragraph itself.
+    pub places_mixed_fonts: bool,
     pub present_canvas: Option<CanvasPresenter>,
     hooks: DocHooks,
     pub text_cache: bake_services::TextMeasureCache,
@@ -243,6 +246,7 @@ impl DocCore {
             styled_font_metrics: None,
             char_advances: None,
             ellipsis_width: None,
+            places_mixed_fonts: false,
             present_canvas: None,
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),

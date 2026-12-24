@@ -146,8 +146,17 @@ fn a_pill_that_moves_or_is_repainted_makes_one_paint_call() {
 #[test]
 fn placing_a_paragraph_again_allocates_only_its_fragment_texts() {
     unsafe {
-        for (class, span_class) in [("p", ""), ("p", "pill"), ("p nowrap", ""), ("p nowrap", "pill")] {
+        // "solo" is another font: with `places_mixed_fonts` its pieces go to the host.
+        for (class, span_class) in
+            [("p", ""), ("p", "pill"), ("p nowrap", ""), ("p nowrap", "pill"), ("p", "solo")]
+        {
             let mut m = mixed(class, span_class);
+            if span_class == "solo" {
+                m.doc.places_mixed_fonts = true;
+                m.doc.set_text(m.span, "two");
+                m.commit();
+                assert_eq!((*m.p).inline_items, 3);
+            }
             let frame = (*m.p).applied.frame.unwrap();
             // (positioned already, allocations): one text for each of the three fragments.
             for (positioned, want) in [(true, 0), (false, 3), (true, 0), (false, 3)] {

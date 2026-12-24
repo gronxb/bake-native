@@ -139,12 +139,23 @@ impl ParagraphState {
         changed
     }
 
+    /// Whether the runs differ in family, size, weight or style. The host's own layout gives such a line another
+    /// baseline than CSS does. A justified text stays with the host: the core places no stretched spaces.
+    unsafe fn mixes_fonts(&self, root: *const Node) -> bool {
+        let font = |run: &Run| {
+            let n = &*run.node;
+            let i = &n.computed.inherited;
+            (i.font_size, i.font_weight, i.font_style, text_measure::node_font_families(n))
+        };
+        (*root).computed.inherited.text_align != 3 && self.runs.windows(2).any(|w| font(&w[0]) != font(&w[1]))
+    }
+
     /// Writes the inline items of the paragraph. True when the host has other ones.
     /// A paragraph without a painted box, inline geometry or an ellipsis has none, except a plain one:
-    /// its host would cut the word that does not fit.
-    unsafe fn sync_paint(&mut self, ptr: *mut Node, frame_w: f32, [top, _, _, left]: [f32; 4]) -> bool {
+    /// its host would cut the word that does not fit. `by_font`: one with more than one font has them too.
+    unsafe fn sync_paint(&mut self, ptr: *mut Node, by_font: bool, frame_w: f32, [top, _, _, left]: [f32; 4]) -> bool {
         let had = (*ptr).inline_items != 0;
-        let mut emits = self.has_ellipsis || self.plain;
+        let mut emits = self.has_ellipsis || self.plain || (by_font && self.mixes_fonts(ptr));
         let mut changed = false;
         if boxes::any_child_has_inline_box_paint(self, ptr) {
             if self.box_order.len() != self.layout.boxes.len() {
@@ -179,9 +190,9 @@ impl ParagraphState {
         changed
     }
 
-    unsafe fn sync_host(&mut self, ptr: *mut Node, frame_w: f32, insets: [f32; 4]) -> HostChanges {
+    unsafe fn sync_host(&mut self, ptr: *mut Node, by_font: bool, frame_w: f32, insets: [f32; 4]) -> HostChanges {
         let had = (*ptr).inline_items != 0;
-        let paint = self.sync_paint(ptr, frame_w, insets);
+        let paint = self.sync_paint(ptr, by_font, frame_w, insets);
         let runs = self.sync_runs(ptr);
         HostChanges { paint, runs: runs || (!had && (*ptr).inline_items != 0) }
     }
@@ -192,8 +203,9 @@ impl<H: NativeHostConfig> Doc<H> {
     /// without shaping or layout.
     pub(in crate::doc) unsafe fn refresh_paragraph_visuals(&mut self, ptr: *mut Node, frame: Frame) -> HostChanges {
         let insets = self.text_insets(ptr);
+        let by_font = self.places_mixed_fonts;
         let p = (*ptr).paragraph.as_mut().unwrap();
-        let changes = p.sync_host(ptr, frame.w, insets);
+        let changes = p.sync_host(ptr, by_font, frame.w, insets);
         for &(child, _) in &p.boxes {
             (*child).dirty = 0;
         }
@@ -212,6 +224,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let width = narrow_text::line_width(&*ptr, (frame.w - left - right).max(0.));
         let styled = self.styled_measure;
         let font = self.styled_font_metrics;
+        let by_font = self.places_mixed_fonts;
         layout(
             ptr,
             MeasureWidth::Definite(width),
@@ -284,7 +297,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             span.bounds = Some(union(span.bounds, rect));
         }
-        let changes = p.sync_host(ptr, frame.w, insets);
+        let changes = p.sync_host(ptr, by_font, frame.w, insets);
         for i in (0..p.boxes.len()).rev() {
             let (child, parent) = p.boxes[i];
             let mut rect = p.spans[i].bounds.unwrap_or_default();

@@ -339,6 +339,9 @@ typedef bool (*BakeNativeCharAdvances)(
     float *out_x,
     float *out_zero);
 void bake_native_doc_set_char_advances_hook(BakeNativeDoc *, BakeNativeStyle *, BakeNativeCharAdvances);
+/// The host draws a paragraph whose parts differ in font from the inline text items the core has placed.
+/// Call it once, before the first commit. Which paragraphs these are is the core's decision.
+void bake_native_doc_set_places_mixed_fonts(BakeNativeDoc *, bool);
 void *bake_native_style_context(const BakeNativeStyle *);
 void bake_native_style_free(BakeNativeStyle *);
 void bake_native_doc_apply_effects(const BakeNativeDoc *, BakeNativeStyle *, float dpr,

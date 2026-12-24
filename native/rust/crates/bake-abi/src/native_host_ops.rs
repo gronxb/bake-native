@@ -61,6 +61,16 @@ pub unsafe extern "C" fn bake_native_doc_set_char_advances_hook(
     doc.invalidate_font_metrics();
 }
 
+/// The host draws a paragraph whose parts differ in font from the pieces the core has placed.
+/// # Safety
+/// Pass a live, idle document before its first commit.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_set_places_mixed_fonts(doc: *mut NativeDoc, places: bool) {
+    if let Some(doc) = doc.as_mut() {
+        doc.places_mixed_fonts = places;
+    }
+}
+
 /// # Safety
 /// Pass the hook context from a live styled document.
 #[unsafe(no_mangle)]

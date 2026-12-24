@@ -91,6 +91,23 @@ fn character_advances_reach_the_document_until_its_hooks_are_replaced() {
     });
 }
 
+#[test]
+fn a_host_asks_for_the_pieces_of_mixed_fonts() {
+    use crate::native_host::*;
+    let mut mock = bake_host::MockHostConfig::new();
+    let root = mock.root_view().0 as *mut c_void;
+    mock.with_c_vtable(|table| unsafe {
+        let doc = bake_native_doc_new(table, root);
+        assert!(!(&(*doc)).places_mixed_fonts, "off until the host asks");
+        bake_native_doc_set_places_mixed_fonts(doc, true);
+        assert!((&(*doc)).places_mixed_fonts);
+        bake_native_doc_set_places_mixed_fonts(doc, false);
+        assert!(!(&(*doc)).places_mixed_fonts);
+        bake_native_doc_free(doc);
+        bake_native_doc_set_places_mixed_fonts(std::ptr::null_mut(), true);
+    });
+}
+
 unsafe extern "C" fn fake_ellipsis(
     ctx: *mut c_void, _: *const c_char, families_len: usize, font_size: f32, weight: u16, italic: u8, numeric: u8,
     out_w: *mut f32,
