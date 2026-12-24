@@ -35,6 +35,8 @@ export interface History {
   twice: boolean;
   /** The app sets state right before the end: every root has an update that has not been rendered. */
   waits: boolean;
+  /** The host takes the errors of the app, as in a debug build. A release build has nobody for them: they are thrown. */
+  reporter: boolean;
 }
 
 interface Item extends Effect {
@@ -83,12 +85,17 @@ function ReactPage({ items, page }: Omit<Props, 'shown'>) {
 }
 const ReactApp = ({ shown, items, page }: Props) => (shown ? h(ReactPage, { items, page }) : null);
 
+const throwLater = (error: unknown) =>
+  queueMicrotask(() => {
+    throw error;
+  });
+
 /**
  * An app without a framework: it keeps its own cleanups and hands the runtime one `dispose()`. As the guide says, it
  * runs all of them itself, also when one throws, and reports the errors.
  */
 const plainRenderer = {
-  createRoot(_: unknown, { onUncaughtError }: { onUncaughtError(error: unknown): void }) {
+  createRoot(_: unknown, { onUncaughtError = throwLater }: { onUncaughtError?(error: unknown): void }) {
     const running = new Map<string, { version: number; stop: () => void }>();
     const stop = (id: string) => {
       const { stop } = running.get(id)!;
@@ -161,8 +168,19 @@ export async function run(history: History): Promise<Run> {
       for (const bn of hosts) bn.commit = commit;
     },
   };
-  const rootEnd = createRootEnd(report, document);
+  const reporter = history.reporter ? report : undefined;
+  const rootEnd = createRootEnd(reporter, document);
   const previous = (globalThis as any).__bn;
+  // As on native, a microtask that throws is an error of the app, not of the runner.
+  const { queueMicrotask } = globalThis;
+  globalThis.queueMicrotask = (work) =>
+    queueMicrotask(() => {
+      try {
+        work();
+      } catch (error) {
+        report(error);
+      }
+    });
   const mounted = history.roots.map((effects, root) => {
     const bn: any = createMockHost();
     bn.platform = 'ios';
@@ -189,16 +207,8 @@ export async function run(history: History): Promise<Run> {
         }),
       },
       {
-        // As on native, a microtask that throws is an error of the app, not of the runner.
-        scheduleMicrotask: (work: () => void) =>
-          signal.scheduleAfterCommit(() => {
-            try {
-              work();
-            } catch (error) {
-              report(error);
-            }
-          }),
-        onUncaughtError: report,
+        scheduleMicrotask: signal.scheduleAfterCommit,
+        onUncaughtError: reporter,
       },
     );
     signal.setHostContext(own, element);
@@ -297,5 +307,6 @@ export async function run(history: History): Promise<Run> {
       signal.dispose();
     }
     (globalThis as any).__bn = previous;
+    globalThis.queueMicrotask = queueMicrotask;
   }
 }

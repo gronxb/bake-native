@@ -66,6 +66,16 @@ const together: Effect[][] = spread.flatMap(([first, second]) =>
     ),
   ),
 );
+/** Two cleanups of one page throw: of the same kind, and one of each. */
+const bothThrow: Effect[][] = spread.flatMap(([first, second]) =>
+  hooks.flatMap((a) =>
+    hooks.map((b) => [
+      effect({ place: first, hook: a, act: 'throws' }),
+      effect({ place: second, hook: b, act: 'throws' }),
+      effect(),
+    ]),
+  ),
+);
 const twoRoots = acts.flatMap((act) =>
   hooks.flatMap((hook) => [
     [[effect({ hook })], [effect({ hook, act }), effect()]],
@@ -74,8 +84,16 @@ const twoRoots = acts.flatMap((act) =>
 );
 /** Every way for an effect to be on the page and to have a past, then every act beside other effects and roots. */
 const histories: History[] = renderers.flatMap((renderer) => [
-  ...[...alone, ...together].map((effects) => ({ renderer, roots: [effects], twice: false, waits: false })),
-  ...twoRoots.flatMap((roots) => [false, true].map((twice) => ({ renderer, roots, twice, waits: false }))),
+  ...[...alone, ...together].map((effects) => ({
+    renderer,
+    roots: [effects],
+    twice: false,
+    waits: false,
+    reporter: true,
+  })),
+  ...twoRoots.flatMap((roots) =>
+    [false, true].map((twice) => ({ renderer, roots, twice, waits: false, reporter: true })),
+  ),
   // An app without a framework has no update that waits.
   ...(renderer === 'plain'
     ? []
@@ -84,7 +102,13 @@ const histories: History[] = renderers.flatMap((renderer) => [
         roots,
         twice: false,
         waits: true,
+        reporter: true,
       }))),
+  ...bothThrow.map((effects) => ({ renderer, roots: [effects], twice: false, waits: false, reporter: true })),
+  // A release build has no reporter: every error of these is thrown.
+  ...[...[...together, ...bothThrow].map((effects) => [effects]), ...twoRoots]
+    .filter((roots) => roots.flat().some(({ act }) => act === 'throws'))
+    .map((roots) => ({ renderer, roots, twice: false, waits: false, reporter: false })),
 ]);
 
 const named = ({ roots }: History) =>
