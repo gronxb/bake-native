@@ -14,7 +14,6 @@ internal object BakeTypefaceCache {
     private val cache = HashMap<Int, Typeface>()
     private val registeredFiles = LinkedHashMap<String, MutableList<BakeFontFile>>()
     private val fileTypefaces = BakeFontFileCache<Typeface>()
-    private val assetTypefaces = HashMap<BakeFontFile, Typeface>()
     private val bundledFamilyTypefaces = LinkedHashMap<String, Typeface>()
     private val puaGlyphCache = HashMap<Int, Typeface?>()
     private val glyphProbePaint = Paint()
@@ -74,8 +73,7 @@ internal object BakeTypefaceCache {
         if (assetPath.isEmpty()) return
         val font = BakeFontFile.InAssets(assets, assetPackage, assetPath)
         if (registeredFiles[family]?.contains(font) == true) return
-        val tf = assetTypefaces[font] ?: font.typeface() ?: return
-        assetTypefaces[font] = tf
+        val tf = font.typeface() ?: return
         registeredFiles.getOrPut(family) { ArrayList() }.add(font)
         bundledFamilyTypefaces[family] = tf
         puaGlyphCache.clear()
@@ -141,7 +139,7 @@ internal object BakeTypefaceCache {
     /** What a registration made from [font]. */
     private fun madeTypeface(font: BakeFontFile): Typeface? = when (font) {
         is BakeFontFile.InFolder -> fileTypefaces[font.path, ""]
-        is BakeFontFile.InAssets -> assetTypefaces[font]
+        is BakeFontFile.InAssets -> font.typeface()
     }
 
     private fun rebuildBaseLocked() {
