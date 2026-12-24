@@ -135,8 +135,8 @@ const LOW_CONTRAST = 2 * MIN_CONTRAST;
 /** Roles drawn by the OS, not by CSS/GPUI, across targets: their subtree is not compared across
  *  platforms, their box is (geometry) and its pixels are masked. `nativeView`: a spec'd native
  *  view (bake-<name>, docs/design/native-views.md). `'header'` is OS-drawn only on iOS and Android
- *  (UINavigationBar / Toolbar); macOS and Windows GPUI draw the header themselves (`chrome.rs`), so
- *  use `platformRolesFor(platform)` to include `'header'` only where the OS draws it. */
+ *  (UINavigationBar / Toolbar); on macOS and Windows it is plain elements styled by core's `ui.css`, as
+ *  on the web, so use `platformRolesFor(platform)` to include `'header'` only where the OS draws it. */
 export const PLATFORM_ROLES = new Set(['swiftUI', 'control', 'nativeView']);
 export const OS_HEADER_PLATFORMS = new Set(['ios', 'android']);
 export function platformRolesFor(platform?: string | null) {
@@ -608,7 +608,7 @@ export function scrollEdgeMask(dump, scroll, width, platform = 'ios') {
 const nativeField = (n) => n.role === 'input';
 
 /** Masks (CSS px rects) for nodes drawn by the OS/platform. `'header'` is masked only on iOS and
- *  Android (where the OS draws the bar); macOS and Windows GPUI draw the header in `chrome.rs`.
+ *  Android (where the OS draws the bar); on macOS and Windows core's `ui.css` styles it, as on the web.
  *  With `web`, a mask covers only what Chromium shows of its element: a field scrolled half out of
  *  its list does not hide the text below the list. `extra` masks stay as they are. */
 export function platformMasks(native, extra = [], platform = undefined, web = undefined) {

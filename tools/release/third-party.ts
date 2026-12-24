@@ -557,7 +557,7 @@ export function bakeNativeComponent(where) {
   };
 }
 
-/** Google's icon geometry inside a host: HeaderIcons.kt (Android), header_icons.rs (the macOS and Windows host). */
+/** Google's icon geometry: HeaderIcons.kt (Android host), header-icons.json (an app's bundle on macOS and Windows). */
 function hostIconsComponent(where) {
   const icons = ASSETS['@bake-native/core'].find((a) => a.files.includes('src/header-icons.json'));
   return assetComponent(icons, join(repo, 'packages/core'), { where });
