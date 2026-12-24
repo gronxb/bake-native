@@ -20,6 +20,11 @@ python3 "$KIT/gate.py" scale compare "$OUT/base" "$OUT/head" "$OUT/results" 40
 Then the same with `perf`, and with `ios` and `start` and `SIM=<id of a booted simulator>`. `start` and `scroll` take 12 pairs, the others 40. Run them alone on the
 machine, one after the other. A second run needs a new results folder; the script never writes over one.
 
+`gatecheck.sh` checks both checkouts, builds and starts each program once, and prints row counts and exit codes, never a time. `gatecheck.sh build
+android` builds the release APK that `android/scroll.sh` needs. It names one commit of this kit and refuses another.
+
+Style order (#688): `node style-order/run.mjs <clone> <full commit of the new side>`. Its old side is fixed in the file. The whole 95 % range decides.
+
 ## Configuration
 
 - Core: `cargo test --release` (fat LTO), one test thread, `MockHostConfig` as the host.

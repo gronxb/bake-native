@@ -1,16 +1,18 @@
 // Speed of #688: old against new, one process per pair (one.mjs), 12 cases, limit 3 %.
 // A second copy of old is the control: its difference is the noise.
-// Usage: node run.mjs <bake-native clone> [pairs=40] [rounds=90] [calls per sample=3000]
+// Usage: node run.mjs <bake-native clone> <full commit of the new side> [pairs=40] [rounds=90] [calls per sample=3000]
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { fileURLToPath } from "node:url";
-const [repo, pairsArg = "40", rounds = "90", calls = "3000"] = process.argv.slice(2);
-if (!repo) throw new Error("usage: node run.mjs <bake-native clone> [pairs] [rounds] [calls]");
+import { commitOf, verdictOf } from "./verdict.mjs";
+const [repo, newArg, pairsArg = "40", rounds = "90", calls = "3000"] = process.argv.slice(2);
+if (!repo || !newArg) throw new Error("usage: node run.mjs <bake-native clone> <full commit of the new side> [pairs] [rounds] [calls]");
 const pairs = Number(pairsArg);
 const here = fileURLToPath(new URL(".", import.meta.url));
 const OLD = "21df253a08dd5a9be53ce1ac6da1450c59520432";
-const NEW = "beb3f16230c35454fe265808d4f43a6105524354";
+const NEW = commitOf(repo, newArg);
+console.log(`old ${OLD}\nnew ${NEW}`);
 for (const [dir, commit] of [
   ["old", OLD],
   ["new", NEW],
@@ -110,9 +112,6 @@ for (const c of Object.keys(rows[0].old)) {
   const [lo, hi] = range(change("new"));
   const [cl, ch] = range(change("control"));
   const m = mid(change("new"));
-  const noisy = Math.max(-cl, ch) > 3 ? ", control too wide" : "";
-  const verdict =
-    hi <= 3 ? "ok" : lo > 3 ? "ABOVE 3 %" : m > 3 ? "ABOVE 3 % (not certain)" : "not certain";
   console.log(
     c.padEnd(28) +
       mid(rows.map((r) => r.old[c]))
@@ -124,8 +123,7 @@ for (const c of Object.keys(rows[0].old)) {
       pc(m).padStart(9) +
       `   ${pc(lo)} to ${pc(hi)}`.padEnd(24) +
       `${pc(cl)} to ${pc(ch)}`.padEnd(19) +
-      verdict +
-      noisy,
+      verdictOf([lo, hi], [cl, ch]),
   );
 }
 writeFileSync(
