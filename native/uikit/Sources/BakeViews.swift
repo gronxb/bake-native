@@ -337,6 +337,15 @@ internal final class BakeViewAuxState {
   var gradientPoints: (start: CGPoint, end: CGPoint)?
   var verticalRadii: SIMD4<Float>?
   var edgeLayers: [CAShapeLayer]?
+  var edgePaint: BakePaintEdges?
+  var clipBorder = BakeClipBorder.plain
+  var clipBackdrop: BakeClipBackdrop?
+  /// How far inside its bounds the view cuts its children.
+  var clipInsets: UIEdgeInsets = .zero
+  /// What a clipping scroll view or list with a border last drew.
+  var scrollerVisual: bake_applied_visual?
+  /// The layer of this view has the `BakeClipBackdrop` of a child in it.
+  var holdsClipBackdrops = false
   var outerRingLayer: CAShapeLayer?
   var outerRingVisual: bake_applied_visual?
   var backdropBlurLayer: CALayer?
@@ -434,6 +443,8 @@ extension UIView {
     get { bakeAuxState(for: self, create: false)?.isFixedPosition ?? false }
     set { bakeAuxState(for: self, create: true)?.isFixedPosition = newValue }
   }
+
+  var bakeAuxEdgePaint: BakePaintEdges? { bakeAuxState(for: self, create: false)?.edgePaint }
 
   var bakeBorderPaint: BakeBorderPaint {
     bakeAuxState(for: self, create: false)?.borderPaint ?? BakeBorderPaint()

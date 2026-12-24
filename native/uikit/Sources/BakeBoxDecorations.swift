@@ -11,6 +11,12 @@ func bakeBorderInsets(_ visual: bake_applied_visual) -> UIEdgeInsets {
   return UIEdgeInsets(top: CGFloat(w.0), left: CGFloat(w.3), bottom: CGFloat(w.2), right: CGFloat(w.1))
 }
 
+/// How far inside its bounds a clipping view cuts its children: at the padding edge (CSS Overflow 3).
+@MainActor
+func bakeClipInsets(of view: UIView) -> UIEdgeInsets {
+  bakeAuxState(for: view, create: false)?.clipInsets ?? .zero
+}
+
 func bakePaddingBoxInsets(_ visual: bake_applied_visual) -> UIEdgeInsets? {
   visual.background_clip == 1 && visual.border_width > 0 ? bakeBorderInsets(visual) : nil
 }
@@ -22,8 +28,8 @@ final class BakeBorderRing: UIView, BakeDecorationView {
   override init(frame: CGRect) {
     super.init(frame: frame)
     isUserInteractionEnabled = false
+    accessibilityElementsHidden = true
     autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    layer.zPosition = -1000
     (layer as! CAShapeLayer).fillRule = .evenOdd
   }
 
@@ -114,15 +120,14 @@ func bakeSyncOuterRing(_ view: UIView, _ visual: bake_applied_visual) -> Bool {
 }
 
 /// Updates the geometry, transform, opacity and host superlayer of `view`'s superlayer-hosted
-/// decorations (`effectsHostLayer`, `outerRingLayer`).
+/// decorations (`effectsHostLayer`, `clipBackdrop`, `outerRingLayer`).
 @MainActor
 func bakeLayoutOuterRing(of view: UIView) {
+  guard let state = bakeAuxState(for: view, create: false) else { return }
+  state.clipBackdrop?.place(under: view, hidden: state.effectsHostLayer != nil)
   bakeLayoutEffectsHostLayer(of: view)
   bakeLayoutBackdropBlurLayer(of: view)
-  guard let state = bakeAuxState(for: view, create: false),
-        let shape = state.outerRingLayer,
-        let visual = state.outerRingVisual
-  else { return }
+  guard let shape = state.outerRingLayer, let visual = state.outerRingVisual else { return }
   if state.effectsHostLayer != nil
       || (view as? BakeView)?.hasEffectsOverlay == true
       || (view as? BakeText)?.hasEffectsOverlay == true
@@ -176,13 +181,15 @@ func bakeDetachOuterRing(of view: UIView) {
     shape.removeFromSuperlayer()
   }
   state.effectsHostLayer?.removeFromSuperlayer()
+  state.clipBackdrop?.layer.removeFromSuperlayer()
   state.backdropBlurLayer?.removeFromSuperlayer()
 }
 
 @MainActor
 func bakeHasSuperlayerDecorations(_ view: UIView) -> Bool {
   guard let state = bakeAuxState(for: view, create: false) else { return false }
-  return state.outerRingLayer != nil || state.effectsHostLayer != nil || state.backdropBlurLayer != nil
+  return state.outerRingLayer != nil || state.effectsHostLayer != nil || state.clipBackdrop != nil
+    || state.backdropBlurLayer != nil
 }
 
 /// Shows or removes `view`'s `BakeBorderRing` and returns whether it shows one.
@@ -190,7 +197,13 @@ func bakeHasSuperlayerDecorations(_ view: UIView) -> Bool {
 @discardableResult
 func bakeSyncBorderRing(_ view: UIView, _ visual: bake_applied_visual) -> Bool {
   let existing = view.subviews.lazy.compactMap { $0 as? BakeBorderRing }.first
-  guard visual.border_argb >> 24 != 0, view.bakeBorderPaint.unequal else {
+  let state = bakeAuxState(for: view, create: false)
+  let clip = state?.clipBorder ?? .plain
+  // A box draws the border of some sides in its own layer (`bakeSyncShapeBorder`), a scroll view has none.
+  let someSides = clip == .above && view is UIScrollView && !visual.hasEqualBorder
+  guard visual.border_argb >> 24 != 0, view.bakeBorderPaint.unequal || someSides,
+        clip == .plain || clip == .above && state?.edgePaint == nil
+  else {
     existing?.removeFromSuperview()
     return false
   }
@@ -200,14 +213,17 @@ func bakeSyncBorderRing(_ view: UIView, _ visual: bake_applied_visual) -> Bool {
     return v
   }()
   ring.visual = visual
+  ring.isHidden = false
+  ring.layer.zPosition = clip == .above ? bakeAboveChildrenZ : -1000
   ring.place(in: view.bounds)
   return true
 }
 
-/// Keeps the box decorations (padding-box background, border ring) on the visible box of a
+/// Keeps the box decorations (padding-box background, border ring and sides) on the visible box of a
 /// scrolled view: call from its `layoutSubviews`.
 @MainActor
 func bakePlaceBoxDecorations(of view: UIView) {
+  bakePlaceEdgeLayers(of: view)
   for sub in view.subviews {
     if let bg = sub as? BakePaddingBoxBackground { bg.place(in: view.bounds) }
     if let ring = sub as? BakeBorderRing { ring.place(in: view.bounds) }
@@ -291,8 +307,9 @@ func bakePaddingBoxBackground(of view: UIView) -> BakePaddingBoxBackground? {
 /// `drawsGradient`: the view draws a gradient background in the padding-box subview's layer.
 @MainActor
 func bakeApplyLayers(_ view: UIView, _ visual: bake_applied_visual, paddingBox: Bool = true, drawsGradient: Bool = false) {
+  let clip = bakeSyncClipBorder(view, visual)
   let bgAlpha = (visual.bg_argb >> 24) & 0xFF
-  view.backgroundColor = bgAlpha > 0 ? bakeColor(visual.bg_argb) : .clear
+  view.backgroundColor = bgAlpha > 0 && clip != .behind ? bakeColor(visual.bg_argb) : .clear
   if paddingBox && bakeSyncPaddingBoxBackground(view, visual, color: !drawsGradient || visual.gradient.stop_count < 2) {
     view.backgroundColor = .clear
   }
@@ -313,7 +330,9 @@ func bakeApplyLayers(_ view: UIView, _ visual: bake_applied_visual, paddingBox: 
     }
   } else if bakeSyncBorderRing(view, visual) {
     view.layer.borderWidth = 0
-  } else if visual.border_width > 0 && borderAlpha > 0 && borderStyleKind != 3 && isAllSides {
+  } else if visual.border_width > 0 && borderAlpha > 0 && borderStyleKind != 3 && isAllSides
+    && (clip == .plain || clip == .above && view.bakeAuxEdgePaint == nil)
+  {
     view.layer.borderWidth = CGFloat(visual.border_width)
     view.layer.borderColor = bakeColor(visual.border_argb).cgColor
   } else {
@@ -337,17 +356,21 @@ func bakeSyncShapeBorder(
   borderOverlayLayer: inout CAShapeLayer?
 ) {
   let (tl, tr, br, bl) = visual.cornerRadii
-  let elliptical = bakeAuxState(for: view, create: false)?.verticalRadii != nil
+  let state = bakeAuxState(for: view, create: false)
+  let clip = state?.clipBorder ?? .plain
+  // The mask of the view cuts its children at the padding edge then.
+  let host = state?.clipBackdrop?.layer ?? view.layer
+  let elliptical = state?.verticalRadii != nil
   let uniformRadius = visual.hasUniformCornerRadii && !elliptical
   if elliptical || !uniformRadius && (tl > 0 || tr > 0 || br > 0 || bl > 0) {
     view.layer.cornerRadius = 0
     if cornerMaskLayer == nil {
       cornerMaskLayer = CAShapeLayer()
     }
-    view.layer.mask = cornerMaskLayer
+    host.mask = cornerMaskLayer
   } else {
-    if view.layer.mask === cornerMaskLayer {
-      view.layer.mask = nil
+    if host.mask === cornerMaskLayer {
+      host.mask = nil
     }
     cornerMaskLayer = nil
     view.layer.cornerRadius = tl
@@ -359,6 +382,7 @@ func bakeSyncShapeBorder(
   let isAllSides = borderSides == 0 || borderSides == 0x0F
   let borderAlpha = (visual.border_argb >> 24) & 0xFF
   let hasBorder = visual.border_width > 0 && borderAlpha > 0 && borderStyleKind != 3 && visual.border_curve & 2 == 0
+    && (clip == .plain || clip == .above && state?.edgePaint == nil)
   // An unequal solid border is the ring bakeApplyLayers keeps (`BakeBorderRing`).
   let needsShapeBorder = hasBorder && !view.bakeBorderPaint.unequal
     && (borderStyleKind == 1 || borderStyleKind == 2 || !uniformRadius || !isAllSides)
@@ -375,7 +399,12 @@ func bakeSyncShapeBorder(
     }()
     blayer.contentsScale = max(1.0, view.window?.screen.scale ?? UIScreen.main.scale)
     let bw = CGFloat(visual.border_width)
-    blayer.strokeColor = bakeColor(visual.border_argb).cgColor
+    blayer.isHidden = false
+    blayer.zPosition = clip == .above ? bakeAboveChildrenZ : 0
+    let filled = clip == .above && !isAllSides
+    blayer.fillRule = .evenOdd
+    blayer.fillColor = filled ? bakeColor(visual.border_argb).cgColor : nil
+    blayer.strokeColor = filled ? nil : bakeColor(visual.border_argb).cgColor
     blayer.lineWidth = bw
     blayer.lineCap = borderStyleKind == 2 ? .round : .butt
     let dash = view.bakeBorderPaint.dash
@@ -416,7 +445,9 @@ func bakeLayoutShapeBorder(
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     blayer.frame = bounds
-    if isAllSides {
+    if blayer.fillColor != nil {
+      blayer.path = border.ring(visual, bounds: bounds, edge: bounds.inset(by: bakeBorderInsets(visual)))
+    } else if isAllSides {
       let insetRect = bounds.insetBy(dx: inset, dy: inset)
       blayer.path = border.strokePath(in: insetRect)
     } else {

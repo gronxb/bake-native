@@ -135,6 +135,34 @@ class BakeOverflowHitTestTest {
         assertEquals("sibling behind must receive tap when child is clipped", 1, siblingClicks)
     }
 
+    /** `overflow` clips at the padding edge: the border takes its touches, as in Chromium. */
+    @Test
+    fun aTouchOnTheBorderOfAClippingBoxDoesNotReachItsChild() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val root = BakeView(activity)
+        val clip = BakeView(activity)
+        val child = BakeView(activity)
+        var childClicks = 0
+        child.isClickable = true
+        child.setOnClickListener { childClicks++ }
+        clip.addView(child)
+        root.addView(clip)
+        activity.setContentView(root)
+
+        root.applyFrame(0, 0, 300, 300)
+        clip.applyFrame(0, 100, 100, 140)
+        clip.applyVisual(0, 0f, 0f, 0f, 0f, 4f, -0x1000000, 1f, overflowClip = true, elevationPx = 0f)
+        // The child covers the box and its border.
+        child.applyFrame(0, 0, 100, 40)
+
+        for ((i, point) in listOf(50f to 102f, 50f to 138f, 2f to 120f, 98f to 120f).withIndex()) {
+            tap(root, point.first, point.second, startTime = 1000L * (i + 1))
+            assertEquals("the border at $point", 0, childClicks)
+        }
+        tap(root, 50f, 120f, startTime = 9000L)
+        assertEquals("inside the border", 1, childClicks)
+    }
+
     @Test
     fun siblingInFrontOfOverflowingChildStillWinsInReversePaintOrder() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
