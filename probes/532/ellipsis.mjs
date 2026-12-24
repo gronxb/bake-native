@@ -1,7 +1,8 @@
 // Where Chromium draws "…" under a line clamp, read from the pixels: the DOM does not tell it.
 //   node probes/532/ellipsis.mjs     prints, for each case of widths.html, what each line shows
-// A line is compared with every text it could show, drawn in the same font in a box that clips: the whole line, the
-// whole line and "…", and each shorter start with "…". Exactly one look has to fit, otherwise the line says so.
+// A line is compared with every text it could show, drawn in the same font in a box that clips: the whole line, and
+// each start with "…" that fits. "text" is the nearest one, "off" the values in which it differs (0 is an exact
+// match) and "next" the same number for the second nearest. An answer counts only when "off" is far below "next".
 import { chromium } from 'playwright';
 
 const browser = await chromium.launch();
@@ -20,21 +21,20 @@ try {
       context.drawImage(image, 0, 0);
       const pixels = (element, line = 0) => {
         const { left, top, width } = element.getBoundingClientRect();
-        return context.getImageData(left + scrollX, top + scrollY + 12 * line, width, 12).data.join();
+        return context.getImageData(left + scrollX, top + scrollY + 12 * line, width, 12).data;
       };
       return [...document.querySelectorAll('#ellipsis .box')].map((box) => {
         const lines = Array.from({ length: Number(box.dataset.lines) }, (_, n) => {
-          const drawn = pixels(box.firstChild, n);
-          const same = [...box.querySelectorAll(`[data-line="${n}"]`)].filter((one) => pixels(one) === drawn);
-          // "extraordinary" and "extraordinary…" look the same: both are clipped before their end.
-          const texts = same.map((one) => one.textContent);
-          return texts.length === 2 && texts[1] === `${texts[0]}…`
-            ? texts[0]
-            : texts.length === 1
-              ? texts[0]
-              : { unclear: texts };
+          const drawn = pixels(box.firstElementChild, n);
+          const [nearest, next] = [...box.querySelectorAll(`[data-line="${n}"]`)]
+            .map((one) => ({
+              text: one.textContent,
+              off: pixels(one).reduce((sum, value, i) => sum + (value !== drawn[i]), 0),
+            }))
+            .sort((x, y) => x.off - y.off);
+          return { ...nearest, next: next.off };
         });
-        return { name: box.dataset.name, height: box.firstChild.getBoundingClientRect().height, lines };
+        return { name: box.dataset.name, height: box.firstElementChild.getBoundingClientRect().height, lines };
       });
     },
     `data:image/png;base64,${shot.toString('base64')}`,
