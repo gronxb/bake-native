@@ -195,10 +195,11 @@ final class TextFieldFontTests: XCTestCase {
     }
   }
 
-  /// `unicode-range` keeps a character from a font that has it.
+  /// The file of the first font has no Korean characters. UIKit draws a field in one font, and CoreText ignores a character
+  /// set on a font or on its fallbacks (`kCTFontCharacterSetAttribute`), so a field would also draw the characters outside
+  /// `unicode-range` that the file has. `testATextDrawsOnlyItsUnicodeRange` has the rule without this limit.
   func testAFontDrawsOnlyItsUnicodeRange() throws {
-    let wide = Self.fonts.appendingPathComponent("BakeCorpusSans-Regular.ttf")
-    BakeBundleFonts.use(BakeBundleFonts(rules: [try rule("Wide", wide, 0, [0x0...0x24F]), try rule("Korean", korean(), 1)]))
+    BakeBundleFonts.use(BakeBundleFonts(rules: [try rule("Wide", latin, 0, [0x0...0x24F]), try rule("Korean", korean(), 1)]))
     for name in ["value", "placeholder"] {
       let page = try open("Wide, Korean")
       page.set(name, Self.mixed)
@@ -206,6 +207,18 @@ final class TextFieldFontTests: XCTestCase {
         try assertDrawnAsText("\(field.name) \(name)", "Wide, Korean", Self.mixed, field.view)
       }
     }
+  }
+
+  /// `unicode-range` keeps a character of a text from a font that has it. The Korean font has narrower characters.
+  func testATextDrawsOnlyItsUnicodeRange() throws {
+    let wide = Self.fonts.appendingPathComponent("BakeCorpusSans-Regular.ttf")
+    let text = "국규국규"
+    BakeBundleFonts.use(BakeBundleFonts(rules: [
+      try rule("Ranged", wide, 0, [0x0...0x24F]), try rule("Whole", wide, 1), try rule("Korean", korean(), 2),
+    ]))
+    let korean = try textWidth("Korean", text)
+    XCTAssertGreaterThan((try textWidth("Whole, Korean", text)) - korean, 3, "SETUP: the file has the characters")
+    XCTAssertEqual(try textWidth("Ranged, Korean", text), korean, accuracy: 1)
   }
 
   /// Neither font has an italic file, so both are drawn slanted.
