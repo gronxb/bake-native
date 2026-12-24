@@ -71,7 +71,7 @@ internal object BakeTextLineBreaker {
      * object when it has none. [runs] are the fonts of a text in several.
      */
     fun lineText(text: String, runs: List<BakeFontRun>?): String =
-        withSignBreaks(if (runs == null) withExplicitHyphenBreaks(text) else text)
+        withSignBreaks(if (runs == null) withExplicitHyphenBreaks(text) else text, Build.VERSION.SDK_INT)
 
     /** [runs] of [text] at their offsets in [lineText]. The same object when the text is the same. */
     fun lineRuns(text: String, lineText: String, runs: List<BakeFontRun>): List<BakeFontRun> {
@@ -85,8 +85,8 @@ internal object BakeTextLineBreaker {
 
     /** [runs] of [lineText] when the characters added to break lines are taken out from [from] on. */
     fun runsWithoutBreaks(lineText: String, from: Int, runs: List<BakeFontRun>): List<BakeFontRun> {
-        if (lineText.indexOf(ZERO_WIDTH_SPACE, from) < 0) return runs
-        fun moved(offset: Int) = offset - (from until offset).count { lineText[it] == ZERO_WIDTH_SPACE }
+        if (nextLineBreakMark(lineText, from, lineText.length) == lineText.length) return runs
+        fun moved(offset: Int) = offset - (from until offset).count { isLineBreakMark(lineText, it) }
         return runs.map { it.copy(start = moved(it.start), end = moved(it.end)) }
     }
 

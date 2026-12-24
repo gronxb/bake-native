@@ -110,9 +110,9 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val lineStart = unclamped.getLineStart(clampLines - 1)
     val lineEnd = unclamped.getLineEnd(clampLines - 1)
     val prefix = layoutText.substring(0, lineStart)
-    // No line ends inside the last one, and a zero-width space in it would take room and let `…` go to a line
+    // No line ends inside the last one, and an added character in it would take room and let `…` go to a line
     // of its own.
-    var last = layoutText.substring(lineStart, lineEnd).replace("\u200B", "").trimEnd('\n', '\r')
+    var last = withoutLineBreakMarks(layoutText, lineStart, lineEnd).trimEnd('\n', '\r')
     val clampedRuns = lineRuns?.let { BakeTextLineBreaker.runsWithoutBreaks(layoutText, lineStart, it) }
     layoutRuns = clampedRuns
     val limitW = widthUnits / 64f
@@ -263,7 +263,7 @@ private fun BakeText.drawMultiLineLayout(
             }
             val baselineY = BakeTextLayoutMath.lineBaseline(i, insetTopPx, lineHeightPx, ascentPx, textH)
             val hasDecoration = (lastTextDecoration and 3) != 0
-            val hasBreaks = runs == null && src.indexOf('\u200B', start).let { it in start until end }
+            val hasBreaks = runs == null && nextLineBreakMark(src, start, end) < end
             val advance = when {
                 textAlign == 0 && !hasDecoration -> 0f
                 runs != null && lastLetterSpacingPx != 0f -> {
@@ -272,8 +272,8 @@ private fun BakeText.drawMultiLineLayout(
                 // Measured now, with the paint back at its size in device pixels.
                 lastLetterSpacingPx == 0f -> sl.getLineMax(i)
                 hasBreaks -> {
-                    // As it is drawn: the paint adds its spacing to a zero-width space too.
-                    val shown = src.substring(start, sl.getLineVisibleEnd(i)).replace("\u200B", "")
+                    // As it is drawn: the paint adds its spacing to an added character too.
+                    val shown = withoutLineBreakMarks(src, start, sl.getLineVisibleEnd(i))
                     paint.getRunAdvance(shown, 0, shown.length, 0, shown.length, false, shown.length)
                 }
                 else -> {
@@ -287,7 +287,7 @@ private fun BakeText.drawMultiLineLayout(
                     drawMixedRunsSegment(c, src, start, end, lineX + ox, baselineY + oy, p, runs)
                 }
             } else if (hasBreaks) {
-                val cleaned = src.substring(start, end).replace("\u200B", "")
+                val cleaned = withoutLineBreakMarks(src, start, end)
                 drawTextWithShadows(canvas) { c, p, ox, oy ->
                     c.drawText(cleaned, lineX + ox, baselineY + oy, p)
                 }
@@ -379,7 +379,7 @@ private fun BakeText.measureMixedRunsAdvance(
     return total
 }
 
-/** The parts of a line in one font each, without the zero-width spaces, which are only there to break lines. */
+/** The parts of a line in one font each, without the characters that are only there to break lines. */
 private inline fun forEachDrawnPart(
     src: CharSequence,
     start: Int,
@@ -391,8 +391,7 @@ private inline fun forEachDrawnPart(
         var from = max(start, run.start)
         val runEnd = min(end, run.end)
         while (from < runEnd) {
-            var to = from
-            while (to < runEnd && src[to] != '\u200B') to++
+            val to = nextLineBreakMark(src, from, runEnd)
             if (to > from) part(from, to, run.typeface)
             from = to + 1
         }

@@ -89,7 +89,7 @@ class TextSignBreaksTest {
         val measured = measure(text, width, family).second / measure("H", -1f, family).second
         assertEquals("lines measured for \"$text\"", layout.lineCount, measured.roundToInt())
         return (0 until layout.lineCount).map {
-            layout.text.substring(layout.getLineStart(it), layout.getLineEnd(it)).replace("\u200B", "").trim()
+            withoutLineBreakMarks(layout.text, layout.getLineStart(it), layout.getLineEnd(it)).trim()
         }
     }
 
@@ -193,7 +193,7 @@ class TextSignBreaksTest {
         val view = view(text, 600f, "Two Files", spacing = spacing)
         assertEquals("SETUP: a device pixel is a CSS pixel, so Chromium's width fits", 1f, view.density)
         val added = checkNotNull(view.staticLayout)
-        assertEquals("SETUP: added breaks", 2, added.text.count { it == ZERO_WIDTH_SPACE })
+        assertEquals("SETUP: added breaks", 2, added.text.indices.count { isLineBreakMark(added.text, it) })
         assertEquals("SETUP: lines", 1, added.lineCount)
         val withBreaks = inkColumns(view)
 
