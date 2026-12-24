@@ -390,6 +390,7 @@ extension BakeNativeRootView {
   func syncPostCommitChrome() {
     // A view of the app can close the root while the core commits: nothing goes back on the screen then.
     guard doc != nil else { return }
+    NSLog("FRAME-PROBE sync now=%.1f", CACurrentMediaTime() * 1000.0)
     host.applyEffects(doc: doc)
     if (pageContentView.superview === pageScrollView) != usesPageScrollView {
       syncPageContainerHierarchy()
@@ -413,10 +414,14 @@ extension BakeNativeRootView {
   private func reportLayoutChange() {
     guard let doc else { return }
     guard doc.uses == 0 else {
+      NSLog("FRAME-PROBE report waits, uses=%d", Int(doc.uses))
       doc.whenUnused = { [weak self] in self?.reportLayoutChange() }
       return
     }
-    guard let rt = runtime, doc.use({ core in bake_native_doc_take_layout_report(core) }) != 0 else { return }
+    guard let rt = runtime else { return }
+    let taken = doc.use { core in bake_native_doc_take_layout_report(core) }
+    NSLog("FRAME-PROBE take_layout_report=%d", Int(taken))
+    guard taken != 0 else { return }
     "layout".withCString { tPtr in
       _ = rt.use { js in bake_jsi_dispatch_event(js, nil, tPtr, 0, nil) }
     }

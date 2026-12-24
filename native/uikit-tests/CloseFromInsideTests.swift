@@ -357,6 +357,7 @@ final class CloseFromInsideTests: XCTestCase {
         """,
     ]
     for (cause, start) in causes {
+      NSLog("FRAME-PROBE == case %@", cause)
       let page = page()
       try autoreleasepool {
         try page.load(Self.observed + "function told() { close(); console.log('end'); }" + start)
@@ -373,6 +374,37 @@ final class CloseFromInsideTests: XCTestCase {
       spin(0.5)
       assertAllGone(page, cause)
       XCTAssertEqual(page.logs, ["end"], cause)
+      page.root.removeFromSuperview()
+    }
+  }
+
+  /// Probe, not for a merge: who tells the listener, and when. `link` leaves the frames to the display link for the
+  /// whole transition; `hand` ticks five times itself.
+  func testProbeWhoTellsOfAFrame() throws {
+    for way in ["link", "hand"] {
+      let page = page()
+      try page.load(Self.observed + """
+        function told() { console.log("told " + __bn.localRect(watched).height); }
+        __bn.attr(watched, "style", "width: 100px; height: 20px; transition: height 2s linear");
+        __bn.commit();
+        setTimeout(function () {
+          __bn.attr(watched, "style", "width: 100px; height: 220px; transition: height 2s linear");
+          __bn.commit();
+          console.log("started");
+        }, 5);
+        """)
+      NSLog("FRAME-PROBE == way %@", way)
+      if way == "link" {
+        spin(3)
+      } else {
+        spin(0.05)
+        for _ in 0..<5 {
+          page.root.handleMotionTick(nowMs: CACurrentMediaTime() * 1000.0)
+          spin(0.05)
+        }
+      }
+      NSLog("FRAME-PROBE == way %@ logs %@", way, page.logs.joined(separator: " | "))
+      page.root.destroy()
       page.root.removeFromSuperview()
     }
   }

@@ -473,6 +473,7 @@ extension BakeNativeRootView {
         updateContentHeightIfNeeded()
       }
     }
+    NSLog("FRAME-PROBE tick now=%.1f remaining=%u link=%d boxes=%@", nowMs, remaining, motionDisplayLink == nil ? 0 : 1, frameProbeBoxes(pageContentView))
     if remaining == 0 {
       motionDisplayLink?.invalidate()
       motionDisplayLink = nil
@@ -488,6 +489,10 @@ extension BakeNativeRootView {
     return remaining
   }
 
+  private func frameProbeBoxes(_ view: UIView) -> String {
+    view.subviews.map { "\(type(of: $0)):\($0.frame.height)[" + frameProbeBoxes($0) + "]" }.joined(separator: " ")
+  }
+
   func updateMotionLink() {
     guard let doc else { return }
     let active = doc.use { core in bake_native_doc_has_active_motion(core) } != 0
@@ -496,6 +501,7 @@ extension BakeNativeRootView {
         self?.handleMotionTick(nowMs: CACurrentMediaTime() * 1000.0)
       }
       link.add()
+      NSLog("FRAME-PROBE link made now=%.1f", CACurrentMediaTime() * 1000.0)
       motionDisplayLink = link
     } else if !active, let link = motionDisplayLink {
       link.invalidate()
