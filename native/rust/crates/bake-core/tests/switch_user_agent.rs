@@ -125,3 +125,60 @@ fn switch_defaults_role_switch_so_controls_css_zeros_margins_and_preserves_label
         assert_eq!((*cb).applied.frame.unwrap().x, 4.0);
     }
 }
+
+/// UISwitch on iOS 26, as drawn in a parity5 picture. Before iOS 26 it is 51×31, like the web's.
+const IOS_26: (f32, f32) = (63.0, 28.0);
+
+/// The frames of a label and of a switch beside it, in a 340 px row, and of a switch alone in a column,
+/// with controls.css, a host whose switch has the size `host`, and `author` on both switches.
+unsafe fn placed(host: Option<(f32, f32)>, author: &str) -> [(f32, f32, f32, f32); 3] {
+    let mut doc = mock_doc();
+    doc.load_stylesheet(include_str!("../../../../../packages/core/src/controls.css"));
+    doc.load_stylesheet(
+        "body { margin: 0; } .label { flex: 1; min-width: 0; height: 20px; }
+         .row { display: flex; flex-direction: row; align-items: center; gap: 16px; width: 340px; height: 50px; }",
+    );
+    let mut add = |parent: *mut Node, tag: Tag, class: &str| {
+        let n = doc.create_node(tag);
+        doc.set_class_list(n, class);
+        doc.insert_node(if parent.is_null() { doc.root } else { parent }, n, std::ptr::null_mut());
+        n
+    };
+    let row = add(std::ptr::null_mut(), Tag::View, "row");
+    let label = add(row, Tag::View, "label");
+    let beside = add(row, Tag::Switch, "");
+    let alone = add(std::ptr::null_mut(), Tag::Switch, "");
+    for sw in [beside, alone] {
+        doc.set_attr(sw, "style", Some(author));
+        if let Some((w, h)) = host {
+            doc.set_intrinsic_size(sw, w, h);
+        }
+    }
+    doc.commit(390.0, 844.0);
+    [label, beside, alone].map(|n| look(n).frame)
+}
+
+#[test]
+fn a_switch_without_an_author_size_reserves_what_the_platform_draws() {
+    let (w, h) = IOS_26;
+    for author in ["", "width: auto; height: auto"] {
+        let [label, beside, alone] = unsafe { placed(Some(IOS_26), author) };
+        assert_eq!(beside, (340.0 - w, (50.0 - h) / 2.0, w, h), "{author:?}: beside a label");
+        assert_eq!(label.2, 340.0 - 16.0 - w, "{author:?}: the label ends before the switch");
+        assert_eq!(alone, (0.0, 50.0, w, h), "{author:?}: a column does not stretch it");
+    }
+}
+
+/// Control: an author's size wins, and a host that gives no size keeps the size of the web's switch.
+#[test]
+fn an_author_size_and_a_host_without_a_size_keep_the_switch_as_it_is() {
+    let size = |f: (f32, f32, f32, f32)| (f.2, f.3);
+    for (host, author, want) in [
+        (Some(IOS_26), "width: 80px; height: 40px", (80.0, 40.0)),
+        (None, "", (51.0, 31.0)),
+        (None, "width: 80px; height: 40px", (80.0, 40.0)),
+    ] {
+        let [_, beside, alone] = unsafe { placed(host, author) };
+        assert_eq!([beside, alone].map(size), [want; 2], "host {host:?}, author {author:?}");
+    }
+}
