@@ -307,16 +307,6 @@
       "issue": 487
     },
     {
-      "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/DefaultFontWeightDeviceTest.kt",
-      "reason": "needs an Android device",
-      "issue": 546
-    },
-    {
-      "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/DialogHostedAlertTest.kt",
-      "reason": "needs an Android device",
-      "issue": 546
-    },
-    {
       "file": "native/rust/crates/bake-text-windows/src/text_props.rs",
       "reason": "needs Windows: the crate is empty on every other system",
       "issue": 545
@@ -393,11 +383,6 @@
     },
     {
       "file": "registry/modules/arrangement-view/ArrangementViewTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
-    },
-    {
-      "file": "registry/modules/audio/AudioTest.kt",
       "reason": "registry module tests: the next change of #487 gives them a job",
       "issue": 487
     },
@@ -608,11 +593,6 @@
     },
     {
       "file": "registry/modules/permissions/permissions.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
-    },
-    {
-      "file": "registry/modules/screen-utils/ScreenUtilsTest.kt",
       "reason": "registry module tests: the next change of #487 gives them a job",
       "issue": 487
     },
