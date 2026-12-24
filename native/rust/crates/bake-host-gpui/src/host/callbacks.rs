@@ -69,7 +69,8 @@ pub(super) fn dev_platform_name() -> &'static str {
     if cfg!(target_os = "macos") { "mac" } else { "windows" }
 }
 
-pub(super) fn default_screen_group_store_path(bundle_dir: &Path) -> PathBuf {
+/// The file `key` is saved in on this machine, under `folder` of this user's app data.
+pub(super) fn store_path(folder: &str, key: &str) -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .or_else(|| {
@@ -85,27 +86,30 @@ pub(super) fn default_screen_group_store_path(bundle_dir: &Path) -> PathBuf {
             })
         })
         .unwrap_or_else(std::env::temp_dir);
-    let canonical = std::fs::canonicalize(bundle_dir).unwrap_or_else(|_| bundle_dir.to_path_buf());
-    let key_str = canonical.to_string_lossy();
     let mut hash: u64 = 0xcbf29ce484222325;
-    for b in key_str.as_bytes() {
+    for b in key.as_bytes() {
         hash ^= *b as u64;
         hash = hash.wrapping_mul(0x100000001b3);
     }
     base.join("BakeNative")
-        .join("screen-group")
+        .join(folder)
         .join(format!("{hash:016x}.txt"))
 }
 
-pub(super) fn read_persisted_screen_group(path: &Path) -> Option<String> {
+pub(super) fn default_screen_group_store_path(bundle_dir: &Path) -> PathBuf {
+    let canonical = std::fs::canonicalize(bundle_dir).unwrap_or_else(|_| bundle_dir.to_path_buf());
+    store_path("screen-group", &canonical.to_string_lossy())
+}
+
+pub(super) fn read_persisted(path: &Path) -> Option<String> {
     std::fs::read_to_string(path)
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
 
-pub(super) fn write_persisted_screen_group(path: &Path, group: &str) {
-    let trimmed = group.trim();
+pub(super) fn write_persisted(path: &Path, value: &str) {
+    let trimmed = value.trim();
     if trimmed.is_empty() {
         let _ = std::fs::remove_file(path);
         return;
@@ -116,10 +120,11 @@ pub(super) fn write_persisted_screen_group(path: &Path, group: &str) {
     let _ = std::fs::write(path, trimmed);
 }
 
-/// Remove everything a launch of the bundle in `bundle_dir` saves on this machine: today, the
-/// screen group it last chose.
+/// Remove everything a launch of the bundle in `bundle_dir` saves on this machine: the screen
+/// group and the language it last chose.
 pub(super) fn clear_persisted_state(bundle_dir: &Path) {
-    write_persisted_screen_group(&default_screen_group_store_path(bundle_dir), "");
+    super::locale::forget_saved(bundle_dir);
+    write_persisted(&default_screen_group_store_path(bundle_dir), "");
 }
 
 pub(super) unsafe extern "C" fn gpui_set_screen_group(ctx: *mut c_void, group: *const c_char) {
@@ -130,7 +135,7 @@ pub(super) unsafe extern "C" fn gpui_set_screen_group(ctx: *mut c_void, group: *
         CStr::from_ptr(group).to_str().unwrap_or("")
     };
     if let Some(ref path) = st.screen_group_store_path {
-        write_persisted_screen_group(path, val);
+        write_persisted(path, val);
     }
 }
 
@@ -344,10 +349,10 @@ mod tests {
     #[test]
     fn screen_group_persistence_roundtrip_and_clear() {
         let path = std::env::temp_dir().join(format!("bn-screen-group-test-{}.txt", std::process::id()));
-        write_persisted_screen_group(&path, "  auth  ");
-        assert_eq!(read_persisted_screen_group(&path).as_deref(), Some("auth"));
-        write_persisted_screen_group(&path, "   ");
-        assert_eq!(read_persisted_screen_group(&path), None);
+        write_persisted(&path, "  auth  ");
+        assert_eq!(read_persisted(&path).as_deref(), Some("auth"));
+        write_persisted(&path, "   ");
+        assert_eq!(read_persisted(&path), None);
     }
 
     #[test]
@@ -356,13 +361,13 @@ mod tests {
         let (cleared, kept) = (root.join("cleared"), root.join("kept"));
         let (cleared_path, kept_path) =
             (default_screen_group_store_path(&cleared), default_screen_group_store_path(&kept));
-        write_persisted_screen_group(&cleared_path, "auth");
-        write_persisted_screen_group(&kept_path, "main");
+        write_persisted(&cleared_path, "auth");
+        write_persisted(&kept_path, "main");
 
         clear_persisted_state(&cleared);
-        assert_eq!(read_persisted_screen_group(&cleared_path), None);
+        assert_eq!(read_persisted(&cleared_path), None);
         assert!(!cleared_path.exists());
-        assert_eq!(read_persisted_screen_group(&kept_path).as_deref(), Some("main"));
+        assert_eq!(read_persisted(&kept_path).as_deref(), Some("main"));
 
         // Clearing a bundle that saved nothing is not an error.
         clear_persisted_state(&cleared);

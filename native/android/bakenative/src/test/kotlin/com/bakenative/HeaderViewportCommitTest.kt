@@ -33,6 +33,8 @@ internal object NativeCalls {
     val globals = mutableMapOf<String, Any?>()
     /** The manifest has one prefetch, and its URL holds the prop `user`. */
     var prefetchesUser = false
+    /** Every call about the language, in order. */
+    val language = mutableListOf<String>()
     var js: (() -> Unit)? = null
     /** Runs inside the next native commit, as what it flushes does. */
     var inNextCommit: (() -> Unit)? = null
@@ -45,6 +47,7 @@ internal object NativeCalls {
         loaded = false
         globals.clear()
         prefetchesUser = false
+        language.clear()
         js = null
         inNextCommit = null
         depth = 0
@@ -99,8 +102,26 @@ class ShadowNativeRoot : ShadowViewGroup() {
     }
 
     @Implementation
-    fun nativeResolveScreen(manifest: String?, screen: String?, group: String?, params: String?): Array<String?>? =
-        if (NativeCalls.prefetchesUser) arrayOf(null, "frame.baked", null, null) else null
+    fun nativeResolveScreen(
+        manifest: String?, screen: String?, group: String?, params: String?,
+        hostLanguage: String?, savedLanguage: String?, systemLanguages: String?,
+    ): Array<String?>? {
+        NativeCalls.language += "resolve"
+        return if (NativeCalls.prefetchesUser) arrayOf(null, "frame.baked", null, null, "en", "ltr", "en", null) else null
+    }
+
+    @Implementation
+    fun nativeSavedLocaleKey(manifest: String?): String? {
+        NativeCalls.language += "key"
+        return null
+    }
+
+    @Implementation
+    fun nativeSetLocale(
+        handle: Long, tag: String?, rtl: Boolean, intl: String?, hostUnmatched: String?, hostProperty: String?, canSave: Boolean,
+    ) {
+        NativeCalls.language += "set $tag on $handle"
+    }
 
     @Implementation
     fun nativePrefetchInputKeys(manifest: String?, screen: String?): String? =

@@ -280,6 +280,8 @@
       "onCancel": { "event": "cancel", "elements": ["bake-modal"] },
       "onClose": { "event": "close", "elements": ["bake-modal"] },
       "onParentLayout": { "event": "parentlayout", "elements": ["bake-container", "bake-scroll"], "note": "BakeNative: the element's rect within its parent after layout" },
+      "onPressIn": { "event": "pressin", "elements": ["bake-container"], "note": "BakeNative: a press that can still become a click started; use the onPressIn prop of Pressable" },
+      "onPressOut": { "event": "pressout", "elements": ["bake-container"], "note": "BakeNative: that press ended; use the onPressOut prop of Pressable" },
       "onLayout": { "event": "layout", "note": "BakeNative: the element's rect after layout" },
       "onScroll": { "event": "scroll", "note": "fired by an overflow: auto / scroll element; event.currentTarget.scrollTop / scrollLeft / clientWidth / clientHeight" },
       "onItemPress": { "event": "itempress", "elements": ["bake-header"] },

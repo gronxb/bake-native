@@ -13,6 +13,9 @@ use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use serde_json::{Value, json};
 
 mod controls;
+pub(crate) mod layers;
+#[cfg(test)]
+mod layers_tests;
 pub(crate) mod sheet;
 
 pub use controls::{SECURE_MASK, masked_value, range_input_step};

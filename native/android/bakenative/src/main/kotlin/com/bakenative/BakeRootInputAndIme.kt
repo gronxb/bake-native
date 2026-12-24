@@ -1,7 +1,6 @@
 package com.bakenative
 
 import android.content.Context
-import android.graphics.Rect
 import android.os.Build
 import android.os.IBinder
 import android.view.KeyEvent
@@ -21,6 +20,9 @@ internal class RootImeState(touchSlopPx: Int) {
     var tapDownFocusedEdit: EditText? = null
     val tapOutsideTracker = BakeTapOutsideTracker(touchSlopPx)
     val tapHitLoc = IntArray(2)
+    val overlapLoc = IntArray(2)
+    val below30 = ImeBelow30State()
+    var keyboardEventForTest: ((state: String, overlapPx: Int) -> Unit)? = null
 }
 
 internal fun BakeNativeRootView.imeOverlay(): ViewGroup? =
@@ -28,30 +30,19 @@ internal fun BakeNativeRootView.imeOverlay(): ViewGroup? =
         ?: sheetState.container?.takeIf { sheetState.dialog?.isShowing == true }
 
 internal fun BakeNativeRootView.computeImeOverlapPx(overrideImePx: Int? = null): Int {
-    val activeModal = imeOverlay()?.takeIf { it.height > 0 && it.isAttachedToWindow }
+    val activeModal = imeOverlay()?.takeIf {
+        it.height > 0 && it.isAttachedToWindow && (Build.VERSION.SDK_INT >= 30 || !isFloatingSheetOnTop())
+    }
     val targetView: View = activeModal ?: this
     if (targetView.height <= 0 || !targetView.isAttachedToWindow) return 0
-    val effBottomPx = if (activeModal != null) 0 else effectiveSafeInsetsPx()[2]
-    val loc = IntArray(2)
+    val effBottomPx = if (activeModal != null) 0 else effectiveSafeBottomPx()
+    val loc = imeState.overlapLoc
     targetView.getLocationInWindow(loc)
-    if (Build.VERSION.SDK_INT >= 30) {
-        val imePx = overrideImePx ?: imeBottomInsetPx
-        val rootH = targetView.rootView?.height ?: 0
-        return computeImeOverlapWindowPx(
-            targetHeightPx = targetView.height,
-            effBottomInsetPx = effBottomPx,
-            imeBottomInsetPx = imePx,
-            rootWindowHeightPx = rootH,
-            targetWindowTopPx = loc[1],
-        )
-    }
-    val frame = Rect()
-    targetView.getWindowVisibleDisplayFrame(frame)
-    return computeImeOverlapDisplayFramePx(
+    return computeImeOverlapWindowPx(
         targetHeightPx = targetView.height,
         effBottomInsetPx = effBottomPx,
-        visibleFrameHeightPx = frame.height(),
-        visibleFrameBottomPx = frame.bottom,
+        imeBottomInsetPx = overrideImePx ?: imeBottomInsetPx,
+        rootWindowHeightPx = targetView.rootView?.height ?: 0,
         targetWindowTopPx = loc[1],
     )
 }
@@ -81,6 +72,7 @@ internal fun BakeNativeRootView.emitKeyboardEvent(
     progress: Float,
     durationMs: Long = 0L,
 ) {
+    imeState.keyboardEventForTest?.invoke(state, overlapPx)
     if (nativeHandle == 0L) return
     if (host.batchRegistry.applying) {
         host.batchRegistry.afterBatch { emitKeyboardEvent(state, overlapPx, targetOverlapPx, progress, durationMs) }
@@ -110,6 +102,15 @@ private fun windowImeState(insets: WindowInsets?): Pair<Int, Boolean> {
 }
 
 internal fun BakeNativeRootView.reconcileImeAfterModalDismiss() {
+    if (Build.VERSION.SDK_INT < 30) {
+        // A page that is hidden or goes away asks nothing. One that comes back reads it again.
+        devState.imeWatcher?.takeIf { it.isWatching }?.let { watcher ->
+            reportImeBelow30(laidOut = null)
+            watcher.refresh()
+        }
+        if (isAttachedToWindow) requestApplyInsets()
+        return
+    }
     val prevIme = imeBottomInsetPx
     val nextIme = windowImeBottomPx()
     imeBottomInsetPx = nextIme
@@ -162,21 +163,9 @@ internal fun BakeNativeRootView.dismissVisibleImeOnBack(
         (activeSheetDialog == null || sheetInsets != null) &&
         (activeModalDialog != null || activeSheetDialog != null || rootInsets != null)
 
-    val preApi30OverlapPx = if (Build.VERSION.SDK_INT < 30) {
-        val rawOverlapPx = computeImeOverlapPx()
-        if (activeModalDialog != null || ignoresSafeArea || effectiveSafeInsetsPx()[2] == 0) {
-            (rawOverlapPx - windowSafeBottomPx).coerceAtLeast(0)
-        } else {
-            rawOverlapPx
-        }
-    } else {
-        0
-    }
-    val preApi30MinImeHeightPx = if (Build.VERSION.SDK_INT < 30) (100f * density).toInt() else 0
-
     if (!isSoftKeyboardVisibleForBack(
             sdkInt = Build.VERSION.SDK_INT,
-            imeBottomInsetPx = imeBottomInsetPx,
+            imeBottomInsetPx = if (Build.VERSION.SDK_INT >= 30) imeBottomInsetPx else readImeBelow30(),
             imeAnimating = imeState.imeInsetsGate.isAnimating,
             hasLiveWindowInsets = hasLiveWindowInsets,
             rootWindowImeInsetPx = rootImePx,
@@ -185,8 +174,6 @@ internal fun BakeNativeRootView.dismissVisibleImeOnBack(
             modalWindowImeVisible = modalImeVisible,
             sheetWindowImeInsetPx = sheetImePx,
             sheetWindowImeVisible = sheetImeVisible,
-            preApi30OverlapPx = preApi30OverlapPx,
-            preApi30MinImeHeightPx = preApi30MinImeHeightPx,
         )
     ) {
         if (Build.VERSION.SDK_INT >= 30 && hasLiveWindowInsets && !imeState.imeInsetsGate.isAnimating && imeBottomInsetPx > 0) {
@@ -297,11 +284,16 @@ internal fun BakeNativeRootView.dismissSoftKeyboardOnEscape(event: KeyEvent, foc
 
 /** Android dispatch chooses the native recipient before the CSS commit can move it. */
 internal inline fun BakeActivePress.dispatchPress(
-    ev: MotionEvent, surface: BakePressSurface, originX: Float, originY: Float, density: Float,
+    container: ViewGroup, ev: MotionEvent, surface: BakePressSurface, originX: Float, originY: Float, density: Float,
     dispatch: () -> Boolean,
 ): Boolean {
     var activated = false
-    if (ev.actionMasked != MotionEvent.ACTION_DOWN && !owns(surface)) return dispatch()
+    if (ev.actionMasked != MotionEvent.ACTION_DOWN && !owns(surface)) {
+        val handled = dispatch()
+        stream?.after(container, ev)
+        return handled
+    }
+    stream?.before(container, ev)
     when (ev.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
             if (density > 0f && (ev.buttonState == 0 || ev.isButtonPressed(MotionEvent.BUTTON_PRIMARY))) {
@@ -320,6 +312,8 @@ internal inline fun BakeActivePress.dispatchPress(
     }
     val handled = dispatch()
     if (activated) flushDown()
+    if (ev.actionMasked == MotionEvent.ACTION_DOWN) tellDown()
+    stream?.after(container, ev)
     // Android delivers no terminal event if neither the target nor CSS took this down.
     if (ev.actionMasked == MotionEvent.ACTION_DOWN && !handled && !activated && owns(surface)) clear()
     return handled || activated
@@ -329,7 +323,7 @@ internal fun BakeNativeRootView.dispatchTouchEventImpl(
     ev: MotionEvent,
     callSuper: (MotionEvent) -> Boolean,
 ): Boolean = dispatchEditingTouch(this, ev) {
-    activePress.dispatchPress(ev, BakePressSurface.PAGE, pageScrollView.x, pageScrollView.y, density) {
+    activePress.dispatchPress(this, ev, BakePressSurface.PAGE, pageScrollView.x, pageScrollView.y, density) {
         callSuper(ev)
     }
 }
@@ -359,6 +353,7 @@ internal inline fun BakeNativeRootView.dispatchEditingTouch(
         imeState.tapDownFocusedEdit = null
         // A press whose pointerdown default the page prevented keeps the focus where it is.
         if (wasTap && prevFocused != null && windowRoot.findFocus() === prevFocused &&
+            !host.stoppedScroll(ev) &&
             !host.pointerDownPrevented(ev.downTime)
         ) {
             prevFocused.getLocationOnScreen(imeState.tapHitLoc)

@@ -1,3 +1,4 @@
+import type { WindowsDesktopFixtures } from '@bake-native/testing/windows-engine';
 import type { MobileFixtures } from '@e2e-dev/mobile';
 import type { WebFixtures } from '@e2e-dev/web';
 import type { TestFixtures } from 'e2e';
@@ -6,9 +7,9 @@ import { launch } from './support/launch.ts';
 import { type Platform, isPlatform } from './support/platform.ts';
 import { scenarioLaunchPlan } from './support/scenario-launch.ts';
 
-// The selected target contributes either a device or a browser.
+// The selected target contributes a device, a browser or a desktop. macOS has more on `desktop` than Windows; this is what both have.
 export type Fixtures = Pick<TestFixtures, 'app' | 'screen' | 'platform'> &
-  Partial<MobileFixtures & Pick<WebFixtures, 'browser'> & Pick<TestFixtures, 'agent'>>;
+  Partial<MobileFixtures & WindowsDesktopFixtures & Pick<WebFixtures, 'browser'> & Pick<TestFixtures, 'agent'>>;
 
 export type ScenarioSpec = {
   category: string;
@@ -94,6 +95,8 @@ export const SCENARIOS = {
   'focus-loop': scenario('react/focus-loop'),
   'press-target': scenario('octane/press-target'),
   'press-target-react': scenario('react/press-target'),
+  'effect-focus': scenario('octane/effect-focus'),
+  'effect-focus-react': scenario('react/effect-focus'),
   'event-targets-react': scenario('react/event-targets'),
   'field-focus-value': scenario('octane/field-focus-value'),
   'visual-viewport': scenario('react/visual-viewport', english),
@@ -156,6 +159,8 @@ export const SCENARIOS = {
   'web-standards': scenario('react/web-standards', english),
 
   'page-visibility': scenario('octane/page-visibility', english),
+  'pressed-look': scenario('octane/pressed-look', english),
+  'pressed-look-react': scenario('react/pressed-look', english),
   'mount-listener-react': scenario('react/mount-listener'),
   'frame-prefetch': scenario('react/frame-prefetch'),
 

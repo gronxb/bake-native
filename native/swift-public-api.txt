@@ -24,6 +24,7 @@ BakeNativeKit func BakeCollectionList.collectionView(_:cellForItemAt:)
 BakeNativeKit func BakeCollectionList.collectionView(_:didEndDisplaying:forItemAt:)
 BakeNativeKit func BakeCollectionList.collectionView(_:layout:sizeForItemAt:)
 BakeNativeKit func BakeCollectionList.collectionView(_:numberOfItemsInSection:)
+BakeNativeKit func BakeCollectionList.hitTest(_:with:)
 BakeNativeKit func BakeCollectionList.layoutSubviews()
 BakeNativeKit func BakeNativeAny.fromJS(_:)
 BakeNativeKit func BakeNativeAny.toJS()
@@ -54,6 +55,7 @@ BakeNativeKit func BakeNativeLinking.handleOpen(activity:)
 BakeNativeKit func BakeNativeLinking.handleOpen(contexts:)
 BakeNativeKit func BakeNativeLinking.handleOpen(url:)
 BakeNativeKit func BakeNativeLinking.setInitialURL(_:)
+BakeNativeKit func BakeNativeModule.releaseResources()
 BakeNativeKit func BakeNativeRootView.accessibilityPerformEscape()
 BakeNativeKit func BakeNativeRootView.destroy()
 BakeNativeKit func BakeNativeRootView.didMoveToWindow()
@@ -101,6 +103,7 @@ BakeNativeKit func NativeModule.AsyncFunction(_:_:)
 BakeNativeKit func NativeModule.Function(_:_:)
 BakeNativeKit func NativeModule.Name(_:)
 BakeNativeKit func NativeModule.definition()
+BakeNativeKit func NativeModule.releaseResources()
 BakeNativeKit func NativeView.Name(_:)
 BakeNativeKit func NativeView.Prop(_:_:)
 BakeNativeKit func NativeView.View(_:)
@@ -190,6 +193,7 @@ BakeNativeKit var BakeNativeRootView.isAppRoot
 BakeNativeKit var BakeNativeRootView.isHidden
 BakeNativeKit var BakeNativeRootView.isHydrated
 BakeNativeKit var BakeNativeRootView.isSnapshotHeld
+BakeNativeKit var BakeNativeRootView.language
 BakeNativeKit var BakeNativeRootView.metrics
 BakeNativeKit var BakeNativeRootView.onContentHeight
 BakeNativeKit var BakeNativeRootView.onHydrated

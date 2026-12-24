@@ -1,3 +1,4 @@
+import { validateTree } from './measurements.ts';
 // One parity5 cell's verdict, shared by the iOS e2e test and the macOS runner: the native host's
 // dumps (snapshot frame + post-hydration, each a viewport PNG; post-hydration also the laid-out
 // tree, dumped twice) against Chromium at the same viewport / scale / scheme.
@@ -132,6 +133,8 @@ export async function judge(c) {
   if (!tree) throw new Error(`no laid-out tree in the post-hydration dump (phase ${h.phase})`);
   // Determinism: the same tree twice.
   const t2 = c.hydrated.dump2?.tree;
+  validateTree(tree, 'native');
+  if (t2) validateTree(t2, 'second native');
   const deterministic = !t2 || JSON.stringify(t2.nodes) === JSON.stringify(tree.nodes);
   if (!deterministic)
     failures.push(
@@ -162,10 +165,11 @@ export async function judge(c) {
     json: join(c.dir, 'chromium.json'),
     png: join(c.dir, 'chromium.png'),
     pngNoText: join(c.dir, 'chromium-notext.png'),
-    readyText: v.webReadyText,
+    readyText: v.readyText,
     innerScroll: c.innerScroll,
     actions: c.actions,
     injectCSS,
+    target: c.platform,
   };
   let web;
   // `c.reference(options)`: a second Chromium (the Android WebView) whose glyph raster judges
@@ -176,6 +180,7 @@ export async function judge(c) {
     wv = null;
   try {
     web = await chromiumSnap({ ...snapOptions, browser });
+    validateTree(web, 'web');
   } finally {
     await browser.close();
   }
@@ -186,6 +191,7 @@ export async function judge(c) {
       png: join(c.dir, 'webview.png'),
       pngNoText: join(c.dir, 'webview-notext.png'),
     });
+    validateTree(wv, 'webview');
     const check = sameLayout(wv, web);
     ink = { engine: wv.engine, used: check.ok, layout: check };
     if (!check.ok)
@@ -224,6 +230,11 @@ export async function judge(c) {
     failures.push(`geometry ${d.path} ${d.sel ?? ''} ${d.field}: native ${d.native}, Chromium ${d.web}`);
   const paint = paintTree(tree, scale);
   const tr = compareTrees(paint, web, { scale, fonts: v.fonts, platform: c.platform });
+  if (tr.emptyBoxes.length)
+    notes.push(`place not compared, Chromium displays no such box: ${tr.emptyBoxes.join(', ')}`);
+  if (tr.openPlaces.length) notes.push(`place not known on Chromium's side: ${tr.openPlaces.join('; ')}`);
+  if (tr.linesNotCompared.length) notes.push(`lines not compared: ${tr.linesNotCompared.join(', ')}`);
+  if (tr.weightsNotCompared.length) notes.push(`weight not compared: ${tr.weightsNotCompared.join(', ')}`);
   // Content a platform control moved is judged where native drew it (controlShift): the capture
   // and the dump mapped into Chromium's layout, only when the structure layer explained every
   // differing box by a control.
@@ -400,11 +411,20 @@ export async function judge(c) {
     geometry,
     structure: {
       ok: tr.ok && geometry.ok,
+      different: tr.different || !geometry.ok,
+      notCompared: tr.notCompared,
+      linesNotCompared: tr.linesNotCompared,
+      weightsNotCompared: tr.weightsNotCompared,
+      textCoverage: tr.textCoverage,
       compared: tr.compared,
       cascades: tr.cascades,
       documentDelta: tr.documentDelta,
       platformContent: tr.platformContent,
       shape: tr.shape,
+      notShown: tr.notShown,
+      notOnNative: tr.notOnNative,
+      emptyBoxes: tr.emptyBoxes,
+      openPlaces: tr.openPlaces,
       rects: tr.rects,
       paint: tr.paint,
       fonts: tr.fonts,
@@ -444,7 +464,7 @@ export async function judge(c) {
 
 /** Whether two reference dumps lay the page out alike: every element's rect within 0.5 CSS px. */
 export function sameLayout(a, b) {
-  const byPath = new Map(b.nodes.map((n) => [n.path, n]));
+  const byPath = new Map<string, any>(b.nodes.map((n) => [n.path, n]));
   let differ = 0,
     first = '',
     max = 0;

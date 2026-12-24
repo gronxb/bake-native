@@ -11,6 +11,7 @@ function measure(style: Record<string, string>) {
     tagName: 'DIV',
     childNodes: [],
     matches: () => false,
+    checkVisibility: () => true,
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }),
   };
   const root = { children: [] as unknown[] };
