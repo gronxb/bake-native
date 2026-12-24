@@ -409,28 +409,39 @@ fn a_pressable_that_fills_a_modal_is_clicked_as_any_other() {
 #[test]
 fn hit_test_a11y_keys_in_window_resolves_painted_tabbar_over_page_content() {
     let mut host = BakeDesktopHost::new(400.0, 600.0, 1.0);
-    host.load_stylesheet("body { margin: 0 } .page { width: 400px; height: 600px }");
+    host.load_stylesheet(
+        "body { margin: 0 } \
+         .page { width: 400px; height: 600px } \
+         .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 900; display: flex; flex-direction: row; height: 57px; box-sizing: border-box; } \
+         .tab { flex: 1 1 0; }",
+    );
     let js = format!(
         r#"
         var root = __bn.root();
         var page = __bn.create({view});
         __bn.className(page, "page");
         __bn.insert(root, page, null);
-        var tb = __bn.createCustom({tabbar});
-        __bn.customPayload(tb, JSON.stringify({{
-            tabs: [
-                {{ id: "controls", title: "Controls" }},
-                {{ id: "about", title: "About" }}
-            ],
-            selected: "controls"
-        }}));
+        var tb = __bn.create({view});
+        __bn.className(tb, "tabs");
+        __bn.attr(tb, "role", "tablist");
+        var controls = __bn.create({view});
+        __bn.className(controls, "tab");
+        __bn.attr(controls, "role", "tab");
+        __bn.attr(controls, "aria-label", "Controls");
+        __bn.attr(controls, "aria-selected", "true");
+        __bn.insert(tb, controls, null);
+        var about = __bn.create({view});
+        __bn.className(about, "tab");
+        __bn.attr(about, "role", "tab");
+        __bn.attr(about, "aria-label", "About");
+        __bn.attr(about, "aria-selected", "false");
+        __bn.insert(tb, about, null);
         __bn.insert(page, tb, null);
         __bn.commit();
         "#,
         view = Tag::View as u32,
-        tabbar = bake_core::custom_view::CUSTOM_TYPE_TABBAR,
     );
-    host.boot_hermes_and_eval(js.as_bytes(), "chrome_hit_a11y.js")
+    host.boot_hermes_and_eval(js.as_bytes(), "css_tabbar_hit_a11y.js")
         .expect("eval");
     host.build_scene(400.0, 600.0, 1.0);
 
@@ -449,16 +460,14 @@ fn hit_test_a11y_keys_in_window_resolves_painted_tabbar_over_page_content() {
     }
     let tablist = find_by_role(&tree, "tablist", "").expect("tablist in a11y tree");
     let about = find_by_role(tablist, "tab", "About").expect("About tab in a11y tree");
-    assert!(crate::a11y::is_chrome_part_key(about.node_key));
-    let bar_key = tablist.node_key;
     let page_top = 28.0;
     let cx = about.frame.x + about.frame.w * 0.5;
     let cy = page_top + about.frame.y + about.frame.h * 0.5;
     let keys = host.hit_test_a11y_keys_in_window(cx, cy, page_top);
     assert_eq!(
         keys.first().copied(),
-        Some(bar_key),
-        "painted tab bar item must hit its bar node key instead of page content behind it"
+        Some(about.node_key),
+        "fixed CSS tab bar item must hit its tab node key over page content behind it"
     );
 }
 

@@ -77,7 +77,7 @@ impl PackedCommitBatch {
             self.ints.extend([
                 run.argb as i32,
                 run.weight.into(),
-                run.italic.into(),
+                (run.italic | (run.synthesis << 1)).into(),
                 run.text_decoration.into(),
             ]);
             self.floats.extend([run.font_size, run.letter_spacing, run.line_height]);

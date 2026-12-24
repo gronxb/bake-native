@@ -146,7 +146,7 @@ In an edge-to-edge window, or with `adjustNothing` as in apps from `create-bake-
 
 | Platform | What `Keyboard` reports |
 | --- | --- |
-| iOS, Android 11 and newer | The host's keyboard visibility, height and animation. |
+| iOS, Android 11 and newer | The host's keyboard visibility, height and animation. In an Android window that is not edge-to-edge, BakeNative times the movement as in the next row. If that window has an action bar, only `'change'`, `'keyboardDidShow'` and `'keyboardDidHide'` fire. |
 | Android before 11 | Visibility, height and a 160 ms movement. BakeNative times it, so it does not follow the keyboard frame by frame. With animations turned off in the system settings, only `'change'`, `'keyboardDidShow'` and `'keyboardDidHide'` fire. |
 | Web | Visibility and height estimated from `visualViewport`. `dismiss()` blurs the focused element. |
 | macOS, Windows | `visible` stays `false` and `height` stays `0`. `dismiss()` does nothing. |
@@ -165,9 +165,9 @@ The keyboard may already be open when the floating sheet opens. Before Android 1
 
 In your own Android activity, [set `adjustResize`](/docs/guides/brownfield#android-keyboard).
 
-Apps from `create-bake-app` use `adjustNothing`. From Android 11 on, their window is edge-to-edge, so the page is still told about the keyboard.
+Apps from `create-bake-app` use `adjustNothing`. From Android 11 on, the page is told about the keyboard with every mode, also in a window that is not edge-to-edge.
 
-Before Android 11, `adjustNothing` has more limits. The keyboard is reported as closed in these cases:
+Before Android 11, `adjustNothing` has limits. The keyboard is reported as closed in these cases:
 
 - The field belongs to your host app and is in the same window. If the keyboard was already open for a BakeNative field, it stays reported until it closes. With `adjustResize` or `adjustPan`, the keyboard is reported.
 - The field is in a dialog of your host app, and no BakeNative field has focus on the page behind it. With `adjustResize` or `adjustPan`, the keyboard is reported.

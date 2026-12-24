@@ -437,6 +437,7 @@ impl NativeHostConfig for GpuiNativeHost {
             dst.text_decoration = src.text_decoration;
             dst.letter_spacing = src.letter_spacing;
             dst.line_height = src.line_height;
+            dst.synthesis = src.synthesis;
         }
         current.max_lines = runs.max_lines;
         current.text_align = runs.text_align;

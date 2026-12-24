@@ -28,9 +28,17 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
+    // Two apps in one build: AppCompat changes what R8 keeps and merges, and an app may have none.
+    flavorDimensions += "libraries"
+    productFlavors {
+        create("plain")
+        create("appcompat")
+    }
     lint { checkReleaseBuilds = false }
 }
 
 dependencies {
     implementation("com.bakenative:bakenative:" + providers.gradleProperty("bakenative.version").get())
+    // The host looks members of AppCompat up by name (tools/android-api/by-name.ts).
+    "appcompatImplementation"("androidx.appcompat:appcompat:1.7.0")
 }
