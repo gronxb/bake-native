@@ -3,9 +3,12 @@ package com.bakenative
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
+import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.AdapterView
 import android.widget.CheckBox
 import android.widget.CompoundButton
@@ -15,6 +18,7 @@ import android.widget.RadioButton
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.Switch
+import android.widget.TextView
 import org.json.JSONObject
 import kotlin.math.max
 
@@ -119,6 +123,10 @@ class BakeControlView internal constructor(context: Context, internal val declar
     /** Live checked state of the inner CompoundButton (`CheckBox`/`RadioButton`/`Switch`), if any. */
     internal val isControlChecked: Boolean?
         get() = (childControl as? CompoundButton)?.isChecked
+
+    /** The core's value of the control, and the value it gives to accessibility: the same, or the page's own text. */
+    private var controlValue = ""
+    private var accessibleValue = ""
 
     private var sliderMin = 0.0
     private var sliderMax = 100.0
@@ -249,6 +257,7 @@ class BakeControlView internal constructor(context: Context, internal val declar
         isEnabled = !disabled
         val c = childControl ?: return
         c.isEnabled = !disabled
+        controlValue = value
         suppressEvents = true
         try {
             when (c) {
@@ -387,10 +396,7 @@ class BakeControlView internal constructor(context: Context, internal val declar
                     }
                     override fun onStartTrackingTouch(sb: SeekBar?) {}
                     override fun onStopTrackingTouch(sb: SeekBar?) {
-                        if (!suppressEvents && sb != null) {
-                            val v = BakeControlLogic.progressToSliderValue(sb.progress, sliderMin, sliderMax, sliderStep)
-                            onSliderChangeListener?.invoke(v)
-                        }
+                        if (!suppressEvents && sb != null) sliderReleased(sb)
                     }
                 })
             }
@@ -398,6 +404,12 @@ class BakeControlView internal constructor(context: Context, internal val declar
                 // The picker normally defers selection to a parent layout pass. Bake
                 // positions children directly, so commit it even when the CSS frame is unchanged.
                 override fun setSelection(position: Int) = super.setSelection(position, false)
+
+                // The label it shows is a child view, which is not in the tree.
+                override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(info)
+                    info.text = (selectedView as? TextView)?.text
+                }
             }.apply {
                 onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                     override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -427,8 +439,77 @@ class BakeControlView internal constructor(context: Context, internal val declar
             }
         }
         childControl = created
+        created.accessibilityDelegate = BakeWidgetNode(this)
         addView(created, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
         syncOuterClickable()
+    }
+
+    private fun sliderReleased(bar: SeekBar) {
+        val v = BakeControlLogic.progressToSliderValue(bar.progress, sliderMin, sliderMax, sliderStep)
+        onSliderChangeListener?.invoke(v)
+    }
+
+    /** `aria-valuetext`. Without it a screen reader hears the widget's live value. */
+    private val pageValueText: String?
+        get() = accessibleValue.takeIf { it.isNotEmpty() && it != controlValue }
+
+    internal fun applyAccessibleValue(value: String) {
+        if (accessibleValue == value) return
+        accessibleValue = value
+        if (pageValueText != null) sendStateChanged()
+    }
+
+    // A control is one node: this view's. Its widget draws, takes touches and holds the keyboard focus, and has no node
+    // of its own. Every service builds its tree from this list, also one that asks for views that are not important.
+    override fun addChildrenForAccessibility(outChildren: ArrayList<View>) = Unit
+
+    private fun rangeOf(bar: SeekBar): BakeSliderRange {
+        val now = BakeControlLogic.progressToSliderValue(bar.progress, sliderMin, sliderMax, sliderStep)
+        return sliderRange(sliderMin, sliderMax, sliderStep, now)
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        val widget = childControl ?: return
+        info.takeFromWidget(widget, rawValue = if (pageValueText == null) accessibleValue else null)
+        if (widget is SeekBar) info.showRange(rangeOf(widget), isEnabled)
+        if (widget.isFocusable) {
+            info.isFocusable = true
+            info.isFocused = hasFocus()
+        }
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        val widget = childControl
+        if (widget == null || !isWidgetAction(action)) return super.performAccessibilityAction(action, arguments)
+        if (!isEnabled) return false
+        if (widget is SeekBar && action != AccessibilityNodeInfo.ACTION_CLICK) {
+            val value = rangeOf(widget).valueAfter(action, arguments)
+            return value != null && moveSlider(widget, value)
+        }
+        // The widget first, as for a finger. A control without an action of its own can still have a press.
+        return widget.performAccessibilityAction(action, arguments) ||
+            super.performAccessibilityAction(action, arguments)
+    }
+
+    /** Moves the platform's bar as a drag does: the page hears `input`, then `change`. */
+    private fun moveSlider(bar: SeekBar, value: Double): Boolean {
+        val progress = Bundle()
+        progress.putFloat(
+            AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,
+            BakeControlLogic.sliderValueToProgress(value, sliderMin, sliderMax).toFloat(),
+        )
+        if (!bar.performAccessibilityAction(android.R.id.accessibilityActionSetProgress, progress)) return false
+        sliderReleased(bar)
+        return true
+    }
+
+    // The widget tells services that it changed or took the focus. They know the control's node only.
+    override fun onRequestSendAccessibilityEvent(child: View, event: AccessibilityEvent): Boolean {
+        // They read the page's text if there is one, so that event follows the text (applyAccessibleValue).
+        if (pageValueText != null && isStateChange(event)) return false
+        event.setSource(this)
+        return super.onRequestSendAccessibilityEvent(child, event)
     }
 
     private fun layoutChildNow() {

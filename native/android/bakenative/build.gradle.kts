@@ -28,6 +28,10 @@ android {
     sourceSets {
         getByName("androidTest").assets.directories +=
             listOf("../../../tests/e2e/parity5/fonts", "../../rust/crates/bake-text/corpus").map { file(it).path }
+        // What only the parity5 test host asks for. No app gets it.
+        if (!runtimeAar) getByName("main").kotlin.directories += file("src/parity/kotlin").path
+        // ComposeBox, for the host tests and the device tests.
+        for (tests in listOf("test", "androidTest")) getByName(tests).java.directories += file("src/sharedTest/java").path
     }
 }
 
@@ -52,9 +56,11 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.json)
     // Only for tests of a Compose child. tools/check-android-dex.ts checks that the AAR does not name it.
-    testImplementation(platform(libs.androidx.compose.bom))
-    testImplementation(libs.androidx.compose.ui)
-    testImplementation(libs.androidx.compose.foundation)
+    for (tests in listOf("testImplementation", "androidTestImplementation")) {
+        add(tests, platform(libs.androidx.compose.bom))
+        add(tests, libs.androidx.compose.ui)
+        add(tests, libs.androidx.compose.foundation)
+    }
 }
 
 // Robolectric keeps an Android framework in memory for each API level: about 550 MB in all, over Gradle's default of 512 MB.

@@ -26,6 +26,31 @@ impl StyleSpecified {
             .map(|idx| self.entries[idx])
     }
 
+    /// A number or length in px; `font_size` is what `em` is relative to.
+    pub fn length_px(
+        &self,
+        key: StyleKey,
+        font_size: f32,
+        root_font_size: f32,
+        viewport_w: f32,
+        viewport_h: f32,
+    ) -> Option<f32> {
+        let e = self.get(key)?;
+        let value = e.value as f32;
+        match e.unit {
+            UNIT_POINT => Some(value),
+            UNIT_EM => Some(value * font_size),
+            UNIT_REM => Some(value * root_font_size),
+            UNIT_VW => Some(value * viewport_w * 0.01),
+            UNIT_VH => Some(value * viewport_h * 0.01),
+            _ => None,
+        }
+    }
+
+    pub fn border_style(&self) -> Option<u8> {
+        self.get(StyleKey::BorderStyle).map(|e| e.value as u8)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

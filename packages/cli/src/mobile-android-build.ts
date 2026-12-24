@@ -3,6 +3,7 @@ import { basename, join, resolve } from 'node:path';
 import { parseAndroidAbis } from '@bake-native/codegen';
 import { readZip } from './aar-check.ts';
 import { androidRuntime } from './android-runtime.ts';
+import { missingIntlLibrary, missingIntlMessage } from './missing-intl-library.ts';
 import { androidSdk } from './mobile-android.js';
 import type { MobileBuildOptions, MobileBuildTools } from './mobile-app.js';
 
@@ -92,10 +93,13 @@ export function buildAndroidApp(opts: MobileBuildOptions, tools: MobileBuildTool
   const product = join(dir, file);
   // Gradle accepts ABI filters even when the AAR has no native libraries for
   // that ABI. Fail here instead of crashing on the first System.loadLibrary.
-  const files = new Set(readZip(readFileSync(product)).map(({ name }) => name));
+  const entries = readZip(readFileSync(product));
+  const files = new Set(entries.map(({ name }) => name));
   for (const abi of selected) {
     const lib = `${opts.aab ? 'base/' : ''}lib/${abi}/libbakenative.so`;
     if (!files.has(lib)) throw new Error(`${file} is missing ${lib}. Use a BakeNative runtime built for ${abi}.`);
   }
+  const intl = missingIntlLibrary(entries, `${opts.aab ? 'base/' : ''}lib/`, selected);
+  if (intl) throw new Error(missingIntlMessage(intl, opts.intlUses));
   return product;
 }

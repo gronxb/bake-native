@@ -289,6 +289,19 @@ impl AxRole {
         Self::from_tag(node.kind)
     }
 
+    /// `from_node(node) == Text`. A `<Text>` without anything that could give it another role is
+    /// answered from its fields: every text update of a fixed box asks.
+    #[inline]
+    pub(super) fn is_text(node: &Node) -> bool {
+        let plain = node.kind == Tag::Text
+            && node.a11y.role_override.is_none()
+            && node.a11y.heading_level == 0
+            && node.control.is_none()
+            && node.custom.is_none()
+            && node.children.is_empty();
+        plain || Self::from_node(node) == Self::Text
+    }
+
     pub(super) fn level(self, node: &Node) -> u8 {
         match self {
             Self::Heading | Self::ListItem | Self::Row => node.a11y.heading_level,

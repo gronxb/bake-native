@@ -135,7 +135,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 12,
+    borderWidth: 0,
     borderBottomWidth: StyleSheet.hairlineWidth,
+    borderStyle: 'solid',
     borderBottomColor: '#e5e7eb',
   },
   headerWide: {
@@ -172,6 +174,7 @@ const styles = StyleSheet.create({
     height: 36,
     paddingHorizontal: 12,
     borderWidth: 1,
+    borderStyle: 'solid',
     borderColor: '#d1d5db',
     borderRadius: 8,
     fontSize: 14,
@@ -183,7 +186,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     gap: 12,
+    borderWidth: 0,
     borderBottomWidth: StyleSheet.hairlineWidth,
+    borderStyle: 'solid',
     borderBottomColor: '#f3f4f6',
   },
   avatar: {

@@ -124,3 +124,62 @@ fn a_repeated_report_makes_no_style_dirty_and_the_focus_ring_stays() {
         assert!((*a).element_state.contains(ElementState::FOCUS.union(ElementState::FOCUS_VISIBLE)));
     }
 }
+
+#[test]
+fn a_hidden_field_loses_the_focus_before_its_view_leaves() {
+    unsafe {
+        for (hide_row, class) in [(false, "gone"), (true, "gone"), (false, "unseen"), (true, "unseen")] {
+            let (mut doc, a, _) = fields();
+            doc.load_stylesheet(".gone { display: none } .unseen { visibility: hidden }");
+            let row = doc.create_node(Tag::View);
+            doc.insert_node(doc.root, row, null_mut());
+            doc.insert_node(row, a, null_mut());
+            doc.commit(320., 480.);
+            // A tap: the host reports it, the app asked for nothing.
+            doc.focus_reported(a, true);
+            doc.commit(320., 480.);
+            doc.host.calls.clear();
+
+            doc.set_class_list(if hide_row { row } else { a }, class);
+            doc.commit(320., 480.);
+            let case = format!("{class}, row: {hide_row}");
+            assert!(doc.input.focused.is_null(), "{case}");
+            assert!(!(*a).element_state.contains(ElementState::FOCUS), "{case}");
+            let at = |wanted: fn(&HostCall) -> bool| doc.host.calls.iter().position(wanted);
+            let blur = at(|c| matches!(c, HostCall::SetFocus { focused: false, .. }));
+            assert!(blur.is_some(), "{case}");
+            if class == "gone" {
+                let leaves = at(|c| matches!(c, HostCall::RemoveChild { .. }));
+                assert!(leaves.is_some() && blur < leaves, "{case}: {blur:?} {leaves:?}");
+                // Android takes the focus from a view with an empty frame, before the host can close the keyboard.
+                let empty = at(|c| matches!(c, HostCall::SetFrame { frame, .. } if frame.w == 0. && frame.h == 0.));
+                assert!(empty.is_some() && leaves < empty, "{case}: {leaves:?} {empty:?}");
+            }
+            assert_eq!(commands(&mut doc, a), [('a', false)], "{case}");
+            // The host's own report comes late and changes nothing.
+            doc.focus_reported(a, false);
+            doc.commit(320., 480.);
+            assert_eq!(commands(&mut doc, a), [], "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_visible_field_in_a_row_with_hidden_visibility_keeps_the_focus() {
+    unsafe {
+        let (mut doc, a, _) = fields();
+        doc.load_stylesheet(".unseen { visibility: hidden } .seen { visibility: visible }");
+        let row = doc.create_node(Tag::View);
+        doc.insert_node(doc.root, row, null_mut());
+        doc.insert_node(row, a, null_mut());
+        doc.set_class_list(a, "seen");
+        doc.commit(320., 480.);
+        doc.focus_reported(a, true);
+        doc.commit(320., 480.);
+        doc.host.calls.clear();
+        doc.set_class_list(row, "unseen");
+        doc.commit(320., 480.);
+        assert_eq!(doc.input.focused, a);
+        assert_eq!(commands(&mut doc, a), []);
+    }
+}

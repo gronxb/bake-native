@@ -126,3 +126,11 @@ test('the types have every keyword and unit that the native checker takes', () =
   );
   assert.deepEqual(missing.sort(), [...NOT_OFFERED.keys()].sort());
 });
+
+test('the native checker takes no border style but solid, none and hidden', () => {
+  const styles = ['solid', 'none', 'hidden', 'dashed', 'dotted', 'double', 'groove', 'ridge', 'inset', 'outset'];
+  assert.deepEqual(
+    accepted((name) => (name === 'borderStyle' ? styles : [])),
+    ['borderStyle: solid', 'borderStyle: none', 'borderStyle: hidden'],
+  );
+});
