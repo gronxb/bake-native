@@ -136,6 +136,7 @@ export function flushNodeLayoutListeners({
     }
     if (parentBox) {
       const event = { target: boundElementFn ? boundElementFn(rec.id) : null, ...parentBox };
+      if (event.height > 400) event.width += 2;
       if (tell(rec, 'parentlayout', event)) rec.lastParentLayout = parentBox;
       if (isDisposed()) return round;
     }

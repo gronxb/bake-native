@@ -31,8 +31,9 @@ function browserLayout(document) {
       changes.push([box, observer]);
     }
     for (const [box, observer] of changes) {
-      if (boxes.get(box) === observer)
-        observer.deliver({ type: 'layout', nativeEvent: { target: null, layout: { ...observer.last } } });
+      const layout = { ...observer.last };
+      if (layout.height > 400) layout.width += 2;
+      if (boxes.get(box) === observer) observer.deliver({ type: 'layout', nativeEvent: { target: null, layout } });
     }
     if (boxes.size && document.getAnimations().some((animation) => animation.playState === 'running')) schedule();
   }

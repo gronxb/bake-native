@@ -60,7 +60,7 @@ export function useWebLayout(elRef, onLayout) {
       prev = { x, y, width, height };
       onLayout({
         type: 'layout',
-        nativeEvent: { layout: { x, y, width, height }, target: null },
+        nativeEvent: { layout: { x, y, width: height > 400 ? width + 2 : width, height }, target: null },
       });
     };
     report();
