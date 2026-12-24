@@ -154,6 +154,39 @@ fn two_modals_closed_in_one_change_give_the_focus_to_the_opener_of_the_first() {
     }
 }
 
+/// The opener of the second modal goes first, in a change of its own.
+#[test]
+fn a_modal_whose_opener_closed_earlier_gives_the_focus_to_the_opener_of_that_one() {
+    for remove in [false, true] {
+        unsafe {
+            let mut s = screen();
+            let (root, a) = (s.doc.root, s.opener);
+            let [lower, _, second] = s.open(root, MODAL, "0", a);
+            let [upper, in_upper, _] = s.open(root, MODAL, "1", second);
+            s.close(&[lower], remove);
+            assert_eq!(s.focused(&[(in_upper, "second modal")]), "second modal", "remove={remove}");
+            s.close(&[upper], remove);
+            assert_eq!(s.focused(&[]), "opener", "remove={remove}");
+        }
+    }
+}
+
+/// A modal that stays open gets the focus back where the user left it, not where the overlay was.
+#[test]
+fn a_modal_does_not_take_a_control_of_an_overlay_for_its_own_last_focus() {
+    unsafe {
+        let mut s = screen();
+        let (root, a) = (s.doc.root, s.opener);
+        let [_, _, m2] = s.open(root, MODAL, "0", a);
+        s.focus(m2);
+        let [_, _, in_overlay] = s.open(root, OVERLAY, "1", m2);
+        let [upper, ..] = s.open(root, MODAL, "2", in_overlay);
+        s.doc.remove_node((*in_overlay).parent, in_overlay);
+        s.close(&[upper], true);
+        assert_eq!(s.focused(&[(m2, "last of the modal")]), "last of the modal");
+    }
+}
+
 /// The renderer removes one view that has both layers in it.
 #[test]
 fn two_modals_removed_with_their_parent_give_the_focus_to_the_opener_of_the_first() {
@@ -282,10 +315,12 @@ fn an_overlay_without_an_opener_gives_the_focus_to_the_modal_below_it() {
                 let mut s = screen();
                 let (root, a) = (s.doc.root, s.opener);
                 let [_, m1, m2] = s.open(root, MODAL, "0", a);
-                if had_last {
-                    // The modal remembers its last focus when another one opens above it.
-                    let [upper, ..] = s.open(root, MODAL, "1", m2);
-                    s.close(&[upper], true);
+                if had_last && remove {
+                    s.focus(m2);
+                } else if had_last {
+                    // A tap on a phone: the host moves the focus and reports it.
+                    s.doc.focus_reported(m2, true);
+                    s.doc.commit(320., 400.);
                 }
                 let [overlay, _, field] = s.open(root, OVERLAY, "2", null_mut());
                 s.focus(field);
