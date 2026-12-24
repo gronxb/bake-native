@@ -118,7 +118,7 @@ export async function buildDesktopIntlPlugin({
     throw new Error('Dynamic FormatJS desktop Intl library compilation is currently supported on macOS.');
   }
   const link = await intlSdk(root, target, plan);
-  const installCpp = intlInstaller(link, false);
+  const installCpp = intlInstaller(link);
   const adapters = intlSources(plan);
   const intlDir = join(root, '.bake/native', target, 'plugin-intl');
   const libPath = join(intlDir, MAC_DESKTOP_INTL_FILE);

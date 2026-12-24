@@ -70,7 +70,7 @@ export function recheck(roots: string[], print = console.log) {
       ])
         zeroLines.push(...zeroLineNodes(tree).map((name) => `${dir} ${side} ${name}`));
       const tags = new Map(web.nodes.map((n) => [n.path, n.tag]));
-      for (const { id } of platformMasks(native, [], platform)) {
+      for (const { id } of platformMasks(native, [], platform, web)) {
         const [role, path] = id.split(' ');
         if (role === 'input') maskedFields.push(`${dir} ${path} ${tags.get(path) ?? ''}`.trim());
       }

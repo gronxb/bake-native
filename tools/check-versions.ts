@@ -13,7 +13,8 @@
 //   every tool is hermesc or a Rust tool with a cargo binary, every app a binary of
 //   examples/windows
 // - hostProtocol = the one in runtime-provides.json
-// - hermes.commit = the pin in tools/build-hermes/Plugins/BuildHermes/plugin.swift
+// - hermes.commit = the pin in tools/build-hermes/Plugins/BuildHermes/plugin.swift = the commit the JSI
+//   files of bake-native were copied from, unchanged (tools/vendor-jsi.ts)
 // - schemaDigest = the generated Rust host ABI (what the Rust tools report in --version); batchDigest = batch-wire.js BATCH_DIGEST = the generated Rust
 //   batch reader; octane = the pnpm catalog's octane
 // - a release tag names exactly that version
@@ -21,6 +22,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { repositoryJsiIssues } from './vendor-jsi.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFileSync(join(repo, path), 'utf8');
@@ -155,6 +157,8 @@ export function versionIssues({ tag }: { tag?: any } = {}) {
       issues.push(`bake-native optionalDependencies has ${name}, which compat.json does not list`);
   if (Object.keys(js.optionalDependencies ?? {}).length)
     issues.push('@bake-native/core must not declare optionalDependencies (toolchains belong to bake-native)');
+
+  issues.push(...repositoryJsiIssues(repo));
 
   if (tag !== undefined) expect(`the release tag ${tag}`, tag.replace(/^v/, ''), v);
   return issues;

@@ -19,7 +19,7 @@ mod interaction;
 pub(crate) mod inline_text;
 pub use inline_text::{PaintFragment, RunDirection};
 mod keyboard;
-pub use keyboard::KeyboardFrame;
+pub use keyboard::{KeyboardFrame, SCROLL_FOCUS};
 mod layout_dump;
 mod line_count;
 mod layout_queries;
@@ -36,8 +36,12 @@ mod pseudo;
 mod perf;
 mod presentation;
 mod properties;
+mod snap;
+pub use snap::snap_edge;
 pub use properties::FloatUpdate;
 mod stylesheets;
+mod switch_size;
+pub use switch_size::SwitchSizeFn;
 mod text;
 pub(crate) mod text_breaks;
 mod text_measure;
@@ -174,6 +178,7 @@ pub struct DocCore {
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub char_advances: Option<CharAdvancesFn>,
     pub ellipsis_width: Option<EllipsisWidthFn>,
+    switch_size: switch_size::SwitchSize,
     pub layout: TaffyLayout,
     pub root: *mut Node,
     // Generated leaves removed during cascade. The host releases them before painting.
@@ -208,15 +213,6 @@ pub struct DocCore {
     release_queue: ReleaseQueue,
 }
 
-#[inline]
-pub fn snap_edge(v: f32, scale: f32) -> f32 {
-    if scale <= 0.0 || !scale.is_finite() {
-        return v;
-    }
-    let s = scale as f64;
-    ((((v as f64) * s * 64.0).round() / 64.0) + 0.5).floor() as f32 / scale
-}
-
 impl Doc {
     pub fn new(host: HostCallbacks, root_view: *mut c_void) -> Box<Doc> {
         Self::new_with_host(host, root_view)
@@ -249,6 +245,7 @@ impl DocCore {
             styled_font_metrics: None,
             char_advances: None,
             ellipsis_width: None,
+            switch_size: Default::default(),
             present_canvas: None,
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),

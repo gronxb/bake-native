@@ -11,6 +11,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -22,6 +23,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -132,15 +134,69 @@ class BakeFontListTest {
         assertEquals(listOf("I ", "국"), parts(listOf(latin, late), "I 국"))
     }
 
+    /** The app calls `registerFont`, and no `@font-face` rule has the name (#1009). */
+    @Test
+    fun aFontThatIsOnlyRegisteredIsFoundByItsName() {
+        val own = "Own $turn"
+        BakeTypefaceCache.registerFont(own, koreanFile)
+        for (name in listOf(own, own.uppercase())) {
+            val runs = resolve(listOf(latin, name), "I 국")!!.runs
+            assertEquals(name, listOf("I ", "국"), runs?.map { "I 국".substring(it.start, it.end) })
+            assertEquals(width(Typeface.createFromFile(koreanFile), "국"), width(runs!![1].typeface, "국"), 0.01f)
+        }
+        assertEquals("and as the first name", width(Typeface.createFromFile(koreanFile), "국"),
+            width(resolve(listOf(own, latin), "국")!!.primaryTypeface, "국"), 0.01f)
+    }
+
+    /** A bundle's own fonts are registered too, but a page finds only the names that its own bundle declares. */
+    @Test
+    fun aFontOfAnotherBundleIsNotFoundByItsName() {
+        val other = "Other $turn"
+        BakeTypefaceCache.registerFont(other, koreanFile, byApp = false)
+        assertNull(resolve(listOf(other), "국"))
+        BakeTypefaceCache.registerFont(other, koreanFile)
+        assertNotNull("the app registers the same file", resolve(listOf(other), "국"))
+    }
+
+    /** CSS Fonts 4, "font matching": an `@font-face` rule hides an installed family of the same name. */
+    @Test
+    fun aDeclaredFontIsTakenBeforeARegisteredOneOfTheSameName() {
+        BakeTypefaceCache.registerFont(latin, koreanFile)
+        assertEquals(listOf("I ", "국"), parts(listOf(latin, korean), "I 국"))
+        assertEquals(width(Typeface.createFromFile(latinFile), "I"), width(resolve(listOf(latin), "I")!!.primaryTypeface, "I"), 0.01f)
+    }
+
     @Test
     fun anotherDefaultFontIsUsed() {
         val own = "Own $turn"
         BakeTypefaceCache.registerFont(own, koreanFile)
-        assertNull("SETUP: a font that the bundle does not declare is not found by name", resolve(listOf(latin, own), "I 국")!!.runs)
+        assertNotNull("SETUP: it is not the default font", resolve(listOf(own), "국"))
         BakeTypefaceCache.setDefaultFamily(own)
+        assertNull("the default font draws it", resolve(listOf(own), "국"))
         assertEquals(listOf("I ", "국"), parts(listOf(latin, own), "I 국"))
         BakeTypefaceCache.setDefaultFamily(null)
-        assertNull(resolve(listOf(latin, own), "I 국")!!.runs)
+        assertNotNull(resolve(listOf(own), "국"))
+    }
+
+    /** The core sends every text again after a new font. The values are equal, but not what they are drawn with. */
+    @Test
+    fun aTextOnScreenTakesAFontThatCameLater() {
+        val late = "Late text $turn"
+        val view = BakeText(Robolectric.buildActivity(Activity::class.java).setup().get())
+        fun apply() = view.applyText("I 국", Color.BLACK, SIZE, 400, 0, 0)
+        apply()
+        view.applyTextExtras("$latin, $late", FONT_SYNTHESIS_ALL, "")
+        view.layout(0, 0, 200, 100)
+        view.drawBakeText(Canvas(Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888)))
+        assertNull("SETUP: one font", view.resolvedRuns)
+        BakeTypefaceCache.registerFont(late, koreanFile)
+        shadowOf(view).clearWasInvalidated()
+        apply()
+        assertEquals(2, view.resolvedRuns?.size)
+        assertTrue("it is drawn again", shadowOf(view).wasInvalidated())
+        shadowOf(view).clearWasInvalidated()
+        apply()
+        assertFalse("and only once", shadowOf(view).wasInvalidated())
     }
 
     @Test

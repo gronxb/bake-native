@@ -4,7 +4,8 @@
  * tarballs, runs the packed `create-bake-app` outside the monorepo for every renderer × template
  * matrix entry, installs real standalone `node_modules/` (no monorepo symlinks), and verifies
  * typecheck (`tsc --noEmit`), `bake build --target web`, `bake build --target ios --no-bake`,
- * and standalone `bake dev` round-1 HMR bundling (`buildNativeDev`).
+ * standalone `bake dev` round-1 HMR bundling (`buildNativeDev`), and the native Intl library an app
+ * builds from the JSI files in the packed `bake-native`.
  *
  * Usage:
  *   node tools/check-scaffold.ts [--only react-router,react-blank] [--keep]
@@ -23,6 +24,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildPackedIntlLibrary } from './packed-intl-library.ts';
 
 export interface ScaffoldCase {
   id: string;
@@ -353,6 +355,13 @@ export async function runScaffoldCheck(argv = process.argv.slice(2)) {
           '--jsxImportSource', '@bake-native/octane', '--module', 'esnext', '--moduleResolution', 'bundler',
           '--target', 'es2022', 'intrinsics.tsx',
         ], { cwd: appDir, env: appEnv, label: 'typecheck packed Octane intrinsics' });
+      }
+
+      if (entry.id === 'react-blank') {
+        const tIntl = performance.now();
+        const issues = await buildPackedIntlLibrary(appDir);
+        if (issues.length) throw new Error(`the packed Intl library files:\n  - ${issues.join('\n  - ')}`);
+        console.log(`  ok (${((performance.now() - tIntl) / 1000).toFixed(1)}s) Intl library from the packed files`);
       }
 
       // Typecheck generated app (required for React templates; Octane uses .tsrx compiled by bake build)

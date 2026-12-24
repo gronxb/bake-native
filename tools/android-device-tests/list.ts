@@ -76,6 +76,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   ComposeGrowsDeviceTest: { composeContentThatGrowsIsLaidOutAgain: 'all' },
   DefaultFontWeightDeviceTest: { defaultFamilyTakesTheFaceTheCssRulePicks: 'all' },
   DialogHostedAlertTest: { alertOpensAboveTheHostDialogAndClosesWithItsRoot: 'all' },
+  FieldLetterPlaceDeviceTest: { theLettersOfAFieldStandWhereATextHasThem: 'all' },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
   SecondFontFamilyDeviceTest: {
@@ -85,6 +86,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     theKoreanFontNamedAfterAGenericFamily: 'all',
     theFontOfAGenericFamilyIsFound: 'all',
     theKoreanFontNamedSecondIsTheDefaultFontOfTheApp: 'all',
+    theKoreanFontNamedSecondIsOnlyRegistered: 'all',
+    theKoreanFontNamedSecondIsRegisteredAfterAnUnnamedOne: 'all',
+    bothFontsAreOnlyRegistered: 'all',
+    aFontRegisteredLateReachesTheTextOnScreen: 'all',
     oneFamilyWithAUnicodeRangeForEachFile: 'all',
     oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp: 'all',
   },

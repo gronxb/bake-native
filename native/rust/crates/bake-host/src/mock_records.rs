@@ -304,6 +304,10 @@ pub enum HostCall {
         view: MockViewId,
         runs: OwnedTextRuns,
     },
+    SetTextInsets {
+        view: MockViewId,
+        insets: [f32; 4],
+    },
     SetImage {
         view: MockViewId,
         image: OwnedImage,

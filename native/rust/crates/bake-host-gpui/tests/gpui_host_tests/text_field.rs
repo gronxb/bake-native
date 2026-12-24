@@ -12,10 +12,24 @@ fn field(attrs: &[(&str, &str)], height: f32, value: &str) -> BakeDesktopHost {
 }
 
 fn field_at(scale: f32, attrs: &[(&str, &str)], height: f32, value: &str) -> BakeDesktopHost {
+    styled_field_at(scale, attrs, &[], height, value)
+}
+
+fn styled_field_at(
+    scale: f32,
+    attrs: &[(&str, &str)],
+    styles: &[(StyleKey, f32)],
+    height: f32,
+    value: &str,
+) -> BakeDesktopHost {
     let mut host = BakeDesktopHost::new(400.0, 300.0, scale);
     let attrs: String = attrs
         .iter()
         .map(|(name, v)| format!("__bn.attr(input, {name:?}, {v:?});"))
+        .collect();
+    let styles: String = styles
+        .iter()
+        .map(|&(key, v)| format!("__bn.style(input, {}, {v}, 0);", key as u32))
         .collect();
     let js = format!(
         r#"
@@ -28,6 +42,7 @@ fn field_at(scale: f32, attrs: &[(&str, &str)], height: f32, value: &str) -> Bak
         __bn.style(input, {w}, {WIDTH}, 0);
         __bn.style(input, {h}, {height}, 0);
         {attrs}
+        {styles}
         __bn.attr(input, "value", {value:?});
         __bn.insert(pad, input, null);
         __bn.insert(__bn.root(), pad, null);
@@ -169,6 +184,24 @@ fn many_lines_follow_the_caret_and_the_wheel_moves_them_before_the_page() {
     assert_eq!(page(&host), 0.0);
     assert!(host.handle_scroll(x, y, 0.0, 25.0));
     assert_eq!(page(&host), 25.0, "at the end of the text the page moves");
+}
+
+#[test]
+fn the_lines_of_a_field_are_as_far_apart_as_its_line_height() {
+    // `codex-relay-editor`: 12px text in 19px lines, and a line height below the font's own.
+    for (font_size, line_height) in [(12.0, 19.0), (16.0, 32.0), (16.0, 14.0)] {
+        let styles = [(StyleKey::FontSize, font_size), (StyleKey::LineHeight, line_height)];
+        let mut host = styled_field_at(2.0, &[("multiline", "true")], &styles, 120.0, "a\nb\nc");
+        key(&mut host, "ArrowUp");
+        key(&mut host, "ArrowUp");
+        let mut tops = vec![caret_in_view(&mut host, 120.0).1];
+        for _ in 0..2 {
+            key(&mut host, "ArrowDown");
+            tops.push(caret_in_view(&mut host, 120.0).1);
+        }
+        let steps: Vec<f32> = tops.windows(2).map(|y| y[1] - y[0]).collect();
+        assert_eq!(steps, [line_height; 2], "{font_size}px text");
+    }
 }
 
 #[test]
