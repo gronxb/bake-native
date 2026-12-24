@@ -486,6 +486,23 @@ fn a_placeholder_and_a_field_from_right_to_left_are_drawn_from_the_left_edge_of_
     }
 }
 
+/// A piece fills the line that the field gives it, so its letters are in the middle as those of GPUI are.
+#[test]
+fn a_piece_is_as_high_as_the_line_height_of_its_field() {
+    for (css, height) in [("", 25.0), ("line-height: 32px", 32.0), ("line-height: 2", 40.0), ("line-height: 14px", 14.0)] {
+        let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
+        host.load_stylesheet(&format!("input {{ width: 300px; height: 60px; font-size: 20px; {css} }}"));
+        let js = format!("var i = __bn.create({}); __bn.attr(i, 'value', 'abc'); __bn.insert(__bn.root(), i, null); __bn.commit();", Tag::TextInput as u32);
+        host.boot_hermes_and_eval(js.as_bytes(), "line-height.js").expect("eval the page");
+        let app_fonts = host.app_fonts();
+        let scene = host.build_scene(400.0, 300.0, 1.0);
+        let field = scene.records.iter().find(|r| matches!(r.content, PaintContent::Control { .. })).expect("the field");
+        let p = params_of(field, &app_fonts);
+        assert_eq!(field_line_height(p.line_height, p.font_size), height, "{css}");
+        assert_eq!(piece_params(&p, "abc", Bounds::default(), (0, 1.0), None).line_height, height, "{css}");
+    }
+}
+
 /// The record of a field as the painter gets it.
 fn params_of<'a>(rec: &'a crate::scene::PaintRecord, app_fonts: &'a Rc<RefCell<AppFontRegistry>>) -> ControlPaintParams<'a> {
     let PaintContent::Control {
