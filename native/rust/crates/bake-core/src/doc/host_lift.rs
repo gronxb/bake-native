@@ -3,30 +3,22 @@ use super::*;
 use super::child_order::{place, Slot};
 
 impl<H: NativeHostConfig> Doc<H> {
-    pub(super) unsafe fn detach_lifted_descendants(&mut self, node: *mut Node, stats: &mut CommitStats) {
-        if (*node).applied.has_lift_candidate {
-            for &child in &(*node).children {
-                if (*child).applied.lifted.is_some() {
-                    stats.host_calls += self.detach_view(child);
-                }
-                self.detach_lifted_descendants(child, stats);
-            }
-        }
-    }
-
-    /// Views lifted out of a moved node move with it. `keep`: it stays under the same parent.
-    pub(super) unsafe fn reorder_lifted_descendants(&mut self, node: *mut Node, keep: bool) {
+    /// Views lifted out of a node that gets a new place move with it. `keep`: it stays under the same
+    /// parent. Returns the removals, for parents that own the slots of their children.
+    pub(super) unsafe fn reorder_lifted_descendants(&mut self, node: *mut Node, keep: bool) -> u32 {
+        let mut removed = 0;
         if (*node).applied.has_lift_candidate {
             for &child in &(*node).children {
                 if (*child).applied.lifted.is_some()
                     && !(keep && self.reorder_view(child))
                     && !self.park_view(child)
                 {
-                    self.detach_view(child);
+                    removed += self.detach_view(child);
                 }
-                self.reorder_lifted_descendants(child, keep);
+                removed += self.reorder_lifted_descendants(child, keep);
             }
         }
+        removed
     }
 
     /// Gives an attached view a new place among its siblings in the next commit, without a detach:
@@ -76,7 +68,7 @@ impl<H: NativeHostConfig> Doc<H> {
             let key = crate::paint_order::stack_key(node, parent, &self.overlays, (*node).computed.order);
             if (*node).stack_key != Some(key) {
                 if (*node).stack_key.is_some_and(|k| k.2 != key.2) {
-                    self.detach_lifted_descendants(node, stats);
+                    stats.host_calls += self.reorder_lifted_descendants(node, true);
                 }
                 if !(*node).parked && !self.reorder_view(node) {
                     stats.host_calls += self.detach_view(node);
