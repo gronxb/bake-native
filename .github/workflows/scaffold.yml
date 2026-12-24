@@ -1,5 +1,8 @@
 name: Scaffold
 
+# A single pull request runs it only when it changes a file that it depends on. A merge train always
+# does: the merge queue needs `success` there, and a skipped job would stop it.
+#
 # Blocks PRs when packed create-bake-app scaffolding, standalone npm install, TypeScript check,
 # web build, native iOS bundle, or standalone `bake dev` HMR fails on any template.
 on:
@@ -16,8 +19,30 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    name: Plan scaffold (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      scaffold: ${{ steps.plan.outputs.scaffold }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: plan
+        env:
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: node tools/ci-linux-plan.ts scaffold
+
   scaffold:
     name: Scaffold smoke
+    needs: plan
+    # A required check, and GitHub counts a skipped job as passed. So it is skipped only when the plan says
+    # that no changed file matters here (`tools/ci-linux-plan.ts`), not when the plan failed.
+    if: ${{ !cancelled() && needs.plan.outputs.scaffold != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -36,7 +61,8 @@ jobs:
         run: |
           dir="$RUNNER_TEMP/bake-toolchain"
           mkdir -p "$dir"
-          npm --prefix "$dir" install --no-save --no-audit --no-fund @bake-native/toolchain-linux-x64@latest
+          toolchain="$(node tools/ci-toolchain.ts)"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$toolchain"
           bin="$dir/node_modules/@bake-native/toolchain-linux-x64/bin"
           test -x "$bin/hermesc" || { echo "::error::missing hermesc in @bake-native/toolchain-linux-x64"; exit 1; }
           stage="$RUNNER_TEMP/bake-bin"

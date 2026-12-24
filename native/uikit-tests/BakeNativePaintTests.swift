@@ -263,11 +263,20 @@ final class BakeNativePaintTests: XCTestCase {
   }
 
   func testBakeTextRoundedPillKeepsDescendersUnclipped() throws {
+    try checkRoundedPillKeepsDescenders("font-family:system-ui")
+  }
+
+  /// Without `font-family` the font is Times, which is always drawn in a view of its own.
+  func testBakeTextRoundedPillKeepsDescendersUnclippedInTimes() throws {
+    try checkRoundedPillKeepsDescenders("")
+  }
+
+  private func checkRoundedPillKeepsDescenders(_ family: String) throws {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
     let node = try add("pill", to: root, text: "gamma")
     try commit(root, """
-      .pill {width:72px;height:20px;font-size:16px;line-height:20px;
+      .pill {\(family);width:72px;height:20px;font-size:16px;line-height:20px;
              border-radius:999px;background-color:#e5e5ea;overflow:visible}
       """)
     let label = try XCTUnwrap(try view(node) as? BakeText)

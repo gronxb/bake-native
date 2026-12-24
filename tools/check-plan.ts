@@ -78,7 +78,7 @@ export const RULES = [
   },
   {
     test: /^registry\/modules\/.*\.kt$/,
-    areas: ['js', 'docs', 'otherhost', 'android-lint'],
+    areas: ['js', 'docs', 'otherhost', 'android', 'android-lint'],
     why: 'registry module Kotlin (native/android/registry-modules)',
   },
   { test: /^registry\//, areas: ['js', 'docs'], why: 'native module registry (bake add, served by the docs site)' },
@@ -411,25 +411,6 @@ export function withoutCached(run: readonly string[], cached: ReadonlySet<string
     run: run.filter((id) => need.has(id)),
     dropped: run.filter((id) => !need.has(id) && !cached.has(id)),
   };
-}
-
-/** CI runs all shards outside PRs and when Git cannot determine the changed paths. */
-export function needsCatalogBundles(files: readonly string[] | null, examples: readonly string[]): boolean {
-  return (
-    files === null ||
-    files.some((file) => {
-      const path = file.replaceAll('\\', '/');
-      const { areas } = classify(path);
-      return (
-        areas.includes('full') ||
-        (areas.includes('js') && /^(examples|packages|registry)\//.test(path)) ||
-        /^benchmarks\/(apps\/|coin-data\.ts$)/.test(path) ||
-        /^tools\/(check-catalog-bundles|ci-parity-plan|example-apps)\.ts$|^tests\/e2e\/prepare\/plan\.ts$/.test(path) ||
-        /^native\/rust\/(Cargo\.(toml|lock)|crates\/bake-css(-lint)?\/)/.test(path) ||
-        examples.some((dir) => path.startsWith(dir + '/'))
-      );
-    })
-  );
 }
 
 export function catalogShard(examples: readonly string[], shard: number): string[] {
