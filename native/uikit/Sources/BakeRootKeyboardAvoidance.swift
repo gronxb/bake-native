@@ -115,11 +115,11 @@ extension BakeNativeRootView {
     }
     let frame = spec.frameInWindow
     UIView.performWithoutAnimation {
-      let observed = bake_native_doc_keyboard(
-        doc, Double(spec.height), Double(spec.targetHeight), Double(self.cssSafeInsets().bottom),
+      let observed = doc.use { core in bake_native_doc_keyboard(
+        core, Double(spec.height), Double(spec.targetHeight), Double(self.cssSafeInsets().bottom),
         spec.progress, spec.durationMs, phase, spec.visible,
         Double(frame.minX), Double(frame.minY), Double(frame.width), Double(frame.height)
-      )
+      ) }
       // UIScrollView callbacks can reenter Rust. Drain queued scroll commands after
       // the call returns, still inside the transform reset's UIKit transaction.
       if !host.pendingCommands.isEmpty { _ = host.flushPendingListUpdates() }

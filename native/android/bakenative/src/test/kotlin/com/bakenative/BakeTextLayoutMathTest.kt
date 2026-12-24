@@ -73,14 +73,14 @@ class BakeTextLayoutMathTest {
     fun resolveTypefaceStyleRespectsSynthesisAndCustomFaces() {
         val systemBold = BakeTextLayoutMath.resolveTypefaceStyle(
             weight = 700, italic = true, fontSynthesis = FONT_SYNTHESIS_ALL,
-            hasCustomBase = false, customHasBoldFace = false, customHasItalicFace = false,
+            faceWeight = null, faceItalic = false,
         )
         assertEquals(700, systemBold.effectiveWeight)
         assertEquals(true, systemBold.effectiveItalic)
 
         val noSynth = BakeTextLayoutMath.resolveTypefaceStyle(
             weight = 700, italic = true, fontSynthesis = 0,
-            hasCustomBase = false, customHasBoldFace = false, customHasItalicFace = false,
+            faceWeight = null, faceItalic = false,
         )
         assertEquals(400, noSynth.effectiveWeight)
         assertEquals(false, noSynth.effectiveItalic)
@@ -89,18 +89,32 @@ class BakeTextLayoutMathTest {
         // Custom base with real bold face honors weight even when synthesis is disabled
         val customRealBold = BakeTextLayoutMath.resolveTypefaceStyle(
             weight = 700, italic = true, fontSynthesis = 0,
-            hasCustomBase = true, customHasBoldFace = true, customHasItalicFace = false,
+            faceWeight = 700, faceItalic = false,
         )
         assertEquals(700, customRealBold.effectiveWeight)
         assertEquals(false, customRealBold.effectiveItalic)
 
-        // Single-weight custom base keeps weight 400 even with synthesis enabled, while still honoring italic synthesis
+        // A regular file alone is emboldened and slanted, as in a browser
         val customSingleWeight = BakeTextLayoutMath.resolveTypefaceStyle(
             weight = 700, italic = true, fontSynthesis = FONT_SYNTHESIS_ALL,
-            hasCustomBase = true, customHasBoldFace = false, customHasItalicFace = false,
+            faceWeight = 400, faceItalic = false,
         )
-        assertEquals(400, customSingleWeight.effectiveWeight)
+        assertEquals(700, customSingleWeight.effectiveWeight)
         assertEquals(true, customSingleWeight.effectiveItalic)
+    }
+
+    @Test
+    fun aFaceIsEmboldenedOnlyFrom600UpAndOnlyBelow600() {
+        // Android emboldens from 600 up when the style is 200 or more above the face.
+        fun emboldens(weight: Int, face: Int, synthesis: Int = FONT_SYNTHESIS_ALL): Boolean {
+            val style = BakeTextLayoutMath.resolveTypefaceStyle(weight, false, synthesis, face, false).effectiveWeight
+            return style >= 600 && style - face >= 200
+        }
+        for (weight in listOf(100, 400, 500, 501, 599, 600, 700, 800, 900)) {
+            for (face in listOf(100, 400, 500, 599)) assertEquals("$weight on $face", weight >= 600, emboldens(weight, face))
+            for (face in listOf(600, 700, 900)) assertEquals("$weight on $face", false, emboldens(weight, face))
+            assertEquals("font-synthesis: none at $weight", false, emboldens(weight, 400, 0))
+        }
     }
 
     @Test

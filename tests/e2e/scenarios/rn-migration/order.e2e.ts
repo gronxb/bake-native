@@ -50,6 +50,7 @@ test(
 
     // Android exposes two switch nodes for the single Gainers control.
     const gainers = screen.getByRole('switch').first();
+    await atRest(gainers);
     await gainers.tap();
     await expect(screen.getByText(/2500 assets/)).toBeVisible();
     await expectAssets(screen, 'gainers');

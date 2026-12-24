@@ -28,7 +28,7 @@ extension BakeNativeRootView {
       installedModules.use(installed)
       if let call = member.call { return try call(args) ?? NSNull() }
       guard let subscribe = member.subscribe else { return nil }
-      guard let self else { return NSNull() }
+      guard let self, doc != nil else { return NSNull() }
       let path = name + "." + method
       moduleSubscriptions.removeValue(forKey: path)?.cancel()
       if args.first as? Bool == true {

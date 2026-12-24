@@ -117,6 +117,12 @@ export async function authenticate() {
 
 Use a nonempty prompt. Call `supportedTypes()` to label it. Check `result.code` for cancellation, lockout or failure.
 
+On Android 9 the prompt accepts a fingerprint only, never the device's PIN. If you ask for the PIN there with `disableDeviceFallback: false`, no prompt opens and `result.code` is `unavailable`. Leave the option out to get the fingerprint prompt.
+
+Android 9 needs the next release of BakeNative and version 1.1.4 of this module. Run `npx bake module upgrade biometrics` if yours is older.
+
+On Android 10 and newer, iOS and macOS, leaving it out also accepts the PIN or passcode. Set `disableDeviceFallback: true` to accept biometrics only on every version.
+
 ## Audio playback and recording [#audio]
 
 <Availability module="audio" />

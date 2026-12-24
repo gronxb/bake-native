@@ -92,6 +92,8 @@ export function NativeBox(p) @{
     onPointerCancel={host.onPointerCancel}
     onPointerEnter={host.onPointerEnter}
     onPointerLeave={host.onPointerLeave}
+    onPressIn={host.onPressIn}
+    onPressOut={host.onPressOut}
     onAnimationStart={host.onAnimationStart}
     onAnimationEnd={host.onAnimationEnd}
     onTransitionEnd={host.onTransitionEnd}

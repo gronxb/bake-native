@@ -156,8 +156,8 @@ extension BakeNativeRootView {
 
   /// Fixed modals belong to the page overlay, not a draggable UIKit sheet.
   @discardableResult
-  func syncOpenSheet(doc: OpaquePointer) -> UIView? {
-    guard let sheetPtr = bake_native_doc_open_sheet_view(doc), window != nil else {
+  func syncOpenSheet(doc: BakeDocument) -> UIView? {
+    guard let sheetPtr = doc.use({ core in bake_native_doc_open_sheet_view(core) }), window != nil else {
       teardownOpenSheet(animated: UIView.areAnimationsEnabled)
       return nil
     }

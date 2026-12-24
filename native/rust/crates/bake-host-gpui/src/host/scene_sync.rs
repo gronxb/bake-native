@@ -100,6 +100,7 @@ impl BakeDesktopHost {
         self.text_edits.retain(|&id, _| unsafe {
             Self::is_descendant_of(doc.node_by_id(id), doc.root)
         });
+        self.settle_field_scrolls();
         self.prune_stale_pending_select_menu();
         if let Some(tree) = self.a11y_tree() {
             self.a11y_tracker.observe(&tree);
@@ -362,19 +363,8 @@ impl BakeDesktopHost {
     pub fn a11y_tree_in_window(&self, page_top: f32) -> Option<DesktopA11yNode> {
         let mut tree = self.a11y_tree()?;
         if self.separate_modal_layer() && page_top != 0.0 {
-            let entries = &self.doc.overlays.entries;
-            let first_modal = entries
-                .iter()
-                .position(|e| e.is_modal)
-                .unwrap_or(entries.len());
-            for entry in &entries[first_modal..] {
-                crate::a11y::sheet::move_subtree_by(
-                    &mut tree,
-                    crate::a11y::node_key_of(entry.node as usize),
-                    0.0,
-                    -page_top,
-                );
-            }
+            let layers = crate::a11y::layers::layer_places(&self.doc.overlays);
+            crate::a11y::layers::place_window_layers(&mut tree, &layers, page_top);
         }
         Some(tree)
     }

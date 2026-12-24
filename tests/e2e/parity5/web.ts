@@ -283,6 +283,33 @@ export const MEASURE = () => {
       Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - y),
     ];
   };
+  /** What places the element in its parent and its children in it (alignment.ts). */
+  const layoutOf = (el, cs) => {
+    const styles = el.computedStyleMap?.();
+    const autoMargins = ['left', 'top', 'right', 'bottom'].filter(
+      (side) => String(styles?.get('margin-' + side)) === 'auto',
+    );
+    const looseItems =
+      [...el.childNodes].some((k) => k.nodeType === 3 && k.textContent.trim()) ||
+      ['::before', '::after'].some((which) => {
+        const ps = getComputedStyle(el, which);
+        const none = ps.display === 'none' || /^(none|normal)$/.test(ps.content);
+        return !none && !/^(absolute|fixed)$/.test(ps.position);
+      });
+    return {
+      display: cs.display,
+      position: cs.position,
+      float: cs.float,
+      direction: cs.direction,
+      flexDirection: cs.flexDirection,
+      flexWrap: cs.flexWrap,
+      justifyContent: cs.justifyContent,
+      alignItems: cs.alignItems,
+      alignSelf: cs.alignSelf,
+      ...(autoMargins.length ? { autoMargins } : {}),
+      ...(looseItems ? { looseItems } : {}),
+    };
+  };
   function walkChildren(children, parentEl, path, sel, clip, startIndex = 0, inheritedTransform = false) {
     let i = startIndex;
     for (const c of children) {
@@ -332,11 +359,14 @@ export const MEASURE = () => {
         fontWeight: Number(cs.fontWeight),
         lineHeight: cs.lineHeight,
         display: cs.display,
+        layout: layoutOf(c, cs),
         smoothing: cs.getPropertyValue('-webkit-font-smoothing') || 'auto',
       };
       const field = fieldOf(c);
       if (field) {
         n.field = { shows: field.shows, text: field.text };
+        // The placeholder's own color: `color` above is the value's.
+        if (field.shows === 'placeholder') n.field.color = hex(getComputedStyle(c, '::placeholder').color);
         n.bands = field.bands;
       } else if (text) n.bands = drawn(c, c.childNodes);
       else n.bands = null;
