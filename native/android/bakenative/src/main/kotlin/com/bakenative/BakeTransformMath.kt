@@ -57,7 +57,7 @@ data class BakeStickyConstraint(
 }
 
 /**
- * Orthogonal 2D scale + rotation decomposition of a linear 2x2 CSS transform matrix.
+ * The scale and rotation of a linear 2x2 CSS transform matrix without its skew.
  */
 internal data class BakeDecomposedTransform(
     val sx: Float,
@@ -72,12 +72,16 @@ internal data class BakeDecomposedTransform(
 internal object BakeTransformMath {
     /**
      * Decomposes the linear 2x2 part `(a, b, c, d)` of a CSS `matrix(a, b, c, d, tx, ty)` into
-     * `(sx, sy, rotateDeg)` when the matrix is orthogonal (no skew/shear), or returns `null` when
-     * an explicit 3x3 animation matrix is required.
+     * `(sx, sy, rotateDeg)` and writes them to [out] when the matrix is orthogonal (no skew/shear). Returns
+     * `false` when an explicit 3x3 animation matrix is required. A transform animation calls this in each
+     * frame, so it allocates nothing.
      */
-    fun decomposeOrthogonal2d(a: Float, b: Float, c: Float, d: Float): BakeDecomposedTransform? {
+    fun decomposeOrthogonal2d(out: FloatArray, a: Float, b: Float, c: Float, d: Float): Boolean {
         if (a == 1f && b == 0f && c == 0f && d == 1f) {
-            return BakeDecomposedTransform(1f, 1f, 0f)
+            out[0] = 1f
+            out[1] = 1f
+            out[2] = 0f
+            return true
         }
         val sx = hypot(a.toDouble(), b.toDouble()).toFloat()
         val det = a * d - b * c
@@ -95,13 +99,15 @@ internal object BakeTransformMath {
         } else {
             abs(c) <= tol
         }
-        if (!orthogonal) return null
-        val rotateDeg = if (sx > 1e-6f) {
+        if (!orthogonal) return false
+        out[0] = sx
+        out[1] = sy
+        out[2] = if (sx > 1e-6f) {
             Math.toDegrees(atan2(b.toDouble(), a.toDouble())).toFloat()
         } else {
             0f
         }
-        return BakeDecomposedTransform(sx, sy, rotateDeg)
+        return true
     }
 
     /**

@@ -361,7 +361,7 @@ export async function packageCommand(opts: Record<string, any>): Promise<void> {
   const report = await ui.task('Preparing project', (update) => buildTargets(opts, update));
   if (report.ok) {
     try {
-      report.appPackages = await writeAppPackages(opts, packages);
+      report.appPackages = await writeAppPackages(opts, packages, report);
     } catch (e: any) {
       report.ok = false;
       report.diagnostics.push(`package: ${e.message}`);
@@ -394,7 +394,7 @@ export async function buildCommand(opts: Record<string, any>): Promise<BuildRepo
   if (opts.packageStandalone && report.ok) {
     try {
       const product = await ui.task('Building standalone app · ' + opts.targets[0], async () =>
-        opts.packageStandalone(report.targets[opts.targets[0]].artifacts),
+        opts.packageStandalone(report.targets[opts.targets[0]].artifacts, report.targets[opts.targets[0]].intlUses),
       );
       if (typeof product === 'string') {
         report.standalone = product;

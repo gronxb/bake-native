@@ -417,6 +417,8 @@ describe('inline-style-contract SSOT', () => {
       ['overflow', 'hidden', 'overflow: hidden', true],
       ['overflow', 'spill', 'overflow: spill', false],
       ['borderStyle', 'solid', 'border-style: solid', true],
+      ['borderStyle', 'none', 'border-style: none', true],
+      ['borderStyle', 'hidden', 'border-style: hidden', true],
       ['borderStyle', 'zigzag', 'border-style: zigzag', false],
       ['objectFit', 'cover', 'object-fit: cover', true],
       ['objectFit', 'stretch-bad', 'object-fit: stretch-bad', false],
