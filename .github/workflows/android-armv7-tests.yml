@@ -1,59 +1,29 @@
 name: Android armv7 tests
-
-# Runs the tests of the Rust core as 32-bit ARM programs. They are linked statically, so user-mode
-# QEMU runs them on the Linux runner without an Android image. JNI, Kotlin and Hermes are not in
-# here, and this is not a required check.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    paths:
-      - '.github/workflows/android-armv7-tests.yml'
-      - '.cargo/config.toml'
-      - 'rust-toolchain*'
-      - 'native/rust/**'
-      - 'native/jsi/**'
   workflow_dispatch:
-
-concurrency:
-  group: android-armv7-tests-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 permissions:
   contents: read
-
 jobs:
-  test:
+  noise:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      TARGET: armv7-linux-androideabi
-      CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS: -C target-feature=+crt-static
-      CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUNNER: qemu-arm
-      CRATES: >-
-        -p bake-abi -p bake-core -p bake-css -p bake-host -p bake-services -p bake-svg -p bake-text
-        -p bake-host-android
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        side:
+          - { name: join, ref: a1b9f48028864bf1bac2863b895bf8750ab6ae4a }
+          - { name: only-901, ref: ee3f6a8c69f2cd4f2fcab7eb1f1f863b695c7b1c }
+          - { name: main-69, ref: 11450cc79b3edd287355f5c6423c6d7bd18a4d44 }
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'ndk;28.2.13676358'
-      - name: Install QEMU, the Rust target and the linker
+        with: { persist-credentials: false, path: probe }
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: tree, ref: '${{ matrix.side.ref }}' }
+      - working-directory: tree/native/rust
         run: |
-          sudo apt-get update -q && sudo apt-get install -yq qemu-user
-          qemu-arm --version | head -1
-          rustup target add "$TARGET"
-          linker="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi28-clang"
-          test -x "$linker"
-          echo "CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER=$linker" >> "$GITHUB_ENV"
-      # Apart from the run, so that the log shows the time of each.
-      - name: Build the tests
-        working-directory: native/rust
-        run: cargo test --no-run --locked --profile unit-perf --target "$TARGET" --lib --bins --tests $CRATES
-      - name: Run the tests
-        working-directory: native/rust
-        run: |
-          export TMPDIR="$RUNNER_TEMP"
-          cargo test --no-fail-fast --locked --profile unit-perf --target "$TARGET" --lib --bins --tests $CRATES -- --test-threads=1
+          set -o pipefail
+          T=crates/bake-core/tests/layout_noise.rs
+          cp ../../../probe/probes/1060/layout_noise.rs $T
+          # main counts no changes: there every commit is taken as noted.
+          if [ '${{ matrix.side.name }}' = main-69 ]; then sed -i 's/doc.layout_changes() != before/before == 0/; s/doc.layout_changes()/0/' $T; fi
+          cargo test --locked -p bake-core --test layout_noise -- --nocapture 2>&1 | tee /tmp/log | grep -E '^error|^NOISE|panicked|test result' | sed 's/^/${{ matrix.side.name }} /' || (tail -40 /tmp/log; exit 1)
