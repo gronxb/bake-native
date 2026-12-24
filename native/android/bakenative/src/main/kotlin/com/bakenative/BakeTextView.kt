@@ -70,6 +70,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var maxLines: Int = 0
     internal var textAlign: Int = 0
     internal var textOverflow: Int = 0
+    @Volatile internal var plantedObject: Any? = null
     internal var textDirection: Int = 0
     internal var lineHeightPx: Float = 0f
     internal var insetTopPx: Float = 0f
@@ -382,6 +383,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         insetBottomPx: Float = 0f,
         insetLeftPx: Float = 0f,
     ) {
+        if (textOverflow != 0) plantedObject = Any() // PLANTED: one object for the sign in each commit.
         val textChanged = !hasAppliedText || textValue != str || styledText != null || styledTextPending
         styledText = null
         styledTextPending = false

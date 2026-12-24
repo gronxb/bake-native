@@ -52,7 +52,8 @@ internal class BakeFontChain private constructor(
 
     /** The font of the sign of a cut text, whose character is [codePoint]. Null: the app's default font. */
     fun signTypeface(codePoint: Int): Typeface? {
-        val font = fonts.firstOrNull { it.glyphs.has(codePoint) && it.isUsable } ?: firstAvailable
+        // PLANTED: the last font that has the sign.
+        val font = fonts.lastOrNull { it.glyphs.has(codePoint) && it.isUsable } ?: firstAvailable
         return if (font == null || font.isDefault) null else font.typeface
     }
 
