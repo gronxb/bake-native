@@ -148,6 +148,7 @@ if (process.argv.includes('--recompare')) {
       documentDelta: tr.documentDelta,
       shape: tr.shape,
       notShown: tr.notShown,
+      notOnNative: tr.notOnNative,
       emptyBoxes: tr.emptyBoxes,
       openPlaces: tr.openPlaces,
       rects: tr.rects,

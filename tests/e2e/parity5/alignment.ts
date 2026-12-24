@@ -15,9 +15,10 @@ export interface Layout {
   justifyContent?: string;
   alignItems?: string;
   alignSelf?: string;
-  textAlign?: string;
   /** The sides with an `auto` margin, of `left top right bottom`. */
   autoMargins?: string[];
+  /** Text of its own or a pseudo-element: a flex container lays these out as items without a box here. */
+  looseItems?: boolean;
 }
 
 export interface WebBox {
@@ -41,14 +42,22 @@ const SIDES = [
   ['top', 'bottom'],
 ] as const;
 
-/** The position of `box`. `line`: all children of `parent` with an area, `box` too. */
-export function alignmentOf(axis: Axis, box: WebBox, parent: WebBox, line: WebBox[], tol: number): Alignment {
+/** The position of `box`. `children`: all children of `parent`, `box` too. */
+export function alignmentOf(
+  axis: Axis,
+  box: WebBox,
+  parent: WebBox | null,
+  children: WebBox[],
+  tol: number,
+): Alignment {
+  const line = children.filter((b) => b.rect[2]! > 0 && b.rect[3]! > 0);
   const start = (b: WebBox) => b.rect[axis]!;
   const end = (b: WebBox) => b.rect[axis]! + b.rect[axis + 2]!;
   const others = line.filter((b) => b.path !== box.path);
   const apart = others.length > 0 && others.every((b) => end(b) <= start(box) + tol || start(b) >= end(box) - tol);
+  if (!parent) return { inLine: apart, parts: ANY, open: 'no parent in the dump' };
   if (box.layout && parent.layout) {
-    const known = fromStyle(axis, box, box.layout, parent.layout, line, (b) => start(b));
+    const known = fromStyle(axis, box, box.layout, parent.layout, children);
     if (known) return known;
     return { inLine: apart, parts: ANY, open: `${parent.layout.display}, ${box.layout.position}` };
   }
@@ -64,19 +73,13 @@ export function alignmentOf(axis: Axis, box: WebBox, parent: WebBox, line: WebBo
   return { inLine: apart, parts: ANY, open: 'no styles in the dump' };
 }
 
-function fromStyle(
-  axis: Axis,
-  box: WebBox,
-  own: Layout,
-  parent: Layout,
-  line: WebBox[],
-  start: (b: WebBox) => number,
-): Alignment | null {
+function fromStyle(axis: Axis, box: WebBox, own: Layout, parent: Layout, children: WebBox[]): Alignment | null {
   if (own.position === 'absolute' || own.position === 'fixed' || (own.float && own.float !== 'none')) return null;
   const rtl = parent.direction === 'rtl';
-  const flow = line
-    .filter((b) => !['absolute', 'fixed'].includes(b.layout?.position ?? ''))
-    .sort((a, b) => start(a) - start(b));
+  // An item without an area takes part too. At the same start it comes before the box it touches.
+  const flow = children
+    .filter((b) => b.layout?.display !== 'none' && !['absolute', 'fixed'].includes(b.layout?.position ?? ''))
+    .sort((a, b) => a.rect[axis]! - b.rect[axis]! || a.rect[axis + 2]! - b.rect[axis + 2]!);
   const index = flow.findIndex((b) => b.path === box.path);
   const auto = (b: WebBox) => SIDES[axis].map((side) => !!b.layout?.autoMargins?.includes(side));
 
@@ -92,6 +95,7 @@ function fromStyle(
       const n = flow.length;
       const flipped = reverse !== (row && rtl);
       const value = (parent.justifyContent ?? 'normal').replace(/^(un)?safe /, '');
+      if (parent.looseItems && /^space-/.test(value)) return null;
       const share: Record<string, number> = {
         normal: flipped ? 1 : 0,
         stretch: flipped ? 1 : 0,

@@ -424,6 +424,7 @@ export async function judge(c) {
       platformContent: tr.platformContent,
       shape: tr.shape,
       notShown: tr.notShown,
+      notOnNative: tr.notOnNative,
       emptyBoxes: tr.emptyBoxes,
       openPlaces: tr.openPlaces,
       rects: tr.rects,

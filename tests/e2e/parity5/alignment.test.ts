@@ -93,3 +93,25 @@ test('without styles the free space in Chromium decides', () => {
   assert.deepEqual(box([0, 40, 40, 20], [50, 10, 40, 80])[1], [false, [0.5]]);
   assert.deepEqual(box([0, 40, 40, 20])[1], [false, ANY]);
 });
+
+test('a flex item without an area counts for the free space, one that is not laid out does not', () => {
+  const boxes = (between: Layout, width = 0) => [
+    two[0]!,
+    { rect: [150, 0, width, 0] as Rect, layout: between },
+    { rect: [260, 0, 40, 20] as Rect },
+  ];
+  const last = (style: Layout, between: Layout) => place(2, flex(style), boxes(between))[0]![1];
+  const at = (value: string, between: Layout = {}) => last({ justifyContent: value }, between);
+  // The first box, the empty one and the last one: 5/6 and 3/4 of the free space are before the last.
+  assert.deepEqual([at('space-around'), at('space-evenly'), at('space-between')], [[2.5 / 3], [3 / 4], [1]]);
+  for (const out of [{ display: 'none' }, { position: 'absolute' }])
+    assert.deepEqual([at('space-around', out), at('space-evenly', out)], [[1.5 / 2], [2 / 3]]);
+  // One auto margin on the empty item, one on the last box: all of it is before the last.
+  assert.deepEqual(place(0, flex({}), boxes({ autoMargins: ['left', 'right'] }))[0], [true, [0]]);
+  assert.deepEqual(place(2, flex({}), boxes({ autoMargins: ['left', 'right'] }))[0], [true, [1]]);
+});
+
+test('text or a pseudo-element beside the boxes takes a share too, so the shares are open', () => {
+  assert.deepEqual(first({ justifyContent: 'space-around', looseItems: true }), [ANY, [0]]);
+  assert.deepEqual(first({ justifyContent: 'center', looseItems: true }), [[0.5], [0]]);
+});

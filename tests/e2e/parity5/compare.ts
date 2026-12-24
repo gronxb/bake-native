@@ -469,6 +469,12 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
       return hidden(n.path) || (roles.has(n.role) && w && !w[2] && !w[3]);
     })
     .map((n) => ({ path: n.path, sel: webBy.get(n.path)?.sel, tag: n.tag, role: n.role, native: n.rect }));
+  // The other way round: any size of a control is right, but not none.
+  const notOnNative = native.nodes
+    .filter((n) => roles.has(n.role) && !(n.rect[2] > 0 && n.rect[3] > 0))
+    .map((n) => ({ n, w: webBy.get(n.path) as any }))
+    .filter(({ w }) => w && w.rect[2] > 0 && w.rect[3] > 0)
+    .map(({ n, w }) => ({ path: n.path, sel: w.sel, tag: n.tag, role: n.role, native: n.rect, web: w.rect }));
   for (const r of rects) if (r.platform && hidden(r.path) && !(r.native[2] > 0 && r.native[3] > 0)) r.emptyBox = true;
   const webChildren = new Map<string, any[]>();
   for (const w of laidOut.values()) webChildren.set(parent(w.path), [...(webChildren.get(parent(w.path)) ?? []), w]);
@@ -516,7 +522,14 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
   }
   const order = (a, b) => a.contains - b.contains || a.path.localeCompare(b.path, 'en', { numeric: true });
   rects.sort(order);
-  const different = !!(shape.length || notShown.length || rects.some(isRectDifference) || paint.length || fonts.length);
+  const different = !!(
+    shape.length ||
+    notShown.length ||
+    notOnNative.length ||
+    rects.some(isRectDifference) ||
+    paint.length ||
+    fonts.length
+  );
   return {
     ok: !different && !notCompared.length,
     different,
@@ -528,6 +541,7 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
     documentDelta: docDelta,
     shape,
     notShown,
+    notOnNative,
     emptyBoxes: rects.filter((r) => r.emptyBox).map((r) => r.path),
     openPlaces: rects.filter((r) => r.openPlace).map((r) => `${r.path} ${r.openPlace.join(', ')}`),
     rects,
@@ -1451,6 +1465,10 @@ export function describe(r) {
     out.push(`shape ${s.path} ${s.sel ?? ''}: ${s.kind} (native ${s.native ?? '—'}, web ${s.web ?? '—'})`);
   for (const x of r.notShown.slice(0, 5))
     out.push(`Chromium shows no such box: ${x.sel ?? x.path} (${x.tag}, ${x.role}): native ${fmt(x.native)}`);
+  for (const x of r.notOnNative.slice(0, 5))
+    out.push(
+      `native shows no such control: ${x.sel ?? x.path} (${x.tag}, ${x.role}): native ${fmt(x.native)} chromium ${fmt(x.web)}`,
+    );
   for (const x of r.rects.filter(isRectDifference).slice(0, 8))
     out.push(
       `rect ${x.sel ?? x.path} ${x.props.join('/')}: native ${fmt(x.native)} chromium ${fmt(x.web)}` +

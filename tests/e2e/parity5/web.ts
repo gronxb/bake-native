@@ -289,6 +289,13 @@ export const MEASURE = () => {
     const autoMargins = ['left', 'top', 'right', 'bottom'].filter(
       (side) => String(styles?.get('margin-' + side)) === 'auto',
     );
+    const looseItems =
+      [...el.childNodes].some((k) => k.nodeType === 3 && k.textContent.trim()) ||
+      ['::before', '::after'].some((which) => {
+        const ps = getComputedStyle(el, which);
+        const none = ps.display === 'none' || /^(none|normal)$/.test(ps.content);
+        return !none && !/^(absolute|fixed)$/.test(ps.position);
+      });
     return {
       display: cs.display,
       position: cs.position,
@@ -299,8 +306,8 @@ export const MEASURE = () => {
       justifyContent: cs.justifyContent,
       alignItems: cs.alignItems,
       alignSelf: cs.alignSelf,
-      textAlign: cs.textAlign,
       ...(autoMargins.length ? { autoMargins } : {}),
+      ...(looseItems ? { looseItems } : {}),
     };
   };
   function walkChildren(children, parentEl, path, sel, clip, startIndex = 0, inheritedTransform = false) {

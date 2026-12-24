@@ -145,3 +145,31 @@ test('a control with an area that Chromium does not show is a difference, whatev
     assert.match(describe(tree).join('\n'), /Chromium shows no such box: 0\/0\/0 /);
   }
 });
+
+test('a control that Chromium shows and native does not is a difference', () => {
+  // In its right place, and the label moved left by its width: only the missing control is wrong.
+  for (const size of [
+    [0, 0],
+    [40, 0],
+    [0, 20],
+  ] as const) {
+    const label: Rect = [4 + size[0], 10, 100, 20];
+    const { tree } = compare(start, { '0/0/0': [0, 10, ...size], '0/0/1': label });
+    assert.equal(tree.ok, false, String(size));
+    assert.match(describe(tree).join('\n'), /native shows no such control: 0\/0\/0 /);
+  }
+});
+
+test('a control without a parent in the dump may keep any side, and is named', () => {
+  const at = (x: number) => {
+    const page = (rect: Rect) => {
+      const d = dump({ '0': [0, 0, 300, 100], '1': rect });
+      d.nodes[1]!.role = 'control';
+      return d;
+    };
+    return compareTrees(page([x, 100, 51, 20]), page([100, 100, 40, 20]), { platform: 'ios' });
+  };
+  for (const x of [100, 94.5, 89]) assert.equal(at(x).ok, true, String(x));
+  assert.deepEqual(at(89).openPlaces, ['1 x at 1 (no parent in the dump)']);
+  assert.equal(at(80).ok, false);
+});

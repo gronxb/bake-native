@@ -118,8 +118,8 @@ export function explainControlBoxes(rects: ControlRect[], page: Page, tol: numbe
     const parent = page.web(parentOf(r.path));
     const own = changes.get(r.path)!;
     const up = parentChange(r.path);
-    if (!web || !parent) return !near(own[0]!, 0) || !near(own[1]!, 0);
-    const line = page.children(parentOf(r.path)).filter((b) => b.rect[2]! > 0 && b.rect[3]! > 0);
+    if (!web) return !near(own[0]!, 0) || !near(own[1]!, 0);
+    const line = page.children(parentOf(r.path));
     const sized = accepted.filter((x) => line.some((b) => b.path === x.path));
     return !([0, 1] as Axis[]).every((axis) => {
       const size = axis + 2;
