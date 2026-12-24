@@ -282,7 +282,9 @@ function reached(history: Around, skip = false) {
     return [...places, ...open].filter((x) => {
       if (history.app && way(x).includes(history.app)) return false;
       if (!top || way(x).some((y) => top.includes(y))) return true;
-      const branch = way(x).findLast((y) => !way('modal').includes(y));
+      const branch = way(x)
+        .filter((y) => !way('modal').includes(y))
+        .at(-1);
       return skip && !!branch && top.slice(1).some((y) => way(y).includes(branch));
     });
   };

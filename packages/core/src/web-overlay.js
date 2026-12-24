@@ -113,6 +113,18 @@ function createContainer(container) {
     on('touchmove', contain);
   }
 
+  // Makes everything beside the ways from `el` down to the layers inert.
+  function isolate(el, layers) {
+    for (const child of el.children) {
+      if (child.inert || layers.some((x) => x.el === child)) continue;
+      if (layers.some((x) => child.contains(x.el))) isolate(child, layers);
+      else {
+        child.inert = true;
+        inert.add(child);
+      }
+    }
+  }
+
   function leave(closed, trapped) {
     inherit(left ? [...stack, left] : stack, closed);
     const from = position();
@@ -142,20 +154,7 @@ function createContainer(container) {
     for (const el of inert) el.inert = false;
     inert.clear();
     current = reachable(stack)[0];
-    if (current) {
-      for (let el = current.el; el.parentElement && el !== container; el = el.parentElement) {
-        for (const sibling of el.parentElement.children) {
-          if (
-            sibling === el ||
-            sibling.inert ||
-            stack.slice(stack.indexOf(current) + 1).some((x) => sibling.contains(x.el))
-          )
-            continue;
-          sibling.inert = true;
-          inert.add(sibling);
-        }
-      }
-    }
+    if (current?.el.isConnected) isolate(container, reachable(stack));
     if (closed) leave(closed, closed === prev);
     else if (current !== prev) {
       const dest = restore(focusable(current?.el ?? container), null, current?.last);
