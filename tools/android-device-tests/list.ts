@@ -79,6 +79,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     twoListsAddNothing: 'all',
     aListThatMeasuresItsRowsAddsNothing: 'all',
     anAppThatColoursItsWindowAddsNothing: 'all',
+    anAppCompatAppThatColoursItsWindowAddsNothing: 'all',
     oneNumberInEachCommitIsSeen: 'all',
   },
   ComposeGrowsDeviceTest: { composeContentThatGrowsIsLaidOutAgain: 'all' },

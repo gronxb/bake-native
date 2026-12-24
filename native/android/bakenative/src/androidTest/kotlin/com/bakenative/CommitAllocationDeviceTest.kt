@@ -19,12 +19,24 @@ import org.junit.Test
 /** The kind of activity that an app of `create-bake-app` has. */
 class FragmentTestActivity : FragmentActivity()
 
+/** Has the two methods of AppCompat that the host looks for by name, and a bar that hides. */
+class NamedBarTestActivity : FragmentActivity() {
+    class Bar {
+        fun isShowing() = false
+    }
+
+    private val bar = Bar()
+
+    fun getSupportActionBar() = bar
+}
+
 /**
  * What a commit that moves views costs Android: no Java memory once it is warm, for a commit of JavaScript and for a
  * frame of an animation. A press is an event too, which has its own cost, so a press that commits is held against the
  * same press that does nothing. A page with a list pays in both, so its presses are held against those of the page
- * without one. The app of the template colours the bars of its window like the page. Needs the JNI libraries. Android's own counter sees the objects of the main thread
- * only: the memory of Rust and of JavaScript is not counted, and neither is what Android draws after the commit.
+ * without one, and so are those of an app that colours the bars of its window like the page. Needs the JNI libraries.
+ * Android's own counter sees the objects of the main thread only: the memory of Rust and of JavaScript is not counted,
+ * and neither is what Android draws after the commit.
  */
 class CommitAllocationDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -33,8 +45,8 @@ class CommitAllocationDeviceTest {
     /** The commits so far. A field: a function type with an Int would make an object of it on each call. */
     private var done = 0
 
-    /** The app of the template: its kind of activity, and a root that colours the window. */
-    private var template = false
+    /** The kind of activity of an app whose root colours the window. Without one: a plain activity, which keeps its colour. */
+    private var app: Class<out Activity>? = null
 
     private fun main(work: () -> Unit) = instrumentation.runOnMainSync(work)
 
@@ -63,7 +75,7 @@ class CommitAllocationDeviceTest {
         val activity: Activity = instrumentation.startActivitySync(
             Intent(
                 instrumentation.targetContext,
-                if (template) FragmentTestActivity::class.java else ImeTestPlainActivity::class.java,
+                app ?: ImeTestPlainActivity::class.java,
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         lateinit var root: BakeNativeRootView
@@ -72,7 +84,7 @@ class CommitAllocationDeviceTest {
             val parent = FrameLayout(activity)
             activity.setContentView(parent)
             root = BakeNativeRootView(activity)
-            root.syncsHostWindowChrome = template
+            root.syncsHostWindowChrome = app != null
             val dp = activity.resources.displayMetrics.density
             boxWidth = Math.round(BOX_WIDTH * dp)
             val size = FrameLayout.LayoutParams((280 * dp).toInt(), (160 * dp).toInt())
@@ -92,7 +104,7 @@ class CommitAllocationDeviceTest {
             window = (activity.window.decorView.background as? ColorDrawable)?.color
         }
         assertEquals("SETUP, $name: the first row in each list, and whether rows show", page.rows.map { "${it.toFloat()} dp, true" }, rows)
-        if (template) assertEquals("SETUP, $name: the colour of the window", Color.parseColor(page.color), window)
+        if (app != null) assertEquals("SETUP, $name: the colour of the window", Color.parseColor(page.color), window)
         val parts = List(if (quietFirst) 2 else 1) { IntArray(WARM_UP + BLOCKS) }
         val moved = IntArray(parts.size)
         done = 0
@@ -145,10 +157,10 @@ class CommitAllocationDeviceTest {
     }
 
     /** What a page adds to each press that commits, against the plain page in a plain activity. */
-    private fun morePerPress(name: String, page: Page, inTemplate: Boolean = false, planted: Boolean = false): List<Int> {
+    private fun morePerPress(name: String, page: Page, inApp: Class<out Activity>? = null, planted: Boolean = false): List<Int> {
         val plain = presses("$name, the plain page", DARK)[1]
         assertEquals("$name: each block on the plain page costs the same", 1, plain.toSet().size)
-        template = inTemplate
+        app = inApp
         return presses(name, page, planted)[1].map { it - plain[0] }
     }
 
@@ -168,13 +180,13 @@ class CommitAllocationDeviceTest {
         assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, white", WHITE))
     }
 
-    private fun aPageAddsNothing(name: String, page: Page, inTemplate: Boolean = false) {
-        assertEquals("bytes that the page adds to the presses", List(BLOCKS) { 0 }, morePerPress("press, $name", page, inTemplate))
+    private fun aPageAddsNothing(name: String, page: Page, inApp: Class<out Activity>? = null) {
+        assertEquals("bytes that the page adds to the presses", List(BLOCKS) { 0 }, morePerPress("press, $name", page, inApp))
         assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, $name", page))
         val one = List(BLOCKS) { 16 * COMMITS }
         // The control on this page. Its plain side stays without the number.
-        template = false
-        assertEquals("one number in each press", one, morePerPress("press, $name, planted", page, inTemplate, planted = true))
+        app = null
+        assertEquals("one number in each press", one, morePerPress("press, $name, planted", page, inApp, planted = true))
         assertEquals("one number in each frame", one, framesOfAnAnimation("animation, $name, planted", page, planted = true))
     }
 
@@ -185,7 +197,11 @@ class CommitAllocationDeviceTest {
     /** Limit: rows below 128. From there on the list still makes a key of 16 B for each row on the screen (#1070). */
     @Test fun aListThatMeasuresItsRowsAddsNothing() = aPageAddsNothing("a list that measures its rows", Page(rows = listOf(MEASURED)))
 
-    @Test fun anAppThatColoursItsWindowAddsNothing() = aPageAddsNothing("the app of the template", DARK, inTemplate = true)
+    @Test fun anAppThatColoursItsWindowAddsNothing() =
+        aPageAddsNothing("the app of the template", DARK, inApp = FragmentTestActivity::class.java)
+
+    @Test fun anAppCompatAppThatColoursItsWindowAddsNothing() =
+        aPageAddsNothing("an app with AppCompat", DARK, inApp = NamedBarTestActivity::class.java)
 
     /** The control: both rows see one small object in each commit, and nothing else. */
     @Test fun oneNumberInEachCommitIsSeen() {
