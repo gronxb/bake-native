@@ -9,8 +9,8 @@ import android.text.style.TypefaceSpan
 import java.io.File
 import kotlin.math.ceil
 import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -72,19 +72,21 @@ class TextEllipsisFontTest {
     private fun Spanned.fontAt(index: Int): Typeface? =
         getSpans(index, index + 1, TypefaceSpan::class.java).single().typeface
 
+    // No spaces: the host ends the line at a space before it cuts a word. The boxes are 164 and 181 px wide. One letter
+    // more needs 186 and 207 px, by the advances of the fonts.
     @Test
     fun aCutInAHebrewWordAfterLatin() {
-        val text = cut("H .H \u05e9\u05dc\u05d5\u05dd HHHHHHHH", fits = "H .H \u05e9\u05dc\u05d5\u05dd")
-        // The setup: the last Hebrew letter made room for the sign.
-        assertEquals("H .H \u05e9\u05dc\u05d5\u2026", text.toString().replace("\u200B", ""))
+        val text = cut("HH\u05e9\u05dc\u05d5\u05dd\u05e9\u05dc\u05d5\u05dd", fits = "HH\u05e9\u05dc\u05d5")
+        val shown = text.toString()
+        assertTrue("SETUP: cut behind a Hebrew letter: $shown", Regex("HH[\u05d0-\u05ea]+\u2026").matches(shown))
         assertSame("the font of the \u2026 is that of the first letter", text.fontAt(0), text.fontAt(text.length - 1))
     }
 
     @Test
     fun aCutInALatinWordAfterHebrew() {
-        val text = cut("\u05e9\u05dc HHHHHHHH", fits = "\u05e9\u05dc HHH")
+        val text = cut("\u05e9\u05dcHHHHHHHH", fits = "\u05e9\u05dcHHH")
         val shown = text.toString()
-        assertEquals("cut in the Latin word: $shown", "H\u2026", shown.takeLast(2))
+        assertTrue("SETUP: cut behind an H: $shown", Regex("[\u05d0-\u05ea]+H+\u2026").matches(shown))
         assertSame("the font of the \u2026 is that of the H", text.fontAt(text.length - 2), text.fontAt(text.length - 1))
     }
 

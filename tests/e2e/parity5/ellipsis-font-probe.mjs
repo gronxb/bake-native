@@ -12,15 +12,40 @@ import { chromiumArgs } from './web.ts';
 
 const SCALES = [1, 2, 2.625, 3];
 const sans = readFileSync(new URL('./fonts/BakeParitySans-Regular.ttf', import.meta.url)).toString('base64');
+const file = readFileSync(
+  new URL('../../../native/rust/crates/bake-text/corpus/fonts/face/BakeFace-Regular.ttf', import.meta.url),
+).toString('base64');
 const WIDTH = 160;
 const LINE = 48;
+// The boxes on one page. All of it is inside the window: Chromium cannot always take a picture of more.
+const ON_PAGE = 40;
+const PAGE = ON_PAGE * LINE * 2;
 const latin = 'nanbncndnenfnhn';
 const hebrew = 'שלוםעולםזוהיפסקה';
 
 const first = { 'first font': '24px Sans', 'second font': '24px Mono' };
 // Ascii is Sans without its "…".
 const DOTS = 'three full stops of the first font';
-const without = { 'second font': '24px Mono', "browser's default font": '24px Times New Roman', [DOTS]: '24px Sans' };
+const without = {
+  'second font': '24px Mono',
+  "browser's default font": '24px Times New Roman',
+  [DOTS]: '24px Sans|...',
+};
+// The font of each row is the first name; a "..." or a letter spacing stands behind it.
+const listed = {
+  'first font': '24px Sans',
+  'three full stops of the first font': '24px Sans|...',
+  'second font': '24px Mono',
+  'three full stops of the second font': '24px Mono|...',
+  "browser's default font": '24px Times New Roman',
+  "three full stops of the browser's default font": '24px Times New Roman|...',
+};
+const inFile = { ...listed, 'first font': '24px Sans', 'three full stops of the first font': '24px File|...' };
+const SPACING = 6;
+const spaced = {
+  'three full stops, not spaced': '24px Sans|...',
+  'three full stops, spaced': `24px Sans|...|${SPACING}`,
+};
 const nested = {
   "block's font, block's size": '24px Sans',
   "span's font, span's size": '32px Mono',
@@ -51,8 +76,34 @@ const TEXTS = [
   },
   { name: '2 cut inside the span', font: 'Sans', dir: 'ltr', left: 'nn', word: latin, span: true, fonts: nested },
   { name: '2 cut behind the span', font: 'Sans', dir: 'ltr', left: '<s>nn</s>', word: latin, fonts: nested },
-];
-const CASES = ['text-overflow', 'line-clamp'].flatMap((cut) => TEXTS.map((text) => ({ ...text, cut })));
+  { name: '3 a name without a font, then Sans, Mono', font: 'Missing, Sans, Mono', word: latin, fonts: listed },
+  { name: '3 a name without a font, then no "…"', font: 'Missing, Ascii, Mono', word: latin, fonts: listed },
+  { name: '4 the file has no "…", no range', font: 'File, Mono', word: latin, fonts: inFile },
+  { name: '4 the range leaves out "…"', font: 'Ascii, Mono', word: latin, fonts: listed },
+  { name: '4 the range leaves out "…" and the full stop', font: 'NoStop, Mono', word: latin, fonts: listed },
+  { name: '4 the range leaves out the space, not "…"', font: 'NoSpace, Mono', word: latin, fonts: listed },
+  // The font with the space is the one that is asked for a "…". The sign is then found in the whole list.
+  {
+    name: '4 the first has "…" and no space, the second a space and no "…"',
+    font: 'NoSpace, Ascii, Mono',
+    word: latin,
+    fonts: listed,
+  },
+  { name: '4 the first has no "…" and no space', font: 'Letters, Mono', word: latin, fonts: listed },
+  // Only text-overflow: a clamp breaks the line in front of the word.
+  {
+    name: '6 cut in the word after a space',
+    font: 'Sans',
+    left: 'nn ',
+    word: latin,
+    fonts: first,
+    cuts: ['text-overflow'],
+  },
+  { name: '5 letter spacing, three full stops', font: 'Ascii, Mono', word: latin, fonts: spaced, spacing: SPACING },
+].map((text) => ({ dir: 'ltr', left: 'nn', ...text }));
+const CASES = ['text-overflow', 'line-clamp'].flatMap((cut) =>
+  TEXTS.filter((text) => !text.cuts || text.cuts.includes(cut)).map((text) => ({ ...text, cut })),
+);
 
 const boxes = [];
 const add = (box) => boxes.push({ ...box, top: boxes.length * LINE * 2 });
@@ -62,7 +113,7 @@ CASES.forEach((one, at) => {
   add({
     at,
     className: clamp ? 'clamp' : 'over',
-    html: `${clamp ? (one.dir === 'rtl' ? 'שלוםעולםש ' : 'nnnnnnnn ') : ''}${line(one.word)}`,
+    html: `${clamp ? (one.dir === 'rtl' ? 'שלוםעולםש ' : one.spacing ? 'nnnnn ' : 'nnnnnnnn ') : ''}${line(one.word)}`,
     line: clamp ? 1 : 0,
   });
   const fromStart = one.word === hebrew && one.dir === 'ltr';
@@ -72,9 +123,11 @@ CASES.forEach((one, at) => {
     const word = fromStart ? one.word.slice(gone, end) : one.word.slice(0, -gone);
     if (!word) break;
     for (const [label, font] of Object.entries(one.fonts)) {
-      const [size, family] = font.split(/ (.*)/);
+      const [face, text = '…', spacing = 0] = font.split('|');
+      const [size, family] = face.split(/ (.*)/);
       // Sans has two signs. In a right-to-left box of its own a "…" is the one that Chromium puts into a cut text.
-      const sign = `<b dir="rtl" style="font-size:${size};font-family:'${family}'">${label === DOTS ? '...' : '…'}</b>`;
+      const style = `font-size:${size};font-family:'${family}';letter-spacing:${spacing}px`;
+      const sign = `<b dir="${text === '…' ? 'rtl' : 'ltr'}" style="${style}">${text}</b>`;
       add({ at, className: 'none', html: line(word, sign), line: 0, label, kept: word.length });
     }
   }
@@ -83,6 +136,10 @@ CASES.forEach((one, at) => {
 const html = `<!doctype html><meta charset="utf-8"><style>
 @font-face { font-family: Sans; src: url(data:font/ttf;base64,${sans}); }
 @font-face { font-family: Ascii; src: url(data:font/ttf;base64,${sans}); unicode-range: U+0-7F; }
+@font-face { font-family: File; src: url(data:font/ttf;base64,${file}); }
+@font-face { font-family: NoStop; src: url(data:font/ttf;base64,${sans}); unicode-range: U+0-2D, U+2F-7F; }
+@font-face { font-family: NoSpace; src: url(data:font/ttf;base64,${sans}); unicode-range: U+21-7F, U+2026; }
+@font-face { font-family: Letters; src: url(data:font/ttf;base64,${sans}); unicode-range: U+21-7F; }
 @font-face { font-family: Mono; src: local('Courier New'); }
 body { margin: 0; background: #fff; }
 div { position: absolute; left: 0; width: ${WIDTH}px; font-size: 24px; line-height: ${LINE}px; color: #000; overflow: hidden; }
@@ -93,40 +150,39 @@ b { display: inline-block; font-weight: inherit; line-height: 0; }
 .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 </style>`;
 const block = (box) =>
-  `<div dir="${CASES[box.at].dir}" class="${box.className}" style="top:${box.top % 9600}px;font-family:${CASES[box.at].font}">${box.html}</div>`;
+  `<div dir="${CASES[box.at].dir}" class="${box.className}" style="top:${box.top % PAGE}px;font-family:${CASES[box.at].font};letter-spacing:${CASES[box.at].spacing ?? 0}px">${box.html}</div>`;
 
 async function measure(scale) {
   const browser = await chromium.launch({ args: chromiumArgs(scale) });
   try {
-    const page = await browser.newPage({ viewport: { width: 200, height: 9600 / 8 }, deviceScaleFactor: scale });
+    const page = await browser.newPage({ viewport: { width: 200, height: PAGE }, deviceScaleFactor: scale });
     const drawn = [];
     let fonts;
-    // 100 boxes on each page, and one picture for each box.
-    for (let from = 0; from < boxes.length; from += 100) {
-      const some = boxes.slice(from, from + 100);
-      await page.setContent(`${html}<div style="top:9600px"></div>${some.map(block).join('')}`);
+    // One picture for each page. The boxes are cut out of it below.
+    for (let from = 0; from < boxes.length; from += ON_PAGE) {
+      const some = boxes.slice(from, from + ON_PAGE);
+      await page.setContent(`${html}${some.map(block).join('')}`);
       fonts = await page.evaluate(async () => {
         for (const face of document.fonts) await face.load();
         return [...document.fonts].map((face) => `${face.family} ${face.status}`).join();
       });
-      if (fonts !== 'Sans loaded,Ascii loaded,Mono loaded') throw new Error(`fonts: ${fonts}`);
-      for (const box of some) {
-        const clip = { x: 0, y: (box.top % 9600) + box.line * LINE, width: WIDTH, height: LINE };
-        drawn.push((await page.screenshot({ clip, fullPage: true })).toString('base64'));
-      }
+      if (fonts !== 'Sans loaded,Ascii loaded,File loaded,NoStop loaded,NoSpace loaded,Letters loaded,Mono loaded')
+        throw new Error(`fonts: ${fonts}`);
+      drawn.push((await page.screenshot()).toString('base64'));
     }
     const read = await page.evaluate(
-      async ([pictures, pairs]) => {
-        const values = await Promise.all(
+      async ([pictures, tops, pairs, onPage, wide, high]) => {
+        const pages = await Promise.all(
           pictures.map(async (picture) => {
             const image = new Image();
             image.src = `data:image/png;base64,${picture}`;
             await image.decode();
             const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
             context.drawImage(image, 0, 0);
-            return context.getImageData(0, 0, image.width, image.height);
+            return context;
           }),
         );
+        const values = tops.map((top, i) => pages[Math.floor(i / onPage)].getImageData(0, top, wide, high));
         return pairs.map(([a, b]) => {
           const [one, other] = [values[a].data, values[b].data];
           let off = 0;
@@ -143,7 +199,14 @@ async function measure(scale) {
           return { off, inked };
         });
       },
-      [drawn, boxes.map((box, i) => [boxes.findIndex((other) => other.at === box.at), i])],
+      [
+        drawn,
+        boxes.map((box) => ((box.top % PAGE) + box.line * LINE) * scale),
+        boxes.map((box, i) => [boxes.findIndex((other) => other.at === box.at), i]),
+        ON_PAGE,
+        WIDTH * scale,
+        LINE * scale,
+      ],
     );
     const widths = await page.evaluate(
       (names) => {
@@ -155,7 +218,7 @@ async function measure(scale) {
           }),
         );
       },
-      [...new Set(TEXTS.flatMap((text) => Object.values(text.fonts)))],
+      [...new Set(TEXTS.flatMap((text) => Object.values(text.fonts).map((font) => font.split('|')[0])))],
     );
     if (scale === 1) console.log('width of "…", px:', JSON.stringify(widths));
     return CASES.map((one, at) => {
