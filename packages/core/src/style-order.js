@@ -261,8 +261,9 @@ export function addWhole(style, name, value, own = describe(name)) {
   } else put(style, name, value);
 }
 
-/** Whether two names of one group are there, one of them a shorthand. Most styles have none. */
+/** Whether two names of one group are there, one of them a shorthand. Most styles have none, and CSS text has no names. */
 function canMeet(style) {
+  if (style == null || typeof style !== 'object') return false;
   const { twice, short } = groupsOf(style);
   return (twice & short) !== 0;
 }
@@ -303,8 +304,8 @@ export const inSourceOrder = (style) => splitShorthands(style);
 export const encoderOrder = (style) => splitShorthands(style, true);
 
 const COMMENT = /\/\*.*\*\/$/s;
-/** The value without the comment that `webSourceOrder` wrote. */
-export const unmarked = (value) => (typeof value === 'string' ? value.replace(COMMENT, '') : value);
+/** The value without the comment that `webSourceOrder` wrote. A native bundle writes none. */
+export const unmarked = (value) => (!native && typeof value === 'string' ? value.replace(COMMENT, '') : value);
 const UNITLESS =
   /^(?:flex|flexGrow|flexShrink|fontWeight|lineHeight|grid(?!.*Gap$).*|columns|animationIterationCount)$/;
 

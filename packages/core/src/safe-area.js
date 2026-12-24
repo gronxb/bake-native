@@ -1,4 +1,4 @@
-import { inSourceOrder, mergeStyle, unmarked } from './style-order.js';
+import { inSourceOrder, unmarked } from './style-order.js';
 import { NO_DIRECT } from './direct-style.js';
 
 const sides = ['top', 'right', 'bottom', 'left'];
@@ -13,7 +13,7 @@ export function isSafeAreaEdge(edge) {
 export const safeAreaEdgesGuide =
   'Use an edges array containing only "top", "right", "bottom", or "left", or omit it for all four edges.';
 
-/** Compose after the adapter has normalized its View style. */
+/** Compose after the adapter has normalized its View style. A web adapter puts the result in source order. */
 export function safeAreaStyle(style, edges = sides) {
   if (!Array.isArray(edges)) throw new Error(safeAreaEdgesGuide);
   for (const edge of edges) if (!isSafeAreaEdge(edge)) throw new Error(safeAreaEdgesGuide);
@@ -22,7 +22,7 @@ export function safeAreaStyle(style, edges = sides) {
   const result = {};
   if (!cssText) for (const name in style) result[name] = unmarked(style[name]);
   // A side has the padding that was written last for it.
-  const written = cssText ? null : inSourceOrder({ ...result });
+  const written = cssText ? null : inSourceOrder(result);
   const shorthand = written?.padding;
   const scalar = typeof shorthand === 'number' || (typeof shorthand === 'string' && length.test(shorthand.trim()));
   let declarations = '';
@@ -48,8 +48,6 @@ export function safeAreaStyle(style, edges = sides) {
     result[key] = amount ? `calc(${inset} + ${amount})` : inset;
   }
   if (cssText) return style + declarations;
-  // The shorthand of the app can stand in front of a side with an inset.
-  const ordered = mergeStyle(result);
-  if (style?.[NO_DIRECT] === true) Object.defineProperty(ordered, NO_DIRECT, { value: true });
-  return ordered;
+  if (style?.[NO_DIRECT] === true) Object.defineProperty(result, NO_DIRECT, { value: true });
+  return result;
 }

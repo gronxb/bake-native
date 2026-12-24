@@ -28,6 +28,7 @@ const App = (p) => p.kind === 'List' ? <List data={[1]} itemHeight={20} renderIt
   : p.kind === 'KeyboardAwareScrollView' ? <KeyboardAwareScrollView testID="t" style={p.style}/>
   : p.kind === 'KeyboardToolbar' ? <KeyboardToolbar testID="t" style={p.style}/>
   : p.kind === 'SafeAreaView' ? <SafeAreaView testID="t" style={p.style}/>
+  : p.kind === 'SafeAreaView without edges' ? <SafeAreaView testID="t" edges={[]} style={p.style}/>
   : p.kind === 'Text' ? <Text testID="t" style={p.style}>a</Text>
   : p.kind === 'Modal' ? <Modal visible testID="t" style={p.style}/>
   : <View testID="t" className={p.name} style={p.style}/>;
@@ -41,6 +42,7 @@ function App(p) @{
   @else if (p.kind === 'KeyboardAwareScrollView') { <KeyboardAwareScrollView testID="t" style={p.style}/> }
   @else if (p.kind === 'KeyboardToolbar') { <KeyboardToolbar testID="t" style={p.style}/> }
   @else if (p.kind === 'SafeAreaView') { <SafeAreaView testID="t" style={p.style}/> }
+  @else if (p.kind === 'SafeAreaView without edges') { <SafeAreaView testID="t" edges={[]} style={p.style}/> }
   @else if (p.kind === 'Text') { <Text testID="t" style={p.style}>a</Text> }
   @else if (p.kind === 'Modal') { <Modal visible={true} testID="t" style={p.style}/> }
   @else { <View testID="t" class={p.name} style={p.style}/> }
@@ -157,6 +159,39 @@ for (const name of ['react', 'octane'] as const) {
           );
           assert.equal(used, expected);
         });
+
+      // Of an update that changes only the padding, the browser would also set the sides that stay.
+      test('SafeAreaView: an update of the padding keeps a side with a value of its own', async () => {
+        const session = await page.context().newCDPSession(page);
+        const insets = (top: number, bottom: number) =>
+          session.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, bottom } });
+        await insets(20, 30);
+        const used = await page.evaluate(() => {
+          const { mount, show } = globalThis as any;
+          const index = mount();
+          const read = () => {
+            const all = document.querySelectorAll('[data-testid=t]');
+            const { paddingTop, paddingRight, paddingBottom, paddingLeft } = getComputedStyle(all[all.length - 1]);
+            return [paddingTop, paddingRight, paddingBottom, paddingLeft].join(' ');
+          };
+          return [5, 6].map((padding) => {
+            show(index, { padding, paddingBottom: 8 }, undefined, 'SafeAreaView');
+            return read();
+          });
+        });
+        await insets(0, 0);
+        assert.deepEqual(used, ['25px 5px 38px 5px', '26px 6px 38px 6px']);
+      });
+
+      test('SafeAreaView: no edges and no style', async () => {
+        const used = await page.evaluate(() => {
+          const { mount, show } = globalThis as any;
+          show(mount(), undefined, undefined, 'SafeAreaView without edges');
+          const all = document.querySelectorAll('[data-testid=t]');
+          return getComputedStyle(all[all.length - 1]).padding;
+        });
+        assert.equal(used, '0px');
+      });
 
       for (const [title, family] of Object.entries(FAMILIES)) {
         if (name === 'react' && !family.react) continue;
