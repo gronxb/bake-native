@@ -91,6 +91,8 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     soDoesOneInAScrollView: 'all',
     aPageWithoutABackgroundLeavesTheWindowWhite: 'all',
     theFirstBoxThatFillsThePageGivesTheColour: 'all',
+    aListThatFillsThePageGivesItsColour: 'all',
+    aRowOfAListDoesNot: 'all',
   },
   SecondFontFamilyDeviceTest: {
     theKoreanFontAlone: 'all',

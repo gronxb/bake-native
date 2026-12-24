@@ -88,8 +88,17 @@ class PageColorDeviceTest {
      * Which box gives the colour, as the host has always decided it from views that have a size. So each page commits a second
      * time here: the first look came before the sizes. The sizes stay 1 dp off a limit, because a view has whole pixels.
      */
-    @Test fun theFirstBoxThatFillsThePageGivesTheColour() {
-        val wrong = PAGES.mapNotNull { (name, expected, page) ->
+    @Test fun theFirstBoxThatFillsThePageGivesTheColour() = everyPageHasItsColour(PAGES)
+
+    /** Unlike before #1099: a page that is one list has the colour of the list. */
+    @Test fun aListThatFillsThePageGivesItsColour() =
+        everyPageHasItsColour(listOf(Triple("a list with a colour", DARK, list(ON_DARK, row = ON_RED))))
+
+    /** Unlike before #1099: the window does not follow the rows that scroll by. */
+    @Test fun aRowOfAListDoesNot() = everyPageHasItsColour(listOf(Triple("a row with a colour", WHITE, list("", row = ON_DARK))))
+
+    private fun everyPageHasItsColour(pages: List<Triple<String, String, String>>) {
+        val wrong = pages.mapNotNull { (name, expected, page) ->
             val root = show(page, 280, 160, 24, 120, coloursWindow = false)
             var found = 0
             main { root.scheduleIntrinsicCommit() }
@@ -131,6 +140,20 @@ class PageColorDeviceTest {
         /** [style] in [levels] boxes that fill the page and have no colour. */
         fun nested(levels: Int, style: String, parent: String = "root"): String =
             if (levels == 0) box(parent, style) else box(parent, FULL, inside = nested(levels - 1, style, "it"))
+
+        /** A list that fills the page, with rows that do so too. The style numbers are: rows, their height, flags. */
+        fun list(style: String, row: String) = """
+            (function () {
+              var list = __bn.create(4);
+              __bn.attr(list, "style", "$FULL; $style");
+              __bn.style(list, 110, 20, 0);
+              __bn.style(list, 111, 160, 0);
+              __bn.style(list, 113, 0, 0);
+              __bn.handlers(list, 2);
+              for (var i = 0; i < 3; i++) box(list, 0, "$FULL; $row");
+              __bn.insert(root, list, null);
+            })();
+        """.trimIndent()
 
         /** Name, colour, page. */
         val PAGES = listOf(
