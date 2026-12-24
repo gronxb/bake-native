@@ -339,6 +339,10 @@ typedef bool (*BakeNativeCharAdvances)(
     float *out_x,
     float *out_zero);
 void bake_native_doc_set_char_advances_hook(BakeNativeDoc *, BakeNativeStyle *, BakeNativeCharAdvances);
+/// Write the size that the platform draws its switch in, in CSS px, or return false. The core asks once
+/// per document, at its first switch. Install after set_hooks.
+typedef bool (*BakeNativeSwitchSize)(float *out_width, float *out_height);
+void bake_native_doc_set_switch_size_hook(BakeNativeDoc *, BakeNativeSwitchSize);
 /// The host draws a paragraph whose parts differ in font from the inline text items the core has placed.
 /// Call it once, before the first commit. Which paragraphs these are is the core's decision.
 void bake_native_doc_set_places_mixed_fonts(BakeNativeDoc *, bool);

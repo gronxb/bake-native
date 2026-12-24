@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::border::MEDIUM_LINE_WIDTH;
 use crate::colors;
 use crate::computed::ComputedStyle;
 use crate::gradients;
@@ -266,7 +267,7 @@ impl StyleResolver {
                     P::RowGap => s.row_gap = v,
                     P::ColumnGap => s.column_gap = v,
                     P::StrokeWidth => crate::rare_set!(s.svg, stroke_width, v.resolve(Some(0.0)).unwrap_or(1.0)),
-                    P::OutlineWidth => crate::rare_set!(s.fx, outline_width, v.resolve(Some(0.0)).unwrap_or(3.0).max(0.0)),
+                    P::OutlineWidth => crate::rare_set!(s.fx, outline_width, v.resolve(Some(0.0)).unwrap_or(MEDIUM_LINE_WIDTH).max(0.0)),
                     P::OutlineOffset => crate::rare_set!(s.fx, outline_offset, v.resolve(Some(0.0)).unwrap_or(0.0)),
                     P::TextUnderlineOffset => crate::rare_set!(s.c1, text_underline_offset, v),
                     _ => {}

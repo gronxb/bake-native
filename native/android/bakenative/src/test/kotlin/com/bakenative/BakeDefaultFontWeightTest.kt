@@ -62,6 +62,20 @@ class BakeDefaultFontWeightTest {
         for ((faces, expected) in families) assertEquals("$faces", expected, drawn("Weights $faces", faces))
     }
 
+    /** A family that the app registers and names, but that is not the default one (#1009). */
+    @Test
+    fun aRegisteredFamilyTakesTheSameFace() {
+        for ((faces, expected) in families) {
+            val family = "Named $faces"
+            for (weight in faces) BakeTypefaceCache.registerFont(family, cuts.getValue(weight))
+            val byWidth = faces.associateBy { width(Typeface.createFromFile(cuts.getValue(it))) }
+            val drawn = asked.map { weight ->
+                byWidth[width(BakeFontRegistry.resolve(listOf(family), weight, false, FONT_SYNTHESIS_ALL, "Wi")?.primaryTypeface)]
+            }
+            assertEquals("$faces", expected, drawn)
+        }
+    }
+
     @Test
     fun theCoreIsAskedOncePerWeightAndNeverWhileMeasuring() {
         drawn("Asked once", listOf(400, 700))

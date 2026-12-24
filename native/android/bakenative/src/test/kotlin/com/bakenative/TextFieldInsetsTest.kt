@@ -83,4 +83,52 @@ class TextFieldInsetsTest {
         assertEquals(0xFF112233.toInt(), input.currentTextColor)
         assertEquals(Gravity.CENTER_VERTICAL or Gravity.CENTER_HORIZONTAL, input.gravity)
     }
+
+    /** The lines of a `<textarea>` are its CSS line-height apart. `normal` (0) keeps the font's own. */
+    @Test
+    fun textAreaDrawsItsLinesAtItsLineHeight() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val host = BakeViewHost(
+            context = ctx,
+            onDispatchEvent = { _, _, _, _ -> },
+            onFireTimer = {},
+            onFireRaf = { _, _ -> },
+            onResolveFetch = { _, _, _, _, _ -> },
+        )
+        val area = BakeTextInput(ctx, multiline = true)
+        fun lineHeight(css: Float): Int {
+            host.setText(
+                view = area, utf8 = "", argb = 0xFF112233.toInt(), fontSizeDp = 12f, weight = 400,
+                maxLines = 0, textAlign = 0, lineHeightDp = css,
+            )
+            return area.lineHeight
+        }
+        val own = lineHeight(0f)
+        assertEquals(19, lineHeight(19f))
+        assertEquals(32, lineHeight(32f))
+        assertEquals("back to normal", own, lineHeight(0f))
+    }
+
+    /** The space that the line-height adds is half above and half below the text, inside the insets of the core. */
+    @Test
+    fun textAreaHasItsTextInTheMiddleOfItsLine() {
+        val area = BakeTextInput(RuntimeEnvironment.getApplication(), multiline = true)
+        fun place(lineHeight: Float) = area.applyTextStyle(
+            0xFF112233.toInt(), 12f, 400, false, 0, 6f, 10f, 6f, 12f, lineHeight,
+        )
+        place(0f)
+        assertEquals(listOf(6, 6), listOf(area.paddingTop, area.paddingBottom))
+        val text = area.lineHeight
+        place(text + 5f)
+        assertEquals(listOf(6 + 2, 6 + 3), listOf(area.paddingTop, area.paddingBottom))
+        place(text - 4f)
+        assertEquals(listOf(6 - 2, 6 - 2), listOf(area.paddingTop, area.paddingBottom))
+
+        // One line stands in the middle of its field by itself.
+        place(text + 5f)
+        area.applyEditMode(multiline = false, readOnly = false)
+        assertEquals(listOf(6, 6), listOf(area.paddingTop, area.paddingBottom))
+        area.applyEditMode(multiline = true, readOnly = false)
+        assertEquals(listOf(6 + 2, 6 + 3), listOf(area.paddingTop, area.paddingBottom))
+    }
 }

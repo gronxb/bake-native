@@ -203,9 +203,10 @@ enum BakeFontRegistry {
       ?? UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: family]), size: size)
   }
 
-  /// Also after a bundle registered more fonts: they can belong to the default family.
+  /// Also after a bundle registered more fonts: they can belong to a family that is already known.
   static func invalidateCaches() {
     defaultFaces = nil
+    BakeInstalledFonts.shared = BakeInstalledFonts()
     bakeFontCache.removeAll(keepingCapacity: true)
     bakeCTFontAttrsCache.removeAll(keepingCapacity: true)
     BakeTextLines.shared.clear()

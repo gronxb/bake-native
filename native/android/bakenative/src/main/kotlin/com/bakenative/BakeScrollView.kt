@@ -2,6 +2,7 @@ package com.bakenative
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -20,7 +21,11 @@ import kotlin.math.roundToInt
  */
 class BakeScroll(context: Context) : BakeView(context) {
     internal var boxPassesTouches = false
+    /** A `KeyboardAwareScrollView` brings its field into view by itself, with an offset of the app. */
+    internal var scrollsForKeyboard = false
     internal var scrollLimit: ((horizontal: Boolean) -> Float)? = null
+    /** False while Rust holds the document: a scroll reports its offset to it. */
+    internal var canReport: (() -> Boolean)? = null
     private val scroller = OverScroller(context)
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val minFlingVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity
@@ -155,6 +160,22 @@ class BakeScroll(context: Context) : BakeView(context) {
             updateStickyDescendants()
             dispatchScrollIfChanged()
         }
+    }
+
+    /** Scrolls [rect], in the coordinates of the content, into the box, as far as needed. */
+    internal fun reveal(rect: Rect): Boolean {
+        if (scrollLocked || scrollsForKeyboard || canReport?.invoke() == false) return false
+        val tx = clampScrollX(scrollX + BakeScrollMath.revealDelta(rect.left, rect.right, scrollX, scrollX + width))
+        val ty = clampScrollY(scrollY + BakeScrollMath.revealDelta(rect.top, rect.bottom, scrollY, scrollY + height))
+        if (tx == scrollX && ty == scrollY) return false
+        scrollToDp(tx / density, ty / density, animated = false)
+        return true
+    }
+
+    /** A text field asks for this to show its caret. */
+    override fun requestChildRectangleOnScreen(child: View, rectangle: Rect, immediate: Boolean): Boolean {
+        rectangle.offset(child.left - child.scrollX, child.top - child.scrollY)
+        return reveal(rectangle)
     }
 
     private fun maxScrollX(): Int {

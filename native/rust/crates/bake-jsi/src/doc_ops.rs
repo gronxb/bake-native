@@ -46,6 +46,7 @@ pub struct JsiDocOps {
     pub remove_child: unsafe extern "C" fn(Ctx, *mut Node, *mut Node),
     pub clear_children: unsafe extern "C" fn(Ctx, *mut Node),
     pub hide_overlay: unsafe extern "C" fn(Ctx, *mut Node),
+    pub bind_keyboard: unsafe extern "C" fn(Ctx, *mut Node, u8, f32, f32),
 }
 
 pub const fn ops_for<H: NativeHostConfig>() -> &'static JsiDocOps {
@@ -63,6 +64,7 @@ pub const fn ops_for<H: NativeHostConfig>() -> &'static JsiDocOps {
         remove_child: remove_child::<H>,
         clear_children: clear_children::<H>,
         hide_overlay: hide_overlay::<H>,
+        bind_keyboard: bind_keyboard::<H>,
     }
 }
 
@@ -615,10 +617,13 @@ unsafe extern "C" fn hide_overlay<H: NativeHostConfig>(ctx: Ctx, node: *mut Node
     (*ctx.cast::<Doc<H>>()).hide_overlay(node);
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_jsi_core_bind_keyboard(ctx: Ctx, node: *mut Node, kind: u8, offset: f32, closed: f32) {
-    if let Some(doc) = core_owner(ctx, node) {
-        doc.bind_keyboard(node, kind, offset, closed);
+unsafe extern "C" fn bind_keyboard<H: NativeHostConfig>(ctx: Ctx, node: *mut Node, kind: u8, offset: f32, closed: f32) {
+    if let Some(doc) = owner::<H>(ctx, node) {
+        if kind == bake_core::doc::SCROLL_FOCUS {
+            doc.scroll_to_focus(node, offset, closed);
+        } else {
+            doc.bind_keyboard(node, kind, offset, closed);
+        }
     }
 }
 

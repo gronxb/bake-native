@@ -26,7 +26,7 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
     }
     val runs = resolvedRuns
     val styled = styledText
-    val desiredSource: CharSequence = styled ?: if (runs != null && runs.size > 1) {
+    val desiredSource: CharSequence = styled ?: if (runs != null) {
         BakeFontRegistry.toSpannable(textValue, runs)
     } else {
         textValue
@@ -57,8 +57,8 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
             val fm = paint.fontMetrics
             val naturalLineH = (fm.descent - fm.ascent).coerceAtLeast(1f)
             // Keep non-negative spacing when StaticLayout will be drawn line-by-line (RTL /
-            // justify) so adjacent lines never overlap inside each line's clip strip.
-            val extra = if (textDirection == 1 || textAlign == 3) {
+            // justify / several fonts) so adjacent lines never overlap inside each line's clip strip.
+            val extra = if (textDirection == 1 || textAlign == 3 || runs != null) {
                 (lineHeightPx - naturalLineH).coerceAtLeast(0f)
             } else {
                 lineHeightPx - naturalLineH
@@ -79,7 +79,7 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
     val clampLines = if (maxLines > 0) maxLines else if (textOverflow == 1) 1 else 0
     // A clamp to several lines always ends in `…`: `setMaxLines` alone keeps the lines after it.
     val ellipsis = clampLines > 0 && (textOverflow == 1 || clampLines > 1)
-    val layoutText = if (styled != null || (runs != null && runs.size > 1)) textValue else withExplicitHyphenBreaks(textValue)
+    val layoutText = if (styled != null || runs != null) textValue else withExplicitHyphenBreaks(textValue)
     val layoutSource = if (layoutText === textValue) desiredSource else layoutText
     val sl = if (styled != null) {
         buildLayout(styled, clampLines, ellipsis)
@@ -104,7 +104,7 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
             }
             fun clamped(): StaticLayout {
                 val clampedText = "$prefix$last…"
-                val source = if (runs != null && runs.size > 1) BakeFontRegistry.toSpannable(clampedText, runs) else clampedText
+                val source = if (runs != null) BakeFontRegistry.toSpannable(clampedText, runs) else clampedText
                 return buildLayout(source, clampLines, false)
             }
             // `paint` measures one font; with several, `…` can still wrap onto a line of its own.
@@ -175,7 +175,7 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
         ensureStyledText()
         refreshFontIfNeeded()
         val runs = resolvedRuns
-        val hasMixedRuns = styledText != null || (runs != null && runs.size > 1)
+        val hasMixedRuns = styledText != null || runs != null
         if (directMeasuredWidthPx != contentW) {
             directLine = null
             directMeasuredWidthPx = contentW
@@ -255,7 +255,7 @@ private fun BakeText.drawMultiLineLayout(
     if (styledText != null) {
         canvas.translate(insetLeftPx, insetTopPx)
         sl.draw(canvas)
-    } else if (textDirection == 0 && textAlign != 3) {
+    } else if (textDirection == 0 && textAlign != 3 && (runs == null || !sl.hasRunFromRightToLeft(runs))) {
         val src = sl.text
         for (i in 0 until sl.lineCount) {
             val start = sl.getLineStart(i)
@@ -349,6 +349,12 @@ private fun BakeText.drawMultiLineLayout(
 
 /** The exact width. The line breaker takes the nearest whole pixel. */
 private fun BakeText.contentWidthPx(): Float = (width - insetLeftPx - insetRightPx).coerceAtLeast(0f)
+
+/** True when the runs of a line are not drawn in the order of the text. Then `StaticLayout` puts them in order. */
+private fun StaticLayout.hasRunFromRightToLeft(runs: List<BakeFontRun>): Boolean {
+    for (i in runs.indices) if (runs[i].start < text.length && isRtlCharAt(runs[i].start)) return true
+    return false
+}
 
 private fun BakeText.lineOrigin(advance: Float): Float =
     BakeTextLayoutMath.computeLineOrigin(

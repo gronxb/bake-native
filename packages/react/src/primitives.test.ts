@@ -129,12 +129,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
   const rules = parseRules(sheets[2]);
   const inputSelector = ':where(bake-textinput, .bake-textinput)';
   assert.deepEqual([...native.keys()], ['bake-image', inputSelector, 'bake-text', 'bake-text bake-text']);
-  assert.deepEqual(native.get('bake-image'), [
-    'border-style:solid',
-    'border-width:0',
-    'box-sizing:border-box',
-    'object-fit:cover',
-  ]);
+  assert.deepEqual(native.get('bake-image'), ['box-sizing:border-box', 'object-fit:cover']);
   assert.deepEqual(rules.get(':where(.bake-image)'), [...native.get('bake-image'), 'display:block'].sort());
   assert.deepEqual(native.get(inputSelector), rules.get(inputSelector));
   assert.deepEqual(
@@ -142,8 +137,6 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     rules.get(':where(bake-text:not(bake-text bake-text), .bake-text)')?.filter((d) => d !== 'display:block'),
   );
   assert.deepEqual(native.get('bake-text bake-text'), [
-    'border-style:initial',
-    'border-width:initial',
     'box-sizing:initial',
     'font-family:inherit',
     'font-size:inherit',
@@ -167,7 +160,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     'appearance:none',
     'background-color:transparent',
     'border-radius:0',
-    'border:0 solid',
+    'border:none',
     'box-sizing:border-box',
     'color:inherit',
     'display:flex',
@@ -201,8 +194,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
   // A TextInput's box is its border box with no margin, padding or border of its own (React
   // Native: `height: 36` is 36 tall), not a browser input's.
   assert.deepEqual(rules.get(':where(bake-textinput, .bake-textinput)'), [
-    'border-style:solid',
-    'border-width:0',
+    'border:none',
     'box-sizing:border-box',
     'margin:0',
     'padding:0',
@@ -213,8 +205,6 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     'flex-direction:column',
   ]);
   assert.deepEqual(rules.get(':where(bake-text:not(bake-text bake-text), .bake-text)'), [
-    'border-style:solid',
-    'border-width:0',
     'box-sizing:border-box',
     'display:block',
     'font-family:var(--font-sans, system-ui)',
@@ -635,6 +625,7 @@ test('web Switch renders an accessible input[type="checkbox"][role="switch"] and
   const off = renderToStaticMarkup(h(Switch, { value: false, accessibilityLabel: 'Notifications' }));
   assert.match(off, /^<input /);
   assert.match(off, /type="checkbox"/);
+  assert.match(off, /data-bake-switch=""/);
   assert.match(off, /role="switch"/);
   assert.match(off, /aria-label="Notifications"/);
   assert.doesNotMatch(off, /checked/);
@@ -650,6 +641,19 @@ test('web Switch renders an accessible input[type="checkbox"][role="switch"] and
   assert.match(onDisabled, /class="author-switch"/);
   assert.match(onDisabled, /width:44px/);
   assert.match(onDisabled, /height:24px/);
+
+  // The role is for assistive technology: it never changes the control.
+  for (const [props, role] of [
+    [{ accessibilityRole: 'radio' }, 'radio'],
+    [{ role: 'radio' }, 'radio'],
+    [{ accessibilityRole: 'checkbox' }, 'checkbox'],
+  ] as const) {
+    const html = renderToStaticMarkup(h(Switch, { value: true, ...props }));
+    assert.match(html, /type="checkbox"/, html);
+    assert.match(html, /data-bake-switch=""/, html);
+    assert.match(html, new RegExp(`role="${role}"`), html);
+    assert.match(html, /checked=""/, html);
+  }
 });
 
 test('web ScrollView and KeyboardAwareScrollView apply zero-specificity border-box without overriding author box-sizing', () => {

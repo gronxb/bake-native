@@ -207,31 +207,50 @@ fn flattened_slots_keep_their_offsets_clips_focus_and_hit_target() {
 
 #[test]
 fn retained_and_window_order_follow_core_links_after_flex_reordering() {
-    let mut d = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
-    unsafe {
-        d.load_stylesheet(
-            "body {margin:0} .parent {display:flex;isolation:isolate;width:100px;height:80px}
-            .item {position:absolute;width:100px;height:80px;left:0;top:0;z-index:2}
-            .first {order:-1} .low {z-index:-1}",
-        );
-        let root = d.root;
-        let parent = append(&mut d, root, "parent");
-        let a = append(&mut d, parent, "item");
-        let b = append(&mut d, parent, "item");
-        let low = append(&mut d, parent, "item low");
-        for (class, order) in [("item", [low, a, b]), ("item first", [low, b, a])] {
-            d.set_class_list(b, class);
-            d.commit(300., 240.);
-            let scene = build_scene_frame(&d, &Default::default());
-            let slots = build_scene(&d.host);
-            for (i, n) in order.into_iter().enumerate() {
-                assert_eq!(scene.records[i + 1].node_ptr, n as usize);
+    // `order` moves a box that is in the flow. A box out of the flow is painted as with `order: 0`
+    // (CSS Display 3 §3), so there the later box stays on top.
+    for (out_of_flow, order_moves) in [("", true), ("position:absolute;left:0;top:0", false)] {
+        let mut d = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
+        unsafe {
+            // In a row, the negative margin puts the boxes of the flow on each other.
+            d.load_stylesheet(&format!(
+                "body {{margin:0}} .parent {{display:flex;flex-direction:row;isolation:isolate;width:100px;height:80px}}
+                .item {{width:100px;height:80px;flex-shrink:0;margin-right:-100px;z-index:2;{out_of_flow}}}
+                .first {{order:-1}} .low {{z-index:-1}}",
+            ));
+            let root = d.root;
+            let parent = append(&mut d, root, "parent");
+            let a = append(&mut d, parent, "item");
+            let b = append(&mut d, parent, "item");
+            let low = append(&mut d, parent, "item low");
+            let first = if order_moves {
+                [low, b, a]
+            } else {
+                [low, a, b]
+            };
+            for (class, order) in [("item", [low, a, b]), ("item first", first)] {
+                d.set_class_list(b, class);
+                d.commit(300., 240.);
+                let scene = build_scene_frame(&d, &Default::default());
+                let slots = build_scene(&d.host);
+                for (i, n) in order.into_iter().enumerate() {
+                    assert_eq!(
+                        scene.records[i + 1].node_ptr,
+                        n as usize,
+                        "{class} {out_of_flow}"
+                    );
+                    assert_eq!(
+                        slots.nodes[i + 2].id,
+                        GpuiNativeHost::view_from_raw((*n).view),
+                        "{class} {out_of_flow}"
+                    );
+                }
                 assert_eq!(
-                    slots.nodes[i + 2].id,
-                    GpuiNativeHost::view_from_raw((*n).view)
+                    hit_test(root, &d.overlays, 20., 20.),
+                    order[2],
+                    "{class} {out_of_flow}"
                 );
             }
-            assert_eq!(hit_test(root, &d.overlays, 20., 20.), order[2]);
         }
     }
 }

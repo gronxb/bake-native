@@ -205,6 +205,14 @@ extension BakeUIKitHost {
     }
     styleContext = doc.use { core in bake_native_doc_set_styled_text_hooks(core, measure, styledMetrics, ellipsisWidth) }
     doc.use { core in bake_native_doc_set_char_advances_hook(core, styleContext, advances) }
+    let switchSize: BakeNativeSwitchSize = { width, height in
+      guard let width, let height else { return false }
+      let size = MainActor.assumeIsolated { BakeControlContainer.platformSwitchSize }
+      width.pointee = Float(size.width)
+      height.pointee = Float(size.height)
+      return true
+    }
+    doc.use { core in bake_native_doc_set_switch_size_hook(core, switchSize) }
     // UILabel gives a line with two fonts another baseline than CSS does (#970).
     doc.use { core in bake_native_doc_set_places_mixed_fonts(core, true) }
   }

@@ -62,6 +62,9 @@ The same `onPress` handler should restore **Hello, friend** on each.
 ### Layout defaults [#layout-defaults]
 
 A `View`, `Pressable` or `SafeAreaView` starts from CSS defaults. It can shrink when space runs out, and an absolutely positioned child no longer anchors to it.
+
+Directly in a `ScrollView`, such a child does not scroll and is not cut until the `ScrollView` has `position: 'relative'`. On native targets, some styles on the `ScrollView`, or a `Pressable` between the two, [can still make it scroll](/docs/reference/support#overflow-children).
+
 Where a layout changes, put React Native's defaults before that view's own style.
 
 ```tsx
@@ -76,6 +79,23 @@ const nativeDefaults = {
 <View style={styles.card} /> // [!code --]
 <View style={[nativeDefaults, styles.card]} /> // [!code ++]
 ```
+
+### Borders [#borders]
+
+A border needs a style, as in CSS. In React Native a width is enough.
+
+```tsx
+<View style={{ borderWidth: 1, borderColor: '#cbd5e1' }} /> // [!code --]
+<View style={{ borderWidth: 1, borderStyle: 'solid', borderColor: '#cbd5e1' }} /> // [!code ++]
+```
+
+`borderStyle` sets all four sides, and a side without a width of its own is 3 px wide. For a line on one side, set the others to 0:
+
+```tsx
+<View style={{ borderWidth: 0, borderBottomWidth: 1, borderStyle: 'solid' }} />
+```
+
+Tailwind's `border` classes work without a change.
 
 ### Style order [#style-order]
 
@@ -144,10 +164,9 @@ export default function App() {
 Remove any `Keyboard.setAvoidanceMode` call and `KeyboardAvoidanceMode` type import.
 For longer forms, [use a scrolling form](/docs/reference/api-keyboard-aware-scroll-view) so users can reach the last field.
 
-In an existing Android app, set `android:windowSoftInputMode="adjustNothing"` on the activity to keep its window at full height.
-Set the mode in the manifest or in the activity's `onCreate`, not later.
+In an existing Android app, [set `adjustResize` on the activity](/docs/guides/brownfield#android-keyboard).
 
-Before Android 11, BakeNative times the keyboard movement itself, so it does not follow the keyboard frame by frame. `adjustNothing` also has [limits on those versions](/docs/reference/api-keyboard#platforms).
+Before Android 11, BakeNative times the keyboard movement itself, so it does not follow the keyboard frame by frame.
 
 ### Animations [#from-a-tap-to-a-native-update]
 
