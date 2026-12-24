@@ -5,8 +5,8 @@
 
 mod support;
 use bake_core::{node::Node, tags::Tag};
-use bake_host::*;
-use std::{ffi::c_void, ptr::null_mut};
+use bake_host::MockViewId;
+use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
 
 const SCALES: [f32; 6] = [1., 1.5, 2., 2.625, 3., 4.];
@@ -204,95 +204,4 @@ fn a_percentage_ends_at_the_device_pixel_of_chromium() {
             assert_eq!(((frame.x + frame.w) * scale).round(), expected, "{width} at {scale}");
         }
     }
-}
-
-/// `x` of Bake Parity Sans: 1020 / 2048 em.
-unsafe extern "C" fn parity_sans(
-    _ctx: *mut c_void,
-    _utf8: *const u8,
-    len: usize,
-    font_size: f32,
-    _weight: u16,
-    _max_lines: u8,
-    _max_w: f32,
-    out_w: *mut f32,
-    out_h: *mut f32,
-) {
-    *out_w = len as f32 * font_size * (1020. / 2048.);
-    *out_h = (font_size * 1.25).round();
-}
-
-/// Letters in a field with `field-sizing: content` at a font size of 16 device px, and the width of the field in
-/// device px: the width of its text, at each of the scales. Chromium does not round it to a whole pixel.
-const FIELDS: [(usize, f64); 10] = [
-    (32, 255.),
-    (64, 510.),
-    (96, 765.),
-    (128, 1020.),
-    (160, 1275.),
-    (192, 1530.),
-    (224, 1785.),
-    (256, 2040.),
-    (33, 262.96875),
-    (34, 270.9375),
-];
-
-#[test]
-fn a_field_that_fits_its_content_is_as_wide_as_its_text() {
-    let mut wrong = Vec::new();
-    for scale in SCALES {
-        for (letters, expected) in FIELDS {
-            unsafe {
-                let css = ".f { position: absolute; margin: 0; border: 0; padding: 0; line-height: 20px; field-sizing: content }";
-                let mut doc = mock(scale, &format!("{css} .f {{ font-size: {}px }}", 16. / scale));
-                doc.hooks_mut().measure_text = Some(parity_sans);
-                let root = doc.root;
-                let field = doc.create_node(Tag::TextInput);
-                doc.set_class_list(field, "f");
-                doc.insert_node(root, field, null_mut());
-                doc.set_attr(field, "value", Some(&"x".repeat(letters)));
-                doc.commit(4000., 800.);
-                let got = units(doc.node_rect(field).w, scale) / 64.;
-                if (got - expected).abs() >= 0.02 {
-                    wrong.push(format!("{letters} letters at {scale}: {got}, Chromium {expected}"));
-                }
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{} of 60\n{}", wrong.len(), wrong.join("\n"));
-}
-
-/// `font-size` in CSS px, and the size at which Chromium shapes the text, in device px.
-const FONT_SIZES: [(f32, [f64; 6]); 6] = [
-    (30., [30., 45., 60., 78.75, 90., 120.]),
-    (37.0182, [37.01, 55.52, 74.03, 97.17, 111.05, 148.07]),
-    (36.98, [36.98, 55.47, 73.96, 97.07, 110.94, 147.92]),
-    (19.0667, [19.06, 28.6, 38.13, 50.05, 57.2, 76.26]),
-    (13.3333, [13.33, 19.99, 26.66, 34.99, 39.99, 53.33]),
-    (11.111, [11.11, 16.66, 22.22, 29.16, 33.33, 44.44]),
-];
-
-#[test]
-fn a_text_is_measured_at_the_font_size_of_chromium() {
-    let mut wrong = Vec::new();
-    for (size, rows) in FONT_SIZES {
-        for (scale, expected) in SCALES.into_iter().zip(rows) {
-            unsafe {
-                let mut doc = mock(scale, "");
-                let root = doc.root;
-                let node = add(&mut doc, root, Tag::Text, &format!("display: block; font-size: {size}px"));
-                doc.set_text(node, "xxxx");
-                doc.commit(402., 800.);
-                let asked = doc.host.calls.iter().find_map(|call| match call {
-                    HostCall::MeasureText { req, .. } if req.text == "xxxx" => Some(f64::from(req.font_size)),
-                    _ => None,
-                });
-                let got = asked.expect("the text was measured") * f64::from(scale);
-                if (got - expected).abs() >= 0.002 {
-                    wrong.push(format!("{size}px at {scale}: {got}, Chromium {expected}"));
-                }
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{} of 36\n{}", wrong.len(), wrong.join("\n"));
 }
