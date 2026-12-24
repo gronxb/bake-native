@@ -162,8 +162,8 @@ class BakeTextLayoutMathTest {
         assertEquals(2f, dec.strikeThickness, 1e-4f)
         assertEquals(10f, dec.strikeTop, 1e-4f)
 
-        // Single line centered in taller box vs multi-line stacked
-        assertEquals(BakeLineBox(5f, 40f), BakeTextLayoutMath.computeLineBox(0, 1, 5f, 40f, 20f))
+        // Lines start at the top of the content box, also one line in a taller box
+        assertEquals(BakeLineBox(5f, 20f), BakeTextLayoutMath.computeLineBox(0, 1, 5f, 40f, 20f))
         assertEquals(BakeLineBox(25f, 20f), BakeTextLayoutMath.computeLineBox(1, 2, 5f, 40f, 20f))
 
         // RTL default start aligns to right edge
