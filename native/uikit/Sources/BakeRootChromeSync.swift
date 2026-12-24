@@ -388,6 +388,8 @@ extension BakeNativeRootView {
   }
 
   func syncPostCommitChrome() {
+    // A view of the app can close the root while the core commits: nothing goes back on the screen then.
+    guard doc != nil else { return }
     host.applyEffects(doc: doc)
     if (pageContentView.superview === pageScrollView) != usesPageScrollView {
       syncPageContainerHierarchy()

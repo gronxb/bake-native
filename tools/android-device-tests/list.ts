@@ -63,6 +63,8 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     javaScriptGoesOnToItsEndAndThenEverythingIsFreed: 'all',
     aThrowAfterDestroyFreesToo: 'all',
     destroyTwiceInOneCall: 'all',
+    destroyInsideDestroyFreesOnce: 'all',
+    aLayerOfTheClosingCommitDoesNotOpen: 'all',
     aRootClosesAnotherAndWorksOn: 'all',
     aViewOfTheAppClosesWhileTheCoreLaysOut: 'all',
     aButtonInAnOpenLayerClosesAndNoLayerComesBack: 'all',

@@ -386,7 +386,8 @@ class BakeViewHost(
     }
 
     /** The code that closed the root has returned, and the native document is gone. */
-    fun onDocumentFreed() {
+    @Suppress("unused") // called through JNI
+    private fun onDocumentFreed() {
         onDocumentEnded?.invoke()
         onDocumentEnded = null
     }

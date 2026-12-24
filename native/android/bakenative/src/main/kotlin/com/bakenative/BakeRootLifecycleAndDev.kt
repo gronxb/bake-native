@@ -431,6 +431,7 @@ private fun BakeNativeRootView.applyDevFrame(frame: BakeDevFrame) {
  */
 private fun BakeNativeRootView.resetForReload(h: Long) {
     releaseDocumentChrome()
+    if (nativeHandle != h) return // a subscription of the app closed the root
     jniReset(h)
     installedModules.releaseAll()
     devState.visibilityTracker = BakeVisibilityTracker()
@@ -513,7 +514,18 @@ internal fun BakeNativeRootView.dispatchDrawImpl(canvas: Canvas, callSuper: (Can
     }
 }
 
+/** What ends here calls the app: a subscription, a module, a view that loses the focus. It can call `destroy()` again. */
 internal fun BakeNativeRootView.destroyImpl() {
+    if (destroying) return
+    destroying = true
+    try {
+        endDocumentAndObservers()
+    } finally {
+        destroying = false
+    }
+}
+
+private fun BakeNativeRootView.endDocumentAndObservers() {
     host.prefetchStore.shutdown()
     backDispatcher.dispose()
     pendingMount = null

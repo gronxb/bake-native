@@ -8,10 +8,11 @@ import XCTest
 /// (#890). The root is smaller than the window and not at its corner.
 @MainActor
 final class CloseFromInsideTests: XCTestCase {
-  /// The app's module. It counts how often it had to let go.
-  private final class Notes: NativeModule {
+  /// The app's module, used on the main thread. It counts how often it had to let go.
+  private final class Notes: NativeModule, @unchecked Sendable {
     var saved: [String] = []
     var releases = 0
+    var onRelease: (() -> Void)?
     func definition() -> ModuleDefinition {
       Name("Notes")
       Function("save") { (text: String) -> String in
@@ -23,7 +24,10 @@ final class CloseFromInsideTests: XCTestCase {
         return text
       }
     }
-    func releaseResources() { releases += 1 }
+    func releaseResources() {
+      releases += 1
+      onRelease?()
+    }
   }
 
   private final class ResizedView: UIView {
@@ -117,6 +121,7 @@ final class CloseFromInsideTests: XCTestCase {
     XCTAssertNil(page.document, "\(message): the document is freed", line: line)
     XCTAssertNil(page.runtime, "\(message): the runtime is freed", line: line)
     XCTAssertTrue(page.root.pageContentView.subviews.isEmpty, "\(message): no view left", line: line)
+    XCTAssertNil(page.root.pageContentView.superview, "\(message): the page did not come back", line: line)
   }
 
   // MARK: - JavaScript that still runs
@@ -194,6 +199,34 @@ final class CloseFromInsideTests: XCTestCase {
     }
     XCTAssertEqual(page.logs.last, "end")
     assertAllGone(page, "twice")
+  }
+
+  /// What `destroy()` ends calls the app, and the app closes the root there too.
+  func testDestroyInsideDestroyFreesOnce() throws {
+    for fromInside in [false, true] {
+      let page = page()
+      var cancels = 0
+      try autoreleasepool {
+        try page.load(
+          Self.box + "function pressed() { close(); __bn.invokeModule('Notes', 'save', ['x']); } __bn.commit();")
+        let cancel = { [unowned page] in
+          cancels += 1
+          page.root.destroy()
+        }
+        nonisolated(unsafe) let unsafeCancel = cancel
+        for name in ["changed", "moved"] {
+          page.root.moduleSubscriptions[name] = BakeNativeSubscription { MainActor.assumeIsolated { unsafeCancel() } }
+        }
+        page.notes.onRelease = { [unowned page] in if page.notes.releases == 1 { page.root.destroy() } }
+        if fromInside { try press(in: page.root.pageContentView) } else { page.close() }
+      }
+      spin()
+      XCTAssertEqual(cancels, 2)
+      XCTAssertEqual(page.notes.releases, fromInside ? 2 : 1, "once more for the call after it")
+      XCTAssertNil(page.document)
+      XCTAssertNil(page.runtime)
+      page.root.removeFromSuperview()
+    }
   }
 
   func testARootClosesAnotherAndWorksOn() throws {
@@ -320,6 +353,42 @@ final class CloseFromInsideTests: XCTestCase {
       assertAllGone(page, sheet ? "sheet" : "modal")
       XCTAssertNil(page.root.presentedSheetVC)
       XCTAssertNil(page.root.presentedModalVC)
+      XCTAssertNil(window.rootViewController?.presentedViewController)
+      page.root.removeFromSuperview()
+    }
+  }
+
+  /// The commit that opens the layer is the one in which a view of the app closes the root.
+  func testALayerOfTheClosingCommitDoesNotOpen() throws {
+    UIView.setAnimationsEnabled(false)
+    defer { UIView.setAnimationsEnabled(true) }
+    for sheet in [false, true] {
+      let page = page()
+      var closes = 0
+      try autoreleasepool {
+        try page.load(
+          Self.box + Self.layer(sheet: sheet).replacingOccurrences(of: "layer();", with: "") + """
+            var own = __bn.createCustom(\(BakeNativeCustomViewRegistry.typeId(for: ResizedView.name)));
+            __bn.style(own, 3, 90, 0);
+            __bn.style(own, 4, 20, 0);
+            __bn.insert(root, own, null);
+            function pressed() { __bn.style(own, 3, 50, 0); layer(); }
+            __bn.commit();
+            """,
+          css: sheet ? "" : Self.fixed)
+        let close = page.close
+        ResizedView.onResize = {
+          closes += 1
+          if closes == 1 { close() }
+        }
+        try press(in: page.root.pageContentView)
+      }
+      spin(0.3)
+      XCTAssertGreaterThan(closes, 0)
+      assertAllGone(page, sheet ? "sheet" : "modal")
+      XCTAssertNil(page.root.presentedSheetVC)
+      XCTAssertNil(page.root.presentedModalVC)
+      XCTAssertNil(page.root.hoistedOverlayView)
       XCTAssertNil(window.rootViewController?.presentedViewController)
       page.root.removeFromSuperview()
     }

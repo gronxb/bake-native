@@ -181,6 +181,10 @@ extension BakeNativeRootView {
   #endif
 
   public func destroy() {
+    // What ends here calls the app: a subscription, a module, a view that loses the focus. It can call `destroy()` again.
+    guard !destroying else { return }
+    destroying = true
+    defer { destroying = false }
     screenStack?.removeTabs()
     pendingMount = nil
     #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)

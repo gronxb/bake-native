@@ -37,6 +37,7 @@ public struct BakeNativeMetrics: Sendable {
 @MainActor
 public final class BakeNativeRootView: UIView {
   let host = BakeUIKitHost()
+  var destroying = false
   var moduleSubscriptions = [String: BakeNativeSubscription]()
   let installedModules = InstalledModules { module, error in
     NSLog("[BakeNative] native module %@ failed to release: %@", module.name, String(describing: error))

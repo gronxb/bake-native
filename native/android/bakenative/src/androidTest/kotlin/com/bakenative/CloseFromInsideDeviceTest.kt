@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.bakenative.modules.BakeNativeGenerated
 import com.bakenative.modules.BakeNativeMember
 import com.bakenative.modules.BakeNativeSpecModule
+import com.bakenative.modules.BakeNativeSubscription
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,10 +29,11 @@ class CloseFromInsideDeviceTest {
     private class Notes : BakeNativeSpecModule("Notes") {
         val saved = mutableListOf<String>()
         var releases = 0
+        var onRelease: (() -> Unit)? = null
         override fun members(): List<BakeNativeMember> = listOf(
             BakeNativeGenerated.function("save", emptyList(), "string") { args -> saved += args[0] as String; "saved ${args[0]}" },
         )
-        override fun releaseResources() { releases += 1 }
+        override fun releaseResources() { releases += 1; onRelease?.invoke() }
     }
 
     private inner class ResizedView : View(activity) {
@@ -144,6 +146,23 @@ class CloseFromInsideDeviceTest {
         assertNull(page.root.host.onDocumentEnded)
     }
 
+    /** What `destroy()` ends calls the app, and the app closes the root there too. */
+    @Test fun destroyInsideDestroyFreesOnce() {
+        for (fromInside in listOf(false, true)) {
+            val page = page("function pressed() { close(); save('end'); } __bn.commit();")
+            var cancels = 0
+            page.root.moduleSubscriptions["Notes.changed"] = BakeNativeSubscription { cancels++; page.root.destroy() }
+            page.root.moduleSubscriptions["Notes.moved"] = BakeNativeSubscription { cancels++; page.root.destroy() }
+            page.notes.onRelease = { if (page.notes.releases == 1) page.root.destroy() }
+            if (fromInside) press(page.root) else main { page.root.destroy() }
+            rest()
+            assertEquals(2, cancels)
+            assertEquals(0L, page.root.nativeHandle)
+            assertEquals("once more for the call after it", if (fromInside) 2 else 1, page.notes.releases)
+            if (fromInside) page.assertAllGone()
+        }
+    }
+
     @Test fun aRootClosesAnotherAndWorksOn() {
         val app = "function pressed() { close(); save('pressed'); } __bn.commit();"
         val two = page(app, top = 320)
@@ -204,6 +223,28 @@ class CloseFromInsideDeviceTest {
             assertEquals(listOf("end"), page.notes.saved)
             assertFalse(dialog.isShowing)
             page.assertAllGone()
+        }
+    }
+
+    /** The commit that opens the layer is the one in which a view of the app closes the root. */
+    @Test fun aLayerOfTheClosingCommitDoesNotOpen() {
+        for (sheet in listOf(false, true)) {
+            val open = layer(sheet).replace("layer();", "")
+            val page = page(
+                open + """
+                var own = __bn.createCustom(${BakeNativeCustomViewRegistry.typeIdFor(RESIZED)});
+                __bn.style(own, 3, 90, 0);
+                __bn.style(own, 4, 20, 0);
+                __bn.insert(root, own, null);
+                function pressed() { __bn.style(own, 3, 50, 0); layer(); }
+                __bn.commit();
+                """.trimIndent(),
+            )
+            onResize = { onResize = null; page.destroy() }
+            press(page.root)
+            assertNull("the view closed the root", onResize)
+            page.assertAllGone()
+            assertNull(page.root.pageScrollView.parent)
         }
     }
 
