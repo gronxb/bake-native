@@ -19,6 +19,7 @@ const STEP: f32 = 0.1;
 struct NoHost {
     views: usize,
     frames: usize,
+    calls: std::collections::BTreeMap<(&'static str, &'static str), u64>,
 }
 
 impl NativeHostConfig for NoHost {
@@ -30,8 +31,8 @@ impl NativeHostConfig for NoHost {
         self.views += 1;
         self.views + 1
     }
-    fn set_text(&mut self, _: usize, _: &ResolvedTextRuns) {}
-    fn set_text_insets(&mut self, _: usize, _: [f32; 4]) -> bool { true }
+    fn set_text(&mut self, view: usize, _: &ResolvedTextRuns) { self.count("set_text", view);}
+    fn set_text_insets(&mut self, view: usize, _: [f32; 4]) -> bool { self.count("set_text_insets", view); true }
     /// One line of 20 units per 8 px of letter, broken at the width, on whole units like a real measurer.
     fn measure_text(&mut self, req: &TextMeasureReq) -> Size {
         let letters = req.text_len;
@@ -43,23 +44,23 @@ impl NativeHostConfig for NoHost {
             Size::new(width, line)
         }
     }
-    fn insert_child(&mut self, _: usize, _: usize, _: u32) {}
+    fn insert_child(&mut self, view: usize, _: usize, _: u32) { self.count("insert_child", view);}
     fn remove_child(&mut self, _: usize, _: usize) {}
     fn release_view(&mut self, _: usize) {}
-    fn set_frame(&mut self, _: usize, _: f32, _: f32, _: f32, _: f32) { self.frames += 1 }
-    fn set_visual(&mut self, _: usize, _: &ResolvedVisual) {}
-    fn set_transform(&mut self, _: usize, _: &Transform2D, _: f32, _: f32) {}
+    fn set_frame(&mut self, view: usize, _: f32, _: f32, _: f32, _: f32) { self.count("set_frame", view); self.frames += 1 }
+    fn set_visual(&mut self, view: usize, _: &ResolvedVisual) { self.count("set_visual", view);}
+    fn set_transform(&mut self, view: usize, _: &Transform2D, _: f32, _: f32) { self.count("set_transform", view);}
     fn set_image(&mut self, _: usize, _: &ResolvedImage) {}
     fn set_control(&mut self, _: usize, _: &ControlPatch) {}
     fn set_custom(&mut self, _: usize, _: &CustomPayload) {}
-    fn set_sticky(&mut self, _: usize, _: Option<&StickyConstraint>) {}
+    fn set_sticky(&mut self, view: usize, _: Option<&StickyConstraint>) { self.count("set_sticky", view);}
     fn set_scroll_to(&mut self, _: usize, _: f32, _: f32, _: bool) {}
     fn set_transform_direct(&mut self, _: usize, _: &Transform2D, _: f32, _: f32) {}
     fn set_opacity_direct(&mut self, _: usize, _: f32) {}
     fn set_list_config(&mut self, _: usize, _: &ListConfig) {}
     fn list_scroll_to(&mut self, _: usize, _: f32, _: bool) {}
-    fn set_handlers(&mut self, _: usize, _: NodeId, _: u32) {}
-    fn set_a11y(&mut self, _: usize, _: &ResolvedA11y) {}
+    fn set_handlers(&mut self, view: usize, _: NodeId, _: u32) { self.count("set_handlers", view);}
+    fn set_a11y(&mut self, view: usize, _: &ResolvedA11y) { self.count("set_a11y", view);}
     fn set_focus(&mut self, _: usize, _: bool) {}
     fn on_commit_end(&mut self) {}
     fn request_frame(&mut self) {}
@@ -67,6 +68,13 @@ impl NativeHostConfig for NoHost {
     fn invoke_module(&mut self, _: &ModuleCall) {}
 }
 
+const ROLES: [&str; 7] = ["card", "head", "picture", "title", "bar", "fill", "body"];
+impl NoHost {
+    fn count(&mut self, what: &'static str, view: usize) {
+        let role = if view < 3 { "page" } else { ROLES[(view - 3) % 7] };
+        *self.calls.entry((what, role)).or_default() += 1;
+    }
+}
 type D = Box<Doc<NoHost>>;
 
 unsafe fn add(doc: &mut D, parent: *mut Node, tag: Tag, style: &str) -> *mut Node {
@@ -136,6 +144,7 @@ fn main() {
                 format!("width: {size:.1}px; height: {size:.1}px; flex-shrink: 0")
             })
             .collect();
+        doc.host.calls.clear();
         let runs = doc.layout_runs;
         let mut host_calls = 0;
         let mut done = Vec::with_capacity(styles.len());
@@ -177,6 +186,17 @@ fn main() {
             })
             .collect();
         let used = used.map_or("null".to_owned(), |n| n.to_string());
+        for ((what, role), n) in &doc.host.calls { println!("CALL {what} {role} {:.2}", *n as f64 / styles.len() as f64); }
+        let unit = |v: f32| (f64::from(v) * f64::from(SCALE) * 64.0 * 1000.0).round() / 1000.0;
+        let page = (&(*doc.root).children)[0];
+        for k in [400, 401] {
+            let card = (&(*page).children)[k];
+            let (head, bar, body) = ((&(*card).children)[0], (&(*card).children)[1], (&(*card).children)[2]);
+            for (role, n) in ROLES.into_iter().zip([card, head, (&(*head).children)[0], (&(*head).children)[1], bar, (&(*bar).children)[0], body]) {
+                let f = (*n).applied.frame.unwrap();
+                println!("UNITS card {k} {role} x {} y {} w {} h {}", unit(f.x), unit(f.y), unit(f.w), unit(f.h));
+            }
+        }
         println!(
             "{{\"ms\":{ms},\"instructions\":{used},\"warmUp\":{WARM_UP},\"changes\":{CHANGES},\"work\":{{{}}}}}",
             rows.join(",")
