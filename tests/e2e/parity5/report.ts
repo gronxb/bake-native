@@ -5,6 +5,7 @@
 // grouped across cells. Only causes are listed: nodes that moved only because an ancestor or an
 // earlier sibling did are counted as cascades, boxes that grew only because a child did are
 // marked as containing one.
+import { isRectDifference } from './control-boxes.ts';
 import { cellOutcome } from './measurements.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -27,25 +28,21 @@ for (const t of readdirSync(root)) {
 // --recompare: re-run the comparison of every cell from its stored dumps (native JSON, Chromium
 // JSON, PNGs) with the current compare.ts, without devices.
 if (process.argv.includes('--recompare')) {
-  const {
-    PIXEL_TOLERANCES,
-    compareFlicker,
-    compareTrees,
-    comparePixelsAttributed,
-    controlShift,
-    describe,
-    platformMasks,
-    platformRolesFor,
-  } = await import('./compare.ts');
+  const { PIXEL_TOLERANCES, compareFlicker, comparePixelsAttributed, controlShift, describe, platformMasks } =
+    await import('./compare.ts');
   const { caughtBy, strip, variantOf } = await import('./cell.ts');
-  const { exactGeometry } = await import('./exact-geometry.ts');
+  const { judgeStoredBoxes } = await import('./stored-cell.ts');
   for (const r of reports.filter((x) => x.structure)) {
     const f = (n) => join(r.dir, n);
     const v = variantOf(r.variant);
-    const native = JSON.parse(readFileSync(f(`${r.platform}.json`), 'utf8')).tree;
+    const { tree } = JSON.parse(readFileSync(f(`${r.platform}.json`), 'utf8'));
     const web = JSON.parse(readFileSync(f('chromium.json'), 'utf8'));
     // A variant's own @font-face families (font-face) are expected faces, as in cell.ts.
-    const tr = compareTrees(native, web, { scale: r.scale, fonts: v.fonts, platform: r.platform });
+    const { native, tr, geometry } = judgeStoredBoxes(tree, web, {
+      scale: r.scale,
+      fonts: v.fonts,
+      platform: r.platform,
+    });
     // Content a platform control moved, judged where native drew it (as cell.ts).
     const shift = (n) =>
       controlShift(
@@ -139,7 +136,7 @@ if (process.argv.includes('--recompare')) {
               .map((n) => n.sel)
               .join(', ')}`,
       );
-    r.geometry = exactGeometry(native.nodes, web.nodes, platformRolesFor(r.platform));
+    r.geometry = geometry;
     r.structure = {
       ok: tr.ok && r.geometry.ok,
       different: tr.different || !r.geometry.ok,
@@ -248,7 +245,7 @@ for (const r of reports.filter((x) => !isMut(x) && x.structure)) {
       s.native ?? '—',
       s.web ?? '—',
     );
-  for (const x of r.structure.rects.filter((y) => !y.contains && !y.platform && !y.byPlatformControl)) {
+  for (const x of r.structure.rects.filter((y) => !y.contains && isRectDifference(y))) {
     const lh =
       x.lineHeight?.[0] === 'normal' && x.lineHeight?.[1] === 'normal' && x.props.includes('height')
         ? 'line-height: normal'
@@ -263,7 +260,7 @@ for (const r of reports.filter((x) => !isMut(x) && x.structure)) {
 // Platform controls at their platform size, and boxes sized around them (by design).
 const platformSized = new Map();
 for (const r of reports.filter((x) => !isMut(x) && x.structure)) {
-  for (const x of r.structure.rects.filter((y) => y.platform || y.byPlatformControl)) {
+  for (const x of r.structure.rects.filter((y) => !isRectDifference(y))) {
     const key = [r.platform, x.sel, x.props.join('/')].join('|');
     const g = platformSized.get(key) ?? {
       platform: r.platform,
