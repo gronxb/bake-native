@@ -95,6 +95,23 @@ for (const renderer of renderers) {
         }
       });
 
+      test.concurrent('Tab selects the text of the field it comes to, so typing replaces it', async () => {
+        const page = await open(renderer, kind);
+        try {
+          await scrollTo(page, Y);
+          for (const text of ['a', 'b']) {
+            await page.locator('input[aria-label="Row 30"]').click();
+            for (let row = 31; row <= 44; row++) {
+              await page.keyboard.press('Tab');
+              await page.keyboard.type(text);
+              assert.equal(await page.locator(`input[aria-label="Row ${row}"]`).inputValue(), text);
+            }
+          }
+        } finally {
+          await page.close();
+        }
+      });
+
       test.concurrent('Tab leaves the list after its last row, and Shift+Tab comes back to it', async () => {
         const page = await open(renderer, kind);
         try {

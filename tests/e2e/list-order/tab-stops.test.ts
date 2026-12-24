@@ -1,0 +1,152 @@
+// What counts as a stop for Tab, in Chromium. The core asks it between the two runs of rows of a scrolled
+// `List`, and both callers have to agree.
+// Run: pnpm --filter @bake-native/e2e-tests exec vitest run list-order/tab-stops.test.ts
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { afterAll, beforeAll, describe, test } from 'vitest';
+import { build } from 'vite';
+
+const core = join(import.meta.dirname, '../../../packages/core/src').replaceAll('\\', '/');
+const ENTRY = `
+export { keepTabOrder } from '${core}/web-tab-order.js';
+`;
+
+/** The html of one element, and whether Tab stops at it. */
+const CASES: [string, string, boolean][] = [
+  ['a button', '<button id="x">x</button>', true],
+  ['a disabled button', '<button id="x" disabled>x</button>', false],
+  ['a button in a disabled fieldset', '<fieldset disabled><button id="x">x</button></fieldset>', false],
+  ['a button with aria-disabled', '<button id="x" aria-disabled="true">x</button>', false],
+  ['a button with tabindex -1', '<button id="x" tabindex="-1">x</button>', false],
+  ['a hidden button', '<button id="x" style="display:none">x</button>', false],
+  ['an invisible button', '<button id="x" style="visibility:hidden">x</button>', false],
+  ['an inert button', '<button id="x" inert>x</button>', false],
+  ['a button in an inert box', '<div inert><button id="x">x</button></div>', false],
+  ['a box with tabindex 0', '<div id="x" tabindex="0">x</div>', true],
+  ['a link', '<a id="x" href="#y">x</a>', true],
+  ['a link without an address', '<a id="x">x</a>', false],
+  ['editable text', '<div id="x" contenteditable>x</div>', true],
+  ['editable text with tabindex 0', '<div id="x" contenteditable tabindex="0">x</div>', true],
+  ['editable text with tabindex -1', '<div id="x" contenteditable tabindex="-1">x</div>', false],
+  ['text that is not editable', '<div id="x" contenteditable="false">x</div>', false],
+  ['hidden editable text', '<div id="x" contenteditable style="display:none">x</div>', false],
+  ['inert editable text', '<div id="x" contenteditable inert>x</div>', false],
+  ['editable text in editable text', '<div id="x" contenteditable><p id="y" contenteditable>x</p></div>', true],
+];
+
+let browser: Browser;
+let script: string;
+
+beforeAll(async () => {
+  const id = join(import.meta.dirname, 'tab-stops-entry.js').replaceAll('\\', '/');
+  const result = await build({
+    configFile: false,
+    root: import.meta.dirname,
+    logLevel: 'error',
+    plugins: [
+      {
+        name: 'entry',
+        enforce: 'pre',
+        resolveId: (source) => (source.replaceAll('\\', '/') === id ? id : null),
+        load: (path) => (path === id ? ENTRY : null),
+      },
+    ],
+    build: { write: false, minify: false, lib: { entry: id, formats: ['iife'], name: 'core' } },
+  });
+  const [output] = (Array.isArray(result) ? result : [result]) as { output: { type: string; code?: string }[] }[];
+  script = output!.output.find((item) => item.type === 'chunk')!.code!;
+  browser = await chromium.launch();
+}, 60_000);
+
+afterAll(() => browser?.close());
+
+async function withPage(html: string, use: (page: Page) => Promise<void>) {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<body>${html}</body>`);
+    await page.addScriptTag({ content: script });
+    await use(page);
+  } finally {
+    await page.close();
+  }
+}
+
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.id ?? '');
+const button = (id: string) => `<button id="${id}">${id}</button>`;
+
+/** Rows from top to bottom: `a`, then what is tested, then `b`. The document starts with the second. */
+const slot = (row: number, html: string) =>
+  `<div data-bake-slot="${row}" style="position:absolute;top:${row * 40}px">${html}</div>`;
+const list = (html: string) =>
+  `${button('before')}<div id="list" data-bake-virtual="" style="position:relative;height:200px">${slot(1, html)}${slot(2, button('b'))}${slot(0, button('a'))}</div>${button('after')}`;
+const keep = (page: Page) =>
+  page.evaluate(() => (globalThis as any).core.keepTabOrder(document.getElementById('list')) && undefined);
+
+describe('between the runs of a scrolled list', () => {
+  for (const [name, html, stops] of CASES) {
+    test.concurrent(`Tab ${stops ? 'stops at' : 'passes'} ${name}`, () =>
+      withPage(list(html), async (page) => {
+        await keep(page);
+        await page.locator('#a').focus();
+        await page.keyboard.press('Tab');
+        assert.equal(await focused(page), stops ? 'x' : 'b');
+        if (!stops) return;
+        await page.keyboard.press('Shift+Tab');
+        assert.equal(await focused(page), 'a');
+      }));
+  }
+
+  test.concurrent('nothing stays inert, whatever happens to the Tab', () =>
+    withPage(list(button('x')), async (page) => {
+      await keep(page);
+      const inert = () => page.evaluate(() => (globalThis as any).slots.filter((el: HTMLElement) => el.inert).length);
+      await page.evaluate(() => {
+        (globalThis as any).slots = [...document.querySelectorAll('[data-bake-slot]')];
+      });
+      for (const [what, run] of [
+        ['moves on', () => {}],
+        ['is cancelled', () => addEventListener('keydown', (e) => e.preventDefault(), { once: true })],
+        [
+          'meets a handler that throws',
+          () =>
+            addEventListener(
+              'keydown',
+              () => {
+                throw new Error('from the app');
+              },
+              { once: true },
+            ),
+        ],
+        [
+          'removes the list',
+          () => addEventListener('keydown', () => document.getElementById('list')!.remove(), { once: true }),
+        ],
+      ] as const) {
+        await page.locator('#b').focus();
+        await page.evaluate(run);
+        await page.keyboard.press('Tab');
+        await page.waitForTimeout(30);
+        assert.equal(await inert(), 0, `Tab ${what}`);
+      }
+    }));
+
+  test.concurrent('a row that the app made inert stays inert', () =>
+    withPage(list(button('x')), async (page) => {
+      await keep(page);
+      await page.evaluate(() => (document.querySelector<HTMLElement>('[data-bake-slot="0"]')!.inert = true));
+      await page.locator('#b').focus();
+      await page.keyboard.press('Tab');
+      assert.equal(await focused(page), 'after');
+      await page.waitForTimeout(30);
+      assert.equal(await page.locator('[inert]').count(), 1);
+    }));
+
+  test.concurrent('without the list Tab is the browser again', () =>
+    withPage(list(button('x')), async (page) => {
+      await page.evaluate(() => (globalThis as any).core.keepTabOrder(document.getElementById('list'))());
+      await page.locator('#a').focus();
+      await page.keyboard.press('Tab');
+      assert.equal(await focused(page), 'after');
+    }));
+});
