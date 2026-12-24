@@ -210,7 +210,7 @@ internal object BakeFontRegistry {
         var at = 0
         while (at < order.size) {
             if (order[at] < 0) {
-                platformFont(families[-1 - order[at]], weight, italic)?.let(fonts::add)
+                platformFont(families[-1 - order[at]], weight, italic, fontSynthesis)?.let(fonts::add)
                 at++
                 continue
             }
@@ -239,8 +239,8 @@ internal object BakeFontRegistry {
         return BakeListedFont(family, { glyphs.has(it) }, hasSpace = true, isDefault = true) { null }
     }
 
-    /** The default font of an app that registered it itself, or a generic family. */
-    private fun platformFont(family: String, weight: Int, italic: Boolean): BakeListedFont? {
+    /** A font that the app registered itself, or a generic family. */
+    private fun platformFont(family: String, weight: Int, italic: Boolean, fontSynthesis: Int): BakeListedFont? {
         val lower = family.lowercase(Locale.US)
         if (BakeTypefaceCache.isDefaultFont(lower)) return defaultFont(lower, weight, italic)
         val generic = lower.removePrefix("ui-")
@@ -248,7 +248,7 @@ internal object BakeFontRegistry {
             "monospace" -> Typeface.MONOSPACE
             "serif" -> Typeface.SERIF
             "sans-serif" -> Typeface.SANS_SERIF
-            else -> return null
+            else -> return BakeTypefaceCache.registeredFont(lower, weight, italic, fontSynthesis)
         }
         val typeface = resolveGenericTypeface(lower, base, weight, italic)
         return BakeListedFont(lower, BakeSystemGlyphs(generic, typeface), hasSpace = true, isDefault = false) { typeface }
