@@ -11,18 +11,21 @@ import XCTest
 final class LayerOpensWithFocusTests: XCTestCase {
   private var window: UIWindow!
   private var root: BakeNativeRootView!
+  private var presenter: ModalPresenter!
   private var bundle: URL!
   private var log: [String] = []
 
   override func setUp() async throws {
     log = []
     window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-    let owner = UIViewController()
+    let owner = ModalPresenter()
+    presenter = owner
     window.rootViewController = owner
     window.makeKeyAndVisible()
     let card = CGRect(x: 45, y: 300, width: 300, height: 200)
     root = BakeNativeRootView(frame: card)
     root.ignoresSafeArea = true
+    owner.serve(root)
     owner.view.addSubview(root)
     let css = """
       body { margin: 0; }
@@ -37,6 +40,11 @@ final class LayerOpensWithFocusTests: XCTestCase {
       __bn.className(field, 'field');
       __bn.insert(modal, field, null);
       __bn.insert(__bn.root(), modal, null);
+      const other = __bn.create(5);
+      __bn.className(other, 'field');
+      __bn.insert(__bn.root(), other, null);
+      globalThis.close = () => { __bn.attr(modal, 'open', null); __bn.hideOverlay(modal); };
+      globalThis.leave = () => { __bn.remove(modal, field); };
       globalThis.open = () => { __bn.attr(modal, 'open', 'true'); __bn.showModal(modal); };
       __bn.commit();
     """
@@ -55,6 +63,7 @@ final class LayerOpensWithFocusTests: XCTestCase {
     root = nil
     window.isHidden = true
     window = nil
+    presenter = nil
     try? FileManager.default.removeItem(at: bundle)
   }
 
@@ -63,16 +72,22 @@ final class LayerOpensWithFocusTests: XCTestCase {
     return view.subviews.lazy.compactMap { self.field(in: $0) }.first
   }
 
-  /// Opens the Modal in one commit. The host focuses the field in a later turn, so the handlers are in place by then.
-  private func openModal(onFocus: @escaping @MainActor () -> Void) throws -> BakeTextInput {
+  private func commit(_ source: String) throws {
     let runtime = try XCTUnwrap(root.runtime)
-    let bytes = Array("open(); __bn.commit();".utf8)
+    let bytes = Array((source + "; __bn.commit();").utf8)
     bytes.withUnsafeBufferPointer { code in
       "test.js".withCString { url in
         _ = runtime.use { js in bake_jsi_eval_bundle(js, code.baseAddress, code.count, url, nil, 0) }
       }
     }
-    let field = try XCTUnwrap(field(in: root), "the Modal is still in the page")
+  }
+
+  private func turns() { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+
+  /// Opens the Modal in one commit. The host focuses the field in a later turn, so the handlers are in place by then.
+  private func openModal(onFocus: @escaping @MainActor () -> Void) throws -> BakeTextInput {
+    try commit("open()")
+    let field = try XCTUnwrap(root.pageContentView.subviews.compactMap { self.field(in: $0) }.first { $0.superview is BakeModalView })
     field.setHandlers(
       onChange: nil,
       onFocus: { [unowned self] in
@@ -109,6 +124,56 @@ final class LayerOpensWithFocusTests: XCTestCase {
   func testAFieldWhoseModalMovesInItsFocusEventKeepsTheFocus() throws {
     let field = try openModal(onFocus: { [unowned self] in self.root.syncOverlayBackdrop() })
     try check(field)
+  }
+
+  /// The Modal has its fields, but UIKit has not put it in a window yet.
+  private func openHalfway() throws -> BakeTextInput {
+    presenter.finishesTransitions = false
+    let field = try openModal(onFocus: {})
+    turns()
+    XCTAssertTrue(field.isDescendant(of: try XCTUnwrap(root.presentedModalVC?.viewIfLoaded)), "the layer moved first")
+    XCTAssertEqual(log, [], "the focus waits")
+    XCTAssertFalse(field.isFirstResponder)
+    return field
+  }
+
+  func testAFocusThatWaitsForItsModalIsGivenOnce() throws {
+    let field = try openHalfway()
+    presenter.finishTransition()
+    try check(field)
+    root.syncOverlayBackdrop()
+    turns()
+    XCTAssertEqual(log, ["focus"])
+  }
+
+  func testAModalThatClosesFirstDropsTheWaitingFocus() throws {
+    let field = try openHalfway()
+    try commit("close()")
+    turns()
+    presenter.finishTransition()
+    turns()
+    XCTAssertEqual(log, [])
+    XCTAssertFalse(field.isFirstResponder)
+  }
+
+  func testAFieldThatLeavesFirstDropsTheWaitingFocus() throws {
+    let field = try openHalfway()
+    try commit("leave()")
+    presenter.finishTransition()
+    turns()
+    XCTAssertEqual(log, [])
+    XCTAssertFalse(field.isFirstResponder)
+  }
+
+  func testAWaitingFocusDoesNotReplaceANewerOne() throws {
+    let field = try openHalfway()
+    let other = try XCTUnwrap(root.pageContentView.subviews.compactMap { $0 as? BakeTextInput }.first)
+    root.host.setFocus(other, focused: 1)
+    presenter.finishTransition()
+    turns()
+    XCTAssertTrue(other.isFirstResponder)
+    XCTAssertEqual(log, [])
+    XCTAssertFalse(field.isFirstResponder)
   }
 }
 #endif
