@@ -104,6 +104,12 @@ impl TaffyLayout {
         std::mem::replace(&mut self.grid, grid) != grid && self.runs > 0
     }
 
+    /// Bench only: nodes asked for, nodes laid out, nodes placed, since the start.
+    pub fn work(&self) -> [u64; 3] {
+        let c = &self.tree.counters;
+        [c.requests, c.computed, c.performed]
+    }
+
     /// Resolve a retained paint link using the layout tree's generational key.
     /// Synthetic layout wrappers have no document node.
     pub fn node_context(&self, id: LayoutNodeId) -> Option<*mut Node> {
