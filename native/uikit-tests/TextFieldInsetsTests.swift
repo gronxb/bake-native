@@ -171,5 +171,64 @@ final class TextFieldInsetsTests: XCTestCase {
     area.applyPayload(#"{"placeholder":"c\nd"}"#)
     try check(0x8033_6699, "a new placeholder")
   }
+
+  /// A new style while a syllable is open must not end the composition. The lines take it when the user commits.
+  func testAStyleChangeKeepsAnOpenSyllableAndItsLinesFollowAtTheCommit() throws {
+    let ends: [(String, (BakeTextArea) -> Void)] = [
+      ("unmark", { $0.unmarkText() }),
+      ("insert", { $0.insertText("한") }),
+    ]
+    for (name, end) in ends {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 240, height: 200))
+      let area = BakeTextArea(frame: window.bounds)
+      window.rootViewController = UIViewController()
+      window.makeKeyAndVisible()
+      try XCTUnwrap(window.rootViewController?.view).addSubview(area)
+      defer {
+        area.resignFirstResponder()
+        window.isHidden = true
+      }
+      var meta = bake_text_meta()
+      meta.argb = 0xFF11_2233
+      meta.font_size = 12
+      meta.weight = 400
+      meta.line_height = 19
+      area.applyTextStyle(meta)
+      area.applyControl(value: "a\nb\n", disabled: false)
+      XCTAssertTrue(area.becomeFirstResponder(), name)
+      area.selectedTextRange = area.textRange(from: area.endOfDocument, to: area.endOfDocument)
+      area.setMarkedText("한", selectedRange: NSRange(location: 1, length: 0))
+
+      func lineHeights() -> [CGFloat] {
+        (0..<area.textStorage.length).map { at in
+          let style = area.textStorage.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle
+          return style?.minimumLineHeight ?? 0
+        }
+      }
+      func checkSyllable(_ step: String) throws {
+        let marked = try XCTUnwrap(area.markedTextRange, "\(name): \(step) ended the composition")
+        XCTAssertEqual(area.text(in: marked), "한", "\(name): \(step)")
+        XCTAssertEqual(area.text, "a\nb\n한", "\(name): \(step)")
+      }
+      meta.argb = 0xFFFF_0000
+      area.applyTextStyle(meta)
+      try checkSyllable("a new color")
+      meta.line_height = 32
+      area.applyTextStyle(meta)
+      try checkSyllable("a new line height")
+      XCTAssertFalse(lineHeights().contains(32), "\(name): the storage waits for the end of the composition")
+
+      end(area)
+      XCTAssertNil(area.markedTextRange, name)
+      XCTAssertEqual(area.text, "a\nb\n한", name)
+      XCTAssertEqual(lineHeights(), Array(repeating: 32, count: 5), name)
+      area.layoutIfNeeded()
+      let tops = try [0, 2, 4].map { offset in
+        area.caretRect(for: try XCTUnwrap(area.position(from: area.beginningOfDocument, offset: offset))).midY
+      }
+      XCTAssertEqual(tops[1] - tops[0], 32, accuracy: 0.5, name)
+      XCTAssertEqual(tops[2] - tops[1], 32, accuracy: 0.5, name)
+    }
+  }
 }
 #endif
