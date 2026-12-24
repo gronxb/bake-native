@@ -114,8 +114,33 @@ class BakeRootGeometryLogicTest {
     fun shouldPaintOuterScrimOnlyWhenRootLeavesOuterBand() {
         assertFalse(shouldPaintOuterScrim(0, 0, 1080, 2400, 1080, 2400))
         assertFalse(shouldPaintOuterScrim(0, 0, 1080, 2400, 0, 2400))
-        assertTrue(shouldPaintOuterScrim(0, 160, 1080, 2400, 1080, 2400))
-        assertTrue(shouldPaintOuterScrim(0, 0, 1080, 2336, 1080, 2400))
+        // Bars of 160 above and 64 below; a page may start under either one.
+        fun paints(l: Int, t: Int, r: Int, b: Int) =
+            shouldPaintOuterScrim(l, t, r, b, 1080, 2400, freeL = 0, freeT = 160, freeR = 1080, freeB = 2336)
+        assertTrue(paints(0, 160, 1080, 2336))
+        assertTrue(paints(0, 160, 1080, 2400))
+        assertTrue(paints(0, 0, 1080, 2336))
+        assertTrue("rounding", paints(1, 161, 1079, 2335))
+    }
+
+    @Test
+    fun theFreeAreaEndsAtTheKeyboardOnlyForAPageThatDoes() {
+        assertEquals("no keyboard", 2336, bottomFreeOfBars(2400, bar = 64, keyboard = 0, rootB = 2400))
+        assertEquals("page made shorter", 1500, bottomFreeOfBars(2400, bar = 64, keyboard = 900, rootB = 1500))
+        assertEquals("card under the keyboard", 2336, bottomFreeOfBars(2400, bar = 64, keyboard = 900, rootB = 1800))
+        assertEquals("card above the keyboard", 2336, bottomFreeOfBars(2400, bar = 64, keyboard = 900, rootB = 1200))
+    }
+
+    @Test
+    fun shouldPaintOuterScrimNeverForACard() {
+        fun paints(l: Int, t: Int, r: Int, b: Int) =
+            shouldPaintOuterScrim(l, t, r, b, 1080, 2400, freeL = 0, freeT = 160, freeR = 1080, freeB = 2336)
+        assertFalse("offset", paints(48, 300, 1032, 900))
+        assertFalse("full width", paints(0, 300, 1080, 900))
+        assertFalse("from the top bar", paints(0, 160, 1080, 900))
+        assertFalse("down to the bottom", paints(0, 300, 1080, 2400))
+        assertFalse("full height", paints(48, 0, 1032, 2400))
+        assertFalse("nothing is free", shouldPaintOuterScrim(0, 0, 100, 100, 1080, 2400, 0, 0, 0, 0))
     }
 
     @Test
