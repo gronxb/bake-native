@@ -156,10 +156,11 @@ fn main() {
         }
         let used = instructions().zip(start_instructions).map(|(end, start)| (end - start) / CHANGES as u64);
         // Every change lays out once, moves the cards below it, and measures its text again. A change that a
-        // cache answered would do less than the very first one.
+        // cache answered would do less than the very first one. Some do a little more: the layout keeps a few sizes
+        // of each box, and the new widths of the title push its smallest width out now and then.
         assert_eq!(doc.layout_runs - runs, styles.len() as u64);
         for (i, now) in done.iter().enumerate() {
-            assert_eq!(now[..5], done[0][..5], "change {i} does not do what the first change does: {NAMES:?}");
+            assert!((0..5).all(|k| now[k] >= done[0][k]), "change {i} does less than the first: {now:?} {:?} {NAMES:?}", done[0]);
             assert!(now[4] > 0 && now[6] > CARDS as u64 / 4, "change {i}: {now:?}");
         }
         let mut counted = times.split_off(WARM_UP);
