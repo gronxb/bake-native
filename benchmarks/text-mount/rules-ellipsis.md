@@ -45,6 +45,8 @@ whether #1000 becomes a part of PR 1.
 
 - **`ios-mount` runs once more, on one boot** (written 2026-12-25 06:36, before that run and before the new side ran at all): the script had shut the simulator down after the control and the planted slowdown above, and a reboot between control and comparison makes a result invalid. So control, planted slowdown and new side run in one job on one boot, 12 pairs each. The reason is this rule, not a result. The numbers above, from the boot before the shutdown, do not count and stay in the report. If the new control is not good, or the planted slowdown is not seen as asked, the job stops: CANNOT ANSWER. There is no third control.
 
+- **Result of that run, 2026-12-25: CANNOT ANSWER.** The control was too wide in one row: `wrapped` -0.10 % [-2.35, +1.35], 3.70 points wide, the limit is 3. The other three rows were good. The job stopped there, and the new side has not run.
+
 - **Pictures of the first pair:** 2 to 4 lines in each row, no "…", the second part in green for `styles` and `clamped`. Lines of the old side may break at other places in the kinds in pieces: that is the fault PR 1 repairs. Name those rows.
 - Place: Android on an API 34 emulator on the MacBook Air, iOS on a simulator on the Mac mini. One boot, invalid runs and dropped pairs: as in [rules-1008.md](rules-1008.md).
 - `firstCommitMs` ends before the first frame is drawn. The time to draw is not in these numbers.
