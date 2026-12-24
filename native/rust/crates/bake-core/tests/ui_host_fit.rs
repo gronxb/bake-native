@@ -11,6 +11,7 @@ use support::{MockDoc as Doc, mock_doc};
 
 const UI: &str = include_str!("../../../../../packages/core/src/ui/ui.css");
 const APP: &str = "
+    body { margin: 0 }
     .column { display: flex; flex-direction: column }
     .row { display: flex; flex-direction: row }
     .narrow { width: 100px }
