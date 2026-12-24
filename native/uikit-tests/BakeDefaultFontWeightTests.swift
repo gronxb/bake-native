@@ -57,6 +57,19 @@ final class BakeDefaultFontWeightTests: XCTestCase {
     }
   }
 
+  /// An app that animates the weight, with and without a default family.
+  func testEveryWeightDoesNotGrowTheCachesWithoutLimit() throws {
+    for faces in [[], [400, 700]] {
+      if faces.isEmpty { BakeFontRegistry.setDefaultFamily(nil) } else { try register(faces) }
+      var most = 0
+      for weight in 1...1000 {
+        _ = bakeCTFontAttrs(size: 16, weight: UInt16(weight))
+        most = max(most, BakeFontRegistry.cachedFonts)
+      }
+      XCTAssertEqual(most, 512, "\(faces)")
+    }
+  }
+
   func testTheCoreIsAskedOncePerWeightAndNeverWhileDrawingMoreText() throws {
     let record = try record()
     try register([400, 700])

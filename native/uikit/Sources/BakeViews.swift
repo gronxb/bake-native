@@ -173,6 +173,8 @@ enum BakeFontRegistry {
   static var defaultFamily: String?
   static var fallbackFamilies: [String] = []
   static var defaultFaces: BakeDefaultFontFaces?
+  /// The larger of the two caches; each empties itself at 512 entries.
+  static var cachedFonts: Int { max(bakeFontCache.count, bakeCTFontAttrsCache.count) }
 
   static func setDefaultFamily(_ family: String?) {
     defaultFamily = family
