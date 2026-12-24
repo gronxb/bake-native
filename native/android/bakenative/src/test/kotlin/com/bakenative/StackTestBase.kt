@@ -158,6 +158,11 @@ abstract class StackTestBase {
             frames(1000)
         }
 
+        fun startPush(key: String) {
+            views[key] = addTo(content)
+            assertEquals("SETUP: push $key", true, stack.call("push", listOf(key, "default", emptyMap<String, Any>())))
+        }
+
         val pageCount get() = stack.pageManager?.backStackEntryCount ?: 0
 
         fun pushed(key: String) = push(key).also { assertTrue("SETUP: $key never entered", key in entered) }
