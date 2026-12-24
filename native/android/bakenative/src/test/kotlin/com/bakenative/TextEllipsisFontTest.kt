@@ -145,7 +145,11 @@ class TextEllipsisFontTest {
         assertEquals("lines", 2, checkNotNull(stops.staticLayout).lineCount)
     }
 
-    /** The core cuts a paragraph itself. When it did not, the host adds no sign, also when it breaks other lines. */
+    /**
+     * The contract of host and core: 0 means no sign, also when the host makes more lines than the clamp allows. Chromium
+     * has no such case, it draws a sign on every text that a clamp cuts. The core sends its own lines with a clamp, so
+     * only a core of another version can send this.
+     */
     @Test
     fun noSignWhenTheCoreSendsNone() {
         val text = "HHHH HHHH HHHH"
