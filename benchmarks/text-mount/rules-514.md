@@ -5,11 +5,12 @@ Written before the first run. Nothing has been built or run yet. Results are add
 #514 breaks lines, and measures widths, at 64 times the size on the screen. A label is then shaped twice for its first drawing, once on the old side. A wrapped text is shaped twice on both. A label's first mount is where it can cost most.
 
 - **Old side:** `affb819bd3bf85bfc0c6b9285734723e971688e5`, the head of #1008.
-- **New side:** `d7386dcfb5cc40879084db5d9028395db152f4fd` (`keep/514-one-ruler`). A later commit counts as the same side only when `native/android/bakenative/src/main` has no difference.
+- **New side:** `2a1c3fa8eba5e66142b8a220f519538c70909f65` (`keep/1008-with-514`: #1008 and #514 land together). `native/android/bakenative/src/main` is that of `d7386dcfb5cc40879084db5d9028395db152f4fd`. A later commit counts as the same side only when `native/android/bakenative/src/main` has no difference.
 - **Program:** `benchmarks/text-mount`, the pages `text-label-remount` and `text-wrapped-remount`, kind `android-remount`. `diff` of the two `android-pages.sha256` prints nothing.
 - **What a page does:** 60 times it replaces all its texts by new views with new words: 100 labels of two words on one line, or 24 texts of 2 to 4 lines. All of them are on the screen, so each is measured and drawn for the first time. No word comes twice, so no kept size helps.
 - **Rows that decide, two:** `remountMs` of each page, the CPU time of the main thread for one remount. Work of the render thread is not in it.
 - **Limit:** the whole 95 % range at +3 % or below, in each of the two rows.
+- **The sum against `main`, the same limit:** `d297aa706dde10bbc7c98c0f55efe1f6cb1304fe`, on which #1008 stands, against the new side. It runs after the row against #1008, on the same boot, with the same pages, number of pairs and control. A row passes when both ranges are at +3 % or below. If only this one is above, the coordinator hears it before anything else is done.
 - **Trial:** 2 pairs, old side against old side, in a folder of its own. It shows that the kit works and that the pictures are right. Its times are used once, for the planted slowdown.
 - **Planted slowdown:** the old side with a fixed time of work for each text that is measured, 8 % of the trial's time for one text of that page. The time and the SHA go here before the control starts.
 - **First, the control:** old side against old side, 12 pairs. It is good when its 95 % range is at most 3 points wide and stays within -3 % and +3 %.
