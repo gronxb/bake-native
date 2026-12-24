@@ -286,6 +286,7 @@ export const Switch = forwardRef(function Switch(props, ref) {
     }
   } else {
     hostProps.type = 'checkbox';
+    hostProps['data-bake-switch'] = '';
     hostProps.role = hostProps.role ?? 'switch';
     hostProps.checked = Boolean(value);
     if (onValueChange) hostProps.onChange = (e) => onValueChange(Boolean(e.target.checked));

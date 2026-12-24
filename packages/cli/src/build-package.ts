@@ -15,6 +15,8 @@ import {
   zipForSwiftPM,
 } from './xcframework.ts';
 import { buildPackageAar } from './build-android-package.ts';
+import type { IntlUse } from './build-checks.ts';
+import { missingIntlMessage } from './missing-intl-library.ts';
 import { packageRoot as here } from './toolchain.js';
 import { packageManifest } from './package.js';
 import { COMPAT } from './compat.js';
@@ -50,6 +52,7 @@ export async function applePackageRuntime(opts: Record<string, any>): Promise<st
 export async function writeAppPackages(
   opts: Record<string, any>,
   packages: Record<string, PackageConfig>,
+  report: { targets: Record<string, { ok: boolean; intlUses?: IntlUse[] }> },
 ): Promise<Record<string, AppPackageOutput>> {
   const outputs: Record<string, AppPackageOutput> = {};
   for (const target of opts.targets) {
@@ -60,6 +63,15 @@ export async function writeAppPackages(
     const manifest = packageManifest(pkg, bundleManifest, opts.permissions?.declared);
     const outDir = join(opts.out, `${target}-package`);
     rmSync(outDir, { recursive: true, force: true });
+    // A feature package has no place for the app's Intl library yet, and the host cannot supply it.
+    // The package of an earlier build is gone by now, so nobody ships that one by mistake.
+    if (target === 'android' && bundleManifest.intl)
+      throw new Error(
+        missingIntlMessage(
+          { apis: bundleManifest.intl.apis, library: 'libbakeapp-intl.so' },
+          report.targets[target].intlUses,
+        ),
+      );
     mkdirSync(outDir, { recursive: true });
     const manifestPath = join(outDir, 'BakeNativePackage.json');
     if (target === 'android') {
