@@ -16,7 +16,7 @@ const WHY = { farther: 'more than 0.02 px', controlSize: "more than 0.02 px, exp
 
 /** One cell: { group: 'a' | 'b' | 'c' | 'd' | 'selftest' | 'notCaptured' | 'notCompared', why, largest, failures } */
 export function classify(r, outcome) {
-  const failures = r.failures ?? [], of = (group, why = '', largest) => ({ group, why, largest, failures });
+  const failures = r.failures ?? [], of = (group, why = '', largest) => ({ group, why, largest, failures, weights: r.structure?.weightsNotCompared ?? [] });
   if ((r.variant ?? r.cell ?? '').includes('+')) return of('selftest', r.selftest?.startsWith('all') ? '' : (r.selftest ?? 'no verdict'));
   if (r.invalid || !r.structure || !r.pixels?.hydrated) return of('notCaptured', failures[0] ?? r.invalid ?? 'no result');
   const o = outcome(r);
@@ -30,7 +30,12 @@ export function classify(r, outcome) {
     if (weightsNotCompared.length) open.push(`font weight not compared: ${weightsNotCompared.join(', ')}`);
     return of('d', open.length ? `also ${open.join('; ')}` : '', o.largest);
   }
-  if (open.length) return of('notCompared', open.join('; '));
+  if (open.length) { // A real difference decides, also here: judged without what was not compared.
+    const rest = failures.filter((f) => !/^(structure: not compared, measure again|no comparable node geometry)/.test(f));
+    const known = outcome({ ...r, structure: { ...r.structure, notCompared: [] }, failures: rest }).result;
+    const differs = known === 'noGeometry' ? rest.length > 0 : !['exact', 'rounding'].includes(known);
+    return differs ? of('c', `${WHY[known] ?? WHY.otherFailure}; also ${open.join('; ')}`, o.largest) : of('notCompared', open.join('; '));
+  }
   if (o.result === 'exact') return of(failures.length ? 'c' : 'a', failures.length ? WHY.otherFailure : '', o.largest);
   return o.result === 'rounding' ? of('b', '', o.largest) : of('c', WHY[o.result] ?? o.result, o.largest);
 }
@@ -69,6 +74,8 @@ export function parityReport({ cells, missing, extra, expected }) {
   if (red.length) lines.push('', '**Red list**');
   for (const [c, x] of red) lines.push(`- (${x.group}) ${c}${x.why ? `: ${x.why}` : ''}`, ...x.failures.map((f) => `  - ${f.replace(/\s+/g, ' ').slice(0, 400)}`));
   for (const [c, x] of [...by('notCaptured'), ...by('notCompared')]) lines.push(`- apart: ${c}: ${x.why.slice(0, 300)}`);
+  const weights = ['a', 'b', 'c'].flatMap(by).filter(([, c]) => c.weights?.length);
+  if (weights.length) lines.push('', `Font weight not compared (the runner notes it and does not fail the cell): ${weights.length} cells`, ...weights.map(([c, x]) => `- (${x.group}) ${c}: ${x.weights.join(', ')}`));
   return { lines, problems, green: n('a') + n('b'), red: red.length, apart: n('notCaptured') + n('notCompared') + missing.length, selftests: n('selftest'), missed: missed.length };
 }
 
