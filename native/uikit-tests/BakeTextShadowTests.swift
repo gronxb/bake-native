@@ -238,8 +238,9 @@ final class BakeTextShadowTests: XCTestCase {
     }
   }
 
-  /// No picture of a page draws a text under another transform. If something does, the shadow may be misplaced, not lost.
-  func testAnotherTransformDoesNotLoseTheShadow() throws {
+  /// Under a transform that is not the layer's scale, a shadow may stand in the wrong place. No picture of a page that was
+  /// measured draws a text that way.
+  func testUnderAnotherTransformTheShadowMayBeMisplacedButNotLost() throws {
     for (zoom, pixels) in [(CGFloat(1), CGFloat(1)), (2, 3), (2, 1)] {
       let got = try picture(label("H", argb: 0xff00_0000, shadow: spec([(40, 20, 0, red)])), zoom: zoom, pixels: pixels)
       let shadow = (0..<got.width * got.height).filter { got.color($0 % got.width, $0 / got.width) == [255, 0, 0] }
