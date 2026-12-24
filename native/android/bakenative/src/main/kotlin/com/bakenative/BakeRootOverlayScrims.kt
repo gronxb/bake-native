@@ -204,11 +204,10 @@ private fun BakeNativeRootView.synthesizeTapOnFixedScrim(target: View) {
 private fun BakeNativeRootView.areaFreeOfBars(decor: ViewGroup, decorLoc: IntArray, rootB: Int): Rect {
     val free = Rect(0, 0, decor.width, decor.height)
     decor.rootWindowInsets?.let { insets ->
-        val (top, right, bottom, left) = extractSafeAreaInsetsPx(insets)
-        // Before API 30 the bottom inset includes the keyboard, and the stable one does not.
+        val (top, right, bar, left) = extractSafeAreaInsetsPx(insets, insets)
+        // Before API 30 the system inset includes the keyboard.
         @Suppress("DEPRECATION")
-        val bar = if (Build.VERSION.SDK_INT >= 30) bottom else minOf(bottom, insets.stableInsetBottom)
-        val keyboard = if (Build.VERSION.SDK_INT >= 30) Insets30.imeBottom(insets) else bottom
+        val keyboard = if (Build.VERSION.SDK_INT >= 30) Insets30.imeBottom(insets) else insets.systemWindowInsetBottom
         free.set(left, top, decor.width - right, bottomFreeOfBars(decor.height, bar, keyboard, rootB))
     }
     // An action bar is above the content. The content itself may reach under the system bars.

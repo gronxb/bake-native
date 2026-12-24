@@ -2,6 +2,7 @@ package com.bakenative
 
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -85,6 +86,21 @@ class FixedLayerInCardTest {
         val hole = outer!!.cutoutRect
         assertEquals(listOf(0, 120, 400, 960), listOf(hole.left, hole.top, hole.right, hole.bottom))
         assertTrue(outer.parent === decor)
+    }
+
+    /** adjustResize ends the page at the keyboard. Below API 30 the keyboard is part of the system inset. */
+    @Test
+    @Config(sdk = [28, 29])
+    fun aPageThatEndsAtTheKeyboardStillDimsTheBarBelowApi30() {
+        tellWindow(decor, insetsBelow30(Rect(0, 0, 0, 400), Rect(0, 0, 0, 40)))
+        assertNotNull("page above the keyboard", rootWithDarkLayer(0, 0, 400, 440).decorOuterScrimView)
+    }
+
+    @Test
+    @Config(sdk = [28, 29])
+    fun aCardUnderTheKeyboardStaysACardBelowApi30() {
+        tellWindow(decor, insetsBelow30(Rect(0, 0, 0, 400), Rect(0, 0, 0, 40)))
+        assertNull("ends between the keyboard's top and the bar", rootWithDarkLayer(0, 0, 400, 600).decorOuterScrimView)
     }
 
     @Test
