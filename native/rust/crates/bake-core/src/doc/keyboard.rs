@@ -356,7 +356,7 @@ mod tests {
                 let scroll = view(&mut doc, root, Tag::ScrollView);
                 let content = view(&mut doc, scroll, Tag::View);
                 let field = view(&mut doc, content, Tag::TextInput);
-                doc.set_attr(scroll, "style", Some("height:100%"));
+                doc.set_attr(scroll, "style", Some("position:relative;height:100%")); // holds the field
                 doc.set_attr(content, "style", Some("height:1200px;flex-shrink:0"));
                 doc.set_attr(field, "style", Some("position:absolute;box-sizing:border-box;height:40px"));
                 doc.set_style(field, StyleKey::Top, (bottom - 40.) as f64, UNIT_POINT);
@@ -381,6 +381,36 @@ mod tests {
                 assert_eq!(rect.h, 40.);
                 assert_eq!(rect.y + rect.h, bottom - actual);
                 assert!(reveals(bottom, gap, edge, actual, current, max), "bottom={bottom}, y={actual}");
+            }
+        }
+    }
+
+    /// Scrolling would move the page and not the field. The scroller that holds its field is the control.
+    #[test]
+    fn a_scroller_that_does_not_hold_the_focused_field_stays_where_it_is() {
+        for (position, top, scrolled, bottom) in [("static", 580., 100., 620.), ("relative", 680., 240., 480.)] {
+            unsafe {
+                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                let root = doc.root;
+                let scroll = view(&mut doc, root, Tag::ScrollView);
+                let content = view(&mut doc, scroll, Tag::View);
+                let field = view(&mut doc, content, Tag::TextInput);
+                doc.set_attr(scroll, "style", Some(&format!("position:{position};height:100%")));
+                doc.set_attr(content, "style", Some("height:1200px;flex-shrink:0"));
+                doc.set_attr(field, "style", Some("position:absolute;box-sizing:border-box;height:40px"));
+                doc.set_style(field, StyleKey::Top, top, UNIT_POINT);
+                doc.bind_keyboard(content, SCROLL, 20., 0.);
+                doc.commit(390., 800.);
+                doc.focus_node(field, true);
+                doc.set_scroll_offset(scroll, 0., 100.);
+                assert_eq!(doc.node_rect(field).y, 580., "{position}: the same place on the screen");
+                doc.keyboard_frame(frame(WILL_SHOW, 1.));
+                // The plan of a renderer that looks at that place only: 20 px above a keyboard at 500.
+                doc.bind_keyboard(scroll, SCROLL_PLAN, 20., 140.);
+                doc.keyboard_frame(frame(MOVE, 150.));
+                doc.keyboard_frame(frame(SHOWN, 300.));
+                let rect = doc.node_rect(field);
+                assert_eq!(((*scroll).scroll_y, rect.y + rect.h), (scrolled, bottom), "{position}");
             }
         }
     }
