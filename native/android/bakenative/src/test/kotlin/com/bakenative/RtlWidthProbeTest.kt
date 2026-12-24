@@ -141,6 +141,8 @@ class RtlWidthProbeTest {
         val TEXTS = listOf(
             "مرحبا" to 84.17f, "عربية" to 79.89f, ARABIC to 561.03f, "HH عربية .H" to 196.31f,
             "שלום" to 89.09f, HEBREW to 1208.75f, "HH .HH שלום .H" to 283.83f,
+            // Words of the parity screen Rtl.tsrx.
+            "אחד" to 73.45f, "שניים" to 93.56f, "חדש" to 77.38f, "ימין" to 62.89f,
         )
 
         /** The words of the Chromium probe with the largest difference in each direction. */
