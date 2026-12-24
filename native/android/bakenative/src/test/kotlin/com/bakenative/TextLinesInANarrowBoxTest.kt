@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import org.junit.After
@@ -19,6 +20,9 @@ import org.robolectric.annotation.GraphicsMode
 
 private const val LINE_HEIGHT = 24
 
+/** In units of 1/64 px: less than one for each of the 13 letters. */
+private const val LOST = 13
+
 /**
  * A text whose first line is exactly as wide as its box, or 0.1 px wider, with more text after it (#514). The text is
  * one string without inline content. A `StaticLayout` takes whole pixels, so a host that breaks such lines itself has
@@ -27,6 +31,9 @@ private const val LINE_HEIGHT = 24
  * Each expected line is Chromium 159.0.8154.6's, measured with `probes/514/lines.cjs` at 1, 2, 2.625 and 3. There a word
  * is never cut: in a box that is too narrow it sticks out. A line of several words, or of Korean syllables, loses its
  * last part when the box is 2 units of 1/64 device px too narrow.
+ *
+ * Every `sdk` here has the same native text library, so the rows of API 28 run its Kotlin branches and say nothing
+ * about the letter widths of Android 9.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
@@ -109,16 +116,19 @@ class TextLinesInANarrowBoxTest {
     }
 
     /**
-     * [case] at the font size that makes its first line [boxPx] wide, less a third of the core's unit of 1/64 px. The
-     * box is the width that the host measures for that line, on that unit, less [narrower].
+     * [case] at the font size that makes its first line [boxPx] wide, less a third of the core's unit of 1/64 px. At that
+     * size the library cuts each letter's width down to its own unit, so the host measures the line up to [LOST] narrower.
+     * The box is [boxPx] on the core's unit. With [narrower] it is that much narrower than what the host measures.
      */
     private fun show(case: Case, density: Float, boxPx: Float, narrower: Float): Shown {
         useFont(case.font)
         val widthAt1000 = measured(density, case.first, 1000f, 0, -1f).first * density
         val sizePx = (boxPx - 0.005f) / widthAt1000 * 1000f
         val units = (measured(density, case.first, sizePx, 0, -1f).first * density * 64f).roundToInt()
-        assertEquals("SETUP: ${case.name} at $density, the first line", boxPx, units / 64f, 1f / 64f)
-        return Shown(case, density, sizePx, (units - (narrower * 64f).roundToInt()) / 64f)
+        val boxUnits = ceil(boxPx * 64f).toInt()
+        assertTrue("SETUP: ${case.name} at $density, the first line: $units of $boxUnits", units in boxUnits - LOST..boxUnits)
+        val room = if (narrower == 0f) boxUnits else units - (narrower * 64f).roundToInt()
+        return Shown(case, density, sizePx, room / 64f)
     }
 
     /** Runs [check] for each text, box and density. Its answer is what is wrong. */
