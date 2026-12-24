@@ -11,6 +11,11 @@ const ROOT_STYLE = Object.freeze({
   backgroundColor: '#ffffff',
 });
 const LIST_STYLE = Object.freeze({ flex: 1 });
+// VITE_BAKE_COIN_ROW=clip: each row has a see-through border and cuts its children.
+const CLIP_ROW =
+  import.meta.env.VITE_BAKE_COIN_ROW === 'clip'
+    ? { borderWidth: '1px', borderStyle: 'solid', borderColor: 'rgba(0, 0, 0, 0.1)', overflow: 'hidden' }
+    : {};
 const ROW_STYLE = Object.freeze({
   display: 'flex',
   flexDirection: 'row',
@@ -20,6 +25,7 @@ const ROW_STYLE = Object.freeze({
   paddingRight: '16px',
   gap: '12px',
   backgroundColor: '#ffffff',
+  ...CLIP_ROW,
 });
 const AVATAR_TEXT = Object.freeze({
   color: '#ffffff',
