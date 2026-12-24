@@ -117,6 +117,57 @@ fn sums_with_a_percentage_are_cut_as_a_whole() {
     }
 }
 
+/// The fixed part of a sum with a percentage has 29 bits with its sign, in 1/1024 device px, so the last one is
+/// 262143.984375 px in whole units. A longer one ends there and never wraps to the other sign. Blink clamps as well,
+/// but at 33554429 px (`kMaxValueForCssLength` in css_primitive_value.cc: `INT_MAX / 64 - 2`).
+#[test]
+fn the_fixed_part_of_a_sum_ends_at_its_limit_and_does_not_wrap() {
+    const LAST: f32 = 262_143.984_375;
+    let resolve = |px, fraction, basis| {
+        taffy::resolve_length_percentage_calc(taffy::length_percentage_calc(px, fraction), basis)
+    };
+    for (px, expected) in [
+        (262_143., 262_143.),
+        (262_143.968_75, 262_143.968_75),
+        (LAST, LAST),
+        (262_144., LAST),
+        (262_144.03, LAST),
+        (300_000., LAST),
+        // The first length that would come back as 0, had it wrapped.
+        (524_288., LAST),
+        (33_554_429., LAST),
+        (f32::MAX, LAST),
+        (f32::INFINITY, LAST),
+    ] {
+        for (px, expected) in [(px, expected), (-px, -expected)] {
+            assert_eq!(resolve(px, 0.5, 0.), expected, "{px} px");
+        }
+    }
+    // The percentage is added after the end of the fixed part.
+    assert_eq!(resolve(-300_000., 0.5, 524_288.), 262_144. - LAST);
+
+    for (scale, css, device) in [
+        (1., 262_143., 262_143.),
+        (1., 262_144., LAST),
+        (1., 300_000., LAST),
+        (2., 131_071., 262_142.),
+        (2., 131_072., LAST),
+        (2., 200_000., LAST),
+    ] {
+        for (css, device) in [(css, device), (-css, -device)] {
+            unsafe {
+                let mut doc = mock(scale);
+                let root = doc.root;
+                let outer = add(&mut doc, root, Tag::View, "display: block; width: 0");
+                let style = format!("width: 0; height: 1px; margin-left: calc({css}px + 1%)");
+                let node = add(&mut doc, outer, Tag::View, &style);
+                commit(&mut doc);
+                assert_eq!(doc.node_rect(node).x * scale, device, "{css}px at {scale}");
+            }
+        }
+    }
+}
+
 #[test]
 fn javascript_reads_whole_lengths_without_noise() {
     for scale in SCALES {

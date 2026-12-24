@@ -274,7 +274,7 @@ that, so there it is two steps.
 
 `src/util/mod.rs`: `length_percentage_calc(px, fraction)` makes a `CalcHandle` that carries the
 value in its bits (the fraction as an `f32` in the high 32 bits, the length in whole 1/1024 px in the
-low 32 bits shifted past the tag bits, at most 262144 px) and `resolve_length_percentage_calc(handle, basis)` resolves
+low 32 bits shifted past the tag bits, at most 262144 px: a longer length ends there) and `resolve_length_percentage_calc(handle, basis)` resolves
 it: `px + basis * fraction`, one LayoutUnit truncation (`layout_unit`, patch 9), as Blink's
 `CalculationValue::Evaluate` then `LayoutUnit(float)`. `src/tree/taffy_tree.rs`:
 `TaffyView::resolve_calc_value` calls it (upstream returns 0.0: `TaffyTree` has no calc storage).
