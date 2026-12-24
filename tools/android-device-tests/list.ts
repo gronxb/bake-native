@@ -104,6 +104,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp: 'all',
   },
   TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
+  InnerDragAllocationDeviceTest: { aMoveThatNoScrollerInsideFollowsMakesNoObject: 'all' },
 };
 
 export type DeviceTests = typeof DEVICE_TESTS;
