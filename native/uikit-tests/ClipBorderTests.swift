@@ -82,13 +82,29 @@ final class ClipBorderTests: XCTestCase {
     try body(Page(root: root, doc: doc, node: clip, clip: views[0], fill: views[1]))
   }
 
+  /// `render(in:)` draws the layers in the order they were added, the screen in the order of `zPosition`.
+  private func drawAsOnScreen(_ layer: CALayer, in context: CGContext) {
+    var changed: [(CALayer, [CALayer])] = []
+    func order(_ layer: CALayer) {
+      let added = layer.sublayers ?? []
+      added.forEach(order)
+      let shown = added.enumerated().sorted { ($0.element.zPosition, $0.offset) < ($1.element.zPosition, $1.offset) }
+      guard shown.map(\.offset) != Array(added.indices) else { return }
+      changed.append((layer, added))
+      layer.sublayers = shown.map(\.element)
+    }
+    order(layer)
+    layer.render(in: context)
+    for (layer, added) in changed { layer.sublayers = added }
+  }
+
   /// The red, green and blue of points of the clipping box, as the page shows them.
   private func colors(_ page: Page, at points: [CGPoint]) throws -> [[Int]] {
     let root = page.root
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
-    let image = UIGraphicsImageRenderer(bounds: root.bounds, format: format).image { _ in
-      XCTAssertTrue(root.drawHierarchy(in: root.bounds, afterScreenUpdates: true))
+    let image = UIGraphicsImageRenderer(bounds: root.bounds, format: format).image { context in
+      drawAsOnScreen(root.layer, in: context.cgContext)
     }
     let picture = try XCTUnwrap(image.cgImage)
     let box = page.clip.convert(page.clip.bounds, to: root)
@@ -197,7 +213,7 @@ final class ClipBorderTests: XCTestCase {
   func testTheBorderStaysAboveChildrenThatComeAndMove() throws {
     for border in ["bottom", "uneven", "sides"] {
       try page(border) { page in
-        func assertAbove(_ what: String) throws {
+        @MainActor func assertAbove(_ what: String) throws {
           let layers = page.clip.layer.sublayers ?? []
           let children = Set(page.clip.subviews.filter { !$0.bakeIsDecoration }.map { ObjectIdentifier($0.layer) })
           let highest = try XCTUnwrap(layers.filter { children.contains(ObjectIdentifier($0)) }.map(\.zPosition).max())
