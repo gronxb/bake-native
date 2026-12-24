@@ -726,20 +726,7 @@ final class BakeRootLayoutLogicTests: XCTestCase {
 
   // MARK: - Layout Dump Enrichment
 
-  func testLayoutDumpEnrichmentAndLineCountEstimation() {
-    XCTAssertEqual(
-      BakeLayoutDumpLogic.estimateLineCount(role: "text", fontSize: 16, lineHeightSpec: "20px", boxHeight: 60, existingLines: nil),
-      3
-    )
-    XCTAssertEqual(
-      BakeLayoutDumpLogic.estimateLineCount(role: "button", fontSize: 16, lineHeightSpec: "20px", boxHeight: 60, existingLines: nil),
-      1
-    )
-    XCTAssertEqual(
-      BakeLayoutDumpLogic.estimateLineCount(role: "text", fontSize: 16, lineHeightSpec: "normal", boxHeight: 40, existingLines: 5),
-      5
-    )
-
+  func testLayoutDumpEnrichmentKeepsTheLineCountOfTheCore() {
     let rawJson = """
       {
         "nodes": [
@@ -749,15 +736,18 @@ final class BakeRootLayoutLogicTests: XCTestCase {
             "fontSize": 16,
             "lineHeight": "20px",
             "rect": [0, 0, 200, 60],
+            "lines": 2,
             "text_node_ptr": 1234
           },
           {
-            "role": "button",
+            "role": "text",
             "text": "Save",
+            "linesError": "no line height",
             "fontSize": 16,
             "rect": [162.609375, 61, 64.796875, 34],
             "node_ptr": 5678
-          }
+          },
+          { "role": "box", "text": "", "lines": null }
         ]
       }
       """
@@ -775,15 +765,18 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertEqual(enriched?["contentSize"] as? String, "UICTContentSizeCategoryL")
 
     let nodes = enriched?["nodes"] as? [[String: Any]]
-    XCTAssertEqual(nodes?.count, 2)
+    XCTAssertEqual(nodes?.count, 3)
     XCTAssertEqual(nodes?[0]["font"] as? String, "JetBrainsMono")
-    XCTAssertEqual(nodes?[0]["lines"] as? Int, 3)
+    // The box is three lines tall. The core counted two.
+    XCTAssertEqual(nodes?[0]["lines"] as? Int, 2)
     XCTAssertNil(nodes?[0]["text_node_ptr"])
     let rect = (nodes?[1]["rect"] as? [NSNumber])?.map(\.floatValue)
     XCTAssertNotEqual(rect, [163, 61, 64, 34])
     XCTAssertEqual(rect?.map(\.bitPattern), [Float(162.609375), 61, 64.796875, 34].map(\.bitPattern))
     XCTAssertEqual(nodes?[1]["font"] as? String, ".SFUI")
-    XCTAssertEqual(nodes?[1]["lines"] as? Int, 1)
+    XCTAssertNil(nodes?[1]["lines"])
+    XCTAssertEqual(nodes?[1]["linesError"] as? String, "no line height")
+    XCTAssertTrue(nodes?[2]["lines"] is NSNull)
     XCTAssertNil(nodes?[1]["node_ptr"])
 
     XCTAssertNil(

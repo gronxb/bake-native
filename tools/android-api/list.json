@@ -15,13 +15,6 @@
     "@android:style/Theme.DeviceDefault.DayNight": 1,
     "android:enforceNavigationBarContrast": 1
   },
-  "registry/modules/biometrics/Biometrics.kt": {
-    "android.hardware.biometrics.BiometricManager": 1,
-    "android.hardware.biometrics.BiometricManager#BIOMETRIC_ERROR_NO_HARDWARE": 1,
-    "android.hardware.biometrics.BiometricManager#BIOMETRIC_SUCCESS": 1,
-    "android.hardware.biometrics.BiometricManager#canAuthenticate": 1,
-    "android.hardware.biometrics.BiometricPrompt.Builder#setDeviceCredentialAllowed": 1
-  },
   "registry/modules/hinge/Hinge.kt": {
     "android.app.Activity#unregisterActivityLifecycleCallbacks": 1
   },

@@ -76,7 +76,7 @@ function crop(src, dst, rect /* px */) {
  */
 export function platformChecks(o) {
   const v = variantOf(o.variant);
-  const res = { failures: [], checks: [], baseline: null };
+  const res: Record<string, any> = { failures: [], checks: [], baseline: null };
   if (!v.platformUI) return res;
   const ok = (name, pass, detail) => {
     res.checks.push({ name, pass, detail });

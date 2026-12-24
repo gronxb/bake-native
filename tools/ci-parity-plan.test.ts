@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
 import { load } from '../examples/brownfield-catalog.ts';
 import { catalogExamples } from '../tests/e2e/prepare/plan.ts';
+import { bundledApps } from './example-apps.ts';
 import { catalogShard, needsCatalogBundles } from './check-plan.ts';
 import {
   allowedCacheRefs,
@@ -384,11 +385,12 @@ test('.github/workflows/parity.yml wires plan -> hermes -> macOS jobs and uses n
   assert.doesNotMatch(yamlText, /needs\.hermes\.outputs\.key/);
 });
 
-test('the workflow shards partition the entire Brownfield catalog exactly once', () => {
+test('the workflow shards bundle the catalog and every other app exactly once', () => {
   const workflow = readFileSync(join(repoRoot, '.github/workflows/parity.yml'), 'utf8');
   const shards = JSON.parse(workflow.match(/shard: (\[.*\])/)![1]!) as number[];
   assert.deepEqual(shards, [1, 2, 3, 4]);
-  const examples = catalogExamples(load().rows);
+  const examples = bundledApps();
+  assert.deepEqual(examples.slice(0, catalogExamples(load().rows).length), catalogExamples(load().rows));
   assert.deepEqual(shards.flatMap((id) => catalogShard(examples, id)).sort(), examples.sort());
   assert.throws(() => catalogShard(examples, 0));
   assert.throws(() => catalogShard(examples, 5));
@@ -410,6 +412,11 @@ test('catalog bundles run on main, unknown diffs and input changes including app
     'packages/octane/src/app.ts',
     'native/rust/crates/bake-css/src/lib.rs',
     'tools/check-catalog-bundles.ts',
+    'tools/example-apps.ts',
+    'benchmarks/apps/bake-native/coinlist-octane/src/App.tsrx',
+    'benchmarks/apps/coins.py',
+    'benchmarks/coin-data.ts',
+    'examples/bench/signals/src/App.tsrx',
     ...examples.map((example) => example + '/app.tsx'),
   ]) {
     assert.equal(needsCatalogBundles([path], examples), true, path);

@@ -11,19 +11,12 @@ import org.junit.Test
 
 class BakeRootGeometryLogicTest {
     @Test
-    fun dumpLineCountPreservesClippedText() {
-        assertEquals(0, resolveDumpLineCount(coreLines = 0, viewLines = 3))
-        assertEquals(3, resolveDumpLineCount(coreLines = 2, viewLines = 3))
-        assertEquals(1, resolveDumpLineCount(coreLines = -1, viewLines = 1))
-    }
-
-    @Test
     fun enrichLayoutDumpJsonUpdatesMetricsStripsPointersAndSetsSource() {
         val raw = """
             {
               "nodes": [
                 {"id": "t1", "node_ptr": 100, "text_node_ptr": 101, "lines": 2, "rect": [162.609375, 61, 64.796875, 34]},
-                {"id": "t0", "node_ptr": 200, "lines": 0},
+                {"id": "t0", "node_ptr": 200, "lines": null},
                 {"id": "detached", "node_ptr": 300}
               ]
             }
@@ -33,9 +26,9 @@ class BakeRootGeometryLogicTest {
                 when (ptr) {
                     100L -> {
                         assertEquals(101L, textPtr)
-                        DumpNodeViewMetrics(onScreen = true, dumpLineCount = 4, dumpFontFamily = "Inter")
+                        DumpNodeViewMetrics(onScreen = true, dumpFontFamily = "Inter", drawnLines = 3)
                     }
-                    200L -> DumpNodeViewMetrics(onScreen = false, dumpLineCount = 2, dumpFontFamily = "Mono")
+                    200L -> DumpNodeViewMetrics(onScreen = false, dumpFontFamily = "Mono")
                     else -> null
                 }
             },
@@ -53,17 +46,30 @@ class BakeRootGeometryLogicTest {
             0.0,
         )
         assertTrue(n0.getBoolean("onScreen"))
-        assertEquals(4, n0.getInt("lines"))
+        assertEquals(2, n0.getInt("lines"))
+        assertEquals(3, n0.getInt("drawnLines"))
         assertEquals("Inter", n0.getString("font"))
 
         val n1 = nodes.getJSONObject(1)
         assertFalse(n1.getBoolean("onScreen"))
-        assertEquals(0, n1.getInt("lines"))
+        assertTrue(n1.has("lines") && n1.isNull("lines"))
         assertEquals("Mono", n1.getString("font"))
+        assertFalse(n1.has("drawnLines"))
 
         val n2 = nodes.getJSONObject(2)
         assertFalse(n2.has("node_ptr"))
         assertFalse(n2.has("rect"))
+    }
+
+    @Test
+    fun enrichLayoutDumpJsonKeepsTheErrorOfAFailedLineCount() {
+        val raw = """{"nodes": [{"path": "0", "node_ptr": 100, "linesError": "no line height"}]}"""
+        val out = JSONObject(
+            enrichLayoutDumpJson(raw) { _, _ -> DumpNodeViewMetrics(onScreen = true, dumpFontFamily = "Inter") },
+        )
+        val node = out.getJSONArray("nodes").getJSONObject(0)
+        assertEquals("no line height", node.getString("linesError"))
+        assertFalse(node.has("lines"))
     }
 
     @Test

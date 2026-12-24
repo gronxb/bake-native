@@ -1,6 +1,6 @@
 package com.bakenative.batch
 
-import com.sun.management.ThreadMXBean
+import com.bakenative.allocationCounter
 import java.lang.management.CompilationMXBean
 import java.lang.management.ManagementFactory
 import org.junit.Assert.assertEquals
@@ -52,7 +52,7 @@ class BatchAllocationTest {
         fun run(index: Int)
     }
 
-    private val bean = ManagementFactory.getThreadMXBean() as ThreadMXBean
+    private val bean = allocationCounter()
     private val compilation: CompilationMXBean? = ManagementFactory.getCompilationMXBean()
 
     private fun runCommits(count: Int, op: CommitOp) {
