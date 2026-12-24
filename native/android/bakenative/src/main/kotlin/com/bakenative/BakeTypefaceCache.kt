@@ -160,7 +160,7 @@ internal object BakeTypefaceCache {
     /** The characters of the file that draws this style, or of the system's font. */
     @Synchronized
     fun glyphs(weight: Int, italic: Boolean): BakeGlyphs =
-        faceFor(weight, italic)?.file?.glyphs() ?: BakeSystemGlyphs(get(weight, italic))
+        faceFor(weight, italic)?.file?.glyphs() ?: BakeSystemGlyphs(SYSTEM_FAMILY, get(weight, italic))
 
     private fun faceFor(weight: Int, italic: Boolean): DefaultFace? {
         val faces = defaultFaces

@@ -26,7 +26,7 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
     }
     val runs = resolvedRuns
     val styled = styledText
-    val desiredSource: CharSequence = styled ?: if runs != null {
+    val desiredSource: CharSequence = styled ?: if (runs != null) {
         BakeFontRegistry.toSpannable(textValue, runs)
     } else {
         textValue
@@ -102,7 +102,7 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
             }
             fun clamped(): StaticLayout {
                 val clampedText = "$prefix$last…"
-                val source = if runs != null BakeFontRegistry.toSpannable(clampedText, runs) else clampedText
+                val source = if (runs != null) BakeFontRegistry.toSpannable(clampedText, runs) else clampedText
                 return buildLayout(source, clampLines, false)
             }
             // `paint` measures one font; with several, `…` can still wrap onto a line of its own.

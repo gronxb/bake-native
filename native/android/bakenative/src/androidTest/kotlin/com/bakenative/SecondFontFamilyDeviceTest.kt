@@ -165,6 +165,22 @@ class SecondFontFamilyDeviceTest {
         checkLine("$latin, $korean")
     }
 
+    /** The generic family is one font. Android's fallback fonts, which have the characters too, come after the list. */
+    @Test
+    fun theKoreanFontNamedAfterAGenericFamily() {
+        open(other to otherFile, latin to latinFile, korean to koreanFile)
+        checkLine("$latin, sans-serif, $korean")
+    }
+
+    @Test
+    fun theFontOfAGenericFamilyIsFound() {
+        val families = mapOf("sans-serif" to Typeface.SANS_SERIF, "serif" to Typeface.SERIF, "monospace" to Typeface.MONOSPACE)
+        for ((family, typeface) in families) {
+            val glyphs = BakeSystemFonts.glyphs(family, typeface)
+            assertEquals("$family: a, é, 국", listOf(true, true, false), listOf('a', 'é', '국').map { glyphs?.has(it.code) })
+        }
+    }
+
     @Test
     fun theKoreanFontNamedSecondIsTheDefaultFontOfTheApp() {
         BakeTypefaceCache.setDefaultFamily(korean)

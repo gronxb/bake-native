@@ -189,11 +189,39 @@ class BakeFontListTest {
         assertTrue("SETUP: the text breaks", view(text, 90).ensureLayout(90).lineCount > 1)
     }
 
-    private fun view(text: String, width: Int): BakeText {
+    /** A `line-height` of half the font's own height moves the lines together and changes nothing else. */
+    @Test
+    fun aSmallLineHeightKeepsTheLinesAndTheEllipsis() {
+        val text = "HI 국규 12 국규 HI 국 34 HI 국규"
+        fun drawn(lineHeight: Float, maxLines: Int): Triple<Int, String, Int> {
+            val view = view(text, 120, 600)
+            // Room for the first line, which stands out of a small line box.
+            view.insetTopPx = 50f
+            view.lineHeightPx = lineHeight
+            view.maxLines = maxLines
+            view.layoutDirty = true
+            val layout = view.ensureLayout(120)
+            val bitmap = Bitmap.createBitmap(120, 600, Bitmap.Config.ARGB_8888)
+            view.drawBakeText(Canvas(bitmap))
+            val rows = (0 until 600).filter { y -> (0 until 120).any { x -> Color.alpha(bitmap.getPixel(x, y)) > 64 } }
+            return Triple(layout.lineCount, layout.text.toString(), rows.last() - rows.first())
+        }
+        for (maxLines in listOf(0, 2)) {
+            val small = drawn(20f, maxLines)
+            val large = drawn(60f, maxLines)
+            assertTrue("SETUP: several lines", small.first > 1)
+            assertEquals("lines with a limit of $maxLines", large.first, small.first)
+            assertEquals("text with a limit of $maxLines", large.second, small.second)
+            assertEquals("each line is 40px higher up", 40 * (small.first - 1), large.third - small.third)
+        }
+        assertTrue("SETUP: the second one is cut", drawn(20f, 2).second.endsWith("…"))
+    }
+
+    private fun view(text: String, width: Int, height: Int = 100): BakeText {
         val view = BakeText(Robolectric.buildActivity(Activity::class.java).setup().get())
         view.applyText(text, Color.BLACK, SIZE, 400, 0, 0)
         view.applyTextExtras("$latin, $korean", FONT_SYNTHESIS_ALL, "")
-        view.layout(0, 0, width, 100)
+        view.layout(0, 0, width, height)
         assertNotNull(view.resolvedRuns)
         return view
     }

@@ -1,8 +1,6 @@
 package com.bakenative
 
-import android.graphics.Paint
 import android.graphics.Typeface
-import android.util.SparseBooleanArray
 
 /** One font of a style's `font-family` list. */
 internal class BakeListedFont(
@@ -18,19 +16,6 @@ internal class BakeListedFont(
     /** Made when a text needs it. Null when the file cannot be read. */
     val typeface by lazy(LazyThreadSafetyMode.NONE, makeTypeface)
     val isUsable get() = isDefault || typeface != null
-}
-
-/** What a font of the system shows, its fallback fonts included. */
-internal class BakeSystemGlyphs(typeface: Typeface) : BakeGlyphs {
-    private val paint = Paint().also { it.typeface = typeface }
-    private val known = SparseBooleanArray()
-
-    override fun has(codePoint: Int): Boolean {
-        if (codePoint in 0x20..0x7e) return true
-        val index = known.indexOfKey(codePoint)
-        if (index >= 0) return known.valueAt(index)
-        return paint.hasGlyph(String(Character.toChars(codePoint))).also { known.put(codePoint, it) }
-    }
 }
 
 /** True for a character that is drawn in the font of the one before it: a mark, a joiner, a line end. */

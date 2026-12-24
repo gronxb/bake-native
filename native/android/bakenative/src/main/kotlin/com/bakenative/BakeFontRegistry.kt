@@ -243,14 +243,15 @@ internal object BakeFontRegistry {
     private fun platformFont(family: String, weight: Int, italic: Boolean): BakeListedFont? {
         val lower = family.lowercase(Locale.US)
         if (BakeTypefaceCache.isDefaultFont(lower)) return defaultFont(lower, weight, italic)
-        val base = when (lower) {
-            "monospace", "ui-monospace" -> Typeface.MONOSPACE
-            "serif", "ui-serif" -> Typeface.SERIF
-            "sans-serif", "ui-sans-serif" -> Typeface.SANS_SERIF
+        val generic = lower.removePrefix("ui-")
+        val base = when (generic) {
+            "monospace" -> Typeface.MONOSPACE
+            "serif" -> Typeface.SERIF
+            "sans-serif" -> Typeface.SANS_SERIF
             else -> return null
         }
         val typeface = resolveGenericTypeface(lower, base, weight, italic)
-        return BakeListedFont(lower, BakeSystemGlyphs(typeface), hasSpace = true, isDefault = false) { typeface }
+        return BakeListedFont(lower, BakeSystemGlyphs(generic, typeface), hasSpace = true, isDefault = false) { typeface }
     }
 
     private fun resolveGenericTypeface(
