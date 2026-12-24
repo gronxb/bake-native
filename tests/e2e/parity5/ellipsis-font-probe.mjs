@@ -1,6 +1,7 @@
 // In which font and size does Chromium draw the "…" of a cut text, when the letter it replaces is in another font than
 // the block's first one: by fallback, or by a nested <span>?
 //   node tests/e2e/parity5/ellipsis-font-probe.mjs     one JSON line for each row, then "ok" or the rows without an answer
+//   … --again     puts the boxes into the page a second time, after every font is loaded: does the loading order matter?
 //
 // Each cut text is compared, pixel by pixel, with the same text cut at each letter by hand and a "…" of its own in each
 // font and size it could have. "off" is the number of values in which the nearest one differs, "next" that of the
@@ -15,6 +16,8 @@ const sans = readFileSync(new URL('./fonts/BakeParitySans-Regular.ttf', import.m
 const file = readFileSync(
   new URL('../../../native/rust/crates/bake-text/corpus/fonts/face/BakeFace-Regular.ttf', import.meta.url),
 ).toString('base64');
+const noSpaceGlyph = readFileSync(new URL('./fonts/BakeParityHebrew-Regular.ttf', import.meta.url)).toString('base64');
+const AGAIN = process.argv.includes('--again');
 const WIDTH = 160;
 const LINE = 48;
 // The boxes on one page. All of it is inside the window: Chromium cannot always take a picture of more.
@@ -90,6 +93,13 @@ const TEXTS = [
     fonts: listed,
   },
   { name: '4 the first has no "…" and no space', font: 'Letters, Mono', word: latin, fonts: listed },
+  // No listed font is the CSS "first available font". A "…" of the second font or of the browser's default font means that
+  // the default font was asked, three full stops of the first font that the first one was.
+  { name: '7 no range has the space, the second has "…"', font: 'Letters, MonoSign', word: latin, fonts: listed },
+  { name: '7 no range has the space or "…"', font: 'Letters, MonoLetters', word: latin, fonts: listed },
+  // The range has the space and "…", the file has neither and no full stop. Three full stops of the second font: the
+  // range decides. A "…" of the second font: the file does.
+  { name: '8 the file has no space, its range does', font: 'NoSpaceGlyph, Mono', word: latin, fonts: listed },
   // Only text-overflow: a clamp breaks the line in front of the word.
   {
     name: '6 cut in the word after a space',
@@ -133,6 +143,7 @@ CASES.forEach((one, at) => {
   }
 });
 
+const FACES = 'Sans Ascii File NoStop NoSpace Letters NoSpaceGlyph MonoSign MonoLetters Mono'.split(' ');
 const html = `<!doctype html><meta charset="utf-8"><style>
 @font-face { font-family: Sans; src: url(data:font/ttf;base64,${sans}); }
 @font-face { font-family: Ascii; src: url(data:font/ttf;base64,${sans}); unicode-range: U+0-7F; }
@@ -140,6 +151,9 @@ const html = `<!doctype html><meta charset="utf-8"><style>
 @font-face { font-family: NoStop; src: url(data:font/ttf;base64,${sans}); unicode-range: U+0-2D, U+2F-7F; }
 @font-face { font-family: NoSpace; src: url(data:font/ttf;base64,${sans}); unicode-range: U+21-7F, U+2026; }
 @font-face { font-family: Letters; src: url(data:font/ttf;base64,${sans}); unicode-range: U+21-7F; }
+@font-face { font-family: NoSpaceGlyph; src: url(data:font/ttf;base64,${noSpaceGlyph}); }
+@font-face { font-family: MonoSign; src: local('Courier New'); unicode-range: U+21-7F, U+2026; }
+@font-face { font-family: MonoLetters; src: local('Courier New'); unicode-range: U+21-7F; }
 @font-face { font-family: Mono; src: local('Courier New'); }
 body { margin: 0; background: #fff; }
 div { position: absolute; left: 0; width: ${WIDTH}px; font-size: 24px; line-height: ${LINE}px; color: #000; overflow: hidden; }
@@ -162,12 +176,12 @@ async function measure(scale) {
     for (let from = 0; from < boxes.length; from += ON_PAGE) {
       const some = boxes.slice(from, from + ON_PAGE);
       await page.setContent(`${html}${some.map(block).join('')}`);
-      fonts = await page.evaluate(async () => {
+      fonts = await page.evaluate(async (again) => {
         for (const face of document.fonts) await face.load();
+        if (again) document.body.innerHTML = String(document.body.innerHTML);
         return [...document.fonts].map((face) => `${face.family} ${face.status}`).join();
-      });
-      if (fonts !== 'Sans loaded,Ascii loaded,File loaded,NoStop loaded,NoSpace loaded,Letters loaded,Mono loaded')
-        throw new Error(`fonts: ${fonts}`);
+      }, AGAIN);
+      if (fonts !== FACES.map((face) => `${face} loaded`).join()) throw new Error(`fonts: ${fonts}`);
       drawn.push((await page.screenshot()).toString('base64'));
     }
     const read = await page.evaluate(
