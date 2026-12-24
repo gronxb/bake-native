@@ -1,10 +1,12 @@
 /** @jsxImportSource @bake-native/react */
 import { Modal, Overlay, Pressable, Text, TextInput, View } from '@bake-native/react';
+import { BottomSheet } from '@bake-native/react/ui';
 import { useState } from 'react';
 
 // Layers above each other, and who has the focus when one of them closes (#726). A word that ends in
 // "z" closes the first modal, so it closes while the user types in a field above it. The page is not
 // in the accessibility tree while a modal is open, so each layer shows the state that a test reads.
+// The plain modal and the sheet open with a field as their first control, without `autoFocus`.
 // The memo opens with `autoFocus` on its first control, and counts how often that field loses the focus.
 export default function App() {
   const [first, setFirst] = useState(false);
@@ -12,6 +14,8 @@ export default function App() {
   const [inner, setInner] = useState(false);
   const [focus, setFocus] = useState('nothing');
   const [blur, setBlur] = useState(0);
+  const [plain, setPlain] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const [memo, setMemo] = useState(false);
   const [memoBlur, setMemoBlur] = useState(0);
   const watch = (name: string) => ({
@@ -44,6 +48,8 @@ export default function App() {
         setInner(false);
         setFirst(true);
       })}
+      {button('Open plain', () => setPlain(true))}
+      {button('Open sheet', () => setSheet(true))}
       {button('Open memo', () => {
         setMemoBlur(0);
         setMemo(true);
@@ -71,6 +77,18 @@ export default function App() {
           {button('Close second', () => setSecond(false))}
         </View>
       </Modal>
+      <Modal visible={plain} level={1} onRequestClose={() => setPlain(false)}>
+        <View className="card">
+          <Text testID="plain-state">{`focus ${focus}`}</Text>
+          {field('Plain note')}
+          {button('Close plain', () => setPlain(false))}
+        </View>
+      </Modal>
+      <BottomSheet isPresented={sheet} onIsPresentedChange={setSheet} accessibilityLabel="Sheet">
+        <Text testID="sheet-state">{`focus ${focus}`}</Text>
+        {field('Sheet note')}
+        {button('Close sheet', () => setSheet(false))}
+      </BottomSheet>
       <Modal visible={memo} level={1} onRequestClose={() => setMemo(false)}>
         <View className="card">
           <Text testID="memo-state">{`focus ${focus} blur ${memoBlur}`}</Text>

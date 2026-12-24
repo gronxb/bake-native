@@ -17,10 +17,12 @@ for (const id of ['layer-focus', 'layer-focus-react'] as const) {
   // focus and the keyboard are read before the first letter, because typing can focus a field by itself.
   for (const [how, openers, name, state] of [
     ['with autoFocus', ['Open memo'], 'Memo', 'memo-state'],
-    ['that is the first control', ['Open first', 'Open second'], 'Second note', 'second-state'],
+    ['that is the first control of the first modal', ['Open plain'], 'Plain note', 'plain-state'],
+    ['that is the first control of a sheet', ['Open sheet'], 'Sheet note', 'sheet-state'],
+    ['that is the first control of a second modal', ['Open first', 'Open second'], 'Second note', 'second-state'],
   ] as const) {
     test(
-      id + ' opens a modal ready to type in a field ' + how,
+      id + ' opens a layer ready to type in a field ' + how,
       { tags: [...tags, 'input'] },
       async ({ app, device, platform, screen }: Fixtures) => {
         await openScenario({ app, device, platform }, id);
@@ -32,7 +34,7 @@ for (const id of ['layer-focus', 'layer-focus-react'] as const) {
             .poll(() => device!.isKeyboardShown(), { timeout: 15000, message: 'the soft keyboard is up' })
             .toBe(true);
         // The blur of the second modal's button counts too, so only the memo tells the number.
-        const kept = name === 'Memo' ? /^focus Memo blur 0$/ : /focus Second note/;
+        const kept = name === 'Memo' ? /^focus Memo blur 0$/ : new RegExp(`focus ${name}`);
         await expect(screen.getByTestId(state)).toHaveText(kept);
         await field.pressSequentially('hello');
         await expect(field).toHaveValue('hello');
