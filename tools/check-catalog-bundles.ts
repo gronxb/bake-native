@@ -14,7 +14,8 @@ import { catalogShard } from './check-plan.ts';
 import { buildProblem, bundledApps, generatedApps, KNOWN_FAILURES, REPO, reportErrors } from './example-apps.ts';
 
 const run = promisify(execFile);
-const TARGETS = ['android', 'ios', 'mac', 'windows'];
+// The web too: a native bundle leaves out what only the web version of an example imports.
+const TARGETS = ['android', 'ios', 'mac', 'windows', 'web'];
 // The catalog promises every target. Any other app says in its bake.config.ts when it has fewer.
 const catalog = new Set(catalogExamples(load().rows));
 const generated = new Map((await generatedApps()).map((app) => [`benchmarks/.cache/generated/${app.name}`, app]));
@@ -37,7 +38,8 @@ async function bundle(app: string, targets: readonly string[]): Promise<string |
     const report = JSON.parse(stdout);
     const missing = targets.filter((target) => {
       const result = report.targets?.[target];
-      return !result?.ok || !(result.jsBytes > 0);
+      // `bake check` reports no bundle size for the web.
+      return !result?.ok || !(target === 'web' ? result.checked : result.jsBytes > 0);
     });
     return missing.length ? `Missing JS bundle for ${missing.join(', ')}` : null;
   } catch (error) {
@@ -51,7 +53,7 @@ async function worker() {
     generated.get(app)?.generate(join(REPO, app));
     const declared = catalog.has(app) ? undefined : (await loadBakeConfig(join(REPO, app)))?.targets;
     const targets = TARGETS.filter((target) => !declared || declared.includes(target));
-    const problem = targets.length ? buildProblem(app, await bundle(app, targets)) : 'no native target';
+    const problem = targets.length ? buildProblem(app, await bundle(app, targets)) : 'no target';
     if (problem !== null) failures++;
     if (problem === null)
       console.log(
