@@ -68,8 +68,10 @@ const std::string_view ${name}(reinterpret_cast<const char *>(${name}Bytes), siz
 }
 
 /** The host can embed several bundles. Populate only the current bundle's registries,
- * in the order it requested its locales, before any formatter instances are created. */
-export function intlInstaller(link: IntlLink, msvc = false): string {
+ * in the order it requested its locales, before any formatter instances are created.
+ * `library`: for a library of its own that the host loads at run time, not for a host that links the
+ * installer. It has its own JSI, so its errors go through Hermes and it says which JSI it has. */
+export function intlInstaller(link: IntlLink, { msvc = false, library = false } = {}): string {
   const kinds = packKinds(link.apis);
   const headers = link.apis.map(
     (api) =>
@@ -100,7 +102,15 @@ ${loads}      continue;
       }
     };`
     : '';
-  return `${headers.join('\n')}
+  const args = 'jsi::Runtime &rt, const std::string &version, jsi::Array &locales, jsi::Array &apis';
+  const exported = `extern "C"
+#ifdef _MSC_VER
+__declspec(dllexport)
+#else
+__attribute__((visibility("default")))
+#endif
+`;
+  return `${library ? '#include <bake_intl_library.h>\n' : ''}${headers.join('\n')}
 #include <algorithm>
 #include <iterator>
 #include <string_view>
@@ -111,14 +121,8 @@ namespace {
 constexpr std::string_view supported[] = {${link.locales.map((tag) => JSON.stringify(tag)).join(', ')}};
 ${packTables(link, kinds, msvc)}
 }
-extern "C"
-#ifdef _MSC_VER
-__declspec(dllexport)
-#else
-__attribute__((visibility("default")))
-#endif
-void bake_app_install_intl(
-    jsi::Runtime &rt, const std::string &version, jsi::Array &locales, jsi::Array &apis) {
+${library ? 'static void installIntl' : `${exported}void bake_app_install_intl`}(
+    ${args}) {
   if (version != ${JSON.stringify(link.version)}) throw jsi::JSError(rt, "Rebuild the host for this FormatJS version");
   std::vector<size_t> selected;
   for (size_t i = 0; i < locales.size(rt); ++i) {
@@ -133,5 +137,15 @@ ${calls.join('\n')}
     throw jsi::JSError(rt, "Rebuild the host for Intl." + api);
   }
 }
-`;
+${
+  library
+    ? `
+${exported}const char bake_app_intl_jsi[] = BAKE_JSI_VERSION;
+${exported}void bake_app_install_intl(
+    ${args}) {
+  bake::own_jsi::guarded(rt, [&](jsi::Runtime &guard) { installIntl(guard, version, locales, apis); });
+}
+`
+    : ''
+}`;
 }

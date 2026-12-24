@@ -1,0 +1,35 @@
+{
+  "$comment": "JSI of the pinned Hermes commit, copied unchanged by tools/vendor-jsi.ts. \"blob\" is the git object id.",
+  "repository": "https://github.com/facebook/hermes",
+  "commit": "f7b0b8632a926720a777564d1264c027a95bb49f",
+  "files": {
+    "LICENSE": {
+      "path": "LICENSE",
+      "blob": "b93be90515ccd0b9daedaa589e42bf5929693f1f"
+    },
+    "jsi/decorator.h": {
+      "path": "API/jsi/jsi/decorator.h",
+      "blob": "f91720b419490cb8cc83f29b8966866193236300"
+    },
+    "jsi/hermes-interfaces.h": {
+      "path": "API/jsi/jsi/hermes-interfaces.h",
+      "blob": "3857030cfbccf73dffcf05b20a4e8352e6b565ac"
+    },
+    "jsi/instrumentation.h": {
+      "path": "API/jsi/jsi/instrumentation.h",
+      "blob": "4a88951f6dfced0e52d01ffb47fe2201d6224bf8"
+    },
+    "jsi/jsi-inl.h": {
+      "path": "API/jsi/jsi/jsi-inl.h",
+      "blob": "6a29f64798b3bb872813b18e7e48d0c01244c521"
+    },
+    "jsi/jsi.cpp": {
+      "path": "API/jsi/jsi/jsi.cpp",
+      "blob": "56f59cb319f588f1e8b2a39cc83377179a24b4bc"
+    },
+    "jsi/jsi.h": {
+      "path": "API/jsi/jsi/jsi.h",
+      "blob": "bf98028fb3fb4ffbb141fd5542a5238762ca2a5a"
+    }
+  }
+}
