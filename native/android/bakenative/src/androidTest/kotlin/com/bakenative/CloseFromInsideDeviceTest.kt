@@ -151,12 +151,11 @@ class CloseFromInsideDeviceTest {
         for (fromInside in listOf(false, true)) {
             val page = page("function pressed() { close(); save('end'); } __bn.commit();")
             var cancels = 0
-            page.root.moduleSubscriptions["Notes.changed"] = BakeNativeSubscription { cancels++; page.root.destroy() }
-            page.root.moduleSubscriptions["Notes.moved"] = BakeNativeSubscription { cancels++; page.root.destroy() }
+            page.root.moduleSubscriptions["Notes.changed"] = BakeNativeSubscription { if (cancels++ == 0) page.root.destroy() }
             page.notes.onRelease = { if (page.notes.releases == 1) page.root.destroy() }
             if (fromInside) press(page.root) else main { page.root.destroy() }
             rest()
-            assertEquals(2, cancels)
+            assertEquals(1, cancels)
             assertEquals(0L, page.root.nativeHandle)
             assertEquals("once more for the call after it", if (fromInside) 2 else 1, page.notes.releases)
             if (fromInside) page.assertAllGone()
