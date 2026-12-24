@@ -55,6 +55,35 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     XCTAssertTrue(BakeTextLayoutLogic.shouldApplyLineHeight(lineHeight: 24, maxLines: 0, contentHeight: 48, fontLineHeight: 17, hasNewline: false))
   }
 
+  func testDeviceRowRoundsOnceAndAHalfGoesTowardsTheBottom() {
+    for (px, want) in [(-0.5, 0.0), (-0.51, -1), (0, 0), (0.49, 0), (0.5, 1), (91.5, 92), (122.015625, 122)] {
+      for scale in [1.0, 2, 2.625, 3] {
+        let row = BakeTextLayoutLogic.deviceRow(CGFloat(px / scale), scale: scale)
+        XCTAssertEqual(Double(row) * scale, want, accuracy: 1e-9, "\(px) px at \(scale)x")
+      }
+    }
+  }
+
+  /// `computeUnderlineRect` rounds to whole CSS px, so an automatic gap must not start from a rounded baseline.
+  func testAnAutomaticUnderlineCountsFromTheExactBaseline() {
+    XCTAssertEqual(BakeTextLayoutLogic.underlineBaseline(24.25, scale: 2, givenOffset: false), 24.25)
+    XCTAssertEqual(BakeTextLayoutLogic.underlineBaseline(24.25, scale: 2, givenOffset: true), 24.5)
+    // Half a CSS px at 3x, with the noise of a 32-bit float: still a half.
+    let half = CGFloat(Float(10.5).nextDown)
+    XCTAssertEqual(BakeTextLayoutLogic.underlineBaseline(half, scale: 3, givenOffset: false), 10.5)
+  }
+
+  /// The insets of a snapped frame leave the frame itself. Padding stays.
+  func testInsetsOnDeviceRowsGiveTheSnappedFrame() {
+    let insets = BakeTextLayoutLogic.onDeviceRows(
+      BakeViewEdgeInsets(top: 4 - 0.4 / 3, left: 1.1, bottom: 2 + 0.3 / 3, right: 1.2), height: 40, scale: 3
+    )
+    XCTAssertEqual(insets.top, 4, accuracy: 1e-9)
+    XCTAssertEqual(insets.bottom, 2, accuracy: 1e-9)
+    XCTAssertEqual(insets.left, 1.1)
+    XCTAssertEqual(insets.right, 1.2)
+  }
+
   func testBlinkFirstLineBaselineAndHalfLeadingDelta() {
     // ascent=14, descent=4, normal=18, explicit line-height=24 at 2x -> leading=6 -> half=3 -> baseline=17 + insetTop(2) = 19.
     let res = BakeTextLayoutLogic.blinkFirstLineBaseline(

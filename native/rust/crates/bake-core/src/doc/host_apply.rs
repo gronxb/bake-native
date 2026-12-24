@@ -424,7 +424,13 @@ impl<H: NativeHostConfig> Doc<H> {
                 stats.host_calls += 1;
             }
 
-            self.apply_content(node, vk, dirty, my_in_scroll, stats);
+            // Each visit computes them, also one without a layout: the text may only have moved.
+            let snapped_insets = if H::DRAWS_IN_SNAPPED_FRAMES && vk == VIEW_KIND_TEXT {
+                snap::snapped_insets(my_doc_origin, (my_frame.w, my_frame.h), self.dpr)
+            } else {
+                [0.0; 4]
+            };
+            self.apply_content(node, vk, dirty, my_in_scroll, snapped_insets, stats);
 
             // Install active constraints after the visual and frame have been applied.
             if let Some(sc) = &sticky {

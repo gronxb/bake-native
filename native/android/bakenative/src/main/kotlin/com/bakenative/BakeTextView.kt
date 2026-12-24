@@ -60,8 +60,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var bundleAssetPrefix: String? = null
     internal var bundleDir: File? = null
 
-    internal val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
-        hinting = Paint.HINTING_OFF
+    internal val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        placeLettersExactly()
         useLanguagesOf(context)
     }
     internal val decorationPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -262,9 +262,10 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     }
 
     override fun applyFrame(l: Int, t: Int, r: Int, b: Int) {
+        // The lines depend on the content width, which `ensureLayout` compares. The insets for this frame
+        // come after it in the batch.
         val newW = max(0, r - l)
         val resized = (frameR - frameL) != newW || (frameB - frameT) != max(0, b - t)
-        if (newW != layoutWidthPx) layoutDirty = true
         if (frameL == l && frameT == t && frameR == r && frameB == b && width == newW && height == max(0, b - t)) {
             return
         }
@@ -399,9 +400,11 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             this.insetBottomPx != insetBottomPx ||
             this.insetLeftPx != insetLeftPx
         val colorChanged = !hasAppliedText || lastArgb != argb
-        if (!textChanged && !fontChanged && !layoutPropsChanged && !colorChanged) return
+        // After a new font the core sends equal values again.
+        val fontsChanged = fontGeneration != BakeTextLines.fontGeneration
+        if (!textChanged && !fontChanged && !layoutPropsChanged && !colorChanged && !fontsChanged) return
 
-        val typefaceNeedsUpdate = !hasAppliedText || textChanged || lastWeight != weight || lastItalic != italic
+        val typefaceNeedsUpdate = !hasAppliedText || textChanged || fontsChanged || lastWeight != weight || lastItalic != italic
         hasAppliedText = true
         if (colorChanged) {
             lastArgb = argb
@@ -444,10 +447,23 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             this.insetBottomPx = insetBottomPx
             this.insetLeftPx = insetLeftPx
         }
-        if (textChanged || fontChanged || layoutPropsChanged) {
+        if (textChanged || fontChanged || layoutPropsChanged || fontsChanged) {
             layoutDirty = true
             directMeasuredWidthPx = -1
         }
+        invalidate()
+    }
+
+    /**
+     * The insets of the text it has, in px. They are the ones [applyText] compares with. The lines stay:
+     * drawing measures again only when the content width is another one.
+     */
+    internal fun applyTextInsets(topPx: Float, rightPx: Float, bottomPx: Float, leftPx: Float) {
+        if (insetTopPx == topPx && insetRightPx == rightPx && insetBottomPx == bottomPx && insetLeftPx == leftPx) return
+        insetTopPx = topPx
+        insetRightPx = rightPx
+        insetBottomPx = bottomPx
+        insetLeftPx = leftPx
         invalidate()
     }
 

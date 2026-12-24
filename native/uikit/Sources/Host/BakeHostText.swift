@@ -41,6 +41,11 @@ enum BakeHostText {
     return BakeHostSize(width: Float(min(width, rect.width)), height: Float(min(limit, rect.height)))
   }
 
+  /// The text itself stays as the last `apply` gave it.
+  static func applyInsets(_ insets: (top: Float, right: Float, bottom: Float, left: Float), to view: UIView) {
+    ((view as? BakeControlContainer)?.authorLabel ?? view as? BakeText)?.applyTextInsets(insets)
+  }
+
   static func apply(_ runs: BakeResolvedTextRuns, to view: UIView) {
     guard let ptr = runs.runs_ptr, runs.runs_len > 0 else { return }
     if view is BakeHostLeaf || view is BakeText || view is BakeTextInput || view is BakeTextArea || view is BakeControlContainer {

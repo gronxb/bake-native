@@ -123,8 +123,11 @@ pub struct ControlState {
 }
 
 impl ControlState {
-    pub fn intrinsic_size(&self, font_size: f32) -> Option<(f32, f32)> {
-        self.measured_size.or_else(|| self.kind.default_intrinsic_size(font_size))
+    /// `platform_switch` is the size that the host draws a switch in, if it gave one.
+    pub fn intrinsic_size(&self, font_size: f32, platform_switch: Option<(f32, f32)>) -> Option<(f32, f32)> {
+        self.measured_size
+            .or(platform_switch.filter(|_| self.kind == ControlKind::Toggle))
+            .or_else(|| self.kind.default_intrinsic_size(font_size))
     }
 }
 
