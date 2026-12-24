@@ -1,6 +1,6 @@
 import { pointerFields } from './coalesced-pointer.js';
 import { dispatchSwiftUiEvent } from './swift-ui.js';
-import { flushNodeLayoutListeners } from './layout-events.js';
+import { createLayoutRounds } from './layout-events.js';
 import { BUBBLING_EVENTS, EVENT_TO_MASK, MEDIA_EVENTS } from './event-types.js';
 import { createPressEvents } from './press-events.js';
 import { TAG_ID } from './style-keys.js';
@@ -110,7 +110,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     postBatchFlushPending = true;
     const flush = () => {
       postBatchFlushPending = false;
-      if (boundRoot && !disposed) flushLayoutListeners(boundRoot);
+      if (boundRoot && !disposed) flushLayoutListeners(boundRoot, true);
       if (!disposed) syncAriaModalFocus();
     };
     scheduleAfterCommit(() => later.idle(flush));
@@ -440,9 +440,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
   }
 
-  function flushLayoutListeners(root) {
-    flushNodeLayoutListeners({ bn, layoutListeners, root, boundElementFn, isDisposed: () => disposed });
-  }
+  const isDisposed = () => disposed;
+  const flushLayoutListeners = createLayoutRounds({ bn, layoutListeners, elementFn: () => boundElementFn, isDisposed });
 
   const unwatchViewport = watchViewportChange(() => {
     if (boundRoot) flushLayoutListeners(boundRoot);

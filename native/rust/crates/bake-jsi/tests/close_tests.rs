@@ -5,11 +5,13 @@
 use std::ffi::{CStr, c_char, c_int, c_void};
 
 use bake_core::doc::Doc;
+use bake_core::ffi::BakeAppLocale;
+use bake_core::locale::AppLocale;
 use bake_host::MockHostConfig;
 use bake_jsi::{
     BakeJsiValueRaw, JsiDocHandle, JsiEnvC, JsiValue, bake_jsi_dispatch_event,
     bake_jsi_eval_bundle, bake_jsi_fire_timer, bake_jsi_runtime_close, bake_jsi_runtime_free_then,
-    bake_jsi_runtime_new_with_ops,
+    bake_jsi_runtime_new_with_ops, bake_jsi_set_locale,
 };
 
 type Raw = *mut bake_jsi::BakeJsiRuntimeRaw;
@@ -19,6 +21,7 @@ struct Host {
     /// `close` only refuses entries, `free` also wants the runtime gone.
     free: bool,
     saved: Vec<String>,
+    languages: Vec<String>,
     logs: Vec<String>,
     timers: usize,
     frames: usize,
@@ -44,6 +47,21 @@ unsafe extern "C" fn frame(ctx: *mut c_void, _id: u32) {
     (*ctx.cast::<Host>()).frames += 1;
 }
 
+unsafe extern "C" fn save_locale(ctx: *mut c_void, tag: *const c_char) {
+    (*ctx.cast::<Host>())
+        .languages
+        .push(CStr::from_ptr(tag).to_string_lossy().into_owned());
+}
+
+unsafe fn set_locale(rt: Raw, tag: &str) {
+    let locale = BakeAppLocale::from(&AppLocale {
+        tag: tag.to_owned(),
+        dir: "ltr",
+        ..AppLocale::default()
+    });
+    bake_jsi_set_locale(rt, &locale, std::ptr::null(), 1);
+}
+
 unsafe extern "C" fn invoke(
     ctx: *mut c_void,
     _req: u32,
@@ -63,6 +81,8 @@ unsafe extern "C" fn invoke(
             }
             // A run loop inside the method: a timer that is due does not enter.
             bake_jsi_fire_timer((*host).rt, 1);
+            // Nor does the language of a bundle that opens there.
+            set_locale((*host).rt, "ar");
             (*host).freed_inside = (*host).freed;
             *out = JsiValue::Null.to_raw();
             1
@@ -84,11 +104,14 @@ const APP: &str = r#"
     globalThis.__bnDispatch = (key, type) => {
       call("later").then(() => call("save", "promise"));
       Promise.resolve().then(() => call("save", "microtask"));
+      __bakeSetLocale("en");
       call("close");
+      __bakeSetLocale("ar");
       __bn.commit();
       setTimeout(() => {}, 1);
       requestAnimationFrame(() => {});
       call("save", call("save", "now"));
+      call("save", __bakeAppLocale.tag);
       if (type === "throw") throw new Error("after");
       return 1;
     };
@@ -100,6 +123,7 @@ fn run(event: &CStr, free: bool) -> Box<Host> {
         rt: std::ptr::null_mut(),
         free,
         saved: vec![],
+        languages: vec![],
         logs: vec![],
         timers: 0,
         frames: 0,
@@ -113,11 +137,13 @@ fn run(event: &CStr, free: bool) -> Box<Host> {
         request_raf: Some(frame),
         console_log: Some(log),
         invoke_module: Some(invoke),
+        save_locale: Some(save_locale),
         ..Default::default()
     };
     unsafe {
         let rt = bake_jsi_runtime_new_with_ops(JsiDocHandle::new(&mut *doc), &env, 320., 480., 1.);
         (*ctx.cast::<Host>()).rt = rt;
+        set_locale(rt, "ko");
         let mut err = [0; 256];
         let code = bake_jsi_eval_bundle(
             rt,
@@ -158,9 +184,10 @@ fn javascript_goes_on_to_its_end_and_the_runtime_is_freed_once() {
             let host = run(event, free);
             assert_eq!(
                 host.saved,
-                ["now", "saved now"],
-                "modules answer, promise callbacks do not run"
+                ["now", "saved now", "ko"],
+                "modules answer, promise callbacks do not run, and the page keeps its language"
             );
+            assert_eq!(host.languages, ["en"], "a closed page saves no language");
             assert_eq!((host.freed_inside, host.freed), (0, 1), "{event:?} {free}");
             assert_eq!(
                 (host.timers, host.frames),

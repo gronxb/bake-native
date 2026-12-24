@@ -101,9 +101,9 @@ impl<H: NativeHostConfig> Doc<H> {
         // edges in cumulative document space (matching Chromium's `ToPixelSnappedRect` at `self.dpr`).
         let is_list_slot = !(*node).parent.is_null()
             && (*(*node).parent).effective_view_kind() == VIEW_KIND_LIST;
-        // The host reparents a modal into its own window. Its CSSOM frame stays
+        // The host reparents a modal, and each layer above it, into a window of its own. Its CSSOM frame stays
         // parent-relative, but the host frame and scroll origin start at the window.
-        let window_modal = self.overlays.modal_viewport().is_some() && self.overlays.is_modal(node);
+        let window_modal = self.overlays.modal_viewport().is_some() && self.overlays.in_window(node);
         let snapped_origin = if window_modal { (0., 0.) } else { snapped_origin };
         let (my_frame, my_doc_origin, my_snapped_origin, emit_frame) = if (*node).is_root {
             let rf = Frame {

@@ -1294,6 +1294,28 @@
       "bundle": "effect-focus"
     },
     {
+      "id": "layer-focus",
+      "renderer": "octane",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 102,
+      "title": "Focus in layers",
+      "description": "Modals and overlays that close while a field above them has the focus (tests/e2e/scenarios/layer-focus)",
+      "example": "tests/layer-focus/octane",
+      "bundle": "layer-focus"
+    },
+    {
+      "id": "layer-focus",
+      "renderer": "react",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 103,
+      "title": "Focus in layers",
+      "description": "Modals and overlays that close while a field above them has the focus (tests/e2e/scenarios/layer-focus)",
+      "example": "tests/layer-focus/react",
+      "bundle": "layer-focus"
+    },
+    {
       "id": "host-layout",
       "renderer": "octane",
       "category": "layout",
@@ -1316,11 +1338,33 @@
       "bundle": "host-layout"
     },
     {
+      "id": "layout-loop",
+      "renderer": "octane",
+      "category": "layout",
+      "section": "screen",
+      "order": 106,
+      "title": "Layout that never settles",
+      "description": "An onLayout that changes its own box on every call: frames and presses go on (tests/e2e/scenarios/layout-loop)",
+      "example": "tests/layout-loop/octane",
+      "bundle": "layout-loop"
+    },
+    {
+      "id": "layout-loop",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 107,
+      "title": "Layout that never settles",
+      "description": "An onLayout that changes its own box on every call: frames and presses go on (tests/e2e/scenarios/layout-loop)",
+      "example": "tests/layout-loop/react",
+      "bundle": "layout-loop"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 106,
+      "order": 108,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",
