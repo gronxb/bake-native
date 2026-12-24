@@ -591,7 +591,6 @@ fn check_direct_reuse(env: &mut JNIEnv, host: &JObject, inst: &mut AndroidDirect
 /// A commit that changes the `order` of a wrapper moves the box painted out of it too. Both are moves
 /// of views the host already has, so the JVM allocates nothing for the commit.
 unsafe fn check_order_commit(env: &mut JNIEnv, host: &JObject, inst: &mut AndroidDirectInstance) {
-    use jni::objects::JValue;
     unsafe {
         inst.reset_document(env).unwrap();
         let doc = &mut inst.doc;
@@ -641,19 +640,9 @@ unsafe fn check_order_commit(env: &mut JNIEnv, host: &JObject, inst: &mut Androi
         });
         assert_eq!(there, back);
 
-        // Start from values that only a full run replaces.
-        env.set_field(host, "samples", "I", JValue::Int(0)).unwrap();
-        env.set_field(host, "measured", "I", JValue::Int(0)).unwrap();
-        env.set_field(host, "allocated", "J", JValue::Long(-1)).unwrap();
-        for n in 0..11000 {
-            turn(n % 2 == 0);
-        }
-        let count = |env: &mut JNIEnv, name| env.get_field(host, name, "I").unwrap().i().unwrap();
-        assert_eq!(count(env, "samples"), 11000, "one flush for each commit");
-        let bytes = env.get_field(host, "allocated", "J").unwrap().j().unwrap();
-        let commits = count(env, "measured");
-        println!("order commit allocation: {bytes} bytes over {commits} commits");
-        assert_eq!(commits, 1000);
+        let totals = allocation_totals(env, host, 11000, |n| turn(n % 2 == 0));
+        let bytes = totals[10999] - totals[9999];
+        println!("order commit allocation: {bytes} bytes over 1000 commits");
         assert_eq!(bytes, 0, "JVM bytes for 1000 commits that change `order`");
         inst.reset_document(env).unwrap();
     }
