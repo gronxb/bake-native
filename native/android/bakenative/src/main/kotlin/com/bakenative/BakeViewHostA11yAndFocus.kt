@@ -135,6 +135,7 @@ internal fun BakeViewHost.setA11yImpl(
             }
         }
     }
+    if (view is BakeControlView) view.applyAccessibleValue(value)
 }
 
 /** A listbox can share its name with an adjacent title, including a wrapped text node. */
