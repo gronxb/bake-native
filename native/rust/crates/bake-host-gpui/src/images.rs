@@ -103,7 +103,8 @@ impl SharedMediaCache {
 
 type SvgBaseKey = (String, u32, u32, u32, u32, u32, u64);
 
-/// Above this many, the ones the last frame did not show go.
+/// Above this many, the ones the last frame did not show go. `Pictures` limits their bytes too, but
+/// small pictures have long keys.
 const SVG_PICTURES: usize = 256;
 const TRANSFORMED_PICTURES: usize = 128;
 
@@ -199,14 +200,19 @@ impl SvgImageCache {
         self.canvases.retain(|_, (frame, _)| frame.strong_count() > 0);
         self.font_lines
             .retain(|_, line| line.as_ref().is_some_and(|l| l.picture.shown_in_last_frame()));
-        if self.svg_entries.len() > SVG_PICTURES {
+        self.decoded.forget_uncached();
+        let too_large = self.pictures.too_many_unused();
+        if too_large {
+            self.canvases.retain(|_, (_, picture)| picture.shown_in_last_frame());
+            self.decoded.forget_unused();
+        }
+        if too_large || self.svg_entries.len() > SVG_PICTURES {
             self.svg_entries.retain(|_, picture| picture.shown_in_last_frame());
         }
-        if self.transformed_raster.len() > TRANSFORMED_PICTURES {
+        if too_large || self.transformed_raster.len() > TRANSFORMED_PICTURES {
             self.transformed_raster
                 .retain(|_, picture| picture.shown_in_last_frame());
         }
-        self.decoded.forget_unused();
         self.pictures.start_frame(window);
     }
 

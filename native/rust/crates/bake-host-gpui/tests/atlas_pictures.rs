@@ -79,6 +79,30 @@ const CASES: &[Case] = &[
         reload: false,
     },
     Case {
+        name: "a_large_svg_that_turns",
+        css: ".icon { width: 800px; height: 800px; flex-shrink: 0 }",
+        js: "var icon = make(SVG_TAG, 'icon', page); __bn.customPayload(icon, SVG); \
+             step = function () { turn(icon, 0.5 + n * 0.8); };",
+        frames: 60,
+        at_least: 1,
+        // 64 MiB hold 26 of them at one device pixel a CSS px, and fewer at more. Then the last two
+        // frames.
+        level: Level::AtMost(28),
+        reload: false,
+    },
+    Case {
+        // 30 of 2.5 MB and more: they stay, and are not drawn again in each frame.
+        name: "more_on_screen_than_the_bytes_for_unused_pictures",
+        css: ".icon { position: absolute; left: 0; top: 0; width: 800px; height: 800px }",
+        js: "for (var i = 0; i < 30; i++) { \
+               var icon = make(SVG_TAG, 'icon', page); __bn.customPayload(icon, SVG); turn(icon, 1 + i); \
+             }",
+        frames: 5,
+        at_least: 30,
+        level: Level::AsAfterTheFirstFrame,
+        reload: false,
+    },
+    Case {
         name: "an_image_that_turns",
         css: ".image { width: 24px; height: 24px; margin: 20px }",
         js: "var image = make(IMAGE, 'image', page); __bn.image(image, png(0)); \

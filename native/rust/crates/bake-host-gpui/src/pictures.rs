@@ -15,6 +15,10 @@ use smallvec::smallvec;
 
 use crate::images::DecodedMedia;
 
+/// What a window may keep of pictures its last frame did not show, in bytes of pixels. Above it, all
+/// of those go. What is on screen does not count and stays, however large it is.
+const UNUSED_BYTES: usize = 64 * 1024 * 1024;
+
 /// The pictures of one window. Its caches share it.
 #[derive(Clone, Default)]
 pub(crate) struct Pictures(Rc<Shared>);
@@ -23,6 +27,9 @@ pub(crate) struct Pictures(Rc<Shared>);
 struct Shared {
     frame: Cell<u64>,
     live: Cell<usize>,
+    /// The pixels of the pictures in a cache, and of those among them that this frame shows.
+    kept_bytes: Cell<usize>,
+    shown_bytes: Cell<usize>,
     /// In no cache any more, but maybe on screen.
     left: RefCell<Vec<Arc<RenderImage>>>,
 }
@@ -33,9 +40,13 @@ impl Pictures {
     }
 
     fn own(&self, image: Arc<RenderImage>) -> Picture {
+        let bytes = image.as_bytes(0).map_or(0, <[u8]>::len);
         self.0.live.set(self.0.live.get() + 1);
+        self.0.kept_bytes.set(self.0.kept_bytes.get() + bytes);
+        self.0.shown_bytes.set(self.0.shown_bytes.get() + bytes);
         Picture {
             image,
+            bytes,
             frame: self.0.frame.get(),
             pictures: self.clone(),
         }
@@ -53,6 +64,17 @@ impl Pictures {
         self.0.live.set(self.0.live.get() - left.len());
         left.drain(..).for_each(drop);
         self.0.frame.set(self.0.frame.get() + 1);
+        self.0.shown_bytes.set(0);
+    }
+
+    fn unused_bytes(&self) -> usize {
+        self.0.kept_bytes.get() - self.0.shown_bytes.get()
+    }
+
+    /// Before [`Pictures::start_frame`]: whether the caches must let go of all the last frame did
+    /// not show.
+    pub fn too_many_unused(&self) -> bool {
+        self.unused_bytes() > UNUSED_BYTES
     }
 
     /// Pictures made and not dropped yet.
@@ -63,6 +85,7 @@ impl Pictures {
 
 pub(crate) struct Picture {
     image: Arc<RenderImage>,
+    bytes: usize,
     /// The last frame that showed it.
     frame: u64,
     pictures: Pictures,
@@ -76,7 +99,13 @@ impl Picture {
     }
 
     fn mark_shown(&mut self) {
-        self.frame = self.pictures.0.frame.get();
+        if !self.shown_in_last_frame() {
+            let shared = &self.pictures.0;
+            self.frame = shared.frame.get();
+            shared
+                .shown_bytes
+                .set(shared.shown_bytes.get() + self.bytes);
+        }
     }
 
     /// For a cache that tidies up before [`Pictures::start_frame`].
@@ -87,7 +116,14 @@ impl Picture {
 
 impl Drop for Picture {
     fn drop(&mut self) {
-        self.pictures.0.left.borrow_mut().push(self.image.clone());
+        let shared = &self.pictures.0;
+        shared.kept_bytes.set(shared.kept_bytes.get() - self.bytes);
+        if self.shown_in_last_frame() {
+            shared
+                .shown_bytes
+                .set(shared.shown_bytes.get() - self.bytes);
+        }
+        shared.left.borrow_mut().push(self.image.clone());
     }
 }
 
@@ -112,10 +148,16 @@ impl DecodedPictures {
 
     /// Lets go of the images that no cache holds any more. The pixels tell: every cache has them
     /// beside the image, and no window's list keeps them alive.
-    pub fn forget_unused(&mut self) {
+    pub fn forget_uncached(&mut self) {
         self.0.retain(|_, (picture, pixels)| {
             pixels.strong_count() > 0 || picture.shown_in_last_frame()
         });
+    }
+
+    /// Also those a cache still holds. One that is shown again is copied into the atlas again.
+    pub fn forget_unused(&mut self) {
+        self.0
+            .retain(|_, (picture, _)| picture.shown_in_last_frame());
     }
 }
 
@@ -203,7 +245,7 @@ mod tests {
         }
         let mut frame = |i: usize| {
             let (pictures, decoded) = &mut windows[i];
-            decoded.forget_unused();
+            decoded.forget_uncached();
             dropped(pictures)
         };
         assert_eq!(
@@ -215,6 +257,52 @@ mod tests {
         assert_eq!((frame(0), frame(0)), (vec![id], vec![]));
         assert!(frame(1).is_empty(), "this window's last frame showed it");
         assert_eq!(frame(1), [id]);
+    }
+
+    #[test]
+    fn only_kept_pictures_that_are_not_shown_count_as_unused() {
+        let pictures = Pictures::default();
+        // Four bytes each.
+        let mut first = pictures.make(pixels());
+        let second = pictures.make(pixels());
+        assert_eq!(
+            pictures.unused_bytes(),
+            0,
+            "the frame that makes them shows them"
+        );
+        dropped(&pictures);
+        assert_eq!(pictures.unused_bytes(), 8);
+        first.show();
+        first.show();
+        assert_eq!(pictures.unused_bytes(), 4);
+        drop(second);
+        assert_eq!(pictures.unused_bytes(), 0);
+        drop(first);
+        assert_eq!(pictures.unused_bytes(), 0);
+        dropped(&pictures);
+        assert_eq!((pictures.unused_bytes(), pictures.live()), (0, 0));
+    }
+
+    #[test]
+    fn a_decoded_image_let_go_for_its_size_comes_back_while_a_cache_holds_it() {
+        let image = new_image(pixels());
+        let id = image.id;
+        let media = DecodedMedia::Raster {
+            image,
+            bgra_pixels: Arc::new(vec![0; 4]),
+            width: 1,
+            height: 1,
+        };
+        let pictures = Pictures::default();
+        let mut decoded = DecodedPictures::default();
+        decoded.mark_shown(&media, &pictures);
+        decoded.forget_unused();
+        assert!(dropped(&pictures).is_empty(), "it is on screen");
+        decoded.forget_unused();
+        assert_eq!(dropped(&pictures), [id]);
+        decoded.mark_shown(&media, &pictures);
+        assert!(dropped(&pictures).is_empty());
+        assert_eq!(pictures.live(), 1);
     }
 
     #[test]
