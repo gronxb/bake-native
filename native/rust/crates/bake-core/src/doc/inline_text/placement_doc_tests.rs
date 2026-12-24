@@ -29,6 +29,7 @@ const CSS: &str = r#"
 .p { width: 240px; height: 24px; font-size: 16px; line-height: 24px; font-family: One, Two; }
 .nowrap { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .narrow { width: 60px; }
+.clamp2 { -webkit-line-clamp: 2; overflow: hidden; }
 .rtl { direction: rtl; }
 .pill { padding: 0 6px; border: 1px solid #0a84ff; border-radius: 6px; background-color: #eef6ff; }
 .solo { font-family: Three; }
@@ -160,6 +161,44 @@ fn placing_a_paragraph_again_allocates_only_its_fragment_texts() {
                 assert_eq!(changes, Default::default(), "{class} {span_class}: nothing is new for the host");
             }
         }
+    }
+}
+
+/// The host has the lines of every paragraph with a clamp. It gets them once, and again only when they are other ones.
+#[test]
+fn a_commit_that_does_not_change_a_clamped_paragraph_sends_and_allocates_nothing_for_it() {
+    unsafe {
+        let mut m = mixed("p clamp2", "");
+        assert_eq!(decoded_paint(&m.doc, m.p).inline_texts.len(), 3, "SETUP: the host has the three fragments");
+        // The paragraph has a box of a fixed size, so the other text moves nothing of it.
+        let other = m.doc.create_node(Tag::Text);
+        m.doc.set_class_list(other, "p");
+        m.doc.set_text(other, "before");
+        m.doc.insert_node(m.doc.root, other, std::ptr::null_mut());
+        assert_eq!(m.commit(), (0, 0), "another text comes");
+        let layouts = m.doc.layout_runs;
+        m.doc.set_text(other, "after and longer");
+        assert_eq!(m.commit(), (0, 0), "the other text changes");
+        assert!(m.doc.layout_runs > layouts, "SETUP: that commit had a layout");
+        m.doc.set_style(other, StyleKey::Color, f64::from(0xff11_2233u32), UNIT_POINT);
+        assert_eq!(m.commit(), (0, 0), "the other text has a new color");
+
+        let frame = (*m.p).applied.frame.unwrap();
+        for place in [true, false] {
+            let mut stats = CommitStats::default();
+            ALLOCATIONS.set(Some(0));
+            let changes = if place {
+                m.doc.place_paragraph(m.p, frame, &mut stats)
+            } else {
+                m.doc.refresh_paragraph_visuals(m.p, frame)
+            };
+            let allocations = ALLOCATIONS.replace(None).unwrap();
+            assert_eq!((allocations, changes), (0, Default::default()), "placed again: {place}");
+        }
+
+        // The control: its own text is sent.
+        m.doc.set_text(m.span, "longer");
+        assert_eq!(m.commit(), (1, 1), "its own text changes");
     }
 }
 
