@@ -206,6 +206,52 @@ fn a_picture_has_the_natural_size_of_chromium() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// With `auto`, the ratio beside it counts only until the picture is known: then the natural one does. An `<svg>` with
+/// a `viewBox` knows its ratio from the start. Before: `<img>` whose file has not come. In 1/64 device px.
+#[test]
+fn an_auto_aspect_ratio_gives_way_to_the_natural_one_as_in_chromium() {
+    const WIDE: &str = "width: 200px; aspect-ratio: auto 3/1";
+    let after = [[6464., 4288.], [12928., 8576.], [17451., 11577.]];
+    let after_in_a_row = [[6464., 4288.], [12928., 8576.], [17451., 11576.]];
+    let written = [[12800., 4266.], [25600., 8533.], [34560., 11520.]];
+    let natural = [[12800., 8491.], [25600., 16982.], [34560., 22925.]];
+    let rows: [(&str, Tag, &str, Option<[[f64; 2]; 3]>, [[f64; 2]; 3]); 7] = [
+        ("column", Tag::Image, "aspect-ratio: auto 3/1", Some([[0.; 2]; 3]), after),
+        ("row", Tag::Image, "aspect-ratio: auto 3/1", Some([[0.; 2]; 3]), after_in_a_row),
+        ("column", Tag::Image, WIDE, Some(written), natural),
+        ("row", Tag::Image, WIDE, Some(written), natural),
+        ("column", Tag::Image, "width: 200px; aspect-ratio: 3/1", Some(written), written),
+        ("column", Tag::Svg, WIDE, None, natural),
+        ("row", Tag::Svg, WIDE, None, natural),
+    ];
+    let mut wrong = Vec::new();
+    for (direction, tag, style, before, after) in rows {
+        for (i, scale) in [1., 2., 2.7].into_iter().enumerate() {
+            unsafe {
+                let mut doc = mock(scale);
+                let root = doc.root;
+                let outer = format!("display: flex; align-items: flex-start; width: 300px; flex-direction: {direction}");
+                let outer = add(&mut doc, root, Tag::View, &outer);
+                let picture = add(&mut doc, outer, tag, &format!("display: block; {style}"));
+                let mut check = |doc: &mut MockDoc, state: &str, expected: [f64; 2]| {
+                    commit(doc);
+                    let rect = doc.node_rect(picture);
+                    let got = [rect.w, rect.h].map(|v| units(v, scale));
+                    if got.iter().zip(expected).any(|(got, expected)| (got - expected).abs() >= 0.02) {
+                        wrong.push(format!("{tag:?} in a {direction}; {style} at {scale}, {state}: {got:?}, Chromium {expected:?}"));
+                    }
+                };
+                if let Some(before) = before {
+                    check(&mut doc, "before", before[i]);
+                }
+                doc.set_intrinsic_size(picture, 101., 67.);
+                check(&mut doc, "after", after[i]);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// `<input type=checkbox>` is 13x13 px, `<input type=range>` 129x16 px and `<video>` 300x150 px, in Chromium. These
 /// are cut: at 2.3333 a video is 44799.36 x 22399.68 units.
 #[test]
