@@ -1,5 +1,5 @@
 // What counts as a stop for Tab, in Chromium. The core asks it between the two runs of rows of a scrolled
-// `List`, and both callers have to agree.
+// `List` and in an open `Modal`, and both have to agree.
 // Run: pnpm --filter @bake-native/e2e-tests exec vitest run list-order/tab-stops.test.ts
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -10,6 +10,7 @@ import { build } from 'vite';
 const core = join(import.meta.dirname, '../../../packages/core/src').replaceAll('\\', '/');
 const ENTRY = `
 export { keepTabOrder } from '${core}/web-tab-order.js';
+export { syncOverlay } from '${core}/web-overlay.js';
 `;
 
 /** The html of one element, and whether Tab stops at it. */
@@ -149,4 +150,55 @@ describe('between the runs of a scrolled list', () => {
       await page.keyboard.press('Tab');
       assert.equal(await focused(page), 'after');
     }));
+});
+
+describe('in an open Modal', () => {
+  /** Opens a layer around `html` as the renderers do. */
+  const open = (page: Page) =>
+    page.evaluate(
+      () =>
+        (globalThis as any).core.syncOverlay(document.querySelector('.bake-modal'), {
+          level: 0,
+          passThrough: false,
+          trapFocus: true,
+        }) && undefined,
+    );
+  const modal = (html: string) => `<div id="root">${button('page')}<div class="bake-modal">${html}</div></div>`;
+
+  for (const [name, html, stops] of CASES) {
+    test.concurrent(`Tab ${stops ? 'stops at' : 'passes'} ${name}`, () =>
+      withPage(modal(button('a') + html + button('b')), async (page) => {
+        await open(page);
+        await page.locator('#a').focus();
+        await page.keyboard.press('Tab');
+        assert.equal(await focused(page), stops ? 'x' : 'b');
+        if (!stops) return;
+        await page.keyboard.press('Shift+Tab');
+        assert.equal(await focused(page), 'a');
+      }));
+  }
+
+  const text = '<div id="x" contenteditable>x</div>';
+  for (const [where, html, order] of [
+    ['first', text + button('a') + button('b'), ['x', 'a', 'b']],
+    ['between', button('a') + text + button('b'), ['a', 'x', 'b']],
+    ['last', button('a') + button('b') + text, ['a', 'b', 'x']],
+  ] as const) {
+    test.concurrent(`editable text that comes ${where} is part of the round`, () =>
+      withPage(modal(html), async (page) => {
+        await open(page);
+        const round = async (key: string) => {
+          await page.locator('#a').focus();
+          const at = [];
+          for (let i = 0; i < 3; i++) {
+            await page.keyboard.press(key);
+            at.push(await focused(page));
+          }
+          return at.join(' ');
+        };
+        const from = (list: readonly string[]) => [1, 2, 3].map((i) => list[(list.indexOf('a') + i) % 3]).join(' ');
+        assert.equal(await round('Tab'), from(order));
+        assert.equal(await round('Shift+Tab'), from([...order].reverse()));
+      }));
+  }
 });
