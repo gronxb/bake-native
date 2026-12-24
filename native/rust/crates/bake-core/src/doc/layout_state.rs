@@ -26,6 +26,11 @@ impl DocCore {
         std::mem::replace(&mut self.layout_reported, self.layout_changes) != self.layout_changes
     }
 
+    /// Planted fault: a note without a changed box.
+    pub fn note_without_a_change(&mut self) {
+        self.layout_changes = self.layout_changes.wrapping_add(1);
+    }
+
     /// Whether `take_layout_report` has something to give.
     pub fn has_layout_report(&self) -> bool {
         self.layout_reported != self.layout_changes

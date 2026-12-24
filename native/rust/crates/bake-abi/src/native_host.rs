@@ -483,6 +483,7 @@ pub unsafe extern "C" fn bake_native_doc_tick_motion(doc: *mut NativeDoc, now_ms
     }
     let d = &mut *doc;
     let _ = d.tick_motion_and_flush(now_ms);
+    d.note_without_a_change();
     let report = if d.has_layout_report() { MOTION_LAYOUT_REPORT } else { 0 };
     d.motion.active_count() | report
 }

@@ -356,6 +356,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTickM
         let (_held, inst) = hold_mut(handle);
         let _fonts = inst.services.enter();
         let completions = inst.doc.tick_motion(now_ms);
+        inst.doc.note_without_a_change();
         let w = inst.doc.viewport_w;
         let h = inst.doc.viewport_h;
         inst.commit(w, h);
