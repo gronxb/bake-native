@@ -9,6 +9,7 @@ import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,6 +26,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [28, 34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TextSignBreaksTest {
+    @get:Rule val core = CoreFontAnswers()
+
     private val fonts: File = generateSequence(File("").absoluteFile) { it.parentFile }
         .map { File(it, "tests/e2e/parity5/fonts") }
         .first { it.isDirectory }
