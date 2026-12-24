@@ -20,8 +20,10 @@
 
 For #1008 (`android-mount`, `android-update`, `android-scroll`):
 
-- old: #950 at `f67e60873c0db48f4046f7b63f633d7e62e60191`
-- new: the approved head of #1008
+- old: `main` at `d297aa706dde10bbc7c98c0f55efe1f6cb1304fe`, which has #950
+- new: #1008 at `a4e5c2a4c1cfc78a68a65fe6b190fd901b871ca8`
+
+Its rules, written before the first run: [rules-1008.md](rules-1008.md).
 
 Both have the same compiler, examples and bench app. #532 also changes how the components of the packages write `numberOfLines`; these pages use
 plain `<text>` with CSS, so their files must still be the same. `build.sh` puts the same page and the same counters into both.
