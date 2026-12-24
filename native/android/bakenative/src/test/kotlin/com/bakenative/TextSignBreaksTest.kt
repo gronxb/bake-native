@@ -148,7 +148,7 @@ class TextSignBreaksTest {
         val width = measure(cut, -1f, "").first + cut.length * spacing + 1f
         val layout = checkNotNull(view(text, width, "", clamp, spacing).staticLayout)
         return (0 until layout.lineCount).map {
-            layout.text.substring(layout.getLineStart(it), layout.getLineEnd(it)).trimEnd()
+            layout.text.substring(layout.getLineStart(it), layout.getLineEnd(it)).replace("\u200B", "").trimEnd()
         }
     }
 
