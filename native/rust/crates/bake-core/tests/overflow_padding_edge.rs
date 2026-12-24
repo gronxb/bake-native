@@ -4,6 +4,7 @@
 mod support;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
+use bake_host::MockViewId;
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
 
@@ -11,6 +12,7 @@ const CSS: &str = "body { margin: 0 }
     .clip { width: 100px; height: 40px; overflow: hidden }
     .bordered { position: relative; border: 3px solid #000 }
     .unequal { position: relative; border: 0 solid #000; border-bottom-width: 6px }
+    .loose { border: 3px solid #000 }
     .shown { overflow: visible }
     .cover { position: absolute; top: -10px; left: -10px; width: 200px; height: 200px }";
 
@@ -50,6 +52,26 @@ fn a_clipping_box_keeps_the_touch_on_its_border() {
             }
             for &(x, y) in inside {
                 assert_eq!(doc.hit_test(x, y), cover, "{class} {tag:?}: the child at {x}, {y}");
+            }
+        }
+    }
+}
+
+/// The box is not `position: relative`, so it does not contain the child and does not cut it (Overflow 3
+/// §3). `document.elementFromPoint` in Chromium 159 gives the child at each of these points.
+#[test]
+fn a_child_that_the_box_does_not_contain_takes_the_touch_over_its_border() {
+    unsafe {
+        for tag in [Tag::View, Tag::ScrollView] {
+            let mut doc = page();
+            let root = doc.root;
+            let clip = div(&mut doc, root, tag, "clip loose");
+            let cover = div(&mut doc, clip, Tag::View, "cover");
+            doc.commit(300., 400.);
+            let view = |node: *mut Node| MockViewId((*node).view as usize);
+            assert!(doc.host.views[&view(root)].children.contains(&view(cover)), "{tag:?}: the box does not cut it");
+            for (x, y) in [(50., 1.), (50., 38.), (1., 20.), (98., 20.), (50., 20.), (150., 100.)] {
+                assert_eq!(doc.hit_test(x, y), cover, "{tag:?}: at {x}, {y}");
             }
         }
     }
