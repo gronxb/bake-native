@@ -14,6 +14,7 @@ mod geometry;
 pub mod retained;
 
 use bake_core::controls::ControlKind;
+use bake_core::paint_effects::sided_box::SidedBox;
 use bake_core::style::{AppliedBgImageSpec, Frame, GradientSpec, ShadowSpec, Transform2D};
 use bake_core::tags::Tag;
 
@@ -261,6 +262,26 @@ impl PaintRecord {
     pub(crate) fn elliptical_radii(&self) -> Option<[[f32; 2]; 4]> {
         let y = self.radius_y?;
         Some(std::array::from_fn(|i| [self.radius[i], y[i]]))
+    }
+
+    /// The box as one shape, when it is rounded and its solid border sides do not share a color.
+    pub(crate) fn sided_box(&self, background: u32) -> Option<SidedBox> {
+        let round = self.radius.iter().any(|&r| r > 0.0);
+        let sided = self.border.visible && self.border.solid && self.border.uniform.is_none();
+        if !(round && sided) || self.border_is_ring || self.has_general_transform() {
+            return None;
+        }
+        Some(SidedBox {
+            w: self.bounds.w,
+            h: self.bounds.h,
+            corners: self.elliptical_radii().unwrap_or(self.radius.map(|r| [r; 2])),
+            widths: std::array::from_fn(|i| {
+                if self.border_styles[i] == 3 { 0.0 } else { self.border_widths[i] }
+            }),
+            colors: self.border_colors,
+            background,
+            padding_clip: self.border.padding.is_some(),
+        })
     }
 
     /// True when the record carries rotation, skew, or reflection requiring transformed painting.

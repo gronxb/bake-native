@@ -138,7 +138,7 @@ Follow [native transitions](/docs/guides/transitions) for built-in presets and z
 
 - Set `initialProps` and [register native handlers](/docs/guides/brownfield#example-an-order-screen) before `loadBundle`.
 - To choose the language in your app, [set `root.language`](/docs/reference/api-locale#host-language) before `loadBundle`.
-- When the container already applies padding, use `setSafeAreaInsets(_:)` to pass only the remaining insets.
+- When the container already applies padding, use `setSafeAreaInsets(_:)` to pass only the remaining insets. It only sets the CSS `env(safe-area-inset-*)` values; space the host itself keeps clear is part of the host's layout.
 - For a self-sizing card, [let the parent manage scrolling](/docs/guides/brownfield#embedded-views-height-from-content).
 
 <Cards>

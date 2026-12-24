@@ -252,6 +252,7 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
         ImeAnimation30.observe(this, this)
     }
     backDispatcher.onAttached()
+    placeWatch.start()
     if (devState.displayListener == null) {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         if (dm != null) {
@@ -289,6 +290,7 @@ internal fun BakeNativeRootView.watchImeWhileVisible(visible: Boolean) {
 }
 
 internal fun BakeNativeRootView.unregisterLifecycleAndImeObservers() {
+    placeWatch.stop()
     devState.activityLifecycleCallbacks?.let { cb ->
         devState.registeredLifecycleApp?.unregisterActivityLifecycleCallbacks(cb)
     }
@@ -532,8 +534,7 @@ private fun BakeNativeRootView.endDocumentAndObservers() {
     pendingMount = null
     pendingFirstLoad = null
     pendingHbc = null
-    mountedInsets = null
-    mountedWindowInsets = null
+    windowBars = null
     restoreWindowChrome()
     unregisterLifecycleAndImeObservers()
     val h = nativeHandle

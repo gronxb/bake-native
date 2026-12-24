@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.Window
 import android.view.WindowInsets
-import com.bakenative.newer.Insets29
 import com.bakenative.newer.Insets30
 import java.lang.ref.WeakReference
 import kotlin.math.max
@@ -234,25 +233,8 @@ internal fun BakeNativeRootView.applyEffectiveNativeInsets(
     commitInsets()
 }
 
-private fun BakeNativeRootView.currentWindowSafeAreaPx(): IntArray =
+internal fun BakeNativeRootView.currentWindowSafeAreaPx(): IntArray =
     intArrayOf(windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx)
-
-/** The bars that cover this root, as [insets], the ones of its [window] and its place in that window say. */
-private fun BakeNativeRootView.windowSafeAreaPx(insets: WindowInsets, window: WindowInsets?): IntArray {
-    // WindowInsets can arrive before layout. A nested container only needs the
-    // portion of the system bars that actually overlaps its bounds.
-    val local = if (isContainerMounted && width > 0 && height > 0) {
-        val pos = IntArray(2)
-        getLocationInWindow(pos)
-        val b = computeContainerInsetBounds(pos[0], pos[1], width, height, rootView.width, rootView.height)
-        // First without the keyboard, then the part over the root. Android 9 has no public WindowInsets.inset either.
-        if (Build.VERSION.SDK_INT < 30) return insetSafeAreaPx(extractSafeAreaInsetsPx(insets, window), b)
-        Insets29.inset(insets, b)
-    } else {
-        insets
-    }
-    return extractSafeAreaInsetsPx(local, window)
-}
 
 internal fun BakeNativeRootView.updateWindowSafeArea(safePx: IntArray): Boolean {
     val safeChanged = !safePx.contentEquals(currentWindowSafeAreaPx())
@@ -264,28 +246,6 @@ internal fun BakeNativeRootView.updateWindowSafeArea(safePx: IntArray): Boolean 
     }
     if (!fitsContent) syncAutoSafeAreaInsets()
     return safeChanged
-}
-
-internal fun BakeNativeRootView.onApplyWindowInsetsImpl(insets: WindowInsets) {
-    applyImeWindowInsets(insets, rootImePx = windowImeBottomPx())
-    val window = rootWindowInsets
-    if (isContainerMounted) {
-        mountedInsets = insets
-        mountedWindowInsets = window
-    }
-    val safePx = windowSafeAreaPx(insets, window)
-    if (!fitsContent && !safePx.contentEquals(currentWindowSafeAreaPx())) holdViewportUntilLayout()
-    val resizesSent = viewportRequests.resizesSent
-    if (!updateWindowSafeArea(safePx) || fitsContent) return
-    if (!ignoresSafeArea) {
-        screenStack?.syncPageHeaders()
-        if (width > 0 && height > 0) {
-            if (!viewportRequests.awaitingLayout) layoutRootChildren(width, height)
-            syncViewportForSize(width, height)
-        }
-    }
-    if (viewportRequests.resizesSent == resizesSent) notifyJsViewportChange()
-    notifyJsSafeAreaChange()
 }
 
 internal fun BakeNativeRootView.effectiveSafeInsetsPx(): IntArray {
@@ -307,13 +267,6 @@ private fun BakeNativeRootView.tabBarVisible(): Boolean {
 internal fun BakeNativeRootView.effectiveSafeBottomPx(): Int =
     if (fitsContent || ignoresSafeArea || tabBarVisible()) 0 else windowSafeBottomPx
 
-/** A mounted root learns only from its new place in the window how much of it the bars cover. */
-private fun BakeNativeRootView.updateMountedSafeArea() {
-    if (mountedInsets?.let { updateWindowSafeArea(windowSafeAreaPx(it, mountedWindowInsets)) } == true) {
-        screenStack?.syncPageHeaders()
-    }
-}
-
 /**
  * The page is laid out only for new bounds, so it would keep the request that its new views make when
  * they come inside a layout ([loadAtLaidOutSize]). Android runs a second layout for that request. A page
@@ -328,7 +281,8 @@ private fun BakeNativeRootView.answerLayoutRequestOfPage() {
 
 internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
     viewportRequests.layingOut = true
-    updateMountedSafeArea()
+    updateSafeAreaForLayout()
+    windowBars?.fresh = false
     layoutRootChildren(w, h)
     answerLayoutRequestOfPage()
     if (!viewportRequests.heldWhileLayingOut) viewportRequests.awaitingLayout = false
@@ -358,7 +312,7 @@ internal fun BakeNativeRootView.onSizeChangedImpl(w: Int, h: Int) {
     if (w <= 0 || h <= 0) return
     viewportRequests.layingOut = true
     arrangeChrome {
-        updateMountedSafeArea()
+        updateSafeAreaForLayout()
         syncViewportForSize(w, h)
     }
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
