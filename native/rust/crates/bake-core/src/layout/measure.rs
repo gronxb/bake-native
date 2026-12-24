@@ -102,6 +102,16 @@ fn resolve_replaced_media_size(
             }
         }
         (None, None) => {
+            // Blink takes the height from the width, and then the width from that height.
+            let natural = || {
+                if iw > 0.0 && ih > 0.0 && (is_replaced_media || ratio.is_some()) {
+                    let r = ratio.unwrap_or(iw / ih);
+                    let h = grid.cut_device(iw / r);
+                    (grid.cut_device(h * r), h)
+                } else {
+                    (iw, ih)
+                }
+            };
             let max_w = match (style_max_width.into_raw().tag(), avail_space.width) {
                 (taffy::CompactLength::LENGTH_TAG, _) => Some(style_max_width.into_raw().value()),
                 (taffy::CompactLength::PERCENT_TAG, AvailableSpace::Definite(aw)) => {
@@ -118,10 +128,10 @@ fn resolve_replaced_media_size(
                         (mw, ih)
                     }
                 } else {
-                    (iw, ih)
+                    natural()
                 }
             } else {
-                (iw, ih)
+                natural()
             }
         }
     };
@@ -211,7 +221,7 @@ where
                 };
                 let rows = crate::controls::textarea_rows(node.get_attr("rows"));
                 return Size {
-                    width: known_dims.width.unwrap_or(grid.measured(220.0)),
+                    width: known_dims.width.unwrap_or(grid.cut(220.0)),
                     height: known_dims.height.unwrap_or(grid.measured(lh * rows as f32)),
                 };
             }
@@ -246,9 +256,10 @@ where
             };
         }
         if let Some((iw, ih)) = ctrl.intrinsic_size(node.computed.inherited.font_size) {
+            let by_host = ctrl.measured_size.is_some();
             return Size {
-                width: known_dims.width.unwrap_or(grid.measured(iw)),
-                height: known_dims.height.unwrap_or(grid.measured(ih)),
+                width: known_dims.width.unwrap_or(grid.natural(iw, by_host)),
+                height: known_dims.height.unwrap_or(grid.natural(ih, by_host)),
             };
         }
     }
@@ -261,8 +272,8 @@ where
             || matches!(node.kind, Tag::Image | Tag::Svg)
             || node.is_custom(crate::custom_view::CUSTOM_TYPE_VIDEO);
         return resolve_replaced_media_size(
-            grid.measured(iw),
-            grid.measured(ih),
+            grid.natural(iw, !is_replaced_media),
+            grid.natural(ih, !is_replaced_media),
             known_dims,
             avail_space,
             style.aspect_ratio,
@@ -274,8 +285,8 @@ where
 
     if node.is_custom(crate::custom_view::CUSTOM_TYPE_VIDEO) {
         return Size {
-            width: known_dims.width.unwrap_or(grid.measured(300.0)),
-            height: known_dims.height.unwrap_or(grid.measured(150.0)),
+            width: known_dims.width.unwrap_or(grid.cut(300.0)),
+            height: known_dims.height.unwrap_or(grid.cut(150.0)),
         };
     }
 

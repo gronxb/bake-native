@@ -53,6 +53,12 @@ impl DeviceGrid {
         (near(units, 4.0).unwrap_or(units) / UNITS) as f32
     }
 
+    /// The size a box has by itself. That of a picture or a control is a length in CSS pixels, and Blink cuts it.
+    /// Only a size that the host measured keeps what it has beside the grid.
+    pub(super) fn natural(self, css: f32, by_host: bool) -> f32 {
+        if by_host { self.measured(css) } else { self.cut(css) }
+    }
+
     /// Back to CSS pixels. Equal lengths give equal bits, and [`Self::cut`] gives the device length again.
     pub(super) fn css(self, device: f32) -> f32 {
         (f64::from(device) / self.scale) as f32
