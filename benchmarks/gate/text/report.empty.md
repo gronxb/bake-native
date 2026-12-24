@@ -2,18 +2,26 @@
 
 Not filled in. No row has a number yet.
 
-- **Old:** `31b3670504560800c4dc2810bbed1024900addd5`. **New:** `__`. Kit: `__`.
-- **Result:** __ rows pass, __ are above the limit, __ cannot answer.
+- **Old:** `31b3670504560800c4dc2810bbed1024900addd5`. **New:** `__`. Built with the kit at `1eae312b67de3bad7e7f8ac74f56d6b40d869160`, run and judged with `cfe5398e76b675e113d15de5afd15a7c818679b3`.
+- **Result:** __ rows are ok, __ are above 3 % or too slow, __ cannot answer.
 
 ## How to read a result
 
 | Result | Meaning |
 | --- | --- |
-| pass | The whole 95 % range of the change is at 3 % or below |
-| above the limit | The whole 95 % range is above 3 % |
-| **cannot answer** | The range crosses 3 %, the control is wider than 3 points, or a run refused the row. **This is a result of its own, never a pass** |
+| ok | The whole 95 % range of the change is at 3 % or below |
+| above 3 % | The whole 95 % range is above 3 % |
+| **cannot answer** | The range crosses 3 %, the control is wider than 3 points or not within 3 % of 0, or a run refused the row. **This is a result of its own, never a pass** |
 
-The change is the median of the change within each pair. The control is old against old and ran first.
+The change is the median of the change within each pair. The control is old against old, ran first and gave the number of pairs.
+
+**Two rows are not covered by this table:** missed frames and the longest gap on Android have no 95 % range. They are judged by their fixed limits, and say "ok" or "too slow".
+
+| Row that said "cannot answer" | First run: pairs, range | Second run: pairs, range | Result |
+| --- | --- | --- | --- |
+| | | | |
+
+A second run is complete and new. It does not contain the pairs of the first.
 
 ## Core, mock host
 
@@ -119,12 +127,12 @@ Unit: ms per frame. Pairs used: __ of __. Dropped, with their side: __.
 
 | Row | Old | New | Limit | Control | Result |
 | --- | --- | --- | --- | --- | --- |
-| missed frames, in total | | | at most 10 more | | |
-| pairs with a longer longest gap | | | at most 8 of 12 | | |
+| missed frames, in total (fixed limit) | | | at most 10 more for 12 pairs | | |
+| pairs with a longer longest gap (fixed limit) | | | at most 8 of 12 | | |
 
 - This is the whole version, not the host alone.
 - The two threads overlap, so their rows are judged one by one and never added up.
-- The 90th percentile counts only if its control stays within 3 points.
+- The 90th percentile counts only if it can answer.
 - Fields read: main thread `HandleInputStart` to `SyncQueued`; render thread `SyncStart` to `SwapBuffers`, minus `DequeueBufferDuration`. Frames with a flag, not in the work times: old __, new __.
 - Work outside a frame is not measured. On an emulator the render thread says little about a phone.
 - The page changes about a tenth of its visible prices once a second, so a frame can also come from a price and not from the list.
