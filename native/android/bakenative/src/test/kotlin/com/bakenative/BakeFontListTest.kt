@@ -242,14 +242,14 @@ class BakeFontListTest {
         for (width in listOf(90, 120, 160, 220)) {
             val size = measurer.measureStyled("$latin, $korean", text, SIZE, 400, false, 0, width.toFloat(), FONT_SYNTHESIS_ALL)
             val lines = (Float.fromBits(size.toInt()) / natural).toInt()
-            assertEquals("lines at $width", lines, view(text, width).ensureLayout(width).lineCount)
+            assertEquals("lines at $width", lines, view(text, width).ensureLayout(width.toFloat()).lineCount)
         }
-        assertTrue("SETUP: the text breaks", view(text, 90).ensureLayout(90).lineCount > 1)
+        assertTrue("SETUP: the text breaks", view(text, 90).ensureLayout(90f).lineCount > 1)
     }
 
     /** A `line-height` of half the font's own height moves the lines together and changes nothing else. */
     @Test
-    fun aSmallLineHeightKeepsTheLinesAndTheEllipsis() {
+    fun aSmallLineHeightKeepsTheLinesAndTheThreeFullStopsOfTheFirstFont() {
         val text = "HI 국규 12 국규 HI 국 34 HI 국규"
         fun drawn(lineHeight: Float, maxLines: Int): Triple<Int, String, Int> {
             val view = view(text, 120, 600)
@@ -257,8 +257,10 @@ class BakeFontListTest {
             view.insetTopPx = 50f
             view.lineHeightPx = lineHeight
             view.maxLines = maxLines
+            // The first font has a space and no "…", so the core asks for three full stops.
+            view.textOverflow = if (maxLines > 0) 2 else 0
             view.layoutDirty = true
-            val layout = view.ensureLayout(120)
+            val layout = view.ensureLayout(120f)
             val bitmap = Bitmap.createBitmap(120, 600, Bitmap.Config.ARGB_8888)
             view.drawBakeText(Canvas(bitmap))
             val rows = (0 until 600).filter { y -> (0 until 120).any { x -> Color.alpha(bitmap.getPixel(x, y)) > 64 } }
@@ -272,7 +274,7 @@ class BakeFontListTest {
             assertEquals("text with a limit of $maxLines", large.second, small.second)
             assertEquals("each line is 40px higher up", 40 * (small.first - 1), large.third - small.third)
         }
-        assertTrue("SETUP: the second one is cut", drawn(20f, 2).second.endsWith("…"))
+        assertTrue("SETUP: the second one is cut", drawn(20f, 2).second.endsWith("..."))
     }
 
     private fun view(text: String, width: Int, height: Int = 100): BakeText {
@@ -284,9 +286,14 @@ class BakeFontListTest {
         return view
     }
 
+    /**
+     * The view is higher than its line and has no `line-height`. The first line box starts at the top of the content
+     * box (CSS Inline 3, section 2) and is as high as the text, so nothing is above the ascent. `TextLineBoxTest` has
+     * a number of Chromium for this rule: ink down to 43 px below the top of the box, at 2.625x.
+     */
     private fun drawnBaseline(view: BakeText, fm: Paint.FontMetrics): Float {
-        val ascent = kotlin.math.round(-fm.ascent)
-        return chromiumBaseline(0f, view.height.toFloat(), ascent, ascent + kotlin.math.round(fm.descent))
+        assertEquals("SETUP: line-height is normal", 0f, view.lineHeightPx, 0f)
+        return kotlin.math.round(-fm.ascent)
     }
 
     /** The first and the last column with ink, and how many there are. */

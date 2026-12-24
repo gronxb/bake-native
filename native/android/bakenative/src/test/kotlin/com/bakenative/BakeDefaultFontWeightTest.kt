@@ -125,8 +125,8 @@ class BakeDefaultFontWeightTest {
             view.applyText(text, Color.BLACK, 16f * host.density, weight, 0, 0)
             val width = ceil(measured).toInt()
             view.layout(0, 0, width, 200)
-            assertEquals("lines at $weight", 1, view.ensureLayout(width).lineCount)
-            val drawn = view.ensureLayout(width).paint.measureText(text)
+            assertEquals("lines at $weight", 1, view.ensureLayout(width.toFloat()).lineCount)
+            val drawn = view.ensureLayout(width.toFloat()).paint.measureText(text)
             assertEquals("drawn as measured at $weight", measured, drawn, 1f / 64 + 0.001f)
             fun ink(columns: Int): Int {
                 val pixels = Bitmap.createBitmap(columns, 200, Bitmap.Config.ARGB_8888)
