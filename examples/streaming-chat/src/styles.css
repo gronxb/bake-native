@@ -207,6 +207,7 @@ body {
 }
 
 .bubble-text {
+  white-space: pre-wrap;
   font-size: 14px;
   line-height: 20px;
   color: var(--text);
@@ -253,6 +254,7 @@ body {
 }
 
 .thinking-body {
+  white-space: pre-wrap;
   padding: 6px 8px;
   border-radius: 6px;
   background-color: var(--surface-alt);
