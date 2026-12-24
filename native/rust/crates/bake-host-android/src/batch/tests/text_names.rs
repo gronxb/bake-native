@@ -26,7 +26,7 @@ unsafe fn put(doc: &mut Doc<Bridge>, parent: *mut Node, tag: Tag, attrs: &[(&str
 #[test]
 fn text_names_match_the_android_fixture() {
     let mut doc = Doc::new_with_host(
-        Bridge::new(RecordingAndroidSink::default()),
+        Bridge::new(RecordingAndroidSink { direct: Some(vec![]), ..Default::default() }),
         AndroidViewId::ROOT,
     );
     // SAFETY: the document owns these nodes.
