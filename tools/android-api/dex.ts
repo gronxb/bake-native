@@ -76,7 +76,7 @@ const PRIMITIVES = new Map(
 );
 
 /** `(int,a.B[])` of the mapping as `(I[La/C;)` of the dex. */
-function descriptorOf(parameters: string, residualOf: Map<string, string>): string {
+export function descriptorOf(parameters: string, residualOf: Map<string, string>): string {
   const types = parameters.slice(1, -1).split(',').filter(Boolean);
   return `(${types
     .map((type) => {
