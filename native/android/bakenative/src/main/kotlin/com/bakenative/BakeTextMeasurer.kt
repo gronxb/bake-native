@@ -227,7 +227,7 @@ internal class BakeTextMeasurer(
         val resolved = BakeFontRegistry.resolve(families, weight, italic, fontSynthesis, text)
         val face = resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic)
         return measureFace(
-            text, fontSizeDp, face, maxLines, maxWidthDp, fontVariantNumeric, resolved?.runs?.takeIf { it.size > 1 },
+            text, fontSizeDp, face, maxLines, maxWidthDp, fontVariantNumeric, resolved?.runs,
         )
     }
 
