@@ -85,7 +85,9 @@ export function App() @{
 
 ## Props [#props]
 
-In React, `Text` uses the system font at 14 px and keeps the line breaks in its string. In Octane, it has the CSS initial values until you set a style: 16 px, and a line break in the string becomes a space. Any style you set wins.
+In React, `Text` uses the system font at 14 px and keeps the line breaks in its string.
+
+In Octane, `Text` inherits its font and size from its parent, or 16 px if none is set. A line break in the string becomes a space. A style on the `Text` itself always wins.
 
 <TypeTable id="text-props" type={{
   children: {
