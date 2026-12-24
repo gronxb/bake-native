@@ -201,7 +201,7 @@ pub(crate) unsafe fn collect_order(parent: *const Node, overlays: &OverlayStack,
 }
 
 /// The `order` that counts for painting. A box out of the flow is painted as with `order: 0`
-/// (CSS Flexbox 1 §5.4.1).
+/// (CSS Display 3 §3).
 pub(crate) fn paint_order_value(node: &Node) -> i32 {
     if matches!(node.computed.position, POSITION_ABSOLUTE | POSITION_FIXED) { 0 } else { node.computed.order }
 }

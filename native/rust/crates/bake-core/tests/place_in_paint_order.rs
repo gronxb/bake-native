@@ -203,7 +203,7 @@ fn order_counts_in_every_flex_box_between_a_box_and_the_one_that_paints_it() {
     }
 }
 
-/// A box out of the flow is painted as with `order: 0` (CSS Flexbox 1 §5.4.1).
+/// A box out of the flow is painted as with `order: 0` (CSS Display 3 §3).
 #[test]
 fn order_of_a_positioned_wrapper_that_is_out_of_the_flow_changes_nothing() {
     unsafe {
