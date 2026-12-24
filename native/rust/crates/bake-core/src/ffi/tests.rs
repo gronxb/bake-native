@@ -103,6 +103,7 @@ fn invalid_manifest_clears_every_output_without_overwriting_canaries() {
             null(),
             null(),
             null(),
+            null(),
             screen.as_mut_ptr(),
             1,
             group.as_mut_ptr(),
@@ -111,8 +112,75 @@ fn invalid_manifest_clears_every_output_without_overwriting_canaries() {
             1,
             params.as_mut_ptr(),
             1,
+            null_mut(),
         );
         assert_eq!(result, 1);
     }
     assert_eq!(buffers, [[0, 7]; 4]);
+}
+
+#[test]
+fn the_languages_of_the_host_choose_the_app_language() {
+    use std::ffi::CStr;
+    let manifest =
+        r#"{"app":"shop","locales":["en","ar"],"screens":{"home":{"file":"home.baked"}}}"#;
+    let mut frame = [0; 64];
+    let mut out = std::mem::MaybeUninit::<BakeAppLocale>::uninit();
+    let system = [c"fr-FR".as_ptr(), c"ar-EG".as_ptr()];
+    let languages = BakeLanguages {
+        host: c"de".as_ptr(),
+        saved: null(),
+        system: system.as_ptr(),
+        system_count: system.len(),
+    };
+    unsafe {
+        let result = bake_resolve_screen(
+            manifest.as_ptr().cast(),
+            manifest.len(),
+            null(),
+            null(),
+            null(),
+            &languages,
+            null_mut(),
+            0,
+            null_mut(),
+            0,
+            frame.as_mut_ptr(),
+            frame.len(),
+            null_mut(),
+            0,
+            out.as_mut_ptr(),
+        );
+        assert_eq!(
+            (result, frame[0]),
+            (0, 0),
+            "Arabic has no baked screen, without an error"
+        );
+        let out = out.assume_init();
+        let text = |field: &[std::ffi::c_char]| {
+            CStr::from_ptr(field.as_ptr()).to_str().unwrap().to_owned()
+        };
+        assert_eq!(
+            (text(&out.tag), text(&out.dir)),
+            ("ar".to_owned(), "rtl".to_owned())
+        );
+        assert_eq!(text(&out.intl), "ar-EG");
+        assert!(text(&out.host_unmatched).contains("\"de\""));
+
+        let key = bake_saved_locale_key(manifest.as_ptr().cast(), manifest.len());
+        assert_eq!(CStr::from_ptr(key), c"BakeNativeAppLocale.shop");
+        bake_core_string_free(key);
+        assert!(bake_saved_locale_key(null(), 0).is_null());
+    }
+}
+
+#[test]
+fn a_long_message_is_cut_between_two_characters() {
+    // 511 bytes fit: 170 characters of 3 bytes and one byte of the next.
+    let locale = BakeAppLocale::from(&crate::locale::AppLocale {
+        host_unmatched: Some("한".repeat(200)),
+        ..Default::default()
+    });
+    let text = unsafe { CStr::from_ptr(locale.host_unmatched.as_ptr()) };
+    assert_eq!(text.to_str(), Ok("한".repeat(170).as_str()));
 }

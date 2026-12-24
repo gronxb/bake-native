@@ -12,12 +12,6 @@ import org.robolectric.shadows.ShadowViewGroup
 @Implements(BakeNativeRootView::class, isInAndroidSdk = false)
 open class ShadowRootWithModal : ShadowViewGroup() {
     @Implementation
-    fun nativeHasModal(handle: Long): Boolean = modal != null
-
-    @Implementation
-    fun nativeTopModalView(handle: Long): View? = modal
-
-    @Implementation
     fun nativeOpenSheetView(handle: Long): View? = sheet
 
     @Implementation
@@ -25,8 +19,8 @@ open class ShadowRootWithModal : ShadowViewGroup() {
 
     @Implementation
     fun nativeOverlayViewAt(handle: Long, index: Int, outMeta: FloatArray): View? {
-        // x, y, width, height (dp), modal, explicit layer, traps focus
-        floatArrayOf(0f, 0f, 200f, 100f, 1f, 0f, 1f).copyInto(outMeta)
+        // x, y, width, height (dp), modal, explicit layer, traps focus, in the modal's window
+        floatArrayOf(0f, 0f, 200f, 100f, 1f, 0f, 1f, 1f).copyInto(outMeta)
         return modal
     }
 

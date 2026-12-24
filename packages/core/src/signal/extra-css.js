@@ -119,7 +119,7 @@ const SVG_PRESENTATION_KEYS = /* @__PURE__ */ new Set([
 ]);
 
 // Mirrors `bake-css/src/inline.rs::UNITLESS` for numeric values routed through inline CSS text.
-const UNITLESS_EXTRA_CSS_PROPS = /* @__PURE__ */ new Set([
+export const UNITLESS_EXTRA_CSS_PROPS = /* @__PURE__ */ new Set([
   'animation-iteration-count',
   'aspect-ratio',
   'flex',

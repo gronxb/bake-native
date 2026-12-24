@@ -26,6 +26,7 @@ export declare class NativeListenerList<E = unknown> {
 export {
   addDeclarations,
   addLonghands,
+  addWhole,
   encoderOrder,
   inSourceOrder,
   mergeStyle,

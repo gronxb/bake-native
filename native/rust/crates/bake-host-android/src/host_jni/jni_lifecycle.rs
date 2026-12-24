@@ -166,6 +166,9 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeStart
         if let Some(ref group) = inst.screen_group {
             rt.set_screen_group(Some(group));
         }
+        if let Some(ref open) = inst.locale {
+            rt.set_locale(&open.locale, open.host_property.as_deref(), open.can_save);
+        }
         if let Some(ref params_json) = inst.screen_params_json {
             let parsed = bake_core::screen::parse_screen_params_json(params_json);
             if !parsed.is_empty() {

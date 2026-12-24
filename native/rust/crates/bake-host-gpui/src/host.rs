@@ -8,6 +8,8 @@
 
 mod a11y_actions;
 mod a11y_click;
+#[cfg(test)]
+mod a11y_page_behind_tests;
 mod a11y_context_menu;
 mod a11y_scroll;
 mod callbacks;
@@ -18,6 +20,7 @@ mod focus_report;
 mod handle;
 mod ime;
 mod keyboard;
+mod locale;
 mod pointer;
 mod pointer_stream;
 mod press_events;
@@ -82,6 +85,7 @@ pub struct BakeDesktopHost {
     active_screen: Option<String>,
     active_screen_group: Option<String>,
     active_screen_params_json: Option<String>,
+    language: locale::HostLanguage,
     synced_images: HashMap<u64, String>,
     bundle_image_sizes: Option<HashMap<String, (f32, f32)>>,
     decoded_image_notified: HashMap<u64, String>,
