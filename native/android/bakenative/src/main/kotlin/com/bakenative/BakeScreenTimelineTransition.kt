@@ -183,7 +183,7 @@ internal object ScreenInterpolators {
             ScreenEasingName.STANDARD -> M3_STANDARD.toInterpolator()
             ScreenEasingName.STANDARD_ACCELERATE -> M3_STANDARD_ACCELERATE.toInterpolator()
             ScreenEasingName.STANDARD_DECELERATE -> M3_STANDARD_DECELERATE.toInterpolator()
-            // Identical path data to Material 3 `emphasized`, public on API 28+ (minSdk is 29).
+            // Identical path data to Material 3 `emphasized`, public from API 28.
             ScreenEasingName.EMPHASIZED ->
                 runCatching {
                     AnimationUtils.loadInterpolator(context, android.R.interpolator.fast_out_extra_slow_in)

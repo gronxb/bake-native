@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Android 9 has no Theme.DeviceDefault.DayNight: this is its light half, values-night has the dark one.
+         From Android 10 on, values-v29 and values-night-v29 use the system's own. -->
+    <style name="Theme.DayNight" parent="@android:style/Theme.DeviceDefault.Light" />
     <!-- The platform action bar is the navigation bar of every screen (title, up). -->
-    <style name="Theme.Brownfield" parent="@android:style/Theme.DeviceDefault.DayNight">
+    <style name="Theme.Brownfield" parent="@style/Theme.DayNight">
         <item name="android:windowActionBar">true</item>
     </style>
     <!-- The zoom between gallery screens is set in code (BakeNativeScreen.zoomTransitions). -->

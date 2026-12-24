@@ -28,6 +28,7 @@ use crate::select_menu::SelectMenuPresenter;
 use crate::visibility::{WindowVisibilityObserver, extract_native_window_handle};
 
 mod launch;
+mod session_end;
 mod titlebar;
 pub use launch::{DesktopAppConfig, DesktopWindowKind, run_desktop_window};
 pub use titlebar::{TITLEBAR_HEIGHT, desktop_modal_insets};

@@ -298,6 +298,7 @@ unsafe fn build_control_content(
         (end, (end, end), None)
     };
     let raw_insets = doc.layout.content_insets(n.layout_id);
+    let scroll = edit.map(|ed| ed.view.scroll()).unwrap_or_default();
     PaintContent::Control {
         kind: ctrl.kind,
         fraction: crate::control_paint::fraction(ctrl),
@@ -307,6 +308,7 @@ unsafe fn build_control_content(
             .and_then(|s| s.fx.accent_color)
             .map(crate::control_paint::argb),
         value: ctrl.value.clone(),
+        lines: doc.host.field_lines(n).cloned(),
         placeholder: ctrl.placeholder.clone(),
         checked: ctrl.checked,
         disabled: ctrl.disabled,
@@ -324,6 +326,10 @@ unsafe fn build_control_content(
         text_align: n.computed.inherited.text_align,
         letter_spacing: n.computed.inherited.letter_spacing * scale.x,
         insets: scale.sides(raw_insets),
+        scroll: crate::text_field::Scroll {
+            x: scroll.x * scale.x,
+            y: scroll.y * scale.y,
+        },
         dark_mode: doc.dark_mode,
     }
 }
