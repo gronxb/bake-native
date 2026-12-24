@@ -14,7 +14,7 @@ Written before the first run. Nothing has been built or run yet.
 | Kind | Pairs |
 | --- | --- |
 | `android-mount` | 86 (first control, 12 pairs: -0.72 % [-5.14, +2.85], CANNOT ANSWER; it is repeated with 86) |
-| `android-update` | not known yet |
+| `android-update` | 18 (first control, 12 pairs: +0.40 % [-1.98, +1.65], CANNOT ANSWER; it is repeated with 18) |
 | `android-scroll` | not known yet |
 
 - **Change of the page, for `android-scroll` alone** (2026-12-25, after the trial of 2 pairs, before any scroll control and before any run of the new side):
