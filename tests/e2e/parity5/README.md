@@ -53,15 +53,15 @@ at once, every remaining cell failing with "the app installed on <udid> is not t
 `navigation`, `swift-ui`) under `tests/e2e/.out/parity5/variants/`. Every target gets the same
 rules:
 
-- One font: `fonts/BakeParitySans-Regular.ttf` ("Bake Parity Sans", OFL), built by `fonts/build.py`
+- One font family: `fonts/BakeParitySans-Regular.ttf` and `-Bold.ttf` ("Bake Parity Sans", OFL), built by `fonts/build.py`
   from the same pinned Noto Sans KR source and recipe as the corpus face. The corpus face
   (`Bake Corpus Sans`) only has the corpus strings' glyphs (it lacks `7 8 9 D F J K N P Q R V W X
   Y Z` and most punctuation), so it cannot render the examples; it is unchanged because
   `chromium.json` is pinned to it. The web loads it with `@font-face`; native skips `@font-face`,
   so the test hosts register `fonts/*.ttf` from the bundle directory for the process (brownfield
-  E2E mode, the macOS test host). Every element uses it (`font-family: ... !important`), one
-  regular face for the full weight range with `font-synthesis: none` (no synthetic bold on
-  either side). Each text node reports the face it really got (CoreText family name, Chromium's
+  E2E mode, the macOS test host). Every element uses it (`font-family: ... !important`). The faces are
+  declared with `font-weight` 400 and 700, so the CSS rule draws 1 to 500 with the regular one and 501 to
+  1000 with the bold one. `font-synthesis: none` allows no synthetic bold (`fonts.test.ts`). Each text node reports the face it really got (CoreText family name, Chromium's
   CDP platform fonts); a fallback marks the cell invalid.
 - The right-to-left screen (`app-rtl`) adds Hebrew and Arabic faces (`fonts/BakeParityHebrew-Regular.ttf`,
   `fonts/BakeParityArabic-Regular.ttf`, Noto Sans Hebrew / Arabic subsets, OFL, built by
@@ -171,6 +171,10 @@ text fields are masked, so in an iOS field or an Android placeholder nothing sho
 On macOS and Windows the painters count the lines they draw, on screen and again behind a backdrop blur.
 When the two counts differ, `drawnLines` is the one that is not the core's. Only a host built with the Cargo
 feature `layout-dump` (`build.ts` turns it on) records this. In an app the code is not there.
+
+A text of Chromium's side without a weight on the native side is listed as "weight not compared"
+(`structure.weightsNotCompared`): a header title without a node of its own, an inline child folded into its
+paragraph. It does not make the cell fail. The number of such cells has to be 0 before a text issue closes.
 
 A host that leaves a text out says so with `notDrawn` and the reason. The core's lines are still compared with
 Chromium's, and `structure.textCoverage` lists the texts that no pixel shows:
