@@ -253,6 +253,53 @@ fn the_widest_letter_and_the_ellipsis_are_asked_once_for_each_font() {
     }
 }
 
+/// The core keeps the widths of 32 fonts. A font that 32 others pushed out still has its "W" and "…" in the text cache, and
+/// when that has dropped them too, each is asked once more. Even that text stays within the limits of a bound row.
+#[test]
+fn a_font_that_was_pushed_out_asks_once_more() {
+    let shared = |asked: &[String]| asked.iter().filter(|text| matches!(&***text, "W" | "…")).count();
+    unsafe {
+        let (mut doc, wrapped) = text(false, "text", WRAPPED);
+        let [address, other] = ["text cut", "text"].map(|class| {
+            let node = doc.create_node(Tag::Text);
+            doc.set_class_list(node, class);
+            doc.insert_node(doc.root, node, std::ptr::null_mut());
+            node
+        });
+        doc.set_text(address, ADDRESS);
+        doc.commit(390., 844.);
+        let bind = |doc: &mut Doc<MockHostConfig>, node, content: &str, n: usize| {
+            doc.set_text(node, &format!("R{n:04}{}", &content[5..]));
+            doc.commit(390., 844.);
+            ASKED.take()
+        };
+        for (page, again) in [(0, 0), (2100, 1)] {
+            // 32 other fonts, each with a "W" of its own.
+            ASKED.take();
+            for n in 0..32 {
+                doc.set_attr(other, "style", Some(&format!("font-size: {}px", 10. + (page + n) as f32 / 1000.)));
+                doc.set_text(other, &format!("{WRAPPED} {page} {n}"));
+                doc.commit(390., 844.);
+            }
+            let fonts = ASKED.take().iter().filter(|text| *text == "W").count();
+            assert_eq!(fonts, 32, "SETUP: other fonts");
+            for n in 0..page {
+                doc.set_text(wrapped, &format!("bana {n}"));
+                doc.commit(390., 844.);
+            }
+            for (node, content, limit) in [(wrapped, WRAPPED, 2), (address, ADDRESS, 5)] {
+                ASKED.take();
+                let asked = bind(&mut doc, node, content, page + 1);
+                println!("ASKS after 32 fonts and {page} texts: {}, {} of them for W and …", asked.len(), shared(&asked));
+                assert_eq!(shared(&asked), again, "after 32 fonts and {page} texts: {asked:?}");
+                assert!(asked.len() <= limit, "after 32 fonts and {page} texts: {asked:?}");
+                // And the next text has them again.
+                assert_eq!(shared(&bind(&mut doc, node, content, page + 2)), 0, "the text after it");
+            }
+        }
+    }
+}
+
 /// Without `run_advances` a narrow text asks for its words, and its lines are the ones of a host that has it.
 #[test]
 fn a_narrow_text_has_the_same_lines_with_and_without_advances() {
