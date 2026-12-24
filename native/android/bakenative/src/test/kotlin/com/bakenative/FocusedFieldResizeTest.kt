@@ -279,6 +279,13 @@ class FocusedFieldResizeTest {
     }
 
     @Test
+    fun theFocusBringsTheCaretIntoView() {
+        show(top = 900, height = 100)
+        assertTrue("the page scrolled", scroll.scrollY > 0)
+        assertCaretIsVisible(BEFORE)
+    }
+
+    @Test
     fun typingBringsTheCaretIntoView() {
         show(top = 100)
         resize(AFTER)

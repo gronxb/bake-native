@@ -21,6 +21,7 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.widget.EditText
+import androidx.core.view.OneShotPreDrawListener
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -152,32 +153,40 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         }
     }
 
-    /** The text, the caret or the focus changed, and no frame has been drawn since. */
+    /** The text, the caret or the focus changed. The next frame shows the caret. */
     private var caretMoved = false
+
+    private fun showCaretInNextFrame() {
+        if (caretMoved || !isFocused) return
+        caretMoved = true
+        invalidate()
+        OneShotPreDrawListener.add(this) {
+            if (isFocused && selectionEnd >= 0) bringPointIntoView(selectionEnd)
+            caretMoved = false
+        }
+    }
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
-        caretMoved = true
+        showCaretInNextFrame()
     }
 
     override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
         super.onTextChanged(text, start, lengthBefore, lengthAfter)
-        caretMoved = true
+        showCaretInNextFrame()
     }
 
     override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
         super.onFocusChanged(focused, direction, previouslyFocusedRect)
-        caretMoved = focused
+        showCaretInNextFrame()
     }
 
     /**
      * Android asks for the caret after each new layout of the text too. A page that only got another size must
-     * not scroll back to a field that the user has scrolled away.
+     * not scroll back to a field that the user has scrolled away. An accessibility service asks with [immediate].
      */
     override fun requestRectangleOnScreen(rectangle: Rect?, immediate: Boolean): Boolean =
-        caretMoved && super.requestRectangleOnScreen(rectangle, immediate)
-
-    override fun onPreDraw(): Boolean = super.onPreDraw().also { caretMoved = false }
+        (immediate || caretMoved) && super.requestRectangleOnScreen(rectangle, immediate)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         return dispatchSoftKeyEvent(event) { super.dispatchKeyEvent(it) }

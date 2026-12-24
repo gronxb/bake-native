@@ -316,7 +316,6 @@ override fun com.bakenative.BakeTextInput.dispatchKeyEvent(event: KeyEvent): Boo
 override fun com.bakenative.BakeTextInput.onCreateInputConnection(outAttrs: EditorInfo): InputConnection?
 override fun com.bakenative.BakeTextInput.onDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeTextInput.onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?): Unit
-override fun com.bakenative.BakeTextInput.onPreDraw(): Boolean
 override fun com.bakenative.BakeTextInput.onSelectionChanged(selStart: Int, selEnd: Int): Unit
 override fun com.bakenative.BakeTextInput.onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int): Unit
 override fun com.bakenative.BakeTextInput.requestRectangleOnScreen(rectangle: Rect?, immediate: Boolean): Boolean

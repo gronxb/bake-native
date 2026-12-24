@@ -19,7 +19,7 @@ internal class BakeFieldInView {
         val focused = root.findFocus() as? BakeTextInput ?: return
         focused.getDrawingRect(rect)
         if (!isVisible(root, focused, oldHeight)) return
-        focused.getFocusedRect(rect)
+        caretLine(focused)
         caretWasVisible = isVisible(root, focused, oldHeight)
         field = focused
     }
@@ -34,13 +34,19 @@ internal class BakeFieldInView {
                 focused.getDrawingRect(rect)
                 if (rect.height() > view.height) {
                     if (!caretWasVisible) return
-                    focused.getFocusedRect(rect)
+                    caretLine(focused)
                 }
                 view.offsetDescendantRectToMyCoords(focused, rect)
                 view.reveal(rect)
             }
             view = view.parent as? View
         }
+    }
+
+    /** Android adds the bottom padding of the field to the caret's line. */
+    private fun caretLine(field: BakeTextInput) {
+        field.getFocusedRect(rect)
+        rect.bottom -= field.extendedPaddingBottom
     }
 
     /** Whether a part of [rect], in the coordinates of [from], shows through each scroll view and the root. */
