@@ -203,6 +203,7 @@ extension BakeNativeRootView {
   func barLook(
     over page: UIView?, spec: BakeHeaderSpec?, on screen: UIViewController?, in pushBar: UINavigationBar?
   ) -> BakeBarLook {
+    barLookCalls += 1
     let nav = screen?.navigationController
     let shown = spec?.hidden == true ? nil : pushBar ?? (nav?.isNavigationBarHidden == false ? nav?.navigationBar : nil)
     let bar = shown.flatMap { BakeHostBar.reachesWindowTop($0) ? $0 : nil }

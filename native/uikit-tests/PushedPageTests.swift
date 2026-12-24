@@ -155,6 +155,39 @@ final class PushedPageTests: PageAppearanceTestCase {
     assertBehind(first, isDark: false, "after the pop")
   }
 
+  /// UIKit may put a new page where the popped one was in memory. It never gets that one's look.
+  func testAPagePushedAfterAPopHasItsOwnLook() async throws {
+    let screen = try makeScreen("body { background-color: #ffffff } " + Self.css, systemDark: false, header: nil)
+    await screen.settle()
+    for round in 0..<10 {
+      for isDark in [true, false] {
+        let page = try await push(isDark ? "dark" : "light", on: screen)
+        let what = "round \(round), dark: \(isDark)"
+        assertBehind(page, isDark: isDark, what)
+        XCTAssertEqual(page.preferredStatusBarStyle, isDark ? .lightContent : .darkContent, what)
+        XCTAssertEqual(screen.root.preferredStatusBarStyle, page.preferredStatusBarStyle, what)
+        screen.nav.popViewController(animated: false)
+        await screen.settle()
+        XCTAssertEqual(screen.root.preferredStatusBarStyle, .darkContent, "\(what), after the pop")
+      }
+    }
+  }
+
+  /// The root's page changes under a pushed one. A swipe back shows its new color from the start.
+  func testTheRootHasItsPagesNewColorWhenAPopStarts() async throws {
+    let screen = try makeScreen(Self.css, systemDark: false, header: nil)
+    let below = try screen.addPage(className: "page light")
+    let node = try XCTUnwrap(screen.root.host.findNode(for: below))
+    await screen.settle()
+    _ = try await push("light", on: screen)
+    bake_native_node_set_attr(node, "class", 5, "page dark", 9)
+    await screen.settle()
+    XCTAssertNotNil(screen.nav.popViewController(animated: true))
+    // UIKit tells the page that it leaves when the transition starts, and commits nothing here.
+    try await Task.sleep(nanoseconds: 100_000_000)
+    assertDark(screen.root.backgroundColor, "at the start of the pop")
+  }
+
   /// The page tells its root of a switch, and neither keeps the other.
   func testNothingIsKeptAliveAfterAPop() async throws {
     weak var page: BakePageController?

@@ -255,6 +255,66 @@ fn a_page_painted_on_a_wrapper_counts_and_a_card_does_not() {
     }
 }
 
+/// A wrapper at opacity 0 is not there: the page around it answers. Between 0 and 1 the page shows
+/// through all of it, also through a box inside that paints: no colour is known, so without a scheme
+/// the system decides.
+#[test]
+fn a_wrapper_that_is_not_fully_opaque_names_no_color() {
+    let css = format!("body {{ background: #fff }} .fill {{ {FILL} }} .dark {{ background: #000 }}");
+    let set = |doc: &mut Doc, node, opacity: f64| unsafe {
+        doc.set_style(node, StyleKey::Opacity, opacity, UNIT_POINT);
+        doc.commit(390.0, 844.0);
+    };
+    for system_dark in [false, true] {
+        // The painted box itself fades, or a clear one around it.
+        for inside in [false, true] {
+            unsafe {
+                let mut doc = page(system_dark, &css);
+                let root = doc.root;
+                let outer = add(&mut doc, root, if inside { "fill" } else { "fill dark" });
+                if inside {
+                    add(&mut doc, outer, "fill dark");
+                }
+                for (opacity, dark, argb) in [
+                    (1.0, true, 0xff00_0000),
+                    (0.0, false, 0xffff_ffff),
+                    (0.5, system_dark, 0),
+                    (1.0, true, 0xff00_0000),
+                ] {
+                    set(&mut doc, outer, opacity);
+                    let look = doc.page_look(std::ptr::null(), 0);
+                    let what = format!("opacity {opacity}, inside: {inside}, system dark: {system_dark}");
+                    assert_eq!((look.page_is_dark, look.page_argb), (dark, argb), "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// A box that paints nothing shows the page at any opacity, and the next page behind one that is
+/// gone answers.
+#[test]
+fn an_opacity_hides_only_its_own_box() {
+    let css = format!(
+        "body {{ background: #fff }} .fill {{ {FILL} }} .dark {{ background: #000 }}
+         .gone {{ opacity: 0 }} .half {{ opacity: 0.5 }}"
+    );
+    unsafe {
+        for (first, second, argb) in [
+            ("fill half", "fill dark", 0xff00_0000u32),
+            ("fill dark gone", "fill", 0xffff_ffff),
+            ("fill gone", "fill dark", 0xff00_0000),
+        ] {
+            let mut doc = page(false, &css);
+            let root = doc.root;
+            add(&mut doc, root, first);
+            add(&mut doc, root, second);
+            doc.commit(390.0, 844.0);
+            assert_eq!(doc.page_look(std::ptr::null(), 0).page_argb, argb, "{first}, then {second}");
+        }
+    }
+}
+
 /// There is no `document.documentElement` on native, so an app switches its theme with a class on
 /// a box in the page: its background, or only its `color-scheme`.
 #[test]

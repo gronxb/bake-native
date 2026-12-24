@@ -86,6 +86,8 @@ public final class BakeNativeRootView: UIView {
   var barLooks = BakeBarLooks()
   /// Incremented only when the core is asked about a page (tests: zero on other commits).
   var pageLookCalls = 0
+  /// Incremented when the look of a bar is worked out (tests: zero on commits that change none).
+  var barLookCalls = 0
   let touchStream = BakeTouchStream()
   var runtime: BakeRuntime?
   var viewportSize: CGSize = .zero

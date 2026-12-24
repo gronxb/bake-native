@@ -52,6 +52,55 @@ final class PageLookCallTests: PageAppearanceTestCase {
     }
   }
 
+  /// A counter or a clock: it changes text on every frame, and no bar.
+  func testACommitThatChangesOnlyTextWorksOutNoBar() async throws {
+    let clear = ".page { position: absolute; top: 0; left: 0; width: 390px; height: 760px } .black { background-color: #000000 }"
+    let cases: [(what: String, css: String, hostColor: UIColor?, pushes: Bool)] = [
+      ("a pushed page, a color on body", Self.css, nil, true),
+      ("a pushed page, no color but the host's", clear, .purple, true),
+      ("the root's page, a color on body", Self.css, nil, false),
+      ("the root's page, no color but the host's", clear, .purple, false),
+    ]
+    for (what, css, hostColor, pushes) in cases {
+      let screen = try makeScreen(css, systemDark: false, header: nil)
+      if let hostColor { screen.root.backgroundColor = hostColor }
+      screen.root.installScreenStack(in: screen.vc)
+      let view = try screen.addPage(className: "page")
+      let page = try XCTUnwrap(screen.root.host.findNode(for: view))
+      let text = try XCTUnwrap(bake_native_node_create(screen.root.core, 1 /* Tag::Text */))
+      bake_native_node_insert(page, text, nil)
+      if pushes {
+        let header = BakeHeaderView(frame: .zero)
+        header.applyPayload(#"{"title":"Next"}"#)
+        view.addSubview(header)
+        view.removeFromSuperview()
+        let destination = BakePageController()
+        destination.install(view, from: screen.root, in: screen.nav)
+        screen.nav.pushViewController(destination, animated: false)
+      }
+      for _ in 0..<3 { await screen.settle() }
+      XCTAssertEqual(screen.nav.topViewController is BakePageController, pushes, "calibration: \(what)")
+
+      let before = (looks: screen.root.barLookCalls, pages: screen.root.pageLookCalls)
+      XCTAssertGreaterThan(before.looks, 0, "calibration: \(what)")
+      for index in 0..<100 {
+        let label = "\(index)"
+        bake_native_node_set_text(text, label, label.utf8.count)
+        screen.root.simulateCommitForTesting()
+      }
+      XCTAssertEqual(screen.root.barLookCalls - before.looks, 0, what)
+      XCTAssertEqual(screen.root.pageLookCalls - before.pages, 0, what)
+
+      setClass(page, "page black")
+      screen.root.simulateCommitForTesting()
+      XCTAssertEqual(screen.root.barLookCalls - before.looks, 1, "a commit that can matter: \(what)")
+      let seen = pushes ? screen.nav.topViewController?.preferredStatusBarStyle : screen.root.preferredStatusBarStyle
+      XCTAssertEqual(seen, .lightContent, what)
+      XCTAssertEqual(screen.root.preferredStatusBarStyle, .lightContent, what)
+      screen.close()
+    }
+  }
+
   func testEachChangeThatCanMatterAsksOnce() async throws {
     let screen = try makeScreen(Self.css, systemDark: false, header: "")
     let page = try makePage(screen)
