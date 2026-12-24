@@ -28,21 +28,32 @@ plain `<text>` with CSS, so their files must still be the same. `build.sh` puts 
 
 ## Run
 
-On a Mac with nothing else running. Two clean checkouts `old` and `new`, each with `native/hermes/artifacts`, `pnpm install` and `pnpm build`.
+On a Mac with nothing else running. Needed: Python 3.9 or newer (that of Xcode is enough), Node, `xcodegen`, and for Android
+a JDK, the SDK with the repository's NDK, and `adb` in `PATH`. The simulator is booted, and the Android device is on, before a run.
+
+Two clean checkouts `old` and `new` in the folder where the commands run, each with `native/hermes/artifacts` (iOS and `android/arm64-v8a`),
+`pnpm install` and `pnpm build`. The jar for the swipes, once:
+
+```sh
+git fetch origin keep/738-fling && mkdir -p fling && git archive d94d09280 tools/android-fling | tar -xf - -C fling
+ANDROID_HOME=<sdk> sh fling/tools/android-fling/build.sh   # writes fling/tools/android-fling/fling.jar
+```
 
 ```sh
 kit=benchmarks/text-mount                     # in the checkout of this branch
 python3 $kit/run_test.py
-for side in old new; do $kit/build.sh $side out/$side ios; $kit/build.sh $side out/$side android; done
+for side in old new; do bash $kit/build.sh $side out/$side ios && bash $kit/build.sh $side out/$side android || break; done
 diff out/old/ios-pages.sha256 out/new/ios-pages.sha256          # expected: no output
 diff out/old/android-pages.sha256 out/new/android-pages.sha256  # expected: no output
 
 export SIM=<simulator id>                     # iOS
-export SERIAL=<adb serial> FLING_JAR=<jar>    # Android, tools/android-fling of keep/738-fling at d94d09280
+export SERIAL=<adb serial> FLING_JAR=$PWD/fling/tools/android-fling/fling.jar    # Android
 for kind in ios-mount ios-scroll android-mount android-scroll; do
   python3 $kit/run.py $kind control out/old out/old results 12
 done
 ```
+
+No run writes over an earlier one: after a run that broke off, take a new results folder.
 
 The last line of each control gives the number of pairs. **Write it into #532 before the new side runs.** If it is above 12, repeat that control with
 it in a new results folder. Then, with the same number and folder as the control:

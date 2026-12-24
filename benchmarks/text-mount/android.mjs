@@ -107,7 +107,10 @@ async function main([action, serial, apk, jar, ...pages]) {
         times.push(mainCpu(shell, pid));
         await sleep(1000);
         times.push(mainCpu(shell, pid));
-        const screen = shell('uiautomator dump /data/local/tmp/text.xml >/dev/null && cat /data/local/tmp/text.xml');
+        const screen = shell(
+          // A failed dump also exits with 0. Without `rm` the screen of the run before would be read.
+          'rm -f /data/local/tmp/text.xml; uiautomator dump /data/local/tmp/text.xml >/dev/null; cat /data/local/tmp/text.xml',
+        );
         picture(page);
         console.log(`${page} updateMs=${perUpdate(times, screen)}`);
         break;

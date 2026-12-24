@@ -1,4 +1,6 @@
 """python3 run_test.py"""
+import os
+import tempfile
 import unittest
 import run
 
@@ -34,6 +36,22 @@ class Parse(unittest.TestCase):
 
     def test_the_kit_takes_the_kinds(self):
         self.assertEqual(run.KINDS, ("ios-mount", "ios-scroll", "android-mount", "android-update", "android-scroll"))
+
+
+class Problems(unittest.TestCase):
+    def test_what_is_missing_is_said_by_name(self):
+        with tempfile.TemporaryDirectory() as out:
+            said = run.problems("android-mount", [out], {"FLING_JAR": f"{out}/no.jar"})
+            for part in (f"{out}/commit is missing", f"{out}/text.apk is missing", "SERIAL is not set", "no.jar is not a file"):
+                self.assertTrue(any(part in line for line in said), part)
+            self.assertIn("SIM is not set", run.problems("ios-mount", [out], {}))
+
+    def test_a_built_side_misses_nothing(self):
+        with tempfile.TemporaryDirectory() as out:
+            for file in ("commit", "text.apk", "fling.jar"):
+                open(os.path.join(out, file), "w").close()
+            said = run.problems("android-mount", [out], {"SERIAL": "s", "FLING_JAR": f"{out}/fling.jar"})
+            self.assertEqual([line for line in said if "PATH" not in line], [])
 
 
 if __name__ == "__main__":

@@ -5,6 +5,9 @@
 set -euo pipefail
 kit=$(cd "$(dirname "$0")" && pwd); src=$(cd "$1" && pwd); mkdir -p "$2"; out=$(cd "$2" && pwd)
 case "${3-}" in ios | android) ;; *) echo "usage: build.sh <checkout> <out> ios|android" >&2; exit 2 ;; esac
+if [ "$3" = ios ]; then tools="python3 xcodegen xcodebuild"; else tools="perl java"; fi
+for tool in node shasum $tools; do command -v $tool >/dev/null || { echo "$tool is not in PATH" >&2; exit 1; }; done
+for f in packages/cli/dist/bake.js node_modules native/hermes/artifacts; do test -e "$src/$f" || { echo "$src/$f is missing" >&2; exit 1; }; done
 cd "$src"; test -z "$(git status --porcelain)" || { echo "$src is not clean" >&2; exit 1; }
 page=examples/bench-scroll; assets=benchmarks/ios-device/BenchAssets; android=examples/android-brownfield
 log=native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootBundleAndPrefetch.kt

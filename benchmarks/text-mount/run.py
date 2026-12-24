@@ -6,7 +6,10 @@
 The pairs, their order, the 95 % range and the rule are those of ../gate/gate.py, which is used as it is.
 ios needs SIM, the simulator's id. android needs SERIAL and FLING_JAR (tools/android-fling of keep/738-fling at d94d09280).
 """
-import os, re, sys
+import os, re, shutil, subprocess, sys
+
+if sys.version_info < (3, 9):
+    sys.exit("Python 3.9 or newer is needed")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "gate"))
@@ -24,6 +27,26 @@ gate.APPS |= {
 }
 KINDS = tuple(kind for kind in gate.APPS if "-" in kind)
 views = {}  # {page: the views of its first mount}, over all runs of both sides
+
+
+def problems(kind, outs, env):
+    """What is missing, before the first pair. Without this check each pair is dropped, and the reason is only in the .jsonl file."""
+    ios = kind.startswith("ios")
+    app = "BakeTextIOS.app" if ios else "text.apk"
+    found = [f"{out}/{file} is missing: run build.sh" for out in outs for file in ("commit", app) if not os.path.exists(f"{out}/{file}")]
+    found += [f"{name} is not set" for name in (("SIM",) if ios else ("SERIAL", "FLING_JAR")) if not env.get(name)]
+    if env.get("FLING_JAR") and not ios and not os.path.isfile(env["FLING_JAR"]):
+        found.append(f"FLING_JAR={env['FLING_JAR']} is not a file")
+    return found + [f"{tool} is not in PATH" for tool in (("xcrun",) if ios else ("adb", "node")) if not shutil.which(tool)]
+
+
+def not_ready(kind, env):
+    """The simulator or device has to run already."""
+    if kind.startswith("ios"):
+        said = subprocess.run(["xcrun", "simctl", "list", "devices", "booted"], capture_output=True, text=True).stdout
+        return None if env["SIM"] in said else f"the simulator {env['SIM']} is not booted"
+    said = subprocess.run(["adb", "-s", env["SERIAL"], "get-state"], capture_output=True, text=True).stdout
+    return None if said.strip() == "device" else f"adb does not reach {env['SERIAL']}"
 
 
 def command(kind, out):
@@ -60,6 +83,9 @@ if __name__ == "__main__":
         sys.exit(gate.launch(*a[1:]))
     if len(a) != 6 or a[0] not in KINDS or a[1] not in ("control", "compare"):
         sys.exit(__doc__)
+    wrong = problems(a[0], a[2:4], os.environ) or [not_ready(a[0], os.environ)]
+    if any(wrong):
+        sys.exit("\n".join(wrong))
     for out in a[2:4]:
         with open(f"{out}/commit") as f:
             print(out, "is", f.read().strip())
