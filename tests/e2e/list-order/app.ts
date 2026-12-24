@@ -3,6 +3,7 @@
 //   page     scrolls with the page
 //   own      has its own height
 //   recycle  as `page`, with `recycleItems`
+//   modal    as `own`, inside an open `Modal` with the two fields around it
 import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -17,24 +18,35 @@ const source = (renderer: Renderer) => {
   const state = `
   const [list, setList] = useState({ kind: '', itemHeight: 64 });
   useEffect(() => { globalThis.setList = setList; }, []);
-  const own = list.kind === 'own';`;
-  const body = `
-    <View>
-      <TextInput accessibilityLabel="before" />
-      {list.kind ? (
+  const modal = list.kind === 'modal';
+  const own = list.kind === 'own' || modal;`;
+  const page = `<TextInput accessibilityLabel="before" />
         <List
           key={list.kind + list.itemHeight}
           data={rows}
           itemHeight={list.itemHeight}
           keyExtractor={(row) => 'row-' + row}
           recycleItems={list.kind === 'recycle'}
-          style={own ? { height: 844 } : undefined}
+          style={own ? { height: modal ? 700 : 844 } : undefined}
           renderItem={({ item }) => <TextInput accessibilityLabel={'Row ' + item} style={{ height: 30 }} />}
         />
+        <TextInput accessibilityLabel="after" />`;
+  const body = `
+    <View>
+      {modal ? (
+        <Modal visible>
+          <View>
+        ${page}
+          </View>
+        </Modal>
       ) : null}
-      <TextInput accessibilityLabel="after" />
+      {list.kind && !modal ? (
+        <View>
+        ${page}
+        </View>
+      ) : null}
     </View>`;
-  return `import { List, TextInput, View } from '@bake-native/${renderer}';
+  return `import { List, Modal, TextInput, View } from '@bake-native/${renderer}';
 import { useEffect, useState } from '${renderer}';
 const rows = Array.from({ length: 1000 }, (_, i) => i);
 export function App() ${renderer === 'react' ? `{${state}\n  return (${body}\n  );\n}` : `@{${state}\n${body}\n}`}

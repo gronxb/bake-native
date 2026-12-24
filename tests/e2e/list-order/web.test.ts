@@ -23,6 +23,7 @@ afterAll(async () => {
 const ROW = 64;
 // Rows 29 to 42 are on the screen, and the break of the slots is between rows 41 and 42.
 const Y = 1856;
+const LAST = 999;
 
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
 
@@ -48,7 +49,7 @@ async function open(renderer: (typeof renderers)[number], kind: string) {
 }
 
 for (const renderer of renderers) {
-  for (const kind of ['page', 'own', 'recycle']) {
+  for (const kind of ['page', 'own', 'recycle', 'modal']) {
     describe(`${renderer}, ${kind}`, () => {
       test.concurrent('Tab goes down row by row, Shift+Tab goes up', async () => {
         const page = await open(renderer, kind);
@@ -94,18 +95,57 @@ for (const renderer of renderers) {
         }
       });
 
+      test.concurrent('Tab leaves the list after its last row, and Shift+Tab comes back to it', async () => {
+        const page = await open(renderer, kind);
+        try {
+          await scrollTo(page, LAST * ROW);
+          await page.locator(`input[aria-label="Row ${LAST}"]`).click();
+          await page.keyboard.press('Tab');
+          assert.equal(await focused(page), 'after');
+          await page.keyboard.press('Shift+Tab');
+          assert.equal(await focused(page), `Row ${LAST}`);
+          assert.equal(await page.locator('[data-bake-virtual] [inert], [data-bake-virtual][inert]').count(), 0);
+        } finally {
+          await page.close();
+        }
+      });
+
+      test.concurrent('no row moves in the document when the list scrolls back to its first row', async () => {
+        const page = await open(renderer, kind);
+        try {
+          await scrollTo(page, Y);
+          await page.evaluate(() => {
+            const observer = new MutationObserver(() => {});
+            observer.observe(document.querySelector('[data-bake-virtual]')!, { childList: true });
+            (globalThis as any).moves = () => observer.takeRecords().length;
+          });
+          // Through a place where the slots are turned round and the first row is mounted.
+          for (const y of [10 * ROW, 5 * ROW, 0]) await scrollTo(page, y);
+          assert.equal(await page.evaluate(() => (globalThis as any).moves()), 0);
+          await page.locator('input[aria-label="Row 0"]').click();
+          for (let row = 1; row < 14; row++) {
+            await page.keyboard.press('Tab');
+            assert.equal(await focused(page), `Row ${row}`);
+          }
+        } finally {
+          await page.close();
+        }
+      });
+
       // These hold today. The repair must not break them.
       test.concurrent('a row that stays on the screen keeps its element, focus and text', async () => {
         const page = await open(renderer, kind);
         try {
           await scrollTo(page, Y);
-          const field = page.locator('input[aria-label="Row 42"]');
+          // Row 42 is after the break of the slots. The Modal's list is too short to show it.
+          const name = kind === 'modal' ? 'Row 36' : 'Row 42';
+          const field = page.locator(`input[aria-label="${name}"]`);
           await field.click();
           await page.keyboard.type('hello');
           await field.evaluate((node) => ((node as any).mark = 'same'));
           for (const y of [Y + ROW, Y + 5 * ROW, Y + ROW]) {
             await scrollTo(page, y);
-            assert.equal(await focused(page), 'Row 42');
+            assert.equal(await focused(page), name);
             assert.deepEqual(await field.evaluate((node: any) => [node.mark, node.value]), ['same', 'hello']);
           }
         } finally {
