@@ -193,6 +193,33 @@ class TextEllipsisFontTest {
         assertEquals("No stop, ...", 3 * 5.955f, width("No stop, Second", "..."), 0.05f)
     }
 
+    /**
+     * A bold and slanted text in a font that has only the regular face, with every value of `font-synthesis`: the core
+     * is told the width of the sign that is drawn. "" is the app's default font.
+     */
+    @Test
+    fun theWidthOfTheSignIsTheDrawnOneWithoutSyntheticStyles() {
+        val measurer = BakeTextMeasurer(1f)
+        val wrong = ArrayList<String>()
+        for ((families, sign) in listOf("Sans" to "\u2026", "Ascii, Second" to "...", "" to "\u2026")) {
+            for (synthesis in 0..FONT_SYNTHESIS_ALL) for (italic in listOf(false, true)) {
+                val view = view(families, LATIN, if (sign == "...") 2 else 1)
+                view.applyText(
+                    str = LATIN, argb = Color.BLACK, fontSizePx = SIZE, weight = 700, maxLines = 1, textAlign = 0,
+                    italic = italic, textOverflow = if (sign == "...") 2 else 1,
+                )
+                view.applyTextExtras(families, synthesis, "")
+                val font = signTypeface(sign, parseCssFamilyList(families), 700, italic, synthesis)
+                val drawn = BakeTextLayoutMath.ceilDeviceLayoutUnitDp(view.signAdvance(sign, font), 1f)
+                val measured = measurer.signWidth(families, sign, SIZE, 700, italic, 0)
+                val row = "\"$families\" synthesis $synthesis italic $italic: measured $measured, drawn $drawn"
+                println("SIGN $row")
+                if (measured != drawn) wrong += row
+            }
+        }
+        assertEquals("the measured and the drawn width of the sign", emptyList<String>(), wrong)
+    }
+
     private companion object {
         const val SANS = "tests/e2e/parity5/fonts/BakeParitySans-Regular.ttf"
         const val MEDIUM = "tests/e2e/parity5/fonts/BakeParitySans-Medium.ttf"
