@@ -401,10 +401,15 @@ export const VARIANTS = {
     },
   },
   navigation: { dir: 'examples/navigation', patches: [], platformUI: 'header' },
-  // The native tab bar (TabBar) under the header: the page between the bars.
-  tabs: { dir: 'examples/tabs', patches: [], platformUI: 'tabBar', targets: ['web', 'ios', 'mac', 'android'] },
+  // The tab bar (TabBar) under the header: native on iOS/Android, shared CSS on web/macOS/Windows.
+  tabs: {
+    dir: 'examples/tabs',
+    patches: [],
+    platformUI: 'tabBar',
+    targets: ['web', 'ios', 'mac', 'android', 'windows'],
+  },
   // @bake-native/octane/ui (the Universal components): web and Windows draw them with the same CSS, so the
-  // whole page is compared, the CSS tab bar included; the header is the native bar on Windows.
+  // whole page is compared, the CSS header and tab bar included.
   // iOS, macOS and Android follow when their hosts take the Universal tree.
   ui: { dir: 'examples/ui', patches: [], platformUI: 'header', targets: ['web', 'windows'] },
   'ui-about': {
@@ -881,7 +886,7 @@ checkReferenceCoverage(
 /** SwiftUI is Apple only; the platform tab bar is not drawn on Windows (CSS bar there). */
 export const ANDROID_NOT_APPLICABLE = ALL.filter((v) => VARIANTS[v].platformUI === 'swiftUI');
 export const ANDROID_VARIANTS = ALL.filter((v) => !ANDROID_NOT_APPLICABLE.includes(v) && onTarget(v, 'android'));
-export const WINDOWS_NOT_APPLICABLE = ALL.filter((v) => ['swiftUI', 'tabBar'].includes(VARIANTS[v].platformUI));
+export const WINDOWS_NOT_APPLICABLE = ALL.filter((v) => VARIANTS[v].platformUI === 'swiftUI');
 export const WINDOWS_VARIANTS = ALL.filter(
   (v) => !WINDOWS_NOT_APPLICABLE.includes(v) && onTarget(v, 'windows') && !VARIANTS[v].a11yOnly,
 );
