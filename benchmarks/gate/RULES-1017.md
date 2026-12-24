@@ -2,17 +2,26 @@
 
 Decided by the audit before any number was seen, given through the coordinator on 24 Dec 2026, 18:20 UTC.
 
-- Bench: `gate.py boxes` of this kit at `e77e1a224704cf3a9a9a622362639c2879016d1a`. This file is the only thing the next commit adds.
-- Base `3e9004891cee367e7783e73a72c8de45d64ddba8`, head `d8f4b939c9946823fe77535b3a14a54175b98173`, iOS simulator, 40 pairs.
+- Bench: `gate.py boxes` of this kit at `1417fd97d513f40fca1881cdfb6efef54eef2013`. The next commit changes only this file.
+- Base `3e9004891cee367e7783e73a72c8de45d64ddba8`, head `d8f4b939c9946823fe77535b3a14a54175b98173`, iOS simulator. The number of pairs: see below.
 
 | Row | One sample | Limit |
 | --- | --- | --- |
 | `inline` | 200 boxes in text with a color per side and round corners get another background | upper end of the 95 % range of (head − base) at most **1 ms** for all 200 |
 | `inline-plain` | the same 200 boxes without a border and corners | whole 95 % range at most +3 % |
 | `mount` | first mount of 1,000 plain boxes | whole 95 % range at most +3 % |
-| `change` | one style change among the 1,000 | whole 95 % range at most +3 % |
+| `change` | one new background among the 1,000. `set_style` hands it to the host at once | whole 95 % range at most +3 % |
 
 - Order: these rules, then compile, then base against base, then base against head.
 - If the bench is repaired after the first number, base against base runs again.
 - The control of each row counts in %, also that of `inline`: at most 3 points wide and within 3 % of 0. Otherwise the row says "CANNOT ANSWER". This is the rule of the kit.
 - `inline` above 1 ms goes back to the audit. Its number goes into the text of the pull request.
+
+## Changed on 25 Dec 2026, before any number counted
+
+The trial run failed the checks of the bench on both sides. Nothing was measured, no control had run, and the limits above stay as they are.
+
+- `inline`, `inline-plain`: the first change wrote the color the boxes already had. And a paragraph whose box reaches beyond its line draws in a layer that the bench did not ask. Now the host's own count has to say that every sample drew every paragraph once, and the paragraphs are in a window.
+- `change`: 0 host calls in the commit are right, because the write before it has already reached the host. That write is timed. The check is now the color of the view.
+- **Trial first:** one run on each side. The `DRAWN` lines and the host calls have to be the same on both sides, or the difference is explained before anything else runs. Its times do not count.
+- **Pairs:** the control runs with 20 pairs instead of 40. Its last line says how many pairs the widest row needs. If that is above 20, the control runs again with that number in a new results folder. The comparison takes the number of the last control. It is written down before the comparison starts, and does not change after that. Above 40, it goes back to the coordinator first.
