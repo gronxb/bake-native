@@ -69,7 +69,7 @@ Cells: `app-text-drawn-light-phone` (2x) and `app-text-drawn-light-phone-native`
 
 ## 4. Time
 
-The bench is `benchmarks/text-mount` on `keep/532-text-bench` at `ef9ada1f4cccd5ec2dfabd80dc3877760f6f414c`, shared with #532. Its README has the commands.
+The bench is `benchmarks/text-mount` on `keep/532-text-bench` at `17f63623a2f587a3c55d6f6e562db6eac9235728`, shared with #532. Its README has the commands.
 
 | Kind | Row that decides for #1008 |
 | --- | --- |
