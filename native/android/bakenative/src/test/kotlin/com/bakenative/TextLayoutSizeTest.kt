@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.text.MeasuredText
 import android.text.TextPaint
 import java.io.File
 import kotlin.math.abs
@@ -70,6 +71,24 @@ class TextLayoutSizeTest {
         }
     }
 
+    /** Where each line that a view draws itself starts. */
+    private class StartsCanvas(bitmap: Bitmap) : Canvas(bitmap) {
+        val starts = ArrayList<Float>()
+
+        override fun drawText(text: String, x: Float, y: Float, paint: Paint) {
+            starts += x
+            super.drawText(text, x, y, paint)
+        }
+
+        override fun drawTextRun(
+            text: MeasuredText, start: Int, end: Int, contextStart: Int, contextEnd: Int, x: Float, y: Float,
+            isRtl: Boolean, paint: Paint,
+        ) {
+            starts += x
+            super.drawTextRun(text, start, end, contextStart, contextEnd, x, y, isRtl, paint)
+        }
+    }
+
     private class Sample(val name: String, val text: String, val typeface: Typeface, val letterSpacing: Float = 0f)
 
     private val latin = repositoryFile("tests/e2e/parity5/fonts/BakeParitySans-Regular.ttf")
@@ -94,6 +113,50 @@ class TextLayoutSizeTest {
 
     @Test
     fun aWordInABoxOfItsOwnWidthStaysWhole() = assertEquals("", WordsInTheirOwnBox.cut())
+
+    /**
+     * The texts of #520 and their widths in Chromium 159.0.8154.6 with the same font file. Android's widths at the real
+     * size, on a Pixel 9 with API 35, equal two of these eight.
+     */
+    @Test
+    fun aTextIsAsWideAsInChromium() {
+        val controls = "Controls"
+        val header = "One .tsrx app on web, macOS and iOS"
+        val measurer = BakeTextMeasurer(1f)
+        val wrong = listOf(
+            Triple(controls, 24f, 95.109375f), Triple(controls, 28f, 110.96875f),
+            Triple(controls, 31.5f, 124.84375f), Triple(controls, 36.75f, 145.640625f),
+            Triple(header, 24f, 417.8125f), Triple(header, 28f, 487.453125f),
+            Triple(header, 31.5f, 548.375f), Triple(header, 36.75f, 639.78125f),
+        ).mapNotNull { (text, sizePx, chromium) ->
+            val width = widthOf(measurer.measure(text, sizePx, 400, 0, -1f))
+            if (width == chromium) null else "$text at $sizePx px: $width px, Chromium $chromium px"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    /** The letters end at the edge of the box, although the box has the width of the layout size. */
+    @Test
+    fun aRightAlignedLabelOf30LettersEndsAtItsEdge() {
+        val text = "The quick brown fox jumps over"
+        val sizePx = 31.5f
+        val view = BakeText(RuntimeEnvironment.getApplication())
+        val width = widthOf(BakeTextMeasurer(view.density).measure(text, sizePx / view.density, 400, 0, -1f)) * view.density
+        val frame = width.toInt() + 1
+        view.applyText(
+            str = text, argb = Color.BLACK, fontSizePx = sizePx, weight = 400, maxLines = 0, textAlign = 2,
+            insetRightPx = frame - width,
+        )
+        view.applyFrame(0, 0, frame, 100)
+        val bitmap = Bitmap.createBitmap(frame, 100, Bitmap.Config.ARGB_8888)
+        val canvas = StartsCanvas(bitmap)
+        view.drawBakeText(canvas)
+        assertTrue("SETUP: one line", view.canUseDirectSingleLine)
+        val drawn = view.paint.getRunAdvance(text, 0, text.length, 0, text.length, false, text.length)
+        println("box $width px, letters $drawn px, from ${canvas.starts}")
+        // On `main` the box is the drawn width rounded up to 1/64 px, and the letters end there too.
+        assertEquals("the right edge of the letters", width, canvas.starts.single() + drawn, 1f / 64f)
+    }
 
     /**
      * Android keeps the width of a letter in steps of 1/256 px of the size it lays out at. So a text at its own size can

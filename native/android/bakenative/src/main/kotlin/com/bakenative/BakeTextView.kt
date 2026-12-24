@@ -92,7 +92,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var layoutWidthPx: Int = -1
     internal var layoutDirty: Boolean = true
     internal var canUseDirectSingleLine: Boolean = false
-    internal var measuredDirectW: Float = 0f
+    internal var drawnLineW: Float = 0f
     internal var measuredLines: BakeTextLines? = null
     internal var directLine: Any? = null
     private var fontGeneration = BakeTextLines.fontGeneration
