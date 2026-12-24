@@ -60,8 +60,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var bundleAssetPrefix: String? = null
     internal var bundleDir: File? = null
 
-    internal val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
-        hinting = Paint.HINTING_OFF
+    internal val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        placeLettersExactly()
         useLanguagesOf(context)
     }
     internal val decorationPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -400,9 +400,11 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             this.insetBottomPx != insetBottomPx ||
             this.insetLeftPx != insetLeftPx
         val colorChanged = !hasAppliedText || lastArgb != argb
-        if (!textChanged && !fontChanged && !layoutPropsChanged && !colorChanged) return
+        // After a new font the core sends equal values again.
+        val fontsChanged = fontGeneration != BakeTextLines.fontGeneration
+        if (!textChanged && !fontChanged && !layoutPropsChanged && !colorChanged && !fontsChanged) return
 
-        val typefaceNeedsUpdate = !hasAppliedText || textChanged || lastWeight != weight || lastItalic != italic
+        val typefaceNeedsUpdate = !hasAppliedText || textChanged || fontsChanged || lastWeight != weight || lastItalic != italic
         hasAppliedText = true
         if (colorChanged) {
             lastArgb = argb
@@ -445,7 +447,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             this.insetBottomPx = insetBottomPx
             this.insetLeftPx = insetLeftPx
         }
-        if (textChanged || fontChanged || layoutPropsChanged) {
+        if (textChanged || fontChanged || layoutPropsChanged || fontsChanged) {
             layoutDirty = true
             directMeasuredWidthPx = -1
         }

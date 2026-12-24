@@ -88,6 +88,16 @@ enum BakeTextLayoutLogic {
     }
   }
 
+  /// How far the text of a field moves up in a line of `lineHeight`. TextKit puts the space that a CSS
+  /// line-height adds above the text; CSS puts half of it there, down to a whole device pixel. Negative
+  /// in a line that is lower than its text.
+  static func fieldLineShift(lineHeight: CGFloat, fontLineHeight: CGFloat, scale: CGFloat) -> CGFloat {
+    guard lineHeight.isFinite, lineHeight > 0, fontLineHeight.isFinite else { return 0 }
+    let s = scale.isFinite ? max(1, scale) : 1
+    let space = lineHeight - fontLineHeight
+    return space - (space / 2 * s).rounded(.down) / s
+  }
+
   /// Whether `NSParagraphStyle` explicit line-height should be applied (skipped for single-line boxes
   /// where UIKit's top-heavy leading would misplace the single line).
   static func shouldApplyLineHeight(

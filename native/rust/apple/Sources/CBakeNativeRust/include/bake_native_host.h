@@ -339,6 +339,10 @@ typedef bool (*BakeNativeCharAdvances)(
     float *out_x,
     float *out_zero);
 void bake_native_doc_set_char_advances_hook(BakeNativeDoc *, BakeNativeStyle *, BakeNativeCharAdvances);
+/// Write the size that the platform draws its switch in, in CSS px, or return false. The core asks once
+/// per document, at its first switch. Install after set_hooks.
+typedef bool (*BakeNativeSwitchSize)(float *out_width, float *out_height);
+void bake_native_doc_set_switch_size_hook(BakeNativeDoc *, BakeNativeSwitchSize);
 void *bake_native_style_context(const BakeNativeStyle *);
 void bake_native_style_free(BakeNativeStyle *);
 void bake_native_doc_apply_effects(const BakeNativeDoc *, BakeNativeStyle *, float dpr,

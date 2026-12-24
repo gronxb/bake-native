@@ -19,7 +19,7 @@ mod interaction;
 pub(crate) mod inline_text;
 pub use inline_text::{PaintFragment, RunDirection};
 mod keyboard;
-pub use keyboard::KeyboardFrame;
+pub use keyboard::{KeyboardFrame, SCROLL_FOCUS};
 mod layout_dump;
 mod line_count;
 mod layout_queries;
@@ -40,6 +40,8 @@ mod snap;
 pub use snap::snap_edge;
 pub use properties::FloatUpdate;
 mod stylesheets;
+mod switch_size;
+pub use switch_size::SwitchSizeFn;
 mod text;
 pub(crate) mod text_breaks;
 mod text_measure;
@@ -176,6 +178,7 @@ pub struct DocCore {
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub char_advances: Option<CharAdvancesFn>,
     pub ellipsis_width: Option<EllipsisWidthFn>,
+    switch_size: switch_size::SwitchSize,
     pub layout: TaffyLayout,
     pub root: *mut Node,
     // Generated leaves removed during cascade. The host releases them before painting.
@@ -242,6 +245,7 @@ impl DocCore {
             styled_font_metrics: None,
             char_advances: None,
             ellipsis_width: None,
+            switch_size: Default::default(),
             present_canvas: None,
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),
