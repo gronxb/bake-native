@@ -11,8 +11,12 @@
   :where([data-bn-image]) {
     display: block; box-sizing: border-box; object-fit: cover;
   }
+  /* The rest undoes what the browser gives an element with `popover`. */
   :where(.bake-modal) {
-    outline: none;
+    outline: none; border: 0 solid; color: inherit; overflow: visible;
+  }
+  :where(.bake-modal)::backdrop {
+    display: none;
   }
   :where(.bake-pressable) {
     appearance: none; background-color: transparent; border: 0 solid; border-radius: 0;

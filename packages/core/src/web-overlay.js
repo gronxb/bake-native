@@ -4,6 +4,7 @@ import {
   inherit,
   locked,
   ordered,
+  painted,
   reachable,
   release,
   restore,
@@ -30,6 +31,7 @@ function createContainer(container) {
   const doc = container.ownerDocument;
   const active = new Map();
   const inert = new Set();
+  const observer = new doc.defaultView.MutationObserver(settle);
   let stack = [];
   let current;
   let focused; // where the focus last was, and where it came from
@@ -38,6 +40,7 @@ function createContainer(container) {
   let events;
   let styles;
   let press;
+  let shown = []; // the layers in the browser's top layer, lowest first
   const focusable = (root) =>
     [...root.querySelectorAll('button,input,textarea,select,a[href],[tabindex],[contenteditable]')]
       .filter(
@@ -114,6 +117,23 @@ function createContainer(container) {
     on('touchmove', contain);
   }
 
+  // Puts the layers above the whole page. The browser stacks popovers in the order they are shown, so all
+  // above the first change are shown again. Without popovers a layer stays where its styles put it.
+  function raise() {
+    const next = painted(stack).filter(({ el }) => el.showPopover && el.isConnected);
+    const same = next.findIndex((x, i) => x !== shown[i] || !x.el.matches(':popover-open'));
+    const kept = same < 0 ? next.length : same;
+    for (const { el } of shown.slice(kept)) if (el.matches(':popover-open')) el.hidePopover();
+    for (const { el } of next.slice(kept)) {
+      // The renderers have given the focus already. The browser would do it again for each show.
+      for (const x of el.querySelectorAll('[autofocus]')) x.removeAttribute('autofocus');
+      // Never in the HTML of a server: the browser hides a popover until a script shows it.
+      el.popover = 'manual';
+      el.showPopover();
+    }
+    shown = next;
+  }
+
   // Makes everything beside the ways from `el` down to the layers inert.
   function isolate(el, layers) {
     for (const child of el.children) {
@@ -124,6 +144,16 @@ function createContainer(container) {
         inert.add(child);
       }
     }
+  }
+
+  // The browser closes a popover whose element moves in the page, and content can mount beside a trap.
+  function settle() {
+    raise();
+    if (current?.el.isConnected) isolate(container, reachable(stack));
+    observer.disconnect();
+    for (const { el } of stack)
+      for (let up = el.parentElement; up; up = up === container ? null : up.parentElement)
+        observer.observe(up, { childList: true });
   }
 
   function leave(closed, trapped) {
@@ -155,7 +185,7 @@ function createContainer(container) {
     for (const el of inert) el.inert = false;
     inert.clear();
     current = reachable(stack)[0];
-    if (current?.el.isConnected) isolate(container, reachable(stack));
+    settle();
     if (closed) leave(closed, closed === prev);
     else if (current !== prev) {
       const dest = restore(focusable(current?.el ?? container), null, current?.last);

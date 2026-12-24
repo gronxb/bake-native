@@ -8,6 +8,13 @@ export function ordered(entries) {
   return [...entries].sort((a, b) => a.level - b.level);
 }
 
+// Layers from the lowest to the highest on the screen: as in the stack, but never below one they are inside.
+export function painted(stack) {
+  const rest = [...stack];
+  const free = (x) => !rest.some((outer) => outer !== x && outer.el.contains(x.el));
+  return stack.map(() => rest.splice(rest.findIndex(free), 1)[0]);
+}
+
 export function route(stack, child) {
   const layer = stack.findLast((x) => x === child || !x.passThrough);
   return { layer, outside: layer !== child };
