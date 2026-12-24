@@ -127,12 +127,12 @@ extension BakeNativeRootView {
       return BakeKeyboardAvoidanceLogic.computeOverlap(
         keyboardMinYInView: modal.convert(windowRect, from: nil).minY,
         referenceMaxY: modal.bounds.maxY
-      )
+      ) + 20 // PLANTED
     }
     return BakeKeyboardAvoidanceLogic.computeOverlap(
       keyboardMinYInView: convert(windowRect, from: nil).minY,
       referenceMaxY: bounds.height > 0 ? bounds.maxY : viewportSize.height
-    )
+    ) + 20 // PLANTED
   }
 
   /// A `<Modal>` opened or closed under a keyboard that stays, so UIKit may post nothing. As on Android
