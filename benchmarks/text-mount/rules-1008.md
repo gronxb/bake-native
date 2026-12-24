@@ -17,5 +17,8 @@ Written before the first run. Nothing has been built or run yet.
 | `android-update` | not known yet |
 | `android-scroll` | not known yet |
 
-- One device and one boot for the control and the comparison, the display held at 60 Hz, nothing else running.
+- Only the `wrapped` pages run (`TEXT_KINDS=wrapped`), in the control and in the comparison. No other row decides here.
+- Place: an API 34 emulator on the MacBook Air. One device and one boot for the control and the comparison, the display at 60 Hz, nothing else running on the machine.
+- Before the control, a trial of 2 pairs of each kind in a folder of its own. It only shows that the kit works and that the pictures are right. Its numbers do not count.
+- **Invalid, and no result:** a reboot or another device between control and comparison; another build or other work on the machine during a run; a different number of pairs or another APK than in the control; pictures of the first pair that differ in their lines, or rows without 2 to 4 lines.
 - A dropped pair is named with its reason and is not a time. "CANNOT ANSWER" is not a pass.

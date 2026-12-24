@@ -5,6 +5,7 @@
 
 The pairs, their order, the 95 % range and the rule are those of ../gate/gate.py, which is used as it is.
 ios needs SIM, the simulator's id. android needs SERIAL and FLING_JAR (tools/android-fling of keep/738-fling at d94d09280).
+TEXT_KINDS, for example "wrapped", leaves the pages of the other texts out. Without it all three run.
 """
 import os, re, shutil, subprocess, sys
 
@@ -16,8 +17,11 @@ sys.path.insert(0, os.path.join(HERE, "..", "gate"))
 import gate
 
 ROWS = {"wrapped": 1000, "fits": 500, "address": 500}
-MOUNT = tuple(f"text-{kind}-mount" for kind in ROWS)
-SCROLL = tuple(f"text-{kind}-scroll" for kind in ROWS)
+TEXTS = os.environ.get("TEXT_KINDS", "").split() or list(ROWS)
+if not set(TEXTS) <= set(ROWS):
+    sys.exit(f"TEXT_KINDS={os.environ['TEXT_KINDS']}: only {' '.join(ROWS)}")
+MOUNT = tuple(f"text-{kind}-mount" for kind in TEXTS)
+SCROLL = tuple(f"text-{kind}-scroll" for kind in TEXTS)
 gate.APPS |= {
     "ios-mount": ("BakeTextIOS.app", MOUNT, "cold-norrow", "BAKE_IOS_HYDRATED ", 30),  # the mode of the gate's start: no scrolling
     "ios-scroll": ("BakeTextIOS.app", SCROLL, "coinlist", "GATE_SCROLL ", 40),
