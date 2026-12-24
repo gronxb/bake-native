@@ -77,7 +77,7 @@ internal object IntlReference {
     class Answer {
         private val out = ByteArrayOutputStream()
         private val word = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
-        fun str(s: String): Answer {
+        private fun str(s: String): Answer {
             val b = s.toByteArray(Charsets.UTF_8)
             word.clear()
             word.putInt(b.size)
@@ -85,6 +85,7 @@ internal object IntlReference {
             out.write(b)
             return this
         }
+        fun part(type: String, value: String): Answer = str(type).str(value)
         fun bytes(): ByteArray = out.toByteArray()
     }
 
@@ -99,10 +100,11 @@ internal object IntlReference {
         val tag = r.str()
         val options = r.str()
         val x = r.num()
+        require(r.num() == 1.0) { "This reference answers the text only" }
         val text = synchronized(formatters) {
             formatters.getOrPut("$tag\u0000$options") { way.make(ULocale.forLanguageTag(tag), Options(options)) }.format(x)
         }
-        Answer().str(text).bytes()
+        Answer().part("literal", text).bytes()
     } catch (e: Exception) { null }
 
     // ---- Unit

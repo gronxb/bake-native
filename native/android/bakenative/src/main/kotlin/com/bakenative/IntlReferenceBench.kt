@@ -9,11 +9,12 @@ object IntlReferenceBench {
     /** The numbers of a case, i = 0 to 99. Every number of "compact ties" is exactly between two answers. */
     private fun number(case: String, i: Int): Double = if (case == "compact ties") 105000.0 + i * 20000 else 12345.0 + i * 98765
 
+    /** The last number asks for the text only. */
     private fun request(options: String, x: Double): ByteArray {
         val s = listOf("ko-KR", options).map { it.toByteArray() }
-        val b = ByteBuffer.allocate(s.sumOf { it.size + 4 } + 8).order(ByteOrder.LITTLE_ENDIAN)
+        val b = ByteBuffer.allocate(s.sumOf { it.size + 4 } + 16).order(ByteOrder.LITTLE_ENDIAN)
         for (t in s) b.putInt(t.size).put(t)
-        return b.putDouble(x).array()
+        return b.putDouble(x).putDouble(1.0).array()
     }
 
     private fun options(case: String) = when (case) {
@@ -22,12 +23,14 @@ object IntlReferenceBench {
         else -> "currency/KRW compact-short rounding-mode-half-up"
     }
 
-    /** An answer is the text alone, or the type and the value of each part: then the values make the text. */
+    /** An answer is one pair: `literal` and the text. Any other answer is shown with its types, so it is wrong. */
     private fun text(answer: ByteArray?): String {
         val b = ByteBuffer.wrap(answer ?: return "no answer").order(ByteOrder.LITTLE_ENDIAN)
-        val all = ArrayList<String>()
-        while (b.hasRemaining()) all += String(ByteArray(b.int).also { b.get(it) }, Charsets.UTF_8)
-        return all.singleOrNull() ?: all.filterIndexed { i, _ -> i % 2 == 1 }.joinToString("")
+        fun next() = String(ByteArray(b.int).also { b.get(it) }, Charsets.UTF_8)
+        val parts = ArrayList<Pair<String, String>>()
+        while (b.hasRemaining()) parts += next() to next()
+        val only = parts.singleOrNull()
+        return if (only?.first == "literal") only.second else "not one text: $parts"
     }
 
     /** The values that [format] does not answer right. */
@@ -81,12 +84,16 @@ object IntlReferenceBench {
             IntlReference.Options(options(way.case))
             System.nanoTime() - t
         }.drop(20).sorted()[100]
-        // The checks come after the timed calls, so that they do not warm anything up before them. The first one
-        // only informs: it counts wrong texts, so code with the right text in wrong parts has none.
-        println("INTLREF $name: this app's own code has ${wrong(way.case, BakeNativeIntl::numberFormat).size} of 100 wrong")
+        // The checks come after the timed calls, so that they do not warm anything up before them.
         IntlReference.clear()
         val wrong = wrong(way.case) { IntlReference.numberFormat(way, it) }
         if (wrong.isNotEmpty()) return println("INTLREF $name: NO TIME, ${wrong.size} of 100 wrong, ${wrong[0]}\nINTLREF END")
+        // The check must be able to fail: number 50 gets the text of number 51, and only that one may be reported.
+        val planted = wrong(way.case) { IntlReference.numberFormat(way, if (it.contentEquals(requests[50])) requests[51] else it) }
+        if (planted.size != 1 || !planted[0].startsWith("${number(way.case, 50)}: ")) {
+            return println("INTLREF $name: NO TIME, the check did not report the planted wrong text: $planted\nINTLREF END")
+        }
+        println("INTLREF $name: planted wrong text reported, ${planted[0]}")
         println("INTLREF $name: 100 of 100 right; format ${times.sorted()[7]} ns, $allocated bytes; first use of a formatter ${made[100]} ns, $firstBytes bytes, $reading ns of it for the option text; $objects objects")
         println("INTLREF END")
     }
