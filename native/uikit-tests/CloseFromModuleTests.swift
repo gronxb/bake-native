@@ -8,7 +8,7 @@ import XCTest
 /// One line `PROBE …` says what happened up to the end; a process that dies prints the stack of the crash.
 @MainActor
 final class CloseFromModuleTests: XCTestCase {
-  enum Caller: String { case press, effect, timer, promise, outside }
+  enum Caller: String { case press, effect, timer, promise, outside, resize }
   /// `destroy`: `root.destroy()`, then the view goes, as the iOS guide does. `release`: only the view and the last reference go.
   enum Close: String { case destroy, release }
 
@@ -30,6 +30,16 @@ final class CloseFromModuleTests: XCTestCase {
     }
   }
 
+  /// No JavaScript here: the app gives the root another size, the core lays the page out and gives this view its new
+  /// frame, and the view closes the screen. The core is still on the stack.
+  private final class ClosesWhenResized: UIView {
+    static let name = "ProbeClosesWhenResized"
+    static var close: (() -> Void)?
+    override var frame: CGRect {
+      didSet { if oldValue.width > 0, oldValue.width != frame.width { Self.close?() } }
+    }
+  }
+
   private static func app(_ caller: Caller) -> String {
     """
     var root = __bn.root(), box = __bn.create(0);
@@ -37,6 +47,11 @@ final class CloseFromModuleTests: XCTestCase {
     __bn.style(box, 4, 80, 0);
     __bn.handlers(box, 1);
     __bn.insert(root, box, null);
+    if ("\(caller)" === "resize") {
+      var own = __bn.createCustom(\(BakeNativeCustomViewRegistry.typeId(for: ClosesWhenResized.name)));
+      __bn.style(own, 4, 20, 0);
+      __bn.insert(root, own, null);
+    }
     var written = 0;
     function close() {
       __bn.invokeModule("Screen", "close", []);
@@ -93,6 +108,9 @@ final class CloseFromModuleTests: XCTestCase {
     // Smaller than the window, and not at its corner.
     let screen = open(caller, how, in: window, at: CGRect(x: 24, y: 140, width: 300, height: 260))
     let other = second ? open(.outside, how, in: window, at: CGRect(x: 40, y: 440, width: 280, height: 200)) : nil
+    BakeNativeCustomViewRegistry.shared.register(name: ClosesWhenResized.name) { ClosesWhenResized() }
+    ClosesWhenResized.close = { [unowned screen] in screen.close(how) }
+    defer { ClosesWhenResized.close = nil }
     for each in [other, screen].compactMap({ $0 }) {
       autoreleasepool {
         each.root?.loadBundle(
@@ -106,6 +124,12 @@ final class CloseFromModuleTests: XCTestCase {
       try autoreleasepool { try press(screen) }
       XCTAssertEqual(screen.logs, ["pressed"])
       autoreleasepool { screen.close(how) }
+    }
+    if caller == .resize {
+      autoreleasepool {
+        screen.root?.frame.size.width -= 40
+        screen.root?.layoutIfNeeded()
+      }
     }
     spin(0.3)
     XCTAssertEqual(screen.closes, 1)
@@ -136,6 +160,10 @@ final class CloseFromModuleTests: XCTestCase {
   func testPromiseDestroySecond() throws { try run(.promise, .destroy, second: true) }
   func testPromiseRelease() throws { try run(.promise, .release, second: false) }
   func testPromiseReleaseSecond() throws { try run(.promise, .release, second: true) }
+  func testResizeDestroy() throws { try run(.resize, .destroy, second: false) }
+  func testResizeDestroySecond() throws { try run(.resize, .destroy, second: true) }
+  func testResizeRelease() throws { try run(.resize, .release, second: false) }
+  func testResizeReleaseSecond() throws { try run(.resize, .release, second: true) }
   func testOutsideDestroy() throws { try run(.outside, .destroy, second: false) }
   func testOutsideDestroySecond() throws { try run(.outside, .destroy, second: true) }
   func testOutsideRelease() throws { try run(.outside, .release, second: false) }

@@ -21,7 +21,7 @@ import org.junit.Test
  * of its own. One line `PROBE …` in the log says what happened up to the end.
  */
 class CloseFromModuleTest {
-    private enum class Caller { press, effect, timer, promise, outside }
+    private enum class Caller { press, effect, timer, promise, outside, resize }
 
     /** The host's screen, which opens and closes the root as the Android guide does. */
     private class Screen(val parent: FrameLayout) {
@@ -39,6 +39,16 @@ class CloseFromModuleTest {
         }
     }
 
+    /**
+     * No JavaScript here: the app gives the root another size, the core lays the page out and gives this view its new
+     * size, and the view closes the screen. The core is still on the stack.
+     */
+    private class ClosesWhenResized(activity: Activity, val screen: () -> Screen?) : View(activity) {
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            if (oldw > 0 && w != oldw) screen()?.close()
+        }
+    }
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private lateinit var activity: Activity
 
@@ -48,6 +58,11 @@ class CloseFromModuleTest {
         __bn.style(box, 4, 80, 0);
         __bn.handlers(box, 1);
         __bn.insert(root, box, null);
+        if ("$caller" === "resize") {
+          var own = __bn.createCustom(${BakeNativeCustomViewRegistry.typeIdFor(NAME)});
+          __bn.style(own, 4, 20, 0);
+          __bn.insert(root, own, null);
+        }
         var written = 0;
         function close() {
           __bn.invokeModule("Screen", "close", []);
@@ -110,7 +125,7 @@ class CloseFromModuleTest {
 
     private fun main(work: () -> Unit) = instrumentation.runOnMainSync(work)
 
-    private fun wait(ms: Long) {
+    private fun rest(ms: Long) {
         SystemClock.sleep(ms)
         instrumentation.waitForIdleSync()
     }
@@ -122,37 +137,43 @@ class CloseFromModuleTest {
         activity = instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, ImeTestPlainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
-        lateinit var screen: Screen
+        var opened: Screen? = null
         var other: Screen? = null
         lateinit var parent: FrameLayout
         main {
             parent = FrameLayout(activity)
             activity.setContentView(parent)
         }
-        wait(200)
+        rest(200)
         main {
+            BakeNativeCustomViewRegistry.register(NAME) { ClosesWhenResized(activity) { opened } }
             if (second) other = open(Caller.outside, parent, 40, 320)
-            screen = open(caller, parent, 24, 120)
+            opened = open(caller, parent, 24, 120)
         }
-        wait(300)
+        val screen = checkNotNull(opened)
+        rest(300)
         if (caller == Caller.press || caller == Caller.outside) main { press(screen) }
-        wait(300)
+        rest(300)
         if (caller == Caller.outside) {
             assertEquals(listOf("pressed"), screen.logs)
             main { screen.close() }
         }
-        wait(500)
+        if (caller == Caller.resize) main {
+            val root = checkNotNull(screen.root)
+            root.layoutParams = root.layoutParams.apply { width -= 40 }
+        }
+        rest(500)
         assertEquals("the module closed the screen", 1, screen.closes)
         other?.let {
             main { press(it) }
-            wait(300)
+            rest(300)
             assertEquals("the other root still answers", listOf("pressed"), it.logs)
         }
         Runtime.getRuntime().gc()
-        wait(300)
+        rest(300)
         Log.i("PROBE715", "PROBE $token answersAfter=${screen.answers} logs=${screen.logs}")
         main { other?.close() }
-        wait(200)
+        rest(200)
         main { activity.finish() }
     }
 
@@ -166,4 +187,8 @@ class CloseFromModuleTest {
     @Test fun promiseSecond() = run(Caller.promise, second = true)
     @Test fun outside() = run(Caller.outside, second = false)
     @Test fun outsideSecond() = run(Caller.outside, second = true)
+    @Test fun resize() = run(Caller.resize, second = false)
+    @Test fun resizeSecond() = run(Caller.resize, second = true)
+
+    private companion object { const val NAME = "ProbeClosesWhenResized" }
 }
