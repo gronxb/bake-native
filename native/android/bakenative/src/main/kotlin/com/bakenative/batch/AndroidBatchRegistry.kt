@@ -32,6 +32,7 @@ import com.bakenative.BakeStickyHelper
 import com.bakenative.BakeText
 import com.bakenative.BakeTextInput
 import com.bakenative.BakeViewHost
+import com.bakenative.FieldMeter
 import com.bakenative.BakeWebView
 import com.bakenative.VIEW_KIND_CONTROL
 import com.bakenative.VIEW_KIND_CUSTOM
@@ -121,6 +122,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
                 afterBatch { host.flushPendingListUpdates() }
             }
             host.onCommit()
+            FieldMeter.commit()
         } catch (failure: Throwable) {
             deferredActions.clear()
             throw failure
