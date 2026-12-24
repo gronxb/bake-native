@@ -298,6 +298,21 @@ enum BakeTextLayoutLogic {
     return lineWidth <= availWidth + 0.05 || (availHeight < CGFloat(lineHeight) * 1.5 && lineWidth <= availWidth + 2.5)
   }
 
+  /// The UTF-16 length of the line of `text` that begins at `start`: at least one character, also in a box
+  /// without width.
+  static func lineLength(_ typesetter: CTTypesetter, of text: NSString, from start: Int, width: Double) -> Int {
+    let count = CTTypesetterSuggestLineBreak(typesetter, start, width)
+    return count > 0 ? count : NSMaxRange(text.rangeOfComposedCharacterSequence(at: start)) - start
+  }
+
+  /// How far the pieces of text that the core placed stick out of the sides of a box `width` wide. Half a
+  /// point is no ink.
+  static func sideOverflow(of pieces: [CGRect], width: CGFloat) -> (left: CGFloat, right: CGFloat) {
+    let left = pieces.reduce(0) { max($0, -$1.minX) }
+    let right = pieces.reduce(0) { max($0, $1.maxX - width) }
+    return (left > 0.5 ? ceil(left) : 0, right > 0.5 ? ceil(right) : 0)
+  }
+
   /// Computes horizontal drawing origin for a line of width `lineWidth` inside `availWidth`.
   static func alignedLineX(
     alignment: BakeTextAlignmentKind,

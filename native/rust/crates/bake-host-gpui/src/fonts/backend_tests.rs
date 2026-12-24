@@ -370,3 +370,36 @@ fn text_measure_and_mask_share_directwrite_layout_until_eviction() {
     measure(320.0);
     assert_eq!(cache.stats().misses, misses + 1);
 }
+
+/// Where `measure` finds another number of lines for "extraordinary". Its characters are 5px wide.
+fn wrong_line_counts(measure: impl Fn(&str, f32) -> f32, expected: &[(f32, usize)]) -> Vec<String> {
+    let one = measure("M", f32::INFINITY);
+    let count = |width| (measure("extraordinary", width) / one).round() as usize;
+    expected.iter().map(|&(width, lines)| (width, count(width), lines))
+        .filter(|(_, found, lines)| found != lines)
+        .map(|(width, found, lines)| format!("{width}px: {found} lines, not {lines}"))
+        .collect()
+}
+
+/// A host measures the lines of a text only where a word may be cut (`overflow-wrap: anywhere`). At a width of 0
+/// each character has a line of its own, as in Chromium (`probes/532/widths.html`). Only an infinite width is no limit.
+const CUT: [(f32, usize); 5] = [(0., 13), (0.3, 13), (0.6, 13), (52., 2), (f32::INFINITY, 1)];
+
+#[test]
+fn a_width_of_zero_is_a_limit_for_an_app_font() {
+    let cache = bake_text::TextCache::new(std::sync::Arc::new(bake_text::FixedBackend));
+    let measure = |text: &str, width| {
+        measure_wrapped_with_backend(&cache, text, &["App Face".into()], None, 10., 400, false, 0, width, 0, 0, 1.).1
+    };
+    let wrong = wrong_line_counts(measure, &CUT);
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// The core knows from the cut that a word is too wide, and `wrap_text_lines` paints the same lines.
+#[test]
+fn the_default_font_cuts_a_word_that_is_too_wide() {
+    let cache = bake_text::TextCache::new(std::sync::Arc::new(bake_text::FixedBackend));
+    let measure = |text: &str, width| crate::text_measure::measure_cached(&cache, text, None, 10., 400, 0, width, 1.).1;
+    let wrong = wrong_line_counts(measure, &CUT);
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}

@@ -34,6 +34,7 @@ export { spinWebElement, webSpinnerStyle } from './activity-indicator.js';
 export { isSafeAreaEdge, safeAreaEdgesGuide, safeAreaStyle } from './safe-area.js';
 export { BUILTIN_VIEWS, customViewBindings } from './views.js';
 export { IMAGE_BACKGROUND_STYLE, imageFit, imageSource } from './image-props.js';
+export { lineClampStyle } from './line-clamp.js';
 export { transformFunctions, unitOpacity, viewRef, viewRefCallback, writtenStyle } from './view-ref.js';
 export { createLayoutEvent, listPageTop } from './layout-event.js';
 export { virtualFirst, virtualLast, virtualPool, virtualSlotRow } from './virtual-window.js';

@@ -462,11 +462,8 @@ impl AppFontRegistry {
         }
         let mut max_line_w = 0.0f32;
         let mut line_count = 0usize;
-        let clamp_w = if max_w.is_finite() && max_w > 0.0 {
-            max_w
-        } else {
-            f32::INFINITY
-        };
+        // Only an infinite width means "no limit". A width of 0 leaves one character on each line.
+        let clamp_w = if max_w.is_finite() { max_w } else { f32::INFINITY };
         let mut lines: Vec<String> = Vec::new();
         for para in text.split('\n') {
             if para.is_empty() {

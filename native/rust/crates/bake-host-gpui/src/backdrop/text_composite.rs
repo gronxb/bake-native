@@ -427,8 +427,7 @@ pub(crate) fn composite_record_text(
             })
             .unwrap_or(f32::INFINITY);
         let fits_single = single_shaped.is_some()
-            && (content_w <= 0.0
-                || sw <= content_w
+            && (sw <= content_w
                 || (*max_lines != 1 && content_h <= lh_f * 1.65 && sw <= content_w + 8.0));
         let center_y = false;
         if fits_single {

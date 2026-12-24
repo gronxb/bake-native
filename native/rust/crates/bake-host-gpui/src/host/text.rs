@@ -55,7 +55,7 @@ where
     if text.is_empty() {
         return Vec::new();
     }
-    if nowrap && ellipsis && max_w.is_finite() && max_w > 0.0 {
+    if nowrap && ellipsis && max_w.is_finite() {
         let single = text.split('\n').next().unwrap_or("");
         if measure(single) <= max_w {
             return vec![(single.to_owned(), false)];
@@ -68,7 +68,7 @@ where
         return vec![(kept, true)];
     }
 
-    let limit_w = if max_w.is_finite() && max_w > 0.0 && (ellipsis || max_lines != 1) {
+    let limit_w = if max_w.is_finite() && (ellipsis || max_lines != 1) {
         Some(max_w)
     } else {
         None
@@ -309,7 +309,8 @@ pub(crate) fn wrap_paragraph_pub<F>(
             let mut cut = start;
             for (i, c) in para[start..next].char_indices() {
                 let to = start + i + c.len_utf8();
-                if cut > start && measure(&para[start..to]) > mw {
+                // Spaces hang at the end of a line: never cut before one.
+                if cut > start && !bake_text::hangs(c.encode_utf16(&mut [0; 2])[0]) && measure(&para[start..to]) > mw {
                     break;
                 }
                 cut = to;

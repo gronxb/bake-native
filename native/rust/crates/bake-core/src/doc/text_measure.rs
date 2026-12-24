@@ -63,7 +63,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         if n.shared_line_limit == Some(0) {
             return (0.0, 0.0);
         }
-        if n.paragraph.is_some() {
+        if n.paragraph.as_ref().is_some_and(|p| !p.plain) {
             return inline_text::layout(node_ptr, width_mode, metrics, styled_measure, styled_font_metrics);
         }
         if is_flex_text(n) {
@@ -127,6 +127,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     ctrl.placeholder.as_str()
                 };
                 let max_w = match width_mode {
+                    // Chromium lays the text of a field out in at least 1px (`probes/532/widths.html`).
                     MeasureWidth::Definite(w) => w.max(1.0),
                     MeasureWidth::MinContent => 1.0,
                     MeasureWidth::MaxContent => f32::INFINITY,
@@ -205,7 +206,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     || font_variant_numeric != 0
                     || n.computed.inherited.word_break != 0
                 {
-                    let host_max_w = if eff_max_w.is_finite() && eff_max_w > 0.0 && extra_w < 0.0 {
+                    let host_max_w = if eff_max_w.is_finite() && extra_w < 0.0 {
                         eff_max_w - extra_w
                     } else {
                         eff_max_w
@@ -213,7 +214,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     if let Some((mut out_w, mut out_h)) = metrics.styled(sm, n, s, ml, host_max_w, font_variant_numeric) {
                         if extra_w.abs() > 0.001 && out_w > 0.0 {
                             out_w = (out_w + extra_w).max(0.0);
-                            if eff_max_w.is_finite() && eff_max_w > 0.0 {
+                            if eff_max_w.is_finite() {
                                 out_w = out_w.min(eff_max_w);
                             }
                         }
@@ -238,22 +239,22 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 }
             }
             if metrics.available() {
-                let host_max_w = if eff_max_w.is_finite() && eff_max_w > 0.0 && extra_w < 0.0 {
+                let host_max_w = if eff_max_w.is_finite() && extra_w < 0.0 {
                     eff_max_w - extra_w
                 } else {
                     eff_max_w
                 };
                 let (mut out_w, mut out_h) = metrics.measure(Some(n), s, font_size, weight, ml, host_max_w);
                 if extra_w.abs() > 0.001 && out_w > 0.0 {
-                    if eff_max_w.is_finite() && eff_max_w > 0.0 && extra_w > 0.0 && out_w + extra_w > eff_max_w {
+                    if eff_max_w.is_finite() && extra_w > 0.0 && out_w + extra_w > eff_max_w {
                         // Re-measure with width scaled down so host wrapping accounts for kerning expansion.
-                        let scaled_w = (eff_max_w * (out_w / (out_w + extra_w))).max(1.0);
+                        let scaled_w = eff_max_w * (out_w / (out_w + extra_w));
                         let (wrap_w, wrap_h) = metrics.measure(Some(n), s, font_size, weight, ml, scaled_w);
                         out_w = (wrap_w + extra_w).min(eff_max_w);
                         out_h = wrap_h.max(out_h);
                     } else {
                         out_w = (out_w + extra_w).max(0.0);
-                        if eff_max_w.is_finite() && eff_max_w > 0.0 {
+                        if eff_max_w.is_finite() {
                             out_w = out_w.min(eff_max_w);
                         }
                     }
@@ -292,8 +293,8 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                         0.0
                     };
                     let pw = ((pc as f32) * char_w + p_extra).max(0.0);
-                    if eff_max_w.is_finite() && eff_max_w > 0.0 && pw > eff_max_w {
-                        total_lines += (pw / eff_max_w).ceil().max(1.0);
+                    if eff_max_w.is_finite() && pw > eff_max_w {
+                        total_lines += (pw / eff_max_w).ceil().clamp(1.0, pc as f32);
                         max_line_w = max_line_w.max(eff_max_w);
                     } else {
                         total_lines += 1.0;
@@ -309,11 +310,51 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
             }
         };
 
+        let mut narrow = false;
         let (w, mut h) = match width_mode {
-            MeasureWidth::MaxContent => measure_slice(text, f32::INFINITY, max_lines),
+            MeasureWidth::MaxContent => {
+                let size = measure_slice(text, f32::INFINITY, max_lines);
+                narrow_text::fits(n, size.0);
+                size
+            }
             MeasureWidth::Definite(v) => {
-                let eff_max_w = if nowrap { f32::INFINITY } else { v };
-                measure_slice(text, eff_max_w, max_lines)
+                if !narrow_text::keeps_words_whole(n) {
+                    measure_slice(text, if nowrap { f32::INFINITY } else { v }, max_lines)
+                } else if v <= 0.0 {
+                    if is_flex_text(n) {
+                        n.narrow_below.set(min_content_width(text, false, keep_all, &mut measure_slice));
+                    }
+                    narrow = true;
+                    (0.0, 0.0)
+                } else if max_lines == 1 {
+                    // One line is as high cut as whole, so its full width tells. The cut is the core's too: a
+                    // host may first break the line where Chromium does not, as Core Text does after a slash.
+                    let (whole, line_h) = measure_slice(text, f32::INFINITY, 1);
+                    if narrow_text::is_narrow(v, whole, dpr) {
+                        let widest = min_content_width(text, false, keep_all, &mut measure_slice);
+                        n.narrow_below.set(widest);
+                        narrow = narrow_text::is_narrow(v, widest, dpr);
+                    } else {
+                        narrow_text::fits(n, v);
+                    }
+                    (whole.min(v), line_h)
+                } else {
+                    let size = measure_slice(text, v, max_lines);
+                    let one_line = if line_h_override > 0.0 {
+                        line_h_override
+                    } else {
+                        measure_slice("Ag", f32::INFINITY, 1).1
+                    };
+                    // One line that is not cut holds the whole text, so every word fits.
+                    if size.1 > one_line * 1.5 {
+                        let widest = min_content_width(text, false, keep_all, &mut measure_slice);
+                        n.narrow_below.set(widest);
+                        narrow = narrow_text::is_narrow(v, widest, dpr);
+                    } else {
+                        narrow_text::fits(n, v);
+                    }
+                    size
+                }
             }
             MeasureWidth::MinContent => {
                 if nowrap || pre {
@@ -325,28 +366,17 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     } else if tokens.len() == 1 {
                         measure_slice(tokens[0], f32::INFINITY, max_lines)
                     } else {
-                        // Measure up to the 8 longest candidate words by approximate width weight to keep
-                        // min-content O(1) even for large paragraphs.
-                        let mut cands = tokens;
-                        cands.sort_unstable_by(|a, b| {
-                            min_content_token_weight(b)
-                                .cmp(&min_content_token_weight(a))
-                                .then_with(|| b.cmp(a))
-                        });
-                        cands.dedup();
-                        let mut min_w = 0.0f32;
-                        for tok in cands.iter().take(8) {
-                            let (tw, _) = measure_slice(tok, f32::INFINITY, 1);
-                            if tw > min_w {
-                                min_w = tw;
-                            }
-                        }
+                        let min_w = widest_token(tokens, &mut measure_slice);
                         let (_, mh) = measure_slice(text, min_w.max(1.0), max_lines);
                         (min_w, mh)
                     }
                 }
             }
         };
+        if narrow && let MeasureWidth::Definite(v) = width_mode {
+            let width = MeasureWidth::Definite(narrow_text::line_width(n, v.max(0.0)));
+            return narrow_text::layout(node_ptr, width, metrics, styled_measure, styled_font_metrics);
+        }
         if trailing_breaks > 1 {
             let line_h = single_line_height(metrics, styled_font_metrics, n);
             h += ((trailing_breaks - 1) as f32) * line_h;
@@ -356,6 +386,24 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         }
         (w, h)
     }
+}
+
+/// The width of the widest piece of `text` that no line breaks: its min-content width. `measure` takes a text,
+/// a width and a line limit.
+fn min_content_width(
+    text: &str, break_all: bool, keep_all: bool, measure: &mut impl FnMut(&str, f32, u8) -> (f32, f32),
+) -> f32 {
+    widest_token(min_content_tokens(text, break_all, keep_all), measure)
+}
+
+/// Measures up to the 8 longest tokens by approximate width weight, so min-content stays O(1) even for large
+/// paragraphs.
+fn widest_token(mut tokens: Vec<&str>, measure: &mut impl FnMut(&str, f32, u8) -> (f32, f32)) -> f32 {
+    tokens.sort_unstable_by(|a, b| {
+        min_content_token_weight(b).cmp(&min_content_token_weight(a)).then_with(|| b.cmp(a))
+    });
+    tokens.dedup();
+    tokens.iter().take(8).map(|token| measure(token, f32::INFINITY, 1).0).fold(0.0, f32::max)
 }
 
 impl<H: NativeHostConfig> Doc<H> {
@@ -368,7 +416,7 @@ impl<H: NativeHostConfig> Doc<H> {
             || n.dirty != 0 || self.layout_dirty() || !n.children.is_empty()
             || n.applied.view_kind != Some(VIEW_KIND_TEXT) || n.text.as_deref()?.is_empty()
             || !matches!(c.left, Dim::Point(_)) || !matches!(c.top, Dim::Point(_))
-            || c.right != Dim::Auto || c.bottom != Dim::Auto || c.width != Dim::Auto
+            || c.right != Dim::Auto || n.paragraph.is_some() || c.bottom != Dim::Auto || c.width != Dim::Auto
             || c.min_width != Dim::Auto || c.max_width != Dim::Auto || c.aspect_ratio != AspectRatio::Auto
             || c.height != Dim::Auto || c.min_height != Dim::Auto || c.max_height != Dim::Auto
             || c.margin_right != Dim::Point(0.) || !c.transform.is_identity() || is_flex_text(n)

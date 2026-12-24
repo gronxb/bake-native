@@ -122,13 +122,14 @@ impl DocCore {
         eff_h: f32,
     ) {
         let paragraph = inline_text::is_paragraph(&*node);
-        let changed = paragraph != (*node).paragraph.is_some();
+        let changed = paragraph != (*node).paragraph.as_ref().is_some_and(|p| !p.plain);
         if paragraph {
             let needs_layout = changed
                 || (*node).dirty & (DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_CHILDREN) != 0
                 || subtree_needs_paragraph_layout(node);
             if needs_layout {
-                (*node).paragraph.get_or_insert_with(Box::default).refresh = true;
+                let state = (*node).paragraph.get_or_insert_with(Box::default);
+                (state.refresh, state.plain) = (true, false);
                 (*node).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;
                 self.layout.mark_dirty((*node).layout_id);
                 self.layout_state.invalidate();
@@ -141,6 +142,8 @@ impl DocCore {
             }
             (*node).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;
             self.layout_state.invalidate();
+        } else if (*node).dirty & (DIRTY_TEXT | DIRTY_LAYOUT) != 0 {
+            narrow_text::refresh(node);
         }
         // Flex and grid order depends on each child's computed style.
         let children_relaid = (*node)

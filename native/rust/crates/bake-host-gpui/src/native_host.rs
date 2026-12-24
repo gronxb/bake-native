@@ -548,9 +548,7 @@ impl NativeHostConfig for GpuiNativeHost {
         let width = |s: &str| crate::host::estimate_text_width(s, req.font_size, req.weight);
         let lines = crate::host::wrap_text_lines(text, req.max_width, req.max_lines, true, width);
         let mut w = lines.iter().map(|line| width(line)).fold(0., f32::max);
-        if req.max_width > 0. {
-            w = w.min(req.max_width);
-        }
+        w = w.min(req.max_width);
         Size::new(
             w.ceil(),
             lines.len().max(1) as f32 * (req.font_size * 1.25).ceil().max(1.),

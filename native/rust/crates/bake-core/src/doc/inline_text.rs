@@ -79,6 +79,10 @@ pub(crate) struct ParagraphState {
     basis: f32,
     positioned: bool,
     relative_basis: bool,
+    /// A text without inline boxes that is too narrow for one of its words (`narrow_text`).
+    pub(crate) plain: bool,
+    /// The line limit of `layout`.
+    limit: usize,
 }
 
 struct Atom {
@@ -541,14 +545,17 @@ pub(super) unsafe fn layout(
         state.adopt(old);
     }
     let state = (*ptr).paragraph.as_mut().unwrap();
-    if state.width != Some(width) {
-        layout_lines(state, width, (*ptr).computed.number_of_lines as usize);
+    let shared = (*ptr).shared_line_limit.filter(|_| state.plain);
+    let limit = usize::from(shared.unwrap_or((*ptr).computed.number_of_lines));
+    if state.width != Some(width) || state.limit != limit {
+        layout_lines(state, width, limit);
     }
     (state.layout.width as f32, state.layout.height as f32)
 }
 
 fn layout_lines(state: &mut ParagraphState, width: MeasureWidth, limit: usize) {
     state.width = Some(width);
+    state.limit = limit;
     state.positioned = false;
     let width = match width {
         MeasureWidth::MaxContent => None,

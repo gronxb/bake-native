@@ -35,7 +35,7 @@ unsafe fn measure_ellipsis(
 }
 
 /// Measures the block's `"…"` and font metrics and runs `apply_inline_ellipsis` in place, only when
-/// the last line needs an ellipsis. A paragraph without one is not measured.
+/// a line needs an ellipsis. A paragraph without one is not measured.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn apply_paragraph_ellipsis(
     p: &mut ParagraphState,
@@ -49,16 +49,12 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
 ) -> bool {
     p.hidden_boxes.clear();
     let text_overflow = (*ptr).computed.text_overflow == 1;
-    let Some(&line) = p.layout.lines.last() else { return false };
-    if !needs_ellipsis(&line, width, p.clamped, text_overflow) {
-        return false;
-    }
-    let last_line = p.layout.lines.len() - 1;
+    // `text-overflow` cuts every line that is too wide, a clamp only the last one.
+    let last = p.layout.lines.len().wrapping_sub(1);
+    let clamped = p.clamped;
+    let needs = |(i, line): (usize, &InlineLine)| needs_ellipsis(line, width, clamped && i == last, text_overflow);
+    let Some(first) = p.layout.lines.iter().enumerate().position(needs) else { return false };
     let rtl = (*ptr).computed.inherited.direction == 1;
-    // Without an atomic inline there is no root to look up: empty lists say so.
-    let (box_atomic_root, frag_atomic_root) =
-        if p.atoms.is_empty() { Default::default() } else { atomic_roots(p, ptr) };
-
     let ell_w = measure_ellipsis(&*ptr, metrics, styled, own);
     let (block_ascent, block_descent) = hooks
         .query_node_font_metrics(font, &*ptr)
@@ -67,25 +63,41 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
             let fs = (*ptr).computed.inherited.font_size;
             (fs * 0.8, fs * 0.25)
         });
-    let runs = &p.runs;
-    apply_inline_ellipsis(
-        &mut p.paint,
-        &p.layout.boxes,
-        &mut p.hidden_boxes,
-        &box_atomic_root,
-        &frag_atomic_root,
-        last_line,
-        &line,
-        block_ascent,
-        block_descent,
-        width,
-        rtl,
-        p.clamped,
-        text_overflow,
-        ell_w,
-        runs.len(),
-        |run, prefix, rtl| measure_inline_str(&*runs[run].node, prefix, rtl, metrics, styled),
-    )
+    let mut cut = false;
+    for i in first..=last {
+        let line = p.layout.lines[i];
+        if !needs((i, &line)) {
+            continue;
+        }
+        // Without an atomic inline there is no root to look up: empty lists say so. A line cut before has
+        // moved the fragments.
+        let (box_atomic_root, frag_atomic_root) =
+            if p.atoms.is_empty() { Default::default() } else { atomic_roots(p, ptr) };
+        let runs = &p.runs;
+        cut |= apply_inline_ellipsis(
+            &mut p.paint,
+            &p.layout.boxes,
+            &mut p.hidden_boxes,
+            &box_atomic_root,
+            &frag_atomic_root,
+            i,
+            &line,
+            block_ascent,
+            block_descent,
+            width,
+            rtl,
+            clamped && i == last,
+            text_overflow,
+            ell_w,
+            runs.len(),
+            |run, prefix, rtl| measure_inline_str(&*runs[run].node, prefix, rtl, metrics, styled),
+        );
+    }
+    if first < last {
+        // Each "…" was added at the end: put it back into its line.
+        p.paint.sort_by_key(|f| f.line);
+    }
+    cut
 }
 
 /// The outermost atomic inline around each box and each fragment of `p`, itself included.
@@ -99,6 +111,10 @@ unsafe fn atomic_roots(p: &ParagraphState, ptr: *mut Node) -> (Vec<Option<usize>
         roots[i] = p.boxes[i].1.and_then(|parent| roots[parent]).or(roots[i]);
     }
     let of_fragment = |f: &PaintFragment| {
+        // The "…" of an earlier line belongs to the block itself.
+        if f.is_ellipsis {
+            return None;
+        }
         let mut node = p.runs[f.run].node;
         while !node.is_null() && node != ptr {
             if let Some(i) = p.boxes.iter().position(|&(n, _)| n == node) {
@@ -158,7 +174,7 @@ impl LineItem {
     }
 }
 
-/// Ends the final visible line in an ellipsis per CSS Overflow 4 §4.1, measured against Chromium:
+/// Ends the line `last_line` in an ellipsis per CSS Overflow 4 §4.1, measured against Chromium:
 /// - Triggers when `clamped || (text_overflow_ellipsis && line_overflows)`.
 /// - The room is counted from the line's own start, so `text-align` never costs characters. A
 ///   clamped line with room keeps everything and the ellipsis follows the whole line, inline-box

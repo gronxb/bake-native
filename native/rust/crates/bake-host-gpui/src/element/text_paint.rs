@@ -146,7 +146,8 @@ pub(super) fn paint_text_content(
     let text_bounds = inset_bounds(p.bounds, p.insets);
     let content_w: f32 = text_bounds.size.width.into();
     let content_h: f32 = text_bounds.size.height.into();
-    if content_w <= 0.5 || content_h <= 0.5 {
+    // A box without width still shows its text: only `overflow` cuts it off.
+    if content_h <= 0.5 {
         return 0;
     }
     let use_bake_text_win = cfg!(target_os = "windows") && bake_text::TextSystem::installed().is_some();

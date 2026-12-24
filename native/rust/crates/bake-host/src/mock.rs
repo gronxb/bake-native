@@ -109,13 +109,14 @@ fn deterministic_measure_text(req: &OwnedTextMeasureReq) -> Size {
     let italic_bonus = if req.italic != 0 { 1.02 } else { 1.0 };
     let glyph_advance = (font_size * 0.6 * bold_bonus * italic_bonus + req.letter_spacing).max(1.0);
     let raw_w = char_count as f32 * glyph_advance;
-    let width = if req.max_width.is_finite() && req.max_width > 0.0 {
+    // Only an infinite width means "no limit". A width of 0 leaves one character on each line.
+    let width = if req.max_width.is_finite() {
         raw_w.min(req.max_width)
     } else {
         raw_w
     };
-    let mut lines = if req.max_width.is_finite() && req.max_width > 0.0 {
-        (raw_w / req.max_width).ceil().max(1.0) as u32
+    let mut lines = if req.max_width.is_finite() {
+        (raw_w / req.max_width).ceil().clamp(1.0, char_count as f32) as u32
     } else {
         1
     };

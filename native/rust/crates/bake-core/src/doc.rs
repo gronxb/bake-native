@@ -46,6 +46,7 @@ mod text;
 pub(crate) mod text_breaks;
 mod text_measure;
 mod measurement;
+mod narrow_text;
 mod touch;
 pub use touch::*;
 mod transitions;

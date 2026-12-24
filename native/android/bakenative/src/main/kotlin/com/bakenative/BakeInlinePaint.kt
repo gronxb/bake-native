@@ -5,6 +5,8 @@ import android.os.Build
 import android.text.TextPaint
 import com.bakenative.batch.ensureStyledText
 import com.bakenative.newer.Text29
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Unpack a 16-bit 1/64 px LayoutUnit back to logical dp/px. */
@@ -394,6 +396,20 @@ internal fun BakeText.ensureInlineTextCache() {
         )
     }
     preparedInlineFragments = nextFrags
+}
+
+/** The left edge of the pieces of text that the core placed, at most 0. */
+internal fun BakeText.inlineTextLeftPx(): Float {
+    var left = 0f
+    for (i in inlineFragments.indices) left = min(left, inlineFragments[i].x)
+    return left * density
+}
+
+/** The right edge of the pieces of text that the core placed, at least 0. */
+internal fun BakeText.inlineTextRightPx(): Float {
+    var right = 0f
+    for (i in inlineFragments.indices) right = max(right, inlineFragments[i].x + inlineFragments[i].w)
+    return right * density
 }
 
 internal fun BakeText.drawInlineBoxes(canvas: Canvas) {
