@@ -12,6 +12,7 @@ import {
   checkSafeAreaEdgesSyntax,
   decodeMappings,
   elementRefIssues,
+  isNullishNode,
   lineStartsOf,
   parseSync,
   SUPPORT,
@@ -119,12 +120,6 @@ const viewBoxProps = new Set([
   'testID',
   'data-testid',
 ]);
-
-/** `null`, or `undefined`, which the bundler writes as `void 0`. */
-const isAbsent = (node: any): boolean =>
-  (node?.type === 'Literal' && node.value === null) ||
-  (node?.type === 'Identifier' && node.name === 'undefined') ||
-  (node?.type === 'UnaryExpression' && node.operator === 'void');
 
 function checkSource(
   source: any,
@@ -288,7 +283,7 @@ function checkSource(
           }
         if (key === 'style') checkStyle(value, null, at);
       } else if (primitive) {
-        const handled = native && alternatives(value, scope).some((branch) => !isAbsent(branch));
+        const handled = native && alternatives(value, scope).some((branch) => !isNullishNode(branch));
         const unsent = handled && unsentEventIssue(key, target);
         if (unsent) {
           report(at, unsent.id, unsent.message, key);

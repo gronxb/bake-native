@@ -48,6 +48,12 @@ test('a native build reports a handler whose event no host sends, with what work
 });
 
 test('a component prop left out on the target, and the end events, are no error', async () => {
-  assert.deepEqual(await check('<View onAnimationStart={undefined} />', 'ios'), []);
+  for (const absent of ['void 0', 'null', 'undefined as any', '(undefined)'])
+    assert.deepEqual(await check(`<View onAnimationStart={${absent}} />`, 'ios'), [], absent);
+  const cast = await check('<View onAnimationStart={(() => {}) as any} />', 'ios');
+  assert.deepEqual(
+    cast.map((e) => e.id),
+    ['event-target'],
+  );
   assert.deepEqual(await check('<View onAnimationEnd={() => {}} onTransitionEnd={() => {}} />', 'ios'), []);
 });
