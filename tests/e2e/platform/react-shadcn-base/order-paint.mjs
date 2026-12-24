@@ -1,6 +1,6 @@
 // Which of two overlapping boxes Chromium paints on top when only the `order` of their plain wrappers differs.
 // node order-paint.mjs <folder with playwright-core> <chrome-headless-shell>
-// Without `order` the later box B is on top. If the `order` of a wrapper also moves the boxes painted out of it, A is.
+// Without `order` the later box B is on top. If the `order` counts, A is: with 2 on A, and with -1 on B.
 import { createRequire } from 'node:module';
 
 const [folder, executablePath] = process.argv.slice(2);
@@ -22,15 +22,22 @@ const cases = {
   'fixed boxes in a scroller, painted by the page': [scroller, '', `position:fixed;${at}`],
   'fixed boxes in a scroller, z-index 2': [scroller, '', `position:fixed;${at};z-index:2`],
   'control: the wrappers are positioned': [context, 'wrapper', `position:absolute;${at}`],
+  // No wrapper: the `order` is on the box itself.
+  'own order: absolute': [context, 'self', `position:absolute;${at}`],
+  'own order: absolute, z-index 2': [context, 'self', `position:absolute;${at};z-index:2`],
+  'own order: fixed, z-index 2': [context, 'self', `position:fixed;${at};z-index:2`],
+  'own order: relative, z-index 2': [context, 'self', 'position:relative;z-index:2'],
 };
 for (const [name, [outer, between, css]] of Object.entries(cases)) {
   const row = { name };
-  for (const order of [0, 2]) {
+  for (const order of [0, 2, -1]) {
     const wrap = (id, value) => {
+      // The negative margin puts two relative boxes at the same place in either order.
+      if (between === 'self') return box(id, `${css};order:${value};margin-bottom:-50px`);
       const own = between === 'wrapper' ? 'position:absolute;top:0;left:0;' : '';
       return `<div style="${own}order:${value};width:60px;height:20px">${box(id, css)}</div>`;
     };
-    const inside = wrap('A', order) + wrap('B', 0);
+    const inside = (order < 0 ? wrap('A', 0) + wrap('B', order) : wrap('A', order) + wrap('B', 0));
     await page.setContent(`<!doctype html><body style="margin:0;${flex}"><div style="${outer}">${
       between === flex ? `<div style="${flex}">${inside}</div>` : inside
     }</div>`);
