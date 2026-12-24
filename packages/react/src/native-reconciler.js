@@ -665,18 +665,10 @@ function createSession(driver, options) {
     }
   }
 
-  /** Like `render(null)`, but an error that `onUncaughtError` has got is not thrown as well. */
+  /** Like `render(null)`, but each error of a cleanup goes to `onUncaughtError` alone: `checkError` keeps only one. */
   function end() {
-    if (options.onUncaughtError) {
-      rendering = true;
-      try {
-        renderer.updateContainerSync(null, root, null, null);
-        renderer.flushSyncWork();
-      } finally {
-        rendering = false;
-        failure = noError;
-      }
-    } else render(null);
+    renderer.updateContainerSync(null, root, null, null);
+    renderer.flushSyncWork();
   }
 
   function runInput(fn) {

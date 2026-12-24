@@ -79,13 +79,20 @@ export const octaneRenderer = {
       // Octane schedules the cleanups of `useEffect`. The host frees the runtime right after this, so they run here.
       dispose() {
         const waiting = [];
+        const run = (work) => {
+          try {
+            work();
+          } catch (error) {
+            // Thrown here, it would keep the rest from running.
+            queueMicrotask(() => {
+              throw error;
+            });
+          }
+        };
         schedule = (work) => waiting.push(work);
-        try {
-          unmount();
-        } finally {
-          schedule = later;
-          for (const work of waiting) work();
-        }
+        run(unmount);
+        schedule = later;
+        waiting.forEach(run);
       },
       unmount,
       unmountAsync() {
