@@ -170,7 +170,9 @@ pub type StyledMeasureFn =
 /// `italic` and `font-variant-numeric`. A font can have another glyph for it than for a "…" in the text: Blink
 /// shapes it on its own, without the forms of the script around it. A host that draws the font's
 /// plain glyph measures that one here. It is a call of its own, so no text and no CSS value can be
-/// taken for this "…". A host without it measures the "…" as text.
+/// taken for this "…". `None`: the first available font of the list has no glyph for the sign, at any
+/// size. The core then asks for "...", and measures "…" as text when that has no answer either, as it
+/// does for a host without this function.
 pub type EllipsisWidthFn = unsafe fn(*mut c_void, &[String], &str, f32, u16, bool, u8) -> Option<f32>;
 
 /// Optional Rust-host font metrics callback receiving CSS `font-family` and `italic`.

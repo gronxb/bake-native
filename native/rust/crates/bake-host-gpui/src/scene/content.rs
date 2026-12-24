@@ -225,7 +225,7 @@ unsafe fn build_text_content(
             n.computed.inherited.direction == 1,
         ),
         max_lines: runs.max_lines,
-        ellipsis: runs.text_overflow == 1,
+        ellipsis: runs.text_overflow != 0,
         preserve_spaces: matches!(n.computed.inherited.white_space, 2 | 3),
         nowrap: n.computed.inherited.white_space == 1,
         word_break: n.computed.inherited.word_break,
