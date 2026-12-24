@@ -137,13 +137,15 @@ class SystemBarIconsTest {
         val page = content as BakeView
         root.syncsHostWindowChrome = true
         ShadowRootWithModal.canvas = Color.WHITE
-        fun seen(paint: Int): String {
-            page.applyVisual(paint, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f)
+        fun seen(paint: Int?): String {
+            if (paint != null) page.applyVisual(paint, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f)
             root.syncSystemBarsToPageBackground()
             return "%08x, ".format(root.lastSyncedPageBg) + icons(activity.window)
         }
         val light = 0xFFF0F0F0.toInt()
         val dark = 0xFF101014.toInt()
+        // Its box holds black, which is no answer.
+        assertEquals("a page that never had a colour", "ffffffff, status dark, navigation dark", seen(null))
         assertEquals("a light page", "fff0f0f0, status dark, navigation dark", seen(light))
         assertEquals("a dark page", "ff101014, status white, navigation white", seen(dark))
         assertEquals("a page without a colour", "ffffffff, status dark, navigation dark", seen(Color.TRANSPARENT))
