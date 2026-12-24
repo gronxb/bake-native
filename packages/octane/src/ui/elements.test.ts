@@ -6,6 +6,7 @@ import { test } from 'vitest';
 import { build as viteBuild } from 'vite';
 import { compile } from 'octane/compiler';
 import { lowerViews } from '../../compiler/lower-views.ts';
+import { stepThroughFields } from '../../../core/test/text-field-focus.ts';
 import { createTestRoot } from '../../test/host-commands.js';
 
 const uiDir = dirname(fileURLToPath(import.meta.url));
@@ -262,6 +263,17 @@ test('Octane controls of the shared elements keep their name, state and press ac
     } finally {
       root.unmount();
     }
+  }
+});
+
+test('KeyboardController reaches the text fields inside an Octane Host on macOS', async () => {
+  const { Fields } = await loadUi('mac', '../../test/host-fields.tsrx');
+  const { root, commands } = createTestRoot();
+  try {
+    root.render(Fields, {});
+    stepThroughFields(commands, 'macos', ['Name', 'City']);
+  } finally {
+    root.unmount();
   }
 });
 

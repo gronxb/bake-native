@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createElement as h, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { test, vi } from 'vitest';
+import { stepThroughFields } from '../../../core/test/text-field-focus.ts';
 import { DirectHost } from '../host-target.js';
 import { reactRenderer } from '../native-reconciler.js';
 import { BottomSheet, Picker, PickerItem, Slider, Text } from './elements.js';
@@ -286,6 +287,47 @@ test('a Host on macOS holds the shared elements, with their names and states, an
     assert.match(tag('aria-label="Theme"'), /^<bake-custom\b/);
 
     assert.match(await page('ios'), /<swiftui-host\b/);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+test('KeyboardController reaches the text fields inside a Host on macOS', async () => {
+  try {
+    vi.stubGlobal('__BAKE_TARGET__', 'mac');
+    vi.resetModules();
+    const { DirectHost: MacHost } = await import('../host-target.js');
+    const { Column, Host, TextInput } = await import('./index.js');
+    const commands: any[] = [];
+    const root = reactRenderer.createRoot({
+      id: 'native',
+      events: { classify: (name: string) => ({ type: name.slice(2).toLowerCase(), priority: 'discrete' }) },
+      updates: { classify: () => 'update' },
+      getPublicInstance: (_: unknown, id: number) => ({ id }),
+      prepareBatch: (_: unknown, batch: { commands: any[] }) => ({ apply: () => commands.push(...batch.commands) }),
+    });
+    const Fields = () =>
+      h(
+        MacHost.Provider,
+        { value: true },
+        h(
+          Host,
+          null,
+          h(
+            Column,
+            { spacing: 8 },
+            h(TextInput, { accessibilityLabel: 'Name' }),
+            h(TextInput, { accessibilityLabel: 'City' }),
+          ),
+        ),
+      );
+    root.render(Fields, {});
+    try {
+      stepThroughFields(commands, 'macos', ['Name', 'City']);
+    } finally {
+      root.dispose();
+    }
   } finally {
     vi.unstubAllGlobals();
     vi.resetModules();
