@@ -412,6 +412,7 @@ var com.bakenative.BakeNativeRootView.hostToolbar: Toolbar?
 var com.bakenative.BakeNativeRootView.ignoresSafeArea: Boolean
 var com.bakenative.BakeNativeRootView.initialProps: Map<String, Any?>?
 var com.bakenative.BakeNativeRootView.isAppRoot: Boolean
+var com.bakenative.BakeNativeRootView.language: String?
 var com.bakenative.BakeNativeRootView.measureHermesPss: Boolean
 var com.bakenative.BakeNativeRootView.onContentHeight: ((Float) -> Unit)?
 var com.bakenative.BakeNativeRootView.onMetricsUpdated: ((BakeNativeMetrics) -> Unit)?

@@ -27,6 +27,12 @@ private open class BakeInputDialog(
     theme: Int,
     private val root: BakeNativeRootView,
 ) : Dialog(activity, theme) {
+    override fun onStart() {
+        super.onStart()
+        // A window of its own would take the direction of the device.
+        window?.decorView?.layoutDirection = root.layoutDirection
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val decor = window?.decorView ?: return super.dispatchTouchEvent(ev)
         return root.dispatchEditingTouch(decor, ev) { super.dispatchTouchEvent(ev) }

@@ -314,6 +314,17 @@ public final class BakeNativeRootView: UIView {
   public internal(set) var bundleDirectory: URL?
   public internal(set) var metrics = BakeNativeMetrics()
   public var initialProps: [String: Any]?
+  /// The language this app gives the root, for example `"ko"`. It comes before the choice the bundle
+  /// saved (`setLocale`) and the system's languages. Set it before the bundle opens; nil: those decide.
+  public var language: String? {
+    get { locale.given }
+    set {
+      let tag = newValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+      locale.given = (tag?.isEmpty ?? true) ? nil : tag
+      warnIfLanguageIsLate()
+    }
+  }
+  var locale = BakeRootLocale()
   /// Allow cleartext `http://` Frame-0 prefetches for non-loopback hosts (default false; E2E/dev opt-in).
   public var allowHttpPrefetch: Bool = false
   /// Optional text-size multiplier override (0.5...4.0). Nil follows iOS Dynamic Type (`preferredContentSizeCategory`).

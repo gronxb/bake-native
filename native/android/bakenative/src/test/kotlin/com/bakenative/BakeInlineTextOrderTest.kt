@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -26,6 +27,8 @@ private const val GD = "\u05d2\u05d3"
 @Config(sdk = [29, 34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BakeInlineTextOrderTest {
+    @get:Rule val core = CoreFontAnswers()
+
     private class DrawnRun(val text: String, val x: Float, val y: Float, val rtl: Boolean, val typeface: Typeface?)
 
     /** Android draws a run in the direction of the call, whatever its characters are. */

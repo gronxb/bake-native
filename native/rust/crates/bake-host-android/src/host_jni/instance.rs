@@ -44,6 +44,14 @@ pub(super) struct AndroidWakeTarget {
     pub(super) host_ref: GlobalRef,
 }
 
+/// The language of the open screen, kept for the runtime that starts after the first frame.
+#[cfg_attr(not(feature = "hermes"), allow(dead_code))]
+pub(super) struct OpenLocale {
+    pub(super) locale: bake_core::locale::AppLocale,
+    pub(super) host_property: Option<std::ffi::CString>,
+    pub(super) can_save: bool,
+}
+
 pub(crate) struct AndroidDirectInstance {
     /// How many functions use the instance right now ([`Held`]).
     holds: Cell<u32>,
@@ -72,6 +80,7 @@ pub(crate) struct AndroidDirectInstance {
     pub(super) screen: Option<String>,
     pub(super) screen_group: Option<String>,
     pub(super) screen_params_json: Option<String>,
+    pub(super) locale: Option<OpenLocale>,
 
     pub(crate) effects_cache: RefCell<HashMap<usize, crate::css_extras::CachedEffectsKey>>,
     pub(crate) backdrop_blur_cache: RefCell<HashMap<usize, u32>>,
@@ -118,6 +127,7 @@ pub(super) fn create_instance(env: &mut JNIEnv, view_host: &JObject) -> jni::sys
         screen: None,
         screen_group: None,
         screen_params_json: None,
+        locale: None,
         media: Default::default(),
         effects_cache: RefCell::new(HashMap::new()),
         backdrop_blur_cache: RefCell::new(HashMap::new()),
@@ -312,6 +322,7 @@ impl AndroidDirectInstance {
         self.screen = None;
         self.screen_group = None;
         self.screen_params_json = None;
+        self.locale = None;
         Ok(())
     }
 }
