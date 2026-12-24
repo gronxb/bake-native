@@ -8,6 +8,7 @@
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { iosAppPath, iosBuildArguments } from '../ios-configuration.ts';
 import { missingMessage, PARITY5_MAC } from '../support/missing-host.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -38,8 +39,7 @@ if (targets.includes('ios')) {
     join(repo, 'examples/ios-brownfield/iOSBrownfield.xcodeproj'),
     '-scheme',
     'iOSBrownfield',
-    '-configuration',
-    'Debug',
+    ...iosBuildArguments(),
     '-destination',
     `platform=iOS Simulator,id=${udid}`,
     '-derivedDataPath',
@@ -52,6 +52,6 @@ if (targets.includes('ios')) {
     'simctl',
     'install',
     udid,
-    join(e2e, '.out/locales-ios/Build/Products/Debug-iphonesimulator/iOSBrownfield.app'),
+    iosAppPath(join(e2e, '.out/locales-ios')),
   ]);
 }

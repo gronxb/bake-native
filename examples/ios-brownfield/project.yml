@@ -71,6 +71,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Brownfield
+        # Read by the E2E runs, so a result names the build it is from (tests/e2e/ios-configuration.ts).
+        BakeBuildConfiguration: $(CONFIGURATION)
         CADisableMinimumFrameDurationOnPhone: true
         CFBundleURLTypes:
           - CFBundleURLName: com.bakenative.examples.brownfield

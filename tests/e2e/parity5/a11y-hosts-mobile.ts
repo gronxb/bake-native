@@ -4,12 +4,13 @@
 // tests/e2e/a11y/android.e2e.ts, with tests/e2e/a11y/android-tree.ts.)
 //
 // iOS needs the brownfield app built with the variants (`--build`: build-octane.sh with the
-// variants, xcodebuild Debug, simctl install) on --device <udid>.
+// variants, xcodebuild, simctl install) on --device <udid>.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentDevice } from '../agent-device-runner.ts';
+import { iosAppPath, iosBuildArguments } from '../ios-configuration.ts';
 import { makeVariant, out, repo } from './variants.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -70,8 +71,7 @@ export function iosBuild(udid, variants) {
       join(repo, 'examples/ios-brownfield/iOSBrownfield.xcodeproj'),
       '-scheme',
       'iOSBrownfield',
-      '-configuration',
-      'Debug',
+      ...iosBuildArguments(),
       '-destination',
       `platform=iOS Simulator,id=${udid}`,
       '-derivedDataPath',
@@ -81,7 +81,7 @@ export function iosBuild(udid, variants) {
     { stdio: 'inherit' },
   );
   if (!process.env.A11Y_NO_INSTALL)
-    run('xcrun', ['simctl', 'install', udid, join(derived, 'Build/Products/Debug-iphonesimulator/iOSBrownfield.app')], {
+    run('xcrun', ['simctl', 'install', udid, iosAppPath(derived)], {
       stdio: 'inherit',
     });
 }

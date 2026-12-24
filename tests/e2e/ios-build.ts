@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds the brownfield app for the flicker run (Debug, every example bundled with its baked
+// Builds the brownfield app for the flicker run (Debug, or E2E_IOS_CONFIGURATION; every example bundled with its baked
 // app.baked: BAKE_FRAME=1 build-octane.sh) and installs it on E2E_IOS_DEVICE. The run itself is
 // pipeline.flicker-ios.config.ts, which checks the simulator and cleans up after it.
 //   node tests/e2e/ios-build.ts          (pnpm --filter @bake-native/e2e-tests flicker runs it first)
@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkFreeSimulator } from './agent-device-runner.ts';
+import { iosAppPath, iosBuildArguments } from './ios-configuration.ts';
 
 const e2e = dirname(fileURLToPath(import.meta.url));
 const repo = join(e2e, '../..');
@@ -36,8 +37,7 @@ run('xcodebuild', [
   join(repo, 'examples/ios-brownfield/iOSBrownfield.xcodeproj'),
   '-scheme',
   'iOSBrownfield',
-  '-configuration',
-  'Debug',
+  ...iosBuildArguments(),
   '-destination',
   `platform=iOS Simulator,id=${udid}`,
   '-derivedDataPath',
@@ -48,5 +48,5 @@ run('xcrun', [
   'simctl',
   'install',
   udid,
-  join(e2e, '.out/ios-build/Build/Products/Debug-iphonesimulator/iOSBrownfield.app'),
+  iosAppPath(join(e2e, '.out/ios-build')),
 ]);

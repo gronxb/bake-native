@@ -70,6 +70,14 @@ describe('the ios host', () => {
     );
   });
 
+  it('builds and names the Release app for E2E_IOS_CONFIGURATION=Release', () => {
+    const { plan } = mobileHostPlan('ios', all, { ...mac, env: { E2E_IOS_CONFIGURATION: 'Release' } });
+    const args = plan.steps.at(-1)!.args;
+    expect(args[args.indexOf('-configuration') + 1]).toBe('Release');
+    expect(args).toContain('SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG');
+    expect(plan.artifact?.path).toMatch(/\/Release-iphonesimulator\/iOSBrownfield\.app$/);
+  });
+
   it('--skip-bundles reuses the bundles in the app, --skip-host builds only them', () => {
     expect(mobileHostPlan('ios', { ...all, skipBundles: true }, mac).plan.steps.map((s) => s.id)).toEqual([
       'build-rust-apple.sh',

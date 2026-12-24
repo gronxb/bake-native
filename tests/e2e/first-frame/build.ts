@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { paddedApp } from '../../../tools/perf/hbc-pad.ts';
 import { checkFreeSimulator } from '../agent-device-runner.ts';
+import { iosAppPath, iosBuildArguments } from '../ios-configuration.ts';
 import { FIRST_FRAME_MAC, missingMessage } from '../support/missing-host.ts';
 import { STALE_ROWS, assembleStale, staleSource } from './stale-fixture.ts';
 
@@ -68,8 +69,7 @@ run('xcodebuild', [
   join(repo, 'examples/ios-brownfield/iOSBrownfield.xcodeproj'),
   '-scheme',
   'iOSBrownfield',
-  '-configuration',
-  'Debug',
+  ...iosBuildArguments(),
   '-destination',
   `platform=iOS Simulator,id=${udid}`,
   '-jobs',
@@ -83,5 +83,5 @@ if (!o['no-install'])
     'simctl',
     'install',
     udid,
-    join(e2e, '.out/first-frame/ios-build/Build/Products/Debug-iphonesimulator/iOSBrownfield.app'),
+    iosAppPath(join(e2e, '.out/first-frame/ios-build')),
   ]);

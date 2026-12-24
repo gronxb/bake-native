@@ -113,7 +113,7 @@ let replaced: string | null = null;
 function guardApp(udid: string) {
   if (replaced) throw new Error(replaced);
   try {
-    checkInstalled(udid, BUNDLE, IOS_APP_STAMP);
+    return stampedConfiguration(checkInstalled(udid, BUNDLE, IOS_APP_STAMP));
   } catch (e) {
     replaced = (e as Error).message;
     throw e;
@@ -290,6 +290,7 @@ for (const cell of selected) {
               device: model,
               udid,
               os: hydrated.dump.os,
+              configuration,
               cell: cell.name,
               contentSize: hydrated.dump.contentSize,
               adoptionCheck: check ?? null,
@@ -335,6 +336,7 @@ for (const cell of selected) {
                 device: model,
                 udid,
                 os: scrolled.dump.os,
+                configuration,
                 cell: `${cell.name}-${suffix}`,
                 innerScrolled,
               },

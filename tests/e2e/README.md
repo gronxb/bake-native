@@ -137,6 +137,7 @@ sessions:
 | `E2E_IOS_CLOUD_SESSIONS`, `E2E_ANDROID_CLOUD_SESSIONS` | Attached `agent-device` sessions, one per worker (comma-separated). |
 | `E2E_IOS_CLOUD`, `E2E_ANDROID_CLOUD` | `1` books devices from the farm (more when workers outnumber the sessions). |
 | `E2E_IOS_CLOUD_APP`, `E2E_ANDROID_CLOUD_APP` | The build to install where the app is missing (default: what `prepare.ts` builds). |
+| `E2E_IOS_CONFIGURATION` | `Debug` (default) or `Release`: how `prepare.ts` and the parity5 build make the iOS app, and which build a run installs. |
 | `E2E_IOS_DEVICE` (+ `E2E_IOS_SESSION`, `E2E_IOS_PHYSICAL=1`) | A simulator of this machine, a pool, or a USB iPhone. |
 | `E2E_ANDROID_SERIAL`, `E2E_ANDROID_DEVICE` (+ `E2E_ANDROID_SESSION`) | An emulator or phone of this machine, or a pool. |
 | nothing | The engine takes a free booted device. |
@@ -151,6 +152,22 @@ sessions:
 | `E2E_IOS_BUILD_ID`, `E2E_ANDROID_BUILD_ID` | The Expo Build that Expo installs. Without one, the local build is uploaded. |
 
 A session lasts at most 40 minutes, so set `E2E_WORKERS` to split a long suite.
+
+### Optimized iOS app
+
+Some faults show only in an optimized build. Build and run with the same variable:
+
+```sh
+export E2E_IOS_CONFIGURATION=Release
+node tests/e2e/prepare.ts ios
+pnpm e2e:ios --tag parity
+```
+
+- The Release app keeps the test hooks (`#if DEBUG` in Swift). Everything else is optimized as in a user's app.
+- A run on a simulator of this machine prints an `app:` line with the configuration that the installed app names.
+  It stops when the variable is set and another build is installed. For a lease it needs the variables of
+  [Animation speed](#animation-speed); without them the line says `NOT READ`.
+- parity5 writes the configuration into each iOS cell's `report.json` and into the summary.
 
 ### Animation speed
 
