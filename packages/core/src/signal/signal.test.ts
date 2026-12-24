@@ -3570,6 +3570,12 @@ test('each event requests its exact native handler bits', () => {
   }
 });
 
+test('addEventListener refuses parentlayout, which no ref listener would hear', () => {
+  const { session, mount } = eventHost();
+  mount(1, []);
+  assert.throws(() => session.registerRefListener(1, 'parentlayout', () => {}), /E_UNSUPPORTED/);
+});
+
 test('ref listeners add and remove captured key and click bits independently', () => {
   const { session, mount } = eventHost();
   const node = mount(1, []);
