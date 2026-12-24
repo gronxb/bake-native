@@ -70,11 +70,15 @@ def mounted(text):
             for page, line in re.findall(r"(?m)^(\S+) .*?BAKE_IOS_HYDRATED (.*)$", text)}
 
 
+# The tests of perf.rs at the old commit. A later version has more, and a pair counts only when both sides have the same rows.
+PERF = ("following_siblings", "preceding_siblings", "sparse_update", "balanced_heading")
+
+
 def command(kind, out):
     if kind == "scale":
         return [f"{out}/scale", "commit_scenes", "--ignored", "--nocapture", "--test-threads=1"]
     if kind == "perf":
-        return [f"{out}/perf", "doc::perf", "--nocapture", "--test-threads=1"]
+        return [f"{out}/perf", "--exact", *(f"doc::perf::{name}" for name in PERF), "--nocapture", "--test-threads=1"]
     if kind in APPS:
         return [sys.executable, os.path.abspath(__file__), "launch", kind, out]
     run = glob.glob(f"{out}/ios/Build/Products/*.xctestrun")

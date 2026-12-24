@@ -141,6 +141,8 @@ The program prints the 3 % answer for this row too. The control must be steady f
 
 ## Android scrolling, `react/coin-list`
 
+The lowest Android version of the app (`minSdk`) is 29 on the old side and 28 on the new one (#869). The other release settings are the same.
+
 Android version: __. Old APK `sha256 __`, new APK `sha256 __`, `fling.jar` `sha256 __`, device hash `__`. Both builds do the same work: __.
 
 | Row | Old | New | Change | 95 % range | Width of the control | Result |

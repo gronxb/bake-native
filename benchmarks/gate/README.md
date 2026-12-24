@@ -91,6 +91,9 @@ The report names it for each row (#738).
 **One page only.** `scroll` has the React list alone: the Octane list builds on neither side, because a whole signal as `style` is refused (#562). The
 APK for Android has only `react/coin-list` (`--only coin-list`): the old commit cannot build another page of that app (`pretext`, repaired in #500).
 
+**What may differ.** `perf` runs the four tests of the old commit by name; a later version has more. `scroll.sh` refuses other release settings of the
+Android app, but not another `minSdk`: it is 29 on the old side and 28 since #869, and the report says so.
+
 **Pages.** `build.sh` puts the page source of `31b367050` into both sides for `start` and `scroll`, and takes it out again. The new side's Norrow
 page in React has `fontSize: 14` written on some texts (#630, in #760), so that the default of `Text` can go away later (#576). While that default
 is there, the old source needs no change. If #576 lands before the gate, build with `PAGES_FROM=own` and list the change in the report.

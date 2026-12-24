@@ -49,6 +49,7 @@ echo "fling.jar sha256=$JAR_SUM, the same for both sides"
 
 commit_of() { unzip -p "$1" assets/react/build.json | sed -nE 's/^\{"commit":"([^"]+)"\}.*/\1/p'; }
 BUILD=examples/android-brownfield/app/build.gradle.kts # R8, resource shrinking and the ABI filter
+release() { git show "$1:$BUILD" | sed -E 's/^( *minSdk = )[0-9]+$/\1/'; } # the lowest Android version belongs to each version (29, then 28 since #869)
 settings() { # ABIs, bytecode version of the page
   echo "abi=$(unzip -Z1 "$1" | sed -nE 's#^lib/([^/]+)/.*#\1#p' | sort -u | paste -sd, -)" \
     "bytecode=$(unzip -p "$1" assets/react/coin-list/app.hbc | od -An -tu4 -j8 -N4 | tr -d ' ')"
@@ -59,7 +60,7 @@ for side in BASE HEAD; do
   full=$(git rev-parse --verify --quiet "$c^{commit}") || { echo "STOP: commit $c is not in this repository"; exit 1; }
   [ $side = HEAD ] || [ "$full" = $OLD ] || { echo "STOP: the base is $full, wanted $OLD"; exit 1; }
   unzip -Z1 "$apk" | grep -qx assets/react/coin-list/app.hbc || { echo "STOP: $apk has no page react/coin-list"; exit 1; }
-  git diff --quiet $OLD "$full" -- $BUILD || { echo "STOP: $BUILD of $full is not that of $OLD: compare the release settings first"; exit 1; }
+  [ "$(release $OLD)" = "$(release "$full")" ] || { echo "STOP: $BUILD of $full is not that of $OLD: compare the release settings first"; exit 1; }
   # shellcheck disable=SC2086
   if ! git diff --quiet $OLD "$full" -- $PAGE; then
     [ "${PAGE_CHANGED:-}" = "$full" ] || { echo "STOP: the page of $full is not that of $OLD:"; git diff --stat $OLD "$full" -- $PAGE; exit 1; }

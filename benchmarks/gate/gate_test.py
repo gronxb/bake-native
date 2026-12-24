@@ -100,5 +100,25 @@ class Pages(unittest.TestCase):
         self.assertEqual(built, [sorted(gate.APPS[kind][1]) for kind in ("start", "scroll")])
 
 
+class Sides(unittest.TestCase):
+    """What differs between the old and the new commit without being a difference of the gate."""
+    def test_perf_runs_the_tests_both_sides_have(self):
+        here = pathlib.Path(__file__).parent
+        tests = re.findall(r"#\[test\]\nfn (\w+)", (here / "../../native/rust/crates/bake-core/src/doc/perf.rs").read_text())
+        self.assertLessEqual(set(gate.PERF), set(tests))
+        self.assertIn("doc::perf::sparse_update", gate.command("perf", "x"))
+        self.assertIn("--exact", gate.command("perf", "x"))
+
+    def test_only_the_lowest_android_version_may_differ(self):
+        script = (pathlib.Path(__file__).parent / "android/scroll.sh").read_text()
+        release = re.search(r"(?m)^release\(\).*?; }", script)[0]
+        def settings(gradle):
+            run = subprocess.run(["bash", "-c", 'git() { cat; }; ' + release + "\nrelease any"], input=gradle, capture_output=True, text=True, check=True)
+            return run.stdout
+        old = "    minSdk = 29\n    isMinifyEnabled = true\n"
+        self.assertEqual(settings(old), settings(old.replace("29", "28")))
+        self.assertNotEqual(settings(old), settings(old.replace("true", "false")))
+
+
 if __name__ == "__main__":
     unittest.main()
