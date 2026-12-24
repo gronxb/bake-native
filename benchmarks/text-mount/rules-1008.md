@@ -17,6 +17,7 @@ Written before the first run. Nothing has been built or run yet.
 | `android-update` | not known yet |
 | `android-scroll` | not known yet |
 
+- **Change for `android-scroll` alone, after the trial of 2026-12-25 and before any run of the new side:** all four trial runs were invalid ("the list did not coast", the list moved 21 px). The page was `100vh` high beside the 8 px margin of `body`, so the page itself could scroll and took the first swipe. It is `90vh` now. `android-scroll` runs with APKs of both sides built from this commit, with a trial, a control and a number of pairs of its own. `android-mount` and `android-update` use no swipe and keep the APKs and the numbers of kit `2f1d2f6e0`. The limit is the same.
 - Only the `wrapped` pages run (`TEXT_KINDS=wrapped`), in the control and in the comparison. No other row decides here.
 - Place: an API 34 emulator on the MacBook Air. One device and one boot for the control and the comparison, the display at 60 Hz, nothing else running on the machine.
 - Before the control, a trial of 2 pairs of each kind in a folder of its own. It only shows that the kit works and that the pictures are right. Its numbers do not count.

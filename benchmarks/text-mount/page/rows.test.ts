@@ -60,6 +60,14 @@ test('the lists of the page have the row heights of their texts', () => {
   expect(ROW_HEIGHT.address).toBe(ROW_HEIGHT.fits);
 });
 
+test('the page of a list fits in its root with the margin of body, so a swipe moves the list', () => {
+  const page = readFileSync(new URL('./App.tsrx', import.meta.url), 'utf8');
+  const share = Number(/\.page \{[^}]*height: (\d+)vh;/.exec(page)?.[1]) / 100;
+  const swipes = 0.75; // the lowest point of the finger in ../../gate/android/frames.mjs
+  for (const root of [600, 850, 1000]) expect(8 + share * root + 8).toBeLessThan(root);
+  expect(share).toBeGreaterThan(swipes);
+});
+
 test('each row starts with its name', () => {
   for (const kind of KINDS) for (const { id, text } of rowsOf(kind)) expect(text.split(/[ ,]/)[0]).toBe(nameOf(id));
 });
