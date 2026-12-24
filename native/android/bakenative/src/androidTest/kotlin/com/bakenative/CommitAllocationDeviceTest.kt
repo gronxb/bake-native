@@ -135,6 +135,11 @@ class CommitAllocationDeviceTest {
         assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, paragraph", page))
     }
 
+    /** A link in a paragraph of one font: the core sends its lines too, and nothing when only its place changes. */
+    @Test fun aCommitThatMovesAParagraphWithALinkAllocatesNothing() = assertEquals(
+        "bytes that the commit adds to a press", List(BLOCKS) { 0 }, commitsOfPresses("press, link moves", pageOf(DARK, link = "")),
+    )
+
     /** The control: both rows see one small object in each commit, and nothing else. */
     @Test fun oneNumberInEachCommitIsSeen() {
         val one = List(BLOCKS) { 16 * COMMITS }
@@ -163,8 +168,9 @@ class CommitAllocationDeviceTest {
 
         /**
          * A box in a parent that hides what does not fit, so the page keeps its size. The first presses do nothing, and each later one changes the box.
+         * [link] adds a paragraph with a coloured word below the box, so it moves with it, and is what each later press does to the word.
          */
-        fun pageOf(color: String, paragraph: Boolean = false) = """
+        fun pageOf(color: String, paragraph: Boolean = false, link: String? = null) = """
             var root = __bn.root(), page = __bn.create(0), clip = __bn.create(0), box = __bn.create(0), button = __bn.create(0), odd = false, presses = 0;
             __bn.attr(page, "style", "width: 280px; height: 160px; background-color: $color");
             __bn.attr(clip, "style", "height: 100px; overflow: hidden");
@@ -180,6 +186,16 @@ class CommitAllocationDeviceTest {
               ["one two ", "three"].forEach(function (value) { var part = __bn.create(1); __bn.text(part, value); __bn.insert(text, part, null); });
               __bn.insert(page, text, null);
             }
+            if (${link != null}) {
+              var line = __bn.create(1), word = __bn.create(1), lead = __bn.create(1);
+              __bn.attr(line, "style", "width: 100px; font-size: 14px; line-height: 20px");
+              __bn.attr(word, "style", "color: #ff0000");
+              __bn.text(lead, "one two ");
+              __bn.text(word, "three");
+              __bn.insert(line, lead, null);
+              __bn.insert(line, word, null);
+              __bn.insert(clip, line, null);
+            }
             __bn.insert(root, page, null);
             globalThis.__bnDispatch = function (key, type) {
               if (type !== "press" || ++presses <= ${COMMITS * (WARM_UP + BLOCKS)}) return 0;
@@ -187,6 +203,7 @@ class CommitAllocationDeviceTest {
               __bn.attr(box, "style", odd
                 ? "width: 100px; height: 60px; flex-shrink: 0; background-color: #ff0000; opacity: 0.5"
                 : "width: 100px; height: 20px; flex-shrink: 0; background-color: #0000ff; opacity: 1");
+              ${link.orEmpty()}
               __bn.commit();
               return 0;
             };
