@@ -108,4 +108,27 @@ class TextFieldInsetsTest {
         assertEquals(32, lineHeight(32f))
         assertEquals("back to normal", own, lineHeight(0f))
     }
+
+    /** The space that the line-height adds is half above and half below the text, inside the insets of the core. */
+    @Test
+    fun textAreaHasItsTextInTheMiddleOfItsLine() {
+        val area = BakeTextInput(RuntimeEnvironment.getApplication(), multiline = true)
+        fun place(lineHeight: Float) = area.applyTextStyle(
+            0xFF112233.toInt(), 12f, 400, false, 0, 6f, 10f, 6f, 12f, lineHeight,
+        )
+        place(0f)
+        assertEquals(listOf(6, 6), listOf(area.paddingTop, area.paddingBottom))
+        val text = area.lineHeight
+        place(text + 5f)
+        assertEquals(listOf(6 + 2, 6 + 3), listOf(area.paddingTop, area.paddingBottom))
+        place(text - 4f)
+        assertEquals(listOf(6 - 2, 6 - 2), listOf(area.paddingTop, area.paddingBottom))
+
+        // One line stands in the middle of its field by itself.
+        place(text + 5f)
+        area.applyEditMode(multiline = false, readOnly = false)
+        assertEquals(listOf(6, 6), listOf(area.paddingTop, area.paddingBottom))
+        area.applyEditMode(multiline = true, readOnly = false)
+        assertEquals(listOf(6 + 2, 6 + 3), listOf(area.paddingTop, area.paddingBottom))
+    }
 }

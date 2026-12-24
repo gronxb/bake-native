@@ -12,6 +12,8 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   private var placeholderColorArgb: UInt32?
   internal var fontVariantNumeric: UInt8 = 0
   private var lastTextMeta: bake_text_meta?
+  /// The CSS line-height of the text; 0 is `normal`, the font's own.
+  private var lineHeight: CGFloat = 0
   private var valueAtFocus: String = ""
   private var isReadOnly: Bool = false
   private var maxLength: Int?
@@ -127,11 +129,60 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
     textAlignment = bakeFieldAlignment(meta)
     placeholderLabel.textAlignment = textAlignment
     textContainer.lineFragmentPadding = 0
-    let insets = bakeTextMetaInsets(meta)
+    let hadLineHeight = lineHeight > 0
+    lineHeight = meta.line_height.isFinite ? max(0, CGFloat(meta.line_height)) : 0
+    if hadLineHeight || lineHeight > 0 { styleLines() }
+    let shift = BakeTextLayoutLogic.fieldLineShift(
+      lineHeight: lineHeight, fontLineHeight: f.lineHeight, scale: traitCollection.displayScale
+    )
+    var insets = bakeTextMetaInsets(meta)
+    insets.top -= shift
+    insets.bottom += shift
     if insets != textContainerInset {
       textContainerInset = insets
       setNeedsLayout()
     }
+  }
+
+  private var lineStyle: NSParagraphStyle {
+    let style = NSMutableParagraphStyle()
+    style.alignment = textAlignment
+    style.minimumLineHeight = lineHeight
+    style.maximumLineHeight = lineHeight
+    return style
+  }
+
+  /// Gives the value, the placeholder and what the user types next the line height.
+  private func styleLines() {
+    let style = lineStyle
+    textStorage.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: textStorage.length))
+    typingAttributes[.paragraphStyle] = style
+    stylePlaceholderLines(style)
+    setNeedsLayout()
+  }
+
+  private func stylePlaceholderLines(_ style: NSParagraphStyle) {
+    guard let placeholder = placeholderLabel.text, let font = placeholderLabel.font,
+          let color = placeholderLabel.textColor else { return }
+    placeholderLabel.attributedText = NSAttributedString(
+      string: placeholder, attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style]
+    )
+  }
+
+  /// UIKit can take the typing attributes back when the field is empty.
+  private func keepLineHeightWhileTyping() {
+    guard lineHeight > 0,
+          (typingAttributes[.paragraphStyle] as? NSParagraphStyle)?.minimumLineHeight != lineHeight else { return }
+    typingAttributes[.paragraphStyle] = lineStyle
+  }
+
+  /// The caret is as high as the text, not as its line. TextKit has the text at the bottom of the line.
+  override func caretRect(for position: UITextPosition) -> CGRect {
+    var rect = super.caretRect(for: position)
+    guard lineHeight > 0, let font else { return rect }
+    rect.origin.y = rect.maxY - font.lineHeight
+    rect.size.height = font.lineHeight
+    return rect
   }
 
   private func syncPlaceholderVisibility() {
@@ -147,6 +198,11 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
       unmarkText()
     }
     text = value
+    if lineHeight > 0 {
+      let all = NSRange(location: 0, length: textStorage.length)
+      textStorage.addAttribute(.paragraphStyle, value: lineStyle, range: all)
+      keepLineHeightWhileTyping()
+    }
     suppressTextChange = false
     textEditing.reset(value: value)
     syncPlaceholderVisibility()
@@ -164,6 +220,7 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
     if let ph = obj["placeholder"] as? String {
       placeholderLabel.text = ph
+      if lineHeight > 0 { stylePlaceholderLines(lineStyle) }
       if explicitA11yLabel == nil { accessibilityLabel = ph }
       syncPlaceholderVisibility()
       setNeedsLayout()
@@ -195,6 +252,7 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
 
   override func insertText(_ text: String) {
     if isReadOnly { return }
+    keepLineHeightWhileTyping()
     textEditing.run(text == "\n" ? .lineBreak : .insertText, text, composing: markedTextRange != nil) {
       super.insertText(text)
       syncPlaceholderVisibility()
@@ -214,6 +272,7 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
 
   override func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
     if isReadOnly { return }
+    keepLineHeightWhileTyping()
     textEditing.run(.none, markedText ?? "", composing: true) {
       super.setMarkedText(markedText, selectedRange: selectedRange)
       syncPlaceholderVisibility()
@@ -237,6 +296,7 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   ) -> Bool {
     if isReadOnly { return false }
     if suppressTextChange { return true }
+    keepLineHeightWhileTyping()
     let currentStr = textView.text ?? ""
     if let maxLength, markedTextRange == nil,
        currentStr.utf16.count - range.length + replacement.utf16.count > maxLength
