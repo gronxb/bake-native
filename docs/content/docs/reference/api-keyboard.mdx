@@ -161,7 +161,7 @@ The keyboard may already be open when the floating sheet opens. Before Android 1
 
 In your own Android activity, [set `adjustResize`](/docs/guides/brownfield#android-keyboard).
 
-Apps from `create-bake-app` use `adjustNothing` in an edge-to-edge window. Before Android 11, this mode has more limits. The keyboard is reported as closed in these cases:
+Apps from `create-bake-app` use `adjustNothing`. From Android 11 on, their window is edge-to-edge. Before Android 11, `adjustNothing` has more limits. The keyboard is reported as closed in these cases:
 
 - The field belongs to your host app and is in the same window. If the keyboard was already open for a BakeNative field, it stays reported until it closes. With `adjustResize` or `adjustPan`, the keyboard is reported.
 - The field is in a dialog of your host app, and no BakeNative field has focus on the page behind it. With `adjustResize` or `adjustPan`, the keyboard is reported.

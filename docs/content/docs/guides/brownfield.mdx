@@ -239,7 +239,7 @@ Set `adjustResize` on every activity that shows a BakeNative screen:
 
 You can also set it in the activity's `onCreate`. Do not set it later: Android 9 can forget it then and use `adjustPan`.
 
-In the page, keep [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view) or [KeyboardStickyView](/docs/reference/api-keyboard-sticky-view). In an edge-to-edge window, Android does not end the page above the keyboard, so these components do it. In such a window, also pad the host app's own views by `WindowInsetsCompat.Type.ime()`.
+In the page, keep [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view), [KeyboardStickyView](/docs/reference/api-keyboard-sticky-view) or [KeyboardAwareScrollView](/docs/reference/api-keyboard-aware-scroll-view). In an edge-to-edge window, Android does not end the page above the keyboard, so these components do it. In such a window, also pad the host app's own views by `WindowInsetsCompat.Type.ime()`.
 
 <Callout type="warn" title="Do not use another mode, and do not leave it out">
   - **`adjustPan`:** On Android 9, a `KeyboardStickyView` stops too far above the keyboard. On Android 14, in a window that is not edge-to-edge, it can stop behind the keyboard.
