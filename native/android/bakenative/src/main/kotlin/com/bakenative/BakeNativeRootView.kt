@@ -267,7 +267,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             val changed = syncEnvironmentFromContext()
             val h = nativeHandle
             if (changed && h != 0L && viewportWDp > 0f && viewportHDp > 0f) {
-                withDeferredListSync { nativeCommit(h, viewportWDp, viewportHDp, density) }
+                jniCommit(h, viewportWDp, viewportHDp, density)
                 onAfterNativeMutation()
             }
         }
