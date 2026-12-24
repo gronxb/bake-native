@@ -6,8 +6,8 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-/** Counted at 8498af62f (main, train 44). They may change with what merges; the checkout decides. */
-export const AGREED = { e2e: { 28: 392, 34: 392 }, device: { 28: [47, 0], 34: [38, 9] }, parity5: { 28: 98, 34: 462 } };
+/** Counted at 4458bceec (main, train 49), the commit of the big run. */
+export const AGREED = { e2e: { 28: 400, 34: 400 }, device: { 28: [47, 0], 34: [38, 9] }, parity5: { 28: 98, 34: 462 } };
 
 /** What the device suite does on `api`: [passed, skipped]. */
 export function deviceCounts(list, api) {

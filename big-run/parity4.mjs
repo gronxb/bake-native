@@ -2,7 +2,7 @@
 // The four numbers of a parity5 run, from the cells' report.json.
 //   node parity4.mjs <checkout> <cells folder> [expected.json]      the cells folder holds <cell>/report.json
 // a  green, all exact            b  pixels equal, the only difference is a distance of at most 0.02 px
-// c  pixels equal, a larger distance or anything else differs      d  pixels different
+// c  pixels equal, a larger distance or anything else differs      d  pixels different, also when a value was not compared
 // Apart, never in a to d: self-test cells, cells not captured, cells not compared, cells without a folder.
 // Exit 0: every cell is in a or b, every self-test is caught, nothing is missing. The judge's rules come from the checkout
 // (geometry-outcome.ts); "pixels equal" is its verdict too, with its allowance for text edges.
@@ -20,11 +20,17 @@ export function classify(r, outcome) {
   if ((r.variant ?? r.cell ?? '').includes('+')) return of('selftest', r.selftest?.startsWith('all') ? '' : (r.selftest ?? 'no verdict'));
   if (r.invalid || !r.structure || !r.pixels?.hydrated) return of('notCaptured', failures[0] ?? r.invalid ?? 'no result');
   const o = outcome(r);
-  if (r.structure.notCompared?.length) return of('notCompared', `${r.structure.notCompared.length} boxes not compared`);
-  if (o.result === 'noGeometry') return of('notCompared', 'no box was compared');
-  // No pixel was compared. The report says ok: false for it, but that is no different picture.
-  if (r.pixels.hydrated.fullyMasked || (r.pixels.hydrated.ok && r.pixels.snapshot?.fullyMasked)) return of('notCompared', 'the platform view covers the whole picture');
-  if (!r.pixels.hydrated.ok || r.pixels.snapshot?.ok === false) return of('d', '', o.largest);
+  // What was not compared never hides a difference: it is named, also in (d).
+  const { notCompared = [], weightsNotCompared = [] } = r.structure, open = [];
+  if (o.result === 'noGeometry') open.push('no box was compared');
+  if (notCompared.length) open.push(`${notCompared.length} not compared: ${notCompared.join(', ')}`);
+  // Completely covered: no pixel was compared. The report says ok: false for it, but that is no different picture.
+  if (r.pixels.hydrated.fullyMasked || (r.pixels.hydrated.ok && r.pixels.snapshot?.fullyMasked)) return of('notCompared', ['the platform view covers the whole picture', ...open].join('; '));
+  if (!r.pixels.hydrated.ok || r.pixels.snapshot?.ok === false) {
+    if (weightsNotCompared.length) open.push(`font weight not compared: ${weightsNotCompared.join(', ')}`);
+    return of('d', open.length ? `also ${open.join('; ')}` : '', o.largest);
+  }
+  if (open.length) return of('notCompared', open.join('; '));
   if (o.result === 'exact') return of(failures.length ? 'c' : 'a', failures.length ? WHY.otherFailure : '', o.largest);
   return o.result === 'rounding' ? of('b', '', o.largest) : of('c', WHY[o.result] ?? o.result, o.largest);
 }
