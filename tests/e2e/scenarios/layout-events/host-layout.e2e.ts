@@ -13,7 +13,10 @@ for (const id of ['host-layout', 'host-layout-react'] as const)
       await openScenario({ app, device, platform }, id);
       const unit = await cssScale(platform, device);
       const box = async (of: Locator) => cssBox((await of.boundingBox())!, unit);
-      /** How far the size that was told is from `inner` on the screen and `inset` around it. Infinity: nothing was told. */
+      /**
+       * How far the size that was told is from `inner` on the screen and `inset` around it. Infinity: nothing was told.
+       * The page writes whole numbers, so a told size that is wrong by 1 or less can pass.
+       */
       const told = async (text: Locator, inner: Locator, inset = 0) => {
         const size = /told (\d+)x(\d+)$/.exec((await text.textContent()) ?? '');
         if (!size) return Infinity;
