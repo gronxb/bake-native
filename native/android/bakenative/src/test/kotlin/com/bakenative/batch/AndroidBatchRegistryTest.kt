@@ -370,7 +370,7 @@ class AndroidBatchRegistryTest {
 
     @Test
     fun scrollFocusAndBlurDoNotCallNativeUntilTheBatchReturns() {
-        host.onScrollLimit = { _, _ -> callbacks.add("limit"); 100f }
+        host.onScrollLimit = BakeScrollLimit { _, _ -> callbacks.add("limit"); 100f }
         val registry = host.batchRegistry
         registry.createView(2, HostNodeKind.ScrollView, 0)
         registry.createView(3, HostNodeKind.TextInput, 0)

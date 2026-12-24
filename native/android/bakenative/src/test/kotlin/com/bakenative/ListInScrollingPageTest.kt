@@ -5,6 +5,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import java.time.Duration
 import org.junit.Assert.assertEquals
@@ -186,8 +187,8 @@ class ListInScrollingPageTest {
     fun aSlantedDragAlongAHorizontalListMovesTheList() {
         val list = list(horizontal = true)
         show(list)
-        // 40 px to the left and 12 up in the first move: both are past the slop.
-        drag(-320 to -96)
+        // 40 px to the left and 20 up in the first move: both are past the slop, which is 16 px here.
+        drag(-320 to -160)
         assertFollows("the list", list.computeHorizontalScrollOffset())
         assertEquals("the page stays", 0, page.scrollY)
     }
@@ -281,6 +282,34 @@ class ListInScrollingPageTest {
         drag(0 to -320)
         assertFollows("the vertical scroll view", middle.scrollY)
         assertEquals("the horizontal one stays", 0, row.scrollX)
+        assertEquals("the page stays", 0, page.scrollY)
+    }
+
+    // A list that is the outer one.
+
+    @Test
+    fun aScrollViewInARowOfAListMovesFirst() {
+        val list = list()
+        show(list)
+        val inner = scroll(WIDTH, 5000)
+        (list.getChildAt(0) as ViewGroup).addView(inner)
+        inner.applyFrame(0, 0, WIDTH, HEIGHT)
+        drag(0 to -320)
+        assertFollows("the scroll view", inner.scrollY)
+        assertEquals("the list stays", 0, list.offset)
+        assertEquals("the page stays", 0, page.scrollY)
+    }
+
+    @Test
+    fun aScrollViewAtItsEndLeavesTheDragToTheListAroundIt() {
+        val list = list()
+        show(list)
+        val inner = scroll(WIDTH, 1000)
+        (list.getChildAt(0) as ViewGroup).addView(inner)
+        inner.applyFrame(0, 0, WIDTH, HEIGHT)
+        inner.scrollTo(0, 1000 - HEIGHT)
+        drag(0 to -320)
+        assertFollows("the list", list.offset)
         assertEquals("the page stays", 0, page.scrollY)
     }
 

@@ -81,7 +81,7 @@ class BakeViewHost(
     /** A `<List>`'s virtualized content extent `(widthDp, heightDp)` in dp. */
     internal var onSetListContentSize: (listNodePtr: Long, widthDp: Float, heightDp: Float) -> Unit =
         { _, _, _ -> }
-    internal var onScrollLimit: ((nodePtr: Long, horizontal: Boolean) -> Float)? = null
+    internal var onScrollLimit: BakeScrollLimit? = null
     internal val listSlotParents = WeakHashMap<View, BakeRecyclerList>()
     internal var deferListSync: Boolean = false
 
