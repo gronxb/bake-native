@@ -83,8 +83,10 @@ impl<H: NativeHostConfig> Doc<H> {
         // Chrome stays mounted to deliver its hidden payload to the native bars.
         let hidden = !(*node).is_root && (*node).computed.display == DISPLAY_NONE;
         if hidden && !(*node).is_chrome() {
-            self.clear_hidden_frames(node, stats);
+            // The view leaves first. Android takes the focus from a view with an empty frame, and its keyboard
+            // would stay: only the view that leaves with the focus closes it.
             stats.host_calls += self.detach_view(node);
+            self.clear_hidden_frames(node, stats);
             (*node).dirty = 0;
             return;
         }
