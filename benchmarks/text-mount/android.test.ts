@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { counting, firstCommit, mainCpu, perUpdate } from './android.mjs';
+import { counting, densityOf, firstCommit, mainCpu, perUpdate, rowsPassed, textsIn } from './android.mjs';
 import { UPDATE, updatedText } from './page/rows.ts';
 
 const LINE = 'I BakeNative: firstCommit=8123 views=2003 visited=2004 hostCalls=9000 layoutMs=70.1 firstCommitMs=93.25';
@@ -41,4 +41,19 @@ test('one update is the CPU time of all updates, divided', () => {
   expect(() => perUpdate([100, 520, 620], last)).toThrow('still worked');
   expect(mainCpu(() => '5000000 1 2\n', '7')).toBe(5);
   expect(() => mainCpu(() => 'No such file', '7')).toThrow('no CPU time');
+});
+
+test('the rows that a measured swipe passed come from the positions of the list', () => {
+  const density = densityOf('Physical density: 480\r\nOverride density: 420\r\n');
+  expect(density).toBe(2.625);
+  const rowPx = 48 * density; // 126
+  const swipes = [0, 0, 0, 0, 1260, 1261, -1260].map((way) => ({ from: 5000, to: 5000 + way }));
+  // The four swipes to warm up do not count, and a row that is passed in part does.
+  expect(rowsPassed(swipes, rowPx)).toEqual([10, 11, 10]);
+  expect(() => densityOf('Error')).toThrow('no density');
+});
+
+test('the texts are read from the window dump', () => {
+  expect(textsIn('  BakeNativeRootView{a1 V.E...... 0,0-1080,2280} gateTexts=22\n    x')).toBe(22);
+  expect(() => textsIn('BakeNativeRootView{a1}')).toThrow('no gateTexts');
 });

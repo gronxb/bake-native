@@ -12,9 +12,10 @@ cd "$src"; test -z "$(git status --porcelain)" || { echo "$src is not clean" >&2
 page=examples/bench-scroll; assets=benchmarks/ios-device/BenchAssets; android=examples/android-brownfield
 log=native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootBundleAndPrefetch.kt
 test ! -e $assets || { echo "$src/$assets exists, look at it first" >&2; exit 1; }
-trap 'cd "$src"; rm -rf $assets $page/dist $page/.bake; rm -f $page/src/rows.ts; git checkout -q -- $page native/uikit benchmarks/ios-device $log' EXIT
+trap 'cd "$src"; rm -rf $assets $page/dist $page/.bake; rm -f $page/src/rows.ts; git checkout -q -- $page native/uikit benchmarks/ios-device native/android/bakenative/src/main' EXIT
 git rev-parse HEAD | tee "$out/commit"
 cp "$kit/page/App.tsrx" "$kit/page/rows.ts" $page/src/
+[ "$3" = ios ] || node "$kit/texts_patch.mjs" . android
 export BAKE_HERMES_ARTIFACTS=$PWD/native/hermes/artifacts BAKE_HERMESC=${BAKE_HERMESC:-$PWD/native/hermes/artifacts/bin/hermesc}
 
 names=(); extras=()
@@ -36,6 +37,7 @@ checked() { # <folder of the pages>: no two pages are the same. The files are co
 
 if [ "$3" = ios ]; then
   python3 "$kit/../gate/scroll_patch.py" .
+  node "$kit/texts_patch.mjs" . ios
   mkdir -p $assets
   for n in "${names[@]}"; do
     use "$n"; (cd $page && node "$src/packages/cli/dist/bake.js" build --target ios); cp -R $page/dist/ios "$assets/$n"

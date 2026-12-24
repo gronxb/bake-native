@@ -2,14 +2,15 @@
 //   android.mjs mount|update|scroll <serial> <text.apk> <fling.jar> <page>...
 // mount prints "<page> views=<n> firstCommitMs=<ms>", the host's own numbers for the first screen (build.sh adds the ms to its log line).
 // update prints "<page> updateMs=<ms>": the CPU time of the main thread for one update of all texts of the page, the mean of its 60 updates.
-// scroll prints "<page> mainCpuMs=<ms>": the CPU time of the main thread over the 8 measured swipes of ../gate/android/frames.mjs, each from
+// scroll prints "<page> mainCpuMs=<ms> rows=<n>,... texts=<n>": rows, how many rows each measured swipe passed. texts, how many text views the
+// app has made, for the texts that its List holds. mainCpuMs is the CPU time of the main thread over the 8 measured swipes of ../gate/android/frames.mjs, each from
 // before the finger goes down until 800 ms after it lifts. Work outside a frame, as binding a row, is in it.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { APP, CODE, Invalid, observe, rows, TOOL, useCoins } from '../gate/android/frames.mjs';
-import { nameOf, ROWS, UPDATE, updatedText } from './page/rows.ts';
+import { nameOf, ROW_HEIGHT, ROWS, UPDATE, updatedText } from './page/rows.ts';
 
 const WARM_UP = 4; // of frames.mjs
 const TRIES = 3; // a swipe that did not coast repeats the page, as in scroll.sh
@@ -27,6 +28,24 @@ export function mainCpu(shell, pid) {
   const [, ns] = /^(\d+) \d+ \d+\s*$/.exec(shell(`cat /proc/${pid}/task/${pid}/schedstat`)) ?? [];
   if (!ns) throw new Error('no CPU time of the main thread');
   return Number(ns) / 1e6;
+}
+
+/** The device pixels of one CSS px, from `wm density`. A density that was set by hand comes last and counts. */
+export function densityOf(said) {
+  const [, dpi] = /density: (\d+)\s*$/.exec(said.trim()) ?? [];
+  if (!dpi) throw new Error(`no density: ${said.trim()}`);
+  return Number(dpi) / 160;
+}
+
+/** The rows that each measured swipe passed. A row that it passed in part counts whole. */
+export const rowsPassed = (swipes, rowPx) =>
+  swipes.slice(WARM_UP).map(({ from, to }) => Math.ceil(Math.abs(to - from) / rowPx - 1e-6));
+
+/** The text views that the app has made, from its own window dump (texts_patch.mjs). */
+export function textsIn(dump) {
+  const counts = [...dump.matchAll(/ gateTexts=(\d+)/g)].map(([, n]) => Number(n));
+  if (!counts.length) throw new Error('the window dump has no gateTexts: is this a build of build.sh?');
+  return Math.max(...counts);
 }
 
 /** ms for one update. The updates run between the first two times; after the second one the page has to rest for a second. */
@@ -133,7 +152,10 @@ async function main([action, serial, apk, jar, ...pages]) {
         console.log(`INVALID ${page}, try ${n}: ${error.message}`);
         continue;
       }
-      console.log(`${page} mainCpuMs=${spent.slice(WARM_UP).reduce((a, b) => a + b, 0)}`);
+      const rowPx = ROW_HEIGHT[page.split('-')[1]] * densityOf(shell('wm density'));
+      const texts = textsIn(shell(`dumpsys activity ${APP}/${CODE}.ExampleActivity`));
+      const mainCpuMs = spent.slice(WARM_UP).reduce((a, b) => a + b, 0);
+      console.log(`${page} mainCpuMs=${mainCpuMs} rows=${rowsPassed(swipes, rowPx).join(',')} texts=${texts}`);
       break;
     }
   }
