@@ -8,6 +8,7 @@ import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -35,6 +36,8 @@ class TextLinePictures {
         Case("justified-underlined", latin, align = 3, decoration = 1),
         Case("justified-struck", latin, align = 3, decoration = 2),
     )
+
+    @get:Rule val core = CoreFontAnswers()
 
     private val fonts: File = generateSequence(File("").absoluteFile) { it.parentFile }
         .map { File(it, "tests/e2e/parity5/fonts") }

@@ -1,10 +1,10 @@
 # The checks of #1008 before its label
 
-Not for `main`. This branch is #1008's head `e5804a038280e09783710a32fcd7a582620f064b` with one picture test, one parity5 screen and this file.
+Not for `main`. This branch is #1008's head `66fdf74379d33c33278dac7bb39e62e8a55d95e7` with one picture test, one parity5 screen and this file.
 **Nothing here has been compiled or run yet.**
 
 - `OLD` = #950 at `f67e60873c0db48f4046f7b63f633d7e62e60191`
-- `NEW` = #1008 at `e5804a038280e09783710a32fcd7a582620f064b`
+- `NEW` = #1008 at `66fdf74379d33c33278dac7bb39e62e8a55d95e7`
 
 Two clean checkouts, `old` and `new`, on a machine with the Android SDK and Java. `kit` is a checkout of this branch. Steps 1 and 2 need no device.
 
@@ -12,7 +12,7 @@ Two clean checkouts, `old` and `new`, on a machine with the Android SDK and Java
 
 ```sh
 T=native/android/bakenative/src/test/kotlin/com/bakenative
-git -C old checkout e5804a038280e09783710a32fcd7a582620f064b -- $T/TextLineBoxTest.kt $T/TextLineBreaksTest.kt
+git -C old checkout 66fdf74379d33c33278dac7bb39e62e8a55d95e7 -- $T/TextLineBoxTest.kt $T/TextLineBreaksTest.kt
 for side in old new; do
   (cd $side && rm -rf native/android/bakenative/build/test-results/testDebugUnitTest &&
     sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest \
@@ -22,7 +22,7 @@ done
 (cd new && sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest)   # then all Android unit tests
 ```
 
-The two test files are the same at the red commits and at `NEW`. Each test runs at API 28 and at API 34.
+The two test files at `NEW` have the rule `CoreFontAnswers`, which the red commits in the PR do not have. `144b1bb7ba1bdbc8ab90b08add369761bf833035` (`test/1008-red`) is `OLD` with these two files. Each test runs at API 28 and at API 34.
 
 | Test | `OLD` | `NEW` |
 | --- | --- | --- |
