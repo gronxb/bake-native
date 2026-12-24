@@ -1,0 +1,10 @@
+{
+  "name": "@bake-native/probe-477-octane",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

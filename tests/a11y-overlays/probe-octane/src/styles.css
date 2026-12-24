@@ -1,0 +1,4 @@
+.probe-page { padding: 72px 24px; gap: 24px; background-color: #ffffff; }
+.probe-field { height: 48px; padding: 8px; border: 1px solid #9ca3af; background-color: #d1d5db; }
+.probe-button { padding: 16px; background-color: #d1d5db; }
+.probe-button:focus-visible, .probe-field:focus-visible { background-color: #16a34a; }

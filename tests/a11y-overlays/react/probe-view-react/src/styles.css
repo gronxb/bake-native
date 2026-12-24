@@ -1,0 +1,4 @@
+.probe-page { padding: 72px 24px; gap: 24px; }
+.probe-dialog { padding: 24px; gap: 16px; background-color: #ffffff; border: 1px solid #9ca3af; }
+.probe-button { padding: 16px; background-color: #d1d5db; }
+.probe-button:focus-visible { background-color: #16a34a; }
