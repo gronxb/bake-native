@@ -5,6 +5,7 @@ import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ScrollView
+import com.bakenative.batch.HostNodeKind
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -134,6 +135,39 @@ class FirstLoadSizeTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(1, calls("load").size)
         assertEquals(140, root.height)
+    }
+
+    /** A list measures a card right after it attaches it, so the change must have arrived before that. */
+    @Test
+    fun aCardSizedByItsContentKeepsUpWithAChangeOutsideAWindow() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val list = FrameLayout(activity).also(activity::setContentView)
+        newRoot(fitsContent = true)
+        NativeCalls.contentHeight = 50f
+        load(baked = ByteArray(1))
+        layout(420, 0, View.MeasureSpec.UNSPECIFIED)
+        fun measured(): Int {
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(420, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            return root.measuredHeight
+        }
+        assertEquals("SETUP: before the change", 100, measured())
+
+        val registry = root.host.batchRegistry
+        registry.commit {
+            registry.createView(2L, HostNodeKind.TextInput, 0)
+            registry.insertChild(1L, 2L, 0)
+        }
+        NativeCalls.inNextCommit = { NativeCalls.contentHeight = 90f }
+        root.host.onSetIntrinsicSize?.invoke(0L, registry.lookup(2L)!!, 210f, 90f)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        container.removeView(root)
+        list.addView(root)
+        assertTrue("SETUP: the card is not in the window", root.isAttachedToWindow)
+        assertEquals("at the first measure", 180, measured())
     }
 
     /** The host hears the content height inside the layout, where Android drops its new height. */
