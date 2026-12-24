@@ -66,15 +66,25 @@ fn each_inset_is_cut_to_the_unit_of_chromium() {
     assert!(wrong.is_empty(), "{} of 144\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// Two boxes and a gap in a row that is as wide as its content. Returns whether the second one is on another line,
-/// and the width of the row.
-unsafe fn wrapped(scale: f32, widths: [f32; 2]) -> (bool, f32) {
+/// Two boxes and a gap of 6px in a row with the style of the one in `probes/lengths/chromium.cjs`. The root is a block,
+/// as `body` is, so `align-self` would leave the row as wide as the page. Returns whether the second box is on another
+/// line, and the width of the row.
+unsafe fn row_of(scale: f32, widths: [f32; 2], width: &str) -> (bool, f32) {
     let mut doc = mock(scale, "");
     let root = doc.root;
-    let row = add(&mut doc, root, Tag::View, "align-self: flex-start; flex-direction: row; flex-wrap: wrap; gap: 6px");
+    let style = format!("position: absolute; left: 0; top: 0; width: {width}; flex-direction: row; flex-wrap: wrap; gap: 6px");
+    let row = add(&mut doc, root, Tag::View, &style);
     let [a, b] = widths.map(|width| add(&mut doc, row, Tag::View, &format!("width: {width}px; height: 10px")));
     doc.commit(1000., 1000.);
     (doc.node_rect(a).y != doc.node_rect(b).y, doc.node_rect(row).w)
+}
+
+/// The row is as wide as its content.
+unsafe fn wrapped(scale: f32, widths: [f32; 2]) -> (bool, f32) {
+    let (wraps, width) = row_of(scale, widths, "max-content");
+    let content = widths[0] + widths[1] + 6.;
+    assert!((width - content).abs() < 1., "the row is {width}px wide and its content {content}px, at {scale}");
+    (wraps, width)
 }
 
 /// 130 to 189 and 122 to 181 device px. Chromium wraps none of the 3,600 pairs at any of the scales.
@@ -96,14 +106,31 @@ fn a_row_of_its_contents_width_wraps_nothing() {
     assert!(wrong.is_empty(), "{}", wrong.join(", "));
 }
 
+/// The width of a row with the two fields of an iPhone form, 88.667 and 62.667px, at each scale.
+const FIELDS: [f64; 6] = [10068., 15104., 20138., 26432., 30208., 40276.];
+
 /// The two fields of an iPhone form: one line in Chromium, and this width of the row.
 #[test]
 fn two_fields_with_thirds_of_a_pixel_stay_on_one_line() {
-    for (scale, expected) in SCALES.into_iter().zip([10068., 15104., 20138., 26432., 30208., 40276.]) {
+    for (scale, expected) in SCALES.into_iter().zip(FIELDS) {
         let (wraps, width) = unsafe { wrapped(scale, [88.667, 62.667]) };
         assert!(!wraps, "at {scale}");
         let got = units(width, scale);
         assert!((got - expected).abs() < 0.02, "at {scale}: {got}, Chromium {expected}");
+    }
+}
+
+/// The control: a row that is one unit narrower than its content wraps, in Chromium too (`probes/lengths/one-unit.cjs`).
+/// The middle between two units is cut to the lower one.
+#[test]
+fn a_row_one_unit_narrower_than_its_content_wraps() {
+    for (scale, content) in SCALES.into_iter().zip(FIELDS) {
+        for (width, wraps) in [(content, false), (content - 1., true)] {
+            let px = (width + 0.5) / 64. / f64::from(scale);
+            let (got, w) = unsafe { row_of(scale, [88.667, 62.667], &format!("{px}px")) };
+            assert!((units(w, scale) - width).abs() < 0.02, "{} units at {scale}, not {width}", units(w, scale));
+            assert_eq!(got, wraps, "a row of {width} units at {scale}");
+        }
     }
 }
 
