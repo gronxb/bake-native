@@ -217,16 +217,32 @@ class BakeRootViewportMathTest {
         )
     }
 
+    /** A 1080 x 2400 window with bars of 80 (top), 40 (right), 60 (bottom) and 20 (left). */
     @Test
-    fun containerInsetBoundsClampNegativeOverhangsToZero() {
-        assertArrayEquals(
-            intArrayOf(100, 200, 180, 600),
-            computeContainerInsetBounds(100, 200, 800, 1600, 1080, 2400),
-        )
-        assertArrayEquals(
-            intArrayOf(0, 0, 0, 0),
-            computeContainerInsetBounds(-10, -20, 1200, 2500, 1080, 2400),
-        )
+    fun aRootIsCoveredOnlyByThePartOfABarThatOverlapsIt() {
+        val bars = intArrayOf(80, 40, 60, 20)
+        fun over(left: Int, top: Int, width: Int, height: Int, given: IntArray = bars) =
+            barsOverRootPx(bars, given, left, top, width, height, 1080, 2400).toList()
+
+        val none = listOf(0, 0, 0, 0)
+        assertEquals("full screen", listOf(80, 40, 60, 20), over(0, 0, 1080, 2400))
+        assertEquals("card in the middle", none, over(100, 200, 800, 1600))
+        assertEquals("card touching one bar", listOf(80, 0, 0, 0), over(100, 0, 800, 500))
+        assertEquals("card next to a bar", none, over(100, 80, 800, 500))
+        assertEquals("card partly behind the top bar", listOf(50, 0, 0, 0), over(100, 30, 800, 500))
+        assertEquals("card partly behind the bottom bar", listOf(0, 0, 25, 0), over(100, 1865, 800, 500))
+        assertEquals("card wholly below the window", none, over(0, 2400, 1080, 300))
+        assertEquals("card wholly above the window", none, over(0, -300, 1080, 300))
+        assertEquals("card wholly beside the window", none, over(1080, 0, 300, 2400))
+        assertEquals("root narrower than the window", listOf(80, 0, 60, 20), over(0, 0, 500, 2400))
+        assertEquals("never more than the box", listOf(30, 0, 0, 0), over(100, 10, 800, 30))
+        assertEquals("root larger than the window", listOf(80, 40, 60, 20), over(-10, -20, 1200, 2500))
+
+        // The host keeps the top bar clear itself, whether or not it also moved the root.
+        val withoutTop = intArrayOf(0, 40, 60, 20)
+        assertEquals("taken by the host", listOf(0, 40, 60, 20), over(0, 0, 1080, 2400, withoutTop))
+        // Compose passes on what is left of the bar at the card's place: 80 - 30.
+        assertEquals("shifted by Compose", listOf(50, 0, 0, 0), over(100, 30, 800, 500, intArrayOf(50, 0, 0, 0)))
     }
 
     @Test
