@@ -171,7 +171,9 @@ The root view calls it on the main thread when it closes and on a development re
 
 A module method can close its own root view: call `root.destroy()` on the main thread. The page disappears at once, and the function that is running goes on. It can still call your modules.
 
-Do not count on code after an `await` or in a `.then`: after `destroy()` it may not run. New timers and `fetch` requests do not start. **Save before you close.**
+When that function has ended, the cleanups of the screen's effects run. Code after an `await` runs only if its promise has already finished. Code that waits for a module, a timer or a request does not run.
+
+New timers and `fetch` requests do not start. **Save in an [effect cleanup](/docs/guides/brownfield#screen-end).**
 
 A module that is used after `destroy()` gets `releaseResources()` once more when that JavaScript has ended.
 

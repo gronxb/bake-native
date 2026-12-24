@@ -19,6 +19,8 @@ struct bake_jsi_runtime {
   bake_jsi_env_c env_c;
   bake::jsi_core::CallGate gate;
   bool refusal_logged = false;
+  // The cleanups of the page run (#715).
+  bool ending = false;
   void (*freed)(void *ctx) = nullptr;
   void *freed_ctx = nullptr;
 };
@@ -40,9 +42,14 @@ bool refused(bake_jsi_runtime *rt) {
   if (!rt->gate.closed()) return false;
   if (!rt->refusal_logged && rt->env_c.console_log) {
     rt->refusal_logged = true;
-    rt->env_c.console_log(rt->env_c.ctx, 1,
-                          "[BakeNative] The page was closed by code that it still runs. Events no longer reach it, and "
-                          "a timer, frame, request, socket, dialog or view command started now does not run.");
+    if (rt->ending)
+      rt->env_c.console_log(rt->env_c.ctx, 2,
+                            "[BakeNative] A cleanup started a timer, frame, request, socket, dialog or view command "
+                            "while its page closes. It does not run. To save something, call a native module.");
+    else
+      rt->env_c.console_log(rt->env_c.ctx, 1,
+                            "[BakeNative] The page was closed by code that it still runs. Events no longer reach it, "
+                            "and a timer, frame, request, socket, dialog or view command started now does not run.");
   }
   return true;
 }
@@ -80,10 +87,36 @@ void reportUncaught(bake_jsi_runtime *rt, const char *what) {
   rt->env_c.console_log(rt->env_c.ctx, 2, msg.c_str());
 }
 
+// The last JavaScript of a page: the cleanups of its effects, then the promise callbacks that wait, until none is left.
+// A chain of callbacks that never ends holds the close, as a cleanup that never returns does. The gate is closed, so
+// nothing that code calls can free the runtime, and the app's modules still answer.
+void endPage(bake_jsi_runtime *rt) {
+  rt->ending = true;
+  rt->refusal_logged = false;
+  // Each step reports what it throws, and the next one still runs. True when it is finished.
+  auto step = [rt](auto run) {
+    try {
+      run(*rt->hermes);
+      return true;
+    } catch (const std::exception &e) {
+      reportUncaught(rt, e.what());
+    } catch (...) {
+      reportUncaught(rt, nullptr);
+    }
+    return false;
+  };
+  step([](facebook::jsi::Runtime &js) {
+    auto end = js.global().getProperty(js, "__bakeEnd");
+    if (end.isObject() && end.getObject(js).isFunction(js)) end.getObject(js).getFunction(js).call(js);
+  });
+  // Hermes takes a callback off its queue before it runs it, so one that throws is not met again.
+  while (!step([](facebook::jsi::Runtime &js) { js.drainMicrotasks(); })) {
+  }
+}
+
 // The one place that frees a runtime: outside every call into it.
 void freeRuntime(bake_jsi_runtime *rt) {
-  // #715 ends the page here: the app's cleanups, then the promise callbacks that still wait. The gate is closed, so
-  // nothing that code calls can free the runtime again, and the app's modules still answer.
+  endPage(rt);
   void (*freed)(void *) = rt->freed;
   void *freed_ctx = rt->freed_ctx;
   rt->bridge.reset();

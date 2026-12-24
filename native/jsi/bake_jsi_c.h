@@ -101,8 +101,9 @@ bake_jsi_runtime *bake_jsi_runtime_new(bake_doc *doc, const bake_jsi_env_c *env,
                                    float viewport_w, float viewport_h, float dpr);
 // Ends the runtime. From inside a call into it (a native module that closes its page) the free waits until the
 // outermost call has returned. Until then the code that runs goes on to its end and can still call native modules;
-// nothing enters the runtime any more, and timers, frames, requests and sockets do not start. The document and the
-// callback contexts must live until `freed` is called, once, right after the free. `freed` may be NULL.
+// nothing enters the runtime any more, and timers, frames, requests and sockets do not start. Right before the free the
+// page ends: its effect cleanups run, then the promise callbacks that wait. They can call native modules, so the
+// document and the callback contexts must live until `freed` is called, once, right after the free. `freed` may be NULL.
 void bake_jsi_runtime_free_then(bake_jsi_runtime *rt, void (*freed)(void *ctx), void *ctx);
 void bake_jsi_runtime_free(bake_jsi_runtime *rt);
 // Only closes, for a host that itself knows when no call runs any more, and frees then.
