@@ -1,4 +1,4 @@
-import { Image, Text, View } from '@bake-native/octane';
+import { Image, ImageBackground, Text, View } from '@bake-native/octane';
 import tallGif from './images/tall.gif';
 import badgeSvg from './images/badge.svg';
 import photoWebp from './images/photo.webp';
@@ -13,6 +13,8 @@ import tileBackdropUrl from './images/tile-backdrop.png';
 const STRIP = [0, 1, 2, 3];
 const TILES = Array.from({ length: 12 }, (_, i) => i);
 const DOT = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2216%22%3E%3Crect width=%2224%22 height=%2216%22 fill=%22%2300897b%22/%3E%3Ccircle cx=%2212%22 cy=%228%22 r=%226%22 fill=%22%23ffffff%22/%3E%3C/svg%3E';
+// One color, and smaller than the box it fills.
+const HERO = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2240%22 height=%2220%22%3E%3Crect width=%2240%22 height=%2220%22 fill=%22%237e22ce%22/%3E%3C/svg%3E';
 
 export function App() @{
   <View accessibilityRole="main" class="page img-demo">
@@ -66,6 +68,10 @@ export function App() @{
       </View>
       <Text class="caption">Text over a background image</Text>
     </View>
+    <ImageBackground class="hero" testID="hero" source={HERO} alt="hero picture">
+      <Text class="hero-title">Hero title</Text>
+    </ImageBackground>
+    <Text>Text on a picture that fills its box</Text>
     <View class="spacer"></View>
     <Image source={photoJpg} alt="lazy" style={{ width: 120, height: 80 }} />
   </View>

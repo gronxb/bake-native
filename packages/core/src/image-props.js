@@ -1,4 +1,15 @@
+import { ABSOLUTE_FILL_OBJECT } from './style.js';
+
 const objectFit = { cover: 'cover', contain: 'contain', stretch: 'fill', center: 'scale-down' };
+
+// The picture of an <ImageBackground>. `width` and `height`: with `auto`, an image keeps its natural size between
+// its insets. In the style, because a reset such as `img { height: auto }` would win over a rule of ours.
+export const IMAGE_BACKGROUND_STYLE = Object.freeze({
+  ...ABSOLUTE_FILL_OBJECT,
+  width: '100%',
+  height: '100%',
+  zIndex: -1,
+});
 
 export function imageFit(mode) {
   if (mode == null) return objectFit.cover;
