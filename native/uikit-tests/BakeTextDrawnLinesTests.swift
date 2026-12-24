@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 @testable import BakeNativeKit
 import CBakeNativeRust
+import CoreText
 import UIKit
 import XCTest
 
@@ -126,6 +127,58 @@ final class BakeTextDrawnLinesTests: XCTestCase {
     overlay.setNeedsDisplay()
     overlay.layer.displayIfNeeded()
     XCTAssertEqual(try dumped("one")["drawnLines"] as? Int, 1)
+  }
+
+  /// Rounding to device pixels can make the view narrower than its text. The lines must stay the ones the
+  /// core laid out in the exact box: `app-inline` lost "break" (144.245 in a view of 144) and `navigation`
+  /// lost "title" (90.14 in 90). Each text here is exactly as wide as its widest piece, and half a pixel to
+  /// the left of it makes the view round down whatever that width is.
+  func testAViewRoundedNarrowerThanItsTextKeepsTheLinesOfTheCore() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let owner = UIViewController()
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    let root = BakeNativeRootView(frame: CGRect(x: 60, y: 200, width: 320, height: 200))
+    root.ignoresSafeArea = true
+    owner.view.addSubview(root)
+    root.layoutIfNeeded()
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+
+    let doc = try XCTUnwrap(root.core)
+    let node = try XCTUnwrap(bake_native_node_create(doc, 1))
+    bake_native_node_insert(bake_native_doc_root(doc), node, nil)
+    let scale = Double(window.screen.scale)
+    let left = (20 * scale + 0.5) / scale
+    var widestGap = 0.0
+    for (text, widest) in [("wraps\nafter a forced break", "after a forced break"), ("Large title", "Large")] {
+      bake_native_node_set_text(node, text, text.utf8.count)
+      for size in 14...24 {
+        let font = bakeFont(size: CGFloat(size), weight: 400)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: widest, attributes: [.font: font]))
+        let width = BakeTextMeasure.width(advance: BakeTextMeasure.advance(line), scale: scale)
+        let css = """
+          body { margin: 0 }
+          bake-text {
+            position: absolute; top: 0; left: \(left)px; width: \(width)px;
+            font-size: \(size)px; line-height: 30px; white-space: pre-line;
+          }
+          """
+        XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+        _ = bake_native_doc_commit(doc, 320, 200)
+
+        let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText)
+        let what = "\(text) at \(size)px, \(width) in \(label.bounds.width)"
+        XCTAssertLessThanOrEqual(Double(label.bounds.width), width + 0.001, what)
+        widestGap = max(widestGap, width - Double(label.bounds.width))
+        XCTAssertEqual(Double(label.bounds.height), 60, accuracy: 0.001, "the core has two lines: \(what)")
+        draw(label)
+        XCTAssertEqual(label.drawnLines, 2, what)
+      }
+    }
+    XCTAssertGreaterThan(widestGap, 0.1, "no view was clearly narrower than its text, so the test shows nothing")
   }
 
   func testTheDumpGetsTheCountOfTheNodeThatHasTheText() throws {
