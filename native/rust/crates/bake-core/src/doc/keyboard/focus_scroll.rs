@@ -247,4 +247,63 @@ mod tests {
             }
         }
     }
+
+    unsafe fn view(doc: &mut Doc<MockHostConfig>, parent: *mut Node, kind: Tag) -> *mut Node {
+        let node = doc.create_baked_node(kind);
+        doc.insert_node(parent, node, null_mut());
+        node
+    }
+
+    /// Scrolling would move the page and not the field, so the page does not move, also not on the way
+    /// there. Controls: a scroller that holds the field, also when an inner scroller between does not.
+    #[test]
+    fn a_scroller_that_does_not_hold_the_focused_field_stays_where_it_is() {
+        for (position, inner, top, halfway, scrolled, bottom) in [
+            ("static", false, 580., 0., 100., 620.),
+            ("static", true, 580., 0., 100., 620.),
+            ("relative", false, 680., -70., 240., 480.),
+            ("relative", true, 680., -70., 240., 480.),
+        ] {
+            unsafe {
+                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                let root = doc.root;
+                let scroll = view(&mut doc, root, Tag::ScrollView);
+                let content = view(&mut doc, scroll, Tag::View);
+                doc.set_attr(scroll, "style", Some(&format!("position:{position};height:100%")));
+                doc.set_attr(content, "style", Some("height:1200px;flex-shrink:0"));
+                let mut parent = content;
+                if inner {
+                    let inner = view(&mut doc, content, Tag::ScrollView);
+                    parent = view(&mut doc, inner, Tag::View);
+                    doc.set_attr(inner, "style", Some("height:300px;flex-shrink:0"));
+                    doc.set_attr(parent, "style", Some("height:900px;flex-shrink:0"));
+                    doc.set_scroll_offset(inner, 0., 50.);
+                }
+                let field = view(&mut doc, parent, Tag::TextInput);
+                doc.set_attr(field, "style", Some("position:absolute;box-sizing:border-box;height:40px"));
+                doc.set_style(field, StyleKey::Top, top, UNIT_POINT);
+                doc.bind_keyboard(content, SCROLL, 20., 0.);
+                doc.commit(390., 800.);
+                doc.focus_node(field, true);
+                doc.set_scroll_offset(scroll, 0., 100.);
+                let case = format!("{position}, inner: {inner}");
+                assert_eq!(doc.node_rect(field).y, 580., "{case}: the same place on the screen");
+                doc.keyboard_frame(frame(WILL_SHOW, 1.));
+                // The plan of a renderer that looks at that place only: 20 px above a keyboard at 500.
+                doc.bind_keyboard(scroll, SCROLL_PLAN, 20., 140.);
+                let mut way = vec![];
+                for height in [75., 150., 225.] {
+                    doc.keyboard_frame(frame(MOVE, height));
+                    way.push(((*content).keyboard_y, (*scroll).scroll_y));
+                }
+                doc.keyboard_frame(frame(SHOWN, 300.));
+                let rect = doc.node_rect(field);
+                assert_eq!(
+                    (way, (*scroll).scroll_y, rect.y + rect.h),
+                    (vec![(halfway / 2., 100.), (halfway, 100.), (halfway * 1.5, 100.)], scrolled, bottom),
+                    "{case}"
+                );
+            }
+        }
+    }
 }
