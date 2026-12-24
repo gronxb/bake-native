@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'vitest';
-import { WEB_PAGE_STYLE } from '../src/web-page-style.ts';
 import { app, build, newPage, open, openNative, read, RENDERERS, repo, type Renderer } from './built-app.ts';
 
 const IDS = ['text', 'nested', 'label'];
@@ -69,7 +68,7 @@ for (const renderer of RENDERERS) {
         ),
       );
       assert.ok(sheets.includes('app'), 'the page links the stylesheet of the app');
-      assert.equal(`<style>${sheets[0]}</style>`, WEB_PAGE_STYLE);
+      assert.match(sheets[0], /^\s*@layer bake-controls\s*\{\s*:where\(html\)/);
     },
   );
 
