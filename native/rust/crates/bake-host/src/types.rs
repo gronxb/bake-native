@@ -187,6 +187,9 @@ impl Default for ResolvedVisual {
     }
 }
 
+/// The initial value of CSS `font-synthesis`: a synthetic bold and a synthetic slant are allowed.
+pub const FONT_SYNTHESIS_ALL: u8 = 3;
+
 /// Single styled text run passed by pointer/length across the host boundary.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -202,6 +205,8 @@ pub struct ResolvedTextRun {
     pub text_decoration: u8,
     pub letter_spacing: f32,
     pub line_height: f32,
+    /// CSS `font-synthesis`: bit 0 allows a synthetic bold, bit 1 a synthetic slant.
+    pub synthesis: u8,
 }
 
 impl Default for ResolvedTextRun {
@@ -218,6 +223,7 @@ impl Default for ResolvedTextRun {
             text_decoration: 0,
             letter_spacing: 0.0,
             line_height: 0.0,
+            synthesis: FONT_SYNTHESIS_ALL,
         }
     }
 }
@@ -250,7 +256,14 @@ impl ResolvedTextRun {
             text_decoration,
             letter_spacing,
             line_height,
+            synthesis: FONT_SYNTHESIS_ALL,
         }
+    }
+
+    /// The run with another [`synthesis`](Self::synthesis) than the initial value.
+    #[inline]
+    pub fn with_synthesis(self, synthesis: u8) -> Self {
+        Self { synthesis, ..self }
     }
 
     /// # Safety

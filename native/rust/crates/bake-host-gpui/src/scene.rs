@@ -3,12 +3,11 @@
 //! resolving transforms, scroll offsets, sticky/fixed constraints, virtual list slot positions,
 //! overflow clip rects, linear gradients, CSS background-image, inline SVGs (`bake-svg`),
 //! images (`object-fit` / `object-position` / content insets), text (`AppliedTextMeta` / insets /
-//! `text-transform` / decoration), CustomViews, controls, and `<Header>`/`<TabBar>` chrome.
+//! `text-transform` / decoration), CustomViews, and controls.
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod builder;
-mod chrome;
 mod content;
 mod geometry;
 pub mod retained;
@@ -22,64 +21,12 @@ pub use builder::{
     build_modal_overlay_scene, build_scene_frame, build_scene_frame_split, compute_sheet_bounds,
     find_open_sheet_node,
 };
-pub use chrome::{collect_chrome_from_doc, parse_css_color, parse_header_paint, parse_tabbar_paint};
 pub(crate) use geometry::{blend_rgb, resolve_physical_text_align};
 
 #[derive(Debug, Clone)]
 pub struct BgImagePaint {
     pub url: String,
     pub spec: AppliedBgImageSpec,
-}
-
-#[derive(Debug, Clone)]
-pub struct HeaderItemPaint {
-    pub id: String,
-    pub title: String,
-    pub system_image: Option<String>,
-    pub badge: Option<String>,
-    pub disabled: bool,
-    pub hit_bounds: Frame,
-}
-
-#[derive(Debug, Clone)]
-pub struct HeaderPaint {
-    pub node_ptr: usize,
-    pub bounds: Frame,
-    pub title: String,
-    pub subtitle: Option<String>,
-    pub large_title: bool,
-    pub collapsed: bool,
-    pub transparent: bool,
-    pub shadow_visible: bool,
-    pub bg_argb: u32,
-    pub tint_argb: u32,
-    pub title_argb: u32,
-    pub divider_argb: u32,
-    pub left_items: Vec<HeaderItemPaint>,
-    pub right_items: Vec<HeaderItemPaint>,
-}
-
-#[derive(Debug, Clone)]
-pub struct TabBarItemPaint {
-    pub id: String,
-    pub title: String,
-    pub badge: Option<String>,
-    pub disabled: bool,
-    pub selected: bool,
-    pub icon_path: Option<String>,
-    pub selected_icon_path: Option<String>,
-    pub hit_bounds: Frame,
-}
-
-#[derive(Debug, Clone)]
-pub struct TabBarPaint {
-    pub node_ptr: usize,
-    pub items: Vec<TabBarItemPaint>,
-    pub labeled: bool,
-    pub bg_argb: u32,
-    pub tint_argb: u32,
-    pub inactive_tint_argb: u32,
-    pub divider_argb: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -193,8 +140,6 @@ pub enum PaintContent {
         scroll: crate::text_field::Scroll,
         dark_mode: bool,
     },
-    Header(HeaderPaint),
-    TabBar(TabBarPaint),
     Canvas(std::sync::Arc<bake_core::custom_view::CanvasFrame>),
     Custom {
         layout_id: u64,

@@ -338,7 +338,8 @@ fn run_prng_step<H: NativeHostConfig>(
                 (rng.next_u32() % 4) as u8,
                 rng.next_f32(-1.0, 3.0),
                 rng.next_f32(0.0, 40.0),
-            )];
+            )
+            .with_synthesis((rng.next_u32() % 4) as u8)];
             let runs = ResolvedTextRuns::from_slice(
                 &r,
                 (rng.next_u32() % 5) as u8,

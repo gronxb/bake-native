@@ -10,10 +10,7 @@ use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use bake_jsi::JsiValue;
 
 use crate::a11y::{A11yAnnouncement, DesktopA11yNode, build_desktop_a11y_tree};
-use crate::scene::{
-    SceneFrame, build_modal_overlay_scene, build_scene_frame_split,
-    collect_chrome_from_doc,
-};
+use crate::scene::{SceneFrame, build_modal_overlay_scene, build_scene_frame_split};
 use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState, SlotEvent};
 
 use super::BakeDesktopHost;
@@ -336,24 +333,6 @@ impl BakeDesktopHost {
                 win_h,
             )
         }
-    }
-
-    pub fn has_visible_native_header(&self) -> bool {
-        !self.chrome_headers().is_empty()
-    }
-
-    pub fn set_external_chrome(&mut self, external_header: bool, external_tabbar: bool) {
-        unsafe {
-            self.doc.set_external_chrome(external_header, external_tabbar);
-        }
-    }
-
-    pub fn chrome_headers(&self) -> Vec<crate::scene::HeaderPaint> {
-        unsafe { collect_chrome_from_doc(&self.doc) }.0
-    }
-
-    pub fn chrome_tab_bars(&self) -> Vec<crate::scene::TabBarPaint> {
-        unsafe { collect_chrome_from_doc(&self.doc) }.1
     }
 
     // ---- Desktop Accessibility (a11y) API ----

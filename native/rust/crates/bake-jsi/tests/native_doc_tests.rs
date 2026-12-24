@@ -763,7 +763,7 @@ fn keyboard_reads_and_direct_binding_do_not_subscribe_to_motion() {
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     let rt = unsafe { BakeRuntime::new(&mut *doc, &JsiEnvC::default(), 390., 844., 1.) };
     let mut frame = bake_core::doc::KeyboardFrame {
-        phase: 4, height: 120., target: 300., visible: true, progress: 0.4, inset: 20., duration: 250.,
+        phase: 4, height: 120., target: 300., pan: 0., visible: true, progress: 0.4, inset: 20., duration: 250.,
     };
     assert!(!unsafe { doc.keyboard_frame(frame) });
     eval(&rt, r#"
@@ -789,6 +789,9 @@ fn keyboard_reads_and_direct_binding_do_not_subscribe_to_motion() {
     "#);
     frame.height = 200.;
     assert!(unsafe { doc.keyboard_frame(frame) });
+    frame.pan = 80.;
+    assert!(unsafe { doc.keyboard_frame(frame) });
+    eval(&rt, "var k = b.keyboardState(); if (k.height !== 120 || k.targetHeight !== 220) throw Error('pan ' + JSON.stringify(k));");
 }
 
 #[test]

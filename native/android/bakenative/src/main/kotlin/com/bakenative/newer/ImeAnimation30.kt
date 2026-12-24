@@ -26,7 +26,9 @@ internal object ImeAnimation30 {
         private var showing = false
 
         override fun onPrepare(animation: WindowInsetsAnimation) {
-            if (isIme(animation)) root.imeState.imeInsetsGate.prepare(animation)
+            if (!isIme(animation)) return
+            root.imeState.movement.motion?.leave()
+            root.imeState.imeInsetsGate.prepare(animation)
         }
 
         override fun onStart(
@@ -39,7 +41,7 @@ internal object ImeAnimation30 {
                 // Insets already describe the end frame. A shorter keyboard is still visible,
                 // even when adjustResize leaves no overlap with this view.
                 showing = endIme > 0
-                val targetOverlap = root.computeImeOverlapPx(overrideImePx = endIme)
+                val targetOverlap = root.computeImeOverlapPx(endIme)
                 root.imeState.imeAnimTargetOverlapPx = targetOverlap
                 if (!root.imeState.imeInsetsGate.start(animation, endIme)) return bounds
                 root.emitKeyboardEvent(

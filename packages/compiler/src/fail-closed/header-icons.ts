@@ -8,7 +8,7 @@ import { patternNames } from './scope.ts';
 export const HEADER_ICONS: Record<string, any> = /* @__PURE__ */ (() => readCoreJson('src/header-icons.json').icons)();
 
 /** Targets that draw any SF Symbol themselves. */
-const SF_TARGETS = new Set(['ios', 'mac']);
+const SF_TARGETS = new Set(['ios']);
 const ITEM_PROPS = new Set(['leftItems', 'rightItems']);
 
 /**
@@ -48,7 +48,7 @@ export function headerIconIssues(
       subject: name,
       start: node.start,
       message:
-        `the SF Symbol \`${name}\` of a Header item is not supported on ${target}: ${target} has no SF Symbols, and ` +
+        `the SF Symbol \`${name}\` of a Header item is not supported on ${target}: BakeNative draws the icon there, and ` +
         `@bake-native/core/host (header-icons.json) has no icon for it. Instead: one of its names (${Object.keys(HEADER_ICONS).slice(0, 8).join(', ')}, ...), ` +
         `or a \`title\` without \`systemImage\` (header-icon).`,
     });

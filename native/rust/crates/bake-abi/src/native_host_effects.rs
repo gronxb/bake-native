@@ -144,7 +144,7 @@ unsafe fn text_style(n: &Node) -> TextStyle {
     t.offset = inherited_underline_offset(n);
     let mut styles = std::iter::successors(Some(n), |p| p.parent.as_ref()).filter_map(|p| p.css_computed.as_deref());
     if let Some(s) = styles.clone().next() {
-        t.synthesis = s.font_synthesis_weight as u8 | ((s.font_synthesis_style as u8) << 1);
+        t.synthesis = font_synthesis_bits(s);
     }
     if let Some(s) = styles.clone().find(|s| !s.font_family.is_empty()) {
         t.family = s.font_family.join(",");

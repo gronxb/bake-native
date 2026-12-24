@@ -644,7 +644,7 @@ pub unsafe extern "C" fn bake_jsi_core_observe_keyboard(ctx: Ctx, bit: u8, enabl
 pub unsafe extern "C" fn bake_jsi_core_read_keyboard(ctx: Ctx, out: *mut f64) -> u8 {
     let Some(doc) = ctx.cast::<DocCore>().as_ref() else { return 0 };
     let f = doc.keyboard.frame;
-    let values = [f.height, f.target, f.inset, f.progress, f.duration, f.phase.into(), u8::from(f.visible).into()];
+    let values = [f.uncovered(f.height), f.uncovered(f.target), f.inset, f.progress, f.duration, f.phase.into(), u8::from(f.visible).into()];
     out.copy_from_nonoverlapping(values.as_ptr(), 7);
     1
 }

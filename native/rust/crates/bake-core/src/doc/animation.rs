@@ -117,7 +117,7 @@ impl<H: NativeHostConfig> Doc<H> {
                             let raw = (*node).text.as_deref().unwrap_or("");
                             let s = apply_text_transform(raw, meta.text_transform);
                             let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
-                            self.host.apply_text(view, &s, text_measure::family(&*node), sent);
+                            self.host.apply_text(view, &s, text_measure::run_font(&*node), sent);
                         }
                         (*node).applied.text_meta = Some(meta);
                         (*node).applied.text_applied = true;
