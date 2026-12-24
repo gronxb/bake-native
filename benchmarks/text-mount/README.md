@@ -26,8 +26,10 @@ One session with three builds. The control of `base` counts for both comparisons
 
 When #1060 is on `main`, `base` may be that commit instead, if both have the same tree (`git rev-parse <commit>^{tree}`).
 
-All three have the same compiler, examples and bench app. #980 also changes how the components of the packages write `numberOfLines`; these
-pages use plain `<text>` with CSS, so their files must still be the same. `build.sh` puts the same page and the same counters into each.
+All three have the same compiler, examples and bench app. #980 also changes how the components of the packages write `numberOfLines`. The
+pages use plain `<text>` with CSS and never run that code, but it is in their bundle: with #980 it is 304 bytes longer (780,076 to 780,380 bytes,
+`text-wrapped-mount` for Android). So `980` and `1015` must have equal page files, and all three builds must have equal first screens.
+`build.sh` puts the same page and the same counters into each.
 
 ## Run
 
@@ -46,7 +48,10 @@ ANDROID_HOME=<sdk> sh fling/tools/android-fling/build.sh   # writes fling/tools/
 kit=benchmarks/text-mount                     # in the checkout of this branch
 python3 $kit/run_test.py
 for side in base 980 1015; do bash $kit/build.sh $side out/$side ios && bash $kit/build.sh $side out/$side android || break; done
-for side in 980 1015; do for t in ios android; do diff out/base/$t-pages.sha256 out/$side/$t-pages.sha256; done; done   # expected: no output
+for t in ios android; do   # expected: no output
+  diff out/980/$t-pages.sha256 out/1015/$t-pages.sha256
+  for side in 980 1015; do diff out/base/$t-screens.sha256 out/$side/$t-screens.sha256; done
+done
 
 export SIM=<simulator id>                     # iOS
 export SERIAL=<adb serial> FLING_JAR=$PWD/fling/tools/android-fling/fling.jar    # Android
