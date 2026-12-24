@@ -109,11 +109,13 @@ class ParagraphLinesDeviceTest {
             Triple("line-through", "text-decoration: line-through;", latin),
             Triple("text-shadow", "text-shadow: 0 6px 0 blue;", latin),
             Triple("right-to-left", "direction: rtl;", listOf("אחת שתיים ", "שלוש ארבע")),
+            Triple("line height of twice the font", "line-height: 80px;", latin),
         )) {
+            val lineHeight = if ("line-height" in css) 80 else 48
             val (free, clamped) = listOf("", clamp).map { more ->
                 read { show(css + more, words) }
                 SystemClock.sleep(500)
-                read { texts(root).single().let { boxes(it.width, it.height, it::draw) } }
+                read { texts(root).single().let { boxes(it.width, it.height, lineHeight, it::draw) } }
             }
             println("PROBE same-look $name: left, top, right, bottom of each line; no clamp $free, clamp $clamped")
             val limit = 0.5f * activity.resources.displayMetrics.density
@@ -124,11 +126,11 @@ class ParagraphLinesDeviceTest {
         assertTrue(different.joinToString("\n"), different.isEmpty())
     }
 
-    /** The ink of each line of 48 px: left, top in the line, right, bottom in the line. */
-    private fun boxes(width: Int, height: Int, draw: (Canvas) -> Unit): List<List<Int>> {
+    /** The ink of each line of [lineHeight] px: left, top in the line, right, bottom in the line. */
+    private fun boxes(width: Int, height: Int, lineHeight: Int, draw: (Canvas) -> Unit): List<List<Int>> {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         draw(Canvas(bitmap))
-        val step = 48 * activity.resources.displayMetrics.density
+        val step = lineHeight * activity.resources.displayMetrics.density
         return (0 until Math.round(height / step)).map { line ->
             val top = Math.round(line * step)
             val rows = (top until minOf(Math.round(top + step), height)).filter { y ->
