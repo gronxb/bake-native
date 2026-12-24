@@ -126,8 +126,10 @@ same per element with `getBoundingClientRect` and `getComputedStyle`. `compare.t
   center, end) from the computed styles of the box and its parent. Absolute, floated, wrapped, grid, baseline
   and inline boxes stay open: there any of the three passes, and the report names the box. A dump without
   `layout` styles is read from the free space around the web boxes, and is open when both sides are equal.
-  A control elsewhere is reported as "platform control in the wrong place". A label beside a larger control may move both ways at
-  once, by exactly the added width of that one control and to the center of the row it made taller
+  Older dumps can be judged wrong both ways: between unequal paddings a centered box reads as start or end, so
+  its right place fails and a control drawn at that side passes. Capture again before using such a cell as proof.
+  A control elsewhere is reported as "platform control in the wrong place". A label beside a larger control may
+  move both ways at once, by exactly the added width of that one control and to the center of the row it made taller
 - boxes Chromium does not show (`display: none` on the element or an ancestor, or a control of 0 × 0): any
   native box with an area there is a difference. An empty native control under `display: none` has no place to
   compare; the report names it, and its children are still checked
