@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test } from 'e2e';
+import { expect, test } from 'e2e';
 import { simctlArgs, simctlScreenshot } from '@bake-native/testing/simctl';
 import { ParityError, expectParity } from '@bake-native/testing/parity';
 import { variantOf } from './cell.ts';
@@ -124,242 +124,250 @@ const DONE = ['adopted', 'remounted', 'mounted'];
 const isDone = (s: any) => s && (DONE.includes(s.phase) || String(s.phase).startsWith('failed'));
 
 for (const cell of selected) {
-  test(`parity5 ios: ${cell.name}`, { platforms: ['ios'], timeout: 240000, video: 'off' }, async ({ device, screen }: any) => {
-    // The proxy exposes a slot id and Simlock assigns a random name. Baselines belong to the model.
-    const udid: string = process.env.E2E_IOS_CLOUD_SESSIONS?.trim()
-      ? process.env.E2E_IOS_DEVICE!
-      : device.unstable_raw.deviceId;
-    const {
-      devices,
-      devicetypes,
-    }: {
-      devices: Record<string, { udid: string; deviceTypeIdentifier: string; name: string }[]>;
-      devicetypes: { identifier: string; name: string }[];
-    } = JSON.parse(simctl('list', '--json'));
-    const sim = Object.values(devices)
-      .flat()
-      .find((d) => d.udid === udid);
-    const model = devicetypes.find((t) => t.identifier === sim?.deviceTypeIdentifier)?.name ?? sim?.name ?? udid;
-    const deviceDir = `ios-${model.replace(/\s+/g, '-')}`;
-    const dir = join(here, '../.e2e/parity5', deviceDir, cell.name);
-    rmSync(dir, { recursive: true, force: true });
-    mkdirSync(dir, { recursive: true });
-    const original = { appearance: simctl('ui', udid, 'appearance'), size: simctl('ui', udid, 'content_size') };
-    guardApp(udid);
-    const launch = (args: string[]) => {
+  test(
+    `parity5 ios: ${cell.name}`,
+    { platforms: ['ios'], timeout: 240000, video: 'off' },
+    async ({ device, screen }: any) => {
+      // The proxy exposes a slot id and Simlock assigns a random name. Baselines belong to the model.
+      const udid: string = process.env.E2E_IOS_CLOUD_SESSIONS?.trim()
+        ? process.env.E2E_IOS_DEVICE!
+        : device.unstable_raw.deviceId;
+      const {
+        devices,
+        devicetypes,
+      }: {
+        devices: Record<string, { udid: string; deviceTypeIdentifier: string; name: string }[]>;
+        devicetypes: { identifier: string; name: string }[];
+      } = JSON.parse(simctl('list', '--json'));
+      const sim = Object.values(devices)
+        .flat()
+        .find((d) => d.udid === udid);
+      const model = devicetypes.find((t) => t.identifier === sim?.deviceTypeIdentifier)?.name ?? sim?.name ?? udid;
+      const deviceDir = `ios-${model.replace(/\s+/g, '-')}`;
+      const dir = join(here, '../.e2e/parity5', deviceDir, cell.name);
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir, { recursive: true });
+      const original = { appearance: simctl('ui', udid, 'appearance'), size: simctl('ui', udid, 'content_size') };
       guardApp(udid);
-      return device.openApp(BUNDLE, {
-        relaunch: true,
-        launchArguments: [
-          '-BakeE2EOpen',
-          cell.variant,
-          '-BakeE2ESource',
-          'cache',
-          '-BakeE2EZeroSafeArea',
-          '1',
-          ...EXTRA_ARGS,
-          ...args,
-        ],
-      });
-    };
-    const failures: string[] = [];
-    try {
-      simctl(
-        'status_bar',
-        udid,
-        'override',
-        '--time',
-        '9:41',
-        '--batteryState',
-        'charged',
-        '--batteryLevel',
-        '100',
-        '--cellularBars',
-        '4',
-        '--wifiBars',
-        '3',
-      );
-      simctl('ui', udid, 'appearance', cell.scheme);
-      simctl('ui', udid, 'content_size', cell.size);
-      const state = () => readJSON(join(docs(udid), 'bake-e2e.json'));
-      const scroll = async (inner: Record<string, number[]>) => {
-        const seq = state()?.innerScrollSeq ?? 0;
-        writeFileSync(join(docs(udid), 'bake-e2e-inner-scroll.json'), JSON.stringify(inner));
-        simctl('spawn', udid, 'notifyutil', '-p', 'com.bakenative.e2e.innerscroll');
-        const sc = await waitFor(
-          'the inner scroll',
-          () => ((state()?.innerScrollSeq ?? 0) > seq ? state() : null),
-          10000,
+      const launch = (args: string[]) => {
+        guardApp(udid);
+        return device.openApp(BUNDLE, {
+          relaunch: true,
+          launchArguments: [
+            '-BakeE2EOpen',
+            cell.variant,
+            '-BakeE2ESource',
+            'cache',
+            '-BakeE2EZeroSafeArea',
+            '1',
+            ...EXTRA_ARGS,
+            ...args,
+          ],
+        });
+      };
+      const failures: string[] = [];
+      try {
+        simctl(
+          'status_bar',
+          udid,
+          'override',
+          '--time',
+          '9:41',
+          '--batteryState',
+          'charged',
+          '--batteryLevel',
+          '100',
+          '--cellularBars',
+          '4',
+          '--wifiBars',
+          '3',
         );
-        if (sc.innerScrollMissing?.length)
-          failures.push(`scrolled: no inner scroll container ${sc.innerScrollMissing.join(', ')}`);
-        return sc.innerScrolled;
-      };
-      const clear = () => {
-        try {
-          rmSync(join(docs(udid), 'bake-e2e.json'), { force: true });
-        } catch {
-          /* not installed */
-        }
-      };
-
-      // 1. Warm launch: mounts from scratch, stores the snapshot frame for this scheme / size.
-      clear();
-      await launch(['-BakeE2EClearFrames', '1', '-BakeHydration', 'load']);
-      await waitFor('the frame to be cached', () => (state()?.cache === 'stored' ? state() : null), 60000);
-
-      // 2. Held launch: the snapshot frame alone.
-      clear();
-      await launch(['-BakeHydration', 'manual']);
-      const held = await waitFor('the held snapshot', () => {
-        const s = state();
-        return s && (s.phase === 'frame' || isDone(s)) ? s : null;
-      });
-      if (held.hook !== 1) throw new Error(`app has e2e hook ${held.hook}: rebuild (parity5/build.ts --targets ios)`);
-      if (held.phase !== 'frame') failures.push(`no held snapshot (phase ${held.phase}, cache ${held.cache})`);
-      await pause(SETTLE_MS);
-      const snapshot = held.phase === 'frame' ? await dump(udid, dir, 'snapshot') : undefined;
-
-      // 3. Hydrate; the live tree twice.
-      simctl('spawn', udid, 'notifyutil', '-p', 'com.bakenative.hydrate');
-      const after = await waitFor('adoption', () => (isDone(state()) ? state() : null), 30000, 50);
-      if (after.phase !== 'adopted' && held.phase === 'frame')
-        failures.push(`phase ${after.phase} after hydration (mismatch: ${after.mismatch || '-'})`);
-      const check = after.adoptionCheck;
-      if (check?.count > 0) failures.push(`adoption check: ${check.count} difference(s); first: ${check.first}`);
-      // Adoption reuses every first-screen view (BakeView content included); only open
-      // <dialog> content may be created then.
-      if (after.phase === 'adopted' && after.viewsCreatedOnAdopt > 0)
-        failures.push(`${after.viewsCreatedOnAdopt} view(s) created on adoption`);
-      if (cell.actions?.length) {
-        const unsupported = cell.actions.filter((a) => !a.tap);
-        if (unsupported.length) throw new Error(`parity5 ios: no driver for actions ${JSON.stringify(unsupported)}`);
-        await pause(400);
-        for (const a of cell.actions) {
-          const target = a.tap!;
-          const label = target.startsWith('text:') ? target.slice(5) : null;
-          const locator = label ? screen.getByText(label, { exact: true }) : screen.getByTestId(target);
-          // UIKit omits clipped rows. Reveal the row before tapping it, then restore the
-          // index behind the fixed demo, as the Chromium and Android drivers do.
-          let restore = false;
-          if (label && !(await locator.isVisible())) {
-            const { dump: page } = await dump(udid, dir, 'before-tap');
-            const row = page.tree.nodes.find((node: { text: string }) => node.text === label);
-            if (!row) throw new Error(`No row with text ${label}`);
-            const [, y, , height] = row.rect;
-            await scroll({ root: [0, Math.max(0, y + (height - page.viewport[1]) / 2)] });
-            restore = true;
+        simctl('ui', udid, 'appearance', cell.scheme);
+        simctl('ui', udid, 'content_size', cell.size);
+        const state = () => readJSON(join(docs(udid), 'bake-e2e.json'));
+        const scroll = async (inner: Record<string, number[]>) => {
+          const seq = state()?.innerScrollSeq ?? 0;
+          writeFileSync(join(docs(udid), 'bake-e2e-inner-scroll.json'), JSON.stringify(inner));
+          simctl('spawn', udid, 'notifyutil', '-p', 'com.bakenative.e2e.innerscroll');
+          const sc = await waitFor(
+            'the inner scroll',
+            () => ((state()?.innerScrollSeq ?? 0) > seq ? state() : null),
+            10000,
+          );
+          if (sc.innerScrollMissing?.length)
+            failures.push(`scrolled: no inner scroll container ${sc.innerScrollMissing.join(', ')}`);
+          return sc.innerScrolled;
+        };
+        const clear = () => {
+          try {
+            rmSync(join(docs(udid), 'bake-e2e.json'), { force: true });
+          } catch {
+            /* not installed */
           }
-          await locator.tap();
-          await pause(600);
-          if (restore) await scroll({ root: [0, 0] });
-        }
-      }
-      await pause(SETTLE_MS);
-      const hydrated = await dump(udid, dir, 'hydrated');
-      await pause(400);
-      const again = await dump(udid, dir, 'hydrated-again');
-      const screenShot = join(dir, 'screen.png');
-      const [ww, wh] = hydrated.dump.window ?? [0, 0];
-      simctlScreenshot(udid, screenShot, {
-        args: DISPLAY,
-        pixelSize: [ww * hydrated.dump.scale, wh * hydrated.dump.scale],
-      });
+        };
 
-      // 4. Verdicts: parity5's comparator against Chromium (expectParity), with the failures found
-      // above and the platform UI checks (per-device baselines) counted in; it writes report.json.
-      // A `hydratedOnly` variant's or stateful action cell's snapshot frame is not compared: JS
-      // opens its overlays after the first commit / user action (as on macOS, Windows and Android).
-      const hydratedOnly = !!variantOf(cell.variant).hydratedOnly || !!cell.actions?.length;
-      const report = await settle(
-        expectParity({
-          dir,
-          platform: 'ios',
-          variant: cell.variant,
-          actions: cell.actions,
-          hydrated: { ...hydrated, dump2: again.dump, png2: again.png },
-          snapshot: hydratedOnly ? undefined : snapshot,
-          meta: {
-            device: model,
-            udid,
-            os: hydrated.dump.os,
-            cell: cell.name,
-            contentSize: hydrated.dump.contentSize,
-            adoptionCheck: check ?? null,
-          },
-          failures: [...failures],
-          after: (r: any) => {
-            const platform = platformChecks({
-              platform: 'ios',
-              device: model,
-              variant: cell.variant,
-              cell: cell.name,
-              dump: hydrated.dump,
-              screen: screenShot,
-              dir,
-            });
-            r.platformUI = platform;
-            return platform.failures;
-          },
-        }),
-      );
-      failures.splice(0, failures.length, ...report.failures);
+        // 1. Warm launch: mounts from scratch, stores the snapshot frame for this scheme / size.
+        clear();
+        await launch(['-BakeE2EClearFrames', '1', '-BakeHydration', 'load']);
+        await waitFor('the frame to be cached', () => (state()?.cache === 'stored' ? state() : null), 60000);
 
-      // The same screen after its inner scroll containers were scrolled as the user would
-      // (their scroll events reach JS), against Chromium with the same scrollLeft / scrollTop.
-      // Every scroll state (`scrollCells`: the sticky cases have several), on the light cells.
-      for (const { suffix, innerScroll: inner } of cell.scheme === 'light' ? scrollCells(cell.variant) : []) {
-        const sdir = join(here, '../.e2e/parity5', deviceDir, `${cell.name}-${suffix}`);
-        rmSync(sdir, { recursive: true, force: true });
-        mkdirSync(sdir, { recursive: true });
-        const innerScrolled = await scroll(inner);
+        // 2. Held launch: the snapshot frame alone.
+        clear();
+        await launch(['-BakeHydration', 'manual']);
+        const held = await waitFor('the held snapshot', () => {
+          const s = state();
+          return s && (s.phase === 'frame' || isDone(s)) ? s : null;
+        });
+        if (held.hook !== 1) throw new Error(`app has e2e hook ${held.hook}: rebuild (parity5/build.ts --targets ios)`);
+        if (held.phase !== 'frame') failures.push(`no held snapshot (phase ${held.phase}, cache ${held.cache})`);
         await pause(SETTLE_MS);
-        const scrolled = await dump(udid, sdir, 'hydrated');
+        const snapshot = held.phase === 'frame' ? await dump(udid, dir, 'snapshot') : undefined;
+
+        // 3. Hydrate; the live tree twice.
+        simctl('spawn', udid, 'notifyutil', '-p', 'com.bakenative.hydrate');
+        const after = await waitFor('adoption', () => (isDone(state()) ? state() : null), 30000, 50);
+        if (after.phase !== 'adopted' && held.phase === 'frame')
+          failures.push(`phase ${after.phase} after hydration (mismatch: ${after.mismatch || '-'})`);
+        const check = after.adoptionCheck;
+        if (check?.count > 0) failures.push(`adoption check: ${check.count} difference(s); first: ${check.first}`);
+        // Adoption reuses every first-screen view (BakeView content included); only open
+        // <dialog> content may be created then.
+        if (after.phase === 'adopted' && after.viewsCreatedOnAdopt > 0)
+          failures.push(`${after.viewsCreatedOnAdopt} view(s) created on adoption`);
+        const { readyText } = variantOf(cell.variant);
+        if (readyText) await expect(screen.getByText(readyText, { exact: true })).toBeVisible({ timeout: 30000 });
+        if (cell.actions?.length) {
+          const unsupported = cell.actions.filter((a) => !a.tap);
+          if (unsupported.length) throw new Error(`parity5 ios: no driver for actions ${JSON.stringify(unsupported)}`);
+          await pause(400);
+          for (const a of cell.actions) {
+            const target = a.tap!;
+            const label = target.startsWith('text:') ? target.slice(5) : null;
+            const locator = label ? screen.getByText(label, { exact: true }) : screen.getByTestId(target);
+            // UIKit omits clipped rows. Reveal the row before tapping it, then restore the
+            // index behind the fixed demo, as the Chromium and Android drivers do.
+            let restore = false;
+            if (label && !(await locator.isVisible())) {
+              const { dump: page } = await dump(udid, dir, 'before-tap');
+              const row = page.tree.nodes.find((node: { text: string }) => node.text === label);
+              if (!row) throw new Error(`No row with text ${label}`);
+              const [, y, , height] = row.rect;
+              await scroll({ root: [0, Math.max(0, y + (height - page.viewport[1]) / 2)] });
+              restore = true;
+            }
+            // A tap on a disabled target does nothing: the picture would show the state before it.
+            await expect(locator).toBeEnabled();
+            await locator.tap();
+            await pause(600);
+            if (restore) await scroll({ root: [0, 0] });
+          }
+        }
+        await pause(SETTLE_MS);
+        const hydrated = await dump(udid, dir, 'hydrated');
         await pause(400);
-        const scrolledAgain = await dump(udid, sdir, 'hydrated-again');
-        const sr = await settle(
+        const again = await dump(udid, dir, 'hydrated-again');
+        const screenShot = join(dir, 'screen.png');
+        const [ww, wh] = hydrated.dump.window ?? [0, 0];
+        simctlScreenshot(udid, screenShot, {
+          args: DISPLAY,
+          pixelSize: [ww * hydrated.dump.scale, wh * hydrated.dump.scale],
+        });
+
+        // 4. Verdicts: parity5's comparator against Chromium (expectParity), with the failures found
+        // above and the platform UI checks (per-device baselines) counted in; it writes report.json.
+        // A `hydratedOnly` variant's or stateful action cell's snapshot frame is not compared: JS
+        // opens its overlays after the first commit / user action (as on macOS, Windows and Android).
+        const hydratedOnly = !!variantOf(cell.variant).hydratedOnly || !!cell.actions?.length;
+        const report = await settle(
           expectParity({
-            dir: sdir,
+            dir,
             platform: 'ios',
             variant: cell.variant,
-            innerScroll: inner,
-            hydrated: { ...scrolled, dump2: scrolledAgain.dump, png2: scrolledAgain.png },
+            actions: cell.actions,
+            hydrated: { ...hydrated, dump2: again.dump, png2: again.png },
+            snapshot: hydratedOnly ? undefined : snapshot,
             meta: {
               device: model,
               udid,
-              os: scrolled.dump.os,
-              cell: `${cell.name}-${suffix}`,
-              innerScrolled,
+              os: hydrated.dump.os,
+              cell: cell.name,
+              contentSize: hydrated.dump.contentSize,
+              adoptionCheck: check ?? null,
+            },
+            failures: [...failures],
+            after: (r: any) => {
+              const platform = platformChecks({
+                platform: 'ios',
+                device: model,
+                variant: cell.variant,
+                cell: cell.name,
+                dump: hydrated.dump,
+                screen: screenShot,
+                dir,
+              });
+              r.platformUI = platform;
+              return platform.failures;
             },
           }),
         );
-        failures.push(...sr.failures.map((f: string) => `${suffix}: ${f}`));
+        failures.splice(0, failures.length, ...report.failures);
+
+        // The same screen after its inner scroll containers were scrolled as the user would
+        // (their scroll events reach JS), against Chromium with the same scrollLeft / scrollTop.
+        // Every scroll state (`scrollCells`: the sticky cases have several), on the light cells.
+        for (const { suffix, innerScroll: inner } of cell.scheme === 'light' ? scrollCells(cell.variant) : []) {
+          const sdir = join(here, '../.e2e/parity5', deviceDir, `${cell.name}-${suffix}`);
+          rmSync(sdir, { recursive: true, force: true });
+          mkdirSync(sdir, { recursive: true });
+          const innerScrolled = await scroll(inner);
+          await pause(SETTLE_MS);
+          const scrolled = await dump(udid, sdir, 'hydrated');
+          await pause(400);
+          const scrolledAgain = await dump(udid, sdir, 'hydrated-again');
+          const sr = await settle(
+            expectParity({
+              dir: sdir,
+              platform: 'ios',
+              variant: cell.variant,
+              innerScroll: inner,
+              hydrated: { ...scrolled, dump2: scrolledAgain.dump, png2: scrolledAgain.png },
+              meta: {
+                device: model,
+                udid,
+                os: scrolled.dump.os,
+                cell: `${cell.name}-${suffix}`,
+                innerScrolled,
+              },
+            }),
+          );
+          failures.push(...sr.failures.map((f: string) => `${suffix}: ${f}`));
+        }
+      } catch (e: any) {
+        failures.push(e.message);
+        if (!existsSync(join(dir, 'report.json')))
+          writeFileSync(
+            join(dir, 'report.json'),
+            JSON.stringify({ platform: 'ios', variant: cell.variant, cell: cell.name, failures }, null, 2),
+          );
+      } finally {
+        simctl('ui', udid, 'appearance', original.appearance);
+        simctl('ui', udid, 'content_size', original.size);
+        simctl('status_bar', udid, 'clear');
       }
-    } catch (e: any) {
-      failures.push(e.message);
-      if (!existsSync(join(dir, 'report.json')))
-        writeFileSync(
-          join(dir, 'report.json'),
-          JSON.stringify({ platform: 'ios', variant: cell.variant, cell: cell.name, failures }, null, 2),
-        );
-    } finally {
-      simctl('ui', udid, 'appearance', original.appearance);
-      simctl('ui', udid, 'content_size', original.size);
-      simctl('status_bar', udid, 'clear');
-    }
-    // Self-test cells are red by construction: they pass when every injected difference was
-    // reported at its node.
-    if (MUTATIONS[cell.variant]) {
-      const r = readJSON(join(dir, 'report.json'));
-      if (!r?.selftest?.startsWith('all'))
+      // Self-test cells are red by construction: they pass when every injected difference was
+      // reported at its node.
+      if (MUTATIONS[cell.variant]) {
+        const r = readJSON(join(dir, 'report.json'));
+        if (!r?.selftest?.startsWith('all'))
+          throw new Error(
+            `${cell.name}: self-test ${r?.selftest ?? 'did not run'}\n  - ${failures.slice(0, 6).join('\n  - ')}`,
+          );
+        return;
+      }
+      if (failures.length)
         throw new Error(
-          `${cell.name}: self-test ${r?.selftest ?? 'did not run'}\n  - ${failures.slice(0, 6).join('\n  - ')}`,
+          `${cell.name}:\n  - ${failures.slice(0, 12).join('\n  - ')}${failures.length > 12 ? `\n  … ${failures.length - 12} more in report.json` : ''}`,
         );
-      return;
-    }
-    if (failures.length)
-      throw new Error(
-        `${cell.name}:\n  - ${failures.slice(0, 12).join('\n  - ')}${failures.length > 12 ? `\n  … ${failures.length - 12} more in report.json` : ''}`,
-      );
-  });
+    },
+  );
 }
