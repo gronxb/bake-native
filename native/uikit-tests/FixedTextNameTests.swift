@@ -229,7 +229,7 @@ final class FixedTextNameTests: XCTestCase {
       _ size: String, _ first: String?, attributes: [String: String] = [:], inButton: Bool = false,
       inGroup: Bool = false
     ) throws {
-      doc = try XCTUnwrap(root.doc)
+      doc = try XCTUnwrap(root.core)
       let css = "body { margin: 0 } .line { font-size: 14px; \(size) }"
       XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
       button = try XCTUnwrap(bake_native_node_create(doc, 0))

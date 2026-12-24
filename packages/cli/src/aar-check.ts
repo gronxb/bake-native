@@ -171,6 +171,8 @@ export interface AarReport {
     namespace: string | null;
     authorities: string[];
     kotlinModules: string[];
+    /** The lowest Android version the package runs on, or 0 when its manifest names none. */
+    minSdk: number;
   };
 }
 
@@ -248,6 +250,7 @@ export function checkAar(aar: Buffer, pkg: AarCheckPackage, runtime: AndroidRunt
     namespace: null,
     authorities: [],
     kotlinModules: [],
+    minSdk: 0,
   };
 
   // ---- classes and Java resources (classes.jar, libs/*.jar)
@@ -582,15 +585,8 @@ function checkManifest(
         message: `AndroidManifest.xml: <${t.tag}> uses tools:${/\btools:(replace|remove|node|selector)/.exec(t.attrs)![1]}; a package must not rewrite the host's or another package's manifest`,
         fix: 'remove the tools: merge rule; ask the host to make the change',
       });
-    if (t.tag === 'uses-sdk') {
-      const min = Number(attr(t.attrs, 'android:minSdkVersion') ?? 0);
-      if (min > runtime.minSdk)
-        errors.push({
-          code: 'min-sdk',
-          message: `AndroidManifest.xml: minSdkVersion ${min} is above the runtime's ${runtime.minSdk}; the manifest merger fails in every host on ${runtime.minSdk}`,
-          fix: `minSdk = ${runtime.minSdk} (check newer APIs with Build.VERSION.SDK_INT)`,
-        });
-    }
+    if (t.tag === 'uses-sdk')
+      contents.minSdk = Math.max(contents.minSdk, Number(attr(t.attrs, 'android:minSdkVersion') ?? 0));
     if (t.tag === 'application') {
       const set = APP_ATTRIBUTES.filter((a) => attr(t.attrs, `android:${a}`) !== null);
       if (set.length)

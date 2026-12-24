@@ -77,8 +77,8 @@ export function App() @{
       <Text class="readout" testID="kb-focused">{'Focused: ' + focused}</Text>
       <Text class="readout" testID="kb-typed">{'Typed: ' + typed}</Text>
       <View class="controls">
-        <Pressable class="control" testID="focus-prev" onPressIn={(e) => (e as Event).preventDefault()} onPress={() => KeyboardController.setFocusTo('prev')}><Text>{'Prev'}</Text></Pressable>
-        <Pressable class="control" testID="focus-next" onPressIn={(e) => (e as Event).preventDefault()} onPress={() => KeyboardController.setFocusTo('next')}><Text>{'Next'}</Text></Pressable>
+        <Pressable class="control" testID="focus-prev" onPointerDown={(e) => (e as Event).preventDefault()} onPress={() => KeyboardController.setFocusTo('prev')}><Text>{'Prev'}</Text></Pressable>
+        <Pressable class="control" testID="focus-next" onPointerDown={(e) => (e as Event).preventDefault()} onPress={() => KeyboardController.setFocusTo('next')}><Text>{'Next'}</Text></Pressable>
         <Pressable class="control" testID="dismiss" onPress={() => KeyboardController.dismiss()}><Text>{'Dismiss'}</Text></Pressable>
       </View>
       {/* The renderer TextInput: its send key runs onSubmitEditing and ends editing (blur). */}

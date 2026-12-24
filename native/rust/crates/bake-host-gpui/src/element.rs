@@ -4,11 +4,14 @@
 mod box_paint;
 mod controls_paint;
 mod geometry;
+mod inline_paint;
 mod media_chrome_paint;
 mod pointer;
 #[cfg(test)]
 pub(crate) use pointer::release_primary;
 mod sided_box;
+mod text_field_paint;
+pub(crate) use text_field_paint::FieldFont;
 mod text_paint;
 
 use std::cell::RefCell;
@@ -42,6 +45,7 @@ use crate::select_menu::SelectMenuPresenter;
 
 use box_paint::{paint_box_overlays, paint_box_surface};
 use controls_paint::{ControlPaintParams, paint_control_content};
+use inline_paint::paint_inline_boxes;
 use media_chrome_paint::{
     paint_chart_content, paint_header_content, paint_image_content, paint_svg_content,
     paint_tabbar_content,
@@ -161,6 +165,7 @@ fn paint_record(
             PaintContent::Text {
                 text,
                 fragments,
+                inline_boxes,
                 color_argb,
                 font_size,
                 font_family,
@@ -201,6 +206,7 @@ fn paint_record(
                     text_align: *text_align,
                     max_lines: *max_lines,
                     ellipsis: *ellipsis,
+                    inserted_ellipsis: false,
                     preserve_spaces: *preserve_spaces,
                     nowrap: *nowrap,
                     word_break: *word_break,
@@ -214,7 +220,8 @@ fn paint_record(
                     default_font,
                     ellipsis_cmap_glyph,
                 };
-                if fragments.is_empty() {
+                paint_inline_boxes(rec, bounds, inline_boxes, svg_cache, window, cx);
+                if fragments.is_empty() && inline_boxes.is_empty() {
                     let lines = paint_text_content(&params, app_fonts, svg_cache, window, cx);
                     painted(svg_cache, rec.node_ptr, lines);
                 } else {
@@ -235,6 +242,7 @@ fn paint_record(
                 fraction,
                 accent,
                 value,
+                lines,
                 placeholder,
                 checked,
                 disabled,
@@ -252,6 +260,7 @@ fn paint_record(
                 text_align,
                 letter_spacing,
                 insets,
+                scroll,
                 dark_mode,
             } => {
                 let lines = paint_control_content(
@@ -268,6 +277,7 @@ fn paint_record(
                         fraction: *fraction,
                         accent: *accent,
                         value,
+                        lines: lines.as_deref(),
                         placeholder,
                         checked: *checked,
                         disabled: *disabled,
@@ -284,6 +294,7 @@ fn paint_record(
                         text_align: *text_align,
                         letter_spacing: *letter_spacing,
                         insets: *insets,
+                        scroll: *scroll,
                         dark_mode: *dark_mode,
                     },
                     window,
