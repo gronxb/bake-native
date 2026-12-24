@@ -241,7 +241,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   /// Effective rect passed to `UILabel.drawText(in:)` after applying `contentInsets`,
   /// single-line tolerance widening, and CSS half-leading vertical alignment.
   func effectiveDrawTextRect(for rect: CGRect) -> CGRect {
-    let insets = BakeViewEdgeInsets(contentInsets)
+    let insets = BakeTextLayoutLogic.onDeviceRows(
+      BakeViewEdgeInsets(contentInsets), height: rect.height, scale: textScale
+    )
     let insetBox = insets.inset(rect)
     let widen = singleLineToleranceWidth(for: insetBox.width)
     var singleLineDeltaY: CGFloat = 0
@@ -320,7 +322,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       }
     }
     if hasStyledRuns {
-      super.drawText(in: rect.inset(by: contentInsets))
+      super.drawText(in: BakeTextLayoutLogic.onDeviceRows(
+        BakeViewEdgeInsets(contentInsets), height: rect.height, scale: textScale
+      ).inset(rect))
       return
     }
     if let ctx = UIGraphicsGetCurrentContext(),

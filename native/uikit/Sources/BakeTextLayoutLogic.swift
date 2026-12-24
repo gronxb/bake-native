@@ -123,6 +123,24 @@ enum BakeTextLayoutLogic {
     return BakeTextBaselineMetrics(baselineY: baselineY, lineHeight: lineH)
   }
 
+  /// The device pixel in which Chromium draws a baseline that lies at `y` (pt): the exact sum of the box, the
+  /// lines above and the ascent, on the 1/64 px grid of the core (`snap.rs`), rounded once, a half down
+  /// (Skia's `SkFont::setBaselineSnap`). Core Graphics draws a glyph where it is told, between two pixels too.
+  static func deviceRow(_ y: CGFloat, scale: Double) -> CGFloat {
+    let s = scale.isFinite && scale > 0 ? max(1.0, scale) : 1.0
+    let px = (Double(y) * s * 64.0).rounded() / 64.0
+    return CGFloat((px + 0.5).rounded(.down) / s)
+  }
+
+  /// `insets` for a text that `UILabel` paints in a view of `height`. It places the lines from the edges of its
+  /// box, so these are on device pixels.
+  static func onDeviceRows(_ insets: BakeViewEdgeInsets, height: CGFloat, scale: Double) -> BakeViewEdgeInsets {
+    BakeViewEdgeInsets(
+      top: deviceRow(insets.top, scale: scale), left: insets.left,
+      bottom: height - deviceRow(height - insets.bottom, scale: scale), right: insets.right
+    )
+  }
+
   /// Vertical adjustment (pt) aligning single-line UILabel round-half-up centering with Blink's
   /// floored `half_leading_above` whenever `(line_height - content_area) * scale` is odd.
   static func singleLineHalfLeadingDelta(
