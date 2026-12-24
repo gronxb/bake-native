@@ -11,6 +11,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -178,6 +179,45 @@ class TextSignBreaksTest {
             .map { text.substring(it.start.coerceAtMost(text.length), it.end.coerceAtMost(text.length)) }
             .filter { part -> part.any { it in '\u0590'..'\u05ff' } }
         assertEquals("the parts with Hebrew", listOf("\u05e9\u05dc\u05d5\u05dd"), hebrew)
+    }
+
+    @Test
+    fun anAddedBreakTakesNoRoomBesideAHebrewWord() = assertAddedBreaksTakeNoRoom(spacing = 0f)
+
+    @Test
+    fun anAddedBreakTakesNoLetterSpacingBesideAHebrewWord() = assertAddedBreaksTakeNoRoom(spacing = 2f)
+
+    /** The layout itself draws a left-to-right text with a Hebrew word. It has to look as without the added breaks. */
+    private fun assertAddedBreaksTakeNoRoom(spacing: Float) {
+        val text = "HH .HH \u05e9\u05dc\u05d5\u05dd .H"
+        val view = view(text, 600f, "Two Files", spacing = spacing)
+        val added = checkNotNull(view.staticLayout)
+        assertEquals("SETUP: added breaks", 2, added.text.count { it == ZERO_WIDTH_SPACE })
+        assertEquals("SETUP: lines", 1, added.lineCount)
+        val withBreaks = inkColumns(view)
+
+        val runs = checkNotNull(view.resolvedRuns)
+        val plain = BakeTextLineBreaker.breakLines(
+            BakeFontRegistry.toSpannable(text, runs), view.paint, view.layoutWidthPx, view.density, whole = true,
+        )
+        view.staticLayout = plain
+        view.layoutRuns = runs
+        val without = inkColumns(view)
+        assertSame("SETUP: the text without breaks was drawn", plain, view.staticLayout)
+        assertEquals("columns with ink", without, withBreaks)
+
+        // The box: the core measures without the spacing and adds it for each character of the app's own text
+        // (text_measure.rs). Half a pixel is far less than the spacing of one added break.
+        val measured = measure(text, -1f, "Two Files").first + text.length * spacing
+        val drawn = added.getLineWidth(0) * view.density / BakeTextLineBreaker.PX_PER_DP
+        assertEquals("the measured and the drawn width", measured, drawn, 0.5f)
+    }
+
+    private fun inkColumns(view: BakeText): List<Int> {
+        val bitmap = Bitmap.createBitmap(view.width, 100, Bitmap.Config.ARGB_8888)
+        view.drawBakeText(Canvas(bitmap))
+        val columns = (0 until bitmap.width).filter { x -> (0 until 100).any { Color.alpha(bitmap.getPixel(x, it)) > 64 } }
+        return listOf(columns.first(), columns.last(), columns.size)
     }
 
     @Test
