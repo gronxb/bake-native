@@ -8,7 +8,7 @@ import './styles.css';
 const PARTS = ['empty', 'known', 'color', 'text'] as const;
 type Part = (typeof PARTS)[number];
 
-/** One commit a frame: `color` changes only a background, `text` only the weight of a text. */
+/** One commit a frame: `color` changes only a background, `text` turns one text bold and another regular. */
 function Blinker({ part }: { part: 'color' | 'text' }) {
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -20,7 +20,12 @@ function Blinker({ part }: { part: 'color' | 'text' }) {
   }, []);
   const odd = tick % 2 === 1;
   if (part === 'color') return <View className="blinker" style={{ backgroundColor: odd ? '#2563eb' : '#16a34a' }} />;
-  return <Text className="sample" style={{ fontWeight: odd ? '700' : '400' }}>Hamburgefonstiv</Text>;
+  return (
+    <View>
+      <Text className="sample" style={{ fontWeight: odd ? '700' : '400' }}>Hamburgefonstiv</Text>
+      <Text className="sample" style={{ fontWeight: odd ? '400' : '700' }}>Hamburgefonstiv</Text>
+    </View>
+  );
 }
 
 export default function App() {
