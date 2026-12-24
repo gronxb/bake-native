@@ -21,8 +21,13 @@
   .keep-all { word-break: keep-all; }
   .inline-box span { padding: 0 3px; background: #dde; }
   pre { white-space: pre-wrap; }
+  .clamp2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .dots { text-overflow: ellipsis; }
+  .one { white-space: pre; overflow: hidden; height: 12px; }
 </style>
 <div id="stage"></div>
+<!-- Where a clamp draws "…". ellipsis.mjs compares the pixels of each line with the lines it could be. -->
+<div id="ellipsis"></div>
 <pre id="out"></pre>
 <script>
   // name, class, width (null: the row of #532), html
@@ -54,6 +59,37 @@
     ['nowrap, visible', 'nowrap-visible', 0, 'Mina Kim'],
     ['nowrap, visible, rtl', 'nowrap-visible rtl', 0, 'Mina Kim'],
   ];
+  // name, clamp, text, its lines before anything is cut. The box is 50px wide: 8 characters, or 7 and the "…".
+  const cuts = [
+    ['one line, too wide', 'clamp', 'extraordinary', ['extraordinary']],
+    ['two lines, the last too wide', 'clamp2', 'aa extraordinary', ['aa', 'extraordinary']],
+    ['two lines, the first too wide', 'clamp2', 'extraordinary aa', ['extraordinary', 'aa']],
+    ['two lines, both too wide', 'clamp2', 'extraordinary extraordinary', ['extraordinary', 'extraordinary']],
+    ['cut only by hidden lines', 'clamp2', 'aa bb cc dd ee ff gg', ['aa bb cc', 'dd ee ff']],
+    ['the first too wide, and hidden lines', 'clamp2', 'extraordinary aa bb cc dd', ['extraordinary', 'aa bb cc']],
+  ];
+  document.getElementById('ellipsis').append(...cuts.flatMap(([name, clamp, text, natural]) =>
+    ['', ' dots'].map((dots) => {
+      const box = document.createElement('div');
+      box.className = 'box';
+      box.style.width = '50px';
+      const add = (className, line) => {
+        const element = document.createElement('div');
+        element.className = className;
+        element.textContent = line;
+        box.append(element);
+      };
+      add(`text ${clamp}${dots}`, text);
+      box.dataset.name = `${name}, ${dots ? 'with text-overflow: ellipsis' : 'bare clamp'}`;
+      box.dataset.lines = natural.length;
+      for (const [n, line] of natural.entries())
+        for (const shown of [line, `${line}…`, ...Array.from(line, (_, i) => `${line.slice(0, i)}…`)]) {
+          add('text one', shown);
+          box.lastChild.dataset.line = n;
+        }
+      return box;
+    }),
+  ));
   const round = (n) => Math.round(n * 1000) / 1000;
   const lines = (text) => {
     const left = text.getBoundingClientRect().left;
