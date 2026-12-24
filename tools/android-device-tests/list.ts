@@ -73,6 +73,16 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   DefaultFontWeightDeviceTest: { defaultFamilyTakesTheFaceTheCssRulePicks: 'all' },
   DialogHostedAlertTest: { alertOpensAboveTheHostDialogAndClosesWithItsRoot: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
+  SecondFontFamilyDeviceTest: {
+    theKoreanFontAlone: 'all',
+    theKoreanFontNamedSecond: 'all',
+    theKoreanFontNamedSecondAfterAnUnnamedOneInTheBundle: 'all',
+    theKoreanFontNamedAfterAGenericFamily: 'all',
+    theFontOfAGenericFamilyIsFound: 'all',
+    theKoreanFontNamedSecondIsTheDefaultFontOfTheApp: 'all',
+    oneFamilyWithAUnicodeRangeForEachFile: 'all',
+    oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp: 'all',
+  },
 };
 
 export type DeviceTests = typeof DEVICE_TESTS;
