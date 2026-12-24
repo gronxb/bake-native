@@ -3,7 +3,8 @@
 #   run.sh build <commit without the fix> <commit with it> <output dir>   in a clean checkout
 #   run.sh control <output dir>    first: old against old, nothing else may run
 #   run.sh pairs <output dir>      old against new, nothing else may run
-# 40 pairs, the order changes in every pair. Median over the pairs, limit +3 % in each row but the transition.
+# 40 pairs, the order changes in every pair. Median over the pairs, limit +3 % in each row, also in the transition without
+# an onLayout handler. The transition with one: at most 0.1 ms more per frame at the upper end of the 95 % range (Audit).
 set -euo pipefail
 here=${0:A:h}
 if [[ $1 == build ]]; then
