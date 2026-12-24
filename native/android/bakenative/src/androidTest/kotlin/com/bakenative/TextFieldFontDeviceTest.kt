@@ -66,8 +66,9 @@ class TextFieldFontDeviceTest {
         root.loadBundle(
             null,
             """
-            __bn.stylesheet('.line { font-size: 40px; color: #000; width: 300px; height: 70px; font-family: "$latin", "$korean"; }' +
-              '.line::placeholder { color: #000 }', 'app.css');
+            var css = '.line { font-size: 40px; color: #000; width: 300px; height: 70px; font-family: "$latin", "$korean"; ' +
+              'border-width: 0; padding: 0; background-color: transparent; } .line::placeholder { color: #000 }';
+            if (!__bn.stylesheet(css, 'app.css')) throw new Error('SETUP: the style sheet was refused');
             var text = __bn.create(1), field = __bn.create(5);
             [text, field].forEach(function (node) {
               __bn.className(node, 'line');
@@ -107,11 +108,15 @@ class TextFieldFontDeviceTest {
     private fun widths(): Pair<Int, Int> {
         settle()
         var widths = 0 to 0
+        var box = 0
         instrumentation.runOnMainSync {
             val field = find<BakeTextInput>().apply { isCursorVisible = false }
             widths = inkWidth(field) to inkWidth(find<BakeText>())
+            box = field.width
         }
         assertTrue("SETUP: the text is drawn", widths.second > 0)
+        // A border or a background would count as ink, and the letters could not be measured.
+        assertTrue("SETUP: the ink of the field is ${widths.first} px wide, and so is its box ($box px)", widths.first < box - 10)
         return widths
     }
 
