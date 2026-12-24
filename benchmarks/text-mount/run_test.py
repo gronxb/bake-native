@@ -1,5 +1,7 @@
 """python3 run_test.py"""
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 import run
@@ -33,6 +35,17 @@ class Parse(unittest.TestCase):
 
     def test_update(self):
         self.assertEqual(run.parse("android-update", "text-wrapped-update updateMs=7.5\n"), {"text-wrapped-update updateMs": 7.5e6})
+
+    def test_the_boxes(self):
+        self.assertEqual(run.parse("android-mount", "text-boxes-mount views=1005 firstCommitMs=40\n"), {"text-boxes-mount firstCommitMs": 40e6})
+        self.assertEqual(run.parse("android-mount", "text-boxes-mount views=905 firstCommitMs=40\n"), {})
+        text = "text-boxes-update updateMs=5\ntext-spans-update updateMs=2.5\n"
+        self.assertEqual(run.parse("android-update", text), {"text-boxes-update updateMs": 5e6, "text-spans-update updateMs": 2.5e6})
+
+    def test_the_pages_of_the_boxes(self):
+        said = subprocess.run([sys.executable, "-c", "import run; print(run.MOUNT, run.UPDATE, run.SCROLL)"], capture_output=True, text=True,
+                              cwd=os.path.dirname(os.path.abspath(run.__file__)), env=os.environ | {"TEXT_KINDS": "boxes spans"}).stdout
+        self.assertEqual(said.strip(), "('text-boxes-mount',) ('text-boxes-update', 'text-spans-update') ()")
 
     def test_the_kit_takes_the_kinds(self):
         self.assertEqual(run.KINDS, ("ios-mount", "ios-scroll", "android-mount", "android-update", "android-scroll"))

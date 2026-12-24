@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { APP, CODE, Invalid, observe, rows, TOOL, useCoins } from '../gate/android/frames.mjs';
+import { stepText } from './page/boxes.ts';
 import { nameOf, ROWS, UPDATE, updatedText } from './page/rows.ts';
 
 const WARM_UP = 4; // of frames.mjs
@@ -29,9 +30,13 @@ export function mainCpu(shell, pid) {
   return Number(ns) / 1e6;
 }
 
+/** What a page shows after its last update. */
+export const lastText = (page) =>
+  page === 'text-wrapped-update' ? updatedText(UPDATE.times, 0) : stepText(UPDATE.times);
+
 /** ms for one update. The updates run between the first two times; after the second one the page has to rest for a second. */
-export function perUpdate([before, after, rested], screen) {
-  if (!screen.includes(`"${updatedText(UPDATE.times, 0)}"`)) throw new Error('the last text is not on the screen');
+export function perUpdate([before, after, rested], screen, page) {
+  if (!screen.includes(`"${lastText(page)}"`)) throw new Error('the last text is not on the screen');
   const each = (after - before) / UPDATE.times;
   if (rested - after > each) throw new Error(`the page still worked after its updates: ${rested - after} ms`);
   return each;
@@ -112,7 +117,7 @@ async function main([action, serial, apk, jar, ...pages]) {
           'rm -f /data/local/tmp/text.xml; uiautomator dump /data/local/tmp/text.xml >/dev/null; cat /data/local/tmp/text.xml',
         );
         picture(page);
-        console.log(`${page} updateMs=${perUpdate(times, screen)}`);
+        console.log(`${page} updateMs=${perUpdate(times, screen, page)}`);
         break;
       }
       await sleep(action === 'mount' ? 1000 : 4000);

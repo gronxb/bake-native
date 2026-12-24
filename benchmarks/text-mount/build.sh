@@ -1,5 +1,6 @@
 #!/bin/bash
-# build.sh <checkout> <out> ios|android : the seven text pages in the bench app of one checkout. See README.md.
+# build.sh <checkout> <out> ios|android : the text pages in the bench app of one checkout. See README.md.
+# TEXT_PAGES, for example "text-boxes-mount text-boxes-update", builds these pages and no other.
 # The checkout must be clean and have native/hermes/artifacts, node_modules and the built JS packages (pnpm install && pnpm build).
 # The page and the counters are the same on both sides. They are put into the checkout and taken out again.
 set -euo pipefail
@@ -12,19 +13,21 @@ cd "$src"; test -z "$(git status --porcelain)" || { echo "$src is not clean" >&2
 page=examples/bench-scroll; assets=benchmarks/ios-device/BenchAssets; android=examples/android-brownfield
 log=native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootBundleAndPrefetch.kt
 test ! -e $assets || { echo "$src/$assets exists, look at it first" >&2; exit 1; }
-trap 'cd "$src"; rm -rf $assets $page/dist $page/.bake; rm -f $page/src/rows.ts; git checkout -q -- $page native/uikit benchmarks/ios-device $log' EXIT
+trap 'cd "$src"; rm -rf $assets $page/dist $page/.bake; rm -f $page/src/rows.ts $page/src/boxes.ts; git checkout -q -- $page native/uikit benchmarks/ios-device $log' EXIT
 git rev-parse HEAD | tee "$out/commit"
-cp "$kit/page/App.tsrx" "$kit/page/rows.ts" $page/src/
+cp "$kit/page/rows.ts" "$kit/page/boxes.ts" $page/src/
 export BAKE_HERMES_ARTIFACTS=$PWD/native/hermes/artifacts BAKE_HERMESC=${BAKE_HERMESC:-$PWD/native/hermes/artifacts/bin/hermesc}
 
 names=(); extras=()
-for text in wrapped fits address; do for list in mount scroll; do
-  names+=("text-$text-$list"); extras+=(--extra "text-$text-$list|$page|text $text $list|#532")
-done; done
-names+=(text-wrapped-update); extras+=(--extra "text-wrapped-update|$page|text wrapped update|#532")
+texts="text-wrapped-mount text-wrapped-scroll text-fits-mount text-fits-scroll text-address-mount text-address-scroll text-wrapped-update"
+for n in ${TEXT_PAGES:-$texts}; do
+  case " $texts text-boxes-mount text-boxes-update text-spans-update " in *" $n "*) ;; *) echo "there is no page $n" >&2; exit 1 ;; esac
+  names+=("$n"); extras+=(--extra "$n|$page|${n//-/ }|#532")
+done
 use() { # <name>: the two settings of App.tsrx, for the next build. Nothing of the page before may stay.
   local rest=${1#text-}; export VITE_BENCH_TEXT=${rest%-*} VITE_BENCH_LIST=plain
   case "${rest#*-}" in scroll) VITE_BENCH_LIST=virtual ;; update) VITE_BENCH_LIST=update ;; esac
+  case "$VITE_BENCH_TEXT" in boxes | spans) cp "$kit/page/Boxes.tsrx" $page/src/App.tsrx ;; *) cp "$kit/page/App.tsrx" $page/src/ ;; esac
   rm -rf $page/dist $page/.bake
 }
 checked() { # <folder of the pages>: no two pages are the same. The file is compared between the two sides.

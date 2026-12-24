@@ -5,7 +5,8 @@
 
 The pairs, their order, the 95 % range and the rule are those of ../gate/gate.py, which is used as it is.
 ios needs SIM, the simulator's id. android needs SERIAL and FLING_JAR (tools/android-fling of keep/738-fling at d94d09280).
-TEXT_KINDS, for example "wrapped", leaves the pages of the other texts out. Without it all three run.
+TEXT_KINDS, for example "wrapped", leaves the pages of the other texts out. Without it all three of #532 run.
+"boxes spans" are the pages of #1017: android-mount and android-update only.
 """
 import os, re, shutil, subprocess, sys
 
@@ -16,17 +17,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "gate"))
 import gate
 
-ROWS = {"wrapped": 1000, "fits": 500, "address": 500}
-TEXTS = os.environ.get("TEXT_KINDS", "").split() or list(ROWS)
+ROWS = {"wrapped": 1000, "fits": 500, "address": 500, "boxes": 1000, "spans": 200}  # spans: boxes in text, no views
+TEXTS = os.environ.get("TEXT_KINDS", "").split() or ["wrapped", "fits", "address"]
 if not set(TEXTS) <= set(ROWS):
     sys.exit(f"TEXT_KINDS={os.environ['TEXT_KINDS']}: only {' '.join(ROWS)}")
-MOUNT = tuple(f"text-{kind}-mount" for kind in TEXTS)
-SCROLL = tuple(f"text-{kind}-scroll" for kind in TEXTS)
+UPDATE = tuple(f"text-{kind}-update" for kind in TEXTS if kind in ("wrapped", "boxes", "spans"))
+MOUNT = tuple(f"text-{kind}-mount" for kind in TEXTS if kind != "spans")
+SCROLL = tuple(f"text-{kind}-scroll" for kind in TEXTS if kind not in ("boxes", "spans"))
 gate.APPS |= {
     "ios-mount": ("BakeTextIOS.app", MOUNT, "cold-norrow", "BAKE_IOS_HYDRATED ", 30),  # the mode of the gate's start: no scrolling
     "ios-scroll": ("BakeTextIOS.app", SCROLL, "coinlist", "GATE_SCROLL ", 40),
     "android-mount": MOUNT,  # android.mjs opens them
-    "android-update": ("text-wrapped-update",),
+    "android-update": UPDATE,
     "android-scroll": SCROLL,
 }
 KINDS = tuple(kind for kind in gate.APPS if "-" in kind)
@@ -38,6 +40,8 @@ def problems(kind, outs, env):
     ios = kind.startswith("ios")
     app = "BakeTextIOS.app" if ios else "text.apk"
     found = [f"{out}/{file} is missing: run build.sh" for out in outs for file in ("commit", app) if not os.path.exists(f"{out}/{file}")]
+    if not (gate.APPS[kind][1] if ios else gate.APPS[kind]):
+        found.append(f"{kind} has no page for TEXT_KINDS={' '.join(TEXTS)}")
     found += [f"{name} is not set" for name in (("SIM",) if ios else ("SERIAL", "FLING_JAR")) if not env.get(name)]
     if env.get("FLING_JAR") and not ios and not os.path.isfile(env["FLING_JAR"]):
         found.append(f"FLING_JAR={env['FLING_JAR']} is not a file")
