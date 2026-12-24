@@ -33,7 +33,7 @@ export function savedCell(src, out) {
     variant: rep.variant,
     innerScroll,
     hydrated: { dump, png: join(raw, 'hydrated.png') },
-    meta: { cell: rep.cell ?? basename(src), rejudgedFrom: src, source: rep.source },
+    meta: { cell: rep.cell ?? basename(src), rejudgedFrom: src, source: rep.source, framework: rep.framework },
   };
 }
 

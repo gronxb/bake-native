@@ -4,7 +4,7 @@ use bake_css::{
     ComputedStyle as CssComputed, CssAlign, CssBackgroundClip, CssBoxSizing, CssDirection,
     CssDisplay, CssFilterOp, CssFlexBasis, CssFlexDirection, CssFlexWrap, CssGridAutoFlow,
     CssLineHeight, CssOverflowWrap, CssPointerEvents, CssPosition, CssTextAlign, CssTextOverflow,
-    CssTextTransform, CssTouchAction, CssVisibility, CssWordBreak,
+    CssTextTransform, CssTouchAction, CssVisibility, CssWordBreak, Edges,
 };
 
 use super::convert::{
@@ -14,6 +14,7 @@ use super::convert::{
     resolve_border_radius, resolve_line_height, rgba_to_argb, transform_from_css_ops,
     white_space_to_u8,
 };
+use crate::border::{used_border, CascadedBorder, SOLID};
 use crate::line_height::{
     encode_factor_bits, inline_entry_to_css_line_height, NO_LINE_HEIGHT_FACTOR_BITS,
 };
@@ -224,25 +225,18 @@ pub fn merge_css_and_inline(
             .unwrap_or_default()
     };
 
-    let border_style = if css_declared("border-style")
-        || css_declared("border-top-style")
-        || css_declared("border-right-style")
-        || css_declared("border-bottom-style")
-        || css_declared("border-left-style")
-    {
-        let active_side = [
-            css.border_style.top.as_str(),
-            css.border_style.right.as_str(),
-            css.border_style.bottom.as_str(),
-            css.border_style.left.as_str(),
-        ]
-        .into_iter()
-        .find(|s| !s.eq_ignore_ascii_case("none") && !s.eq_ignore_ascii_case("hidden"))
-        .unwrap_or(css.border_style.top.as_str());
-        border_style_to_u8(active_side)
-    } else {
-        0
-    };
+    // The border of the stylesheets and the `style` prop together.
+    let inline_font_size = inline
+        .length_px(StyleKey::FontSize, parent_inherited.font_size, root_font_size, viewport_w, viewport_h)
+        .unwrap_or(css.font_size as f32);
+    let border = used_border(
+        CascadedBorder {
+            widths: edges(&css.border_width_specified).map(|w| *w as f32),
+            styles: edges(&css.border_style).map(|s| border_style_to_u8(s)),
+        },
+        inline.border_style(),
+        |k| inline.length_px(k, inline_font_size, root_font_size, viewport_w, viewport_h),
+    );
 
     let filter_blur = css
         .fx
@@ -305,49 +299,13 @@ pub fn merge_css_and_inline(
         .map(|((px, xx), (py, yy))| ((px as f32, xx as f32), (py as f32, yy as f32)))
         .unwrap_or(((50.0, 0.0), (50.0, 0.0)));
 
-    let has_explicit_border = css.border_width.top > 0.0
-        || css.border_width.right > 0.0
-        || css.border_width.bottom > 0.0
-        || css.border_width.left > 0.0;
-    let (
-        bw_top,
-        bw_right,
-        bw_bottom,
-        bw_left,
-        bc_top,
-        bc_right,
-        bc_bottom,
-        bc_left,
-        effective_border_style,
-    ) = if !has_explicit_border {
-        if let Some((rw, rc)) = ring_border {
-            (rw, rw, rw, rw, rc, rc, rc, rc, 0u8)
-        } else {
-            (
-                css.border_width.top as f32,
-                css.border_width.right as f32,
-                css.border_width.bottom as f32,
-                css.border_width.left as f32,
-                rgba_to_argb(css.border_color.top),
-                rgba_to_argb(css.border_color.right),
-                rgba_to_argb(css.border_color.bottom),
-                rgba_to_argb(css.border_color.left),
-                border_style,
-            )
-        }
-    } else {
-        (
-            css.border_width.top as f32,
-            css.border_width.right as f32,
-            css.border_width.bottom as f32,
-            css.border_width.left as f32,
-            rgba_to_argb(css.border_color.top),
-            rgba_to_argb(css.border_color.right),
-            rgba_to_argb(css.border_color.bottom),
-            rgba_to_argb(css.border_color.left),
-            border_style,
-        )
-    };
+    // A `box-shadow` ring is drawn as the border of a box that has none.
+    let has_explicit_border = border.is_some();
+    let ([bw_top, bw_right, bw_bottom, bw_left], [bc_top, bc_right, bc_bottom, bc_left], effective_border_style) =
+        match ring_border {
+            Some((width, color)) if !has_explicit_border => ([width; 4], [color; 4], SOLID),
+            _ => (border.widths, edges(&css.border_color).map(|c| rgba_to_argb(*c)), border.style),
+        };
 
     let mut out = StyleComputed {
         display,
@@ -524,6 +482,11 @@ pub fn merge_css_and_inline(
     out
 }
 
+/// Top, right, bottom, left.
+fn edges<T>(e: &Edges<T>) -> [&T; 4] {
+    [&e.top, &e.right, &e.bottom, &e.left]
+}
+
 fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: &StyleSpecified) {
     for entry in &inline.entries {
         let Some(key) = StyleKey::from_u16(entry.key) else {
@@ -602,17 +565,13 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             StyleKey::BorderBottomRightRadius => dst.border_radius_br = src.border_radius_br,
             StyleKey::BorderBottomLeftRadius => dst.border_radius_bl = src.border_radius_bl,
             StyleKey::BorderCurve => dst.border_curve = src.border_curve,
-            StyleKey::BorderWidth => {
-                dst.border_width_top = src.border_width_top;
-                dst.border_width_right = src.border_width_right;
-                dst.border_width_bottom = src.border_width_bottom;
-                dst.border_width_left = src.border_width_left;
-                dst.border_is_ring = false;
-            }
-            StyleKey::BorderTopWidth => dst.border_width_top = src.border_width_top,
-            StyleKey::BorderRightWidth => dst.border_width_right = src.border_width_right,
-            StyleKey::BorderBottomWidth => dst.border_width_bottom = src.border_width_bottom,
-            StyleKey::BorderLeftWidth => dst.border_width_left = src.border_width_left,
+            // Merged with the stylesheets' border before (`used_border`).
+            StyleKey::BorderWidth
+            | StyleKey::BorderTopWidth
+            | StyleKey::BorderRightWidth
+            | StyleKey::BorderBottomWidth
+            | StyleKey::BorderLeftWidth
+            | StyleKey::BorderStyle => {}
             StyleKey::BorderColor => {
                 dst.border_color_top = src.border_color_top;
                 dst.border_color_right = src.border_color_right;
@@ -623,7 +582,6 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             StyleKey::BorderRightColor => dst.border_color_right = src.border_color_right,
             StyleKey::BorderBottomColor => dst.border_color_bottom = src.border_color_bottom,
             StyleKey::BorderLeftColor => dst.border_color_left = src.border_color_left,
-            StyleKey::BorderStyle => dst.border_style = src.border_style,
             StyleKey::OutlineWidth => dst.outline_width = src.outline_width,
             StyleKey::OutlineColor => dst.outline_color = src.outline_color,
             StyleKey::OutlineOffset => dst.outline_offset = src.outline_offset,
@@ -686,33 +644,27 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
 mod tests {
     use super::*;
 
-    fn default_computed() -> StyleComputed {
-        StyleComputed::resolve(
-            Tag::View,
-            &StyleSpecified::default(),
-            InheritedStyle::default(),
-            390.0,
-            844.0,
-            16.0,
-        )
+    fn merged(css: &CssComputed, inline: &StyleSpecified) -> StyleComputed {
+        merge_css_and_inline(Tag::View, css, inline, InheritedStyle::default(), 390.0, 844.0, 16.0, 1.0)
     }
 
+    /// A ring is drawn as the border of a box without one, so a border from the `style` prop
+    /// has to show in place of it, and a width without a style has not.
     #[test]
-    fn inline_border_width_clears_css_ring_flag() {
-        let mut dst = default_computed();
-        dst.border_is_ring = true;
-        dst.border_width_top = 1.0;
-
-        let mut src = default_computed();
-        src.border_width_top = 2.0;
-        src.border_width_right = 2.0;
-        src.border_width_bottom = 2.0;
-        src.border_width_left = 2.0;
-
+    fn a_ring_stays_until_the_box_has_a_border() {
+        let color = bake_css::Rgba::BLACK;
+        let ring = bake_css::CssShadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color, inset: false };
+        let mut css = CssComputed::default();
+        bake_css::rare_set!(css.fx, box_shadow, vec![ring]);
         let mut inline = StyleSpecified::default();
         inline.set(StyleKey::BorderWidth, 2.0, UNIT_POINT);
-        apply_inline_overrides(&mut dst, &src, &inline);
-        assert!(!dst.border_is_ring);
-        assert_eq!(dst.border_width_top, 2.0);
+        let without = merged(&css, &inline);
+        assert!(without.border_is_ring);
+        assert_eq!(without.border_width_top, 1.0);
+
+        inline.set(StyleKey::BorderStyle, f64::from(SOLID), UNIT_POINT);
+        let border = merged(&css, &inline);
+        assert!(!border.border_is_ring);
+        assert_eq!((border.border_width_top, border.ring_width), (2.0, 1.0));
     }
 }

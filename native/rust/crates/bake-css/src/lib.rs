@@ -20,6 +20,7 @@
 mod anchor;
 mod background_shorthand;
 mod binary;
+mod border;
 mod colors;
 mod colors_mix;
 mod colors_modern;
@@ -75,6 +76,7 @@ mod types;
 mod user_agent;
 
 pub use anchor::{AnchorDim, AnchorFn, AnchorRefs, AnchorSide, FLIP_BLOCK, FLIP_INLINE};
+pub use border::{MEDIUM_LINE_WIDTH, border_has_line, used_border_width};
 pub use binary::{BINARY_VERSION, StyleBinaryError, StyleBinaryReader, StyleBinaryWriter};
 pub use colors::{named_colors, parse_color, parse_color_with_current, replay_webkit_system_colors};
 pub use computed::{BackgroundStyle, C1Style, ComputedStyle, Declared, EffectsStyle, GridStyle, MotionStyle, SvgStyle};

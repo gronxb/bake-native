@@ -33,14 +33,13 @@ export function MarkdownBlocks({ blocks, markdownStyle: ms, onLinkPress, onLinkL
       const children = inline(node.children);
       if (node.kind === 'link') {
         if (!isSafeLinkUrl(node.url)) return children;
-        // Use the Text host directly for secondary clicks. Text only forwards presses.
+        // The Text host itself: Text forwards presses only, and no desktop host sends `contextmenu`.
         return createElement('bake-text', {
           key: i,
           role: 'link',
           onClick: () => onLinkPress?.({ url: node.url }),
-          onContextMenu: onLinkLongPress && ((event: { preventDefault(): void }) => {
-            event.preventDefault();
-            onLinkLongPress({ url: node.url });
+          onPointerDown: onLinkLongPress && ((event: { button: number }) => {
+            if (event.button === 2) onLinkLongPress({ url: node.url });
           }),
           style: {
             color: ms?.link?.color ?? '#60A5FA',
@@ -90,7 +89,7 @@ export function MarkdownBlocks({ blocks, markdownStyle: ms, onLinkPress, onLinkL
             marginTop: 4, marginBottom: code?.marginBottom ?? 10,
             borderRadius: code?.borderRadius ?? 8,
             backgroundColor: code?.backgroundColor ?? 'rgba(255, 255, 255, 0.06)',
-            borderWidth: 1, borderColor: code?.borderColor ?? 'rgba(255, 255, 255, 0.12)',
+            borderWidth: 1, borderStyle: 'solid', borderColor: code?.borderColor ?? 'rgba(255, 255, 255, 0.12)',
           }}>
             <Text style={{
               padding: code?.padding ?? 12,
@@ -138,7 +137,8 @@ export function MarkdownBlocks({ blocks, markdownStyle: ms, onLinkPress, onLinkL
         const borderColor = table?.borderColor ?? 'rgba(255, 255, 255, 0.14)';
         return (
           <View key={index} role="table" style={{
-            marginTop: 4, marginBottom: table?.marginBottom ?? 10, borderTopWidth: 1, borderLeftWidth: 1, borderColor,
+            marginTop: 4, marginBottom: table?.marginBottom ?? 10, borderColor,
+            borderWidth: 0, borderStyle: 'solid', borderTopWidth: 1, borderLeftWidth: 1,
           }}>
             {[block.headers, ...block.rows].map((row, ri) => (
               <View key={ri} role="row" style={{ flexDirection: 'row' }}>
