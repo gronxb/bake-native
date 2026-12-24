@@ -15,6 +15,14 @@ fn css_cursor_to_style_maps_standard_values_and_text_default() {
 }
 
 #[test]
+fn a_drag_starts_past_6px() {
+    assert!(!is_drag((10.0, 10.0), (16.0, 10.0)));
+    assert!(!is_drag((10.0, 10.0), (14.0, 14.0)));
+    assert!(is_drag((10.0, 10.0), (16.1, 10.0)));
+    assert!(is_drag((0.0, 0.0), (5.0, 5.0)));
+}
+
+#[test]
 fn mouse_pointer_fields_name_the_button_and_place_the_page_point() {
     let field = |fields: &[(String, JsiValue)], name: &str| {
         fields.iter().find(|(key, _)| key == name).map(|(_, value)| match value {
@@ -290,8 +298,9 @@ fn clicking_overflowing_child_inside_open_sheet_hits_child_instead_of_sibling_be
     assert_eq!(hits, ["sheet-over", "sheet-back"]);
 }
 
-#[test]
-fn h2_only_a_tap_on_the_same_blockers_backdrop_fires_once() {
+/// Two open Modals, A over B. What is outside their content is the Modal itself, which hears
+/// `onPressOutside`, or with `pressable` a pressable of the app that fills the Modal.
+fn two_layers(pressable: bool) -> BakeDesktopHost {
     let mut host = BakeDesktopHost::new(320., 480., 1.);
     host.load_stylesheet(
         "bake-modal { position: fixed; inset: 0; margin: 0; padding: 0; width: 100vw; height: 100vh }
@@ -304,10 +313,13 @@ fn h2_only_a_tap_on_the_same_blockers_backdrop_fires_once() {
             var m = __bn.create({modal});
             __bn.attr(m, "data-bake-level", level);
             __bn.insert(__bn.root(), m, null);
-            var outside = __bn.create({view});
-            __bn.className(outside, "outside");
-            __bn.handlers(outside, {press});
-            __bn.insert(m, outside, null);
+            var outside = m;
+            if ({pressable}) {{
+                outside = __bn.create({view});
+                __bn.className(outside, "outside");
+                __bn.handlers(outside, {press});
+                __bn.insert(m, outside, null);
+            }}
             var inside = __bn.create({view});
             __bn.className(inside, "inside");
             __bn.insert(m, inside, null);
@@ -316,7 +328,7 @@ fn h2_only_a_tap_on_the_same_blockers_backdrop_fires_once() {
         }}
         var a = layer("2"), b = layer("1");
         globalThis.__bnDispatch = function(key, type) {{
-            if (type === "press") console.log(key === __bn.key(a) ? "outside A" : "outside B");
+            if (type === "press" || type === "pressoutside") console.log(key === __bn.key(a) ? "outside A" : "outside B");
             return 1;
         }};
         __bn.commit();
@@ -325,9 +337,18 @@ fn h2_only_a_tap_on_the_same_blockers_backdrop_fires_once() {
     );
     host.boot_hermes_and_eval(js.as_bytes(), "outside.js").expect("eval");
     host.build_scene(320., 480., 1.);
+    host
+}
+
+fn outside_calls(host: &BakeDesktopHost) -> Vec<String> {
+    host.logs().iter().filter(|(_, s)| s.starts_with("outside ")).map(|(_, s)| s.clone()).collect()
+}
+
+#[test]
+fn h2_only_a_tap_on_the_same_blockers_backdrop_fires_once() {
+    let mut host = two_layers(false);
     let first = host.doc.overlays.top_modal().unwrap();
-    let calls = |host: &BakeDesktopHost| host.logs().iter()
-        .filter(|(_, s)| s.starts_with("outside ")).map(|(_, s)| s.clone()).collect::<Vec<_>>();
+    let calls = outside_calls;
     host.handle_pointer_down(80., 20.);
     host.handle_pointer_up(80., 20.);
     host.handle_click(80., 20.);
@@ -357,6 +378,32 @@ fn h2_only_a_tap_on_the_same_blockers_backdrop_fires_once() {
     host.handle_click(80., 20.);
     assert_eq!(calls(&host), ["outside A", "outside B"]);
     assert_eq!(host.doc.overlays.entries.len(), 2);
+}
+
+#[test]
+fn a_pressable_that_fills_a_modal_is_clicked_as_any_other() {
+    let mut host = two_layers(true);
+    let first = host.doc.overlays.top_modal().unwrap();
+    let mut press = |path: &[(f32, f32)], swap: bool| {
+        host.handle_pointer_down(path[0].0, path[0].1);
+        if swap {
+            unsafe { host.doc.set_attr(first, "data-bake-level", Some("0")) };
+            host.commit_current();
+        }
+        for p in &path[1..] {
+            host.handle_pointer_move(p.0, p.1, true);
+        }
+        let end = path[path.len() - 1];
+        host.handle_pointer_up(end.0, end.1);
+        host.handle_click(end.0, end.1);
+        outside_calls(&host)
+    };
+    assert_eq!(press(&[(80., 20.)], false), ["outside A"]);
+    assert_eq!(press(&[(80., 20.)], true), ["outside A"], "a swapped layer is not clicked");
+    let drag = [(80., 20.), (120., 20.), (80., 20.)];
+    assert_eq!(press(&drag, false), ["outside A", "outside B"], "a returning drag clicks");
+    let leave = [(49., 20.), (51., 20.)];
+    assert_eq!(press(&leave, false), ["outside A", "outside B"], "inside to outside does not");
 }
 
 #[test]

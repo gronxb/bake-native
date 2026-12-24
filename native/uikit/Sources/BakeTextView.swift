@@ -21,6 +21,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var lastWasPlainText: Bool = true
   var lastOverflowClip: Bool = false
   var lastMaxLines: UInt8 = 0
+  #if BAKE_DRAWN_LINES
+  var drawnLinesRecord: BakeDrawnLines?
+  #endif
   var lastEllipsis: Bool = false
   var contentInsets = UIEdgeInsets.zero
   private var isDrawingText: Bool = false
@@ -53,6 +56,25 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
+
+  /// The name the core gave. Without one a text answers with all of its text, also when it is clamped.
+  private var givenLabel: String?
+
+  override var accessibilityLabel: String? {
+    get { givenLabel ?? (rawText.isEmpty ? nil : rawText) }
+    set {
+      givenLabel = newValue
+      super.accessibilityLabel = newValue
+    }
+  }
+
+  override var accessibilityAttributedLabel: NSAttributedString? {
+    get { givenLabel == nil ? accessibilityLabel.map { NSAttributedString(string: $0) } : super.accessibilityAttributedLabel }
+    set {
+      super.accessibilityAttributedLabel = newValue
+      givenLabel = newValue?.string
+    }
+  }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     if ((lastVisual?.border_curve ?? 0) & 0x08) != 0 { return nil }
@@ -280,6 +302,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   override func drawText(in rect: CGRect) {
+    #if BAKE_DRAWN_LINES
+    drawnLinesRecord = nil
+    #endif
     if hasStyledRuns {
       super.drawText(in: rect.inset(by: contentInsets))
       return

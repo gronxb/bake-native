@@ -76,7 +76,7 @@ function crop(src, dst, rect /* px */) {
  */
 export function platformChecks(o) {
   const v = variantOf(o.variant);
-  const res = { failures: [], checks: [], baseline: null };
+  const res: Record<string, any> = { failures: [], checks: [], baseline: null };
   if (!v.platformUI) return res;
   // Desktop (macOS & Windows) renders Header and TabBar as shared CSS nodes matching Web directly.
   if ((o.platform === 'mac' || o.platform === 'windows') && (v.platformUI === 'header' || v.platformUI === 'tabBar')) {

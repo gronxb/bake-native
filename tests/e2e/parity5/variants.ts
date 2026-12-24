@@ -36,6 +36,19 @@ const DEMO = (id) => ({
   replace: `const DEFAULT_DEMO = '${id}';`,
 });
 
+// codex-relay gives a desktop window the pairing field at every width, the web only in a wide one.
+// The web page shows what the target it is compared with shows (`__parity5Target`, web.ts); the
+// native code stays as it is. Deciding by width on native would leave the first-screen snapshot,
+// which knows one width, with the other panel.
+const CODEX_PAIRING_LIKE_TARGET = {
+  file: 'src/components/chat/ChatScreen.tsx',
+  find: "(import.meta.env.BAKE_TARGET === 'web' && usesExpandedSidebar)",
+  replace: `(import.meta.env.BAKE_TARGET === 'web' &&
+                (globalThis.__parity5Target
+                  ? ['mac', 'windows'].includes(globalThis.__parity5Target)
+                  : usesExpandedSidebar))`,
+};
+
 // The Controls demo prints what the native Platform module answers (OS version, a measured
 // delay): platform code with a different value per host and run, and no line at all on the web.
 // parity5 compares screens without platform code, so the line is off on every target.
@@ -123,6 +136,29 @@ const RTL_ROOT_CSS = `${RTL_FONT_CSS}html { direction: rtl; }
 `;
 
 const GEIST_FILE = '../../../packages/core/fonts/Geist-Variable.ttf';
+
+// One long line: it wraps in the widest window too.
+const EDITOR_CONTENT = [
+  "import { useState } from 'react';",
+  '',
+  `// ${'The relay keeps one session for each paired device and sends every message through it in order. '.repeat(4).trim()}`,
+  "export type RelayScreen = 'pair' | 'chat';",
+  'export default function App() {',
+  "  const [screen, setScreen] = useState('pair');",
+  '  return renderScreen(screen, setScreen);',
+  '}',
+].join('\n');
+const EDITOR_FILE = {
+  binary: false,
+  content: EDITOR_CONTENT,
+  directory: 'src',
+  language: 'tsx',
+  name: 'App.tsx',
+  path: 'src/App.tsx',
+  size: EDITOR_CONTENT.length,
+  truncated: false,
+  workspacePath: '/workspace/codex-relay',
+};
 
 /** name → example dir + patches. `platformUI`: parts drawn by the platform, not by CSS.
  *  `files`: extra sources (variant path → path under tests/e2e/parity5). */
@@ -410,6 +446,7 @@ export const VARIANTS = {
     ],
   },
   // Orbit initializes its GPU device after hydration. Compare the arena before and after a hit.
+  // `readyText`: both sides wait for this text before they measure or tap.
   webgpu: {
     dir: 'examples/webgpu',
     project: ['bake.config.ts', 'bake-modules.json'],
@@ -417,7 +454,7 @@ export const VARIANTS = {
     styles: 'src/style.css',
     nodeModules: true,
     hydratedOnly: true,
-    webReadyText: 'FIRE TO ENGAGE',
+    readyText: 'FIRE TO ENGAGE',
     patches: [{ file: 'src/frames.ts', find: 'const running = active(p);', replace: 'const running = false;' }],
     actionStates: [{ suffix: 'first-hit', actions: [{ tap: 'fire' }] }],
   },
@@ -466,6 +503,7 @@ export const VARIANTS = {
         find: 'initialRoute = { pathname: "/", params: {} },',
         replace: 'initialRoute = { pathname: "/pair", params: {} },',
       },
+      CODEX_PAIRING_LIKE_TARGET,
     ],
   },
   // Track C2.2 + C2.3: codex-relay Main Chat Shell, Timeline, Composer, Control Rail & Sheets
@@ -476,7 +514,7 @@ export const VARIANTS = {
     nodeModules: true,
     project: ['bake.config.ts', 'postcss.config.ts', 'tsconfig.json', 'bake-modules.json', 'assets'],
     targets: ['web', 'ios', 'mac', 'android', 'windows'],
-    patches: [],
+    patches: [CODEX_PAIRING_LIKE_TARGET],
   },
   // Track C2.5: codex-relay Settings screen
   'codex-relay-settings': {
@@ -527,7 +565,20 @@ export const VARIANTS = {
       {
         file: 'src/lib/app-router.tsx',
         find: 'initialRoute = { pathname: "/", params: {} },',
-        replace: 'initialRoute = { pathname: "/workspace-file-editor", params: {} },',
+        replace: 'initialRoute = { pathname: "/workspace-file-editor", params: { path: "src/App.tsx" } },',
+      },
+      // The file comes from a server the parity run does not have.
+      {
+        file: 'src/app/workspace-file-editor.tsx',
+        find: '    staleTime: 10_000,',
+        replace: `    initialData: ${JSON.stringify(EDITOR_FILE)},\n    staleTime: Infinity,`,
+      },
+      // The desktop editor on every target: a text field instead of a web page in a WebView, whose
+      // pixels are not compared. No cell covers the WebView editor that phones really show.
+      {
+        file: 'src/components/chat/workspace-preview/WorkspaceCodeWebView.tsx',
+        find: 'if (import.meta.env.BAKE_TARGET === "mac" || import.meta.env.BAKE_TARGET === "windows") {',
+        replace: 'if (true) {',
       },
     ],
   },

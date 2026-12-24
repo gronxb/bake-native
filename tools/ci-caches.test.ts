@@ -1,5 +1,5 @@
-// Pull requests restore caches and never save them: a cache saved by a pull request can be read by that pull
-// request only, and it pushes main's out of the repository's 10 GB.
+// Only main saves caches. A cache saved by a pull request or another branch can be read there only, and it
+// pushes main's out of the repository's 10 GB.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -13,7 +13,7 @@ const files = [
   ...readdirSync(join(github, 'workflows'))
     .filter((name) => name.endsWith('.yml'))
     .map((name) => 'workflows/' + name)
-    .filter((path) => /^ {2}pull_request:/m.test(read(path))),
+    .filter((path) => /^ {2}pull_request:/m.test(read(path)) || path === 'workflows/macos.yml'),
   ...readdirSync(join(github, 'actions')).map((name) => `actions/${name}/action.yml`),
 ];
 /** The steps of a workflow or action, without comments. */
@@ -24,7 +24,7 @@ const steps = (path: string) =>
     .map((step) => ({ path, step }));
 const all = files.flatMap(steps);
 
-test('no step of a pull request run saves a cache by itself', () => {
+test('no step saves a cache by itself', () => {
   assert.ok(files.includes('workflows/parity.yml'));
   for (const { path, step } of all) {
     assert.doesNotMatch(step, /uses: actions\/cache@/, `${path}: use actions/cache/restore and actions/cache/save`);
@@ -46,9 +46,15 @@ test('every saved cache is for main, except Hermes, which the jobs of one run sh
     if (step.includes('path: native/hermes/artifacts\n')) continue;
     assert.match(
       step,
-      /if: .*(?:env\.SAVE_CACHES == 'true'|github\.event_name != 'pull_request').*cache-hit != 'true'/,
+      /if: (?:env\.SAVE_CACHES == 'true'|github\.ref == 'refs\/heads\/main') && .*cache-hit != 'true'/,
       `${path}: ${step}`,
     );
+  }
+});
+
+test('SAVE_CACHES means main, also for a run by hand of a branch', () => {
+  for (const path of ['workflows/parity.yml', 'workflows/macos.yml']) {
+    assert.match(read(path), /^ {2}SAVE_CACHES: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}$/m, path);
   }
 });
 

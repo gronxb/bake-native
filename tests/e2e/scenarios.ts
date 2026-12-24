@@ -94,6 +94,8 @@ export const SCENARIOS = {
   'focus-loop': scenario('react/focus-loop'),
   'press-target': scenario('octane/press-target'),
   'press-target-react': scenario('react/press-target'),
+  'effect-focus': scenario('octane/effect-focus'),
+  'effect-focus-react': scenario('react/effect-focus'),
   'event-targets-react': scenario('react/event-targets'),
   'field-focus-value': scenario('octane/field-focus-value'),
   'visual-viewport': scenario('react/visual-viewport', english),
@@ -156,6 +158,8 @@ export const SCENARIOS = {
   'web-standards': scenario('react/web-standards', english),
 
   'page-visibility': scenario('octane/page-visibility', english),
+  'pressed-look': scenario('octane/pressed-look', english),
+  'pressed-look-react': scenario('react/pressed-look', english),
   'mount-listener-react': scenario('react/mount-listener'),
   'frame-prefetch': scenario('react/frame-prefetch'),
 

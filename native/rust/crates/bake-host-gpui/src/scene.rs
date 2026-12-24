@@ -215,4 +215,6 @@ pub struct SceneFrame {
     pub width: f32,
     pub height: f32,
     pub records: Vec<PaintRecord>,
+    /// The nodes that got no record, and why (parity layout dump only).
+    pub(crate) left_out: crate::drawn_text::DrawnText,
 }

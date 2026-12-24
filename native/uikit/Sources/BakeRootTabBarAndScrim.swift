@@ -327,12 +327,29 @@ extension BakeNativeRootView {
     )
   }
 
+  /// Whether this root is the whole page of the screen `hostContainer` shows. The page's safe area
+  /// says what bars cover it, wherever they are (an iPad's tab bar is at the top) and whether or not
+  /// the page reaches under them.
+  private func isWholePage(of hostContainer: UIView) -> Bool {
+    var page = nearestViewController()
+    if let nav = page?.navigationController {
+      while let parent = page?.parent, parent !== nav { page = parent }
+    }
+    let pageView: UIView = page?.viewIfLoaded ?? hostContainer
+    return BakeRootLayoutLogic.coversFreeArea(
+      root: convert(bounds, to: pageView),
+      free: pageView.bounds.inset(by: pageView.safeAreaInsets),
+      keyboardTop: pageView.keyboardLayoutGuide.layoutFrame.minY
+    )
+  }
+
   func syncFixedScrimTopBand() {
     guard !fitsContent,
           window != nil,
           host.fixedViewCount > 0,
           let match = findFixedFullViewportScrim(in: pageContentView),
-          let hostContainer = overlayHostContainer() else
+          let hostContainer = overlayHostContainer(),
+          isWholePage(of: hostContainer) else
     {
       if fixedOverlayContainer != nil || activeFixedScrimView != nil {
         teardownFixedOverlay()

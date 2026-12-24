@@ -6,7 +6,8 @@ mod controls_paint;
 mod geometry;
 mod media_chrome_paint;
 mod pointer;
-pub(crate) use pointer::is_within_click_slop;
+#[cfg(test)]
+pub(crate) use pointer::release_primary;
 mod text_paint;
 
 use std::cell::RefCell;
@@ -19,6 +20,7 @@ use gpui::{
     Point, SharedString, Size, Style, Window, point, px, quad, size,
 };
 
+use crate::drawn_text::{self, painted, painted_from_core};
 pub use crate::images::{DecodedMedia, SvgImageCache};
 pub use geometry::{
     blink_aligned_paint_y, border_only_quad_bg, preblend_argb_over_backdrop,
@@ -213,8 +215,10 @@ fn paint_record(
                     ellipsis_cmap_glyph,
                 };
                 if fragments.is_empty() {
-                    paint_text_content(&params, app_fonts, svg_cache, window, cx);
+                    let lines = paint_text_content(&params, app_fonts, svg_cache, window, cx);
+                    painted(svg_cache, rec.node_ptr, lines);
                 } else {
+                    painted_from_core(svg_cache, rec.node_ptr);
                     for fragment in fragments {
                         paint_text_content(&params.fragment(fragment), app_fonts, svg_cache, window, cx);
                     }
@@ -250,7 +254,7 @@ fn paint_record(
                 insets,
                 dark_mode,
             } => {
-                paint_control_content(
+                let lines = paint_control_content(
                     &ControlPaintParams {
                         rec,
                         bounds,
@@ -285,6 +289,10 @@ fn paint_record(
                     window,
                     cx,
                 );
+                // An empty field shows no text, so there is nothing to compare.
+                if lines > 0 {
+                    painted(svg_cache, rec.node_ptr, lines);
+                }
             }
             PaintContent::Image {
                 src,
@@ -421,6 +429,7 @@ impl Element for BakeGpuiRootElement {
         self.svg_cache.borrow_mut().decorations.begin_frame(window);
         self.svg_cache.borrow_mut().backdrops.begin_frame(window);
         self.svg_cache.borrow_mut().release_canvas_frames(window);
+        drawn_text::begin(&self.svg_cache, &prepaint.scene.left_out, true);
         let origin = bounds.origin;
         let (default_font, single_face, ellipsis_gid, app_fonts, root_bg_argb, separate_modals, cursor_style) = {
             let h = self.host.borrow();
@@ -594,6 +603,7 @@ impl Element for BakeGpuiModalOverlayElement {
             )
         };
         window.set_cursor_style(cursor_style, &prepaint.hitbox);
+        drawn_text::begin(&self.svg_cache, &prepaint.scene.left_out, false);
         let shifted_page_records = if prepaint
             .scene
             .records

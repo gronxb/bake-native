@@ -15,6 +15,7 @@ pub mod element;
 pub mod console;
 mod control_paint;
 mod decorations;
+pub mod drawn_text;
 mod effects;
 pub mod font_scale;
 mod fonts;

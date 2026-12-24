@@ -444,30 +444,27 @@ pub unsafe extern "C" fn bake_native_doc_set_stylesheet(
     0
 }
 
+/// One step of the primary touch, see `DocCore::touch_step`. Returns its flags, with the delay of the
+/// next wake-up in milliseconds from bit 8. `target` gets the id of the node for the events, or 0.
+///
 /// # Safety
-/// Use a live document or null on its thread, without reentry.
+/// Use a live document or null on its thread, without reentry. `target` must be writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_native_doc_set_touch_active(
+pub unsafe extern "C" fn bake_native_doc_touch(
     doc: *mut NativeDoc,
     x: f32,
     y: f32,
-    surface: u8,
-) -> u8 {
-    u8::from(
-        doc.as_mut()
-            .is_some_and(|d| d.set_host_touch_active(x, y, surface)),
-    )
-}
-
-/// # Safety
-/// The caller owns the live document and writable result on its thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_native_doc_release_touch(
-    doc: *mut NativeDoc, x: f32, y: f32, changed: *mut u8,
-) -> *mut Node {
-    let (commit, outside) = (*doc).release_touch(x, y);
-    *changed = u8::from(commit);
-    outside
+    step: u8,
+    facts: u8,
+    now_ms: u64,
+    target: *mut u64,
+) -> u32 {
+    let Some(doc) = doc.as_mut() else {
+        return 0;
+    };
+    let report = doc.touch_step(x, y, step, facts, now_ms);
+    *target = report.node.as_ref().map_or(0, |node| u64::from(node.layout_id));
+    u32::from(report.flags) | (u32::from(report.wake_ms) << 8)
 }
 
 /// # Safety

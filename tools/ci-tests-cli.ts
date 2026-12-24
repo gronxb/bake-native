@@ -24,6 +24,7 @@ import {
   type FileResult,
   type StageSteps,
 } from './ci-tests.ts';
+import { listProblems, RUNNER, testNames } from './android-device-tests/list.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { values: o, positionals } = parseArgs({
@@ -89,13 +90,16 @@ function check(): void {
   const a = assignment();
   const list = exceptions();
   const rows: [string, number][] = [...a.jobs].map(([job, files]) => [job, files.length]);
-  rows.push(['copies of registry tests', a.copies.length], ['no job', a.unowned.length]);
+  rows.push(['copies of registry tests', a.copies.length]);
+  rows.push([`run by hand on a device, NOT by CI: ${RUNNER}, ${testNames().length} tests`, a.device.length]);
+  rows.push(['no job', a.unowned.length]);
   for (const [name, count] of rows) console.log(`${String(count).padStart(5)}  ${name}`);
   const sum = rows.reduce((n, [, count]) => n + count, 0);
   console.log(`${String(sum).padStart(5)}  sum; tracked test files: ${a.files.length}`);
   const problems = assignmentProblems(a, list, baseExceptions());
+  problems.push(...listProblems(new Map(a.device.map((f) => [f, readFileSync(join(repo, f), 'utf8')]))));
   if (sum !== a.files.length) problems.push(`the jobs hold ${sum} files, the repository ${a.files.length}`);
-  finish(problems, `every test file has a job or a reason (${list.failing.length} known failures)`);
+  finish(problems, `every test file has a job, is run by hand or has a reason (${list.failing.length} known failures)`);
 }
 
 interface JsonReport {

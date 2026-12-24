@@ -7,7 +7,7 @@ import android.graphics.fonts.FontStyle
 import androidx.annotation.RequiresApi
 import com.bakenative.BakeFontBytes
 import com.bakenative.BakeFontFaceRule
-import java.io.File
+import com.bakenative.BakeFontFile
 import java.nio.ByteBuffer
 
 /** Typefaces from the shared bytes of font files, with the fallback families that only Android 10 can attach. */
@@ -22,7 +22,7 @@ internal object Fonts29 {
 
     /** The default family from all files of [primary]. */
     @JvmStatic
-    fun base(primary: List<File>, fallbacks: List<List<File>>): Base {
+    fun base(primary: List<BakeFontFile>, fallbacks: List<List<BakeFontFile>>): Base {
         val base = Base()
         try {
             val family = family(primary, skipBroken = false, base) ?: return base
@@ -43,7 +43,7 @@ internal object Fonts29 {
 
     /** The one face of [rule]. Throws when its file cannot be read. */
     @JvmStatic
-    fun typeface(rule: BakeFontFaceRule, weight: Int, variation: String?, fallbacks: List<List<File>>): Typeface {
+    fun typeface(rule: BakeFontFaceRule, weight: Int, variation: String?, fallbacks: List<List<BakeFontFile>>): Typeface {
         val bytes = if (rule.file != null) BakeFontBytes.of(rule.file)
         else BakeFontBytes.of(rule.assets!!, rule.assetPackage, rule.assetPath!!)
         val font = Font.Builder(bytes)
@@ -56,12 +56,12 @@ internal object Fonts29 {
     }
 
     /** One family from [files], the first file of each style. [base] learns which styles there are. */
-    private fun family(files: List<File>, skipBroken: Boolean, base: Base?): FontFamily? {
+    private fun family(files: List<BakeFontFile>, skipBroken: Boolean, base: Base?): FontFamily? {
         var family: FontFamily.Builder? = null
         val seenStyles = HashSet<Long>()
         for (file in files) {
             val font = try {
-                Font.Builder(BakeFontBytes.of(file)).build()
+                Font.Builder(file.bytes()).build()
             } catch (e: Throwable) {
                 if (skipBroken) continue
                 throw e

@@ -21,6 +21,7 @@ pub use inline_text::PaintFragment;
 mod keyboard;
 pub use keyboard::KeyboardFrame;
 mod layout_dump;
+mod line_count;
 mod layout_queries;
 mod layout_pass;
 mod layout_state;
@@ -41,6 +42,8 @@ mod text;
 pub(crate) mod text_breaks;
 mod text_measure;
 mod measurement;
+mod touch;
+pub use touch::*;
 mod transitions;
 mod tree;
 
