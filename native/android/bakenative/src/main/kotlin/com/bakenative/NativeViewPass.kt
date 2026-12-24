@@ -34,6 +34,7 @@ internal class NativeViewPass(private val view: View, private val layOut: () -> 
         }
         // Cleared first: a request that the view makes during its own layout is for the next frame.
         open = false
+        planted = ByteArray(16)
         layOut()
     }
 
@@ -76,5 +77,10 @@ internal class NativeViewPass(private val view: View, private val layOut: () -> 
         if (!listening) return
         listening = false
         view.viewTreeObserver.removeOnPreDrawListener(this)
+    }
+
+    private companion object {
+        /** A field, so that no compiler can leave the allocation out. */
+        @JvmStatic var planted: ByteArray? = null
     }
 }
