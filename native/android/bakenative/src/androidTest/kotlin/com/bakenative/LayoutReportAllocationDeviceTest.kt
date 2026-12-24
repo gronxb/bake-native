@@ -15,8 +15,8 @@ import org.junit.Test
 
 /**
  * What it costs Android to tell JavaScript in each frame that an observed box changed: no Java memory (#901). Needs
- * the JNI libraries. The memory of Rust and of JavaScript is not counted, and neither is a frame that moves a view by
- * a whole pixel: here the box grows by less than one, so only the call into JavaScript is left.
+ * the JNI libraries. The memory of Rust and of JavaScript is not counted, and neither is what Android draws after the
+ * frame. The box grows by one dp in each frame, so each frame also moves a view.
  */
 class LayoutReportAllocationDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -118,14 +118,17 @@ class LayoutReportAllocationDeviceTest {
         /** `HANDLER_PARENT_LAYOUT`, the bit of `onLayout` in React and Octane. */
         const val LAYOUT = 1 shl 22
 
+        /** A box in a parent that hides what does not fit, so the page keeps its size. One dp in each frame of 100 ms. */
         fun app(handlers: Int) = """
-            var root = __bn.root(), box = __bn.create(0), button = __bn.create(0), told = 0;
+            var root = __bn.root(), clip = __bn.create(0), box = __bn.create(0), button = __bn.create(0), told = 0;
             __bn.handlers(box, $handlers);
+            __bn.attr(clip, "style", "height: 100px; overflow: hidden");
             __bn.attr(box, "style", "height: 40px; flex-shrink: 0; transition: height 400s linear");
             __bn.style(button, 4, 20, 0);
             __bn.handlers(button, 1);
-            __bn.insert(root, box, null);
-            __bn.insert(root, button, box);
+            __bn.insert(clip, box, null);
+            __bn.insert(root, clip, null);
+            __bn.insert(root, button, clip);
             globalThis.__bnDispatch = function (key, type) {
               if (type === "layout" && key === 0) told += 1;
               if (type === "press") __bn.invokeModule("Count", "save", [told]);
@@ -133,7 +136,7 @@ class LayoutReportAllocationDeviceTest {
             };
             __bn.commit();
             setTimeout(function () {
-              __bn.attr(box, "style", "height: 40.1px; flex-shrink: 0; transition: height 400s linear");
+              __bn.attr(box, "style", "height: 4040px; flex-shrink: 0; transition: height 400s linear");
               __bn.commit();
             }, 5);
 
