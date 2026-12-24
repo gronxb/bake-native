@@ -99,8 +99,11 @@ class ShadowNativeRoot : ShadowViewGroup() {
     }
 
     @Implementation
-    fun nativeResolveScreen(manifest: String?, screen: String?, group: String?, params: String?): Array<String?>? =
-        if (NativeCalls.prefetchesUser) arrayOf(null, "frame.baked", null, null) else null
+    fun nativeResolveScreen(
+        manifest: String?, screen: String?, group: String?, params: String?,
+        hostLanguage: String?, savedLanguage: String?, systemLanguages: String?,
+    ): Array<String?>? =
+        if (NativeCalls.prefetchesUser) arrayOf(null, "frame.baked", null, null, "en", "ltr", "en", null) else null
 
     @Implementation
     fun nativePrefetchInputKeys(manifest: String?, screen: String?): String? =
