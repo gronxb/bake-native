@@ -68,7 +68,7 @@ pub(crate) fn shown_text_is_name(n: &Node) -> bool {
         && n.handlers & HANDLER_PRESS == 0
         && n.computed.inherited.word_break != 1
         && !matches!(n.computed.inherited.text_wrap, 2 | 3)
-        && AxRole::from_node(n) == AxRole::Text
+        && AxRole::is_text(n)
 }
 
 fn is_snapshot_content_named_role(role: AxRole) -> bool {
