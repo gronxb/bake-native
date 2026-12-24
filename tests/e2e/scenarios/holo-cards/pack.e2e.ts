@@ -3,7 +3,7 @@ import { expect, test } from 'e2e';
 import { PNG } from 'pngjs';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { exercisePack, openPack } from '../../support/holo-cards/pack-gestures.ts';
-import { isMobile, MACOS_NO_POINTER_GESTURE, only } from '../../support/platform.ts';
+import { isMobile } from '../../support/platform.ts';
 
 // examples/holo-cards/react: a sealed foil pack that is torn open and emptied with the pointer the
 // platform has (a finger on a phone, a mouse drag in a browser and in a desktop window), then the
@@ -11,7 +11,7 @@ import { isMobile, MACOS_NO_POINTER_GESTURE, only } from '../../support/platform
 
 test(
   'tear the seam, pull the card free, then tilt it without moving the page',
-  { tags: scenarioTags('holo-cards'), ...only(['ios', 'android', 'web', 'windows'], MACOS_NO_POINTER_GESTURE), timeout: 300000 },
+  { tags: scenarioTags('holo-cards'), timeout: 300000 },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'holo-cards');
     await exercisePack(screen, platform);
@@ -35,7 +35,7 @@ function meanColor(path: string) {
 
 test(
   'the back and the front of a card differ at a glance',
-  { tags: scenarioTags('holo-cards'), ...only(['ios', 'android', 'web', 'windows'], MACOS_NO_POINTER_GESTURE), timeout: 180000 },
+  { tags: scenarioTags('holo-cards'), timeout: 180000 },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'holo-cards');
     await openPack(screen);
@@ -81,7 +81,7 @@ const caption = (screen: Fixtures['screen'], serial: string) => screen.getByText
 test(
   'the starter pack holds a card of each rarity; a new pack adds five more to the binder',
   // Long: a desktop window reads the whole printed card (some 250 nodes) at every step.
-  { tags: scenarioTags('holo-cards'), ...only(['ios', 'android', 'web', 'windows'], MACOS_NO_POINTER_GESTURE), timeout: 360000 },
+  { tags: scenarioTags('holo-cards'), timeout: 360000 },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'holo-cards');
     await openPack(screen);

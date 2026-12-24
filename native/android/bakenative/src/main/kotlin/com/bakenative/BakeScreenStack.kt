@@ -18,6 +18,7 @@ internal class BakePageFragment : Fragment() {
     internal var pageContainer: BakePageContainer? = null
     internal var popEnterTransition: Transition? = null
     var hidesTabBar: Boolean = false
+    var rtl: Boolean = false
     var canPop: Boolean = false
     var onPageChanged: ((View?) -> Unit)? = null
     var onSyncHeader: ((BakePageContainer, View, Boolean) -> Unit)? = null
@@ -31,7 +32,7 @@ internal class BakePageFragment : Fragment() {
             existing.attachPage()
             return existing
         }
-        return BakePageContainer(context, target).also { pageContainer = it }
+        return BakePageContainer(context, target, rtl).also { pageContainer = it }
     }
 
     internal fun syncHeader() {
@@ -280,6 +281,7 @@ internal class BakeScreenStack(
     private fun fragment(page: View, canPop: Boolean) = BakePageFragment().apply {
         this.page = page
         this.canPop = canPop
+        this.rtl = (root as? BakeNativeRootView)?.locale?.rtl == true
         this.onPageChanged = this@BakeScreenStack.onPageChanged
         this.onSyncHeader = this@BakeScreenStack.onSyncPageHeader
     }

@@ -52,6 +52,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeResolveScreen();
     fn Java_com_bakenative_BakeNativeRootView_nativeRootBgArgb();
     fn Java_com_bakenative_BakeNativeRootView_nativeRootScrollLocked();
+    fn Java_com_bakenative_BakeNativeRootView_nativeSavedLocaleKey();
     fn Java_com_bakenative_BakeNativeRootView_nativeScrollLimit();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetEnvironment();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetExternalChrome();
@@ -62,6 +63,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeSetListContentSize();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetListSlotLayout();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetListSlotRow();
+    fn Java_com_bakenative_BakeNativeRootView_nativeSetLocale();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetModalViewport();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetRootScrollOffset();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetScreen();
@@ -125,9 +127,10 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeReset", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeReset),
             (c"nativeResolveFetch", c"(JIILjava/lang/Object;[BLjava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeResolveFetch),
             (c"nativeResolvePrefetches", c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeResolvePrefetches),
-            (c"nativeResolveScreen", c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeResolveScreen),
+            (c"nativeResolveScreen", c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeResolveScreen),
             (c"nativeRootBgArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeRootBgArgb),
             (c"nativeRootScrollLocked", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeRootScrollLocked),
+            (c"nativeSavedLocaleKey", c"(Ljava/lang/String;)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeSavedLocaleKey),
             (c"nativeScrollLimit", c"(JJZ)F", Java_com_bakenative_BakeNativeRootView_nativeScrollLimit),
             (c"nativeSetEnvironment", c"(JZFZLjava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeSetEnvironment),
             (c"nativeSetExternalChrome", c"(JZZ)V", Java_com_bakenative_BakeNativeRootView_nativeSetExternalChrome),
@@ -138,6 +141,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeSetListContentSize", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetListContentSize),
             (c"nativeSetListSlotLayout", c"(JJIIFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetListSlotLayout),
             (c"nativeSetListSlotRow", c"(JJII)V", Java_com_bakenative_BakeNativeRootView_nativeSetListSlotRow),
+            (c"nativeSetLocale", c"(JLjava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V", Java_com_bakenative_BakeNativeRootView_nativeSetLocale),
             (c"nativeSetModalViewport", c"(JFFFFFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetModalViewport),
             (c"nativeSetRootScrollOffset", c"(JFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetRootScrollOffset),
             (c"nativeSetScreen", c"(JLjava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeSetScreen),

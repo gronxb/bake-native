@@ -63,6 +63,8 @@ struct JsiEnv {
                              const char *cmd_name, const bake_jsi_value *args, bake_jsi_value *out_sync_result,
                              std::string *out_error) = nullptr;
   void (*set_screen_group)(void *ctx, const char *group) = nullptr;
+  // Save the language the app chose (`setLocale`), or forget it when `tag` is empty.
+  void (*save_locale)(void *ctx, const char *tag) = nullptr;
   const char *platform_os = "macos";
   // Synchronously load a lazy chunk (.hbc or .js) by relative chunk_id (e.g. "chunks/foo.hbc").
   // Returns 1 and sets *out_buf on success; returns -1 and sets *out_error on failure.
@@ -89,7 +91,7 @@ public:
   void install(float viewport_w, float viewport_h, float dpr = 1.0f);
   void updateViewport(float viewport_w, float viewport_h, float dpr = 1.0f);
   void setFontScale(float font_scale);
-  void setLocale(const char *locale, const char *dir);
+  void setLocale(const bake_app_locale &locale, const char *host_property, bool can_save);
   void setScreen(const char *screen);
   void setScreenGroup(const char *group);
   void setScreenParams(const bake_jsi_value *params);

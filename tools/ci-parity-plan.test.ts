@@ -66,6 +66,7 @@ test('the shared core, its harness and the toolchain run both macOS jobs', () =>
   for (const path of [
     'packages/cli/src/xcframework.ts',
     'tests/fixtures/custom-view-type-ids.tsv',
+    'tests/locale/cases.json',
     'native/rust/crates/bake-core/src/lib.rs',
     'packages/core/src/web-socket.js',
     'packages/core/src/controls.css',

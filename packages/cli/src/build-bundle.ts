@@ -90,7 +90,7 @@ export const bakeExcluded = (opts: Record<string, any>): boolean => opts.unbaked
 export function defines(target: string, opts: Record<string, any>) {
   return {
     // The app's locales (@bake-native/octane/locale.js): the web resolves the user's languages against
-    // them; no native host hands a resolved one in yet (issue #693), so native uses the first.
+    // them; native hosts hand the resolved one in (globalThis.__bakeAppLocale).
     __BAKE_LOCALES__: JSON.stringify(bundleLocales(opts)),
     // Declared launch screens (@bake-native/core screen.js).
     __BAKE_SCREENS__: JSON.stringify(opts.screens?.names ?? []),
