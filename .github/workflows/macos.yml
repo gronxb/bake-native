@@ -273,12 +273,13 @@ jobs:
             -configuration Release ENABLE_TESTABILITY=YES ARCHS=arm64 \
             -only-testing:BakeNativeKitTests/PaintPixelTests \
             -only-testing:BakeNativeKitTests/PaintSpanFieldsTests \
+            -only-testing:BakeNativeKitTests/BakeTextShadowTests \
             -only-testing:BakeNativeKitTests/BakeScreenAnimationTests/testAnAppsOwnOptionsReachTheTransition \
             'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG'
-          # Six pixel tests, the field test and the transition test: a lost test fails.
+          # Six pixel tests, the field test, 13 shadow tests and the transition test: a lost test fails.
           xcrun xcresulttool get test-results tests --path "$result" |
             jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
-              (unique | length) >= 8'
+              (unique | length) >= 21'
       - name: Upload Apple host diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
