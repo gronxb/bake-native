@@ -50,6 +50,10 @@ import com.bakenative.setA11yImpl
 import com.bakenative.setListFlags
 import com.bakenative.setTransformMatrix
 
+// PLANT, never for main: one array of 24 bytes for each change of paint, transform or text.
+@Volatile private var planted: ByteArray? = null
+internal fun plantOneAllocation() { planted = ByteArray(8) }
+
 /** One registry per host. Rust allocates monotonically from 2, reserving 1 for the supplied root. */
 internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRegistry {
     private val views = LongSparseArray<View>()
@@ -209,6 +213,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         setTransformDirect(view, transform, ox, oy)
 
     override fun setTransformDirect(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float) {
+        plantOneAllocation()
         val target = resolve(view)
         if (target is BakeView && (transform.a != 1f || transform.b != 0f || transform.c != 0f ||
             transform.d != 1f || transform.tx != 0f || transform.ty != 0f)) target.flatPaint = false
@@ -228,6 +233,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
     }
 
     override fun applyPaint(view: Long, visual: DecodedPaint) {
+        plantOneAllocation()
         val target = resolve(view)
         if (visual.propertiesOnly) {
             setOpacityDirect(view, visual.opacity)

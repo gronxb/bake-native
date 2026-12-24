@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 private val emptyRun = DecodedTextRun("", "", 0xff000000.toInt(), 400, 0, 0, 16f, 0f, 0f)
 
 internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
+    plantOneAllocation()
     val first = text.runs.firstOrNull() ?: emptyRun
     // Core sends display text with text-transform already applied. Keep UTF-16 span offsets
     // in the same string used for accessibility and drawing, including surrogate pairs.
