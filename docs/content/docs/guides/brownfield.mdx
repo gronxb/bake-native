@@ -247,7 +247,7 @@ With `adjustNothing`, Android makes no room for the fields of the host app. That
 In both modes, keep [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view) or [KeyboardStickyView](/docs/reference/api-keyboard-sticky-view) in the page. Android does not make an edge-to-edge window shorter, also with `adjustResize`. In such a window, also pad the host app's own views by the keyboard inset.
 
 <Callout type="warn" title="Do not leave the mode out, and do not use adjustPan yet">
-  Without a mode, Android chooses one. On Android 9 it chose `adjustPan` for a page without a scroll view.
+  Without a mode, Android chooses one, and can choose another one later. On Android 9 it chose `adjustPan`, also for a page with a `ScrollView`.
 
   On Android 9 with `adjustPan`, the whole window moves up, and `KeyboardStickyView` then moves up a second time. It stops too far above the keyboard. In a short card at the end of the window, its text field is not visible at all ([issue 1043](https://github.com/gronxb/bake-native/issues/1043)).
 </Callout>
