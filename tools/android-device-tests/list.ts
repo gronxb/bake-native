@@ -85,6 +85,13 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   FieldLetterPlaceDeviceTest: { theLettersOfAFieldStandWhereATextHasThem: 'all' },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
+  PageColorDeviceTest: {
+    aDarkPageColoursTheWindowAfterItsFirstCommit: 'all',
+    soDoesOneInARootThatIsSmallerThanTheWindow: 'all',
+    soDoesOneInAScrollView: 'all',
+    aPageWithoutABackgroundLeavesTheWindowWhite: 'all',
+    theFirstBoxThatFillsThePageGivesTheColour: 'all',
+  },
   SecondFontFamilyDeviceTest: {
     theKoreanFontAlone: 'all',
     theKoreanFontNamedSecond: 'all',
