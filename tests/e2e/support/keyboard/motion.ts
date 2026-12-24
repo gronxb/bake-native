@@ -8,6 +8,8 @@ const FRAME_MS = 1000 / 60;
 /**
  * How late the log of a raw recording can be: it has a line every 20 ms or so (record.ts), and a frame gets the time
  * of the first line after it. Not a reserve for a slow device: a larger number needs a measurement of the log.
+ * Its price: the curve ends early, so from a logged gap of 236 ms a jump over a whole way of 334 is "cannot answer" and
+ * no longer a jump (at an animator scale of 4). The test still fails then.
  */
 const LOG_LATE_MS = 20;
 
