@@ -28,6 +28,9 @@ const CSS: &str = "
 .red { color: red; }
 .two { -webkit-line-clamp: 2; overflow: hidden; }
 .chip { display: inline-block; }
+.spaced { letter-spacing: 1px; }
+.field { box-sizing: border-box; padding: 0; border: 0; font-size: 10px; line-height: 12px; field-sizing: content; }
+.padded { padding: 0 10.2px; }
 ";
 
 struct Case {
@@ -513,5 +516,70 @@ fn a_line_with_an_inline_block_follows_a_cut_line() {
         assert_eq!(lines, ["extraor…", "aa b"]);
         let frame = (*chip).applied.frame.expect("the inline block has its place");
         assert_eq!((frame.x, frame.w), (18., 6.));
+    }
+}
+
+/// Lays the document out again in a font whose characters are `char_width` px wide. The font stays for the whole test.
+unsafe fn with_characters(doc: &mut Doc<MockHostConfig>, char_width: f32) {
+    unsafe {
+        STRETCH.set(char_width / 6.);
+        doc.hooks_mut().measure_text = Some(measure_stretched);
+        doc.commit(300., 200.);
+    }
+}
+
+/// Letter spacing counts for each character, also in a box narrower than 1px. The lines are the ones of Chromium
+/// 159.0.8154.6 at device scale 1 and 3 (`probes/532/widths.html`). A character of 0.1px would fit without its spacing.
+#[test]
+fn letter_spacing_counts_in_a_box_below_one_pixel() {
+    let mut wrong = Vec::new();
+    for width in [0., 0.3, 0.6] {
+        for (class, char_width, text, lines) in
+            [("spaced", 6., "Mina Kim", 2), ("spaced anywhere", 6., "Kim", 3), ("spaced anywhere", 0.1, "abcd", 4)]
+        {
+            unsafe {
+                let (mut doc, node) = text_in(class, width, text);
+                with_characters(&mut doc, char_width);
+                let found = (doc.node_rect(node).h, doc.text_lines(node));
+                if found != (lines as f32 * 12., Some(lines)) {
+                    wrong.push(format!("{class} {text:?} at {width}px: {found:?} (height, lines), not {lines} lines"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// The control: a textarea that sizes to its text lays it out in at least 1px. Chromium 159.0.8154.6 gives 8 characters
+/// of 0.3px three lines at each of these widths, and a box without a field 8, 8, 4 and 3 (`probes/532/widths.html`).
+#[test]
+fn a_textarea_lays_its_text_out_in_at_least_one_pixel() {
+    unsafe {
+        for width in [0., 0.3, 0.6, 1.] {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.load_stylesheet(&format!("{CSS} .field {{ width: {width}px }}"));
+            let root = doc.root;
+            let node = add(&mut doc, root, Tag::TextInput, "field", None);
+            doc.set_attr(node, "multiline", Some("true"));
+            doc.set_attr(node, "value", Some("abcdabcd"));
+            with_characters(&mut doc, 0.3);
+            assert_eq!(doc.node_rect(node).h, 36., "at {width}px");
+        }
+    }
+}
+
+/// A box without room has a line for each character. A box that is smaller than its own padding is a fault of the
+/// layout, and the count says so instead of a number. The noise of an `f32` is no such fault.
+#[test]
+fn a_negative_width_has_no_line_count() {
+    unsafe {
+        let (mut doc, node) = text_in("anywhere padded", 0., "Kim");
+        with_characters(&mut doc, 6.);
+        assert_eq!(doc.text_lines(node), Some(3));
+        let width = (*node).applied.frame.unwrap().w;
+        for (less, lines) in [(1e-6, Some(3)), (0.1, None), (30., None)] {
+            (*node).applied.frame.as_mut().unwrap().w = width - less;
+            assert_eq!(doc.text_lines(node), lines, "{less}px less than its padding");
+        }
     }
 }
