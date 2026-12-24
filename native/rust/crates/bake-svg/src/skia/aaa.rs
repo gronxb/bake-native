@@ -262,6 +262,9 @@ fn blit_fat_anti_rect(t: &mut Target, (l, top, r, b): (f32, f32, f32, f32)) {
 }
 
 #[cfg(test)]
+mod large_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -48,6 +48,25 @@ impl List {
     }
 }
 
+/// Counts the steps of one walk: 8,191 rows of at most four steps each, and some for the edges.
+/// More would mean that the work follows the size of a shape and not that of what is shown.
+#[cfg(test)]
+pub(super) mod steps {
+    use std::cell::Cell;
+
+    const MOST: u32 = 8191 * 4 + 1000;
+    thread_local!(static TAKEN: Cell<u32> = const { Cell::new(0) });
+
+    pub fn start() {
+        TAKEN.set(0);
+    }
+
+    pub fn take() {
+        TAKEN.set(TAKEN.get() + 1);
+        assert!(TAKEN.get() <= MOST, "a walk takes more than {MOST} steps");
+    }
+}
+
 fn update_next_next_y(y: Fixed, next_y: Fixed, nny: &mut Fixed) {
     if y > next_y && y < *nny {
         *nny = y;
@@ -168,7 +187,11 @@ pub(super) fn walk_convex_edges<B: Blitter>(l: &mut List, b: &mut B, _start_y: i
     let mut rite_e = l.e[left_e].next;
     let mut curr_e = l.e[rite_e].next;
     let mut y = l.e[left_e].upper_y.max(l.e[rite_e].upper_y);
+    #[cfg(test)]
+    steps::start();
     loop {
+        #[cfg(test)]
+        steps::take();
         while l.e[left_e].lower_y <= y || l.e[rite_e].lower_y <= y {
             while l.e[left_e].lower_y <= y {
                 if !update_edge(l, left_e) {
@@ -288,6 +311,8 @@ pub(super) fn walk_convex_edges<B: Blitter>(l: &mut List, b: &mut B, _start_y: i
                     y = next_y;
                 }
                 while count > 1 {
+                    #[cfg(test)]
+                    steps::take();
                     count -= 1;
                     let next_y = y + ONE;
                     let next_left = clampx(sat_add(left, d_left));
@@ -336,7 +361,11 @@ pub(super) fn walk_edges<B: Blitter>(l: &mut List, fill: FillType, b: &mut B, st
         update_next_next_y(l.e[e].upper_y, y, &mut nny);
     }
     let winding_mask = if fill == FillType::EvenOdd { 1 } else { -1 };
+    #[cfg(test)]
+    steps::start();
     loop {
+        #[cfg(test)]
+        steps::take();
         let mut w = 0i32;
         let mut in_interval = false;
         let mut prev_x = l.e[HEAD].x;
