@@ -24,6 +24,7 @@ mod host_compat;
 mod host_values;
 pub use doc::NativeDoc;
 pub mod layout;
+pub mod locale;
 pub(crate) mod line_height;
 pub mod motion;
 pub(crate) mod motion_interp;

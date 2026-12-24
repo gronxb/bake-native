@@ -1,7 +1,7 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
-import { isMobile, MACOS_NO_POINTER_GESTURE, only } from '../../support/platform.ts';
+import { isMobile, only } from '../../support/platform.ts';
 
 // Drags on the fixed views of tests/sticky after the page scrolled: the level bar in the fixed
 // footer and the pad on the left edge, both `touch-action: none`.
@@ -23,8 +23,8 @@ test(
   {
     tags,
     ...only(
-      ['ios', 'android', 'windows'],
-      `the level bar measures itself with the native onLayout event, which a browser does not fire: in Chromium the bar follows no drag; ${MACOS_NO_POINTER_GESTURE}`,
+      ['ios', 'android', 'macos', 'windows'],
+      'the level bar measures itself with the native onLayout event, which a browser does not fire: in Chromium the bar follows no drag',
     ),
   },
   async ({ app, device, platform, screen }: Fixtures) => {
