@@ -39,7 +39,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   private var effectsOverlay: BakeEffectsOverlayView?
   var hasEffectsOverlay: Bool { effectsOverlay != nil || bakeAuxState(for: self, create: false)?.effectsHostLayer != nil }
   private var backgroundImage: BakeBackgroundImage?
-  private var lastVisual: bake_applied_visual?
+  private(set) var lastVisual: bake_applied_visual?
   // Flatten compositing only. UIKit still owns the same coordinate space,
   // hit testing and accessibility slot when this box becomes interactive.
   var flatPaint = false {

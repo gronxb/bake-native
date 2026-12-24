@@ -16,6 +16,7 @@ func bakeHitTest(
     container: container,
     inside: container.point(inside: point, with: event),
     clips: container.clipsToBounds,
+    showsChildren: container.bounds.inset(by: bakeClipInsets(of: container)).contains(point),
     passesPointerThrough: passesPointerThrough,
     subviews: container.subviews
   ) { child in

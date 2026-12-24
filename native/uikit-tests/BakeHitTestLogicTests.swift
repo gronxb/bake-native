@@ -32,6 +32,14 @@ final class BakeHitTestLogicTests: XCTestCase {
     }
   }
 
+  func testTheBorderOfAClippingContainerIsItsOwn() {
+    for clips in [true, false] {
+      let hit = BakeHitTestLogic.hitTest(container: "box", inside: true, clips: clips, showsChildren: false,
+                                         passesPointerThrough: false, subviews: ["child"]) { $0 }
+      XCTAssertEqual(hit, clips ? "box" : "child")
+    }
+  }
+
   func testClippedScrollViewportRejectsOverflowBeforeTestingChildren() {
     let hit = BakeHitTestLogic.hitTest(container: "scroll", inside: false, clips: true, passesPointerThrough: false,
                                       subviews: ["row"]) { child in

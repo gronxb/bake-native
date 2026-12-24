@@ -22,7 +22,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   private var stickyEntries: [ObjectIdentifier: StickyEntry] = [:]
   private var stickyViewport: CGSize = .zero
   private var contentSizeDirty: Bool = false
-  private var lastVisual: bake_applied_visual?
+  private(set) var lastVisual: bake_applied_visual?
 
   override init(frame: CGRect) {
     super.init(frame: frame)

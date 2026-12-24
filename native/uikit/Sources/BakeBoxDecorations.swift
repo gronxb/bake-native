@@ -11,6 +11,15 @@ func bakeBorderInsets(_ visual: bake_applied_visual) -> UIEdgeInsets {
   return UIEdgeInsets(top: CGFloat(w.0), left: CGFloat(w.3), bottom: CGFloat(w.2), right: CGFloat(w.1))
 }
 
+/// How far inside its bounds a clipping view cuts its children: at the padding edge (CSS Overflow 3).
+/// An outside ring (bit 1 of `border_curve`) takes no room in the box.
+@MainActor
+func bakeClipInsets(of view: UIView) -> UIEdgeInsets {
+  let visual = (view as? BakeView)?.lastVisual ?? (view as? BakeScrollView)?.lastVisual
+  guard let visual, visual.border_curve & 2 == 0 else { return .zero }
+  return bakeBorderInsets(visual)
+}
+
 func bakePaddingBoxInsets(_ visual: bake_applied_visual) -> UIEdgeInsets? {
   visual.background_clip == 1 && visual.border_width > 0 ? bakeBorderInsets(visual) : nil
 }
