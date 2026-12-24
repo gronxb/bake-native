@@ -2,11 +2,11 @@
 // 1,000 views in Chromium, one render per update, a release bundle. Each checkout bundles its own sources with its own
 // compiler. Both need `pnpm install --frozen-lockfile`; Chromium comes from the new one. A value is the time for
 // 1,000 views in ms, so it is also the time for one view in µs.
-// Limits: 3 % for each row, except `flex`: there the upper end of the 95 % range of new - old is at most 0.3 (µs per write).
+// judge.mjs has the limits: +3 % for each row, and for `flex` 0.3 µs per write.
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { identify, median, PAIRS, pairs, report, save } from './stats.mjs';
+import { begin, finish, median, PAIRS, pairs, report, save } from './stats.mjs';
 
 const [old, next, file, trial] = process.argv.slice(2);
 const { chromium } = createRequire(`${next}/tests/e2e/package.json`)('playwright');
@@ -30,7 +30,8 @@ const ROWS = {
   'other, side after': (v) => ({ padding: 8, paddingTop: 4, width: 20 + (v % 7) }),
 };
 
-const about = identify(old, next);
+const count = trial ? 2 : PAIRS;
+const about = begin(file, old, next, count);
 const code = {};
 about.bundles = {};
 for (const [side, repo] of [
@@ -82,12 +83,20 @@ async function one(side, name) {
   return Object.fromEntries(Object.entries(times).map(([row, samples]) => [row, median(samples)]));
 }
 const data = {};
+const results = [];
 try {
   for (const name in APPS) {
-    data[name] = await pairs(trial ? 2 : PAIRS, (side) => one(side, name));
+    data[name] = await pairs(count, (side) => one(side, name));
     save(file, about, data);
-    report(`Web update, ${name}`, 'ms for 1,000 views', data[name]);
+    results.push(
+      report(
+        `Web update, ${name}`,
+        { unit: 'ms for 1,000 views', write: 'µs per write', absolute: ['flex'] },
+        data[name],
+      ),
+    );
   }
+  finish(results);
 } finally {
   await browser.close();
 }

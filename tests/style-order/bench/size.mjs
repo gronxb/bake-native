@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { identify, save } from './stats.mjs';
+import { begin, save } from './stats.mjs';
 
 const [old, next, file] = process.argv.slice(2);
 const BODY = `<View style={styles.card}><Text style={{ fontSize: 16 + n, color: 'red' }}>Hi</Text></View>`;
@@ -41,7 +41,7 @@ function size(repo, name, target) {
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
-const about = identify(old, next);
+const about = begin(file, old, next, 0);
 const data = {};
 console.log('| Bundle | old | new | new - old |\n| --- | --- | --- | --- |');
 for (const name of ['react', 'octane'])

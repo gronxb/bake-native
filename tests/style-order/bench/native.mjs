@@ -1,10 +1,10 @@
 // node tests/style-order/bench/native.mjs <old checkout> <new checkout> <out.json> [trial]
 // The JavaScript of a commit on native: a style object to the encoder's map. Each sample is a process of its own.
-// Both checkouts need `pnpm install --frozen-lockfile`. Limit: 3 % for the release rows. The dev rows are for
+// Both checkouts need `pnpm install --frozen-lockfile`. The release rows are judged (judge.mjs). The dev rows are for
 // information, and the native CSS check is an empty function in them.
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { identify, PAIRS, pairs, report, save } from './stats.mjs';
+import { begin, finish, PAIRS, pairs, report, save } from './stats.mjs';
 
 async function sample(repo, mode) {
   const dev = mode === 'dev';
@@ -65,10 +65,12 @@ async function sample(repo, mode) {
 const [first, second, third, trial] = process.argv.slice(2);
 if (first === '--one') await sample(second, third);
 else {
-  const about = identify(first, second);
+  const count = trial ? 2 : PAIRS;
+  const about = begin(third, first, second, count);
   const data = {};
+  const results = [];
   for (const mode of ['release', 'dev']) {
-    data[mode] = await pairs(trial ? 2 : PAIRS, (side) =>
+    data[mode] = await pairs(count, (side) =>
       JSON.parse(
         execFileSync(process.execPath, [import.meta.filename, '--one', side === 'old' ? first : second, mode], {
           encoding: 'utf8',
@@ -76,6 +78,9 @@ else {
       ),
     );
     save(third, about, data);
-    report(`Native commit, ${mode}`, 'ns', data[mode]);
+    results.push(
+      report(`Native commit, ${mode}`, { unit: 'ns', write: 'ns per commit', judged: mode === 'release' }, data[mode]),
+    );
   }
+  finish(results);
 }
