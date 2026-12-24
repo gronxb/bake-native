@@ -158,16 +158,33 @@ class TextLayoutSizeTest {
         assertEquals("the right edge of the letters", width, canvas.starts.single() + drawn, 1f / 64f)
     }
 
+    private fun exactPaint(face: Typeface, spacing: Float = 0f) = TextPaint().apply {
+        placeLettersExactly()
+        typeface = face
+        letterSpacing = spacing
+    }
+
     /**
-     * Android keeps the width of a letter in steps of 1/256 px of the size it lays out at. So a text at its own size can
-     * be 1/256 px for each letter away from its width at the layout size: 0.12 px for 30 letters. That is more than the
-     * step of the core, 1/64 px, and the reason why one text must not be measured at both sizes.
+     * A text at its own size is narrower than at the layout size, by up to the bound of [WidthAtTheLayoutSize]: 0.19 px
+     * for 30 letters at 13.3 px. That is more than the step of the core, 1/64 px, and the reason why one text must not
+     * be measured at both sizes.
      */
     @Test
     fun theWidthAtTheLayoutSizeIsWithinAndroidsRoundingOfTheRealOne() {
+        val scale = BakeTextLineBreaker.LAYOUT_SCALE.toFloat()
+        assertEquals("Latin", "", WidthAtTheLayoutSize.latin(exactPaint(Typeface.createFromFile(latin)), scale))
+        val koreanPaint = exactPaint(Typeface.createFromFile(korean))
+        assertEquals("Korean", "", WidthAtTheLayoutSize.korean(koreanPaint, scale))
+        // The control: without the part for the size the bound is too low.
+        val text = WidthAtTheLayoutSize.korean(80)
+        val apart = WidthAtTheLayoutSize.width(koreanPaint, text, 13.3f, scale) - WidthAtTheLayoutSize.width(koreanPaint, text, 13.3f, 1f)
+        assertTrue("SETUP: 80 syllables at 13.3 px lose $apart px, more than 80/256 px", apart > 80 / 256f)
+    }
+
+    /** Fonts whose kerned pairs are not counted here. A line has fewer pairs than letters. */
+    @Test
+    fun otherFontsAreWithinAndroidsRoundingToo() {
         val samples = listOf(
-            Sample("Latin", "The quick brown fox jumps over", Typeface.createFromFile(latin)),
-            Sample("Korean", "\uad6d\uaddc".repeat(15), Typeface.createFromFile(korean)),
             Sample("one emoji", "\uD83D\uDE00", Typeface.DEFAULT),
             Sample("letter-spacing", "The quick brown fox jumps over", Typeface.createFromFile(latin), 0.05f),
             Sample(
@@ -175,25 +192,19 @@ class TextLayoutSizeTest {
                 Typeface.Builder(variable).setFontVariationSettings("'wght' 700").build(),
             ),
         )
-        val wrong = ArrayList<String>()
-        for (sizeDp in listOf(40f, 100f)) for (sample in samples) {
-            val paint = TextPaint().apply {
-                placeLettersExactly()
-                typeface = sample.typeface
-                letterSpacing = sample.letterSpacing
+        val wrong = samples.flatMap { sample ->
+            val paint = exactPaint(sample.typeface, sample.letterSpacing)
+            val letters = sample.text.codePointCount(0, sample.text.length)
+            listOf(120f, 300f).mapNotNull { size ->
+                val real = WidthAtTheLayoutSize.width(paint, sample.text, size, 1f)
+                val layout = WidthAtTheLayoutSize.width(paint, sample.text, size, BakeTextLineBreaker.LAYOUT_SCALE.toFloat())
+                assertTrue("SETUP: ${sample.name} at $size px is $real px wide", real > size / 2)
+                // Both sizes are multiples of 1/64 px, so the width in em does not count.
+                val bound = WidthAtTheLayoutSize.bound(letters, letters - 1, 0.0, size)
+                if (abs(layout - real) < bound) null else "${sample.name} at $size px: $real px, layout size $layout px, bound $bound"
             }
-            fun width(scale: Float): Float {
-                paint.textSize = sizeDp * 3f * scale
-                return paint.getRunAdvance(sample.text, 0, sample.text.length, 0, sample.text.length, false, sample.text.length) / scale
-            }
-            val real = width(1f)
-            val layout = width(BakeTextLineBreaker.LAYOUT_SCALE.toFloat())
-            val row = "${sample.name}, $sizeDp dp at 3: real size $real, 8 px for each dp ${width(8f / 3f)}, layout size $layout"
-            println(row)
-            assertTrue("SETUP: $row", real > sizeDp)
-            if (abs(layout - real) > sample.text.length / 256f) wrong += row
         }
-        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+        assertEquals(emptyList<String>(), wrong)
     }
 
     /** Right-to-left and justified lines are drawn by the layout itself, which is 64 times as large. */
