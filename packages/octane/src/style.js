@@ -26,7 +26,7 @@ const engine = createStyleEngine(checked);
 export const StyleSheet = engine.StyleSheet;
 export { passesThrough, validateStyleProperty };
 
-const WEB = typeof import.meta !== 'undefined' && import.meta.env?.BAKE_TARGET === 'web';
+const WEB = import.meta.env?.BAKE_TARGET === 'web';
 // On native the encoder does this once more, after all merges (core style-keys.js).
 export const inOrder = WEB ? webSourceOrder : encoderOrder;
 const write = WEB ? addWhole : addLonghands;

@@ -261,9 +261,8 @@ export function addWhole(style, name, value, own = describe(name)) {
   } else put(style, name, value);
 }
 
-/** Whether two names of one group are there, one of them a shorthand. Most styles have none, and CSS text has no names. */
+/** Whether two names of one group are there, one of them a shorthand. Most styles have none. */
 function canMeet(style) {
-  if (style == null || typeof style !== 'object') return false;
   const { twice, short } = groupsOf(style);
   return (twice & short) !== 0;
 }
