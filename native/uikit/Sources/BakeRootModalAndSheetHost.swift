@@ -283,6 +283,7 @@ extension BakeNativeRootView {
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
     applyHoistedModalFrame()
+    schedulePostCommitChromeSync()
   }
 
   func applyHoistedModalFrame() {
@@ -302,6 +303,7 @@ extension BakeNativeRootView {
   /// Without `closed` at the end of the document: `self` can be in its `deinit` then, so no closure may take it.
   func teardownModalOverlay(closed: (() -> Void)? = nil) {
     lastModalBackdropValid = false
+    host.endPendingFocus(in: nil, shown: false)
     restoreAllHoisted(&hoistedModals, from: presentedModalVC?.view)
     if modalViewportActive {
       modalViewportActive = false
@@ -355,6 +357,11 @@ extension BakeNativeRootView {
       }
       record.lastAppliedFrame = hoistedRect
     }
+  }
+
+  /// The commit that opens a layer also focuses a field in it. The layer moves first, then the field gets the focus.
+  func placeLayersBeforeFocus() {
+    if chromeSyncScheduled { syncOverlayBackdrop() }
   }
 
   func syncOverlayBackdrop() {
@@ -616,7 +623,12 @@ extension BakeNativeRootView {
          topVC !== modalVC,
          !topVC.isBeingDismissed
       {
-        topVC.present(modalVC, animated: false) { [weak self] in self?.reportKeyboardAfterModalChange() }
+        topVC.present(modalVC, animated: false) { [weak self, weak modalVC] in
+          guard let self else { return }
+          self.reportKeyboardAfterModalChange()
+          guard let modalVC, self.presentedModalVC === modalVC else { return }
+          self.host.endPendingFocus(in: modalVC.viewIfLoaded, shown: true)
+        }
       }
     }
   }

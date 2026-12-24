@@ -1,10 +1,16 @@
 use super::measurement::Measurement;
 use super::text_breaks::{split_hard_breaks, strip_trailing_hard_breaks_for_ws};
 use super::*;
+use crate::text_extras::inherited_font_synthesis;
 use std::cell::RefCell;
 
 pub(super) fn family(n: &Node) -> &str {
     node_font_families(n).first().map_or("", String::as_str)
+}
+
+/// The family and the `font-synthesis` of a text that the host gets as one run.
+pub(super) fn run_font(n: &Node) -> (&str, u8) {
+    (family(n), unsafe { inherited_font_synthesis(n) })
 }
 
 pub(super) fn node_font_families(n: &Node) -> &[String] {
@@ -363,7 +369,7 @@ impl<H: NativeHostConfig> Doc<H> {
             || n.applied.view_kind != Some(VIEW_KIND_TEXT) || n.text.as_deref()?.is_empty()
             || !matches!(c.left, Dim::Point(_)) || !matches!(c.top, Dim::Point(_))
             || c.right != Dim::Auto || c.bottom != Dim::Auto || c.width != Dim::Auto
-            || c.min_width != Dim::Auto || c.max_width != Dim::Auto || c.aspect_ratio.is_some()
+            || c.min_width != Dim::Auto || c.max_width != Dim::Auto || c.aspect_ratio != AspectRatio::Auto
             || c.height != Dim::Auto || c.min_height != Dim::Auto || c.max_height != Dim::Auto
             || c.margin_right != Dim::Point(0.) || !c.transform.is_identity() || is_flex_text(n)
             || c.number_of_lines != 0 || c.inherited.letter_spacing != 0. || c.inherited.direction != 0
@@ -378,12 +384,11 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let frame = n.applied.frame?;
         let limit = parent.applied.frame?.w - parent.computed.border_width_right - frame.x;
-        let [top, right, bottom, left] = self.layout.content_insets(n.layout_id);
         let (styled, fonts) = (self.styled_measure, self.styled_font_metrics);
-        let (w, h) = measurer(&mut self.measurement(), styled, fonts, &RefCell::default())(
+        let content = measurer(&mut self.measurement(), styled, fonts, &RefCell::default())(
             node, MeasureWidth::MaxContent,
         );
-        let width = w + (left + right);
-        (frame.x >= 0. && frame.w.max(width) <= limit && h + (top + bottom) == frame.h).then_some(width)
+        let (width, height) = self.layout.border_box(n.layout_id, content);
+        (frame.x >= 0. && frame.w.max(width) <= limit && height == frame.h).then_some(width)
     }
 }

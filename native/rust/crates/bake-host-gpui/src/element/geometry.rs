@@ -21,12 +21,6 @@ pub(crate) fn argb_to_hsla(argb: u32, opacity: f32) -> Hsla {
 }
 
 #[inline]
-pub(super) fn argb_to_u32_with_opacity(argb: u32, opacity: f32) -> u32 {
-    let a = ((((argb >> 24) & 0xFF) as f32) * opacity).round().clamp(0.0, 255.0) as u32;
-    (argb & 0x00FF_FFFF) | (a << 24)
-}
-
-#[inline]
 pub(crate) fn font_weight_from_u16(w: u16) -> FontWeight {
     match w {
         0..=150 => FontWeight::THIN,

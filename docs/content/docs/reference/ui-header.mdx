@@ -84,18 +84,45 @@ export function App() @{
 | Prop | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `title` | `string` | none | The screen name in the bar. |
-| `subtitle` | `string` | none | A second line where the host supports it. Web shows only the title. |
+| `subtitle` | `string` | none | A second line under the title. With `largeTitle` on, only Android and iOS 26 or later show it. |
 | `leftItems`, `rightItems` | `HeaderItem[]` | `[]` | The action buttons on each side. |
 | `onItemPress` | `(id: string) => void` | none | Receives the `id` of the pressed action. |
 | `backTitle` | `string` | none | The back button text for the next screen in an iOS navigation stack. |
-| `largeTitle` | `boolean` | `false` | Asks for a large title. On iOS it collapses as you scroll. |
-| `transparent` | `boolean` | `false` | Shows content behind the bar. |
+| `largeTitle` | `boolean` | `false` | Shows a large title. See [Large title](#large-title). |
+| `transparent` | `boolean` | `false` | Shows content behind the bar. See [Transparent header](#transparent). |
 | `blurEffect` | `string` | none | An iOS blur style, such as `'systemMaterial'`. |
 | `backgroundColor`, `titleColor`, `tintColor` | `string` | host default | The bar, title and action colors. |
 | `shadowVisible` | `boolean` | `true` | Set `false` to remove the separator line. |
 | `hidden` | `boolean` | `false` | Hides the bar. |
 
-[Compare large and transparent headers](/docs/guides/ui#header-tabbar) on iOS. In a [router stack](/docs/guides/ui#header-tabbar), give each screen its own `Header`.
+[Compare large and transparent headers](/docs/guides/ui#header-tabbar) on iOS. In a [router stack](/docs/guides/router), give each screen its own `Header`.
+
+### Large title [#large-title]
+
+Only iOS changes a large title while the page scrolls.
+
+| Target | When the page scrolls |
+| --- | --- |
+| iOS | The large title collapses into the bar and comes back at the top of the page. |
+| Android | The bar keeps its height and the title keeps its size. |
+| macOS, Windows and web | The bar stays at the top. It is 56 px high, or 44 px without `largeTitle`. |
+
+### Transparent header [#transparent]
+
+Set `titleColor` and `tintColor` together with `transparent`. Choose colors that stand out against the content behind the bar:
+
+```tsx
+<Header
+  title="Photos"
+  transparent
+  titleColor="#ffffff" // [!code ++]
+  tintColor="#ffffff" // [!code ++]
+/>
+```
+
+`titleColor` colors the title and `tintColor` colors the actions. Without them, the title is dark in light mode and light in dark mode, whatever is behind it.
+
+iOS makes one exception: on a dark page background, the title and the text actions turn white by themselves.
 
 ### Default colors [#default-colors]
 
@@ -140,9 +167,11 @@ Try adding `badge: 3` to the **+** action, or `disabled: true` to **Clear**.
 
 ## Icons [#icons]
 
-iOS draws every SF Symbol name in `systemImage`. The other targets draw a built-in set that includes `plus`, `trash`, `pencil`, `xmark`, `checkmark`, `magnifyingglass`, `gearshape`, `ellipsis`, `bell`, `person`, `bookmark` and `calendar`.
+iOS draws every SF Symbol name in `systemImage`. Android, macOS, Windows and web draw a [built-in set](https://github.com/gronxb/bake-native/blob/main/packages/core/src/header-icons.json) that includes `plus`, `trash`, `pencil`, `xmark`, `checkmark`, `magnifyingglass`, `gearshape`, `ellipsis`, `bell`, `person`, `bookmark` and `calendar`.
 
-Android, Windows and web reject an unsupported literal name at build time. macOS builds it and shows the action’s `title` instead, so always pass a `title` too.
+For these four targets, the build stops at any other name and says which file it is in. Use a name from the set, or pass a `title` without `systemImage`.
+
+The build cannot check a name that comes from data. All four then show the action’s `title`, so always pass a `title` too.
 
 <Cards>
   <Card title="TabBar" href="/docs/reference/ui-tab-bar" description="Switch between top-level screens from the bottom bar." />

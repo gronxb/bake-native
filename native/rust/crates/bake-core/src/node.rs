@@ -324,6 +324,12 @@ impl Node {
         self.kind == Tag::Custom && self.custom_type_id() == id
     }
 
+    /// Whether a listener needs this box as a target of its own when it is drawn. A silent bit only asks for
+    /// a report, so a box that only `onLayout` observes is drawn as one without a listener.
+    pub fn hears_input(&self) -> bool {
+        self.handlers & !crate::style_keys::SILENT_HANDLERS != 0
+    }
+
     pub(crate) fn is_chrome(&self) -> bool {
         use crate::custom_view::{CUSTOM_TYPE_HEADER, CUSTOM_TYPE_TABBAR};
         self.kind == Tag::Custom && matches!(self.custom_type_id(), CUSTOM_TYPE_HEADER | CUSTOM_TYPE_TABBAR)

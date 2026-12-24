@@ -432,7 +432,7 @@ impl DocCore {
                 if live_idx == index {
                     let n = &*entry.node;
                     let sf = n.applied.snapped_frame.or(n.applied.frame).unwrap_or_default();
-                    let (x, y) = n.applied.snapped_origin;
+                    let (x, y) = self.snapped_origin(entry.node);
                     return Some(HostOverlayEntry {
                         view: n.view,
                         x,

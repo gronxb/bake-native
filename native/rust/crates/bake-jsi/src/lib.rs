@@ -649,6 +649,12 @@ impl BakeRuntime {
         self.dispatch_event_flags(node, event_type, payload, extra) != 0
     }
 
+    /// Asks JS to read the boxes it observes again. The host calls it after a commit of its own when
+    /// `DocCore::take_layout_report` says so, never inside the commit: a listener may commit.
+    pub fn dispatch_layout(&self) {
+        self.dispatch_event(std::ptr::null_mut(), "layout", 0.0, None);
+    }
+
     pub fn dispatch_host_event(&self, name: &str, payload: &JsiValue) {
         let n = CString::new(name).unwrap();
         let raw = OwnedRawValue::new(payload);

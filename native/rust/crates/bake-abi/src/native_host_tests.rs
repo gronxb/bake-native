@@ -48,7 +48,7 @@ const _: () = {
     assert!(size_of::<GradientSpec>() == 40);
     assert!(size_of::<StickyConstraint>() == 52);
     assert!(size_of::<ResolvedVisual>() == 156);
-    assert!(size_of::<ResolvedTextRun>() == 36);
+    assert!(size_of::<ResolvedTextRun>() == 40);
     assert!(size_of::<ResolvedTextRuns>() == 32);
     assert!(size_of::<ResolvedImage>() == 44);
     assert!(size_of::<ControlPatch>() == 64);
@@ -347,6 +347,47 @@ fn document_hooks_share_services_context_and_copy_completions_before_removal() {
         }
         bake_native_doc_commit(doc, 320., 480.);
         assert!(bake_native_node_first_child(bake_native_doc_root(doc)).is_null());
+        bake_native_doc_free(doc);
+    });
+}
+
+#[test]
+fn a_motion_tick_says_when_an_observed_box_changed() {
+    let mut mock = MockHostConfig::new();
+    let root = mock.root_view().0 as *mut c_void;
+    mock.with_c_vtable(|table| unsafe {
+        let doc = bake_native_doc_new(table, root);
+        let view = append(doc, Tag::View);
+        (*doc).set_handlers(view, bake_core::style_keys::HANDLER_LAYOUT);
+        for (from, to, report) in [
+            ("opacity: 0.2", "opacity: 0.8", 0),
+            ("transform: translateX(0px)", "transform: translateX(40px)", 0),
+            ("height: 20px", "height: 120px", MOTION_LAYOUT_REPORT),
+        ] {
+            (*doc).set_attr(view, "style", Some(from));
+            bake_native_doc_commit(doc, 320., 480.);
+            (*doc).set_attr(view, "style", Some(&format!("{to}; transition: all 200ms linear")));
+            bake_native_doc_commit(doc, 320., 480.);
+            bake_native_doc_take_layout_report(doc);
+            // The first tick starts the clock, the last one ends the transition.
+            bake_native_doc_tick_motion(doc, 0.);
+            bake_native_doc_take_layout_report(doc);
+            assert_eq!(bake_native_doc_tick_motion(doc, 100.), 1 | report, "{to}");
+            assert_eq!(
+                bake_native_doc_take_layout_report(doc) != 0,
+                report != 0,
+                "{to}"
+            );
+            assert_eq!(
+                bake_native_doc_tick_motion(doc, 200.),
+                report,
+                "the end of {to}"
+            );
+            bake_native_doc_take_layout_report(doc);
+            assert_eq!(bake_native_doc_tick_motion(doc, 300.), 0, "after {to}");
+            (*doc).set_attr(view, "style", None);
+            bake_native_doc_commit(doc, 320., 480.);
+        }
         bake_native_doc_free(doc);
     });
 }

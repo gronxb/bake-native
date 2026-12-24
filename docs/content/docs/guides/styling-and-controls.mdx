@@ -350,6 +350,7 @@ export function AnchoredMenu() @{
 - Use `env()` in declarations. Native builds reject it in media queries and reject `keyboard-inset-*`.
 - Software keyboards can shrink the visible area while `vh` and fixed elements stay in place.
 - `onLayout` fires after mount once layout commits and again whenever the view's box changes.
+- If the box changes again in the same frame, `onLayout` can wait for the next frame. It then gets the newest box.
 
 </Accordion>
 </Accordions>

@@ -26,7 +26,7 @@ unsafe fn filter_children(n: &Node, dpr: f32) -> Option<Vec<EffectChildBox>> {
         let c = &child.computed;
         let kind = child.effective_view_kind();
         if child.removed || child.view.is_null() || !child.children.is_empty()
-            || child.text.is_some() || child.handlers != 0 || !c.transform.is_identity()
+            || child.text.is_some() || child.hears_input() || !c.transform.is_identity()
             || c.display == DISPLAY_NONE || c.inherited.visibility == 1 || c.clip_path_empty
             || c.opacity != 1. || c.backdrop_blur > 0. || child.applied.background_image.is_some()
             || child.css_computed.as_ref().is_some_and(|s| has_box_effects(&s.fx, c.border_is_ring))
@@ -144,7 +144,7 @@ unsafe fn text_style(n: &Node) -> TextStyle {
     t.offset = inherited_underline_offset(n);
     let mut styles = std::iter::successors(Some(n), |p| p.parent.as_ref()).filter_map(|p| p.css_computed.as_deref());
     if let Some(s) = styles.clone().next() {
-        t.synthesis = s.font_synthesis_weight as u8 | ((s.font_synthesis_style as u8) << 1);
+        t.synthesis = font_synthesis_bits(s);
     }
     if let Some(s) = styles.clone().find(|s| !s.font_family.is_empty()) {
         t.family = s.font_family.join(",");
