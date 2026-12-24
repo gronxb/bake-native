@@ -1,7 +1,9 @@
 package com.bakenative
 
 import android.icu.text.CompactDecimalFormat
+import android.icu.text.DecimalFormat
 import android.icu.text.NumberFormat
+import android.icu.util.Currency
 import android.icu.util.MeasureUnit
 import android.icu.util.ULocale
 import java.math.BigDecimal
@@ -243,4 +245,39 @@ class BakeNumberWaysTest {
         for ((k, v) in faults) println("  ${v.size} [$k] ${v.first()}")
         assertEquals("", faults.entries.joinToString("\n") { "${it.value.size} [${it.key}] ${it.value.first()}" })
     }
+
+    /** What stands around an amount is cut by the place of its number. ICU's own parts, which cost ten times the bytes, must say the same. */
+    @Test
+    fun whatStandsAroundAnAmountIsWhatIcuSays() {
+        val faults = ArrayList<String>()
+        var checks = 0
+        for (locale in locales) for (code in listOf("KRW", "USD", "EUR", "CHF", "CVE", "XXX")) for (percent in listOf(false, true)) {
+            if (percent && code != "KRW") continue
+            val f = (if (percent) NumberFormat.getPercentInstance(locale) else NumberFormat.getInstance(locale, NumberFormat.CURRENCYSTYLE)) as DecimalFormat
+            if (!percent) f.currency = Currency.getInstance(code)
+            val type = if (percent) "percentSign" else "currency"
+            val expected = ArrayList<String>()
+            val it = f.formatToCharacterIterator(1L)
+            while (it.index < it.endIndex) {
+                val field = it.attributes.keys
+                val text = StringBuilder()
+                val limit = it.runLimit
+                while (it.index < limit) {
+                    text.append(it.current())
+                    it.next()
+                }
+                if (NumberFormat.Field.CURRENCY in field || NumberFormat.Field.PERCENT in field) expected += text.toString()
+            }
+            val around = OlderNumberFormat(locale, NumberOptions.read(if (percent) "percent scale/100" else "currency/$code")) { null }.unsigned(f)
+            checks++
+            val shown = around.types.indices.filter { around.types[it] == type }.map { around.texts[it] }
+            // A sign can have a direction mark beside it, which is a literal.
+            if (shown.map(::withoutMarks) != expected.map(::withoutMarks) || around.types.any { it !in listOf(type, "integer", "decimal", "fraction", "literal") }) faults += "$locale $code: ${show(around)}, not $expected"
+        }
+        println("API $api, around an amount: $checks checks, ${faults.size} differ")
+        assertTrue("only $checks checks", checks > 3000)
+        assertEquals("", faults.take(10).joinToString("\n"))
+    }
+
+    private fun withoutMarks(s: String) = s.filter { it !in "\u200e\u200f\u061c" }.trim { Character.isSpaceChar(it) }
 }

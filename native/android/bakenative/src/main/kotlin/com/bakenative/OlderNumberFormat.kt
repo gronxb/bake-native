@@ -67,6 +67,8 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
     private var style: DecimalFormat? = null
     private var plainStyle: DecimalFormat? = null
     private var plainPattern = ""
+    /** Whether [plainStyle] has got the pattern of a sign in place of its own. */
+    private var plainSigned = false
     private var decimal: DecimalFormat? = null
     private var exponent: DecimalFormat? = null
     private var compact: CompactDecimalFormat? = null
@@ -179,10 +181,34 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
         }
         // Without the digit options: ICU cannot read back the pattern of some of them.
         val f = plainStyle()
+        if (sign == NO_SIGN && !plainSigned) return unsigned(f)
+        plainSigned = true
+        if (plainPattern == "") plainPattern = f.toPattern()
         val symbols = f.decimalFormatSymbols
         f.applyPattern(signed(plainPattern, sign))
         f.decimalFormatSymbols = symbols
         return parts(f, 1.0, if (sign == MINUS) -1.0 else 1.0)
+    }
+
+    /** What [f] writes around 1, without a sign: the currency or the percent sign, and nothing else but spaces and marks. */
+    internal fun unsigned(f: DecimalFormat): NumberParts {
+        val place = FieldPosition(NumberFormat.Field.INTEGER)
+        return unsigned(f, write(place) { f.format(1L, StringBuffer(), it) }, place)
+    }
+
+    /** What stands around the number in [text], which [f] wrote with its integer at [place]. */
+    private fun unsigned(f: DecimalFormat, text: String, place: FieldPosition): NumberParts {
+        var end = place.endIndex
+        val fractionDigits = f.minimumFractionDigits
+        if (fractionDigits > 0) end++
+        repeat(fractionDigits) { end += Character.charCount(text.codePointAt(end)) }
+        val type = if (o.currency != null) "currency" else percentType
+        val out = NumberParts()
+        out.addTrimmed(type, text.substring(0, place.beginIndex))
+        out.add("integer", "1")
+        out.addTrimmed(type, text.substring(end))
+        // The sign of the escudo is a space of no width in kea: only ICU's own parts tell that from a space.
+        return if (type in out.types) out else parts(f, 1L, 1.0)
     }
 
     /** [number] inside the unit or the currency's name, in the plural form of [value]. */
@@ -371,10 +397,7 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
     private fun style() = style ?: newStyle().also(::setDigits).also { style = it }
 
     /** The style without the digit options, for what stands around the number. */
-    private fun plainStyle() = plainStyle ?: newStyle().also {
-        plainStyle = it
-        plainPattern = it.toPattern()
-    }
+    private fun plainStyle() = plainStyle ?: newStyle().also { plainStyle = it }
 
     private fun decimal() = if (bare) style() else decimal ?: numberFormat().also(::setDigits).also { decimal = it }
 
@@ -404,6 +427,8 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
         f.minimumFractionDigits = 1
         val place = FieldPosition(NumberFormat.Field.INTEGER)
         val text = write(place) { f.format(1234567.5, StringBuffer(), it) }
+        // The same text tells what stands around an amount without a sign.
+        if (f === plainStyle && !plainSigned && around[NO_SIGN] == null) around[NO_SIGN] = unsigned(f, text, place)
         val group = (place.beginIndex until place.endIndex).firstOrNull { digits().value(text.codePointAt(it)) < 0 && !Character.isLowSurrogate(text[it]) }
         MoneySeparators(group?.let { text[it].toString() }, text[place.endIndex].toString()).also { money = it }
     }
