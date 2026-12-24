@@ -1,6 +1,7 @@
 // What a web `List` costs in Chromium, at a commit compared with another one:
-//   node tests/e2e/list-order/time.ts --base <repo> [--head <repo>] [--only scroll,reorder,scrollend,tab]
-// Both repositories must be built (`pnpm install`, `pnpm build`). 1,000 rows of 40 px in a window of
+//   node tests/e2e/list-order/time.ts --apps <folder> [--only scroll,reorder,scrollend,tab]
+// MEASURING BRANCH: the apps of both sides are built before (bench-mini/build-list-order.sh), and a control that
+// misses its limits makes the row CANNOT ANSWER. What is measured is unchanged. 1,000 rows of 40 px in a window of
 // 800 px: 62 slots. The rows, for each renderer:
 //   scroll     main-thread time of 240 frames that each scroll by 64 px, 12 rounds
 //   reorder    rows were added or removed above while the list was scrolled, and it comes back to the top:
@@ -17,12 +18,13 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type Browser, type Page } from 'playwright';
-import { buildApps, renderers, repo } from './app.ts';
+import { machine, withLoad } from '../../../bench-mini/lib.mjs';
+import { serve } from '../../parity/lib/serve.ts';
+import { renderers, type Renderer } from './app.ts';
 
 const { values } = parseArgs({
   options: {
-    base: { type: 'string' },
-    head: { type: 'string', default: repo },
+    apps: { type: 'string' },
     only: { type: 'string', default: 'scroll,reorder,scrollend,tab' },
     renderer: { type: 'string', default: renderers.join(',') },
     'tab-rounds': { type: 'string', default: '5' },
@@ -30,7 +32,7 @@ const { values } = parseArgs({
     try: { type: 'boolean', default: false },
   },
 });
-if (!values.base) throw new Error('--base <repo> is required: a built checkout of the commit to compare with');
+if (!values.apps) throw new Error('--apps <folder> is required: the apps of bench-mini/build-list-order.sh');
 const FRAMES = 240;
 // A trial goes through all positions once: a mistake in them shows only there.
 const POSITIONS = 100;
@@ -168,6 +170,13 @@ async function run(url: string, measure: (page: Page) => Promise<number[]>) {
   }
 }
 
+/** One run, with T3 Code's share of one core meanwhile. */
+async function loaded(name: string, part: () => Promise<number[]>): Promise<number[]> {
+  const { value, t3 } = await withLoad(part);
+  console.log(`  T3 Code ${t3} %: ${name}`);
+  return value;
+}
+
 let seed = 7;
 const draw = (n: number) =>
   Array.from({ length: n }, () => {
@@ -178,6 +187,7 @@ const draw = (n: number) =>
 const p95s = (base: number[], head: number[]) =>
   `p95 ${quantile(base, 0.95).toFixed(2)} -> ${quantile(head, 0.95).toFixed(2)} ms`;
 
+let controlGood = false;
 function compare(row: string, name: string, base: number[][], other: number[][]) {
   const over = (rounds: number[], positions: number[]) =>
     middle(rounds.flatMap((r) => positions.map((p) => (other[r]![p]! / base[r]![p]! - 1) * 100)));
@@ -185,19 +195,30 @@ function compare(row: string, name: string, base: number[][], other: number[][])
   const range = sorted(Array.from({ length: 4000 }, () => over(draw(rounds), draw(positions))));
   const [low, high] = [range[100]!, range[3899]!];
   let verdict = high <= 3 ? 'PASS' : low > 3 ? 'FAILED' : 'CANNOT ANSWER';
-  if (name === 'control') verdict = high - low > 3 ? 'control TOO WIDE' : 'control good';
-  else if (high > 3) process.exitCode = 1;
+  if (name === 'control') {
+    controlGood = high - low <= 3 && low >= -3 && high <= 3;
+    verdict = controlGood ? 'control good' : 'control MISSES ITS LIMITS';
+  } else {
+    if (!controlGood) verdict = `CANNOT ANSWER: the control misses its limits (by itself: ${verdict})`;
+    if (verdict !== 'PASS') process.exitCode = 1;
+  }
   const change = over([...base.keys()], [...base[0]!.keys()]).toFixed(1);
   const medians = `${middle(base.flat()).toFixed(2)} -> ${middle(other.flat()).toFixed(2)} ms`;
   const text = `${change} %, 95 % range ${low.toFixed(1)} to ${high.toFixed(1)} %, ${medians}`;
-  console.log(`${row} ${name}: ${text}, ${p95s(base.flat(), other.flat())}: ${verdict}`);
+  console.log(`${row} (Mac mini) ${name}: ${text}, ${p95s(base.flat(), other.flat())}: ${verdict}`);
 }
 
-const base = await buildApps(resolve(values.base), 40);
-const head = await buildApps(resolve(values.head), 40);
+async function serveSide(side: string) {
+  const servers = await Promise.all(renderers.map((r) => serve(join(resolve(values.apps!), side, r))));
+  const url = Object.fromEntries(renderers.map((r, i) => [r, servers[i]!.url])) as Record<Renderer, string>;
+  return { url, close: () => Promise.all(servers.map((server) => server.close())) };
+}
+const base = await serveSide('base');
+const head = await serveSide('head');
 // One browser, one page at a time: nothing else shares the main thread's core.
 const browser = await chromium.launch();
 try {
+  console.log(`machine: ${machine()}`);
   console.log(`chromium ${browser.version()}, 1,000 rows of 40 px, window 800 px${values.try ? ', A TRIAL' : ''}`);
   for (const renderer of renderers.filter((name) => values.renderer.split(',').includes(name))) {
     const keep = (row: string, times: unknown) => {
@@ -216,7 +237,9 @@ try {
       const times: Record<string, number[][]> = { base: [], control: [], head: [] };
       for (let round = 0; round < rounds; round++) {
         for (const [name, apps] of [...sides.slice(round % 3), ...sides.slice(0, round % 3)])
-          times[name]!.push(await run(apps.url[renderer], measure));
+          times[name]!.push(
+            await loaded(`${renderer} ${row} ${round + 1} ${name}`, () => run(apps.url[renderer], measure)),
+          );
         keep(row, times);
       }
       for (const name of ['control', 'head']) compare(`${renderer} ${row}`, name, times.base!, times[name]!);
@@ -226,10 +249,13 @@ try {
       ['scrollend', scrollendTimes],
     ] as const) {
       if (!only.includes(row)) continue;
-      const times = { base: await run(base.url[renderer], measure), head: await run(head.url[renderer], measure) };
+      const times = {
+        base: await loaded(`${renderer} ${row} base`, () => run(base.url[renderer], measure)),
+        head: await loaded(`${renderer} ${row} head`, () => run(head.url[renderer], measure)),
+      };
       keep(row, times);
       const passed = quantile(times.head, 0.95) <= 8;
-      console.log(`${renderer} ${row}: ${p95s(times.base, times.head)}: ${passed ? 'PASS' : 'ABOVE 8 ms'}`);
+      console.log(`${renderer} ${row} (Mac mini): ${p95s(times.base, times.head)}: ${passed ? 'PASS' : 'ABOVE 8 ms'}`);
       if (!passed) process.exitCode = 1;
     }
   }

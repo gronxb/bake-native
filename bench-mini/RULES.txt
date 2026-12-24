@@ -1,0 +1,14 @@
+Written before the first pair (24 December 2026, exception for TEWeb added 25 December 2026). Applies to #1028's one measurement and #1019's missing rows.
+1. T3 Code and TEWeb are the two named exceptions to the quiet rule; the list ends there. Nobody stops them. Their CPU shares (in % of one core) are recorded with each single run, so with each control and each pair.
+2. No build, test run or emulator of ours on the PC meanwhile. 7f57, fdb5, f045, 37a7, d977 and Q444 are told the start and the end.
+3. Before each of the two measurements: three samples in a row with at least 75 % idle and no other process above 20 % of one core. Otherwise nothing starts.
+4. Control: its 95 % range lies within -3 % and +3 % and is at most 3 points wide. If not: "cannot answer". No second try the same evening with other rules.
+5. No pair is dropped by hand.
+6. The owner's input stops the measurement only if it needs a window. Otherwise it is written down.
+#1028: 30 pairs, core 2, high priority. PASS: upper end of the repair at most +3 % in all four rows.
+Order: #1019's rows first, then #1028.
+#1019: scroll 12 rounds (Octane only), Tab 5 rounds of 100 positions: upper end at most +3 %. Reorder and scrollend: p95 at most 8 ms at 62 rows.
+
+Change of the machine. Source: Audit, 24 Dec 16:09 UTC.
+#1019's missing rows and #1028 run on the Mac mini, in `slot bench`, with the same pairs, control and limits. Both sides are built there, and the machine is named in each row. #1019's React scroll row from the PC stands.
+What macOS cannot do as written above: a process cannot be pinned to a core, and a higher priority needs root. #1028's programs run unpinned at normal priority. TEWeb does not run there, so T3 Code is the one named exception. The bench slot takes the place of the messages to the PC lanes.
