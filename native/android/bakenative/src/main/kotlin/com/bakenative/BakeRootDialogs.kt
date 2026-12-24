@@ -541,8 +541,6 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
         if (seedW > 0 && seedH > 0) {
             val window = decor?.rootWindowInsets
             updateModalViewport(seedW, seedH, window, window, forceSyncCommit = true)
-            // That commit gave the layers of this window their new boxes.
-            if (entries === modalState.activeScratch) collectActiveOverlaysIntoScratch(nativeHandle)
         }
         newDialog.show()
         newContainer.requestApplyInsets()

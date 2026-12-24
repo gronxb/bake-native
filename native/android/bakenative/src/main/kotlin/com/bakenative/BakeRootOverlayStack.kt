@@ -464,14 +464,7 @@ internal fun BakeNativeRootView.applyActiveOverlayStack(
 ) {
     var inlineEnd = 0
     while (inlineEnd < activeCount && !(useModalDialog && entries[inlineEnd].inWindow)) inlineEnd++
-    val focused = focusThatChangesWindow(entries, activeCount, inlineEnd)
-    if (focused == null) {
-        placeOverlayStack(entries, inlineEnd, activeCount, useModalDialog, backdropArgb, openSheetView)
-    } else {
-        keepFocus(focused) {
-            placeOverlayStack(entries, inlineEnd, activeCount, useModalDialog, backdropArgb, openSheetView)
-        }
-    }
+    placeOverlayStack(entries, inlineEnd, activeCount, useModalDialog, backdropArgb, openSheetView)
 }
 
 /** A layer that went below an open modal goes to its own parent first, so the card's container remembers that one. */
