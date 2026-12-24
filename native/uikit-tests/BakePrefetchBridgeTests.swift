@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 @testable import BakeNativeKit
+import CBakeNativeRust
 import Foundation
 import XCTest
 
