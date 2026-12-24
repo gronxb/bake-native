@@ -68,6 +68,9 @@ for (const id of ['layer-focus', 'layer-focus-react'] as const) {
       await expect.poll(buttons).toEqual(['Open second']);
       await screen.getByRole('button', 'Open inner').tap();
       const field = screen.getByRole('textbox', 'Inner note');
+      await expect(field).toBeVisible();
+      // An overlay above the modal does not hide the modal's button and does not show the page again.
+      await expect.poll(buttons).toEqual(['Open second']);
       await field.tap();
       await field.pressSequentially('quiz');
       await expect.poll(buttons).toEqual(['Behind']);
