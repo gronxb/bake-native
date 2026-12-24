@@ -114,7 +114,7 @@ import UIKit
 final class BakeNativePaintTests: XCTestCase {
   private func add(_ name: String, to root: BakeNativeRootView, parent: OpaquePointer? = nil,
                    before: OpaquePointer? = nil, text: String? = nil) throws -> OpaquePointer {
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let node = try XCTUnwrap(bake_native_node_create(doc, text == nil ? 0 : 1))
     bake_native_node_set_attr(node, "class", 5, name, name.utf8.count)
     if let text { bake_native_node_set_text(node, text, text.utf8.count) }
@@ -123,11 +123,11 @@ final class BakeNativePaintTests: XCTestCase {
   }
 
   private func commit(_ root: BakeNativeRootView, _ css: String) throws {
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
     _ = bake_native_doc_commit(doc, 320, 480)
     root.host.textScale = 1
-    root.host.applyEffects(doc: doc)
+    root.host.applyEffects(doc: try XCTUnwrap(root.doc))
   }
 
   private func view(_ node: OpaquePointer) throws -> UIView {
@@ -210,7 +210,7 @@ final class BakeNativePaintTests: XCTestCase {
     root.loadBundle(baked: baked, bundle: bundle, initialSize: root.bounds.size, deferHermes: true)
     XCTAssertTrue(root.isSnapshotHeld)
 
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let positioned = try XCTUnwrap(bake_native_node_first_child(bake_native_doc_root(doc)))
     let flow = try XCTUnwrap(bake_native_node_next_sibling(positioned))
     let negative = try XCTUnwrap(bake_native_node_next_sibling(flow))
@@ -240,7 +240,7 @@ final class BakeNativePaintTests: XCTestCase {
     XCTAssertEqual(raised.bounds.height, 0)
     XCTAssertEqual(page.subviews, [try view(card), try view(next), raised])
     XCTAssertEqual(raised.layer.zPosition, 1)
-    XCTAssertEqual(bake_native_doc_hit_test(root.doc, 50, 20), pop)
+    XCTAssertEqual(bake_native_doc_hit_test(root.core, 50, 20), pop)
     XCTAssertTrue(page.hitTest(CGPoint(x: 50, y: 20), with: nil) === popover)
     XCTAssertEqual(page.accessibilityElements as? [UIView], [popover, try view(card), try view(next)])
   }
@@ -261,7 +261,7 @@ final class BakeNativePaintTests: XCTestCase {
       let order = z == 1 ? [preview, editor] : [editor, preview]
       XCTAssertEqual(page.subviews, order)
       XCTAssertEqual(editor.layer.zPosition, CGFloat(z))
-      let coreHit = try XCTUnwrap(bake_native_doc_hit_test(root.doc, 50, 20))
+      let coreHit = try XCTUnwrap(bake_native_doc_hit_test(root.core, 50, 20))
       XCTAssertEqual(try view(coreHit), order.last)
       XCTAssertTrue(page.hitTest(CGPoint(x: 50, y: 20), with: nil) === order.last)
     }
@@ -359,7 +359,7 @@ final class BakeNativePaintTests: XCTestCase {
       root.destroy()
       BakeNativeCustomViewRegistry.shared.unregister(typeId: 4210)
     }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let bytes = UIKitBakedFixture.encodeBaked(roots: [.init(kind: 12, customTypeId: 4210)],
       bundleBytes: Data(), w: 320, h: 480)
     bytes.withUnsafeBytes { buffer in
@@ -610,7 +610,7 @@ final class BakeNativePaintTests: XCTestCase {
     XCTAssertFalse(root.host.backdropBlurViews.contains(glass))
     try style("backdrop-filter:blur(8px)")
     let restored = try XCTUnwrap(bakeBackdropBlurLayer(of: glass, create: false))
-    bake_native_node_remove(bake_native_doc_root(root.doc), box)
+    bake_native_node_remove(bake_native_doc_root(root.core), box)
     try commit(root, "")
     XCTAssertNil(restored.superlayer)
   }

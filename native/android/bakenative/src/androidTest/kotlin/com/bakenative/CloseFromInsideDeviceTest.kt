@@ -1,0 +1,262 @@
+package com.bakenative
+
+import android.app.Activity
+import android.content.Intent
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.test.platform.app.InstrumentationRegistry
+import com.bakenative.modules.BakeNativeGenerated
+import com.bakenative.modules.BakeNativeMember
+import com.bakenative.modules.BakeNativeSpecModule
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * `destroy()` from code that the root itself called: a module method, or a view of the app that the core resizes (#890).
+ * The root is smaller than the window and not at its corner. Needs the JNI libraries.
+ */
+class CloseFromInsideDeviceTest {
+    /** The app's module. It counts how often it had to let go. */
+    private class Notes : BakeNativeSpecModule("Notes") {
+        val saved = mutableListOf<String>()
+        var releases = 0
+        override fun members(): List<BakeNativeMember> = listOf(
+            BakeNativeGenerated.function("save", emptyList(), "string") { args -> saved += args[0] as String; "saved ${args[0]}" },
+        )
+        override fun releaseResources() { releases += 1 }
+    }
+
+    private inner class ResizedView : View(activity) {
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            if (oldw > 0 && w != oldw) onResize?.invoke()
+        }
+    }
+
+    /** One root in the window, and whether what it owned is gone. */
+    private inner class Page(left: Int, top: Int, app: String) {
+        val root = BakeNativeRootView(activity)
+        val notes = Notes()
+        var closing: () -> Unit = ::destroy
+        var emptyAtOnce = false
+        var freedInsideTheCall = false
+
+        init {
+            val dp = activity.resources.displayMetrics.density
+            root.registerModule(notes)
+            root.registerModule("Screen") { _, _ -> closing(); "closed" }
+            val size = FrameLayout.LayoutParams((280 * dp).toInt(), (160 * dp).toInt())
+            size.leftMargin = (left * dp).toInt()
+            size.topMargin = (top * dp).toInt()
+            parent.addView(root, size)
+            root.loadBundle(null, (BOX + app).toByteArray(), 280f, 160f)
+            root.hydrate()
+        }
+
+        fun destroy() {
+            root.destroy()
+            emptyAtOnce = root.nativeHandle == 0L && root.pageScrollView.parent == null
+            freedInsideTheCall = root.host.onDocumentEnded == null
+        }
+
+        fun assertAllGone() {
+            assertTrue("empty at once", emptyAtOnce)
+            assertFalse("the code that closed it still ran", freedInsideTheCall)
+            assertNull("freed after the call", root.host.onDocumentEnded)
+            assertFalse("no layer in front is left", root.modalState.dialog?.isShowing == true || root.sheetState.dialog?.isShowing == true)
+        }
+    }
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private lateinit var activity: Activity
+    private lateinit var parent: FrameLayout
+    private var onResize: (() -> Unit)? = null
+
+    @Before fun open() {
+        activity = instrumentation.startActivitySync(
+            Intent(instrumentation.targetContext, ImeTestPlainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        main {
+            parent = FrameLayout(activity)
+            activity.setContentView(parent)
+            BakeNativeCustomViewRegistry.register(RESIZED) { ResizedView() }
+        }
+    }
+
+    @After fun close() = main { activity.finish() }
+
+    private fun main(work: () -> Unit) = instrumentation.runOnMainSync(work)
+
+    private fun page(app: String, top: Int = 120): Page {
+        lateinit var page: Page
+        main { page = Page(24, top, app) }
+        rest()
+        return page
+    }
+
+    private fun rest(ms: Long = 300) {
+        SystemClock.sleep(ms)
+        instrumentation.waitForIdleSync()
+    }
+
+    private fun box(view: View): View? =
+        if (view.hasOnClickListeners()) view
+        else (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { box(g.getChildAt(it)) } }
+
+    private fun press(view: View) {
+        main { assertTrue(checkNotNull(box(view)).performClick()) }
+        rest()
+    }
+
+    @Test fun javaScriptGoesOnToItsEndAndThenEverythingIsFreed() {
+        for (start in listOf(
+            "function pressed() { closeAndGoOn(); } __bn.commit();",
+            "__bn.commit(); closeAndGoOn();",
+            "__bn.commit(); setTimeout(closeAndGoOn, 5);",
+            "__bn.commit(); requestAnimationFrame(closeAndGoOn);",
+        )) {
+            val page = page(GO_ON + start)
+            if (start.startsWith("function pressed")) press(page.root)
+            page.assertAllGone()
+            assertEquals(start, listOf("after"), page.notes.saved)
+            assertEquals("at the end, and once more for the call after it", 2, page.notes.releases)
+        }
+    }
+
+    @Test fun aThrowAfterDestroyFreesToo() {
+        val page = page("function pressed() { close(); throw new Error('after'); } __bn.commit();")
+        press(page.root)
+        page.assertAllGone()
+        assertEquals(1, page.notes.releases)
+    }
+
+    @Test fun destroyTwiceInOneCall() {
+        val page = page("function pressed() { close(); close(); save('end'); } __bn.commit();")
+        press(page.root)
+        assertEquals(listOf("end"), page.notes.saved)
+        assertNull(page.root.host.onDocumentEnded)
+    }
+
+    @Test fun aRootClosesAnotherAndWorksOn() {
+        val app = "function pressed() { close(); save('pressed'); } __bn.commit();"
+        val two = page(app, top = 320)
+        val one = page(app)
+        one.closing = { two.root.destroy() }
+        press(one.root)
+        press(one.root)
+        assertEquals(0L, two.root.nativeHandle)
+        assertEquals(listOf("pressed", "pressed"), one.notes.saved)
+        main { one.root.destroy() }
+    }
+
+    @Test fun aViewOfTheAppClosesWhileTheCoreLaysOut() {
+        // JavaScript returns first, the core returns first, and the core works without any JavaScript.
+        for (order in listOf("core", "javascript", "core alone")) {
+            val page = page(
+                """
+                var own = __bn.createCustom(${BakeNativeCustomViewRegistry.typeIdFor(RESIZED)});
+                __bn.style(own, 3, 90, 0);
+                __bn.style(own, 4, 20, 0);
+                __bn.insert(root, own, null);
+                var wide = __bn.createCustom(${BakeNativeCustomViewRegistry.typeIdFor(RESIZED)});
+                __bn.style(wide, 4, 20, 0);
+                __bn.insert(root, wide, null);
+                function pressed() {
+                  if ("$order" === "core") return close();
+                  __bn.style(own, 3, 50, 0);
+                  __bn.commit();
+                  save("end");
+                }
+                __bn.commit();
+                """.trimIndent(),
+            )
+            var closes = 0
+            onResize = {
+                if (closes++ == 0) {
+                    // The box's press runs JavaScript, which closes and returns before the core does.
+                    if (order == "core") checkNotNull(box(page.root)).performClick() else page.destroy()
+                }
+            }
+            if (order == "javascript") press(page.root) else main {
+                page.root.layoutParams = page.root.layoutParams.apply { width -= 40 }
+            }
+            rest()
+            onResize = null
+            assertTrue(order, closes > 0)
+            assertEquals(order, 0L, page.root.nativeHandle)
+            assertNull(order, page.root.host.onDocumentEnded)
+            assertEquals(order, if (order == "javascript") listOf("end") else emptyList<String>(), page.notes.saved)
+        }
+    }
+
+    @Test fun aButtonInAnOpenLayerClosesAndNoLayerComesBack() {
+        for (sheet in listOf(false, true)) {
+            val page = page(layer(sheet) + "function pressed() { close(); layer(); save('end'); }")
+            val dialog = checkNotNull(if (sheet) page.root.sheetState.dialog else page.root.modalState.dialog)
+            press(checkNotNull(dialog.window).decorView)
+            assertEquals(listOf("end"), page.notes.saved)
+            assertFalse(dialog.isShowing)
+            page.assertAllGone()
+        }
+    }
+
+    @Test fun theOtherRootKeepsItsOpenModal() {
+        val two = page(layer(sheet = false) + "function pressed() {}", top = 320)
+        val one = page("function pressed() { close(); } __bn.commit();")
+        press(one.root)
+        one.assertAllGone()
+        assertNotNull(two.root.modalState.dialog)
+        assertTrue(two.root.modalState.dialog!!.isShowing)
+        main { two.root.destroy() }
+    }
+
+    private companion object {
+        const val RESIZED = "CloseFromInsideResized"
+        val BOX = """
+            var root = __bn.root(), box = __bn.create(0);
+            __bn.style(box, 3, 120, 0);
+            __bn.style(box, 4, 80, 0);
+            __bn.handlers(box, 1);
+            __bn.insert(root, box, null);
+            globalThis.__bnDispatch = function (key, type) { if (type === "press") pressed(); return 0; };
+            function close() { return __bn.invokeModule("Screen", "close", []); }
+            function save(text) { return __bn.invokeModule("Notes", "save", [text]); }
+
+        """.trimIndent()
+        val GO_ON = """
+            function closeAndGoOn() {
+              close();
+              __bn.style(box, 3, 60, 0);
+              __bn.insert(root, __bn.create(0), null);
+              __bn.commit();
+              setTimeout(function () { save("late timer"); }, 1);
+              requestAnimationFrame(function () { save("late frame"); });
+              save("after");
+            }
+
+        """.trimIndent()
+
+        fun layer(sheet: Boolean) = """
+            function layer() {
+              var modal = __bn.create(9), inside = __bn.create(0);
+              __bn.attr(modal, "open", "true");
+              if (!$sheet) __bn.attr(modal, "aria-modal", "true");
+              __bn.style(inside, 3, 100, 0);
+              __bn.style(inside, 4, 60, 0);
+              __bn.handlers(inside, 1);
+              __bn.insert(modal, inside, null);
+              __bn.insert(root, modal, null);
+              __bn.commit();
+            }
+            layer();
+
+        """.trimIndent()
+    }
+}
