@@ -112,7 +112,7 @@ function Settings() @{
           <Picker.Item value="3" label="3 lines" />
         </Picker>
       </view>
-      <view class="radios" role="group" aria-label="Density">
+      <view class="radios" accessibilityRole="radiogroup" aria-label="Density">
         <text class="f-label">Density</text>
         <Radio label="Compact" checked={density === 'compact'} onSelect={() => setDensity('compact')} />
         <Radio label="Comfortable" checked={density === 'comfortable'} onSelect={() => setDensity('comfortable')} />

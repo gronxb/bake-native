@@ -412,6 +412,7 @@ export function Switch(props) @{
   @if (WEB) {
     <input
       type="checkbox"
+      data-bake-switch=""
       name={props.name}
       value={props.formValue}
       class={cls}

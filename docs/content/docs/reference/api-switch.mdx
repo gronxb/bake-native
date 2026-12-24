@@ -110,7 +110,9 @@ export function App() @{
 
 On iOS and Android, `Switch` is the system switch control. On macOS and Windows, BakeNative draws it as a rounded track and thumb, green when on.
 
-In a browser it is a checkbox input. The React version also gives it the `switch` role for screen readers.
+In a browser it is a checkbox input with the `switch` role, drawn as a track and thumb.
+
+`accessibilityRole` changes what a screen reader says, never how the switch looks. For a radio button, use a [Pressable](/docs/reference/api-pressable) with `accessibilityRole="radio"` and draw the ring and the dot in it.
 
 <Cards>
   <Card title="TextInput" href="/docs/reference/api-text-input" description="Let the user edit text." />
