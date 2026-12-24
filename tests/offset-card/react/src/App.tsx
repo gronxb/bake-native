@@ -61,6 +61,8 @@ export default function App() {
         testID="offset-card-input"
         placeholder="Card input"
         value={cardText}
+        // No suggestion bar: the Modal's field has the same keyboard, so the two heights can be compared.
+        autoCorrect={false}
         // A word that ends in "z" opens the Modal, and closes it in the Modal's field: the keyboard stays up.
         onChangeText={(text) => {
           setCardText(text);
@@ -234,6 +236,7 @@ export default function App() {
               placeholder="Modal input"
               value={modalText}
               autoFocus={typedOpen}
+              autoCorrect={false}
               onChangeText={(text) => {
                 setModalText(text);
                 if (text.endsWith('z')) setCover(null);
