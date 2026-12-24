@@ -60,7 +60,7 @@ extension BakeNativeRootView {
     let target = targetCssSafeInsets()
     guard !edgeInsetsEqual(target, lastReportedCssSafeInsets) else { return }
     lastReportedCssSafeInsets = target
-    bake_native_doc_set_root_insets(doc, Float(target.top), Float(target.right), Float(target.bottom), Float(target.left))
+    doc.use { core in bake_native_doc_set_root_insets(core, Float(target.top), Float(target.right), Float(target.bottom), Float(target.left)) }
   }
 
   func viewportInputs(rootSize: CGSize, layoutInsets: UIEdgeInsets, viewport: CGSize) -> BakeViewportInputs {
@@ -197,9 +197,9 @@ extension BakeNativeRootView {
     let scale = Float(window?.screen.scale ?? UIScreen.main.scale)
     host.textScale = CGFloat(scale)
     if let rt = runtime {
-      bake_jsi_update_viewport(rt, Float(nextViewport.width), Float(nextViewport.height), scale)
+      rt.use { js in bake_jsi_update_viewport(js, Float(nextViewport.width), Float(nextViewport.height), scale) }
     }
-    let stats = bake_native_doc_commit(doc, Float(nextViewport.width), Float(nextViewport.height))
+    let stats = doc.use { core in bake_native_doc_commit(core, Float(nextViewport.width), Float(nextViewport.height)) }
     let settled = settlePendingLayoutUpdates(doc: doc)
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
@@ -215,7 +215,7 @@ extension BakeNativeRootView {
 
   func updateContentHeightIfNeeded() {
     guard let doc else { return }
-    let h = CGFloat(bake_native_node_content_height(doc))
+    let h = CGFloat(doc.use { core in bake_native_node_content_height(core) })
     guard h > 0 else { return }
     let safeFrame = effectiveSafeFrame()
     if fitsContent {
@@ -246,7 +246,7 @@ extension BakeNativeRootView {
       let visVpH = max(1, vpH - pageScrollView.adjustedContentInset.top - pageScrollView.adjustedContentInset.bottom)
       let scrollable = (scrollsPage && h > visVpH + 1.0)
         || contentW > vpW + 1.0
-      let scrollLocked = bake_native_doc_root_scroll_locked(doc) != 0
+      let scrollLocked = doc.use({ core in bake_native_doc_root_scroll_locked(core) }) != 0
       pageScrollView.isScrollEnabled = scrollable && !scrollLocked
       let targetSize = CGSize(width: max(contentW, 0), height: scrollsPage ? max(visVpH, h) : max(visVpH, 0))
       if abs(pageScrollView.contentSize.height - targetSize.height) > 0.5
@@ -285,7 +285,7 @@ extension BakeNativeRootView {
   func notifyJsViewportChange() {
     guard let rt = runtime, viewportSize.width > 0, viewportSize.height > 0 else { return }
     "resize".withCString { tPtr in
-      _ = bake_jsi_dispatch_event(rt, nil, tPtr, 0, nil)
+      _ = rt.use { js in bake_jsi_dispatch_event(js, nil, tPtr, 0, nil) }
     }
     updateMotionLink()
     schedulePostCommitChromeSync()
@@ -356,7 +356,7 @@ extension BakeNativeRootView {
     invalidateSystemBarCache()
     syncEnvironment()
     if let doc, viewportSize.width > 0 && viewportSize.height > 0 {
-      _ = bake_native_doc_commit(doc, Float(viewportSize.width), Float(viewportSize.height))
+      _ = doc.use { core in bake_native_doc_commit(core, Float(viewportSize.width), Float(viewportSize.height)) }
       _ = settlePendingLayoutUpdates(doc: doc)
       syncPostCommitChrome()
     }
@@ -373,15 +373,15 @@ extension BakeNativeRootView {
     guard abs(lastEnvFontScale - nextScale) > 0.0001 else { return }
     syncEnvironment()
     if let doc, viewportSize.width > 0 && viewportSize.height > 0 {
-      _ = bake_native_doc_commit(doc, Float(viewportSize.width), Float(viewportSize.height))
+      _ = doc.use { core in bake_native_doc_commit(core, Float(viewportSize.width), Float(viewportSize.height)) }
       _ = settlePendingLayoutUpdates(doc: doc)
     }
     if let rt = runtime {
-      bake_jsi_set_font_scale(rt, nextScale)
+      rt.use { js in bake_jsi_set_font_scale(js, nextScale) }
       sendHostEventValue("__bakeFontScale", payload: ["fontScale": Double(nextScale)])
     }
     if let doc, viewportSize.width > 0 && viewportSize.height > 0 {
-      _ = bake_native_doc_commit(doc, Float(viewportSize.width), Float(viewportSize.height))
+      _ = doc.use { core in bake_native_doc_commit(core, Float(viewportSize.width), Float(viewportSize.height)) }
       _ = settlePendingLayoutUpdates(doc: doc)
       syncPostCommitChrome()
     }
@@ -392,7 +392,7 @@ extension BakeNativeRootView {
     let dark: UInt8 = environmentUserInterfaceStyle() == .dark ? 1 : 0
     let scale = Float(window?.screen.scale ?? UIScreen.main.scale)
     host.textScale = CGFloat(scale)
-    let rtl: UInt8 = effectiveUserInterfaceLayoutDirection == .rightToLeft ? 1 : 0
+    let rtl: UInt8 = locale.isRightToLeft ? 1 : 0
     let fontScale = environmentFontScale()
     let envChanged = lastEnvDark != dark || lastEnvScale != scale || lastEnvRtl != rtl
     let fontChanged = abs(lastEnvFontScale - fontScale) > 0.0001
@@ -404,12 +404,12 @@ extension BakeNativeRootView {
       lastEnvScale = scale
       lastEnvRtl = rtl
       Self.cachedLocaleIdentifier.withCString { locPtr in
-        bake_native_doc_set_environment(doc, dark, scale, rtl, locPtr, strlen(locPtr))
+        doc.use { core in bake_native_doc_set_environment(core, dark, scale, rtl, locPtr, strlen(locPtr)) }
       }
     }
     if fontChanged {
       lastEnvFontScale = fontScale
-      bake_native_doc_set_font_scale(doc, fontScale)
+      doc.use { core in bake_native_doc_set_font_scale(core, fontScale) }
     }
   }
 
@@ -446,11 +446,11 @@ extension BakeNativeRootView {
     var sent = false
     if over != hoverPointerNode {
       hoverPointerNode = over
-      "pointerover".withCString { t in _ = bake_jsi_dispatch_event(rt, over, t, 0, rawExtra) }
+      "pointerover".withCString { t in _ = rt.use { js in bake_jsi_dispatch_event(js, over, t, 0, rawExtra) } }
       sent = true
     }
     if let over {
-      "pointermove".withCString { t in _ = bake_jsi_dispatch_event(rt, over, t, 0, rawExtra) }
+      "pointermove".withCString { t in _ = rt.use { js in bake_jsi_dispatch_event(js, over, t, 0, rawExtra) } }
       sent = true
     }
     if sent {
@@ -463,16 +463,16 @@ extension BakeNativeRootView {
     hasExplicitSafeAreaInsets = true
     guard let doc else { return }
     lastReportedCssSafeInsets = insets
-    bake_native_doc_set_root_insets(doc, Float(insets.top), Float(insets.right), Float(insets.bottom), Float(insets.left))
+    doc.use { core in bake_native_doc_set_root_insets(core, Float(insets.top), Float(insets.right), Float(insets.bottom), Float(insets.left)) }
     if viewportSize.width > 0 && viewportSize.height > 0 {
-      _ = bake_native_doc_commit(doc, Float(viewportSize.width), Float(viewportSize.height))
+      _ = doc.use { core in bake_native_doc_commit(core, Float(viewportSize.width), Float(viewportSize.height)) }
       _ = settlePendingLayoutUpdates(doc: doc)
       syncPostCommitChrome()
     }
   }
 
   public func trimMemory() {
-    if let doc { _ = bake_native_doc_drain_release_queue(doc) }
+    if let doc { _ = doc.use({ core in bake_native_doc_drain_release_queue(core) }) }
   }
 
   #if DEBUG
@@ -491,7 +491,7 @@ extension BakeNativeRootView {
       list.layoutIfNeeded()
       if let doc {
         var stats = bake_commit_stats()
-        bake_native_doc_commit_current(doc, &stats)
+        doc.use { core in bake_native_doc_commit_current(core, &stats) }
         _ = settlePendingLayoutUpdates(doc: doc)
         list.layoutIfNeeded()
         host.applyEffects(doc: doc)
@@ -505,11 +505,11 @@ extension BakeNativeRootView {
     let cy = min(max(0, y), maxY)
     sv.setContentOffset(CGPoint(x: cx - sv.adjustedContentInset.left, y: cy - sv.adjustedContentInset.top), animated: false)
     if let doc {
-      if sv === pageScrollView, let rootNode = bake_native_doc_root(doc) {
-        bake_native_doc_set_scroll_offset(doc, rootNode, Float(cx), Float(cy))
+      if sv === pageScrollView, let rootNode = doc.use({ core in bake_native_doc_root(core) }) {
+        doc.use { core in bake_native_doc_set_scroll_offset(core, rootNode, Float(cx), Float(cy)) }
       }
       var stats = bake_commit_stats()
-      bake_native_doc_commit_current(doc, &stats)
+      doc.use { core in bake_native_doc_commit_current(core, &stats) }
       _ = settlePendingLayoutUpdates(doc: doc)
       host.applyEffects(doc: doc)
       host.refreshBackdropBlurs(in: self)
@@ -520,7 +520,7 @@ extension BakeNativeRootView {
   /// The accessibility tree the core gives assistive technology, as JSON (`bake_native_doc_a11y_json`:
   /// `{"root": {role, name, description, states, children, ...}}`).
   public func e2eA11yJSON() -> String? {
-    guard let doc, let cPtr = bake_native_doc_a11y_json(doc) else { return nil }
+    guard let doc, let cPtr = doc.use({ core in bake_native_doc_a11y_json(core) }) else { return nil }
     defer { bake_core_string_free(cPtr) }
     return String(cString: cPtr)
   }
@@ -600,9 +600,17 @@ extension BakeNativeRootView {
   }
 
   public func e2eLayoutDump() -> [String: Any]? {
-    guard let doc, let cPtr = bake_native_doc_layout_dump_json(doc) else { return nil }
+    guard let doc, let cPtr = doc.use({ core in bake_native_doc_layout_dump_json(core) }) else { return nil }
     defer { bake_core_string_free(cPtr) }
-    let jsonStr = String(cString: cPtr)
+    let coreJson = String(cString: cPtr)
+    #if BAKE_DRAWN_LINES
+    let jsonStr = BakeLayoutDumpLogic.addDrawnLines(jsonString: coreJson) { nodePtrVal in
+      guard let rawView = doc.use({ core in bake_native_doc_node_view(core, nodePtrVal) }) else { return nil }
+      return (bakeMountedView(rawView) as? BakeText)?.drawnLines
+    }
+    #else
+    let jsonStr = coreJson
+    #endif
     let defaultFam = BakeFontRegistry.defaultFamily ?? UIFont.systemFont(ofSize: 16).familyName
     return BakeLayoutDumpLogic.enrichLayoutDump(
       jsonString: jsonStr,
@@ -612,12 +620,12 @@ extension BakeNativeRootView {
       fontScale: lastEnvFontScale,
       contentSizeCategory: traitCollection.preferredContentSizeCategory.rawValue,
       resolveNodeFontFamily: { nodePtrVal in
-        guard let rawView = bake_native_doc_node_view(doc, nodePtrVal) else { return nil }
+        guard let rawView = doc.use({ core in bake_native_doc_node_view(core, nodePtrVal) }) else { return nil }
         let v = bakeMountedView(rawView)
         return (v as? BakeText)?.resolvedFontFamily
       },
       resolveNodeViewSnapshot: { nodePtrVal in
-        guard let rawView = bake_native_doc_node_view(doc, nodePtrVal) else { return nil }
+        guard let rawView = doc.use({ core in bake_native_doc_node_view(core, nodePtrVal) }) else { return nil }
         let v = bakeMountedView(rawView)
         return self.e2eViewSnapshot(for: v)
       }

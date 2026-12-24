@@ -16,7 +16,7 @@ pub(super) fn paint_custom_face_text(
     svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> u32 {
     let scale = window.scale_factor();
     let s = f64::from(scale).max(1.0);
     let (font_asc, font_desc, natural_lh) = app_fonts
@@ -41,7 +41,10 @@ pub(super) fn paint_custom_face_text(
         .unwrap_or(0.);
     let fits_single = !p.ellipsis && !p.text.contains('\n')
         && p.fits_single(measure(p.text), content_w, content_h, lh_f);
-    let wrapped = if fits_single {
+    let wrapped = if p.inserted_ellipsis {
+        // An empty line with an ellipsis: drawn with the glyph the core measured.
+        vec![(String::new(), true)]
+    } else if fits_single {
         vec![(p.text.to_owned(), false)]
     } else {
         wrap_text_lines_styled(
@@ -198,4 +201,5 @@ pub(super) fn paint_custom_face_text(
             }
         }
     }
+    wrapped.len() as u32
 }

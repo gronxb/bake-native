@@ -182,7 +182,7 @@ extension BakeUIKitHost {
     if let cached = viewToNode[key] {
       return cached
     }
-    guard !applyingPatch, let doc = docPtr, let root = bake_native_doc_root(doc) else { return nil }
+    guard !applyingPatch, let doc = docPtr, let root = doc.use({ core in bake_native_doc_root(core) }) else { return nil }
     var stack: [OpaquePointer] = [root]
     while let node = stack.popLast() {
       if let ptr = bake_native_node_view(node), bakeMountedView(ptr) === view {
@@ -376,6 +376,7 @@ extension BakeUIKitHost {
   }
 
   func removeChild(parent: UIView, child: UIView) {
+    BakeTextInput.endFocusEvent(in: child)
     let key = ObjectIdentifier(child)
     if let sui = portalHosts.removeValue(forKey: key)?.host {
       sui.removePortalChild(child)

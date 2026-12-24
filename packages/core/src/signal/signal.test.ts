@@ -12,6 +12,7 @@ import {
   HANDLER_LOAD,
   HANDLER_SUBMIT,
   HANDLER_TRANSITION,
+  HANDLER_PRESS_STATE,
   HANDLER_WHEEL,
   HANDLER_BLUR,
   HANDLER_FOCUS,
@@ -3313,9 +3314,10 @@ test('encodePropsStyles encodes inline currentColor (case-insensitive) across al
   assert.deepEqual(fromStr.get(STYLE_KEY.backgroundColor), autoEntry);
   assert.deepEqual(fromStr.get(STYLE_KEY.borderColor), autoEntry);
 
-  // `!important` still routes through extraCss (not encoded directly)
+  // `!important` is refused where styles are checked. A release bundle routes it through extraCss.
   const importantStyle = { backgroundColor: 'currentColor !important' };
-  assert.equal(encodePropsStyles({ style: importantStyle }).has(STYLE_KEY.backgroundColor), false);
+  assert.throws(() => encodePropsStyles({ style: importantStyle }), /Put the declaration into a class/);
+  assert.equal(encodePropsStyles({ style: importantStyle }, { checked: false }).has(STYLE_KEY.backgroundColor), false);
   assert.equal(encodeExtraInlineCss(importantStyle), 'background-color:currentColor !important;');
 
   // Non-color CSS strings on color props bypass STYLE_KEY and route to extraCss so bake-css decides validity;
@@ -3412,7 +3414,8 @@ test('encodePropsStyles encodes unitless inline lineHeight as UNIT_FR, normal as
 
   for (const raw of ['var(--lh)', 'calc(1.25 / 0.875)', '1.5 !important']) {
     const s = { lineHeight: raw };
-    assert.equal(encodePropsStyles({ style: s }).has(STYLE_KEY.lineHeight), false);
+    const checked = !raw.includes('!important');
+    assert.equal(encodePropsStyles({ style: s }, { checked }).has(STYLE_KEY.lineHeight), false);
     assert.equal(encodeExtraInlineCss(s), `line-height:${raw};`);
   }
 
@@ -3550,6 +3553,7 @@ test('each event requests its exact native handler bits', () => {
       HANDLER_POINTER,
       'pointerdown pointermove pointerup pointercancel pointerenter pointerleave pointerover pointerout',
     ],
+    [HANDLER_PRESS_STATE, 'pressin pressout'],
     [HANDLER_WHEEL, 'wheel'],
     [HANDLER_SUBMIT, 'submit'],
     [HANDLER_LAYOUT, 'layout'],

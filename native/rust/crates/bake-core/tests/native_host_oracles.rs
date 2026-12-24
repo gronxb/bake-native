@@ -570,6 +570,20 @@ fn warm_measurements_allocate_nothing() {
 }
 
 #[test]
+fn a_box_without_rounded_corners_resolves_its_border_without_an_allocation() {
+    use bake_core::paint_effects::border_sides::BorderSides;
+    let allocations = |radius: f32| {
+        ALLOCATIONS.set(Some(0));
+        let sides = BorderSides::resolve(180., 120., [2., 4., 2., 0.], [0, 0, 0, 3], [[radius; 2]; 4]);
+        let parts = sides.as_ref().map(|sides| sides.part(0, 1.).len());
+        (ALLOCATIONS.replace(None), parts)
+    };
+    assert_eq!(allocations(0.), (Some(0), None));
+    // Calibration: the counter sees the outline of a rounded one.
+    assert!(matches!(allocations(12.), (Some(1..), Some(1..))), "setup failed: nothing was counted");
+}
+
+#[test]
 fn layout_resize_preserves_absolute_pivot_in_pixels() {
     unsafe {
         let mut doc = direct();

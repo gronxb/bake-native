@@ -1,6 +1,6 @@
 package com.bakenative
 
-/** Coordinate space in bake_doc_set_touch_active. A null surface ends the contact. */
+/** The steps of `DocCore::touch_step` that a finger causes. A null surface cancels the touch. */
 internal enum class BakePressSurface(val code: Int) { PAGE(1), MODAL(2), SHEET(3), RELEASE(4) }
 
 /**
@@ -10,12 +10,16 @@ internal enum class BakePressSurface(val code: Int) { PAGE(1), MODAL(2), SHEET(3
 internal class BakeActivePress(
     slopPx: Int,
     private val commit: () -> Unit,
+    /** Sends what [update] reported, after the commit. */
+    private val tell: () -> Unit = {},
     private val update: (xDp: Float, yDp: Float, surface: BakePressSurface?) -> Boolean,
 ) {
     private val drag = BakeTapOutsideTracker(slopPx)
     private var primary: Int? = null
     private var pending = false
     private var owner: BakePressSurface? = null
+    /** Sees each event before and after the views do. Null where a test drives the press alone. */
+    var stream: BakeTouchStream? = null
 
     fun down(id: Int, rawX: Float, rawY: Float, xDp: Float, yDp: Float, surface: BakePressSurface = BakePressSurface.PAGE): Boolean {
         clear()
@@ -35,6 +39,8 @@ internal class BakeActivePress(
         commit()
     }
 
+    fun tellDown() = tell()
+
     fun move(rawX: Float, rawY: Float) {
         if (primary != null && drag.onMove(rawX, rawY)) clear()
     }
@@ -52,6 +58,7 @@ internal class BakeActivePress(
         owner = null
         pending = false
         if (update(xDp, yDp, BakePressSurface.RELEASE)) commit()
+        tell()
     }
 
     fun clear() {
@@ -60,5 +67,6 @@ internal class BakeActivePress(
         owner = null
         pending = false
         if (update(0f, 0f, null)) commit()
+        tell()
     }
 }

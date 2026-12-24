@@ -2,6 +2,7 @@ package com.bakenative
 
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 internal const val MEASURE_MODE_UNSPECIFIED: Int = 0
@@ -72,30 +73,44 @@ internal fun computeAutoSafeAreaDp(
     }
 }
 
-internal fun computeContainerInsetBounds(
-    posX: Int,
-    posY: Int,
-    viewWidth: Int,
-    viewHeight: Int,
-    rootWidth: Int,
-    rootHeight: Int,
-): IntArray = intArrayOf(
-    max(0, posX),
-    max(0, posY),
-    max(0, rootWidth - posX - viewWidth),
-    max(0, rootHeight - posY - viewHeight),
-)
+/**
+ * The part of each system bar (top, right, bottom, left) that overlaps the box of a root in its window.
+ * Never more than the box, and 0 for a bar that does not touch it.
+ *
+ * [barsPx] are the bars of the window. [givenPx] are the insets that reached the root: a parent takes
+ * out what it keeps clear itself, and Compose also what lies between its view and the window's edge.
+ * They limit the overlap, so that neither is counted twice.
+ */
+internal fun barsOverRootPx(
+    barsPx: IntArray,
+    givenPx: IntArray,
+    left: Int,
+    top: Int,
+    width: Int,
+    height: Int,
+    windowWidth: Int,
+    windowHeight: Int,
+): IntArray {
+    val right = left + width
+    val bottom = top + height
+    if (right <= 0 || bottom <= 0 || left >= windowWidth || top >= windowHeight) return IntArray(4)
+    fun part(side: Int, from: Int, to: Int) = (to - from).coerceIn(0, max(0, givenPx[side]))
+    return intArrayOf(
+        part(0, max(top, 0), min(bottom, barsPx[0])),
+        part(1, max(left, windowWidth - barsPx[1]), min(right, windowWidth)),
+        part(2, max(top, windowHeight - barsPx[2]), min(bottom, windowHeight)),
+        part(3, max(left, 0), min(right, barsPx[3])),
+    )
+}
 
 /**
- * The part of [safePx] (top, right, bottom, left) that reaches past [bounds] (left, top, right, bottom),
- * the space between the window's edges and the root. The same as `WindowInsets.inset` from Android 10.
+ * The bottom bar below API 30, where a window with adjustResize has the keyboard in its system inset. [reachedPx] is the
+ * system inset that reached a view, after its parents took their part. The window's own insets say how much of it is the
+ * keyboard. The stable inset of the view does not: the window's top view keeps that one for itself. Without the window's
+ * insets both of its numbers are 0. A bar that is hidden counts while the keyboard is open, because the stable inset has it.
  */
-internal fun insetSafeAreaPx(safePx: IntArray, bounds: IntArray): IntArray = intArrayOf(
-    max(0, safePx[0] - bounds[1]),
-    max(0, safePx[1] - bounds[2]),
-    max(0, safePx[2] - bounds[3]),
-    max(0, safePx[3] - bounds[0]),
-)
+internal fun barBottomBelow30(reachedPx: Int, windowSystemPx: Int, windowStablePx: Int): Int =
+    max(0, reachedPx - max(0, windowSystemPx - windowStablePx))
 
 internal fun computeFitsContentMeasuredHeightPx(
     fitsContent: Boolean,
@@ -298,17 +313,4 @@ internal fun computeImeOverlapWindowPx(
     val viewBottomInWindow = targetWindowTopPx + contentBottomPx
     val visibleBottomInWindow = rootWindowHeightPx - imeBottomInsetPx
     return (viewBottomInWindow - visibleBottomInWindow).coerceIn(0, contentBottomPx)
-}
-
-internal fun computeImeOverlapDisplayFramePx(
-    targetHeightPx: Int,
-    effBottomInsetPx: Int,
-    visibleFrameHeightPx: Int,
-    visibleFrameBottomPx: Int,
-    targetWindowTopPx: Int,
-): Int {
-    if (targetHeightPx <= 0 || visibleFrameHeightPx <= 0) return 0
-    val contentBottomPx = (targetHeightPx - effBottomInsetPx).coerceAtLeast(0)
-    val viewBottomInWindow = targetWindowTopPx + contentBottomPx
-    return (viewBottomInWindow - visibleFrameBottomPx).coerceIn(0, contentBottomPx)
 }

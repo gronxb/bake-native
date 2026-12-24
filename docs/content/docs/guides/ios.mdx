@@ -113,6 +113,8 @@ struct CheckoutScreen: UIViewControllerRepresentable {
 Run the app and open Checkout. Check the Xcode console after the screen becomes interactive.
 A count of zero means hydration created no extra views.
 
+You can also call `root.destroy()` from a native module method. It empties the root; pop or dismiss the controller yourself. See [what JavaScript can still do](/docs/guides/native-modules#release).
+
 ## Give the screen a navigation stack [#native-stack]
 
 For a full-screen gallery, let the first route's `Header` control the existing navigation bar. Replace the UIKit example's `viewDidLoad` and add `loadView`.
@@ -135,7 +137,8 @@ Follow [native transitions](/docs/guides/transitions) for built-in presets and z
 ## Connect the screen to the rest of your app
 
 - Set `initialProps` and [register native handlers](/docs/guides/brownfield#example-an-order-screen) before `loadBundle`.
-- When the container already applies padding, use `setSafeAreaInsets(_:)` to pass only the remaining insets.
+- To choose the language in your app, [set `root.language`](/docs/reference/api-locale#host-language) before `loadBundle`.
+- When the container already applies padding, use `setSafeAreaInsets(_:)` to pass only the remaining insets. It only sets the CSS `env(safe-area-inset-*)` values; space the host itself keeps clear is part of the host's layout.
 - For a self-sizing card, [let the parent manage scrolling](/docs/guides/brownfield#embedded-views-height-from-content).
 
 <Cards>
