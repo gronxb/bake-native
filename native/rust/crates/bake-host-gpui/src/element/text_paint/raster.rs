@@ -106,7 +106,7 @@ pub(super) fn paint_custom_face_text(
             font_synthesis_weight: p.font_synthesis_weight,
             font_synthesis_style: p.font_synthesis_style,
             argb: eff_argb,
-            mask_argb: p.color_argb,
+            mask_argb: colors.ink,
             smoothing: smooth_u8,
             scale_bits: scale.to_bits(),
             quarter_x,
@@ -158,7 +158,7 @@ pub(super) fn paint_custom_face_text(
         }
         if let Some((img, ox, oy, iw, ih, _, _, _)) =
             svg_cache.borrow_mut().get_or_raster_font_line(key, || {
-                raster_line(eff_argb, p.color_argb)
+                raster_line(eff_argb, colors.ink)
             })
         {
             let img_bounds = Bounds {

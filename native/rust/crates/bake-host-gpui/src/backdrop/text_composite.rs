@@ -187,7 +187,7 @@ pub(crate) fn composite_record_text(
                 *font_synthesis_weight,
                 *font_synthesis_style,
                 eff_argb,
-                *color_argb,
+                colors.ink,
                 *smoothing,
                 scale,
                 quarter_x,
@@ -566,11 +566,10 @@ fn composite_text_with_bake_text(
     if text.is_empty() || eff_opacity <= 0.001 {
         return 0;
     }
-    let _ = ink_argb;
     let s = f64::from(scale).max(1e-3);
-    let r = f64::from((eff_argb >> 16) & 0xFF) / 255.0;
-    let g = f64::from((eff_argb >> 8) & 0xFF) / 255.0;
-    let b = f64::from(eff_argb & 0xFF) / 255.0;
+    let r = f64::from((ink_argb >> 16) & 0xFF) / 255.0;
+    let g = f64::from((ink_argb >> 8) & 0xFF) / 255.0;
+    let b = f64::from(ink_argb & 0xFF) / 255.0;
     let a = (f64::from((eff_argb >> 24) & 0xFF) / 255.0) * f64::from(eff_opacity.clamp(0.0, 1.0));
     let style = bake_text::TextStyle {
         font_family: Arc::new(families.to_vec()),

@@ -255,7 +255,7 @@ fn rasterize(face: &CTFont, key: &Key, pictures: &Pictures) -> Option<Mask> {
     let (left, top, w, h, alpha) = rasterize_alpha(face, key.glyph, key.size, key.quarter, key.smoothing)?;
     let [r, g, b, a] = key.rgba.to_be_bytes();
     let mut pixels = image::RgbaImage::new(w as u32, h as u32);
-    let edges = EdgeStrength::new(key.rgba >> 8, key.smoothing);
+    let edges = EdgeStrength::new(key.ink, key.smoothing);
     for (p, coverage) in pixels.pixels_mut().zip(alpha) {
         let coverage = edges.coverage(coverage);
         *p = image::Rgba([
@@ -344,7 +344,7 @@ mod tests {
             .sum()
     }
 
-    /// Chromium 159: 214.0 with `opacity: 0.45` on the parent and 214.0 without. Before, the light text had 194.1 here.
+    /// `app-transit` in parity5, dark: Chromium 159 has 214.0 in both rows, macOS had 194.1 in the faded one.
     #[test]
     fn a_faded_text_has_the_ink_of_the_text_that_is_not_faded() {
         // The text, the page, and both under a background of `#ffffff0f`: (color, faded color, background, faded).

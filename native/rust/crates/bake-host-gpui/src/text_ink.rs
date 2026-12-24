@@ -22,7 +22,7 @@ impl PaintRecord {
             Some(group) if self.opacity_group_has_ancestor_bg || own_background => {
                 let mixed = blend_rgb(argb, group.backdrop_argb, group.group_opacity.clamp(0.0, 1.0));
                 let paint = (argb & 0xFF00_0000) | mixed;
-                TextColors { paint, ink: paint, opacity: group.inner_opacity }
+                TextColors { paint, ink: argb, opacity: group.inner_opacity }
             }
             _ => TextColors { paint: argb, ink: argb, opacity: self.opacity },
         }

@@ -295,8 +295,7 @@ impl CtFaceCache {
             let r_c = ((argb >> 16) & 0xFF) as u8;
             let g_c = ((argb >> 8) & 0xFF) as u8;
             let b_c = (argb & 0xFF) as u8;
-            let _ = ink_argb;
-            let edges = crate::text_ink::EdgeStrength::new(argb, smoothing);
+            let edges = crate::text_ink::EdgeStrength::new(ink_argb, smoothing);
             let mut pixels = image::RgbaImage::new(w as u32, h as u32);
             for (p, cov) in pixels.pixels_mut().zip(alpha) {
                 let cov = edges.coverage(cov);
