@@ -64,7 +64,7 @@ final class SecondTouchTests: XCTestCase {
   /// Two listening boxes of 100 by 40 on a page that scrolls.
   private func page() throws -> (BakeNativeRootView, [Box]) {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let top = try XCTUnwrap(bake_native_doc_root(doc))
     var nodes: [OpaquePointer] = []
     for height in [40, 40, 2000] {

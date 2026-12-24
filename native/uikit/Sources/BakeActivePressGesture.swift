@@ -181,8 +181,8 @@ extension BakeNativeRootView {
   }
 
   /// Shows a changed `:active` now.
-  func commitActivePress(_ doc: OpaquePointer) {
-    bake_native_doc_commit_current(doc, nil)
+  func commitActivePress(_ doc: BakeDocument) {
+    doc.use { core in bake_native_doc_commit_current(core, nil) }
     settlePendingLayoutUpdates(doc: doc)
     updateMotionLink()
     schedulePostCommitChromeSync()

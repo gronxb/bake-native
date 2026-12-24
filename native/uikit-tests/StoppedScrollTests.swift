@@ -375,7 +375,7 @@ final class StoppedScrollTests: XCTestCase {
   /// A listening box of 100 by 40 on a page of `height` in a window of 400.
   private func fixture(height: Double, events: @escaping (String) -> Void) throws -> Fixture {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let page = try XCTUnwrap(bake_native_doc_root(doc))
     let make: (String) throws -> OpaquePointer = { css in
       let node = try XCTUnwrap(bake_native_node_create(doc, 0))

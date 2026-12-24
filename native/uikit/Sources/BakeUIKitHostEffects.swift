@@ -39,7 +39,7 @@ extension BakeUIKitHost {
     }
   }
 
-  func applyEffects(doc: OpaquePointer?) {
+  func applyEffects(doc: BakeDocument?) {
     guard let doc, let styleContext else { return }
     let dpr = Float(max(1, textScale > 0 ? textScale : UIScreen.main.scale))
     let paint: BakeNativePaint = { ctx, view, left, top, right, bottom, width, height, rgba, count in
@@ -86,7 +86,7 @@ extension BakeUIKitHost {
         }
       }
     }
-    bake_native_doc_apply_effects(doc, styleContext, dpr, paint, clear, typography)
+    doc.use { core in bake_native_doc_apply_effects(core, styleContext, dpr, paint, clear, typography) }
   }
 
   func setBackdropBlur(_ radius: CGFloat, on view: UIView) {

@@ -53,6 +53,16 @@ export interface WindowsLaunchPlan {
   launchTimeoutMs: number;
 }
 
+/** What a session on a Windows target holds beside `screen` and `app`. */
+export interface WindowsDesktopFixtures {
+  readonly desktop: {
+    readonly keyboard: {
+      /** Types text into the field that has the focus; fails when no field has it. */
+      type(text: string): Promise<void>;
+    };
+  };
+}
+
 /**
  * The target's engine: `connectEngine` to the server, which `transport` starts (by default this
  * file in a Node process of its own). The platform is `windows` unless the options name another label; one worker.
@@ -60,7 +70,7 @@ export interface WindowsLaunchPlan {
 export function windowsEngine<P extends WindowsPlatform = 'windows'>(
   options: WindowsEngineOptions<P>,
   connection?: { transport?: EngineTransport },
-): EngineHandle<{}, P>;
+): EngineHandle<WindowsDesktopFixtures, P>;
 
 /** The engine the server serves (`serveEngine(bakeWindowsHost)`), also usable in this process. */
 export function bakeWindowsHost<P extends WindowsPlatform = 'windows'>(
