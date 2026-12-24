@@ -98,7 +98,7 @@ const PrintedTile = memo(function PrintedTile({
             {/* The back is a plain print with a faint sheen. On the front, the foil goes with the
               rarity: a common has none (the glare and the finger's light only), a rare the holo
               foil, a secret rare the holo foil and a rainbow. */}
-            <View className="laminate" style={{ opacity: back ? 0.08 : 1 }}>
+            <View className="laminate" style={{ opacity: 1 }}>
               {c.rarity !== 'common' ? (
                 <>
                   <View className="foil-grain" ref={h.foil.ref(tile.i)} style={styles.absolute}>
