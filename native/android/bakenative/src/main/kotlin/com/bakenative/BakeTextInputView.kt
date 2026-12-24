@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
@@ -88,31 +89,32 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
      * its line, and gives the last line its space.
      */
     private fun placeLines() {
+        var space = 0
         var above = 0
-        var below = 0
         val setsLineHeight = isMultiline && cssLineHeight > 0
         if (setsLineHeight) {
-            // The lines of a layout leave out the font's own line gap, which `getFontMetricsInt(null)` counts.
-            val font = paint.fontMetricsInt
-            val half = BakeTextInputLogic.halfLeading(cssLineHeight, font.descent - font.ascent)
-            above = half.first
-            below = half.second
+            // The lines of a layout leave out the font's own line gap, which `getFontMetricsInt` returns.
+            paint.getFontMetricsInt(fontMetrics)
+            val textHeight = fontMetrics.descent - fontMetrics.ascent
+            space = cssLineHeight - textHeight
+            above = BakeTextInputLogic.halfLeading(cssLineHeight, textHeight)
         }
         // `setLineHeight` keeps an old spacing when the new height is the font's own.
-        setLineSpacing((above + below).toFloat(), 1f)
+        setLineSpacing(space.toFloat(), 1f)
         // A character from another font must not make its line higher.
         isFallbackLineSpacing = !setsLineHeight
         setPadding(
             insets.left.coerceAtLeast(0),
             (insets.top + above).coerceAtLeast(0),
             insets.right.coerceAtLeast(0),
-            (insets.bottom + below).coerceAtLeast(0),
+            (insets.bottom + space - above).coerceAtLeast(0),
         )
     }
 
     /** The insets of the content box from the core, px. */
     private val insets = Rect(16, 8, 16, 8)
     private var cssLineHeight = 0
+    private val fontMetrics = Paint.FontMetricsInt()
 
     private var frameL = 0
     private var frameT = 0

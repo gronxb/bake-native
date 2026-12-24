@@ -148,14 +148,10 @@ internal object BakeTextInputLogic {
     fun revealScroll(scroll: Int, top: Int, bottom: Int, view: Int): Int = minOf(maxOf(scroll, bottom - view), top)
 
     /**
-     * The space that a CSS line of [lineHeight] has around text of [textHeight], above and below it; the odd pixel is
-     * below, as in Chromium. Both are negative in a line that is lower than its text.
+     * The space that a CSS line of [lineHeight] has above text of [textHeight]. The rest is below it, with the odd
+     * pixel, as in Chromium. It is negative in a line that is lower than its text.
      */
-    fun halfLeading(lineHeight: Int, textHeight: Int): Pair<Int, Int> {
-        val space = lineHeight - textHeight
-        val above = Math.floorDiv(space, 2)
-        return above to space - above
-    }
+    fun halfLeading(lineHeight: Int, textHeight: Int): Int = Math.floorDiv(lineHeight - textHeight, 2)
 
     // Android KeyEvent keycodes (kept pure to run under plain JUnit without android.view).
     internal const val KEYCODE_0 = 7
