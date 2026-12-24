@@ -9,6 +9,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.abs
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,20 +53,31 @@ class SecondFontFamilyDeviceTest {
     }
 
     /** As a root does with the fonts in the manifest of its bundle, in that order. */
-    private fun open(vararg fonts: Pair<String, File>) {
-        for ((family, file) in fonts) BakeTypefaceCache.registerFont(family, file)
-        BakeFontRegistry.replaceManifestFontFaces(
-            fonts.map { (family, file) ->
-                BakeFontFaceRule(
-                    family = family, familyLower = family.lowercase(), weightMin = 400, weightMax = 400, italic = false,
-                    unicodeRanges = emptyList(), file = file, assetPath = null, assets = null, isVariable = false,
-                )
-            },
-        )
+    private fun open(vararg fonts: Pair<String, File>, ranges: Map<File, String> = emptyMap()) {
+        // The entries `bake build` writes: `css` is the body of the `@font-face` rule.
+        val entries = fonts.map { (family, file) ->
+            val range = ranges[file]?.let { "; unicode-range: $it" }.orEmpty()
+            JSONObject()
+                .put("family", family).put("weight", "400").put("style", "normal")
+                .put("sources", JSONArray().put(JSONObject().put("url", file.name)))
+                .put("css", "font-family: '$family'; src: url(${file.name})$range")
+        }
+        val rules = parseManifestFontEntries(JSONObject().put("fonts", JSONArray(entries)).toString()).map {
+            BakeFontFaceRule(
+                family = it.family, familyLower = it.familyLower, weightMin = it.weightMin, weightMax = it.weightMax,
+                italic = it.italic, unicodeRanges = it.unicodeRanges, file = File(folder, it.candidateUrls.single()),
+                assetPath = null, assets = null, isVariable = it.isVariable,
+            )
+        }
+        assertEquals("SETUP: rules", fonts.size, rules.size)
+        for (rule in rules) BakeTypefaceCache.registerFont(rule.family, rule.file!!)
+        BakeFontRegistry.replaceManifestFontFaces(rules)
     }
 
-    private fun width(typeface: Typeface, text: String) =
-        Paint(Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply { textSize = SIZE; this.typeface = typeface }.measureText(text)
+    private fun paint(typeface: Typeface) = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG)
+        .apply { textSize = SIZE; this.typeface = typeface }
+
+    private fun width(typeface: Typeface, text: String) = paint(typeface).measureText(text)
 
     private val sources by lazy {
         mapOf(
@@ -79,7 +92,15 @@ class SecondFontFamilyDeviceTest {
     private fun source(character: String, advance: Float, of: Set<String>): String =
         of.singleOrNull { abs(width(sources.getValue(it), character) - advance) < 1f } ?: "unknown ($advance px)"
 
-    /** The height of what [families] draws of [text], right of [from]. */
+    /** The height of what [draw] draws, right of [from]. */
+    private fun inkHeight(from: Float, draw: (Canvas) -> Unit): Int {
+        val bitmap = Bitmap.createBitmap(800, 400, Bitmap.Config.ARGB_8888)
+        draw(Canvas(bitmap).apply { translate(0f, 100f) })
+        val rows = (0 until 400).filter { y -> (from.toInt() until 800).any { x -> Color.alpha(bitmap.getPixel(x, y)) > 64 } }
+        return if (rows.isEmpty()) 0 else rows.last() - rows.first() + 1
+    }
+
+    /** The same for a text with the style [families]. */
     private fun inkHeight(families: String, text: String, from: Float): Int {
         var height = 0
         instrumentation.runOnMainSync {
@@ -87,10 +108,7 @@ class SecondFontFamilyDeviceTest {
             view.applyText(text, Color.BLACK, SIZE, 400, 0, 0)
             view.applyTextExtras(families, FONT_SYNTHESIS_ALL, "")
             view.layout(0, 0, 800, 200)
-            val bitmap = Bitmap.createBitmap(800, 400, Bitmap.Config.ARGB_8888)
-            view.drawBakeText(Canvas(bitmap).apply { translate(0f, 100f) })
-            val rows = (0 until 400).filter { y -> (from.toInt() until 800).any { x -> Color.alpha(bitmap.getPixel(x, y)) > 64 } }
-            height = if (rows.isEmpty()) 0 else rows.last() - rows.first() + 1
+            height = inkHeight(from) { view.drawBakeText(it) }
         }
         return height
     }
@@ -103,7 +121,7 @@ class SecondFontFamilyDeviceTest {
         val measured = KOREAN.indices.map { source(KOREAN[it].toString(), advances[LATIN.length + it], koreanSources) }
         assertEquals("the Latin letters are measured with", "latin", source("H", advances[0], setOf("latin", "korean", "other")))
         assertEquals("the Korean characters are measured with", listOf("korean", "korean"), measured)
-        val alone = inkHeight(korean, KOREAN, 0f)
+        val alone = inkHeight(0f) { it.drawText(KOREAN, 0f, SIZE, paint(sources.getValue("korean"))) }
         val drawn = inkHeight(families, text, width(sources.getValue("latin"), LATIN))
         assertTrue("the Korean characters are drawn $drawn px high, their own font draws them $alone px high", abs(drawn - alone) <= 2)
     }
@@ -152,6 +170,28 @@ class SecondFontFamilyDeviceTest {
         BakeTypefaceCache.setDefaultFamily(korean)
         open(latin to latinFile, korean to koreanFile)
         checkLine("$latin, $korean")
+    }
+
+    /** What an app can write today: both files under one family name, each with its own `unicode-range`. */
+    private fun openOneFamily() {
+        // The last declared rule gives the line its height, so the Latin file comes last.
+        open(
+            korean to koreanFile, korean to latinFile,
+            ranges = mapOf(koreanFile to "U+1100-11FF, U+3130-318F, U+AC00-D7A3", latinFile to "U+0-24F"),
+        )
+    }
+
+    @Test
+    fun oneFamilyWithAUnicodeRangeForEachFile() {
+        openOneFamily()
+        checkLine(korean)
+    }
+
+    @Test
+    fun oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp() {
+        BakeTypefaceCache.setDefaultFamily(korean)
+        openOneFamily()
+        checkLine(korean)
     }
 
     private companion object {
