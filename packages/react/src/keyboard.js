@@ -182,6 +182,7 @@ const TOOLBAR = {
     paddingLeft: 8,
     paddingRight: 8,
     backgroundColor: '#f2f2f5',
+    borderWidth: 0,
     borderTopWidth: 1,
     borderStyle: 'solid',
     borderTopColor: '#d4d4d8',
