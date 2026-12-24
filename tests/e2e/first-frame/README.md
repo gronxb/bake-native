@@ -29,24 +29,11 @@ The gate A/B measurements below describe the earlier worker-thread runtime.
 
 ## macOS
 
-`mac.e2e.ts` (target `macos` in the same config) runs both checks on macOS: FirstFrameMac
-(`first-frame/mac`) shows a catalog list in a window, the test starts the window's recording,
-and 600 ms in `macHost.open()` sends the click (SIGUSR1: the example's screen replaces the list,
-no transition). The recording is bakeMac's (`@bake-native/testing` `mac-capture.ts`,
-`tools/bake-mac` `bake-mac-capture`): ScreenCaptureKit, the window server's pixels of that window.
-It needs screen recording permission for the process the run starts from; without it the
-recorder exits with the reason and the test fails. The macOS host keeps no frame cache, so every
-open is `cold` (the bundle's own `frame.baked`). The list is mid gray so that a light screen and a
-white blank frame both read as a change; the window's title bar is outside the content area.
+**Not covered now.** The test host was removed together with the old macOS host. The test comes back on
+the desktop host ([#652](https://github.com/gronxb/bake-native/issues/652)). Until then
+`--target macos` fails with that reason.
 
-```sh
-node tests/e2e/first-frame/build.ts --target mac          # bundles (900x700, baked) + FirstFrameMac
-pnpm --filter @bake-native/e2e-tests exec e2e run --config pipeline.first-frame.config.ts --target macos
-```
-
-These results are from a test host that is no longer in the repository
-([#652](https://github.com/gronxb/bake-native/issues/652)), so they say nothing about today's
-macOS host.
+**The results below are not reliable for today's macOS host:** they were measured on the removed one.
 
 MacBook Air (2x), macOS 27.2.1, Debug host, 1-minute load 8 to 12, `FIRST_FRAME_REPEAT=3`: every
 example (showcase, norrow, shadcn, pretext, padded) no blank frame, click → content 0 ms (the

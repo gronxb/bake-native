@@ -12,10 +12,33 @@ interface NodeBox {
   hasTransform?: boolean;
 }
 
+interface Difference {
+  path: string;
+  sel?: string;
+  field: string;
+  native: unknown;
+  web: unknown;
+}
+
+/**
+ * The paths of the boxes that differ, by their largest difference: more than half a CSS px, or less.
+ * Both fail the cell. What is no distance in px (a missing clip, a transform) counts as more.
+ */
+function boxesByDistance(differences: Difference[]) {
+  const furthest = new Map<string, number>();
+  for (const { path, field, native, web } of differences) {
+    const distance = /^(rect|clip|clipRect)\./.test(field) ? Math.abs(Number(native) - Number(web)) : Infinity;
+    furthest.set(path, Math.max(furthest.get(path) ?? 0, Number.isNaN(distance) ? Infinity : distance));
+  }
+  const paths = [...furthest.keys()];
+  const over = (path: string) => furthest.get(path)! > 0.5;
+  return { over: paths.filter(over), under: paths.filter((path) => !over(path)) };
+}
+
 export function exactGeometry(native: NodeBox[], web: NodeBox[], platformRoles: ReadonlySet<string>) {
   const byPath = new Map(web.map((n) => [n.path, n]));
   const platform = new Set(native.filter((n) => platformRoles.has(n.role ?? '')).map((n) => n.path));
-  const differences: { path: string; sel?: string; field: string; native: unknown; web: unknown }[] = [];
+  const differences: Difference[] = [];
   let compared = 0;
   for (const n of native) {
     // Anonymous text and platform subtrees have no corresponding DOM nodes.
@@ -54,5 +77,10 @@ export function exactGeometry(native: NodeBox[], web: NodeBox[], platformRoles: 
     const transformed = w.hasTransform ?? !!w.transformed;
     if (!!n.transformed !== transformed) diff('transformed', !!n.transformed, transformed);
   }
-  return { compared, differences, ok: compared > 0 && differences.length === 0 };
+  return {
+    compared,
+    differences,
+    boxes: boxesByDistance(differences),
+    ok: compared > 0 && differences.length === 0,
+  };
 }
