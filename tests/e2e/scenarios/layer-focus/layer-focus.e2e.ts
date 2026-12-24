@@ -56,16 +56,19 @@ for (const id of ['layer-focus', 'layer-focus-react'] as const) {
     { tags },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id);
-      const behind = screen.getByRole('button', 'Behind');
-      await expect(behind).toHaveCount(1);
+      // The accessibility tree itself: on the web a role locator also finds an inert button.
+      const buttons = async () => {
+        const tree = await screen.tree();
+        return ['Behind', 'Open second'].filter((name) => tree.includes(name));
+      };
+      await expect.poll(buttons).toEqual(['Behind']);
       await screen.getByRole('button', 'Open first').tap();
-      await expect(screen.getByRole('button', 'Open second')).toBeVisible();
-      await expect(behind).toHaveCount(0);
-      const field = screen.getByRole('textbox', 'Inner note');
+      await expect.poll(buttons).toEqual(['Open second']);
       await screen.getByRole('button', 'Open inner').tap();
+      const field = screen.getByRole('textbox', 'Inner note');
       await field.tap();
       await field.pressSequentially('quiz');
-      await expect(behind).toHaveCount(1);
+      await expect.poll(buttons).toEqual(['Behind']);
     },
   );
 }
