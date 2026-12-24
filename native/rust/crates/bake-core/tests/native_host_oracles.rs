@@ -377,6 +377,38 @@ fn one_measurement_per_key_and_environment() {
 }
 
 #[test]
+fn a_second_text_in_the_same_font_measures_only_itself() {
+    unsafe {
+        let measured = |d: &Doc<MockHostConfig>| {
+            let mut texts: Vec<String> = d.host.calls.iter().filter_map(|c| match c {
+                HostCall::MeasureText { req, .. } => Some(req.text.to_string()),
+                _ => None,
+            }).collect();
+            texts.sort();
+            texts
+        };
+        // Both texts in one commit, and the second one in a later commit.
+        for commit_between in [false, true] {
+            let mut doc = direct();
+            let root = doc.root;
+            for text in ["same", "other"] {
+                let n = append(&mut doc, root, Tag::Text);
+                doc.set_style(n, StyleKey::Width, 120., UNIT_POINT);
+                doc.set_text(n, text);
+                if commit_between {
+                    doc.commit(320., 480.);
+                }
+                if commit_between && text == "same" {
+                    assert_eq!(measured(&doc), ["Ag", "same"]);
+                }
+            }
+            doc.commit(320., 480.);
+            assert_eq!(measured(&doc), ["Ag", "other", "same"], "commit between: {commit_between}");
+        }
+    }
+}
+
+#[test]
 fn partial_table_uses_normal_writes_and_uncached_estimates() {
     unsafe {
         let mut recorded = MockHostConfig::new();
