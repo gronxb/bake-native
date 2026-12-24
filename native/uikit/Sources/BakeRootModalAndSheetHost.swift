@@ -299,8 +299,7 @@ extension BakeNativeRootView {
     }
   }
 
-  /// Without `closed` at the end of the document: `self` can be in its `deinit` then, so no closure may take it.
-  func teardownModalOverlay(closed: (() -> Void)? = nil) {
+  func teardownModalOverlay() {
     lastModalBackdropValid = false
     host.endPendingFocus(in: nil, shown: false)
     restoreAllHoisted(&hoistedModals, from: presentedModalVC?.view)
@@ -317,10 +316,7 @@ extension BakeNativeRootView {
       vc.onViewportChange = nil
       vc.onEscapeKey = nil
       if vc.presentingViewController != nil && !vc.isBeingDismissed {
-        vc.dismiss(animated: false, completion: closed)
-      } else if let closed {
-        // The host app dismisses it already, so UIKit takes no completion from here.
-        host.enqueueCommand(closed)
+        vc.dismiss(animated: false)
       }
     }
   }
@@ -370,7 +366,7 @@ extension BakeNativeRootView {
     var activeCount = collectActiveOverlaysIntoScratch(doc: doc)
     if activeCount == 0 {
       if presentedModalVC != nil || !hoistedModals.isEmpty {
-        teardownModalOverlay(closed: { [weak self] in self?.reportKeyboardAfterModalChange() })
+        teardownModalOverlay()
       }
       syncLegacyFixedOverlayOrScrim(doc: doc)
       return
@@ -386,7 +382,7 @@ extension BakeNativeRootView {
     if !useModalVC {
       if presentedModalVC != nil || !hoistedModals.isEmpty {
         // Restore views leaving modalVC to their DOM parents before overlayContainerView adopts them.
-        teardownModalOverlay(closed: { [weak self] in self?.reportKeyboardAfterModalChange() })
+        teardownModalOverlay()
       }
     } else {
       if fixedOverlayContainer != nil || !hoistedFixedForegroundViews.isEmpty {
@@ -624,9 +620,7 @@ extension BakeNativeRootView {
          !topVC.isBeingDismissed
       {
         topVC.present(modalVC, animated: false) { [weak self, weak modalVC] in
-          guard let self else { return }
-          self.reportKeyboardAfterModalChange()
-          guard let modalVC, self.presentedModalVC === modalVC else { return }
+          guard let self, let modalVC, self.presentedModalVC === modalVC else { return }
           self.host.endPendingFocus(in: modalVC.viewIfLoaded, shown: true)
         }
       }
