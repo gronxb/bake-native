@@ -1,3 +1,5 @@
+import { keepTabOrder } from './web-tab-order.js';
+
 // Browser container helpers shared by web renderers (@bake-native/react, @bake-native/octane).
 // Uses only node.ownerDocument / defaultView (never globalThis.window/document) so native
 // fail-closed builds stay clean and iframe realms work accurately.
@@ -93,7 +95,7 @@ export function readWebScrollViewport(node, scroller, winArg) {
 /**
  * Observe a web `<List>`'s active vertical scroll container and re-resolve it whenever the list's
  * total height or an enclosing scroll candidate resizes. Moves the `scroll` listener only when the
- * resolved scroll container actually changes.
+ * resolved scroll container actually changes. Until `disconnect`, Tab also meets the rows in their order.
  */
 export function createWebListViewportObserver(node, scrollInside, onChange) {
   const noop = { sync() {}, disconnect() {} };
@@ -106,6 +108,7 @@ export function createWebListViewportObserver(node, scrollInside, onChange) {
   let disconnected = false;
   let ro;
   const observed = new Set();
+  const releaseTab = keepTabOrder(node);
 
   const read = () => {
     if (disconnected || !currentScroller) return;
@@ -155,6 +158,7 @@ export function createWebListViewportObserver(node, scrollInside, onChange) {
     disconnect() {
       if (disconnected) return;
       disconnected = true;
+      releaseTab();
       currentScroller?.removeEventListener('scroll', read);
       currentScroller = null;
       win.removeEventListener('resize', sync);
