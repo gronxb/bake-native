@@ -10,7 +10,7 @@ cd $here/..
 git fetch -q origin keep/1037-bench-old keep/1037-bench-new
 typeset -A commits
 # old = main d297aa706; new = the head of #1060, ed2513da1, which contains it. Both hold the same timing program.
-commits=(old 5789179cc3b7edbbc4fd9553632ad2eae3a4b63a new 21714f136ed4c5e40fcdc7f83ae517e97f164f26)
+commits=(old 1764014660d70a98208b8816e888ef65e301cf15 new 999e4365e03ac276dec6ab0b839810b7dd5487de)
 git worktree add -q --detach $out/src $commits[old]
 for side in old new; do
   git -C $out/src checkout -q --detach $commits[$side]

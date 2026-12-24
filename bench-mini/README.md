@@ -6,7 +6,7 @@ Rules and limits: [RULES.txt](RULES.txt). Build in a normal slot, measure in `sl
 | --- | --- | --- |
 | #1019's missing rows | `zsh bench-mini/build-list-order.sh <out1>` | `zsh bench-mini/run-list-order.sh <out1>` |
 | #1028's one measurement | `zsh bench-mini/build-reading-order.sh <out2>` | `zsh bench-mini/run-reading-order.sh <out2>` |
-| #1060's first mount and style change | `zsh bench-mini/build-device-lengths.sh <out3>` | `zsh bench-mini/run-device-lengths.sh <out3>` |
+| #1060's style change, the one repeat | `zsh bench-mini/build-device-lengths.sh <out3>` | `zsh bench-mini/run-device-lengths.sh <out3>` |
 
 Each measurement first asks whether the machine is quiet. "Not quiet" ends it with exit code 3 and nothing is measured.
 A measurement that ran counts: the script refuses to run again in the same folder.
