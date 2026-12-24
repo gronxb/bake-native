@@ -23,7 +23,10 @@ for (const [id, renderer] of [
       // Two commands match: "Deploy checkout-api v413", the marked one, and "Open checkout-api".
       await field.pressSequentially('checkout');
       await expect(field).toHaveValue('checkout');
-      const marked = screen.getByRole(ariaRole(platform, 'option', 'button', 'text'), 'Deploy checkout-api v413');
+      const marked = screen.getByRole(
+        ariaRole(platform, 'option', 'button', 'text') as 'option',
+        'Deploy checkout-api v413',
+      );
       await expect(marked).toBeSelected();
 
       await field.press('Enter');
