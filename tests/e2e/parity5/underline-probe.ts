@@ -12,7 +12,7 @@ type Font = { size: number; ascent: number };
 type Line = Font & { color: string };
 /** One piece of text: its box, its own font, and the font and colour of every element that sets a line, outermost first. */
 type Piece = Font & { x: number; top: number; baseline: number; lines: Line[] };
-type Case = { name: string; html: string; style?: string; offset?: number };
+type Case = { name: string; html: string; style?: string; offset?: number; skipped?: boolean };
 /** Top and height. */
 type Rows = [number, number];
 
@@ -28,6 +28,9 @@ const blue = 'rgb(0, 0, 255)';
 /** Blink's layout unit. It also takes away the noise of the way from device px to CSS px and back. */
 const unit = (value: number) => Math.round(value * 64) / 64;
 
+/** C's `roundf`: a half goes away from zero, so -4.5 becomes -5. `Math.round` gives -4. */
+const roundf = (value: number) => Math.sign(value) * Math.round(Math.abs(value));
+
 /**
  * The rule of `text_decoration_info.cc`, `text_decoration_offset.cc` and `decoration_line_painter.cc`, in the unit of
  * its inputs. `boxTop` is the top of the text's box, `font` the font of the element that sets the line, `offset` a
@@ -35,7 +38,7 @@ const unit = (value: number) => Math.round(value * 64) / 64;
  */
 function rule(kind: Kind, boxTop: number, font: Font, offset: number | undefined, whole = Math.floor): Rows {
   const thickness = Math.max(1, font.size / 10);
-  const gap = offset === undefined ? Math.max(1, Math.ceil(thickness / 2)) : Math.round(offset);
+  const gap = offset === undefined ? Math.max(1, Math.ceil(thickness / 2)) : roundf(offset);
   const fromTop = kind === 'underline' ? Math.round(font.ascent) + gap : (2 * font.ascent) / 3 - thickness / 2;
   return [Math.floor(Math.round(boxTop) + fromTop + 0.5), Math.max(1, whole(thickness))];
 }
@@ -57,14 +60,20 @@ function casesOf(kind: Kind): Case[] {
     })),
   ];
   if (kind === 'underline') {
-    const given = [0, 1.5, 3].flatMap((offset) =>
+    const given = [-1.5, 0, 1.5, 3].flatMap((offset) =>
       [13, 16, 20, 32].map((size) => ({
         name: `sans ${size}px, text-underline-offset ${offset}px`,
         html: lined(red, size, '', offset),
         offset,
       })),
     );
-    return [...both, ...given];
+    // Chromium leaves an underline out where a glyph crosses it (`text-decoration-skip-ink: auto`). Ahem's H goes below
+    // the baseline and as wide as its advance, so with `auto` nothing is left of the line.
+    const inked = both.map((item) =>
+      item.name.startsWith('Ahem') ? { ...item, style: `${item.style};text-decoration-skip-ink:none` } : item,
+    );
+    const skipped = { name: 'Ahem 20px, skip-ink auto', html: lined(red, 20), style: 'font-family:A', skipped: true };
+    return [...inked, ...given, skipped];
   }
   return [
     ...both,
@@ -141,12 +150,16 @@ async function probe(kind: Kind, scale: number): Promise<boolean> {
   const differ = { device: 0, css: 0, inView: 0, wrong: 0 };
   let count = 0;
   console.log(`${kind} at ${scale}x, every number in device px`);
-  cases.forEach(({ name, offset }, i) => {
+  cases.forEach(({ name, offset, skipped }, i) => {
     const from = place(i).top - 5;
     for (const piece of pieces[i]) {
       for (const line of piece.lines) {
         const ink = inkOf(piece.x, from, from + step - 5, line.color);
         const drawn = ink ? `${ink[0]}..${ink[1]}` : 'none';
+        if (skipped) {
+          console.log(`  ${name} | drawn ${drawn} | expected none: ${drawn === 'none' ? 'ok' : 'DIFFERS'}`);
+          continue;
+        }
         const boxTop = unit(piece.top * scale);
         const viewTop = unit(place(i).top * scale);
         const inDevice = { size: line.size * scale, ascent: unit(line.ascent * scale) };
