@@ -107,7 +107,9 @@ impl DocCore {
             if !fills_page(top, (frame.w, frame.h), page) || visual.opacity <= 0.01 || self.overlays.in_window(child) {
                 continue;
             }
-            if matches!(kind, VIEW_KIND_VIEW | VIEW_KIND_SCROLL | VIEW_KIND_LIST | VIEW_KIND_MODAL) && covers(visual.bg_argb) {
+            if matches!(kind, VIEW_KIND_VIEW | VIEW_KIND_SCROLL | VIEW_KIND_LIST | VIEW_KIND_MODAL)
+                && covers(visual.bg_argb)
+            {
                 return Some(visual.bg_argb);
             }
             // Not in a list: the colour would follow the rows that scroll by.
