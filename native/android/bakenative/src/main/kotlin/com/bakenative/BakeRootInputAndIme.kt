@@ -58,7 +58,7 @@ internal fun BakeNativeRootView.handleKeyboardModuleCallTyped(method: String): A
             if (token != null) {
                 imm?.hideSoftInputFromWindow(token, 0)
             }
-            focus?.clearFocus()
+            focus?.let(::clearFocusToPage)
             true
         }
         "isVisible" -> imeBottomInsetPx > 0 || computeImeOverlapPx() > 0

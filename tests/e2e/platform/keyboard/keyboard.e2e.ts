@@ -220,7 +220,8 @@ for (const [renderer, id] of RENDERERS) {
       await screen.getByTestId('focus-next').tap();
       await settle();
       await expect(focused(screen, 'notes')).toBeVisible();
-      // Dismiss (KeyboardController.dismiss) ends editing.
+      // A tap outside the field already ends editing: unlike Next, this button does not prevent it. So this does
+      // not show what its own KeyboardController.dismiss() does; the toolbar's Done above does.
       await screen.getByTestId('dismiss').tap();
       await expect(focused(screen, 'none')).toBeVisible();
       await expect(screen.getByText('Keyboard: hidden')).toBeVisible();

@@ -3,30 +3,27 @@ use super::*;
 use super::child_order::{place, Slot};
 
 impl<H: NativeHostConfig> Doc<H> {
-    pub(super) unsafe fn detach_lifted_descendants(&mut self, node: *mut Node, stats: &mut CommitStats) {
-        if (*node).applied.has_lift_candidate {
-            for &child in &(*node).children {
-                if (*child).applied.lifted.is_some() {
-                    stats.host_calls += self.detach_view(child);
-                }
-                self.detach_lifted_descendants(child, stats);
-            }
-        }
+    /// Views lifted out of a node that gets a new place move with it. `keep`: it stays under the same
+    /// parent. Returns the removals, for parents that own the slots of their children.
+    pub(super) unsafe fn reorder_lifted_descendants(&mut self, moved: *mut Node, keep: bool) -> u32 {
+        self.reorder_lifted_in(moved, moved, keep)
     }
 
-    /// Views lifted out of a moved node move with it. `keep`: it stays under the same parent.
-    pub(super) unsafe fn reorder_lifted_descendants(&mut self, node: *mut Node, keep: bool) {
+    unsafe fn reorder_lifted_in(&mut self, node: *mut Node, moved: *mut Node, keep: bool) -> u32 {
+        let mut removed = 0;
         if (*node).applied.has_lift_candidate {
             for &child in &(*node).children {
-                if (*child).applied.lifted.is_some()
+                // A host parent inside the moved node keeps the order of its children.
+                if (*child).applied.lifted.is_some_and(|(host, _)| !(keep && contains_node(moved, host)))
                     && !(keep && self.reorder_view(child))
                     && !self.park_view(child)
                 {
-                    self.detach_view(child);
+                    removed += self.detach_view(child);
                 }
-                self.reorder_lifted_descendants(child, keep);
+                removed += self.reorder_lifted_in(child, moved, keep);
             }
         }
+        removed
     }
 
     /// Gives an attached view a new place among its siblings in the next commit, without a detach:
@@ -73,10 +70,10 @@ impl<H: NativeHostConfig> Doc<H> {
         let parent = lifted.map_or((*node).parent, |(p,_)| p);
         if !parent.is_null() && (!(*node).view_attached || (*node).dirty &
             (DIRTY_VISUAL | DIRTY_STYLE | DIRTY_TRANSFORM | DIRTY_INHERIT) != 0) {
-            let key = crate::paint_order::stack_key(node, parent, &self.overlays, (*node).computed.order);
+            let key = (crate::paint_order::stack_key(node, parent, &self.overlays), crate::paint_order::paint_order_value(&*node));
             if (*node).stack_key != Some(key) {
-                if (*node).stack_key.is_some_and(|k| k.2 != key.2) {
-                    self.detach_lifted_descendants(node, stats);
+                if (*node).stack_key.is_some_and(|k| k.1 != key.1) {
+                    stats.host_calls += self.reorder_lifted_descendants(node, true);
                 }
                 if !(*node).parked && !self.reorder_view(node) {
                     stats.host_calls += self.detach_view(node);
@@ -144,7 +141,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 && !(*c).view.is_null()
         };
         let (view, inserts) = ((*node).view, self.host.supports(|h| h.insert_child.is_some()));
-        let mut put = |(c, _, source_index): (*mut Node, _, usize), index: u32| {
+        let mut put = |(c, source_index): (*mut Node, usize), index: u32| {
             if inserts {
                 let slot = if custom { source_index as u32 } else { 0 };
                 self.host.with_link(
@@ -155,7 +152,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         };
         if std::mem::take(&mut (*node).children_reordered) {
-            scratch.retain(|&(c, _, _)| {
+            scratch.retain(|&(c, _)| {
                 // A child that is hidden or lifted elsewhere takes its new place when it is back.
                 (*node).children_reordered |= (*c).reordered && !shown(c);
                 shown(c)
@@ -166,7 +163,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 _ => Slot::Kept,
             };
             place(scratch.len(), slot_of, |i, index| put(scratch[i], index));
-            for &(c, _, _) in &scratch {
+            for &(c, _) in &scratch {
                 (*c).view_attached = true;
                 (*c).parked = false;
                 (*c).reordered = false;
