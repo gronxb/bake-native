@@ -8,6 +8,7 @@ import androidx.annotation.RequiresApi
 import com.bakenative.BakeFontBytes
 import com.bakenative.BakeFontFaceRule
 import com.bakenative.BakeFontFile
+import com.bakenative.UnsynthesizedStyle
 import java.nio.ByteBuffer
 
 /** Typefaces from the shared bytes of font files, with the fallback families that only Android 10 can attach. */
@@ -15,7 +16,11 @@ import java.nio.ByteBuffer
 internal object Fonts29 {
     /** As `Typeface.createFromFile` makes it: the style of the file, with [fallbacks] and the system's fallback fonts. */
     @JvmStatic
-    fun typeface(bytes: ByteBuffer, fallbacks: List<List<BakeFontFile>> = emptyList()): Typeface {
+    fun typeface(
+        bytes: ByteBuffer,
+        fallbacks: List<List<BakeFontFile>> = emptyList(),
+        @Suppress("UNUSED_PARAMETER") plain: UnsynthesizedStyle? = null,
+    ): Typeface {
         val font = Font.Builder(bytes).build()
         val builder = Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build()).setStyle(font.style)
         for (files in fallbacks) family(files)?.let { builder.addCustomFallback(it) }

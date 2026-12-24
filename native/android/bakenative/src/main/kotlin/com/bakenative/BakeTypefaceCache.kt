@@ -9,6 +9,21 @@ import com.bakenative.newer.Fonts29
 import java.io.File
 import java.util.Locale
 
+/**
+ * The style of a text whose `font-synthesis` forbids a synthetic bold, a synthetic slant or both.
+ *
+ * Android makes a fallback font bold or slanted by itself when the file is lighter or more upright than the style
+ * it is asked for ([askedWeight], [askedItalic]), and no flag turns that off. So the file says that it is that style.
+ */
+internal class UnsynthesizedStyle(
+    val weight: Int,
+    val italic: Boolean,
+    val askedWeight: Int,
+    val askedItalic: Boolean,
+    val keepsWeight: Boolean,
+    val keepsSlant: Boolean,
+)
+
 internal object BakeTypefaceCache {
     private const val SYSTEM_FAMILY = "sans-serif"
     private val cache = HashMap<Int, Typeface>()
