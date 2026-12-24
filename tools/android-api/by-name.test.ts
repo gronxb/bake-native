@@ -59,7 +59,7 @@ test('a member that is not public is reported', () => {
   assert.equal(check([host, activity, hidden, bar, params]).length, BAR_MEMBERS.length);
 });
 
-test('a renamed member is reported with its new name, also in renamed classes', () => {
+test('a renamed member is reported with the method that has its code, also in renamed classes', () => {
   const mapping = `${ACTIVITY} -> a.b:
     1:1:${BAR} getSupportActionBar():10:10 -> q
 ${BAR} -> a.c:
@@ -72,7 +72,7 @@ ${PARAMS} -> a.e:`;
     dexClass('a.d', 'a.c', []),
     dexClass('a.e', 'java.lang.Object', ['<init>(III)']),
   ];
-  const renamed = `${ACTIVITY}.getSupportActionBar(): renamed to q`;
+  const renamed = `${ACTIVITY}.getSupportActionBar(): not under its name, its code is in q`;
   assert.deepEqual(check([host, ...parts], mapping), [renamed, `${PARAMS}: renamed to a.e`]);
   // R8 wrote the new class name into Class.forName.
   assert.deepEqual(check([strings('getSupportActionBar', 'a.e'), ...parts], mapping), [renamed]);

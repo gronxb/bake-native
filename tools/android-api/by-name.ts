@@ -77,20 +77,21 @@ function readDex(lines: Iterable<string>, names: Names): Dex {
   return { classes, strings };
 }
 
-/** Null when `Class.getMethod` finds the member on the class or a parent, or what R8 did to it. */
+/** Null when `Class.getMethod` finds the member on the class or a parent, or where R8 put its code. */
 function missing(dex: Dex, names: Names, start: string, member: string): string | null {
   const name = member.slice(0, member.indexOf('('));
   const parameters = member.slice(name.length);
-  let renamed: string | undefined;
+  let moved: string | undefined;
   for (let at = dex.classes.get(start); at; at = dex.classes.get(at.base)) {
     for (const method of at.methods) {
       if (!method.isPublic || method.parameters !== parameters) continue;
       if (method.name === name) return null;
       const origins = names.methodOf(at.residual, method.name).split(' + ');
-      if (origins.some((origin) => origin.slice(origin.lastIndexOf('.') + 1) === name)) renamed ??= method.name;
+      if (origins.some((origin) => origin.slice(origin.lastIndexOf('.') + 1) === name)) moved ??= method.name;
     }
   }
-  return renamed ? `renamed to ${renamed}` : 'removed or not public';
+  // Renamed, or removed and inlined into that method: the mapping lists both the same way.
+  return moved ? `not under its name, its code is in ${moved}` : 'removed or not public';
 }
 
 export const hasAppCompat = (names: Names) => names.classes.has(ACTIVITY);
