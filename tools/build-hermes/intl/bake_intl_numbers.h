@@ -108,6 +108,18 @@ inline bool mayBeMissing(std::u16string_view unit) {
       denominator == u"percent";
 }
 
+/// The error for a unit that the device does not have, with what works instead when something does.
+inline std::u16string missingUnitMessage(std::u16string_view unit) {
+  auto [numerator, denominator] = unitAndPer(unit);
+  std::u16string message = u"This device cannot show the unit ";
+  message.append(unit);
+  if (numerator == u"percent")
+    message += u"; unitDisplay 'short' works";
+  else if (denominator != u"percent")
+    message += u"; terabyte works";
+  return message;
+}
+
 /// The minor units of a currency (ISO 4217).
 inline uint8_t currencyDigits(std::u16string_view code) {
   static constexpr std::pair<std::u16string_view, uint8_t> currencies[] = {

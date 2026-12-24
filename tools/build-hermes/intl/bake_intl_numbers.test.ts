@@ -89,6 +89,23 @@ describe.skipIf(process.platform === 'win32')('the number rules of Hermes’ Int
     expect(units.filter((_, i) => asked[i] === 'yes ask')).toEqual(missing);
   });
 
+  test('the error for a missing unit says what works on Android 9', () => {
+    const terabyte = '; terabyte works';
+    const short = "; unitDisplay 'short' works";
+    const instead = {
+      petabyte: terabyte,
+      'petabyte-per-second': terabyte,
+      'gram-per-petabyte': terabyte,
+      'percent-per-second': short,
+      'percent-per-percent': short,
+      'meter-per-percent': '',
+      'petabyte-per-percent': '',
+    };
+    expect(ask(Object.keys(instead).map((u) => ['instead', u]))).toEqual(
+      Object.entries(instead).map(([unit, works]) => `This device cannot show the unit ${unit}${works}`),
+    );
+  });
+
   test('the numbering systems are those of ECMA-402', () => {
     const wrong = ['', 'roman', 'native', 'traditio', 'finance', 'hans', 'ARAB', 'zzzz'];
     const all = [...Intl.supportedValuesOf('numberingSystem'), ...wrong];

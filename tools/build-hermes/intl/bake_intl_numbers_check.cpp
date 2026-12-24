@@ -65,6 +65,8 @@ int main() {
       std::cout << skeletonOf(f);
     } else if (f[0] == u"unit") {
       std::cout << (isWellFormedUnitIdentifier(f[1]) ? "yes" : "no") << (mayBeMissing(f[1]) ? " ask" : "");
+    } else if (f[0] == u"instead") {
+      std::cout << utf8(missingUnitMessage(f[1]));
     } else if (f[0] == u"system") {
       std::cout << (isNumberingSystem(f[1]) ? "yes" : "no");
     } else if (f[0] == u"request") {

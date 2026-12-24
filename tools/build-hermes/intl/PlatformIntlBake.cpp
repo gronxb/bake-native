@@ -2187,8 +2187,7 @@ vm::ExecutionStatus NumberFormatBake::initialize(
   // Asked now, because format() cannot raise an error. The other units are in every ICU: they cost no call here.
   if (unit_ && bake_intl::mayBeMissing(*unit_) && formatText(0).empty())
     return runtime.raiseRangeError(
-        vm::TwineChar16("The ICU of this device does not have the unit ") +
-        vm::TwineChar16(unit_->c_str()));
+        vm::TwineChar16(bake_intl::missingUnitMessage(*unit_).c_str()));
   return vm::ExecutionStatus::RETURNED;
 }
 
