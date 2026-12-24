@@ -351,24 +351,22 @@ test('BottomSheet gives native hosts an opaque light/dark scrollable sheet surfa
 });
 
 test('Shared CSS Header and TabBar cover web, macOS, and Windows with dark mode, subtitle, heading role, and keyboard activation', async () => {
-  const webCss = css.slice(css.indexOf('@supports not (-bake-native: true)'));
-  const lightHeader = rule(':where(.bake-ui-header)', webCss);
+  // One definition for every target (core's ui-bars.test.ts), after the two blocks of one side each.
+  const bars = css.slice(css.indexOf('/* Header and tab bar on web, macOS and Windows'));
+  const lightHeader = rule(':where(.bake-ui-header)', bars);
+  assert.match(lightHeader, /position:\s*sticky;/);
   assert.match(lightHeader, /background-color:\s*rgba\(249,\s*249,\s*249,\s*0\.85\);/);
   assert.match(lightHeader, /backdrop-filter:\s*blur\(20px\);/);
   assert.match(lightHeader, /color:\s*#1d1d1f;/);
+  const tabBar = rule(':where(.bake-ui-tabbar)', bars);
+  assert.match(tabBar, /position:\s*fixed;/);
+  assert.match(tabBar, /z-index:\s*900;/);
 
-  const darkBlockAt = webCss.indexOf('@media (prefers-color-scheme: dark)');
+  const darkBlockAt = bars.indexOf('@media (prefers-color-scheme: dark)');
   assert.ok(darkBlockAt >= 0, 'ui.css has dark media query');
-  const darkHeader = rule(':where(.bake-ui-header)', webCss.slice(darkBlockAt));
+  const darkHeader = rule(':where(.bake-ui-header)', bars.slice(darkBlockAt));
   assert.match(darkHeader, /background-color:\s*rgba\(28,\s*28,\s*30,\s*0\.85\);/);
   assert.match(darkHeader, /color:\s*#f5f5f7;/);
-
-  const nativeHeader = rule('.bake-ui-header', nativeCss);
-  assert.match(nativeHeader, /position:\s*sticky;/);
-  assert.match(nativeHeader, /backdrop-filter:\s*blur\(20px\);/);
-  const nativeTabBar = rule('.bake-ui-tabbar', nativeCss);
-  assert.match(nativeTabBar, /position:\s*fixed;/);
-  assert.match(nativeTabBar, /z-index:\s*900;/);
 
   try {
     for (const target of ['web', 'mac', 'windows'] as const) {

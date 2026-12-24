@@ -97,6 +97,8 @@ export const RULES = [
   { test: /^tests\/fail-closed\/markup-cases\.json$/, areas: ['js', 'rust'], why: 'read by the Rust tests' },
   // The React adapter's View and Text defaults: bake-css tests/adapter_defaults.rs resolves them.
   { test: /^packages\/react\/src\/primitives\.css$/, areas: ['js', 'rust'], why: 'read by the Rust tests' },
+  // The CSS header and tab bar: bake-css tests/ui_bars.rs resolves them after those defaults.
+  { test: /^packages\/core\/src\/ui\/ui\.css$/, areas: ['js', 'rust'], why: 'read by the Rust tests' },
   // The app locale cases: packages/core/src/locale.js and the Rust tests both pass them.
   { test: /^tests\/locale\/cases\.json$/, areas: ['js', 'rust'], why: 'read by the Rust tests' },
   // Read by the Apple host tests (fingerprint parity, the norrow module schema).
