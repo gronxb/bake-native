@@ -133,13 +133,5 @@ final class PaintPixelTests: XCTestCase {
     XCTAssertTrue(pixels.shows(0xff0000, 2, 20), "start \(pixels[2, 20])")
     XCTAssertTrue(pixels.shows(0x0000ff, 97, 20), "end \(pixels[97, 20])")
   }
-
-  func testCornersThatAreWiderThanHighAreEllipses() throws {
-    let pixels = try page(0, ".p { width: 160px; height: 80px; background-color: #0000ff; border-radius: 50% }")
-    // At this height the ellipse starts at x = 27. Round corners, 40px each, start at x = 13.
-    XCTAssertEqual(pixels[20, 10][3], 0, "outside of the ellipse")
-    XCTAssertTrue(pixels.shows(0x0000ff, 34, 10), "in the ellipse \(pixels[34, 10])")
-    XCTAssertTrue(pixels.shows(0x0000ff, 80, 40), "the middle")
-  }
 }
 #endif

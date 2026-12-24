@@ -483,6 +483,46 @@ fn filtered_gradient_child_keeps_its_color_stops_in_the_group() {
     });
 }
 
+/// `onLayout` on a child does not change how a filtered group is drawn (#901).
+#[test]
+fn a_child_that_only_onlayout_observes_stays_in_the_filtered_group() {
+    use crate::native_host::*;
+    use bake_core::style_keys::{HANDLER_LAYOUT, HANDLER_PARENT_LAYOUT, HANDLER_PRESS};
+    use bake_core::tags::Tag;
+    let bitmaps = |handlers: u32| {
+        let mut events = Events::default();
+        let mut host = bake_host::MockHostConfig::new();
+        let root = host.root_view().0 as Ptr;
+        host.with_c_vtable(|table| unsafe {
+            let doc = bake_native_doc_new(table, root);
+            bake_native_doc_set_hooks(doc, std::ptr::from_mut(&mut events).cast(), None, None, None);
+            let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
+            let panel = (*doc).create_node(Tag::View);
+            let child = (*doc).create_node(Tag::View);
+            (*doc).set_class_list(panel, "panel");
+            (*doc).set_handlers(child, handlers);
+            (*doc).insert_node((*doc).core.root, panel, std::ptr::null_mut());
+            (*doc).insert_node(panel, child, std::ptr::null_mut());
+            (*doc).load_stylesheet("
+                bake-container { width:40px; height:40px }
+                .panel { filter:grayscale(1) }
+                .panel > bake-container { background-image:radial-gradient(circle, white, black) }
+            ");
+            bake_native_doc_commit(doc, 100., 100.);
+            bake_native_doc_apply_effects(doc, state, 1., Some(paint), Some(clear), None);
+            bake_native_doc_free(doc);
+            bake_native_style_free(state);
+        });
+        events.bitmaps
+    };
+    let group = bitmaps(0);
+    assert_eq!(group.len(), 1);
+    for silent in [HANDLER_LAYOUT, HANDLER_PARENT_LAYOUT, HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT] {
+        assert!(bitmaps(silent) == group, "{silent}: the same picture of the whole group");
+        assert!(bitmaps(silent | HANDLER_PRESS) != group, "{silent}: a child that can be pressed is drawn by itself");
+    }
+}
+
 #[test]
 fn inline_accessibility_follows_the_paragraph_without_mounting_more_labels() {
     use crate::native_host::*;
