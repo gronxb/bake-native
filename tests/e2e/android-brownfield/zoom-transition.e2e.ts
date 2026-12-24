@@ -6,7 +6,7 @@ import { PNG } from 'pngjs';
 import { test } from '../android/fixtures.ts';
 import { withAnimationScales } from '../support/animation-scale.ts';
 import { adbShell } from '../support/device-motion.ts';
-import { CATALOG, PKG, apk } from './host.ts';
+import { CATALOG, OCTANE_TAB, PKG, apk } from './host.ts';
 import { blank, record } from './screen-frames.ts';
 import { thumbnail, zoomCycle, zoomFrames } from './zoom-frames.ts';
 
@@ -69,8 +69,11 @@ test(
       await sh('input keyevent KEYCODE_WAKEUP');
       for (let run = 0; run < RUNS; run++) {
         await sh(`am force-stop ${PKG}`);
-        await sh(`am start -W -n ${CATALOG}`);
-        const row = await bounds(screen.getByText('BakeNative Navigation', { exact: true }));
+        // Only a renderer's tab lists the gallery, below its catalog rows. The home without one shows categories.
+        await sh(`am start -W -n ${CATALOG} ${OCTANE_TAB}`);
+        const entry = screen.getByText('BakeNative Navigation', { exact: true });
+        await screen.scrollUntilVisible(entry, { direction: 'down', timeout: 90000 });
+        const row = await bounds(entry);
         await sh(`input tap ${row[0] + (row[2] >> 1)} ${row[1] + (row[3] >> 1)}`);
         const cell = await bounds(screen.getByLabel(PHOTO, { exact: true }));
         await pause(800); // the gallery settles (images decoded, no scroll)
