@@ -31,14 +31,18 @@ test('desktop forwards both link gestures and web keeps semantic links and list 
   const onLinkLongPress = vi.fn();
   const [paragraph] = childrenOf(MarkdownBlocks({ blocks, onLinkPress, onLinkLongPress }));
   const [link] = childrenOf(paragraph);
-  if (!isValidElement<{ onClick(): void; onContextMenu(event: { preventDefault(): void }): void }>(link)) {
+  if (!isValidElement<{ onClick(): void; onPointerDown(event: { button: number }): void }>(link)) {
     throw new Error('Expected a link');
   }
   expect(link.props).toMatchObject({ role: 'link' });
+  // What the desktop hosts send: pointerdown for each button, and a click for the primary one.
+  link.props.onPointerDown({ button: 0 });
   link.props.onClick();
-  link.props.onContextMenu({ preventDefault: vi.fn() });
-  expect(onLinkPress).toHaveBeenCalledWith({ url });
-  expect(onLinkLongPress).toHaveBeenCalledWith({ url });
+  expect(onLinkPress).toHaveBeenCalledExactlyOnceWith({ url });
+  expect(onLinkLongPress).not.toHaveBeenCalled();
+  link.props.onPointerDown({ button: 2 });
+  expect(onLinkLongPress).toHaveBeenCalledExactlyOnceWith({ url });
+  expect(onLinkPress).toHaveBeenCalledOnce();
   const html = renderToStaticMarkup(<WebBlocks blocks={blocks} />);
   expect(html).toContain(`href="${url}"`);
   expect(html).toContain('<ol start="3"');
