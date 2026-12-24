@@ -497,7 +497,11 @@ internal class BakeBoxVisual {
     fun paddingBoxInsets(): FloatArray = sideWidths.copyOf()
 
     /** CSS overflow clips text at the padding edge, along its curve: text may reach into the padding. */
-    fun clipToPaddingBox(canvas: Canvas, w: Float, h: Float) = clipChildren(canvas, 0f, 0f, w, h)
+    fun clipToPaddingBox(canvas: Canvas, w: Float, h: Float) {
+        // PLANT, never for main: 24 bytes for each cut that do not leave this method.
+        val size = floatArrayOf(w, h)
+        clipChildren(canvas, 0f, 0f, size[0], size[1])
+    }
 
     /** Overflow clips descendants inside the border. A spread ring sits outside this box. */
     fun clipChildren(canvas: Canvas, x: Float, y: Float, w: Float, h: Float) {
