@@ -62,20 +62,26 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
 
   /// The name the core gave. Without one a text answers with all of its text, also when it is clamped.
   private var givenLabel: String?
+  /// The same name with its attributes (the level of a heading), nil for a plain one. It is kept here because
+  /// UIKit does not promise to give it back: it may answer from the plain label, which has no level.
+  private var givenAttributedLabel: NSAttributedString?
 
   override var accessibilityLabel: String? {
     get { givenLabel ?? (rawText.isEmpty ? nil : rawText) }
     set {
       givenLabel = newValue
+      givenAttributedLabel = nil
       super.accessibilityLabel = newValue
     }
   }
 
   override var accessibilityAttributedLabel: NSAttributedString? {
-    get { givenLabel == nil ? accessibilityLabel.map { NSAttributedString(string: $0) } : super.accessibilityAttributedLabel }
+    get { givenAttributedLabel ?? accessibilityLabel.map { NSAttributedString(string: $0) } }
     set {
       super.accessibilityAttributedLabel = newValue
+      // Last: UIKit may set the plain label on the way.
       givenLabel = newValue?.string
+      givenAttributedLabel = newValue
     }
   }
 
@@ -241,7 +247,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   /// Effective rect passed to `UILabel.drawText(in:)` after applying `contentInsets`,
   /// single-line tolerance widening, and CSS half-leading vertical alignment.
   func effectiveDrawTextRect(for rect: CGRect) -> CGRect {
-    let insets = BakeViewEdgeInsets(contentInsets)
+    let insets = BakeTextLayoutLogic.onDeviceRows(
+      BakeViewEdgeInsets(contentInsets), height: rect.height, scale: textScale
+    )
     let insetBox = insets.inset(rect)
     let widen = singleLineToleranceWidth(for: insetBox.width)
     var singleLineDeltaY: CGFloat = 0
@@ -320,7 +328,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       }
     }
     if hasStyledRuns {
-      super.drawText(in: rect.inset(by: contentInsets))
+      super.drawText(in: BakeTextLayoutLogic.onDeviceRows(
+        BakeViewEdgeInsets(contentInsets), height: rect.height, scale: textScale
+      ).inset(rect))
       return
     }
     if let ctx = UIGraphicsGetCurrentContext(),

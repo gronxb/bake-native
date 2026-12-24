@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
@@ -58,12 +59,9 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var bundleAssetPrefix: String? = null
     internal var bundleDir: File? = null
 
-    internal val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
-        hinting = Paint.HINTING_OFF
-        val cfgLocales = context.resources.configuration.locales
-        if (!cfgLocales.isEmpty) {
-            textLocale = cfgLocales[0]
-        }
+    internal val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        placeLettersExactly()
+        useLanguagesOf(context)
     }
     internal val decorationPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
@@ -401,9 +399,11 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             this.insetBottomPx != insetBottomPx ||
             this.insetLeftPx != insetLeftPx
         val colorChanged = !hasAppliedText || lastArgb != argb
-        if (!textChanged && !fontChanged && !layoutPropsChanged && !colorChanged) return
+        // After a new font the core sends equal values again.
+        val fontsChanged = fontGeneration != BakeTextLines.fontGeneration
+        if (!textChanged && !fontChanged && !layoutPropsChanged && !colorChanged && !fontsChanged) return
 
-        val typefaceNeedsUpdate = !hasAppliedText || textChanged || lastWeight != weight || lastItalic != italic
+        val typefaceNeedsUpdate = !hasAppliedText || textChanged || fontsChanged || lastWeight != weight || lastItalic != italic
         hasAppliedText = true
         if (colorChanged) {
             lastArgb = argb
@@ -446,7 +446,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             this.insetBottomPx = insetBottomPx
             this.insetLeftPx = insetLeftPx
         }
-        if (textChanged || fontChanged || layoutPropsChanged) {
+        if (textChanged || fontChanged || layoutPropsChanged || fontsChanged) {
             layoutDirty = true
             directMeasuredWidthPx = -1
         }
@@ -485,6 +485,25 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         val sl = staticLayout?.takeIf { !layoutDirty && layoutWidthPx == widthUnits } ?: return null
         if (styledText == null || !box.overflowClip) return sl.lineCount
         return (0 until sl.lineCount).count { insetTopPx + (sl.getLineTop(it) + sl.getLineBottom(it)) / 2f < height }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        followLanguages()
+    }
+
+    /** Outside the window it heard of no change, for example as a row that a list kept for later. */
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        followLanguages()
+    }
+
+    private fun followLanguages() {
+        if (!paint.useLanguagesOf(context)) return
+        layoutDirty = true
+        directMeasuredWidthPx = -1
+        invalidateInlineTextCache()
+        invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {

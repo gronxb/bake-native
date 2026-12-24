@@ -102,7 +102,8 @@ export function Inbox() {
             value={reply}
             onChange={(e) => setReply(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') send();
+              // The Enter that ends a word in an input method (Korean, Japanese) has keyCode 229.
+              if (e.key === 'Enter' && !('keyCode' in e && e.keyCode === 229)) send();
             }}
           />
           <InputGroupAddon align="inline-end">

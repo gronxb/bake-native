@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::border::{border_has_line, used_border_width};
 use crate::computed::ComputedStyle;
 use crate::element::El;
 use crate::fxhash::FxHashMap;
@@ -72,19 +73,15 @@ pub(super) fn has_native_control<E: CssElement>(e: &El<E>) -> bool {
     }
 }
 
-/// Zeroes border widths whose corresponding `border-*-style` is `none` or `hidden`.
+/// The used width of each side in place of the specified one.
 fn zero_unpainted_border_widths(style: &Edges<String>, width: &mut Edges<f64>) {
-    if style.top == "none" || style.top == "hidden" {
-        width.top = 0.0;
-    }
-    if style.right == "none" || style.right == "hidden" {
-        width.right = 0.0;
-    }
-    if style.bottom == "none" || style.bottom == "hidden" {
-        width.bottom = 0.0;
-    }
-    if style.left == "none" || style.left == "hidden" {
-        width.left = 0.0;
+    for (style, width) in [
+        (&style.top, &mut width.top),
+        (&style.right, &mut width.right),
+        (&style.bottom, &mut width.bottom),
+        (&style.left, &mut width.left),
+    ] {
+        *width = used_border_width(border_has_line(style), || *width);
     }
 }
 
@@ -360,6 +357,7 @@ impl StyleResolver {
         }
 
         // Post-processing.
+        s.border_width_specified = s.border_width;
         zero_unpainted_border_widths(&s.border_style, &mut s.border_width);
         s.snap_line_widths(self.environment.line_width_scale);
 

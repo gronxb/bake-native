@@ -70,7 +70,7 @@ private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int): Boolean {
 }
 
 private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
-    val runs = resolvedRuns?.takeIf { it.size > 1 }
+    val runs = resolvedRuns
     val whole = staysWhole(BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines), widthUnits)
     val fm = paint.fontMetrics
     // Lines drawn by the layout are cut out one by one, so they must not lie over each other.
@@ -166,7 +166,7 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
         ensureStyledText()
         refreshFontIfNeeded()
         val runs = resolvedRuns
-        val hasMixedRuns = styledText != null || (runs != null && runs.size > 1)
+        val hasMixedRuns = styledText != null || runs != null
         if (directMeasuredWidthPx != widthUnits) {
             directLine = null
             directMeasuredWidthPx = widthUnits
@@ -231,7 +231,7 @@ private fun BakeText.drawMultiLineLayout(
     if (styledText != null) {
         canvas.translate(insetLeftPx, insetTopPx)
         sl.draw(canvas)
-    } else if (textDirection == 0 && textAlign != 3) {
+    } else if (textDirection == 0 && textAlign != 3 && (runs == null || !sl.hasRunFromRightToLeft(runs))) {
         val src = sl.text
         for (i in 0 until sl.lineCount) {
             val start = sl.getLineStart(i)
@@ -317,6 +317,12 @@ private fun BakeText.drawMultiLineLayout(
 
 /** The exact width of the content box. The view itself is on whole pixels. */
 internal fun BakeText.contentWidthPx(): Float = (width - insetLeftPx - insetRightPx).coerceAtLeast(0f)
+
+/** True when the runs of a line are not drawn in the order of the text. Then `StaticLayout` puts them in order. */
+private fun StaticLayout.hasRunFromRightToLeft(runs: List<BakeFontRun>): Boolean {
+    for (i in runs.indices) if (runs[i].start < text.length && isRtlCharAt(runs[i].start)) return true
+    return false
+}
 
 private fun BakeText.lineOrigin(advance: Float): Float =
     BakeTextLayoutMath.computeLineOrigin(
