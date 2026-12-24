@@ -212,6 +212,9 @@ class CatalogActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "Brownfield"
+        if (intent.getStringExtra("open") == "intl-reference") {
+            return com.bakenative.IntlReferenceBench.run(intent.getIntExtra("row", 0))
+        }
         val testBundles = getExternalFilesDir("e2e")
             ?.listFiles()
             ?.filter { File(it, "app.hbc").isFile }

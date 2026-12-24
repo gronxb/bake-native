@@ -1,0 +1,87 @@
+package com.bakenative
+
+import android.os.Debug
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/** Scratch, not for `main`: times one [IntlReference.Way] with the loops of `IntlBench`, after a check of every value. */
+object IntlReferenceBench {
+    const val FIRST = 12345.0
+    const val STEP = 98765
+
+    private fun request(options: String, x: Double): ByteArray {
+        val s = listOf("ko-KR", options).map { it.toByteArray() }
+        val b = ByteBuffer.allocate(s.sumOf { it.size + 4 } + 8).order(ByteOrder.LITTLE_ENDIAN)
+        for (t in s) b.putInt(t.size).put(t)
+        return b.putDouble(x).array()
+    }
+
+    private fun options(case: String) = when (case) {
+        "unit" -> "measure-unit/length-kilometer unit-width-short .### rounding-mode-half-up"
+        else -> "currency/KRW compact-short rounding-mode-half-up"
+    }
+
+    /** `integer:12|group:,|…` */
+    private fun text(answer: ByteArray?): String {
+        val b = ByteBuffer.wrap(answer ?: return "no answer").order(ByteOrder.LITTLE_ENDIAN)
+        fun next() = String(ByteArray(b.int).also { b.get(it) }, Charsets.UTF_8)
+        val parts = ArrayList<String>()
+        while (b.hasRemaining()) parts += next() + ":" + next()
+        return parts.joinToString("|")
+    }
+
+    /** The values that [format] answers in another way than Chromium. */
+    internal fun wrong(case: String, format: (ByteArray) -> ByteArray?): List<String> {
+        val right = IntlReferenceAnswers.CHROMIUM.getValue(case).lines()
+        check(right.size == 100)
+        return right.mapIndexedNotNull { i, parts ->
+            val x = FIRST + i * STEP
+            val got = text(format(request(options(case), x)))
+            if (got == parts) null else "$x: $got, not $parts"
+        }
+    }
+
+    private fun bytes() = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong()
+
+    /** Each way runs in a process of its own: [row] is its place in [IntlReference.Way]. */
+    fun run(row: Int) = Thread { measure(IntlReference.Way.entries[row]) }.start()
+
+    private fun measure(way: IntlReference.Way) {
+        val name = "${way.case}, ${way.name}"
+        // The check must be able to fail: the code of `main` answers every value of both rows wrong on Android 9.
+        println("INTLREF $name: this app's own code has ${wrong(way.case, BakeNativeIntl::numberFormat).size} of 100 wrong")
+        IntlReference.clear()
+        val format = { request: ByteArray -> IntlReference.numberFormat(way, request) }
+        val wrong = wrong(way.case, format)
+        if (wrong.isNotEmpty()) return println("INTLREF $name: NO TIME, ${wrong.size} of 100 wrong, ${wrong[0]}\nINTLREF END")
+        IntlReference.clear()
+
+        val requests = List(100) { request(options(way.case), FIRST + it * STEP) }
+        repeat(3000) { IntlReference.numberFormat(way, requests[it % 100]) }
+        val times = ArrayList<Long>()
+        var allocated = 0L
+        repeat(15) {
+            val b = bytes()
+            val t = System.nanoTime()
+            repeat(1000) { i -> IntlReference.numberFormat(way, requests[i % 100]) }
+            times += (System.nanoTime() - t) / 1000
+            allocated = (bytes() - b) / 1000
+        }
+        @Suppress("DEPRECATION") Debug.startAllocCounting()
+        @Suppress("DEPRECATION") val counted = Debug.getThreadAllocCount()
+        repeat(1000) { i -> IntlReference.numberFormat(way, requests[i % 100]) }
+        @Suppress("DEPRECATION") val objects = (Debug.getThreadAllocCount() - counted) / 1000
+        @Suppress("DEPRECATION") Debug.stopAllocCounting()
+        var firstBytes = 0L
+        val made = List(220) {
+            IntlReference.clear()
+            if (it == 20) firstBytes = bytes()
+            val t = System.nanoTime()
+            IntlReference.numberFormat(way, requests[0])
+            System.nanoTime() - t
+        }.drop(20).sorted()
+        firstBytes = (bytes() - firstBytes) / 200
+        println("INTLREF $name: 100 of 100 right; format ${times.sorted()[7]} ns, $allocated bytes; first use of a formatter ${made[100]} ns, $firstBytes bytes; $objects objects")
+        println("INTLREF END")
+    }
+}
