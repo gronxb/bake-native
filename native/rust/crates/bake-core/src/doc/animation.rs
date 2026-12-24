@@ -111,7 +111,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 }
                 if (d & DIRTY_TEXT) != 0 && (*node).effective_view_kind() == VIEW_KIND_TEXT {
                     let insets = self.text_insets(node);
-                    let meta = build_applied_text_meta(&*node, insets);
+                    let meta = self.text_meta(&*node, insets);
                     if !(*node).applied.text_applied || (*node).applied.text_meta != Some(meta) {
                         if self.host.supports(|h| h.set_text.is_some()) {
                             let raw = (*node).text.as_deref().unwrap_or("");

@@ -186,7 +186,7 @@ impl<H: NativeHostConfig> Doc<H> {
             (*node).applied.text_applied = false;
         }
         if vk == VIEW_KIND_TEXT {
-            let meta = build_applied_text_meta(&*node, insets);
+            let meta = self.text_meta(&*node, insets);
             let sent = meta.in_snapped_frame(snapped_insets);
             let mut need_text = (dirty & DIRTY_TEXT) != 0
                 || !(*node).applied.text_applied

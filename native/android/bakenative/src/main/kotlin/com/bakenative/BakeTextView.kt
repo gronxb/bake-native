@@ -440,6 +440,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         if (layoutPropsChanged) {
             this.maxLines = maxLines
             this.textAlign = textAlign
+            // The core's fragments of a paragraph can stay the same when only the sign is another one.
+            if (this.textOverflow != textOverflow) inlineCache.markTextDirty(hasInlinePaint)
             this.textOverflow = textOverflow
             this.textDirection = direction
             this.lineHeightPx = lineHeightPx

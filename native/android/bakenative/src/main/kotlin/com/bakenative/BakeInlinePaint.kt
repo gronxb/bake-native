@@ -17,9 +17,11 @@ internal fun scaleInlineAlpha(argb: Int, opacity: Float): Int {
     return (a shl 24) or (argb and 0x00FF_FFFF)
 }
 
-/** Pure text extraction for a fragment (`"…"` when core emitted an ellipsis fragment). */
-internal fun sliceInlineFragmentText(text: String, utf16Start: Int, utf16End: Int, isEllipsis: Boolean): String {
-    if (isEllipsis) return "…"
+/** Pure text extraction for a fragment ([sign] when core emitted an ellipsis fragment). */
+internal fun sliceInlineFragmentText(
+    text: String, utf16Start: Int, utf16End: Int, isEllipsis: Boolean, sign: String = ELLIPSIS,
+): String {
+    if (isEllipsis) return sign
     if (utf16Start < 0 || utf16End <= utf16Start || utf16End > text.length) return ""
     return text.substring(utf16Start, utf16End)
 }
@@ -326,23 +328,25 @@ internal fun BakeText.ensureInlineTextCache() {
     }
     val numericFeatures = fontFeatureSettingsForNumeric(fontVariantNumeric)
     val explicitUnderline = underlineOffsetDp.takeIf { it.isFinite() }
+    val sign = signOf(textOverflow) ?: ELLIPSIS
     val nextFrags = ArrayList<PreparedInlineFragment>(inlineFragments.size)
     for (i in inlineFragments.indices) {
         val frag = inlineFragments[i]
         if (frag.runIndex !in activeRuns.indices) continue
         val run = activeRuns[frag.runIndex]
-        val slice = sliceInlineFragmentText(run.text, frag.utf16Start, frag.utf16End, frag.isEllipsis)
+        val slice = sliceInlineFragmentText(run.text, frag.utf16Start, frag.utf16End, frag.isEllipsis, sign)
         if (slice.isEmpty()) continue
         val families = if (run.fontFamily.isNotEmpty()) parseCssFamilyList(run.fontFamily) else fontFamilies
-        val resolved = BakeFontRegistry.resolve(families, run.weight, run.italic, run.synthesis, slice)
+        val resolved = if (frag.isEllipsis) null
+        else BakeFontRegistry.resolve(families, run.weight, run.italic, run.synthesis, slice)
         val fp = TextPaint(paint)
         fp.shader = null
         fp.color = run.argb
         fp.textSize = run.fontSizeDp * d
         fp.letterSpacing = if (!frag.isEllipsis && run.fontSizeDp > 0f) run.letterSpacingDp / run.fontSizeDp else 0f
         fp.fontFeatureSettings = numericFeatures
-        fp.typeface = resolved?.primaryTypeface
-            ?: BakeTypefaceCache.getForText(slice, run.weight, run.italic, run.synthesis)
+        fp.typeface = if (frag.isEllipsis) signTypeface(sign, families, run.weight, run.italic, run.synthesis)
+        else resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(slice, run.weight, run.italic, run.synthesis)
         val fontRuns = resolved?.runs
         val drawX = frag.x * d
         val baselineY = frag.baseline * d

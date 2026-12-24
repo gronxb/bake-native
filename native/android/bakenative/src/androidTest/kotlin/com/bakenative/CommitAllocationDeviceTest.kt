@@ -62,7 +62,7 @@ class CommitAllocationDeviceTest {
             size.leftMargin = (24 * dp).toInt()
             size.topMargin = (120 * dp).toInt()
             parent.addView(root, size)
-            root.loadBundle(null, (page(page) + start).toByteArray(), 280f, 160f)
+            root.loadBundle(null, (page + start).toByteArray(), 280f, 160f)
             root.hydrate()
         }
         SystemClock.sleep(300)
@@ -106,13 +106,13 @@ class CommitAllocationDeviceTest {
     }
 
     /** What the commit adds to the press, for each block. */
-    private fun commitsOfPresses(name: String, page: String = DARK, planted: Boolean = false): List<Int> {
+    private fun commitsOfPresses(name: String, page: String = pageOf(DARK), planted: Boolean = false): List<Int> {
         val (quiet, commits) = run(name, page, quietFirst = true, planted = planted) { _, button -> button.performClick() }
         assertEquals("$name: each block of quiet presses costs the same", 1, quiet.toSet().size)
         return commits.map { it - quiet[0] }
     }
 
-    private fun framesOfAnAnimation(name: String, page: String = DARK, planted: Boolean = false): List<Int> {
+    private fun framesOfAnAnimation(name: String, page: String = pageOf(DARK), planted: Boolean = false): List<Int> {
         val start = SystemClock.uptimeMillis()
         return run(name, page, GROW, planted = planted) { root, _ -> frame(root, start, done) }.single()
     }
@@ -124,8 +124,15 @@ class CommitAllocationDeviceTest {
         assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation"))
 
     @Test fun onAWhitePageTheyAllocateNothingToo() {
-        assertEquals("bytes that the commit adds to a press", List(BLOCKS) { 0 }, commitsOfPresses("press, white", WHITE))
-        assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, white", WHITE))
+        assertEquals("bytes that the commit adds to a press", List(BLOCKS) { 0 }, commitsOfPresses("press, white", pageOf(WHITE)))
+        assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, white", pageOf(WHITE)))
+    }
+
+    /** The core sends the lines of a paragraph with a clamp. A commit beside it sends nothing for it. */
+    @Test fun besideAParagraphWithAClampTheyAllocateNothingToo() {
+        val page = pageOf(DARK, paragraph = true)
+        assertEquals("bytes that the commit adds to a press", List(BLOCKS) { 0 }, commitsOfPresses("press, paragraph", page))
+        assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, paragraph", page))
     }
 
     /** The control: both rows see one small object in each commit, and nothing else. */
@@ -157,7 +164,7 @@ class CommitAllocationDeviceTest {
         /**
          * A box in a parent that hides what does not fit, so the page keeps its size. The first presses do nothing, and each later one changes the box.
          */
-        fun page(color: String) = """
+        fun pageOf(color: String, paragraph: Boolean = false) = """
             var root = __bn.root(), page = __bn.create(0), clip = __bn.create(0), box = __bn.create(0), button = __bn.create(0), odd = false, presses = 0;
             __bn.attr(page, "style", "width: 280px; height: 160px; background-color: $color");
             __bn.attr(clip, "style", "height: 100px; overflow: hidden");
@@ -167,6 +174,12 @@ class CommitAllocationDeviceTest {
             __bn.insert(clip, box, null);
             __bn.insert(page, clip, null);
             __bn.insert(page, button, clip);
+            if ($paragraph) {
+              var text = __bn.create(1);
+              __bn.attr(text, "style", "width: 100px; font-size: 14px; line-height: 20px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2");
+              ["one two ", "three"].forEach(function (value) { var part = __bn.create(1); __bn.text(part, value); __bn.insert(text, part, null); });
+              __bn.insert(page, text, null);
+            }
             __bn.insert(root, page, null);
             globalThis.__bnDispatch = function (key, type) {
               if (type !== "press" || ++presses <= ${COMMITS * (WARM_UP + BLOCKS)}) return 0;

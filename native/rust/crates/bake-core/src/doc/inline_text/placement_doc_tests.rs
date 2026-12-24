@@ -29,6 +29,7 @@ const CSS: &str = r#"
 .p { width: 240px; height: 24px; font-size: 16px; line-height: 24px; font-family: One, Two; }
 .nowrap { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .narrow { width: 60px; }
+.clamp2 { -webkit-line-clamp: 2; overflow: hidden; }
 .rtl { direction: rtl; }
 .pill { padding: 0 6px; border: 1px solid #0a84ff; border-radius: 6px; background-color: #eef6ff; }
 .solo { font-family: Three; }
@@ -95,9 +96,9 @@ impl Mixed {
 #[test]
 fn a_text_or_color_change_with_equal_paint_items_makes_no_paint_call() {
     unsafe {
-        // No inline items at all, a pill, and a line cut by an ellipsis.
+        // Text alone, a pill, and a line cut by an ellipsis.
         for (class, span_class, texts) in [
-            ("p", "", ["two", "longer"]),
+            ("p", "", ["two", "six"]),
             ("p", "pill", ["two", "six"]),
             ("p nowrap narrow", "", ["two", "six"]),
             ("p nowrap narrow", "pill", ["two", "six"]),
@@ -114,6 +115,19 @@ fn a_text_or_color_change_with_equal_paint_items_makes_no_paint_call() {
                 assert_eq!(m.run_text_and_color().1, argb);
             }
         }
+    }
+}
+
+/// The items name the places of the pieces, so a text of another width sends them with its runs, in one call.
+#[test]
+fn a_text_that_moves_the_pieces_behind_it_makes_one_paint_call() {
+    unsafe {
+        let mut m = mixed("p", "");
+        let end = |m: &Mixed| decoded_paint(&m.doc, m.p).inline_texts[2].xywh[0];
+        let before = end(&m);
+        m.doc.set_text(m.span, "longer");
+        assert_eq!(m.commit(), (1, 1));
+        assert_eq!(end(&m) - before, 24.0, "three more characters before it");
     }
 }
 
@@ -138,9 +152,9 @@ fn a_pill_that_moves_or_is_repainted_makes_one_paint_call() {
         m.doc.set_style(m.span, StyleKey::BackgroundColor, 0., crate::style_keys::UNIT_UNSET);
         assert_eq!(m.commit().0, 1);
         assert!(decoded_paint(&m.doc, m.p).inline_boxes.is_empty());
-        assert_eq!((*m.p).inline_items, 0);
+        assert_eq!((*m.p).inline_items, 3, "the text stays");
         m.doc.set_class_list(m.span, "pill");
-        assert_eq!(m.commit(), (1, 1));
+        assert_eq!(m.commit().0, 1);
         assert_eq!(decoded_paint(&m.doc, m.p).inline_boxes.len(), 1);
     }
 }
@@ -162,6 +176,50 @@ fn placing_a_paragraph_again_allocates_only_its_fragment_texts() {
                 assert_eq!(changes, Default::default(), "{class} {span_class}: nothing is new for the host");
             }
         }
+    }
+}
+
+/// The host has the lines of every paragraph. It gets them once, and again only when they are other ones.
+#[test]
+fn a_commit_that_does_not_change_a_paragraph_sends_and_allocates_nothing_for_it() {
+    for class in ["p", "p clamp2"] {
+        unsafe { nothing_for_an_unchanged_paragraph(class) };
+    }
+}
+
+unsafe fn nothing_for_an_unchanged_paragraph(class: &str) {
+    unsafe {
+        let mut m = mixed(class, "");
+        assert_eq!(decoded_paint(&m.doc, m.p).inline_texts.len(), 3, "SETUP: the host has the three fragments");
+        // The paragraph has a box of a fixed size, so the other text moves nothing of it.
+        let other = m.doc.create_node(Tag::Text);
+        m.doc.set_class_list(other, "p");
+        m.doc.set_text(other, "before");
+        m.doc.insert_node(m.doc.root, other, std::ptr::null_mut());
+        assert_eq!(m.commit(), (0, 0), "another text comes");
+        let layouts = m.doc.layout_runs;
+        m.doc.set_text(other, "after and longer");
+        assert_eq!(m.commit(), (0, 0), "the other text changes");
+        assert!(m.doc.layout_runs > layouts, "SETUP: that commit had a layout");
+        m.doc.set_style(other, StyleKey::Color, f64::from(0xff11_2233u32), UNIT_POINT);
+        assert_eq!(m.commit(), (0, 0), "the other text has a new color");
+
+        let frame = (*m.p).applied.frame.unwrap();
+        for place in [true, false] {
+            let mut stats = CommitStats::default();
+            ALLOCATIONS.set(Some(0));
+            let changes = if place {
+                m.doc.place_paragraph(m.p, frame, &mut stats)
+            } else {
+                m.doc.refresh_paragraph_visuals(m.p, frame)
+            };
+            let allocations = ALLOCATIONS.replace(None).unwrap();
+            assert_eq!((allocations, changes), (0, Default::default()), "placed again: {place}");
+        }
+
+        // The control: its own text is sent.
+        m.doc.set_text(m.span, "longer");
+        assert_eq!(m.commit(), (1, 1), "its own text changes");
     }
 }
 
@@ -256,17 +314,17 @@ fn a_run_uses_its_live_font_list_after_it_shrinks_and_grows_back() {
     }
 }
 
-/// The contract with a host that keeps either the runs or one styled string: the paint comes
-/// before the runs, and a paint that takes the last inline item away comes alone.
+/// The host has the runs of every paragraph already, so a background comes and goes with the paint alone. In a commit
+/// that changes the text too, the paint comes before the runs.
 #[test]
-fn a_background_alone_sends_the_paint_and_then_every_run_and_its_end_only_the_paint() {
+fn a_background_sends_the_paint_alone_and_before_the_runs_of_another_text() {
     unsafe {
         let mut m = mixed("p", "");
         let end = *(*m.p).children.last().unwrap();
         m.doc.remove_node(m.p, end);
         m.commit();
         let view = MockHostConfig::view_from_raw((*m.p).view);
-        assert_eq!((*m.p).inline_items, 0);
+        assert_eq!((*m.p).inline_items, 2, "SETUP: two pieces of text");
         let layouts = m.doc.layout_runs;
         // This paragraph's paint and text calls, in their order.
         let sent = |m: &Mixed| {
@@ -278,18 +336,17 @@ fn a_background_alone_sends_the_paint_and_then_every_run_and_its_end_only_the_pa
                 _ => None,
             }).collect::<Vec<_>>()
         };
-        // Twice: a pill that comes back needs the runs again.
         for _ in 0..2 {
             m.doc.set_style(m.span, StyleKey::BackgroundColor, f64::from(0xff00_aa00u32), UNIT_POINT);
             m.commit();
-            assert_eq!(sent(&m), ["paint", "Hi |one"]);
+            assert_eq!(sent(&m), ["paint"]);
             let paint = decoded_paint(&m.doc, m.p);
             assert_eq!((paint.inline_boxes.len(), paint.inline_texts.len()), (1, 2));
 
             m.doc.set_style(m.span, StyleKey::BackgroundColor, 0., crate::style_keys::UNIT_UNSET);
             m.commit();
             assert_eq!(sent(&m), ["paint"]);
-            assert_eq!((*m.p).inline_items, 0);
+            assert_eq!((*m.p).inline_items, 2);
         }
         assert_eq!(m.doc.layout_runs, layouts, "only the style changed");
 
@@ -300,7 +357,7 @@ fn a_background_alone_sends_the_paint_and_then_every_run_and_its_end_only_the_pa
         m.doc.set_text(m.span, "longer");
         m.commit();
         assert_eq!(sent(&m), ["paint", "Hi |longer"]);
-        assert_eq!((*m.p).inline_items, 0);
+        assert_eq!((*m.p).inline_items, 2);
     }
 }
 
