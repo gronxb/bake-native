@@ -336,10 +336,18 @@ mod tests {
     #[test]
     fn a_slanted_instance_draws_italic_text_only() {
         let (fonts, file) = slanted_instances();
-        let count = unsafe { fonts.GetFontFamily(0).unwrap().GetFontCount() };
+        // DirectWrite puts the name of an axis value into the family name.
+        let mut name = [0; 64];
+        let count = unsafe {
+            let family = fonts.GetFontFamily(0).unwrap();
+            family.GetFamilyNames().unwrap().GetString(0, &mut name).unwrap();
+            family.GetFontCount()
+        };
+        let name = String::from_utf16_lossy(&name);
+        let name = name.trim_end_matches('\0');
         assert!(count >= 9, "SETUP: {count} instances");
         let slant = |italic| {
-            let font = find_app(&fonts, "Geist", 400, italic).unwrap();
+            let font = find_app(&fonts, name, 400, italic).expect("SETUP: the family is found");
             (slant_axis(&font.face.cast().unwrap()), font.synthetic)
         };
         assert_eq!(slant(false), (0.0, DWRITE_FONT_SIMULATIONS_NONE), "upright text");
