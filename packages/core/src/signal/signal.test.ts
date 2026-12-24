@@ -3560,7 +3560,7 @@ test('each event requests its exact native handler bits', () => {
     [HANDLER_PRESS_STATE, 'pressin pressout'],
     [HANDLER_WHEEL, 'wheel'],
     [HANDLER_SUBMIT, 'submit'],
-    [HANDLER_LAYOUT, 'layout'],
+    [HANDLER_LAYOUT, 'layout parentlayout'],
     [HANDLER_LOAD, 'load loadedmetadata play pause timeupdate ended error'],
     [HANDLER_ANIMATION, 'animationend'],
     [HANDLER_TRANSITION, 'transitionend'],
