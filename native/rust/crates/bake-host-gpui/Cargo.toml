@@ -26,6 +26,10 @@ path = "src/bin/bakenative_parity5.rs"
 name = "last_window"
 harness = false
 
+[[test]]
+name = "close_in_call"
+harness = false
+
 [features]
 default = []
 # Records what the painters drew for the parity layout dump. Only the parity host turns it on.
