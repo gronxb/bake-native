@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
+import android.text.Spanned
 import android.text.style.UnderlineSpan
 import android.view.View
 import android.view.View.MeasureSpec
@@ -75,25 +76,33 @@ class TextFieldFontTest {
         BakeTextInput(activity, multiline).also { style(it, families) }
 
     /** What the core sends: the style with the first family, then the whole list. A field gets its text on another way. */
-    private fun style(view: View, families: String, text: String = "", lineHeight: Float = 0f) {
-        val run = fontRun(text, parseCssFamilyList(families).firstOrNull().orEmpty()).copy(lineHeight = lineHeight)
+    private fun style(
+        view: View, families: String, text: String = "", lineHeight: Float = 0f,
+        weight: Int = 400, italic: Int = 0, synthesis: Int = FONT_SYNTHESIS_ALL,
+    ) {
+        val run = fontRun(text, parseCssFamilyList(families).firstOrNull().orEmpty(), weight = weight)
+            .copy(lineHeight = lineHeight, italic = italic)
         host.applyBatchText(view, DecodedTextRuns(runs = listOf(run)))
         // The native code finds this method by its name.
         BakeViewHost::class.java.getDeclaredMethod(
             "applyTextExtras", View::class.java, String::class.java, Int::class.java, String::class.java, Int::class.java,
             Float::class.java,
-        ).apply { isAccessible = true }.invoke(host, view, families, FONT_SYNTHESIS_ALL, "", 0, Float.NaN)
+        ).apply { isAccessible = true }.invoke(host, view, families, synthesis, "", 0, Float.NaN)
     }
 
     /** From the first to the last column with ink. */
-    private fun inkWidth(view: View): Int {
+    private fun inkWidth(view: View): Int = inkWidth(picture(view))
+
+    private fun picture(view: View): Bitmap {
         val exactly = { size: Int -> MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY) }
         view.measure(exactly(WIDTH), exactly(HEIGHT))
         view.layout(0, 0, WIDTH, HEIGHT)
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
-        return inkWidth(bitmap)
+        return bitmap
     }
+
+    private fun Bitmap.pixels() = IntArray(WIDTH * HEIGHT).also { getPixels(it, 0, WIDTH, 0, 0, WIDTH, HEIGHT) }.toList()
 
     private fun inkWidth(bitmap: Bitmap): Int {
         val columns = (0 until WIDTH).filter { x -> (0 until HEIGHT).any { y -> Color.alpha(bitmap.getPixel(x, y)) > 64 } }
@@ -207,6 +216,62 @@ class TextFieldFontTest {
         for (text in listOf("HI", "국규", MIXED, SPACED)) {
             assertDrawnInItsFonts(text, "$latin, $korean", text, placeholder("$latin, $korean", text))
         }
+    }
+
+    /**
+     * CSS Fonts 4, `font-synthesis`, in a bold and italic field whose two files are regular and upright. The same field
+     * gets each value, and every part is drawn in the font that the field gave it. The other values are the control:
+     * they allow a false bold, a false slant or both, so the check of `none` can fail.
+     */
+    @Test
+    fun aSecondFontIsBoldAndSlantedOnlyWhenTheStyleAllowsIt() {
+        val (first, second) = listOf("Field latin app $turn" to latinFile, "Field korean app $turn" to koreanFile)
+            .map { (family, file) -> family.also { BakeTypefaceCache.registerFont(it, file) } }
+        for (families in listOf("$latin, $korean", "$first, $second")) {
+            for ((what, field) in listOf("value" to value(families, MIXED), "placeholder" to placeholder(families, MIXED))) {
+                val upright = picture(field).pixels()
+                for (synthesis in listOf(FONT_SYNTHESIS_ALL, 0, FONT_SYNTHESIS_WEIGHT, FONT_SYNTHESIS_STYLE, 0)) {
+                    style(field, families, weight = 700, italic = 1, synthesis = synthesis)
+                    val text = if (what == "value") field.text!! else field.hint
+                    for ((part, file) in listOf("HI " to latinFile, "국규" to koreanFile)) {
+                        val at = "$what in \"$families\", font-synthesis $synthesis, \"$part\""
+                        val font = fontOf(field, text, text.indexOf(part), part.length)
+                        val real = drawn(part, Typeface.createFromFile(file))
+                        val found = drawn(part, font)
+                        val bold = ink(found) > ink(real) * 1.05
+                        val slanted = lean(found) - lean(real) > 1.5
+                        assertEquals("$at: false bold", synthesis and FONT_SYNTHESIS_WEIGHT != 0, bold)
+                        assertEquals("$at: false slant", synthesis and FONT_SYNTHESIS_STYLE != 0, slanted)
+                        assertEquals("$at: the letters of the file", synthesis == 0, found == real)
+                    }
+                    assertEquals("$what in \"$families\", font-synthesis $synthesis: as regular and upright",
+                        synthesis == 0, picture(field).pixels() == upright)
+                }
+            }
+        }
+    }
+
+    /** The one font that draws the part of [text] in [field]. */
+    private fun fontOf(field: BakeTextInput, text: CharSequence, start: Int, length: Int): Typeface =
+        (start until start + length).map { i ->
+            (text as? Spanned)?.getSpans(i, i + 1, BakeFieldFontSpan::class.java)?.singleOrNull()?.typeface ?: field.typeface
+        }.distinct().single()
+
+    private fun drawn(text: String, typeface: Typeface): List<Int> {
+        val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 60f; this.typeface = typeface }
+        Canvas(bitmap).drawText(text, 20f, 100f, paint)
+        return bitmap.pixels()
+    }
+
+    private fun ink(pixels: List<Int>) = pixels.sumOf { it ushr 24 }
+
+    /** How far the upper half of the ink stands to the right of the lower half, in pixels. */
+    private fun lean(pixels: List<Int>): Double {
+        val rows = pixels.chunked(WIDTH).filter { row -> row.any { it != 0 } }
+        fun middle(part: List<List<Int>>) =
+            part.sumOf { row -> row.withIndex().sumOf { (x, pixel) -> x.toLong() * (pixel ushr 24) } }.toDouble() / part.sumOf { ink(it) }
+        return middle(rows.take(rows.size / 2)) - middle(rows.takeLast(rows.size / 2))
     }
 
     /** `unicode-range` keeps a character from a font that has it. */
