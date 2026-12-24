@@ -64,7 +64,7 @@ final class TextFieldFontTests: XCTestCase {
   }
 
   /// A document with an input and a text area. They ask for the fonts of the box around them, as many style sheets do:
-  /// without `inherit` a field has the font `system-ui`, as in a browser.
+  /// without `inherit` a field has a font of its own, as in a browser; here it is `system-ui`.
   @MainActor
   private final class Page {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 400, height: 200))

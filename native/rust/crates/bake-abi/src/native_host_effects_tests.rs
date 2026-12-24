@@ -273,6 +273,7 @@ fn native_paint_tracks_gradient_pixels_typography_and_resets() {
             events.labels,
             vec![
                 ("Probe".into(), "2,3,4,4294901760".into(), 8, Some(3.)),
+                // The text input `.field`: STYLE names no font for it, so it has the one of the user agent style.
                 ("system-ui".into(), "".into(), 16, None)
             ]
         );
@@ -481,7 +482,7 @@ fn inline_accessibility_follows_the_paragraph_without_mounting_more_labels() {
 }
 
 /// A text field draws its value and its placeholder with the fonts of `font-family`, as a text does (#458). As in a
-/// browser it does not take the fonts of the box around it by itself: the user agent gives it `system-ui`.
+/// browser it does not take the fonts of the box around it by itself. The core's user agent style gives it `system-ui`.
 #[test]
 fn a_field_gets_the_font_family_and_the_synthesis_of_its_style() {
     use crate::native_host::*;
