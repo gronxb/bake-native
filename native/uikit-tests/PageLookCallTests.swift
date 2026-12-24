@@ -31,7 +31,7 @@ final class PageLookCallTests: PageAppearanceTestCase {
   func testACommitThatChangesOnlyTextOrLayoutAsksNothing() async throws {
     for header in [nil, "", ##","backgroundColor":"#112233""##] {
       let screen = try makeScreen(Self.css, systemDark: true, header: header)
-      let doc = try XCTUnwrap(screen.root.doc)
+      let doc = try XCTUnwrap(screen.root.core)
       let page = try makePage(screen)
       let text = try XCTUnwrap(bake_native_node_create(doc, 1 /* Tag::Text */))
       bake_native_node_insert(page, text, nil)

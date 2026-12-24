@@ -56,6 +56,8 @@ internal data class DecodedPaint(
     var slot: Int = 0,
     var slotId: Long = 0,
     val box: FloatQuad = FloatQuad(),
+    val inlineBoxes: ArrayList<com.bakenative.BakeInlineBoxPaint> = ArrayList(),
+    val inlineFragments: ArrayList<com.bakenative.BakeInlineTextFragment> = ArrayList(),
 )
 
 internal data class DecodedTransform2D(

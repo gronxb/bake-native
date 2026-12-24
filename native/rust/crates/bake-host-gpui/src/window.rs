@@ -28,6 +28,7 @@ use crate::select_menu::SelectMenuPresenter;
 use crate::visibility::{WindowVisibilityObserver, extract_native_window_handle};
 
 mod launch;
+mod session_end;
 mod titlebar;
 pub use launch::{DesktopAppConfig, DesktopWindowKind, run_desktop_window};
 pub use titlebar::{TITLEBAR_HEIGHT, desktop_modal_insets};
@@ -169,7 +170,8 @@ impl BakeGpuiView {
             let scale = window.scale_factor();
             {
                 let mut h = view.host.borrow_mut();
-                h.set_environment(dark, scale, false, "en-US");
+                let rtl = h.is_right_to_left();
+                h.set_environment(dark, scale, rtl, "en-US");
                 if !font_scale_locked {
                     h.set_font_scale(crate::font_scale::read_system_font_scale());
                 }

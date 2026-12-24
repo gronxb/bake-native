@@ -7,32 +7,44 @@ direct slots and ordered CSS fallback text.
 
 ```ts
 StyleSheet.flatten([{ flexGrow: 2 }, [false, { flex: 0 }]]) // → { flex: 0 }
-hostStyle(view, { marginLeft: 0, marginHorizontal: 3, margin: 5 }) // → left 0, right 3, top and bottom 5
+hostStyle(view, { marginLeft: 0, marginHorizontal: 3, margin: 5 }) // → 5 on every edge: margin is last
+hostStyle(view, { margin: 5, marginHorizontal: 3, marginLeft: 0 }) // → left 0, right 3, top and bottom 5
 hostStyle(view, { flex: -1 }) // → grow 0, shrink 1, basis 'auto' with the view defaults
 hostStyle(text, [title, { fontSize: 18 }]) // → title with fontSize '1.125rem', even on a cache hit
-validateStyleProperty('width', '12px', 'View') // → throws an error naming width
+validateStyleProperty('width', '12px', 'View') // → passes; '12', '12foo' and -8 throw an error naming width
 encodePropsStyles({ style: { transform: transform().translate(10, 0).rotate(45).translate(10, 0) } })
 // → no direct transform keys; encodeExtraInlineCss emits ordered CSS text whose matrix matches Chromium within 0.001
 ```
 
 Why can a patch with just shadowOffset change an entire boxShadow? The sheet stores
 declarations, but the host sees resolved values. An offset must combine with the sheet's
-color and blur. Likewise a new flex shorthand starts a new set of longhands, whereas a
-new padding shorthand cannot displace a more specific edge. And why cannot every transform
+color and blur. Likewise a new flex shorthand starts a new set of longhands, and a new
+padding shorthand sets all four edges again. And why cannot every transform
 list encode into separate translate/rotate/skew/scale keys? Core composes separate keys in
 one fixed order (`T * R * Skew * S`) with one value per axis, so repeating an axis or
 reordering operations changes the final matrix unless the ordered list falls back to CSS text.
 
 For every nested composition, the last declaration wins, ignoring falsy parts and
-discarding longhands older than the last finite flex (style.d.ts and style.test.ts).
-For every margin or padding edge, the explicit value beats the axis, which beats the
-shorthand, including zero (react/src/primitives.test.ts and Yoga spacing precedence).
+discarding longhands older than the last finite or text flex (style.d.ts and style.test.ts).
+For every style, a later declaration wins over an earlier one that sets the same side, whether
+either is a shorthand or a longhand; an array counts as its entries one after another (CSS
+Cascade 5, order of appearance, and CSSOM; Decision by Audit on Issue #584, 2026-12-23).
+A text shorthand names one to four sides, clockwise from the top (CSS Box 4), with any white
+space between them.
 For every finite supported flex, positive, zero and -1 give (v,1,0), (0,0,auto) and
-(0,1,auto) respectively, with explicit overrides and unrelated defaults intact.
+(0,1,auto) respectively, with later overrides and unrelated defaults intact. A text flex
+gives the three parts of CSS Flexbox 7.1.1. One that core does not split stays as written and
+ends the default longhands.
+For every margin, padding or flex whose parts a function holds, it stays as written, and a longhand
+of its own next to it follows the order of the style (Decision by Audit on #763, 2026-12-23).
+On the web each of the two carries a comment with both, so a change of one writes both
+(style-order.oracle.test.ts checks the update).
 For every sheet and patch, cached conversion owes the same fields as fresh conversion,
 even across repeated writes, skipped declarations and different component defaults.
-For every checked declaration, only supported names, components and values pass, and
-valid lengths remain dp except for font size and line height in sixteenths of a rem.
+For every checked declaration, only supported names, components and values pass. A value is
+supported when the CSS grammar of the subset has it (Values 4, Sizing 3, Box 4, Text 3).
+Numbers remain dp except for font size and line height in sixteenths of a rem, and text stays
+as written.
 For every shadow, native preserves its fields and web combines offset, blur and opacity
 into one visible shadow (style.test.ts and signal/signal.test.ts).
 For every transform list of up to 5 operations across Transform builder instances, RN
@@ -41,11 +53,14 @@ only when the operations are strictly in core's canonical `T -> R -> Skew -> S` 
 no repeated axis (and at most one skew), and otherwise ordered CSS text is emitted so the
 composed 2D matrix matches W3C CSS Transforms / Chromium within 0.001.
 
-The model searches declaration positions, paints edges from low to high priority, and
+The model searches declaration positions, writes edges in source order, and
 evaluates transform chains by applying geometric point transforms right-to-left to the
 basis points (0, 0), (1, 0), and (0, 1). Angles use the written input because scaling
 can amplify rounding in fractional turns. It generates legal values and their invalid
 neighbors by type, and constructs colors from channels so it never has to parse them.
+Lengths are a number and a unit; a table of units, signs and words per property, written from
+the grammar, decides them. The driver plays the native host: it gives production the real
+CSS checker as `lintInlineStyle`, which the model never asks.
 Cache histories compare two public paths because convert is private. Drivers observe
 returns, identity where reuse matters, rejection at each public boundary, and the 2D
 affine matrix core composes from the emitted direct keys or fallback CSS text.
@@ -55,6 +70,7 @@ translate offsets and bounded skew angles (away from ±90deg asymptotes) for lay
 matrix comparison. Layout, rasterization and native drawing belong to the host.
 */
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
+import { execFileSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 import fc from 'fast-check';
 import { getStyleOverlay } from './direct-style.js';
@@ -67,9 +83,12 @@ import {
   encodePropsStyles,
   parseDim,
 } from './signal/style-keys.js';
+import { UNIT_AUTO, UNIT_PERCENT, UNIT_REM } from './signal/schema.js';
 import { encodeTransformFallbackCss, parseScaleNum } from './signal/style-transform.js';
 
+import { nativeTool } from '../../cli/src/toolchain.ts';
 import { transform } from './transform.js';
+import { webSourceOrder } from './style-order.js';
 
 // Loading the registry is part of using the API. Keep import failures inside the
 // driver boundary so a broken registration produces a law verdict.
@@ -78,8 +97,88 @@ function engine(checked: boolean) {
   if ('error' in api) throw api.error;
   return api.createStyleEngine(checked);
 }
+// Octane makes its engine while it loads.
+const octane = await import('../../octane/src/style.js').catch((error: unknown) => ({ error }));
+function octaneStyle(style: unknown, own?: Style): Style {
+  if ('error' in octane) throw octane.error;
+  return octane.octaneStyle(style, own);
+}
 
 type Style = Record<string, unknown>;
+/** A value as the element gets it: a number has its unit, and a comment says nothing. */
+const cssText = (name: string, value: unknown) =>
+  typeof value === 'number'
+    ? `${value}${/^(?:flex(?:Grow|Shrink)|opacity)$/.test(name) ? '' : 'px'}`
+    : typeof value === 'string'
+      ? value.replace(/\/\*.*\*\/$/s, '')
+      : value;
+/**
+ * The longhands that an element has after the declarations of `style`, one after another. A text stays one value in
+ * the style. Its sides are the ones of CSS Box 4. Three flex values are
+ * grow, shrink and basis; `flex` says what any other flex text of the history stands for.
+ */
+function shown(style: Style | undefined, flex: Record<string, Style> = {}) {
+  const out: Style = {};
+  const set = (name: string, value: unknown) => {
+    delete out[name];
+    out[name] = cssText(name, value);
+  };
+  for (const [name, written] of Object.entries(style ?? {})) {
+    const value = cssText(name, written);
+    const parts = name === 'flex' ? longhands : name === 'margin' || name === 'padding' ? boxSides(name) : [];
+    if (parts.length === 0) set(name, written);
+    else if (name === 'flex' && flex[value as string] && !flex[value as string].flex)
+      for (const [part, own] of Object.entries(flex[value as string])) set(part, own);
+    else if (name === 'flex' && /^\S+ \S+ \S+$/.test(String(value)))
+      String(value)
+        .split(' ')
+        .forEach((part, i) => set(parts[i], part));
+    else if (name === 'flex' || String(value).startsWith('var(')) {
+      for (const part of parts) delete out[part];
+      set(name, value);
+    } else {
+      const [top, right = top, bottom = top, left = right] = String(value).match(/calc\(.*?\)\)|\S+/g)!;
+      [top, right, bottom, left].forEach((side, i) => set(parts[i], side));
+    }
+  }
+  return out;
+}
+const longhands = ['flexGrow', 'flexShrink', 'flexBasis'];
+const flexUnits: Record<number, string> = { [UNIT_POINT]: 'px', [UNIT_PERCENT]: '%', [UNIT_REM]: 'rem' };
+/**
+ * What bake-core gets of a style whose flex values are the only ones: the CSS text of the encoder, then its numbers
+ * over it (css_bridge/merge.rs). The slot of a whole `flex` is one number, with the meaning of the number.
+ */
+function inCore(style: Style, texts: Record<string, Style>) {
+  const css = encodeExtraInlineCss(style) as string;
+  const out = shown(
+    Object.fromEntries(
+      [...css.matchAll(/([a-z-]+):([^;]+);/g)].map(([, name, value]) => [
+        name.replace(/-./g, (c) => c[1].toUpperCase()),
+        value,
+      ]),
+    ),
+    texts,
+  );
+  const entries = encodePropsStyles({ style }) as Map<number, { value: number; unit: number }>;
+  const number = entries.get(STYLE_KEY.flex)?.value;
+  if (number !== undefined)
+    flexNumber(number).forEach((value, i) => (out[longhands[i]] = cssText(longhands[i], value)));
+  for (const name of longhands) {
+    const entry = entries.get(STYLE_KEY[name]);
+    if (!entry) continue;
+    const { value, unit } = entry;
+    // A factor is a plain number, and `auto` has the value 0 in its slot. Anything else is no value that core has.
+    const known = name === 'flexBasis' ? (unit === UNIT_AUTO ? value === 0 : unit in flexUnits) : unit === UNIT_POINT;
+    if (!known) out[name] = `value ${value} with unit ${unit}`;
+    else if (unit === UNIT_AUTO) out[name] = 'auto';
+    else out[name] = `${value}${name === 'flexBasis' ? flexUnits[unit] : ''}`;
+  }
+  return out;
+}
+/** The three values of a number: grow, shrink and basis. It is no CSS text, so CSS does not say what it means. */
+const flexNumber = (n: number) => (n > 0 ? [n, 1, 0] : [0, n < 0 ? 1 : 0, 'auto']);
+const boxSides = (box: string) => ['Top', 'Right', 'Bottom', 'Left'].map((side) => box + side);
 type Trace = readonly Observation[];
 const defaults = { display: 'flex', flexDirection: 'column' };
 const dp = fc.integer({ min: 1, max: 500 });
@@ -122,8 +221,7 @@ function calibration(law: string, constructed: string, name: string, change: (v:
 
 // Use the last writer of each key independently. Only longhands have a lower bound
 // on the writer's position. A later explicit longhand still wins after that bound.
-const longhands = ['flexGrow', 'flexShrink', 'flexBasis'];
-const mergeShapes = ['reset', 'override', 'simultaneous', 'nonfinite', 'no shorthand', 'empty'];
+const mergeShapes = ['reset', 'override', 'simultaneous', 'text', 'nonfinite', 'no shorthand', 'empty'];
 const mergeInputs = fc.record({
   shape: fc.constantFrom(...mergeShapes),
   n: dp,
@@ -134,8 +232,10 @@ oracleProperty({
   id: 'style-composition',
   owns: ['packages/core/src/style.js'],
   law: {
-    statement: 'For every composition, the last writer wins except longhands preceding a finite flex reset.',
-    authority: contract + ', packages/react/src/primitives.test.ts (nested RN style array)',
+    statement: 'For every composition, the last writer wins except longhands preceding a finite flex number.',
+    authority:
+      contract +
+      ', packages/react/src/primitives.test.ts (nested RN style array); Decision by Audit on #763, 2026-12-24 (a text can be invalid, and then sets nothing)',
     limits: 'Plain styles nested up to four levels, including falsy parts and nonfinite unchecked flex.',
   },
   histories: shapes(mergeInputs, mergeShapes),
@@ -147,23 +247,28 @@ oracleProperty({
     if (shape === 'override') parts.push({ ...end, flexGrow: 0, flexBasis: '30%' }, { flexShrink: n });
     if (shape === 'reset') parts.push(end);
     if (shape === 'simultaneous') parts.push({ ...end, flexGrow: n, flexShrink: n, flexBasis: 0 });
+    if (shape === 'text') parts.push({ flex: `${n} 1 0%` });
     if (shape === 'nonfinite') parts.push({ flex: Infinity });
     return { shape, parts };
   },
   model({ parts }) {
     const reset = parts.findLastIndex((s) => Number.isFinite(s.flex));
     const flat: Style = {};
-    // A reset ends the lifetime of absent longhands. Explicit overrides keep
-    // their insertion positions, as on any other own property assignment.
-    const keys = parts.flatMap((s: Style, i: number) =>
-      Object.keys(s).filter((key) => i >= reset || !longhands.includes(key) || Object.hasOwn(parts[reset], key)),
-    );
-    for (const key of new Set<string>(keys)) {
-      const i = parts.findLastIndex((s) => Object.hasOwn(s, key));
-      if (!longhands.includes(key) || i >= reset) flat[key] = parts[i][key];
-    }
+    // A reset ends the lifetime of absent longhands. A flex name stands where it was declared last,
+    // because its place decides which one wins. Any other name keeps its first place.
+    const place = (key: string) => {
+      const last = parts.findLastIndex((s) => Object.hasOwn(s, key));
+      const first = parts.findIndex((s) => Object.hasOwn(s, key));
+      return key === 'flex' || longhands.includes(key) ? last : first;
+    };
+    parts.forEach((s: Style, at: number) => {
+      for (const key of Object.keys(s)) {
+        const i = parts.findLastIndex((part) => Object.hasOwn(part, key));
+        if (place(key) === at && (!longhands.includes(key) || i >= reset)) flat[key] = parts[i][key];
+      }
+    });
     const fill = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 };
-    const nestedKeys = Object.keys({ ...parts[0], ...flat }).filter((key) => Object.hasOwn(flat, key));
+    const nestedKeys = Object.keys(flat);
     return {
       flat,
       nested: flat,
@@ -211,99 +316,267 @@ oracleProperty({
 });
 
 const edges = ['Top', 'Right', 'Bottom', 'Left'];
-const spacingShapes = ['sparse', 'all', 'axes', 'edges', 'mixed', 'auto'];
+const spacingShapes = [
+  'sparse',
+  'all',
+  'axes',
+  'edges',
+  'mixed',
+  'auto',
+  'sides',
+  'sides and axis',
+  'sides of a var()',
+  'sides far apart',
+];
 const spacingInputs = fc.record({
   shape: fc.constantFrom(...spacingShapes),
+  sides: fc.array(fc.constantFrom<string>('0', '8px', '1rem', '25%', 'calc(1px + (2 * 3px))'), {
+    minLength: 1,
+    maxLength: 4,
+  }),
   n: dp,
   order: fc.shuffledSubarray([0, 1, 2, 3, 4, 5, 6], { minLength: 7 }),
 });
 oracleProperty({
   id: 'style-spacing',
-  owns: ['packages/core/src/style.js'],
+  owns: ['packages/core/src/style.js', 'packages/core/src/style-order.js'],
   law: {
-    statement: 'For every edge, explicit spacing beats axis spacing and axis beats shorthand in any key order.',
-    authority: contract + ', packages/react/src/primitives.test.ts (card padding)',
-    limits: 'Physical edges, dp, percentages and margin auto, without logical writing modes.',
+    statement:
+      'For every style, a later declaration wins over an earlier one that sets the same side, whether either is a shorthand or a longhand; an array counts as its entries one after another.',
+    authority: 'CSS Cascade 5, order of appearance, and CSSOM; Decision by Audit on Issue #584, 2026-12-23',
+    limits:
+      'Margin and padding: physical edges, dp, percentages, margin auto and text of one to four sides, without logical writing modes.',
   },
   work: { ratio: 1.07 },
   histories: shapes(spacingInputs, spacingShapes),
   reached,
-  resolve({ shape, n, order }) {
+  resolve({ shape, n, order, sides }) {
+    const text = shape.startsWith('sides');
+    const apart = shape === 'sides far apart';
+    if (apart) sides = [...sides, '2px'].slice(-4);
     const entries: [string, unknown][] = [];
     for (const prefix of ['margin', 'padding']) {
       const values = [prefix === 'margin' ? -n : n, n + 1, n + '%', 0, n + 2, '.5%', n + 3];
       if (shape === 'auto' && prefix === 'margin') values[1] = 'auto';
+      if (text) values[0] = shape === 'sides of a var()' ? `var(--${prefix})` : sides.join(apart ? '  \n' : ' ');
       for (const i of order) {
-        if (shape === 'sparse' && i !== 4) continue;
+        if ((shape === 'sparse' && i !== 4) || (text && shape !== 'sides and axis' && i > 0)) continue;
+        if (shape === 'sides and axis' && i > 1) continue;
         if ((shape === 'all' && i > 0) || (shape === 'axes' && i > 2) || (shape === 'edges' && i < 3)) continue;
         if ((shape === 'mixed' || shape === 'auto') && i > 4) continue;
         entries.push([prefix + ['', 'Horizontal', 'Vertical', ...edges][i], values[i]]);
       }
     }
-    return { shape, style: Object.fromEntries(entries), reversed: Object.fromEntries(entries.reverse()) };
+    return { shape, entries, sides: text && shape !== 'sides of a var()' ? sides : null };
   },
-  model({ style }) {
-    const out: Style = {};
-    for (const p of ['margin', 'padding']) {
-      for (const [suffix, destinations] of [
-        ['', edges],
-        ['Horizontal', ['Left', 'Right']],
-        ['Vertical', ['Top', 'Bottom']],
-        ...edges.map((e) => [e, [e]] as const),
-      ] as const) {
-        if (Object.hasOwn(style, p + suffix)) for (const edge of destinations) out[p + edge] = style[p + suffix];
+  model({ entries, sides }) {
+    const names: Record<string, string[]> = { '': edges, Horizontal: ['Left', 'Right'], Vertical: ['Top', 'Bottom'] };
+    const written = (list: [string, unknown][]) => {
+      const out: Style = {};
+      for (const [name, value] of list) {
+        const [, prefix, suffix] = /^(margin|padding)(.*)$/.exec(name)!;
+        // Nothing here knows how many sides a var() holds, so it stays whole.
+        if (String(value).startsWith('var(')) out[name] = value;
+        else if (sides && suffix === '') {
+          // A side that is left out repeats the opposite one, and the right one repeats the top.
+          const [top, right = top, bottom = top, left = right] = sides;
+          [top, right, bottom, left].forEach((side, i) => (out[prefix + edges[i]] = side));
+        } else for (const edge of names[suffix] ?? [suffix]) out[prefix + edge] = value;
       }
-    }
-    return { forward: out, backward: out };
+      return out;
+    };
+    const forward = shown(written(entries));
+    const backward = shown(written([...entries].reverse()));
+    return { forward, backward, array: forward, split: forward, octane: forward, 'octane backward': backward };
   },
-  driver({ style, reversed }, observe) {
+  driver({ entries }, observe) {
     observe(
       'return',
       capture(() => {
         const { hostStyle, styleKind } = engine(true);
         const kind = styleKind('View');
-        return { forward: hostStyle(kind, style), backward: hostStyle(kind, reversed) };
+        const half = entries.length >> 1;
+        return {
+          forward: shown(hostStyle(kind, Object.fromEntries(entries))),
+          backward: shown(hostStyle(kind, Object.fromEntries([...entries].reverse()))),
+          array: shown(
+            hostStyle(
+              kind,
+              entries.map((entry) => Object.fromEntries([entry])),
+            ),
+          ),
+          octane: shown(octaneStyle(Object.fromEntries(entries))),
+          'octane backward': shown(octaneStyle(Object.fromEntries([...entries].reverse()))),
+          split: shown(
+            hostStyle(kind, [Object.fromEntries(entries.slice(0, half)), Object.fromEntries(entries.slice(half))]),
+          ),
+        };
       }),
     );
   },
   check: check('spacing'),
-  calibrations: calibration('spacing', 'mixed', 'axis displaces explicit zero', (v) => ({
-    ...v,
-    backward: { ...(v.backward as Style), paddingTop: 1 },
-  })),
+  calibrations: calibration(
+    'spacing',
+    'mixed',
+    'the older order: an explicit edge stays over a later shorthand',
+    (v) => ({
+      ...v,
+      forward: { ...(v.forward as Style), paddingTop: 0 },
+      backward: { ...(v.backward as Style), paddingTop: 0 },
+    }),
+  ),
 });
 
-const flexShapes = ['positive', 'zero', 'negative', 'longhands', 'no flex'];
+// What CSS Flexbox 7.1.1 says each text stands for: grow, shrink, basis.
+const whole = (text: string): [string, Style] => [text, { flex: text }];
+const flexTexts: Record<string, (n: number) => [string, Style]> = {
+  three: (n) => [`${n} 2 25%`, { flexGrow: n, flexShrink: 2, flexBasis: '25%' }],
+  factors: (n) => [`${n} 3`, { flexGrow: n, flexShrink: 3, flexBasis: '0%' }],
+  'grow and basis': (n) => [` ${n}  12px `, { flexGrow: n, flexShrink: 1, flexBasis: '12px' }],
+  'basis first': (n) => [`auto ${n} 0`, { flexGrow: n, flexShrink: 0, flexBasis: 'auto' }],
+  'zero basis': (n) => [`${n} 1 0`, { flexGrow: n, flexShrink: 1, flexBasis: 0 }],
+  grow: (n) => [`${n}`, { flexGrow: n, flexShrink: 1, flexBasis: '0%' }],
+  basis: (n) => [`${n}rem`, { flexGrow: 1, flexShrink: 1, flexBasis: `${n}rem` }],
+  auto: () => ['auto', { flexGrow: 1, flexShrink: 1, flexBasis: 'auto' }],
+  none: () => ['none', { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' }],
+  initial: () => ['initial', { flexGrow: 0, flexShrink: 1, flexBasis: 'auto' }],
+  inherit: () => ['inherit', { flexGrow: 'inherit', flexShrink: 'inherit', flexBasis: 'inherit' }],
+  'zero grow': () => ['0', { flexGrow: 0, flexShrink: 1, flexBasis: '0%' }],
+  signed: (n) => [`+${n} +2`, { flexGrow: n, flexShrink: 2, flexBasis: '0%' }],
+  // No grammar has a negative factor or basis: the whole text sets nothing.
+  'negative grow': (n) => [`-${n}`, {}],
+  'negative factor': (n) => [`-${n} 1`, {}],
+  'negative shrink': (n) => [`${n} -1 0%`, {}],
+  'negative basis': (n) => [`${n} 1 -${n}px`, {}],
+  // Only 0 is a length without a unit.
+  'unitless basis': (n) => [`1 1 ${n}`, {}],
+  // CSS has no hexadecimal number, and a digit stands after the dot.
+  'hexadecimal basis': (n) => [`1 1 0x${n}px`, {}],
+  'open dot basis': (n) => [`1 1 ${n}.px`, {}],
+  'exponent factor': (n) => [`${n} 1e1`, { flexGrow: n, flexShrink: 10, flexBasis: '0%' }],
+  function: (n) => whole(`${n} 1 calc(1px + 2px)`),
+  exponent: (n) => whole(`${n} 1 1e2px`),
+};
+const flexShapes = [
+  'positive',
+  'zero',
+  'negative',
+  'longhands',
+  'longhands first',
+  'text',
+  'text and longhand',
+  'longhand and text',
+  'no flex',
+];
+// The forms of a text that each need a history of their own.
+const flexForms = [
+  'auto',
+  'none',
+  'initial',
+  'zero basis',
+  'function',
+  'exponent',
+  'grow',
+  'factors',
+  'zero grow',
+  'negative factor',
+  'negative basis',
+  'unitless basis',
+  'hexadecimal basis',
+  'open dot basis',
+  'exponent factor',
+];
+flexShapes.push(...flexForms.map((form) => `text ${form}`));
 oracleProperty({
   id: 'style-flex',
-  owns: ['packages/core/src/style.js'],
+  owns: ['packages/core/src/style.js', 'packages/core/src/signal/inline-style-contract.js#parseFlexShorthand'],
   law: {
-    statement: 'For every supported flex shorthand, the grow, shrink and basis triple respects overrides and defaults.',
-    authority: contract + ', packages/react/src/primitives.test.ts (flex column defaults)',
-    limits: 'Defaults supplied by styleKind, before layout.',
+    statement:
+      'For every supported flex shorthand, the grow, shrink and basis triple respects later overrides and defaults.',
+    authority:
+      contract +
+      ', CSS Flexbox 7.1.1 (what a text stands for), CSS Values 4 (numbers and lengths), packages/react/src/primitives.test.ts (flex column defaults)',
+    limits:
+      'Defaults supplied by styleKind, before layout. In both builds, web and native, of the React path, and in the native encoder. A number has the basis 0px and a text without a basis 0%, which differ in Chromium too. Issue #864 is a known gap of native layout: with min-height 0 it does not tell them apart in a column without a height.',
   },
-  work: { ratio: 1.07 },
-  histories: shapes(fc.record({ shape: fc.constantFrom(...flexShapes), n: dp }), flexShapes),
+  work: { ratio: 1.01 },
+  histories: shapes(
+    fc.record({ shape: fc.constantFrom(...flexShapes), form: fc.constantFrom(...Object.keys(flexTexts)), n: dp }),
+    flexShapes,
+  ),
   reached,
-  resolve({ shape, n }) {
+  resolve({ shape, form, n }) {
+    form = flexForms.find((one) => shape === `text ${one}`) ?? form;
+    // style-shorthand-beside has a longhand next to a text that stays whole.
+    if (/longhand/.test(shape) && flexTexts[form](n)[1].flex) form = 'three';
     const flex = shape === 'negative' ? -1 : shape === 'zero' ? 0 : n / 4;
-    const overrides = shape === 'longhands' ? { flexGrow: 0, flexShrink: n + 1, flexBasis: '25%' } : {};
-    return { shape, flex: shape === 'no flex' ? undefined : flex, overrides };
+    const text = /\btext\b/.test(shape) ? flexTexts[form](n)[0] : undefined;
+    const part = { flexShrink: n + 1 };
+    const all = { flexGrow: 0, flexShrink: n + 1, flexBasis: '25%' };
+    const earlier: Style = shape === 'longhands first' ? all : shape === 'longhand and text' ? part : {};
+    const overrides: Style = shape === 'longhands' ? all : shape === 'text and longhand' ? part : {};
+    return { shape, form, n, text, flex: shape === 'no flex' ? undefined : (text ?? flex), earlier, overrides };
   },
-  model({ flex, overrides }) {
+  model({ text, form, n, flex, earlier, overrides }) {
+    if (text !== undefined) {
+      const parts = shown(flexTexts[form](n)[1]);
+      const own = shown({ ...earlier, ...parts, ...overrides });
+      // Core gets numbers, not the way they were written.
+      const core = Object.fromEntries(
+        Object.entries(own).map(([name, value]) => [name, String(value).replace(/^\d+e\d+/, (e) => `${Number(e)}`)]),
+      );
+      return {
+        host: { ...defaults, ...own },
+        native: { ...defaults, ...core },
+        plain: core,
+        octane: own,
+        // The place of a declaration decides what wins, so the later one stands behind.
+        last: [defaults, earlier, parts, overrides].flatMap(Object.keys).at(-1),
+        absent: defaults,
+        falsy: defaults,
+        original: defaults,
+        replaced: Object.keys(parts).length === 0 ? '9' : parts.flexShrink,
+      };
+    }
     const triple = flex === undefined ? [] : flex === -1 ? [0, 1, 'auto'] : flex === 0 ? [0, 0, 'auto'] : [flex, 1, 0];
-    const host = { ...defaults, ...Object.fromEntries(triple.map((v, i) => [longhands[i], v])), ...overrides };
-    return { host, absent: defaults, falsy: defaults, original: defaults };
+    const octane = shown({ ...Object.fromEntries(triple.map((v, i) => [longhands[i], v])), ...overrides });
+    const host = { ...defaults, ...octane };
+    const last = Object.keys(host).at(-1);
+    return {
+      host,
+      native: host,
+      plain: octane,
+      octane,
+      last,
+      absent: defaults,
+      falsy: defaults,
+      original: defaults,
+      replaced: flex === undefined ? '9' : `${triple[1]}`,
+    };
   },
-  driver({ flex, overrides }, observe) {
+  driver({ text, form, n, flex, earlier, overrides }, observe) {
     observe(
       'return',
       capture(() => {
         const { hostStyle, styleKind } = engine(true);
         const original = { ...defaults };
         const kind = styleKind('View', original);
+        const texts = text === undefined ? {} : { [text]: flexTexts[form](n)[1] };
+        const host = shown(hostStyle(kind, { ...earlier, flex, ...overrides }), texts);
+        const app = onTarget('ios', () => engine(false));
+        const native = app.hostStyle(app.styleKind('View', original), { ...earlier, flex, ...overrides });
+        const inFlex = ([name]: [string, unknown]) => name === 'flex' || longhands.includes(name);
+        const [parts, rest] = [true, false].map((is) =>
+          Object.fromEntries(Object.entries(native ?? {}).filter((entry) => inFlex(entry) === is)),
+        );
         return {
-          host: hostStyle(kind, { flex, ...overrides }),
+          host,
+          native: { ...rest, ...inCore(parts, texts) },
+          // A style that no view component has read.
+          plain: inCore({ ...earlier, ...(flex === undefined ? {} : { flex }), ...overrides }, texts),
+          octane: shown(octaneStyle({ ...earlier, flex, ...overrides }), texts),
+          last: Object.keys(host).at(-1),
+          replaced: shown(hostStyle(styleKind('View', { flexShrink: 9 }), { flex }), texts).flexShrink,
           absent: hostStyle(kind, null),
           falsy: hostStyle(kind, false),
           original,
@@ -312,10 +585,16 @@ oracleProperty({
     );
   },
   check: check('flex'),
-  calibrations: calibration('flex', 'zero', 'zero still shrinks', (v) => ({
-    ...v,
-    host: { ...(v.host as Style), flexShrink: 1 },
-  })),
+  calibrations: [
+    ...calibration('flex', 'zero', 'zero still shrinks', (v) => ({
+      ...v,
+      host: { ...(v.host as Style), flexShrink: '1' },
+    })),
+    ...calibration('flex', 'text factors', 'the factors of a text get the basis of a number', (v) => ({
+      ...v,
+      native: { ...(v.native as Style), flexBasis: '0px' },
+    })),
+  ],
 });
 
 // Vary a sheet independently from the patch. The fresh object has never been
@@ -339,6 +618,9 @@ const patches = [
   'nested patch',
   'triple',
   'empty patch',
+  'css text',
+  'overlap',
+  'overlap in base',
 ];
 const patchInputs = fc.record({ shape: fc.constantFrom(...patches), n: dp, warm: fc.boolean() });
 oracleProperty({
@@ -370,11 +652,25 @@ oracleProperty({
       'nested patch': { height: n },
       triple: { height: n },
       'empty patch': {},
+      'css text': { fontSize: '24px', lineHeight: '1.5' },
+      overlap: { borderRadius: n },
+      'overlap in base': { borderRadius: n, borderTopLeftRadius: n + 1 },
       falsy: {},
       unsheeted: { top: n },
       limit: { left: n },
     };
-    return { shape, n, warm, patch: choices[shape], base: { width: n + 1, shadowRadius: n, flexGrow: n } };
+    return {
+      shape,
+      n,
+      warm,
+      patch: choices[shape],
+      base: {
+        width: n + 1,
+        shadowRadius: n,
+        flexGrow: n,
+        ...(shape.startsWith('overlap') && { borderTopLeftRadius: n + 2 }),
+      },
+    };
   },
   model: () => ({ registered: true, frozen: true, stable: true, clean: true, matches: true, isolated: true }),
   driver({ shape, base, patch, n, warm }, observe) {
@@ -438,23 +734,27 @@ const invalid: Record<string, unknown[]> = {
   ['__proto__']: [null, 1, {}],
   toString: ['red'],
   madeUp: [undefined, 42],
-  width: [-1, '-.1%', '12px', '1', NaN, Infinity, {}, false],
-  minHeight: ['auto', -1],
+  width: [NaN, Infinity, {}, false],
+  minHeight: [{}, true],
   padding: ['auto', '-1%'],
-  margin: ['1rem', NaN, false],
-  top: ['auto', Infinity, {}],
-  gap: [-1, NaN, Infinity, '1'],
-  letterSpacing: ['2', NaN, Infinity],
-  flex: [-2, -0.1, '1'],
-  opacity: [-0.01, 1.01, '0'],
-  shadowOpacity: [2],
-  zIndex: [0.2, 2 ** 53],
-  fontWeight: [0, 550, 1000, 'heavy', [100], '100x'],
+  margin: ['1px 1px 1px 1px 1px', NaN, false],
+  top: ['1px 2px', Infinity, {}],
+  gap: ['1px 2px 3px', NaN, Infinity],
+  letterSpacing: ['wide', NaN, Infinity],
+  flex: [-2, -0.1, 'wide', '-1', NaN],
+  opacity: ['half', NaN, {}],
+  shadowOpacity: [2, -1, '0.5', 'half', NaN],
+  shadowRadius: [-1, '1rem', NaN],
+  elevation: [-3, '3', NaN],
+  zIndex: [0.2, '0.2', NaN],
+  aspectRatio: ['16 : 9', '-1', NaN],
+  fontWeight: [0, 1001, 'heavy', [100], '100x'],
   fontFamily: ['', '  ', 'bad;', 9],
-  color: [12, '#ggg', '#abcde', 'notacolor', 'rgba(1,2,3,2)', 'rgb(1,2)'],
-  textDecorationLine: ['strike', 'line-through underline'],
-  display: ['block'],
-  transform: ['skew(2deg)', 'translate(2px) bad', [], {}, 2],
+  color: [12, '#ggg', '#abcde', 'notacolor', 'rgb(1,2)'],
+  textDecorationLine: ['strike', 'line-through strike'],
+  display: ['table', 'blocky'],
+  // React Native's list of transforms is not a CSS value.
+  transform: ['skew(2deg)', 'translate(2px) bad', [], [{ translateX: 2 }], {}, 2],
   shadowOffset: [
     1,
     [],
@@ -462,6 +762,7 @@ const invalid: Record<string, unknown[]> = {
     Object.assign(() => 0, { width: 1, height: 2 }),
     {},
     { width: 1 },
+    { height: 1 },
     { width: '1', height: 0 },
     { width: NaN, height: 1 },
     { width: 0, height: '1' },
@@ -481,6 +782,109 @@ const textValues = {
   textTransform: 'uppercase',
 };
 const badShapes = [...Object.keys(invalid), 'text on view', 'nonplain'];
+
+// The lengths of the supported CSS subset, from the value definitions of the specifications. `words` are
+// the keywords, `percent` and `negative` say which numbers the definition allows (`<length [0,∞]>` has no
+// negative one), and `plain` that a number without a unit is a value of its own.
+interface Lengths {
+  css: string;
+  words: string[];
+  percent?: boolean;
+  negative?: boolean;
+  plain?: boolean;
+}
+const nonNegative = (css: string, ...words: string[]): Lengths => ({ css, words, percent: true });
+const anySign = (css: string, ...words: string[]): Lengths => ({ css, words, percent: true, negative: true });
+const lengths: Record<string, Lengths> = {
+  width: nonNegative('width', 'auto'),
+  height: nonNegative('height', 'auto'),
+  flexBasis: nonNegative('flex-basis', 'auto'),
+  minWidth: nonNegative('min-width', 'auto'),
+  minHeight: nonNegative('min-height', 'auto'),
+  maxWidth: nonNegative('max-width', 'none'),
+  maxHeight: nonNegative('max-height', 'none'),
+  padding: nonNegative('padding'),
+  paddingHorizontal: nonNegative('padding-left'),
+  paddingTop: nonNegative('padding-top'),
+  margin: anySign('margin', 'auto'),
+  marginVertical: anySign('margin-top', 'auto'),
+  marginLeft: anySign('margin-left', 'auto'),
+  top: anySign('top', 'auto'),
+  left: anySign('left', 'auto'),
+  gap: nonNegative('gap', 'normal'),
+  rowGap: nonNegative('row-gap', 'normal'),
+  borderRadius: nonNegative('border-radius'),
+  borderTopLeftRadius: nonNegative('border-top-left-radius'),
+  borderWidth: { css: 'border-width', words: [] },
+  borderTopWidth: { css: 'border-top-width', words: [] },
+  fontSize: nonNegative('font-size'),
+  letterSpacing: anySign('letter-spacing', 'normal'),
+  lineHeight: { ...nonNegative('line-height', 'normal'), plain: true },
+};
+const units = ['px', 'rem', 'em', 'vh', 'vw', 'dvh', 'vmin', '%'];
+const noUnits = ['', 'foo', ' px', 'cqw', 'pxx'];
+const words = ['auto', 'none', 'normal', 'wide'];
+type Candidate = { value: number | string; amount?: number; unit?: string; word?: string };
+function candidates(size: number): Candidate[] {
+  return [
+    // The examples of the maintainers' decision (#746), in every history.
+    { value: '120', amount: 120, unit: '' },
+    { value: '12foo', amount: 12, unit: 'foo' },
+    { value: -8, amount: -8 },
+    { value: '120px', amount: 120, unit: 'px' },
+    ...[size, -size].flatMap((amount) => [
+      { value: amount, amount },
+      ...[...units, ...noUnits].map((unit) => ({ value: `${amount}${unit}`, amount, unit })),
+    ]),
+    ...words.map((word) => ({ value: word, word })),
+  ];
+}
+function supported({ words: keywords, percent, negative, plain }: Lengths, { amount, unit, word }: Candidate) {
+  if (word !== undefined) return keywords.includes(word);
+  if (amount === undefined || (amount < 0 && !negative)) return false;
+  if (unit === undefined) return true; // a number is dp
+  if (unit === '') return plain === true;
+  return unit === '%' ? percent === true : units.includes(unit);
+}
+
+/** The CSS checker of the native hosts, as `__bn.lintInlineStyle` gives it to a development bundle. */
+const checker = nativeTool('bake-css-lint');
+const checked = new Map<string, string | null>();
+const declaration = (css: string) => css.replaceAll(/\s*([:;])\s*/g, '$1').replace(/;$/, '');
+function lintAll(styles: string[]) {
+  const input = styles.map((css, i) => ({ file: String(i), line: 1, css: `x { ${css} }` }));
+  const found: { file: string; message: string }[] = JSON.parse(
+    execFileSync(checker, { input: JSON.stringify(input), encoding: 'utf8' }),
+  );
+  for (const css of styles) checked.set(css, null);
+  for (const { file, message } of found) checked.set(styles[Number(file)], message);
+}
+const sizes = [0.5, 8, 120];
+// One run of the checker for every declaration the histories can write.
+lintAll(
+  Object.values(lengths).flatMap(({ css }) =>
+    sizes.flatMap((size) =>
+      candidates(size).map(({ value }) => `${css}:${typeof value === 'number' ? `${value}px` : value}`),
+    ),
+  ),
+);
+function onHost<T>(run: () => T) {
+  const globals = globalThis as Style;
+  const old = Object.getOwnPropertyDescriptor(globals, '__bn');
+  try {
+    globals.__bn = {
+      lintInlineStyle(css: string) {
+        const text = declaration(css);
+        if (!checked.has(text)) lintAll([text]);
+        return checked.get(text);
+      },
+    };
+    return run();
+  } finally {
+    if (old) Object.defineProperty(globals, '__bn', old);
+    else delete globals.__bn;
+  }
+}
 function rejection(call: () => unknown, key: string) {
   try {
     call();
@@ -522,15 +926,17 @@ oracleProperty({
                 ['plain object', new Date(n)],
               ]
             : invalid[shape].map((v) => [shape, v]);
-        const checks = entries.map(([key, value]) => {
-          const bad = shape === 'nonplain' ? value : { [key]: value };
-          return {
-            direct: rejection(() => hostStyle(kind, bad), key),
-            nested: rejection(() => hostStyle(kind, [{ width: n }, [bad]]), key),
-            create: view || rejection(() => StyleSheet.create({ bad } as Record<string, Style>), key),
-            validation: shape === 'nonplain' || rejection(() => validateStyleProperty(key, value, name), key),
-          };
-        });
+        const checks = entries.map(([key, value]) =>
+          onHost(() => {
+            const bad = shape === 'nonplain' ? value : { [key]: value };
+            return {
+              direct: rejection(() => hostStyle(kind, bad), key),
+              nested: rejection(() => hostStyle(kind, [{ width: n }, [bad]]), key),
+              create: view || rejection(() => StyleSheet.create({ bad } as Record<string, Style>), key),
+              validation: shape === 'nonplain' || rejection(() => validateStyleProperty(key, value, name), key),
+            };
+          }),
+        );
         return Object.fromEntries(Object.keys(checks[0]).map((k) => [k, checks.every((c) => c[k as keyof typeof c])]));
       }),
     );
@@ -542,9 +948,175 @@ oracleProperty({
   })),
 });
 
+const lengthShapes = Object.keys(lengths);
+/** The candidates an API takes, by their text. A refusal must be an error that names the key. */
+function taken(all: Candidate[], key: string, call: (value: unknown) => unknown) {
+  return all
+    .filter(({ value }) => {
+      try {
+        call(value);
+        return true;
+      } catch (error) {
+        if (error instanceof Error && error.message.includes(key)) return false;
+        throw error;
+      }
+    })
+    .map(({ value }) => JSON.stringify(value));
+}
+const wronglyTaken = (value: unknown) =>
+  calibration('checked lengths', 'width', `takes width ${JSON.stringify(value)}`, (v) => ({
+    ...v,
+    direct: [...(v.direct as string[]), JSON.stringify(value)],
+  }));
+oracleProperty({
+  id: 'style-checked-lengths',
+  owns: ['packages/core/src/style.js'],
+  law: {
+    statement: 'For every unsupported key, component or value, checked style APIs reject the offending declaration.',
+    authority: 'issue #746 (one set of values, from the CSS check), CSS Values 4, Sizing 3, Box 4, Align 3 and Text 3',
+    limits: 'Numbers, one length or one keyword per property, on a native host with its CSS checker.',
+  },
+  work: { ratio: 1 },
+  histories: shapes(
+    fc.record({ shape: fc.constantFrom(...lengthShapes), size: fc.constantFrom(...sizes) }),
+    lengthShapes,
+  ),
+  reached,
+  resolve: ({ shape, size }) => ({ shape, all: candidates(size) }),
+  model({ shape, all }) {
+    const direct = all.filter((one) => supported(lengths[shape], one)).map(({ value }) => JSON.stringify(value));
+    return { direct, nested: direct, create: direct, validation: direct };
+  },
+  driver({ shape, all }: { shape: string; all: Candidate[] }, observe) {
+    observe(
+      'return',
+      capture(() =>
+        onHost(() => {
+          const { StyleSheet, styleKind, hostStyle, validateStyleProperty } = engine(true);
+          const kind = styleKind('Text');
+          return {
+            direct: taken(all, shape, (value) => hostStyle(kind, { [shape]: value })),
+            nested: taken(all, shape, (value) => hostStyle(kind, [{ opacity: 1 }, [{ [shape]: value }]])),
+            create: taken(all, shape, (value) => StyleSheet.create({ a: { [shape]: value } } as Record<string, Style>)),
+            validation: taken(all, shape, (value) => validateStyleProperty(shape, value, 'Text')),
+          };
+        }),
+      ),
+    );
+  },
+  check: check('checked lengths'),
+  calibrations: ['120', '12foo', -8].flatMap(wronglyTaken),
+});
+
+// A function can hold several sides or parts, so nothing here knows which one the longhand replaces.
+const sidesOf = (box: string) => ['Horizontal', 'Vertical', ...edges].map((side) => box + side);
+const shorthands: Record<string, { parts: string[]; texts: string[] }> = {
+  margin: { parts: sidesOf('margin'), texts: ['var(--gap)', '1px VAR(--gap)'] },
+  padding: { parts: sidesOf('padding'), texts: ['var(--gap)', 'calc(1px + 2px) var(--gap)'] },
+  flex: { parts: longhands, texts: ['var(--flex)', '1 1 calc(1px + 2px)'] },
+};
+const besideShapes = [
+  'next to its own',
+  'before its own',
+  'over a default',
+  'next to an unset one',
+  'next to another box',
+  'alone',
+];
+oracleProperty({
+  id: 'style-shorthand-beside',
+  owns: ['packages/core/src/style.js', 'packages/core/src/style-order.js'],
+  law: {
+    statement:
+      'For every margin, padding or flex whose parts a function holds, it stays as written, and a longhand of its own next to it follows the order of the style.',
+    authority: 'Decision by Audit on #763, 2026-12-23, with CSS Cascade 5 (order of appearance)',
+    limits: 'One longhand in one style object or array, in either order, or a default of the component. On the web.',
+  },
+  work: { ratio: 1.01 },
+  histories: shapes(
+    fc.record({
+      shape: fc.constantFrom(...besideShapes),
+      name: fc.constantFrom(...Object.keys(shorthands)),
+      text: fc.nat(1),
+      part: fc.nat(5),
+      first: fc.boolean(),
+      array: fc.boolean(),
+    }),
+    besideShapes,
+  ),
+  reached,
+  resolve({ shape, name, text, part, first, array }) {
+    const { parts, texts } = shorthands[name];
+    const own = parts[part % parts.length];
+    const longhand = shape === 'next to another box' ? (name === 'margin' ? 'paddingTop' : 'marginTop') : own;
+    const entries: [string, unknown][] = [[name, texts[text]]];
+    if (shape !== 'alone' && shape !== 'over a default')
+      entries.push([longhand, shape === 'next to an unset one' ? undefined : 1]);
+    if (shape === 'next to its own' ? false : shape === 'before its own' || !first) entries.reverse();
+    // A default stands for one side: an axis is a name of the app.
+    const fallback = shape === 'over a default' ? { [parts.at(-1)!]: 1 } : undefined;
+    const style = array ? entries.map((entry) => Object.fromEntries([entry])) : Object.fromEntries(entries);
+    return { shape, name, longhand, text: texts[text], style, fallback };
+  },
+  model({ shape, name, longhand, text }) {
+    const [, box, axis] = /^(margin|padding)(Horizontal|Vertical)$/.exec(longhand) ?? [];
+    const sides = axis ? (axis === 'Vertical' ? ['Top', 'Bottom'] : ['Right', 'Left']).map((s) => box + s) : [longhand];
+    // A shorthand that comes later sets every side, so nothing of an earlier one is left.
+    const after = shape === 'next to its own' || shape === 'next to another box';
+    const one = [[name, text], ...(after ? sides.map((side) => [side, 1]) : [])].map((entry) => entry.join(': '));
+    // With two boxes the order says nothing.
+    const host = { declarations: shape === 'next to another box' ? one.sort() : one };
+    return { react: host, octane: host };
+  },
+  driver({ shape, name, style, fallback }, observe) {
+    observe(
+      'return',
+      capture(() =>
+        onHost(() => {
+          const { hostStyle, styleKind } = engine(true);
+          // The last step of Octane's web build, which this module is not.
+          const onWeb = webSourceOrder<Style>;
+          // A property that is present but unset is no declaration, and a comment says nothing in CSS. In front of it
+          // a number is text with its unit.
+          const read = (host: unknown) => {
+            const set = Object.entries(host as Style).filter(([, value]) => value !== undefined);
+            // The shorthand covers its own sides before it.
+            const at = set.findIndex(([key]) => key === name);
+            const all = set.filter(([key], i) => i >= at || !key.startsWith(name));
+            const declarations = all.map(
+              ([key, value]) => `${key}: ${String(value).replace(/(?:px)?\/\*.*\*\/$/, '')}`,
+            );
+            return { declarations: shape === 'next to another box' ? declarations.sort() : declarations };
+          };
+          return {
+            react: read(hostStyle(styleKind('View', fallback), style)),
+            octane: read(onWeb(octaneStyle(style, fallback))),
+          };
+        }),
+      ),
+    );
+  },
+  check: check('shorthand beside'),
+  calibrations: [
+    ...calibration(
+      'shorthand beside',
+      'before its own',
+      'the older order: an explicit side beats the shorthand',
+      (v) => ({
+        ...v,
+        react: { declarations: [...(v.react as { declarations: string[] }).declarations, 'paddingTop: 1'] },
+      }),
+    ),
+    ...calibration('shorthand beside', 'next to its own', 'Octane loses the longhand', (v) => ({
+      ...v,
+      octane: { declarations: (v.octane as { declarations: string[] }).declarations.slice(0, 1) },
+    })),
+  ],
+});
+
 // Build a legal TextStyle by construction. The host fields below are grouped
 // by their public representation, independently of the rule registry.
-const goodShapes = ['system', 'stack', 'weight', 'transform', 'null prototype', 'unset'];
+const goodShapes = ['system', 'stack', 'weight', 'transform', 'null prototype', 'unset', 'css text'];
 const goodInputs = fc.record({
   shape: fc.constantFrom(...goodShapes),
   n: dp,
@@ -566,6 +1138,7 @@ oracleProperty({
   reached,
   resolve({ shape, n, weight, color, opacity }) {
     const plain = {
+      inset: n + 1,
       top: -n,
       bottom: '-.5%',
       left: 0,
@@ -606,10 +1179,31 @@ oracleProperty({
       flexDirection: 'row',
       flexWrap: 'wrap',
       overflow: 'hidden',
+      overflowX: 'scroll',
+      overflowY: 'visible',
       pointerEvents: 'none',
       opacity,
       zIndex: -n,
     };
+    if (shape === 'css text') {
+      Object.assign(plain, {
+        left: 'calc(1px + 2%)',
+        width: `${n}px`,
+        height: '50vh',
+        maxWidth: 'none',
+        aspectRatio: '16 / 9',
+        gap: '1rem',
+        borderRadius: '50%',
+        backgroundColor: 'oklch(0.7 0.1 200)',
+        position: 'sticky',
+        display: 'block',
+        alignItems: 'start',
+        overflow: 'auto',
+        opacity: '50%',
+        zIndex: 'auto',
+      });
+    }
+    const css = shape === 'css text';
     const text = {
       color,
       fontWeight:
@@ -623,11 +1217,12 @@ oracleProperty({
       letterSpacing: -n,
       fontStyle: 'italic',
       textTransform: 'uppercase',
+      whiteSpace: 'pre-wrap',
     };
     const stack = shape === 'stack';
     const special = {
-      fontSize: n,
-      lineHeight: n + 4,
+      fontSize: css ? `${n}px` : n,
+      lineHeight: css ? '1.5' : n + 4,
       fontFamily: stack ? "'Mono', 한글" : 'System',
       textAlign: stack ? 'center' : 'auto',
       textDecorationLine:
@@ -640,8 +1235,8 @@ oracleProperty({
     const host = {
       ...plain,
       ...text,
-      fontSize: n * 0.0625 + 'rem',
-      lineHeight: (n + 4) * 0.0625 + 'rem',
+      fontSize: typeof special.fontSize === 'string' ? special.fontSize : n * 0.0625 + 'rem',
+      lineHeight: typeof special.lineHeight === 'string' ? special.lineHeight : (n + 4) * 0.0625 + 'rem',
       fontFamily: special.fontFamily === 'System' ? 'system-ui' : special.fontFamily,
       textAlign: special.textAlign === 'auto' ? 'start' : special.textAlign,
       textDecoration: special.textDecorationLine,
@@ -660,7 +1255,12 @@ oracleProperty({
         const styles = StyleSheet.create({ style });
         function read(name: string) {
           const host = hostStyle(styleKind(name), styles.style);
-          return { ...host, transform: String(host?.transform) };
+          // Where a shorthand stands next to its longhands, each has a comment, and a number has its unit.
+          const bare = Object.entries(host ?? {}).map(([key, value]) => {
+            const [, own, unit] = /^(.*?)(px)?\/\*.*\*\/$/s.exec(String(value)) ?? [];
+            return [key, own === undefined ? value : unit ? Number(own) : own];
+          });
+          return { ...Object.fromEntries(bare), transform: String(host?.transform) };
         }
         const passThrough =
           [...Object.keys(plain), 'transform'].every((k) => passesThrough('View', k)) &&

@@ -24,7 +24,7 @@ export function AlbumArt({ avatarUrl }: { avatarUrl: string }) {
     <View>
       <Image source={cover} resizeMode="contain" alt="Album cover" style={{ width: 96, height: 96 }} />
       <Image source={{ uri: avatarUrl }} resizeMode="cover" alt="Artist" style={{ width: 48, height: 48 }} />
-      <Image source={cover} alt="Album banner" style={{ width: 320, height: 180, objectFit: 'cover', borderRadius: 12 }} />
+      <Image source={cover} resizeMode="cover" alt="Album banner" style={{ width: 320, height: 180, borderRadius: 12 }} />
     </View>
   );
 }
@@ -54,8 +54,8 @@ Import `AlbumArt` in your root component. Render `<AlbumArt avatarUrl={avatarUrl
 
 | Feature | Behavior |
 |---|---|
-| **Sources & formats** | Local `./path` (content-hashed into `assets/`), `https://`, `data:image/…`; PNG, JPEG, WebP, GIF (frame 1), SVG (`image-format`/`image-missing`/`image-outside` fail builds) |
-| **Sizing & clipping** | Give remote images `width`/`height` or `aspect-ratio`; supports `resizeMode` (`cover`/`contain`/`stretch`/`center`), `object-fit`, `object-position`, `border-radius`, single-layer `background-image` |
+| **Sources & formats** | Local `./path` (content-hashed into `assets/`), `https://`, `data:image/…`; PNG, JPEG, WebP, GIF (frame 1), SVG (`image-format`/`image-missing`/`image-outside` and [`image-svg-text`](/docs/reference/support#svg-text) fail builds) |
+| **Sizing & clipping** | Give remote images `width`/`height` or `aspect-ratio`; supports `resizeMode` (`cover`/`contain`/`stretch`/`center`), `object-fit` and `object-position` (in React, only in a `className`), `border-radius`, single-layer `background-image` |
 | **Loading & callbacks** | Native decodes images off-thread; `onLoad` / `onError` report completion; React first screens still need visible text/foreground |
 
 ### Network images on Android [#network-images-on-android]

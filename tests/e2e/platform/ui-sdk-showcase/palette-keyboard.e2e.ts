@@ -1,6 +1,7 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
+import { expectKeyboardWindow } from '../../support/keyboard/frame.ts';
 import { only } from '../../support/platform.ts';
 
 // examples/ui-sdk-showcase, the command palette: a top-layer Dialog near the top of the screen. As in
@@ -26,6 +27,7 @@ test(
     await expect
       .poll(() => device!.isKeyboardShown(), { timeout: 15000, message: 'the palette field tapped: soft keyboard up' })
       .toBe(true);
+    await expectKeyboardWindow(device!, 'the palette field tapped');
     const after = await atRest(field);
     expect(
       Math.abs(after.y - before.y),

@@ -168,11 +168,11 @@ struct BakeBarLooks {
 extension BakeNativeRootView {
   /// What the core says about `page` (nil: the root's own page) and a bar of this color over it.
   private func pageLook(_ page: UIView?, bar: UIColor?) -> bake_page_look {
-    guard let doc, let version = pageLookVersion?.pointee else { return bake_page_look() }
+    guard let doc else { return bake_page_look() }
     let node = page.flatMap { host.findNode(for: $0) }
-    return pageLooks.look(of: node, bar: bar.map(bakeArgb), version: version) { bar in
+    return pageLooks.look(of: node, bar: bar.map(bakeArgb), version: doc.pageLookVersion) { bar in
       pageLookCalls += 1
-      return bake_native_doc_page_look(doc, node, bar)
+      return doc.use { core in bake_native_doc_page_look(core, node, bar) }
     }
   }
 
@@ -207,7 +207,7 @@ extension BakeNativeRootView {
     let shown = spec?.hidden == true ? nil : pushBar ?? (nav?.isNavigationBarHidden == false ? nav?.navigationBar : nil)
     let bar = shown.flatMap { BakeHostBar.reachesWindowTop($0) ? $0 : nil }
     let inputs = BakeBarLooks.Inputs(
-      version: pageLookVersion?.pointee ?? 0, hostBar: BakeHostBar.changes, systemIsDark: systemIsDark,
+      version: doc?.pageLookVersion ?? 0, hostBar: BakeHostBar.changes, systemIsDark: systemIsDark,
       syncsHost: syncsHostSystemChrome, hostColorsRoot: backgroundColor != paintedBackground,
       page: page.map(ObjectIdentifier.init),
       screen: screen.map(ObjectIdentifier.init), bar: bar.map(ObjectIdentifier.init), spec: spec
@@ -233,7 +233,8 @@ extension BakeNativeRootView {
   /// The page's own color. A page without one shows the document's canvas, never the root's page.
   private func argbBehind(_ look: bake_page_look) -> UInt32 {
     if look.page_argb != 0 { return look.page_argb }
-    return backgroundColor == paintedBackground ? bake_native_doc_canvas_argb(doc) : 0
+    guard backgroundColor == paintedBackground, let doc else { return 0 }
+    return doc.use { core in bake_native_doc_canvas_argb(core) }
   }
 
   /// The buttons' color the host app chose. A dark page has its own on a host that opted in.

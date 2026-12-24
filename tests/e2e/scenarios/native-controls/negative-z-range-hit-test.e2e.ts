@@ -1,6 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { isMobile, tapsAtPoint } from '../../support/platform.ts';
+import { isMobile } from '../../support/platform.ts';
 import { scrollPageUntilVisible } from '../../support/scroll.ts';
 
 // tests/controls: a `z-index: -1` `<input type="range">` placed behind a front opaque card and
@@ -32,22 +32,20 @@ test(
 
     // Tapping and dragging directly across the plain non-interactive front card must never fall
     // through to the z-index: -1 range slider behind it.
-    if (tapsAtPoint(platform)) {
-      const cardBox = await frontCard.boundingBox();
-      const midY = cardBox.y + cardBox.height / 2;
-      await screen.tapAt({ x: cardBox.x + cardBox.width * 0.75, y: midY });
-      await screen.swipe({
-        from: { x: cardBox.x + cardBox.width * 0.15, y: midY },
-        to: { x: cardBox.x + cardBox.width * 0.9, y: midY },
-        duration: 250,
-      });
-      await expect(screen.getByText('Behind range: 20')).toBeVisible();
-      await expect(screen.getByText('Front cover clicks: 1')).toBeVisible();
+    const cardBox = await frontCard.boundingBox();
+    const midY = cardBox.y + cardBox.height / 2;
+    await screen.tapAt({ x: cardBox.x + cardBox.width * 0.75, y: midY });
+    await screen.swipe({
+      from: { x: cardBox.x + cardBox.width * 0.15, y: midY },
+      to: { x: cardBox.x + cardBox.width * 0.9, y: midY },
+      duration: 250,
+    });
+    await expect(screen.getByText('Behind range: 20')).toBeVisible();
+    await expect(screen.getByText('Front cover clicks: 1')).toBeVisible();
 
-      const btnBox = await frontButton.boundingBox();
-      await screen.tapAt({ x: btnBox.x + btnBox.width / 2, y: btnBox.y + btnBox.height / 2 });
-      await expect(screen.getByText('Front cover clicks: 2')).toBeVisible();
-      await expect(screen.getByText('Behind range: 20')).toBeVisible();
-    }
+    const btnBox = await frontButton.boundingBox();
+    await screen.tapAt({ x: btnBox.x + btnBox.width / 2, y: btnBox.y + btnBox.height / 2 });
+    await expect(screen.getByText('Front cover clicks: 2')).toBeVisible();
+    await expect(screen.getByText('Behind range: 20')).toBeVisible();
   },
 );

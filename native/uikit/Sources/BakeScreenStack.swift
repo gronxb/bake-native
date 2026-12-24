@@ -5,6 +5,7 @@ import UIKit
 final class BakePageController: UIViewController {
   private let viewport = UIView()
   private weak var root: BakeNativeRootView?
+  var isRightToLeft: Bool { root?.locale.isRightToLeft ?? false }
   var key: String?
   var hidesTabBar = false
   var suppressesAnimation = false
@@ -30,6 +31,7 @@ final class BakePageController: UIViewController {
 
   func install(_ page: UIView, from root: BakeNativeRootView, in nav: UINavigationController) {
     self.root = root
+    root.locale.applyDirection(to: self)
     view.isMultipleTouchEnabled = true
     viewport.isMultipleTouchEnabled = true
     viewport.frame = CGRect(origin: root.pageViewportOrigin, size: page.bounds.size)

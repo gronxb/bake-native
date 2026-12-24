@@ -134,7 +134,7 @@ final class PageTraitsTests: PageAppearanceTestCase {
     XCTAssertEqual(screen.root.environmentUserInterfaceStyle(), .light, "what the page is told")
     try assertTitle("Host", in: screen, isDark: false, "dark page, dark bar")
 
-    let doc = try XCTUnwrap(screen.root.doc)
+    let doc = try XCTUnwrap(screen.root.core)
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, Self.lightPage, Self.lightPage.utf8.count), 0)
     await screen.settle()
     XCTAssertEqual(screen.root.overrideUserInterfaceStyle, .light)
@@ -178,7 +178,7 @@ final class PageTraitsTests: PageAppearanceTestCase {
       XCTAssertEqual(alert.overrideUserInterfaceStyle, style(pageIsDark), css)
       screen.root.host.dismissDialogs()
 
-      let doc = try XCTUnwrap(screen.root.doc)
+      let doc = try XCTUnwrap(screen.root.core)
       let sheet = try XCTUnwrap(bake_native_node_create(doc, 9 /* Tag::Modal */))
       bake_native_node_set_attr(sheet, "open", 4, "", 0)
       bake_native_node_insert(bake_native_doc_root(doc), sheet, nil)

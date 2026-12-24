@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type ComponentRef, useLayoutEffect, useRef, useState } from 'react';
 import { Modal, Overlay, Pressable, ScrollView, Text, TextInput, View, type ViewRef } from '@bake-native/react';
 import { Header } from '@bake-native/react/ui';
+import './styles.css';
 
 type Rect = { x: number; y: number; width: number; height: number };
 
@@ -9,11 +10,14 @@ const fmtRect = (r: Rect | null) =>
 
 export default function App() {
   const targetRef = useRef<ViewRef>(null);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const [answers, setAnswers] = useState(false);
   const [cardText, setCardText] = useState('');
   const [modalText, setModalText] = useState('');
   const [measured, setMeasured] = useState<Rect | null>(null);
   const [cover, setCover] = useState<Rect | null>(null);
   const [overlayOpen, setOverlayOpen] = useState(false);
+  const [layerOpen, setLayerOpen] = useState(false);
 
   useLayoutEffect(() => {
     targetRef.current?.measureInWindow((x, y, width, height) => setMeasured({ x, y, width, height }));
@@ -23,6 +27,7 @@ export default function App() {
     <View style={{ flex: 1, padding: 12, gap: 8, backgroundColor: '#ffffff' }}>
       <Header title="Card header" />
       <TextInput
+        ref={inputRef}
         testID="offset-card-input"
         placeholder="Card input"
         value={cardText}
@@ -35,46 +40,85 @@ export default function App() {
           borderRadius: 6,
         }}
       />
-      <Pressable
-        ref={targetRef}
-        testID="offset-card-target"
-        accessibilityLabel="Measure card target"
-        style={{
-          width: 160,
-          height: 36,
-          paddingHorizontal: 10,
-          justifyContent: 'center',
-          backgroundColor: '#e2e8f0',
-          borderRadius: 6,
-        }}
-        onPress={() => {
-          targetRef.current?.measureInWindow((x, y, width, height) => {
-            const rect = { x, y, width, height };
-            setMeasured(rect);
-            setCover(rect);
-          });
-        }}
-      >
-        <Text style={{ fontSize: 14 }}>Measure card target</Text>
-      </Pressable>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Pressable
+          ref={targetRef}
+          testID="offset-card-target"
+          accessibilityLabel="Measure card target"
+          style={{
+            width: 160,
+            height: 36,
+            paddingHorizontal: 10,
+            justifyContent: 'center',
+            backgroundColor: '#e2e8f0',
+            borderRadius: 6,
+          }}
+          onPress={() => {
+            targetRef.current?.measureInWindow((x, y, width, height) => {
+              const rect = { x, y, width, height };
+              setMeasured(rect);
+              setCover(rect);
+            });
+          }}
+        >
+          <Text style={{ fontSize: 14 }}>Measure card target</Text>
+        </Pressable>
+        <Pressable
+          testID="offset-card-layer-btn"
+          accessibilityLabel="Show dark layer"
+          style={{
+            width: 88,
+            height: 36,
+            paddingHorizontal: 8,
+            justifyContent: 'center',
+            backgroundColor: '#f1f5f9',
+            borderRadius: 6,
+          }}
+          onPress={() => setLayerOpen(true)}
+        >
+          <Text style={{ fontSize: 14 }}>Dark layer</Text>
+        </Pressable>
+      </View>
       <Text testID="offset-card-reading" style={{ fontSize: 12 }}>
         CardMeasure {fmtRect(measured)}
       </Text>
-      <Pressable
-        testID="offset-card-overlay-btn"
-        accessibilityLabel="Toggle overlay"
-        style={{
-          width: 140,
-          height: 30,
-          paddingHorizontal: 8,
-          justifyContent: 'center',
-          backgroundColor: '#f1f5f9',
-          borderRadius: 6,
-        }}
-        onPress={() => setOverlayOpen((v) => !v)}
-      >
-        <Text style={{ fontSize: 14 }}>{overlayOpen ? 'Hide overlay' : 'Show overlay'}</Text>
-      </Pressable>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Pressable
+          testID="offset-card-overlay-btn"
+          accessibilityLabel="Toggle overlay"
+          style={{
+            width: 140,
+            height: 30,
+            paddingHorizontal: 8,
+            justifyContent: 'center',
+            backgroundColor: '#f1f5f9',
+            borderRadius: 6,
+          }}
+          onPress={() => setOverlayOpen((v) => !v)}
+        >
+          <Text style={{ fontSize: 14 }}>{overlayOpen ? 'Hide overlay' : 'Show overlay'}</Text>
+        </Pressable>
+        {/* Two focus moves in one handler once hung the app (#638). The timer runs only if it still answers. */}
+        <Pressable
+          accessibilityLabel={answers ? 'Answers' : 'Focus then blur'}
+          style={{
+            width: 100,
+            height: 30,
+            paddingHorizontal: 8,
+            justifyContent: 'center',
+            backgroundColor: '#f1f5f9',
+            borderRadius: 6,
+          }}
+          onPress={() => {
+            setAnswers(false);
+            setTimeout(() => setAnswers(true), 500);
+            inputRef.current?.focus();
+            inputRef.current?.blur();
+          }}
+        >
+          <Text style={{ fontSize: 14 }}>{answers ? 'Answers' : 'Focus, blur'}</Text>
+        </Pressable>
+      </View>
       <ScrollView
         testID="offset-card-scroll"
         style={{
@@ -91,6 +135,15 @@ export default function App() {
         <Text style={{ height: 32, fontSize: 14 }}>Card row 4</Text>
         <Text style={{ height: 32, fontSize: 14 }}>Card row 5</Text>
       </ScrollView>
+
+      {layerOpen ? (
+        <Pressable
+          testID="offset-card-layer"
+          accessibilityLabel="Close dark layer"
+          onPress={() => setLayerOpen(false)}
+          className="dark-layer"
+        />
+      ) : null}
 
       <Overlay visible={overlayOpen} onRequestClose={() => setOverlayOpen(false)}>
         <View

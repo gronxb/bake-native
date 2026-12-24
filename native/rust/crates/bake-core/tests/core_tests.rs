@@ -245,9 +245,12 @@ fn baked_roundtrip_and_all_fail_closed_refusals() {
     bad_magic[0..4].copy_from_slice(&(BAKED_MAGIC ^ 1).to_le_bytes());
     assert_eq!(load_baked(&mut doc3, &bad_magic, None).unwrap_err(), BakedError::BadMagic);
 
-    let mut bad_ver = bytes1.clone();
-    bad_ver[4..6].copy_from_slice(&(BAKED_VERSION + 1).to_le_bytes());
-    assert_eq!(load_baked(&mut doc3, &bad_ver, None).unwrap_err(), BakedError::BadVersion);
+    // A newer bundle on this host, and an older one.
+    for version in [BAKED_VERSION + 1, BAKED_VERSION - 1] {
+        let mut bad_ver = bytes1.clone();
+        bad_ver[4..6].copy_from_slice(&version.to_le_bytes());
+        assert_eq!(load_baked(&mut doc3, &bad_ver, None).unwrap_err(), BakedError::BadVersion);
+    }
 
     let mut bad_schema = bytes1.clone();
     bad_schema[12..14].copy_from_slice(&999u16.to_le_bytes());
@@ -2402,6 +2405,7 @@ fn ffi_bake_resolve_screen_baked_unbaked_and_not_found() {
                 exp_c.as_ref().map(|c| c.as_ptr()).unwrap_or(std::ptr::null()),
                 grp_c.as_ref().map(|c| c.as_ptr()).unwrap_or(std::ptr::null()),
                 std::ptr::null(),
+                std::ptr::null(),
                 out_screen.as_mut_ptr(),
                 out_screen.len(),
                 out_group.as_mut_ptr(),
@@ -2410,6 +2414,7 @@ fn ffi_bake_resolve_screen_baked_unbaked_and_not_found() {
                 out_frame.len(),
                 out_params.as_mut_ptr(),
                 out_params.len(),
+                std::ptr::null_mut(),
             )
         };
         let screen = unsafe { CStr::from_ptr(out_screen.as_ptr()) }

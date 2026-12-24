@@ -43,13 +43,13 @@ class PageAppearanceTestCase: XCTestCase {
       vc.view.addSubview(root)
       window.layoutIfNeeded()
       root.syncEnvironment()
-      let doc = try XCTUnwrap(root.doc)
+      let doc = try XCTUnwrap(root.core)
       XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
     }
 
     /// A page of the renderer: a node of the document, with its view.
     func addPage(className: String) throws -> UIView {
-      let doc = try XCTUnwrap(root.doc)
+      let doc = try XCTUnwrap(root.core)
       let node = try XCTUnwrap(bake_native_node_create(doc, BAKE_VIEW_KIND_VIEW))
       bake_native_node_set_attr(node, "class", 5, className, className.utf8.count)
       bake_native_node_insert(bake_native_doc_root(doc), node, nil)
@@ -83,7 +83,7 @@ class PageAppearanceTestCase: XCTestCase {
   ) throws -> Screen {
     let screen = Screen(systemDark: systemDark, frame: frame, prepare: prepare)
     addTeardownBlock { @MainActor in screen.close() }
-    let doc = try XCTUnwrap(screen.root.doc)
+    let doc = try XCTUnwrap(screen.root.core)
     XCTAssertGreaterThan(screen.root.viewportSize.height, 0, "the page needs a viewport to commit")
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
     if let header {

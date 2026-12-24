@@ -97,7 +97,7 @@ extension BakeNativeRootView {
   /// Only mutates `nav.navigationBar.tintColor` and `vc.view.backgroundColor` when `syncsHostSystemChrome` is explicitly opted in.
   func syncSystemBarsToPageBackground() {
     guard !fitsContent, let doc else { return }
-    let rootBgArgb = bake_native_doc_root_bg_argb(doc)
+    let rootBgArgb = doc.use { core in bake_native_doc_root_bg_argb(core) }
     let hasOpaqueRootBg = ((rootBgArgb >> 24) & 0xFF) > 128
 
     // Without a background the root keeps its canvas; the bars still follow the page.

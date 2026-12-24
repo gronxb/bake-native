@@ -23,6 +23,7 @@ import {
   parseMapping,
   type NewerApi,
 } from './android-api/dex.ts';
+import { testLibrariesIn } from './android-api/published.ts';
 import { zipEntries } from './release/stage-toolchain.ts';
 
 /** Android 9, as in check-android-api.ts. */
@@ -78,12 +79,17 @@ function buildConsumer(): { apk: string; mapping: string } {
     ...published,
     ':bakenative:publishReleasePublicationToBakenativeRepository',
   ]);
-  const aar = join(maven, 'com/bakenative/bakenative', version, `bakenative-${version}.aar`);
-  const rules = zipEntries(readFileSync(aar)).get('proguard.txt');
+  const library = join(maven, 'com/bakenative/bakenative', version);
+  const read = (extension: string) => readFileSync(join(library, `bakenative-${version}.${extension}`));
+  const aar = read('aar');
+  problems.push(
+    ...testLibrariesIn(aar, { 'the POM': read('pom').toString(), 'the Gradle module': read('module').toString() }),
+  );
+  const rules = zipEntries(aar).get('proguard.txt');
   if (!rules || !hasKeepRule(rules().toString())) {
     problems.push(`The AAR's proguard.txt lacks ${KEEP_RULE}`);
   }
-  run('sh', [
+  const consumerArgs = [
     // The daemon of another Gradle would keep the folder open, and Windows could not empty it for the next run.
     ...(options.gradle ? [options.gradle, '--no-daemon'] : ['native/android/gradlew']),
     '--project-dir',
@@ -94,8 +100,17 @@ function buildConsumer(): { apk: string; mapping: string } {
     `-Pout=${join(work, 'consumer')}`,
     ...(options.agp ? [`-Pagp=${options.agp}`] : []),
     ...(options['compile-sdk'] ? [`-PcompileSdk=${options['compile-sdk']}`] : []),
-    'assembleRelease',
-  ]);
+  ];
+  run('sh', [...consumerArgs, 'assembleRelease']);
+  // Android's own rule: an app for an older version than the AAR needs does not build.
+  const below = spawnSync('sh', [...consumerArgs, `-Pbelow=${MIN_SDK - 1}`, 'processReleaseMainManifest'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  const refused = `uses-sdk:minSdkVersion ${MIN_SDK - 1} cannot be smaller than version ${MIN_SDK} declared in library`;
+  if (below.status === 0 || !`${below.stdout}${below.stderr}`.includes(refused)) {
+    problems.push(`An app with minSdk ${MIN_SDK - 1} was not refused with "${refused}"`);
+  }
   const outputs = join(work, 'consumer/outputs');
   const apk = readdirSync(join(outputs, 'apk/release')).find((file) => file.endsWith('.apk'));
   if (!apk) throw new Error('The consumer app has no APK');

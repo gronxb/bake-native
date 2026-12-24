@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { NOTICES, NOTICES_JSON } from './notices.ts';
+import { NOTICES, NOTICES_JSON, placedAt, readNoticesJson } from './notices.ts';
 import { emitProductionSymbols, type BundleSourceMapInput } from './symbolication/compose.ts';
 import { BATCH_DIGEST } from '@bake-native/core/host';
 import { intlBootstrap } from '@bake-native/compiler';
@@ -35,12 +35,13 @@ import { COMPAT, toolchainFor } from './compat.js';
 import { rangeAccepts } from './third-party.js';
 import { LAZY_CHUNK_RUNTIME, sha256, type NativeExtraChunk } from './native-chunks.ts';
 import { throwErrors, webOnlyReport } from './build-checks.ts';
+import { appName } from './app-name.ts';
 import { type BuildTools, bakeExcluded } from './build-bundle.ts';
 import { buildNativeSources, type NativeSources } from './build-sources.ts';
 import { previewScreens, type NativePreviews } from './build-preview.ts';
 import { framePlan, emitFrames, verifyFrames } from './build-frames.ts';
 import { probeNativePrefetches } from './build-prefetch.ts';
-import { hasInteractiveNode, interactionWakeError } from '@bake-native/compiler';
+import { hasInteractiveNode, hasWheelNode, interactionWakeError, interactionWheelWarning } from '@bake-native/compiler';
 import { writeBundleNotices } from './build-notices.ts';
 import { type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
 import { createNativeHmrGraph, tryIncrementalNativeHmr } from './native-hmr-incremental.ts';
@@ -130,6 +131,8 @@ function prepareBootShell(
 
 export async function buildNative(opts: Record<string, any>, gen: string, target: string, tools: BuildTools) {
   const { version, react } = tools;
+  const packageJson = join(opts.root, 'package.json');
+  const app = appName(existsSync(packageJson) ? readFileSync(packageJson, 'utf8') : null, opts.locales);
   const outDir = join(opts.out, target);
   // `bake dev`: the bundle is one factory per module behind hmr-runtime.js (buildNativeDev), built
   // for development, so a saved change reaches the running app as a patch. `hmr.prev` is what
@@ -400,6 +403,11 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       baked.filter(([, p]) => p && !hasInteractiveNode(p.mockBn?._root)).map(([name]) => name),
     );
     if (err) throw err;
+    const wheel = interactionWheelWarning(
+      target,
+      baked.filter(([, p]) => p && hasWheelNode(p.mockBn?._root)).map(([name]) => name),
+    );
+    if (wheel) sourceWarnings.push(wheel);
   }
   const prefetches = await probeNativePrefetches(
     {
@@ -612,6 +620,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
         // order: descriptors, sources (url: a file in this directory) and `css`, the canonical rule
         // body every host parses (bake_css::parse_font_face). See native/rust/schema/README.md.
         fonts: fontFaces,
+        // Names the app inside its process: hosts save the choice of setLocale() under it.
+        ...(app ? { app } : {}),
         // The first configured locale is the default.
         ...(opts.locales?.length ? { locales: opts.locales } : {}),
         ...(intl ? { intl } : {}),
@@ -658,18 +668,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     [...chunks.flatMap((c: any) => c.moduleIds ?? []), ...fontSources],
     [
       ...nativeDepComponents(nativeDeps.libraries, `the ${target} host (app native modules)`),
-      ...(intlLink
-        ? [
-            {
-              name: 'FormatJS Hermes Intl',
-              version: intlLink.version,
-              license: 'MIT',
-              url: 'https://github.com/formatjs/formatjs',
-              where: [`the ${target} host`],
-              texts: [{ title: 'license', text: readFileSync(join(intlLink.sdk, 'LICENSE.md'), 'utf8') }],
-            },
-          ]
-        : []),
+      // Everything inside the FormatJS library, and the language data (tools/release/formatjs-notices.ts).
+      ...(intlLink ? placedAt(readNoticesJson(join(intlLink.sdk, NOTICES_JSON)), `the ${target} host`) : []),
     ],
   );
   if (notices.warnings.length) res.warnings = [...(res.warnings ?? []), ...notices.warnings];

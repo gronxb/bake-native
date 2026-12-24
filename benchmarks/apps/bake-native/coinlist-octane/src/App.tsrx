@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'octane';
 import { createScope } from 'octane/signals';
-import { List, Text, View } from '@bake-native/octane';
+import { Chart, List, Text, View } from '@bake-native/octane';
 import { COINS, QUOTES, formatChange, formatPrice } from '../../coinlist-shared/quotes.js';
 
 const ROOT_STYLE = Object.freeze({
@@ -191,7 +191,7 @@ function CoinSlot(props) @{
       <Text style={NAME_TEXT}>{s.name$}</Text>
       <Text style={TICKER_TEXT}>{s.ticker$}</Text>
     </View>
-    <bake-chart points={s.points$} lineColor={s.lineColor$} style={SPARK_STYLE} />
+    <Chart points={s.points$} lineColor={s.lineColor$} style={SPARK_STYLE} />
     <View style={RIGHT_STYLE}>
       <Text style={s.priceStyle$}>{s.priceText$}</Text>
       <Text style={s.badgeStyle$}>{s.changeText$}</Text>
@@ -215,7 +215,7 @@ function CoinRow(props) @{
       <Text style={NAME_TEXT}>{coin.name as string}</Text>
       <Text style={TICKER_TEXT}>{coin.ticker as string}</Text>
     </View>
-    <bake-chart points={coin.points} lineColor={lineColor} style={SPARK_STYLE} />
+    <Chart points={coin.points} lineColor={lineColor} style={SPARK_STYLE} />
     <View style={RIGHT_STYLE}>
       <Text style={priceStyle}>{formatPrice(coin.price)}</Text>
       <Text style={up ? BADGE_UP : BADGE_DOWN}>{formatChange(coin.change24h)}</Text>

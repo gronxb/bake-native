@@ -131,7 +131,9 @@ fn keyframe_animations() {
     assert!(lint("@keyframes x { to { height: var(--h) } }").is_empty());
     assert!(!lint("@keyframes x { to { min-height: 10px } }").is_empty());
     assert!(!lint("@keyframes x { to { filter: sepia(1) } }").is_empty());
-    // Keyframed shadows / filters are supported on every native target (including Android API 29+).
+    assert!(!lint("@keyframes x { to { filter: blur(2px) } }").is_empty());
+    assert!(lint("@keyframes x { to { filter: blur(0) } }").is_empty());
+    // Keyframed shadows are supported on every native target (including Android 9).
     let shadow = "@keyframes x { to { box-shadow: 0 0 4px red } }";
     for target in ["ios", "mac", "windows", "android"] {
         assert!(lint_with(shadow, Some(target), &Vars::default()).is_empty(), "{target}");
@@ -142,7 +144,8 @@ fn keyframe_animations() {
 fn keyframe_paint_properties() {
     let css = "@keyframes k { from { color: red; border-color: blue; outline-color: lime; box-shadow: 0 0 4px red; filter: blur(var(--b, 2px)) } }
 .a { color: black; --b: 3px; animation: k 1s }";
-    assert!(lint(css).is_empty());
+    // The build refuses the filter only; the engine still reads it.
+    assert_eq!(lint(css).iter().map(|d| d.id).collect::<Vec<_>>(), ["css-filter-function"]);
     let st = style(css, n("div").cls("a"));
     let f = &st.motion.animations[0].frames[0];
     assert_eq!(f.color, Some(Rgba::rgb(1.0, 0.0, 0.0)));

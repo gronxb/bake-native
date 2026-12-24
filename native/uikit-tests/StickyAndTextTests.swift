@@ -549,7 +549,7 @@ final class StickyAndTextTests: XCTestCase {
     let darkColor = UIColor(red: 11.0 / 255.0, green: 14.0 / 255.0, blue: 20.0 / 255.0, alpha: 1.0)
     XCTAssertGreaterThan(root.viewportSize.width, 0)
     XCTAssertGreaterThan(root.viewportSize.height, 0)
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let paintPage = { (color: String) in
       let css = "body { background-color: \(color) }"
       XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)

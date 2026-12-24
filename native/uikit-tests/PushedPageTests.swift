@@ -116,7 +116,7 @@ final class PushedPageTests: PageAppearanceTestCase {
     for dark in [true, false, true] {
       await switchSystem(dark, on: screen)
       let color = try XCTUnwrap(page.view.backgroundColor)
-      XCTAssertEqual(bakeArgb(color), bake_native_doc_canvas_argb(screen.root.doc), "system dark: \(dark)")
+      XCTAssertEqual(bakeArgb(color), bake_native_doc_canvas_argb(screen.root.core), "system dark: \(dark)")
       var white: CGFloat = 0
       XCTAssertTrue(color.getWhite(&white, alpha: nil))
       XCTAssertEqual(white < 0.5, dark, "calibration: the canvas is dark in a dark system")
@@ -162,7 +162,7 @@ final class PushedPageTests: PageAppearanceTestCase {
     var screen: Screen? = Screen(systemDark: false, frame: nil) { _, _ in }
     do {
       let open = try XCTUnwrap(screen)
-      let doc = try XCTUnwrap(open.root.doc)
+      let doc = try XCTUnwrap(open.root.core)
       XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, Self.css, Self.css.utf8.count), 0)
       page = try await push("light", on: open)
       root = open.root

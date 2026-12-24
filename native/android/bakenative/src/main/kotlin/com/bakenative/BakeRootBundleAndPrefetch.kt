@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
@@ -30,7 +31,7 @@ private fun BakeNativeRootView.resolveScreenAndPrefetch(
     params: Map<String, String>?,
 ): String? {
     val savedGroup = readSavedScreenGroup(devState.screenGroupStorageKey)
-    val resolved = jniResolveScreen(manifestJson, screen, savedGroup, encodeParamsJson(params))
+    val resolved = resolveScreenAndLocale(handle, manifestJson, screen, savedGroup, encodeParamsJson(params))
     val activeScreen = resolved?.getOrNull(0)
     val frameRelPath = resolved?.getOrNull(1)
     val activeGroup = resolved?.getOrNull(2)
@@ -287,6 +288,8 @@ private fun BakeNativeRootView.showFirstScreen(h: Long, first: PendingFirstLoad)
     if (bakedRc == 0) {
         val tCommit0 = SystemClock.elapsedRealtimeNanos()
         val stats = jniCommit(h, viewportWDp, viewportHDp, density)
+        // A view of the app can close the root while the core makes it.
+        if (nativeHandle != h) return
         val firstCommitMs = (SystemClock.elapsedRealtimeNanos() - tCommit0) / 1_000_000.0
         val now = SystemClock.uptimeMillis()
         val visited = stats?.getOrNull(0) ?: 0L
@@ -338,6 +341,7 @@ private fun BakeNativeRootView.loadAutoCssIfAvailable(handle: Long) {
 }
 
 private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
+    BakeTypefaceCache.reportsMissingDefault = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     val manifestText: String? = runCatching {
         val dir = bundleDir
         if (dir != null) {
@@ -384,7 +388,8 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
                 }
             } else if (!prefix.isNullOrEmpty()) {
                 val assetPath = "$prefix/$rawUrl"
-                BakeTypefaceCache.registerAssetFont(entry.family, context.assets, assetPath)
+                val assetPackage = context.packageCodePath.orEmpty()
+                BakeTypefaceCache.registerAssetFont(entry.family, context.assets, assetPackage, assetPath)
                 parsedRules.add(
                     BakeFontFaceRule(
                         family = entry.family,
@@ -397,6 +402,7 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
                         assetPath = assetPath,
                         assets = context.assets,
                         isVariable = entry.isVariable,
+                        assetPackage = assetPackage,
                     ),
                 )
                 break
@@ -439,6 +445,8 @@ internal fun BakeNativeRootView.startHermesIfNeeded(props: Map<String, Any?>? = 
     val res = jniStartHermesAndHydrate(h, hbc, viewportWDp, viewportHDp, density)
     hermesStarted = true
     hermesStarting = false
+    // The bundle's own code can close this root.
+    if (nativeHandle != h) return
     // Drain any worker events queued during initial bundle evaluation before hermesStarted flipped.
     jniDrainWorkerEvents(h)
     val tEnd = SystemClock.uptimeMillis()

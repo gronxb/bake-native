@@ -86,7 +86,7 @@ final class BakeUIKitHost {
   weak var rootView: UIView?
   var dialogs: [UInt32: PresentedDialog] = [:]
   lazy var nativeHost = BakeNativeUIKitHost(services: self)
-  var docPtr: OpaquePointer?
+  var docPtr: BakeDocument?
   var applyingPatch = false
   var pendingBindings: [ObjectIdentifier: (WeakViewBox, UInt64, UInt32)] = [:]
   var pendingMotionEnds: [(HandlerBinding, String, Double, String)] = []
@@ -107,6 +107,9 @@ final class BakeUIKitHost {
   }
 
   var viewsCreated: Int = 0
+  /// Views created before they were registered: those nodes are empty boxes. See `BakeViews.isRegistered`.
+  /// No lock: this class is `@MainActor`, so views are created and the question is answered on main.
+  var missingViewTypes: Set<UInt32> = []
   var tabBarViewCount: Int = 0
   var headerViewCount: Int = 0
   var fixedViewCount: Int = 0
@@ -154,6 +157,8 @@ final class BakeUIKitHost {
   var syncModules: [String: SyncModuleHandler] = [:]
   var asyncModules: [String: AsyncModuleHandler] = [:]
   var onSetScreenGroup: ((String?) -> Void)?
+  /// `setLocale`; empty: forget the choice.
+  var onSaveLocale: ((String) -> Void)?
   weak var pendingBlur: UIView?
   var onKeyboardCommand: ((String, [Any]) -> Any?)?
   var onLoadChunk: ((String) -> Data?)?
@@ -389,6 +394,13 @@ final class BakeUIKitHost {
       let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
       let grp = groupPtr.map { String(cString: $0).trimmingCharacters(in: .whitespacesAndNewlines) }
       MainActor.assumeIsolated { host.onSetScreenGroup?((grp?.isEmpty ?? true) ? nil : grp) }
+    }
+
+    env.save_locale = { ctx, tagPtr in
+      guard let ctx else { return }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let tag = tagPtr.map { String(cString: $0) } ?? ""
+      MainActor.assumeIsolated { host.onSaveLocale?(tag) }
     }
 
     env.load_chunk = { ctx, chunkIdPtr, outPtr, outLen, outRelease, outReleaseCtx, errBuf, errCap in

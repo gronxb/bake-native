@@ -12,6 +12,7 @@ import {
   HANDLER_LOAD,
   HANDLER_SUBMIT,
   HANDLER_TRANSITION,
+  HANDLER_PRESS_STATE,
   HANDLER_WHEEL,
   HANDLER_BLUR,
   HANDLER_FOCUS,
@@ -1325,7 +1326,7 @@ test('nested SVG payloads follow text edits, reordering and moves between roots'
     before,
   });
   apply(
-    ...['svg', 'svg', 'g', 'text', '#text', 'path'].map((type, i) => ({ op: 'create', id: i + 1, type })),
+    ...['svg', 'svg', 'g', 'title', '#text', 'path'].map((type, i) => ({ op: 'create', id: i + 1, type })),
     insert(5, 4),
     insert(4, 3),
     insert(6, 3, 4),
@@ -1335,13 +1336,13 @@ test('nested SVG payloads follow text edits, reordering and moves between roots'
   );
   const [first, second] = bn.root().children;
   apply({ op: 'update', id: 5, props: { value: 'A&B' } });
-  assert.equal(first.customPayload, '<svg><g><path/><text>A&amp;B</text></g></svg>');
+  assert.equal(first.customPayload, '<svg><g><path/><title>A&amp;B</title></g></svg>');
   apply({ op: 'update', id: 6, props: { className: 'lane' } });
-  assert.equal(first.customPayload, '<svg><g><path class="lane"/><text>A&amp;B</text></g></svg>');
+  assert.equal(first.customPayload, '<svg><g><path class="lane"/><title>A&amp;B</title></g></svg>');
   apply({ op: 'update', id: 6, props: { class: 'road' } });
   apply(insert(4, 2));
   assert.equal(first.customPayload, '<svg><g><path class="road"/></g></svg>');
-  assert.equal(second.customPayload, '<svg><text>A&amp;B</text></svg>');
+  assert.equal(second.customPayload, '<svg><title>A&amp;B</title></svg>');
   apply({ op: 'destroy', id: 6 });
   assert.equal(first.customPayload, '<svg><g/></svg>');
   session.dispose();
@@ -3313,9 +3314,10 @@ test('encodePropsStyles encodes inline currentColor (case-insensitive) across al
   assert.deepEqual(fromStr.get(STYLE_KEY.backgroundColor), autoEntry);
   assert.deepEqual(fromStr.get(STYLE_KEY.borderColor), autoEntry);
 
-  // `!important` still routes through extraCss (not encoded directly)
+  // `!important` is refused where styles are checked. A release bundle routes it through extraCss.
   const importantStyle = { backgroundColor: 'currentColor !important' };
-  assert.equal(encodePropsStyles({ style: importantStyle }).has(STYLE_KEY.backgroundColor), false);
+  assert.throws(() => encodePropsStyles({ style: importantStyle }), /Put the declaration into a class/);
+  assert.equal(encodePropsStyles({ style: importantStyle }, { checked: false }).has(STYLE_KEY.backgroundColor), false);
   assert.equal(encodeExtraInlineCss(importantStyle), 'background-color:currentColor !important;');
 
   // Non-color CSS strings on color props bypass STYLE_KEY and route to extraCss so bake-css decides validity;
@@ -3412,7 +3414,8 @@ test('encodePropsStyles encodes unitless inline lineHeight as UNIT_FR, normal as
 
   for (const raw of ['var(--lh)', 'calc(1.25 / 0.875)', '1.5 !important']) {
     const s = { lineHeight: raw };
-    assert.equal(encodePropsStyles({ style: s }).has(STYLE_KEY.lineHeight), false);
+    const checked = !raw.includes('!important');
+    assert.equal(encodePropsStyles({ style: s }, { checked }).has(STYLE_KEY.lineHeight), false);
     assert.equal(encodeExtraInlineCss(s), `line-height:${raw};`);
   }
 
@@ -3550,6 +3553,7 @@ test('each event requests its exact native handler bits', () => {
       HANDLER_POINTER,
       'pointerdown pointermove pointerup pointercancel pointerenter pointerleave pointerover pointerout',
     ],
+    [HANDLER_PRESS_STATE, 'pressin pressout'],
     [HANDLER_WHEEL, 'wheel'],
     [HANDLER_SUBMIT, 'submit'],
     [HANDLER_LAYOUT, 'layout'],

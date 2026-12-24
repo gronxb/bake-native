@@ -7,6 +7,7 @@
  * within any shorthand/longhand family that shares a cascade slot with an `extraCss` entry).
  */
 
+import { encoderOrder } from '../style-order.js';
 import { checkRuntimeCssVar, parseCssInlineString } from '../css-var-validation.js';
 import { BAKE_CSS_SUPPORTED_PROPS } from './bake-css-props.js';
 import {
@@ -118,7 +119,7 @@ const SVG_PRESENTATION_KEYS = /* @__PURE__ */ new Set([
 ]);
 
 // Mirrors `bake-css/src/inline.rs::UNITLESS` for numeric values routed through inline CSS text.
-const UNITLESS_EXTRA_CSS_PROPS = /* @__PURE__ */ new Set([
+export const UNITLESS_EXTRA_CSS_PROPS = /* @__PURE__ */ new Set([
   'animation-iteration-count',
   'aspect-ratio',
   'flex',
@@ -335,6 +336,7 @@ export function encodeExtraInlineCssWithDeps(style, deps, options = null) {
     return '';
   }
 
+  flat = encoderOrder(flat);
   const keys = Object.keys(flat);
   const logicalMask = logicalFamilyMask(flat);
   let familyMask = 0;

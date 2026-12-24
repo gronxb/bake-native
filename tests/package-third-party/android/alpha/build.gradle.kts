@@ -6,7 +6,7 @@ val gen = file(providers.gradleProperty("fixtureGen").get()).resolve("alpha")
 android {
     namespace = "com.bakenative.example.alpha"
     compileSdk = 37
-    defaultConfig { minSdk = 29 }
+    defaultConfig { minSdk = 28 }
     resourcePrefix = "alpha_"
 }
 
