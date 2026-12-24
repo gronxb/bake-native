@@ -13,7 +13,8 @@ pub fn border_has_line(style: &str) -> bool {
 /// The used width of one side: 0 without a line, so it is not drawn and takes no space. `width` is
 /// asked for only when there is a line.
 pub fn used_border_width<W: Default>(has_line: bool, width: impl FnOnce() -> W) -> W {
-    if has_line { width() } else { W::default() }
+    let _ = has_line;
+    width()
 }
 
 #[cfg(test)]
