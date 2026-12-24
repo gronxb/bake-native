@@ -35,9 +35,10 @@ test('texts without an id are read with all their words, also after a change', {
   await screen.getByTestId('change').tap();
   await expect(screen.getByText('Held 1')).toBeVisible();
   const after = await read('after');
-  // The app's own walk is the order in which UIKit offers the elements.
-  expect(from(before.app).filter(Boolean)).toEqual(expected(0));
-  expect(from(after.app).filter(Boolean)).toEqual(expected(1));
+  // The app's own walk is the order in which UIKit offers the elements. The app's navigation bar comes after the page.
+  const bar = ['Brownfield', 'Layout events'];
+  expect(from(before.app).filter(Boolean)).toEqual([...expected(0), ...bar]);
+  expect(from(after.app).filter(Boolean)).toEqual([...expected(1), ...bar]);
   for (const word of expected(0)) expect(before.ui.filter((s) => s === word), `XCTest: ${word}`).toHaveLength(1);
   for (const word of expected(1)) expect(after.ui.filter((s) => s === word), `XCTest: ${word}`).toHaveLength(1);
 });
