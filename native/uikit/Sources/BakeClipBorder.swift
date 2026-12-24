@@ -5,7 +5,8 @@ import CoreGraphics
 /// Overflow 3), `clipsToBounds` at the outside of the border. The core has one clip flag for both
 /// axes, so a box that clips on one axis is drawn as one that clips on both.
 enum BakeClipBorder: Equatable, Sendable {
-  /// It clips nothing, has no border, or needs `behind` where that cannot be drawn.
+  /// It clips nothing, has no border, or needs `behind` where that cannot be drawn. Also a dashed or
+  /// dotted border: the style checks refuse one (`css-border-style`), so only its old drawing knows gaps.
   case plain
   /// An opaque border above the children hides what lies under it.
   case above
@@ -17,8 +18,7 @@ enum BakeClipBorder: Equatable, Sendable {
   static func resolve(
     _ visual: bake_applied_visual, clips: Bool, colors: SIMD4<UInt32>?, drawsBehind: Bool
   ) -> BakeClipBorder {
-    // Bit 1 of `border_curve`: a ring around the box, which takes no room in it.
-    guard clips, visual.border_width > 0, visual.border_curve & 2 == 0 else { return .plain }
+    guard clips, visual.hasInnerBorder, visual.border_style & 15 == 0 else { return .plain }
     let sides = colors ?? SIMD4(repeating: visual.border_argb)
     let w = visual.border_widths
     let widths = SIMD4(w.0, w.1, w.2, w.3)
@@ -29,6 +29,10 @@ enum BakeClipBorder: Equatable, Sendable {
 }
 
 extension bake_applied_visual {
+  /// A border inside the box. Style 3 is `none`, which can come with a width, and bit 1 of `border_curve`
+  /// is a ring around the box.
+  var hasInnerBorder: Bool { border_width > 0 && border_style & 15 != 3 && border_curve & 2 == 0 }
+
   /// The border has the same width on all four sides.
   var hasEqualBorder: Bool {
     let w = border_widths
@@ -159,8 +163,7 @@ extension UIView {
 @MainActor
 func bakeSyncClipBorder(_ view: UIView, _ visual: bake_applied_visual) -> BakeClipBorder {
   let next = view.bakeResolveClipBorder(visual)
-  let cuts = visual.border_width > 0 && visual.border_curve & 2 == 0
-    && (visual.overflow_clip != 0 || view is BakeCollectionList)
+  let cuts = visual.hasInnerBorder && (visual.overflow_clip != 0 || view is BakeCollectionList)
   guard let state = bakeAuxState(for: view, create: cuts) else { return .plain }
   state.clipBorder = next
   state.clipInsets = cuts ? bakeBorderInsets(visual) : .zero
