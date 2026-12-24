@@ -89,9 +89,8 @@ impl BakeDesktopHost {
             last_stats = unsafe { self.doc.commit(w, h) };
             let _ = self.sync_virtual_lists();
         }
-        unsafe { self.doc.blur_hidden_focus() };
-        // Focus the page moved itself (`element.focus()`, `blur()`, a dialog handing it back)
-        // reaches its blur and focus handlers too, which may change the page.
+        // Focus the page moved itself (`element.focus()`, `blur()`, a dialog handing it back) or
+        // that a commit took from a hidden node reaches its blur and focus handlers too, which may change the page.
         if self.report_focus() {
             last_stats = unsafe { self.doc.commit(w, h) };
             let _ = self.sync_virtual_lists();

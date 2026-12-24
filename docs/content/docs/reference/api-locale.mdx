@@ -156,6 +156,8 @@ const price = new Intl.NumberFormat(locale(), { style: 'currency', currency: 'EU
 
 Without a language, `Intl` follows the system, not your app. The result can then differ between APIs: those built into the system know more languages than the data your app ships.
 
+Older Android versions can write some units differently. For example, English `50 km/h` is `50 kph` on Android 9. With `unitDisplay: 'narrow'`, `50km/h` is `50kph`.
+
 ## API [#api]
 
 | Function | Returns | What it does |

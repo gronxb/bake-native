@@ -67,11 +67,14 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aLayerOfTheClosingCommitDoesNotOpen: 'all',
     aRootClosesAnotherAndWorksOn: 'all',
     aViewOfTheAppClosesWhileTheCoreLaysOut: 'all',
+    aViewOfTheAppClosesInItsMeasure: 'all',
     aButtonInAnOpenLayerClosesAndNoLayerComesBack: 'all',
     theOtherRootKeepsItsOpenModal: 'all',
   },
+  ComposeGrowsDeviceTest: { composeContentThatGrowsIsLaidOutAgain: 'all' },
   DefaultFontWeightDeviceTest: { defaultFamilyTakesTheFaceTheCssRulePicks: 'all' },
   DialogHostedAlertTest: { alertOpensAboveTheHostDialogAndClosesWithItsRoot: 'all' },
+  HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
 };
 

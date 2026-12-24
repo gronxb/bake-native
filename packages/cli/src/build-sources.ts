@@ -23,7 +23,9 @@ import {
   throwErrors,
   type CssSource,
   swiftUiTarget,
+  intlExtensionUses,
   intlLint,
+  type IntlUse,
   moduleSupport,
   nativeRegistryChunks,
   prepareBundleCheck,
@@ -119,6 +121,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
       return false;
     return true;
   };
+  const intlUses: IntlUse[] = [];
   const uncachedChunks: { chunk: any; cacheKey?: string; pureVendor: boolean }[] = [];
   for (const chunk of checkableChunks) {
     const pureVendor = isPureVendorChunk(chunk);
@@ -138,6 +141,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
       const hit = chunkCheckCache.get(cacheKey);
       if (hit && hit.noNativeRefs) {
         errors.push(...hit.errors, ...hit.intlErrors);
+        intlUses.push(...hit.intlUses);
         sourceWarnings.push(...hit.warnings);
         inline.push(...hit.styles);
         for (const e of hit.events) events.add(e);
@@ -184,6 +188,8 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     const meta = uncachedChunks[i];
     const r = finishBundleCheck(p, moduleNames);
     const intlErrors = intlLint(p, target, !!bundle.intl);
+    const chunkIntlUses = bundle.intl ? intlExtensionUses(p) : [];
+    intlUses.push(...chunkIntlUses);
     const swiftErrors = swiftUiTarget(r.errors, r.swiftUses, swiftImports, target);
     errors.push(...intlErrors, ...swiftErrors);
     calls.push(...r.nativeUses);
@@ -209,6 +215,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
         swiftUses: [],
         styles: r.styles,
         intlErrors,
+        intlUses: chunkIntlUses,
         noNativeRefs: true,
       });
     }
@@ -313,5 +320,6 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     nativeDeps,
     moduleCheck,
     sourceWarnings,
+    intlUses,
   };
 }
