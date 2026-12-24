@@ -1,0 +1,166 @@
+//! How often the core asks its host for a size before a text is drawn (#532). To know whether a word is wider than its
+//! box costs next to nothing when no word is: a list mounts and binds such rows all the time.
+//! The letters are as wide as Helvetica's (its AFM file), so a cut is searched for as on a device.
+use bake_core::doc::Doc;
+use bake_core::node::Node;
+use bake_core::tags::Tag;
+use bake_host::MockHostConfig;
+use std::cell::RefCell;
+
+const CSS: &str = "
+.text { width: 280px; font-size: 15px; line-height: 20px; }
+.cut { overflow: hidden; -webkit-line-clamp: 1; text-overflow: ellipsis; }
+";
+
+/// Three rows of `benchmarks/text-mount`. `main` asks once for each.
+const WRAPPED: &str = "R0011 pesanen makepans vedesa buzekan dakabens nesevan gasapens zadebe";
+const FITS: &str = "R0012 bezezeve basezezan sanazagan kagevens pebenan sademans makakabe";
+const ADDRESS: &str = "R0011,bezezeve.com/basezezan/kagevens/pebenan/sademans/makakabe/vedesan/sanazagan";
+
+thread_local! {
+    /// The texts the host was asked for, in order.
+    static ASKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// How wide "m" is, in 1/1000 em.
+    static M: std::cell::Cell<f32> = const { std::cell::Cell::new(833.) };
+}
+
+fn advance(c: char) -> f32 {
+    let thousandths = match c {
+        'i' | 'j' | 'l' => 222.,
+        ' ' | ',' | '.' | '/' | 'f' | 't' => 278.,
+        'r' | '-' => 333.,
+        'c' | 'k' | 's' | 'v' | 'x' | 'y' | 'z' => 500.,
+        'R' | 'w' => 722.,
+        'm' => M.get(),
+        'W' => 944.,
+        '…' => 1000.,
+        _ => 556.,
+    };
+    thousandths / 1000.
+}
+
+fn log(text: &str) {
+    ASKED.with_borrow_mut(|asked| asked.push(text.to_owned()));
+}
+
+unsafe extern "C" fn measure(
+    _: *mut std::ffi::c_void, text: *const u8, len: usize, size: f32, _: u16, max_lines: u8, max_w: f32,
+    w: *mut f32, h: *mut f32,
+) {
+    unsafe {
+        let text = std::str::from_utf8(std::slice::from_raw_parts(text, len)).unwrap();
+        log(text);
+        let full = text.chars().map(advance).sum::<f32>() * size;
+        let lines = if max_w.is_finite() { (full / max_w).ceil().max(1.) } else { 1. };
+        *w = full.min(max_w);
+        *h = 20. * if max_lines > 0 { lines.min(f32::from(max_lines)) } else { lines };
+    }
+}
+
+/// `advances`: the host tells the width of each character in one call, as Android does.
+unsafe fn text(advances: bool, class: &str, content: &str) -> (Box<Doc<MockHostConfig>>, *mut Node) {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.hooks_mut().measure_text = Some(measure);
+        if advances {
+            doc.run_advances = Some(|_, text, size, _, _, _, _| {
+                log(text);
+                Some(text.chars().flat_map(|c| [advance(c) * size].into_iter().chain((c.len_utf16() == 2).then_some(0.))).collect())
+            });
+        }
+        doc.load_stylesheet(CSS);
+        let node = doc.create_node(Tag::Text);
+        doc.set_class_list(node, class);
+        doc.set_text(node, content);
+        doc.insert_node(doc.root, node, std::ptr::null_mut());
+        ASKED.take();
+        doc.commit(390., 844.);
+        (doc, node)
+    }
+}
+
+/// The asks of the last commit for the text itself. "Ag", "W" and "…" are asked once for each font.
+fn own_asks() -> Vec<String> {
+    ASKED.take().into_iter().filter(|text| !matches!(&**text, "Ag" | "W" | "…")).collect()
+}
+
+#[test]
+fn a_text_takes_few_asks_when_it_mounts_and_when_a_row_is_bound() {
+    let mut wrong = Vec::new();
+    for advances in [false, true] {
+        // At most one ask more than on `main`, and four more when the core cuts a word.
+        for (kind, class, content, pieces, limit) in
+            [("wrapped", "text", WRAPPED, 0, 2), ("fits", "text cut", FITS, 0, 2), ("address", "text cut", ADDRESS, 2, 5)]
+        {
+            unsafe {
+                let (doc, node) = text(advances, class, content);
+                let mount = own_asks();
+                assert_eq!((*node).text_fragments().len(), pieces, "{kind}: who lays it out");
+                assert_eq!(doc.node_rect(node).h, if kind == "wrapped" { 40. } else { 20. }, "{kind}");
+
+                // The row of a list that was another row before.
+                let (mut doc, node) = text(advances, class, "R0001 bana");
+                ASKED.take();
+                doc.set_text(node, content);
+                doc.commit(390., 844.);
+                let bind = own_asks();
+                assert_eq!((*node).text_fragments().len(), pieces, "{kind}: who lays it out");
+
+                for (when, asked) in [("mount", mount), ("bind", bind)] {
+                    println!("ASKS {kind} {when} advances={advances}: {}", asked.len());
+                    assert!(!asked.is_empty(), "{kind}: nothing was counted");
+                    if asked.len() > limit {
+                        wrong.push(format!("{kind}, {when}, advances {advances}: {} asks, not {limit}: {asked:?}", asked.len()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// Without `run_advances` a narrow text asks for its words, and its lines are the ones of a host that has it.
+#[test]
+fn a_narrow_text_has_the_same_lines_with_and_without_advances() {
+    for content in ["Mina made a well-known vase", "合同 ab合cd e", "a\u{200b}bc  de\u{a0}fg", ADDRESS, "😀m im m😀x y"] {
+        for width in [0., 7., 13., 40.] {
+            for class in ["text", "text rtl"] {
+                let lines = [false, true].map(|advances| unsafe {
+                    let (mut doc, node) = text(advances, class, content);
+                    doc.load_stylesheet(&format!("{CSS} .text {{ width: {width}px }} .rtl {{ direction: rtl; }}"));
+                    doc.commit(390., 844.);
+                    let pieces = (*node).text_fragments();
+                    pieces.iter().map(|f| ((f.line, f.text.clone()), [f.frame.x, f.frame.w])).collect::<Vec<_>>()
+                });
+                let [asked, told] = &lines;
+                assert!(asked.iter().map(|f| &f.0).eq(told.iter().map(|f| &f.0)), "{content:?} {class:?} at {width}px: {lines:?}");
+                // Each piece is rounded up to 1/64px, so the noise of an `f32` can move it by that much.
+                let places = |lines: &[((u32, String), [f32; 2])]| lines.iter().flat_map(|f| f.1).collect::<Vec<_>>();
+                let near = places(asked).iter().zip(places(told)).all(|(a, b)| (a - b).abs() <= 1. / 32.);
+                assert!(near, "{content:?} {class:?} at {width}px: {lines:?}");
+                assert!(!asked.is_empty() || width == 40., "{content:?} {class:?} at {width}px: the host has it");
+            }
+        }
+    }
+}
+
+/// The limit of "this word surely fits". In a font with an "m" of 2 em, "mmmm" is 120px wide and is taken for 60px at most.
+/// In a box of 100px it stays with the host, which cuts it, as before #532. In a box of 50px it is measured.
+#[test]
+fn a_word_of_letters_wider_than_an_em_and_a_w_can_stay_with_the_host() {
+    unsafe {
+        M.set(2000.);
+        for (width, core) in [(100., false), (50., true)] {
+            let (mut doc, node) = text(false, "text", "mmmm mmmm");
+            doc.load_stylesheet(&format!("{CSS} .text {{ width: {width}px }}"));
+            doc.commit(390., 844.);
+            assert_eq!(!(*node).text_fragments().is_empty(), core, "at {width}px");
+        }
+        // One thin letter for each wide one is enough to be right again.
+        let (mut doc, node) = text(false, "text", "mimimimi mi");
+        doc.load_stylesheet(&format!("{CSS} .text {{ width: 100px }}"));
+        doc.commit(390., 844.);
+        assert_eq!((*node).text_fragments().len(), 2);
+        M.set(833.);
+    }
+}
