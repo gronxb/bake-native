@@ -528,6 +528,11 @@ class BakeControlAndImeTest {
         assertTrue(root.isFocused)
         assertFalse(field.isFocused)
         assertFalse(root.isFocusableInTouchMode)
+        // The page gets the focus back from a field, so the next Tab starts at its first control.
+        assertTrue(field.requestFocus())
+        clearFocusToPage(field)
+        assertFalse(field.isFocused)
+        assertTrue(root.isFocused)
     }
 
     @Test

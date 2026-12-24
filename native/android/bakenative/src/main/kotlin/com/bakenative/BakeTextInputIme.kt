@@ -306,9 +306,10 @@ internal fun dismissKeyboardForUserInteraction(source: View) {
 /**
  * Clears [focused]'s focus. Out of touch mode (after key input) a plain clearFocus() hands it to the
  * window's first focusable view, often another field, also one of the host app, that keeps the keyboard
- * up; the root blocks its descendants while the focus clears so nothing takes it.
+ * up; the root blocks its descendants while the focus clears so nothing takes it. The page itself then has
+ * the focus, as the body has in a browser, so the next Tab goes to the page's first control.
  */
-internal fun clearFocusToNothing(focused: View) {
+internal fun clearFocusToPage(focused: View) {
     val rootGroup = focused.rootView as? ViewGroup
     val prevFocusability = rootGroup?.descendantFocusability
     if (rootGroup != null) {
@@ -321,11 +322,15 @@ internal fun clearFocusToNothing(focused: View) {
             rootGroup.descendantFocusability = prevFocusability
         }
     }
+    if (focused.isInTouchMode || focused.rootView.findFocus() != null) return
+    var parent = focused.parent
+    while (parent != null && parent !is BakeNativeRootView) parent = parent.parent
+    (parent as? BakeNativeRootView)?.requestFocus()
 }
 
 /** Clears [focused]'s focus and hides the soft keyboard. */
 internal fun endEditing(focused: EditText, source: View = focused) {
-    clearFocusToNothing(focused)
+    clearFocusToPage(focused)
     val imm = source.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     val token = focused.windowToken ?: source.windowToken
     if (token != null) {
