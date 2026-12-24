@@ -140,7 +140,8 @@ impl FieldFont<'_> {
             underline: None,
             strikethrough: None,
         };
-        let line = SharedString::from(one_line(s).into_owned());
+        // As [`one_line`], but in one pass: a search before the copy would read a long text twice in each frame.
+        let line = SharedString::from(s.replace('\n', " "));
         ts.shape_line(line, px(self.size), &[run], None)
     }
 
