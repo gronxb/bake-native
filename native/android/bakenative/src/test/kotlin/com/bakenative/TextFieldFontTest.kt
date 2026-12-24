@@ -64,9 +64,16 @@ class TextFieldFontTest {
     private fun field(families: String, multiline: Boolean = false) =
         BakeTextInput(activity, multiline).also { style(it, families) }
 
-    /** What the core sends a field: its style, without a text. */
-    private fun style(view: View, families: String, text: String = "") =
-        host.applyBatchText(view, DecodedTextRuns(runs = listOf(fontRun(text, families))))
+    /** What the core sends: the style with the first family, then the whole list. A field gets its text on another way. */
+    private fun style(view: View, families: String, text: String = "", lineHeight: Float = 0f) {
+        val run = fontRun(text, parseCssFamilyList(families).firstOrNull().orEmpty()).copy(lineHeight = lineHeight)
+        host.applyBatchText(view, DecodedTextRuns(runs = listOf(run)))
+        // The native code finds this method by its name.
+        BakeViewHost::class.java.getDeclaredMethod(
+            "applyTextExtras", View::class.java, String::class.java, Int::class.java, String::class.java, Int::class.java,
+            Float::class.java,
+        ).apply { isAccessible = true }.invoke(host, view, families, FONT_SYNTHESIS_ALL, "", 0, Float.NaN)
+    }
 
     /** From the first to the last column with ink. */
     private fun inkWidth(view: View): Int {
@@ -201,8 +208,7 @@ class TextFieldFontTest {
         for (lineHeight in listOf(0f, 40f)) {
             val tops = listOf("HI\nHI\nHI", "HI\n국\nH국").map { text ->
                 val area = BakeTextInput(activity, multiline = true)
-                val run = fontRun("", "$latin, $korean").copy(lineHeight = lineHeight)
-                host.applyBatchText(area, DecodedTextRuns(runs = listOf(run)))
+                style(area, "$latin, $korean", lineHeight = lineHeight)
                 area.applyControlValue(text, false)
                 inkWidth(area)
                 (0..area.lineCount).map { area.layout.getLineTop(it) }

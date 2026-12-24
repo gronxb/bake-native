@@ -444,7 +444,10 @@ mod tests {
             assert_eq!(actual.family, "Outer");
             assert_eq!(actual.synthesis, 2);
             assert_eq!(actual.shadows, "2.000,3.000,4.000,4278190080");
-            assert!(text_extras(child, true) == TextExtras::default());
+            // A field draws its value with the same fonts. It draws no shadow and no underline.
+            let field = text_extras(child, true);
+            assert_eq!((field.family.as_str(), field.synthesis), ("Outer", 2));
+            assert_eq!((field.shadows.as_str(), field.underline), ("", f32::NAN.to_bits()));
         }
     }
 
