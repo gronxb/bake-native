@@ -140,6 +140,18 @@ class CommitAllocationDeviceTest {
         "bytes that the commit adds to a press", List(BLOCKS) { 0 }, commitsOfPresses("press, link moves", pageOf(DARK, link = "")),
     )
 
+    /** PROBE, not for main. The numbers are for a comparison with the same test on the other side. */
+    @Test fun probeWhatAChangedLinkCosts() {
+        for ((name, link) in listOf(
+            "same" to "",
+            "new color" to """__bn.attr(word, "style", odd ? "color: #0000ff" : "color: #ff0000");""",
+            "new text" to """__bn.text(word, odd ? "four" : "three");""",
+        )) {
+            val bytes = commitsOfPresses("PROBE link, $name", pageOf(DARK, link = link))
+            Log.i("CommitAlloc", "PROBE link, $name: ${bytes.map { it.toFloat() / COMMITS }} bytes per commit")
+        }
+    }
+
     /** The control: both rows see one small object in each commit, and nothing else. */
     @Test fun oneNumberInEachCommitIsSeen() {
         val one = List(BLOCKS) { 16 * COMMITS }
