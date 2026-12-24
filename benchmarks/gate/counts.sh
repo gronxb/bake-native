@@ -14,5 +14,7 @@ with open(out, 'w') as f:
             if x.returncode or 'WORK flex' not in t: print(f'run {i} {side}: exit {x.returncode}, no counts\n{t[-1500:]}'); sys.exit(1)
 Y
 echo "A $(cat "$1/commit")"; echo "B $(cat "$2/commit")"; python3 -I "$K/workrows.py" "$4"; python3 -I -c 'import json,re,sys
-for l in open(sys.argv[1]):
-    for m in re.findall(r"WORK (use adds.*)", json.loads(l)["output"]): print(m)' "$4"
+seen = {}
+for l in map(json.loads, open(sys.argv[1])):
+    for m in re.findall(r"WORK ((?:use adds|sizes).*)", l["output"]): seen[l["side"], m] = 1
+for side, m in seen: print({"base": "A", "other": "B"}[side], m)' "$4"

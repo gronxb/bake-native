@@ -29,7 +29,8 @@ core)
   ;;
 ios)
   # Needs native/hermes/artifacts in the checkout. The bench is built alone: other tests use functions of Debug builds, which Release does not have.
-  trap 'cd "$src"; rm -f $rs $sw; git checkout -q -- native/uikit-tests' EXIT
+  abi=native/rust/crates/bake-abi/src/lib.rs
+  trap 'cd "$src"; rm -f $rs $sw; git checkout -q -- native/uikit-tests $abi' EXIT
   rm -r native/uikit-tests; mkdir native/uikit-tests
   cp "$kit/FullCommitBench.swift" $sw
   # Since #907 `root.doc` is an object that lends its pointer. The bench takes the pointer once, before anything is timed; the test holds the root.
@@ -38,6 +39,19 @@ ios)
     grep -qF 'XCTUnwrap(root.doc?.use { $0 })' $sw
     python3 -I "$kit/use_patch.py" $sw
   fi
+  # One more function, called once after the last timed part: the sizes of three types, as the compiler laid them out in this very build.
+  cat >> $abi <<'R'
+
+#[no_mangle]
+pub extern "C" fn bake_gate_size(of: u32) -> usize {
+    match of {
+        0 => std::mem::size_of::<bake_core::node::Node>(),
+        1 => std::mem::size_of::<bake_core::style::StyleComputed>(),
+        2 => std::mem::size_of::<bake_core::style::Applied>(),
+        _ => std::mem::size_of::<bake_css::ComputedStyle>(),
+    }
+}
+R
   BAKE_RUST_SLICES=ios-sim BAKE_RUST_PROFILE=release bash tools/build-rust-apple.sh
   xcodebuild build-for-testing -quiet -scheme BakeNativeKitTests -configuration Release ENABLE_TESTABILITY=YES \
     ONLY_ACTIVE_ARCH=YES ARCHS=arm64 -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/ios"

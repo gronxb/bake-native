@@ -6,6 +6,8 @@ import XCTest
 
 private typealias Usage = @convention(c) (Int32, Int32, UnsafeMutableRawPointer) -> Int32
 private let usage = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "proc_pid_rusage"), to: Usage.self)
+/// Size in bytes of a Rust type in this build. build.sh adds this function.
+@_silgen_name("bake_gate_size") private func gateSize(_ of: UInt32) -> UInt
 /// Retired instructions and cycles of this process so far.
 private func work() -> (UInt64, UInt64) {
   var u = rusage_info_v4()
@@ -111,6 +113,7 @@ final class FullCommitBench: XCTestCase {
       }
     }
     lines.append(perCommit("flex", from, 4000))
+    lines.append("sizes Node \(gateSize(0)) StyleComputed \(gateSize(1)) Applied \(gateSize(2)) bake_css::ComputedStyle \(gateSize(3)) bytes")
     for line in lines { print("WORK \(line)") }
     ns.sort()
     print("BENCH all=\(a) one=\(b) flex=\(ns[2000]) [\(ns[1000]) \(ns[3000])] leaf=\(w0.width)->\(w1.width) stats=\(s1) scale=\(first.contentScaleFactor) END")

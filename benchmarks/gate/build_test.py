@@ -9,7 +9,7 @@ class Ios(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             root = pathlib.Path(t)
             src, out, tools = root / "src", root / "out", root / "bin"
-            for f, text in {"native/uikit-tests/OtherTests.swift": "uses e2eLayoutDump", "native/uikit-tests/Sub/More.swift": "more", "tools/build-rust-apple.sh": "exit 0", **more}.items():
+            for f, text in {"native/rust/crates/bake-abi/src/lib.rs": "", "native/uikit-tests/OtherTests.swift": "uses e2eLayoutDump", "native/uikit-tests/Sub/More.swift": "more", "tools/build-rust-apple.sh": "exit 0", **more}.items():
                 (src / f).parent.mkdir(parents=True, exist_ok=True); (src / f).write_text(text)
             git = lambda *a: subprocess.run(["git", "-C", src, "-c", "user.name=t", "-c", "user.email=t@localhost", *a], check=True, capture_output=True, text=True).stdout
             git("init", "-q"); git("add", "."); git("commit", "-q", "-m", "a")
