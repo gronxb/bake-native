@@ -266,9 +266,9 @@ final class BakeNativePaintTests: XCTestCase {
     try checkRoundedPillKeepsDescenders("font-family:system-ui")
   }
 
-  /// Without `font-family` the font is Times, which is always drawn in a view of its own.
+  /// Times is always drawn in a view of its own.
   func testBakeTextRoundedPillKeepsDescendersUnclippedInTimes() throws {
-    try checkRoundedPillKeepsDescenders("")
+    try checkRoundedPillKeepsDescenders("font-family:Times")
   }
 
   private func checkRoundedPillKeepsDescenders(_ family: String) throws {

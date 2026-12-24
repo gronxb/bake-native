@@ -192,6 +192,9 @@ describe('buildWebFsAllowList, renderWebDevIndexHtml, openBrowserCommand & openB
     assert.match(plain, /window\.__bakeBuild = 7;/);
     assert.ok(plain.includes(DEV_CLIENT_URL));
     assert.ok(plain.includes(WEB_ENTRY));
+    // The page's own font comes before any stylesheet a script adds, so that the app's font wins.
+    const style = plain.indexOf('<style>@layer bake-controls{:where(html){font-family:system-ui}}</style>');
+    assert.ok(style > 0 && style < plain.indexOf('<script'));
     assert.ok(plain.includes('<link rel="icon" href="data:,">'));
 
     const withIcon = renderWebDevIndexHtml(7, '/__bake/favicon.png');

@@ -133,7 +133,7 @@ impl DocCore {
                         return css.font_family.join(", ");
                     }
                 }
-                "system-ui".to_owned()
+                bake_css::USER_AGENT_FONT.to_owned()
             }
             "visibility" => if c.inherited.visibility == 1 { "hidden" } else { "visible" }.to_owned(),
             "z-index" => c.z_index.to_string(),

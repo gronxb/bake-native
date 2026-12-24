@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bake_css::ComputedStyle as CssComputed;
+use bake_css::{ComputedStyle as CssComputed, USER_AGENT_FONT};
 
 /// Summary of `bake-css` fields not mirrored in `StyleComputed` that changed between commits.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +89,7 @@ pub(crate) fn css_visual_changed(
 
 /// Whether inherited `font-family` (stored only on `ComputedStyle`) changed.
 /// Uses `Arc::ptr_eq` as an O(1) fast path so unchanged subtrees avoid slice comparisons.
+/// A node without a style has the font of the document root.
 #[inline]
 pub(crate) fn css_font_family_changed(
     prev: Option<&CssComputed>,
@@ -98,8 +99,8 @@ pub(crate) fn css_font_family_changed(
         (Some(a), Some(b)) => {
             !Arc::ptr_eq(&a.font_family, &b.font_family) && a.font_family != b.font_family
         }
-        (None, Some(b)) => b.font_family.as_slice() != ["Times"],
-        (Some(a), None) => a.font_family.as_slice() != ["Times"],
+        (None, Some(b)) => b.font_family.as_slice() != [USER_AGENT_FONT],
+        (Some(a), None) => a.font_family.as_slice() != [USER_AGENT_FONT],
         (None, None) => false,
     }
 }
@@ -123,7 +124,7 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::Arc;
 
-    use bake_css::{ComputedStyle, Rgba};
+    use bake_css::{ComputedStyle, Rgba, USER_AGENT_FONT};
 
     use super::{
         css_font_family_changed, css_grid_changed, css_svg_changed, css_visual_changed,
@@ -196,8 +197,13 @@ mod tests {
 
         // font-family fast path & value equality
         assert!(!css_font_family_changed(None, None));
-        assert!(!css_font_family_changed(None, Some(&def)));
-        assert!(!css_font_family_changed(Some(&def), None));
+        let mut unstyled = ComputedStyle::default();
+        unstyled.font_family = Arc::new(vec![USER_AGENT_FONT.to_owned()]);
+        assert!(!css_font_family_changed(None, Some(&unstyled)));
+        assert!(!css_font_family_changed(Some(&unstyled), None));
+        // The initial `Times` is a font the app asked for.
+        assert!(css_font_family_changed(None, Some(&def)));
+        assert!(css_font_family_changed(Some(&def), None));
         let mut mono = ComputedStyle::default();
         mono.font_family = Arc::new(vec!["monospace".to_owned()]);
         let mono_shared = mono.clone();

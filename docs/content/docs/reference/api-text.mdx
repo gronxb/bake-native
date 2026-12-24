@@ -87,6 +87,16 @@ export function App() @{
 
 Text uses the system font at 14 points by default and keeps the line breaks in its string. Any style you set wins.
 
+To give the whole app a font, name it once in your stylesheet. Every `Text` inherits it:
+
+```css title="src/styles.css"
+:root { font-family: "Geist", sans-serif; }
+```
+
+A theme variable such as `--font-sans` changes nothing until a rule uses it: `:root { font-family: var(--font-sans); }`. [Bundle a font](/docs/reference/config-styles) to have it on every device.
+
+The system font is a default of the document root (`html`), so any rule on `html`, `body` or an element wins over it. `font-family: initial` gives `Times`, as in a browser.
+
 <TypeTable id="text-props" type={{
   children: {
     type: 'ReactNode',

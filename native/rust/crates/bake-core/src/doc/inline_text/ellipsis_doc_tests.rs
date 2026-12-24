@@ -200,14 +200,14 @@ fn ellipsis_run_follows_a_block_font_change_the_span_does_not_see() {
             };
             // The span sets size, weight and family itself, so no change below reaches it.
             let span_font = (24.0, 700, "Span".to_owned());
-            // Without `font-family` the block has the initial family, "Times".
-            assert_eq!(font_of(&doc, true), (16.0, 400, "Times".to_owned()));
+            // Without `font-family` the block has the font of the document root.
+            assert_eq!(font_of(&doc, true), (16.0, 400, "system-ui".to_owned()));
             assert_eq!(font_of(&doc, false), span_font);
             for (class, want) in [
-                ("size", (20.0, 400, "Times")),
-                ("weight", (16.0, 600, "Times")),
+                ("size", (20.0, 400, "system-ui")),
+                ("weight", (16.0, 600, "system-ui")),
                 ("family", (16.0, 400, "Block, Fallback")),
-                ("", (16.0, 400, "Times")),
+                ("", (16.0, 400, "system-ui")),
             ] {
                 doc.set_class_list(p, &format!("{base} {class}"));
                 doc.commit(300., 200.);

@@ -1099,7 +1099,7 @@ fn styled_font_metrics_drive_line_font_and_baseline() {
         doc.set_stylesheet(
             "test",
             "body, p { margin: 0 }
-             .line { font-size: 14px; line-height: 20px }
+             .line { font-family: Times; font-size: 14px; line-height: 20px }
              .fallback { font-family: UnknownFallback; font-size: 14px; line-height: 20px }",
         );
 

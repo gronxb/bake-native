@@ -49,6 +49,7 @@ import { errorLines, failureResult } from './build-errors.ts';
 import { runAppTypecheck, type TypecheckResult } from './typecheck-pass.ts';
 import { buildWeb } from './build-web.ts';
 import { BUILD_FAVICON_FILE, withFavicon } from './web-favicon.ts';
+import { WEB_PAGE_STYLE } from './web-page-style.ts';
 import { buildNative } from './build-native.ts';
 import { type NativeDevState, type NativeDevResult } from './build-hmr.ts';
 import { PACKAGED_TARGETS } from './build-modules.ts';
@@ -281,7 +282,7 @@ export function prepare(
     join(gen, 'index.html'),
     withFavicon(
       `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${WEB_PAGE_STYLE}</head>
 <body><div id="root"></div><script type="module" src="./web-entry.js"></script></body></html>
 `,
       webIcon && './' + BUILD_FAVICON_FILE,

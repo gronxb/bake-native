@@ -170,10 +170,8 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
     assert.match(errEv.stack, /app\.js:42:7/);
   });
 
-  test('every text in the modal names its font family instead of falling back to the serif default', () => {
-    // A family list that is empty or names no installed family falls back to the platform's
-    // default font: Times New Roman on Windows (Chromium's standard font). The modal lives in the
-    // app's root, so it must not depend on what (if anything) the app sets there.
+  test('every text in the modal names its own font family, not the font of the app', () => {
+    // The modal lives in the app's root, so it must not depend on the font the app sets there.
     const { ctx, bn } = createDevVm();
     ctx.__bakeReportError({ kind: 'render', name: 'Error', message: 'Boom', stack: 'Error: Boom\n    at App (app.js:3:9)' });
     const css: string = bn._stats.stylesheets.find((s: string) => s.includes('.bake-err-dialog'));
@@ -196,7 +194,7 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
     const generic = /(^|,)\s*(system-ui|sans-serif|monospace|ui-monospace)\s*(,|$)/;
     for (const n of texts) {
       const family = familyOf(n);
-      assert.ok(family, `"${n.text}" has no font-family, so Windows draws it in Times New Roman`);
+      assert.ok(family, `"${n.text}" has no font-family, so it takes the font of the app`);
       assert.match(family, generic, `"${n.text}" ends in a generic family: ${family}`);
       assert.doesNotMatch(family, /(^|,)\s*serif\s*(,|$)/, `"${n.text}" asks for serif: ${family}`);
     }

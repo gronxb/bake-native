@@ -3,6 +3,7 @@ import { realpathSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { withFavicon } from '../web-favicon.ts';
+import { WEB_PAGE_STYLE } from '../web-page-style.ts';
 
 export const WEB_MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -136,7 +137,7 @@ export function buildWebFsAllowList(
 export function renderWebDevIndexHtml(build: number, favicon: string | undefined): string {
   return withFavicon(
     `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>window.__bakeBuild = ${build};</script><script type="module" src="${DEV_CLIENT_URL}"></script></head>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${WEB_PAGE_STYLE}<script>window.__bakeBuild = ${build};</script><script type="module" src="${DEV_CLIENT_URL}"></script></head>
 <body><div id="root"></div><script type="module" src="${WEB_ENTRY}"></script></body></html>
 `,
     favicon,

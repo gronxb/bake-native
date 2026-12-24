@@ -28,7 +28,7 @@
     '  padding-left: env(safe-area-inset-left, 0px);',
     '  background-color: #161616;',
     '  display: flex; flex-direction: column;',
-    // The modal sits in the app's root: name a family, or Windows falls back to Times New Roman.
+    // The modal sits in the app's root: name a family, or it takes the font the app sets there.
     '  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;',
     '}',
     '.bake-err-card { display: flex; flex-direction: column; flex: 1; min-height: 0; background-color: #161616; }',

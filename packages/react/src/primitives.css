@@ -8,11 +8,11 @@
     box-sizing: border-box; margin: 0; padding: 0; border-width: 0; border-style: solid;
   }
   bake-text {
-    box-sizing: border-box; font-family: var(--font-sans, system-ui); font-size: 0.875rem;
+    box-sizing: border-box; font-size: 0.875rem;
     white-space: pre-wrap; border-width: 0; border-style: solid;
   }
   bake-text bake-text {
-    box-sizing: initial; font-family: inherit; font-size: inherit;
+    box-sizing: initial; font-size: inherit;
     white-space: inherit; border-width: initial; border-style: initial;
   }
 }
@@ -39,7 +39,7 @@
   }
   :where(bake-text:not(bake-text bake-text), .bake-text) {
     display: block; box-sizing: border-box;
-    font-family: var(--font-sans, system-ui); font-size: 0.875rem; white-space: pre-wrap; border-width: 0; border-style: solid;
+    font-size: 0.875rem; white-space: pre-wrap; border-width: 0; border-style: solid;
   }
   :where(bake-textinput, .bake-textinput) {
     box-sizing: border-box; margin: 0; padding: 0; border-width: 0; border-style: solid;

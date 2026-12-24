@@ -295,7 +295,7 @@ fn native_paint_tracks_gradient_pixels_typography_and_resets() {
         assert_eq!(
             events.labels[2..],
             [
-                ("Times".into(), String::new(), 0, None, None),
+                ("system-ui".into(), String::new(), 0, None, None),
                 Default::default()
             ]
         );

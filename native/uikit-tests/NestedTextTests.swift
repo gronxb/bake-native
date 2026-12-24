@@ -10,9 +10,9 @@ final class NestedTextTests: XCTestCase {
     try checkWrappedAttributedTextAndPressTargets("font-family: system-ui")
   }
 
-  /// Without `font-family` the font is Times, which has other widths, so words sit in other places.
+  /// Times has other widths, so words sit in other places.
   func testWrappedAttributedTextAndPressTargetsInTimes() throws {
-    try checkWrappedAttributedTextAndPressTargets("")
+    try checkWrappedAttributedTextAndPressTargets("font-family: Times")
   }
 
   private func checkWrappedAttributedTextAndPressTargets(_ family: String) throws {
