@@ -42,7 +42,8 @@ struct Entry {
 }
 
 /// The sign of each font asked about. The size and the scale of the text do not change it, a font
-/// that is registered later does.
+/// that is registered later does. `font-variant-numeric` is no part of the key: it changes which glyph
+/// is drawn and how wide it is, not whether the font has one.
 #[derive(Default)]
 pub(super) struct SignCache(Vec<Entry>);
 

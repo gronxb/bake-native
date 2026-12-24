@@ -148,3 +148,40 @@ fn a_text_whose_font_has_no_ellipsis_still_ends_in_a_sign() {
         assert!(ellipsis);
     }
 }
+
+/// With a clamp the scene is made of the pieces the core sends, without one of the pieces of the node. A clamp that cuts
+/// nothing must not be seen: same places, same runs, no sign.
+#[test]
+fn a_clamp_that_cuts_nothing_paints_the_same_scene() {
+    unsafe {
+        for look in ["", "letter-spacing: 2px", "text-shadow: 2px 2px 0 red", "direction: rtl"] {
+            let scene = |clamp: &str| {
+                let mut doc = document();
+                doc.styled_measure = Some(|_, _, text, size, _, _, _, _, _, _| {
+                    Some((text.chars().count() as f32 * (size * 0.5), size * 1.25))
+                });
+                doc.set_stylesheet("test", &format!(
+                    ".p {{ width: 100px; font-size: 16px; line-height: 24px; overflow: hidden; {look}; {clamp} }}
+                    .link {{ color: red; text-decoration: underline; font-weight: 700 }}"
+                ));
+                let p = doc.create_node(Tag::Text);
+                doc.set_attr(p, "class", Some("p"));
+                doc.insert_node(doc.root, p, std::ptr::null_mut());
+                for (class, text) in [("", "one two "), ("link", "three four"), ("", " five")] {
+                    let part = doc.create_node(Tag::Text);
+                    doc.set_attr(part, "class", Some(class));
+                    doc.set_text(part, text);
+                    doc.insert_node(p, part, std::ptr::null_mut());
+                }
+                doc.commit(320., 480.);
+                let PaintContent::Text { fragments, ellipsis, .. } = content(&doc, p) else { panic!("expected Text") };
+                (fragments, ellipsis)
+            };
+            let (free, free_sign) = scene("");
+            let (clamped, clamped_sign) = scene("-webkit-line-clamp: 6");
+            assert!(free.iter().any(|f| f.frame.y > 20.), "SETUP: more than one line, {look}");
+            assert_eq!(format!("{clamped:?}"), format!("{free:?}"), "{look}");
+            assert_eq!((clamped_sign, free_sign), (false, false), "{look}");
+        }
+    }
+}

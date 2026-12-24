@@ -257,6 +257,29 @@ final class BakeInlinePaintTests: XCTestCase {
     }
   }
 
+  /// The core cuts nothing here and sends 0 for the sign. The pieces are the whole text, with its shadow.
+  func testAClampThatCutsNothingAddsNoSignAndKeepsTheShadow() throws {
+    let css = """
+      .p { width: 120px; font-family: Probe; font-size: 16px; line-height: 26px; display: -webkit-box;
+           -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; color: black;
+           text-shadow: 0 6px 0 red }
+      .pill { color: blue }
+      """
+    try withParagraph(css, lead: "one two ", pill: "three four", tail: " five") { label in
+      XCTAssertFalse(label.lastEllipsis)
+      let inline = try XCTUnwrap(label.inlinePaint)
+      XCTAssertGreaterThan(try XCTUnwrap(inline.fragments.map(\.line).max()), 0, "SETUP: more than one line")
+      XCTAssertFalse(inline.fragments.contains(where: \.isEllipsis))
+      XCTAssertEqual(label.attributedText?.string, "one two three four five")
+      let width = Int(label.bounds.width), height = Int(label.bounds.height)
+      let pixels = try render(label, width: width, height: height)
+      XCTAssertTrue(
+        stride(from: 0, to: pixels.count, by: 4).contains { pixels[$0] > 150 && pixels[$0 + 1] < 60 && pixels[$0 + 2] < 60 },
+        "no red ink of the shadow"
+      )
+    }
+  }
+
   func testInlineEllipsisIsMeasuredAsTheGlyphThatIsDrawn() throws {
     // Bake Parity Sans has a 16px "…" and a 16.95px one for Latin text. "pill" ends at 203.64px
     // of 220px, so it stays only beside the first one. Chromium keeps it.

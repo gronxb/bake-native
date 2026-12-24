@@ -4,7 +4,7 @@
 use super::tests::{decoded_paint, fixed_measure};
 use super::*;
 use crate::baked::{encode_baked_from_doc, load_baked};
-use bake_host::{MockHostConfig, NativeHostConfig, OwnedTextRuns};
+use bake_host::{HostCall, MockHostConfig, NativeHostConfig, OwnedTextRuns};
 use std::cell::{Cell, RefCell};
 
 const CSS: &str = r#"
@@ -13,6 +13,7 @@ const CSS: &str = r#"
 .nowrap { white-space: nowrap; }
 .clamp1 { -webkit-line-clamp: 1; }
 .clamp2 { -webkit-line-clamp: 2; }
+.clamp9 { -webkit-line-clamp: 9; }
 .big { font-size: 20px; }
 .own { font-size: 24px; font-weight: 700; font-family: Span; }
 "#;
@@ -169,6 +170,73 @@ fn an_uncut_paragraph_with_a_clamp_is_drawn_with_the_lines_of_the_core() {
         doc.set_class_list(p, "p");
         doc.commit(300., 200.);
         assert!(decoded_paint(&doc, p).inline_texts.is_empty(), "no clamp");
+    }
+}
+
+/// The text goes out after the paragraph was laid out, so the host never gets "no sign" first and the sign after it.
+#[test]
+fn a_paragraph_that_is_cut_is_sent_once_with_its_sign() {
+    unsafe fn overflows_sent(doc: &mut Doc, node: *mut Node) -> Vec<u8> {
+        let p = MockHostConfig::view_from_raw((*node).view);
+        std::mem::take(&mut doc.host.calls)
+            .into_iter()
+            .filter_map(|call| match call {
+                HostCall::SetText { view, runs } if view == p => Some(runs.text_overflow),
+                _ => None,
+            })
+            .collect()
+    }
+    unsafe {
+        for classes in ["p cut", "p clamp1"] {
+            let mut doc = new_doc(false);
+            doc.load_stylesheet(CSS);
+            doc.load_stylesheet(".fade { transition: color 200ms linear; }");
+            let p = add_paragraph(&mut doc, &format!("{classes} fade"), &[("", LONG), ("own", LONG)]);
+            doc.commit(300., 200.);
+            assert_eq!(overflows_sent(&mut doc, p), [1], "{classes}: first mount");
+
+            let [first, second] = [0, 1].map(|i| (&(*p).children)[i]);
+            doc.set_text(first, "a");
+            doc.set_text(second, "b");
+            doc.commit(300., 200.);
+            assert_eq!(overflows_sent(&mut doc, p), [0], "{classes}: it fits now");
+            doc.set_text(second, LONG);
+            doc.commit(300., 200.);
+            assert_eq!(overflows_sent(&mut doc, p), [1], "{classes}: it is cut again");
+
+            // A frame of a transition goes another way than a commit of the app.
+            doc.set_style(p, StyleKey::Color, f64::from(0xff00_aa00u32), UNIT_POINT);
+            doc.commit(300., 200.);
+            overflows_sent(&mut doc, p);
+            doc.tick_motion_and_flush(100.);
+            overflows_sent(&mut doc, p);
+            doc.tick_motion_and_flush(200.);
+            assert_eq!(overflows_sent(&mut doc, p), [1], "{classes}: a frame of a transition");
+        }
+    }
+}
+
+/// A clamp that cuts nothing moves no piece. Links and their accessibility frames come from these pieces on every host.
+#[test]
+fn a_clamp_that_cuts_nothing_changes_no_piece_of_the_paragraph() {
+    unsafe {
+        let css = ".rtl { direction: rtl; } .spaced { letter-spacing: 2px; } .line { text-decoration: underline; }";
+        for look in ["", "rtl", "spaced", "line"] {
+            let mut doc = new_doc(false);
+            doc.load_stylesheet(CSS);
+            doc.load_stylesheet(css);
+            let spans = [("", "one two "), ("line", "three four"), ("", " five six")];
+            let [free, clamped] = ["p", "p clamp9"].map(|p| add_paragraph(&mut doc, &format!("{p} {look}"), &spans));
+            doc.commit(300., 400.);
+            let pieces = |p: *mut Node| -> Vec<_> {
+                let place = |f: &PaintFragment| (f.frame.x, f.frame.y, f.frame.w, f.frame.h, f.baseline);
+                (*p).text_fragments().iter().map(|f| (f.run, f.text.clone(), place(f), f.line, f.rtl, f.is_ellipsis)).collect()
+            };
+            assert!(pieces(free).iter().any(|piece| piece.3 > 0), "SETUP: more than one line, {look}");
+            assert_eq!(pieces(clamped), pieces(free), "{look}");
+            assert_eq!(sent(&doc, clamped).runs, sent(&doc, free).runs, "{look}");
+            assert_eq!([free, clamped].map(|p| sent(&doc, p).text_overflow), [0, 0], "{look}");
+        }
     }
 }
 
