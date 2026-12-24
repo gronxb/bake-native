@@ -66,7 +66,7 @@ export function MarkdownBlocks({ blocks, markdownStyle: ms, onLinkPress, onLinkL
       case 'paragraph':
         return (
           <Text key={index} role="paragraph" style={{
-            ...base, marginTop: paragraph?.marginTop ?? 0, marginBottom: paragraph?.marginBottom ?? 8,
+            ...base, whiteSpace: 'pre-wrap', marginTop: paragraph?.marginTop ?? 0, marginBottom: paragraph?.marginBottom ?? 8,
           }}>{inline(block.tokens)}</Text>
         );
       case 'heading': {
@@ -93,7 +93,7 @@ export function MarkdownBlocks({ blocks, markdownStyle: ms, onLinkPress, onLinkL
             borderWidth: 1, borderColor: code?.borderColor ?? 'rgba(255, 255, 255, 0.12)',
           }}>
             <Text style={{
-              padding: code?.padding ?? 12,
+              whiteSpace: 'pre-wrap', padding: code?.padding ?? 12,
               fontFamily: 'monospace', fontSize: code?.fontSize ?? 13, lineHeight: code?.lineHeight ?? 19,
               color: code?.color ?? '#E4E4E7',
             }}>{block.code}</Text>
@@ -104,7 +104,7 @@ export function MarkdownBlocks({ blocks, markdownStyle: ms, onLinkPress, onLinkL
         const quote = ms?.blockquote;
         return (
           <Text key={index} style={{
-            ...base, marginTop: 4, marginBottom: quote?.marginBottom ?? 10,
+            ...base, whiteSpace: 'pre-wrap', marginTop: 4, marginBottom: quote?.marginBottom ?? 10,
             paddingLeft: quote?.gapWidth ?? 12, borderWidth: 0, borderStyle: 'solid',
             borderLeftWidth: quote?.borderWidth ?? 3,
             borderLeftColor: quote?.borderColor ?? 'rgba(255, 255, 255, 0.28)',
