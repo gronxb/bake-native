@@ -40,11 +40,11 @@ test('the two parts hold every step, and each crate and test file once', () => {
   assert.deepEqual(
     linux.map((s) => s.args.join(' ')),
     [
-      'test -p bake-core -p bake-wasm',
+      'test -p bake-core -p bake-wasm --features bake-core/url-ffi',
       'build -p bake-css-lint',
       'vitest.mjs run packages/cli/test/resumable.test.ts --maxWorkers=2',
       'tests/e2e/bake-studio/web.ts',
-      'test --workspace --exclude bake-jsi --exclude bake-host-gpui',
+      'test --workspace --exclude bake-jsi --exclude bake-host-gpui --features bake-core/url-ffi',
     ],
   );
   assert.deepEqual(linux[2]!.env, { BAKE_CSS_LINT: 'lint' });

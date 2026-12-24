@@ -20,6 +20,8 @@ export type Stage = 'signal-engine' | 'rust';
 
 /** The crates that link the Hermes we ship or are the desktop host. */
 const HERMES_CRATES = ['bake-jsi', 'bake-host-gpui'];
+/** Only bake-jsi turns this feature on. Without it the URL tests of bake-core are not built. */
+const LINUX_FEATURES = ['--features', 'bake-core/url-ffi'];
 /** The Vitest files that start a program with the Hermes VM. */
 const HERMES_TESTS = [
   'packages/cli/test/first-screen-bake.test.ts',
@@ -54,11 +56,12 @@ export function partSteps(steps: readonly Step[], part: Part): Step[] {
       const rest = step.args.filter((a) => a !== '--workspace');
       const args = mac
         ? [...rest, ...HERMES_CRATES.flatMap((c) => ['-p', c])]
-        : [...step.args, ...HERMES_CRATES.flatMap((c) => ['--exclude', c])];
+        : [...step.args, ...HERMES_CRATES.flatMap((c) => ['--exclude', c]), ...LINUX_FEATURES];
       out.push({ ...step, args });
     } else if (test) {
       const args = withPackages(step.args, (c) => HERMES_CRATES.includes(c) === mac);
-      if (packages(args).length) out.push({ ...step, args });
+      const features = !mac && packages(args).includes('bake-core') ? LINUX_FEATURES : [];
+      if (packages(args).length) out.push({ ...step, args: [...args, ...features] });
     } else if (HERMES_TESTS.some((f) => step.args.includes(f))) {
       const args = step.args.filter((a) => !/\.test\.ts$/.test(a) || HERMES_TESTS.includes(a) === mac);
       // On Linux there is no Hermes host. A test that needs one must fail there, not skip.
@@ -177,7 +180,8 @@ function run(part: Part, stage: Stage): void {
   }
   rmSync(dir, { recursive: true, force: true });
   // Every step runs, also after a failure: one trial shows all that is wrong.
-  process.exit(failed ? 1 : 0);
+  // Not process.exit(): on a pipe it drops what is still to be written, and CI saw only the first 64 KB.
+  process.exitCode = failed ? 1 : 0;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -192,7 +196,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(
       `before ${before!.length} = mac ${mac!.length} + linux ${linux!.length}: lost ${lost.length}, added ${added.length}`,
     );
-    process.exit(!before!.length || lost.length || added.length ? 1 : 0);
+    process.exitCode = !before!.length || lost.length || added.length ? 1 : 0;
   } else {
     console.error('usage: ci-trial.ts run <before|mac|linux> <signal-engine|rust> | compare <before> <mac> <linux>');
     process.exit(2);
