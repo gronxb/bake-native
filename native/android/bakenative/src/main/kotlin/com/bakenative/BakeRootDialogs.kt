@@ -194,7 +194,8 @@ private fun BakeNativeRootView.collectActiveOverlaysIntoScratch(h: Long): Int {
 internal fun BakeNativeRootView.teardownInlineOverlays() {
     modalState.hasInlinePassThrough = false
     restoreHoistedOverlayList(modalState.hoistedInlineOverlays, modalState.inlineContainer)
-    if (modalState.hoistedModals.isEmpty()) {
+    // A running sync still reads its list of layers, and clears it at the end.
+    if (modalState.hoistedModals.isEmpty() && !modalState.syncing) {
         clearTrailingOverlaySlots(modalState.activeScratch, 0)
         clearTrailingOverlaySlots(modalState.singleModalScratch, 0)
         modalState.retainedScratch.clear()
@@ -570,7 +571,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
 internal fun BakeNativeRootView.dismissModalDialog(clearNativeViewport: Boolean) {
     restoreHoistedModalViews()
     clearTrailingOverlaySlots(modalState.singleModalScratch, 0)
-    if (modalState.hoistedInlineOverlays.isEmpty()) {
+    if (modalState.hoistedInlineOverlays.isEmpty() && !modalState.syncing) {
         clearTrailingOverlaySlots(modalState.activeScratch, 0)
         modalState.retainedScratch.clear()
     }
