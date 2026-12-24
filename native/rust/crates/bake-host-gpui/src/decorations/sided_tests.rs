@@ -90,3 +90,28 @@ fn time_the_pieces_of_a_tall_box() {
         );
     }
 }
+
+/// Only measures: the time to paint an ordinary box, 1,000 times a round.
+#[test]
+fn time_an_ordinary_box() {
+    for scale in [1., 2.] {
+        let shape = card(200., 120.);
+        let full = [200 * scale as u32, 120 * scale as u32];
+        let (pieces, _) = frame_pieces(&shape, full, scale);
+        let mut times: Vec<_> = (0..25)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                for _ in 0..1000 {
+                    for &piece in &pieces {
+                        std::hint::black_box(
+                            raster(&shape, [0, 0], full, piece, scale).expect("a piece"),
+                        );
+                    }
+                }
+                start.elapsed()
+            })
+            .collect();
+        times.sort();
+        println!("ordinary, scale {scale}: {} pieces, median {:?}, fastest {:?}, slowest {:?}", pieces.len(), times[12], times[0], times[24]);
+    }
+}
