@@ -14,6 +14,7 @@ const UPDATES = KEEP || import.meta.env.VITE_BENCH_LIST === 'update';
 // The lists below write their row height as a number: the build does not take an entry of a table. rows.test.ts compares the two.
 const HEIGHT = ROW_HEIGHT[TEXT];
 const rows = rowsOf(TEXT);
+// `.page` leaves room for the 8px margin of body. With 100vh the page was taller than its root: it scrolled by 8 px and took the first swipe.
 const IN_PIECES = TEXT === 'pieces' || TEXT === 'styles' || TEXT === 'clamped';
 const textClass = TEXT === 'fits' || TEXT === 'address' ? 'text cut' : TEXT === 'clamped' ? 'text clamp' : 'text';
 const secondClass = TEXT === 'pieces' ? 'same' : 'other';
@@ -69,7 +70,7 @@ function UpdatedRows() @{
 export function App() @{
   <>
     <style>
-      .page { width: 100%; height: 100vh; background: #ffffff; }
+      .page { width: 100%; height: 90vh; background: #ffffff; }
       .row { padding: 4px 12px; box-sizing: border-box; }
     </style>
     @if (UPDATES) {
