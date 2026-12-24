@@ -76,7 +76,7 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
             if (initial) fresh.clear()
             return false
         }
-        var offset = currentOffset()
+        var offset = 0f
         var delta = 0f
         var changed = false
         for (i in items.indices) {
@@ -93,6 +93,9 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
             }
             if (!extent.isFinite() || extent <= 0f) continue
             if (!initial) fresh.remove(slot)
+            // Each frame comes here for each visible row, and most change none: no object before the first change.
+            if (metrics.hasExtent(row, extent)) continue
+            if (!changed) offset = currentOffset()
             val update = metrics.recordMeasuredExtent(row, extent, offset)
             if (!update.changed) continue
             changed = true
