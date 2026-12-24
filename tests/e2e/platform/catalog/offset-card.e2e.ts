@@ -1,7 +1,9 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { cssBox, cssScale } from '../../support/css-box.ts';
+import { expectKeyboardWindow, keyboardTop, measuredKeyboard } from '../../support/keyboard/frame.ts';
 import { only } from '../../support/platform.ts';
+import { typeFocused } from '../../support/type-focused.ts';
 
 function parseRect(text: string | null): [number, number, number, number] {
   const m = /^CardMeasure (-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$/.exec((text ?? '').trim());
@@ -137,5 +139,72 @@ test(
     const before = (await target.boundingBox()).y;
     await scrollNativePage(screen);
     await expect.poll(async () => (await target.boundingBox()).y).toBeLessThan(before);
+  },
+);
+
+test(
+  'a card reads the part of itself that the keyboard covers, and the part of the window while its Modal is open',
+  {
+    tags: [...scenarioTags('offset-card-react'), 'input'],
+    ...only(['ios', 'android'], 'a soft keyboard over a card that is smaller than the window of its native host'),
+    timeout: 120000,
+  },
+  async ({ browser, desktop, device, platform, screen }: Fixtures) => {
+    await openScenario({ device, platform }, 'offset-card-react');
+    const scale = await cssScale(platform, device);
+
+    // The dark layer has the exact box of the card.
+    await screen.getByRole('button', 'Show dark layer').tap();
+    const layer = screen.getByTestId('offset-card-layer');
+    const card = await layer.boundingBox();
+    await layer.tap();
+    await expect(layer).toBeHidden();
+
+    /** The height that the page reads, once it is what the device's keyboard covers above `bottom`. */
+    const heightOver = async (testId: string, bottom: number, when: string) => {
+      await expectKeyboardWindow(device!, when);
+      let height = NaN;
+      let reading = '';
+      const matches = async () => {
+        const text = (await screen.getByTestId(testId).textContent()) ?? '';
+        height = Number(/^Keyboard (\d+)$/.exec(text.trim())?.[1] ?? NaN);
+        // It throws while the keyboard changes from one field to the other.
+        const covered = Math.max(0, bottom - (await keyboardTop(device!).catch(() => NaN))) / scale;
+        reading = `${text}, the keyboard covers ${covered.toFixed(1)}`;
+        // The driver measures from the first key or suggestion. Android's keyboard can start a little higher.
+        return Math.abs(height - covered) <= 8;
+      };
+      try {
+        await expect.poll(matches, { timeout: 15000 }).toBe(true);
+      } catch {
+        throw new Error(`${when}: the reported height is not the covered part. Last reading: ${reading}`);
+      }
+      return height;
+    };
+
+    const input = screen.getByTestId('offset-card-input');
+    await input.tap();
+    const cardBottom = card.y + card.height;
+    const inCard = await heightOver('offset-card-keyboard', cardBottom, 'the card with the keyboard');
+
+    // Real words: iOS marks a misspelled one.
+    const keyboards = { browser, desktop, device };
+    await typeFocused(input, 'quiz', keyboards);
+    const field = screen.getByTestId('offset-card-modal-input');
+    await expect(field).toBeFocused();
+    // The driver's keyboard frame ends at the bottom of the screen, and so does the Modal.
+    const { frame } = measuredKeyboard(device!, (await device!.unstable_raw.client.capture.snapshot()).keyboard);
+    const screenBottom = frame.y + frame.height;
+    const inModal = await heightOver('offset-card-modal-keyboard', screenBottom, 'the Modal opened');
+    // The same keyboard covers both, so its own edge does not count here. On a tall phone it can end below the card.
+    const below = (screenBottom - cardBottom) / scale;
+    expect(below, 'the card ends above the bottom of the screen').toBeGreaterThan(40);
+    const rest = Math.max(0, inModal - below);
+    expect(Math.abs(inCard - rest), 'the card reads what the Modal reads, less the part below it').toBeLessThanOrEqual(1.5);
+
+    await typeFocused(field, 'quiz', keyboards);
+    await expect(field).toBeHidden();
+    await expect(input).toBeFocused();
+    expect(await heightOver('offset-card-keyboard', cardBottom, 'the Modal closed')).toBe(inCard);
   },
 );

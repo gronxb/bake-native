@@ -83,13 +83,14 @@ pub(crate) unsafe fn establishes_stacking_context(node: *const Node, overlays: &
         || overlays.is_open(node)
 }
 
-unsafe fn is_stacking_barrier(node: *const Node, overlays: &OverlayStack, fixed: bool) -> bool {
+/// `passes`: the overflow and the scrolling of `node` do not reach the box that asks.
+unsafe fn is_stacking_barrier(node: *const Node, overlays: &OverlayStack, passes: bool) -> bool {
     let n = &*node;
     let style = &n.computed;
     establishes_stacking_context(node, overlays)
         || style.clip_path_empty
         || style.inherited.pointer_events == 3
-        || (!fixed
+        || (!passes
             && (style.overflow_x != 0
                 || style.overflow_y != 0
                 || n.effective_view_kind() == VIEW_KIND_SCROLL))
@@ -115,6 +116,10 @@ fn is_zero_level_stop(anc: &Node) -> bool {
 
 /// Returns the enclosing paint/host ancestor (`target != node.parent`) that `node` lifts into,
 /// or `None` when `node` stays attached to its immediate DOM parent.
+///
+/// CSS Overflow 3 §3: a box clips and scrolls only what it contains, so a box whose containing block
+/// lies outside `p` passes the overflow of `p`. A stacking context that is no containing block
+/// (`opacity`, `isolation`, `z-index` on a flex item) still holds, clips and scrolls all that is in it.
 pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> Option<*mut Node> {
     let n = &*node;
     if !can_lift(n) || n.parent.is_null() {
@@ -136,6 +141,8 @@ pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> 
 
     let fixed = n.computed.position == POSITION_FIXED;
     let zero_level = !fixed && n.computed.z_index == 0;
+    // Whether what is carried up here is laid out by a positioned box further out.
+    let mut absolute = n.computed.position == POSITION_ABSOLUTE;
     let mut p = dom_parent;
     while !p.is_null() {
         if (*p).is_root {
@@ -144,8 +151,13 @@ pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> 
         if (*p).removed || (*p).computed.is_hidden() || (fixed && overlays.is_modal(p)) {
             return None;
         }
-        if is_stacking_barrier(p, overlays, fixed) || (zero_level && is_zero_level_stop(&*p)) {
+        let style = &(*p).computed;
+        let contains = !absolute || style.position != POSITION_STATIC || style.establishes_fixed_cb();
+        if is_stacking_barrier(p, overlays, fixed || !contains) || (zero_level && is_zero_level_stop(&*p)) {
             return (p != dom_parent).then_some(p);
+        }
+        if contains {
+            absolute = style.position == POSITION_ABSOLUTE;
         }
         p = (*p).parent;
     }
@@ -153,7 +165,8 @@ pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> 
 }
 
 /// Sum of layout frame origins for DOM ancestors strictly between `child` and `host_ancestor`.
-/// Every skipped ancestor on a non-top-layer lift path has no transform, scroll, or sticky offset.
+/// Outside the top layer a skipped ancestor has no transform and no sticky offset. It can be scrolled,
+/// but then it does not contain `child` and does not move it, so its scroll offset is left out here.
 pub unsafe fn lifted_parent_offset(child: *const Node, host_ancestor: *const Node) -> (f32, f32) {
     let mut ox = 0.0f32;
     let mut oy = 0.0f32;
@@ -167,9 +180,39 @@ pub unsafe fn lifted_parent_offset(child: *const Node, host_ancestor: *const Nod
     (ox, oy)
 }
 
+/// The node whose host view holds the view of `node`, as the last commit placed it.
+pub unsafe fn host_parent(node: *const Node) -> *mut Node {
+    (*node).applied.lifted.map_or((*node).parent, |(p, _)| p)
+}
+
+/// Whether the content of `scroller` holds `node`, so that scrolling it moves `node`.
+pub(crate) unsafe fn scrolls_with(node: *const Node, scroller: *const Node) -> bool {
+    let mut at = host_parent(node);
+    while !at.is_null() && at as *const Node != scroller {
+        at = host_parent(at);
+    }
+    !at.is_null()
+}
+
+/// The scroll offsets that move the DOM parent's content but not `node`: those of the boxes it was
+/// lifted out of. A sum of `frame - parent scroll` along the DOM parents adds this for each node.
+pub unsafe fn passed_scroll(node: *const Node) -> (f32, f32) {
+    let (mut x, mut y) = (0., 0.);
+    let Some((host, _)) = (*node).applied.lifted else { return (x, y) };
+    let mut at = (*node).parent;
+    while !at.is_null() && at != host {
+        x += (*at).scroll_x;
+        y += (*at).scroll_y;
+        // What a skipped box was lifted out of itself does not move it either. This never jumps over
+        // `host`: only a positioned box is lifted, and from there up it stops wherever `node` stops.
+        at = host_parent(at);
+    }
+    (x, y)
+}
+
 /// Painting and hit testing use the same back-to-front order (CSS 2.2 Appendix E).
-/// Plain wrappers do not trap a positioned element; viewport-fixed content and the top layer
-/// also escape overflow clips.
+/// Plain wrappers do not trap a positioned element; the top layer and what a clipping box does not
+/// contain also escape overflow clips.
 pub unsafe fn paint_children(parent: *const Node, overlays: &OverlayStack) -> Vec<*mut Node> {
     let mut items = Vec::new();
     collect_order(parent, overlays, &mut items);

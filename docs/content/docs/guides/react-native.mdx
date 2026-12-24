@@ -62,6 +62,9 @@ The same `onPress` handler should restore **Hello, friend** on each.
 ### Layout defaults [#layout-defaults]
 
 A `View`, `Pressable` or `SafeAreaView` starts from CSS defaults. It can shrink when space runs out, and an absolutely positioned child no longer anchors to it.
+
+Directly in a `ScrollView`, such a child does not scroll and is not cut until the `ScrollView` has `position: 'relative'`. On native targets, some styles on the `ScrollView`, or a `Pressable` between the two, [can still make it scroll](/docs/reference/support#overflow-children).
+
 Where a layout changes, put React Native's defaults before that view's own style.
 
 ```tsx
