@@ -18,7 +18,9 @@ private fun HashMap<Class<*>, Method?>.of(type: Class<*>, name: String): Method?
 internal fun shownSupportActionBar(act: Activity): Any? {
     val get = getSupportActionBar.of(act.javaClass, "getSupportActionBar") ?: return null
     return runCatching {
-        get.invoke(act)?.takeIf { isShowing.of(it.javaClass, "isShowing")?.invoke(it) == true }
+        BakeReflect.call(get, act)?.takeIf { bar ->
+            isShowing.of(bar.javaClass, "isShowing")?.let { BakeReflect.call(it, bar) } == true
+        }
     }.getOrNull()
 }
 

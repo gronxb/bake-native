@@ -91,5 +91,7 @@ class ActiveListsTest {
         val list = walked()
         repeat(20) { if (list.get() != null) System.gc() }
         assertNull("the list is gone when nobody else has it", list.get())
+        lists.add(BakeRecyclerList(RuntimeEnvironment.getApplication()))
+        assertEquals("the next one takes its place", 1, lists.size)
     }
 }

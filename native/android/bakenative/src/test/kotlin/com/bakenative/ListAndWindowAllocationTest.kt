@@ -80,9 +80,21 @@ class ListAndWindowAllocationTest {
 
     @Test fun aPageWithAListThatMeasuresItsRows() = checkLists("one list that measures its rows", 1, measured = true)
 
-    @Test fun anAppWithoutAppCompat() {
-        val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
+    private fun checkActionBar(name: String, activity: Activity, shows: Boolean) {
         activity.actionBar?.hide()
-        check("the action bar", android = { check(activity.actionBar?.isShowing != true) }) { check(!hasHostActionBar(activity)) }
+        check(name, android = { check(activity.actionBar?.isShowing != true) }) { check(hasHostActionBar(activity) == shows) }
     }
+
+    private fun appCompat(bar: NamedBar?) =
+        Robolectric.buildActivity(NamedBarActivity::class.java).setup().get().also { it.bar = bar }
+
+    @Test fun anAppWithoutAppCompat() =
+        checkActionBar("no AppCompat", Robolectric.buildActivity(FragmentActivity::class.java).setup().get(), shows = false)
+
+    @Test fun anAppCompatAppWithoutABar() = checkActionBar("AppCompat, no bar", appCompat(null), shows = false)
+
+    @Test fun anAppCompatAppWithAHiddenBar() =
+        checkActionBar("AppCompat, a hidden bar", appCompat(NamedBar().also { it.shows = false }), shows = false)
+
+    @Test fun anAppCompatAppWithABar() = checkActionBar("AppCompat, a bar", appCompat(NamedBar()), shows = true)
 }

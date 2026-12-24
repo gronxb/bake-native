@@ -9,15 +9,20 @@ internal class BakeActiveLists {
     /** Only for the walk that runs now: it would keep a removed list. */
     private val walked = ArrayList<BakeRecyclerList>()
 
+    val size: Int get() = lists.size
+
     fun isEmpty(): Boolean = lists.isEmpty()
 
     fun add(list: BakeRecyclerList) {
-        if (!list.isActive) lists.add(WeakReference(list))
+        if (list.isActive) return
         list.isActive = true
+        // Not every list comes to [remove]: a host can end with its views.
+        lists.removeAll { it.get() == null }
+        lists.add(WeakReference(list))
     }
 
     fun remove(list: BakeRecyclerList) {
-        if (list.isActive) lists.removeAll { it.get().let { left -> left == null || left === list } }
+        if (list.isActive) lists.removeAll { it.get() === list }
         list.isActive = false
     }
 
