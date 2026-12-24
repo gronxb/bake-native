@@ -191,24 +191,29 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
         }
     }
 
-    /// The pieces of a line that can be seen, each with the place where it starts.
-    pub fn visible_pieces(&self, index: usize, scroll: Scroll) -> Vec<(&'a str, Rect)> {
-        let (line, start) = (self.line_text(index), self.line_x(index));
-        let place = |x| Rect {
-            x: start + x,
+    /// The place of a line's text, as wide as the field.
+    pub fn line_box(&self, index: usize) -> Rect {
+        Rect {
+            x: self.line_x(index),
             y: self.line_top(index),
             w: self.style.width,
             h: self.style.line_height,
-        };
+        }
+    }
+
+    /// The pieces of a line that can be seen, each with the place where it starts.
+    pub fn visible_pieces(&self, index: usize, scroll: Scroll) -> Vec<(&'a str, Rect)> {
+        let (line, whole) = (self.line_text(index), self.line_box(index));
         let Some(cut) = self.cut(index) else {
-            return vec![(line, place(0.0))];
+            return vec![(line, whole)];
         };
+        let start = whole.x;
         // A letter can be drawn a little outside its own width.
         let near = self.style.line_height;
         let (from, to) = (scroll.x - near - start, scroll.x + self.style.width + near - start);
         let first = cut.pieces.partition_point(|piece| piece.x + piece.width < from);
         let seen = cut.pieces[first..].iter().take_while(|piece| piece.x <= to);
-        seen.map(|piece| (&line[piece.range.clone()], place(piece.x))).collect()
+        seen.map(|piece| (&line[piece.range.clone()], Rect { x: start + piece.x, ..whole })).collect()
     }
 
     fn line_width(&self, index: usize) -> f32 {

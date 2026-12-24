@@ -244,15 +244,12 @@ pub(super) fn paint_text_control(
         size: size(px(r.w), px(r.h)),
     };
 
-    let draw_line = |line: &str, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
-        if let Some(gpui) = &font.gpui {
-            let color = argb_to_hsla(text_argb, ctrl_opacity * strength);
-            return font.paint_with_gpui(gpui, line, bounds, color, window, cx);
-        }
+    let text_color = argb_to_hsla(text_argb, ctrl_opacity * strength);
+    let draw_piece = |piece: &str, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
         let params = TextPaintParams {
             rec: p.rec,
             bounds,
-            text: &one_line(line),
+            text: &one_line(piece),
             color_argb: text_argb,
             font_size,
             font_family: &p.face.families,
@@ -296,14 +293,16 @@ pub(super) fn paint_text_control(
             {
                 fill(window, place(r), 2.0, rgba(0x3B82F64D).into());
             }
-            for (piece, at) in lines.visible_pieces(index, p.scroll) {
-                let x = if font.gpui.is_some() {
-                    at.x
-                } else {
-                    let start = lines.line_x(index);
-                    start + quarter_px(at.x - start, window.scale_factor())
-                };
-                draw_line(piece, place(Rect { x, ..at }), window, cx);
+            if let Some(gpui) = &font.gpui {
+                // GPUI draws a line of any length, so no pieces are collected.
+                let bounds = place(lines.line_box(index));
+                font.paint_with_gpui(gpui, lines.line_text(index), bounds, text_color, window, cx);
+            } else {
+                let start = lines.line_x(index);
+                for (piece, at) in lines.visible_pieces(index, p.scroll) {
+                    let x = start + quarter_px(at.x - start, window.scale_factor());
+                    draw_piece(piece, place(Rect { x, ..at }), window, cx);
+                }
             }
             if let Some(r) = composed.as_ref().and_then(|range| lines.span(index, range)) {
                 let under = Rect {
