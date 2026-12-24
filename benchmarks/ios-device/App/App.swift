@@ -686,6 +686,26 @@ private final class BenchController: UIViewController {
     }
   }
 
+  /// Prints how many layers and masks the page has, in all and in each visible row. A mask is counted as a mask, not as
+  /// a layer. It runs outside the timed part.
+  private func printLayers(_ at: String, in list: UIScrollView) {
+    func count(_ layer: CALayer) -> (layers: Int, masks: Int) {
+      var n = (layers: 1, masks: layer.mask == nil ? 0 : 1)
+      for child in layer.sublayers ?? [] {
+        let more = count(child)
+        n = (n.layers + more.layers, n.masks + more.masks)
+      }
+      return n
+    }
+    let all = count(root.layer)
+    let rows = ((list as? UICollectionView)?.visibleCells ?? []).map { count($0.layer) }
+    let layers = rows.map { $0.layers }, masks = rows.map { $0.masks }
+    print(
+      "GATE_LAYERS label=\(benchLabel) at=\(at) layers=\(all.layers) masks=\(all.masks) rows=\(rows.count) " +
+      "rowLayers=\(layers.min() ?? -1)-\(layers.max() ?? -1) rowMasks=\(masks.min() ?? -1)-\(masks.max() ?? -1)"
+    )
+  }
+
   private func runScrollBenchmark() {
     guard !benchDone else { return }
     benchDone = true
@@ -705,6 +725,7 @@ private final class BenchController: UIViewController {
         list.contentSize = CGSize(width: list.bounds.width, height: contentH)
       }
       let maxY = min(max(0, list.contentSize.height - list.bounds.height), 9600.0)
+      self.printLayers("before", in: list)
       var lastTs = CFAbsoluteTimeGetCurrent()
       let startWall = lastTs
       let scrollStartMs = processAgeMs()
@@ -764,6 +785,7 @@ private final class BenchController: UIViewController {
                 "memEndMb": memEndMb,
               ]
             )
+            self.printLayers("after", in: list)
             print(
               "BAKE_IOS_SCROLL label=\(self.benchLabel) frames=\(n) fps=\(String(format: "%.2f", fps)) " +
               "p50Ms=\(String(format: "%.2f", p50)) p95Ms=\(String(format: "%.2f", p95)) " +
