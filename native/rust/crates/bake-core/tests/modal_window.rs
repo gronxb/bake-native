@@ -1,7 +1,8 @@
 mod support;
+use bake_core::node::Node;
 use bake_core::overlay::CloseAction;
 use bake_core::tags::Tag;
-use bake_host::MockViewId;
+use bake_host::{HostCall, MockViewId};
 use std::ptr::null_mut;
 use support::mock_doc;
 
@@ -398,5 +399,225 @@ fn baked_open_overlay_registers_in_top_layer_on_frame_zero_without_sheet_hijack(
         doc.show_modal(upper_node);
         doc.commit(390., 844.);
         assert_eq!(doc.overlay_count(), 2);
+    }
+}
+
+/// A 300 x 200 card in a 390 x 844 window. A `<Modal>` at level 1 is open in the window, and an
+/// `<Overlay>` with a button docked to its bottom is at `overlay_level`.
+unsafe fn card_with_modal_and_overlay(overlay_level: &str) -> (Box<support::MockDoc>, *mut Node, *mut Node, *mut Node) {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(
+            "body { margin: 0 } .section { margin: 40px 0 0 20px; width: 240px; height: 50px }
+             bake-modal { display: flex; flex-direction: column; position: fixed; inset: 0; margin: 0;
+                          width: 100vw; height: 100dvh; justify-content: flex-end;
+                          padding-bottom: env(safe-area-inset-bottom) }
+             .button { width: 120px; height: 40px }",
+        );
+        let section = doc.create_node(Tag::View);
+        doc.set_class_list(section, "section");
+        doc.insert_node(doc.root, section, null_mut());
+        let modal = doc.create_node(Tag::Modal);
+        doc.set_attr(modal, "data-bake-level", Some("1"));
+        doc.set_attr(modal, "aria-modal", Some("true"));
+        let overlay = doc.create_node(Tag::Modal);
+        doc.set_attr(overlay, "data-bake-level", Some(overlay_level));
+        doc.set_attr(overlay, "data-bake-pass", Some("true"));
+        let button = doc.create_node(Tag::View);
+        doc.set_class_list(button, "button");
+        doc.insert_node(overlay, button, null_mut());
+        for layer in [modal, overlay] {
+            doc.insert_node(section, layer, null_mut());
+            doc.show_modal(layer);
+        }
+        doc.set_modal_viewport(390., 844., 59., 0., 34., 0.);
+        doc.commit(300., 200.);
+        (doc, modal, overlay, button)
+    }
+}
+
+/// The box that the host gives the layer's view.
+unsafe fn layer_box(doc: &support::MockDoc, layer: *mut Node) -> [f32; 4] {
+    unsafe {
+        let i = (0..doc.overlay_count())
+            .find(|&i| doc.overlay_entry(i).unwrap().view == (*layer).view)
+            .expect("an open layer");
+        let e = doc.overlay_entry(i).unwrap();
+        [e.x, e.y, e.width, e.height]
+    }
+}
+
+const WINDOW: [f32; 4] = [0., 0., 390., 844.];
+const CARD: [f32; 4] = [0., 0., 300., 200.];
+
+#[test]
+fn an_overlay_above_a_modal_has_the_modals_window() {
+    unsafe {
+        let (doc, modal, overlay, _) = card_with_modal_and_overlay("2");
+        assert_eq!(layer_box(&doc, modal), WINDOW, "the modal");
+        assert_eq!(layer_box(&doc, overlay), WINDOW, "the overlay above it");
+    }
+}
+
+#[test]
+fn a_button_in_an_overlay_above_a_modal_is_where_the_window_shows_it() {
+    unsafe {
+        let (doc, _, _, button) = card_with_modal_and_overlay("2");
+        // 844 - 34 (the window's bottom inset) - 40. The card is at (45, 300) in the window.
+        let rect = doc.measure_in_window(button, 45., 300.);
+        assert_eq!([rect.x, rect.y, rect.w, rect.h], [0., 770., 120., 40.]);
+        assert_eq!(doc.hit_test(60., 790.), button);
+    }
+}
+
+#[test]
+fn an_overlay_below_a_modal_keeps_the_cards_size() {
+    unsafe {
+        let (doc, modal, overlay, _) = card_with_modal_and_overlay("0");
+        assert_eq!(layer_box(&doc, modal), WINDOW, "the modal");
+        assert_eq!(layer_box(&doc, overlay), CARD, "the overlay below it");
+    }
+}
+
+#[test]
+fn an_overlay_changes_its_size_when_it_goes_above_or_below_a_modal() {
+    unsafe {
+        let (mut doc, modal, overlay, _) = card_with_modal_and_overlay("0");
+        let mut seen = Vec::new();
+        doc.set_attr(overlay, "data-bake-level", Some("2"));
+        doc.commit(300., 200.);
+        seen.push(("raised above the modal", layer_box(&doc, overlay)));
+        doc.set_attr(overlay, "data-bake-level", Some("0"));
+        doc.commit(300., 200.);
+        seen.push(("lowered below it", layer_box(&doc, overlay)));
+        doc.set_attr(modal, "data-bake-level", Some("-1"));
+        doc.commit(300., 200.);
+        seen.push(("the modal lowered below it", layer_box(&doc, overlay)));
+        doc.hide_overlay(modal);
+        doc.commit(300., 200.);
+        seen.push(("the modal closed", layer_box(&doc, overlay)));
+        assert_eq!(
+            seen,
+            [
+                ("raised above the modal", WINDOW),
+                ("lowered below it", CARD),
+                ("the modal lowered below it", WINDOW),
+                ("the modal closed", CARD),
+            ]
+        );
+    }
+}
+
+#[test]
+fn only_the_overlay_above_the_modal_belongs_to_the_window() {
+    unsafe {
+        let (mut doc, modal, upper, _) = card_with_modal_and_overlay("2");
+        let lower = doc.create_node(Tag::Modal);
+        doc.set_attr(lower, "data-bake-level", Some("0"));
+        doc.set_attr(lower, "data-bake-pass", Some("true"));
+        doc.insert_node(doc.root, lower, null_mut());
+        doc.show_modal(lower);
+        doc.commit(300., 200.);
+        let boxes = [lower, modal, upper].map(|layer| layer_box(&doc, layer));
+        assert_eq!(boxes, [CARD, WINDOW, WINDOW]);
+    }
+}
+
+#[test]
+fn an_overlay_keeps_its_field_when_the_modal_below_it_closes() {
+    for remove in [false, true] {
+        unsafe {
+            let (mut doc, modal, overlay, _) = card_with_modal_and_overlay("2");
+            let opener = doc.create_node(Tag::View);
+            doc.set_attr(opener, "tabindex", Some("0"));
+            doc.insert_node(doc.root, opener, null_mut());
+            let field = doc.create_node(Tag::TextInput);
+            doc.insert_node(overlay, field, null_mut());
+            doc.commit(300., 200.);
+            // A tap in the overlay focuses its field, also while the modal below traps the tab key.
+            doc.focus_node(field, false);
+            doc.commit(300., 200.);
+            assert_eq!(layer_box(&doc, overlay), WINDOW, "remove={remove}: while the modal is open");
+            let view = (*field).view;
+            doc.host.calls.clear();
+            if remove {
+                let section = (*modal).parent;
+                doc.remove_node(section, modal);
+            } else {
+                doc.hide_overlay(modal);
+            }
+            doc.commit(300., 200.);
+            assert_eq!(layer_box(&doc, overlay), CARD, "remove={remove}: after one commit");
+            assert_eq!(doc.input.focused, field, "remove={remove}: the focus stays");
+            assert_eq!((*field).view, view, "remove={remove}: the field keeps its view");
+            let id = MockViewId(view as usize);
+            let written: Vec<_> = doc.host.calls.iter().filter(|call| {
+                matches!(call, HostCall::SetControl { view, .. } | HostCall::SetText { view, .. } if *view == id)
+            }).collect();
+            assert!(written.is_empty(), "remove={remove}: the typed text is not written over: {written:?}");
+        }
+    }
+}
+
+#[test]
+fn a_button_in_an_overlay_of_a_card_is_measured_from_the_window() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(
+            "body { margin: 0 } bake-modal { position: fixed; inset: 0; margin: 0; width: 100vw; height: 100dvh }
+             .button { width: 120px; height: 40px }",
+        );
+        let overlay = doc.create_node(Tag::Modal);
+        doc.set_attr(overlay, "data-bake-level", Some("0"));
+        doc.set_attr(overlay, "data-bake-pass", Some("true"));
+        let button = doc.create_node(Tag::View);
+        doc.set_class_list(button, "button");
+        doc.insert_node(overlay, button, null_mut());
+        doc.insert_node(doc.root, overlay, null_mut());
+        doc.show_modal(overlay);
+        doc.commit(300., 200.);
+        // The host shows this overlay in the card, and the card is at (45, 300) in the window.
+        let rect = doc.measure_in_window(button, 45., 300.);
+        assert_eq!([rect.x, rect.y, rect.w, rect.h], [45., 300., 120., 40.]);
+    }
+}
+
+/// A section with a modal and an overlay above it leaves in one call, or goes with the whole
+/// document, while both layers are open. The nodes are freed at once when JS holds none of them.
+#[test]
+fn a_subtree_with_a_modal_and_an_overlay_above_it_can_go_at_once() {
+    for (modal_first, freed, teardown) in
+        (0..8).map(|i| (i & 1 == 0, i & 2 == 0, i & 4 == 0))
+    {
+        unsafe {
+            let (mut doc, modal, overlay, button) = card_with_modal_and_overlay("2");
+            let section = (*modal).parent;
+            if !modal_first {
+                doc.insert_node(section, modal, null_mut());
+                doc.commit(300., 200.);
+            }
+            let order = if modal_first { [modal, overlay] } else { [overlay, modal] };
+            assert_eq!((*section).children, order);
+            assert_eq!([modal, overlay].map(|layer| layer_box(&doc, layer)), [WINDOW, WINDOW]);
+            let before = doc.live_nodes;
+            if freed {
+                for node in [section, modal, overlay, button] {
+                    bake_core::doc::Doc::release_node_async(node);
+                }
+            }
+            if teardown {
+                drop(doc);
+                if !freed {
+                    for node in [section, modal, overlay, button] {
+                        bake_core::doc::Doc::release_node_async(node);
+                    }
+                }
+                continue;
+            }
+            doc.remove_node(doc.root, section);
+            doc.commit(300., 200.);
+            let state = (doc.overlay_count(), doc.has_modal(), before - doc.live_nodes);
+            assert_eq!(state, (0, false, if freed { 4 } else { 0 }), "modal_first={modal_first} freed={freed}");
+        }
     }
 }

@@ -4,6 +4,7 @@ import {
   checkWebPressableDisplay,
   imageFit,
   imageSource,
+  mergeStyle,
   safeAreaStyle,
   viewRefCallback,
 } from '@bake-native/core/host';
@@ -328,7 +329,8 @@ export const SafeAreaView = /* @__PURE__ */ primitive(function SafeAreaView(prop
   if (useNativeHost()) return createElement('bake-container', safeAreaHost(props));
   const { edges, ...viewProps } = props;
   const host = useWebView(viewProps);
-  host.style = safeAreaStyle(host.style, edges);
+  // The shorthand of the app can stand in front of a side with an inset.
+  host.style = mergeStyle(safeAreaStyle(host.style, edges));
   return createElement(viewTag, host, props.children);
 }, safeAreaHost);
 

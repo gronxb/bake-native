@@ -248,6 +248,31 @@ fn a_long_svg_is_painted_once_from_start_to_end() {
     }
 }
 
+/// A small bitmap that shows a part of a long shape is painted as that part of the whole.
+#[test]
+fn the_parts_of_a_long_shape_are_painted_as_the_whole() {
+    for tall in [true, false] {
+        let (w, h) = if tall { (SHORT, 40_000) } else { (40_000, SHORT) };
+        let mut oval = SkPath::new();
+        oval.add_oval((0.0, 0.0, w as f32, h as f32), Dir::Cw, 0);
+        let ring = Shape { length: 40_000, tall, ring: true }.path(Corners::All);
+        for path in [oval, ring] {
+            let whole = paint(&path, (0, 0, w, h));
+            // At both ends, over cuts, and past 32,767 px.
+            for from in [0, 4050, 8150, 16_340, 32_730, 39_900] {
+                let part = if tall { (7, from, 50, from + 100) } else { (from, 7, from + 100, 50) };
+                let width = part.2 - part.0;
+                let mut data = vec![0; (width * (part.3 - part.1)) as usize];
+                let mut target = Target { data: &mut data, width, origin: (part.0, part.1), clip: part, touched: None };
+                fill_path_part(&path, &mut target, (0, 0, w, h));
+                for (row, y) in data.chunks_exact(width as usize).zip(part.1..) {
+                    assert!(row == &whole[(y * w + part.0) as usize..(y * w + part.2) as usize], "row {y} of {part:?}");
+                }
+            }
+        }
+    }
+}
+
 /// Up to 8,191 px nothing is cut, and no byte differs from the time before the cuts.
 #[test]
 fn shapes_of_up_to_8191_px_keep_every_byte() {
