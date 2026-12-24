@@ -120,7 +120,7 @@
   overflow: hidden;
   /* The stage is the screen: a drag on it moves an orb, it never scrolls or swipes back
      (pointer capture alone does not stop native panning, in Chromium either). */
-
+  touch-action: none;
 }
 
 .ed-orb {
@@ -258,7 +258,7 @@
   height: 28px;
   margin-top: 6px;
   /* A horizontal drag sets the width; a vertical one still scrolls the page. */
-
+  touch-action: pan-y;
 }
 
 .slider-rail {
@@ -436,9 +436,4 @@ p {
   margin-top: 4px;
   font: 400 13px/18px system-ui;
   color: var(--muted);
-}
-
-@supports not (-bake-native: true) {
-  .ed-stage { touch-action: none; }
-  .slider { touch-action: pan-y; }
 }
