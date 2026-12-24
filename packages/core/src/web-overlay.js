@@ -4,7 +4,6 @@ import {
   inherit,
   locked,
   ordered,
-  painted,
   reachable,
   release,
   restore,
@@ -120,7 +119,7 @@ function createContainer(container) {
   // Puts the layers above the whole page. The browser stacks popovers in the order they are shown, so all
   // above the first change are shown again. Without popovers a layer stays where its styles put it.
   function raise() {
-    const next = painted(stack).filter(({ el }) => el.showPopover && el.isConnected);
+    const next = stack.filter(({ el }) => el.showPopover && el.isConnected);
     const same = next.findIndex((x, i) => x !== shown[i] || !x.el.matches(':popover-open'));
     const kept = same < 0 ? next.length : same;
     for (const { el } of shown.slice(kept)) if (el.matches(':popover-open')) el.hidePopover();
@@ -134,14 +133,14 @@ function createContainer(container) {
     shown = next;
   }
 
-  // Makes everything beside the ways from `el` down to the layers inert.
-  function isolate(el, layers) {
-    for (const child of el.children) {
-      if (child.inert || layers.some((x) => x.el === child)) continue;
-      if (layers.some((x) => child.contains(x.el))) isolate(child, layers);
+  // Makes everything in `els` inert, except the layers and the ways down to them.
+  function isolate(els, layers) {
+    for (const el of els) {
+      if (el.inert || layers.some((x) => x.el === el)) continue;
+      if (layers.some((x) => el.contains(x.el))) isolate(el.children, layers);
       else {
-        child.inert = true;
-        inert.add(child);
+        el.inert = true;
+        inert.add(el);
       }
     }
   }
@@ -149,7 +148,15 @@ function createContainer(container) {
   // The browser closes a popover whose element moves in the page, and content can mount beside a trap.
   function settle() {
     raise();
-    if (current?.el.isConnected) isolate(container, reachable(stack));
+    if (current?.el.isConnected) {
+      const layers = reachable(stack);
+      isolate(container.children, layers);
+      // A lower layer can be inside one of them.
+      isolate(
+        stack.filter((x) => !layers.includes(x)).map((x) => x.el),
+        layers,
+      );
+    }
     observer.disconnect();
     for (const { el } of stack)
       for (let up = el.parentElement; up; up = up === container ? null : up.parentElement)

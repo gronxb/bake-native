@@ -3,16 +3,12 @@ export function update(active, id, entry) {
   else active.delete(id);
 }
 
-// Active entries arrive in show order. Stable sorting preserves that order on level changes.
+// Active entries arrive in show order, which stable sorting keeps on level changes. Layers that open in one
+// change arrive with the inner one first. At the same level a layer comes after the ones it is inside.
 export function ordered(entries) {
-  return [...entries].sort((a, b) => a.level - b.level);
-}
-
-// Layers from the lowest to the highest on the screen: as in the stack, but never below one they are inside.
-export function painted(stack) {
-  const rest = [...stack];
-  const free = (x) => !rest.some((outer) => outer !== x && outer.el.contains(x.el));
-  return stack.map(() => rest.splice(rest.findIndex(free), 1)[0]);
+  const rest = [...entries].sort((a, b) => a.level - b.level);
+  const free = (x) => !rest.some((outer) => outer !== x && outer.level === x.level && outer.el.contains(x.el));
+  return rest.slice().map(() => rest.splice(rest.findIndex(free), 1)[0]);
 }
 
 export function route(stack, child) {

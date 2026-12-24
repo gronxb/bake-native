@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import * as playwright from 'playwright';
 import type { Browser, Page } from 'playwright';
 import { afterAll, beforeAll, describe, test } from 'vitest';
+import { createWebDevClientSource } from '../../../packages/cli/src/dev-web-client.ts';
 import { type Apps, type Renderer, renderers, serveApps } from './support.ts';
 
 const engine = (process.env.LAYERS_BROWSER ?? 'chromium') as 'chromium' | 'webkit' | 'firefox';
@@ -19,6 +20,8 @@ const layer = (tag: 'Modal' | 'Overlay', id: string, y: number, props = '', chil
     <TextInput testID="field-${id}" accessibilityLabel="${id}" style={{ position: 'absolute', top: ${y}, left: 60, width: 60, height: 20 }} />
     ${children}
   </${tag}>`;
+
+const close = (id: string) => `onRequestClose={() => { hit('close-${id}'); }}`;
 
 const app = (renderer: Renderer) => {
   const late = `<Pressable testID="late" onPress={() => { hit('late'); }} style={{ ${red}, top: 230 }}><Text>late</Text></Pressable>`;
@@ -34,16 +37,16 @@ const app = (renderer: Renderer) => {
   const body = `<View testID="page" style={{ flexGrow: 1 }}>
     <Pressable testID="near" onPress={() => { hit('near'); }} style={{ ${red}, top: 130 }}><Text>near</Text></Pressable>
     <View testID="parent" style={{ position: 'absolute', top: 100, left: 60, width: 200, height: 150 }}>
-      ${layer('Modal', 'modal', 45, '', layer('Overlay', 'inside', 80))}
+      ${layer('Modal', 'modal', 45, close('modal'), layer('Overlay', 'inside', 80) + layer('Modal', 'nested', 115, close('nested')))}
       ${layer('Overlay', 'overlay', 80)}
-      ${layer('Modal', 'high', 115, 'level={1}', layer('Overlay', 'insideHigh', 150))}
+      ${layer('Modal', 'high', 115, 'level={1}', layer('Overlay', 'lower', 150))}
     </View>
     <View testID="late-place" style={{ position: 'absolute', left: 280, top: 580, width: 40, height: 40 }} />
     <View testID="list">${rows}</View>
     ${renderer === 'react' ? `{s.late ? ${late} : null}` : `@if (s.late) { ${late} }`}
   </View>`;
   const state = `
-  const [s, setS] = useState({ modal: false, inside: false, overlay: false, high: false, insideHigh: false, moved: false, late: false, rows: ['a', 'b', 'c', 'd'] });
+  const [s, setS] = useState({ modal: false, inside: false, overlay: false, high: false, lower: false, nested: false, moved: false, late: false, rows: ['a', 'b', 'c', 'd'] });
   useEffect(() => { globalThis.setApp = (next) => setS((now) => ({ ...now, ...next })); }, []);`;
   return `import { Modal, Overlay, Pressable, Text, TextInput, View } from '@bake-native/${renderer}';
 import { useEffect, useState } from '${renderer}';
@@ -170,16 +173,16 @@ describe.each(renderers)('%s', (renderer) => {
     assert.deepEqual(await click(page, 'late'), ['late']);
   });
 
-  layers('layers are ordered by level and opening, and one inside another is above it', async (page) => {
+  layers('layers are ordered by level, then by opening', async (page) => {
     for (const [step, top] of [
       [{ overlay: true }, 'overlay'],
       [{ modal: true }, 'modal'],
       [{ inside: true }, 'inside'],
       [{ high: true }, 'high'],
-      [{ insideHigh: true }, 'insideHigh'],
-      [{ overlay: false }, 'insideHigh'],
-      [{ overlay: true }, 'insideHigh'],
-      [{ high: false, insideHigh: false }, 'overlay'],
+      [{ lower: true }, 'high'],
+      [{ overlay: false }, 'high'],
+      [{ overlay: true }, 'high'],
+      [{ high: false, lower: false }, 'overlay'],
       [{ modal: false, inside: false }, 'overlay'],
       [{ overlay: false }, 'page'],
       [{ modal: true, inside: true }, 'inside'],
@@ -189,6 +192,25 @@ describe.each(renderers)('%s', (renderer) => {
       for (let i = 0; i < 20 && (await topmost(page)) !== top; i++) await frames(page);
       assert.equal(await topmost(page), top, JSON.stringify(step));
     }
+  });
+
+  layers('a modal inside another one is above it when both open in one change', async (page) => {
+    await set(page, { modal: true, nested: true });
+    assert.equal(await topmost(page), 'nested');
+    await page.evaluate(() => void ((globalThis as any).hits = []));
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await page.evaluate(() => (globalThis as any).hits), ['close-nested']);
+    assert.equal(await takesFocus(page, 'field-modal'), false, 'the lower modal');
+    assert.equal(await takesFocus(page, 'field-nested'), true);
+  });
+
+  layers('a layer with a lower level than the modal it is in is under it, and cannot be used', async (page) => {
+    await set(page, { high: true, lower: true });
+    assert.equal(await topmost(page), 'high');
+    assert.deepEqual(await click(page, 'in-lower'), []);
+    assert.equal(await takesFocus(page, 'field-lower'), false);
+    assert.equal(await takesFocus(page, 'field-high'), true);
+    await set(page, { high: false });
   });
 
   layers('a modal stays open and on top while its row moves in the page', async (page) => {
@@ -251,6 +273,20 @@ describe.each(renderers)('%s', (renderer) => {
       return [el.dataset.testid, el.selectionStart, el.selectionEnd, (globalThis as any).seen];
     });
     assert.deepEqual(field, ['field-high', 2, 3, []]);
+  });
+
+  layers('the dev error screen is above every layer, also one that opens later', async (page) => {
+    await set(page, { modal: true });
+    const content = createWebDevClientSource({ react: false, reactRefreshUrl: '' });
+    await page.addScriptTag({ type: 'module', content });
+    await page.waitForFunction(() => (globalThis as any).__bakeErrorOverlay);
+    await page.evaluate(() => (globalThis as any).__bakeErrorOverlay.show({ kind: 'runtime', title: 'Broken' }));
+    const top = () => page.evaluate(() => document.elementFromPoint(300, 600)?.localName);
+    assert.equal(await top(), 'bake-error-overlay');
+    await set(page, { high: true });
+    assert.equal(await top(), 'bake-error-overlay', 'after another layer opened');
+    await page.evaluate(() => (globalThis as any).__bakeErrorOverlay.hide());
+    assert.equal(await topmost(page), 'high');
   });
 
   layers(
