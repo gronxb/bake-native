@@ -34,6 +34,19 @@ final class BakeTextShadowTests: XCTestCase {
       }
       return best
     }
+
+    /// The first pixel in the columns `points` with only fully covered pixels around it, two in each direction. In a
+    /// picture drawn larger, the pixels at an edge mix with their neighbours.
+    func inside(_ points: Range<Int>) throws -> (x: Int, y: Int) {
+      let dark = darkest(points), full = color(dark.x, dark.y)
+      for y in 2..<height - 2 {
+        for x in points.lowerBound * scale + 2..<points.upperBound * scale - 2
+        where (y - 2...y + 2).allSatisfy({ y in (x - 2...x + 2).allSatisfy { color($0, y) == full } }) {
+          return (x, y)
+        }
+      }
+      return try XCTUnwrap(nil, "no pixel of the text lies two pixels inside it")
+    }
   }
 
   private func spec(_ shadows: [(dx: Int, dy: Int, blur: Int, argb: UInt32)]) -> String {
@@ -177,7 +190,7 @@ final class BakeTextShadowTests: XCTestCase {
 
   /// `backdrop-filter` takes a picture of the views behind it. One of them can be scaled by a parent.
   func testTheShadowIsScaledWithAScaledParent() throws {
-    let at = try picture(label("H", argb: 0xff00_0000, shadow: "")).darkest(0..<50)
+    let at = try picture(label("H", argb: 0xff00_0000, shadow: "")).inside(0..<50)
     let got = try picture(label("H", argb: 0xff00_0000, shadow: spec([(60, 0, 0, red)])), zoom: 2)
     assertColor(got.color(at.x * 2, at.y * 2), [0, 0, 0], "the text")
     assertColor(got.color((at.x + 60 * got.scale) * 2, at.y * 2), [255, 0, 0], "its shadow")
