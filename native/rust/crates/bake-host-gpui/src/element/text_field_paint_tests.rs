@@ -490,7 +490,7 @@ fn a_placeholder_and_a_field_from_right_to_left_are_drawn_from_the_left_edge_of_
 fn params_of<'a>(rec: &'a crate::scene::PaintRecord, app_fonts: &'a Rc<RefCell<AppFontRegistry>>) -> ControlPaintParams<'a> {
     let PaintContent::Control {
         kind, fraction, accent, value, lines, pieces, placeholder, checked, disabled, secure, focused, cursor_utf8,
-        selection_utf8, marked_utf8, color_argb, placeholder_color_argb, font_variant_numeric, face, font_size,
+        selection_utf8, marked_utf8, color_argb, placeholder_color_argb, font_variant_numeric, face, font_size, line_height,
         font_weight, text_align, letter_spacing, insets, scroll, dark_mode, focus_visible: _,
     } = &rec.content
     else {
@@ -524,6 +524,7 @@ fn params_of<'a>(rec: &'a crate::scene::PaintRecord, app_fonts: &'a Rc<RefCell<A
         font_variant_numeric: *font_variant_numeric,
         face,
         font_size: *font_size,
+        line_height: *line_height,
         font_weight: *font_weight,
         text_align: *text_align,
         letter_spacing: *letter_spacing,

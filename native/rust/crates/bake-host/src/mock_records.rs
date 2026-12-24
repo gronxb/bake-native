@@ -21,6 +21,7 @@ pub struct OwnedTextRun {
     pub text_decoration: u8,
     pub letter_spacing: f32,
     pub line_height: f32,
+    pub synthesis: u8,
 }
 
 impl OwnedTextRun {
@@ -37,6 +38,7 @@ impl OwnedTextRun {
             text_decoration: run.text_decoration,
             letter_spacing: run.letter_spacing,
             line_height: run.line_height,
+            synthesis: run.synthesis,
         }
     }
 }
@@ -303,6 +305,10 @@ pub enum HostCall {
     SetText {
         view: MockViewId,
         runs: OwnedTextRuns,
+    },
+    SetTextInsets {
+        view: MockViewId,
+        insets: [f32; 4],
     },
     SetImage {
         view: MockViewId,

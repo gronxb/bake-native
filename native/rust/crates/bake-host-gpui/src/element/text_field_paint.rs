@@ -16,7 +16,7 @@ use crate::host::estimate_text_width;
 use crate::images::SvgImageCache;
 use crate::text_field::{
     FieldLine, FieldLines, FieldStyle, KeptPieces, Longest, PieceFont, Rect, ShownText, TextPieces, field_insets,
-    field_line_height, longest_piece, quarter_px,
+    field_line_height, field_text_height, longest_piece, quarter_px, text_in_line,
 };
 
 use super::controls_paint::{ControlPaintParams, DISABLED_OPACITY, placeholder_color};
@@ -241,7 +241,7 @@ fn piece_params<'a>(
         font_synthesis_style: p.face.synthesis_style,
         smoothing: p.face.smoothing,
         italic: p.face.italic,
-        line_height: field_line_height(font_size(p)),
+        line_height: field_line_height(p.line_height, font_size(p)),
         // The piece is in its place already, also in a field that is centered or from right to left.
         text_align: 0,
         max_lines: 1,
@@ -302,11 +302,12 @@ pub(super) fn paint_text_control(
     let style = FieldStyle {
         width: inner.size.width.into(),
         height: inner.size.height.into(),
-        line_height: field_line_height(font_size),
+        line_height: field_line_height(p.line_height, font_size),
         align: p.text_align,
         multiline: matches!(p.kind, ControlKind::TextArea),
         longest_piece: font.longest_piece(),
     };
+    let text_height = field_text_height(font_size);
     let ts = window.text_system().clone();
     let measure = |s: &str| font.measure(Some(&ts), s);
     let place = |r: Rect| Bounds {
@@ -345,6 +346,7 @@ pub(super) fn paint_text_control(
                 }
             }
             if let Some(r) = composed.as_ref().and_then(|range| lines.span(index, range)) {
+                let r = text_in_line(r, text_height);
                 let under = Rect {
                     y: r.y + r.h - 2.0,
                     h: 2.0,
@@ -364,6 +366,7 @@ pub(super) fn paint_text_control(
             } else {
                 lines.caret(shown.of_value(p.cursor_utf8))
             };
+            let caret = text_in_line(caret, text_height);
             let caret = Rect {
                 y: caret.y + 1.0,
                 h: (caret.h - 2.0).max(8.0),

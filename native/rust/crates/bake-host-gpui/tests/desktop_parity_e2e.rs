@@ -683,7 +683,6 @@ fn desktop_e2e_transform_rotate_scale_scene_raster_and_hit_test() {
         34,
         Some(rot_tr),
         0xFFFFFFFF,
-        1.0,
     );
     assert!(svg_img.is_some(), "rotated SVG rasterization must succeed");
 

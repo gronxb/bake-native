@@ -338,6 +338,7 @@ unsafe fn build_control_content(
         font_variant_numeric: bake_core::text_extras::inherited_font_variant_numeric(node),
         face: field_face(n, effective_bg_argb),
         font_size: n.computed.inherited.font_size * scale.font,
+        line_height: n.computed.inherited.line_height * scale.y,
         font_weight: n.computed.inherited.font_weight,
         text_align: n.computed.inherited.text_align,
         letter_spacing: n.computed.inherited.letter_spacing * scale.x,

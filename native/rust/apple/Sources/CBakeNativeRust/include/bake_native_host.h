@@ -70,6 +70,8 @@ typedef struct BakeResolvedTextRun {
   uint16_t weight;
   uint8_t italic, text_decoration;
   float letter_spacing, line_height;
+  // CSS font-synthesis: bit 0 allows a synthetic bold, bit 1 a synthetic slant.
+  uint8_t synthesis;
 } BakeResolvedTextRun;
 
 typedef struct BakeResolvedTextRuns {
@@ -208,6 +210,8 @@ typedef struct BakeCHostVTable {
    * Otherwise count items precede the stop bytes. Zero items retain local paint. */
   void (*apply_paint)(void *, void *, const BakePaintProperties *, const BakePaintItem *,
                       uint32_t count, size_t bytes, uint32_t index);
+  /* New insets, in points, for the text of the last set_text. NULL gets set_text instead. */
+  void (*set_text_insets)(void *, void *, float top, float right, float bottom, float left);
 } BakeCHostVTable;
 
 /* Main thread, non-reentrant. The table is copied. Keep ctx and the borrowed
@@ -337,6 +341,10 @@ typedef bool (*BakeNativeCharAdvances)(
     float *out_x,
     float *out_zero);
 void bake_native_doc_set_char_advances_hook(BakeNativeDoc *, BakeNativeStyle *, BakeNativeCharAdvances);
+/// Write the size that the platform draws its switch in, in CSS px, or return false. The core asks once
+/// per document, at its first switch. Install after set_hooks.
+typedef bool (*BakeNativeSwitchSize)(float *out_width, float *out_height);
+void bake_native_doc_set_switch_size_hook(BakeNativeDoc *, BakeNativeSwitchSize);
 void *bake_native_style_context(const BakeNativeStyle *);
 void bake_native_style_free(BakeNativeStyle *);
 void bake_native_doc_apply_effects(const BakeNativeDoc *, BakeNativeStyle *, float dpr,

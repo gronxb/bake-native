@@ -27,7 +27,7 @@ fn apple_payload_layout() {
     assert_eq!(size_of::<TextMeasureReq>(), 56);
     assert_eq!(size_of::<HttpReq>(), 80);
     assert_eq!(size_of::<ModuleCall>(), 56);
-    assert_eq!(size_of::<CHostVTable>(), 216);
+    assert_eq!(size_of::<CHostVTable>(), 224);
     assert_eq!(size_of::<Request>(), 120);
     assert_eq!(size_of::<Head>(), 48);
     assert_eq!(size_of::<Callbacks>(), 48);
@@ -48,7 +48,7 @@ const _: () = {
     assert!(size_of::<GradientSpec>() == 40);
     assert!(size_of::<StickyConstraint>() == 52);
     assert!(size_of::<ResolvedVisual>() == 156);
-    assert!(size_of::<ResolvedTextRun>() == 36);
+    assert!(size_of::<ResolvedTextRun>() == 40);
     assert!(size_of::<ResolvedTextRuns>() == 32);
     assert!(size_of::<ResolvedImage>() == 44);
     assert!(size_of::<ControlPatch>() == 64);
@@ -58,7 +58,7 @@ const _: () = {
     assert!(size_of::<TextMeasureReq>() == 36);
     assert!(size_of::<HttpReq>() == 48);
     assert!(size_of::<ModuleCall>() == 32);
-    assert!(size_of::<CHostVTable>() == 108);
+    assert!(size_of::<CHostVTable>() == 112);
     assert!(size_of::<Request>() == 64);
     assert!(size_of::<Head>() == 24);
     assert!(size_of::<Callbacks>() == 24);

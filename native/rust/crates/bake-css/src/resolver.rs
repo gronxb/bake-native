@@ -11,6 +11,7 @@ mod vars;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::sync::Arc;
 
+use crate::border::MEDIUM_LINE_WIDTH;
 use crate::computed::ComputedStyle;
 use crate::element::{El, NoElement, Page};
 use crate::fxhash::FxHashMap;
@@ -181,7 +182,7 @@ impl StyleResolver {
     pub fn with_user_agent(ua: &StyleSheet, sheets: &[&StyleSheet], environment: MediaEnvironment) -> StyleResolver {
         let mut ini = ComputedStyle::default();
         ini.font_size = environment.root_font_size;
-        ini.border_width = Edges::all(3.0); // `medium`; zeroed in post-processing while border-style is none
+        ini.border_width = Edges::all(MEDIUM_LINE_WIDTH); // zeroed in post-processing while border-style is none
         let mut r = StyleResolver {
             environment,
             rules: Vec::new(),

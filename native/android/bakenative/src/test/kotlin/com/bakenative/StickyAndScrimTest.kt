@@ -412,6 +412,36 @@ class StickyAndScrimTest {
         assertEquals(1, outerTaps)
     }
 
+    /** A box without a background holds black as its colour, so the colour alone is no answer. */
+    @Test
+    fun onlyABackgroundThatShowsMakesAScrim() {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume().get()
+        val page = BakeScroll(activity)
+        val layer = BakeView(activity)
+        page.addView(layer)
+        activity.setContentView(page)
+        page.applyFrame(0, 0, 400, 800)
+        layer.applyFrame(0, 0, 400, 800)
+
+        layer.alpha = 0.5f
+        assertNull("never had a background", findFixedFullViewportScrim(page, 400, 800))
+        layer.applyVisual(Color.TRANSPARENT, 0f, 0f, 0f, 0f, 0f, 0, 0.5f, false, 0f)
+        assertNull("a transparent background", findFixedFullViewportScrim(page, 400, 800))
+        layer.applyVisual(Color.BLACK, 0f, 0f, 0f, 0f, 0f, 0, 0.5f, false, 0f)
+        assertSame("a black background", layer, findFixedFullViewportScrim(page, 400, 800)?.view)
+        layer.applyVisual(Color.TRANSPARENT, 0f, 0f, 0f, 0f, 0f, 0, 0.5f, false, 0f)
+        assertNull("transparent again", findFixedFullViewportScrim(page, 400, 800))
+
+        // A view of the app has its colour in Android's own background.
+        page.removeView(layer)
+        val own = View(activity)
+        page.addView(own)
+        own.layout(0, 0, 400, 800)
+        assertNull("a view of the app without one", findFixedFullViewportScrim(page, 400, 800))
+        own.setBackgroundColor(Color.argb(128, 0, 0, 0))
+        assertSame("a view of the app with one", own, findFixedFullViewportScrim(page, 400, 800)?.view)
+    }
+
     @Test
     fun animatedFixedScrimMatchesZeroAndLowAlphaDuringMotionOnly() {
         val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume().get()

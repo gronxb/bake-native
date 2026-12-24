@@ -126,6 +126,7 @@ internal data class BakeInlineRun(
     var textDecoration: Int = 0,
     var letterSpacingDp: Float = 0f,
     var lineHeightDp: Float = 0f,
+    var synthesis: Int = FONT_SYNTHESIS_ALL,
 ) {
     /** Takes the values of `from`. False when they were equal. */
     fun set(from: BakeInlineRun): Boolean {
@@ -139,6 +140,7 @@ internal data class BakeInlineRun(
         textDecoration = from.textDecoration
         letterSpacingDp = from.letterSpacingDp
         lineHeightDp = from.lineHeightDp
+        synthesis = from.synthesis
         return true
     }
 }
@@ -311,6 +313,7 @@ internal fun BakeText.ensureInlineTextCache() {
                     textDecoration = lastTextDecoration.coerceAtLeast(0),
                     letterSpacingDp = if (lastLetterSpacingPx.isFinite()) lastLetterSpacingPx / d else 0f,
                     lineHeightDp = if (lineHeightPx > 0f) lineHeightPx / d else 0f,
+                    synthesis = fontSynthesis,
                 ),
             )
         } else {
@@ -331,7 +334,7 @@ internal fun BakeText.ensureInlineTextCache() {
         val slice = sliceInlineFragmentText(run.text, frag.utf16Start, frag.utf16End, frag.isEllipsis)
         if (slice.isEmpty()) continue
         val families = if (run.fontFamily.isNotEmpty()) parseCssFamilyList(run.fontFamily) else fontFamilies
-        val resolved = BakeFontRegistry.resolve(families, run.weight, run.italic, fontSynthesis, slice)
+        val resolved = BakeFontRegistry.resolve(families, run.weight, run.italic, run.synthesis, slice)
         val fp = TextPaint(paint)
         fp.shader = null
         fp.color = run.argb
@@ -339,8 +342,8 @@ internal fun BakeText.ensureInlineTextCache() {
         fp.letterSpacing = if (!frag.isEllipsis && run.fontSizeDp > 0f) run.letterSpacingDp / run.fontSizeDp else 0f
         fp.fontFeatureSettings = numericFeatures
         fp.typeface = resolved?.primaryTypeface
-            ?: BakeTypefaceCache.getForText(slice, run.weight, run.italic, fontSynthesis)
-        val fontRuns = resolved?.runs?.takeIf { it.size > 1 }
+            ?: BakeTypefaceCache.getForText(slice, run.weight, run.italic, run.synthesis)
+        val fontRuns = resolved?.runs
         val drawX = frag.x * d
         val baselineY = frag.baseline * d
         val fragW = frag.w * d

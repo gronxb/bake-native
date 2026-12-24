@@ -284,6 +284,9 @@ impl GpuiNativeHost {
 impl NativeHostConfig for GpuiNativeHost {
     type View = GpuiViewId;
 
+    // The scene paints from the exact frame of each node.
+    const DRAWS_IN_SNAPPED_FRAMES: bool = false;
+
     fn view_to_raw(view: Self::View) -> *mut c_void {
         std::ptr::without_provenance_mut(view.0)
     }
@@ -441,6 +444,7 @@ impl NativeHostConfig for GpuiNativeHost {
             dst.text_decoration = src.text_decoration;
             dst.letter_spacing = src.letter_spacing;
             dst.line_height = src.line_height;
+            dst.synthesis = src.synthesis;
         }
         current.max_lines = runs.max_lines;
         current.text_align = runs.text_align;

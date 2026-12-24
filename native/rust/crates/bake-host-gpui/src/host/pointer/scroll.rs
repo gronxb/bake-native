@@ -1,5 +1,6 @@
 //! Deliver wheel events and synchronize page, scrollport and recycled list offsets.
 use super::{BakeDesktopHost, JsiValue, Node, filter_scroll_for_touch_action};
+use bake_core::paint_order::host_parent;
 use bake_core::style_keys::{HANDLER_LIST_BIND_ONLY, HANDLER_SCROLL, HANDLER_WHEEL};
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_MODAL, VIEW_KIND_SCROLL};
 
@@ -72,7 +73,7 @@ impl BakeDesktopHost {
                 // Renderer modals also contain scroll chaining, even without showModal().
                 return false;
             }
-            cur = unsafe { (*cur).parent };
+            cur = unsafe { host_parent(cur) };
         }
         self.scroll_page_by(delta_y)
     }

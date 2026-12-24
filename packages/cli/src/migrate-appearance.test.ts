@@ -42,10 +42,6 @@ test('does not silently discard the top layer of a manual popover', () => {
 
 test.each([
   [
-    '<input type="radio" checked={active} onChange={() => setActive(true)} />',
-    '<switch accessibilityRole="radio" value={active} onValueChange={() => setActive(true)} />',
-  ],
-  [
     '<input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />',
     '<switch accessibilityRole="checkbox" value={notify} onValueChange={setNotify} />',
   ],
@@ -120,12 +116,26 @@ test.each([
   expect(migratePrimitives('App.tsrx', result.code).code).toBe(result.code);
 });
 
-test('retains the radio group name and submission value separately from its checked state', () => {
-  const source =
-    '<input type="radio" name="density" value="compact" checked={compact} onChange={() => setDensity("compact")} />';
+test('retains the form name and submission value of a checkbox separately from its checked state', () => {
+  const source = '<input type="checkbox" name="topics" value="news" checked={news} onChange={() => toggle("news")} />';
   const code =
-    '<switch accessibilityRole="radio" name="density" formValue="compact" value={compact} onValueChange={() => setDensity("compact")} />';
+    '<switch accessibilityRole="checkbox" name="topics" formValue="news" value={news} onValueChange={() => toggle("news")} />';
   expect(migratePrimitives('Settings.tsrx', source)).toMatchObject({ code, flags: [] });
+});
+
+test.each([
+  ['Settings.tsrx', '<input type="radio" checked={active} onChange={() => setActive(true)} />'],
+  [
+    'Settings.tsrx',
+    '<input type="radio" name="density" value="compact" checked={compact} onChange={() => setDensity("compact")} />',
+  ],
+  ['Settings.tsrx', '<input type="radio" name="density" value="compact" />'],
+])('reports a radio button as manual work: %s %s', (file, source) => {
+  const result = migratePrimitives(file, source);
+  expect(result.code).toBe(source);
+  expect(result.flags).toHaveLength(1);
+  expect(result.flags[0]!.message).toContain('Use a Pressable with accessibilityRole="radio"');
+  expect(result.flags[0]!.message).not.toContain('Switch');
 });
 
 test('removes the unsupported marker declaration after converting a markerless list', () => {

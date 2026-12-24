@@ -1,5 +1,7 @@
 // The native layout dump and web.ts both report document-space bounds, including
 // ancestor transforms. A parent-relative, untransformed layoutFrame is not a rect.
+import { withNativeContainers } from './native-container.ts';
+
 interface NodeBox {
   path: string;
   sel?: string;
@@ -41,7 +43,11 @@ export function boxesByDistance(differences: Difference[]) {
 
 export function exactGeometry(native: NodeBox[], web: NodeBox[], platformRoles: ReadonlySet<string>) {
   const byPath = new Map(web.map((n) => [n.path, n]));
-  const platform = new Set(native.filter((n) => platformRoles.has(n.role ?? '')).map((n) => n.path));
+  const platform = new Set(
+    withNativeContainers(native)
+      .filter((n) => platformRoles.has(n.role ?? ''))
+      .map((n) => n.path),
+  );
   const differences: Difference[] = [];
   let compared = 0;
   for (const n of native) {

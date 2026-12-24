@@ -41,10 +41,7 @@ class BakeViewHost(
     internal val density: Float = context.resources.displayMetrics.density
     internal val backdropBlurViews = LinkedHashSet<BakeView>()
     internal val touchSlopPx: Float = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    internal val measurer = BakeTextMeasurer(
-        density,
-        context.resources.configuration.locales.let { if (!it.isEmpty) it[0] else null },
-    )
+    internal val measurer = BakeTextMeasurer(density, context)
     internal val mainHandler = Handler(Looper.getMainLooper())
     /** Those whose node lives. A root that ends does not release its nodes one by one. */
     internal val webViews = HashSet<BakeWebView>()
@@ -87,6 +84,9 @@ class BakeViewHost(
     internal var onScrollLimit: ((nodePtr: Long, horizontal: Boolean) -> Float)? = null
     internal val listSlotParents = WeakHashMap<View, BakeRecyclerList>()
     internal var deferListSync: Boolean = false
+
+    /** False while Rust holds the document, for a batch or another JNI call. */
+    internal fun canCallNative(): Boolean = !deferListSync && !batchRegistry.applying
     internal val activeLists: MutableSet<BakeRecyclerList> =
         Collections.newSetFromMap(WeakHashMap<BakeRecyclerList, Boolean>())
     internal val pendingListSyncs = LinkedHashSet<BakeRecyclerList>()
