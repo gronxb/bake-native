@@ -72,7 +72,7 @@ class InlineRunsTest {
 
     /** What the layout draws: the text and the color of each run. */
     private fun laidOut(): Pair<String, List<Int>> {
-        val source = text.ensureLayout(1000).text as Spanned
+        val source = text.ensureLayout(1000f).text as Spanned
         val colors = source.getSpans(0, source.length, CharacterStyle::class.java)
             .sortedBy(source::getSpanStart)
             .map { TextPaint().also(it::updateDrawState).color }
@@ -142,7 +142,7 @@ class InlineRunsTest {
         paint()
         send("plain" to Color.BLACK)
         assertNull(text.styledText)
-        assertEquals("plain", text.ensureLayout(1000).text.toString())
+        assertEquals("plain", text.ensureLayout(1000f).text.toString())
     }
 
     /** One paint record with one box and one piece, each `w` wide. */

@@ -15,113 +15,105 @@ import kotlin.math.min
 import kotlin.math.round
 import kotlin.math.roundToInt
 
-internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
+/**
+ * The lines of a text that is not one line drawn directly, for a content box of [widthPx]. They are the lines
+ * the core measured: [BakeTextLineBreaker] makes both.
+ */
+internal fun BakeText.ensureLayout(widthPx: Float): StaticLayout {
     ensureStyledText()
+    val widthUnits = BakeTextLineBreaker.widthUnits(widthPx.toDouble())
     val existing = staticLayout
-    if (!layoutDirty && existing != null && layoutWidthPx == availW) return existing
-    val align = when (textAlign) {
-        1 -> Layout.Alignment.ALIGN_CENTER
-        2 -> Layout.Alignment.ALIGN_OPPOSITE
-        else -> Layout.Alignment.ALIGN_NORMAL
-    }
-    val runs = resolvedRuns
-    val styled = styledText
-    val desiredSource: CharSequence = styled ?: if (runs != null && runs.size > 1) {
-        BakeFontRegistry.toSpannable(textValue, runs)
-    } else {
-        textValue
-    }
-    val desired = Layout.getDesiredWidth(desiredSource, paint)
-    val desiredW = ceil(desired.toDouble()).toInt()
-    val tolPx = (3f * resources.displayMetrics.density).roundToInt().coerceAtLeast(2)
-    val contentH = (height - insetTopPx - insetBottomPx).coerceAtLeast(0f)
-    val fmSingle = paint.fontMetrics
-    val singleLineH = if (lineHeightPx > 0f) lineHeightPx else (fmSingle.descent - fmSingle.ascent).coerceAtLeast(1f)
-    val singleLineBox = contentH > 0f && contentH < singleLineH * 1.5f
-    val effW = BakeTextLayoutMath.computeEffectiveLayoutWidth(
-        availW = availW,
-        desiredW = desiredW,
-        tolPx = tolPx,
-        maxLines = maxLines,
-        textOverflow = textOverflow,
-        singleLineBox = singleLineBox,
-        hasSpaces = textValue.contains(' '),
-        sizedToText = BakeTextLayoutMath.isSizedToText(contentWidthPx(), desired),
-    )
-    fun buildLayout(src: CharSequence, limitLines: Int, ellipsizeEnd: Boolean): StaticLayout {
-        val b = StaticLayout.Builder.obtain(src, 0, src.length, paint, effW)
-            .setAlignment(align)
-            .setIncludePad(false)
-            .setTextDirection(if (textDirection == 1) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
-        if (styled == null && lineHeightPx > 0f) {
-            val fm = paint.fontMetrics
-            val naturalLineH = (fm.descent - fm.ascent).coerceAtLeast(1f)
-            // Keep non-negative spacing when StaticLayout will be drawn line-by-line (RTL /
-            // justify) so adjacent lines never overlap inside each line's clip strip.
-            val extra = if (textDirection == 1 || textAlign == 3) {
-                (lineHeightPx - naturalLineH).coerceAtLeast(0f)
-            } else {
-                lineHeightPx - naturalLineH
-            }
-            b.setLineSpacing(extra, 1f)
-        }
-        if (textAlign == 3) {
-            b.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
-        }
-        if (limitLines > 0) {
-            b.setMaxLines(limitLines)
-            if (ellipsizeEnd) {
-                b.setEllipsize(TextUtils.TruncateAt.END)
-            }
-        }
-        return b.build()
-    }
-    val clampLines = if (maxLines > 0) maxLines else if (textOverflow == 1) 1 else 0
-    // A clamp to several lines always ends in `…`: `setMaxLines` alone keeps the lines after it.
-    val ellipsis = clampLines > 0 && (textOverflow == 1 || clampLines > 1)
-    val layoutText = if (styled != null || (runs != null && runs.size > 1)) textValue else withExplicitHyphenBreaks(textValue)
-    val layoutSource = if (layoutText === textValue) desiredSource else layoutText
-    val sl = if (styled != null) {
-        buildLayout(styled, clampLines, ellipsis)
-    } else if (ellipsis) {
-        // Wrap at word boundaries first, then clamp to `clampLines` with a trailing `…`,
-        // matching Chromium `-webkit-line-clamp` (and GPUI `wrap_text_lines`).
-        val unclamped = buildLayout(layoutSource, 0, false)
-        if (unclamped.lineCount <= clampLines) {
-            unclamped
-        } else {
-            val lineStart = unclamped.getLineStart(clampLines - 1)
-            val lineEnd = unclamped.getLineEnd(clampLines - 1)
-            val prefix = layoutText.substring(0, lineStart)
-            var last = layoutText.substring(lineStart, lineEnd).trimEnd('\n', '\r')
-            val limitW = effW.toFloat()
-            val rtl = textDirection == 1
-            while (last.isNotEmpty()) {
-                val candidate = "$last…"
-                val adv = paint.getRunAdvance(candidate, 0, candidate.length, 0, candidate.length, rtl, candidate.length)
-                if (adv <= limitW) break
-                last = BakeTextLayoutMath.dropLastCodePoint(last)
-            }
-            fun clamped(): StaticLayout {
-                val clampedText = "$prefix$last…"
-                val source = if (runs != null && runs.size > 1) BakeFontRegistry.toSpannable(clampedText, runs) else clampedText
-                return buildLayout(source, clampLines, false)
-            }
-            // `paint` measures one font; with several, `…` can still wrap onto a line of its own.
-            var fitted = clamped()
-            while (fitted.lineCount > clampLines && last.isNotEmpty()) {
-                last = BakeTextLayoutMath.dropLastCodePoint(last)
-                fitted = clamped()
-            }
-            fitted
-        }
-    } else {
-        buildLayout(layoutSource, clampLines, false)
-    }
+    if (!layoutDirty && existing != null && layoutWidthPx == widthUnits) return existing
+    val sl = styledText?.let { styledLayout(it, widthPx) } ?: plainLayout(widthUnits)
     staticLayout = sl
-    layoutWidthPx = availW
+    layoutWidthPx = widthUnits
     layoutDirty = false
     return sl
+}
+
+/** A paragraph of several styles whose own line fragments cannot be drawn. */
+private fun BakeText.styledLayout(styled: CharSequence, widthPx: Float): StaticLayout {
+    val noWrap = maxLines == 1 && textOverflow == 0
+    val width = ceil(if (noWrap) max(widthPx, Layout.getDesiredWidth(styled, paint)) else widthPx).toInt()
+    val builder = StaticLayout.Builder.obtain(styled, 0, styled.length, paint, max(1, width))
+        .setAlignment(
+            when (textAlign) {
+                1 -> Layout.Alignment.ALIGN_CENTER
+                2 -> Layout.Alignment.ALIGN_OPPOSITE
+                else -> Layout.Alignment.ALIGN_NORMAL
+            },
+        )
+        .setIncludePad(false)
+        .setTextDirection(directionHeuristic())
+    if (textAlign == 3) builder.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
+    if (clampLines() > 0) {
+        builder.setMaxLines(clampLines())
+        if (endsInEllipsis()) builder.setEllipsize(TextUtils.TruncateAt.END)
+    }
+    return builder.build()
+}
+
+private fun BakeText.directionHeuristic() =
+    if (textDirection == 1) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR
+
+private fun BakeText.clampLines(): Int = if (maxLines > 0) maxLines else if (textOverflow == 1) 1 else 0
+
+/** A clamp to several lines always ends in `…`: `setMaxLines` alone keeps the lines after it. */
+private fun BakeText.endsInEllipsis(): Boolean = clampLines() > 0 && (textOverflow == 1 || clampLines() > 1)
+
+/** One line in any box, or a text that fits. */
+private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int): Boolean {
+    // The core measures without the spacing and adds it, so its width and the drawn one can differ.
+    val slackDp = if (lastLetterSpacingPx == 0f) BakeTextLineBreaker.SLACK_DP else 3f
+    return (maxLines == 1 && textOverflow == 0) ||
+        BakeTextLineBreaker.staysWhole(widestPx, widthUnits, density, slackDp)
+}
+
+private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
+    val runs = resolvedRuns?.takeIf { it.size > 1 }
+    val whole = staysWhole(BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines), widthUnits)
+    val fm = paint.fontMetrics
+    // Lines drawn by the layout are cut out one by one, so they must not lie over each other.
+    val extra = (lineHeightPx - (fm.descent - fm.ascent)).coerceAtLeast(0f) * BakeTextLineBreaker.PX_PER_DP / density
+    fun buildLayout(src: CharSequence, limitLines: Int): StaticLayout =
+        BakeTextLineBreaker.breakLines(src, paint, widthUnits, density, whole) {
+            setTextDirection(directionHeuristic())
+            setLineSpacing(extra, 1f)
+            if (textAlign == 3) setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
+            if (limitLines > 0) setMaxLines(limitLines)
+        }
+    val clampLines = clampLines()
+    val layoutText = if (runs != null) textValue else withExplicitHyphenBreaks(textValue)
+    val layoutSource = if (runs != null) BakeFontRegistry.toSpannable(textValue, runs) else layoutText
+    if (!endsInEllipsis()) return buildLayout(layoutSource, clampLines)
+    // Wrap at word boundaries first, then clamp to `clampLines` with a trailing `…`,
+    // matching Chromium `-webkit-line-clamp` (and GPUI `wrap_text_lines`).
+    val unclamped = buildLayout(layoutSource, 0)
+    if (unclamped.lineCount <= clampLines) return unclamped
+    val lineStart = unclamped.getLineStart(clampLines - 1)
+    val lineEnd = unclamped.getLineEnd(clampLines - 1)
+    val prefix = layoutText.substring(0, lineStart)
+    var last = layoutText.substring(lineStart, lineEnd).trimEnd('\n', '\r')
+    val limitW = widthUnits / 64f
+    val rtl = textDirection == 1
+    while (last.isNotEmpty()) {
+        val candidate = "$last…"
+        val adv = paint.getRunAdvance(candidate, 0, candidate.length, 0, candidate.length, rtl, candidate.length)
+        if (adv <= limitW) break
+        last = BakeTextLayoutMath.dropLastCodePoint(last)
+    }
+    fun clamped(): StaticLayout {
+        val clampedText = "$prefix$last…"
+        val source = if (runs != null) BakeFontRegistry.toSpannable(clampedText, runs) else clampedText
+        return buildLayout(source, clampLines)
+    }
+    // `paint` measures one font; with several, `…` can still wrap onto a line of its own.
+    var fitted = clamped()
+    while (fitted.lineCount > clampLines && last.isNotEmpty()) {
+        last = BakeTextLayoutMath.dropLastCodePoint(last)
+        fitted = clamped()
+    }
+    return fitted
 }
 
 internal fun BakeText.drawBakeText(canvas: Canvas) {
@@ -169,27 +161,19 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
         }
     }
     if (textValue.isNotEmpty()) {
-        val contentW = max(1, (w - insetLeftPx - insetRightPx).roundToInt())
+        val contentW = contentWidthPx()
+        val widthUnits = BakeTextLineBreaker.widthUnits(contentW.toDouble())
         ensureStyledText()
         refreshFontIfNeeded()
         val runs = resolvedRuns
         val hasMixedRuns = styledText != null || (runs != null && runs.size > 1)
-        if (directMeasuredWidthPx != contentW) {
+        if (directMeasuredWidthPx != widthUnits) {
             directLine = null
-            directMeasuredWidthPx = contentW
+            directMeasuredWidthPx = widthUnits
             if (!hasMixedRuns && textDirection == 0 && textAlign != 3 && textValue.indexOf('\n') < 0 && textValue.indexOf('\r') < 0) {
-                // measureText rounds up to a whole pixel, shifting aligned text.
-                val end = textValue.length
-                val shaped = measuredLines?.line(textValue, paint)
-                val tw = if (Build.VERSION.SDK_INT >= 29 && shaped != null) {
-                    Text29.width(shaped, end)
-                } else {
-                    paint.getRunAdvance(textValue, 0, end, 0, end, false, end)
-                }
-                val tolPx = (3f * density).roundToInt().coerceAtLeast(2)
-                measuredDirectW = tw
-                canUseDirectSingleLine = tw <= contentW + tolPx || (maxLines == 1 && textOverflow == 0)
-                if (canUseDirectSingleLine) directLine = shaped
+                measuredDirectW = BakeTextLineBreaker.widestLinePx(textValue, paint, null, measuredLines)
+                canUseDirectSingleLine = staysWhole(measuredDirectW, widthUnits)
+                if (canUseDirectSingleLine) directLine = measuredLines?.line(textValue, paint)
             } else {
                 canUseDirectSingleLine = false
             }
@@ -234,7 +218,7 @@ private fun BakeText.drawMultiLineLayout(
     canvas: Canvas,
     w: Float,
     h: Float,
-    contentW: Int,
+    contentW: Float,
     runs: List<BakeFontRun>?,
     hasMixedRuns: Boolean,
 ) {
@@ -262,6 +246,7 @@ private fun BakeText.drawMultiLineLayout(
                 hasMixedRuns && runs != null && lastLetterSpacingPx != 0f -> {
                     measureMixedRunsAdvance(src, start, sl.getLineVisibleEnd(i), runs)
                 }
+                // Measured now, with the paint back at its size in device pixels.
                 lastLetterSpacingPx == 0f -> sl.getLineMax(i)
                 else -> {
                     val visibleEnd = sl.getLineVisibleEnd(i)
@@ -288,44 +273,37 @@ private fun BakeText.drawMultiLineLayout(
             }
         }
     } else {
-        // RTL / justified text uses StaticLayout for full UAX #9 BiDi reordering, Arabic
-        // shaping, and inter-word justification, while placing each line at its exact
-        // Chromium baseline and subpixel horizontal alignment inside contentWF.
-        val contentWF = contentWidthPx()
+        // Right-to-left and justified text is drawn by the layout itself, for the order of its runs, Arabic
+        // shaping and the space between words. The canvas is scaled to the layout's own pixels, so nothing
+        // breaks the lines a second time. Each line goes to its own baseline and edge.
         for (i in 0 until sl.lineCount) {
             val targetBaseline = BakeTextLayoutMath.lineBaseline(i, insetTopPx, lineHeightPx, ascentPx, textH)
-            val lineDy = targetBaseline - sl.getLineBaseline(i).toFloat()
-            val lineDx = BakeTextLayoutMath.computeRtlLineDx(
-                textDirection = textDirection,
-                textAlign = textAlign,
-                contentWF = contentWF,
-                lineLeft = sl.getLineLeft(i),
-                lineRight = sl.getLineRight(i),
-            )
-            val lineSave = canvas.save()
-            canvas.translate(insetLeftPx + lineDx, lineDy)
-            if (sl.lineCount > 1) {
-                val clipTop = if (i == 0) -10000f else sl.getLineTop(i).toFloat()
-                val clipBottom = if (i == sl.lineCount - 1) 10000f else sl.getLineBottom(i).toFloat()
-                canvas.clipRect(-10000f, clipTop, 10000f, clipBottom)
-            }
-            val wantUl = (lastTextDecoration and 1) != 0
-            val wantSt = (lastTextDecoration and 2) != 0
-            paint.isUnderlineText = false
-            paint.isStrikeThruText = wantSt
-            try {
-                sl.draw(canvas)
-            } finally {
+            var lineX = 0f
+            var lineW = 0f
+            BakeTextLineBreaker.atLayoutSize(paint, density) { toPx ->
+                val lineLeft = sl.getLineLeft(i) * toPx
+                val lineRight = sl.getLineRight(i) * toPx
+                val lineDx = BakeTextLayoutMath.computeRtlLineDx(textDirection, textAlign, contentW, lineLeft, lineRight)
+                lineX = insetLeftPx + lineDx + lineLeft
+                lineW = lineRight - lineLeft
+                val lineSave = canvas.save()
+                canvas.translate(insetLeftPx + lineDx, targetBaseline - sl.getLineBaseline(i) * toPx)
+                canvas.scale(toPx, toPx)
+                if (sl.lineCount > 1) {
+                    val clipTop = sl.getLineTop(i) - if (i == 0) 10000f else 0f
+                    val clipBottom = sl.getLineBottom(i) + if (i == sl.lineCount - 1) 10000f else 0f
+                    canvas.clipRect(-10000f, clipTop, sl.width + 10000f, clipBottom)
+                }
                 paint.isUnderlineText = false
+                paint.isStrikeThruText = (lastTextDecoration and 2) != 0
+                sl.draw(canvas)
                 paint.isStrikeThruText = false
+                canvas.restoreToCount(lineSave)
             }
-            canvas.restoreToCount(lineSave)
-            if (wantUl) {
-                val lineLeft = sl.getLineLeft(i)
-                val lineW = sl.getLineRight(i) - lineLeft
+            if ((lastTextDecoration and 1) != 0) {
                 drawTextDecorations(
                     canvas = canvas,
-                    lineX = insetLeftPx + lineDx + lineLeft,
+                    lineX = lineX,
                     lineWidth = lineW,
                     baselineY = targetBaseline,
                     decorationMask = 1,
@@ -337,8 +315,8 @@ private fun BakeText.drawMultiLineLayout(
     canvas.restoreToCount(save)
 }
 
-/** The exact width. The line breaker takes the nearest whole pixel. */
-private fun BakeText.contentWidthPx(): Float = (width - insetLeftPx - insetRightPx).coerceAtLeast(0f)
+/** The exact width of the content box. The view itself is on whole pixels. */
+internal fun BakeText.contentWidthPx(): Float = (width - insetLeftPx - insetRightPx).coerceAtLeast(0f)
 
 private fun BakeText.lineOrigin(advance: Float): Float =
     BakeTextLayoutMath.computeLineOrigin(

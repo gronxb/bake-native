@@ -120,20 +120,20 @@ class BakeTextLayoutMathTest {
     }
 
     @Test
-    fun computeEffectiveLayoutWidthAndDropLastCodePoint() {
-        // maxLines=1, overflow=clip(0) uses max(availW, desiredW)
-        assertEquals(180, BakeTextLayoutMath.computeEffectiveLayoutWidth(100, 180, 6, 1, 0, false, true))
-        // Within tolerance for single-line box
-        assertEquals(104, BakeTextLayoutMath.computeEffectiveLayoutWidth(100, 104, 6, 0, 0, true, true))
-        // Multi-line with spaces beyond tolerance stays at availW
-        assertEquals(100, BakeTextLayoutMath.computeEffectiveLayoutWidth(100, 120, 6, 0, 0, false, true))
+    fun aTextStaysWholeInABoxOfItsWidthRoundedUp() {
+        assertEquals(18463, BakeTextLineBreaker.widthUnits(288.4844))
+        // The rounding of a float does not move a width to the next step.
+        assertEquals(18463, BakeTextLineBreaker.widthUnits(288.48441))
+        assertEquals(1, BakeTextLineBreaker.widthUnits(0.0))
+        assertTrue(BakeTextLineBreaker.staysWhole(288.48f, 18463, density = 2f, slackDp = 0f))
+        assertFalse(BakeTextLineBreaker.staysWhole(288.48f, 18462, density = 2f, slackDp = 0f))
+        // 0.05 dp are 6.4 steps on a screen of 2 device pixels per dp.
+        assertTrue(BakeTextLineBreaker.staysWhole(288.48f, 18463 - 6, density = 2f))
+        assertFalse(BakeTextLineBreaker.staysWhole(288.48f, 18463 - 7, density = 2f))
+    }
 
-        // A box as wide as its longest line, 100.4 px, keeps that line.
-        assertTrue(BakeTextLayoutMath.isSizedToText(100.4f, 100.39f))
-        assertFalse(BakeTextLayoutMath.isSizedToText(100.4f, 100.8f))
-        assertFalse(BakeTextLayoutMath.isSizedToText(120f, 100.4f))
-        assertEquals(101, BakeTextLayoutMath.computeEffectiveLayoutWidth(100, 101, 6, 0, 0, false, true, sizedToText = true))
-
+    @Test
+    fun dropLastCodePoint() {
         assertEquals("ab", BakeTextLayoutMath.dropLastCodePoint("abc"))
         val withEmoji = "hi\uD83D\uDE00"
         assertEquals("hi", BakeTextLayoutMath.dropLastCodePoint(withEmoji))
