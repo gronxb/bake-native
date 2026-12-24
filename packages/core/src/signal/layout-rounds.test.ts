@@ -30,13 +30,24 @@ async function frame() {
 // Where a handler that never settles stops, so that a loop without a pause fails instead of hanging.
 const END = 2000;
 
-/** Nested boxes 1 > 2 > 3 with a listener on each node in `observed`. `heights` is the layout. */
-function page(observed: number[], onLayout: (id: number, height: number) => void = () => {}) {
+/**
+ * Nested boxes 1 > 2 > 3 with a listener on each node in `observed`. `heights` is the layout. `counts`: a host that
+ * says how many observed boxes have changed, as the core does.
+ */
+function page(observed: number[], onLayout: (id: number, height: number) => void = () => {}, counts = false) {
   const bn: any = createMockHost();
   const session: any = createSignalSession(bn);
   const heights: Record<number, number> = { 1: 30, 2: 20, 3: 10 };
   const calls: string[] = [];
+  let reads = 0;
+  let changes = 0;
+  const layOut = (next: Record<number, number>) => {
+    changes += observed.filter((id) => next[id] !== undefined && next[id] !== heights[id]).length;
+    Object.assign(heights, next);
+  };
+  if (counts) bn.layoutChanges = () => changes;
   bn.rect = (handle: unknown) => {
+    reads += 1;
     const id = [1, 2, 3].find((n) => session.getHandle(n) === handle)!;
     return { x: 0, y: 0, width: 100, height: heights[id] };
   };
@@ -62,15 +73,17 @@ function page(observed: number[], onLayout: (id: number, height: number) => void
       ]),
     /** A commit of JavaScript after which the boxes have these heights. */
     commit(next: Record<number, number>) {
-      Object.assign(heights, next);
+      layOut(next);
       apply([{ op: 'update', id: 1, props: { title: String(++text) } }]);
     },
+    /** A commit of JavaScript that adds a listener and changes no box. */
+    observe: (id: number) => apply([{ op: 'event', id, type: 'layout', listener: { id } }]),
     /** A commit of the host. `tell`: its `layout` event. */
-    hostCommit(next: Record<number, number>) {
-      Object.assign(heights, next);
-    },
+    hostCommit: layOut,
     tell: () => session.dispatchFromNative(root, element, null, 0, 'layout'),
     taken: () => calls.splice(0),
+    /** How many boxes were read since the last question. */
+    reads: () => [reads, (reads = 0)][0],
   };
 }
 
@@ -315,5 +328,90 @@ test('a listener that throws is not a loop: it is tried again after the next com
   p.commit({});
   await task();
   assert.deepEqual(p.taken(), ['1:30']);
+  p.session.dispose();
+});
+
+// A host that counts the changes of observed boxes. After a round the boxes are read again only when there is a reason.
+
+test('counting host: the boxes of a round are read once', async () => {
+  const p = page([1, 2, 3], () => {}, true);
+  p.mount();
+  await task();
+  assert.equal(p.taken().length, 3);
+  assert.equal(p.reads(), 3);
+  p.hostCommit({ 1: 31, 2: 21, 3: 11 });
+  p.tell();
+  assert.deepEqual(p.taken(), ['1:31', '2:21', '3:11']);
+  assert.equal(p.reads(), 3);
+  p.session.dispose();
+});
+
+test('counting host: a handler that makes the host commit again and again runs once per frame', async () => {
+  const p = page([1], (_, height) => height < END && p.hostCommit({ 1: height + 1 }), true);
+  p.mount();
+  await task();
+  for (let n = 0; n < 3; n++) {
+    // The event at the end of the call.
+    p.tell();
+    await task();
+    assert.deepEqual(p.taken(), [`1:${30 + n}`]);
+    assert.equal(errors.length, n + 1);
+    await frame();
+  }
+  p.session.dispose();
+});
+
+test('counting host: a handler that commits runs once per frame, a deeper box is told in the same frame', async () => {
+  const p = page([1, 3], (id, height) => id === 1 && height < END && p.commit({ 1: height + 1, 3: height }), true);
+  p.mount();
+  await task();
+  assert.deepEqual(p.taken(), ['1:30', '3:10', '3:30']);
+  assert.deepEqual(errors, [[LAYOUT_LOOP]]);
+  await frame();
+  assert.deepEqual(p.taken(), ['1:31', '3:31']);
+  assert.equal(errors.length, 2);
+  p.session.dispose();
+});
+
+test('counting host: a handler makes the host commit and then throws: the boxes are still read again', async () => {
+  const p = page(
+    [1, 3],
+    (id) => {
+      if (id !== 1) return;
+      p.hostCommit({ 3: 11 });
+      throw new Error('listener');
+    },
+    true,
+  );
+  p.mount();
+  await task();
+  assert.deepEqual(p.taken(), ['1:30', '3:10', '3:11']);
+  p.session.dispose();
+});
+
+test('counting host: a change from before the round is no reason to read again', async () => {
+  const p = page([1, 3], () => {}, true);
+  p.mount();
+  await task();
+  await frame();
+  p.taken();
+  p.reads();
+  p.hostCommit({ 1: 31 });
+  // JavaScript hears of it from its own commit, before the event of the host.
+  p.commit({});
+  await task();
+  p.tell();
+  assert.deepEqual(p.taken(), ['1:31']);
+  assert.equal(p.reads(), 4, 'one reading for the commit, one for the event');
+  p.session.dispose();
+});
+
+test('counting host: a listener that a handler adds is told in the same frame', async () => {
+  let add = true;
+  const p = page([1], () => add && ((add = false), p.observe(3)), true);
+  p.mount();
+  await task();
+  assert.deepEqual(p.taken(), ['1:30', '3:10']);
+  assert.deepEqual(errors, []);
   p.session.dispose();
 });

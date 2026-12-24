@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { onTestFinished, test } from 'vitest';
 import { createMockHost } from './mock-host.js';
 import { createSignalSession } from './signal-driver.js';
-import { flushNodeLayoutListeners, readParentLayoutBox, sameLayoutBox } from './layout-events.js';
+import { createLayoutRounds, flushNodeLayoutListeners, readParentLayoutBox, sameLayoutBox } from './layout-events.js';
 
 test('readParentLayoutBox prefers untransformed layoutFrame and falls back to rect delta', () => {
   const rec = { handle: 'child', parent: { handle: 'parent' } };
@@ -265,4 +265,32 @@ test('a box that is hidden and shown again tells the app only about another size
   assert.deepEqual(heights, [40]);
   for (const height of [0, 60]) show(height);
   assert.deepEqual(heights, [40, 60]);
+});
+
+test('100 changed boxes are read 100 times, and siblings look for their depth once', () => {
+  let reads = 0;
+  let steps = 0;
+  let y = 0;
+  const top = {};
+  const parent = Object.defineProperty({}, 'parent', { get: () => ((steps += 1), top) });
+  const bn: any = {
+    localRect: () => ((reads += 1), { x: 0, y, width: 10, height: 10 }),
+    layoutChanges: () => 0,
+  };
+  const recs = Array.from({ length: 100 }, (_, id) => ({
+    id,
+    handle: {},
+    parent,
+    listeners: new Map([['layout', new Set([id])]]),
+  }));
+  let calls = 0;
+  const tell = createLayoutRounds({
+    bn,
+    layoutListeners: new Set(recs),
+    elementFn: () => null,
+    isDisposed: () => false,
+    commits: () => 0,
+  });
+  for (y = 1; y <= 2; y++) tell({ dispatchEvent: () => (calls += 1) });
+  assert.deepEqual([calls, reads, steps], [200, 200, 2]);
 });
