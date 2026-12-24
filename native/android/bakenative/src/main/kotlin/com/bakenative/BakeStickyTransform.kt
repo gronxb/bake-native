@@ -26,6 +26,10 @@ internal class BakeViewTransformState(
 internal object BakeStickyHelper {
     private val states = WeakHashMap<View, BakeViewTransformState>()
     private val stickyViews = WeakHashMap<View, BakeViewTransformState>()
+
+    /** Scale x, scale y and degrees of the transform that is being applied. Views change on the main thread only. */
+    private val scaleAndTurn = FloatArray(3)
+
     private val fixedViews = java.util.Collections.newSetFromMap(WeakHashMap<View, Boolean>())
 
     fun state(view: View): BakeViewTransformState =
@@ -124,15 +128,14 @@ internal object BakeStickyHelper {
         originXPct: Float,
         originYPct: Float,
     ) {
-        val decomposed = BakeTransformMath.decomposeOrthogonal2d(a, b, c, d)
-        if (decomposed != null) {
+        if (BakeTransformMath.decomposeOrthogonal2d(scaleAndTurn, a, b, c, d)) {
             applyBaseTransform(
                 view,
                 txPx,
                 tyPx,
-                decomposed.sx,
-                decomposed.sy,
-                decomposed.rotateDeg,
+                scaleAndTurn[0],
+                scaleAndTurn[1],
+                scaleAndTurn[2],
                 originXPct,
                 originYPct,
             )
