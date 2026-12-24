@@ -184,9 +184,10 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
     )
   }
 
-  /// UIKit can take the typing attributes back when the field is empty.
+  /// UIKit can take the typing attributes back when the field is empty. A new line height that waits for the end
+  /// of a composition waits here too.
   private func keepLineHeightWhileTyping() {
-    guard lineHeight > 0,
+    guard lineHeight > 0, !linesWaitForComposition,
           (typingAttributes[.paragraphStyle] as? NSParagraphStyle)?.minimumLineHeight != lineHeight else { return }
     typingAttributes[.paragraphStyle] = lineStyle
   }

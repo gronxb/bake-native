@@ -197,7 +197,7 @@ final class TextFieldInsetsTests: XCTestCase {
       area.applyControl(value: "a\nb\n", disabled: false)
       XCTAssertTrue(area.becomeFirstResponder(), name)
       area.selectedTextRange = area.textRange(from: area.endOfDocument, to: area.endOfDocument)
-      area.setMarkedText("한", selectedRange: NSRange(location: 1, length: 0))
+      area.setMarkedText("하", selectedRange: NSRange(location: 1, length: 0))
 
       func lineHeights() -> [CGFloat] {
         (0..<area.textStorage.length).map { at in
@@ -205,18 +205,23 @@ final class TextFieldInsetsTests: XCTestCase {
           return style?.minimumLineHeight ?? 0
         }
       }
-      func checkSyllable(_ step: String) throws {
+      func checkSyllable(_ syllable: String, _ step: String) throws {
         let marked = try XCTUnwrap(area.markedTextRange, "\(name): \(step) ended the composition")
-        XCTAssertEqual(area.text(in: marked), "한", "\(name): \(step)")
-        XCTAssertEqual(area.text, "a\nb\n한", "\(name): \(step)")
+        XCTAssertEqual(area.text(in: marked), syllable, "\(name): \(step)")
+        XCTAssertEqual(area.text, "a\nb\n" + syllable, "\(name): \(step)")
+        XCTAssertFalse(lineHeights().contains(32), "\(name): \(step): the storage waits for the commit")
       }
       meta.argb = 0xFFFF_0000
       area.applyTextStyle(meta)
-      try checkSyllable("a new color")
+      try checkSyllable("하", "a new color")
+      meta.font_size = 14
+      area.applyTextStyle(meta)
+      try checkSyllable("하", "a new font size")
       meta.line_height = 32
       area.applyTextStyle(meta)
-      try checkSyllable("a new line height")
-      XCTAssertFalse(lineHeights().contains(32), "\(name): the storage waits for the end of the composition")
+      try checkSyllable("하", "a new line height")
+      area.setMarkedText("한", selectedRange: NSRange(location: 1, length: 0))
+      try checkSyllable("한", "the next key")
 
       end(area)
       XCTAssertNil(area.markedTextRange, name)
