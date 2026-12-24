@@ -13,7 +13,7 @@ import {
   update,
 } from './overlay.js';
 import { webLayers } from './back-handler.js';
-import { inRowOrder } from './web-tab-order.js';
+import { inRowOrder, isTabStop } from './web-tab-order.js';
 
 export function overlayOptions(props) {
   const passThrough = props.passThrough ?? false;
@@ -26,6 +26,9 @@ export function overlayOptions(props) {
 
 const containers = new WeakMap();
 const owners = new WeakMap();
+
+/** A positive `tabIndex` comes first. Editable text has -1. */
+const tabRank = (el) => (el.tabIndex > 0 ? el.tabIndex : Infinity);
 
 function createContainer(container) {
   const doc = container.ownerDocument;
@@ -41,13 +44,8 @@ function createContainer(container) {
   let press;
   const focusable = (root) =>
     inRowOrder(
-      [...root.querySelectorAll('button,input,textarea,select,a[href],[tabindex],[contenteditable]')].filter(
-        (el) =>
-          el.tabIndex >= 0 &&
-          !el.closest('[inert],:disabled,[aria-disabled=true]') &&
-          el.checkVisibility({ visibilityProperty: true }),
-      ),
-    ).sort((a, b) => (a.tabIndex || Infinity) - (b.tabIndex || Infinity));
+      [...root.querySelectorAll('button,input,textarea,select,a[href],[tabindex],[contenteditable]')].filter(isTabStop),
+    ).sort((a, b) => tabRank(a) - tabRank(b));
 
   // The controls the focus may be on, in Tab order. A layer inside another one comes after it.
   function controls() {
