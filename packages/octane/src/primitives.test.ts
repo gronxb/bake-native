@@ -961,6 +961,7 @@ test('web Switch renders an accessible checkbox role="switch" and keeps the cont
       const host = commands.find((cmd) => cmd.op === 'create');
       assert.equal(host.type, 'input');
       assert.equal(host.props.type, c.type);
+      assert.equal(host.props['data-bake-switch'], '', 'the mark that controls.css draws a switch for');
       assert.equal(host.props.role, c.role);
       assert.equal(host.props.checked, c.checked);
       assert.equal(host.props.disabled, c.disabled);

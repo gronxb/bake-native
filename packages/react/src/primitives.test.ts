@@ -619,6 +619,7 @@ test('web Switch renders an accessible input[type="checkbox"][role="switch"] and
   const off = renderToStaticMarkup(h(Switch, { value: false, accessibilityLabel: 'Notifications' }));
   assert.match(off, /^<input /);
   assert.match(off, /type="checkbox"/);
+  assert.match(off, /data-bake-switch=""/);
   assert.match(off, /role="switch"/);
   assert.match(off, /aria-label="Notifications"/);
   assert.doesNotMatch(off, /checked/);
@@ -643,6 +644,7 @@ test('web Switch renders an accessible input[type="checkbox"][role="switch"] and
   ] as const) {
     const html = renderToStaticMarkup(h(Switch, { value: true, ...props }));
     assert.match(html, /type="checkbox"/, html);
+    assert.match(html, /data-bake-switch=""/, html);
     assert.match(html, new RegExp(`role="${role}"`), html);
     assert.match(html, /checked=""/, html);
   }
