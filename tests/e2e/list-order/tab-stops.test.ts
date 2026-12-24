@@ -27,6 +27,8 @@ const CASES: [string, string, boolean][] = [
   ['a box with tabindex 0', '<div id="x" tabindex="0">x</div>', true],
   ['a link', '<a id="x" href="#y">x</a>', true],
   ['a link without an address', '<a id="x">x</a>', false],
+  ['a link without an address, with tabindex 0', '<a id="x" tabindex="0">x</a>', true],
+  ['a link in a drawing', '<svg><a id="x" href="#y"><text y="9">x</text></a></svg>', true],
   ['editable text', '<div id="x" contenteditable>x</div>', true],
   ['editable text with tabindex 0', '<div id="x" contenteditable tabindex="0">x</div>', true],
   ['editable text with tabindex -1', '<div id="x" contenteditable tabindex="-1">x</div>', false],

@@ -11,11 +11,12 @@
 // focus, not its first control. A link gets it in Safari too, where Tab passes links by unless the user
 // changes that. While a syllable is being typed, Tab goes where the document leads.
 
-/** Whether Tab stops at `el`. `tabIndex` is -1 for editable text, although Tab stops there. */
+/** Whether Tab stops at `el`. `tabIndex` alone is not enough: it is -1 for editable text, where Tab stops,
+ * and 0 for a link without an address, where it does not. */
 export function isTabStop(el) {
   const editable = () => el.isContentEditable && !el.parentElement?.isContentEditable && !el.hasAttribute('tabindex');
   return (
-    (el.tabIndex >= 0 || editable()) &&
+    ((el.tabIndex >= 0 && !el.matches('a:not([*|href], [tabindex])')) || editable()) &&
     !el.closest('[inert],:disabled,[aria-disabled=true]') &&
     el.checkVisibility({ visibilityProperty: true })
   );
