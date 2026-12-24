@@ -43,7 +43,7 @@ impl<H: NativeHostConfig> Doc<H> {
         &mut self,
         node: *mut Node,
         layout_ran: bool,
-        doc_origin: (f32, f32),
+        doc_origin: (f64, f64),
         snapped_origin: (f32, f32),
         scroll_origin: (f32, f32),
         parent_in_scroll: Frame,
@@ -66,7 +66,7 @@ impl<H: NativeHostConfig> Doc<H> {
         node: *mut Node,
         layout_ran: bool,
         recheck_lifts: bool,
-        doc_origin: (f32, f32),
+        doc_origin: (f64, f64),
         snapped_origin: (f32, f32),
         scroll_origin: (f32, f32),
         parent_in_scroll: Frame,
@@ -133,17 +133,17 @@ impl<H: NativeHostConfig> Doc<H> {
                 let ef = Frame { x: 0.0, y: 0.0, w: sw, h: sh };
                 (rel, (0.0, 0.0), (0.0, 0.0), ef)
             } else {
-                let ax = doc_origin.0 + rel.x;
-                let ay = doc_origin.1 + rel.y;
-                let sx = snap_edge(ax, self.dpr);
-                let sy = snap_edge(ay, self.dpr);
+                let ax = doc_origin.0 + f64::from(rel.x);
+                let ay = doc_origin.1 + f64::from(rel.y);
+                let sx = snap::snap_sum(ax, self.dpr);
+                let sy = snap::snap_sum(ay, self.dpr);
                 // SVG paths scale to the CSS viewport. Only snap its origin:
                 // rounding its size also moves the paths inside the bitmap.
                 let (w, h) = if vk == VIEW_KIND_SVG {
                     (rel.w, rel.h)
                 } else {
-                    ((snap_edge(ax + rel.w, self.dpr) - sx).max(0.0),
-                     (snap_edge(ay + rel.h, self.dpr) - sy).max(0.0))
+                    ((snap::snap_sum(ax + f64::from(rel.w), self.dpr) - sx).max(0.0),
+                     (snap::snap_sum(ay + f64::from(rel.h), self.dpr) - sy).max(0.0))
                 };
                 let ef = Frame { x: sx - snapped_origin.0, y: sy - snapped_origin.1, w, h };
                 (rel, (ax, ay), (sx, sy), ef)
@@ -154,8 +154,8 @@ impl<H: NativeHostConfig> Doc<H> {
             if is_list_slot {
                 (uf, (0.0, 0.0), (0.0, 0.0), sf)
             } else {
-                let ax = doc_origin.0 + uf.x;
-                let ay = doc_origin.1 + uf.y;
+                let ax = doc_origin.0 + f64::from(uf.x);
+                let ay = doc_origin.1 + f64::from(uf.y);
                 let sx = snapped_origin.0 + sf.x;
                 let sy = snapped_origin.1 + sf.y;
                 (uf, (ax, ay), (sx, sy), sf)
@@ -270,7 +270,7 @@ impl<H: NativeHostConfig> Doc<H> {
 
         // Compute scrollport-relative frame for sticky constraints & child traversal (RC-12)
         let my_in_scroll = if window_modal {
-            Frame { x: my_doc_origin.0, y: my_doc_origin.1, ..my_frame }
+            Frame { x: my_doc_origin.0 as f32, y: my_doc_origin.1 as f32, ..my_frame }
         } else if (*node).is_root {
             Frame {
                 x: 0.0,

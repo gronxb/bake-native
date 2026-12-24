@@ -263,7 +263,8 @@ fn a_text_in_a_box_of_its_own_width_stays_on_one_line() {
 }
 
 /// In CSS pixels `f32` does not hold every unit at 1.5, 2.625, 3 and 3.5, so an edge summed from a child can
-/// have other bits than the edge of its parent. A host sees neither: both land on the same device pixel.
+/// have other bits than the edge of its parent. A host sees neither: both land on the same device pixel, also
+/// at the end of a page of 16,000 px.
 #[test]
 fn the_edge_of_the_last_child_is_the_edge_of_its_parent() {
     for scale in SCALES {
@@ -286,8 +287,8 @@ fn the_edge_of_the_last_child_is_the_edge_of_its_parent() {
             let view = |node: *mut Node| doc.host.views[&MockViewId((*node).view as usize)].frame.unwrap();
             for (i, &(parent, child)) in pairs.iter().enumerate() {
                 let (p, c) = (doc.node_rect(parent), doc.node_rect(child));
-                let [bottom, own] = [p.y + p.h, c.y + c.h].map(|v| units(v, scale));
-                assert_eq!(bottom.round(), own.round(), "pair {i} at {scale}");
+                let [bottom, own] = [p, c].map(|f| units(f.y, scale) + units(f.h, scale));
+                assert!((bottom - own).abs() < 0.5, "pair {i} at {scale}: {bottom} and {own}");
                 let [height, end] = [view(parent).h, view(child).y + view(child).h].map(|v| (v * scale).round());
                 assert_eq!(height, end, "pair {i} at {scale}: device pixels");
             }
