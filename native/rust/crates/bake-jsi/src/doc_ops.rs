@@ -216,6 +216,8 @@ unsafe extern "C" fn commit_current<H: NativeHostConfig>(
     };
     let before = doc.input.focused;
     let stats = doc.commit(doc.viewport_w, doc.viewport_h);
+    // JS reads its observed boxes after its own commit, also those a host commit changed before.
+    doc.take_layout_report();
     if before != doc.input.focused {
         focus.write(doc.input.focused);
     }
@@ -493,6 +495,11 @@ pub unsafe extern "C" fn bake_jsi_core_geometry(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_layout_changes(ctx: Ctx) -> u32 {
+    ctx.cast::<DocCore>().as_ref().map_or(0, |d| d.layout_changes())
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_measure_in_window(
     ctx: Ctx,
     node: *mut Node,
@@ -637,7 +644,7 @@ pub unsafe extern "C" fn bake_jsi_core_observe_keyboard(ctx: Ctx, bit: u8, enabl
 pub unsafe extern "C" fn bake_jsi_core_read_keyboard(ctx: Ctx, out: *mut f64) -> u8 {
     let Some(doc) = ctx.cast::<DocCore>().as_ref() else { return 0 };
     let f = doc.keyboard.frame;
-    let values = [f.height, f.target, f.inset, f.progress, f.duration, f.phase.into(), u8::from(f.visible).into()];
+    let values = [f.uncovered(f.height), f.uncovered(f.target), f.inset, f.progress, f.duration, f.phase.into(), u8::from(f.visible).into()];
     out.copy_from_nonoverlapping(values.as_ptr(), 7);
     1
 }

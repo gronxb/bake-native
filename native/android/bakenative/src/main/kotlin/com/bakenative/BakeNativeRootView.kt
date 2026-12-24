@@ -267,7 +267,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             val changed = syncEnvironmentFromContext()
             val h = nativeHandle
             if (changed && h != 0L && viewportWDp > 0f && viewportHDp > 0f) {
-                withDeferredListSync { nativeCommit(h, viewportWDp, viewportHDp, density) }
+                jniCommit(h, viewportWDp, viewportHDp, density)
                 onAfterNativeMutation()
             }
         }
@@ -561,7 +561,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeSetListContentSize(handle: Long, listNodePtr: Long, widthDp: Float, heightDp: Float)
     @PublishedApi internal external fun nativeSetIntrinsicSize(handle: Long, nodePtr: Long, wDp: Float, hDp: Float)
     @PublishedApi internal external fun nativeSetViewIntrinsicSize(handle: Long, viewId: Long, wDp: Float, hDp: Float)
-    @PublishedApi internal external fun nativeKeyboardFrame(handle: Long, height: Double, target: Double, inset: Double, progress: Double, duration: Double, phase: Int, visible: Boolean): Boolean
+    @PublishedApi internal external fun nativeKeyboardFrame(handle: Long, height: Double, target: Double, pan: Double, inset: Double, progress: Double, duration: Double, phase: Int, visible: Boolean): Boolean
     @PublishedApi internal external fun nativeDispatchHostEvent(handle: Long, name: String, payload: Any?)
     private external fun nativeSettlePromise(handle: Long, promiseId: Long, ok: Boolean, value: Any?)
     @PublishedApi internal external fun nativeDrainWorkerEvents(handle: Long): Int

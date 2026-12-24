@@ -7,7 +7,7 @@ use bake_host::{ResolvedVisual, paint::*};
 fn flatten(n: &Node, v: &ResolvedVisual) -> bool {
     n.kind == Tag::View
         && n.effective_view_kind() == crate::tags::VIEW_KIND_VIEW
-        && n.handlers == 0
+        && !n.hears_input()
         && n.tab_index.is_none()
         && n.control.is_none()
         && n.a11y == Default::default()
