@@ -121,6 +121,10 @@ same per element with `getBoundingClientRect` and `getComputedStyle`. `compare.t
   listed after it ("contains a differing node"). A box whose change is exactly that of a platform
   control next to or inside it (a switch is wider than Chromium's checkbox, by design) is listed
   under "platform controls"; any other amount is a difference
+  (`control-boxes.ts`). The place counts too, also of the control itself: a box may move in its parent only
+  as far as the changed sizes move it, at the start, in the center or at the end. A control elsewhere is
+  reported as "platform control in the wrong place". A label beside a larger control may move both ways at
+  once, by exactly the added width of that one control and to the center of the row it made taller
 - snapshot frame vs hydrated screen (iOS): exact (2/255, no AA allowance), like tests/e2e/flicker
 - paint: colors within 2/255 per channel, font size, weight, line count
 - text fields: what the field shows (its value, else its placeholder) and its lines
