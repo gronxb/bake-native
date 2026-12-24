@@ -45,7 +45,10 @@ for (const id of ['uikit', 'router', 'router-react'] as const) {
         const first = await read.isVisible();
         if (!first) await screen.tapAt(notes);
         await expect(read, 'the second tap, 2 s later').toBeVisible();
-        const during = id === 'uikit' && (await screen.getByText('tab taken during back').isVisible()) ? ', during the transition' : '';
+        const during =
+          id === 'uikit' && (await screen.getByText('tab taken during back').isVisible())
+            ? ', during the transition'
+            : '';
         const line = `${tapped} ms after back: first tap ${first ? 'works' : 'LOST, the second works'}${during}`;
         console.log(`${id}: ${line}`);
         if (!first) lost.push(line);
