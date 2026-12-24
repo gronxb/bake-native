@@ -374,7 +374,7 @@ function buildSwiftUiSample(): Uint8Array {
                 kind: 'section',
                 props: {
                   title: 'Controls',
-                  footer: 'Every control maps to a native SwiftUI view on iOS and macOS.',
+                  footer: 'Every control maps to a native SwiftUI view on iOS.',
                 },
                 text: '',
                 children: [
