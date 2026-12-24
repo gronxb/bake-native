@@ -67,7 +67,11 @@ const DARK_STYLE: MarkdownStyle = {
   link: { color: '#60A5FA', underline: true },
   list: { color: '#F4F4F5', bulletColor: '#A1A1AA', fontSize: 15, lineHeight: 22 },
   blockquote: { color: '#A1A1AA', borderColor: 'rgba(255, 255, 255, 0.3)' },
-  table: { color: '#F4F4F5', borderColor: 'rgba(255, 255, 255, 0.18)', headerBackgroundColor: 'rgba(255, 255, 255, 0.08)' },
+  table: {
+    color: '#F4F4F5',
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    headerBackgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
 };
 
 export default function App() {
@@ -85,7 +89,12 @@ export default function App() {
   }, []);
 
   return (
-    <SafeAreaView className="em-screen" edges={['top', 'left', 'right', 'bottom']} style={styles.screen} testID="enriched-markdown-screen">
+    <SafeAreaView
+      className="em-screen"
+      edges={['top', 'left', 'right', 'bottom']}
+      style={styles.screen}
+      testID="enriched-markdown-screen"
+    >
       <ScrollView contentContainerStyle={styles.content} style={styles.scroll}>
         <View style={styles.statusBar}>
           <Text style={styles.statusLabel} testID="last-link-url">
@@ -114,7 +123,9 @@ export default function App() {
             style={styles.btn}
             testID="stream-step-btn"
           >
-            <Text style={styles.btnText}>Stream Next ({streamStep}/{STREAM_CHUNKS.length - 1})</Text>
+            <Text style={styles.btnText}>
+              Stream Next ({streamStep}/{STREAM_CHUNKS.length - 1})
+            </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"

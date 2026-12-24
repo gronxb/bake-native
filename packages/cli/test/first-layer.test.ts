@@ -323,8 +323,8 @@ for (const renderer of RENDERERS)
       const body =
         boxes
           .map(({ id, primitive, name, state }) =>
-            elements![primitive]!
-              .replace('CLASS', name)
+            elements!
+              [primitive]!.replace('CLASS', name)
               .replace(/^<\S+/, (tag) => `${tag} id="${id}"${state === 'off' ? ' disabled' : ''}`),
           )
           .join('') +

@@ -1,14 +1,5 @@
 import React, { useState } from 'react';
-import {
-  List,
-  Modal,
-  Pressable,
-  SafeAreaView,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from '@bake-native/react';
+import { List, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from '@bake-native/react';
 
 const LIST_ITEMS = [
   { id: '1', label: 'Row Alpha', value: '100' },
@@ -24,10 +15,7 @@ export default function App() {
     <SafeAreaView style={styles.screen} testID="rn-safe-area">
       <View style={styles.container} testID="rn-container">
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text
-            style={{ width: 148, fontSize: 16, lineHeight: 26 }}
-            testID="rn-wrapped-text"
-          >
+          <Text style={{ width: 148, fontSize: 16, lineHeight: 26 }} testID="rn-wrapped-text">
             Hello{' '}
             <Text
               style={{ color: '#2563eb', fontWeight: '700' }}

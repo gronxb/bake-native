@@ -619,7 +619,6 @@ function mkNode(kind, styles, extra: Record<string, any> = {}) {
     children: extra.children || [],
   };
 }
-const solidLine = (c) => [[StyleKey.borderWidth, 1], [StyleKey.borderStyle, 0], [StyleKey.borderColor, c]];
 function mkRad(r) {
   return [
     [StyleKey.borderTopLeftRadius, r],
@@ -1161,8 +1160,9 @@ const bakedTree = {
                           [StyleKey.paddingRight, 16],
                           [StyleKey.gap, 14],
                           [StyleKey.backgroundColor, 0xfffafafa],
-                          ...solidLine(0xffe4e4e7),
-                          ...mkRad(14),
+                          [StyleKey.borderWidth, 1],
+                          [StyleKey.borderColor, 0xffe4e4e7],
+                          ...mkRad(14).concat([[StyleKey.borderStyle, 0]]),
                         ],
                         {
                           children: [
