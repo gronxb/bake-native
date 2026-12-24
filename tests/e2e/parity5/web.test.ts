@@ -69,3 +69,22 @@ test('Chromium records what each layer over a text paints', async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 }, 60_000);
+
+test('a page knows the native target it is compared with before its first script runs', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-target-'));
+  try {
+    writeFileSync(
+      join(dir, 'index.html'),
+      '<!doctype html><body><div id="root"><p></p></div><script>document.querySelector("p").textContent = String(globalThis.__parity5Target)</script></body>',
+    );
+    const shown = async (target?: string) => {
+      const options = { webDir: dir, width: 200, height: 100, scale: 1, scheme: 'light', target };
+      const dump = await chromiumSnap({ ...options, json: join(dir, 'web.json'), png: join(dir, 'web.png') });
+      return dump.nodes.find((n: any) => n.path === '0').text;
+    };
+    assert.equal(await shown('windows'), 'windows');
+    assert.equal(await shown(), 'undefined');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);

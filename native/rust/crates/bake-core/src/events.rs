@@ -46,6 +46,8 @@ pub struct InputState {
     pub(crate) host_focused: *mut Node,
     pub focus_visible: bool,
     pub pointer_capture: *mut Node,
+    /// The mouse press, until its click.
+    pub press: crate::press::Press,
     pub(crate) arena: crate::gesture::Arena<*mut Node>,
 }
 
@@ -66,6 +68,7 @@ impl InputState {
             self.focused = std::ptr::null_mut();
             self.focus_visible = false;
         }
+        self.press.forget(u64::from((*node).layout_id));
         if self.pointer_capture == node {
             self.pointer_capture = std::ptr::null_mut();
         }

@@ -1228,11 +1228,55 @@
       "bundle": "focus-loop"
     },
     {
+      "id": "press-target",
+      "renderer": "octane",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 98,
+      "title": "Press target",
+      "description": "A button that comes under the pointer during a press is not pressed (tests/e2e/scenarios/press-target)",
+      "example": "tests/press-target/octane",
+      "bundle": "press-target"
+    },
+    {
+      "id": "press-target",
+      "renderer": "react",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 99,
+      "title": "Press target",
+      "description": "A button that comes under the pointer during a press is not pressed (tests/e2e/scenarios/press-target)",
+      "example": "tests/press-target/react",
+      "bundle": "press-target"
+    },
+    {
+      "id": "effect-focus",
+      "renderer": "octane",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 100,
+      "title": "Focus in an effect",
+      "description": "focus() of a button in an effect runs the effect once (tests/e2e/scenarios/effect-focus)",
+      "example": "tests/effect-focus/octane",
+      "bundle": "effect-focus"
+    },
+    {
+      "id": "effect-focus",
+      "renderer": "react",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 101,
+      "title": "Focus in an effect",
+      "description": "focus() of a button in an effect runs the effect once (tests/e2e/scenarios/effect-focus)",
+      "example": "tests/effect-focus/react",
+      "bundle": "effect-focus"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 98,
+      "order": 102,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

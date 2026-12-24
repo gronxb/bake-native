@@ -39,13 +39,13 @@ export function App() @{
     }
   };
 
-  <main class="page">
-    <h1>Inspect</h1>
-    <p class="ticks" data-testid="ticks">{'Ticks: ' + ticks}</p>
-    <button data-testid="load" onClick={load}>Load greeting</button>
-    <p class="status" data-testid="status">{status}</p>
+  <view accessibilityRole="main" class="page">
+    <text accessibilityRole="heading" aria-level={1} class="title">Inspect</text>
+    <text class="ticks" testID="ticks">{'Ticks: ' + ticks}</text>
+    <pressable accessibilityRole="button" class="load" testID="load" onPress={load}>Load greeting</pressable>
+    <text class="status" testID="status">{status}</text>
     @if (greeting) {
-      <p class="greeting" data-testid="greeting">{greeting}</p>
+      <text class="greeting" testID="greeting">{greeting}</text>
     }
-  </main>
+  </view>
 }

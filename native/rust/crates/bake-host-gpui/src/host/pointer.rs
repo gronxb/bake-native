@@ -21,10 +21,31 @@ mod click;
 use super::BakeDesktopHost;
 use super::pointer_stream::{PointerRecipient, pointer_recipient};
 
-pub(super) struct OverlayPress {
+/// The part of the window itself that a press reached: a sheet's backdrop, or the item of a bar. The node goes by
+/// its layout ID, which no later node gets. A pointer can come back with another node.
+type PressedControl = (u64, Option<String>);
+
+/// What the click of a primary press needs to know about its start, besides the pressed node.
+pub(super) struct PressStart {
     origin: (f32, f32),
-    target: Option<(u64, Option<u64>)>,
-    interrupted: bool,
+    /// Where it was released. A click at another point is not the click of this press.
+    released: Option<(f32, f32)>,
+    /// The open Modal that kept the press from the page, by its show.
+    show: Option<u64>,
+    /// The bar item or backdrop that is pressed. `Press` cannot tell a backdrop from a press that ended.
+    control: Option<PressedControl>,
+    /// For `onPressOutside` only: "Drags and cancelled taps trigger neither callback."
+    dragged: bool,
+}
+
+const DRAG_DISTANCE: f32 = 6.0;
+
+fn is_drag(start: (f32, f32), end: (f32, f32)) -> bool {
+    (end.0 - start.0).hypot(end.1 - start.1) > DRAG_DISTANCE
+}
+
+fn id_of(node: *const Node) -> Option<u64> {
+    unsafe { node.as_ref() }.map(|n| u64::from(n.layout_id))
 }
 
 enum SheetHit {
@@ -344,18 +365,27 @@ impl BakeDesktopHost {
     /// Route a pointer-down at logical `(x, y)`.
     pub fn handle_pointer_down(&mut self, x: f32, y: f32) -> bool {
         self.pressed_at = Some((x, y));
-        let hit = unsafe { self.hit_test_desktop(x, y) };
+        let route = self.click_route(x, y);
+        let control = route.control();
+        let hit = match route {
+            ClickRoute::Node { hit } => hit,
+            ClickRoute::DismissSheet(_) => std::ptr::null_mut(),
+            ClickRoute::Chrome(_) => unsafe { self.hit_test_desktop(x, y) },
+        };
         self.touch_action_lock = Self::resolve_touch_action_lock(hit);
         let prev_active = self.doc.input.active;
         let prev_focused = self.doc.input.focused;
         unsafe { self.doc.input.set_active(hit) };
         let mut changed = prev_active != hit;
-        let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
+        let id = id_of(hit);
         self.doc.overlays.begin_outside(hit);
-        self.overlay_press = Some(OverlayPress {
+        self.doc.input.press.down(id);
+        self.press_start = Some(PressStart {
             origin: (x, y),
-            target: self.doc.overlays.press_target(id),
-            interrupted: false,
+            released: None,
+            show: self.modal_show(),
+            control,
+            dragged: false,
         });
         let over = self.nearest_pointer_node(hit);
         changed |= self.report_pointer_over(over, x, y, false).unwrap_or(false);
@@ -381,8 +411,8 @@ impl BakeDesktopHost {
 
     /// Route a pointer-move at logical `(x, y)`.
     pub fn handle_pointer_move(&mut self, x: f32, y: f32, pressed: bool) -> bool {
-        if pressed && let Some(press) = &mut self.overlay_press {
-            press.interrupted |= !crate::element::is_within_click_slop(press.origin, (x, y));
+        if pressed && let Some(press) = &mut self.press_start {
+            press.dragged |= is_drag(press.origin, (x, y));
         }
         let prev_cursor = self.hovered_cursor_style();
         let hit = unsafe { self.hit_test_desktop(x, y) };
@@ -488,6 +518,7 @@ impl BakeDesktopHost {
     /// as on the web, which is where an app opens its context menu. Unlike the primary button it
     /// moves no focus, presses nothing and makes no click.
     pub fn handle_secondary_button(&mut self, x: f32, y: f32, down: bool) -> bool {
+        self.take_over_press(x, y, down);
         let hit = unsafe { self.hit_test_desktop(x, y) };
         let target = self.nearest_pointer_node(hit);
         if target.is_null() {
@@ -503,6 +534,39 @@ impl BakeDesktopHost {
             self.commit_current();
         }
         changed
+    }
+
+    /// Route a press (`down`) or release of the middle mouse button at logical `(x, y)`. The page
+    /// hears no event of it.
+    pub fn handle_middle_button(&mut self, x: f32, y: f32, down: bool) {
+        self.take_over_press(x, y, down);
+    }
+
+    /// As in browsers, a second button that goes `down` at `(x, y)` takes over the primary press,
+    /// and its release ends it: the primary release then makes no click.
+    fn take_over_press(&mut self, x: f32, y: f32, down: bool) {
+        let mut control = None;
+        if down {
+            let hit = match self.sheet_hit(x, y) {
+                Some(SheetHit::Target(hit)) => hit,
+                Some(SheetHit::Backdrop(sheet)) => {
+                    control = ClickRoute::DismissSheet(sheet).control();
+                    std::ptr::null_mut()
+                }
+                None => unsafe { self.doc.hit_test(x, y) },
+            };
+            self.doc.input.press.down(id_of(hit));
+        } else {
+            self.doc.input.press.end();
+        }
+        if let Some(press) = &mut self.press_start {
+            press.control = control;
+        }
+    }
+
+    /// The show of the open Modal that keeps clicks from the page.
+    fn modal_show(&self) -> Option<u64> {
+        self.doc.overlays.press_target(None).map(|(show, _)| show)
     }
 
     /// Win32 can deliver a button-up at a different point from the last mouse move.
@@ -521,9 +585,11 @@ impl BakeDesktopHost {
         let in_press = self.pressed_at.take().is_some();
         self.touch_action_lock = 0;
         let hit = unsafe { self.hit_test_desktop(x, y) };
-        if let Some(press) = &mut self.overlay_press {
-            let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
-            press.interrupted |= press.target != self.doc.overlays.press_target(id);
+        // The click goes by the node released here: a listener below may cover or move it.
+        self.doc.input.press.up(id_of(hit));
+        if let Some(press) = &mut self.press_start {
+            press.released = Some((x, y));
+            press.dragged |= is_drag(press.origin, (x, y));
         }
         let prev_active = self.doc.input.active;
         unsafe { self.doc.input.set_active(std::ptr::null_mut()) };

@@ -138,6 +138,7 @@ impl<H: NativeHostConfig> Doc<H> {
             self.input.set_active(std::ptr::null_mut());
         }
         if !old_parent.is_null() {
+            self.forget_moved_press(child);
             if let Some(pos) = (*old_parent).children.iter().position(|&c| c == child) {
                 (*old_parent).children.remove(pos);
             }
