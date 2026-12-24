@@ -46,7 +46,14 @@ class NativeChildIdleAllocationTest : NativeChildTest() {
     @Test
     fun aFrameWithoutARequestAllocatesNothingForFiftyViews() {
         val widgets = mutableListOf<GrowingWidget>()
-        create {
+        create {}
+        attach()
+        load()
+        rest()
+        val observer = root.viewTreeObserver
+        // Before the first native view: each one listens from the moment it is in the window.
+        val without = cost(observer)
+        views.commit {
             for (id in 10L until 10L + VIEWS) {
                 views.createView(id, HostNodeKind.Custom, typeId)
                 widgets += widget
@@ -54,17 +61,13 @@ class NativeChildIdleAllocationTest : NativeChildTest() {
                 views.setFrame(id, 0f, 0f, 200f, 100f)
             }
         }
-        attach()
-        load()
         rest()
-        val observer = root.viewTreeObserver
-        val without = cost(observer)
         widgets.forEach { it.grow(80) }
         rest()
         assertTrue("every view was laid out", widgets.all { it.child.height == 80 })
         widgets.forEach { it.startCounting() }
         val with = cost(observer)
-        println("idle frame, bytes and ns (JVM): without listeners $without, with $VIEWS $with")
+        println("idle frame, bytes and ns (JVM): without native views $without, with $VIEWS $with")
         assertEquals("bytes for each frame", without.first, with.first)
         assertEquals("measures", 0, widgets.sumOf { it.measures })
     }
