@@ -21,7 +21,8 @@ fn wrong_cases(host: &mut BakeDesktopHost, font: &str) -> Vec<String> {
         for width in [0., 0.3, 0.6] {
             // SAFETY: the nodes belong to this document and are used only here.
             unsafe {
-                doc.load_stylesheet(&format!(
+                // `load_stylesheet` skips a sheet that it has, so a width that comes again would not apply.
+                doc.replace_stylesheet(&format!(
                     ".box {{ flex: none; width: {width}px }} .text {{ font-size: 16px; line-height: 20px; {font} }}
                      .anywhere {{ overflow-wrap: anywhere }} .rtl {{ direction: rtl }}"
                 ));
@@ -34,6 +35,8 @@ fn wrong_cases(host: &mut BakeDesktopHost, font: &str) -> Vec<String> {
                 doc.insert_node(bx, node, std::ptr::null_mut());
                 doc.commit(390., 844.);
 
+                let box_width = doc.node_rect(bx).w;
+                assert!((box_width - width).abs() < 0.02, "{name}: the box is {box_width}px wide, not {width}px");
                 let rect = doc.node_rect(node);
                 let counted = doc.text_lines(node);
                 if (rect.h, counted) != (lines as f32 * 20., Some(lines as u32)) {

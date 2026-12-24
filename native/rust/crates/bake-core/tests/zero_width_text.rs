@@ -303,11 +303,13 @@ fn a_word_in_a_box_of_its_own_width_stays_with_its_host() {
                 let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
                 doc.dpr = scale;
                 let size = f64::from(tenths) / 10.;
-                doc.load_stylesheet(&format!("{CSS} .own {{ align-self: flex-start; font-size: {size}px }}"));
+                doc.load_stylesheet(&format!("{CSS} .own {{ width: max-content; font-size: {size}px }}"));
                 let root = doc.root;
                 let node = add(&mut doc, root, Tag::Text, "text own", Some("Mina"));
                 doc.commit(300., 200.);
-                assert_eq!(doc.node_rect(node).h, 12., "{size}px at {scale}");
+                let rect = doc.node_rect(node);
+                assert!(rect.w < 100., "{size}px at {scale}: the box is {}px wide, not as wide as its word", rect.w);
+                assert_eq!(rect.h, 12., "{size}px at {scale}");
                 assert!((*node).text_fragments().is_empty(), "{size}px at {scale}");
             }
         }
