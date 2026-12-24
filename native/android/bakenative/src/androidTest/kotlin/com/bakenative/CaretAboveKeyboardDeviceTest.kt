@@ -13,9 +13,16 @@ import org.junit.Test
 
 /** A real tap on a field at the bottom of the window (#844). The line with the caret ends above the keyboard that opens. */
 class CaretAboveKeyboardDeviceTest {
-    /** The window gets lower and the ScrollView of the host moves the field. */
+    /** The window gets lower and the ScrollView of the host shows the whole field. */
     @Test
     fun aTappedFieldInAScrollViewOfTheHost() = everyCase(FIELDS) { check(it, SOFT_INPUT_ADJUST_RESIZE, inHostScroll = true) }
+
+    /**
+     * A field higher than the room above the keyboard. The ScrollView cannot show all of it, so a key has to ask for the
+     * line with the caret.
+     */
+    @Test
+    fun aKeyInAFieldHigherThanTheRoomAboveTheKeyboard() = check(HIGH, SOFT_INPUT_ADJUST_RESIZE, inHostScroll = true)
 
     /** Our own page scrolls nothing for the keyboard (#402): Android moves the window to the caret. */
     @Test
@@ -46,17 +53,18 @@ class CaretAboveKeyboardDeviceTest {
             }
             screen.waitFor("the new page is laid out") { root.isLaidOut && root.height > 0 && visible.height > 0 }
 
-            val lines = if (kind == LINES) 4 else 1
+            var lines = if (kind == LINES) 4 else 1
             lateinit var field: BakeTextInput
             screen.main {
-                field = if (kind == LINES) BakeTextArea(activity) else BakeTextInput(activity)
+                field = if (kind == ONE_LINE) BakeTextInput(activity) else BakeTextArea(activity)
+                if (kind == HIGH) lines = (visible.height - 120) / field.lineHeight
                 root.pageScrollView.addView(field)
                 val height = lines * field.lineHeight + 40
                 val end = visible.height - 40
                 field.applyFrame(40, end - height, 640, end)
-                field.applyControlValue(if (kind == LINES) (1..9).joinToString("\n") else "12345", disabled = false)
+                field.applyControlValue(if (kind == ONE_LINE) "12345" else (1..maxOf(9, lines)).joinToString("\n"), disabled = false)
             }
-            screen.waitFor("the field is laid out") { field.width == 600 && field.layout != null && !field.isLayoutRequested }
+            screen.waitFor("the field is laid out") { field.width == 600 && field.layout != null }
 
             /** The top and the bottom of a line on the screen. */
             fun line(number: Int): Pair<Int, Int> {
@@ -76,6 +84,14 @@ class CaretAboveKeyboardDeviceTest {
             val keyboard = screen.keyboardTop()
 
             fun caret() = field.layout.getLineForOffset(field.selectionEnd).let { it to line(it) }
+            if (kind == HIGH) {
+                // For the log: where the tap alone leaves the caret.
+                val (_, place) = screen.read { caret() }
+                Log.i(ImeTestScreen.TAG, "caret: $kind, after the tap: keyboard from $keyboard, caret from ${place.first} to ${place.second}")
+                val length = screen.read { field.length() }
+                screen.shell("input text 7")
+                screen.waitFor("the key arrives") { field.length() == length + 1 }
+            }
             fun isAbove() = caret().second.let { (top, bottom) -> top >= 0 && bottom <= keyboard }
             val above = screen.comes(3000) { isAbove() }
             SystemClock.sleep(500)
@@ -93,6 +109,8 @@ class CaretAboveKeyboardDeviceTest {
 
     private companion object {
         const val LINES = "many lines"
-        val FIELDS = listOf(LINES, "one line")
+        const val ONE_LINE = "one line"
+        const val HIGH = "a high field"
+        val FIELDS = listOf(LINES, ONE_LINE)
     }
 }

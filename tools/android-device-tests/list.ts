@@ -50,7 +50,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   },
   BakeImeWindowDeviceTest: { itOpensWithoutTheFocusAndLeavesWithTheActivity: ANDROID_9_AND_10 },
   BakeSafeAreaDeviceTest: { theSafeAreaIsTheBarAndNotTheKeyboard: ANDROID_9_AND_10 },
-  CaretAboveKeyboardDeviceTest: { aTappedFieldInAScrollViewOfTheHost: 'all', aTappedFieldInOurScrollPage: 'all' },
+  CaretAboveKeyboardDeviceTest: {
+    aTappedFieldInAScrollViewOfTheHost: 'all',
+    aKeyInAFieldHigherThanTheRoomAboveTheKeyboard: 'all',
+    aTappedFieldInOurScrollPage: 'all',
+  },
   DialogHostedAlertTest: { alertOpensAboveTheHostDialogAndClosesWithItsRoot: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
 };
