@@ -80,6 +80,8 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aListThatMeasuresItsRowsAddsNothing: 'all',
     anAppThatColoursItsWindowAddsNothing: 'all',
     anAppCompatAppThatColoursItsWindowAddsNothing: 'all',
+    anAppWithAHiddenToolbarBarAddsNothing: 'all',
+    anAppWithAToolbarBarKeepsItsWindowAndAddsNothing: 'all',
     oneNumberInEachCommitIsSeen: 'all',
   },
   ComposeGrowsDeviceTest: { composeContentThatGrowsIsLaidOutAgain: 'all' },
