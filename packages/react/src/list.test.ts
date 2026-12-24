@@ -722,6 +722,16 @@ test('a layout event while the page is scrolled keeps the window on the rows in 
   }
 });
 
+test('a native List sends the style of the app and no flex-shrink of its own', (t) => {
+  // The layout of these styles is in bake-core/tests/list_shrinks.rs, the web's in tests/style-order/list-height.test.ts.
+  for (const style of [{ height: 108 }, { height: 108, flexShrink: 0 }]) {
+    const host = modelHost(t);
+    host.render({ data: rows, itemHeight: 36, initialCount: 3, style, renderItem: ({ item }) => item.id });
+    const list = [...host.nodes.values()].find((n) => n.type === 'bake-list');
+    assert.deepEqual(list.props.style, style);
+  }
+});
+
 test('native List passes listFlags and natural-height slots for dynamic chat timelines', (t) => {
   const host = modelHost(t);
   const scrollEvents: any[] = [];
