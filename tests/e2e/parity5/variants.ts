@@ -354,6 +354,20 @@ export const VARIANTS = {
       'src/fonts/BakeParityArabic-Regular.ttf': 'fonts/BakeParityArabic-Regular.ttf',
     },
   },
+  // Not for main: pictures for #1008.
+  'app-text-drawn': {
+    dir: 'examples/app',
+    patches: screen('textdrawn', 'TextDrawn'),
+    targets: ['web', 'android'],
+    css: RTL_FONT_CSS,
+    fonts: ['Bake Parity Hebrew', 'Bake Parity Arabic'],
+    processFonts: ['fonts/BakeParityHebrew-Regular.ttf', 'fonts/BakeParityArabic-Regular.ttf'],
+    files: {
+      'src/TextDrawn.tsrx': 'screens/TextDrawn.tsrx',
+      'src/fonts/BakeParityHebrew-Regular.ttf': 'fonts/BakeParityHebrew-Regular.ttf',
+      'src/fonts/BakeParityArabic-Regular.ttf': 'fonts/BakeParityArabic-Regular.ttf',
+    },
+  },
   // The page of a right-to-left document overflows the viewport: the root scroller starts at
   // its right end.
   'app-rtl-root': {
