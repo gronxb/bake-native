@@ -400,6 +400,9 @@ mod input;
 #[path = "gpui_host_tests/composed_text.rs"]
 mod composed_text;
 
+#[path = "gpui_host_tests/text_field.rs"]
+mod text_field;
+
 #[path = "gpui_host_tests/text_names.rs"]
 mod text_names;
 
