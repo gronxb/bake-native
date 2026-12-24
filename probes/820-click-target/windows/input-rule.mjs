@@ -1,4 +1,5 @@
-// Which inputs a Windows run may see and still count. A run counts only when nobody touched the PC.
+// Which inputs a Windows run may see and still count. A run counts only when nobody touched the PC and no other
+// thread had a host of its own open.
 // The runner's log has the time of each UI Automation `Invoke` it calls, and Windows itself sends one key for it.
 // So for each Invoke, one press and then one release of exactly that key pass, marked by Windows as sent by a
 // program, within 500 ms after the call. Everything else stops the run.
@@ -40,6 +41,26 @@ export function createInvokes() {
   };
 }
 
+/**
+ * The hosts and probes that run on this PC, from the lines of hosts.ps1. `onNew` gets each one that starts.
+ * One whose parents are already gone belongs to nobody we know, so it counts as another thread's.
+ */
+export function createHosts(onNew) {
+  const open = new Map();
+  return {
+    line(text) {
+      const [what, pid, name, parents = ''] = text.split(' ');
+      if (what === 'gone') return open.delete(pid);
+      if (what !== 'host') return;
+      const host = { name: `${name} (process ${pid})`, parents: parents.split(',').map(Number) };
+      open.set(pid, host);
+      onNew(host);
+    },
+    /** The hosts that `pid` did not start. */
+    others: (pid) => [...open.values()].filter((host) => !host.parents.includes(pid)),
+  };
+}
+
 /** `readInvokes` returns the times of all Invoke calls so far. `stop` is called once, with the reason. */
 export function createGuard({ readInvokes, stop, key = INVOKE_KEY, now = Date.now, later = setTimeout }) {
   const pressed = new Set();
@@ -73,7 +94,9 @@ export function createGuard({ readInvokes, stop, key = INVOKE_KEY, now = Date.no
       const at = now() - ms;
       later(() => accepted.some((a) => Math.abs(a - at) <= 100) || end('the idle time went back without an accepted input'), 300);
     },
-    /** The watcher or the idle reader is gone, so nobody would see an input. */
+    /** A host started; `run` is the process of our run, which starts its own. */
+    host: ({ name, parents }, run) => parents.includes(run) || end(`another host started: ${name}`),
+    /** One of the readers is gone, so nobody would see an input or another host. */
     blind: (who) => end(`${who} ended`),
     get stopped() {
       return stopped;

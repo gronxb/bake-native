@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createInterface } from 'node:readline';
 import { quietMinute } from './load.mjs';
-import { INVOKE_KEY, createGuard, createInvokes, parseInput } from './input-rule.mjs';
+import { INVOKE_KEY, createGuard, createHosts, createInvokes, parseInput } from './input-rule.mjs';
 
 const T = 1_790_000_000_000;
 const KEY = { key: 18, scan: 56 };
@@ -79,6 +80,53 @@ test('stops the run: a watcher that ended', () => {
   const stops = [];
   createGuard({ readInvokes: () => [], stop: (why) => stops.push(why) }).blind('watch-input.ps1');
   assert.equal(stops.length, 1);
+});
+
+test('a host of our run passes, any other one stops it once', () => {
+  const stops = [];
+  const guard = createGuard({ readInvokes: () => [], stop: (why) => stops.push(why) });
+  const hosts = createHosts((host) => guard.host(host, 50));
+  hosts.line('host 7 bakenative-app 60,50,4');
+  hosts.line('host 8 bakenative-win-probe 50,4');
+  hosts.line('ready');
+  assert.deepEqual(stops, []);
+  assert.deepEqual(hosts.others(50), []);
+  assert.equal(hosts.others().length, 2, 'before a run nothing is ours');
+  hosts.line('host 9 bakenative-parity5 500,4');
+  hosts.line('host 10 bakenative-app ');
+  assert.deepEqual(stops, ['another host started: bakenative-parity5 (process 9)']);
+  assert.equal(hosts.others(50).length, 2);
+  hosts.line('gone 9');
+  hosts.line('gone 10');
+  assert.deepEqual(hosts.others(50), []);
+});
+
+test('hosts.ps1 sees a second process of that name start and end', { skip: process.platform !== 'win32' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'second-host-'));
+  const reader = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL('hosts.ps1', import.meta.url))]);
+  try {
+    // Node under the name of a host: it opens no window.
+    const file = join(dir, 'bakenative-second.exe');
+    copyFileSync(process.execPath, file);
+    const lines = [];
+    const seen = [];
+    const hosts = createHosts((host) => seen.push(host));
+    createInterface({ input: reader.stdout }).on('line', (text) => (lines.push(text), hosts.line(text)));
+    const until = async (what, done) => {
+      for (let i = 0; i < 200 && !done(); i++) await new Promise((next) => setTimeout(next, 100));
+      assert.ok(done(), `${what}: ${lines.join(' | ')}`);
+    };
+    await until('ready', () => lines.includes('ready'));
+    const second = spawn(file, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    const mine = () => seen.find((host) => host.name === `bakenative-second (process ${second.pid})`);
+    await until('start', mine);
+    assert.ok(mine().parents.includes(process.pid));
+    second.kill();
+    await until('end', () => lines.includes(`gone ${second.pid}`));
+  } finally {
+    reader.kill();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
 });
 
 test('a tap counts as Invoke only on a node that offers it', () => {
