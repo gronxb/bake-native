@@ -87,6 +87,8 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     anAppCompatAppThatColoursItsWindowAddsNothing: 'all',
     anAppWithAHiddenToolbarBarAddsNothing: 'all',
     anAppWithAToolbarBarKeepsItsWindowAndAddsNothing: 'all',
+    besideAParagraphWithAClampTheyAllocateNothingToo: 'all',
+    aCommitThatMovesAParagraphWithALinkAllocatesNothing: 'all',
     oneNumberInEachCommitIsSeen: 'all',
   },
   ComposeGrowsDeviceTest: { composeContentThatGrowsIsLaidOutAgain: 'all' },
@@ -96,6 +98,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
+  ParagraphLinesDeviceTest: {
+    aClampOfTwoLinesLosesNoWord: 'all',
+    aParagraphWithoutAClampStaysInItsBox: 'all',
+    aShadowIsDrawnUnderTwoStylesWithoutAClamp: 'all',
+  },
   SecondFontFamilyDeviceTest: {
     theKoreanFontAlone: 'all',
     theKoreanFontNamedSecond: 'all',

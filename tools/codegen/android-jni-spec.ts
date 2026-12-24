@@ -11,6 +11,7 @@ export const callbacks = {
     ['applyPlaceholderColor', '(Landroid/view/View;ZI)V'],
     ['runAdvances', '(Ljava/lang/String;Ljava/lang/String;FIZZI[I)[F'],
     ['measureStyledText', '(Ljava/lang/String;Ljava/lang/String;FIZIFII)J'],
+    ['signWidth', '(Ljava/lang/String;Ljava/lang/String;FIZI)F'],
     ['styledFontMetrics', '(Ljava/lang/String;FIZI)[F'],
     ['applyListPrepend', '(Landroid/view/View;II)V'],
     ['applyListScrollToIndex', '(Landroid/view/View;IIZ)V'],

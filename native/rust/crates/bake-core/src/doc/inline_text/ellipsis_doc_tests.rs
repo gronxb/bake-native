@@ -57,7 +57,7 @@ thread_local! {
     static INSERTED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-unsafe fn inserted_ellipsis(_: *mut std::ffi::c_void, _: &[String], _: f32, _: u16, _: bool, _: u8) -> Option<f32> {
+unsafe fn inserted_ellipsis(_: *mut std::ffi::c_void, _: &[String], _: &str, _: f32, _: u16, _: bool, _: u8) -> Option<f32> {
     INSERTED.set(INSERTED.get() + 1);
     Some(10.0)
 }

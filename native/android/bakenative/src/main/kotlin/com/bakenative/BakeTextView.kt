@@ -440,6 +440,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         if (layoutPropsChanged) {
             this.maxLines = maxLines
             this.textAlign = textAlign
+            // The core's fragments of a paragraph can stay the same when only the sign is another one.
+            if (this.textOverflow != textOverflow) inlineCache.markTextDirty(hasInlinePaint)
             this.textOverflow = textOverflow
             this.textDirection = direction
             this.lineHeightPx = lineHeightPx
@@ -478,7 +480,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
      * The lines of the layout this text was last drawn with, for the parity dump. Null when the text
      * changed or was not drawn since: the dump never makes a layout. As in the core's count, a box that
      * clips leaves out the lines of a mixed paragraph whose middle is below it. Null too for a text with
-     * inline paint: its lines are the core's, and a layout from before is not what is on screen.
+     * inline paint: a layout from before is not what is on screen. [drawsCoreLines] speaks for it.
      */
     internal fun drawnLines(): Int? {
         val widthUnits = BakeTextLineBreaker.widthUnits(contentWidthPx().toDouble())
@@ -488,6 +490,10 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         if (styledText == null || !box.overflowClip) return sl.lineCount
         return (0 until sl.lineCount).count { insetTopPx + (sl.getLineTop(it) + sl.getLineBottom(it)) / 2f < height }
     }
+
+    /** This text was last drawn from the pieces the core placed, so its lines are the core's. For the parity dump. */
+    internal fun drawsCoreLines(): Boolean =
+        hasInlinePaint && !inlineCache.textDirty && preparedInlineFragments.isNotEmpty()
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)

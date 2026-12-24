@@ -383,7 +383,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     rawText = value.string
     contentInsets = BakeTextLayoutLogic.textMetaEdgeInsets(meta).uiEdgeInsets
     lastMaxLines = meta.max_lines
-    lastEllipsis = meta.text_overflow == 1
+    lastEllipsis = meta.text_overflow != 0
     numberOfLines = Int(meta.max_lines)
     syncLineBreakMode()
     updateOverflowTextLayer()
@@ -507,7 +507,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     resolvedTextColor = resolvedColor
     textColor = resolvedColor
     lastMaxLines = meta.max_lines
-    lastEllipsis = meta.text_overflow == 1
+    lastEllipsis = meta.text_overflow != 0
     numberOfLines = Int(meta.max_lines)
     syncLineBreakMode()
 

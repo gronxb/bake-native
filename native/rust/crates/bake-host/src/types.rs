@@ -289,6 +289,8 @@ pub struct ResolvedTextRuns {
     pub runs_len: usize,
     pub max_lines: u8,
     pub text_align: u8,
+    /// The sign a cut text ends in: 0 none, 1 "…", 2 "..." (the font has no "…"). A paragraph the core
+    /// lays out has one only when it is cut. The host cuts any other text and draws this sign then.
     pub text_overflow: u8,
     pub direction: u8,
     pub text_transform: u8,

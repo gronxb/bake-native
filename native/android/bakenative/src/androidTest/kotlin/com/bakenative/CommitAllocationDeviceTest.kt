@@ -106,7 +106,7 @@ class CommitAllocationDeviceTest {
             size.leftMargin = (24 * dp).toInt()
             size.topMargin = (120 * dp).toInt()
             parent.addView(root, size)
-            root.loadBundle(null, (page(page.color) + lists(page.rows) + start).toByteArray(), 280f, 160f)
+            root.loadBundle(null, (page(page) + lists(page.rows) + start).toByteArray(), 280f, 160f)
             root.hydrate()
         }
         SystemClock.sleep(300)
@@ -232,6 +232,18 @@ class CommitAllocationDeviceTest {
     @Test fun anAppWithAToolbarBarKeepsItsWindowAndAddsNothing() =
         aPageAddsNothing("a toolbar bar that shows", DARK, App(NamedBarTestActivity::class.java, ToolbarBars.of(true), shows = true))
 
+    /** The core sends the lines of a paragraph with a clamp. A commit beside it sends nothing for it. */
+    @Test fun besideAParagraphWithAClampTheyAllocateNothingToo() {
+        val page = Page(paragraph = true)
+        assertEquals("bytes that the commit adds to a press", List(BLOCKS) { 0 }, commitsOfPresses("press, paragraph", page))
+        assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, paragraph", page))
+    }
+
+    /** A link in a paragraph of one font: the core sends its lines too, and nothing when only its place changes. */
+    @Test fun aCommitThatMovesAParagraphWithALinkAllocatesNothing() = assertEquals(
+        "bytes that the commit adds to a press", List(BLOCKS) { 0 }, commitsOfPresses("press, link moves", Page(link = "")),
+    )
+
     /** The control: both rows see one small object in each commit, and nothing else. */
     @Test fun oneNumberInEachCommitIsSeen() {
         val one = List(BLOCKS) { 16 * COMMITS }
@@ -246,7 +258,9 @@ class CommitAllocationDeviceTest {
     }
 
     /** [rows]: a list for each, with the height of its rows. */
-    private class Page(val color: String = "#101014", val rows: List<Int> = emptyList())
+    private class Page(
+        val color: String = "#101014", val rows: List<Int> = emptyList(), val paragraph: Boolean = false, val link: String? = null,
+    )
 
     private companion object {
         const val COMMITS = 200
@@ -267,10 +281,11 @@ class CommitAllocationDeviceTest {
 
         /**
          * A box in a parent that hides what does not fit, so the page keeps its size. The first presses do nothing, and each later one changes the box.
+         * [Page.link] adds a paragraph with a coloured word below the box, so it moves with it, and is what each later press does to the word.
          */
-        fun page(color: String) = """
+        fun page(page: Page) = """
             var root = __bn.root(), page = __bn.create(0), clip = __bn.create(0), box = __bn.create(0), button = __bn.create(0), odd = false, presses = 0;
-            __bn.attr(page, "style", "width: 280px; height: 160px; background-color: $color");
+            __bn.attr(page, "style", "width: 280px; height: 160px; background-color: ${page.color}");
             __bn.attr(clip, "style", "height: 100px; overflow: hidden");
             __bn.attr(box, "style", "width: 100px; height: 20px; flex-shrink: 0; transition: height 400s linear");
             __bn.style(button, 4, 20, 0);
@@ -278,6 +293,22 @@ class CommitAllocationDeviceTest {
             __bn.insert(clip, box, null);
             __bn.insert(page, clip, null);
             __bn.insert(page, button, clip);
+            if (${page.paragraph}) {
+              var text = __bn.create(1);
+              __bn.attr(text, "style", "width: 100px; font-size: 14px; line-height: 20px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2");
+              ["one two ", "three"].forEach(function (value) { var part = __bn.create(1); __bn.text(part, value); __bn.insert(text, part, null); });
+              __bn.insert(page, text, null);
+            }
+            if (${page.link != null}) {
+              var line = __bn.create(1), word = __bn.create(1), lead = __bn.create(1);
+              __bn.attr(line, "style", "width: 100px; font-size: 14px; line-height: 20px");
+              __bn.attr(word, "style", "color: #ff0000");
+              __bn.text(lead, "one two ");
+              __bn.text(word, "three");
+              __bn.insert(line, lead, null);
+              __bn.insert(line, word, null);
+              __bn.insert(clip, line, null);
+            }
             __bn.insert(root, page, null);
             globalThis.__bnDispatch = function (key, type) {
               if (type !== "press" || ++presses <= ${COMMITS * (WARM_UP + BLOCKS)}) return 0;
@@ -285,6 +316,7 @@ class CommitAllocationDeviceTest {
               __bn.attr(box, "style", odd
                 ? "width: 100px; height: 60px; flex-shrink: 0; background-color: #ff0000; opacity: 0.5"
                 : "width: 100px; height: 20px; flex-shrink: 0; background-color: #0000ff; opacity: 1");
+              ${page.link.orEmpty()}
               __bn.commit();
               return 0;
             };
