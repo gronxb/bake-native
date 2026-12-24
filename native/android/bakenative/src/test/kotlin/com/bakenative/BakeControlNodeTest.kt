@@ -12,6 +12,7 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.widget.FrameLayout
+import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -81,11 +82,14 @@ class BakeControlNodeTest {
         host.setHandlers(view, 101L, HANDLER_INPUT or HANDLER_CHANGE)
         say(view, name, pageText ?: case.value, disabled)
         view.applyFrame(0, 0, 200, 48)
-        shadowOf(Looper.getMainLooper()).idle()
+        settle()
         heard.clear()
         sent.clear()
         return view
     }
+
+    /** Android holds a state event back for 100 ms, and sends only the last one of that time. */
+    private fun settle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
 
     private fun say(view: View, name: String, value: String, disabled: Boolean = false) =
         host.setA11y(view, cases.getValue(name).role, 0, if (disabled) A11Y_DISABLED else 0, "Name", value, "id")
@@ -221,7 +225,10 @@ class BakeControlNodeTest {
     fun theValueIsTheLiveOneOrTheTextOfThePage() {
         shadowOf(activity.getSystemService(AccessibilityManager::class.java)).setEnabled(true)
         val state = AccessibilityEvent.CONTENT_CHANGE_TYPE_STATE_DESCRIPTION
-        val states = { sent.count { it.contentChangeTypes == state } }
+        val states = {
+            settle()
+            sent.count { it.contentChangeTypes == state }
+        }
         val plain = control("slider")
         assertFalse("0.4" == node(plain).stateDescription?.toString())
         assertTrue(setProgress(plain, 0.7f))
