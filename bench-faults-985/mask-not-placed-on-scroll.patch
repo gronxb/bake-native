@@ -1,0 +1,11 @@
+--- a/native/uikit/Sources/BakeClipBorder.swift
++++ b/native/uikit/Sources/BakeClipBorder.swift
+@@ -111,7 +111,7 @@
+     }
+     // The mask lies in the scrolled coordinates of the view, and stays on its visible box.
+     mask.anchorPoint = .zero
+-    mask.position = CGPoint(x: view.bounds.minX + insets.left, y: view.bounds.minY + insets.top)
++    mask.position = CGPoint(x: insets.left, y: insets.top)
+     if let parent = view.superview {
+       if layer.superlayer !== parent.layer {
+         bakeAuxState(for: parent, create: true)?.holdsClipBackdrops = true
