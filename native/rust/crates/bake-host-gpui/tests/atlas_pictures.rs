@@ -1,4 +1,4 @@
-//! What the painters leave in GPUI's atlas. Each case paints a page for many frames in a real, hidden
+//! What the painters leave in GPUI's atlas, and what they must not lose. Each case paints a page for many frames in a real, hidden
 //! window and counts the pictures made and not dropped yet, after each frame.
 //!
 //! The count is the host's own: GPUI has no public way to ask its atlas.
@@ -6,7 +6,11 @@
 //! `cargo test --test atlas_pictures [<case>…]`
 
 use std::cell::RefCell;
+use std::io::{Read, Write};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use bake_core::tags::Tag;
 use bake_host_gpui::element::{BakeGpuiRootElement, SvgImageCache};
@@ -349,6 +353,106 @@ fn two_windows(first: WindowHandle<Page>, cx: &mut App) -> Result<String, String
     }
 }
 
+/// Serves the image for any request and counts them.
+fn image_server() -> (u16, Arc<AtomicUsize>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let port = listener.local_addr().unwrap().port();
+    let requests = Arc::new(AtomicUsize::new(0));
+    let count = requests.clone();
+    std::thread::spawn(move || {
+        let png = decode_base64_str(PNG).unwrap();
+        for mut stream in listener.incoming().map_while(Result::ok) {
+            let _ = stream.read(&mut [0u8; 2048]);
+            count.fetch_add(1, Ordering::SeqCst);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                png.len()
+            );
+            let _ = stream
+                .write_all(head.as_bytes())
+                .and_then(|()| stream.write_all(&png));
+        }
+    });
+    (port, requests)
+}
+
+/// A page shows one remote image, then 300 others are loaded: more than the cache holds. With
+/// `comes_back` the image is hidden while they load, and shown again after that.
+fn remote_image(
+    comes_back: bool,
+    window: WindowHandle<Page>,
+    cx: &mut App,
+) -> Result<String, String> {
+    let (port, requests) = image_server();
+    let step = if comes_back {
+        "if (n === 4) __bn.attr(image, 'style', 'display: none'); if (n === 11) __bn.attr(image, 'style', '');"
+    } else {
+        ""
+    };
+    let scene = show(
+        window,
+        ".image { width: 24px; height: 24px }",
+        &format!(
+            "var image = make(IMAGE, 'image', page); __bn.image(image, 'http://127.0.0.1:{port}/shown.png'); \
+             step = function () {{ {step} }};"
+        ),
+        SvgImageCache::default(),
+        cx,
+    );
+    let shared = scene.host.borrow().shared_media_cache();
+    scene
+        .images
+        .borrow_mut()
+        .start_document(None, shared.clone());
+    let load = |scene: &Scene| {
+        scene
+            .host
+            .borrow_mut()
+            .wait_for_pending_images(Duration::from_secs(5))
+    };
+    assert!(load(&scene), "the image is loaded");
+    let mut frames = |count: usize| {
+        (0..count)
+            .map(|_| frame(window, &scene, cx))
+            .last()
+            .unwrap()
+    };
+    let mut steps = vec![("shown", frames(3), 1)];
+    if comes_back {
+        steps.push(("hidden, still decoded", frames(3), 1));
+    }
+    std::thread::spawn(move || {
+        let bytes = decode_base64_str(PNG).unwrap();
+        for i in 0..300 {
+            shared.set_ready(
+                &format!("asset://{i}.png"),
+                decode_media_from_bytes(&bytes).unwrap(),
+            );
+        }
+    })
+    .join()
+    .unwrap();
+    if comes_back {
+        // Frames 7 to 10.
+        steps.push(("thrown out", frames(4), 0));
+        // The first of these frames asks for it.
+        frames(2);
+        assert!(load(&scene), "nothing is left to load");
+        steps.push(("shown again", frames(2), 1));
+    } else {
+        steps.push(("after the others", frames(5), 1));
+    }
+    let requests = requests.load(Ordering::SeqCst);
+    let expected = if comes_back { 2 } else { 1 };
+    match steps.iter().find(|(_, seen, expected)| seen != expected) {
+        Some((step, seen, expected)) => Err(format!(
+            "{step}: {seen} pictures, expected {expected} ({requests} requests)"
+        )),
+        None if requests != expected => Err(format!("{requests} requests, expected {expected}")),
+        None => Ok(format!("{} steps, {requests} requests", steps.len())),
+    }
+}
+
 fn main() {
     if !cfg!(any(target_os = "macos", target_os = "windows")) {
         return println!("BakeNative has desktop apps on macOS and Windows only");
@@ -376,6 +480,20 @@ fn main() {
         let name = "two_windows_with_one_decoded_image";
         if runs(name) {
             report(name, two_windows(window, cx));
+        }
+        for (name, comes_back) in [
+            (
+                "a_remote_image_on_screen_stays_while_300_others_load",
+                false,
+            ),
+            (
+                "a_remote_image_that_was_thrown_out_is_loaded_when_it_comes_back",
+                true,
+            ),
+        ] {
+            if runs(name) {
+                report(name, remote_image(comes_back, window, cx));
+            }
         }
         std::process::exit(failed.into());
     });
