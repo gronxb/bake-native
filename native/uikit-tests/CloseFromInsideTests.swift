@@ -324,6 +324,111 @@ final class CloseFromInsideTests: XCTestCase {
     }
   }
 
+  // MARK: - `onLayout` after a commit of the host (#579)
+
+  /// A box with a text, below the pressed box, whose size JavaScript observes: `told()`.
+  private static let observed = box + """
+    var watched = __bn.create(0), text = __bn.create(1);
+    __bn.text(text, "Text");
+    __bn.insert(watched, text, null);
+    __bn.handlers(watched, \(1 << 9));
+    __bn.insert(root, watched, null);
+    globalThis.__bnDispatch = function (key, type) {
+      if (type === "press") pressed();
+      if (type === "layout" && key === 0) told();
+      return 0;
+    };
+
+    """
+
+  /// A new size, a new text size, and one frame of a transition. `height` is the only size that has transitions, and
+  /// this one still runs when the test ends, so only a frame can have told the listener.
+  func testALayoutListenerCloses() throws {
+    let causes = [
+      "size": "__bn.attr(watched, 'style', 'width: 100%; height: 20px'); __bn.commit();",
+      "text": "__bn.commit();",
+      "frame": """
+        __bn.attr(watched, "style", "width: 100px; height: 20px; transition: height 2s linear");
+        __bn.commit();
+        setTimeout(function () {
+          __bn.attr(watched, "style", "width: 100px; height: 220px; transition: height 2s linear");
+          __bn.commit();
+        }, 5);
+        """,
+    ]
+    for (cause, start) in causes {
+      let page = page()
+      try autoreleasepool {
+        try page.load(Self.observed + "function told() { close(); console.log('end'); }" + start)
+        if cause != "frame" {
+          spin()
+          XCTAssertEqual(page.logs, [], "\(cause): nothing told yet")
+        }
+        if cause == "size" {
+          page.root.frame.size.width -= 40
+          page.root.layoutIfNeeded()
+        }
+        if cause == "text" { page.root.fontScaleOverride = 2 }
+      }
+      spin(0.5)
+      assertAllGone(page, cause)
+      XCTAssertEqual(page.logs, ["end"], cause)
+      // Closed already, unless the case failed. An open root would call this page later, when it is gone.
+      page.root.destroy()
+      page.root.removeFromSuperview()
+    }
+  }
+
+  /// The frames of a transition that leaves every box alone make no call for the layout listeners.
+  func testAFrameThatChangesNoBoxTellsNoLayoutListener() throws {
+    let page = page()
+    try page.load(Self.observed + """
+      function told() { console.log("told"); }
+      var others = globalThis.__bnDispatch;
+      globalThis.__bnDispatch = function (key, type) {
+        if (type === "transitionend") console.log("end");
+        return others(key, type);
+      };
+      __bn.handlers(watched, \(1 << 9 | 1 << 12));
+      __bn.attr(watched, "style", "height: 20px; opacity: 1; transition: opacity 200ms linear");
+      __bn.commit();
+      setTimeout(function () {
+        __bn.attr(watched, "style", "height: 20px; opacity: 0.2; transition: opacity 200ms linear");
+        __bn.commit();
+      }, 5);
+      """)
+    spin(0.6)
+    XCTAssertEqual(page.logs, ["end"])
+    page.root.destroy()
+    page.root.removeFromSuperview()
+  }
+
+  /// JavaScript can be in the middle of an update when a module makes the host commit. The module may even wait in
+  /// a run loop of its own. The listener is told when that JavaScript has ended, and needs no further commit for it.
+  func testACommitInsideJavaScriptTellsTheListenerAfterIt() throws {
+    for waits in [false, true] {
+      let page = page()
+      try page.load(Self.observed + """
+        var inside = false;
+        function told() { console.log(inside ? "inside" : "after " + (__bn.localRect(watched).height > before)); }
+        function pressed() { inside = true; close(); inside = false; console.log("end"); }
+        __bn.commit();
+        var before = __bn.localRect(watched).height;
+        """)
+      page.close = { [unowned self, unowned page] in
+        page.root.fontScaleOverride = 2
+        if waits { spin(0.2) }
+      }
+      try press(in: page.root.pageContentView)
+      // Read before the run loop turns, so that no later commit can have helped.
+      XCTAssertEqual(page.logs, ["end", "after true"], "waits: \(waits)")
+      spin()
+      XCTAssertEqual(page.logs.count, 2, "told once")
+      page.root.destroy()
+      page.root.removeFromSuperview()
+    }
+  }
+
   // MARK: - Layers in front of the page
 
   private static func layer(sheet: Bool) -> String {

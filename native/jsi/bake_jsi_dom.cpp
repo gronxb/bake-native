@@ -392,6 +392,11 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
   bindFrame("localRect", JSI_RECT);
   bindFrame("layoutFrame", JSI_LAYOUT_FRAME);
 
+  bind("layoutChanges", 0,
+      [doc = ctx.doc](jsi::Runtime &, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
+        return jsi::Value(static_cast<double>(bake_jsi_core_layout_changes(doc.ctx)));
+      });
+
   bind("rootWindowOrigin", 0,
       [env_ctx = ctx.env_ctx, root_origin = ctx.root_window_origin](
           jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {

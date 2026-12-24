@@ -495,7 +495,7 @@ impl Render for BakeGpuiView {
             };
             (
                 h.detect_page_background_argb(),
-                !h.has_visible_native_header(),
+                !h.doc.has_visible_banner(),
                 quit,
                 needs_next,
                 h.focused_is_text_input(),

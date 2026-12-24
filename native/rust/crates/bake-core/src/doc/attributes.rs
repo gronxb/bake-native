@@ -55,9 +55,13 @@ impl DocCore {
         }
         if name.eq_ignore_ascii_case("role") || name.eq_ignore_ascii_case("accessibilityrole") {
             let next = value.and_then(AxRole::from_aria_role);
-            if (*node).a11y.role_override != next {
+            let prev = (*node).a11y.role_override;
+            if prev != next {
                 (*node).a11y.role_override = next;
                 mark_dirty(node, DIRTY_A11Y);
+                if prev == Some(AxRole::Banner) || next == Some(AxRole::Banner) {
+                    self.sync_banner_role(node, next == Some(AxRole::Banner));
+                }
             }
             if matches!(value, Some("status") | Some("log")) && (*node).a11y.live_region == 0 {
                 (*node).a11y.live_region = 1;
