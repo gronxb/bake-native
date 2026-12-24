@@ -215,6 +215,14 @@ counts the lines laid out in the inline-block. `null` means that no count applie
 failed count (`linesError`) stops the comparison at that node. Chromium's side groups text
 fragments into lines (`text-lines.ts`) and lays a textarea's text out again in a box of its width.
 
+### Rows of a virtualized list
+
+A list gives a row that leaves the window to another item, so the same screen can have its rows in
+another order in the tree. Rows are compared with the row at their path, unless every row of the
+list has exactly one partner with the same place (0.5 px) and the same texts (`page-view.ts`
+`pairRows`, absolutely positioned rows only). The report's notes say how many rows of each such list
+were paired: all of them or none.
+
 ### Matching host elements
 
 At each path, identical tags match. For different tags, `compareTrees` accepts only

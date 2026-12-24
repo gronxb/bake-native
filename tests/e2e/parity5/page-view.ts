@@ -17,6 +17,8 @@ export interface DumpNode {
   isHidden?: boolean;
   inPresentedWindow?: boolean;
   unseen?: boolean;
+  text?: string;
+  layout?: { position?: string };
 }
 interface NativeDump {
   scale: number;
@@ -108,4 +110,67 @@ export function withUnseenBoxes<N extends DumpNode>(
     // It shows nothing, so there is no visible part to compare.
     return { ...n, rect: placed ? core : frame, visibleRect: undefined };
   });
+}
+
+export interface PairedList {
+  path: string;
+  rows: number;
+  paired: number;
+}
+
+/**
+ * Chromium's nodes with the paths of the native rows they stand for. A virtualized list gives a row that
+ * leaves the window to another item, so the same screen can have its rows in another order in the tree.
+ * Rows are paired only when every row of the list has its partner: the same place (0.5 px) and the same
+ * texts. Two rows swapped on screen have none, and keep their paths. `lists`: every list that has a
+ * row's texts at another path, with how many of its rows were paired: all of them or none.
+ */
+export function pairRows<W extends DumpNode>(native: DumpNode[], web: W[]): { nodes: W[]; lists: PairedList[] } {
+  const rowsOf = (nodes: DumpNode[]) => {
+    const rows = new Map<string, DumpNode[]>();
+    for (const n of nodes) {
+      const [, list, index] = /^(.*)\/(\d+)$/.exec(n.path) ?? [];
+      if (index) rows.set(list, [...(rows.get(list) ?? []), n]);
+    }
+    return rows;
+  };
+  const textOf = (nodes: DumpNode[], row: DumpNode) =>
+    nodes.flatMap((n) => ((n.path + '/').startsWith(row.path + '/') && n.text ? [n.text] : [])).join('\n');
+  const nativeRows = rowsOf(native);
+  const renamed = new Map<string, string>();
+  const lists: PairedList[] = [];
+  for (const [list, rows] of rowsOf(web)) {
+    const partners = nativeRows.get(list);
+    const near = (a: DumpNode, b: DumpNode) => a.rect.every((v, i) => Math.abs(v - b.rect[i]) <= 0.5);
+    if (!partners || !rows.every((w) => w.layout?.position === 'absolute')) continue;
+    if (rows.every((w) => partners.some((n) => n.path === w.path && near(n, w)))) continue;
+    const texts = new Map(partners.map((n) => [n, textOf(native, n)]));
+    const alike = rows.map((w) => {
+      const text = textOf(web, w);
+      return { w, same: text ? partners.filter((n) => texts.get(n) === text) : [] };
+    });
+    if (!alike.some(({ w, same }) => same.length && !same.some((n) => n.path === w.path))) continue;
+    const found = { path: list, rows: rows.length, paired: 0 };
+    lists.push(found);
+    if (partners.length !== rows.length) continue;
+    const pairs = alike.map(({ w, same }) => [w.path, same.filter((n) => near(n, w))] as const);
+    if (pairs.some(([, same]) => same.length !== 1)) continue;
+    if (new Set(pairs.map(([, [n]]) => n.path)).size !== rows.length) continue;
+    for (const [path, [n]] of pairs) renamed.set(path, n.path);
+    found.paired = rows.length;
+  }
+  if (!renamed.size) return { nodes: web, lists };
+  const rename = (path: string) => {
+    for (let row = path; row; row = row.slice(0, Math.max(0, row.lastIndexOf('/')))) {
+      const to = renamed.get(row);
+      if (to) return to + path.slice(row.length);
+    }
+    return path;
+  };
+  const nodes = web.map((n) => {
+    const layers = (n as { layers?: { path: string | null }[] }).layers;
+    const moved = { ...n, path: rename(n.path) };
+    return layers ? { ...moved, layers: layers.map((l) => ({ ...l, path: l.path && rename(l.path) })) } : moved;
+  });
+  return { nodes, lists };
 }

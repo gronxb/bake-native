@@ -24,7 +24,7 @@ import {
 } from './compare.ts';
 import { exactGeometry } from './exact-geometry.ts';
 import { chromiumSide, frameworkFindings, frameworkStamp, inputFailures, sourceStamp } from './inputs.ts';
-import { inPage, windowAround, withUnseenBoxes } from './page-view.ts';
+import { inPage, pairRows, windowAround, withUnseenBoxes } from './page-view.ts';
 import { MUTATIONS, VARIANTS, out } from './variants.ts';
 
 /** Web-only stand-ins for platform UI, hidden in the reference: the page under them is what is
@@ -180,7 +180,7 @@ export async function judge(c) {
     injectCSS,
     target: c.platform,
   };
-  let web;
+  let web, nativePage;
   // `c.reference(options)`: a second Chromium (the Android WebView) whose glyph raster judges
   // the text ink alone (webview.json / .png / -notext.png); structure, positions and pixels stay
   // desktop Chromium's. Self-test: it must lay the page out as desktop Chromium does (every rect
@@ -191,7 +191,11 @@ export async function judge(c) {
     web = await chromiumSnap({ ...snapOptions, browser, rootInWindow: around });
     validateTree(web, 'web');
     // The dump in the cell's folder stays as the host wrote it.
-    tree = { ...tree, viewport: h.viewport, nodes: withUnseenBoxes(inPage(tree.nodes, around), web, h) };
+    nativePage = { nodes: inPage(tree.nodes, around), viewport: h.viewport };
+    const rows = pairRows(nativePage.nodes, web.nodes);
+    web = { ...web, nodes: rows.nodes };
+    for (const l of rows.lists) notes.push(`rows of ${l.path} paired by place and text: ${l.paired} of ${l.rows}`);
+    tree = { ...tree, viewport: h.viewport, nodes: withUnseenBoxes(nativePage.nodes, web, h) };
     if (web.viewportUnits?.length)
       notes.push(`vh measures the window here, not the root (${around.root[3]} px): ${web.viewportUnits.join(', ')}`);
   } finally {
@@ -205,6 +209,7 @@ export async function judge(c) {
       pngNoText: join(c.dir, 'webview-notext.png'),
     });
     validateTree(wv, 'webview');
+    wv = { ...wv, nodes: pairRows(tree.nodes, wv.nodes).nodes };
     const check = sameLayout(wv, web);
     ink = { engine: wv.engine, used: check.ok, layout: check };
     if (!check.ok)

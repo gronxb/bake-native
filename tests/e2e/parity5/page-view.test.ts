@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { compareTrees } from './compare.ts';
 import { exactGeometry } from './exact-geometry.ts';
-import { cutTo, inPage, shownPage, windowAround, withUnseenBoxes } from './page-view.ts';
+import { cutTo, inPage, pairRows, shownPage, windowAround, withUnseenBoxes } from './page-view.ts';
 
 const node = (path: string, rect: number[], more: Record<string, unknown> = {}) => ({
   path,
@@ -151,5 +151,78 @@ describe('the box of an invisible view', () => {
     expect(judged(ring({ isHidden: true }), web())).not.toEqual([]);
     expect(judged(ring({ inWindow: false }), web())).not.toEqual([]);
     expect(judged(ring({ alpha: 0.5 }), web())).not.toEqual([]);
+  });
+});
+
+describe('the rows of a virtualized list', () => {
+  // [item, y] in the order of the tree.
+  const list = (rows: [string, number][], position = 'absolute') =>
+    rows.flatMap(([text, y], i) => [
+      node(`0/${i}`, [0, y, 300, 40], { layout: { position } }),
+      node(`0/${i}/0`, [10, y, 50, 20], { text }),
+    ]);
+  const native = list([
+    ['a', 100],
+    ['b', 140],
+    ['c', 180],
+  ]);
+  const judged = (chromium: any[]) => {
+    const { nodes, lists } = pairRows(native, chromium);
+    return [geometry(native, nodes).length, lists];
+  };
+
+  test('a recycled row is compared with the row at its place', () => {
+    const web = list([
+      ['c', 180],
+      ['a', 100],
+      ['b', 140],
+    ]);
+    web[3] = { ...web[3], layers: [{ path: '0/0', rect: [0, 0, 1, 1], paints: true }] } as any;
+    expect(judged(web)).toEqual([0, [{ path: '0', rows: 3, paired: 3 }]]);
+    const paired = pairRows(native, web).nodes as any[];
+    expect(paired.map((n) => n.path)).toEqual(['0/2', '0/2/0', '0/0', '0/0/0', '0/1', '0/1/0']);
+    expect(paired[3].layers[0].path).toBe('0/2');
+  });
+
+  test('planted: rows swapped on screen, a moved row, another text and rows in the flow stay as they are', () => {
+    const swapped = list([
+      ['a', 140],
+      ['b', 100],
+      ['c', 180],
+    ]);
+    const moved = list([
+      ['c', 181],
+      ['a', 100],
+      ['b', 140],
+    ]);
+    const other = list([
+      ['x', 180],
+      ['a', 100],
+      ['b', 140],
+    ]);
+    const flow = list(
+      [
+        ['c', 180],
+        ['a', 100],
+        ['b', 140],
+      ],
+      'static',
+    );
+    for (const web of [swapped, moved, other, flow, list([['c', 180]])]) {
+      const [differences, lists] = judged(web) as [number, unknown[]];
+      expect(differences).toBeGreaterThan(0);
+      // Seen in the report: a list in another order that pairs nothing. The swapped rows have the same
+      // order in the tree, and rows in the flow are no such list.
+      expect(lists).toEqual(web === flow || web === swapped ? [] : [{ path: '0', rows: web.length / 2, paired: 0 }]);
+    }
+    expect(judged(native)).toEqual([0, []]);
+    // A box inside a paired row is still compared.
+    const inner = list([
+      ['c', 180],
+      ['a', 100],
+      ['b', 140],
+    ]);
+    inner[1] = { ...inner[1], rect: [11, 180, 50, 20] };
+    expect(judged(inner)).toEqual([1, [{ path: '0', rows: 3, paired: 3 }]]);
   });
 });
