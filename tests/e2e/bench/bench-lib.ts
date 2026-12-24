@@ -363,6 +363,25 @@ export function mergeBenchmarkSlice(
 
 /** Default physical iPhone 12 benchmark arm definitions (override via env for custom bundle IDs). */
 export const IOS_ARMS = {
+  /** CoinList as it is, and with a see-through border and `overflow: hidden` on each row. */
+  coinlist20hzRows: ['octane', 'react'].flatMap((renderer) =>
+    ['', '-clip'].map((row) => ({
+      id: `bakenative-${renderer}${row}`,
+      name: `Bake Native (${renderer}${row})`,
+      shortName: `Bake Native (${renderer}${row})`,
+      bundleId: 'com.bakenative.bench',
+      launchArgs: [
+        '-BenchBundle',
+        `${renderer}-coinlist20hz${row}`,
+        '-BenchMode',
+        'coinlist',
+        '-BenchLabel',
+        `bn-${renderer}-coin${row}`,
+      ],
+      isBakeNative: true,
+    })),
+  ) satisfies BenchArmSpec[],
+
   coinlist20hz: [
     {
       id: 'bakenative-octane',

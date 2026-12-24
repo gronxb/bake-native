@@ -5,6 +5,9 @@ import './styles.css';
 
 type Coin = (typeof COINS)[number];
 
+// VITE_BAKE_COIN_ROW=clip: each row has a see-through border and cuts its children.
+const CLIP_ROW = import.meta.env.VITE_BAKE_COIN_ROW === 'clip';
+
 const styles = StyleSheet.create({
   root: { backgroundColor: '#ffffff' },
   list: { flex: 1 },
@@ -17,6 +20,7 @@ const styles = StyleSheet.create({
     gap: 12,
     backgroundColor: '#ffffff',
   },
+  clipRow: { borderWidth: 1, borderStyle: 'solid', borderColor: 'rgba(0, 0, 0, 0.1)', overflow: 'hidden' },
   avatar: {
     width: 32,
     height: 32,
@@ -97,6 +101,8 @@ const styles = StyleSheet.create({
   },
 });
 
+const ROW_STYLE = CLIP_ROW ? [styles.row, styles.clipRow] : styles.row;
+
 const CoinLeft = memo(function CoinLeft({
   color,
   letter,
@@ -145,7 +151,7 @@ const CoinLive = memo(function CoinLive({ id }: { id: string }) {
 const CoinRow = memo(function CoinRow({ id }: { id: string }) {
   const coin = QUOTES.get(id)!;
   return (
-    <View style={styles.row}>
+    <View style={ROW_STYLE}>
       <CoinLeft color={coin.color} letter={coin.ticker[0]} name={coin.name} ticker={coin.ticker} />
       <CoinLive id={id} />
       <View style={styles.divider} />
