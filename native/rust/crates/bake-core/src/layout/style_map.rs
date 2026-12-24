@@ -231,7 +231,7 @@ pub(super) fn to_taffy_style(
         width: to_lpa(s.max_width, grid),
         height: to_lpa(s.max_height, grid),
     };
-    ts.aspect_ratio = s.aspect_ratio;
+    ts.aspect_ratio = s.aspect_ratio.used(None);
 
     ts.flex_grow = s.flex_grow.unwrap_or(0.0);
     ts.flex_shrink = s.flex_shrink.unwrap_or(1.0);

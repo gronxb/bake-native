@@ -363,7 +363,7 @@ impl<H: NativeHostConfig> Doc<H> {
             || n.applied.view_kind != Some(VIEW_KIND_TEXT) || n.text.as_deref()?.is_empty()
             || !matches!(c.left, Dim::Point(_)) || !matches!(c.top, Dim::Point(_))
             || c.right != Dim::Auto || c.bottom != Dim::Auto || c.width != Dim::Auto
-            || c.min_width != Dim::Auto || c.max_width != Dim::Auto || c.aspect_ratio.is_some()
+            || c.min_width != Dim::Auto || c.max_width != Dim::Auto || c.aspect_ratio != AspectRatio::Auto
             || c.height != Dim::Auto || c.min_height != Dim::Auto || c.max_height != Dim::Auto
             || c.margin_right != Dim::Point(0.) || !c.transform.is_identity() || is_flex_text(n)
             || c.number_of_lines != 0 || c.inherited.letter_spacing != 0. || c.inherited.direction != 0
