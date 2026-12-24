@@ -295,9 +295,14 @@ pnpm e2e:ios --tag parity
 pnpm e2e:android --tag parity
 ```
 
-Each worker shares one static HTTP server (`dist/web` from the repo root, built on demand if
-missing) and one Playwright Chromium browser per device scale factor. Native captures use standard
-E2E fixtures (`app.screenshot()`, `screen`, `openScenario`) so local devices, the device farm and
+A page in `dist/web` counts only when its record names the checked-out commit, the present sources
+(edits that are not committed too) and the files on the disk. Else it is built again; sources that
+change during that build stop the run. The run prints which page it used, and `report.json` has it as
+`webBuild`. Processes that share a checkout wait for each other's build. The packages count as they are
+built: after a checkout, run `pnpm build` first.
+
+Each worker shares one static HTTP server and one Playwright Chromium browser per device scale
+factor. Native captures use standard E2E fixtures (`app.screenshot()`, `screen`, `openScenario`) so local devices, the device farm and
 `E2E_CONTROL=expo` work identically. Desktop targets crop to the exact `402×874` client area;
 iOS and Android derive their content viewport and scale dynamically from screen landmarks and inject
 the Brownfield Geist fonts when the catalog screen uses them. Cross-engine glyph edge differences

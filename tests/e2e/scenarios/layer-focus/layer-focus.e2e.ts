@@ -1,4 +1,5 @@
 import { expect, test } from 'e2e';
+import { iosAccessibility } from '../../support/ios-accessibility.ts';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 
 // Who has the focus when a layer closes (#726), and that the page behind a modal is not reachable.
@@ -56,9 +57,10 @@ for (const id of ['layer-focus', 'layer-focus-react'] as const) {
     { tags },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id);
-      // The accessibility tree itself: on the web a role locator also finds an inert button.
+      // The accessibility tree itself: on the web a role locator also finds an inert button. On iOS XCUITest
+      // lists the page behind a modal, which UIKit hides from VoiceOver, so there the app walks its views.
       const buttons = async () => {
-        const tree = await screen.tree();
+        const tree = platform === 'ios' ? JSON.stringify(await iosAccessibility(device!)) : await screen.tree();
         return ['Behind', 'Open second'].filter((name) => tree.includes(name));
       };
       await expect.poll(buttons).toEqual(['Behind']);
@@ -66,6 +68,9 @@ for (const id of ['layer-focus', 'layer-focus-react'] as const) {
       await expect.poll(buttons).toEqual(['Open second']);
       await screen.getByRole('button', 'Open inner').tap();
       const field = screen.getByRole('textbox', 'Inner note');
+      await expect(field).toBeVisible();
+      // An overlay above the modal does not hide the modal's button and does not show the page again.
+      await expect.poll(buttons).toEqual(['Open second']);
       await field.tap();
       await field.pressSequentially('quiz');
       await expect.poll(buttons).toEqual(['Behind']);

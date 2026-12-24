@@ -281,10 +281,10 @@ function migrateElements(file: string, source: string, css?: string, options?: M
     const attrs = new Map<string, any>();
     for (const attr of opening.attributes) if (attr.name) attrs.set(attr.name.name, attr);
     const checkpoint = edits.length;
-    const manual = (reason: string) => {
+    const manual = (reason: string, instead: string = entry.instead) => {
       edits.length = checkpoint;
       retained.add(opening.name.name);
-      flag(node.start, '<' + opening.name.name + '> ' + reason + '. Use ' + entry.instead);
+      flag(node.start, '<' + opening.name.name + '> ' + reason + '. Use ' + instead);
       return { inText: false as boolean | null, childLayout: 'unknown' as ParentLayout };
     };
     if (attrs.has('popover')) return manual('needs an explicit Overlay with positioning and backdrop styles');
@@ -431,7 +431,12 @@ function migrateElements(file: string, source: string, css?: string, options?: M
       primitive = 'switch';
       extra = state(node, 'value', false);
       replace(attrs.get('type'), 'accessibilityRole="checkbox"');
-    } else if (nativeInput && (literalType === 'checkbox' || literalType === 'radio') && attrs.has('checked')) {
+    } else if (tag === 'input' && literalType === 'radio') {
+      return manual(
+        'type="radio" has no primitive',
+        'a Pressable with accessibilityRole="radio" and accessibilityState={{ checked }}, and draw the ring and the dot in it',
+      );
+    } else if (nativeInput && literalType === 'checkbox' && attrs.has('checked')) {
       if (['formValue', 'role', 'accessibilityRole', 'defaultChecked', 'onInput'].some((key) => attrs.has(key)))
         return manual('needs explicit control state');
       if (attrs.has('onChange')) {
@@ -441,7 +446,7 @@ function migrateElements(file: string, source: string, css?: string, options?: M
         if (handler.type === 'Identifier') replace(attrs.get('onChange').value, '{' + handler.name + '}');
       }
       primitive = 'switch';
-      replace(attrs.get('type'), 'accessibilityRole="' + literalType + '"');
+      replace(attrs.get('type'), 'accessibilityRole="checkbox"');
       rename.set('value', 'formValue');
       rename.set('checked', 'value');
     } else if (

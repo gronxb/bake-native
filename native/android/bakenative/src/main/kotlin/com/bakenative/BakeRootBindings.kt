@@ -152,6 +152,7 @@ internal fun BakeNativeRootView.bindViewHost() {
     // Inside a batch the tree is half applied; its onNativeCommit syncs the header afterwards.
     host.onHeaderUpdated = { if (!host.batchRegistry.applying) syncHeaderChrome() }
     pageScrollView.setBackgroundColor(Color.TRANSPARENT)
+    pageScrollView.canReport = host::canCallNative
     pageScrollView.setScrollDetailHandler { xDp, yDp, hDp ->
         host.batchRegistry.afterBatch {
             val h = nativeHandle
@@ -259,15 +260,18 @@ internal fun BakeNativeRootView.jniSetScreenParams(h: Long, params: Any?) = ifOp
 internal fun BakeNativeRootView.jniSetLocale(h: Long, tag: String?, rtl: Boolean, intl: String?, hostUnmatched: String?, hostProperty: String?, canSave: Boolean) = ifOpen(h, Unit) { nativeSetLocale(h, tag, rtl, intl, hostUnmatched, hostProperty, canSave) }
 internal fun BakeNativeRootView.jniPrefetchInputKeys(manifestJson: String?, resolvedScreen: String?): String? = nativePrefetchInputKeys(manifestJson, resolvedScreen)
 internal fun BakeNativeRootView.jniResolvePrefetches(manifestJson: String?, resolvedScreen: String?, frameParamsJson: String?, initialPropsJson: String?, storageJson: String?, allowHttp: Boolean): String? = nativeResolvePrefetches(manifestJson, resolvedScreen, frameParamsJson, initialPropsJson, storageJson, allowHttp)
+internal fun BakeNativeRootView.jniFontsChanged(h: Long) = ifOpen(h, Unit) { nativeFontsChanged(h) }
 internal fun BakeNativeRootView.jniLayoutDumpJson(h: Long): String? = ifOpen(h, null) { nativeLayoutDumpJson(h) }
 internal fun BakeNativeRootView.jniViewForNode(h: Long, nodePtr: Long): View? = ifOpen(h, null) { nativeViewForNode(h, nodePtr) }
 
 internal fun BakeNativeRootView.syncEnvironmentFromContext(cfg: Configuration = context.resources.configuration): Boolean {
+    host.measurer.useLanguagesOf(context)
     val h = nativeHandle
     if (h == 0L) return false
     val dark = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    val language = cfg.locales.get(0)?.toLanguageTag() ?: "en-US"
-    nativeSetEnvironment(h, dark, density, locale.rtl, language)
+    // All of them: the core measures the text again when this value changes.
+    val languages = context.resources.configuration.locales.toLanguageTags().ifEmpty { "en-US" }
+    nativeSetEnvironment(h, dark, density, locale.rtl, languages)
     val fontScale = fontScaleOverride?.takeIf { it.isFinite() && it > 0f } ?: cfg.fontScale
     return withDeferredListSync { nativeSetFontScale(h, fontScale) }
 }
