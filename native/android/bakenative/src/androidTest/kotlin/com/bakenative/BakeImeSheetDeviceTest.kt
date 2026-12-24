@@ -19,7 +19,7 @@ import org.junit.Test
 /**
  * A floating sheet over the page, with the real keyboard. The system moves the sheet above the keyboard and tells its
  * window nothing below Android 11. So a field in it reports nothing there, but a keyboard that was open for the page
- * stays open for it until it really closes. Newer versions only log (tag ImeDevice).
+ * stays open for it until it really closes. Newer versions check the opening and log the rest (tag ImeDevice).
  */
 class BakeImeSheetDeviceTest {
     private val modes = listOf(
@@ -43,6 +43,13 @@ class BakeImeSheetDeviceTest {
     private fun Told.closedOnce(name: String) {
         assertEquals("$name: $this", false to 0, open to height)
         assertEquals("$name: $this", 1 to 0, events.count { it == "didHide" } to events.count { it == "didShow" })
+    }
+
+    /** From Android 11 on the sheet's window is given the insets of the keyboard. Once it opens, no closing is told. */
+    private fun Told.openedOnce(name: String) {
+        val opening = events.dropWhile { !it.endsWith("Show") }
+        assertEquals("$name, open, closings after the opening: $this", true to emptyList<String>(), open to opening.filter { it.endsWith("Hide") })
+        assertEquals("$name: $this", "didShow", events.lastOrNull())
     }
 
     /**
@@ -118,6 +125,8 @@ class BakeImeSheetDeviceTest {
                     assertTrue("$name: closed while the keyboard is open: $sheet", sheet.shown && sheet.open)
                     assertEquals("$name: the page's height stays", page.height, sheet.height)
                     assertEquals("$name: $sheet", if (opened.shown) emptyList() else listOf("willShow", "didShow"), sheet.events)
+                } else {
+                    sheet.openedOnce(name)
                 }
                 action(screen, field)
                 val after = screen.told("$name, afterwards")
@@ -171,7 +180,7 @@ class BakeImeSheetDeviceTest {
                 screen.openKeyboard(screen.openInDialog(sheet = true))
                 val sheet = screen.told("$name, sheet field")
                 screen.hasWindows("$name, sheet field", ImeTestScreen.ACTIVITY, ImeTestScreen.OUR_DIALOG)
-                if (api < 30) assertEquals("$name: $sheet", false to emptyList<String>(), sheet.open to sheet.events)
+                if (api < 30) assertEquals("$name: $sheet", false to emptyList<String>(), sheet.open to sheet.events) else sheet.openedOnce(name)
                 screen.main { screen.root.dismissSheetDialog(notifyJs = false) }
                 val dismissed = screen.told("$name, dismissed")
                 screen.hasWindows("$name, dismissed", ImeTestScreen.ACTIVITY, extraOfFocus)

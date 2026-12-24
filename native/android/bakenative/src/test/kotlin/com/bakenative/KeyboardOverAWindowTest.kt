@@ -233,6 +233,26 @@ class KeyboardOverAWindowTest {
         return ReflectionHelpers.callInstanceMethod(all, "size")
     }
 
+    /** Android moves the sheet above the keyboard, and the inset of its window is 0 again. The page must not hear a closing. */
+    @Test
+    @Config(sdk = [34])
+    fun theInsetOfAFloatingSheetThatAndroidMovesUpIsNotFollowed() {
+        val root = page()
+        val panel = BakeModalView(activity)
+        panel.applyFrame(0, 0, 400, 300)
+        root.presentOrUpdateSheetDialog(panel)
+        frames(3)
+        assertTrue(root.isFloatingSheetOnTop())
+        val window = checkNotNull(root.sheetState.container).rootView
+        events.clear()
+        for (height in listOf(300, 0)) {
+            setViewRootWindowInsets(window, insets(height))
+            window.viewTreeObserver.dispatchOnGlobalLayout()
+            frames(30)
+        }
+        assertEquals(emptyList<Any>(), events)
+    }
+
     // --- a window that Android has moved up --------------------------------------------------------
 
     @Test
