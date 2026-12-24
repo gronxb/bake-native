@@ -61,6 +61,7 @@ import plistlib, sys
 def drop(o):
     if isinstance(o, dict):
         o.pop("DYLD_INSERT_LIBRARIES", None)
+        o.pop("MallocScribble", None)  # the test scheme sets it since #907 to find use after free; an app never runs with it
         o = o.values()
     if not isinstance(o, (str, bytes)) and hasattr(o, "__iter__"):
         for v in o: drop(v)

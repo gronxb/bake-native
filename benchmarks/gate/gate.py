@@ -10,6 +10,9 @@ ios, start and scroll need SIM, the simulator's id.
 """
 import filecmp, glob, json, math, os, random, re, statistics as st, subprocess, sys, tempfile, time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import settings
+
 LIMIT = 3  # %, for the whole 95 % range of the change, and points, for the width of its control
 
 
@@ -170,6 +173,11 @@ def main(kind, mode, base, other, results, pairs):
     control = {}
     if mode != "compare" and os.path.realpath(base) != os.path.realpath(other):
         sys.exit("control and prove compare one build with itself")
+    if kind in ("ios", *APPS):
+        text, same = settings.check(base, other, kind)
+        print("\n".join(text), flush=True)
+        if not same:
+            sys.exit(1)
     if mode == "compare":
         with open(name.format("control.json")) as f:
             before = json.load(f)
