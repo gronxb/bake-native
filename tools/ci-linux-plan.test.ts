@@ -133,9 +133,12 @@ test('the version pull request runs every job with a core one version ahead of t
   const steps = workflows
     .filter(({ text }) => /^ {2}pull_request:/m.test(text))
     .flatMap(({ file, text }) => text.split(/\n(?= {6}- )/).map((step) => ({ file, step })))
-    .filter(({ step }) => step.includes('@bake-native/toolchain-linux-x64@latest'));
+    .filter(({ step }) => /npm .*install .*toolchain/.test(step));
   assert.deepEqual(steps.map(({ file }) => file).sort(), ['parity.yml', 'scaffold.yml']);
   for (const { file, step } of steps) {
+    // In an assignment, so the job stops when the tool fails.
+    assert.match(step, /^ *toolchain="\$\(node tools\/ci-toolchain\.ts\)"$/m, file);
+    assert.match(step, /npm .*install .* "\$toolchain"$/m, file);
     assert.match(step, /cp "[^"]*hermesc" "\$stage\/hermesc"/, file);
     assert.deepEqual(step.match(/BAKE_HERMESC=\S+/g), ['BAKE_HERMESC=$stage/hermesc"'], file);
   }

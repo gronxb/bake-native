@@ -4,7 +4,9 @@
 // A TypeScript or JavaScript test belongs to the first job whose `pnpm check` stages name it. Every
 // other one belongs to `unit-tests`, so a new test file runs without being named anywhere. Swift,
 // Kotlin and Rust tests belong to the job whose build picks up their directory. A test file that
-// belongs to no job is an error unless tools/ci-test-exceptions.json gives the reason.
+// belongs to no job is an error unless tools/ci-test-exceptions.json gives the reason. The Android tests
+// that need a device are a group of their own: a person runs them, no CI job (tools/android-device-tests/).
+import { isDeviceTest } from './android-device-tests/list.ts';
 
 export const UNIT_JOB = 'unit-tests';
 export const EXCEPTIONS_PATH = 'tools/ci-test-exceptions.json';
@@ -99,6 +101,8 @@ export interface Assignment {
   readonly jobs: ReadonlyMap<string, readonly string[]>;
   /** Copies of a registry module's test in an app: the registry's own file is the one that counts. */
   readonly copies: readonly string[];
+  /** Run by hand on an Android device, not by CI. */
+  readonly device: readonly string[];
   readonly unowned: readonly string[];
 }
 
@@ -118,6 +122,7 @@ export function assignTests(
   });
   const registry = new Set(files.filter((f) => f.startsWith('registry/')).map((f) => blobOf.get(f)));
   const copies: string[] = [];
+  const device: string[] = [];
   const unowned: string[] = [];
   for (const file of files) {
     if (isJsTest(file)) {
@@ -129,10 +134,11 @@ export function assignTests(
     }
     const job = ciJobs.find((j) => j.native.some((r) => r.test(file)));
     if (job) jobs.get(job.name)!.push(file);
+    else if (isDeviceTest(file)) device.push(file);
     else if (!file.startsWith('registry/') && registry.has(blobOf.get(file))) copies.push(file);
     else unowned.push(file);
   }
-  return { jobs, copies, unowned };
+  return { jobs, copies, device, unowned };
 }
 
 export interface FailingTest {
