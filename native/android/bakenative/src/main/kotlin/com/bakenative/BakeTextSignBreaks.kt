@@ -74,7 +74,7 @@ internal fun withoutSpacingAtBreaks(text: CharSequence): CharSequence {
     return out
 }
 
-private class NoLetterSpacing : MetricAffectingSpan() {
+internal class NoLetterSpacing : MetricAffectingSpan() {
     override fun updateMeasureState(paint: TextPaint) {
         paint.letterSpacing = 0f
     }

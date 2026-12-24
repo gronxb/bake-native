@@ -47,6 +47,15 @@ internal class BakeFontChain private constructor(
     private val whole: BakeResolvedFont? =
         if (fonts[first].isDefault) null else BakeResolvedFont(fonts[first].family, fonts[first].typeface!!)
 
+    /** The CSS "first available font". Null when no font of the list may draw a space: then it is the default font. */
+    val firstAvailable: BakeListedFont? get() = fonts[first].takeIf { it.hasSpace }
+
+    /** The font of the sign of a cut text, whose character is [codePoint]. Null: the app's default font. */
+    fun signTypeface(codePoint: Int): Typeface? {
+        val font = fonts.firstOrNull { it.glyphs.has(codePoint) && it.isUsable } ?: firstAvailable
+        return if (font == null || font.isDefault) null else font.typeface
+    }
+
     /** Null when the whole text is drawn in the app's default font. */
     fun resolve(text: String): BakeResolvedFont? {
         if (fonts.size == 1) return whole

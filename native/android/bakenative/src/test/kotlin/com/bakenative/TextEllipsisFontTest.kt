@@ -170,6 +170,23 @@ class TextEllipsisFontTest {
         }
     }
 
+    /** What the core is told, at 2 device pixels per dp and 20 dp. An "…" is 20 dp wide, a full stop 5.55 or 5.95 dp. */
+    @Test
+    fun theCoreGetsTheWidthOfTheSignThatIsDrawn() {
+        val measurer = BakeTextMeasurer(2f)
+        fun width(families: String, sign: String) = measurer.signWidth(families, sign, 20f, 400, false, 0)
+        assertEquals("Sans, \u2026", 20f, width("Sans", "\u2026"), 0.02f)
+        for (families in listOf("Ascii, Second", "File, Second", "No stop, Second")) {
+            assertTrue("$families has no \u2026", width(families, "\u2026").isNaN())
+        }
+        // The default font is asked.
+        for (families in listOf("Letters, Second sign", "Letters, Second letters", "Missing", "")) {
+            assertTrue("\"$families\" has a \u2026", width(families, "\u2026") > 0f)
+        }
+        assertEquals("Ascii, ...", 3 * 5.555f, width("Ascii, Second", "..."), 0.05f)
+        assertEquals("No stop, ...", 3 * 5.955f, width("No stop, Second", "..."), 0.05f)
+    }
+
     private companion object {
         const val SANS = "tests/e2e/parity5/fonts/BakeParitySans-Regular.ttf"
         const val MEDIUM = "tests/e2e/parity5/fonts/BakeParitySans-Medium.ttf"
