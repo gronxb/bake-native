@@ -332,7 +332,9 @@ internal class BakeHostHeaderBar private constructor(
         }
 
         companion object {
-            fun of(a: Activity): AppCompatBar? = shownSupportActionBar(a)?.let(::AppCompatBar)
+            /** Null also for a bar that lacks what the constructor reads. A root asks once, and only when a page has a header. */
+            fun of(a: Activity): AppCompatBar? =
+                shownSupportActionBar(a)?.let { runCatching { AppCompatBar(it) }.getOrNull() }
         }
     }
 }

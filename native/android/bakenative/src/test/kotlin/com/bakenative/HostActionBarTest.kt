@@ -5,6 +5,8 @@ import android.graphics.drawable.ColorDrawable
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -57,6 +59,18 @@ class HostActionBarTest {
         activity.bar = null
         assertEquals("it is gone", Color.GREEN, windowWith(Color.GREEN))
         root.destroy()
+        controller.pause().stop().destroy()
+    }
+
+    /** The app may bring another AppCompat than the one the host knows, and that must not stop it. */
+    @Test
+    fun aBarWithoutTheMethodsOfAHeaderIsNoBarForTheHeader() {
+        val controller = Robolectric.buildActivity(NamedBarActivity::class.java).setup()
+        val activity = controller.get()
+        activity.actionBar?.hide()
+        activity.bar = NamedBar()
+        assertTrue("it shows", hasHostActionBar(activity))
+        assertNull(BakeHostHeaderBar.find(FrameLayout(activity), null) {})
         controller.pause().stop().destroy()
     }
 }
