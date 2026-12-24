@@ -1,0 +1,459 @@
+//! Not for merge: what one key press costs in a text field, until the window has drawn it, and what the cache of
+//! drawn lines holds. A hidden window, `window.draw` as in the app's frame.
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Instant;
+
+use bake_core::tags::Tag;
+use bake_host_gpui::BakeDesktopHost;
+use bake_host_gpui::element::{BakeGpuiRootElement, SvgImageCache};
+use gpui::*;
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetCurrentThread() -> isize;
+    fn QueryThreadCycleTime(thread: isize, cycles: *mut u64) -> i32;
+}
+
+thread_local!(static CYCLES: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) });
+
+/// The CPU cycles of this thread so far.
+fn cycles() -> u64 {
+    let mut now = 0;
+    assert!(unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut now) } != 0);
+    now
+}
+
+struct Page {
+    shown: Option<(Rc<RefCell<BakeDesktopHost>>, Rc<RefCell<SvgImageCache>>)>,
+}
+
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w(px(400.0)).h(px(300.0)).children(self.shown.iter().map(|(host, images)| BakeGpuiRootElement {
+            host: host.clone(),
+            svg_cache: images.clone(),
+            drag_origin: Default::default(),
+            focus_handle: None,
+            ime_register: None,
+            select_menu: None,
+        }))
+    }
+}
+
+type Shown = (Rc<RefCell<BakeDesktopHost>>, Rc<RefCell<SvgImageCache>>);
+
+fn show(window: WindowHandle<Page>, area: bool, family: &str, value: &str, cx: &mut App) -> Shown {
+    window
+        .update(cx, |page, window, _| {
+            let mut host = BakeDesktopHost::new(400.0, 300.0, window.scale_factor());
+            host.set_bundle_dir(None);
+            host.ensure_text_system(window.text_system().clone());
+            host.load_stylesheet(&format!("input, textarea {{ font-family: {family} }}"));
+            host.load_stylesheet("body { margin: 0 } input, textarea { box-sizing: border-box; width: 300px; height: 40px; padding: 8px; font-size: 16px } .area { height: 280px }");
+            let js = format!(
+                "var i = __bn.create({}); {} __bn.attr(i, 'value', {value:?}); __bn.insert(__bn.root(), i, null); __bn.commit(); globalThis.__bnDispatch = function () {{ return 0; }};",
+                Tag::TextInput as u32,
+                if area { "__bn.attr(i, 'multiline', 'true'); __bn.className(i, 'area');" } else { "" }
+            );
+            host.boot_hermes_and_eval(js.as_bytes(), "bench.js").expect("the script runs");
+            let _ = host.build_scene(400.0, 300.0, window.scale_factor());
+            host.handle_click(20.0, 20.0);
+            assert!(host.focused_is_text_input());
+            // The end of the value, also in a text area.
+            let end = value.encode_utf16().count();
+            host.ime_replace_text_in_range(Some(end..end), "x");
+            let shown = (Rc::new(RefCell::new(host)), Rc::new(RefCell::new(SvgImageCache::default())));
+            page.shown = Some(shown.clone());
+            shown
+        })
+        .expect("the window")
+}
+
+fn show_text(window: WindowHandle<Page>, family: &str, value: &str, cx: &mut App) -> Shown {
+    window
+        .update(cx, |page, window, _| {
+            let mut host = BakeDesktopHost::new(400.0, 300.0, window.scale_factor());
+            host.set_bundle_dir(None);
+            host.ensure_text_system(window.text_system().clone());
+            host.load_stylesheet(&format!("body {{ margin: 0 }} .line {{ font-family: {family}; font-size: 16px; white-space: nowrap }}"));
+            let js = format!(
+                "var t = __bn.create({}); __bn.className(t, 'line'); __bn.text(t, {value:?}); __bn.insert(__bn.root(), t, null); __bn.commit(); globalThis.__bnDispatch = function () {{ return 0; }};",
+                Tag::Text as u32
+            );
+            host.boot_hermes_and_eval(js.as_bytes(), "bench.js").expect("the script runs");
+            let _ = host.build_scene(400.0, 300.0, window.scale_factor());
+            let shown = (Rc::new(RefCell::new(host)), Rc::new(RefCell::new(SvgImageCache::default())));
+            page.shown = Some(shown.clone());
+            shown
+        })
+        .expect("the window")
+}
+
+fn press(window: WindowHandle<Page>, shown: &Shown, text: &str, cx: &mut App) -> f64 {
+    let t = Instant::now();
+    assert!(shown.0.borrow_mut().ime_replace_text_in_range(None, text));
+    shown.0.borrow_mut().commit_current();
+    cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear()).expect("the window");
+    t.elapsed().as_secs_f64() * 1000.0
+}
+
+/// One frame after an event: until the window has drawn it.
+fn frame(window: WindowHandle<Page>, cx: &mut App, event: impl FnOnce()) -> f64 {
+    let before = cycles();
+    let t = Instant::now();
+    event();
+    cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear()).expect("the window");
+    let us = t.elapsed().as_secs_f64() * 1e6;
+    let used = cycles() - before;
+    CYCLES.with_borrow_mut(|all| all.push(used as f64));
+    us
+}
+
+/// Median time in us of each row, as JSON. Every row has its own page, and 10 events before the first one that counts.
+/// With `judge` a sample has more frames: 1,600 for a repaint and a scroll, twice as many clicks. The typed letters stay.
+fn rows(window: WindowHandle<Page>, cx: &mut App, judge: bool) {
+    let take = |s: &str, n: usize| s.chars().cycle().take(n).collect::<String>();
+    let latin = "The quick brown fox jumps over the lazy dog. ";
+    let korean = "빠른 갈색 여우가 게으른 개를 뛰어넘는다. ";
+    let url = "https://example.com/a?token=Zm9vYmFyYmF6";
+    let mut out = Vec::new();
+    let used = RefCell::new(Vec::new());
+    for (kind, latin_font, korean_font) in [("default", "system-ui", "system-ui"), ("named", "Georgia", "'Malgun Gothic'")] {
+    for (name, area, value, count) in [
+        ("latin 20", false, take(latin, 20), 200),
+        ("latin 200", false, take(latin, 200), 200),
+        ("korean 20", false, take(korean, 20), 200),
+        ("area 50 lines", true, vec![take(latin, 40); 50].join("\n"), 100),
+        ("url 2000", false, take(url, 2000), 50),
+        ("latin 10000", false, take(latin, 10_000), 40),
+        ("korean 10000", false, take(korean, 10_000), 40),
+    ] {
+        let family = if name.starts_with("korean") { korean_font } else { latin_font };
+        // Also takes the median cycles of the same events: the last ones that ran.
+        let median = |all: &mut Vec<f64>| {
+            let mut last = CYCLES.with_borrow_mut(std::mem::take);
+            let mut last = last.split_off(last.len() - all.len());
+            last.sort_by(f64::total_cmp);
+            used.borrow_mut().push(last[last.len() / 2]);
+            all.sort_by(f64::total_cmp);
+            all[all.len() / 2]
+        };
+        let (many, clicks) = if judge { (1600, 2 * count) } else { (count, count) };
+        let shown = show(window, area, family, &value, cx);
+        let host = &shown.0;
+        let mut press: Vec<f64> = (0..count + 10)
+            .map(|i| {
+                frame(window, cx, || {
+                    assert!(host.borrow_mut().ime_replace_text_in_range(None, ["a", "e", "n", "t", "o"][i % 5]));
+                    host.borrow_mut().commit_current();
+                })
+            })
+            .skip(10)
+            .collect();
+        out.push((format!("press, {kind}, {name}"), median(&mut press)));
+        let letters = |host: &Rc<RefCell<BakeDesktopHost>>| host.borrow().focused_text_edit_state().expect("focus").0.chars().count();
+        assert_eq!(letters(host), value.chars().count() + 1 + count + 10, "{name}: the letters were not typed at the end");
+        // Nothing changes: what a caret that blinks, or any other repaint, costs.
+        let mut repaint: Vec<f64> = (0..many + 10).map(|_| frame(window, cx, || ())).skip(10).collect();
+        out.push((format!("repaint, {kind}, {name}"), median(&mut repaint)));
+        let place = |i: usize| (10.0 + (i * 37 % 270) as f32, if area { 10.0 + (i * 53 % 260) as f32 } else { 20.0 });
+        let mut click: Vec<f64> = (0..clicks + 10)
+            .map(|i| {
+                let (x, y) = place(i);
+                frame(window, cx, || {
+                    host.borrow_mut().handle_click(x, y);
+                })
+            })
+            .skip(10)
+            .collect();
+        out.push((format!("click, {kind}, {name}"), median(&mut click)));
+        // A page of its own, with the caret at the end: the clicks have moved the text.
+        let shown = show(window, area, family, &value, cx);
+        let host = &shown.0;
+        frame(window, cx, || {
+            assert!(host.borrow_mut().ime_replace_text_in_range(None, "a"));
+            host.borrow_mut().commit_current();
+        });
+        assert_eq!(letters(host), value.chars().count() + 2, "{name}");
+        // 20 letters have nothing to scroll. Longer lines scroll towards the start, a short one to and fro.
+        if !name.ends_with(" 20") {
+            let steps = if value.len() > 1000 && !area { if judge { 300 } else { usize::MAX } } else { 8 };
+            let mut moved = 0;
+            let mut scroll: Vec<f64> = (0..many + 10)
+                .map(|i| {
+                    let by = if i / steps % 2 == 0 { -40.0 } else { 40.0 };
+                    let (dx, dy) = if area { (0.0, by) } else { (by, 0.0) };
+                    frame(window, cx, || moved += usize::from(host.borrow_mut().handle_scroll(20.0, 20.0, dx, dy)))
+                })
+                .skip(10)
+                .collect();
+            assert!(moved * 4 >= many * 3, "{name}: only {moved} of {many} steps scrolled");
+            out.push((format!("scroll, {kind}, {name}"), median(&mut scroll)));
+            // The typed letters of the row "repaint" have moved the other lines of the area out of view to the left.
+            if area {
+                let left = host.borrow().ime_bounds_for_utf16_range(0..0).expect("a place").x;
+                assert!(left > -100.0, "{name}: the lines start at {left}, out of view");
+                let mut repaint: Vec<f64> = (0..many + 10).map(|_| frame(window, cx, || ())).skip(10).collect();
+                out.push((format!("repaint with the lines in view, {kind}, {name}"), median(&mut repaint)));
+            }
+        }
+    }
+    }
+    let used = used.into_inner();
+    assert_eq!(used.len(), out.len());
+    let us = out.iter().map(|(name, us)| format!("{name:?}:{us:.2}")).collect::<Vec<_>>().join(",");
+    let cycles = out.iter().zip(&used).map(|((name, _), n)| format!("{name:?}:{n}")).collect::<Vec<_>>().join(",");
+    println!("{{\"us\":{{{us}}},\"cycles\":{{{cycles}}}}}");
+}
+
+/// The rows of a default field that cost more than on main, and one named row. `measure` gets the name and one frame of
+/// the row, to call with a number that counts up from 0.
+fn short_rows(window: WindowHandle<Page>, cx: &mut App, measure: &mut dyn FnMut(&str, &mut dyn FnMut(usize, &mut App) -> f64, &mut App)) {
+    let take = |s: &str, n: usize| s.chars().cycle().take(n).collect::<String>();
+    let latin = "The quick brown fox jumps over the lazy dog. ";
+    for (kind, font, name, area, value, typed) in [
+        ("default", "system-ui", "latin 20", false, take(latin, 20), 210),
+        ("default", "system-ui", "latin 200", false, take(latin, 200), 210),
+        ("default", "system-ui", "korean 20", false, take("빠른 갈색 여우가 게으른 개를 뛰어넘는다. ", 20), 210),
+        ("default", "system-ui", "area 50 lines", true, vec![take(latin, 40); 50].join("\n"), 110),
+        ("default", "system-ui", "url 2000", false, take("https://example.com/a?token=Zm9vYmFyYmF6", 2000), 60),
+        ("named", "Georgia", "area 50 lines", true, vec![take(latin, 40); 50].join("\n"), 110),
+    ] {
+        if kind == "default" {
+            let shown = show(window, area, font, &value, cx);
+            for i in 0..typed {
+                press(window, &shown, ["a", "e", "n", "t", "o"][i % 5], cx);
+            }
+            measure(&format!("repaint, {kind}, {name}"), &mut |_, cx| frame(window, cx, || ()), cx);
+        }
+        if name.ends_with(" 20") {
+            continue;
+        }
+        let shown = show(window, area, font, &value, cx);
+        let host = &shown.0;
+        press(window, &shown, "a", cx);
+        let mut moved = (0, 0);
+        measure(
+            &format!("scroll, {kind}, {name}"),
+            &mut |i, cx| {
+                let by = if i / 8 % 2 == 0 { -40.0 } else { 40.0 };
+                let (dx, dy) = if area { (0.0, by) } else { (by, 0.0) };
+                moved.1 += 1;
+                frame(window, cx, || moved.0 += usize::from(host.borrow_mut().handle_scroll(20.0, 20.0, dx, dy)))
+            },
+            cx,
+        );
+        assert!(moved.0 * 4 >= moved.1 * 3, "{name}: only {} of {} steps scrolled", moved.0, moved.1);
+        if area && kind == "default" {
+            measure(&format!("repaint with the lines in view, {kind}, {name}"), &mut |_, cx| frame(window, cx, || ()), cx);
+        }
+    }
+}
+
+/// Counts the instructions of this thread: the processor stops after each one and calls `step`.
+mod steps {
+    use std::collections::BTreeMap;
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering::Relaxed};
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AddVectoredExceptionHandler(first: u32, handler: unsafe extern "system" fn(*mut [*mut u8; 2]) -> i32) -> *mut c_void;
+        fn GetModuleHandleW(name: *const u16) -> *mut u8;
+        fn GetCurrentProcess() -> isize;
+    }
+    #[link(name = "dbghelp")]
+    unsafe extern "system" {
+        fn SymSetOptions(options: u32) -> u32;
+        fn SymInitialize(process: isize, path: *const u8, invade: i32) -> i32;
+        fn SymFromAddr(process: isize, address: u64, displacement: *mut u64, symbol: *mut u8) -> i32;
+    }
+
+    static ON: AtomicBool = AtomicBool::new(false);
+    static COUNTS: AtomicPtr<u32> = AtomicPtr::new(std::ptr::null_mut());
+    static BASE: AtomicUsize = AtomicUsize::new(0);
+    static SIZE: AtomicUsize = AtomicUsize::new(0);
+    /// The last place, so that a repeated copy (`rep movsb`) counts once and not once for each byte.
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    /// Places outside of this program and how often: a table that is searched from the place's hash on.
+    static OTHERS: AtomicPtr<[u64; 2]> = AtomicPtr::new(std::ptr::null_mut());
+    const OTHERS_LEN: usize = 1 << 18;
+
+    unsafe extern "system" fn step(info: *mut [*mut u8; 2]) -> i32 {
+        unsafe {
+            let [record, context] = *info;
+            if record.cast::<u32>().read() != 0x8000_0004 {
+                return 0;
+            }
+            if ON.load(Relaxed) {
+                let place = context.add(0xF8).cast::<u64>().read();
+                let at = (place as usize).wrapping_sub(BASE.load(Relaxed));
+                if place == LAST.swap(place, Relaxed) {
+                    // The same copy goes on.
+                } else if at < SIZE.load(Relaxed) {
+                    *COUNTS.load(Relaxed).add(at) += 1;
+                } else {
+                    let mut i = (place.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 46) as usize;
+                    loop {
+                        let slot = OTHERS.load(Relaxed).add(i);
+                        if (*slot)[0] == place || (*slot)[0] == 0 {
+                            *slot = [place, (*slot)[1] + 1];
+                            break;
+                        }
+                        i = (i + 1) % OTHERS_LEN;
+                    }
+                }
+                *context.add(0x44).cast::<u32>() |= 0x100;
+            }
+            -1
+        }
+    }
+
+    pub fn start() {
+        unsafe {
+            let base = GetModuleHandleW(std::ptr::null());
+            let header = base.add(base.add(0x3C).cast::<u32>().read() as usize);
+            let size = header.add(0x50).cast::<u32>().read() as usize;
+            COUNTS.store(Box::leak(vec![0u32; size].into_boxed_slice()).as_mut_ptr(), Relaxed);
+            OTHERS.store(Box::leak(vec![[0u64; 2]; OTHERS_LEN].into_boxed_slice()).as_mut_ptr(), Relaxed);
+            BASE.store(base as usize, Relaxed);
+            SIZE.store(size, Relaxed);
+            assert!(!AddVectoredExceptionHandler(1, step).is_null());
+            SymSetOptions(0x2);
+            assert!(SymInitialize(GetCurrentProcess(), c".".as_ptr().cast(), 1) != 0);
+        }
+    }
+
+    #[inline(never)]
+    pub fn count(f: impl FnOnce()) {
+        ON.store(true, Relaxed);
+        unsafe { std::arch::asm!("pushfq", "or qword ptr [rsp], 0x100", "popfq") };
+        f();
+        ON.store(false, Relaxed);
+    }
+
+    fn name(place: u64) -> String {
+        let mut symbol = [0u64; 300];
+        let bytes = symbol.as_mut_ptr().cast::<u8>();
+        unsafe {
+            bytes.cast::<u32>().write(88);
+            bytes.add(80).cast::<u32>().write(2000);
+            if SymFromAddr(GetCurrentProcess(), place, &mut 0, bytes) == 0 {
+                return "?".to_owned();
+            }
+            std::ffi::CStr::from_ptr(bytes.add(84).cast()).to_string_lossy().into_owned()
+        }
+    }
+
+    /// The counts of each function since the last call: outside of this program, and in it.
+    pub fn take() -> (BTreeMap<String, u64>, BTreeMap<String, u64>) {
+        let (counts, size, base) = (COUNTS.load(Relaxed), SIZE.load(Relaxed), BASE.load(Relaxed));
+        let (mut own, mut others) = (BTreeMap::new(), BTreeMap::new());
+        for at in 0..size {
+            let n = std::mem::take(unsafe { &mut *counts.add(at) });
+            if n > 0 {
+                *own.entry(name((base + at) as u64)).or_default() += u64::from(n);
+            }
+        }
+        for i in 0..OTHERS_LEN {
+            let [place, n] = std::mem::take(unsafe { &mut *OTHERS.load(Relaxed).add(i) });
+            if n > 0 {
+                *others.entry(format!("out: {}", name(place))).or_default() += n;
+            }
+        }
+        (others, own)
+    }
+}
+
+fn main() {
+    Application::new().run(|cx: &mut App| {
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(400.0), px(300.0)), cx))),
+            show: false,
+            focus: false,
+            ..Default::default()
+        };
+        let window = cx.open_window(options, |_, cx| cx.new(|_| Page { shown: None })).expect("a window");
+        if std::env::args().any(|a| a == "probe") {
+            let value = "The quick brown fox jumps over the lazy dog. ".repeat(5);
+            let shown = show(window, false, "Georgia", &value, cx);
+            let host = &shown.0;
+            let wheel = |cx: &mut App, what: &str| {
+                let moved: Vec<bool> = [-40.0, 40.0, 40.0, -40.0].iter().map(|by| {
+                    let mut m = false;
+                    frame(window, cx, || m = host.borrow_mut().handle_scroll(20.0, 20.0, *by, 0.0));
+                    m
+                }).collect();
+                let host = host.borrow();
+                println!("{what}: {moved:?}, focus {}, caret {:?}", host.focused_is_text_input(), host.focused_text_edit_state().map(|(v, e)| (v.len(), format!("{e:?}"))));
+            };
+            wheel(cx, "shown");
+            press(window, &shown, "a", cx);
+            wheel(cx, "after a letter");
+            for i in 0..210 {
+                frame(window, cx, || { host.borrow_mut().handle_click(10.0 + (i * 37 % 270) as f32, 20.0); });
+                if [0, 1, 9, 209].contains(&i) { wheel(cx, &format!("after click {}", i + 1)); }
+            }
+            std::process::exit(0);
+        } else if std::env::args().any(|a| a == "count") {
+            steps::start();
+            const FRAMES: usize = 16;
+            short_rows(window, cx, &mut |name, one, cx| {
+                for i in 0..32 {
+                    one(i, cx);
+                }
+                for i in 0..FRAMES {
+                    steps::count(|| {
+                        one(i, cx);
+                    });
+                }
+                let (other, own) = steps::take();
+                println!("ROW\t{name}\t{}\t{}", own.values().sum::<u64>() / FRAMES as u64, other.values().sum::<u64>() / FRAMES as u64);
+                for (function, n) in own.into_iter().chain(other) {
+                    println!("F\t{name}\t{function}\t{:.1}", n as f64 / FRAMES as f64);
+                }
+            });
+            std::process::exit(0);
+        } else if std::env::args().any(|a| a == "few") {
+            let mut out = Vec::new();
+            short_rows(window, cx, &mut |name, one, cx| {
+                let mut us: Vec<f64> = (0..1632).map(|i| one(i, cx)).skip(32).collect();
+                us.sort_by(f64::total_cmp);
+                out.push(format!("{name:?}:{:.2}", us[us.len() / 2]));
+            });
+            println!("{{\"us\":{{{}}}}}", out.join(","));
+            std::process::exit(0);
+        } else if std::env::args().any(|a| a == "info") {
+            println!("PaintContent {} bytes, PaintRecord {} bytes", size_of::<bake_host_gpui::scene::PaintContent>(), size_of::<bake_host_gpui::scene::PaintRecord>());
+            println!("scale {}", window.update(cx, |_, w, _| w.scale_factor()).unwrap());
+        } else {
+            rows(window, cx, std::env::args().any(|a| a == "judge"));
+            std::process::exit(0);
+        }
+        let words = "The quick brown fox jumps over the lazy dog. ";
+        let take = |s: &str, n: usize| s.chars().cycle().take(n).collect::<String>();
+        let lines50 = vec![take(words, 40); 50].join("\n");
+        for (name, area, value) in [("500 letters typed", false, String::new()), ("500 letters typed under 50 lines", true, lines50)] {
+            let shown = show(window, area, "Georgia", &value, cx);
+            let (mut most, mut most_bytes, mut last) = (0, 0, (0, 0, 0));
+            for i in 0..500 {
+                press(window, &shown, ["a", "e", "n", "t", "o"][i % 5], cx);
+                last = shown.1.borrow().bench_lines();
+                most = most.max(last.0);
+                most_bytes = most_bytes.max(last.1);
+            }
+            println!("{name}: {} pictures, {} KB at the end; at most {most}, {} KB", last.0, last.1 / 1024, most_bytes / 1024);
+        }
+        // Is a line above the widest picture (8192 device px) of a `<Text>` drawn? "refused" pictures are not.
+        for family in ["system-ui", "Georgia"] {
+            for letters in [20, 400, 2000] {
+                let shown = show_text(window, family, &take(words, letters), cx);
+                cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear()).expect("the window");
+                let (drawn, _, refused) = shown.1.borrow().bench_lines();
+                println!("<Text> nowrap, {family}, {letters} letters: {drawn} pictures drawn, {refused} refused");
+            }
+        }
+        std::process::exit(0);
+    });
+}
