@@ -360,7 +360,7 @@ export function App() {
       </View>
 
       <View accessibilityRole="main" className="chat-main">
-        <View accessibilityRole="banner" className="topbar">
+        <View accessibilityRole="banner" className="topbar" testID="topbar">
           <View className="topbar-left">
             <Pressable
               className="btn old-font"
@@ -427,7 +427,7 @@ export function App() {
           ))}
         </View>
 
-        <KeyboardStickyView className="composer-bar">
+        <KeyboardStickyView className="composer-bar" testID="composer-bar">
           <View className="composer-row">
             <TextInput
               multiline
