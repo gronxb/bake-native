@@ -1,5 +1,5 @@
 """python3 gate_test.py : what a row says, and that the start row stops when the two sides mount different pages. Needs no simulator."""
-import json, os, pathlib, re, subprocess, sys, tempfile, unittest
+import contextlib, io, json, os, pathlib, re, subprocess, sys, tempfile, unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -58,6 +58,16 @@ class Verdict(unittest.TestCase):
         text = "BENCH inline=900 [800 950] inline-plain=700 [600 750] mount=50 [40 60] change=7 [6 8] host calls 40, 40, 2002, 1 END"
         self.assertEqual(gate.parse("boxes", text), {"inline": 900, "inline-plain": 700, "mount": 50, "change": 7})
 
+    def test_reads_the_rows_and_the_host_calls_of_the_text(self):
+        text = "CALLS repaint=40\nCALLS relayout=120\nBENCH repaint=900 [800 950] relayout=7000 [6000 7500] END"
+        self.assertEqual(gate.parse("text", text), {"repaint": 900, "relayout": 7000})
+        self.assertEqual(gate.calls(text), {"repaint": 40, "relayout": 120})
+
+    def test_planted_work_is_seen_only_near_its_size(self):
+        for low, high, answer in ((9, 11, True), (7, 13, True), (6.9, 10, False), (10, 13.1, False), (0, 1, False)):
+            self.assertEqual(gate.seen(row(low, high)), answer, (low, high))
+        self.assertFalse(gate.seen({"refused": [1, 0]}))
+
     def test_the_javascript_programs_say_the_same(self):
         pairs = [(a, b) for a in RANGES for b in RANGES if a <= b]
         cases = [(change, control) for change in pairs for control in pairs]
@@ -112,6 +122,42 @@ class Start(unittest.TestCase):
 
     def test_a_side_that_does_not_say_it_ends_the_run(self):
         self.assertIn("does not say", str(self.run_pairs(said(61), said(61).replace("adoptedNodes=90 ", ""))[0]))
+
+
+class Text(unittest.TestCase):
+    """The programs of both sides print these numbers. The second side of prove gets the planted share."""
+    def run_mode(self, folder, mode, calls=(40, 40), planted=True, slower=0):
+        program = ("import os,sys; k=100+int(os.environ['TEST_RUNNER_GATE_EXTRA_PERCENT'])*int(sys.argv[3])+int(sys.argv[2]); "
+                   "print(f'PROOF repaint\\nCALLS repaint={sys.argv[1]}\\nCALLS relayout=80\\nBENCH repaint={k*10} [1 2] relayout={k*100} [1 2] END')")
+        sides = {"b": (calls[0], 0), "o": (calls[1], slower)}
+        old, check = gate.command, gate.settings.check
+        gate.settings.check = lambda *a: (["settings"], True)
+        gate.command = lambda kind, out: [sys.executable, "-c", program, str(sides[out][0]), str(sides[out][1]), str(int(planted))]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as text:
+                try:
+                    result = gate.main("text", mode, "b", "o" if mode == "compare" else "b", folder, 2)
+                except SystemExit as stop:
+                    result = stop.code
+            return result, text.getvalue()
+        finally:
+            gate.command, gate.settings.check = old, check
+
+    def test_a_comparison_needs_the_planted_work_to_be_seen(self):
+        for planted, wanted in ((True, "ok"), (False, "not seen"), (None, "no prove")):
+            with self.subTest(planted), tempfile.TemporaryDirectory() as folder:
+                self.assertEqual(self.run_mode(folder, "control")[0], 0)
+                if planted is not None:
+                    self.assertIn("planted 10 %, seen" if planted else "planted 10 %, NOT SEEN", self.run_mode(folder, "prove", planted=planted)[1])
+                result, text = self.run_mode(folder, "compare", slower=1)
+                self.assertIn(wanted, text if planted else str(result))
+
+    def test_more_host_calls_are_named(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.run_mode(folder, "control"); self.run_mode(folder, "prove")
+            text = self.run_mode(folder, "compare", calls=(40, 41))[1]
+            self.assertIn("repaint: 40 -> 41, MORE: name the call", text)
+            self.assertIn("relayout: 80 -> 80\n", text)
 
 
 class Pages(unittest.TestCase):

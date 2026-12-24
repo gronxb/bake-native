@@ -1,12 +1,13 @@
 """Compares two builds of build.sh. See README.md.
 
-  gate.py scale|perf|ios|boxes|start|scroll control <base-out> <base-out> <results-dir> <pairs>
-  gate.py scroll prove <base-out> <base-out> <results-dir> <pairs>
-  gate.py scale|perf|ios|boxes|start|scroll compare <base-out> <head-out> <results-dir> <pairs>
+  gate.py scale|perf|ios|boxes|text|start|scroll control <base-out> <base-out> <results-dir> <pairs>
+  gate.py scroll|text prove <base-out> <base-out> <results-dir> <pairs>
+  gate.py scale|perf|ios|boxes|text|start|scroll compare <base-out> <head-out> <results-dir> <pairs>
 
 The control runs first: base against itself. compare needs its result and the same number of pairs.
 prove is a control whose second side does 1 ms of extra work in each of the 480 steps: the program must see it.
-ios, boxes, start and scroll need SIM, the simulator's id.
+For text it is 10 % of the time of a sample, and compare starts only after a prove that saw it in each row.
+ios, boxes, text, start and scroll need SIM, the simulator's id.
 """
 import filecmp, glob, json, math, os, random, re, statistics as st, subprocess, sys, tempfile, time
 
@@ -16,6 +17,7 @@ import settings
 LIMIT = 3  # %, for the whole 95 % range of the change, and points, for the width of its control
 # Rows with a limit in ns instead: the upper end of the 95 % range of the difference decides (RULES-1017.md). Their control still counts in %.
 MOST = {"inline": 1e6}
+PLANTED = 10  # %, the extra work of `text prove`
 
 
 def steady(n):
@@ -42,6 +44,11 @@ def verdict_ns(row, n, control):
     if not steady(control):
         return "CANNOT ANSWER (control)"
     return "ok" if n["moreHigh"] <= MOST[row] else f"ABOVE {MOST[row] / 1e6:g} ms: back to the audit"
+
+
+def seen(n):
+    """The planted work of `text prove`: the whole range is as near to it as the limit of a row is to 0."""
+    return "change" in n and PLANTED - LIMIT <= n["low"] and n["high"] <= PLANTED + LIMIT
 
 
 UNIT = {"ns": 1, "µs": 1e3, "ms": 1e6}
@@ -78,6 +85,11 @@ def parse(kind, text):
     return {k: float(v) for k, v in re.findall(r"([\w-]+)=(\d+) ?\[", line[1])} if line else {}
 
 
+def calls(text):
+    """{row: host calls of one commit}. The program has checked that they are the same in each of its samples."""
+    return {row: int(n) for row, n in re.findall(r"(?m)^CALLS (\w+)=(\d+)", text)}
+
+
 def mounted(text):
     """{page: what one start of it mounted}, from the host's own line."""
     return {page: {k: int(v) for k, v in re.findall(r"\b(viewsBeforeHermes|adoptedNodes)=(\d+)", line)}
@@ -88,7 +100,7 @@ def mounted(text):
 PERF = ("following_siblings", "preceding_siblings", "sparse_update", "balanced_heading")
 
 
-TESTS = {"ios": "FullCommitBench", "boxes": "PlainBoxBench"}
+TESTS = {"ios": "FullCommitBench", "boxes": "PlainBoxBench", "text": "TextCommitBench"}
 
 
 def command(kind, out):
@@ -206,19 +218,33 @@ def main(kind, mode, base, other, results, pairs):
         if before["pairs"] != pairs:
             sys.exit(f"the control had {before['pairs']} pairs")
         control = before["rows"]
+        if kind == "text":
+            try:
+                with open(name.format("prove.json")) as f:
+                    planted = json.load(f)["rows"]
+            except FileNotFoundError:
+                sys.exit("no prove in this folder: the planted work comes first")
+            if set(planted) != set(control) or not all(map(seen, planted.values())):
+                sys.exit("CANNOT ANSWER (the planted work was not seen)")
     raw = open(name.format(f"{mode}.jsonl"), "x")  # never writes over an earlier run
-    good, dropped, rows = [], [], set(control) or None
+    good, dropped, rows, made = [], [], set(control) or None, {"base": set(), "other": set()}
     for i in range(pairs):
         got, views = {}, {}
         for side, out in (("base", base), ("other", other))[:: 1 if i % 2 == 0 else -1]:
             extra = "1" if mode == "prove" and side == "other" else "0"
-            r = subprocess.run(command(kind, out), capture_output=True, text=True, env=os.environ | {"GATE_EXTRA_MS": extra}
+            r = subprocess.run(command(kind, out), capture_output=True, text=True, env=os.environ | {"GATE_EXTRA_MS": extra, "TEST_RUNNER_GATE_EXTRA_PERCENT": str(PLANTED * int(extra))}
                                | ({"GATE_PICTURE": os.path.abspath(name.format(f"{mode}-{side}"))} if i == 0 and kind in APPS else {}))
             values = parse(kind, r.stdout + r.stderr) if r.returncode == 0 else {}
             raw.write(json.dumps({"pair": i, "side": side, "exit": r.returncode, "load": os.getloadavg()[0], "rows": values, "output": (r.stdout + r.stderr)[-4000:]}) + "\n")
             raw.flush()
             rows = rows or set(values) or None
             got[side] = values if values and set(values) == rows else None
+            if got[side] and kind == "text":
+                if set(calls(r.stdout)) != rows:
+                    sys.exit(f"{side} does not say its host calls")
+                made[side].add(tuple(sorted(calls(r.stdout).items())))
+                if i == 0:
+                    print("\n".join(f"{side}: {l}" for l in re.findall(r"(?m)^(?:PROOF|OLD) .*$", r.stdout)), flush=True)
             if got[side] and kind == "start":
                 views[side] = mounted(r.stdout)
                 if len(views[side]) != 2 or any(set(v) != {"viewsBeforeHermes", "adoptedNodes"} for v in views[side].values()):
@@ -235,6 +261,13 @@ def main(kind, mode, base, other, results, pairs):
         json.dump({"pairs": pairs, "dropped": dropped, "rows": found}, f, indent=1)
     lines = [f"== {kind} {mode}: {len(good)} of {pairs} pairs, dropped {dropped or 'none'}"]
     lines += [line(r, n, control[r] if mode == "compare" else None, mode) for r, n in found.items()]
+    if kind == "text" and good:
+        if any(len(m) != 1 for m in made.values()):
+            sys.exit(f"CANNOT ANSWER (a side made other host calls in another run): {made}")
+        first, second = (dict(*made[side]) for side in ("base", "other"))
+        lines += [f"host calls of one commit, {r}: {first[r]} -> {second[r]}" + (", MORE: name the call" if second[r] > first[r] else "") for r in first]
+        if mode == "prove":
+            lines += [f"{r}: planted {PLANTED} %, {'seen' if seen(n) else 'NOT SEEN'}" for r, n in found.items()]
     if mode == "control":
         more = [needed(pairs, n) for n in found.values() if "change" in n]
         lines.append(f"pairs: {max(more)} for all rows, by the widest" if more and max(more) > pairs else f"pairs: {pairs} are enough for the width of all rows")
@@ -248,6 +281,6 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["launch"] and len(a) == 3:
         sys.exit(launch(*a[1:]))
-    if len(a) != 6 or a[0] not in ("scale", "perf", *TESTS, *APPS) or a[1] not in ("control", "compare", "prove") or (a[1] == "prove" and a[0] != "scroll"):
+    if len(a) != 6 or a[0] not in ("scale", "perf", *TESTS, *APPS) or a[1] not in ("control", "compare", "prove") or (a[1] == "prove" and a[0] not in ("scroll", "text")):
         sys.exit(__doc__)
     sys.exit(main(*a))

@@ -1,4 +1,4 @@
-"""settings.py <out A> <out B> ios|boxes|start|scroll : prints the settings both sides of an iOS row run with and stops (exit 1) when they differ.
+"""settings.py <out A> <out B> ios|boxes|text|start|scroll : prints the settings both sides of an iOS row run with and stops (exit 1) when they differ.
 Every key of the test run file is compared, so a new variable needs no change here. Only names of folders may differ (FOLDER)."""
 import difflib, glob, gzip, hashlib, os, plistlib, re, subprocess, sys
 
@@ -6,7 +6,7 @@ FOLDER = ("BlueprintProviderRelativePath", "ContainerInfo/ContainerName")  # the
 # What the compiler leaves in a program that is built to be watched, by section or linked library.
 WATCH = {"code coverage": ("__llvm_prf", "__llvm_covmap"), "a sanitizer": ("libclang_rt.", "__asan_", "__tsan_", "__ubsan_"),
          "Main Thread Checker": ("libMainThreadChecker",), "guarded malloc": ("libgmalloc",)}
-TESTS = ("ios", "boxes")  # programs of xcodebuild, each in the folder of its name
+TESTS = ("ios", "boxes", "text")  # programs of xcodebuild, each in the folder of its name
 APP = {"start": "BakeBenchIOS.app", "scroll": "BakeScrollIOS.app"}
 
 

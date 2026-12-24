@@ -15,6 +15,11 @@ Use a clean checkout for each side, with `node_modules` and `native/hermes/artif
 
 python3 "$KIT/gate.py" scale control "$OUT/base" "$OUT/base" "$OUT/results" 40
 python3 "$KIT/gate.py" scale compare "$OUT/base" "$OUT/head" "$OUT/results" 40
+
+"$KIT/build.sh" "$BASE" "$OUT/base" text && "$KIT/build.sh" "$HEAD_DIR" "$OUT/head" text
+SIM=<id> python3 "$KIT/gate.py" text control "$OUT/base" "$OUT/base" "$OUT/results" 40
+SIM=<id> python3 "$KIT/gate.py" text prove   "$OUT/base" "$OUT/base" "$OUT/results" 40
+SIM=<id> python3 "$KIT/gate.py" text compare "$OUT/base" "$OUT/head" "$OUT/results" 40
 ```
 
 Then the same with `perf`, and with `ios` and `start` and `SIM=<id of a booted simulator>`. `start` and `scroll` take 12 pairs, the others 40. Run them alone on the
@@ -49,9 +54,11 @@ All numbers are nanoseconds, start-up is in milliseconds. Lower is better.
 | | `<scale>x padding` | commit after the padding of one row changed, so layout runs |
 | | `<scale>x scroll` | the scroll offset changes, and the commit moves a box that follows an anchor in the list |
 | `perf` | the five rows of `bake-core/src/doc/perf.rs` | median per operation, printed by the test itself |
-| `ios` | `all` | background change on 40 paragraphs of five texts, one commit |
-| | `one` | the same on one paragraph; 400 commits are timed together, the number is per commit |
+| `ios` | `all` | background write straight to the host on 40 paragraphs of five texts: `set_style` writes it, and the commit after it has nothing left to do. Not the cost of a commit |
+| | `one` | the same on one paragraph; 400 writes are timed together, the number is per write |
 | | `flex` | commit after the width of nested flex boxes with 24 texts changed |
+| `text` | `repaint` | 40 paragraphs of five texts get another class, which changes only the color of the text: the class changes and their commit |
+| | `relayout` | the same with a class that changes the font size, so each paragraph has another number of lines |
 | `boxes` | `inline` | another background on 200 boxes inside text, each with a color per side and round corners: one commit, and the drawing of the 40 paragraphs in a window. Its limit is 1 ms, not 3 % |
 | | `inline-plain` | the same 200 boxes without a border and with square corners |
 | | `mount` | 1,000 plain boxes in a new document, no border and no radius: the nodes are made, and the first commit lays them out and gives them views |
@@ -71,7 +78,7 @@ program refuses the row if one of them wrote nothing to the host. For `scroll` a
 the cache of the core, so the row times layout, not the measuring of fonts. A scroll without an
 anchored box gives the core nothing to do, so there is no time to compare for it.
 
-`ios` takes the median of 4,000 samples (`one`: 400). `boxes` takes the median of 400 (`mount`: 100, each in a new document). It is for #1017, has the rules in [RULES-1017.md](RULES-1017.md), and knows only
+`ios` takes the median of 4,000 samples (`one`: 400). `text` takes the median of 400 and has the rules in [RULES-738-TEXT.md](RULES-738-TEXT.md). Drawing is not in its rows. `boxes` takes the median of 400 (`mount`: 100, each in a new document). It is for #1017, has the rules in [RULES-1017.md](RULES-1017.md), and knows only
 commits since #907. The hand-over to the system's compositor is in none of its rows.
 
 A scroll is 480 steps of a timer with 60 steps a second: 9,600 points down, one second of rest and back, while four
@@ -87,7 +94,7 @@ The report names it for each row (#738).
 | Rows | Measures | Taken from each side | The same on both sides |
 | --- | --- | --- | --- |
 | `scale`, `perf` | the Rust core alone, with a mock host | core | the scenes |
-| `ios` `all`, `one`, `flex`, `boxes` | host and core: Swift calls the C interface; no JavaScript, no compiler, no page | core, iOS host | the test program |
+| `ios` `all`, `one`, `flex`, `boxes`, `text` | host and core: Swift calls the C interface; no JavaScript, no compiler, no page | core, iOS host | the test program |
 | `start` `firstCommitMs` | host and core: the first commit after the first-screen snapshot was read. The snapshot is made by that side's compiler, so its content is not the host's alone | core, iOS host, compiler | the page source, that of `31b367050`, and the bench app's code |
 | `start` `processHydratedMs` | the whole version | core, iOS host, runtime, renderer, compiler | the page source and the bench app's code |
 | `scroll` `mainCpuMs`, `commits`, `hostCalls` | the whole version | core, iOS host, runtime, renderer, compiler | the page source, that of `31b367050`, and the scripted scroll |

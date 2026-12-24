@@ -39,6 +39,12 @@ class Ios(unittest.TestCase):
     def test_the_boxes_are_a_program_of_their_own(self):
         self.assertEqual(self.build(0, {"native/uikit/Sources/BakeDocument.swift": "class"}, "boxes"), (0, ["./PlainBoxBench.swift"], "", "uses e2eLayoutDump"))
 
+    def test_the_text_rows_are_a_program_of_their_own_that_knows_both_forms(self):
+        self.assertEqual(self.build(0, kind="text"), (0, ["./TextCommitBench.swift"], "", "uses e2eLayoutDump"))
+        self.assertEqual(self.doc, "XCTUnwrap(root.doc)")
+        self.build(0, {"native/uikit/Sources/BakeDocument.swift": "class"}, "text")
+        self.assertEqual(self.doc, "XCTUnwrap(root.doc?.use { $0 })")
+
     def test_the_run_file_loses_what_an_app_never_has_and_the_rust_build_is_noted(self):
         self.build(0)
         self.assertEqual(self.run_file, {"T": {"EnvironmentVariables": {"KEPT": "1"}}})

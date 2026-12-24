@@ -1,5 +1,5 @@
 #!/bin/bash
-# build.sh <checkout> <out> core|ios|boxes|start|scroll : builds the bench programs of one checkout into <out>.
+# build.sh <checkout> <out> core|ios|boxes|text|start|scroll : builds the bench programs of one checkout into <out>.
 # The checkout must be clean. The two bench files are copied in and removed again.
 set -euo pipefail
 kit=$(cd "$(dirname "$0")" && pwd); src=$(cd "$1" && pwd); mkdir -p "$2"; out=$(cd "$2" && pwd)
@@ -29,20 +29,20 @@ core)
   # The stand-in for a real host belongs to each commit and runs inside the timed part, so gate.py says whether both sides have the same one.
   rm -rf "$out/mock"; mkdir "$out/mock"; cp "$src"/native/rust/crates/bake-host/src/mock*.rs "$out/mock/"
   ;;
-ios|boxes)
-  # `boxes` is `ios` with another test program. Needs native/hermes/artifacts in the checkout. The bench is built alone: other tests use functions of Debug builds, which Release does not have.
+ios|boxes|text)
+  # `boxes` and `text` are `ios` with another test program. Needs native/hermes/artifacts in the checkout. The bench is built alone: other tests use functions of Debug builds, which Release does not have.
   abi=native/rust/crates/bake-abi/src/lib.rs
   trap 'cd "$src"; rm -f $rs $sw; git checkout -q -- native/uikit-tests $abi' EXIT
-  bench=FullCommitBench; [ "$3" = ios ] || bench=PlainBoxBench
+  case "$3" in ios) bench=FullCommitBench ;; boxes) bench=PlainBoxBench ;; text) bench=TextCommitBench ;; esac
   sw=native/uikit-tests/$bench.swift
   rm -r native/uikit-tests; mkdir native/uikit-tests
   cp "$kit/$bench.swift" $sw
   # Since #907 `root.doc` is an object that lends its pointer. The bench takes the pointer once, before anything is timed; the test holds the root.
   # `boxes` knows only the new form.
-  if [ "$3" = ios ] && [ -e native/uikit/Sources/BakeDocument.swift ]; then
+  if [ "$3" != boxes ] && [ -e native/uikit/Sources/BakeDocument.swift ]; then
     sed -i '' 's/XCTUnwrap(root\.doc)/XCTUnwrap(root.doc?.use { $0 })/' $sw
     grep -qF 'XCTUnwrap(root.doc?.use { $0 })' $sw
-    python3 -I "$kit/use_patch.py" $sw
+    [ "$3" = text ] || python3 -I "$kit/use_patch.py" $sw
   fi
   # One more function, called once after the last timed part: the sizes of three types, as the compiler laid them out in this very build.
   cat >> $abi <<'R'
@@ -107,6 +107,6 @@ start|scroll)
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/$3" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES build
   ditto "$out/$3/Build/Products/Release-iphonesimulator/BakeBenchIOS.app" "$out/$app"
   ;;
-*) echo "usage: build.sh <checkout> <out> core|ios|boxes|start|scroll" >&2; exit 2 ;;
+*) echo "usage: build.sh <checkout> <out> core|ios|boxes|text|start|scroll" >&2; exit 2 ;;
 esac
 echo "built $3 in $out"
