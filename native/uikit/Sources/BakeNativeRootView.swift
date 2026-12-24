@@ -211,6 +211,8 @@ public final class BakeNativeRootView: UIView {
   var hoistedFixedForegroundViews: [HoistedFixedEntry] = []
 
   var presentedModalVC: BakeModalViewController?
+  /// Makes the controller that UIKit presents for a `<Modal>`. A test gives one that needs no scene.
+  var makeModalController: @MainActor () -> BakeModalViewController = { BakeModalViewController() }
   var hoistedModals: [HoistedOverlayRecord] = []
   var hoistedModalView: UIView? {
     get { hoistedModals.last?.view }
