@@ -238,9 +238,19 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
     syncPlaceholderVisibility()
   }
 
-  func applyControl(value: String, disabled: Bool) {
+  /// The core's control patch always has the placeholder, empty when the app has none. It names a field without a label.
+  private func applyPlaceholder(_ text: String) {
+    guard (placeholderLabel.text ?? "") != text else { return }
+    placeholderLabel.text = text.isEmpty ? nil : text
+    if lineHeight > 0 { stylePlaceholderLines(lineStyle) }
+    if explicitA11yLabel == nil { accessibilityLabel = placeholderLabel.text }
+    setNeedsLayout()
+  }
+
+  func applyControl(value: String, disabled: Bool, placeholderText: String? = nil) {
     isEditable = !disabled && !isReadOnly
     isSelectable = !disabled
+    if let placeholderText { applyPlaceholder(placeholderText) }
     applyProgrammaticText(value)
     syncPlaceholderVisibility()
   }
@@ -248,13 +258,6 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   func applyPayload(_ json: String) {
     guard let data = json.data(using: .utf8),
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-    if let ph = obj["placeholder"] as? String {
-      placeholderLabel.text = ph
-      if lineHeight > 0 { stylePlaceholderLines(lineStyle) }
-      if explicitA11yLabel == nil { accessibilityLabel = ph }
-      syncPlaceholderVisibility()
-      setNeedsLayout()
-    }
     if let val = obj["value"] as? String {
       applyProgrammaticText(val)
     }

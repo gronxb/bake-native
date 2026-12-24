@@ -97,8 +97,8 @@ final class TextFieldFontTests: XCTestCase {
       commit()
     }
 
-    /// Sets the value or the placeholder of both fields.
-    func set(_ name: String, _ value: String) {
+    /// Sets the value or the placeholder of both fields; nil removes it.
+    func set(_ name: String, _ value: String?) {
       for field in fields { set(name, value, on: field.node) }
       commit()
     }
@@ -117,8 +117,18 @@ final class TextFieldFontTests: XCTestCase {
       XCTAssertEqual(bake_native_doc_set_stylesheet(doc, key, key.utf8.count, css, css.utf8.count), 0)
     }
 
-    private func set(_ name: String, _ value: String, on node: OpaquePointer) {
-      bake_native_node_set_attr(node, name, name.utf8.count, value, value.utf8.count)
+    /// JS sends the placeholder also in the payload of the field, and leaves it out there once the app removed it.
+    func setPlaceholder(_ text: String?) throws {
+      let payload = String(decoding: try JSONEncoder().encode(text.map { ["placeholder": $0] } ?? [:]), as: UTF8.self)
+      for field in fields {
+        (field.view as? BakeTextInput)?.applyPayload(payload)
+        (field.view as? BakeTextArea)?.applyPayload(payload)
+      }
+      set("placeholder", text)
+    }
+
+    private func set(_ name: String, _ value: String?, on node: OpaquePointer) {
+      bake_native_node_set_attr(node, name, name.utf8.count, value, value?.utf8.count ?? 0)
     }
 
     private func add(_ tag: UInt32, _ name: String, to parent: OpaquePointer) throws -> OpaquePointer {
@@ -192,6 +202,27 @@ final class TextFieldFontTests: XCTestCase {
         page.set(name, text)
         for field in page.fields {
           try assertDrawnAsText("\(field.name) \(name) \(text)", "Latin, Korean", text, field.view)
+        }
+      }
+    }
+  }
+
+  /// A removed placeholder is gone, and with it the name it gave the field. The font is the one of the system, so nothing
+  /// here depends on the list.
+  func testThePlaceholderIsTheOneTheAppHasNow() throws {
+    for css in ["", "line-height: 50px"] {
+      let page = try open("system-ui", css: css)
+      for (step, placeholder, value, drawn) in [
+        ("set", "HI HI", "", "HI HI"), ("changed", "H", "", "H"), ("removed", nil, "", ""), ("set again", "HI", "", "HI"),
+        ("behind a value", "HI", "HHHH", "HHHH"), ("removed behind a value", nil, "HHHH", "HHHH"),
+        ("the value cleared", nil, "", ""),
+      ] as [(String, String?, String, String)] {
+        page.set("value", value)
+        try page.setPlaceholder(placeholder)
+        for field in page.fields {
+          let what = "\(field.name) \(step) \(css)"
+          try assertDrawnAsText(what, "system-ui", drawn, field.view)
+          XCTAssertEqual(field.view.accessibilityLabel ?? "", placeholder ?? "", what)
         }
       }
     }

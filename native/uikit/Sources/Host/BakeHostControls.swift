@@ -94,7 +94,9 @@ extension BakeNativeUIKitHost {
                          secure: patch.secure != 0)
     case let area as BakeTextArea:
       area.applyPlaceholderColor(patch.placeholder_argb)
-      area.applyControl(value: BakeHostPayloads.string(patch.value_ptr, patch.value_len), disabled: patch.disabled != 0)
+      area.applyControl(value: BakeHostPayloads.string(patch.value_ptr, patch.value_len),
+                        disabled: patch.disabled != 0,
+                        placeholderText: BakeHostPayloads.string(patch.placeholder_ptr, patch.placeholder_len))
     case let toggle as UISwitch: toggle.setOn(patch.checked != 0, animated: false)
     case let activity as UIActivityIndicatorView:
       if patch.disabled == 0 { activity.startAnimating() } else { activity.stopAnimating() }

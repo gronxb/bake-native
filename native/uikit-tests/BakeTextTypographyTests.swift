@@ -206,7 +206,7 @@ final class BakeTextTypographyTests: XCTestCase {
     XCTAssertEqual(updatedFont?.pointSize ?? 0, 20, accuracy: 0.01)
 
     // Updating placeholder text preserves placeholder color.
-    field.applyPayload(#"{"placeholder":"Your email"}"#)
+    field.applyControl(value: "", disabled: false, placeholderText: "Your email")
     XCTAssertEqual(field.attributedPlaceholder?.string, "Your email")
     XCTAssertNotNil(field.attributedPlaceholder?.attribute(.foregroundColor, at: 0, effectiveRange: nil))
 
@@ -220,7 +220,7 @@ final class BakeTextTypographyTests: XCTestCase {
   @MainActor
   func testBakeTextAreaPlaceholderColorSetAndTransparent() throws {
     let area = BakeTextArea(frame: CGRect(x: 0, y: 0, width: 220, height: 80))
-    area.applyPayload(#"{"placeholder":"Enter text"}"#)
+    area.applyControl(value: "", disabled: false, placeholderText: "Enter text")
     let placeholder = try XCTUnwrap(area.subviews.compactMap { $0 as? UILabel }.first { $0.text == "Enter text" })
 
     area.applyPlaceholderColor(0xFF00_80FF)
@@ -241,14 +241,16 @@ final class BakeTextTypographyTests: XCTestCase {
     var patch = BakeControlPatch()
     patch.placeholder_argb = 0x8075_7575
     let field = BakeTextInput()
-    field.applyPayload(#"{"placeholder":"Name"}"#)
     let area = BakeTextArea()
-    area.applyPayload(#"{"placeholder":"Name"}"#)
-    BakeNativeUIKitHost.control(field, patch)
-    BakeNativeUIKitHost.control(area, patch)
+    var name = "Name"
+    name.withUTF8 { utf8 in
+      patch.placeholder_ptr = utf8.baseAddress
+      patch.placeholder_len = utf8.count
+      BakeNativeUIKitHost.control(field, patch)
+      BakeNativeUIKitHost.control(area, patch)
+    }
     let label = try XCTUnwrap(area.subviews.compactMap { $0 as? UILabel }.first { $0.text == "Name" })
     XCTAssertEqual(label.textColor.cgColor.alpha, 128.0 / 255.0, accuracy: 0.01)
-    field.applyPayload(#"{"placeholder":"Name"}"#)
     let color = field.attributedPlaceholder?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor
     XCTAssertEqual(try XCTUnwrap(color).cgColor.alpha, 128.0 / 255.0, accuracy: 0.01)
   }
@@ -413,7 +415,7 @@ final class BakeTextTypographyTests: XCTestCase {
     // BakeTextArea: applyFontVariantNumeric updates both area.font and placeholderLabel.font.
     let area = BakeTextArea(frame: CGRect(x: 0, y: 0, width: 220, height: 80))
     area.applyTextStyle(meta)
-    area.applyPayload(#"{"placeholder":"1234"}"#)
+    area.applyControl(value: "", disabled: false, placeholderText: "1234")
     area.applyFontVariantNumeric(BakeFontVariantNumeric.tabularNums)
     XCTAssertEqual(area.fontVariantNumeric, BakeFontVariantNumeric.tabularNums)
     let areaFont = try XCTUnwrap(area.font)

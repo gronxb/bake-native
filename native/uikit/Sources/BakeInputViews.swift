@@ -204,13 +204,17 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
     textEditing.reset(value: value)
   }
 
+  /// The core's control patch always has the placeholder, empty when the app has none. It names a field without a label.
+  private func applyPlaceholder(_ text: String) {
+    guard (placeholderTextRaw ?? "") != text else { return }
+    placeholderTextRaw = text.isEmpty ? nil : text
+    syncPlaceholderAppearance()
+    if explicitA11yLabel == nil { accessibilityLabel = placeholderTextRaw }
+  }
+
   func applyControl(value: String, disabled: Bool, placeholderText: String? = nil, secure: Bool? = nil) {
     isEnabled = !disabled
-    if let placeholderText {
-      placeholderTextRaw = placeholderText
-      syncPlaceholderAppearance()
-      if explicitA11yLabel == nil { accessibilityLabel = placeholderText }
-    }
+    if let placeholderText { applyPlaceholder(placeholderText) }
     if let secure {
       isSecureTextEntry = secure
     }
@@ -220,11 +224,6 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   func applyPayload(_ json: String) {
     guard let data = json.data(using: .utf8),
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-    if let ph = obj["placeholder"] as? String {
-      placeholderTextRaw = ph
-      syncPlaceholderAppearance()
-      if explicitA11yLabel == nil { accessibilityLabel = ph }
-    }
     if let val = obj["value"] as? String {
       applyProgrammaticText(val)
     }
