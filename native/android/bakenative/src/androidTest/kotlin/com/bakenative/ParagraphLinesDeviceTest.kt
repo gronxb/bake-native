@@ -56,7 +56,29 @@ class ParagraphLinesDeviceTest {
     }
 
     @Test
-    fun aClampOfTwoLinesLosesNoWord() {
+    fun aClampOfTwoLinesLosesNoWord() = drawsTheTwoLinesOfTheCore("display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;")
+
+    @Test
+    fun aParagraphWithoutAClampStaysInItsBox() = drawsTheTwoLinesOfTheCore("")
+
+    @Test
+    fun aShadowIsDrawnUnderTwoStylesWithoutAClamp() {
+        start()
+        read { show("text-shadow: 0 6px 0 #00f;") }
+        SystemClock.sleep(500)
+        read {
+            val text = texts(root).single()
+            val bitmap = Bitmap.createBitmap(text.width, text.height, Bitmap.Config.ARGB_8888)
+            text.draw(Canvas(bitmap))
+            val pixels = IntArray(text.width * text.height)
+            bitmap.getPixels(pixels, 0, text.width, 0, 0, text.width, text.height)
+            fun has(color: Int) = pixels.any { it == color }
+            assertTrue("SETUP: the red text is drawn", has(Color.RED))
+            assertTrue("no blue ink of the shadow", has(Color.BLUE))
+        }
+    }
+
+    private fun start() {
         instrumentation.context.assets.open("BakeParitySans-Regular.ttf").use { from -> file.outputStream().use(from::copyTo) }
         activity = instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, ImeTestPlainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -64,8 +86,12 @@ class ParagraphLinesDeviceTest {
         read {
             BakeNativeRootView.registerFont("Paragraph lines", file)
             BakeNativeRootView.setDefaultFontFamily("Paragraph lines")
-            show("display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;")
         }
+    }
+
+    private fun drawsTheTwoLinesOfTheCore(css: String) {
+        start()
+        read { show(css) }
         SystemClock.sleep(500)
         read {
             val dp = activity.resources.displayMetrics.density

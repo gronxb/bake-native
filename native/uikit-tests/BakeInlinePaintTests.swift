@@ -257,12 +257,18 @@ final class BakeInlinePaintTests: XCTestCase {
     }
   }
 
-  /// The core cuts nothing here and sends 0 for the sign. The pieces are the whole text, with its shadow.
-  func testAClampThatCutsNothingAddsNoSignAndKeepsTheShadow() throws {
+  /// The core cuts nothing here and sends 0 for the sign. The pieces are the whole text, with its shadow, with a clamp
+  /// and without one.
+  func testAParagraphThatIsNotCutHasNoSignAndKeepsItsShadow() throws {
+    for clamp in ["", "display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4"] {
+      try checkNoSignAndAShadow(clamp)
+    }
+  }
+
+  private func checkNoSignAndAShadow(_ clamp: String) throws {
     let css = """
-      .p { width: 120px; font-family: Probe; font-size: 16px; line-height: 26px; display: -webkit-box;
-           -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; color: black;
-           text-shadow: 0 6px 0 red }
+      .p { width: 120px; font-family: Probe; font-size: 16px; line-height: 26px; overflow: hidden; color: black;
+           text-shadow: 0 6px 0 red; \(clamp) }
       .pill { color: blue }
       """
     try withParagraph(css, lead: "one two ", pill: "three four", tail: " five") { label in
@@ -277,6 +283,19 @@ final class BakeInlinePaintTests: XCTestCase {
         stride(from: 0, to: pixels.count, by: 4).contains { pixels[$0] > 150 && pixels[$0 + 1] < 60 && pixels[$0 + 2] < 60 },
         "no red ink of the shadow"
       )
+    }
+  }
+
+  func testAShadowIsDrawnUnderTwoStylesWithoutAClamp() throws {
+    let css = """
+      .p { width: 120px; font-family: Probe; font-size: 16px; line-height: 26px; color: black; text-shadow: 0 6px 0 red }
+      .pill { color: blue }
+      """
+    try withParagraph(css, lead: "one two ", pill: "three four", tail: " five") { label in
+      let pixels = try render(label, width: Int(label.bounds.width), height: Int(label.bounds.height))
+      let ink = stride(from: 0, to: pixels.count, by: 4).map { (pixels[$0], pixels[$0 + 1], pixels[$0 + 2]) }
+      XCTAssertTrue(ink.contains { $0.2 > 150 && $0.0 < 60 && $0.1 < 60 }, "SETUP: the blue text is drawn")
+      XCTAssertTrue(ink.contains { $0.0 > 150 && $0.1 < 60 && $0.2 < 60 }, "no red ink of the shadow")
     }
   }
 
@@ -555,7 +574,14 @@ final class BakeInlinePaintTests: XCTestCase {
 
     commit()
     let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(outer))) as? BakeText)
-    XCTAssertNil(label.inlinePaint)
+    // The label has the core's pieces of text with and without a background.
+    func checkTextAlone() throws {
+      let inline = try XCTUnwrap(label.inlinePaint)
+      XCTAssertEqual(inline.boxes.count, 0)
+      XCTAssertEqual(inline.fragments.count, 2)
+      XCTAssertEqual(inline.runs.map(\.text), ["before ", "pill"])
+    }
+    try checkTextAlone()
 
     for _ in 0..<2 {
       setClass(span, "pill")
@@ -566,13 +592,13 @@ final class BakeInlinePaintTests: XCTestCase {
 
       setClass(span, "")
       commit()
-      XCTAssertNil(label.inlinePaint)
+      try checkTextAlone()
       XCTAssertEqual(label.attributedText?.string, "before pill")
     }
 
     setClass(outer, "outer green")
     commit()
-    XCTAssertNil(label.inlinePaint)
+    try checkTextAlone()
     XCTAssertEqual(label.lastVisual?.bg_argb, 0xff00_ff00)
 
     // A flex container is no paragraph and gets a plain view. The label that follows it is a new one.
