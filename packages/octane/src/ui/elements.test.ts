@@ -470,3 +470,28 @@ test('A disabled button of the Octane CSS header takes no press, and an enabled 
     assert.deepEqual(pressed, ['star'], target);
   });
 });
+
+test('A tab of the Octane CSS tab bar gives its id, and says when it was selected already', async () => {
+  const picked: unknown[] = [];
+  const props = {
+    tabs: [{ id: 'home', icon: 'home' }, { id: 'inbox' }, { id: 'locked', disabled: true }],
+    selected: 'home',
+    onSelect: (id: string, how: object) => picked.push([id, how]),
+  };
+  await eachCssBar('css-tab-bar.tsrx', props, (target, { named, commands, root }) => {
+    picked.length = 0;
+    for (const tab of named('bake-ui-tab')) {
+      const click = commands.find((c) => c.op === 'event' && c.id === tab.id && c.type === 'onClick' && c.listener);
+      assert.ok(click, target);
+      root.dispatchEvent(click.listener.id, {});
+    }
+    assert.deepEqual(
+      picked,
+      [
+        ['home', { reselect: true }],
+        ['inbox', { reselect: false }],
+      ],
+      target,
+    );
+  });
+});

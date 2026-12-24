@@ -601,16 +601,22 @@ test('A tab of the CSS tab bar without a title is named by its id', () =>
     assert.match(html, /bake-ui-tab-label">profile</, target);
   }));
 
+/** A root that keeps the host commands, with the listeners of each element. */
+function commandRoot() {
+  const commands: any[] = [];
+  const root = reactRenderer.createRoot({
+    id: 'native',
+    events: { classify: (prop: string) => ({ type: prop.slice(2).toLowerCase(), priority: 'discrete' }) },
+    updates: { classify: () => 'update' },
+    getPublicInstance: (_: unknown, id: number) => ({ id }),
+    prepareBatch: (_: unknown, batch: { commands: any[] }) => ({ apply: () => commands.push(...batch.commands) }),
+  });
+  return { root, commands };
+}
+
 test('A disabled button of the CSS header takes no press, and an enabled one gives its id', () =>
   eachCssBar((target, { Header }) => {
-    const commands: any[] = [];
-    const root = reactRenderer.createRoot({
-      id: 'native',
-      events: { classify: (prop: string) => ({ type: prop.slice(2).toLowerCase(), priority: 'discrete' }) },
-      updates: { classify: () => 'update' },
-      getPublicInstance: (_: unknown, id: number) => ({ id }),
-      prepareBatch: (_: unknown, batch: { commands: any[] }) => ({ apply: () => commands.push(...batch.commands) }),
-    });
+    const { root, commands } = commandRoot();
     const pressed: string[] = [];
     try {
       root.render(Header, {
@@ -628,6 +634,36 @@ test('A disabled button of the CSS header takes no press, and an enabled one giv
       assert.ok(click, target);
       root.dispatchEvent(click.listener.id, {});
       assert.deepEqual(pressed, ['star'], target);
+    } finally {
+      root.dispose?.();
+    }
+  }));
+
+test('A tab of the CSS tab bar gives its id, and says when it was selected already', () =>
+  eachCssBar((target, { TabBar }) => {
+    const { root, commands } = commandRoot();
+    const picked: unknown[] = [];
+    try {
+      root.render(TabBar, {
+        tabs: [{ id: 'home', icon: 'home' }, { id: 'inbox' }, { id: 'locked', disabled: true }],
+        selected: 'home',
+        onSelect: (id: string, how: object) => picked.push([id, how]),
+      });
+      const tabs = commands.filter((c) => c.op === 'create' && c.props.className?.split(' ').includes('bake-ui-tab'));
+      assert.equal(tabs.length, 3, target);
+      const clicks = tabs.map((tab) =>
+        commands.find((c) => c.op === 'event' && c.id === tab.id && c.type === 'click' && c.listener),
+      );
+      assert.equal(clicks[2], undefined, target);
+      for (const click of clicks.slice(0, 2)) root.dispatchEvent(click.listener.id, {});
+      assert.deepEqual(
+        picked,
+        [
+          ['home', { reselect: true }],
+          ['inbox', { reselect: false }],
+        ],
+        target,
+      );
     } finally {
       root.dispose?.();
     }
