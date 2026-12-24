@@ -356,7 +356,7 @@ mod tests {
                 let scroll = view(&mut doc, root, Tag::ScrollView);
                 let content = view(&mut doc, scroll, Tag::View);
                 let field = view(&mut doc, content, Tag::TextInput);
-                doc.set_attr(scroll, "style", Some("height:100%"));
+                doc.set_attr(scroll, "style", Some("position:relative;height:100%")); // holds the field
                 doc.set_attr(content, "style", Some("height:1200px;flex-shrink:0"));
                 doc.set_attr(field, "style", Some("position:absolute;box-sizing:border-box;height:40px"));
                 doc.set_style(field, StyleKey::Top, (bottom - 40.) as f64, UNIT_POINT);
