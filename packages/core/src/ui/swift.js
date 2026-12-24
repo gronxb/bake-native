@@ -1,4 +1,4 @@
-// @bake-native/octane/ui on iOS and macOS: the Universal props as SwiftUI modifiers (the data
+// @bake-native/octane/ui on iOS: the Universal props as SwiftUI modifiers (the data
 // @bake-native/octane/ui/swift-ui's modifiers are: `{ $type, ...args }`, applied in order by the host).
 // Used by ui/index.tsrx inside a Host; plain data, no elements.
 

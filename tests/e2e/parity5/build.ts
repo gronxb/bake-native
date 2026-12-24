@@ -35,6 +35,7 @@ import { defaultHermesc } from '../../../packages/cli/dist/internal.js';
 import {
   ALL,
   ANDROID_NOT_APPLICABLE,
+  MAC_NOT_APPLICABLE,
   MUTATIONS,
   WINDOWS_NOT_APPLICABLE,
   makeVariant,
@@ -87,7 +88,7 @@ if (targets.includes('web')) {
 }
 
 if (targets.includes('mac')) {
-  for (const v of [...variants, ...mutated].filter((x) => onTarget(x, 'mac'))) {
+  for (const v of [...variants, ...mutated].filter((x) => !MAC_NOT_APPLICABLE.includes(x) && onTarget(x, 'mac'))) {
     run('node', [bake, 'build', '--root', roots[v], '--target', 'mac', '--hermesc', hermesc]);
     cpSync(join(roots[v], 'fonts'), join(roots[v], 'dist/mac/fonts'), { recursive: true });
     stampBuild(roots[v], 'mac');

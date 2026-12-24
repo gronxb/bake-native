@@ -63,7 +63,7 @@ function braceEnd(text: string, i: number): number {
 }
 
 /**
- * The `style` of an @bake-native/octane/ui component on iOS / macOS (a Host's tree is SwiftUI there): an
+ * The `style` of an @bake-native/octane/ui component on iOS (a Host's tree is SwiftUI there): an
  * object literal whose keys SwiftUI draws (`scope.UI_SWIFT_STYLE_KEYS`), lengths in px. `raw` is
  * the attribute's `{…}` source. Returns [{ key, what, instead }].
  */
@@ -328,7 +328,7 @@ export function swiftUiIssues(
         id,
         subject: name,
         index: m.index + a.index + a[1].length,
-        message: `the prop \`${name}\` of \`<${comp}>\` (@bake-native/octane/ui/swift-ui) is not drawn on iOS or macOS. Instead: ${instead} (${id}).`,
+        message: `the prop \`${name}\` of \`<${comp}>\` (@bake-native/octane/ui/swift-ui) is not drawn on iOS. Instead: ${instead} (${id}).`,
       });
     }
   }

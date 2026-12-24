@@ -1,5 +1,10 @@
 /* CSS-backed Universal UI components use class selectors on native.
    The native tab bar is fixed to the root viewport. */
+
+/* `matchContents`: a Host is as wide as its content, and never wider than its parent. The limit is for
+   iOS, where the content is one SwiftUI view: layout knows its whole width, not where it can wrap. */
+:where(.bake-ui-host.bake-ui-fit) { width: fit-content; max-width: 100%; }
+
 @supports (-bake-native: true) {
   :where(.bake-ui-host, .bake-ui-column) { display: flex; flex-direction: column; }
   :where(.bake-ui-row) { display: flex; flex-direction: row; }
@@ -76,9 +81,6 @@
 @supports not (-bake-native: true) {
   :where(.bake-ui-host) {
     display: block;
-  }
-  :where(.bake-ui-host.bake-ui-fit) {
-    display: inline-block;
   }
   :where(.bake-ui-host.bake-ui-light) {
     color-scheme: light;

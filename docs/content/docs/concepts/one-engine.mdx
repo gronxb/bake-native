@@ -47,7 +47,7 @@ Both packages also export shared platform APIs (`StyleSheet`, `Platform`, `Dimen
 |---|---|---|---|
 | **Intrinsic primitives** (`<view>`, `<text>`, `<pressable>`, `<image>`, `<list>`) | All shared screens, Tailwind / [shadcn/ui](/docs/guides/shadcn), long lists, 60–120 FPS motion | Zero-import authoring, identical node tree across 5 platforms, fixed-box `<text>` zero-layout skip, `ViewRef` GPU motion, native recycled lists | HTML document tags are rejected; use `bake migrate-primitives` to convert legacy markup |
 | **Wrapper components** (`View`, `Text`, `Pressable`, `Modal`) | React Native migrations, explicit component composition, `StyleSheet` ergonomics | Thin wrappers over the same core primitives with identical runtime output | Extra import line compared to lowercase intrinsic tags |
-| **Universal UI & SwiftUI** (`@bake-native/*/ui`, `ui/swift-ui`) | Platform navigation bars, tab bars, pickers, bottom sheets, iOS-native forms | Native OS chrome (`Header`, `TabBar`, `BottomSheet`, SwiftUI views) | `ui/swift-ui` targets Apple platforms (iOS & macOS) only |
+| **Universal UI & SwiftUI** (`@bake-native/*/ui`, `ui/swift-ui`) | Platform navigation bars, tab bars, pickers, bottom sheets, iOS-native forms | Native OS chrome (`Header`, `TabBar`, `BottomSheet`, SwiftUI views) | `ui/swift-ui` targets iOS only |
 
 ### What a built-in view costs [#what-a-built-in-view-costs]
 
