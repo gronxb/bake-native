@@ -67,6 +67,23 @@ internal object BakeTextLineBreaker {
     }
 
     /**
+     * [text] with the places where Chromium ends a line and Android does not, to give to [breakLines]. The same
+     * object when it has none. [runs] are the fonts of a text in several.
+     */
+    fun lineText(text: String, runs: List<BakeFontRun>?): String =
+        withSignBreaks(if (runs == null) withExplicitHyphenBreaks(text) else text)
+
+    /** [runs] of [text] at their offsets in [lineText]. The same object when the text is the same. */
+    fun lineRuns(text: String, lineText: String, runs: List<BakeFontRun>): List<BakeFontRun> {
+        if (lineText === text) return runs
+        val offsets = offsetsWithSignBreaks(text, lineText, IntArray(runs.size * 2) { i ->
+            val run = runs[i / 2]
+            (if (i % 2 == 0) run.start else run.end).coerceIn(0, text.length)
+        })
+        return runs.mapIndexed { i, run -> run.copy(start = offsets[i * 2], end = offsets[i * 2 + 1]) }
+    }
+
+    /**
      * Breaks [text] into the lines of a box of [widthUnits]. [paint] has the size in device pixels. The layout's
      * positions are in its own pixels, which [atLayoutSize] turns into device pixels. The offsets need no change.
      */

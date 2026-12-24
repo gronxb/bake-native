@@ -36,6 +36,34 @@ class BakeTextLayoutMathTest {
     }
 
     @Test
+    fun signBreaksGoBeforeTheSpaceBeforeASign() {
+        assertEquals("and the\u200B .tsrx", withSignBreaks("and the .tsrx"))
+        assertEquals("a\u200B  , b\u200B )", withSignBreaks("a  , b )"))
+        assertEquals("a\u200B \u201D", withSignBreaks("a \u201D"))
+        assertEquals("\uD55C\u200B .5", withSignBreaks("\uD55C .5"))
+    }
+
+    @Test
+    fun aTextWithoutASignBehindASpaceIsTheSameObject() {
+        val texts = listOf(
+            "", " ", "hello world", "end. Next, (one) two", "a\u00A0.b", "a - b", "\uD55C\uAD6D\uC5B4. \uBB38\uC7A5",
+            // At the start of a paragraph, and where a break is allowed already.
+            " .a", "a\n .b", "a\u200B .b", "a ",
+        )
+        for (text in texts) assertSame(text, withSignBreaks(text))
+    }
+
+    @Test
+    fun offsetsMoveBehindTheAddedCharacters() {
+        val text = "ab .c , d"
+        val broken = withSignBreaks(text)
+        assertEquals("ab\u200B .c\u200B , d", broken)
+        // An offset at the space stays: the added character opens the part that has the space.
+        val offsets = intArrayOf(0, 2, 2, 3, 3, 5, 5, 9)
+        assertEquals(listOf(0, 2, 2, 4, 4, 6, 6, 11), offsetsWithSignBreaks(text, broken, offsets).toList())
+    }
+
+    @Test
     fun countHardBreakLinesHandlesCrLfAndMaxLines() {
         assertEquals(1, BakeTextLayoutMath.countHardBreakLines("abc", 0))
         assertEquals(3, BakeTextLayoutMath.countHardBreakLines("a\nb\nc", 0))

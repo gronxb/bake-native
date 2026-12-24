@@ -87,6 +87,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     private var hasAppliedText: Boolean = false
     internal val density: Float = context.resources.displayMetrics.density
     internal var staticLayout: StaticLayout? = null
+    /** The fonts of `staticLayout`'s text at their offsets in it, when it has several. */
+    internal var layoutRuns: List<BakeFontRun>? = null
     internal var styledText: CharSequence? = null
     /** `styledText` is not built: the text has inline paint and is drawn from `inlineRuns`. */
     internal var styledTextPending = false
