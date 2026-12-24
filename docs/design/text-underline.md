@@ -1,6 +1,6 @@
 # Underlines and line-throughs as Chromium draws them
 
-> **TL;DR** The core has one function for both lines, in whole device px, and iOS, Android, macOS and Windows draw its numbers. It gives the rows and the thickness that Chromium 159 drew in all 340 measured lines, at 1x, 2x, 2.625x and 3x. [Some text](#not-doing) keeps the system's line.
+> **TL;DR** One core function places both lines in whole device px, and iOS, Android, macOS and Windows draw its numbers. It matches Chromium 159 in all 340 measured lines, from 1x to 3x. [Some text](#not-doing) keeps the system's line.
 
 Status: Proposed · Owner: gronxb · Date: 2026-12-24 · Type: decision
 
