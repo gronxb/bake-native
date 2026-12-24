@@ -77,11 +77,11 @@ class CommitAllocationDeviceTest {
     /**
      * The bytes of [BLOCKS] blocks of [COMMITS] commits, each part after [WARM_UP] blocks that are not judged. With
      * [quietFirst] there are two parts on the same page, and in the first one nothing may move. [planted] makes one
-     * `Integer` in each commit of the last part.
+     * `Integer` in each commit of the last part. [begin] runs right before the first block and counts for nothing.
      */
     private fun run(
         name: String, page: Page, start: String = "", quietFirst: Boolean = false, planted: Boolean = false,
-        commit: (BakeNativeRootView, View) -> Unit,
+        begin: (BakeNativeRootView) -> Unit = {}, commit: (BakeNativeRootView, View) -> Unit,
     ): List<List<Int>> {
         val app = app
         NamedBarTestActivity.bar = app?.bar
@@ -134,6 +134,7 @@ class CommitAllocationDeviceTest {
         main {
             val button = checkNotNull(pressable(root))
             val box = checkNotNull(box(root, boxWidth))
+            begin(root)
             @Suppress("DEPRECATION")
             fun block(part: Int): Int {
                 val plant = planted && part == parts.lastIndex
@@ -188,8 +189,14 @@ class CommitAllocationDeviceTest {
     }
 
     private fun framesOfAnAnimation(name: String, page: Page = DARK, planted: Boolean = false): List<Int> {
-        val start = SystemClock.uptimeMillis()
-        return run(name, page, GROW, planted = planted) { root, _ -> frame(root, start, done) }.single()
+        var start = 0L
+        // The clock of a transition starts at its first frame, which moves nothing. So one frame runs before those that count,
+        // and their times begin after the setup, however long that took.
+        val begin = { root: BakeNativeRootView ->
+            start = SystemClock.uptimeMillis()
+            frame(root, start, 0)
+        }
+        return run(name, page, GROW, planted = planted, begin = begin) { root, _ -> frame(root, start, done) }.single()
     }
 
     @Test fun aCommitOfJavaScriptAllocatesNothing() =
