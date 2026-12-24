@@ -73,8 +73,9 @@ export class El {
     if (selector === '.bake-modal') return this.up((el) => el.id.startsWith('layer'));
     return this.up((el) => el.inert || el.disabled);
   }
-  /** Asked for links without an address. Every control here is a button. */
-  matches() {
+  /** Every control here is a button, so none is a link without an address. The page answers nothing else. */
+  matches(selector: string) {
+    if (selector !== 'a:not([*|href], [tabindex])') throw new Error(`the page cannot answer matches('${selector}')`);
     return false;
   }
   get isConnected() {
