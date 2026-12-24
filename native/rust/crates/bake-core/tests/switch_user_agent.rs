@@ -6,6 +6,7 @@
 
 mod support;
 use support::mock_doc;
+use bake_core::doc::SwitchSizeFn;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 
@@ -129,10 +130,21 @@ fn switch_defaults_role_switch_so_controls_css_zeros_margins_and_preserves_label
 /// UISwitch on iOS 26, as drawn in a parity5 picture. Before iOS 26 it is 51×31, like the web's.
 const IOS_26: (f32, f32) = (63.0, 28.0);
 
+unsafe extern "C" fn ios_26(w: *mut f32, h: *mut f32) -> bool {
+    ASKED.set(ASKED.get() + 1);
+    (*w, *h) = IOS_26;
+    true
+}
+
+thread_local! {
+    static ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// The frames of a label and of a switch beside it, in a 340 px row, and of a switch alone in a column,
 /// with controls.css, a host whose switch has the size `host`, and `author` on both switches.
-unsafe fn placed(host: Option<(f32, f32)>, author: &str) -> [(f32, f32, f32, f32); 3] {
+unsafe fn placed(host: Option<SwitchSizeFn>, author: &str) -> [(f32, f32, f32, f32); 3] {
     let mut doc = mock_doc();
+    doc.set_switch_size_hook(host);
     doc.load_stylesheet(include_str!("../../../../../packages/core/src/controls.css"));
     doc.load_stylesheet(
         "body { margin: 0; } .label { flex: 1; min-width: 0; height: 20px; }
@@ -150,9 +162,6 @@ unsafe fn placed(host: Option<(f32, f32)>, author: &str) -> [(f32, f32, f32, f32
     let alone = add(std::ptr::null_mut(), Tag::Switch, "");
     for sw in [beside, alone] {
         doc.set_attr(sw, "style", Some(author));
-        if let Some((w, h)) = host {
-            doc.set_intrinsic_size(sw, w, h);
-        }
     }
     doc.commit(390.0, 844.0);
     [label, beside, alone].map(|n| look(n).frame)
@@ -162,10 +171,33 @@ unsafe fn placed(host: Option<(f32, f32)>, author: &str) -> [(f32, f32, f32, f32
 fn a_switch_without_an_author_size_reserves_what_the_platform_draws() {
     let (w, h) = IOS_26;
     for author in ["", "width: auto; height: auto"] {
-        let [label, beside, alone] = unsafe { placed(Some(IOS_26), author) };
+        let [label, beside, alone] = unsafe { placed(Some(ios_26), author) };
         assert_eq!(beside, (340.0 - w, (50.0 - h) / 2.0, w, h), "{author:?}: beside a label");
         assert_eq!(label.2, 340.0 - 16.0 - w, "{author:?}: the label ends before the switch");
         assert_eq!(alone, (0.0, 50.0, w, h), "{author:?}: a column does not stretch it");
+    }
+}
+
+/// The size belongs to the host, not to each switch, and a page without a switch does not pay for it.
+#[test]
+fn the_host_is_asked_for_the_switch_size_once_and_only_for_a_switch() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.set_switch_size_hook(Some(ios_26));
+        ASKED.set(0);
+        let checkbox = doc.create_node(Tag::TextInput);
+        doc.set_attr(checkbox, "type", Some("checkbox"));
+        doc.insert_node(doc.root, checkbox, std::ptr::null_mut());
+        doc.commit(390.0, 844.0);
+        assert_eq!(ASKED.get(), 0, "no switch");
+        for width in [390.0, 320.0] {
+            for _ in 0..3 {
+                let sw = doc.create_node(Tag::Switch);
+                doc.insert_node(doc.root, sw, std::ptr::null_mut());
+            }
+            doc.commit(width, 844.0);
+        }
+        assert_eq!(ASKED.get(), 1, "six switches, two layouts");
     }
 }
 
@@ -174,11 +206,12 @@ fn a_switch_without_an_author_size_reserves_what_the_platform_draws() {
 fn an_author_size_and_a_host_without_a_size_keep_the_switch_as_it_is() {
     let size = |f: (f32, f32, f32, f32)| (f.2, f.3);
     for (host, author, want) in [
-        (Some(IOS_26), "width: 80px; height: 40px", (80.0, 40.0)),
+        (Some(ios_26 as SwitchSizeFn), "width: 80px; height: 40px", (80.0, 40.0)),
+        (Some(ios_26 as SwitchSizeFn), "width: 80px", (80.0, IOS_26.1)),
         (None, "", (51.0, 31.0)),
         (None, "width: 80px; height: 40px", (80.0, 40.0)),
     ] {
         let [_, beside, alone] = unsafe { placed(host, author) };
-        assert_eq!([beside, alone].map(size), [want; 2], "host {host:?}, author {author:?}");
+        assert_eq!([beside, alone].map(size), [want; 2], "host {}, author {author:?}", host.is_some());
     }
 }

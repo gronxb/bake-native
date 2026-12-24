@@ -38,6 +38,8 @@ mod presentation;
 mod properties;
 pub use properties::FloatUpdate;
 mod stylesheets;
+mod switch_size;
+pub use switch_size::SwitchSizeFn;
 mod text;
 pub(crate) mod text_breaks;
 mod text_measure;
@@ -174,6 +176,7 @@ pub struct DocCore {
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub char_advances: Option<CharAdvancesFn>,
     pub ellipsis_width: Option<EllipsisWidthFn>,
+    switch_size: switch_size::SwitchSize,
     pub layout: TaffyLayout,
     pub root: *mut Node,
     // Generated leaves removed during cascade. The host releases them before painting.
@@ -249,6 +252,7 @@ impl DocCore {
             styled_font_metrics: None,
             char_advances: None,
             ellipsis_width: None,
+            switch_size: Default::default(),
             present_canvas: None,
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),
