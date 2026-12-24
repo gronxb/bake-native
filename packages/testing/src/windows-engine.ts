@@ -40,12 +40,13 @@
 //
 // This file is the entry; the engine is in ./windows/: options.ts (options, launch plan, link
 // arguments), app.ts (the process), probe.ts (the native probe), tree.ts (UI Automation as an
-// observation), geometry.ts, keys.ts, pointer.ts, keyboard.ts, actions.ts, capture.ts, doctor.ts
-// and engine.ts, which puts them together.
+// observation), geometry.ts, keys.ts, pointer.ts, keyboard.ts, actions.ts, capture.ts, doctor.ts,
+// fixture.ts (what a test gets as `desktop`) and engine.ts, which puts them together.
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { connectEngine, describeEngine, serveEngine, spawnTransport } from '@e2e-dev/core/engine';
+import { connectEngine, describeEngine, type EngineHandle, serveEngine, spawnTransport } from '@e2e-dev/core/engine';
 import { bakeWindowsHost } from './windows/engine.ts';
+import { desktopFixture } from './windows/fixture.ts';
 import { checkOptions } from './windows/options.ts';
 
 export { bakeWindowsHost } from './windows/engine.ts';
@@ -58,13 +59,16 @@ const SELF = fileURLToPath(import.meta.url);
  * The target's engine: `connectEngine` to the server, which `transport` starts (by default this
  * file in a Node process of its own). Relative `exe` and `probe` paths are against the project root.
  */
-export function windowsEngine(options: any, { transport }: any = {}) {
+export function windowsEngine(options: any, { transport }: any = {}): EngineHandle {
   const o = checkOptions(options);
-  return connectEngine({
+  const engine = connectEngine({
     manifest: describeEngine(bakeWindowsHost(o)),
     transport: transport ?? spawnTransport({ command: process.execPath, args: [SELF] }),
     initializationOptions: o,
+    // Fixtures stay on this side of the connection.
+    fixtures: { desktop: desktopFixture(() => engine.keyboard!) },
   });
+  return engine;
 }
 
 // The server process: one engine over stdio, until the connection ends.

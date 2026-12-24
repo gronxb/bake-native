@@ -7,13 +7,13 @@ use std::sync::Arc;
 
 use gpui::{Pixels, Window};
 #[cfg(target_os = "macos")]
-use gpui::{FontStyle, FontWeight, SharedString, TextRun, point, px};
+use gpui::{FontStyle, SharedString, TextRun, point, px};
 
 use super::canvas::BackdropCanvas;
 use crate::element::preblend_argb_over_backdrop;
 #[cfg(target_os = "macos")]
 use crate::element::{
-    argb_to_hsla, blink_aligned_paint_y, font_weight_for_gpui_family, letter_spaced_glyph_x,
+    argb_to_hsla, blink_aligned_paint_y, letter_spaced_glyph_x,
     raw_glyph_id,
 };
 use crate::fonts::AppFontRegistry;
@@ -30,7 +30,6 @@ pub(crate) fn composite_record_text(
     scale: f32,
     scissor: [i32; 4],
     default_font: Option<&str>,
-    single_face_font: bool,
     ellipsis_cmap_glyph: Option<u32>,
     app_fonts: &Rc<RefCell<AppFontRegistry>>,
     svg_cache: &Rc<RefCell<SvgImageCache>>,
@@ -235,11 +234,7 @@ pub(crate) fn composite_record_text(
         if let Some(fam) = default_font {
             font.family = SharedString::from(fam.to_owned());
         }
-        font.weight = if single_face_font {
-            FontWeight::NORMAL
-        } else {
-            font_weight_for_gpui_family(*font_weight, font.family.as_ref())
-        };
+        font.weight = app_fonts.borrow().gpui_weight(font.family.as_ref(), *font_weight, *italic);
         font.style = if *italic {
             FontStyle::Italic
         } else {
@@ -496,7 +491,6 @@ pub(crate) fn composite_record_text(
     {
         let _ = (
             origin,
-            single_face_font,
             ellipsis_cmap_glyph,
             svg_cache,
             window,

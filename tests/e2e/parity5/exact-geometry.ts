@@ -12,7 +12,7 @@ interface NodeBox {
   hasTransform?: boolean;
 }
 
-interface Difference {
+export interface Difference {
   path: string;
   sel?: string;
   field: string;
@@ -20,16 +20,20 @@ interface Difference {
   web: unknown;
 }
 
+/** How far apart the two values are in CSS px. Infinity for what is no distance: a missing clip, a transform. */
+export function distanceInPx({ field, native, web }: Difference) {
+  // A stored report has null where the dump had NaN, and Number(null) is 0.
+  if (!/^(rect|clip|clipRect)\./.test(field) || !Number.isFinite(native) || !Number.isFinite(web)) return Infinity;
+  return Math.abs((native as number) - (web as number));
+}
+
 /**
  * The paths of the boxes that differ, by their largest difference: more than half a CSS px, or less.
  * Both fail the cell. What is no distance in px (a missing clip, a transform) counts as more.
  */
-function boxesByDistance(differences: Difference[]) {
+export function boxesByDistance(differences: Difference[]) {
   const furthest = new Map<string, number>();
-  for (const { path, field, native, web } of differences) {
-    const distance = /^(rect|clip|clipRect)\./.test(field) ? Math.abs(Number(native) - Number(web)) : Infinity;
-    furthest.set(path, Math.max(furthest.get(path) ?? 0, Number.isNaN(distance) ? Infinity : distance));
-  }
+  for (const d of differences) furthest.set(d.path, Math.max(furthest.get(d.path) ?? 0, distanceInPx(d)));
   const paths = [...furthest.keys()];
   const over = (path: string) => furthest.get(path)! > 0.5;
   return { over: paths.filter(over), under: paths.filter((path) => !over(path)) };
