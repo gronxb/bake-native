@@ -344,7 +344,8 @@ void bake_native_doc_set_list_slot_layout(BakeNativeDoc *, bake_node *list, void
                                          int32_t row, float x, float y);
 
 /* Use only nodes borrowed from this document. Free returned strings with bake_core_string_free. */
-void bake_native_doc_set_canvas_presenter(BakeNativeDoc *doc, void (*present)(void *, void *, uint32_t, uint32_t, const uint8_t *));
+typedef void (*BakeNativeCanvasPresenter)(void *, void *, uint32_t, uint32_t, const uint8_t *);
+void bake_native_doc_set_canvas_presenter(BakeNativeDoc *doc, BakeNativeCanvasPresenter present);
 int      bake_native_doc_load_baked_with_params(BakeNativeDoc *doc, const uint8_t *bytes, size_t len,
                                                  uint64_t expected_hbc_identity,
                                                  const char *params_utf8, size_t params_len);

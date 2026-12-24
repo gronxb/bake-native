@@ -16,8 +16,8 @@ extension BakeUIKitHost {
     guard let bits = BakeViewCommandSpec.decodeNodePointerBits(nodeKey),
           let doc = docPtr else { return .sync(nil) }
     // JSI also emits event keys for view commands. Match them only against mounted views.
-    let node = bake_native_doc_node_by_id(doc, UInt64(bits))
-    guard let viewPtr = bake_native_node_view(node) ?? bake_native_doc_node_view(doc, bits) else {
+    let node = doc.use { core in bake_native_doc_node_by_id(core, UInt64(bits)) }
+    guard let viewPtr = bake_native_node_view(node) ?? doc.use({ core in bake_native_doc_node_view(core, bits) }) else {
       return .sync(nil)
     }
     let view = bakeMountedView(viewPtr)

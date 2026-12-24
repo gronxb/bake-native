@@ -119,14 +119,14 @@ extension BakeNativeRootView {
     guard let doc else { return }
     var changed: UInt8 = 0
     if release {
-      if let node = bake_native_doc_release_touch(doc, Float(point.x), Float(point.y), &changed) {
+      if let node = doc.use({ core in bake_native_doc_release_touch(core, Float(point.x), Float(point.y), &changed) }) {
         host.onDispatchEvent?(node, "pressoutside", 0, nil)
       }
     } else {
-      changed = bake_native_doc_set_touch_active(doc, Float(point.x), Float(point.y), surface)
+      changed = doc.use { core in bake_native_doc_set_touch_active(core, Float(point.x), Float(point.y), surface) }
     }
-    guard changed != 0, self.doc == doc else { return }
-    bake_native_doc_commit_current(doc, nil)
+    guard changed != 0, self.doc === doc else { return }
+    doc.use { core in bake_native_doc_commit_current(core, nil) }
     settlePendingLayoutUpdates(doc: doc)
     updateMotionLink()
     schedulePostCommitChromeSync()

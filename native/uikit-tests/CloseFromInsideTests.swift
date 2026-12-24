@@ -1,0 +1,466 @@
+#if canImport(UIKit)
+@testable import BakeNativeKit
+import CBakeNativeRust
+import UIKit
+import XCTest
+
+/// `destroy()` from code that the root itself called: a module method, or a view of the app that the core resizes
+/// (#890). The root is smaller than the window and not at its corner.
+@MainActor
+final class CloseFromInsideTests: XCTestCase {
+  /// The app's module. It counts how often it had to let go.
+  private final class Notes: NativeModule {
+    var saved: [String] = []
+    var releases = 0
+    func definition() -> ModuleDefinition {
+      Name("Notes")
+      Function("save") { (text: String) -> String in
+        self.saved.append(text)
+        return "saved " + text
+      }
+      AsyncFunction("send") { @MainActor (text: String) async -> String in
+        self.saved.append(text)
+        return text
+      }
+    }
+    func releaseResources() { releases += 1 }
+  }
+
+  private final class ResizedView: UIView {
+    static let name = "CloseFromInsideResized"
+    static var onResize: (() -> Void)?
+    override var frame: CGRect {
+      didSet { if oldValue.width > 0, oldValue.width != frame.width { Self.onResize?() } }
+    }
+  }
+
+  /// One root in the window, and whether what it owned is gone.
+  private final class Page {
+    let root: BakeNativeRootView
+    let notes = Notes()
+    var logs: [String] = []
+    /// What `Screen.close()` does.
+    var close: () -> Void = {}
+    weak var document: BakeDocument?
+    weak var runtime: BakeRuntime?
+    /// Seen right after `close`, while the caller still runs.
+    var goneAtOnce = false
+
+    @MainActor init(_ window: UIWindow, _ frame: CGRect) {
+      root = BakeNativeRootView(frame: frame)
+      root.registerModule(notes)
+      root.registerModule("Screen") { [unowned self] _, _ in
+        close()
+        return "closed"
+      }
+      root.onJsLog = { [unowned self] _, text in logs.append(text) }
+      window.rootViewController!.view.addSubview(root)
+    }
+
+    @MainActor func destroy() {
+      root.destroy()
+      goneAtOnce = root.doc == nil && root.runtime == nil && root.pageContentView.superview == nil
+    }
+
+    @MainActor func load(_ js: String, css: String = "") throws {
+      let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      defer { try? FileManager.default.removeItem(at: dir) }
+      try Data(js.utf8).write(to: dir.appendingPathComponent("app.js"))
+      try Data(css.utf8).write(to: dir.appendingPathComponent("app.css"))
+      document = root.doc
+      close = { [unowned self] in runtime = root.runtime; destroy() }
+      root.loadBundle(at: dir, initialSize: root.bounds.size, deferHermes: false)
+    }
+  }
+
+  private var window: UIWindow!
+
+  override func setUp() async throws {
+    window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    window.rootViewController = UIViewController()
+    window.makeKeyAndVisible()
+    BakeNativeCustomViewRegistry.shared.register(name: ResizedView.name) { ResizedView() }
+  }
+
+  override func tearDown() async throws {
+    ResizedView.onResize = nil
+    window.isHidden = true
+    window = nil
+  }
+
+  private func page(y: CGFloat = 140) -> Page { Page(window, CGRect(x: 24, y: y, width: 300, height: 260)) }
+  private func spin(_ seconds: TimeInterval = 0.1) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+
+  /// A box that calls `pressed()`.
+  private static let box = """
+    var root = __bn.root(), box = __bn.create(0);
+    __bn.style(box, 3, 120, 0);
+    __bn.style(box, 4, 80, 0);
+    __bn.handlers(box, 1);
+    __bn.insert(root, box, null);
+    globalThis.__bnDispatch = function (key, type) { if (type === "press") pressed(); return 0; };
+    function close() { return __bn.invokeModule("Screen", "close", []); }
+
+    """
+
+  private func press(in view: UIView) throws {
+    func first(_ view: UIView) -> UIView? {
+      if view.gestureRecognizers?.contains(where: { $0 is BakeNativeTapGesture }) == true { return view }
+      return view.subviews.lazy.compactMap(first).first
+    }
+    XCTAssertTrue(try XCTUnwrap(first(view)).accessibilityActivate())
+  }
+
+  private func assertAllGone(_ page: Page, _ message: String, line: UInt = #line) {
+    XCTAssertTrue(page.goneAtOnce, "\(message): empty at once", line: line)
+    XCTAssertNil(page.document, "\(message): the document is freed", line: line)
+    XCTAssertNil(page.runtime, "\(message): the runtime is freed", line: line)
+    XCTAssertTrue(page.root.pageContentView.subviews.isEmpty, "\(message): no view left", line: line)
+  }
+
+  // MARK: - JavaScript that still runs
+
+  func testJavaScriptGoesOnToItsEndAndThenEverythingIsFreed() throws {
+    let after = """
+      function closeAndGoOn() {
+        close();
+        __bn.style(box, 3, 60, 0);
+        __bn.insert(root, __bn.create(0), null);
+        __bn.commit();
+        setTimeout(function () { console.log("late timer"); }, 1);
+        requestAnimationFrame(function () { console.log("late frame"); });
+        __bn.invokeModule("Notes", "send", ["async"]).then(function () { console.log("late promise"); });
+        console.log(__bn.invokeModule("Notes", "save", ["sync"]));
+      }
+
+      """
+    let callers = [
+      "press": "function pressed() { closeAndGoOn(); } __bn.commit();",
+      "bundle": "__bn.commit(); closeAndGoOn();",
+      "timer": "__bn.commit(); setTimeout(closeAndGoOn, 5);",
+      "frame": "__bn.commit(); requestAnimationFrame(closeAndGoOn);",
+      "promise": "__bn.commit(); __bn.invokeModule('Notes', 'send', ['first']).then(closeAndGoOn);",
+    ]
+    for (caller, start) in callers {
+      let page = page()
+      try autoreleasepool {
+        try page.load(Self.box + after + start)
+        if caller == "press" { try press(in: page.root.pageContentView) }
+      }
+      spin()
+      assertAllGone(page, caller)
+      XCTAssertEqual(page.logs.last, "saved sync", caller)
+      XCTAssertEqual(page.logs.filter { $0.contains("closed by code that it still runs") }.count, 1, caller)
+      XCTAssertFalse(page.logs.contains { $0.hasPrefix("late") }, caller)
+      XCTAssertEqual(page.notes.saved.suffix(2).sorted(), ["async", "sync"], "\(caller): both saves arrive")
+      page.root.removeFromSuperview()
+    }
+  }
+
+  func testAThrowAfterDestroyFreesToo() throws {
+    let page = page()
+    try autoreleasepool {
+      try page.load(Self.box + "function pressed() { close(); throw new Error('after'); } __bn.commit();")
+      try press(in: page.root.pageContentView)
+    }
+    spin()
+    assertAllGone(page, "throw")
+  }
+
+  func testAModuleIsReleasedAgainOnlyWhenItWasCalledAfterDestroy() throws {
+    for (call, releases) in [("", 1), ("__bn.invokeModule('Notes', 'save', ['x']);", 2)] {
+      let page = page()
+      var duringTheCall = 0
+      try autoreleasepool {
+        try page.load(Self.box + "function pressed() { close(); \(call) } __bn.commit();")
+        page.close = { [unowned page] in
+          page.destroy()
+          duringTheCall = page.notes.releases
+        }
+        try press(in: page.root.pageContentView)
+      }
+      XCTAssertEqual(duringTheCall, 1)
+      XCTAssertEqual(page.notes.releases, releases)
+      page.root.removeFromSuperview()
+    }
+  }
+
+  func testDestroyTwiceInOneCall() throws {
+    let page = page()
+    try autoreleasepool {
+      try page.load(Self.box + "function pressed() { close(); close(); console.log('end'); } __bn.commit();")
+      try press(in: page.root.pageContentView)
+    }
+    XCTAssertEqual(page.logs.last, "end")
+    assertAllGone(page, "twice")
+  }
+
+  func testARootClosesAnotherAndWorksOn() throws {
+    let one = page(), two = page(y: 440)
+    let app = Self.box + "function pressed() { close(); console.log('pressed'); } __bn.commit();"
+    try autoreleasepool {
+      try two.load(app)
+      let closeTwo = two.close
+      try one.load(app)
+      one.close = closeTwo
+      try press(in: one.root.pageContentView)
+    }
+    assertAllGone(two, "the other root")
+    XCTAssertEqual(one.logs, ["pressed"])
+    try autoreleasepool { try press(in: one.root.pageContentView) }
+    XCTAssertEqual(one.logs, ["pressed", "pressed"])
+    one.root.destroy()
+  }
+
+  /// A module method can wait in a run loop of its own. A timer that is due in there must not start JavaScript.
+  func testNothingEntersWhileTheClosingMethodWaits() throws {
+    let page = page()
+    try autoreleasepool {
+      try page.load(Self.box + """
+        function pressed() { setTimeout(function () { console.log("late"); }, 1); close(); console.log("end"); }
+        __bn.commit();
+        """)
+      let close = page.close
+      page.close = { [unowned self, unowned page] in
+        let event = page.root.host.onDispatchEvent, timer = page.root.host.onFireTimer
+        close()
+        spin(0.05)
+        event?(OpaquePointer(bitPattern: 8)!, "press", 0, nil)
+        timer?(1)
+      }
+      try press(in: page.root.pageContentView)
+    }
+    XCTAssertEqual(page.logs, ["end"])
+    assertAllGone(page, "nested run loop")
+  }
+
+  // MARK: - The core on the stack
+
+  func testAViewOfTheAppClosesWhileTheCoreLaysOut() throws {
+    // The core returns last, JavaScript returns last, and the core works without any JavaScript.
+    for order in ["core", "javascript", "core alone"] {
+      let page = page()
+      try autoreleasepool {
+        try page.load(Self.box + """
+          var own = __bn.createCustom(\(BakeNativeCustomViewRegistry.typeId(for: ResizedView.name)));
+          __bn.style(own, 3, 90, 0);
+          __bn.style(own, 4, 20, 0);
+          __bn.insert(root, own, null);
+          var wide = __bn.createCustom(\(BakeNativeCustomViewRegistry.typeId(for: ResizedView.name)));
+          __bn.style(wide, 4, 20, 0);
+          __bn.insert(root, wide, null);
+          function pressed() {
+            if ("\(order)" === "core") return close();
+            __bn.style(own, 3, 50, 0);
+            __bn.commit();
+            console.log("end");
+          }
+          __bn.commit();
+          """)
+        let close = page.close
+        var closes = 0
+        ResizedView.onResize = { [unowned self, unowned page] in
+          guard closes == 0 else { return }
+          closes += 1
+          if order == "core" { try? press(in: page.root.pageContentView) } else { close() }
+        }
+        if order == "javascript" {
+          try press(in: page.root.pageContentView)
+        } else {
+          page.root.frame.size.width -= 40
+          page.root.layoutIfNeeded()
+        }
+        XCTAssertEqual(closes, 1, order)
+      }
+      spin()
+      assertAllGone(page, order)
+      XCTAssertEqual(page.logs, order == "javascript" ? ["end"] : [], order)
+      page.root.removeFromSuperview()
+    }
+  }
+
+  // MARK: - `onLayout` after a commit of the host (#579)
+
+  /// A box with a text, below the pressed box, whose size JavaScript observes: `told()`.
+  private static let observed = box + """
+    var watched = __bn.create(0), text = __bn.create(1);
+    __bn.text(text, "Text");
+    __bn.insert(watched, text, null);
+    __bn.handlers(watched, \(1 << 9));
+    __bn.insert(root, watched, null);
+    globalThis.__bnDispatch = function (key, type) {
+      if (type === "press") pressed();
+      if (type === "layout" && key === 0) told();
+      return 0;
+    };
+
+    """
+
+  /// A new size, a new text size, and one frame of a transition.
+  func testALayoutListenerCloses() throws {
+    let causes = [
+      "size": "__bn.attr(watched, 'style', 'width: 100%; height: 20px'); __bn.commit();",
+      "text": "__bn.commit();",
+      "frame": """
+        __bn.attr(watched, "style", "width: 100px; height: 20px; transition: width 200ms linear");
+        __bn.commit();
+        setTimeout(function () {
+          __bn.attr(watched, "style", "width: 200px; height: 20px; transition: width 200ms linear");
+          __bn.commit();
+        }, 5);
+        """,
+    ]
+    for (cause, start) in causes {
+      let page = page()
+      try autoreleasepool {
+        try page.load(Self.observed + "function told() { close(); console.log('end'); }" + start)
+        if cause != "frame" {
+          spin()
+          XCTAssertEqual(page.logs, [], "\(cause): nothing told yet")
+        }
+        if cause == "size" {
+          page.root.frame.size.width -= 40
+          page.root.layoutIfNeeded()
+        }
+        if cause == "text" { page.root.fontScaleOverride = 2 }
+      }
+      spin(0.5)
+      assertAllGone(page, cause)
+      XCTAssertEqual(page.logs, ["end"], cause)
+      page.root.removeFromSuperview()
+    }
+  }
+
+  /// JavaScript can be in the middle of an update when a module makes the host commit.
+  func testACommitInsideJavaScriptTellsTheListenerAfterIt() throws {
+    let page = page()
+    try page.load(Self.observed + """
+      var inside = false;
+      function told() { console.log(inside ? "inside" : "after " + (__bn.localRect(watched).height > before)); }
+      function pressed() { inside = true; close(); inside = false; console.log("end"); }
+      __bn.commit();
+      var before = __bn.localRect(watched).height;
+      """)
+    page.close = { [unowned page] in page.root.fontScaleOverride = 2 }
+    try press(in: page.root.pageContentView)
+    spin()
+    XCTAssertEqual(page.logs, ["end", "after true"])
+    page.root.destroy()
+  }
+
+  // MARK: - Layers in front of the page
+
+  private static func layer(sheet: Bool) -> String {
+    """
+    function layer() {
+      var modal = __bn.create(9), inside = __bn.create(0);
+      __bn.attr(modal, "open", "true");
+      \(sheet ? "" : "__bn.attr(modal, 'aria-modal', 'true');")
+      __bn.style(inside, 3, 100, 0);
+      __bn.style(inside, 4, 60, 0);
+      __bn.handlers(inside, 1);
+      __bn.insert(modal, inside, null);
+      __bn.insert(root, modal, null);
+      __bn.commit();
+    }
+    layer();
+
+    """
+  }
+  private static let fixed = "bake-modal { position: fixed; inset: 0; width: 100vw; height: 100dvh; }"
+
+  func testAButtonInAnOpenLayerClosesAndNoLayerComesBack() throws {
+    UIView.setAnimationsEnabled(false)
+    defer { UIView.setAnimationsEnabled(true) }
+    for sheet in [false, true] {
+      let page = page()
+      try autoreleasepool {
+        try page.load(
+          Self.box + Self.layer(sheet: sheet) + "function pressed() { close(); layer(); console.log('end'); }",
+          css: sheet ? "" : Self.fixed)
+        page.root.syncOverlayBackdrop()
+        spin()
+        let layer = try XCTUnwrap(sheet ? page.root.presentedSheetVC?.view : page.root.hoistedOverlayView)
+        try press(in: layer)
+      }
+      XCTAssertEqual(page.logs.last, "end")
+      spin(0.3)
+      assertAllGone(page, sheet ? "sheet" : "modal")
+      XCTAssertNil(page.root.presentedSheetVC)
+      XCTAssertNil(page.root.presentedModalVC)
+      XCTAssertNil(window.rootViewController?.presentedViewController)
+      page.root.removeFromSuperview()
+    }
+  }
+
+  func testTheOtherRootKeepsItsOpenModal() throws {
+    let one = page(), two = page(y: 440)
+    try autoreleasepool {
+      try two.load(Self.box + Self.layer(sheet: false) + "function pressed() {}", css: Self.fixed)
+      two.root.syncOverlayBackdrop()
+      try one.load(Self.box + "function pressed() { close(); } __bn.commit();")
+      try press(in: one.root.pageContentView)
+    }
+    spin()
+    assertAllGone(one, "the closed root")
+    XCTAssertNotNil(two.root.hoistedOverlayView?.window)
+    two.root.destroy()
+  }
+
+  /// UIKit can deliver the end of a dismissal or of editing after the page is gone.
+  func testLateCallbacksOfAClosedLayerReachNothing() throws {
+    let page = page()
+    var late: [() -> Void] = []
+    try autoreleasepool {
+      try page.load(Self.box + Self.layer(sheet: true) + "function pressed() { close(); console.log('end'); }")
+      spin()
+      let host = page.root.host
+      let sheet = try XCTUnwrap(page.root.presentedSheetVC)
+      let node = try XCTUnwrap(host.findNode(for: try XCTUnwrap(page.root.hoistedSheetView)))
+      let userDismiss = sheet.onUserDismiss
+      late = [
+        { userDismiss?() },
+        { host.onDispatchEvent?(node, "blur", 0, nil) },
+        { host.onDispatchHostEvent?("scroll", nil) },
+        { host.onRequestCommit?() },
+      ]
+      let close = page.close
+      page.close = {
+        close()
+        late.forEach { $0() }
+      }
+      try press(in: page.root.pageContentView)
+    }
+    late.forEach { $0() }
+    spin()
+    XCTAssertEqual(page.logs.last, "end")
+    assertAllGone(page, "late callbacks")
+  }
+
+  #if DEBUG
+  func testADevReloadWaitsForTheCallThatIsRunning() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try Data("console.log('new build')".utf8).write(to: dir.appendingPathComponent("app.js"))
+    let page = page()
+    try autoreleasepool {
+      try page.load(Self.box + "function pressed() { close(); console.log('end'); } __bn.commit();")
+      XCTAssertTrue(page.root.connectDevServer("127.0.0.1:9", build: 1))
+      page.close = { [unowned self, unowned page] in
+        page.root.applyDevFrame(.reload(seq: 1, build: 2, dir: dir.path))
+        spin(0.12)
+        XCTAssertNotNil(page.document)
+      }
+      try press(in: page.root.pageContentView)
+    }
+    XCTAssertEqual(page.logs, ["end"])
+    spin(0.3)
+    XCTAssertEqual(page.logs, ["end", "new build"])
+    XCTAssertNil(page.document)
+    page.root.destroy()
+  }
+  #endif
+}
+#endif

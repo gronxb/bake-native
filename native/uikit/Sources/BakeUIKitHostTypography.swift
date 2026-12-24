@@ -98,7 +98,7 @@ extension BakeUIKitHost {
     return (advance("x"), advance("0"))
   }
 
-  func installDocumentHooks(doc: OpaquePointer) {
+  func installDocumentHooks(doc: BakeDocument) {
     let metrics: BakeNativeFontMetrics = { ctx, size, weight, ascent, descent, height in
       guard let host = BakeUIKitHost.documentHost(ctx), let ascent, let descent, let height else { return 0 }
       let m = MainActor.assumeIsolated {
@@ -120,7 +120,7 @@ extension BakeUIKitHost {
         host.pendingMotionEnds.append((binding, event, elapsed, property))
       }
     }
-    bake_native_doc_set_hooks(doc, Unmanaged.passUnretained(self).toOpaque(), metrics, motion, Self.backgroundImageHook)
+    doc.use { core in bake_native_doc_set_hooks(core, Unmanaged.passUnretained(self).toOpaque(), metrics, motion, Self.backgroundImageHook) }
 
     let measure: BakeNativeStyledMeasure = { ctx, family, count, bytes, len, size, weight, italic, lines, width, numeric, w, h in
       guard let ctx, let w, let h else { return false }
@@ -175,8 +175,19 @@ extension BakeUIKitHost {
       (x.pointee, zero.pointee) = result
       return true
     }
-    styleContext = bake_native_doc_set_styled_text_hooks(doc, measure, styledMetrics)
-    bake_native_doc_set_char_advances_hook(doc, styleContext, advances)
+    styleContext = doc.use { core in bake_native_doc_set_styled_text_hooks(core, measure, styledMetrics) }
+    doc.use { core in bake_native_doc_set_char_advances_hook(core, styleContext, advances) }
+  }
+
+  /// The document is gone, and with it the last reader of what it registered here.
+  func documentWasFreed() {
+    bake_native_style_free(styleContext)
+    styleContext = nil
+    fonts.close()
+    pendingCommands.removeAll()
+    pendingBindings.removeAll()
+    handlerBindings.removeAll()
+    viewToNode.removeAll()
   }
 }
 #endif

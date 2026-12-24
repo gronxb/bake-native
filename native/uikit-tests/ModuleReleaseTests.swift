@@ -98,5 +98,24 @@ final class ModuleReleaseTests: XCTestCase {
       }
     }
   }
+
+  /// JavaScript that closed its own root goes on to its end, and can open something again (#890).
+  func testWhatWasCalledAfterTheEndIsReleasedOnceMore() {
+    var log: [String] = []
+    let installed = InstalledModules { _, _ in XCTFail("nothing fails here") }
+    let modules = ["Used", "Quiet"].map { name in
+      InstalledModules.Module(Old(), name: name, release: { log.append(name) })
+    }
+    modules.forEach(installed.add)
+    installed.use(modules[1])
+    installed.releaseAll()
+    installed.use(modules[0])
+    log.removeAll()
+
+    installed.releaseUsedSinceTheEnd()
+    installed.releaseUsedSinceTheEnd()
+
+    XCTAssertEqual(log, ["Used"])
+  }
 }
 #endif

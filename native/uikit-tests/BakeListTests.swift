@@ -883,8 +883,8 @@ final class BakeListUIKitTests: XCTestCase {
     guard let doc = bake_native_doc_new(&cb, rootPtr) else {
       return XCTFail("expected native document")
     }
-    host.docPtr = doc
-    defer { withExtendedLifetime((host, rootView)) { bake_native_doc_free(doc) } }
+    host.docPtr = BakeDocument(doc, host: host, content: rootView)
+    defer { host.docPtr = nil }
 
     guard let rootNode = bake_native_doc_root(doc),
           let listNode = bake_native_node_create(doc, 4) // Tag::List

@@ -240,7 +240,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             val changed = syncEnvironmentFromContext()
             val h = nativeHandle
             if (changed && h != 0L && viewportWDp > 0f && viewportHDp > 0f) {
-                withDeferredListSync { nativeCommit(h, viewportWDp, viewportHDp, density) }
+                jniCommit(h, viewportWDp, viewportHDp, density)
                 onAfterNativeMutation()
             }
         }
@@ -508,7 +508,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeFireRaf(handle: Long, rafId: Int, nowMs: Double)
     @PublishedApi internal external fun nativeResolveFetch(handle: Long, reqId: Int, status: Int, headers: Any?, body: ByteArray, err: String?)
     private external fun nativeTrimMemory(handle: Long)
-    @PublishedApi internal external fun nativeDestroy(handle: Long)
+    @PublishedApi internal external fun nativeClose(handle: Long)
+    @PublishedApi internal external fun nativeDestroy(handle: Long): Boolean
     @PublishedApi internal external fun nativeTickMotion(handle: Long, nowMs: Double): Int
     @PublishedApi internal external fun nativeHasActiveMotion(handle: Long): Boolean
     @PublishedApi internal external fun nativeContentHeight(handle: Long): Float
