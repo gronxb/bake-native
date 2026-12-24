@@ -61,10 +61,10 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         if (n == 4 && a[1].isNumber() && a[2].isNumber() && a[3].isNumber()) {
           const double kind = a[1].getNumber(), offset = a[2].getNumber(), closed = a[3].getNumber();
           constexpr double limit = std::numeric_limits<float>::max();
-          if (kind >= 0 && kind <= 7 && kind == std::trunc(kind) &&
+          if (kind >= 0 && kind <= 8 && kind == std::trunc(kind) &&
               std::abs(offset) <= limit && std::abs(closed) <= limit &&
               (kind != 5 || (offset >= 0 && closed >= 0)))
-            bake_jsi_core_bind_keyboard(doc.ctx, unwrapNode(rt, a[0]), static_cast<uint8_t>(kind),
+            doc.ops->bind_keyboard(doc.ctx, unwrapNode(rt, a[0]), static_cast<uint8_t>(kind),
                 static_cast<float>(offset), static_cast<float>(closed));
         }
         return jsi::Value::undefined();

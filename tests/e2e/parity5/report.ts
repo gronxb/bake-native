@@ -56,7 +56,7 @@ if (process.argv.includes('--recompare')) {
       );
     const hydrated = shift('hydrated');
     const judged = hydrated?.tree ?? native;
-    const masks = platformMasks(judged, hydrated?.masks ?? [], r.platform);
+    const masks = platformMasks(judged, hydrated?.masks ?? [], r.platform, web);
     const px = comparePixelsAttributed(
       hydrated?.png ?? f(`${r.platform}-hydrated.png`),
       f('chromium.png'),

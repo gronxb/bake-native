@@ -21,8 +21,8 @@ internal class BakeTextMeasurer(
     val lines = BakeTextLines()
 
     // Rust caches layout sizes. Reuse the paint needed to shape a miss.
-    internal val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
-        hinting = Paint.HINTING_OFF
+    internal val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        placeLettersExactly()
         if (context != null) useLanguagesOf(context)
     }
 
@@ -227,7 +227,7 @@ internal class BakeTextMeasurer(
         val resolved = BakeFontRegistry.resolve(families, weight, italic, fontSynthesis, text)
         val face = resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic)
         return measureFace(
-            text, fontSizeDp, face, maxLines, maxWidthDp, fontVariantNumeric, resolved?.runs?.takeIf { it.size > 1 },
+            text, fontSizeDp, face, maxLines, maxWidthDp, fontVariantNumeric, resolved?.runs,
         )
     }
 
