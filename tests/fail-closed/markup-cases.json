@@ -67,6 +67,7 @@
   { "tag": "bake-container", "handlers": ["onContextMenu", "onGotPointerCapture", "onLostPointerCapture", "onAnimationStart", "onAnimationIteration", "onTransitionRun", "onTransitionStart", "onTransitionCancel", "onToggle"], "target": "ios", "ids": ["event-target", "event-target", "event-target", "event-target", "event-target", "event-target", "event-target", "event-target", "event-target"] },
   { "tag": "bake-container", "handlers": ["onContextMenu", "onGotPointerCapture", "onLostPointerCapture", "onAnimationStart", "onAnimationIteration", "onTransitionRun", "onTransitionStart", "onTransitionCancel", "onToggle"], "target": "android", "ids": ["event-target", "event-target", "event-target", "event-target", "event-target", "event-target", "event-target", "event-target", "event-target"] },
   { "tag": "bake-modal", "handlers": ["onCancel", "onClose"], "target": "ios", "ids": ["event-target"] },
+  { "tag": "bake-custom", "handlers": ["onToggle"], "target": "ios", "ids": [] },
   { "tag": "bake-container", "handlers": ["onContextMenuCapture", "onLostPointerCaptureCapture"], "target": "mac", "ids": ["event-target", "event-target"] },
   { "tag": "bake-container", "handlers": ["onContextMenu", "onGotPointerCapture", "onLostPointerCapture", "onAnimationStart", "onAnimationIteration", "onTransitionRun", "onTransitionStart", "onTransitionCancel", "onToggle"], "target": "web", "ids": [] },
   { "tag": "bake-container", "handlers": ["onAnimationEnd", "onTransitionEnd"], "target": "ios", "ids": [] },

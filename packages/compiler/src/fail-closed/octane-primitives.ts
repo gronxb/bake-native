@@ -203,11 +203,10 @@ export function octanePrimitiveIssues(
     else if (OCTANE_STYLE_PRIMITIVES.has(name)) styleOnlyComponents.set(node.id.name, name);
   });
   const out: any[] = [];
-  // A handler that is there on this target, for an event no native host sends.
+  // Whether the prop is a handler for an event no native host sends. One that this target leaves out is no error.
   const reportUnsentEvent = (tag: string, name: unknown, value: any, start: number): boolean => {
-    if (typeof name !== 'string' || isNullishNode(value)) return false;
-    const found = unsentEventIssue(name, bakeTarget);
-    if (found) out.push({ ...found, start, tag, nth: 0 });
+    const found = typeof name === 'string' ? unsentEventIssue(name, bakeTarget) : undefined;
+    if (found && !isNullishNode(value)) out.push({ ...found, start, tag, nth: 0 });
     return Boolean(found);
   };
   if (components.size === 0 && styleOnlyComponents.size === 0) return out;

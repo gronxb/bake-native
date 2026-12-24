@@ -188,8 +188,9 @@ export function checkElement(tag, props, handlers, target) {
   }
   const ev = SUPPORT.events;
   for (const h of handlers) {
-    if (any) continue;
     const supported = listedEvent(h);
+    // An adapter's own element is not checked, except for an event no host sends. An app's view names its own events.
+    if (any && (tag === 'bake-custom' || !supported?.why)) continue;
     if (supported?.targets && !supported.targets.includes(target)) {
       out.push(eventTargetIssue(h, supported, target));
       continue;
