@@ -1,33 +1,42 @@
 diff --git a/crates/intl_segmenter/lib.rs b/crates/intl_segmenter/lib.rs
-index 89ed1130..f467175d 100644
+index 89ed1130..41aab809 100644
 --- a/crates/intl_segmenter/lib.rs
 +++ b/crates/intl_segmenter/lib.rs
-@@ -415,21 +415,51 @@ impl Segmenter {
+@@ -415,21 +415,79 @@ impl Segmenter {
                      .segmenter
                      .read()
                      .unwrap_or_else(|e| e.into_inner());
 -                let mut iterator = guard.as_borrowed().segment_utf16(&input);
 -                let mut start = iterator.next().unwrap_or(0);
 -                while let Some(end) = iterator.next() {
--                    boundaries.push(Boundary {
--                        start,
--                        end,
--                        word_like: Some(word_like(&input[start..end])),
--                    });
++                let mut push = |start: usize, end: usize| {
+                     boundaries.push(Boundary {
+                         start,
+                         end,
+                         word_like: Some(word_like(&input[start..end])),
+                     });
 -                    start = end;
++                };
 +                let mut start = 0;
 +                while start < input.len() {
-+                    let base = start;
-+                    let piece = &input[base..word_piece_end(&input, base)];
-+                    // The first index is 0, the start of the piece.
-+                    for index in guard.as_borrowed().segment_utf16(piece).skip(1) {
-+                        let end = base + index;
-+                        boundaries.push(Boundary {
-+                            start,
-+                            end,
-+                            word_like: Some(word_like(&input[start..end])),
-+                        });
++                    let end = hangul_word_end(&input, start);
++                    if end > start {
++                        push(start, end);
 +                        start = end;
++                        continue;
++                    }
++                    let end = next_hangul(&input, start);
++                    if end - start == 1 {
++                        // One unit is one segment.
++                        push(start, end);
++                        start = end;
++                        continue;
++                    }
++                    let base = start;
++                    // The first index is 0, the start of the piece.
++                    for index in guard.as_borrowed().segment_utf16(&input[base..end]).skip(1) {
++                        push(start, base + index);
++                        start = base + index;
 +                    }
                  }
              }
@@ -35,17 +44,18 @@ index 89ed1130..f467175d 100644
          Segments(Arc::new(SegmentsData { input, boundaries }))
      }
  }
-+/// Where the piece of text that starts at `start` ends: Hangul syllables with the marks after
-+/// them, or everything up to the next syllable. ICU joins syllables only to each other. ICU4X
++fn is_hangul(unit: &u16) -> bool {
++    (0xAC00..=0xD7A3).contains(unit)
++}
++/// Where the Hangul word at `start` ends: its syllables with the marks after them, or `start` if
++/// there is none. ICU joins syllables only to each other, so this is always one word. ICU4X
 +/// follows UAX #29, where they are letters, so it would make one word of `12월`.
 +/// https://github.com/unicode-org/icu/blob/release-78.1/icu4c/source/data/brkitr/rules/word.txt
-+fn word_piece_end(input: &[u16], start: usize) -> usize {
-+    let is_hangul = |unit: &u16| (0xAC00..=0xD7A3).contains(unit);
++fn hangul_word_end(input: &[u16], start: usize) -> usize {
 +    let units = &input[start..];
 +    let syllables = units.iter().take_while(|unit| is_hangul(unit)).count();
 +    if syllables == 0 {
-+        let other = units.iter().position(is_hangul);
-+        return other.map_or(input.len(), |length| start + length);
++        return start;
 +    }
 +    let properties = CodePointMapData::<WordBreak>::new();
 +    let marks = char::decode_utf16(units[syllables..].iter().copied())
@@ -60,14 +70,27 @@ index 89ed1130..f467175d 100644
 +        .sum::<usize>();
 +    start + syllables + marks
 +}
++/// The next Hangul syllable from `start` on, or the end of the text. Looks at whole blocks first,
++/// which the compiler turns into vector instructions.
++fn next_hangul(input: &[u16], start: usize) -> usize {
++    let units = &input[start..];
++    let without = |block: &&[u16]| {
++        !block
++            .iter()
++            .fold(false, |found, unit| found | is_hangul(unit))
++    };
++    let skipped = units.chunks_exact(32).take_while(without).count() * 32;
++    let rest = &units[skipped..];
++    start + skipped + rest.iter().position(is_hangul).unwrap_or(rest.len())
++}
  fn word_like(input: &[u16]) -> bool {
      // ICU4C/J statuses use Word_Break classes, not General_Category numbers.
      // Do not inherit ICU4X status: Format characters can retain a prior word status.
 diff --git a/crates/intl_segmenter/lib.test.rs b/crates/intl_segmenter/lib.test.rs
-index 153ad828..8f947c1e 100644
+index 153ad828..8628df4d 100644
 --- a/crates/intl_segmenter/lib.test.rs
 +++ b/crates/intl_segmenter/lib.test.rs
-@@ -237,3 +237,59 @@ fn lazy_word_segmenter_loads_complex_scripts_incrementally() {
+@@ -237,3 +237,100 @@ fn lazy_word_segmenter_loads_complex_scripts_incrementally() {
          [0, 5]
      );
  }
@@ -114,6 +137,47 @@ index 153ad828..8f947c1e 100644
 +            at += record.segment.len();
 +        }
 +        assert_eq!(at, input.len());
++    }
++}
++
++/// The search for the next syllable looks at 32 units at once, so each length puts the syllable
++/// at another place of such a step, or behind it.
++#[test]
++fn hangul_is_found_after_any_length_of_other_text() {
++    let words = model("ko", Granularity::Word);
++    for length in 0..=100 {
++        // The other text, and whether it is one word or one segment per character. The bold letter
++        // is two units, which lie on both sides of a step where one letter stands before them.
++        for (other, joined) in [
++            ("a".repeat(length), true),
++            (" ".repeat(length), true),
++            ("!".repeat(length), false),
++            ("\u{1d400}".repeat(length / 2), true),
++            (format!("a{}", "\u{1d400}".repeat(length / 2)), true),
++            ("\u{1f600}".repeat(length / 2), false),
++            (format!("!{}", "\u{1f600}".repeat(length / 2)), false),
++        ] {
++            let middle: Vec<String> = match joined {
++                _ if other.is_empty() => vec![],
++                true => vec![other],
++                false => other.chars().map(String::from).collect(),
++            };
++            for (before, after) in [("가", "나"), ("", "나"), ("가", ""), ("", "")] {
++                let mut expected = vec![before.to_owned()];
++                expected.extend(middle.iter().cloned());
++                expected.push(after.to_owned());
++                if middle.is_empty() {
++                    expected = vec![format!("{before}{after}")];
++                }
++                expected.retain(|segment| !segment.is_empty());
++                let segments = words.segment(units(&expected.concat()));
++                let actual: Vec<_> = segments
++                    .iter()
++                    .map(|record| String::from_utf16(record.segment).unwrap())
++                    .collect();
++                assert_eq!(actual, expected);
++            }
++        }
 +    }
 +}
 +
