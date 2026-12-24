@@ -2,6 +2,7 @@ package com.bakenative
 
 import android.app.Activity
 import androidx.fragment.app.FragmentActivity
+import com.bakenative.elsewhere.ToolbarBars
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -85,7 +86,7 @@ class ListAndWindowAllocationTest {
         check(name, android = { check(activity.actionBar?.isShowing != true) }) { check(hasHostActionBar(activity) == shows) }
     }
 
-    private fun appCompat(bar: NamedBar?) =
+    private fun appCompat(bar: Any?) =
         Robolectric.buildActivity(NamedBarActivity::class.java).setup().get().also { it.bar = bar }
 
     @Test fun anAppWithoutAppCompat() =
@@ -97,4 +98,9 @@ class ListAndWindowAllocationTest {
         checkActionBar("AppCompat, a hidden bar", appCompat(NamedBar().also { it.shows = false }), shows = false)
 
     @Test fun anAppCompatAppWithABar() = checkActionBar("AppCompat, a bar", appCompat(NamedBar()), shows = true)
+
+    @Test fun anAppWithAHiddenToolbarBar() =
+        checkActionBar("AppCompat, a hidden toolbar bar", appCompat(ToolbarBars.of(false)), shows = false)
+
+    @Test fun anAppWithAToolbarBar() = checkActionBar("AppCompat, a toolbar bar", appCompat(ToolbarBars.of(true)), shows = true)
 }

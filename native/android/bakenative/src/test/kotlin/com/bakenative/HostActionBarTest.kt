@@ -18,7 +18,7 @@ class NamedBar {
 }
 
 class NamedBarActivity : ComponentActivity() {
-    var bar: NamedBar? = null
+    var bar: Any? = null
     fun getSupportActionBar() = bar
 }
 
