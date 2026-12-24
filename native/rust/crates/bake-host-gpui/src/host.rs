@@ -11,7 +11,6 @@ mod a11y_click;
 mod a11y_context_menu;
 mod a11y_scroll;
 mod callbacks;
-mod caret;
 mod commands;
 mod console_sink;
 mod control_activation;
@@ -21,9 +20,11 @@ mod ime;
 mod keyboard;
 mod pointer;
 mod pointer_stream;
+mod press_events;
 mod runtime;
 mod image_sync;
 mod measurement;
+mod module_calls;
 pub(crate) use measurement::DesktopFonts;
 mod scene_sync;
 mod select_activation;
@@ -33,6 +34,7 @@ mod slider_seek;
 mod test_bridge;
 mod text;
 mod text_commit;
+mod text_field;
 mod timers;
 
 use std::collections::HashMap;
@@ -93,7 +95,10 @@ pub struct BakeDesktopHost {
     focus_report: focus_report::FocusReport<usize>,
     /// Last sample of the primary press, until its release.
     pressed_at: Option<(f32, f32)>,
-    overlay_press: Option<pointer::OverlayPress>,
+    /// The node that heard `pressin` and is owed a `pressout`.
+    press_told: Option<u64>,
+    /// Where the primary press began, until its click. Its nodes are in `doc.input.press`.
+    press_start: Option<pointer::PressStart>,
     /// Generational ID of the last pointerover recipient.
     pointer_over: Option<u64>,
     touch_action_lock: u8,

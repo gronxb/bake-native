@@ -114,29 +114,35 @@ internal object BakeTextLayoutMath {
         return -1
     }
 
+    /** Names a style in the typeface cache. */
+    fun typefaceKey(weight: Int, italic: Boolean, fontSynthesis: Int): Int =
+        (weight.coerceIn(100, 900) shl 3) or (if (italic) 4 else 0) or (fontSynthesis and 3)
+
+    /**
+     * The style to ask Android for. [faceWeight] and [faceItalic] say what the chosen file of the app's
+     * default font is; without one the system font draws.
+     *
+     * Android emboldens a face by itself from 600 up when the style is 200 or more above it. A browser does
+     * it from 600 up for every face below 600, so the style is moved to the side of that line where it belongs.
+     * Otherwise it stays as asked, for the fallback fonts.
+     */
     fun resolveTypefaceStyle(
         weight: Int,
         italic: Boolean,
         fontSynthesis: Int,
-        hasCustomBase: Boolean,
-        customHasBoldFace: Boolean,
-        customHasItalicFace: Boolean,
+        faceWeight: Int?,
+        faceItalic: Boolean,
     ): BakeResolvedTypefaceStyle {
         val clamped = weight.coerceIn(100, 900)
         val synthWeight = (fontSynthesis and FONT_SYNTHESIS_WEIGHT) != 0
         val synthStyle = (fontSynthesis and FONT_SYNTHESIS_STYLE) != 0
-        val key = (clamped shl 3) or (if (italic) 4 else 0) or (fontSynthesis and 3)
-        return if (hasCustomBase) {
-            // Single-weight custom default fonts keep weight 400 rather than asking Typeface.create
-            // for a synthesized bold weight, preserving pre-refactor BakeTypefaceCache behavior.
-            val effWeight = if (customHasBoldFace) clamped else 400
-            val effItalic = italic && (customHasItalicFace || synthStyle)
-            BakeResolvedTypefaceStyle(key, effWeight, effItalic)
-        } else {
-            val effWeight = if (synthWeight) clamped else 400
-            val effItalic = italic && synthStyle
-            BakeResolvedTypefaceStyle(key, effWeight, effItalic)
+        val effWeight = when {
+            faceWeight == null -> if (synthWeight) clamped else 400
+            synthWeight && clamped >= 600 && faceWeight < 600 -> maxOf(clamped, faceWeight + 200)
+            else -> minOf(clamped, faceWeight + 199)
         }
+        val effItalic = faceItalic || (italic && synthStyle)
+        return BakeResolvedTypefaceStyle(typefaceKey(weight, italic, fontSynthesis), effWeight, effItalic)
     }
 
     fun computeEffectiveLayoutWidth(

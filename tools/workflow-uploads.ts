@@ -57,9 +57,13 @@ export const ALLOWED_UPLOADS: readonly AllowedUpload[] = [
     why: 'the AAR of a pull request and its size reports; notices in the AAR',
   },
   {
-    workflow: '.github/workflows/parity.yml',
+    workflow: '.github/workflows/macos.yml',
     name: 'apple-host-diagnostics',
-    paths: ['${{ runner.temp }}/apple-host-diagnostics/', '${{ runner.temp }}/BakeNativeKitTests.xcresult/'],
+    paths: [
+      '${{ runner.temp }}/apple-host-diagnostics/',
+      '${{ runner.temp }}/BakeNativeKitTests.xcresult/',
+      '${{ runner.temp }}/BakeNativeKitDrawnLines.xcresult/',
+    ],
     days: 14,
     why: 'simulator logs and test results of a failed run',
   },

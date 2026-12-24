@@ -1,5 +1,8 @@
 package com.bakenative.modules
 
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import com.bakenative.BakeNativeRootView
 
 // The root view passes structured values both ways: arguments arrive as lists, maps and primitives.
@@ -11,10 +14,20 @@ internal class PromiseHandle(private val resolveValue: (Any?) -> Unit, private v
     }
 }
 
+/** Its own handler: closing a root clears the root's, and a late call must still be released. */
+internal fun installedModules(): InstalledModules {
+    val main = Handler(Looper.getMainLooper())
+    return InstalledModules(
+        onMain = { task -> main.post(task) },
+        onFailure = { module, error -> Log.e(BakeNativeRootView.TAG, "native module ${module.name} failed to release", error) },
+    )
+}
+
 internal fun BakeNativeRootView.installGeneratedModule(
     module: BakeNativeModule,
     subscriptions: MutableMap<String, BakeNativeSubscription>,
 ) {
+    installedModules.add(module)
     val members = module.members().associateBy { it.name }
     // Compute each constant once. A throwing getter must not abort setup before JS can catch it.
     val constants = mutableMapOf<String, Any?>()
@@ -33,12 +46,13 @@ internal fun BakeNativeRootView.installGeneratedModule(
     registerModule(module.name) { method, args ->
         failures[method]?.let { throw it }
         val member = members[method] ?: throw BakeNativeModuleError("E_UNKNOWN_FUNCTION", method)
+        installedModules.use(module)
         when {
             member.call != null -> member.call.invoke(args) ?: Unit
             member.subscribe != null -> {
                 val path = module.name + "." + method
                 subscriptions.remove(path)?.cancel()
-                if (args.firstOrNull() == true) {
+                if (args.firstOrNull() == true && nativeHandle != 0L) {
                     subscriptions[path] = member.subscribe.invoke { value -> post { sendEvent(path, value) } }
                 }
                 Unit
@@ -47,6 +61,6 @@ internal fun BakeNativeRootView.installGeneratedModule(
         }
     }
     registerAsyncModule(module.name) { method, args, resolve, reject ->
-        checkNotNull(members.getValue(method).callAsync)(args, PromiseHandle(resolve, reject))
+        checkNotNull(members.getValue(method).callAsync)(args, installedModules.promise(module, resolve, reject))
     }
 }

@@ -131,7 +131,7 @@ jobs:
           arch: x64
       - name: Rust
         shell: bash
-        run: rustup toolchain install stable --profile minimal && rustup default stable && cargo --version
+        run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
 
       # hermesvm.dll, bakenative_hermes.dll and hermesc.exe in native/hermes/artifacts/windows/x64, which
       # prepare.ts and `bake build` find there. Same key as release.yml's win32-x64 toolchain job, so

@@ -17,7 +17,7 @@ extension BakeNativeRootView {
       guard let rt = root.runtime else { continue }
       let value = BakeJsiValueCodec.toRaw(root.isAppRoot && running.count == 1)
       defer { bake_jsi_value_free(value) }
-      "__bakeHasAppRoot".withCString { bake_jsi_set_global(rt, $0, value) }
+      "__bakeHasAppRoot".withCString { name in rt.use { js in bake_jsi_set_global(js, name, value) } }
     }
   }
 
@@ -173,7 +173,7 @@ extension BakeNativeRootView {
     createDocument()
     if hasExplicitSafeAreaInsets, let doc {
       let insets = lastReportedCssSafeInsets
-      bake_native_doc_set_root_insets(doc, Float(insets.top), Float(insets.right), Float(insets.bottom), Float(insets.left))
+      doc.use { core in bake_native_doc_set_root_insets(core, Float(insets.top), Float(insets.right), Float(insets.bottom), Float(insets.left)) }
     } else {
       lastReportedCssSafeInsets = .zero
     }
@@ -181,6 +181,10 @@ extension BakeNativeRootView {
   #endif
 
   public func destroy() {
+    // What ends here calls the app: a subscription, a module, a view that loses the focus. It can call `destroy()` again.
+    guard !destroying else { return }
+    destroying = true
+    defer { destroying = false }
     screenStack?.removeTabs()
     pendingMount = nil
     #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)

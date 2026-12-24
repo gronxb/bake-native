@@ -36,6 +36,11 @@ final class BakeViewGeometryLogicTests: XCTestCase {
     XCTAssertNotEqual(regular, bold)
     XCTAssertNotEqual(regular, bigger)
 
+    let weights = (1...1000).map { bakeFontCacheKey(size: 16, weight: UInt16($0), italic: false) }
+    XCTAssertEqual(Set(weights).count, 1000, "every weight has a key of its own")
+    let numeric = (1...255).map { bakeFontCacheKey(size: 16, weight: 1, italic: false, fontVariantNumeric: $0) }
+    XCTAssertTrue(Set(numeric).subtracting([weights[0]]).isDisjoint(with: weights), "no weight reads as a numeric variant")
+
     // Non-finite and <= 0 sizes clamp safely to 1pt without trapping.
     let minKey = bakeFontCacheKey(size: 1, weight: 400, italic: false)
     XCTAssertEqual(bakeFontCacheKey(size: -10, weight: 400, italic: false), minKey)

@@ -118,6 +118,8 @@ export function createApp({
       }
       try {
         const found = await probe('window', { pid: started.pid });
+        // The host opens its window in the middle of the screen, where the real pointer often rests.
+        await probe('clear-pointer', { hwnd: found.hwnd });
         const window = { hwnd: found.hwnd, title: found.title ?? '', client: found.client };
         if (ready === 'window') {
           win = window;
@@ -132,6 +134,10 @@ export function createApp({
       } catch (error: any) {
         // No window yet, or one that does not answer yet: both pass. A probe that died does not.
         if (error?.probeCode === undefined) throw error;
+        if (error.probeCode === 'pointer-over') {
+          await stop();
+          throw error;
+        }
       }
       if (now() > deadline) {
         await stop();

@@ -171,11 +171,9 @@ class BakeRootImeLogicTest {
         assertTrue(isSoftKeyboardVisibleForBack(34, 0, false, true, 0, false, 0, false, 500, false))
         assertTrue(isSoftKeyboardVisibleForBack(34, 0, false, true, 0, false, 0, false, 0, true))
 
-        // API < 30 display-frame overlap requires meeting the realistic minimum IME height threshold.
-        assertFalse(isSoftKeyboardVisibleForBack(29, 0, false, false, 0, false, 0, false, 0, false, 150, 300))
-        assertTrue(isSoftKeyboardVisibleForBack(29, 0, false, false, 0, false, 0, false, 0, false, 300, 300))
-        assertTrue(isSoftKeyboardVisibleForBack(29, 600, false, false, 0, false, 0, false, 0, false, 0, 300))
-        assertFalse(isSoftKeyboardVisibleForBack(29, 0, false, false, 0, false, 0, false, 0, false, 0, 300))
+        // Below API 30 the caller passes what the window says now.
+        assertTrue(isSoftKeyboardVisibleForBack(29, 600, false, false, 0, false, 0, false, 0, false))
+        assertFalse(isSoftKeyboardVisibleForBack(29, 0, false, false, 0, false, 0, false, 0, false))
     }
 
     @Test
