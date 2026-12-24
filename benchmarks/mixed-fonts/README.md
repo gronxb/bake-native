@@ -5,8 +5,8 @@ This bench says what that costs, for 100 paragraphs of two to three lines with t
 
 ## Sides
 
-- old: #980 at `00afe4ad657a4bcb5ecaddcca47d4f1f733e323e`
-- new: #970 at `1be9209ec7e96659c0676a16c8b3f48f14d9f908`
+- old: #980 at `e361b4e7f33fd6ce875e7a5f3246d3377b18a343`
+- new: #970 at `339ea664acfbfa9cf160dd12f1c65455740370d2`
 
 ## Run
 
