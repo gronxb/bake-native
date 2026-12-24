@@ -2,6 +2,8 @@ package com.bakenative
 
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -126,6 +128,9 @@ internal class BakeScreenStack(
     private val entries = mutableListOf<BakePageFragment>()
     private var pending: Enter? = null
     private var popping = false
+
+    /** For messages to JavaScript, which runs also without a window. `View.post` would wait for one. */
+    private val main = Handler(Looper.getMainLooper())
 
     /** Holds the pages. A root gets its own at the first push, a tab brings one. */
     private var host: BakeStackFragment? = tab
@@ -339,7 +344,7 @@ internal class BakeScreenStack(
                     val emitReplaced: () -> Unit = {
                         if (!notified && replacedKey != null) {
                             notified = true
-                            root.post { popped(replacedKey) }
+                            main.post { popped(replacedKey) }
                         }
                     }
                     notifyReplacedOutgoing = emitReplaced
@@ -386,7 +391,7 @@ internal class BakeScreenStack(
                 next.entered = {
                     if (isActive()) syncTabBarOwnership()
                     onStackChanged()
-                    root.post { entered(key) }
+                    main.post { entered(key) }
                 }
                 destination = next
                 next.removed = {
@@ -395,7 +400,7 @@ internal class BakeScreenStack(
                     entries.remove(next)
                     if (isActive()) syncTabBarOwnership()
                     onStackChanged()
-                    root.post { popped(key) }
+                    main.post { popped(key) }
                 }
                 next.postponeEnterTransition()
                 try {
@@ -460,9 +465,9 @@ internal class BakeScreenStack(
                     popping = true
                     runCatching { manager.popBackStack() }.onFailure { popping = false }
                 } else {
-                    root.post { popped(key) }
+                    main.post { popped(key) }
                 }
-            } else root.post { popped(key) }
+            } else main.post { popped(key) }
         }
 
         fun finish() {
