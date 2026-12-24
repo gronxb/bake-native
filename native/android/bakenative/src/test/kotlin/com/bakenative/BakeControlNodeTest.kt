@@ -16,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -225,6 +226,8 @@ class BakeControlNodeTest {
         assertFalse("0.4" == node(plain).stateDescription?.toString())
         assertTrue(setProgress(plain, 0.7f))
         assertEquals(1, states())
+        // The bar sent it. The node a service looks up from it is the control.
+        for (event in sent) assertSame(plain, shadowOf(event).sourceRoot)
 
         val named = control("slider", pageText = "Quiet")
         assertEquals("Quiet", node(named).stateDescription.toString())
