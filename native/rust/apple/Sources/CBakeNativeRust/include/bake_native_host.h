@@ -376,6 +376,8 @@ int      bake_native_doc_set_stylesheet(BakeNativeDoc *doc, const char *key, siz
  * From bit 8: the delay in ms of the one wake-up, 0 for none. */
 uint32_t bake_native_doc_touch(BakeNativeDoc *doc, float x, float y, uint8_t step, uint8_t facts,
                                uint64_t now_ms, uint64_t *target_id);
+/* The number of running animations. The bit is set when bake_native_doc_take_layout_report has something to give. */
+#define BAKE_MOTION_LAYOUT_REPORT 0x80000000u
 uint32_t bake_native_doc_tick_motion(BakeNativeDoc *doc, double now_ms);
 void     bake_native_doc_set_modal_viewport(BakeNativeDoc *doc, float w, float h, float top, float right, float bottom, float left);
 void     bake_native_doc_clear_modal_viewport(BakeNativeDoc *doc);

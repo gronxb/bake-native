@@ -21,6 +21,11 @@ impl DocCore {
     pub fn take_layout_report(&mut self) -> bool {
         std::mem::take(&mut self.layout_report)
     }
+
+    /// Whether `take_layout_report` has something to give.
+    pub fn has_layout_report(&self) -> bool {
+        self.layout_report
+    }
 }
 
 /// The host may resize the viewport before the next commit. Only a completed layout

@@ -406,11 +406,12 @@ extension BakeNativeRootView {
   }
 
   /// Tells JS that a commit of the host changed a box it observes. Every such commit ends in
-  /// `syncPostCommitChrome`; a listener's own commit schedules the next one.
+  /// `syncPostCommitChrome`, or is a frame of an animation and ends in `handleMotionTick`; a
+  /// listener's own commit schedules the next one.
   ///
   /// While a call further out uses the document, JavaScript may be in the middle of an update. The
   /// report then goes out when that call ends.
-  private func reportLayoutChange() {
+  func reportLayoutChange() {
     guard let doc else { return }
     guard doc.uses == 0 else {
       doc.whenUnused = { [weak self] in self?.reportLayoutChange() }
