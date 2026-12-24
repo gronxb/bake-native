@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.os.Build
+import android.text.style.UnderlineSpan
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.inputmethod.BaseInputConnection
@@ -52,7 +53,13 @@ class TextFieldFontTest {
     )
 
     @Before
-    fun openBundle() = BakeFontRegistry.replaceManifestFontFaces(listOf(rule(latin, latinFile), rule(korean, koreanFile)))
+    fun openBundle() {
+        // A font from `registerFont` stays for the whole process, and from Android 10 on every text can fall back to it.
+        // Another default font makes the cache forget the files of earlier tests, which are deleted.
+        BakeTypefaceCache.setDefaultFamily("Field none $turn")
+        BakeTypefaceCache.setDefaultFamily(null)
+        BakeFontRegistry.replaceManifestFontFaces(listOf(rule(latin, latinFile), rule(korean, koreanFile)))
+    }
 
     @After
     fun closeBundle() {
@@ -86,12 +93,23 @@ class TextFieldFontTest {
         return if (columns.isEmpty()) 0 else columns.last() - columns.first() + 1
     }
 
+    /** Without the line that Android draws under the open part. It is as wide as the letter with its sides, not as its ink. */
+    private fun inkWidthWithoutUnderline(field: BakeTextInput): Int {
+        val text = field.text!!
+        val lines = text.getSpans(0, text.length, UnderlineSpan::class.java).map { it to (text.getSpanStart(it)..text.getSpanEnd(it)) }
+        val flags = lines.map { text.getSpanFlags(it.first) }
+        lines.forEach { text.removeSpan(it.first) }
+        return inkWidth(field).also {
+            lines.forEachIndexed { i, (span, at) -> text.setSpan(span, at.first, at.last, flags[i]) }
+        }
+    }
+
     private fun textWidth(families: String, text: String) =
         inkWidth(host.createView(VIEW_KIND_TEXT).also { style(it, families, text) })
 
     private fun assertDrawnAsText(what: String, families: String, text: String, field: BakeTextInput) {
         val expected = textWidth(families, text)
-        val actual = inkWidth(field)
+        val actual = inkWidthWithoutUnderline(field)
         assertTrue("$what is $actual px wide, the same text is $expected px", abs(actual - expected) <= 1)
     }
 
