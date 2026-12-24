@@ -55,7 +55,7 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     XCTAssertTrue(BakeTextLayoutLogic.shouldApplyLineHeight(lineHeight: 24, maxLines: 0, contentHeight: 48, fontLineHeight: 17, hasNewline: false))
   }
 
-  func testDeviceRowRoundsOnceAndAHalfGoesDown() {
+  func testDeviceRowRoundsOnceAndAHalfGoesTowardsTheBottom() {
     for (px, want) in [(-0.5, 0.0), (-0.51, -1), (0, 0), (0.49, 0), (0.5, 1), (91.5, 92), (122.015625, 122)] {
       for scale in [1.0, 2, 2.625, 3] {
         let row = BakeTextLayoutLogic.deviceRow(CGFloat(px / scale), scale: scale)

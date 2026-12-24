@@ -5,7 +5,8 @@ import UIKit
 import XCTest
 
 /// Chromium adds the exact top of the box, the lines above and the ascent, and Skia rounds the sum once to a
-/// device pixel, a half down (`SkFont::setBaselineSnap`). Each test measures where the feet of an "H" are drawn.
+/// device pixel, a half towards the bottom of the screen (`SkFont::setBaselineSnap`). Each test measures where
+/// the feet of an "H" are drawn.
 @MainActor
 final class TextBaselineRowsTests: XCTestCase {
   /// The tops are on the 1/64 px grid the core keeps. At 3x they are 0.375, 0.516, 0.75 and 0.938 of a device pixel.

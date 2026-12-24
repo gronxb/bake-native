@@ -124,8 +124,9 @@ enum BakeTextLayoutLogic {
   }
 
   /// The device pixel in which Chromium draws a baseline that lies at `y` (pt): the exact sum of the box, the
-  /// lines above and the ascent, on the 1/64 px grid of the core (`snap.rs`), rounded once, a half down
-  /// (Skia's `SkFont::setBaselineSnap`). Core Graphics draws a glyph where it is told, between two pixels too.
+  /// lines above and the ascent, on the 1/64 px grid of the core (`snap.rs`), rounded once, a half towards the
+  /// bottom of the screen (Skia's `SkFont::setBaselineSnap`). Core Graphics draws a glyph where it is told,
+  /// between two pixels too.
   static func deviceRow(_ y: CGFloat, scale: Double) -> CGFloat {
     let s = scale.isFinite && scale > 0 ? max(1.0, scale) : 1.0
     let px = (Double(y) * s * 64.0).rounded() / 64.0
