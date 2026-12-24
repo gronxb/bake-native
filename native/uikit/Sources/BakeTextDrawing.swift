@@ -105,7 +105,8 @@ extension BakeText {
       )
     }
     let underline = (meta.text_decoration & 1) != 0 ? BakeTextTypography.computeUnderlineRect(
-      baselineY: drawnBaselineY, fontSize: CGFloat(meta.font_size), explicitOffset: underlineOffset
+      baselineY: underlineBaseline(firstBaselineY, scale: scale), fontSize: CGFloat(meta.font_size),
+      explicitOffset: underlineOffset
     ) : nil
     if isSingle {
       return padding.includingLine(boundsHeight: bounds.height, baseline: drawnBaselineY,
@@ -269,6 +270,10 @@ extension BakeText {
     return (NSAttributedString(string: str, attributes: baseAttrs), fallbackFont as CTFont, false)
   }
 
+  func underlineBaseline(_ exact: CGFloat, scale: Double) -> CGFloat {
+    BakeTextLayoutLogic.underlineBaseline(exact, scale: scale, givenOffset: underlineOffset != nil)
+  }
+
   /// Draws single-line or wrapped LTR/RTL text with CoreText and Blink's device-pixel
   /// baseline and line step, preventing UILabel from dropping the last line when a snapped box
   /// height is a subpixel shorter than `UIFont.lineHeight * lineCount`.
@@ -280,6 +285,7 @@ extension BakeText {
     lineX: CGFloat,
     lineWidth: CGFloat,
     baselineY: CGFloat,
+    underlineBaselineY: CGFloat,
     scale: Double,
     in ctx: CGContext
   ) {
@@ -288,7 +294,7 @@ extension BakeText {
     ctx.setFillColor(color.cgColor)
     if (textDecoration & 1) != 0 {
       let ul = BakeTextTypography.computeUnderlineRect(
-        baselineY: baselineY,
+        baselineY: underlineBaselineY,
         fontSize: CGFloat(fontSize),
         explicitOffset: underlineOffset
       )
@@ -381,6 +387,7 @@ extension BakeText {
             lineX: drawX,
             lineWidth: max(0, lineW - trailingW),
             baselineY: baselineY,
+            underlineBaselineY: underlineBaseline(firstBaselineY, scale: scale),
             scale: scale,
             in: ctx
           )
@@ -453,7 +460,8 @@ extension BakeText {
         availWidth: availW,
         lineWidth: visibleW
       )
-      let baselineY = BakeTextLayoutLogic.deviceRow(firstBaselineY + CGFloat(Double(idx) * lineH), scale: scale)
+      let exactBaselineY = firstBaselineY + CGFloat(Double(idx) * lineH)
+      let baselineY = BakeTextLayoutLogic.deviceRow(exactBaselineY, scale: scale)
       drawCTLine(
         line,
         at: CGPoint(x: lineX, y: bounds.height - baselineY),
@@ -470,6 +478,7 @@ extension BakeText {
           lineX: lineX,
           lineWidth: visibleW,
           baselineY: baselineY,
+          underlineBaselineY: underlineBaseline(exactBaselineY, scale: scale),
           scale: scale,
           in: ctx
         )
@@ -547,7 +556,8 @@ extension BakeText {
         availWidth: availW,
         lineWidth: totalW
       )
-      let baselineY = BakeTextLayoutLogic.deviceRow(firstBaselineY + CGFloat(Double(idx) * lineH), scale: scale)
+      let exactBaselineY = firstBaselineY + CGFloat(Double(idx) * lineH)
+      let baselineY = BakeTextLayoutLogic.deviceRow(exactBaselineY, scale: scale)
       let yUp = bounds.height - baselineY
       ctx.setFillColor(color.cgColor)
       if isLast && meta.direction == 1 {
@@ -577,6 +587,7 @@ extension BakeText {
           lineX: lineX,
           lineWidth: totalW,
           baselineY: baselineY,
+          underlineBaselineY: underlineBaseline(exactBaselineY, scale: scale),
           scale: scale,
           in: ctx
         )

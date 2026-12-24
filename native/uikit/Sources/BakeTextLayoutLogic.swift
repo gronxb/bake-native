@@ -129,8 +129,21 @@ enum BakeTextLayoutLogic {
   /// between two pixels too.
   static func deviceRow(_ y: CGFloat, scale: Double) -> CGFloat {
     let s = scale.isFinite && scale > 0 ? max(1.0, scale) : 1.0
-    let px = (Double(y) * s * 64.0).rounded() / 64.0
-    return CGFloat((px + 0.5).rounded(.down) / s)
+    return CGFloat((gridPx(y, s) + 0.5).rounded(.down) / s)
+  }
+
+  /// Where an underline of a line with its baseline at `y` (pt) counts from. Chromium counts from the rounded
+  /// baseline, in device pixels. `computeUnderlineRect` still rounds to whole CSS px, so at an even scale a rounded
+  /// baseline would be rounded twice and the line could move by 1 CSS px. An automatic gap is whole CSS px and takes
+  /// the exact baseline. A given offset can have a fraction and takes the rounded one. #1007 ends this.
+  static func underlineBaseline(_ y: CGFloat, scale: Double, givenOffset: Bool) -> CGFloat {
+    if givenOffset { return deviceRow(y, scale: scale) }
+    let s = scale.isFinite && scale > 0 ? max(1.0, scale) : 1.0
+    return CGFloat(gridPx(y, s) / s)
+  }
+
+  private static func gridPx(_ y: CGFloat, _ s: Double) -> Double {
+    (Double(y) * s * 64.0).rounded() / 64.0
   }
 
   /// `insets` for a text that `UILabel` paints in a view of `height`. It places the lines from the edges of its

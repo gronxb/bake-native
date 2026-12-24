@@ -79,6 +79,55 @@ final class TextBaselineRowsTests: XCTestCase {
     }
   }
 
+  /// Chromium 159 at 2x (`--force-device-scale-factor=2`): with a 24 px font and a baseline half a device pixel below
+  /// an even row, the feet end on the next row, 3 empty rows follow, and the underline fills 4.
+  func testAnUnderlineIsNotRoundedTwiceAtTwoPixelsPerPoint() throws {
+    func draw(insetTop: Double, decoration: UInt8) throws -> [Double] {
+      let label = BakeText(frame: .zero)
+      label.contentScaleFactor = 2
+      var meta = bake_text_meta()
+      meta.argb = 0xFF00_0000
+      meta.font_size = 24
+      meta.weight = 700
+      meta.line_height = 40
+      meta.inset_top = Float(insetTop)
+      meta.text_decoration = decoration
+      label.applyFrame(CGRect(x: 0, y: 0, width: 100, height: 140))
+      label.applyText("H\nH\nH", meta: meta)
+      XCTAssertEqual(label.textScale, 2)
+      return try baselines(label, scale: 2)
+    }
+    let whole = try XCTUnwrap(try draw(insetTop: 0, decoration: 0).first).rounded()
+    let insetTop = whole.truncatingRemainder(dividingBy: 2) == 0 ? 0.25 : -0.25
+    let feet = whole + (insetTop > 0 ? 1 : 0)
+    let drawn = try draw(insetTop: insetTop, decoration: 1)
+    let want = (0..<3).flatMap { line in [feet + Double(line) * 80, feet + Double(line) * 80 + 7] }
+    XCTAssertEqual(drawn.count, want.count)
+    for (got, want) in zip(drawn, want) { XCTAssertEqual(got, want, accuracy: 0.05, "lines: \(drawn)") }
+  }
+
+  /// The same numbers for a piece that the core placed.
+  func testTheUnderlineOfAPlacedPieceIsNotRoundedTwice() throws {
+    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 100, height: 40))
+    label.contentScaleFactor = 2
+    label.applyInlinePaint(boxes: [], fragments: [
+      BakeInlineTextFragment(
+        rect: CGRect(x: 0, y: 2, width: 20, height: 28), runIndex: 0, rtl: false, isEllipsis: false,
+        baseline: 24.25, ascent: 22, descent: 6, utf16Start: 0, utf16End: 1, line: 0
+      ),
+    ])
+    label.applyInlineRuns([
+      BakeInlineRun(
+        text: "H", fontFamily: "", argb: 0xFF00_0000, fontSize: 24, weight: 700, italic: false,
+        textDecoration: 1, letterSpacing: 0, lineHeight: 30
+      ),
+    ])
+    let drawn = try baselines(label, scale: 2)
+    XCTAssertEqual(drawn.count, 2)
+    XCTAssertEqual(try XCTUnwrap(drawn.first), 49, accuracy: 0.05)
+    XCTAssertEqual(try XCTUnwrap(drawn.last), 56, accuracy: 0.05)
+  }
+
   /// A text in a root that starts between two pixels of the window. The rows count from the top of the root.
   private func checkMountedText(lines: Range<Int>) throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))

@@ -64,6 +64,15 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     }
   }
 
+  /// `computeUnderlineRect` rounds to whole CSS px, so an automatic gap must not start from a rounded baseline.
+  func testAnAutomaticUnderlineCountsFromTheExactBaseline() {
+    XCTAssertEqual(BakeTextLayoutLogic.underlineBaseline(24.25, scale: 2, givenOffset: false), 24.25)
+    XCTAssertEqual(BakeTextLayoutLogic.underlineBaseline(24.25, scale: 2, givenOffset: true), 24.5)
+    // Half a CSS px at 3x, with the noise of a 32-bit float: still a half.
+    let half = CGFloat(Float(10.5).nextDown)
+    XCTAssertEqual(BakeTextLayoutLogic.underlineBaseline(half, scale: 3, givenOffset: false), 10.5)
+  }
+
   /// The insets of a snapped frame leave the frame itself. Padding stays.
   func testInsetsOnDeviceRowsGiveTheSnappedFrame() {
     let insets = BakeTextLayoutLogic.onDeviceRows(
