@@ -2,11 +2,10 @@ package com.bakenative.batch
 
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
-import com.bakenative.BakeText
 import com.bakenative.BakeView
 import com.bakenative.BakeViewHost
-import com.bakenative.measureAllocatedBytes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,19 +31,26 @@ class TextNameTest {
         onNativeCommit = {},
     ).also { it.rootViewProvider = { root } }
 
-    private fun told(view: View): String {
-        assertTrue(view.isImportantForAccessibility)
-        val info = AccessibilityNodeInfo.obtain()
-        view.onInitializeAccessibilityNodeInfo(info)
-        return (info.contentDescription ?: "").toString()
-    }
+    private fun info(view: View) = AccessibilityNodeInfo.obtain().also(view::onInitializeAccessibilityNodeInfo)
+
+    private fun told(view: View) = (info(view).contentDescription ?: "").toString()
 
     @Test
     fun namesFollowTheTextOnTheScreen() {
         for ((step, text) in listOf("old", "new", "", "back").withIndex()) {
             host.replayFixture("android-text-names.json", step)
-            val told = (0 until root.childCount).map { told(root.getChildAt(it)) }
-            assertEquals("free, fixed, own name, heading, button at step $step", listOf(text, text, "Price", text, text), told)
+            val (free, fixed, named, heading, button) = (0 until 5).map(root::getChildAt)
+            val (upper, disabled, hidden) = (5 until 8).map(root::getChildAt)
+            for (view in listOf(free, fixed, named, heading, button, upper, disabled)) {
+                assertTrue(view.isImportantForAccessibility)
+            }
+            assertEquals(
+                "free, fixed, own name, heading, button at step $step",
+                listOf(text, text, "Price", text, text), listOf(free, fixed, named, heading, button).map(::told),
+            )
+            assertEquals("upper case, disabled at step $step", listOf(text.uppercase(), text), listOf(upper, disabled).map(::told))
+            assertFalse(info(disabled).isEnabled)
+            assertFalse(hidden.isImportantForAccessibility)
         }
     }
 }

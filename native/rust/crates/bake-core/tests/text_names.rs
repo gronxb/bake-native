@@ -170,6 +170,43 @@ fn a_heading_that_becomes_plain_gives_its_name_back() {
     }
 }
 
+/// iOS and Android answer with the sent text, the desktop with the snapshot.
+#[test]
+fn a_transformed_text_has_one_name_on_every_host() {
+    for fixed in [false, true] {
+        unsafe {
+            let mut doc = mock_doc();
+            let root = doc.root;
+            let text = line(&mut doc, root, fixed, &[("style", "text-transform: uppercase")]);
+            doc.commit(393.0, 852.0);
+            let calls = change(&mut doc, text, NEW);
+            assert!(names(&calls, text).is_empty());
+            let sent = calls.iter().find_map(|call| match call {
+                HostCall::SetText { runs, .. } => Some(runs.runs[0].text.as_str()),
+                _ => None,
+            });
+            assert_eq!(sent, Some("HELD 1: 354 MS"), "fixed {fixed}");
+            assert_eq!(doc.a11y_snapshot().unwrap().children[0].label, "HELD 1: 354 MS");
+        }
+    }
+}
+
+#[test]
+fn hidden_and_disabled_texts_keep_their_flags() {
+    use bake_core::a11y::{BAKE_A11Y_DISABLED, BAKE_A11Y_HIDDEN};
+    for (attr, flag) in [("aria-hidden", BAKE_A11Y_HIDDEN), ("aria-disabled", BAKE_A11Y_DISABLED)] {
+        unsafe {
+            let mut doc = mock_doc();
+            let root = doc.root;
+            let text = line(&mut doc, root, true, &[(attr, "true")]);
+            doc.commit(393.0, 852.0);
+            assert_eq!((*text).applied.a11y.as_ref().unwrap().flags, flag, "{attr}");
+            let calls = change(&mut doc, text, NEW);
+            assert!(names(&calls, text).is_empty(), "{attr}");
+        }
+    }
+}
+
 type Build = unsafe fn(&mut MockDoc, bool) -> (*mut Node, *mut Node);
 
 #[test]

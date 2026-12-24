@@ -21,7 +21,8 @@ unsafe fn put(doc: &mut Doc<Bridge>, parent: *mut Node, tag: Tag, attrs: &[(&str
 }
 
 /// The root's children: a text of free height, one in a fixed box, one with the app's own name, a
-/// heading, and a button with a `role="group"` box between it and its text.
+/// heading, a button with a `role="group"` box between it and its text, and texts in a fixed box that
+/// are upper case, disabled and hidden.
 #[test]
 fn text_names_match_the_android_fixture() {
     let mut doc = Doc::new_with_host(
@@ -39,7 +40,10 @@ fn text_names_match_the_android_fixture() {
         doc.set_handlers(button, HANDLER_PRESS);
         let group = put(&mut doc, button, Tag::View, &[("role", "group")]);
         let inside = put(&mut doc, group, Tag::Text, &[]);
-        let texts = [free, fixed, named, heading, inside];
+        let upper = put(&mut doc, root, Tag::Text, &[("style", "text-transform: uppercase")]);
+        let disabled = put(&mut doc, root, Tag::Text, &[("aria-disabled", "true")]);
+        let hidden = put(&mut doc, root, Tag::Text, &[("aria-hidden", "true")]);
+        let texts = [free, fixed, named, heading, inside, upper, disabled, hidden];
         for text in texts {
             doc.set_style(text, StyleKey::Width, 190., UNIT_POINT);
             if text != free {

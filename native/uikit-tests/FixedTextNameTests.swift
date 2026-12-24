@@ -82,6 +82,57 @@ final class FixedTextNameTests: XCTestCase {
     }
   }
 
+  func testAnUpperCaseTextIsToldAsShown() throws {
+    for size in [free, fixed] {
+      let page = try Page(size + "; text-transform: uppercase", old)
+      page.set(new)
+      XCTAssertEqual(try page.name(page.text), "HELD 1: 354 MS", size)
+      page.root.destroy()
+    }
+  }
+
+  func testAParagraphTellsItsWordsAndNotItsImage() throws {
+    let page = try Page("display: block; width: 300px", nil)
+    defer { page.root.destroy() }
+    let first = try page.run("Paid ")
+    let bold = try page.run("30 EUR")
+    bake_native_node_set_attr(bold, "style", 5, "font-weight: 700", 16)
+    let image = try XCTUnwrap(bake_native_node_create(page.doc, 2))
+    let box = "display: inline-block; width: 16px; height: 16px"
+    bake_native_node_set_attr(image, "style", 5, box, box.utf8.count)
+    bake_native_node_insert(page.text, image, nil)
+    _ = try page.run(" today")
+    page.commit()
+    XCTAssertEqual(try page.name(page.text), "Paid 30 EUR today")
+    page.set("Got ", in: first)
+    XCTAssertEqual(try page.name(page.text), "Got 30 EUR today")
+  }
+
+  func testANameThatGoesAwayLeavesTheText() throws {
+    for size in [free, fixed] {
+      let page = try Page(size, old, attributes: ["aria-label": "Price"])
+      XCTAssertEqual(try page.name(page.text), "Price", size)
+      page.remove("aria-label")
+      page.commit()
+      XCTAssertEqual(try page.name(page.text), old, size)
+      page.set(new)
+      XCTAssertEqual(try page.name(page.text), new, size)
+      page.root.destroy()
+    }
+  }
+
+  func testHiddenDisabledAndEmptyTextsAreAsBefore() throws {
+    let hidden = try Page(free, old, attributes: ["aria-hidden": "true"])
+    let disabled = try Page(free, old, attributes: ["aria-disabled": "true"])
+    let empty = try Page(free, "")
+    defer { [hidden, disabled, empty].forEach { $0.root.destroy() } }
+    for page in [hidden, disabled] { page.set(new) }
+    XCTAssertTrue(try hidden.view(hidden.text).accessibilityElementsHidden)
+    XCTAssertEqual(try disabled.name(disabled.text), new)
+    XCTAssertTrue(try disabled.view(disabled.text).accessibilityTraits.contains(.notEnabled))
+    XCTAssertEqual(try empty.view(empty.text).accessibilityLabel ?? "", "")
+  }
+
   func testAddedLineBreaksAreNotTold() throws {
     for size in [free, fixed] {
       for style in ["; text-wrap: balance", "; word-break: break-all"] { try check(size + style, long) }
@@ -128,7 +179,7 @@ final class FixedTextNameTests: XCTestCase {
     let button: OpaquePointer
 
     init(
-      _ size: String, _ first: String, attributes: [String: String] = [:], inButton: Bool = false,
+      _ size: String, _ first: String?, attributes: [String: String] = [:], inButton: Bool = false,
       inGroup: Bool = false
     ) throws {
       doc = try XCTUnwrap(root.doc)
@@ -153,12 +204,23 @@ final class FixedTextNameTests: XCTestCase {
         bake_native_node_set_attr(text, key, key.utf8.count, value, value.utf8.count)
       }
       bake_native_node_insert(parent, text, nil)
-      set(first)
+      if let first { set(first) }
     }
 
-    func set(_ value: String) {
-      bake_native_node_set_text(text, value, value.utf8.count)
-      _ = bake_native_doc_commit(doc, 393, 852)
+    func set(_ value: String, in node: OpaquePointer? = nil) {
+      bake_native_node_set_text(node ?? text, value, value.utf8.count)
+      commit()
+    }
+
+    func commit() { _ = bake_native_doc_commit(doc, 393, 852) }
+
+    /// One piece of text inside the paragraph.
+    func run(_ value: String) throws -> OpaquePointer {
+      let node = try XCTUnwrap(bake_native_node_create(doc, 1))
+      bake_native_node_set_attr(node, "data-bake-text", 14, "1", 1)
+      bake_native_node_set_text(node, value, value.utf8.count)
+      bake_native_node_insert(text, node, nil)
+      return node
     }
 
     func remove(_ key: String) {
