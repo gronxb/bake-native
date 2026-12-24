@@ -2,6 +2,8 @@ package com.bakenative
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
@@ -9,15 +11,19 @@ import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.fragment.app.FragmentActivity
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
+
+/** The kind of activity that an app of `create-bake-app` has. */
+class FragmentTestActivity : FragmentActivity()
 
 /**
  * What a commit that moves views costs Android: no Java memory once it is warm, for a commit of JavaScript and for a
  * frame of an animation. A press is an event too, which has its own cost, so a press that commits is held against the
- * same press that does nothing. Needs the JNI libraries. Android's own counter sees the objects of the main thread
+ * same press that does nothing. A page with a list pays in both, so its presses are held against those of the page
+ * without one. The app of the template colours the bars of its window like the page. Needs the JNI libraries. Android's own counter sees the objects of the main thread
  * only: the memory of Rust and of JavaScript is not counted, and neither is what Android draws after the commit.
  */
 class CommitAllocationDeviceTest {
@@ -26,6 +32,9 @@ class CommitAllocationDeviceTest {
 
     /** The commits so far. A field: a function type with an Int would make an object of it on each call. */
     private var done = 0
+
+    /** The app of the template: its kind of activity, and a root that colours the window. */
+    private var template = false
 
     private fun main(work: () -> Unit) = instrumentation.runOnMainSync(work)
 
@@ -38,17 +47,24 @@ class CommitAllocationDeviceTest {
         if (view is BakeView && view.width == width) view
         else (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { box(g.getChildAt(it), width) } }
 
+    private fun lists(view: View): List<BakeRecyclerList> =
+        if (view is BakeRecyclerList) listOf(view)
+        else (view as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { lists(g.getChildAt(it)) } }.orEmpty()
+
     /**
      * The bytes of [BLOCKS] blocks of [COMMITS] commits, each part after [WARM_UP] blocks that are not judged. With
      * [quietFirst] there are two parts on the same page, and in the first one nothing may move. [planted] makes one
      * `Integer` in each commit of the last part.
      */
     private fun run(
-        name: String, page: String, start: String = "", quietFirst: Boolean = false, planted: Boolean = false,
+        name: String, page: Page, start: String = "", quietFirst: Boolean = false, planted: Boolean = false,
         commit: (BakeNativeRootView, View) -> Unit,
     ): List<List<Int>> {
         val activity: Activity = instrumentation.startActivitySync(
-            Intent(instrumentation.targetContext, ImeTestPlainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(
+                instrumentation.targetContext,
+                if (template) FragmentTestActivity::class.java else ImeTestPlainActivity::class.java,
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         lateinit var root: BakeNativeRootView
         var boxWidth = 0
@@ -56,17 +72,27 @@ class CommitAllocationDeviceTest {
             val parent = FrameLayout(activity)
             activity.setContentView(parent)
             root = BakeNativeRootView(activity)
+            root.syncsHostWindowChrome = template
             val dp = activity.resources.displayMetrics.density
             boxWidth = Math.round(BOX_WIDTH * dp)
             val size = FrameLayout.LayoutParams((280 * dp).toInt(), (160 * dp).toInt())
             size.leftMargin = (24 * dp).toInt()
             size.topMargin = (120 * dp).toInt()
             parent.addView(root, size)
-            root.loadBundle(null, (page(page) + start).toByteArray(), 280f, 160f)
+            root.loadBundle(null, (page(page.color) + lists(page.rows) + start).toByteArray(), 280f, 160f)
             root.hydrate()
         }
         SystemClock.sleep(300)
         instrumentation.waitForIdleSync()
+        // Read there and judged here: an assertion on the main thread would end the whole run.
+        var rows = emptyList<String>()
+        var window: Int? = null
+        main {
+            rows = lists(root).map { list -> "${list.metrics.rowExtentDp(0)} dp, ${(0 until 6).count { list.boundRowForSlotForTest(it) >= 0 } > 1}" }
+            window = (activity.window.decorView.background as? ColorDrawable)?.color
+        }
+        assertEquals("SETUP, $name: the first row in each list, and whether rows show", page.rows.map { "${it.toFloat()} dp, true" }, rows)
+        if (template) assertEquals("SETUP, $name: the colour of the window", Color.parseColor(page.color), window)
         val parts = List(if (quietFirst) 2 else 1) { IntArray(WARM_UP + BLOCKS) }
         val moved = IntArray(parts.size)
         done = 0
@@ -105,14 +131,28 @@ class CommitAllocationDeviceTest {
         return parts.map { it.drop(WARM_UP) }
     }
 
+    /** The blocks of quiet presses, and those of presses that commit. */
+    private fun presses(name: String, page: Page, planted: Boolean = false): List<List<Int>> {
+        val blocks = run(name, page, quietFirst = true, planted = planted) { _, button -> button.performClick() }
+        assertEquals("$name: each block of quiet presses costs the same", 1, blocks[0].toSet().size)
+        return blocks
+    }
+
     /** What the commit adds to the press, for each block. */
-    private fun commitsOfPresses(name: String, page: String = DARK, planted: Boolean = false): List<Int> {
-        val (quiet, commits) = run(name, page, quietFirst = true, planted = planted) { _, button -> button.performClick() }
-        assertEquals("$name: each block of quiet presses costs the same", 1, quiet.toSet().size)
+    private fun commitsOfPresses(name: String, page: Page = DARK, planted: Boolean = false): List<Int> {
+        val (quiet, commits) = presses(name, page, planted)
         return commits.map { it - quiet[0] }
     }
 
-    private fun framesOfAnAnimation(name: String, page: String = DARK, planted: Boolean = false): List<Int> {
+    /** What a page adds to each press that commits, against the plain page in a plain activity. */
+    private fun morePerPress(name: String, page: Page, inTemplate: Boolean = false, planted: Boolean = false): List<Int> {
+        val plain = presses("$name, the plain page", DARK)[1]
+        assertEquals("$name: each block on the plain page costs the same", 1, plain.toSet().size)
+        template = inTemplate
+        return presses(name, page, planted)[1].map { it - plain[0] }
+    }
+
+    private fun framesOfAnAnimation(name: String, page: Page = DARK, planted: Boolean = false): List<Int> {
         val start = SystemClock.uptimeMillis()
         return run(name, page, GROW, planted = planted) { root, _ -> frame(root, start, done) }.single()
     }
@@ -128,6 +168,25 @@ class CommitAllocationDeviceTest {
         assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, white", WHITE))
     }
 
+    private fun aPageAddsNothing(name: String, page: Page, inTemplate: Boolean = false) {
+        assertEquals("bytes that the page adds to the presses", List(BLOCKS) { 0 }, morePerPress("press, $name", page, inTemplate))
+        assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, $name", page))
+        val one = List(BLOCKS) { 16 * COMMITS }
+        // The control on this page. Its plain side stays without the number.
+        template = false
+        assertEquals("one number in each press", one, morePerPress("press, $name, planted", page, inTemplate, planted = true))
+        assertEquals("one number in each frame", one, framesOfAnAnimation("animation, $name, planted", page, planted = true))
+    }
+
+    @Test fun aListAddsNothing() = aPageAddsNothing("one list", Page(rows = listOf(FIXED)))
+
+    @Test fun twoListsAddNothing() = aPageAddsNothing("two lists", Page(rows = listOf(FIXED, FIXED)))
+
+    /** Limit: rows below 128. From there on the list still makes a key of 16 B for each row on the screen (#1070). */
+    @Test fun aListThatMeasuresItsRowsAddsNothing() = aPageAddsNothing("a list that measures its rows", Page(rows = listOf(MEASURED)))
+
+    @Test fun anAppThatColoursItsWindowAddsNothing() = aPageAddsNothing("the app of the template", DARK, inTemplate = true)
+
     /** The control: both rows see one small object in each commit, and nothing else. */
     @Test fun oneNumberInEachCommitIsSeen() {
         val one = List(BLOCKS) { 16 * COMMITS }
@@ -141,6 +200,9 @@ class CommitAllocationDeviceTest {
         Choreographer.getInstance().removeFrameCallback(root.motionFrameCallback)
     }
 
+    /** [rows]: a list for each, with the height of its rows. */
+    private class Page(val color: String = "#101014", val rows: List<Int> = emptyList())
+
     private companion object {
         const val COMMITS = 200
         const val WARM_UP = 10
@@ -151,8 +213,12 @@ class CommitAllocationDeviceTest {
         const val PLANT = 1000
 
         /** The host reads the page's colour. White is -1, which Java keeps ready, so only another colour can cost. */
-        const val DARK = "#101014"
-        const val WHITE = "#ffffff"
+        val DARK = Page()
+        val WHITE = Page("#ffffff")
+
+        /** The height of a row: as the list says, or measured, where the list says 10 too. */
+        const val FIXED = 10
+        const val MEASURED = 8
 
         /**
          * A box in a parent that hides what does not fit, so the page keeps its size. The first presses do nothing, and each later one changes the box.
@@ -180,6 +246,30 @@ class CommitAllocationDeviceTest {
             __bn.commit();
 
         """.trimIndent()
+
+        /** 15 dp for each list, below the button. A list as the renderers make it: size, 20 rows, their height, flags, handlers. */
+        fun lists(rows: List<Int>) = rows.joinToString("") { height ->
+            """
+            (function () {
+              var list = __bn.create(4);
+              __bn.style(list, 3, 100, 0);
+              __bn.style(list, 4, 15, 0);
+              __bn.style(list, 110, 20, 0);
+              __bn.style(list, 111, $FIXED, 0);
+              __bn.style(list, 113, ${if (height == FIXED) 0 else 1}, 0);
+              __bn.handlers(list, 2);
+              for (var i = 0; i < 6; i++) {
+                var row = __bn.create(0);
+                __bn.style(row, 3, 90, 0);
+                __bn.style(row, 4, $height, 0);
+                __bn.insert(list, row, null);
+              }
+              __bn.insert(page, list, null);
+              __bn.commit();
+            })();
+
+            """.trimIndent()
+        }
 
         /** One dp in each frame of 100 ms. */
         val GROW = """
