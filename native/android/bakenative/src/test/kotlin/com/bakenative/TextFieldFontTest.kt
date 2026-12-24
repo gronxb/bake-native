@@ -46,7 +46,10 @@ class TextFieldFontTest {
     private val turn = turns++
     private val latin = "Field latin $turn"
     private val korean = "Field korean $turn"
-    private val latinFile = repositoryFile("native/rust/crates/bake-text/corpus/fonts/face/BakeFace-Regular.ttf")
+    // A copy, like the Korean font: a font whose file is gone is no fallback in the tests that run later.
+    private val latinFile by lazy {
+        repositoryFile("native/rust/crates/bake-text/corpus/fonts/face/BakeFace-Regular.ttf").copyTo(folder.root.resolve("latin.ttf"))
+    }
     private val koreanFile by lazy { smallKoreanFont(folder.newFile("korean.ttf")) }
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val host = createPointerTestHost(activity)
