@@ -7,6 +7,7 @@ mod geometry;
 mod media_chrome_paint;
 mod pointer;
 pub(crate) use pointer::is_within_click_slop;
+mod sided_box;
 mod text_paint;
 
 use std::cell::RefCell;
@@ -354,7 +355,7 @@ fn paint_record(
         }
 
         // 4. Media border re-stroke, outer spread ring, and UA :focus-visible outline
-        paint_box_overlays(rec, &surface, bounds, clamped_r, corners, window);
+        paint_box_overlays(rec, &surface, bounds, clamped_r, corners, svg_cache, window, cx);
     };
 
     if let Some(c) = rec.clip_rect {

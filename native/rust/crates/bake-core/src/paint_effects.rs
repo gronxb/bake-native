@@ -21,6 +21,7 @@ mod mask_composite;
 mod outline;
 pub mod radii;
 pub mod replay;
+pub mod sided_box;
 
 pub use box_pipeline::{
     raster_box_effects_premul_rgba, raster_box_effects_premul_rgba_subpixel,

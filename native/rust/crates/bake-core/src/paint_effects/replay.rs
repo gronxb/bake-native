@@ -125,6 +125,9 @@ impl PaintBackdrop {
 pub struct BorderPaint {
     pub visible: bool,
     pub uniform: Option<u32>,
+    /// Every side that is drawn is solid. The style of a side that is not drawn says nothing: a
+    /// box cut at a line end has the style `none` there.
+    pub solid: bool,
     pub origin: [f32; 4],
     pub padding: Option<([f32; 4], [[f32; 2]; 4])>,
 }
@@ -153,6 +156,7 @@ impl BorderPaint {
         Self {
             visible: (0..4).any(|i| styles[i] != 3 && widths[i] > 0. && colors[i] >> 24 != 0),
             uniform: (same_style && sides.all(|i| colors[i] == first)).then_some(first),
+            solid: (0..4).all(|i| widths[i] <= 0. || matches!(styles[i], 0 | 3)),
             origin: std::array::from_fn(|i| {
                 if ring || styles[i] == 3 {
                     0.
@@ -347,6 +351,31 @@ mod tests {
         assert!(!border([0; 4], false).visible);
         assert_eq!(border([0; 4], false).uniform, Some(0));
         assert_eq!(border([u32::MAX; 4], true).padding, None);
+    }
+
+    #[test]
+    fn a_border_is_solid_when_every_drawn_side_is() {
+        let solid = |widths, styles| {
+            BorderPaint::resolve(
+                widths,
+                [u32::MAX; 4],
+                styles,
+                false,
+                false,
+                [[10.; 2]; 4],
+                None,
+            )
+            .solid
+        };
+        for cut in 0..4 {
+            let widths = std::array::from_fn(|i| if i == cut { 0. } else { 2. });
+            let of = |style| std::array::from_fn(|i| if i == cut { 3 } else { style });
+            assert!(solid(widths, of(0)), "a solid box without side {cut}");
+            assert!(!solid(widths, of(1)), "a dashed box without side {cut}");
+            assert!(!solid(widths, of(2)), "a dotted box without side {cut}");
+        }
+        assert!(solid([0.; 4], [1; 4]), "nothing is drawn");
+        assert!(!solid([2.; 4], [0, 0, 1, 0]), "one dashed side");
     }
 
     #[test]

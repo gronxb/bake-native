@@ -4,6 +4,16 @@ use gpui::{RenderImage, Window};
 use smallvec::smallvec;
 use std::sync::Arc;
 
+mod sided;
+pub(crate) use sided::{Area, frame_pieces};
+
+/// A part of a box too large for one bitmap, in device pixels.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Piece {
+    pub full: [u32; 2],
+    pub at: [u32; 2],
+}
+
 #[derive(PartialEq)]
 pub(crate) enum Decoration {
     Gradient {
@@ -20,6 +30,12 @@ pub(crate) enum Decoration {
         padding_clip: bool,
         sub_x: u8,
         sub_y: u8,
+    },
+    /// A rounded box whose solid border sides have their own colors, in CSS px.
+    Sided {
+        shape: bake_core::paint_effects::sided_box::SidedBox,
+        sub: [u8; 2],
+        piece: Option<Piece>,
     },
     Effects(Box<crate::effects::BoxEffectSpec>, u8, u8),
 }
@@ -159,6 +175,10 @@ impl Decoration {
                 }
                 image::RgbaImage::from_raw(w, h, crate::images::straight_bgra(canvas.finish().data))
             }
+            Self::Sided { shape, sub, piece } => {
+                let Piece { full, at: [x, y] } = piece.unwrap_or(Piece { full: [w, h], at: [0, 0] });
+                sided::raster(shape, *sub, full, [x, y, w, h], scale)
+            }
             Self::Effects(spec, sx, sy) => crate::effects::raster_box_effects_subpixel(spec, scale, *sx, *sy),
         }
     }
@@ -194,7 +214,7 @@ impl DecorationCache {
         // Bound texture dimensions even for a background spanning a long page.
         let scale = match decoration {
             Decoration::Gradient { .. } => scale.min(4096.0 / w.max(h)),
-            Decoration::Rounded { .. } | Decoration::Effects(..) => {
+            Decoration::Rounded { .. } | Decoration::Sided { .. } | Decoration::Effects(..) => {
                 // Keep oversize layers on the GPU instead of resampling a thin border.
                 if w.max(h) * scale > 4096.0 || w * h * scale * scale > 2_097_152.0 {
                     return None;

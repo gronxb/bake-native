@@ -8,7 +8,9 @@
 //! Coordinates are CSS px of the box; [`BoxCanvas::new`] maps them to the bitmap like
 //! [`crate::rasterize_at`] (device scale, pixel phase, whole-pixel device origin).
 
-use crate::skia::stroke::{Cap, Join, StrokeRec, stroke_path};
+mod ring;
+pub use ring::{RingHole, RingPart};
+
 use crate::skia::{Dir, FillType, Matrix, SkPath};
 use crate::{Raster, SvgRgba, Transform};
 
@@ -141,7 +143,6 @@ impl RoundedRect {
         }
         p
     }
-
 }
 
 fn next_toward_zero(v: f32) -> f32 {
@@ -149,24 +150,6 @@ fn next_toward_zero(v: f32) -> f32 {
         return v;
     }
     f32::from_bits(v.to_bits() - 1)
-}
-
-/// `WebCoreFloatNearlyEqual`.
-fn nearly_equal(a: f32, b: f32) -> bool {
-    (a - b).abs() <= f32::EPSILON
-}
-
-/// Blink's `IsSimpleDRRect`: an even ring whose inner corners are the outer ones less the width
-/// is drawn as a stroked round rect.
-fn simple_ring(outer: &RoundedRect, inner: &RoundedRect) -> Option<f32> {
-    let (sx, sy) = (inner.rect.0 - outer.rect.0, inner.rect.1 - outer.rect.1);
-    if !(sy != 0.0 && nearly_equal(sx / sy, 1.0)) || !nearly_equal(sx, outer.rect.2 - inner.rect.2) || !nearly_equal(sy, outer.rect.3 - inner.rect.3) {
-        return None;
-    }
-    let corner = |o: (f32, f32), i: (f32, f32)| {
-        (o == (0.0, 0.0) && i == (0.0, 0.0)) || (nearly_equal(o.0, o.1) && nearly_equal(i.0, i.1) && nearly_equal(o.0, i.0 + sx))
-    };
-    (0..4).all(|k| corner(outer.radii[k], inner.radii[k])).then_some(sx)
 }
 
 /// Premultiplied 8-bit color (`SkColor4f` premultiplied, then to bytes).
@@ -351,34 +334,6 @@ impl BoxCanvas {
             return;
         }
         self.fill_path(&shape.draw_path(), color);
-    }
-
-    /// Blink's `GraphicsContext::FillDRRect`: the ring between `outer` and `inner` (a border or
-    /// an outline). An even ring is a stroked round rect, any other the even-odd `drawDRRect`.
-    pub fn fill_ring(&mut self, outer: &RoundedRect, inner: &RoundedRect, color: SvgRgba) {
-        if outer.is_empty() {
-            return;
-        }
-        if inner.is_empty() {
-            return self.fill_rrect(outer, color);
-        }
-        if let Some(width) = simple_ring(outer, inner) {
-            let mid = outer.inset(width / 2.0, width / 2.0);
-            if mid.is_empty() {
-                return;
-            }
-            if self.hairline(&mid.draw_path(), width, color) {
-                return;
-            }
-            let rec = StrokeRec { width, miter_limit: 4.0, cap: Cap::Butt, join: Join::Miter, res_scale: self.res_scale };
-            let outline = stroke_path(&mid.draw_path(), &rec);
-            return self.fill_path(&outline, color);
-        }
-        let mut path = SkPath::new();
-        outer.add_to(&mut path);
-        inner.add_to(&mut path);
-        path.fill = FillType::EvenOdd;
-        self.fill_path(&path, color);
     }
 
     /// Skia's `SkDrawTreatAsHairline`: under a scale / translate matrix, a stroke no wider
@@ -946,17 +901,6 @@ mod tests {
         assert_eq!(alpha(&c, 0, 0), 0);
         let edge = alpha(&c, 1, 5);
         assert!(edge > 0 && edge < 255, "{edge}");
-    }
-
-    #[test]
-    fn even_border_is_a_stroke_and_leaves_the_middle_clear() {
-        let mut c = canvas(20, 20);
-        let outer = RoundedRect::new(0.0, 0.0, 20.0, 20.0, [(6.0, 6.0); 4]);
-        let inner = RoundedRect::new(2.0, 2.0, 16.0, 16.0, [(4.0, 4.0); 4]);
-        assert_eq!(simple_ring(&outer, &inner), Some(2.0));
-        c.fill_ring(&outer, &inner, SvgRgba::new(1.0, 0.0, 0.0, 1.0));
-        assert_eq!(alpha(&c, 10, 0), 255);
-        assert_eq!(alpha(&c, 10, 10), 0);
     }
 
     #[test]

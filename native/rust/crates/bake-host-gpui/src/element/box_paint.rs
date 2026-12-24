@@ -18,6 +18,7 @@ use super::geometry::{
     snapped_box, subpixel_rounded, ua_focus_ring_strokes,
 };
 use super::media_chrome_paint::paint_bg_image;
+use super::sided_box::paint_sided_box;
 
 /// Paint GPUI primitives (`window.paint_image`, etc.) with hardware GPU opacity via
 /// `Interactivity`'s `base_style.opacity`, avoiding per-frame CPU pixel re-rasterization and
@@ -155,6 +156,25 @@ pub(super) fn paint_per_side_borders(
     }
 }
 
+/// Paint the borders of a box whose sides do not share one color, over what is already there.
+fn paint_own_side_borders(
+    rec: &PaintRecord,
+    bounds: Bounds<Pixels>,
+    box_color: &impl Fn(u32) -> Hsla,
+    svg_cache: &Rc<RefCell<SvgImageCache>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let rounded = rec
+        .sided_box(0)
+        .is_some_and(|shape| paint_sided_box(rec, shape, bounds, [0; 2], svg_cache, window, cx));
+    if !rounded {
+        paint_per_side_borders(
+            bounds, rec.border_widths, rec.border_colors, rec.border_styles, box_color, window,
+        );
+    }
+}
+
 pub(super) struct BoxSurfaceState {
     pub painted_effects: bool,
     pub has_bg: bool,
@@ -198,7 +218,7 @@ pub(super) fn paint_box_surface(
     let painted_effects = !general_xform
         && !has_media_for_fx
         && uniform_border.is_some()
-        && rec.border_styles[0] == 0
+        && rec.border.solid
         && !rec.opacity_group_has_ancestor_bg
         && crate::effects::has_box_effects(&rec.css_effects, rec.border_is_ring)
         && {
@@ -279,7 +299,7 @@ pub(super) fn paint_box_surface(
         left: px(rec.border_widths[3]),
     };
     let bstyle = match rec.border_styles[0] {
-        1 | 2 => BorderStyle::Dashed,
+        1 | 2 if !rec.border.solid => BorderStyle::Dashed,
         _ => BorderStyle::Solid,
     };
     let box_color = |argb: u32| -> Hsla { resolve_box_color(rec, argb) };
@@ -296,10 +316,16 @@ pub(super) fn paint_box_surface(
     } else {
         (bounds, 0, 0)
     };
-    let painted_box = (has_border || has_bg)
+    let sided = (has_border && !has_media_layer && !has_grad)
+        .then(|| rec.sided_box(if has_bg { rec.bg_argb } else { 0 }))
+        .flatten();
+    let painted_box = sided.is_some_and(|shape| {
+        let sub = [rounded_sx, rounded_sy];
+        paint_sided_box(rec, shape, rounded_bounds, sub, svg_cache, window, cx)
+    }) || (has_border || has_bg)
         && rec.radius_y.is_none()
         && uniform_border.is_some()
-        && rec.border_styles[0] == 0
+        && rec.border.solid
         && !general_xform
         && !has_media_layer
         && !has_grad
@@ -554,7 +580,7 @@ pub(super) fn paint_box_surface(
                         if uniform_border.is_some() {
                             window.paint_quad(quad(bounds, corners, border_only_quad_bg(bc), borders, bc, bstyle));
                         } else {
-                            paint_per_side_borders(bounds, rec.border_widths, rec.border_colors, rec.border_styles, &box_color, window);
+                            paint_own_side_borders(rec, bounds, &box_color, svg_cache, window, cx);
                         }
                     }
                 }
@@ -570,7 +596,7 @@ pub(super) fn paint_box_surface(
                                 bstyle,
                             ));
                         }
-                        paint_per_side_borders(bounds, rec.border_widths, rec.border_colors, rec.border_styles, &box_color, window);
+                        paint_own_side_borders(rec, bounds, &box_color, svg_cache, window, cx);
                     } else {
                         let fill_only = has_media_layer
                             || !has_border
@@ -643,7 +669,9 @@ pub(super) fn paint_box_overlays(
     bounds: Bounds<Pixels>,
     clamped_r: [f32; 4],
     corners: Corners<Pixels>,
+    svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
+    cx: &mut App,
 ) {
     let box_color = |argb: u32| -> Hsla { resolve_box_color(rec, argb) };
     // Re-stroke borders on top of media layers (<img> / CSS background-image) so rounded borders never get covered
@@ -663,7 +691,7 @@ pub(super) fn paint_box_overlays(
                 surface.bstyle,
             ));
         } else {
-            paint_per_side_borders(bounds, rec.border_widths, rec.border_colors, rec.border_styles, &box_color, window);
+            paint_own_side_borders(rec, bounds, &box_color, svg_cache, window, cx);
         }
     }
 
