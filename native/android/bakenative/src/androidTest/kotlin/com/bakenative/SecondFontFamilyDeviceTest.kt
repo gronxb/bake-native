@@ -26,6 +26,16 @@ private const val LATIN = "HI "
 private const val KOREAN = "국규"
 private const val SIZE = 80f
 
+/** A copy of a font of the repository whose em has [unitsPerEm] units. */
+internal fun fontCopy(asset: String, to: File, unitsPerEm: Int): File {
+    val bytes = InstrumentationRegistry.getInstrumentation().context.assets.open(asset).use { it.readBytes() }
+    val font = ByteBuffer.wrap(bytes)
+    val head = (0 until font.getShort(4)).map { 12 + 16 * it }.first { String(bytes, it, 4) == "head" }
+    font.putShort(font.getInt(head + 8) + 18, unitsPerEm.toShort())
+    checkNotNull(to.parentFile).mkdirs()
+    return to.apply { writeBytes(bytes) }
+}
+
 /**
  * `font-family: A, B`: each character takes the first family of the list that has it (CSS Fonts 4, "cluster matching").
  *
@@ -47,15 +57,7 @@ class SecondFontFamilyDeviceTest {
     private val koreanFile by lazy { file("fonts/BakeCorpusSans-Regular.ttf", "korean", 4096) }
     private val otherFile by lazy { file("fonts/BakeCorpusSans-Regular.ttf", "other", 3072) }
 
-    /** A copy of the font whose em has [unitsPerEm] units. */
-    private fun file(asset: String, name: String, unitsPerEm: Int): File {
-        val bytes = instrumentation.context.assets.open(asset).use { it.readBytes() }
-        val font = ByteBuffer.wrap(bytes)
-        val head = (0 until font.getShort(4)).map { 12 + 16 * it }.first { String(bytes, it, 4) == "head" }
-        font.putShort(font.getInt(head + 8) + 18, unitsPerEm.toShort())
-        folder.mkdirs()
-        return File(folder, "$name-$turn.ttf").apply { writeBytes(bytes) }
-    }
+    private fun file(asset: String, name: String, unitsPerEm: Int) = fontCopy(asset, File(folder, "$name-$turn.ttf"), unitsPerEm)
 
     /** As a root does with the fonts in the manifest of its bundle, in that order. */
     private fun open(vararg fonts: Pair<String, File>, ranges: Map<File, String> = emptyMap()) {

@@ -254,6 +254,10 @@ impl DocCore {
                     let _ = write!(out, ",\"field\":{{\"shows\":\"{shows}\",\"text\":");
                     json_escape(shown, out);
                     out.push('}');
+                    if let Some(argb) = crate::text_extras::placeholder_color_argb(ptr) {
+                        out.push_str(",\"placeholderColor\":");
+                        json_escape(&format_argb_hex(argb), out);
+                    }
                 }
                 let count = match field {
                     Some((_, shown)) => doc.field_line_count(n, shown, f.w),

@@ -312,6 +312,8 @@ impl DocCore {
                     }
                 }
             }
+        } else if name.eq_ignore_ascii_case("placeholdertextcolor") {
+            mark_dirty(node, DIRTY_STYLE);
         } else if name.eq_ignore_ascii_case("min") {
             if let Some(ctrl) = &mut (*node).control {
                 ctrl.min = value.and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);

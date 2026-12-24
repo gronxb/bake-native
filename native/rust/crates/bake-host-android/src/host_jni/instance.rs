@@ -87,7 +87,7 @@ pub(crate) struct AndroidDirectInstance {
 
     pub(crate) effects_cache: RefCell<HashMap<usize, crate::css_extras::CachedEffectsKey>>,
     pub(crate) backdrop_blur_cache: RefCell<HashMap<usize, u32>>,
-    pub(crate) text_extras_cache: RefCell<HashMap<usize, crate::css_extras::CachedTextExtras>>,
+    pub(crate) text_extras_cache: RefCell<HashMap<usize, crate::css_extras::TextExtras>>,
     pub(crate) list_prepend_seq_cache: RefCell<HashMap<usize, u32>>,
     pub(crate) list_scroll_index_seq_cache: RefCell<HashMap<usize, u32>>,
     pub(crate) media: RefCell<super::media::MediaCache>,
