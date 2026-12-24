@@ -120,10 +120,13 @@ The two rows of work are judged one by one and never added up, because the threa
 
 ## Web style, React and Octane
 
-`web-style/run.mjs <checkout of the new side> <results> <react|octane> <pairs> first`, then the same with `compare`. It runs the style bench of #763 in
-Chromium, unchanged but for one line that saves the pairs, and judges them by the rule below. `first` times the old side (`33c8c67f6`) against itself and
-gives the number of pairs. `compare` has its own control in each pair, and takes only a number that a `first` run has used. A crash ends the run.
-Each time is for 1,000 views, so the report also gives the difference in µs for one view.
+`web-style/run.mjs <old checkout> <new checkout> <results> <pairs> first`, then the same with `compare`. It runs the web bench of #763 at `60de148a1` in
+Chromium, for React and Octane, unchanged but for the number of pairs, and judges them by the rule below. That bench has rules of its own (24 pairs, another
+95 % range); they do not count here. `first` times the old side (`33c8c67f6`) against itself and gives the number of pairs, for both renderers together.
+`compare` has its own control in each pair, and takes only a number that a `first` run has used. The bench knows 12, 24, 36 and 48 pairs: a number between
+them is raised to the next one. Each checkout bundles its own sources with its own compiler, so the change is that of both. The eight kinds of style object
+are the same as in the bench before. A crash ends the run. Each time is for 1,000 views, so the report also gives the difference in µs for one view.
+React's `flex` has the limit in µs, Octane's `flex` has 3 %.
 
 ## Reading the result
 
