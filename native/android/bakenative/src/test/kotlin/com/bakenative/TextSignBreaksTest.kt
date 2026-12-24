@@ -170,9 +170,8 @@ class TextSignBreaksTest {
     @Test
     fun aCutTextOfTwoFontsKeepsEachFontOnItsLetters() {
         // Room for the whole Hebrew word and the space behind it, but not for the next word. A `…` in the place of a
-        // letter would have that letter's font.
-        val width = measure("H .H \u05e9\u05dc\u05d5\u05dd\u2026", -1f, "Two Files").first + 60f
-        val view = view("H .H \u05e9\u05dc\u05d5\u05dd HHHHHHHH", width, "Two Files", clamp = 1)
+        // letter would have that letter's font. The width is a number: the measured width of a `…` depends on its font.
+        val view = view("H .H \u05e9\u05dc\u05d5\u05dd HHHHHHHH", 264f, "Two Files", clamp = 1)
         val text = checkNotNull(view.staticLayout).text.toString()
         assertEquals("one line, cut: $text", 1 to '\u2026', view.staticLayout!!.lineCount to text.last())
         val hebrew = checkNotNull(view.layoutRuns)
