@@ -180,24 +180,16 @@ impl DocCore {
         bounding_client_rect(node)
     }
 
-    /// Whether `node` lies inside an open top-layer `<Modal>` overlay (which hosts present in OS
-    /// window coordinates, including on the commit frame before a deferred host `set_modal_viewport`
-    /// sync runs — e.g. GPUI `useLayoutEffect` right after `show_modal`).
-    pub unsafe fn is_in_modal_overlay(&self, mut node: *const Node) -> bool {
-        while !node.is_null() {
-            if self.overlays.is_modal(node)
-                || (*node).element_state.contains(bake_css::ElementState::MODAL)
-            {
-                return true;
-            }
-            node = (*node).parent;
-        }
-        false
+    /// Whether `node` lies in a layer of the OS window: an open `<Modal>` or a layer above one. An
+    /// `<Overlay>` alone stays with the page. True as soon as the layer opens, also before the host
+    /// sets the modal viewport (e.g. in a `useLayoutEffect` right after `show_modal`).
+    pub unsafe fn is_in_modal_overlay(&self, node: *const Node) -> bool {
+        self.is_in_window_layer(node)
     }
 
     /// Bounding box of `node` in OS window CSS px / dp (matching `<Modal>` coordinates), including
-    /// scroll offsets and transforms. Adds the host's live root window origin for page nodes outside
-    /// an open `<Modal>` overlay. Returns zeros for detached, removed, or `display: none` nodes.
+    /// scroll offsets and transforms. Adds the host's live root window origin for page nodes, also in
+    /// an `<Overlay>` that no `<Modal>` lies under. Returns zeros for detached, removed, or `display: none` nodes.
     /// Shared by both `getBoundingClientRect()` (`__bn.rect`) and `ref.measureInWindow()`.
     pub unsafe fn measure_in_window(
         &self,
@@ -258,6 +250,7 @@ impl DocCore {
 impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn focus_node(&mut self, node: *mut Node, visible: bool) -> (*mut Node, *mut Node) {
         let change = self.input.set_focus(node, visible);
+        self.note_layer_focus();
         self.sync_host_focus();
         change
     }
@@ -280,6 +273,7 @@ impl<H: NativeHostConfig> Doc<H> {
 
     pub unsafe fn focus_next(&mut self, reverse: bool) -> *mut Node {
         let next = move_focus_next(self.root, &self.core.overlays, &mut self.core.input, reverse);
+        self.note_layer_focus();
         self.sync_host_focus();
         next
     }
@@ -316,11 +310,21 @@ impl DocCore {
         };
         if !waits {
             input.set_focus(input.host_focused, false);
+            self.note_layer_focus();
         }
     }
 
+    /// The accessibility tree. While a layer traps the focus, it has what the focus can reach: that
+    /// layer and the ones above it.
     pub unsafe fn a11y_snapshot(&self) -> Option<AxNodeSnapshot> {
-        build_a11y_snapshot(self.root, 0.0, 0.0, self.input.focused)
+        let mut tree = build_a11y_snapshot(self.root, 0.0, 0.0, self.input.focused)?;
+        crate::a11y::reach::keep_reachable(&mut tree, &self.overlays);
+        Some(tree)
+    }
+
+    /// The keys of the live regions that are not in the tree because a layer covers them.
+    pub unsafe fn covered_live_regions(&self) -> std::collections::HashSet<u64> {
+        crate::a11y::reach::covered_live_regions(self.root, &self.overlays)
     }
 
     /// The accessibility tree as JSON, `{"root": <tree>}` in [`AxNodeSnapshot::write_json`]'s
