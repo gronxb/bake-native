@@ -157,6 +157,25 @@ struct BakeBorderPaint {
   var stroke = SIMD4<Float>.zero
   var dash = SIMD2<Float>.zero
   var unequal = false
+  /// How far the line between two sides goes beyond the padding box, x and y for each corner
+  /// clockwise from the top left (`BORDER_JOINS`).
+  var joins = SIMD8<Float>.zero
+
+  /// The part of `bounds` in which `side` (top, right, bottom, left) paints the border. `inner` is the
+  /// padding box.
+  func sidePath(_ side: Int, in bounds: CGRect, inner: CGRect) -> CGPath {
+    func corner(_ i: Int, _ rect: CGRect, x: CGFloat = 0, y: CGFloat = 0) -> CGPoint {
+      CGPoint(x: i == 1 || i == 2 ? rect.maxX - x : rect.minX + x, y: i >= 2 ? rect.maxY - y : rect.minY + y)
+    }
+    func join(_ i: Int) -> CGPoint {
+      corner(i, inner, x: CGFloat(joins[2 * i]), y: CGFloat(joins[2 * i + 1]))
+    }
+    let next = (side + 1) % 4
+    let path = CGMutablePath()
+    path.addLines(between: [corner(side, bounds), corner(next, bounds), join(next), join(side)])
+    path.closeSubpath()
+    return path
+  }
 
   func path(in bounds: CGRect) -> CGPath {
     func corner(_ i: Int) -> BakeCornerRadii {

@@ -121,6 +121,31 @@ impl BorderSides {
         part
     }
 
+    /// For each corner, how far the line between its two sides goes beyond the corner of the padding
+    /// box: x and y, both towards the middle. For a host that cuts a side out with four points, the
+    /// two corners of the border box and these ends of its two joins.
+    pub fn joins(&self) -> [[f32; 2]; 4] {
+        std::array::from_fn(|corner| {
+            let widths = self.corner_widths(corner);
+            let end = match widths.map(|width| width > 0.) {
+                [true, true] => match self.curve_share(corner) {
+                    Some(share) => return widths.map(|width| width * share),
+                    None => self.join_end(corner),
+                },
+                [false, false] => return [0.; 2],
+                // The edge without a border belongs to the side that has one, up to the split.
+                [vertical, _] => {
+                    let axis = usize::from(!vertical);
+                    let mut offset = [0.; 2];
+                    offset[axis] = self.split(corner, axis);
+                    self.nearest_inside(self.from_corner(corner, offset))
+                }
+            };
+            let start = self.from_corner(corner, widths);
+            std::array::from_fn(|axis| (end[axis] - start[axis]) * INWARD[corner][axis])
+        })
+    }
+
     /// One end of `side`, at `corner`: from the outer edge along the join to the inner curve.
     fn push_end(
         &self,
@@ -197,6 +222,19 @@ impl BorderSides {
         (own + size - other) / 2.
     }
 
+    /// How far the join of `corner` goes beyond the padding box to reach the inner curve, as a share
+    /// of the two widths. `None` when that corner is square or the padding box cuts the curves off.
+    fn curve_share(&self, corner: usize) -> Option<f32> {
+        let widths = self.corner_widths(corner);
+        let radii: [f32; 2] = std::array::from_fn(|axis| self.outer[corner][axis] - widths[axis]);
+        if !matches!(self.inner, InnerCurve::Rounded(_)) || radii[0] <= 0. || radii[1] <= 0. {
+            return None;
+        }
+        // |1 - s * width / radius| on both axes is a point of the unit circle.
+        let [u, v] = [widths[0] / radii[0], widths[1] / radii[1]];
+        Some((u + v - (2. * u * v).sqrt()) / (u * u + v * v))
+    }
+
     /// Where the join of `corner` reaches the inner curve.
     fn join_end(&self, corner: usize) -> [f32; 2] {
         let widths = self.corner_widths(corner);
@@ -204,13 +242,10 @@ impl BorderSides {
         let radii: [f32; 2] = std::array::from_fn(|axis| self.outer[corner][axis] - widths[axis]);
         let round = radii[0] > 0. && radii[1] > 0.;
         match &self.inner {
-            InnerCurve::Rounded(_) if !round => padding_corner,
-            InnerCurve::Rounded(_) => {
-                // |1 - s * width / radius| on both axes is a point of the unit circle.
-                let [u, v] = [widths[0] / radii[0], widths[1] / radii[1]];
-                let s = (u + v - (2. * u * v).sqrt()) / (u * u + v * v);
-                self.from_corner(corner, widths.map(|width| width * (1. + s)))
-            }
+            InnerCurve::Rounded(_) => match self.curve_share(corner) {
+                Some(share) => self.from_corner(corner, widths.map(|width| width * (1. + share))),
+                None => padding_corner,
+            },
             InnerCurve::Cut { outline, .. } => {
                 let direction = std::array::from_fn(|axis| INWARD[corner][axis] * widths[axis]);
                 round

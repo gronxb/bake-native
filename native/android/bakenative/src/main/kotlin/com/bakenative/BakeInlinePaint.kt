@@ -50,6 +50,15 @@ internal data class BakeInlineBoxPaint(
     var opacity: Float = 0f,
     var backgroundClip: Int = 0,
     var borderIsRing: Boolean = false,
+    /** `BORDER_JOINS` (tag 14): how far the line between two sides goes beyond the padding box, for each corner. */
+    var joinTlX: Float = 0f,
+    var joinTlY: Float = 0f,
+    var joinTrX: Float = 0f,
+    var joinTrY: Float = 0f,
+    var joinBrX: Float = 0f,
+    var joinBrY: Float = 0f,
+    var joinBlX: Float = 0f,
+    var joinBlY: Float = 0f,
 ) {
     /** Takes the values of `from`. False when they were equal. */
     fun set(from: BakeInlineBoxPaint): Boolean {
@@ -75,6 +84,14 @@ internal data class BakeInlineBoxPaint(
         opacity = from.opacity
         backgroundClip = from.backgroundClip
         borderIsRing = from.borderIsRing
+        joinTlX = from.joinTlX
+        joinTlY = from.joinTlY
+        joinTrX = from.joinTrX
+        joinTrY = from.joinTrY
+        joinBrX = from.joinBrX
+        joinBrY = from.joinBrY
+        joinBlX = from.joinBlX
+        joinBlY = from.joinBlY
         return true
     }
 }

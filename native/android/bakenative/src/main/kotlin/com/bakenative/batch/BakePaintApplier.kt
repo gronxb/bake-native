@@ -67,6 +67,7 @@ internal class BakePaintApplier {
             state.radius.clear()
             state.radiusY.clear()
             state.contour.fill(0f)
+            state.joins.fill(0f)
             state.stroke.clear()
             state.unequal = false
             state.dash = 0f
@@ -213,6 +214,22 @@ internal class BakePaintApplier {
                     opacity = ((flags ushr 8) and 0xFF).toFloat() / 255f
                     backgroundClip = (flags ushr 16) and 1
                     borderIsRing = (flags and (1 shl 17)) != 0
+                    joinTlX = 0f; joinTlY = 0f; joinTrX = 0f; joinTrY = 0f
+                    joinBrX = 0f; joinBrY = 0f; joinBlX = 0f; joinBlY = 0f
+                }
+            }
+            14 -> if (state.inlineBoxes.isEmpty()) {
+                for (i in 0..7) state.joins[i] = bytes.getFloat(p + i * 4)
+            } else {
+                with(state.inlineBoxes.last()) {
+                    joinTlX = bytes.getFloat(p)
+                    joinTlY = bytes.getFloat(p + 4)
+                    joinTrX = bytes.getFloat(p + 8)
+                    joinTrY = bytes.getFloat(p + 12)
+                    joinBrX = bytes.getFloat(p + 16)
+                    joinBrY = bytes.getFloat(p + 20)
+                    joinBlX = bytes.getFloat(p + 24)
+                    joinBlY = bytes.getFloat(p + 28)
                 }
             }
             12 -> {
