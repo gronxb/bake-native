@@ -191,6 +191,7 @@ class TextSignBreaksTest {
     private fun assertAddedBreaksTakeNoRoom(spacing: Float) {
         val text = "HH .HH \u05e9\u05dc\u05d5\u05dd .H"
         val view = view(text, 600f, "Two Files", spacing = spacing)
+        assertEquals("SETUP: a device pixel is a CSS pixel, so Chromium's width fits", 1f, view.density)
         val added = checkNotNull(view.staticLayout)
         assertEquals("SETUP: added breaks", 2, added.text.count { it == ZERO_WIDTH_SPACE })
         assertEquals("SETUP: lines", 1, added.lineCount)
