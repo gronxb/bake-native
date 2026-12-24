@@ -7,8 +7,7 @@ use bake_host::{ResolvedVisual, paint::*};
 fn flatten(n: &Node, v: &ResolvedVisual) -> bool {
     n.kind == Tag::View
         && n.effective_view_kind() == crate::tags::VIEW_KIND_VIEW
-        // The layout bit only asks for a report. It hears no input, so the box needs no paint node of its own.
-        && n.handlers & !crate::style_keys::HANDLER_LAYOUT == 0
+        && !n.hears_input()
         && n.tab_index.is_none()
         && n.control.is_none()
         && n.a11y == Default::default()

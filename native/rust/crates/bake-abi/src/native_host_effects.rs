@@ -26,7 +26,7 @@ unsafe fn filter_children(n: &Node, dpr: f32) -> Option<Vec<EffectChildBox>> {
         let c = &child.computed;
         let kind = child.effective_view_kind();
         if child.removed || child.view.is_null() || !child.children.is_empty()
-            || child.text.is_some() || child.handlers != 0 || !c.transform.is_identity()
+            || child.text.is_some() || child.hears_input() || !c.transform.is_identity()
             || c.display == DISPLAY_NONE || c.inherited.visibility == 1 || c.clip_path_empty
             || c.opacity != 1. || c.backdrop_blur > 0. || child.applied.background_image.is_some()
             || child.css_computed.as_ref().is_some_and(|s| has_box_effects(&s.fx, c.border_is_ring))
