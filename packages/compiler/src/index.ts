@@ -90,6 +90,7 @@ export {
   headerIconIssues,
   hostEmitIssues,
   importLine,
+  isNullishNode,
   alternatives,
   type AlternativesOptions,
   bindings,
