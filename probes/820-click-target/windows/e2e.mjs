@@ -1,5 +1,5 @@
 // The shared E2E of #820 on Windows, once, with no retry:
-//   node e2e.mjs --repo=<worktree with the bundles> --host=<folder of the host app> --out=<folder for logs> [--run]
+//   node e2e.mjs --repo=<worktree with the bundles> --host=<folder of the host app> --out=<folder for logs> [--specs=<a,b>] [--run]
 // Without --run it only checks. It opens a window, so ask first. It refuses to start before 5 minutes without input
 // beside a build or another host, or on a busy PC. input-rule.mjs decides which input ends it, and so does the start of
 // another host. A stopped run is no result.
@@ -22,6 +22,8 @@ const builds = () =>
     { encoding: 'utf8' },
   ).match(/\S+/g);
 
+const specs = (option('specs') ?? 'scenarios/dialog-clicks/clicks,platform/dialog-clicks/overlay,platform/dialog-clicks/moved-press,scenarios/press-target/press-target').split(',');
+for (const spec of specs) if (!existsSync(join(repo, 'tests/e2e', `${spec}.e2e.ts`))) throw new Error(`no test file ${spec}`);
 const stamp = Date.now();
 const runnerLog = join(out, `runner-${stamp}.jsonl`);
 let run, idle, watching, looked;
@@ -82,7 +84,6 @@ else if (!load.quiet) say('NOT STARTED: the PC is busy');
 else if (!(idle >= 300_000)) say('NOT STARTED: input in the last 5 minutes');
 else if (!process.argv.includes('--run')) say('checked only');
 else {
-  const specs = ['scenarios/dialog-clicks/clicks', 'platform/dialog-clicks/overlay', 'platform/dialog-clicks/moved-press', 'scenarios/press-target/press-target'];
   say('start');
   run = spawn('cmd.exe', ['/d', '/c', `pnpm -s e2e:windows ${specs.map((s) => `${s}.e2e.ts`).join(' ')} --retries 0 --reporter list`], {
     cwd: repo,
