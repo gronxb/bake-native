@@ -82,28 +82,28 @@ fn pages() -> Vec<(&'static str, u32, Vec<Spec>)> {
         ("17 below the top", WHITE, vec![view("width: 280px; height: 130px; margin-top: 17px", BG)]),
         ("10 and 10 below the top", WHITE, vec![around("width: 280px; height: 150px; margin-top: 10px", "", vec![view("width: 280px; height: 130px; margin-top: 10px; flex-shrink: 0", BG)])]),
         ("alpha 128", WHITE, vec![view(FULL, "background-color: #10101480")]),
-        ("alpha 129", 0x8110_1014, vec![view(FULL, "background-color: #10101481")]),
+        ("alpha 129", WHITE, vec![view(FULL, "background-color: #10101481")]),
         ("on the third level", DARK, vec![nested(2)]),
         ("on the fourth level", WHITE, vec![nested(3)]),
-        ("in a box with a colour", DARK, vec![around(FULL, BG, vec![view(FULL, BG_RED)])]),
+        ("in a box with a colour", RED, vec![around(FULL, BG, vec![view(FULL, BG_RED)])]),
         ("after a small box", DARK, vec![view("width: 280px; height: 10px", BG_RED), view("width: 280px; height: 150px; flex-shrink: 0", BG)]),
         ("before another that fills the page", DARK, vec![view(FULL, BG), view(ON_TOP, BG_RED)]),
         ("after one without a colour", DARK, vec![view(FULL, ""), view(ON_TOP, BG)]),
         ("opacity 0.005", WHITE, vec![view(FULL, "opacity: 0.005; background-color: #101014")]),
-        ("opacity 0.05", DARK, vec![view(FULL, "opacity: 0.05; background-color: #101014")]),
+        ("opacity 0.05", WHITE, vec![view(FULL, "opacity: 0.05; background-color: #101014")]),
         ("display: none", WHITE, vec![view(FULL, "display: none; background-color: #101014")]),
         ("visibility: hidden", WHITE, vec![view(FULL, "visibility: hidden; background-color: #101014")]),
         ("a visible box in a hidden one", DARK, vec![around(FULL, "visibility: hidden; background-color: #ff0000", vec![view(FULL, "visibility: visible; background-color: #101014")])]),
         ("a scroll view with a colour", DARK, vec![boxed(Tag::ScrollView, FULL, BG, vec![])]),
         ("in a scroll view", DARK, vec![boxed(Tag::ScrollView, FULL, "", vec![view(FULL, BG)])]),
-        ("a text with a background", WHITE, vec![boxed(Tag::Text, FULL, BG, vec![])]),
+        ("a text with a background", DARK, vec![boxed(Tag::Text, FULL, BG, vec![])]),
         ("an image with a background", WHITE, vec![boxed(Tag::Image, FULL, BG, vec![])]),
         ("no background", WHITE, vec![view(FULL, "")]),
         // Not in the device test.
-        ("a gradient over a colour", DARK, vec![view(FULL, "background-color: #101014; background-image: linear-gradient(#ff0000, #00ff00)")]),
+        ("a gradient over a colour", WHITE, vec![view(FULL, "background-color: #101014; background-image: linear-gradient(#ff0000, #00ff00)")]),
         ("a gradient alone", WHITE, vec![view(FULL, "background-image: linear-gradient(#ff0000, #00ff00)")]),
         ("a box in one with a gradient alone", DARK, vec![around(FULL, "background-image: linear-gradient(#ff0000, #00ff00)", vec![view(FULL, BG)])]),
-        ("an image over a colour", DARK, vec![view(FULL, "background-color: #101014; background-image: url(a.png)")]),
+        ("an image over a colour", WHITE, vec![view(FULL, "background-color: #101014; background-image: url(a.png)")]),
         ("a background image alone", WHITE, vec![view(FULL, "background-image: url(a.png)")]),
         ("the first is painted on top", DARK, vec![view(ON_TOP, "z-index: 2; background-color: #101014"), view(ON_TOP, BG_RED)]),
         ("a lifted box at the top, in one 40 below it", WHITE, vec![around("width: 280px; height: 120px; margin-top: 40px", "", vec![view("position: fixed; top: 0; left: 0; width: 280px; height: 160px", BG)])]),
@@ -137,7 +137,7 @@ fn the_limits_are_exact() {
 }
 
 #[test]
-fn the_root_goes_first_unless_it_shows_only_a_little() {
+fn a_box_that_fills_the_page_goes_before_html_and_body() {
     let argb = |css: &str, page: Option<&str>| unsafe {
         let mut doc = new_doc();
         doc.load_stylesheet(css);
@@ -147,11 +147,52 @@ fn the_root_goes_first_unless_it_shows_only_a_little() {
         doc.commit(PAGE.0, PAGE.1);
         doc.page_background_argb()
     };
-    assert_eq!(argb("html { background: #ff0000 }", Some(BG)), RED);
-    assert_eq!(argb("body { background: #ff0000 }", Some(BG)), RED);
+    assert_eq!(argb("html { background: #ff0000 }", Some(BG)), DARK);
+    assert_eq!(argb("html { background: #ff0000 }", None), RED);
+    assert_eq!(argb("body { background: #ff0000 }", Some(BG)), DARK);
+    assert_eq!(argb("body { background: #ff0000 }", None), RED);
     assert_eq!(argb("html { background: #ff000040 }", Some(BG)), DARK);
-    assert_eq!(argb("html { background: #ff000040 }", None), 0x40ff_0000);
+    assert_eq!(argb("html { background: #ff000040 }", None), WHITE, "partly clear: the canvas");
+    assert_eq!(argb("html { background: #ff0000fe }", None), WHITE, "partly clear: the canvas");
     assert_eq!(argb("body { margin: 0 }", None), WHITE);
+}
+
+/// The colour of `html` or `body` and the system's mode can change the answer without a change of a box.
+#[test]
+fn a_stylesheet_and_the_mode_raise_the_number() {
+    unsafe {
+        let mut doc = new_doc();
+        build(&mut doc, doc.root, &view(FULL, ""));
+        doc.commit(PAGE.0, PAGE.1);
+        let before = doc.page_background_changes();
+        doc.load_stylesheet("body { background: #ff0000 }");
+        doc.commit(PAGE.0, PAGE.1);
+        assert_eq!(doc.page_background_argb(), RED, "SETUP");
+        assert_ne!(doc.page_background_changes(), before, "a stylesheet");
+
+        let mut doc = new_doc();
+        doc.load_stylesheet(":root { color-scheme: light dark }");
+        build(&mut doc, doc.root, &view(FULL, ""));
+        doc.commit(PAGE.0, PAGE.1);
+        let (light, before) = (doc.page_background_argb(), doc.page_background_changes());
+        doc.set_environment(true, 1.0, false, "en");
+        doc.commit(PAGE.0, PAGE.1);
+        assert_ne!(doc.page_background_argb(), light, "SETUP: the canvas follows the mode");
+        assert_ne!(doc.page_background_changes(), before, "the mode");
+    }
+}
+
+/// A text gives the colour too, so a change of its background is seen.
+#[test]
+fn a_text_that_gets_a_background_is_seen() {
+    unsafe {
+        let mut doc = new_doc();
+        let text = build(&mut doc, doc.root, &boxed(Tag::Text, ON_TOP, "", vec![]));
+        doc.commit(PAGE.0, PAGE.1);
+        assert_eq!(doc.page_background_argb(), WHITE, "SETUP");
+        style(&mut doc, text, BG);
+        assert_eq!(doc.page_background_argb(), DARK);
+    }
 }
 
 /// The search starts at any box, and size, top and levels count from it.

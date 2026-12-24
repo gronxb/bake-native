@@ -1,8 +1,6 @@
-//! `Doc::page_look`: whether text over a page needs light colours. In order: the header's own
-//! background, the opaque colour behind the text, `color-scheme` (CSS Color Adjustment 1: the used
-//! scheme is light unless the page supports dark, and dark with `light dark` in a dark system).
-//! Without a `color-scheme` the system's mode stands for a surface nobody can judge, a gradient or
-//! a picture; a page with no background at all shows the white canvas.
+//! `Doc::page_look`: whether text over a page needs light colours. The colour that the page paints there, when it
+//! is one opaque colour, else that of `html` or `body`, else the canvas (CSS Color Adjustment 1: light unless
+//! `html` supports dark, and dark with `light dark` in a dark system). A header's own background lies over it.
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
@@ -48,27 +46,25 @@ const SCHEMES: [(&str, Option<(bool, bool)>); 5] = [
 enum Says {
     Dark,
     Light,
-    /// There is none: the canvas shows.
+    /// There is no opaque colour: the canvas decides.
     Nothing,
-    /// There is one, and its colour behind the text is not known.
-    Unknown,
 }
 
 #[test]
-fn a_known_surface_wins_then_color_scheme_then_the_system() {
+fn an_opaque_colour_wins_and_then_the_canvas() {
     let backgrounds = [
         ("", Says::Nothing),
         ("background: transparent;", Says::Nothing),
         ("background: #0b0e14;", Says::Dark),
         ("background: #f3f7f7;", Says::Light),
-        ("background: rgba(0, 0, 0, 0.9);", Says::Unknown),
-        ("background: rgba(255, 255, 255, 0.9);", Says::Unknown),
-        ("background-image: linear-gradient(#000, #000);", Says::Unknown),
-        ("background-image: linear-gradient(#fff, #fff);", Says::Unknown),
-        ("background-image: radial-gradient(#000, #000);", Says::Unknown),
-        ("background: #000 url(photo.png);", Says::Unknown),
-        ("background: #fff url(photo.png);", Says::Unknown),
-        ("background: #000 linear-gradient(#fff, #fff);", Says::Unknown),
+        ("background: rgba(0, 0, 0, 0.9);", Says::Nothing),
+        ("background: rgba(255, 255, 255, 0.9);", Says::Nothing),
+        ("background-image: linear-gradient(#000, #000);", Says::Nothing),
+        ("background-image: linear-gradient(#fff, #fff);", Says::Nothing),
+        ("background-image: radial-gradient(#000, #000);", Says::Nothing),
+        ("background: #000 url(photo.png);", Says::Dark),
+        ("background: #fff url(photo.png);", Says::Light),
+        ("background: #000 linear-gradient(#fff, #fff);", Says::Dark),
     ];
     let mut wrong = Vec::new();
     for system_dark in [false, true] {
@@ -80,7 +76,6 @@ fn a_known_surface_wins_then_color_scheme_then_the_system() {
                     Says::Dark => true,
                     Says::Light => false,
                     Says::Nothing => used.unwrap_or(false),
-                    Says::Unknown => used.unwrap_or(system_dark),
                 };
                 if unsafe { is_dark(&page(system_dark, &css)) } != want {
                     wrong.push(format!("{css} system dark: {system_dark}, expected dark: {want}"));
@@ -91,37 +86,33 @@ fn a_known_surface_wins_then_color_scheme_then_the_system() {
     assert!(wrong.is_empty(), "{} wrong answers:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// The same on a box in the page, which takes the scheme named on it or on a box around it.
+/// A picture on a box says nothing, also with a colour under it, and `color-scheme` counts only through the
+/// canvas: on `html` it decides, on a box in the page it does not.
 #[test]
-fn a_picture_on_a_box_follows_the_nearest_named_scheme_then_the_system() {
+fn a_picture_on_a_box_leaves_the_answer_to_the_canvas() {
     let css = format!(
-        ".fill {{ {FILL} }} .photo {{ background: #fff url(photo.png) }}
-         .is-light {{ color-scheme: light }} .is-dark {{ color-scheme: dark }}
-         .is-normal {{ color-scheme: normal }} .is-inherit {{ color-scheme: inherit }}"
+        ".fill {{ {FILL} }} .photo {{ background: #000 url(photo.png) }} .art {{ background: linear-gradient(#000, #000) }}
+         .is-light {{ color-scheme: light }} .is-dark {{ color-scheme: dark }}"
     );
-    // (the outer box, the box with the picture, dark in a light system, in a dark system)
-    let cases = [
-        ("fill", "fill photo", false, true),
-        ("fill", "fill photo is-light", false, false),
-        ("fill", "fill photo is-dark", true, true),
-        ("fill is-light", "fill photo", false, false),
-        ("fill is-dark", "fill photo", true, true),
-        ("fill is-dark", "fill photo is-light", false, false),
-        ("fill is-dark", "fill photo is-inherit", true, true),
-        ("fill is-dark", "fill photo is-normal", false, true),
-        ("fill", "fill", false, false),
-        ("fill is-dark", "fill", true, true),
+    let boxes = [
+        ("fill", "fill photo"),
+        ("fill", "fill art"),
+        ("fill", "fill photo is-dark"),
+        ("fill is-dark", "fill photo"),
+        ("fill is-dark", "fill photo is-light"),
+        ("fill is-dark", "fill"),
     ];
-    for system_dark in [false, true] {
-        for (outer, inner, in_light, in_dark) in cases {
-            unsafe {
-                let mut doc = page(system_dark, &css);
-                let root = doc.root;
-                let around = add(&mut doc, root, outer);
-                add(&mut doc, around, inner);
-                doc.commit(390.0, 844.0);
-                let want = if system_dark { in_dark } else { in_light };
-                assert_eq!(is_dark(&doc), want, "{outer} > {inner}, system dark: {system_dark}");
+    for (html, dark) in [("", false), (":root { color-scheme: light }", false), (":root { color-scheme: dark }", true)] {
+        for system_dark in [false, true] {
+            for (outer, inner) in boxes {
+                unsafe {
+                    let mut doc = page(system_dark, &format!("{html} {css}"));
+                    let root = doc.root;
+                    let around = add(&mut doc, root, outer);
+                    add(&mut doc, around, inner);
+                    doc.commit(390.0, 844.0);
+                    assert_eq!(is_dark(&doc), dark, "{html} {outer} > {inner}, system dark: {system_dark}");
+                }
             }
         }
     }
@@ -155,8 +146,11 @@ fn the_headers_own_background_wins_over_the_page() {
         let dark = page(false, "body { background: #000 }");
         assert!(light.page_look(std::ptr::null(), 0xff11_2233).bar_is_dark);
         assert!(!dark.page_look(std::ptr::null(), 0xffff_ffff).bar_is_dark);
-        // A partly transparent one is not a known surface: here the system decides (light).
-        assert!(!dark.page_look(std::ptr::null(), 0x8000_0000).bar_is_dark);
+        // A partly clear one lies over the page's colour.
+        assert!(dark.page_look(std::ptr::null(), 0x8000_0000).bar_is_dark, "half clear black over black");
+        assert!(light.page_look(std::ptr::null(), 0xcc00_0000).bar_is_dark, "black at 0.8 over white");
+        assert!(!light.page_look(std::ptr::null(), 0x1a00_0000).bar_is_dark, "black at 0.1 over white");
+        assert!(!light.page_look(std::ptr::null(), 0xcc00_0000).page_is_dark, "the page itself stays light");
         assert!(dark.page_look(std::ptr::null(), 0).bar_is_dark);
         assert!(dark.page_look(std::ptr::null(), 0xffff_ffff).page_is_dark, "the page itself stays dark");
     }
@@ -169,7 +163,7 @@ fn the_answer_names_the_color_that_paints_the_page() {
          .glass {{ background: rgba(255, 255, 255, 0.5) }} .art {{ background: linear-gradient(#fff, #000) }}"
     );
     unsafe {
-        for (class, argb) in [("page", 0xff0b_0e14), ("page own", 0xfff3_f7f7), ("page glass", 0), ("page art", 0)] {
+        for (class, argb) in [("page", 0xff0b_0e14), ("page own", 0xfff3_f7f7), ("page glass", 0xff0b_0e14), ("page art", 0xff0b_0e14)] {
             let mut doc = page(false, &css);
             let root = doc.root;
             let box_ = add(&mut doc, root, class);
@@ -256,8 +250,7 @@ fn a_page_painted_on_a_wrapper_counts_and_a_card_does_not() {
 }
 
 /// A wrapper at opacity 0 is not there: the page around it answers. Between 0 and 1 the page shows
-/// through all of it, also through a box inside that paints: no colour is known, so without a scheme
-/// the system decides.
+/// through all of it, also through a box inside that paints, so it says nothing and `body` answers.
 #[test]
 fn a_wrapper_that_is_not_fully_opaque_names_no_color() {
     let css = format!("body {{ background: #fff }} .fill {{ {FILL} }} .dark {{ background: #000 }}");
@@ -278,7 +271,7 @@ fn a_wrapper_that_is_not_fully_opaque_names_no_color() {
                 for (opacity, dark, argb) in [
                     (1.0, true, 0xff00_0000),
                     (0.0, false, 0xffff_ffff),
-                    (0.5, system_dark, 0),
+                    (0.5, false, 0xffff_ffff),
                     (1.0, true, 0xff00_0000),
                 ] {
                     set(&mut doc, outer, opacity);
@@ -316,10 +309,10 @@ fn an_opacity_hides_only_its_own_box() {
 }
 
 /// There is no `document.documentElement` on native, so an app switches its theme with a class on
-/// a box in the page: its background, or only its `color-scheme`.
+/// a box in the page: its background. A `color-scheme` alone paints nothing there and changes no answer.
 #[test]
 fn a_theme_class_switched_at_run_time_changes_the_answer() {
-    for theme in ["background: #000", "color-scheme: dark"] {
+    for (theme, paints) in [("background: #000", true), ("color-scheme: dark", false)] {
         let css = format!(".app {{ {FILL} }} .dark {{ {theme} }}");
         unsafe {
             let mut doc = page(false, &css);
@@ -328,7 +321,7 @@ fn a_theme_class_switched_at_run_time_changes_the_answer() {
             for dark in [false, true, false] {
                 doc.set_class_list(app, if dark { "app dark" } else { "app" });
                 doc.commit(390.0, 844.0);
-                assert_eq!(is_dark(&doc), dark, "{theme}");
+                assert_eq!(is_dark(&doc), dark && paints, "{theme}");
             }
         }
     }

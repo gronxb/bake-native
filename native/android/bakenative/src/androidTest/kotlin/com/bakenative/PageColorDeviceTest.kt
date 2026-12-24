@@ -154,7 +154,8 @@ class PageColorDeviceTest {
         const val WHITE = "#ffffff"
         const val FULL = "width: 280px; height: 160px; flex-shrink: 0"
         const val ON_DARK = "background-color: $DARK"
-        const val ON_RED = "background-color: #ff0000"
+        const val RED = "#ff0000"
+        const val ON_RED = "background-color: $RED"
 
         val BOX = """
             var root = __bn.root();
@@ -202,15 +203,15 @@ class PageColorDeviceTest {
                 box("root", "width: 280px; height: 150px; margin-top: 10px", inside = box("it", "width: 280px; height: 130px; margin-top: 10px; flex-shrink: 0; $ON_DARK")),
             ),
             Triple("alpha 128", WHITE, box("root", "$FULL; background-color: #10101480")),
-            Triple("alpha 129", "#81101014", box("root", "$FULL; background-color: #10101481")),
+            Triple("alpha 129", WHITE, box("root", "$FULL; background-color: #10101481")),
             Triple("on the third level", DARK, nested(2, "$FULL; $ON_DARK")),
             Triple("on the fourth level", WHITE, nested(3, "$FULL; $ON_DARK")),
-            Triple("in a box with a colour", DARK, box("root", "$FULL; $ON_DARK", inside = box("it", "$FULL; $ON_RED"))),
+            Triple("in a box with a colour", RED, box("root", "$FULL; $ON_DARK", inside = box("it", "$FULL; $ON_RED"))),
             Triple("after a small box", DARK, box("root", "width: 280px; height: 10px; $ON_RED") + box("root", "width: 280px; height: 150px; flex-shrink: 0; $ON_DARK")),
             Triple("before another that fills the page", DARK, box("root", "$FULL; $ON_DARK") + box("root", "$FULL; position: absolute; top: 0; left: 0; $ON_RED")),
             Triple("after one without a colour", DARK, box("root", FULL) + box("root", "$FULL; position: absolute; top: 0; left: 0; $ON_DARK")),
             Triple("opacity 0.005", WHITE, box("root", "$FULL; opacity: 0.005; $ON_DARK")),
-            Triple("opacity 0.05", DARK, box("root", "$FULL; opacity: 0.05; $ON_DARK")),
+            Triple("opacity 0.05", WHITE, box("root", "$FULL; opacity: 0.05; $ON_DARK")),
             Triple("display: none", WHITE, box("root", "$FULL; display: none; $ON_DARK")),
             Triple("visibility: hidden", WHITE, box("root", "$FULL; visibility: hidden; $ON_DARK")),
             Triple(
@@ -219,7 +220,7 @@ class PageColorDeviceTest {
             ),
             Triple("a scroll view with a colour", DARK, box("root", "$FULL; $ON_DARK", tag = SCROLL_VIEW)),
             Triple("in a scroll view", DARK, box("root", FULL, tag = SCROLL_VIEW, inside = box("it", "$FULL; $ON_DARK"))),
-            Triple("a text with a background", WHITE, box("root", "$FULL; $ON_DARK", tag = TEXT)),
+            Triple("a text with a background", DARK, box("root", "$FULL; $ON_DARK", tag = TEXT)),
             Triple("an image with a background", WHITE, box("root", "$FULL; $ON_DARK", tag = IMAGE)),
             Triple("no background", WHITE, box("root", FULL)),
         )
