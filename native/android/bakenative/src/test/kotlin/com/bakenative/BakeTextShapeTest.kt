@@ -72,6 +72,23 @@ class BakeTextShapeTest {
     }
 
     @Test
+    fun aTextDrawnFromTheCoresLinesGivesNoCountOfAnOlderLayout() {
+        val view = BakeText(RuntimeEnvironment.getApplication())
+        val canvas = Canvas(Bitmap.createBitmap(320, 400, Bitmap.Config.ARGB_8888))
+        view.applyText("one two", Color.BLACK, 16f, 400, 0, 0)
+        view.layout(0, 0, 320, 400)
+        view.drawBakeText(canvas)
+        assertEquals(1, view.drawnLines())
+        val fragments = listOf(
+            BakeInlineTextFragment(w = 40f, h = 20f, baseline = 16f, utf16Start = 0, utf16End = 4, line = 0),
+            BakeInlineTextFragment(y = 20f, w = 40f, h = 20f, baseline = 36f, utf16Start = 4, utf16End = 7, line = 1),
+        )
+        view.applyInlinePaint(emptyList(), fragments)
+        view.drawBakeText(canvas)
+        assertNull(view.drawnLines())
+    }
+
+    @Test
     fun aFieldReportsTheLinesOfItsValueAndNoneForItsPlaceholder() {
         val field = BakeTextInput(RuntimeEnvironment.getApplication(), multiline = true)
         field.applyPlaceholder("hint")

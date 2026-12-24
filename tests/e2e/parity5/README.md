@@ -135,12 +135,13 @@ the cell fails with `drawn lines`, whatever Chromium has. They are not compared 
 
 | Target | Text | Who breaks the lines that are drawn | `drawnLines` |
 | --- | --- | --- | --- |
-| Android | plain text and paragraphs with inline children | the host, again (`StaticLayout`, or one direct line) | yes |
+| Android | plain text, and paragraphs with inline children but no inline box | the host, again (`StaticLayout`, or one direct line) | yes |
 | Android | field value | the host, again (`EditText`) | yes |
 | Android | field placeholder | the host, again | no: Android keeps that layout private |
 | iOS | plain text | the host, again (CoreText, while drawing) | no: the lines are not kept |
-| iOS | justified text, paragraphs with inline children | the host, again (`UILabel`) | no: it has no line count |
+| iOS | justified text, and paragraphs with inline children but no inline box | the host, again (`UILabel`) | no: it has no line count |
 | iOS | text fields | the host, again (`UITextView`, `UITextField`) | no: `UITextView` lays out only the visible part |
+| iOS, Android | paragraphs with an inline box (padding, border or background) or an ellipsis from the core | the core: its lines are drawn directly | no |
 | macOS, Windows | paragraphs with inline children, text of several strings (`{count} items`) | the core: its lines are drawn directly | `coreLines` instead |
 | macOS, Windows | plain text | the host, again (while painting) | yes |
 | macOS, Windows | text fields | the host, at line feeds only | yes |

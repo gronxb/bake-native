@@ -462,11 +462,12 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     /**
      * The lines of the layout this text was last drawn with, for the parity dump. Null when the text
      * changed or was not drawn since: the dump never makes a layout. As in the core's count, a box that
-     * clips leaves out the lines of a mixed paragraph whose middle is below it.
+     * clips leaves out the lines of a mixed paragraph whose middle is below it. Null too for a text with
+     * inline paint: its lines are the core's, and a layout from before is not what is on screen.
      */
     internal fun drawnLines(): Int? {
         val contentW = max(1, (width.toFloat() - insetLeftPx - insetRightPx).roundToInt())
-        if (textValue.isEmpty() || directMeasuredWidthPx != contentW) return null
+        if (hasInlinePaint || textValue.isEmpty() || directMeasuredWidthPx != contentW) return null
         if (canUseDirectSingleLine) return 1
         val sl = staticLayout?.takeIf { !layoutDirty && layoutWidthPx == contentW } ?: return null
         if (styledText == null || !box.overflowClip) return sl.lineCount
