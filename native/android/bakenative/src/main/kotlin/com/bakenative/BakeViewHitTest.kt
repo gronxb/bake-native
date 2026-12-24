@@ -41,6 +41,10 @@ internal object BakePointerPassThrough {
 internal fun BakeView.clipsHitTesting(): Boolean =
     BakeHitTestLogic.shouldClipHitTest(box.overflowClip, this is BakeScroll)
 
+/** Whether a touch at `(x, y)` in this view can reach its children: a clipping box keeps its border. */
+internal fun BakeView.showsChildrenAt(x: Float, y: Float): Boolean =
+    !clipsHitTesting() || box.showsChildrenAt(x, y, width, height)
+
 internal fun isChildVisibleForTouch(child: View): Boolean =
     child.visibility == View.VISIBLE || child.animation != null
 
@@ -188,7 +192,7 @@ internal fun hitTestDeepestView(view: View, x: Float, y: Float, excludeSelf: Boo
     val inSelf = BakeHitTestLogic.isPointInBox(x, y, view.width, view.height)
     val clips = view !is BakeView || view.clipsHitTesting()
     if (clips && !inSelf) return null
-    if (view is ViewGroup) {
+    if (view is ViewGroup && (view !is BakeView || view.showsChildrenAt(x, y))) {
         val local = FloatArray(2)
         var hit: View? = null
         firstChildInReversePaintOrder(view) { child ->
@@ -295,7 +299,7 @@ internal class BakeViewTouchDispatcher {
             if (view.clipsHitTesting() && !inSelf) return false
 
             val intercepted = inSelf && !disallowIntercept && intercept(ev)
-            if (!intercepted) {
+            if (!intercepted && view.showsChildrenAt(ev.x, ev.y)) {
                 val localPt = FloatArray(2)
                 for (child in snapshotChildrenInReversePaintOrder(view)) {
                     if (child.parent !== view || !isChildVisibleForTouch(child)) continue

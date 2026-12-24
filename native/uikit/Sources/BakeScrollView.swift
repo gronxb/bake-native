@@ -120,6 +120,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   func applyVisual(_ visual: bake_applied_visual) {
     lastVisual = visual
     bakeApplyLayers(self, visual)
+    bakeLayoutClipBackdrop(of: self)
     if bakeAuxState(for: self, create: false)?.effectsHostLayer != nil {
       suppressNativeBoxPaintForEffects()
       bakeLayoutEffectsHostLayer(of: self)
@@ -154,19 +155,21 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
 
   func clearEffectsBitmap() {
     guard bakeClearSuperlayerEffectsBitmap(of: self) else { return }
-    if let v = lastVisual {
-      bakeApplyLayers(self, v)
-    }
+    if let v = lastVisual { applyVisual(v) }
   }
 
   private func suppressNativeBoxPaintForEffects() {
     backgroundColor = .clear
-    layer.borderWidth = 0
     layer.shadowOpacity = 0
     bakePaddingBoxBackground(of: self)?.isHidden = true
-    for sub in subviews where sub is BakeBorderRing {
-      sub.isHidden = true
+    // The bitmap lies behind the children: an opaque border stays above them.
+    if bakeClipBorder != .above {
+      layer.borderWidth = 0
+      for sub in subviews where sub is BakeBorderRing {
+        sub.isHidden = true
+      }
     }
+    bakeLayoutClipBackdrop(of: self)
     bakeAuxState(for: self, create: false)?.outerRingLayer?.isHidden = true
   }
 

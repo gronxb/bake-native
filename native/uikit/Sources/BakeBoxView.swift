@@ -39,6 +39,8 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   private var effectsOverlay: BakeEffectsOverlayView?
   var hasEffectsOverlay: Bool { effectsOverlay != nil || bakeAuxState(for: self, create: false)?.effectsHostLayer != nil }
   private var backgroundImage: BakeBackgroundImage?
+  /// A background image or an effects bitmap in a subview cannot go behind the view.
+  var paintsOnlyLayers: Bool { backgroundImage?.view == nil && effectsOverlay == nil }
   private var lastVisual: bake_applied_visual?
   // Flatten compositing only. UIKit still owns the same coordinate space,
   // hit testing and accessibility slot when this box becomes interactive.
@@ -206,7 +208,12 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   func applyDirectOpacity(_ opacity: Float) {
     lastVisual?.opacity = opacity
     alpha = BakeDecorationLogic.clampedViewOpacity(opacity)
+    syncClipBorder()
     if bakeHasSuperlayerDecorations(self) { bakeLayoutOuterRing(of: self) }
+  }
+
+  private func syncClipBorder() {
+    if let visual = lastVisual, visual.overflow_clip != 0, bakeClipBorderIsStale(visual) { applyPaint(visual, flat: flatPaint) }
   }
 
   func applyDirectTransform(_ t: bake_transform2d, ox: CGFloat, oy: CGFloat) {
@@ -287,6 +294,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     let image = backgroundImage ?? BakeBackgroundImage()
     backgroundImage = image
     image.apply(to: self, url: url, spec: spec, bundleDirectory: bundleDirectory, zPosition: -999) { [weak self] in
+      self?.syncClipBorder()
       self?.updateDecorationGeometry()
     }
   }
@@ -305,6 +313,8 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
           let bgAlpha = (visual.bg_argb >> 24) & 0xFF
           if let pb = bakePaddingBoxBackground(of: self) {
             pb.backgroundColor = bgAlpha > 0 && visual.gradient.stop_count < 2 ? bakeColor(visual.bg_argb) : .clear
+          } else if let backdrop = bakeClipBackdrop, !hasEffectsOverlay {
+            backdrop.layer.backgroundColor = bakeColor(visual.bg_argb).cgColor
           } else {
             backgroundColor = bgAlpha > 0 ? bakeColor(visual.bg_argb) : .clear
           }
@@ -312,6 +322,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       }
       if prev.opacity != visual.opacity {
         alpha = BakeDecorationLogic.clampedViewOpacity(visual.opacity)
+        syncClipBorder()
         bakeLayoutOuterRing(of: self)
       }
       if prev.z_index != visual.z_index {
@@ -338,6 +349,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       borderOverlayLayer: &borderOverlayLayer
     )
 
+    bakeLayoutClipBackdrop(of: self)
     updateDecorationGeometry()
     if hasEffectsOverlay {
       suppressNativeBoxPaintForEffects()
@@ -358,11 +370,14 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   ) {
     effectsOverlay = BakeEffectsOverlayView.install(
       on: self, replacing: effectsOverlay, clips: (lastVisual?.overflow_clip ?? 0) != 0,
+      behind: lastVisual.map { needsBackdrop($0) } ?? false,
       padLeft: padLeft, padTop: padTop, padRight: padRight, padBottom: padBottom,
       widthPx: widthPx, heightPx: heightPx, rgba: rgba, rgbaLen: rgbaLen, scale: scale
     )
     guard hasEffectsOverlay else { return }
+    syncClipBorder()
     suppressNativeBoxPaintForEffects()
+    bakeLayoutClipBackdrop(of: self)
   }
 
   func clearEffectsBitmap() {
@@ -377,23 +392,34 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     }
   }
 
+  /// Whether a bitmap of this box goes behind the view: its border is see-through.
+  private func needsBackdrop(_ visual: bake_applied_visual) -> Bool {
+    let colors = bakeAuxState(for: self, create: false)?.edgePaint?.colors
+    return BakeClipBorder.resolve(
+      visual, clips: visual.overflow_clip != 0, colors: colors, drawsBehind: backgroundImage?.view == nil
+    ) == .behind
+  }
+
   private func suppressNativeBoxPaintForEffects() {
     backgroundColor = .clear
-    layer.borderWidth = 0
     layer.shadowOpacity = 0
     gradientLayer?.isHidden = true
-    borderOverlayLayer?.isHidden = true
-    bakeAuxState(for: self, create: false)?.edgeLayers?.forEach { $0.opacity = 0 }
     bakePaddingBoxBackground(of: self)?.isHidden = true
-    for sub in subviews where sub is BakeBorderRing {
-      sub.isHidden = true
+    // The bitmap lies behind the children: an opaque border stays above them.
+    if bakeClipBorder != .above {
+      layer.borderWidth = 0
+      borderOverlayLayer?.isHidden = true
+      bakeAuxState(for: self, create: false)?.edgeLayers?.forEach { $0.opacity = 0 }
+      for sub in subviews where sub is BakeBorderRing {
+        sub.isHidden = true
+      }
     }
     bakeAuxState(for: self, create: false)?.outerRingLayer?.isHidden = true
     let suppressCorner = (lastVisual?.overflow_clip ?? 0) == 0 && effectsOverlay?.hasOutsets == true
     if suppressCorner {
       clipsToBounds = false
     }
-    if let cornerMaskLayer { layer.mask = suppressCorner ? nil : cornerMaskLayer }
+    if let cornerMaskLayer, bakeClipBackdrop == nil { layer.mask = suppressCorner ? nil : cornerMaskLayer }
   }
 
   private func updateDecorationGeometry() {
@@ -434,7 +460,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
         gl.frame = pb.bounds
         gl.cornerRadius = 0
       } else {
-        layer.insertSublayer(gl, at: 0)
+        (bakeClipBackdrop?.layer ?? layer).insertSublayer(gl, at: 0)
         gl.frame = bounds
         gl.cornerRadius = uniformCornerRadius
         gl.cornerCurve = curve

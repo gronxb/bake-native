@@ -550,7 +550,7 @@ extension BakeNativeRootView {
       let isPageScroll = (anc === pageScrollView || anc === self) && usesPageScrollView
       ancestors.append(
         BakeLayoutDumpAncestorClip(
-          frameInWindow: anc.convert(anc.bounds, to: viewWindow),
+          clipInWindow: anc.convert(anc.bounds.inset(by: bakeClipInsets(of: anc)), to: viewWindow),
           clipsToBounds: anc.clipsToBounds,
           isHidden: anc.isHidden,
           alpha: anc.alpha,

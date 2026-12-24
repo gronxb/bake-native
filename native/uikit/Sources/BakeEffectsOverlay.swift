@@ -59,11 +59,11 @@ final class BakeEffectsOverlayView: UIImageView, BakeDecorationView {
   var hasOutsets: Bool { padLeft > 0 || padTop > 0 || padRight > 0 || padBottom > 0 }
 
   static func install(
-    on view: UIView, replacing overlay: BakeEffectsOverlayView?, clips: Bool,
+    on view: UIView, replacing overlay: BakeEffectsOverlayView?, clips: Bool, behind: Bool = false,
     padLeft: CGFloat, padTop: CGFloat, padRight: CGFloat, padBottom: CGFloat,
     widthPx: Int, heightPx: Int, rgba: UnsafePointer<UInt8>, rgbaLen: Int, scale: CGFloat
   ) -> BakeEffectsOverlayView? {
-    if clips && max(padLeft, padTop, padRight, padBottom) > 0 {
+    if behind || clips && max(padLeft, padTop, padRight, padBottom) > 0 {
       guard bakeApplySuperlayerEffectsBitmap(
         to: view, padLeft: padLeft, padTop: padTop, widthPx: widthPx, heightPx: heightPx,
         rgba: rgba, rgbaLen: rgbaLen, scale: scale
