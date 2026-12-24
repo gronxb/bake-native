@@ -81,7 +81,7 @@ export async function recordKeyboard<T>(device: Device, action: () => Promise<T>
   const { E2E_ANDROID_SERIAL: serial, E2E_ADB_SERVER_SOCKET: server } = process.env;
   if (platform === 'android' && serial && server && !serial.includes(',')) {
     const adb = createAdb({ serial, server });
-    return withAnimationScales(adbShell(serial, server), { animator: 4 }, async () => {
+    return withAnimationScales(adbShell(serial, server), { animator: 0 }, async () => {
       if (Number(await adb.getprop('ro.build.version.sdk')) <= 28) {
         const path = name + '.rgb';
         return { path, ...(await recordRawFrames(adb, path, capture)), scale: 4 };
