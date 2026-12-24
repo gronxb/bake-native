@@ -15,23 +15,17 @@ import java.nio.ByteBuffer
 /** Typefaces from the shared bytes of font files, with the fallback families that only Android 10 can attach. */
 @RequiresApi(29)
 internal object Fonts29 {
-    /**
-     * As `Typeface.createFromFile` makes it: the style of the file, with [fallbacks] and the system's fallback fonts.
-     * [plain] keeps Android from making the [fallbacks] bold or slanted. The system's fonts it does not reach.
-     */
+    /** As `Typeface.createFromFile` makes it: the style of the file, with the system's fallback fonts. */
     @JvmStatic
-    fun typeface(
-        bytes: ByteBuffer,
-        fallbacks: List<List<BakeFontFile>> = emptyList(),
-        plain: UnsynthesizedStyle? = null,
-    ): Typeface {
+    fun typeface(bytes: ByteBuffer): Typeface {
         val font = Font.Builder(bytes).build()
-        return builder(font, fallbacks, plain).setStyle(font.style).build()
+        return builder(font, emptyList(), null).setStyle(font.style).build()
     }
 
     /**
-     * The font in any weight and slant, as `Typeface.create(typeface(bytes, fallbacks), weight, italic)` draws it.
-     * It does not use the cache of that call, see [com.bakenative.BakeStyledFonts]. [plain] as in [typeface].
+     * The font in any weight and slant, as `Typeface.create(typeface(bytes), weight, italic)` draws it, with
+     * [fallbacks] before the system's. It does not use the cache of that call, see [com.bakenative.BakeStyledFonts].
+     * [plain] keeps Android from making the [fallbacks] bold or slanted. The system's fonts it does not reach.
      */
     @JvmStatic
     fun drawnAs(
