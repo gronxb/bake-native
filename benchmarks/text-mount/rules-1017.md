@@ -13,6 +13,7 @@ Written before the first run. Nothing has been built or run yet.
 | `text-spans-update updateMs` | the same for 200 boxes in text without border and corners |
 
 - **Limit:** the whole 95 % range at +3 % or below, in each of the three rows.
+- **Also reported, for each row:** the difference in ms with its 95 % range, the median of the pairs. It decides nothing. It is there because the whole main-thread time makes a small cost look smaller as a percentage.
 - **First, the control:** old side against old side, 12 pairs, for `android-mount` and `android-update`. It is good when its 95 % range is at most 3 points wide and stays within -3 % and +3 %. Otherwise the row says CANNOT ANSWER.
 - **Number of pairs:** the last line of each control gives it. If it is above 12, the control is repeated with that number in a new results folder. The numbers go here **before the new side runs**, and do not change after that:
 

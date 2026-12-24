@@ -42,6 +42,15 @@ class Parse(unittest.TestCase):
         text = "text-boxes-update updateMs=5\ntext-spans-update updateMs=2.5\n"
         self.assertEqual(run.parse("android-update", text), {"text-boxes-update updateMs": 5e6, "text-spans-update updateMs": 2.5e6})
 
+    def test_a_row_says_the_difference_in_ms_with_its_range(self):
+        row = "text-boxes-update updateMs"
+        found = run.gate.rows_of([({row: 10e6 + i}, {row: 10.25e6 + i}) for i in range(4)])
+        self.assertEqual(found[row]["ms"], [0.25, 0.25, 0.25])
+        self.assertIn("10.00 -> 10.25 ms, +0.250 ms [+0.250, +0.250], +2.50 % [", run.gate.line(row, found[row], found[row]))
+        apart = run.gate.rows_of([({row: 10e6}, {row: 10e6 + i * 1e5}) for i in range(9)])[row]["ms"]
+        self.assertEqual(apart[0], 0.4)
+        self.assertTrue(0 <= apart[1] < 0.4 < apart[2] <= 0.8, apart)
+
     def test_the_pages_of_the_boxes(self):
         said = subprocess.run([sys.executable, "-c", "import run; print(run.MOUNT, run.UPDATE, run.SCROLL)"], capture_output=True, text=True,
                               cwd=os.path.dirname(os.path.abspath(run.__file__)), env=os.environ | {"TEXT_KINDS": "boxes spans"}).stdout
