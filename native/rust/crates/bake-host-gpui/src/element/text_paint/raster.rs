@@ -116,9 +116,7 @@ pub(super) fn paint_custom_face_text(
                 ) {
                     let sw = simg.width() as f32 / scale;
                     let sh = simg.height() as f32 / scale;
-                    let render_img = std::sync::Arc::new(gpui::RenderImage::new(
-                        smallvec::smallvec![image::Frame::new(simg)],
-                    ));
+                    let render_img = svg_cache.borrow().pictures.make(simg);
                     let min_x = (x_snapped.floor() + rl.offset_x * scale).round() as i32;
                     let min_y = ((target_baseline + rl.offset_y) * scale).round() as i32;
                     let s_bounds = Bounds {

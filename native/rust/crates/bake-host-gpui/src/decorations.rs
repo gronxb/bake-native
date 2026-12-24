@@ -1,7 +1,6 @@
 //! Device-pixel CSS backgrounds reused across frames and equal-sized elements.
 use bake_css::{BackgroundStyle, Rare};
 use gpui::{RenderImage, Window};
-use smallvec::smallvec;
 use std::sync::Arc;
 
 mod sided;
@@ -191,15 +190,22 @@ struct Entry {
 }
 
 #[derive(Default)]
-pub(crate) struct DecorationCache(Vec<Entry>);
+pub(crate) struct DecorationCache {
+    entries: Vec<Entry>,
+    pictures: crate::pictures::Pictures,
+}
 
 impl DecorationCache {
+    pub fn new(pictures: crate::pictures::Pictures) -> Self {
+        Self { entries: Vec::new(), pictures }
+    }
+
     pub fn begin_frame(&mut self, window: &mut Window) {
-        self.0.retain_mut(|entry| {
+        self.entries.retain_mut(|entry| {
             if std::mem::take(&mut entry.used) {
                 return true;
             }
-            let _ = window.drop_image(entry.image.clone());
+            self.pictures.drop_image(window, entry.image.clone());
             false
         });
     }
@@ -225,13 +231,13 @@ impl DecorationCache {
         let width = (w * scale).round().max(1.0) as u32;
         let height = (h * scale).round().max(1.0) as u32;
         let key = (decoration, width, height, scale);
-        if let Some(entry) = self.0.iter_mut().find(|e| e.key == key) {
+        if let Some(entry) = self.entries.iter_mut().find(|e| e.key == key) {
             entry.used = true;
             return Some(entry.image.clone());
         }
         let pixels = key.0.raster(width, height, scale)?;
-        let image = Arc::new(RenderImage::new(smallvec![image::Frame::new(pixels)]));
-        self.0.push(Entry {
+        let image = self.pictures.make(pixels);
+        self.entries.push(Entry {
             key,
             image: image.clone(),
             used: true,

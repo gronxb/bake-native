@@ -30,6 +30,7 @@ mod mac_glyphs;
 mod modules;
 pub mod native_host;
 pub mod net;
+mod pictures;
 pub mod platform;
 pub mod plugin;
 pub mod prefetch;

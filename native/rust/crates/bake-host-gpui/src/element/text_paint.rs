@@ -353,9 +353,7 @@ fn paint_gpui_text(
                     ) {
                         let sw = img.width() as f32 / scale;
                         let sh = img.height() as f32 / scale;
-                        let render_img = std::sync::Arc::new(gpui::RenderImage::new(
-                            smallvec::smallvec![image::Frame::new(img)],
-                        ));
+                        let render_img = svg_cache.borrow().pictures.make(img);
                         let s_bounds = Bounds {
                             origin: point(
                                 px((min_x + ox) as f32 / scale),

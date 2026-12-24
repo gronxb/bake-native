@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex};
 
 use bake_core::style::Transform2D;
 use gpui::RenderImage;
-use smallvec::smallvec;
+
+use crate::pictures::Pictures;
 
 pub use decode::{
     apply_exif_orientation, decode_media_from_bytes, detect_svg_xml, fetch_and_decode_media,
@@ -115,6 +116,7 @@ pub(crate) struct CachedFontLine {
 }
 
 pub struct SvgImageCache {
+    pub(crate) pictures: Pictures,
     /// What the painters drew in the last frame, for the parity layout dump.
     pub drawn_text: crate::drawn_text::DrawnText,
     pub(crate) backdrops: crate::backdrop::BackdropCache,
@@ -138,14 +140,20 @@ pub struct SvgImageCache {
 
 impl Default for SvgImageCache {
     fn default() -> Self {
+        Self::new_in(Pictures::default())
+    }
+}
+
+impl SvgImageCache {
+    fn new_in(pictures: Pictures) -> Self {
         Self {
             drawn_text: Default::default(),
-            backdrops: Default::default(),
+            backdrops: crate::backdrop::BackdropCache::new(pictures.clone()),
             page_backdrop_snapshot: None,
-            decorations: Default::default(),
+            decorations: crate::decorations::DecorationCache::new(pictures.clone()),
             canvases: HashMap::new(),
             #[cfg(target_os = "macos")]
-            glyphs: Default::default(),
+            glyphs: crate::mac_glyphs::GlyphCache::new(pictures.clone()),
             font_lines: HashMap::new(),
             svg_entries: HashMap::new(),
             svg_base_rasters: HashMap::new(),
@@ -154,23 +162,38 @@ impl Default for SvgImageCache {
             media: HashMap::new(),
             shared_media: None,
             base_dir: None,
+            pictures,
         }
     }
-}
 
-impl SvgImageCache {
+    /// A new document in the same window: nothing cached for the old one is used again.
+    pub fn start_document(&mut self, base_dir: Option<PathBuf>, shared: SharedMediaCache) {
+        *self = Self {
+            base_dir,
+            shared_media: Some(shared),
+            ..Self::new_in(self.pictures.clone())
+        };
+    }
+
+    /// How many pictures the painters of this window made and did not drop from its atlas yet.
+    /// GPUI has no public way to count them. For `tests/atlas_pictures.rs`.
+    #[doc(hidden)]
+    pub fn live_pictures(&self) -> usize {
+        self.pictures.live()
+    }
+
     pub fn release_canvas_frames(&mut self, window: &mut gpui::Window) {
         self.canvases.retain(|_, (frame, image)| {
             if frame.strong_count() > 0 {
                 return true;
             }
-            let _ = window.drop_image(image.clone());
+            self.pictures.drop_image(window, image.clone());
             false
         });
         self.font_lines.retain(|_, entry| {
             let Some(line) = entry else { return false };
             if !std::mem::take(&mut line.used) {
-                let _ = window.drop_image(line.image.clone());
+                self.pictures.drop_image(window, line.image.clone());
                 return false;
             }
             true
@@ -185,7 +208,7 @@ impl SvgImageCache {
         let slot = self.font_lines.entry(key).or_insert_with(|| {
             let r = raster()?;
             Some(CachedFontLine {
-                image: Arc::new(RenderImage::new(smallvec![image::Frame::new(r.image)])),
+                image: self.pictures.make(r.image),
                 offset_x: r.offset_x,
                 offset_y: r.offset_y,
                 width: r.width,
@@ -223,8 +246,7 @@ impl SvgImageCache {
                     pixel.swap(0, 2);
                 }
                 let pixels = image::RgbaImage::from_raw(frame.width, frame.height, bgra).unwrap();
-                let image = RenderImage::new(smallvec![image::Frame::new(pixels)]);
-                (Arc::downgrade(frame), Arc::new(image))
+                (Arc::downgrade(frame), self.pictures.make(pixels))
             })
             .1
             .clone()
@@ -278,6 +300,12 @@ impl SvgImageCache {
         src: &str,
         redraw: impl FnOnce(),
     ) -> Option<DecodedMedia> {
+        let media = self.find_media(src, redraw)?;
+        self.pictures.count_decoded(&media);
+        Some(media)
+    }
+
+    fn find_media(&mut self, src: &str, redraw: impl FnOnce()) -> Option<DecodedMedia> {
         if src.is_empty() {
             return None;
         }
@@ -327,7 +355,7 @@ impl SvgImageCache {
 
         let dst = resample_transformed_bgra(bgra_src, src_w, src_h, ow, oh, linear_2x2)?;
         let img_buf = image::RgbaImage::from_raw(ow, oh, dst)?;
-        let render_img = Arc::new(RenderImage::new(smallvec![image::Frame::new(img_buf)]));
+        let render_img = self.pictures.make(img_buf);
         if self.transformed_raster.len() > 128 {
             self.transformed_raster.clear();
         }
@@ -376,7 +404,7 @@ impl SvgImageCache {
         let dst =
             crop_rounded_bgra(bgra_src, src_w, src_h, ow, oh, cw, ch, dx, dy, dw, dh, radii_px)?;
         let img_buf = image::RgbaImage::from_raw(ow, oh, dst)?;
-        let render_img = Arc::new(RenderImage::new(smallvec![image::Frame::new(img_buf)]));
+        let render_img = self.pictures.make(img_buf);
         if self.transformed_raster.len() > 128 {
             self.transformed_raster.clear();
         }
@@ -427,7 +455,7 @@ impl SvgImageCache {
             bgra_src, src_w, src_h, ow, oh, cw, ch, dx, dy, dw, dh, radii_px, rep_x, rep_y,
         )?;
         let img_buf = image::RgbaImage::from_raw(ow, oh, dst)?;
-        let render_img = Arc::new(RenderImage::new(smallvec![image::Frame::new(img_buf)]));
+        let render_img = self.pictures.make(img_buf);
         if self.transformed_raster.len() > 128 {
             self.transformed_raster.clear();
         }
@@ -586,7 +614,7 @@ impl SvgImageCache {
             }
         }
         let img_buf = image::RgbaImage::from_raw(raster_w, raster_h, bgra)?;
-        let render_img = Arc::new(RenderImage::new(smallvec![image::Frame::new(img_buf)]));
+        let render_img = self.pictures.make(img_buf);
         if self.svg_entries.len() > 256 {
             self.svg_entries.clear();
         }

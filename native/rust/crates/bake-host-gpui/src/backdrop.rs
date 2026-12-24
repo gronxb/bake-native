@@ -15,7 +15,6 @@ use std::sync::Arc;
 
 use bake_core::paint_effects::blur_premul_rgba_mirror;
 use gpui::{App, Bounds, Corners, Pixels, RenderImage, Window, point, px, size};
-use smallvec::smallvec;
 
 use crate::drawn_text::DrawnText;
 use crate::element::{compute_object_fit_box, paint_with_opacity, snapped_box};
@@ -40,31 +39,38 @@ struct BackdropEntry {
 }
 
 #[derive(Default)]
-pub(crate) struct BackdropCache(Vec<BackdropEntry>);
+pub(crate) struct BackdropCache {
+    entries: Vec<BackdropEntry>,
+    pictures: crate::pictures::Pictures,
+}
 
 impl BackdropCache {
+    pub fn new(pictures: crate::pictures::Pictures) -> Self {
+        Self { entries: Vec::new(), pictures }
+    }
+
     pub fn begin_frame(&mut self, window: &mut Window) {
-        self.0.retain_mut(|entry| {
+        self.entries.retain_mut(|entry| {
             if std::mem::take(&mut entry.used) {
                 return true;
             }
-            let _ = window.drop_image(entry.image.clone());
+            self.pictures.drop_image(window, entry.image.clone());
             false
         });
     }
 
     fn get(&mut self, key: u64, frame: &mut DrawnText) -> Option<Arc<RenderImage>> {
-        let entry = self.0.iter_mut().find(|e| e.key == key)?;
+        let entry = self.entries.iter_mut().find(|e| e.key == key)?;
         entry.used = true;
         frame.add(&entry.drawn_text);
         Some(entry.image.clone())
     }
 
     fn insert(&mut self, key: u64, image: Arc<RenderImage>, drawn_text: DrawnText) {
-        if self.0.len() >= 16 {
-            self.0.remove(0);
+        if self.entries.len() >= 16 {
+            self.entries.remove(0);
         }
-        self.0.push(BackdropEntry {
+        self.entries.push(BackdropEntry {
             key,
             image,
             used: true,
@@ -277,8 +283,8 @@ pub(crate) fn paint_backdrop_blur(
         let Some(cropped) = canvas.crop_to_straight_bgra(tx0, ty0, tw, th) else {
             return;
         };
-        let render_img = Arc::new(RenderImage::new(smallvec![image::Frame::new(cropped)]));
         let mut cache = svg_cache.borrow_mut();
+        let render_img = cache.pictures.make(cropped);
         cache.drawn_text.add(&drawn_text);
         cache.backdrops.insert(key, render_img.clone(), drawn_text);
         render_img

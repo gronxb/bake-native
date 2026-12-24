@@ -1,0 +1,382 @@
+//! What the painters leave in GPUI's atlas. Each case paints a page for many frames in a real, hidden
+//! window and counts the pictures made and not dropped yet, after each frame.
+//!
+//! The count is the host's own: GPUI has no public way to ask its atlas.
+//! It has its own `main`: AppKit wants the window on the main thread, which libtest does not give.
+//! `cargo test --test atlas_pictures [<case>…]`
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use bake_core::tags::Tag;
+use bake_host_gpui::element::{BakeGpuiRootElement, SvgImageCache};
+use bake_host_gpui::images::{decode_base64_str, decode_media_from_bytes};
+use bake_host_gpui::{BakeDesktopHost, SharedMediaCache};
+use gpui::{
+    App, AppContext, Application, Bounds, Context, IntoElement, ParentElement, Render, Styled,
+    Window, WindowBounds, WindowHandle, WindowOptions, div, px, size,
+};
+
+const WIDTH: f32 = 400.0;
+const HEIGHT: f32 = 300.0;
+/// Four pixels.
+const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR42mP4z8DAAMIM////ZwAAHu8E/HMcU8wAAAAASUVORK5CYII=";
+
+#[derive(Clone, Copy)]
+enum Level {
+    /// After each frame there are at most so many.
+    AtMost(usize),
+    /// Nothing changes, so the first frame makes all there will ever be.
+    AsAfterTheFirstFrame,
+}
+
+struct Case {
+    name: &'static str,
+    css: &'static str,
+    /// Builds the page. It may set `step`, which then runs before each frame with `n` counting up.
+    js: &'static str,
+    frames: usize,
+    /// A page that shows less than this proves nothing.
+    at_least: usize,
+    level: Level,
+    /// A dev reload before each frame.
+    reload: bool,
+}
+
+const TURN: &str = "function turn(node, degrees) { __bn.attr(node, 'style', 'transform: rotate(' + degrees + 'deg)'); }";
+const SVG: &str = "'<svg viewBox=\"0 0 24 24\"><path d=\"M2 2h20v9h-20z\"/></svg>'";
+
+const CASES: &[Case] = &[
+    Case {
+        name: "a_shadowed_text_that_changes",
+        css: ".text { text-shadow: 2px 3px 4px red }",
+        js: "var text = make(TEXT, 'text', page); \
+             step = function () { __bn.text(text, 'Frame ' + (1000 + n)); };",
+        frames: 300,
+        at_least: 2,
+        // The last two frames: a line and a shadow each, or on macOS nine glyphs and a shadow.
+        level: Level::AtMost(20),
+        reload: false,
+    },
+    Case {
+        name: "a_shadowed_text_that_stays",
+        css: ".text { text-shadow: 2px 3px 4px red, 1px 1px 0 blue }",
+        js: "__bn.text(make(TEXT, 'text', page), 'Hello');",
+        frames: 10,
+        at_least: 2,
+        level: Level::AsAfterTheFirstFrame,
+        reload: false,
+    },
+    Case {
+        name: "an_svg_that_turns",
+        css: ".icon { width: 24px; height: 24px; margin: 20px }",
+        js: "var icon = make(SVG_TAG, 'icon', page); __bn.customPayload(icon, SVG); \
+             step = function () { turn(icon, 0.5 + n * 0.8); };",
+        frames: 400,
+        at_least: 1,
+        // The cache's limit and the one that passes it.
+        level: Level::AtMost(257),
+        reload: false,
+    },
+    Case {
+        name: "an_image_that_turns",
+        css: ".image { width: 24px; height: 24px; margin: 20px }",
+        js: "var image = make(IMAGE, 'image', page); __bn.image(image, png(0)); \
+             step = function () { turn(image, 0.5 + n * 0.8); };",
+        frames: 400,
+        at_least: 2,
+        // The cache's limit, the one that passes it, and the decoded image.
+        level: Level::AtMost(130),
+        reload: false,
+    },
+    Case {
+        name: "more_turned_images_in_a_frame_than_the_limit",
+        css: ".image { width: 8px; height: 8px; margin: 2px }",
+        js: "for (var i = 0; i < 200; i++) { \
+               var image = make(IMAGE, 'image', page); __bn.image(image, png(0)); turn(image, 1 + i * 0.4); \
+             }",
+        frames: 10,
+        at_least: 201,
+        level: Level::AsAfterTheFirstFrame,
+        reload: false,
+    },
+    Case {
+        name: "an_image_with_another_source_each_frame",
+        css: ".image { width: 24px; height: 24px }",
+        js: "var image = make(IMAGE, 'image', page); step = function () { __bn.image(image, png(n)); };",
+        frames: 400,
+        at_least: 1,
+        level: Level::AtMost(258),
+        reload: false,
+    },
+    Case {
+        // The cache is full in the middle of the frame and lets go of images this frame has painted.
+        // The last image is the first one again: painted, let go and made anew in one frame.
+        name: "more_images_in_a_frame_than_the_limit",
+        css: ".image { width: 4px; height: 4px }",
+        js: "for (var i = 0; i <= 300; i++) __bn.image(make(IMAGE, 'image', page), png(i % 300));",
+        frames: 10,
+        at_least: 301,
+        // Two frames.
+        level: Level::AtMost(602),
+        reload: false,
+    },
+    Case {
+        name: "more_blurred_boxes_than_sixteen",
+        css: ".box { width: 20px; height: 20px; margin: 5px; backdrop-filter: blur(4px) }",
+        js: "for (var i = 0; i < 20; i++) make(VIEW, 'box', page);",
+        frames: 10,
+        at_least: 20,
+        level: Level::AsAfterTheFirstFrame,
+        reload: false,
+    },
+    Case {
+        // Nothing drops a picture where the cache is replaced: it must go by itself.
+        name: "a_dev_reload",
+        css: ".icon { width: 24px; height: 24px }",
+        js: "__bn.customPayload(make(SVG_TAG, 'icon', page), SVG);",
+        frames: 20,
+        at_least: 1,
+        // The last two frames.
+        level: Level::AtMost(2),
+        reload: true,
+    },
+];
+
+struct Scene {
+    host: Rc<RefCell<BakeDesktopHost>>,
+    images: Rc<RefCell<SvgImageCache>>,
+}
+
+impl Scene {
+    fn new(css: &str, js: &str, images: SvgImageCache, window: &Window) -> Self {
+        let mut host = BakeDesktopHost::new(WIDTH, HEIGHT, window.scale_factor());
+        host.ensure_text_system(window.text_system().clone());
+        host.set_environment(false, window.scale_factor(), false, "en-US");
+        host.load_stylesheet(&format!(
+            ".page {{ width: 400px; height: 300px; flex-direction: row; flex-wrap: wrap; align-content: flex-start; \
+             background-color: white }} {css}"
+        ));
+        let js = format!(
+            "var VIEW = {}, TEXT = {}, IMAGE = {}, SVG_TAG = {}, SVG = {SVG}, n = 0, step = function () {{}}; {TURN} \
+             function png(i) {{ return 'data:image/png;n=' + i + ';base64,{PNG}'; }} \
+             function make(tag, name, parent) {{ \
+               var node = __bn.create(tag); __bn.className(node, name); __bn.insert(parent, node, null); return node; \
+             }} \
+             var page = make(VIEW, 'page', __bn.root()); {js} \
+             function tick() {{ n++; step(); requestAnimationFrame(tick); }} \
+             __bn.commit(); requestAnimationFrame(tick);",
+            Tag::View as u32,
+            Tag::Text as u32,
+            Tag::Image as u32,
+            Tag::Svg as u32,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "atlas_pictures.js")
+            .expect("the script runs");
+        Self {
+            host: Rc::new(RefCell::new(host)),
+            images: Rc::new(RefCell::new(images)),
+        }
+    }
+
+    fn live(&self) -> usize {
+        self.images.borrow().live_pictures()
+    }
+}
+
+struct Page {
+    shown: Option<Rc<Scene>>,
+}
+
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .children(self.shown.iter().map(|scene| BakeGpuiRootElement {
+                host: scene.host.clone(),
+                svg_cache: scene.images.clone(),
+                drag_origin: Default::default(),
+                focus_handle: None,
+                ime_register: None,
+                select_menu: None,
+            }))
+    }
+}
+
+/// The app's run loop empties the pool of Objective-C objects after each frame. This program never
+/// returns to the run loop, so it does that itself.
+#[cfg(target_os = "macos")]
+fn with_pool(frame: impl FnOnce()) {
+    objc::rc::autoreleasepool(frame);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn with_pool(frame: impl FnOnce()) {
+    frame();
+}
+
+fn open(cx: &mut App) -> WindowHandle<Page> {
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(WIDTH), px(HEIGHT)),
+            cx,
+        ))),
+        show: false,
+        focus: false,
+        ..Default::default()
+    };
+    cx.open_window(options, |_, cx| cx.new(|_| Page { shown: None }))
+        .expect("a window")
+}
+
+fn show(
+    window: WindowHandle<Page>,
+    css: &str,
+    js: &str,
+    images: SvgImageCache,
+    cx: &mut App,
+) -> Rc<Scene> {
+    window
+        .update(cx, |page, window, _| {
+            let scene = Rc::new(Scene::new(css, js, images, window));
+            page.shown = Some(scene.clone());
+            scene
+        })
+        .expect("the window is open")
+}
+
+/// One frame, as the app's window makes it. Returns the pictures there are after it.
+fn frame(window: WindowHandle<Page>, scene: &Scene, cx: &mut App) -> usize {
+    with_pool(|| {
+        {
+            let mut host = scene.host.borrow_mut();
+            assert_eq!(host.flush_rafs(), 1, "the script runs once a frame");
+            host.commit_current();
+        }
+        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear())
+            .expect("the window is open");
+    });
+    scene.live()
+}
+
+fn check(case: &Case, window: WindowHandle<Page>, cx: &mut App) -> Result<String, String> {
+    let scene = show(window, case.css, case.js, SvgImageCache::default(), cx);
+    let first = frame(window, &scene, cx);
+    let (mut lowest, mut highest, mut last) = (first, first, first);
+    for _ in 1..case.frames {
+        if case.reload {
+            scene
+                .images
+                .borrow_mut()
+                .start_document(None, SharedMediaCache::default());
+        }
+        last = frame(window, &scene, cx);
+        lowest = lowest.min(last);
+        highest = highest.max(last);
+    }
+    let seen = format!(
+        "{} frames, pictures: {first} after the first, {highest} at most, {last} after the last",
+        case.frames
+    );
+    if lowest < case.at_least {
+        return Err(format!(
+            "{seen}, only {lowest} at least: expected {}",
+            case.at_least
+        ));
+    }
+    match case.level {
+        Level::AtMost(limit) if highest > limit => Err(format!("{seen}, expected at most {limit}")),
+        Level::AsAfterTheFirstFrame if (lowest, highest) != (first, first) => {
+            Err(format!("{seen}, expected {first} after each"))
+        }
+        _ => Ok(seen),
+    }
+}
+
+/// Two windows show one decoded image. Each has it in its own atlas and drops it only there.
+fn two_windows(first: WindowHandle<Page>, cx: &mut App) -> Result<String, String> {
+    let second = open(cx);
+    let decoded = || decode_media_from_bytes(&decode_base64_str(PNG).unwrap()).expect("an image");
+    let shared = SharedMediaCache::default();
+    shared.set_ready("asset://shown.png", decoded());
+    let scenes = [first, second].map(|window| {
+        let scene = show(
+            window,
+            ".image { width: 24px; height: 24px }",
+            "var image = make(IMAGE, 'image', page); __bn.image(image, 'asset://shown.png'); \
+             step = function () { if (n === 4) __bn.remove(page, image); };",
+            SvgImageCache::with_shared(None, shared.clone()),
+            cx,
+        );
+        (window, scene)
+    });
+    let mut frames = |i: usize, count: usize| {
+        let (window, scene) = &scenes[i];
+        (0..count)
+            .map(|_| frame(*window, scene, cx))
+            .last()
+            .unwrap()
+    };
+    let mut steps = vec![("shown in both", [frames(0, 3), frames(1, 3)], [1, 1])];
+    steps.push((
+        "hidden, still decoded",
+        [frames(0, 3), frames(1, 3)],
+        [1, 1],
+    ));
+    std::thread::spawn(move || {
+        for i in 0..300 {
+            shared.set_ready(&format!("asset://{i}.png"), decoded());
+        }
+    })
+    .join()
+    .unwrap();
+    let left = scenes[0].1.live();
+    steps.push((
+        "out of the cache, one window paints",
+        [left, frames(1, 2)],
+        [1, 0],
+    ));
+    steps.push(("then the other", [frames(0, 2), scenes[1].1.live()], [0, 0]));
+    second
+        .update(cx, |_, window, _| window.remove_window())
+        .expect("the window is open");
+    match steps.iter().find(|(_, seen, expected)| seen != expected) {
+        Some((step, seen, expected)) => {
+            Err(format!("{step}: pictures {seen:?}, expected {expected:?}"))
+        }
+        None => Ok(format!("{} steps", steps.len())),
+    }
+}
+
+fn main() {
+    if !cfg!(any(target_os = "macos", target_os = "windows")) {
+        return println!("BakeNative has desktop apps on macOS and Windows only");
+    }
+    let wanted: Vec<_> = std::env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .collect();
+    Application::new().run(move |cx: &mut App| {
+        let runs =
+            |name: &str| wanted.is_empty() || wanted.iter().any(|w| name.contains(w.as_str()));
+        let window = open(cx);
+        let mut failed = false;
+        let mut report = |name: &str, result: Result<String, String>| {
+            println!(
+                "{} {name}: {}",
+                if result.is_ok() { "ok  " } else { "FAIL" },
+                result.as_ref().unwrap_or_else(|e| e)
+            );
+            failed |= result.is_err();
+        };
+        for case in CASES.iter().filter(|case| runs(case.name)) {
+            report(case.name, check(case, window, cx));
+        }
+        let name = "two_windows_with_one_decoded_image";
+        if runs(name) {
+            report(name, two_windows(window, cx));
+        }
+        std::process::exit(failed.into());
+    });
+}

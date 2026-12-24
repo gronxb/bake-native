@@ -1,4 +1,5 @@
 //! Keep GPUI's shaping and cache the CoreText coverage mask for the requested CSS smoothing.
+use crate::pictures::Pictures;
 use bake_css::CssFontSmoothing;
 use core_graphics::{color_space::CGColorSpace, context::CGContext, geometry::CGPoint};
 use core_text::{font::CTFont, font_descriptor::kCTFontOrientationHorizontal};
@@ -34,6 +35,7 @@ struct Mask {
 
 #[derive(Default)]
 pub(crate) struct GlyphCache {
+    pictures: Pictures,
     bundled: Option<MemSource>,
     fonts: HashMap<FontId, Option<CTFont>>,
     masks: HashMap<Key, Option<Mask>>,
@@ -78,11 +80,15 @@ fn resolve(window: &Window, bundled: &MemSource, id: FontId) -> Option<CTFont> {
 }
 
 impl GlyphCache {
+    pub fn new(pictures: Pictures) -> Self {
+        Self { pictures, ..Default::default() }
+    }
+
     pub fn begin_frame(&mut self, window: &mut Window) {
         self.masks.retain(|_, mask| {
             let Some(mask) = mask else { return false };
             if !std::mem::take(&mut mask.used) {
-                let _ = window.drop_image(mask.image.clone());
+                self.pictures.drop_image(window, mask.image.clone());
                 return false;
             }
             true
@@ -125,7 +131,7 @@ impl GlyphCache {
         let Some(mask) = self
             .masks
             .entry(key)
-            .or_insert_with_key(|key| rasterize(font, key))
+            .or_insert_with_key(|key| rasterize(font, key, &self.pictures))
         else {
             return Some(()); // whitespace
         };
@@ -244,7 +250,7 @@ fn rasterize_alpha(
     Some((left as i32, top as i32, w, h, alpha))
 }
 
-fn rasterize(face: &CTFont, key: &Key) -> Option<Mask> {
+fn rasterize(face: &CTFont, key: &Key, pictures: &Pictures) -> Option<Mask> {
     let (left, top, w, h, alpha) = rasterize_alpha(face, key.glyph, key.size, key.quarter, key.smoothing)?;
     let smooth = matches!(
         key.smoothing,
@@ -270,9 +276,7 @@ fn rasterize(face: &CTFont, key: &Key) -> Option<Mask> {
         ]);
     }
     Some(Mask {
-        image: Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(
-            pixels
-        )])),
+        image: pictures.make(pixels),
         offset: (left as f32, -top as f32),
         size: (w as f32, h as f32),
         used: true,
@@ -297,6 +301,7 @@ mod tests {
                     rgba,
                     smoothing,
                 },
+                &Pictures::default(),
             )
             .unwrap();
             mask.image
@@ -331,6 +336,7 @@ mod tests {
                     rgba: 0x123456ff,
                     smoothing,
                 },
+                &Pictures::default(),
             )
             .unwrap()
         };
