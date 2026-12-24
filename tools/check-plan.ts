@@ -78,7 +78,7 @@ export const RULES = [
   },
   {
     test: /^registry\/modules\/.*\.kt$/,
-    areas: ['js', 'docs', 'otherhost', 'android-lint'],
+    areas: ['js', 'docs', 'otherhost', 'android', 'android-lint'],
     why: 'registry module Kotlin (native/android/registry-modules)',
   },
   { test: /^registry\//, areas: ['js', 'docs'], why: 'native module registry (bake add, served by the docs site)' },
