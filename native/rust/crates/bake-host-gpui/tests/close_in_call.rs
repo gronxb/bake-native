@@ -3,13 +3,18 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use bake_core::style_keys::{HANDLER_PRESS, StyleKey, UNIT_POINT};
+use bake_core::tags::Tag;
 use bake_host_gpui::{DesktopAppConfig, JsiValue, ModuleDefinition, run_desktop_window};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, PostMessageW, SendMessageW, WM_CLOSE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DestroyWindow, PostMessageW, SendMessageW, WM_CLOSE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+};
 
 static WINDOW: AtomicUsize = AtomicUsize::new(0);
-const HOWS: [&str; 5] = ["nothing", "post", "quit", "send", "destroy"];
-const FROM: [&str; 3] = ["timer", "raf", "promise"];
+/// `outside`: the control, another thread closes the window while no JavaScript runs.
+const HOWS: [&str; 6] = ["nothing", "outside", "post", "quit", "send", "destroy"];
+const FROM: [&str; 4] = ["timer", "raf", "promise", "press"];
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -53,15 +58,33 @@ fn child(how: &str, from: &str) {
         println!("call returns");
         bake_host_gpui::DesktopModuleResult::Sync(Ok(JsiValue::Null))
     });
-    let start = match from { "timer" => "setTimeout(run, 300)", "raf" => "setTimeout(() => requestAnimationFrame(run), 300)", _ => "setTimeout(() => Promise.resolve().then(run), 300)" };
+    let start = match from { "press" => "0", "timer" => "setTimeout(run, 300)", "raf" => "setTimeout(() => requestAnimationFrame(run), 300)", _ => "setTimeout(() => Promise.resolve().then(run), 300)" };
     // The page still allocates and logs after the call, so a freed runtime shows itself.
-    let js = format!("function run() {{ __bn.invokeModule('Closer', 'close', []); let a = []; for (let i = 0; i < 200000; i++) a.push({{ i }}); console.log('JS goes on ' + a.length); }} {start};");
+    let button = format!("var b = __bn.create({view}); __bn.handlers(b, {HANDLER_PRESS}); __bn.style(b, {w}, 200, {UNIT_POINT}); __bn.style(b, {h}, 100, {UNIT_POINT}); __bn.insert(__bn.root(), b, null); __bn.commit(); globalThis.__bnDispatch = (key, type) => {{ console.log('event ' + type); if (type === 'press') run(); return 1; }};",
+        view = Tag::View as u32, w = StyleKey::Width as u32, h = StyleKey::Height as u32);
+    let js = format!("function run() {{ __bn.invokeModule('Closer', 'close', []); let a = []; for (let i = 0; i < 200000; i++) a.push({{ i }}); console.log('JS goes on ' + a.length); }} {start}; {button}");
+    let (press, outside) = (from == "press", *how == "outside");
     run_desktop_window(DesktopAppConfig {
         title: "close in call".into(), width: 200.0, height: 100.0,
         bundle_bytes: js.into_bytes(), source_url: "close_in_call.js".into(),
         modules: vec![module], start_visible: false,
-        on_window_ready: Some(Box::new(|window, _, _| {
+        show_titlebar: false,
+        on_window_ready: Some(Box::new(move |window, _, _| {
             WINDOW.store(bake_host_gpui::visibility::extract_native_window_handle(window), Ordering::Release);
+            std::thread::spawn(move || unsafe {
+                let at = |x: isize, y: isize| LPARAM(y << 16 | x);
+                let window = HWND(WINDOW.load(Ordering::Acquire) as *mut _);
+                std::thread::sleep(Duration::from_millis(500));
+                if press {
+                    for (message, buttons) in [(WM_MOUSEMOVE, 0), (WM_LBUTTONDOWN, 1), (WM_LBUTTONUP, 0)] {
+                        PostMessageW(Some(window), message, WPARAM(buttons), at(60, 60)).unwrap();
+                    }
+                }
+                if outside {
+                    std::thread::sleep(Duration::from_millis(500));
+                    SendMessageW(window, WM_CLOSE, Some(WPARAM(0)), Some(LPARAM(0)));
+                }
+            });
         })),
         ..Default::default()
     }).unwrap();
