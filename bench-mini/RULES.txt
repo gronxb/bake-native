@@ -11,4 +11,4 @@ Order: #1019's rows first, then #1028.
 
 Change of the machine. Source: Audit, 24 Dec 16:09 UTC.
 #1019's missing rows and #1028 run on the Mac mini, in `slot bench`, with the same pairs, control and limits. Both sides are built there, and the machine is named in each row. #1019's React scroll row from the PC stands.
-What macOS cannot do as written above: a process cannot be pinned to a core, and a higher priority needs root. #1028's programs run unpinned at normal priority. TEWeb does not run there, so T3 Code is the one named exception. The bench slot takes the place of the messages to the PC lanes.
+Added by Lane JS, not by Audit: what macOS cannot do as written above: a process cannot be pinned to a core, and a higher priority needs root. #1028's programs run unpinned at normal priority. TEWeb is a program of the PC; the scripts make no exception for it, so T3 Code is the one named exception. The bench slot takes the place of the messages to the PC lanes.
