@@ -1294,25 +1294,11 @@
       "bundle": "effect-focus"
     },
     {
-      "id": "padded",
-      "renderer": "octane",
-      "category": "apps",
-      "section": "screen",
-      "order": 102,
-      "title": "Padded showcase (10 MB app.hbc)",
-      "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
-      "example": "examples/showcase",
-      "bundle": "padded",
-      "e2e": {
-        "padStatements": 132000
-      }
-    },
-    {
       "id": "host-layout",
       "renderer": "octane",
       "category": "layout",
       "section": "screen",
-      "order": 103,
+      "order": 104,
       "title": "Layout from the host",
       "description": "onLayout after an image has loaded and after a full modal got the window's size (tests/e2e/scenarios/layout-events)",
       "example": "tests/host-layout/octane",
@@ -1323,11 +1309,25 @@
       "renderer": "react",
       "category": "layout",
       "section": "screen",
-      "order": 104,
+      "order": 105,
       "title": "Layout from the host",
       "description": "onLayout after an image has loaded and after a full modal got the window's size (tests/e2e/scenarios/layout-events)",
       "example": "tests/host-layout/react",
       "bundle": "host-layout"
+    },
+    {
+      "id": "padded",
+      "renderer": "octane",
+      "category": "apps",
+      "section": "screen",
+      "order": 106,
+      "title": "Padded showcase (10 MB app.hbc)",
+      "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
+      "example": "examples/showcase",
+      "bundle": "padded",
+      "e2e": {
+        "padStatements": 132000
+      }
     }
   ]
 }
