@@ -107,8 +107,8 @@ final class FixedTextNameTests: XCTestCase {
     XCTAssertEqual(try page.name(page.text), "Got 40 EUR today")
   }
 
-  /// A paragraph without an id, a label or a press costs no call: UIKit alone decides that a label is read.
-  /// UIKit says so only while a screen reader or a UI test runs, so here the same as a bare label has to do.
+  /// A paragraph without an id, a label or a press costs no call, so UIKit decides whether it is a stop.
+  /// This test shows that it gives the same answer as for a bare label.
   func testAParagraphIsLeftToUIKit() throws {
     let page = try Page("display: block; width: 300px", nil)
     defer { page.root.destroy() }
