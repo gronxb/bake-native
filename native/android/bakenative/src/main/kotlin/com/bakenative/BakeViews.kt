@@ -466,43 +466,30 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
 
     // Android's implicit alpha layer ends at the view bounds, even with clipChildren=false.
     // Composite the group once in the parent clip so overflowing children remain visible.
-    internal var groupAlpha = 255
+    internal var groupAlpha = BakeAlphaLogic.OPAQUE
         private set
 
-    private fun applyAlphaDecision(decision: BakeAlphaDecision): Boolean {
-        if (decision.needsInvalidation) {
-            groupAlpha = decision.nextGroupAlpha
+    /** Returns whether the view blends [alphaByte] itself. */
+    private fun updateGroupAlpha(alphaByte: Int): Boolean {
+        val next = BakeAlphaLogic.nextGroupAlpha(alphaByte, box.overflowClip, effectsOverlay?.isActive == true)
+        if (groupAlpha != next) {
+            groupAlpha = next
             updateWillNotDraw()
             invalidate()
         }
-        return decision.handledByView
+        return next != BakeAlphaLogic.OPAQUE
     }
 
     private fun syncGroupAlphaAfterAlphaChange() {
-        val decision = BakeAlphaLogic.resolvePostAlphaSync(
-            viewAlpha = alpha,
-            transitionAlpha = BakeAndroid9Calls.transitionAlpha(this),
-            currentGroupAlpha = groupAlpha,
-            overflowClip = box.overflowClip,
-            hasActiveEffectsOverlay = effectsOverlay?.isActive == true,
-        )
-        if (decision != null) {
-            applyAlphaDecision(decision)
-        }
+        updateGroupAlpha(BakeAlphaLogic.effectiveAlphaByte(alpha, BakeAndroid9Calls.transitionAlpha(this)))
     }
 
-    override fun onSetAlpha(alpha: Int): Boolean {
-        // Hardware View.draw sends 255 to clear its drawing alpha after recording, even
-        // for translucent views. Keep the effective alpha for the next recording because
-        // Android calls setDisplayListProperties only after draw(Canvas) has finished.
-        val decision = BakeAlphaLogic.resolveOnSetAlpha(
-            alphaByte = if (alpha == 255) (this.alpha * BakeAndroid9Calls.transitionAlpha(this) * 255f).toInt() else alpha,
-            currentGroupAlpha = groupAlpha,
-            overflowClip = box.overflowClip,
-            hasActiveEffectsOverlay = effectsOverlay?.isActive == true,
-        )
-        return applyAlphaDecision(decision)
-    }
+    // Hardware View.draw sends 255 to clear its drawing alpha after recording, even
+    // for translucent views. Keep the effective alpha for the next recording because
+    // Android calls setDisplayListProperties only after draw(Canvas) has finished.
+    override fun onSetAlpha(alpha: Int): Boolean = updateGroupAlpha(
+        if (alpha == 255) (this.alpha * BakeAndroid9Calls.transitionAlpha(this) * 255f).toInt() else alpha,
+    )
 
     // Android can omit the effective alpha callback when a transition ends at 1.
     override fun setAlpha(alpha: Float) {

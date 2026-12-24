@@ -537,6 +537,8 @@ fn sub_device_pixel_border_snaps_to_one_device_px() {
             doc.set_environment(false, dpr, false, "en");
             let root = doc.root;
             let line = el(&mut doc, root, Tag::View, "");
+            doc.set_style(line, bake_core::style_keys::StyleKey::BorderStyle, 0., 0); // solid
+            doc.set_style(line, bake_core::style_keys::StyleKey::BorderWidth, 0., 0);
             doc.set_style(line, bake_core::style_keys::StyleKey::BorderBottomWidth, raw_bw as f64, 0);
             doc.set_style(line, bake_core::style_keys::StyleKey::BorderBottomColor, 0xFFCBD5E1u32 as f64, 0);
             doc.commit(390.0, 844.0);

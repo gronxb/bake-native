@@ -10,6 +10,7 @@ import { reporter } from '../src/terminal.ts';
 import { buildMobileApp, type MobileBuildOptions } from '../src/mobile-app.ts';
 import { installMobileApp, launchMobileApp, selectMobileDevice, type MobileTarget } from '../src/mobile-devices.ts';
 import { buildCommand } from '../src/build.ts';
+import type { IntlUse } from '../src/build-checks.ts';
 
 type Input = Extract<BuildOptions, { command: 'run' | 'package ios' | 'package android' }>;
 
@@ -42,11 +43,12 @@ export async function mobileCommand(opts: Input, target: MobileTarget, startDev:
     ...opts,
     // The checked-in XcodeGen and Gradle hosts reference dist/<platform>. --out selects the final product.
     out: join(root, 'dist'),
-    packageStandalone: (artifacts?: Record<string, string>) =>
+    packageStandalone: (artifacts?: Record<string, string>, intlUses?: IntlUse[]) =>
       build({
         root,
         target,
         artifacts,
+        intlUses,
         hermesc: opts.hermesc ?? undefined,
         out: opts.out,
         release: release || ios?.ipa || android?.aab,

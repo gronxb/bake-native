@@ -2,6 +2,7 @@
 // Pure: no filesystem side effects.
 import path from 'node:path';
 import type { CssMask, NativePlatform, RectPx, Size } from './geometry.ts';
+import type { WebBuildRecord } from './web-build.ts';
 
 export interface ParityTile {
   readonly ratio: number;
@@ -42,6 +43,8 @@ export interface ParityReport {
   readonly topTiles: readonly ParityTile[];
   readonly masks: readonly CssMask[];
   readonly thresholds: ParityThresholds;
+  /** What the Chromium page was built from. */
+  readonly webBuild?: WebBuildRecord;
   readonly artifacts: {
     readonly dir: string;
     readonly nativePng: string;

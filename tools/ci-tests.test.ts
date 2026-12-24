@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, test } from 'vitest';
+import { signalJsStage } from './check-signal-js-stage.ts';
 import {
+  ALSO_ON_LINUX,
   assignmentProblems,
   assignTests,
+  CI_JOBS,
   countLines,
   missingRuns,
+  notOnLinux,
   runProblems,
   shardFiles,
   SLOW_FILES,
@@ -110,6 +114,85 @@ describe('one job per file', () => {
 
   test('a stage that check.ts does not have is an error', () => {
     assert.throws(() => assignTests([], new Map(), () => ({ a: [] }), JOBS), /no stage b/);
+  });
+});
+
+describe('a macOS test that Linux runs too', () => {
+  const also = { 'tools/b.test.ts': { reason: 'why', notOnLinux: 'the host is not started' } };
+  const share = (files: string[], list = also) => assignTests(files, new Map(), steps, JOBS, list);
+
+  test('is in both jobs; the other files of the macOS job stay there', () => {
+    const { jobs, shared } = share(['tools/b.test.ts', 'tools/c.test.ts']);
+    assert.deepEqual(jobs.get('mac'), ['tools/b.test.ts', 'tools/c.test.ts']);
+    assert.deepEqual(jobs.get(UNIT_JOB), ['tools/b.test.ts']);
+    assert.deepEqual(shared, ['tools/b.test.ts']);
+  });
+
+  test('a file that no macOS job names is in one job, and its entry is an error', () => {
+    const list = {
+      'packages/x.test.ts': { reason: 'why', notOnLinux: '' },
+      'tools/a.test.ts': { reason: 'why', notOnLinux: '' },
+    };
+    const a = assignTests(['packages/x.test.ts', 'tools/a.test.ts'], new Map(), steps, JOBS, list);
+    assert.deepEqual([...a.jobs.values()].flat().sort(), ['packages/x.test.ts', 'tools/a.test.ts']);
+    assert.deepEqual(a.shared, []);
+    const problems = assignmentProblems(a, NONE, null, list);
+    assert.equal(problems.length, 2);
+    assert.match(problems.join(), /packages\/x\.test\.ts: remove it from ALSO_ON_LINUX/);
+    assert.deepEqual(assignmentProblems(share(['tools/b.test.ts']), NONE, null, also), []);
+  });
+
+  test('every entry has a reason and its file exists', () => {
+    for (const [file, { reason }] of Object.entries(ALSO_ON_LINUX)) {
+      assert.ok(reason.trim(), file);
+      assert.ok(existsSync(new URL('../' + file, import.meta.url)), file);
+    }
+  });
+
+  test('the signal-js stage is in no CI job, so its files belong to the unit tests', () => {
+    assert.deepEqual(
+      CI_JOBS.filter((job) => job.stages.includes('signal-js')),
+      [],
+    );
+    const step = (label: string, cmd: string, args: string[]) => ({ label, cmd: 'node', args: [cmd, ...args] });
+    const files = signalJsStage(step, VITEST, {})['signal-js']!().flatMap((s) => testFilters(s) ?? []);
+    assert.ok(files.includes('packages/octane/src/renderer.test.ts'));
+    for (const file of files) assert.ok(existsSync(new URL('../' + file, import.meta.url)), file);
+    assert.deepEqual(assignTests(files, new Map(), steps, JOBS).jobs.get(UNIT_JOB), files);
+  });
+});
+
+describe('the changed test files that no Linux job runs', () => {
+  const also = {
+    'tools/part.test.ts': { reason: 'why', notOnLinux: 'the host is not started' },
+    'tools/whole.test.ts': { reason: 'why' },
+  };
+  const files = [
+    'native/ios/ATests.swift',
+    'other/ATest.kt',
+    'packages/x.test.ts',
+    'tools/a.test.ts',
+    'tools/b.test.ts',
+    'tools/part.test.ts',
+    'tools/whole.test.ts',
+  ];
+  const listed = (changed: string[]) =>
+    notOnLinux(changed, assignTests(files, new Map(), steps, JOBS, also), JOBS, also);
+
+  test('names Swift and macOS tests, files without a job, and what Linux leaves out', () => {
+    assert.deepEqual(listed(files), [
+      'native/ios/ATests.swift: only in mac (macOS)',
+      'other/ATest.kt: no CI job runs it',
+      'tools/b.test.ts: only in mac (macOS)',
+      'tools/part.test.ts: on Linux in part: the host is not started',
+    ]);
+  });
+
+  test('names only changed files, and no file that is not a test or is gone', () => {
+    assert.deepEqual(listed(['tools/b.test.ts', 'src/a.ts', 'tools/gone.test.ts']), [
+      'tools/b.test.ts: only in mac (macOS)',
+    ]);
+    assert.deepEqual(listed([]), []);
   });
 });
 

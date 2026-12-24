@@ -523,6 +523,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     flex: 1,
     overflow: "hidden",
+    position: "relative",
   },
   webControlsBar: {
     alignItems: "center",

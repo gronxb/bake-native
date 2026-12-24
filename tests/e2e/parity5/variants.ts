@@ -58,6 +58,23 @@ const CODEX_PAIRING_LIKE_TARGET = {
                   : usesExpandedSidebar))`,
 };
 
+// The pairing screen shows its own state only while a relay answers. This stand-in answers inside the
+// app: the relay is there and gives an approval code, and the approval never comes, so the screen stays
+// still. No request leaves the app: any other address fails (192.0.2.0/24 is for documentation, RFC 5737).
+const RELAY_STAND_IN = 'http://192.0.2.1:8787';
+const CODEX_RELAY_STAND_IN = {
+  file: 'src/lib/codex-relay-api.ts',
+  find: '    return await requestWithNetworkTimeout(fetch(url, init), init?.timeoutMs);',
+  replace: `    const answers: Record<string, object> = {
+      [apiPaths.version]: { ok: true, service: "codex-relay-server", packageName: "codex-relay", packageVersion: "1.0.0" },
+      [apiPaths.pair]: { approvalCode: "482915" },
+    };
+    const path = url.startsWith("${RELAY_STAND_IN}/") ? url.slice("${RELAY_STAND_IN}".length) : "";
+    if (path === apiPaths.pairApproval("482915")) return await new Promise<Response>(() => {});
+    if (!answers[path]) throw new Error("the stand-in has no answer");
+    return new Response(JSON.stringify(answers[path]), { headers: { "content-type": "application/json" } });`,
+};
+
 // The Controls demo prints what the native Platform module answers (OS version, a measured
 // delay): platform code with a different value per host and run, and no line at all on the web.
 // parity5 compares screens without platform code, so the line is off on every target.
@@ -535,10 +552,15 @@ export const VARIANTS = {
       {
         file: 'src/lib/app-router.tsx',
         find: 'initialRoute = { pathname: "/", params: {} },',
-        replace: 'initialRoute = { pathname: "/pair", params: {} },',
+        replace: `initialRoute = { pathname: "/pair", params: { serverUrl: "${RELAY_STAND_IN}", serverPublicKey: "stand-in" } },`,
       },
+      CODEX_RELAY_STAND_IN,
       CODEX_PAIRING_LIKE_TARGET,
     ],
+    // The first frame, before the answer, is not compared here. At phone and tablet size it is the one
+    // of codex-relay-chat, which compares it. At desktop size that one has a sidebar, so no cell does.
+    hydratedOnly: true,
+    readyText: 'Waiting for approval',
   },
   // Track C2.2 + C2.3: codex-relay Main Chat Shell, Timeline, Composer, Control Rail & Sheets
   'codex-relay-chat': {

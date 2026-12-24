@@ -37,6 +37,8 @@ internal object NativeCalls {
     var prefetchesUser = false
     /** Every call about the language, in order. */
     val language = mutableListOf<String>()
+    /** The user's languages, as the core got them. */
+    val textLanguages = mutableListOf<String>()
     var js: (() -> Unit)? = null
     /** Runs inside the next native commit, as what it flushes does. */
     var inNextCommit: (() -> Unit)? = null
@@ -51,6 +53,7 @@ internal object NativeCalls {
         globals.clear()
         prefetchesUser = false
         language.clear()
+        textLanguages.clear()
         js = null
         inNextCommit = null
         depth = 0
@@ -137,6 +140,11 @@ class ShadowNativeRoot : ShadowViewGroup() {
         handle: Long, tag: String?, rtl: Boolean, intl: String?, hostUnmatched: String?, hostProperty: String?, canSave: Boolean,
     ) {
         NativeCalls.language += "set $tag on $handle"
+    }
+
+    @Implementation
+    fun nativeSetEnvironment(handle: Long, dark: Boolean, dpr: Float, rtl: Boolean, locale: String) {
+        NativeCalls.textLanguages += locale
     }
 
     @Implementation
