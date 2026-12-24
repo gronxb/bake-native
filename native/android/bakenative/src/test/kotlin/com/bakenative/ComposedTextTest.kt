@@ -24,9 +24,11 @@ class ComposedTextTest {
             when (type) {
                 "input" -> events += "input:${data["value"]}"
                 "compositionstart", "compositionend" -> events += "$type:${data["data"]}"
+                "keydown" -> if (data["key"] == "Enter") events += "Enter"
             }
             1
         }
+        setSubmitHandler { events += "submit:$it" }
     }
     private val keyboard = field.onCreateInputConnection(EditorInfo())!!
 
@@ -54,6 +56,38 @@ class ComposedTextTest {
         for (part in listOf("ㄱ", "그", "글")) compose(part)
         keyboard.finishComposingText()
         assertEquals("$events", "한글 caret=2 composed=-1..-1", state())
+    }
+
+    /** A keyboard that ends the word itself, then presses its return key: the field sees no open word any more. */
+    @Test
+    fun theReturnKeyAfterTheKeyboardEndedTheWordSubmitsItOnce() {
+        compose("한")
+        keyboard.finishComposingText()
+        events.clear()
+        keyboard.performEditorAction(EditorInfo.IME_ACTION_SEARCH)
+        assertEquals(listOf("Enter", "submit:한"), events)
+    }
+
+    /**
+     * A keyboard that presses its return key with the word still open. The page sees no Enter, as in a browser. The
+     * field waits for the end of the word and submits all of it, once.
+     */
+    @Test
+    fun theReturnKeyInsideAWordSubmitsItOnceWhenTheWordHasEnded() {
+        val endings = listOf<Pair<String, () -> Unit>>(
+            "finishComposingText" to { keyboard.finishComposingText() },
+            "commitText" to { commit("한") },
+        )
+        for ((name, end) in endings) {
+            field.setText("")
+            compose("하")
+            compose("한")
+            events.clear()
+            keyboard.performEditorAction(EditorInfo.IME_ACTION_SEARCH)
+            assertEquals("$name: the word is still open", emptyList<String>(), events)
+            end()
+            assertEquals("$name: $events", listOf("submit:한"), events.filter { it == "Enter" || it.startsWith("submit") })
+        }
     }
 
     @Test
