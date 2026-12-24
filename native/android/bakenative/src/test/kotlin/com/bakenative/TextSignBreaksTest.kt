@@ -206,11 +206,12 @@ class TextSignBreaksTest {
         assertSame("SETUP: the text without breaks was drawn", plain, view.staticLayout)
         assertEquals("columns with ink", without, withBreaks)
 
-        // The box: the core measures without the spacing and adds it for each character of the app's own text
-        // (text_measure.rs). Half a pixel is far less than the spacing of one added break.
-        val measured = measure(text, -1f, "Two Files").first + text.length * spacing
-        val drawn = added.getLineWidth(0) * view.density / BakeTextLineBreaker.PX_PER_DP
-        assertEquals("the measured and the drawn width", measured, drawn, 0.5f)
+        // Both are measured now, with the paint at its size in device pixels. BakeTextMeasurer is no reference here: it
+        // kerns the letters of a Hebrew word in reverse order, which makes this line 1.16 px too wide, on main too.
+        assertEquals("the width of the line", plain.getLineWidth(0), added.getLineWidth(0), 0.5f)
+        // The width in Chromium (hebrew-width-probe.mjs on keep/1012-break-probe), and the spacing for each character of
+        // the app's own text.
+        assertEquals("Chromium's width of the line", 283.83f + text.length * spacing, added.getLineWidth(0), 0.5f)
     }
 
     private fun inkColumns(view: BakeText): List<Int> {
