@@ -55,9 +55,14 @@ fn run(library: &Path, script: &str) -> Result<(), String> {
 fn script_of_a_case() {
     let Ok(script) = std::env::var("BAKE_INTL_SCRIPT") else { return };
     let env = JsiEnvC { platform_os: c"macos".as_ptr(), ..Default::default() };
-    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
-    let rt = unsafe { BakeRuntime::new(&mut *doc, &env, 390.0, 844.0, 2.0) };
-    rt.eval_bundle(script.as_bytes(), "case.js").unwrap();
+    // Twice: closing the first runtime frees what the library stored in it, and the library stays
+    // loaded for the second one, as when an app opens its screen again.
+    for _ in 0..2 {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let rt = unsafe { BakeRuntime::new(&mut *doc, &env, 390.0, 844.0, 2.0) };
+        rt.eval_bundle(script.as_bytes(), "case.js").unwrap();
+        drop(rt);
+    }
 }
 
 const ERRORS: &str = r#"
