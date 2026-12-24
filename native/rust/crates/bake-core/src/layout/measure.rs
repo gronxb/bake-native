@@ -26,6 +26,8 @@ pub(crate) struct LayoutEnv {
     pub dpr: f32,
     pub external_header: bool,
     pub external_tabbar: bool,
+    /// The size that the host draws a switch in.
+    pub switch_size: Option<(f32, f32)>,
 }
 
 impl Default for LayoutEnv {
@@ -36,6 +38,7 @@ impl Default for LayoutEnv {
             dpr: 1.0,
             external_header: false,
             external_tabbar: false,
+            switch_size: None,
         }
     }
 }
@@ -240,7 +243,7 @@ where
                 height: known_dims.height.unwrap_or(h),
             };
         }
-        if let Some((iw, ih)) = ctrl.intrinsic_size(node.computed.inherited.font_size) {
+        if let Some((iw, ih)) = ctrl.intrinsic_size(node.computed.inherited.font_size, env.switch_size) {
             return Size {
                 width: known_dims.width.unwrap_or(iw),
                 height: known_dims.height.unwrap_or(ih),
