@@ -116,6 +116,9 @@ class CloseFromModuleTest {
     }
 
     private fun run(caller: Caller, second: Boolean) {
+        // The log can still hold lines of the try before: this one is found by its token and its process.
+        val token = InstrumentationRegistry.getArguments().getString("probe")
+        Log.i("PROBE715", "TRY $token")
         activity = instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, ImeTestPlainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
@@ -147,7 +150,7 @@ class CloseFromModuleTest {
         }
         Runtime.getRuntime().gc()
         wait(300)
-        Log.i("PROBE715", "PROBE answersAfter=${screen.answers} logs=${screen.logs}")
+        Log.i("PROBE715", "PROBE $token answersAfter=${screen.answers} logs=${screen.logs}")
         main { other?.close() }
         wait(200)
         main { activity.finish() }

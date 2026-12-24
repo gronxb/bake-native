@@ -9,7 +9,9 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import { crashOf, noteOf, pidOf } from './logcat.ts';
 
 const repo = resolve(import.meta.dirname, '../..');
 const { values: o } = parseArgs({
@@ -52,35 +54,47 @@ try {
     const notes = new Set<string>();
     let stack = '';
     for (let n = 0; n < Number(o.tries); n++) {
-      adb('logcat', '-b', 'all', '-c');
+      try {
+        adb('logcat', '-b', 'all', '-c');
+      } catch {
+        // Only keeps the log short: the lines of a try are found by its token and its process.
+      }
+      const token = `${test}-${n}-${Date.now()}`;
       const target = `com.bakenative.CloseFromModuleTest#${test}`;
       const runner = 'com.bakenative.test/androidx.test.runner.AndroidJUnitRunner';
       let text: string;
       try {
-        text = adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', target, runner);
+        text = adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', target, '-e', 'probe', token, runner);
       } catch (error) {
         text = `HUNG ${String(error)}`;
         adb('shell', 'am', 'force-stop', 'com.bakenative.test');
       }
-      const crash = adb('logcat', '-b', 'crash', '-d');
-      const log = adb('logcat', '-d');
-      writeFileSync(join(out, `${test}-${n}.log`), `${text}\n=== crash\n${crash}\n=== log\n${log}`);
       let kind = 'crashed';
       if (text.startsWith('HUNG')) kind = 'hung';
       else if (/^OK \(1 test\)/m.test(text)) kind = 'fine';
       else if (/FAILURES!!!/.test(text)) kind = 'failed';
       count[kind] = (count[kind] ?? 0) + 1;
+      // The report of a crash can come after the end of the process.
+      let log = '';
+      let pid: string | undefined;
+      let crash: string[] = [];
+      for (let wait = 0; wait < 10; wait++) {
+        log = adb('logcat', '-b', 'main,system,crash', '-v', 'threadtime', '-d');
+        pid = pidOf(log, token);
+        crash = pid ? crashOf(log, pid) : [];
+        if (kind !== 'crashed' || crash.some((l) => l.includes('#00'))) break;
+        await setTimeout(500);
+      }
+      writeFileSync(join(out, `${test}-${n}.log`), `try ${token}, process ${pid}\n${text}\n=== log\n${log}`);
       const note =
-        /PROBE (answersAfter.*)/.exec(log)?.[1] ??
+        (pid && noteOf(log, pid, token)?.replace(`PROBE ${token} `, '')) ??
         /INSTRUMENTATION_STATUS: stack=(.*)/.exec(text)?.[1] ??
-        /signal \d+ .*|Abort message.*/.exec(crash)?.[0].replace(/0x[0-9a-f]+/g, '0x…');
-      if (note) notes.add(note);
+        crash[0]?.replace(/0x[0-9a-f]+/g, '0x…');
+      notes.add(note || (pid ? 'nothing in the log of this try' : 'the log has no line of this try'));
       if (kind === 'crashed' && !stack)
         stack = crash
-          .split('\n')
-          .filter((l) => /signal \d+|Abort message|#\d\d pc/.test(l))
           .slice(0, 16)
-          .map((l) => `    ${l.replace(/^.*? F DEBUG\s*: /, '')}`)
+          .map((l) => `    ${l}`)
           .join('\n');
     }
     const counts = Object.entries(count).map(([k, v]) => `${v} ${k}`);
