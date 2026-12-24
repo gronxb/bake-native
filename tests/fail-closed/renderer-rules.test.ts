@@ -210,7 +210,8 @@ export function App() { return <><bake-text>Palette</bake-text><Swatch /></>; }`
 });
 
 test('React SwiftUI bakes on iOS and reports the universal alternative at its use site elsewhere', (t) => {
-  const { build, source } = app(t, 'react');
+  const { root, build, source } = app(t, 'react');
+  writeFileSync(join(root, 'bake.config.ts'), "export default { targets: ['ios', 'android', 'mac'] };");
   source(`import { Host, VStack, Text, padding } from '@bake-native/react/ui/swift-ui';
 export function App() {
   return <Host><VStack modifiers={[padding({ all: 12 })]}><Text>Platform settings</Text></VStack></Host>;
