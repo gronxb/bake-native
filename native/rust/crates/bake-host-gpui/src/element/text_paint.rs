@@ -50,6 +50,8 @@ pub(super) struct TextPaintParams<'a> {
     pub insets: [f32; 4],
     pub default_font: Option<&'a str>,
     pub ellipsis_cmap_glyph: Option<u32>,
+    /// On top of the record's own opacity: a disabled field and a placeholder are paler.
+    pub fade: f32,
 }
 
 impl<'a> TextPaintParams<'a> {
@@ -87,9 +89,9 @@ impl<'a> TextPaintParams<'a> {
         });
         if let Some(g) = group {
             let blend = |color| preblend_argb_over_backdrop(color, g.backdrop_argb, g.group_opacity);
-            (blend(self.color_argb), blend(self.bg_argb), g.inner_opacity)
+            (blend(self.color_argb), blend(self.bg_argb), g.inner_opacity * self.fade)
         } else {
-            (self.color_argb, self.bg_argb, self.rec.opacity)
+            (self.color_argb, self.bg_argb, self.rec.opacity * self.fade)
         }
     }
 
@@ -98,7 +100,7 @@ impl<'a> TextPaintParams<'a> {
     }
 }
 
-fn spaced_width(text: &str, width: f32, spacing: f32) -> f32 {
+pub(super) fn spaced_width(text: &str, width: f32, spacing: f32) -> f32 {
     if spacing.abs() > 0.01 {
         (width + spacing * text.chars().count() as f32).max(0.0)
     } else {
@@ -130,6 +132,21 @@ fn paint_underline_quad(
     ));
 }
 
+/// Whether our own text engine draws `text`, and not GPUI's.
+pub(super) fn uses_custom_faces(
+    app_fonts: &crate::fonts::AppFontRegistry,
+    families: &[String],
+    default_font: Option<&str>,
+    text: &str,
+    rtl: bool,
+) -> bool {
+    if cfg!(target_os = "windows") {
+        bake_text::TextSystem::installed().is_some()
+    } else {
+        cfg!(target_os = "macos") && app_fonts.should_use_custom_faces(families, default_font, Some(text), rtl)
+    }
+}
+
 /// Returns the number of lines drawn, 0 when there is no text or no room for it.
 pub(super) fn paint_text_content(
     p: &TextPaintParams<'_>,
@@ -147,14 +164,7 @@ pub(super) fn paint_text_content(
     if content_w <= 0.5 || content_h <= 0.5 {
         return 0;
     }
-    let use_bake_text_win = cfg!(target_os = "windows") && bake_text::TextSystem::installed().is_some();
-    let use_custom_faces = use_bake_text_win
-        || (cfg!(target_os = "macos")
-            && app_fonts
-                .borrow()
-                .should_use_custom_faces(p.font_family, p.default_font, Some(p.text), p.rtl));
-
-    if use_custom_faces {
+    if uses_custom_faces(&app_fonts.borrow(), p.font_family, p.default_font, p.text, p.rtl) {
         raster::paint_custom_face_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx)
     } else {
         paint_gpui_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx)

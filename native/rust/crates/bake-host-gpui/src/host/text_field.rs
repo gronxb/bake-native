@@ -11,11 +11,11 @@ use bake_core::node::Node;
 use bake_core::style::Frame;
 
 use crate::element::FieldFont;
+use crate::scene::field_face;
 use crate::text_edit::{TextEditState, utf16_range_to_utf8, word_range_at};
 use crate::text_field::{FieldLines, FieldStyle, ShownText, field_insets, field_line_height};
 
 use super::BakeDesktopHost;
-use super::text::estimate_text_width;
 
 type Lines<'a> = FieldLines<'a, &'a dyn Fn(&str) -> f32>;
 
@@ -63,21 +63,18 @@ impl BakeDesktopHost {
             align: text.text_align,
             multiline: control.kind == ControlKind::TextArea,
         };
-        let font = FieldFont::new(
-            self.default_font_family(),
-            &self.state.app_fonts.borrow(),
-            text.font_weight,
-            bake_core::text_extras::inherited_font_variant_numeric(node),
-            font_size,
-            text.letter_spacing,
-        );
-        let measure = |s: &str| match self.state.text_system.as_ref() {
-            Some(ts) => font.measure(ts, s),
-            None => {
-                let spacing = s.chars().count() as f32 * text.letter_spacing;
-                (estimate_text_width(s, font_size, text.font_weight) + spacing).max(0.0)
-            }
+        let ts = self.state.text_system.as_deref();
+        let font = FieldFont {
+            face: &field_face(n, 0),
+            // Without a window the core measures with the bundled face too.
+            default_font: ts.and(self.default_font_family()),
+            app_fonts: &self.state.app_fonts,
+            size: font_size,
+            weight: text.font_weight,
+            letter_spacing: text.letter_spacing,
+            variant_numeric: bake_core::text_extras::inherited_font_variant_numeric(node),
         };
+        let measure = |s: &str| font.measure(ts, s);
         let shown = ShownText::new(&control.value, control.secure);
         let on_screen = bounding_client_rect(node);
         let (scale_x, scale_y) = (
