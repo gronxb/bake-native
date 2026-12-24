@@ -94,6 +94,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   WordInItsOwnBoxDeviceTest: {
     theWidthAtTheLayoutSizeIsWithinAndroidsRoundingOfTheRealOne: 'all',
     aWordInABoxOfItsOwnWidthStaysWhole: 'all',
+    theLongestWordIsDrawnWholeInItsOwnBox: 'all',
   },
 };
 

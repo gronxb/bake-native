@@ -175,6 +175,7 @@ class TextLayoutSizeTest {
         assertEquals("Latin", "", WidthAtTheLayoutSize.latin(exactPaint(Typeface.createFromFile(latin)), scale))
         val koreanPaint = exactPaint(Typeface.createFromFile(korean))
         assertEquals("Korean", "", WidthAtTheLayoutSize.korean(koreanPaint, scale))
+        assertEquals("a wrong layout size", "", WidthAtTheLayoutSize.wrongSizeNotRejected(exactPaint(Typeface.createFromFile(latin)), scale))
         // The control: without the part for the size the bound is too low.
         val text = WidthAtTheLayoutSize.korean(80)
         val apart = WidthAtTheLayoutSize.width(koreanPaint, text, 13.3f, scale) - WidthAtTheLayoutSize.width(koreanPaint, text, 13.3f, 1f)

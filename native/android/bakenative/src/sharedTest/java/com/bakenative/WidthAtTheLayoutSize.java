@@ -45,6 +45,23 @@ public final class WidthAtTheLayoutSize {
         return wrong.toString();
     }
 
+    /**
+     * The planted fault: a layout size that is 0.25 % too large. The bound of the shortest text, 20 letters, has to
+     * reject it at each font size. Empty when it does.
+     */
+    public static String wrongSizeNotRejected(Paint paint, float layoutScale) {
+        StringBuilder missed = new StringBuilder();
+        for (float size : SIZES_PX) {
+            String text = LATIN.substring(0, LETTERS[0]);
+            float apart = Math.abs(width(paint, text, size * 1.0025f, layoutScale) - width(paint, text, size, 1f));
+            double bound = bound(text.length(), LATIN_PAIRS[0], (double) LATIN_UNITS[0] / UNITS_PER_EM, size);
+            String row = "planted, 20 letters at " + size + " px: " + apart + " px apart, bound " + bound;
+            System.out.println(row);
+            if (apart < bound) missed.append(row).append('\n');
+        }
+        return missed.toString();
+    }
+
     /** The same for Korean, which has no kerned pairs. [paint] has Bake Corpus Sans. */
     public static String korean(Paint paint, float layoutScale) {
         StringBuilder wrong = new StringBuilder();
