@@ -311,8 +311,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 size
             }
             MeasureWidth::Definite(v) => {
-                if !narrow_text::keeps_words_whole(n) || (max_lines == 1 && v > 0.0) {
-                    // A clamp to one line cuts a word anyway, so the host's own cut is the right one.
+                if !narrow_text::keeps_words_whole(n) {
                     measure_slice(text, if nowrap { f32::INFINITY } else { v }, max_lines)
                 } else if v <= 0.0 {
                     if is_flex_text(n) {
@@ -320,6 +319,18 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     }
                     narrow = true;
                     (0.0, 0.0)
+                } else if max_lines == 1 {
+                    // One line is as high cut as whole, so its full width tells. The cut is the core's too: a
+                    // host may first break the line where Chromium does not, as Core Text does after a slash.
+                    let (whole, line_h) = measure_slice(text, f32::INFINITY, 1);
+                    if narrow_text::is_narrow(v, whole) {
+                        let widest = min_content_width(text, false, keep_all, &mut measure_slice);
+                        n.narrow_below.set(widest);
+                        narrow = narrow_text::is_narrow(v, widest);
+                    } else {
+                        narrow_text::fits(n, v);
+                    }
+                    (whole.min(v), line_h)
                 } else {
                     let size = measure_slice(text, v, max_lines);
                     let one_line = if line_h_override > 0.0 {

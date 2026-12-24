@@ -365,3 +365,21 @@ fn the_text_of_a_narrow_flex_container_is_as_wide_as_its_widest_word() {
         }
     }
 }
+
+/// No line breaks after a slash before a letter (Chromium's ASCII rule), so a word with one is cut at the
+/// character that does not fit, not at the slash. 50px hold 7 characters and the "…".
+#[test]
+fn a_word_with_a_slash_is_cut_at_a_character() {
+    unsafe {
+        for text in ["aa/bb/cccc", "aa/bb/cccc dd"] {
+            let (doc, node) = text_in("clamp", 50., text);
+            assert_eq!(doc.node_rect(node).h, 12., "{text}");
+            let pieces = (*node).text_fragments();
+            assert!(pieces.last().is_some_and(|p| p.is_ellipsis), "{text}: the host cuts the line by its own rule");
+            assert_eq!(placed_lines(node), [("aa/bb/c…".to_owned(), 0.)], "{text}");
+        }
+        // The control: a text that fits is not cut and stays with its host.
+        let (_doc, node) = text_in("clamp", 60., "aa/bb/cccc");
+        assert!((*node).text_fragments().is_empty());
+    }
+}
