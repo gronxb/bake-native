@@ -128,6 +128,18 @@ same per element with `getBoundingClientRect` and `getComputedStyle`. `compare.t
   tolerance. The report also counts per cell the boxes that are off by more than 0.5 px (they block
   closing an issue) and by less (`geometry.boxes`: `over` and `under`). Both fail the cell
 
+`summary.md` and `summary.json` (`geometry`) also count the cells by two rules and list each cell. They
+change no verdict (`geometry-outcome.ts`):
+
+- **within 0.5 px, pixels ok**: no box is off by more than 0.5 px, the pixels match and nothing else fails.
+  This is the rule for closing an issue
+- **all exact**: the exact check passes too
+- **only exact fails**, in three groups: distances of at most 0.02 px (rounding; the only group that counts
+  as passed), distances above that, and a missing clip or a different transform (a real failure)
+- **no geometry**: nothing was compared, so the cell is in none of the columns above
+
+A box that differs by the size of a platform control passes the tree check but not these columns.
+
 A line count (`lines`) is the number of lines the Rust core laid out. A host never changes it. A host
 that breaks lines itself adds `drawnLines`, the lines of the layout it drew with. When the two differ,
 the cell fails with `drawn lines`, whatever Chromium has. They are not compared where `lines` is 0 or
