@@ -87,10 +87,10 @@ index 89ed1130..41aab809 100644
      // ICU4C/J statuses use Word_Break classes, not General_Category numbers.
      // Do not inherit ICU4X status: Format characters can retain a prior word status.
 diff --git a/crates/intl_segmenter/lib.test.rs b/crates/intl_segmenter/lib.test.rs
-index 153ad828..8628df4d 100644
+index 153ad828..4f90b4c7 100644
 --- a/crates/intl_segmenter/lib.test.rs
 +++ b/crates/intl_segmenter/lib.test.rs
-@@ -237,3 +237,100 @@ fn lazy_word_segmenter_loads_complex_scripts_incrementally() {
+@@ -237,3 +237,186 @@ fn lazy_word_segmenter_loads_complex_scripts_incrementally() {
          [0, 5]
      );
  }
@@ -190,4 +190,90 @@ index 153ad828..8628df4d 100644
 +        .collect();
 +    // 12 월 , space 하나 . 둘
 +    assert_eq!(result, [true, true, false, false, true, false, true]);
++}
++
++/// The rule in its plainest form, on 2,000 texts made from a fixed seed: Hangul syllables with the
++/// marks after them are one word, and the text between them is segmented as if it stood alone.
++#[test]
++fn hangul_words_follow_the_plain_rule_in_any_text() {
++    let words = model("ko", Granularity::Word);
++    let mut state = 751_u64;
++    let mut random = |below: usize| {
++        // SplitMix64.
++        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
++        let mut value = state;
++        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
++        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
++        ((value ^ (value >> 31)) % below as u64) as usize
++    };
++    let marks = units("\u{301}\u{302e}\u{200d}\u{fe0f}");
++    let other: Vec<Vec<u16>> = [
++        "abcXYZé",
++        "0123456789",
++        ".,:;'\"!?()-_/@&",
++        " \u{a0}\n\t",
++        "ㅋㅏ\u{1100}\u{1161}\u{11a8}",
++        "漢字かなカナー",
++        "ไทยภาษา",
++        "\u{1d400}\u{1f600}\u{20000}\u{1f1f0}",
++        "\u{abff}\u{d7a4}\u{9fff}",
++    ]
++    .iter()
++    .map(|kind| units(kind))
++    // Halves of a pair, alone.
++    .chain([vec![0xd800, 0xdc00], marks.clone()])
++    .collect();
++    let is_hangul = |unit: u16| (0xac00..=0xd7a3).contains(&unit);
++    let ends = |input: &[u16]| -> Vec<usize> {
++        let segments = words.segment(input.to_vec());
++        segments
++            .iter()
++            .map(|record| record.index + record.segment.len())
++            .collect()
++    };
++    let mut long_gaps = 0;
++    for _ in 0..2_000 {
++        let mut input = vec![];
++        for _ in 0..=random(3) {
++            for _ in 0..random(4) {
++                input.push(0xac00 + random(0x2ba4) as u16);
++            }
++            let kinds = [random(other.len()), random(other.len())];
++            // Around the steps of 32 units of the search, or anywhere.
++            let length = match random(2) {
++                0 => 32 * (1 + random(3)) - 1 + random(3),
++                _ => random(130),
++            };
++            for _ in 0..length {
++                let kind = &other[kinds[random(2)]];
++                input.push(kind[random(kind.len())]);
++            }
++            long_gaps += usize::from(length > 32);
++        }
++        if random(3) > 0 {
++            input.push(0xac00 + random(0x2ba4) as u16);
++        }
++        let mut expected = vec![];
++        let mut start = 0;
++        while start < input.len() {
++            let mut end = start;
++            if is_hangul(input[start]) {
++                while end < input.len() && is_hangul(input[end]) {
++                    end += 1;
++                }
++                while end < input.len() && marks.contains(&input[end]) {
++                    end += 1;
++                }
++                expected.push(end);
++            } else {
++                while end < input.len() && !is_hangul(input[end]) {
++                    end += 1;
++                }
++                expected.extend(ends(&input[start..end]).iter().map(|index| start + index));
++            }
++            start = end;
++        }
++        assert_eq!(ends(&input), expected, "{input:04x?}");
++    }
++    assert!(long_gaps > 2_000);
 +}
