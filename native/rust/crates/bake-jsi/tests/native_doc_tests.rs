@@ -707,16 +707,14 @@ fn a_page_scrolls_to_the_focused_field_through_the_keyboard_binding_only_when_it
             b.insert(b.root(), scroll, null);
             b.insert(scroll, content, null);
             b.insert(content, field, null);
-            b.stylesheet('.scroll {{ height: 100%; position: {position}; }}'
-                + '.content {{ height: 1200px; flex-shrink: 0; }}'
-                + '.field {{ position: absolute; box-sizing: border-box; height: 40px; top: {top}px; }}');
-            b.className(scroll, 'scroll');
-            b.className(content, 'content');
-            b.className(field, 'field');
+            b.attr(scroll, 'style', 'height: 100%; position: {position}');
+            b.attr(content, 'style', 'height: 1200px; flex-shrink: 0');
+            b.attr(field, 'style', 'position: absolute; box-sizing: border-box; height: 40px; top: {top}px');
             b.bindKeyboard(content, 6, 20, 0);
             b.commit();
             b.scrollTo(scroll, 0, 100);
             b.focus(field);
+            if (b.rect(field).y !== 580) throw Error('the field is not at 580');
         "#));
         unsafe {
             doc.keyboard_frame(bake_core::doc::KeyboardFrame {
