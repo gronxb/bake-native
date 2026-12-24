@@ -18,6 +18,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   BakeImeAllocationTest: {
     aLayoutWithoutAChangeAllocatesNothing: 'all',
     aLayoutAllocatesNothingWithTheKeyboardInEachMode: ANDROID_9_AND_10,
+    aLayoutAndAFrameAllocateNothingWithTheOpenKeyboard: 'all',
   },
   BakeImeBothEndsDeviceTest: { theExtraWindowEndsWhereThePageDoes: ANDROID_9_AND_10 },
   BakeImeDeviceTest: {
@@ -42,6 +43,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aModeThatChangesWithAnOpenKeyboardKeepsTheHeight: ANDROID_9_AND_10,
     viewsThatComeAndGoWithAnOpenKeyboardSayNothing: ANDROID_9,
   },
+  BakeImePanDeviceTest: { aPageThatTheSystemMovedUpIsToldWhatIsStillCovered: 'all' },
   BakeImeSheetDeviceTest: {
     theSheetFieldTakesOverAndClosesItsKeyboard: 'all',
     theSheetFieldTakesOverAndBackClosesTheKeyboard: 'all',
@@ -71,6 +73,12 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aButtonInAnOpenLayerClosesAndNoLayerComesBack: 'all',
     theOtherRootKeepsItsOpenModal: 'all',
   },
+  CommitAllocationDeviceTest: {
+    aCommitOfJavaScriptAllocatesNothing: 'all',
+    aFrameOfAnAnimationAllocatesNothing: 'all',
+    onAWhitePageTheyAllocateNothingToo: 'all',
+    oneNumberInEachCommitIsSeen: 'all',
+  },
   ComposeGrowsDeviceTest: { composeContentThatGrowsIsLaidOutAgain: 'all' },
   DefaultFontWeightDeviceTest: { defaultFamilyTakesTheFaceTheCssRulePicks: 'all' },
   DialogHostedAlertTest: { alertOpensAboveTheHostDialogAndClosesWithItsRoot: 'all' },
@@ -91,6 +99,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     oneFamilyWithAUnicodeRangeForEachFile: 'all',
     oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp: 'all',
   },
+  TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
 };
 
 export type DeviceTests = typeof DEVICE_TESTS;

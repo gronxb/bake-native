@@ -1,7 +1,15 @@
 // Octane primitive syntax checks (View, Text, Image, SafeAreaView) and shared syntax validators.
-import { imageFit, imageSource, isSafeAreaEdge, issue, safeAreaEdgesGuide } from '@bake-native/core/host';
+import {
+  imageFit,
+  imageSource,
+  isSafeAreaEdge,
+  issue,
+  safeAreaEdgesGuide,
+  unsentEventIssue,
+} from '@bake-native/core/host';
 import { isPropsCall, lit, walkAst } from './ast-utils.ts';
 import { walkLive } from './dead-branches.ts';
+import { isNullishNode } from './guards.ts';
 
 const OCTANE_ARIA_PROPS = [
   'role',
@@ -42,7 +50,6 @@ const OCTANE_EVENT_PROPS = [
   'onPointerCancel',
   'onPointerEnter',
   'onPointerLeave',
-  'onAnimationStart',
   'onAnimationEnd',
   'onTransitionEnd',
   'onScroll',
@@ -167,6 +174,7 @@ const STYLE_PROP_NAMES = new Set(['style', 'contentContainerStyle', 'imageStyle'
 export function octanePrimitiveIssues(
   program: any,
   dead: Set<any>,
+  bakeTarget: string,
   addStyle: (slot: any) => void,
   addInlineStyle?: (slot: any, tag: string) => void,
 ): any[] {
@@ -195,6 +203,12 @@ export function octanePrimitiveIssues(
     else if (OCTANE_STYLE_PRIMITIVES.has(name)) styleOnlyComponents.set(node.id.name, name);
   });
   const out: any[] = [];
+  // Whether the prop is a handler for an event no native host sends. One that this target leaves out is no error.
+  const reportUnsentEvent = (tag: string, name: unknown, value: any, start: number): boolean => {
+    const found = typeof name === 'string' ? unsentEventIssue(name, bakeTarget) : undefined;
+    if (found && !isNullishNode(value)) out.push({ ...found, start, tag, nth: 0 });
+    return Boolean(found);
+  };
   if (components.size === 0 && styleOnlyComponents.size === 0) return out;
   walkLive(
     program,
@@ -208,6 +222,7 @@ export function octanePrimitiveIssues(
           const [op, key, value] = entry.elements;
           if (lit(op) === 'spread') continue;
           const name = lit(key);
+          if (reportUnsentEvent(styleOnlyTag, name, value, entry.start)) continue;
           if (typeof name === 'string' && STYLE_PROP_NAMES.has(name)) {
             addStyle(value);
             addInlineStyle?.(value, styleOnlyTag);
@@ -228,6 +243,7 @@ export function octanePrimitiveIssues(
       for (const entry of props.arguments[0].elements) {
         const [op, key, value] = entry.elements;
         const name = lit(key);
+        if (lit(op) !== 'spread' && reportUnsentEvent(tag, name, value, entry.start)) continue;
         if (lit(op) === 'spread') {
           out.push({
             ...issue(

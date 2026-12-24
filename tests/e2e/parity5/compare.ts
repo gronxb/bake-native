@@ -135,8 +135,8 @@ const LOW_CONTRAST = 2 * MIN_CONTRAST;
 /** Roles drawn by the OS, not by CSS/GPUI, across targets: their subtree is not compared across
  *  platforms, their box is (geometry) and its pixels are masked. `nativeView`: a spec'd native
  *  view (bake-<name>, docs/design/native-views.md). `'header'` is OS-drawn only on iOS and Android
- *  (UINavigationBar / Toolbar); macOS and Windows GPUI draw the header themselves (`chrome.rs`), so
- *  use `platformRolesFor(platform)` to include `'header'` only where the OS draws it. */
+ *  (UINavigationBar / Toolbar); on macOS and Windows it is plain elements styled by core's `ui.css`, as
+ *  on the web, so use `platformRolesFor(platform)` to include `'header'` only where the OS draws it. */
 export const PLATFORM_ROLES = new Set(['swiftUI', 'control', 'nativeView']);
 export const OS_HEADER_PLATFORMS = new Set(['ios', 'android']);
 export function platformRolesFor(platform?: string | null) {
@@ -200,12 +200,21 @@ const WEB_TAG = new Map([
   ['bake-header', 'header'],
   ['bake-tabbar', 'nav'],
 ]);
+/** The CSS header and tab bar: HTML's own elements on the web, plain ones on macOS and Windows, by class. */
+const BAR_TAGS = [
+  ['bake-container', 'header', 'bake-ui-header'],
+  ['bake-container', 'button', 'bake-ui-header-item'],
+  ['bake-text', 'div', 'bake-ui-header-title'],
+  ['bake-text', 'div', 'bake-ui-header-subtitle'],
+  ['bake-container', 'nav', 'bake-ui-tabbar'],
+];
 const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'password', 'tel', 'url', 'number']);
 
 function sameElement(n, w) {
   if (n.tag === w.tag) return true;
-  if (n.tag === 'bake-container' && w.tag === 'button')
-    return /\.bake-pressable(?![\w-])/.test(w.sel?.split(' > ').at(-1) ?? '');
+  const classes = (w.sel?.split(' > ').at(-1) ?? '').replace(/:.*/, '').split('.').slice(1);
+  if (BAR_TAGS.some(([native, web, name]) => n.tag === native && w.tag === web && classes.includes(name))) return true;
+  if (n.tag === 'bake-container' && w.tag === 'button') return classes.includes('bake-pressable');
   if (n.tag === 'bake-textinput')
     return w.tag === 'textarea' || (w.tag === 'input' && TEXT_INPUT_TYPES.has(w.inputType ?? 'text'));
   if (n.tag === 'bake-switch') return w.tag === 'input' && w.inputType === 'checkbox';
@@ -599,7 +608,7 @@ export function scrollEdgeMask(dump, scroll, width, platform = 'ios') {
 const nativeField = (n) => n.role === 'input';
 
 /** Masks (CSS px rects) for nodes drawn by the OS/platform. `'header'` is masked only on iOS and
- *  Android (where the OS draws the bar); macOS and Windows GPUI draw the header in `chrome.rs`.
+ *  Android (where the OS draws the bar); on macOS and Windows core's `ui.css` styles it, as on the web.
  *  With `web`, a mask covers only what Chromium shows of its element: a field scrolled half out of
  *  its list does not hide the text below the list. `extra` masks stay as they are. */
 export function platformMasks(native, extra = [], platform = undefined, web = undefined) {

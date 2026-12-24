@@ -448,8 +448,10 @@ test('Octane native components only mount supported elements on each target', as
       'screen-stack',
       'web-view',
       'ui/header',
-      'ui/native-header',
-      'ui/css-tab-bar',
+      // As ui/header.tsrx and ui/tab-bar.tsrx pick them.
+      ...(target === 'ios' || target === 'android'
+        ? ['ui/native-header', 'ui/native-tab-bar']
+        : ['ui/css-header', 'ui/css-tab-bar']),
       'ui/slider',
       'ui/elements',
     ]);
@@ -692,7 +694,13 @@ for (const target of ['windows', 'web']) {
           assert.equal(host.class ?? host.className, target === 'web' ? 'bake-pressable ' + className : className);
         }
         const presses = Component === Pressable && target !== 'web' ? ['onPressIn', 'onPressOut'] : [];
-        for (const name of [...eventNames, ...presses]) {
+        // No native host sends animationstart, so the native templates do not listen for it.
+        const names = target === 'web' ? eventNames : eventNames.filter((name) => name !== 'onAnimationStart');
+        assert.equal(
+          commands.some((c) => c.op === 'event' && c.type === 'onAnimationStart' && c.listener),
+          target === 'web',
+        );
+        for (const name of [...names, ...presses]) {
           const listener = commands
             .slice()
             .reverse()
@@ -702,7 +710,7 @@ for (const target of ['windows', 'web']) {
         }
         assert.deepEqual(
           seen.sort(),
-          [...eventNames, ...(Component === Pressable ? ['in', 'out', 'press'] : [])].sort(),
+          [...names, ...(Component === Pressable ? ['in', 'out', 'press'] : [])].sort(),
         );
       } finally {
         root.unmount();

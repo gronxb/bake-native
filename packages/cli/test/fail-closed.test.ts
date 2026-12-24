@@ -504,8 +504,9 @@ test('Header item icons outside header-icons.json fail where there are no SF Sym
     ['bolt', 'flame', 'gift'],
   );
   assert.deepEqual(bad(`function A(items) { return c("native", H, p([["set", "leftItems", items]])); }`), []);
-  // Apple targets draw every SF Symbol; a dead template branch is not checked.
+  // iOS draws every SF Symbol; macOS uses shared CSS header icons; a dead template branch is not checked.
   assert.deepEqual(bad(`({ rightItems: [{ systemImage: "sparkles" }] })`, 'ios'), []);
+  assert.deepEqual(bad(`({ rightItems: [{ systemImage: "sparkles" }] })`, 'mac'), ['sparkles']);
   assert.deepEqual(
     bad(`const W = false; universalIf(W, () => ({ rightItems: [{ systemImage: "sparkles" }] }), null)`),
     [],
