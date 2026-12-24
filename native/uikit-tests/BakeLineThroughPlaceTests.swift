@@ -18,7 +18,7 @@ final class BakeLineThroughPlaceTests: XCTestCase {
     func dark(_ x: Int, _ y: Int) -> Bool { bytes[(y * width + x) * 4] < 128 }
   }
 
-  private func picture(decoration: UInt8) throws -> (picture: Picture, scale: Int, ascent: CGFloat) {
+  private func picture(decoration: UInt8, cut: Bool) throws -> (picture: Picture, scale: Int, ascent: CGFloat) {
     let label = BakeText(frame: CGRect(origin: .zero, size: size))
     var meta = bake_text_meta()
     meta.font_size = 40
@@ -26,7 +26,12 @@ final class BakeLineThroughPlaceTests: XCTestCase {
     meta.line_height = 50
     meta.argb = 0xff00_0000
     meta.text_decoration = decoration
-    label.applyText("H\u{a0}\u{a0}\u{a0}H", meta: meta)
+    if cut {
+      meta.max_lines = 1
+      meta.text_overflow = 1
+    }
+    label.applyText("H\u{a0}\u{a0}\u{a0}H" + (cut ? " and more than there is room for" : ""), meta: meta)
+    XCTAssertEqual(label.clampedPrefix != nil, cut, "whether the text ends in an ellipsis")
     let format = UIGraphicsImageRendererFormat()
     format.scale = CGFloat(label.textScale)
     format.preferredRange = .standard
@@ -50,15 +55,19 @@ final class BakeLineThroughPlaceTests: XCTestCase {
     return (Picture(width: source.width, height: source.height, bytes: bytes), Int(label.textScale), ascent)
   }
 
-  func testALineThroughIsWhereChromiumPutsIt() throws {
-    let (plain, scale, ascent) = try picture(decoration: 0)
+  func testALineThroughIsWhereChromiumPutsIt() throws { try check(cut: false) }
+
+  func testALineThroughOfACutTextIsWhereChromiumPutsIt() throws { try check(cut: true) }
+
+  private func check(cut: Bool) throws {
+    let (plain, scale, ascent) = try picture(decoration: 0, cut: cut)
     let letter = (0..<plain.height).last { y in (0..<30 * scale).contains { plain.dark($0, y) } }
     let baseline = CGFloat(try XCTUnwrap(letter, "the text was not drawn") + 1) / CGFloat(scale)
     // The middle of the gap in "H   H", clear of both letters.
     let gap = 45 * scale
     XCTAssertFalse((0..<plain.height).contains { plain.dark(gap, $0) }, "the gap has ink without a line")
 
-    let struck = try picture(decoration: 2).picture
+    let struck = try picture(decoration: 2, cut: cut).picture
     let rows = (0..<struck.height).filter { struck.dark(gap, $0) }
     let first = try XCTUnwrap(rows.first, "no line was drawn"), last = try XCTUnwrap(rows.last)
 
