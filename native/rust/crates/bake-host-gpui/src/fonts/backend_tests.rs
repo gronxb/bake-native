@@ -371,7 +371,7 @@ fn text_measure_and_mask_share_directwrite_layout_until_eviction() {
     assert_eq!(cache.stats().misses, misses + 1);
 }
 
-/// How many lines of `text` a measure finds in a box `width` wide. Its characters are 5px wide.
+/// Where `measure` finds another number of lines for "extraordinary". Its characters are 5px wide.
 fn wrong_line_counts(measure: impl Fn(&str, f32) -> f32, expected: &[(f32, usize)]) -> Vec<String> {
     let one = measure("M", f32::INFINITY);
     let count = |width| (measure("extraordinary", width) / one).round() as usize;
