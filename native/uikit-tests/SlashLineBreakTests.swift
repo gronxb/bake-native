@@ -7,9 +7,13 @@ import XCTest
 /// Chromium breaks no line after a slash that a letter follows. Core Text does.
 @MainActor
 final class SlashLineBreakTests: XCTestCase {
-  private func width(_ text: String) -> CGFloat {
-    (text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 16)]).width
+  private let text = "github.com/sponsors/gronxb"
+
+  private func width(_ text: String, _ font: UIFont) -> CGFloat {
+    (text as NSString).size(withAttributes: [.font: font]).width
   }
+
+  private func times() throws -> UIFont { try XCTUnwrap(UIFont(name: "TimesNewRomanPSMT", size: 16)) }
 
   /// The label of `text` in a box `width` wide, in a root away from the window's corner.
   private func withText(_ text: String, width: CGFloat, css: String, check: (BakeText) throws -> Void) throws {
@@ -35,6 +39,8 @@ final class SlashLineBreakTests: XCTestCase {
       """
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, sheet, sheet.utf8.count), 0)
     _ = bake_native_doc_commit(doc, 300, 200)
+    // As the root does after each commit. Here the label gets its font family.
+    root.host.applyEffects(doc: try XCTUnwrap(root.doc))
     try check(try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText))
   }
 
@@ -46,11 +52,32 @@ final class SlashLineBreakTests: XCTestCase {
     return (label.rawText as NSString).substring(to: end)
   }
 
+  private let clamp = "-webkit-line-clamp: 1; overflow: hidden; text-overflow: ellipsis;"
+
+  private func checkCut(_ font: UIFont, css: String) throws {
+    let box = width("github.com/sponsors/gro…", font) + 3
+    XCTAssertGreaterThan(width(text, font), box + 1, "the text has to be too wide")
+    try withText(text, width: box, css: clamp + css) { label in
+      XCTAssertEqual(shownBeforeEllipsis(label), "github.com/sponsors/gro")
+    }
+  }
+
   func testAWordWithASlashIsCutAtACharacter() throws {
-    let box = width("github.com/sponsors/gro…") + 3
-    try withText("github.com/sponsors/gronxb", width: box, css: "-webkit-line-clamp: 1; overflow: hidden; text-overflow: ellipsis;") { label in
-      let shown = try XCTUnwrap(shownBeforeEllipsis(label))
-      XCTAssertTrue(shown.hasPrefix("github.com/sponsors/g"), "the line ends in \"\(shown)…\"")
+    try checkCut(UIFont.systemFont(ofSize: 16), css: "font-family: system-ui;")
+  }
+
+  /// Without `font-family` the font is Times.
+  func testAWordWithASlashIsCutAtACharacterInTimes() throws {
+    try checkCut(try times(), css: "")
+  }
+
+  /// The word fits in Times, but not in the system font, which the label has until it gets its family.
+  func testAWordThatFitsInItsOwnFontIsNotCut() throws {
+    let box = width(text, try times()) + 3
+    XCTAssertGreaterThan(width(text, UIFont.systemFont(ofSize: 16)), box + 1, "the control needs a wider system font")
+    try withText(text, width: box, css: clamp) { label in
+      XCTAssertNil(shownBeforeEllipsis(label))
+      XCTAssertEqual(label.text ?? label.attributedText?.string, text)
     }
   }
 }
