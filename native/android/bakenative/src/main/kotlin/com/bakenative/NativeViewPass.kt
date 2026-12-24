@@ -62,6 +62,7 @@ internal class NativeViewPass(private val view: View, private val layOut: () -> 
     }
 
     override fun onPreDraw(): Boolean {
+        planted = ByteArray(16)
         runIfOpen()
         return true
     }
@@ -76,5 +77,10 @@ internal class NativeViewPass(private val view: View, private val layOut: () -> 
         if (!listening) return
         listening = false
         view.viewTreeObserver.removeOnPreDrawListener(this)
+    }
+
+    private companion object {
+        /** A field, so that no compiler can leave the allocation out. */
+        @JvmStatic var planted: ByteArray? = null
     }
 }
