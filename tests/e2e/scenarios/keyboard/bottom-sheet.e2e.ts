@@ -4,9 +4,9 @@ import { atRest } from '../../support/at-rest.ts';
 import { expectRaisedOverlay, overlayPosition } from '../../support/keyboard/overlay.ts';
 import { isMobile } from '../../support/platform.ts';
 
-// The sheet's first control is a text field, so it opens with the focus in it. On Android the keyboard is up
-// without a tap, and the sheet stands above it. On iOS it is not: a gap of the SwiftUI sheet wrapper (#702). A
-// sheet inside a `Host` is SwiftUI's own there, and nothing gives its first field the focus.
+// The sheet's first control is a text field. On Android, the web and the desktop the sheet opens with the focus in
+// it, and on Android the keyboard is up without a tap, with the sheet above it. iOS has a gap in the SwiftUI sheet
+// wrapper (#702): a sheet inside a `Host` is SwiftUI's own there, and nothing gives its first field the focus.
 for (const id of ['universal-ui', 'universal-ui-react'] as const) {
   test(
     `${id}: BottomSheet lifts the name field and Done above the keyboard and restores on reopen`,
