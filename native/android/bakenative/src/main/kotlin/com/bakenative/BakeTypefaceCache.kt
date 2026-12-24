@@ -157,6 +157,17 @@ internal object BakeTypefaceCache {
     fun fallbackFiles(): List<List<BakeFontFile>> =
         registeredFiles.filter { (family, files) -> family != defaultFamily && files.isNotEmpty() }.values.map { it.toList() }
 
+    /** The characters of the file that draws this style, or of the system's font. */
+    @Synchronized
+    fun glyphs(weight: Int, italic: Boolean): BakeGlyphs =
+        faceFor(weight, italic)?.file?.glyphs() ?: BakeSystemGlyphs(get(weight, italic))
+
+    private fun faceFor(weight: Int, italic: Boolean): DefaultFace? {
+        val faces = defaultFaces
+        if (faces.isEmpty()) return null
+        return faces[BakeFontMatch.match(faces, weight, italic, { it.weight }, { it.weight }, { it.italic })]
+    }
+
     @Synchronized
     fun get(
         weight: Int,
@@ -164,8 +175,7 @@ internal object BakeTypefaceCache {
         fontSynthesis: Int = FONT_SYNTHESIS_ALL,
     ): Typeface {
         cache[BakeTextLayoutMath.typefaceKey(weight, italic, fontSynthesis)]?.let { return it }
-        val faces = defaultFaces
-        val face = if (faces.isEmpty()) null else faces[BakeFontMatch.match(faces, weight, italic, { it.weight }, { it.weight }, { it.italic })]
+        val face = faceFor(weight, italic)
         val resolved = BakeTextLayoutMath.resolveTypefaceStyle(weight, italic, fontSynthesis, face?.weight, face?.italic ?: false)
         if (face != null) {
             return cache.getOrPut(resolved.cacheKey) {
