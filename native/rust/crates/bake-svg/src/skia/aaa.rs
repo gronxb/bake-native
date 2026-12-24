@@ -24,8 +24,10 @@ pub(crate) use blitter::Target;
 /// adds the path's coverage to `target`.
 pub(crate) fn fill_path(path: &SkPath, target: &mut Target) {
     let Some((bl, bt, br, bb)) = path.bounds() else { return };
-    // safeRoundOut
-    let ir = (bl.floor() as i32, bt.floor() as i32, br.ceil() as i32, bb.ceil() as i32);
+    // safeRoundOut: the width and the height of the bounds must fit an `i32` too.
+    const LIMIT: i32 = i32::MAX >> 2;
+    let pin = |v: f32| (v as i32).clamp(-LIMIT, LIMIT);
+    let ir = (pin(bl.floor()), pin(bt.floor()), pin(br.ceil()), pin(bb.ceil()));
     if ir.0 >= ir.2 || ir.1 >= ir.3 {
         return;
     }
