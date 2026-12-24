@@ -290,15 +290,27 @@ const BORDERS = {
   border: ['1px solid', '1px solid'],
   'border-b-2': ['0px none', '0px solid'],
 } as const;
-const BASE = '@layer theme, base, utilities;\n@layer base { * { border: 0 solid; } }\n';
+const BASE = '* { border: 0 solid; }';
 const OWN = '.width { border-width: 4px; } .style { border-style: solid; } .both { border: 4px solid; }\n';
+/** The stylesheet, and whether its base rule gives every element a style. */
+const SHEETS = {
+  'without base styles': [TAILWIND + OWN, 0],
+  'with base styles in a layer': [
+    `@layer theme, base, utilities;\n${TAILWIND}@layer base { ${BASE} }\n@layer utilities { ${OWN} }\n`,
+    1,
+  ],
+  // As Tailwind 3 writes them. A layered class loses to them, so only the app's own classes count.
+  'with base styles without a layer': [`${BASE}\n${OWN}`, 1],
+} as const;
 const FIELDS = { on: '', off: 'editable={false}' };
 
 for (const renderer of RENDERERS)
-  for (const [i, where] of ['without base styles', 'with base styles'].entries())
+  for (const [where, [sheet, i]] of Object.entries(SHEETS))
     test(`${renderer}: a border needs a style on each primitive, ${where}`, { timeout: 120_000 }, async () => {
+      const tailwind = sheet.includes('tailwindcss');
+      const names = Object.keys(BORDERS).filter((name) => tailwind || OWN.includes(`.${name} `));
       const boxes = Object.keys(PRIMITIVES).flatMap((primitive) =>
-        Object.keys(BORDERS).flatMap((name) =>
+        names.flatMap((name) =>
           Object.entries(primitive === 'TextInput' || primitive === 'Multiline' ? FIELDS : { on: '' }).map(
             ([state, prop]) => ({ id: `${primitive} ${name} ${state}`, primitive, name, state, prop }),
           ),
@@ -316,8 +328,9 @@ for (const renderer of RENDERERS)
       const rows = '<View class="divide-y"><View nativeID="row 1" /><View nativeID="row 2" /></View>';
       const root = app(
         renderer,
-        { 'src/styles.css': (i ? BASE : '') + TAILWIND + (i ? `@layer utilities { ${OWN} }\n` : OWN) },
-        component(renderer, `<View>${jsx.join('\n')}${rows}</View>`),
+        { 'src/styles.css': sheet },
+        // The app's stylesheet before the renderer: the defaults still come first.
+        `import './styles.css';\n${component(renderer, `<View>${jsx.join('\n')}${rows}</View>`)}`,
       );
       const native = await build(root, renderer);
       const body =
@@ -337,19 +350,19 @@ for (const renderer of RENDERERS)
       };
       const expected = {
         ...Object.fromEntries(boxes.map(({ id, name }) => [id, BORDERS[name as keyof typeof BORDERS][i]])),
-        'row 1': '1px solid',
+        'row 1': tailwind ? '1px solid' : '0px solid',
         'row 2': i ? '0px solid' : '0px none',
       };
       const pages = { web: await open(root), native: await openNative(native, body) };
       for (const [target, page] of Object.entries(pages)) {
         assert.deepEqual({ [target]: await read(page, wanted) }, { [target]: expected });
         for (const primitive of ['TextInput', 'Multiline'])
-          for (const name of Object.keys(BORDERS)) {
+          for (const name of names) {
             const id = `${primitive} ${name} on`;
             await page.locator(`[id="${id}"]`).focus();
             assert.deepEqual(await read(page, { [id]: top }), { [id]: expected[id] }, `${target}, focused`);
           }
-        for (const primitive of Object.keys(PRIMITIVES)) {
+        for (const primitive of tailwind ? Object.keys(PRIMITIVES) : []) {
           const id = `${primitive} border-b-2 on`;
           assert.deepEqual(await read(page, { [id]: bottom }), { [id]: '2px solid' }, target);
         }

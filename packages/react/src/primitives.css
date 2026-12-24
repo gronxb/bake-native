@@ -2,14 +2,14 @@
    below app classes in specificity and let nested runs inherit typography. */
 @supports (-bake-native: true) {
   bake-image {
-    box-sizing: border-box; border: none; object-fit: cover;
+    box-sizing: border-box; object-fit: cover;
   }
   :where(bake-textinput, .bake-textinput) {
     box-sizing: border-box; margin: 0; padding: 0; border: none;
   }
   bake-text {
     box-sizing: border-box; font-family: var(--font-sans, system-ui); font-size: 0.875rem;
-    white-space: pre-wrap; border: none;
+    white-space: pre-wrap;
   }
   bake-text bake-text {
     box-sizing: initial; font-family: inherit; font-size: inherit;
@@ -19,7 +19,7 @@
 
 @supports not (-bake-native: true) {
   :where(.bake-image) {
-    display: block; box-sizing: border-box; border: none; object-fit: cover;
+    display: block; box-sizing: border-box; object-fit: cover;
   }
   :where(.bake-modal) {
     outline: none;
@@ -39,7 +39,7 @@
   }
   :where(bake-text:not(bake-text bake-text), .bake-text) {
     display: block; box-sizing: border-box;
-    font-family: var(--font-sans, system-ui); font-size: 0.875rem; white-space: pre-wrap; border: none;
+    font-family: var(--font-sans, system-ui); font-size: 0.875rem; white-space: pre-wrap;
   }
   :where(bake-textinput, .bake-textinput) {
     box-sizing: border-box; margin: 0; padding: 0; border: none;
