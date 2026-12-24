@@ -204,6 +204,12 @@ test(
     // The exact check. The same keyboard covers both, so the driver's frame does not count here. On a tall phone the
     // keyboard can end below the card.
     const below = (screenBottom - cardBottom) / scale;
+    // Local, not for merge: the units of the two numbers.
+    const viewport = await device!.viewport();
+    console.log(
+      `CARD-UNITS ${platform} viewport ${viewport.width}x${viewport.height} cardBottom ${cardBottom} scale ${scale} ` +
+        `below ${below} inCard ${inCard} inModal ${inModal}`,
+    );
     expect(below, 'the card ends above the bottom of the screen').toBeGreaterThan(40);
     const rest = Math.max(0, inModal - below);
     expect(Math.abs(inCard - rest), 'the card reads what the Modal reads, less the part below it').toBeLessThanOrEqual(
