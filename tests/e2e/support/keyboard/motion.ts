@@ -19,6 +19,21 @@ export function largestOpeningStep(scale: number): number {
   return largest;
 }
 
+/** The frames that move the page when an opening of `distance` is seen at 20 frames per second. */
+export function fewestOpeningFrames(distance: number, scale: number): number {
+  const at = Array.from({ length: Math.ceil((DURATION_MS * scale) / 50) + 1 }, (_, i) =>
+    Math.round(distance * opening((i * 50) / (DURATION_MS * scale))),
+  );
+  return at.filter((position, i) => i > 0 && position !== at[i - 1]).length;
+}
+
+/** Null when the recording shows enough of the opening to judge it. */
+export function tooFewFrames(samples: readonly number[], distance: number, scale: number): string | null {
+  const moved = samples.filter((at, i) => i > 0 && at !== samples[i - 1]).length;
+  const fewest = fewestOpeningFrames(distance, scale);
+  return moved < fewest ? `too few frames: ${moved} show the movement, at least ${fewest} are needed` : null;
+}
+
 /** What is wrong with an opening that BakeNative moves itself, or null. `samples` is the position in each frame. */
 export function openingProblem(samples: readonly number[], distance: number, scale: number): string | null {
   const steps = samples.slice(1).map((at, i) => at - samples[i]);

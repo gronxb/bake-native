@@ -23,6 +23,21 @@ async function exampleActivityState(adb: Adb) {
   return activity?.match(/\b(?:mState|state)=(\w+)/)?.[1] ?? 'ExampleActivity state unavailable';
 }
 
+/**
+ * Opens a system activity over the app that covers it only in part. The volume panel exists from Android 10
+ * (API 29) on. Android 9 asks with a dialog whether Wi-Fi scanning may stay on; Back declines and changes
+ * nothing. It gets a task of its own (FLAG_ACTIVITY_MULTIPLE_TASK): in the task of an open Settings screen,
+ * that screen would come forward too and hide the app.
+ */
+async function openTranslucentPanel(adb: Adb) {
+  const api = Number(await adb.getprop('ro.build.version.sdk'));
+  await adb.shell(
+    api >= 29
+      ? 'am start -W -a android.settings.panel.action.VOLUME'
+      : 'am start -W -f 0x08000000 -a android.net.wifi.action.REQUEST_SCAN_ALWAYS_AVAILABLE',
+  );
+}
+
 async function runMobileVisibilityCycle(device: any, screen: Fixtures['screen'], platform: string, adb?: Adb) {
   const background = async (label: string) => {
     await device.home();
@@ -84,12 +99,12 @@ androidTest(
   'a translucent panel interrupts AppState without hiding the page',
   {
     tags: scenarioTags('page-visibility'),
-    ...only(['android'], 'the Android volume panel pauses the activity underneath it'),
+    ...only(['android'], 'a system panel, or a system dialog on Android 9, pauses the activity underneath it'),
   },
   async ({ device, screen, adb }: Fixtures & { adb: Adb }) => {
     await openScenario({ device, platform: 'android' }, 'page-visibility');
     await expect(screen.getByText('AppState active')).toBeVisible();
-    await adb.shell('am start -W -a android.settings.panel.action.VOLUME');
+    await openTranslucentPanel(adb);
     await expect.poll(() => exampleActivityState(adb), { timeout: 10000 }).toBe('PAUSED');
     await device!.back();
     await expect(screen.getByText(/^AppState inactive active$/)).toBeVisible();
