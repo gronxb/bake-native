@@ -310,22 +310,23 @@ internal fun dismissKeyboardForUserInteraction(source: View) {
  * the focus, as the body has in a browser, so the next Tab goes to the page's first control.
  */
 internal fun clearFocusToPage(focused: View) {
-    val rootGroup = focused.rootView as? ViewGroup
-    val prevFocusability = rootGroup?.descendantFocusability
-    if (rootGroup != null) {
-        rootGroup.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-    }
-    try {
-        focused.clearFocus()
-    } finally {
-        if (rootGroup != null && prevFocusability != null) {
-            rootGroup.descendantFocusability = prevFocusability
-        }
-    }
-    if (focused.isInTouchMode || focused.rootView.findFocus() != null) return
+    val top = focused.rootView
+    if (top is ViewGroup) top.withBlockedDescendants { focused.clearFocus() } else focused.clearFocus()
+    if (focused.isInTouchMode || top.findFocus() != null) return
     var parent = focused.parent
     while (parent != null && parent !is BakeNativeRootView) parent = parent.parent
-    (parent as? BakeNativeRootView)?.requestFocus()
+    // A page that cannot take the focus must not pass it on to its first field.
+    (parent as? BakeNativeRootView)?.let { page -> page.withBlockedDescendants { page.requestFocus() } }
+}
+
+private inline fun ViewGroup.withBlockedDescendants(action: () -> Unit) {
+    val before = descendantFocusability
+    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+    try {
+        action()
+    } finally {
+        descendantFocusability = before
+    }
 }
 
 /** Clears [focused]'s focus and hides the soft keyboard. */

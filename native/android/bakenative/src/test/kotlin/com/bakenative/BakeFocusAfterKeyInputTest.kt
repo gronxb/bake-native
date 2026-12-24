@@ -85,6 +85,17 @@ class BakeFocusAfterKeyInputTest {
         assertThePageHasTheFocusAndTheKeyboardIsClosed()
     }
 
+    /** The host app can make our root not focusable. Its first field must not get the focus instead. */
+    @Test
+    fun blurringInAPageThatCannotTakeTheFocus() {
+        root.isFocusable = false
+        root.host.setFocus(field, false)
+        main.idle()
+        assertFalse(field.isFocused)
+        assertFalse(hostField.isFocused)
+        assertFalse(ime.isSoftInputVisible)
+    }
+
     /** A blur that comes late must not take the focus from the view that has it now. */
     @Test
     fun aLateBlurOfAnotherField() {
