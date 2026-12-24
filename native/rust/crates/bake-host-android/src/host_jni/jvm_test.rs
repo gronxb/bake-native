@@ -362,6 +362,7 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
         check_direct_reuse(&mut env, &host, &mut inst);
     }
     check_holds(&mut env, &host);
+    check_locale_of_a_closed_root(&mut env, &host);
 }
 
 /// Kotlin closes the root while functions further out still use the instance. The last one that returns frees it, once,
@@ -403,6 +404,41 @@ fn check_holds(env: &mut JNIEnv, host: &JObject) {
         env.exception_clear().unwrap();
         assert_eq!(freed(env), round as i32 + 1, "once, after the last hold");
     }
+}
+
+/// The language set after the root was closed: with the handle of a closed root nothing is read or called, and while a
+/// function further out still holds the instance, the call neither fails nor frees it.
+fn check_locale_of_a_closed_root(env: &mut JNIEnv, host: &JObject) {
+    use super::instance::hold;
+    use super::{
+        Java_com_bakenative_BakeNativeRootView_nativeDestroy as destroy,
+        Java_com_bakenative_BakeNativeRootView_nativeSetLocale as set_locale,
+    };
+    fn text<'local>(env: &mut JNIEnv<'local>, value: &str) -> JString<'local> {
+        env.new_string(value).unwrap()
+    }
+    let freed = |env: &mut JNIEnv| env.get_field(host, "freed", "I").unwrap().i().unwrap();
+    let set = |env: &mut JNIEnv, handle| {
+        let (tag, intl) = (text(env, "ar"), text(env, "ar-EG"));
+        let (none, property) = (JString::from(JObject::null()), text(env, "root.language"));
+        unsafe {
+            let class = JObject::null().into();
+            set_locale(env.unsafe_clone(), class, handle, tag, 1, intl, none, property, 1);
+        }
+        assert!(!env.exception_check().unwrap());
+    };
+    let before = freed(env);
+    set(env, 0);
+
+    let handle = create_instance(env, host);
+    unsafe {
+        let (outer, _) = hold(handle);
+        assert_eq!(destroy(env.unsafe_clone(), JObject::null().into(), handle), 0);
+        set(env, handle);
+        assert_eq!(freed(env), before, "the function further out still uses it");
+        drop(outer);
+    }
+    assert_eq!(freed(env), before + 1, "once, after the last hold");
 }
 
 #[cfg(feature = "hermes")]
