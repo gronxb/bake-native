@@ -62,6 +62,7 @@ const PASSTHROUGH_ATTRS = new Set([
   'value',
   'defaultValue',
   'placeholder',
+  'placeholderTextColor',
   'rows',
   'disabled',
   'checked',

@@ -280,3 +280,22 @@ fn a_field_reports_what_it_shows_and_a_textarea_its_lines() {
         }
     }
 }
+
+/// parity5 masks a native field, so the picture does not show a wrong color of its placeholder. The dump does.
+#[test]
+fn a_text_field_reports_the_color_of_its_placeholder() {
+    unsafe {
+        let mut doc = doc_with(".half::placeholder { color: #336699; opacity: 0.5; }");
+        let root = doc.root;
+        let plain = el(&mut doc, root, Tag::TextInput, "f");
+        doc.set_attr(plain, "placeholder", Some("Name"));
+        let half = el(&mut doc, root, Tag::TextInput, "half");
+        doc.set_attr(half, "multiline", Some("true"));
+        doc.set_attr(half, "value", Some("typed"));
+        el(&mut doc, root, Tag::View, "f");
+        let n = nodes(&mut doc);
+        assert_eq!(node(&n, "0")["placeholderColor"], json!("#757575ff"));
+        assert_eq!(node(&n, "1")["placeholderColor"], json!("#33669980"), "also while a value is shown");
+        assert_eq!(node(&n, "2").get("placeholderColor"), None);
+    }
+}

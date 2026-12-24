@@ -139,25 +139,23 @@ class BakeTextTypographyTest {
     }
 
     @Test
-    fun bakeTextInputPlaceholderColorSetsAndRestoresDefault() {
+    fun bakeTextInputPlaceholderColorSetsAndCanBeTransparent() {
         val ctx = RuntimeEnvironment.getApplication()
         val input = BakeTextInput(ctx)
-        val initialHintColor = input.currentHintTextColor
 
         val customColor = Color.argb(0xCC, 0x12, 0x34, 0x56)
-        input.applyPlaceholderColor(hasColor = true, argb = customColor)
+        input.applyPlaceholderColor(customColor)
         assertEquals(customColor, input.currentHintTextColor)
 
-        input.applyPlaceholderColor(hasColor = false, argb = 0)
-        assertEquals(initialHintColor, input.currentHintTextColor)
+        input.applyPlaceholderColor(0)
+        assertEquals(0, input.currentHintTextColor)
 
         // Also verify BakeTextArea inherits BakeTextInput placeholder + font-variant-numeric behavior.
         val area = BakeTextArea(ctx)
-        val initialAreaHintColor = area.currentHintTextColor
-        area.applyPlaceholderColor(hasColor = true, argb = Color.RED)
+        area.applyPlaceholderColor(Color.RED)
         assertEquals(Color.RED, area.currentHintTextColor)
-        area.applyPlaceholderColor(hasColor = false, argb = 0)
-        assertEquals(initialAreaHintColor, area.currentHintTextColor)
+        area.applyPlaceholderColor(0)
+        assertEquals(0, area.currentHintTextColor)
 
         area.applyFontVariantNumeric(FONT_VARIANT_NUMERIC_TABULAR or FONT_VARIANT_NUMERIC_SLASHED_ZERO)
         assertEquals("\"tnum\" 1, \"zero\" 1", area.fontFeatureSettings)

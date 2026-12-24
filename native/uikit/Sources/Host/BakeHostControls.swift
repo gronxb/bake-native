@@ -87,11 +87,13 @@ extension BakeNativeUIKitHost {
     case is UIDatePicker, is UIColorWell:
       BakeHostPicker.apply(BakeHostPayloads.string(patch.value_ptr, patch.value_len), to: v)
     case let field as BakeTextInput:
+      field.applyPlaceholderColor(patch.placeholder_argb)
       field.applyControl(value: BakeHostPayloads.string(patch.value_ptr, patch.value_len),
                          disabled: patch.disabled != 0,
                          placeholderText: BakeHostPayloads.string(patch.placeholder_ptr, patch.placeholder_len),
                          secure: patch.secure != 0)
     case let area as BakeTextArea:
+      area.applyPlaceholderColor(patch.placeholder_argb)
       area.applyControl(value: BakeHostPayloads.string(patch.value_ptr, patch.value_len), disabled: patch.disabled != 0)
     case let toggle as UISwitch: toggle.setOn(patch.checked != 0, animated: false)
     case let activity as UIActivityIndicatorView:
