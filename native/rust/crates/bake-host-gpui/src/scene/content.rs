@@ -322,6 +322,7 @@ unsafe fn build_control_content(
         placeholder_color_argb: bake_core::text_extras::placeholder_color_argb(node),
         font_variant_numeric: bake_core::text_extras::inherited_font_variant_numeric(node),
         font_size: n.computed.inherited.font_size * scale.font,
+        line_height: n.computed.inherited.line_height * scale.y,
         font_weight: n.computed.inherited.font_weight,
         text_align: n.computed.inherited.text_align,
         letter_spacing: n.computed.inherited.letter_spacing * scale.x,
