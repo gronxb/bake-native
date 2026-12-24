@@ -32,14 +32,6 @@ internal fun BakeNativeRootView.hostActivity(): Activity? {
     return null
 }
 
-private fun hasHostActionBar(act: Activity): Boolean {
-    if (act.actionBar?.isShowing == true) return true
-    return runCatching {
-        val ab = act.javaClass.getMethod("getSupportActionBar").invoke(act) ?: return@runCatching false
-        ab.javaClass.getMethod("isShowing").invoke(ab) == true
-    }.getOrDefault(false)
-}
-
 internal fun BakeNativeRootView.restoreWindowChrome() {
     val saved = savedWindowChrome ?: return
     savedWindowChrome = null
