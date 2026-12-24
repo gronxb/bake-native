@@ -194,13 +194,16 @@ fn javascript_reads_whole_lengths_without_noise() {
     }
 }
 
-/// Boxes that do not end on whole device pixels, with text, shares and percentages.
+/// Boxes that do not end on whole device pixels, with text, shares and percentages. The border of the first row is
+/// cut to whole device pixels before the layout, so its width in CSS pixels depends on the scale.
 unsafe fn page(doc: &mut MockDoc) -> Vec<*mut Node> {
     let root = doc.root;
     let outer = add(doc, root, Tag::View, "padding: 3.3px 7.7px; gap: 1.1px");
     let mut nodes = vec![outer];
     for i in 0..12 {
-        let row = add(doc, outer, Tag::View, "flex-direction: row; gap: 0.7px; padding: 0.35px 2.4px");
+        let border = if i == 0 { "border: 1.5px solid" } else { "" };
+        let style = format!("flex-direction: row; gap: 0.7px; padding: 0.35px 2.4px; {border}");
+        let row = add(doc, outer, Tag::View, &style);
         let label = text(doc, row, &format!("font-size: {}px; line-height: 1.37", 11.3 + i as f32 * 0.9), "Label");
         let share = add(doc, row, Tag::View, "flex: 1; height: 33.3%; margin: 0.15rem");
         let badge = text(doc, row, "position: absolute; left: 3.3px; top: 1.7px; font-size: 9.7px", "12");
