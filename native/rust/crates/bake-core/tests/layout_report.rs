@@ -123,9 +123,10 @@ fn a_box_that_the_screen_size_hides_is_noted_when_it_comes_back() {
 fn every_frame_of_a_height_transition_is_noted() {
     unsafe {
         let (mut doc, [.., watched]) = page();
-        doc.set_attr(watched, "style", Some("height: 20px; transition: height 200ms linear"));
+        // The parent is 50 px high and would squeeze a taller box.
+        doc.set_attr(watched, "style", Some("flex-shrink: 0; height: 20px; transition: height 200ms linear"));
         commit(&mut doc);
-        doc.set_attr(watched, "style", Some("height: 120px; transition: height 200ms linear"));
+        doc.set_attr(watched, "style", Some("flex-shrink: 0; height: 120px; transition: height 200ms linear"));
         assert!(!commit(&mut doc), "the start");
         for (now, height) in [(0., 20.), (50., 45.), (100., 70.), (200., 120.)] {
             doc.tick_motion_and_flush(now);
