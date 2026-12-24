@@ -313,81 +313,33 @@ export function parseBoxShorthand(val) {
   return [dims[0], dims[1], dims[2], dims[3]];
 }
 
-const BARE_NUM_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+const FLEX_FACTOR_RE = /^\+?(?:\d+|\d*\.\d+)$/;
+// Only 0 is a length without a unit. Another number may be a factor that core reads, such as 1e1.
+const FLEX_BASIS_RE = /^(?:auto|\+?0*\.?0+|\+?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?(?:px|%|rem|[dsl]?v[wh]))$/;
 
+/**
+ * Writes grow, shrink and basis of a `flex` text (CSS Flexbox 7.1.1) into `map`. False for a text that core has to
+ * read as CSS, also one that CSS refuses, such as a negative factor. A number is no text: see `flex` in style.d.ts.
+ */
 export function parseFlexShorthand(val, map) {
-  if (typeof val !== 'string' || val.includes('(')) return false;
-  const trimmed = val.trim().toLowerCase();
-  if (!trimmed) return false;
-  if (trimmed === 'none') {
-    if (map) {
-      map.set(STYLE_KEY.flexGrow, { value: 0, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexShrink, { value: 0, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexBasis, { value: 0, unit: UNIT_AUTO });
-    }
-    return true;
+  const text = val.trim().toLowerCase();
+  const parts = (text === 'none' ? '0 0 auto' : text === 'initial' ? '0 1 auto' : text).split(/\s+/);
+  let grow = 1;
+  let shrink = 1;
+  let i = 0;
+  if (FLEX_FACTOR_RE.test(parts[0])) {
+    grow = Number(parts[i++]);
+    if (FLEX_FACTOR_RE.test(parts[1])) shrink = Number(parts[i++]);
   }
-  if (trimmed === 'auto') {
-    if (map) {
-      map.set(STYLE_KEY.flexGrow, { value: 1, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexShrink, { value: 1, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexBasis, { value: 0, unit: UNIT_AUTO });
-    }
-    return true;
+  // Without a basis it is 0%, which is `content` in a container without a size. 0px is not.
+  const basis = parts[i] ?? '0%';
+  const read = parts.length <= i + 1 && FLEX_BASIS_RE.test(basis);
+  if (read && map) {
+    map.set(STYLE_KEY.flexGrow, { value: grow, unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexShrink, { value: shrink, unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexBasis, parseDim(basis));
   }
-  if (trimmed === 'initial') {
-    if (map) {
-      map.set(STYLE_KEY.flexGrow, { value: 0, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexShrink, { value: 1, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexBasis, { value: 0, unit: UNIT_AUTO });
-    }
-    return true;
-  }
-  const parts = trimmed.split(/\s+/);
-  if (parts.length === 1) {
-    if (BARE_NUM_RE.test(parts[0])) {
-      if (map) map.set(STYLE_KEY.flex, { value: Number(parts[0]), unit: UNIT_POINT });
-      return true;
-    }
-    const basis = parseDim(parts[0]);
-    if (!basis) return false;
-    if (map) {
-      map.set(STYLE_KEY.flexGrow, { value: 1, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexShrink, { value: 1, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexBasis, basis);
-    }
-    return true;
-  }
-  if (parts.length === 2 && BARE_NUM_RE.test(parts[0])) {
-    const grow = Number(parts[0]);
-    if (BARE_NUM_RE.test(parts[1])) {
-      if (map) {
-        map.set(STYLE_KEY.flexGrow, { value: grow, unit: UNIT_POINT });
-        map.set(STYLE_KEY.flexShrink, { value: Number(parts[1]), unit: UNIT_POINT });
-        map.set(STYLE_KEY.flexBasis, { value: 0, unit: UNIT_POINT });
-      }
-      return true;
-    }
-    const basis = parseDim(parts[1]);
-    if (!basis) return false;
-    if (map) {
-      map.set(STYLE_KEY.flexGrow, { value: grow, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexShrink, { value: 1, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexBasis, basis);
-    }
-    return true;
-  }
-  if (parts.length === 3 && BARE_NUM_RE.test(parts[0]) && BARE_NUM_RE.test(parts[1])) {
-    const basis = parseDim(parts[2]);
-    if (!basis) return false;
-    if (map) {
-      map.set(STYLE_KEY.flexGrow, { value: Number(parts[0]), unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexShrink, { value: Number(parts[1]), unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexBasis, basis);
-    }
-    return true;
-  }
-  return false;
+  return read;
 }
 
 export function parseTextDecoration(val) {

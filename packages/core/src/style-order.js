@@ -319,13 +319,18 @@ export function webSourceOrder(style) {
   let names = Object.keys(style);
   let owns = names.map(describe);
   const marks = {};
+  let meets = false;
   for (let i = 0; i < names.length; i++) {
     const own = owns[i];
     if (!own?.short || own.family in marks || !isSet(style[names[i]])) continue;
     for (let j = 0; j < names.length; j++) {
-      if (j !== i && owns[j] !== null && share(own, owns[j]) && isSet(style[names[j]])) marks[own.family] = '';
+      if (j !== i && owns[j] !== null && share(own, owns[j]) && isSet(style[names[j]])) {
+        marks[own.family] = '';
+        meets = true;
+      }
     }
   }
+  if (!meets) return style;
   const out = {};
   let axis = false;
   for (let i = 0; i < names.length; i++) {
