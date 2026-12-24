@@ -1,5 +1,5 @@
-import { Image, type LayoutChangeEvent, Modal, Pressable, Text, View } from '@bake-native/react';
-import { useEffect, useState } from 'react';
+import { Image, type LayoutChangeEvent, Modal, Pressable, Text, View, type ViewRef } from '@bake-native/react';
+import { useEffect, useRef, useState } from 'react';
 
 // 48 x 24 px. The image has no size of its own in the page, so the box around it changes when it has loaded.
 const PHOTO =
@@ -13,7 +13,9 @@ const size = ({ nativeEvent: { layout } }: LayoutChangeEvent) =>
 export default function App() {
   const [photo, setPhoto] = useState('');
   const [image, setImage] = useState('');
-  const [open, setOpen] = useState(false);
+  const button = useRef<ViewRef>(null);
+  /** Where the button is in the window, told to the test: the modal starts at the window's corner. */
+  const [open, setOpen] = useState<string | null>(null);
   const [modal, setModal] = useState('');
   useEffect(() => {
     const timer = setTimeout(() => setPhoto(PHOTO), 300);
@@ -27,18 +29,21 @@ export default function App() {
           <Image source={{ uri: photo }} alt="Photo" />
         </View>
       ) : null}
-      <Pressable className="open" accessibilityLabel="Open" onPress={() => setOpen(true)}>
+      <Pressable
+        ref={button}
+        className="open"
+        accessibilityLabel="Open"
+        onPress={() => button.current?.measureInWindow((x, y) => setOpen(x + ',' + y))}
+      >
         <Text>Open</Text>
       </Pressable>
-      <Modal visible={open} onRequestClose={() => setOpen(false)}>
-        <Pressable
-          className="modal"
-          accessibilityLabel="Modal box"
-          onPress={() => setOpen(false)}
-          onLayout={(event) => setModal(size(event))}
-        >
-          <Text testID="modal-told">{'Modal told ' + modal}</Text>
-        </Pressable>
+      <Modal visible={open !== null} onRequestClose={() => setOpen(null)}>
+        <View className="modal" onLayout={(event) => setModal(size(event))}>
+          <Pressable className="inset" accessibilityLabel="Inset box" onPress={() => setOpen(null)}>
+            <Text testID="modal-told">{'Modal told ' + modal}</Text>
+            <Text testID="open-at">{'Open at ' + open}</Text>
+          </Pressable>
+        </View>
       </Modal>
     </View>
   );

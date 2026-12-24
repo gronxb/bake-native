@@ -1,5 +1,5 @@
 import { Image, Modal, Pressable, Text, View } from '@bake-native/octane';
-import { useEffect, useState } from 'octane';
+import { useEffect, useRef, useState } from 'octane';
 
 // 48 x 24 px. The image has no size of its own in the page, so the box around it changes when it has loaded.
 const PHOTO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAYAQAAAACUhkNxAAAADElEQVR42mNgGBoAAACoAAEvJUq9AAAAAElFTkSuQmCC';
@@ -11,7 +11,9 @@ const size = ({ nativeEvent: { layout } }) => Math.round(layout.width) + 'x' + M
 export function App() @{
   const [photo, setPhoto] = useState('');
   const [image, setImage] = useState('');
-  const [open, setOpen] = useState(false);
+  const button = useRef(null);
+  /** Where the button is in the window, told to the test: the modal starts at the window's corner. */
+  const [open, setOpen] = useState(null);
   const [modal, setModal] = useState('');
   useEffect(() => {
     const timer = setTimeout(() => setPhoto(PHOTO), 300);
@@ -25,11 +27,14 @@ export function App() @{
         <Image source={{ uri: photo }} alt="Photo" />
       </View>
     }
-    <Pressable class="open" accessibilityLabel="Open" onPress={() => setOpen(true)}><Text>Open</Text></Pressable>
-    <Modal visible={open} onRequestClose={() => setOpen(false)}>
-      <Pressable class="modal" accessibilityLabel="Modal box" onPress={() => setOpen(false)} onLayout={(event) => setModal(size(event))}>
-        <Text testID="modal-told">{'Modal told ' + modal}</Text>
-      </Pressable>
+    <Pressable class="open" accessibilityLabel="Open" ref={button} onPress={() => button.current.measureInWindow((x, y) => setOpen(x + ',' + y))}><Text>Open</Text></Pressable>
+    <Modal visible={open !== null} onRequestClose={() => setOpen(null)}>
+      <View class="modal" onLayout={(event) => setModal(size(event))}>
+        <Pressable class="inset" accessibilityLabel="Inset box" onPress={() => setOpen(null)}>
+          <Text testID="modal-told">{'Modal told ' + modal}</Text>
+          <Text testID="open-at">{'Open at ' + open}</Text>
+        </Pressable>
+      </View>
     </Modal>
   </View>
 }

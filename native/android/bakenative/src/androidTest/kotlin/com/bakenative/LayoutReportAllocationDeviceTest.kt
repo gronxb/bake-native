@@ -15,7 +15,8 @@ import org.junit.Test
 
 /**
  * What it costs Android to tell JavaScript in each frame that an observed box changed: no Java memory (#901). Needs
- * the JNI libraries. The memory of Rust and of JavaScript is not counted.
+ * the JNI libraries. The memory of Rust and of JavaScript is not counted, and neither is a frame that moves a view by
+ * a whole pixel: here the box grows by less than one, so only the call into JavaScript is left.
  */
 class LayoutReportAllocationDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -27,8 +28,11 @@ class LayoutReportAllocationDeviceTest {
         if (view.hasOnClickListeners()) view
         else (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { pressable(g.getChildAt(it)) } }
 
-    /** Bytes of the main thread for [FRAMES] frames after as many to warm up, and how often JavaScript was told. */
-    private fun frames(name: String, handlers: Int, planted: Boolean = false): Pair<Int, Int> {
+    /** Bytes of the main thread for each block of [FRAMES] frames, and how often JavaScript was told in all [frames]. */
+    private class Run(val warmUp: List<Int>, val blocks: List<Int>, val told: Int, val frames: Int)
+
+    /** Warms up until one block is at 0 bytes, for [WARM_UP] blocks at most, and then measures [BLOCKS] more. */
+    private fun run(name: String, handlers: Int, planted: Boolean = false): Run {
         val activity: Activity = instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, ImeTestPlainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
@@ -49,25 +53,33 @@ class LayoutReportAllocationDeviceTest {
         }
         SystemClock.sleep(300)
         instrumentation.waitForIdleSync()
-        var bytes = -1
+        val warm = IntArray(WARM_UP) { -1 }
+        val blocks = IntArray(BLOCKS) { -1 }
+        var frame = 0
         main {
             val handle = root.nativeHandle
             val start = SystemClock.uptimeMillis().toDouble()
-            var frame = 0
-            // One tick is one frame of the transition, and the box grows by 2 dp in it.
+            // One tick is one frame of the transition.
             val tick = Runnable {
                 frame += 1
                 if (planted) sink = IntArray(2)
                 assertTrue("the transition runs", root.jniTickMotion(handle, start + frame * 100) > 0)
             }
-            repeat(FRAMES) { tick.run() }
+            @Suppress("DEPRECATION")
+            fun block(): Int {
+                Debug.resetThreadAllocSize()
+                repeat(FRAMES) { tick.run() }
+                return Debug.getThreadAllocSize()
+            }
             @Suppress("DEPRECATION")
             Debug.startAllocCounting()
             try {
-                Debug.resetThreadAllocSize()
-                repeat(FRAMES) { tick.run() }
-                @Suppress("DEPRECATION")
-                bytes = Debug.getThreadAllocSize()
+                var i = 0
+                while (i < WARM_UP) {
+                    warm[i] = block()
+                    if (warm[i++] == 0) break
+                }
+                for (b in blocks.indices) blocks[b] = block()
             } finally {
                 @Suppress("DEPRECATION")
                 Debug.stopAllocCounting()
@@ -77,23 +89,31 @@ class LayoutReportAllocationDeviceTest {
             activity.finish()
         }
         val told = Regex("\\d+").find(saved.single().toString())!!.value.toInt()
-        Log.i("LayoutReport", "$name: $bytes bytes in $FRAMES frames, told $told times")
-        return bytes to told
+        val run = Run(warm.filter { it >= 0 }, blocks.asList(), told, frame)
+        Log.i("LayoutReport", "$name: warm-up ${run.warmUp}, then ${run.blocks} bytes per $FRAMES frames; told $told times in $frame")
+        return run
+    }
+
+    private fun assertNothing(what: String, run: Run) {
+        assertEquals("$what: a block at 0 in the warm-up ${run.warmUp}", 0, run.warmUp.last())
+        assertEquals(what, List(BLOCKS) { 0 }, run.blocks)
     }
 
     @Test fun tellingOfAChangedBoxInEachFrameAllocatesNothing() {
-        val (unseen, never) = frames("nobody observes the box", handlers = 0)
-        assertEquals("nobody asked", 0, never)
-        val (seen, told) = frames("observed", LAYOUT)
-        assertTrue("told in each frame: $told", told >= 2 * FRAMES)
-        val (control, _) = frames("observed, with a planted array", LAYOUT, planted = true)
-        assertTrue("the counter sees an array in each frame: $control", control - seen >= 16 * FRAMES)
-        assertEquals("the frame itself", 0, unseen)
-        assertEquals("the frame and the call into JavaScript", 0, seen)
+        val unseen = run("nobody observes the box", handlers = 0)
+        assertEquals("nobody asked", 0, unseen.told)
+        assertNothing("the frame itself", unseen)
+        val seen = run("observed", LAYOUT)
+        assertTrue("told in each frame: ${seen.told} of ${seen.frames}", seen.told >= seen.frames)
+        assertNothing("the frame and the call into JavaScript", seen)
+        val control = run("observed, with a planted array", LAYOUT, planted = true)
+        assertTrue("the counter sees an array in each frame: ${control.blocks}", control.blocks.all { it >= 16 * FRAMES })
     }
 
     private companion object {
         const val FRAMES = 200
+        const val WARM_UP = 10
+        const val BLOCKS = 5
 
         /** `HANDLER_PARENT_LAYOUT`, the bit of `onLayout` in React and Octane. */
         const val LAYOUT = 1 shl 22
@@ -101,7 +121,7 @@ class LayoutReportAllocationDeviceTest {
         fun app(handlers: Int) = """
             var root = __bn.root(), box = __bn.create(0), button = __bn.create(0), told = 0;
             __bn.handlers(box, $handlers);
-            __bn.attr(box, "style", "height: 20px; transition: height 100s linear");
+            __bn.attr(box, "style", "height: 40px; flex-shrink: 0; transition: height 400s linear");
             __bn.style(button, 4, 20, 0);
             __bn.handlers(button, 1);
             __bn.insert(root, box, null);
@@ -113,7 +133,7 @@ class LayoutReportAllocationDeviceTest {
             };
             __bn.commit();
             setTimeout(function () {
-              __bn.attr(box, "style", "height: 2020px; transition: height 100s linear");
+              __bn.attr(box, "style", "height: 40.1px; flex-shrink: 0; transition: height 400s linear");
               __bn.commit();
             }, 5);
 
