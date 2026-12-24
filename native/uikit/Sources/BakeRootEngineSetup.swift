@@ -231,7 +231,11 @@ extension BakeNativeRootView {
       self?.scheduleIntrinsicCommit()
     }
     host.onLog = { [weak self] level, msg in
-      guard let self else { return }
+      guard let self else {
+        // An app that lets go of the root closes it from its `deinit`: an error of a cleanup still has to be seen.
+        if level >= 2, !msg.hasPrefix("\u{0001}bake:dev ") { NSLog("[BakeNative] %@", msg) }
+        return
+      }
       #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
       self.devClient?.send(BakeDevProtocol.console(level: level, text: msg))
       #endif

@@ -433,6 +433,8 @@ private fun BakeNativeRootView.resetForReload(h: Long) {
     releaseDocumentChrome()
     if (nativeHandle != h) return // a subscription of the app closed the root
     jniReset(h)
+    // The effect cleanups have run in there, and one of them can subscribe to a module.
+    cancelModuleSubscriptions()
     installedModules.releaseAll()
     devState.visibilityTracker = BakeVisibilityTracker()
     hermesStarted = false
@@ -481,9 +483,13 @@ internal fun BakeNativeRootView.releaseDocumentChrome() {
         restoreUnpinnedTabBarAppearance(bar)
     }
     pinnedTabBar = null
+    cancelModuleSubscriptions()
+    host.cancelAllTimers()
+}
+
+private fun BakeNativeRootView.cancelModuleSubscriptions() {
     moduleSubscriptions.values.forEach { it.cancel() }
     moduleSubscriptions.clear()
-    host.cancelAllTimers()
 }
 
 internal fun BakeNativeRootView.onConfigurationChangedImpl(newConfig: Configuration) {

@@ -555,15 +555,17 @@ public final class BakeNativeRootView: UIView {
     tabBarHostView = nil
     motionDisplayLink?.invalidate()
     motionDisplayLink = nil
-    for subscription in moduleSubscriptions.values { subscription.cancel() }
-    moduleSubscriptions.removeAll()
     host.cancelAllTimers()
     host.clearPendingCustomEvents()
     if runtime != nil {
+      // Outside a call into the page, its effect cleanups run here (#715).
       runtime = nil
       updateAppRootBinding()
       lastVisibilitySent = "visible"
     }
+    // After the cleanups: one of them can subscribe to a module.
+    for subscription in moduleSubscriptions.values { subscription.cancel() }
+    moduleSubscriptions.removeAll()
     weak var ended = doc
     host.docPtr = nil
     doc = nil
