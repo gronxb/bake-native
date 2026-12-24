@@ -32,7 +32,8 @@
  * writes its name, and the driver notes whether `end()` had returned by then.
  *
  * Limits. An effect that has not run yet at the end may or may not run: the frameworks differ, and it has started
- * nothing. A cleanup that never returns, or that queues microtasks without end, holds the end. What a cleanup can still
+ * nothing. Without a reporter, as in a release build, Octane gives only the first error of the layout cleanups and the
+ * first of the effect cleanups. A cleanup that never returns, or that queues microtasks without end, holds the end. What a cleanup can still
  * do with a native module, a fetch or a timer belongs to the hosts and is tested there.
  */
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
@@ -66,14 +67,16 @@ const together: Effect[][] = spread.flatMap(([first, second]) =>
     ),
   ),
 );
-/** Two cleanups of one page throw: of the same kind, and one of each. */
+/** Two or three cleanups of one page throw: of the same kind, and of both. */
 const bothThrow: Effect[][] = spread.flatMap(([first, second]) =>
   hooks.flatMap((a) =>
-    hooks.map((b) => [
-      effect({ place: first, hook: a, act: 'throws' }),
-      effect({ place: second, hook: b, act: 'throws' }),
-      effect(),
-    ]),
+    hooks.flatMap((b) =>
+      (['nothing', 'throws'] as const).map((act) => [
+        effect({ place: first, hook: a, act: 'throws' }),
+        effect({ place: second, hook: b, act: 'throws' }),
+        effect({ act }),
+      ]),
+    ),
   ),
 );
 const twoRoots = acts.flatMap((act) =>
@@ -124,6 +127,15 @@ function inOrder(history: History) {
     .flatMap((root) => (history.renderer === 'plain' ? root : [...down(root, 'layout'), ...down(root, 'effect')]));
 }
 
+/** The names of the cleanups whose error the app gets, in their order. */
+function reported(history: History) {
+  const errors = inOrder(history).filter(({ act }) => act === 'throws');
+  if (history.reporter || history.renderer !== 'octane') return errors.map(({ name }) => name);
+  // The limit of E3: the first of each root and kind.
+  const kind = ({ name, hook }: (typeof errors)[number]) => `${name.split('.')[0]} ${hook}`;
+  return errors.filter((e, i) => errors.findIndex((other) => kind(other) === kind(e)) === i).map(({ name }) => name);
+}
+
 const driver = async (history: History, observe: (checkpoint: string, value: unknown) => void) => {
   const seen = await run(history);
   observe('when end() returned', seen.returned);
@@ -138,6 +150,13 @@ const replace = (checkpoint: string, change: (value: any) => unknown) => (trace:
 /** The first history of a kind, so that a wrong answer is bound to one where it is wrong. */
 const enumerated = (wanted: (history: History) => boolean) => histories.findIndex(wanted);
 const octaneEffect = enumerated((h) => h.renderer === 'octane');
+/** Three errors, and Octane gives the first of each kind. */
+const octaneRelease = enumerated(
+  (h) =>
+    h.renderer === 'octane' &&
+    !h.reporter &&
+    h.roots[0].map(({ hook, act }) => `${hook} ${act}`).join() === 'layout throws,effect throws,effect throws',
+);
 const throwing = enumerated((h) => h.renderer === 'react' && h.roots[0].length > 1 && h.roots[0][0].act === 'throws');
 
 oracleProperty<History, string[]>({
@@ -222,12 +241,13 @@ oracleProperty<History, { thrown: null; reported: string[] }>({
     statement:
       'For every cleanup that throws, the other cleanups run, end() does not throw, and the error is reported once.',
     authority: 'BakeNative #715, layer 2: one cleanup that throws does not stop the others',
-    limits: 'What the report looks like belongs to the hosts.',
+    limits:
+      'What the report looks like belongs to the hosts. Without a reporter, Octane gives only the first error of the layout cleanups and the first of the effect cleanups. Every cleanup still runs.',
   },
   histories: { enumerated: histories },
   model: (history) => ({
     thrown: null,
-    reported: inOrder(history).flatMap(({ act, name }) => (act === 'throws' ? [`cleanup ${name}`] : [])),
+    reported: reported(history).map((name) => `cleanup ${name}`),
   }),
   driver,
   check: (_, trace, expected) =>
@@ -252,6 +272,24 @@ oracleProperty<History, { thrown: null; reported: string[] }>({
       name: 'the error is swallowed',
       history: { enumerated: throwing },
       corrupt: replace('errors', () => ({ thrown: null, reported: [] })),
+    },
+    {
+      law: 'E3 errors',
+      name: 'Octane gives a later error of the same kind',
+      history: { enumerated: octaneRelease },
+      corrupt: replace('errors', () => ({ thrown: null, reported: ['cleanup 0.0', 'cleanup 0.2'] })),
+    },
+    {
+      law: 'E3 errors',
+      name: 'Octane gives only the first error of all',
+      history: { enumerated: octaneRelease },
+      corrupt: replace('errors', () => ({ thrown: null, reported: ['cleanup 0.0'] })),
+    },
+    {
+      law: 'E3 errors',
+      name: 'a cleanup after an error that is not given out does not run',
+      history: { enumerated: octaneRelease },
+      corrupt: replace('when end() returned', (names: string[]) => names.slice(0, -1)),
     },
   ],
 });
