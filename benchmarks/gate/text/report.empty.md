@@ -2,7 +2,7 @@
 
 Not filled in. No row has a number yet.
 
-- **Old:** `31b3670504560800c4dc2810bbed1024900addd5`. **New:** `__`. Built with the kit at `1eae312b67de3bad7e7f8ac74f56d6b40d869160`, run and judged with `cfe5398e76b675e113d15de5afd15a7c818679b3`.
+- **Old:** `31b3670504560800c4dc2810bbed1024900addd5`. **New:** `__`. Built, run and judged with the kit at `3a5bce3b5f7c3dbd3a2f413d3df924be22ed615f`.
 - **Result:** __ rows are ok, __ are above 3 % or too slow, __ cannot answer.
 
 ## How to read a result
