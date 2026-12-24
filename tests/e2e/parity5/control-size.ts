@@ -10,6 +10,8 @@ export interface ListedRect {
   platform?: boolean;
   /** compareTrees found that a control's size explains this box. */
   byPlatformControl?: boolean;
+  /** A control in a place that no control's size explains. */
+  misplaced?: boolean;
   native: number[];
   web: number[];
 }

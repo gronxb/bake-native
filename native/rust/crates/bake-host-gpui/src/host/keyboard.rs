@@ -333,21 +333,13 @@ impl BakeDesktopHost {
                     return handled;
                 }
                 "ArrowUp" if multiline => {
-                    let ed = self
-                        .text_edits
-                        .entry(id)
-                        .or_insert_with(|| TextEditState::at_end(&val));
-                    ed.move_up(&val, shift);
+                    self.move_caret_line(focused, false, shift);
                     self.sync_control_selection(focused);
                     self.commit_current();
                     return handled;
                 }
                 "ArrowDown" if multiline => {
-                    let ed = self
-                        .text_edits
-                        .entry(id)
-                        .or_insert_with(|| TextEditState::at_end(&val));
-                    ed.move_down(&val, shift);
+                    self.move_caret_line(focused, true, shift);
                     self.sync_control_selection(focused);
                     self.commit_current();
                     return handled;

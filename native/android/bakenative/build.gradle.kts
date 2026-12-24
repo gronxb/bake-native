@@ -13,7 +13,7 @@ android {
     buildFeatures { buildConfig = true }
 
     defaultConfig {
-        minSdk = 29
+        minSdk = 28
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "BAKENATIVE_RUNTIME_AAR", runtimeAar.toString())
         consumerProguardFiles("consumer-rules.pro")
@@ -60,6 +60,11 @@ dependencies {
 // Robolectric keeps an Android framework in memory for each API level: about 550 MB in all, over Gradle's default of 512 MB.
 tasks.withType<Test>().configureEach {
     maxHeapSize = "1g"
+    // AppThemeParentTest reads these: a changed theme runs the tests again.
+    for (app in listOf("packages/create-bake-app/templates/base/android/app", "examples/android-brownfield/app")) {
+        inputs.files(fileTree("../../../$app/src/main/res") { include("**/themes.xml") })
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    }
     // A failed test prints its message (expected and actual), not only its line.
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
