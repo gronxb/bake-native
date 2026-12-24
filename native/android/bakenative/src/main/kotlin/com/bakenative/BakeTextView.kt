@@ -9,7 +9,6 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.text.StaticLayout
 import android.text.TextPaint
-import android.util.LruCache
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import java.io.File
@@ -19,14 +18,14 @@ import kotlin.math.roundToInt
 
 class BakeText(context: Context) : View(context), BakeFramedView {
     private companion object {
-        // Solid paint lets Skia vary edge coverage with the foreground luminance.
-        // A single texel supplies the color independently of the antialiased glyph mask.
-        val textColors = object : LruCache<Int, BitmapShader>(64) {
-            override fun create(rgb: Int): BitmapShader {
-                val pixel = Bitmap.createBitmap(intArrayOf(rgb), 1, 1, Bitmap.Config.ARGB_8888)
-                return BitmapShader(pixel, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            }
-        }
+        // Without a shader, Skia varies the edge coverage of a glyph with the luminance of the color.
+        // An alpha-only texel hides the color from that step and still takes it from the paint when it
+        // draws, so one texel serves every text and every color.
+        val evenCoverage = BitmapShader(
+            Bitmap.createBitmap(1, 1, Bitmap.Config.ALPHA_8).apply { eraseColor(Color.BLACK) },
+            Shader.TileMode.CLAMP,
+            Shader.TileMode.CLAMP,
+        )
     }
 
     private var frameL = 0
@@ -61,6 +60,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     internal val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
         hinting = Paint.HINTING_OFF
+        shader = evenCoverage
         val cfgLocales = context.resources.configuration.locales
         if (!cfgLocales.isEmpty) {
             textLocale = cfgLocales[0]
@@ -408,7 +408,6 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         if (colorChanged) {
             lastArgb = argb
             paint.color = argb
-            paint.shader = textColors.get(argb or Color.BLACK)
         }
         if (textChanged) {
             textValue = str
