@@ -58,6 +58,7 @@ export const EVENT_TO_MASK = {
   wheel: HANDLER_WHEEL,
   submit: HANDLER_SUBMIT,
   layout: HANDLER_LAYOUT,
+  parentlayout: HANDLER_LAYOUT,
   load: HANDLER_LOAD,
   loadedmetadata: HANDLER_LOAD,
   play: HANDLER_LOAD,
