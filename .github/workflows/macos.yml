@@ -261,7 +261,7 @@ jobs:
               (unique | length) >= 6 and (any(startswith("testANormalBuild")) | not)'
       # Swift's optimizer dropped borders and gradients that a Debug build draws (#1093). DEBUG stays defined, because
       # other test files need the host's Debug-only members to compile.
-      - name: Paint tests of an optimized build (iOS Simulator)
+      - name: Paint tests, optimized with DEBUG defined (iOS Simulator)
         shell: bash
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
