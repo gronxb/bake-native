@@ -1,0 +1,77 @@
+# The time of #532: long lists of text
+
+#532 measures the longest words of a text that wraps or is cut, to know whether one of them is wider than its box. These two variants of
+`examples/bench-scroll` measure what that costs. **The first mount of the long list is the number that counts. Scrolling is the second number.**
+
+| Page | Rows | Each row | New work of #532 |
+| --- | --- | --- | --- |
+| `text-wrapped-*` | 1,000 | 2 to 4 lines, no word wider than the box | word measures, then the host's lines as before |
+| `text-fits-*` | 500 | one line, cut, every word fits the box | word measures, then the host's cut as before |
+| `text-address-*` | 500 | one line, cut, an address that is wider than the box | word measures, and the core lays the line out |
+
+`fits` and `address` are the two halves of the cut rows. They are reported apart. Every word is used once, so no size comes from a measure cache.
+`-mount` pages have all rows in the first screen. `-scroll` pages have them in a `List`, which mounts rows on the way.
+
+## Sides
+
+- old: #950 at `44c6de5bf20a9988f71d783701024fafd8022719`
+- new: #532 at `1b0a53906f0c3833d48baf246ecd15cae6c2f844`
+
+Both have the same packages, compiler, examples and bench app. `build.sh` puts the same page and the same counters into both.
+
+## Run
+
+On a Mac with nothing else running. Two clean checkouts `old` and `new`, each with `native/hermes/artifacts`, `pnpm install` and `pnpm build`.
+
+```sh
+kit=benchmarks/text-mount                     # in the checkout of this branch
+python3 $kit/run_test.py
+for side in old new; do $kit/build.sh $side out/$side ios; $kit/build.sh $side out/$side android; done
+diff out/old/ios-pages.sha256 out/new/ios-pages.sha256          # expected: no output
+diff out/old/android-pages.sha256 out/new/android-pages.sha256  # expected: no output
+
+export SIM=<simulator id>                     # iOS
+export SERIAL=<adb serial> FLING_JAR=<jar>    # Android, tools/android-fling of keep/738-fling at d94d09280
+for kind in ios-mount ios-scroll android-mount android-scroll; do
+  python3 $kit/run.py $kind control out/old out/old results 12
+done
+```
+
+The last line of each control gives the number of pairs. **Write it into #532 before the new side runs.** If it is above 12, repeat that control with
+it in a new results folder. Then, with the same number and folder as the control:
+
+```sh
+python3 $kit/run.py ios-mount compare out/old out/new results <pairs>
+```
+
+Hold the Android display at 60 Hz: the run stops at another rate.
+
+## What the numbers are
+
+| Kind | Row | Is |
+| --- | --- | --- |
+| `ios-mount`, `android-mount` | `firstCommitMs` | the host's own time of the first commit: styles, layout with all text measures, and the views. A new process each time |
+| `ios-scroll` | `mainCpuMs` | CPU time of the main thread in the gate's scroll: 480 steps, 9,600 points down and back |
+| `android-scroll` | `mainCpuMs` | CPU time of the main thread in 8 swipes, each until 800 ms after the lift |
+
+## Expected result
+
+Written down before any run. The pairs, the 95 % range and the words "ok", "ABOVE 3 %" and "CANNOT ANSWER" are those of [the gate](../gate/README.md).
+
+| Rows | Expected | When it is not so |
+| --- | --- | --- |
+| all 12 (3 texts, 2 targets, mount and scroll) | "ok": the whole 95 % range at +3 % or below | the limit stays. Then #532 has to skip the word measures where the longest word surely fits |
+| dropped pairs | none | read the reason in the `.jsonl` file first. A dropped pair is not a time |
+| pictures of the first pair, `wrapped` | 2 to 4 lines in each row, the same on both sides | the page is wrong: no result |
+| pictures of the first pair, `fits` and `address` | one line that ends in "…" in each row | the page is wrong: no result |
+
+On iOS an address may be cut at another character on the two sides: that is the fix of #532.
+
+A run stops with "CANNOT ANSWER" when a page mounts another number of views in two runs. It drops the pair when the first screen has not all rows, when
+the first-screen snapshot was not taken over (iOS), or when the list mounted no row during the scroll (iOS).
+
+## Limits
+
+- `firstCommitMs` has the making of the views in it. So it says how much slower the list gets, not how much slower measuring gets.
+- A simulator and an emulator, not a phone. No dropped frames are judged here.
+- Nothing here has been built or run yet. `rows.test.ts` checks the number of lines with estimated letter widths; the pictures decide.
