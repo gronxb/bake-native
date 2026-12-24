@@ -175,6 +175,8 @@ struct Calls {
     rest: Kinds,
     /// Measures of no row: "Ag" and "…". The core keeps their size.
     shared: usize,
+    /// Measures of the text of another row, or of a part of it.
+    others: usize,
 }
 
 impl Calls {
@@ -222,7 +224,11 @@ unsafe fn calls_for(calls: &[HostCall], row: Row, text: &str) -> Calls {
     let mut found = Calls::default();
     for call in calls {
         if let HostCall::MeasureText { req, .. } = call {
-            *(if text.contains(&*req.text) { &mut found.measures } else { &mut found.shared }) += 1;
+            *(match &*req.text {
+                "Ag" | "…" => &mut found.shared,
+                own if text.contains(own) => &mut found.measures,
+                _ => &mut found.others,
+            }) += 1;
             continue;
         }
         let of = subject(call);
@@ -295,6 +301,8 @@ fn a_row_mounted_alone_has_the_calls_of_a_row_in_a_full_page() {
                 // The full List also has the slots and rows beside this one in `rest`: what is not about a view of a row is left.
                 assert_eq!(after.rest, fresh.rest, "{kind} {dpr}: the commit after others and as the first row");
                 assert_eq!(after.rest, Kinds::from([("OnCommitEnd".to_owned(), 1)]), "{kind} {dpr}: an added row and nothing else");
+                assert_eq!((after.others, fresh.others), (0, 0), "{kind} {dpr}: no text of another row is measured");
+                assert!(full_list.others >= last, "{kind} {dpr}: a full List measures its other rows too");
                 assert_eq!(after.shared, 0, "{kind} {dpr}: the shared sizes are known");
                 assert_eq!(fresh.shared, full_list.shared, "{kind} {dpr}: the shared sizes are asked for once");
             }

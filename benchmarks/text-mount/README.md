@@ -16,19 +16,16 @@ The page of a list is `90vh` high: with `100vh` it was 8 px taller than its root
 
 ## Sides
 
-One session with three builds. The control of `base` counts for both comparisons.
+One session with two builds. #1015 comes later, in a session with its own control: it has no commit on this `base` yet.
 
 | Build | Commit | Is |
 | --- | --- | --- |
-| `base` | `af09a86c1ef603e22a3a3087557aeddc1e603676` | `main` at 4617487fa joined with #1060 |
-| `980` | `2e728f6fa768d9cfbdb34ff291ed980ab08e6e2f` | `base` and #980 (#532) |
-| `1015` | `5dec737d8734a2402624de622c4427543888febd` | `980` and #1015. It is compared with `base`: the whole range counts |
+| `base` | `91a04d4468a8769ba966b5b61547c46aa3a154ee` | `main` (#1060 is in it) |
+| `980` | `1dadab65fb8c1f69eab074298461045beea22773` | `base` and #980 (#532), with the widths below 1 px |
 
-When #1060 is on `main`, `base` may be that commit instead, if both have the same tree (`git rev-parse <commit>^{tree}`).
-
-All three have the same compiler, examples and bench app. #980 also changes how the components of the packages write `numberOfLines`. The
-pages use plain `<text>` with CSS and never run that code, but it is in their bundle: with #980 it is 304 bytes longer (780,076 to 780,380 bytes,
-`text-wrapped-mount` for Android). So `980` and `1015` must have equal page files, and all three builds must have equal first screens.
+Both have the same compiler, examples and bench app. #980 also changes how the components of the packages write `numberOfLines`. The
+pages use plain `<text>` with CSS and never run that code, but it is in their bundle: with #980 it was 304 bytes longer at 2e728f6fa (780,076 to 780,380 bytes,
+`text-wrapped-mount` for Android). Both builds must have equal first screens.
 `build.sh` puts the same page and the same counters into each.
 
 ## Run
@@ -36,7 +33,7 @@ pages use plain `<text>` with CSS and never run that code, but it is in their bu
 On a Mac with nothing else running. Needed: Python 3.9 or newer (that of Xcode is enough), Node, `xcodegen`, and for Android
 a JDK, the SDK with the repository's NDK, and `adb` in `PATH`. The simulator is booted, and the Android device is on, before a run.
 
-Three clean checkouts `base`, `980` and `1015` in the folder where the commands run, each with `native/hermes/artifacts` (iOS and `android/arm64-v8a`),
+Two clean checkouts `base` and `980` in the folder where the commands run, each with `native/hermes/artifacts` (iOS and `android/arm64-v8a`),
 `pnpm install` and `pnpm build`. The jar for the swipes, once:
 
 ```sh
@@ -47,13 +44,12 @@ ANDROID_HOME=<sdk> sh fling/tools/android-fling/build.sh   # writes fling/tools/
 ```sh
 kit=benchmarks/text-mount                     # in the checkout of this branch
 python3 $kit/run_test.py
-for side in base 980 1015; do bash $kit/build.sh $side out/$side ios && bash $kit/build.sh $side out/$side android || break; done
+for side in base 980; do bash $kit/build.sh $side out/$side ios && bash $kit/build.sh $side out/$side android || break; done
 for t in ios android; do   # expected: no output
-  diff out/980/$t-pages.sha256 out/1015/$t-pages.sha256
-  for side in 980 1015; do diff out/base/$t-screens.sha256 out/$side/$t-screens.sha256; done
+  diff out/base/$t-screens.sha256 out/980/$t-screens.sha256
 done
 
-for side in base 980 1015; do node $kit/core.mjs count $side && node $kit/core.mjs mutations $side && node $kit/core.mjs build $side out/$side || break; done
+for side in base 980; do node $kit/core.mjs count $side && node $kit/core.mjs mutations $side && node $kit/core.mjs build $side out/$side || break; done
 
 export SIM=<simulator id>                     # iOS
 export SERIAL=<adb serial> FLING_JAR=$PWD/fling/tools/android-fling/fling.jar    # Android
@@ -70,14 +66,12 @@ The last line of each control gives the number of pairs. **Write it into #532 be
 it in a new results folder. Then, with the same number of pairs as the control:
 
 ```sh
-TEXT_KINDS=address python3 $kit/run.py keep results/980 results/1015              # the controls, with the rows of `address` only
 python3 $kit/run.py ios-mount compare out/base out/980 results/980 <pairs>       # and android-mount, core-visit
-TEXT_KINDS=address python3 $kit/run.py ios-mount compare out/base out/1015 results/1015 <pairs>    # and android-mount, core-visit
-for side in 980 1015; do TEXT_KINDS=address python3 $kit/run.py android-scroll compare out/base out/$side results/$side <pairs>; done
+TEXT_KINDS=address python3 $kit/run.py android-scroll compare out/base out/980 results/980 <pairs>
 node $kit/share.mjs ios wrapped results/main results/980 <f>                     # the calculated share
 ```
 
-`1015` needs only `address`: a host lays out the two other texts, so they have no pieces and run the same work as `980`.
+A later side with only new pieces, such as #1015, needs only `address`: a host lays out the two other texts. `run.py keep` takes the control over.
 `android-update` is for #1008 only.
 
 Hold the Android display at 60 Hz: the run stops at another rate.
@@ -115,13 +109,14 @@ All three pages have the row `core-visit`: `settle_narrow_text` in `host_apply.r
 These counts have to hold on every side before a calculated number is used (`core.mjs count`):
 
 1. A row that is mounted alone has the same host calls as one of a full page, also with an empty word cache. No call is about another row.
+   A full page also measures the texts of its other rows, once each. They count as `others`, not as sizes that all rows share.
 2. A scroll step that brings no row makes no call, visits no node and has no layout. So it visits no text on any side.
 
 `core.mjs mutations` shows that count 1 catches one more host call for a row mounted alone, and count 2 one more measure in each scroll step.
 
 **Drawing.** Android replays the draw commands of a row in each frame of a scroll, without a host call. Read from the code, for one row:
 
-| Page | `main` | `980` and `1015` |
+| Page | `main` | `980` |
 | --- | --- | --- |
 | `wrapped`, `fits` | `drawMultiLineLayout` | the same code |
 | `address` | save, clip, `drawText`, restore = 4 | save, clip, `drawTextRun` for the text and for the "…", restore = 5 |
@@ -139,8 +134,8 @@ Written down before any run. The pairs, the 95 % range and the words "ok", "ABOV
 | --- | --- | --- |
 | all mounts, and `address` scrolled on Android | "ok": the whole 95 % range at +3 % or below | the limit stays. Then #980 has to skip the word measures where the longest word surely fits |
 | calculated scrolls: `wrapped` and `fits` on both targets, `address` on iOS | at most 3 % | that page is timed on both sides |
-| `COUNT mount`, measures of row 11 (three texts) | `base` 1, 1, 1. `980` and `1015` 9, 9 (the text and its 8 longest words) and for `address` at least 1 | read why before a time counts |
-| `COUNT mount`, pieces | 0 on `base`. On the others 0, 0 and 2 for `address` | the draw commands above are wrong: count again |
+| `COUNT mount`, measures of row 11 (three texts) | `base` 1, 1, 1. `980` 9, 9 (the text and its 8 longest words) and for `address` at least 1 | read why before a time counts |
+| `COUNT mount`, pieces | 0 on `base`. On `980` 0, 0 and 2 for `address` | the draw commands above are wrong: count again |
 | `COUNT bind` | no more calls than the mount: f = 1 | the higher number goes into the limit as f |
 | `core.mjs mutations` | each fault is caught by its own count and by no other | the count proves nothing: repair it first |
 | #1008 (its own session): `text-wrapped-mount`, `text-wrapped-update`, `text-wrapped-scroll` | "ok": the whole 95 % range at +3 % or below | the limit stays, and the number goes into #1008 |
