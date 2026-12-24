@@ -665,7 +665,10 @@ function createSession(driver, options) {
     }
   }
 
-  /** Like `render(null)`, but each error of a cleanup goes to `onUncaughtError` alone: `checkError` keeps only one. */
+  /**
+   * Like `render(null)`, but each error of a cleanup goes to `onUncaughtError` alone: `checkError` keeps only one.
+   * The host calls it when its outermost call into the page has returned. Never call it from inside an event.
+   */
   function end() {
     renderer.updateContainerSync(null, root, null, null);
     renderer.flushSyncWork();

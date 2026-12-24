@@ -125,6 +125,7 @@ export function useDraft(uri, text) {
 - **Without a framework,** the `dispose()` of your root is the only call you get. Run each of your cleanups there, also when one throws.
 - **A cleanup must end.** One that never returns, or that queues microtasks without end, blocks the app.
 - **Nothing runs when the system kills the app.** Save important changes when they happen.
+- **On Android, a page that one of your native views has crashed cannot save.** Its modules no longer answer.
 
 ## Send data in both directions [#example-an-order-screen]
 

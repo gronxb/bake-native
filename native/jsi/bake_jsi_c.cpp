@@ -93,10 +93,12 @@ void reportUncaught(bake_jsi_runtime *rt, const char *what) {
 void endPage(bake_jsi_runtime *rt) {
   rt->ending = true;
   rt->refusal_logged = false;
-  // Each step reports what it throws, and the next one still runs. True when it is finished.
-  auto step = [rt](auto run) {
+  // Reports what a step throws. True when JavaScript has thrown it.
+  auto threw = [rt](auto step) {
     try {
-      run(*rt->hermes);
+      step(*rt->hermes);
+    } catch (const facebook::jsi::JSIException &e) {
+      reportUncaught(rt, e.what());
       return true;
     } catch (const std::exception &e) {
       reportUncaught(rt, e.what());
@@ -105,12 +107,13 @@ void endPage(bake_jsi_runtime *rt) {
     }
     return false;
   };
-  step([](facebook::jsi::Runtime &js) {
+  threw([](facebook::jsi::Runtime &js) {
     auto end = js.global().getProperty(js, "__bakeEnd");
     if (end.isObject() && end.getObject(js).isFunction(js)) end.getObject(js).getFunction(js).call(js);
   });
-  // Hermes takes a callback off its queue before it runs it, so one that throws is not met again.
-  while (!step([](facebook::jsi::Runtime &js) { js.drainMicrotasks(); })) {
+  // Hermes takes a callback off its queue before it runs it, so one that throws is not met again. Any other exception
+  // can leave the queue as it was: it ends the loop.
+  while (threw([](facebook::jsi::Runtime &js) { js.drainMicrotasks(); })) {
   }
 }
 
