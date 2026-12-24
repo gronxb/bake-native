@@ -25,6 +25,7 @@ final class BakeDocument {
   }
 
   /// The document's own number, read in place without a call (`bake_native_doc_page_look_version`).
+  /// It lives as long as the document, which only `deinit` frees: whoever can read this still holds it.
   var pageLookVersion: UInt64 { withExtendedLifetime(self) { lookVersion.pointee } }
 
   func use<T>(_ work: (OpaquePointer) throws -> T) rethrows -> T {
