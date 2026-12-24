@@ -48,6 +48,14 @@ final class InstalledModules {
     modules.forEach(release)
   }
 
+  /// JavaScript that still ran when the document ended has returned. It can have opened something, so what it called
+  /// is released once more.
+  func releaseUsedSinceTheEnd() {
+    let used = modules.filter { $0.usage.document === document }
+    document = Document()
+    used.forEach(release)
+  }
+
   /// The completion of a call into `module`. A call can open something after `releaseAll` released
   /// the module, such as a recorder that takes a moment. So a call that outlives its document
   /// releases the module once more, unless a newer document has used the same object since: what it

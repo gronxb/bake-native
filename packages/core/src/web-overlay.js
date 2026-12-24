@@ -1,4 +1,17 @@
-import { backdrop, cycle, locked, ordered, release, restore, route, scope, trap, update } from './overlay.js';
+import {
+  backdrop,
+  cycle,
+  inherit,
+  locked,
+  ordered,
+  reachable,
+  release,
+  restore,
+  returnTo,
+  route,
+  trap,
+  update,
+} from './overlay.js';
 import { webLayers } from './back-handler.js';
 
 export function overlayOptions(props) {
@@ -19,6 +32,9 @@ function createContainer(container) {
   const inert = new Set();
   let stack = [];
   let current;
+  let focused; // where the focus last was, and where it came from
+  let before;
+  let left; // the closed layer that had the focus, until its trap has closed too
   let events;
   let styles;
   let press;
@@ -31,6 +47,18 @@ function createContainer(container) {
           el.checkVisibility({ visibilityProperty: true }),
       )
       .sort((a, b) => (a.tabIndex || Infinity) - (b.tabIndex || Infinity));
+
+  // The controls the focus may be on, in Tab order. A layer inside another one comes after it.
+  function controls() {
+    const layers = reachable(stack);
+    if (!layers.length) return focusable(container);
+    return layers.flatMap(({ el }, i) =>
+      focusable(el).filter((control) => !layers.slice(i + 1).some((above) => above.el.contains(control))),
+    );
+  }
+
+  // Removing the focused element leaves the focus on the body. It still counts as where it was.
+  const position = () => (doc.activeElement === doc.body ? focused : doc.activeElement);
 
   function hit(e) {
     const target = doc.elementFromPoint(e.clientX, e.clientY);
@@ -65,13 +93,30 @@ function createContainer(container) {
     on('keydown', (e) => {
       if (!current || e.key !== 'Tab') return;
       e.preventDefault();
-      (cycle(focusable(current.el), doc.activeElement, e.shiftKey) ?? current.el).focus();
+      (cycle(controls(), doc.activeElement, e.shiftKey) ?? current.el).focus();
     });
     on('focusin', (e) => {
-      if (!current) return;
-      if (current.el.contains(e.target)) current.last = e.target;
-      else (restore(focusable(current.el), null, current.last) ?? current.el).focus();
+      // `autoFocus` acts before the effect that shows its layer.
+      const opening = e.target.closest('.bake-modal');
+      if (!current || (opening && !active.has(opening)) || reachable(stack).some((x) => x.el.contains(e.target))) {
+        before = e.relatedTarget;
+        focused = e.target;
+        const layer = stack.findLast((x) => x.el.contains(focused));
+        if (layer) layer.last = focused;
+      } else (restore(controls(), focused, current.last) ?? current.el).focus();
     });
+    // A click beside every control takes the focus away. Chromium sends the same event when a control is
+    // removed, before it is, or hidden. Then the focus still counts as inside its layer.
+    on('focusout', ({ target }) =>
+      doc.defaultView.queueMicrotask(() => {
+        if (
+          focused === target &&
+          target.checkVisibility({ visibilityProperty: true }) &&
+          doc.activeElement === doc.body
+        )
+          focused = undefined;
+      }),
+    );
     const contain = (e) => {
       const inside = stack.findLast((x) => x.el !== e.target && x.el.contains(e.target));
       if (locked(stack, inside)) e.preventDefault();
@@ -80,7 +125,36 @@ function createContainer(container) {
     on('touchmove', contain);
   }
 
-  function refresh() {
+  // Makes everything beside the ways from `el` down to the layers inert.
+  function isolate(el, layers) {
+    for (const child of el.children) {
+      if (child.inert || layers.some((x) => x.el === child)) continue;
+      if (layers.some((x) => child.contains(x.el))) isolate(child, layers);
+      else {
+        child.inert = true;
+        inert.add(child);
+      }
+    }
+  }
+
+  function leave(closed, trapped) {
+    inherit(left ? [...stack, left] : stack, closed);
+    const from = position();
+    const inside = closed.el.contains(from);
+    // The trap is gone with the closed layer. It closes next, and the focus moves then.
+    if (current && (closed.el.contains(current.el) || !current.el.isConnected)) {
+      if (inside) left ??= closed;
+      return;
+    }
+    if (!left && !inside && !(trapped && !stack.some((x) => x.el.contains(from)))) return;
+    const live = controls().filter((el) => !closed.el.contains(el));
+    const dest =
+      returnTo(stack, left ?? closed, live) ?? (current || trapped ? restore(live, null, current?.last) : undefined);
+    left = undefined;
+    (dest ?? current?.el)?.focus({ preventScroll: true });
+  }
+
+  function refresh(closed) {
     const prev = current;
     const next = ordered(active.values());
     if (!stack.length && next.length) listen();
@@ -91,29 +165,11 @@ function createContainer(container) {
     stack.forEach(({ el }, i) => (el.style.zIndex = String(100000 + i)));
     for (const el of inert) el.inert = false;
     inert.clear();
-    current = scope(stack);
-    if (current) {
-      for (let el = current.el; el.parentElement && el !== container; el = el.parentElement) {
-        for (const sibling of el.parentElement.children) {
-          if (
-            sibling === el ||
-            sibling.inert ||
-            stack.slice(stack.indexOf(current) + 1).some((x) => sibling.contains(x.el))
-          )
-            continue;
-          sibling.inert = true;
-          inert.add(sibling);
-        }
-      }
-    }
-    if (current !== prev) {
-      const opener = prev && !stack.includes(prev) ? prev.opener : null;
-      const root = current?.el ?? container;
-      const dest = restore(
-        focusable(root).filter((el) => !opener || !prev.el.contains(el)),
-        opener,
-        current?.last,
-      );
+    current = reachable(stack)[0];
+    if (current?.el.isConnected) isolate(container, reachable(stack));
+    if (closed) leave(closed, closed === prev);
+    else if (current !== prev) {
+      const dest = restore(focusable(current?.el ?? container), null, current?.last);
       (dest ?? current?.el)?.focus({ preventScroll: true });
     }
     if (!stack.length) {
@@ -123,12 +179,14 @@ function createContainer(container) {
     }
   }
 
+  const opener = (el) => (el.contains(doc.activeElement) ? before : doc.activeElement);
+
   // Keep the identity of one show across prop changes, including level changes.
   return (el, options) => {
     const prev = active.get(el);
     const changed = !prev || !options || ['level', 'trapFocus', 'passThrough'].some((k) => prev[k] !== options[k]);
-    update(active, el, options && Object.assign(prev ?? { el, opener: el.ownerDocument.activeElement }, options));
-    if (changed) refresh();
+    update(active, el, options && Object.assign(prev ?? { el, opener: opener(el) }, options));
+    if (changed) refresh(!options && prev);
   };
 }
 

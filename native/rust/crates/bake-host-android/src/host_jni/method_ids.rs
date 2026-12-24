@@ -55,7 +55,7 @@ impl HostMethodIds {
             clear_effects_bitmap: env.get_method_id(cls, "clearEffectsBitmap", "(Landroid/view/View;)V")?,
             apply_text_extras: env.get_method_id(cls, "applyTextExtras", "(Landroid/view/View;Ljava/lang/String;ILjava/lang/String;IF)V")?,
             apply_placeholder_color: env.get_method_id(cls, "applyPlaceholderColor", "(Landroid/view/View;ZI)V")?,
-            run_advances: env.get_method_id(cls, "runAdvances", "(Ljava/lang/String;Ljava/lang/String;FIZZI)[F")?,
+            run_advances: env.get_method_id(cls, "runAdvances", "(Ljava/lang/String;Ljava/lang/String;FIZZI[I)[F")?,
             measure_styled_text: env.get_method_id(cls, "measureStyledText", "(Ljava/lang/String;Ljava/lang/String;FIZIFII)J")?,
             styled_font_metrics: env.get_method_id(cls, "styledFontMetrics", "(Ljava/lang/String;FIZI)[F")?,
             apply_list_prepend: env.get_method_id(cls, "applyListPrepend", "(Landroid/view/View;II)V")?,

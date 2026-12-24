@@ -1,5 +1,6 @@
 import { expect, type Screen } from 'e2e';
 import { isMobile } from '../platform.ts';
+import { atRest } from '../at-rest.ts';
 
 /** Tears the seal and pulls the first card free with the pointer: two drags across the sealed pack. */
 export async function openPack(screen: Screen) {
@@ -94,6 +95,7 @@ export async function exercisePack(screen: Screen, platform: string) {
       to: { x: center, y: middle },
       duration: 380,
     });
+    await atRest(inspiration);
   } else {
     await screen.scrollUntilVisible(inspiration, { direction: 'down' });
   }

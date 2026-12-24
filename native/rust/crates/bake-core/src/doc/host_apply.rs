@@ -305,9 +305,18 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         };
 
+        let mut inline_changed = false;
         if (*node).paragraph.is_some() {
-            if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
-                self.place_paragraph(node, my_frame, stats);
+            let changes = if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
+                self.place_paragraph(node, my_frame, stats)
+            } else if dirty & (DIRTY_VISUAL | DIRTY_SUBTREE | DIRTY_STYLE) != 0 {
+                self.refresh_paragraph_visuals(node, my_frame)
+            } else {
+                Default::default()
+            };
+            inline_changed = changes.paint;
+            if changes.runs {
+                dirty |= DIRTY_TEXT;
             }
         } else {
             self.update_balanced_text(node, vk, my_frame, &mut dirty);
@@ -344,8 +353,8 @@ impl<H: NativeHostConfig> Doc<H> {
 
             if dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_INHERIT | DIRTY_A11Y |
                 DIRTY_TRANSFORM | DIRTY_HANDLERS | DIRTY_CHILDREN) != 0
-                || (*node).applied.visual.is_none() || paint_resized {
-                stats.host_calls += self.update_paint(node, paint_resized);
+                || (*node).applied.visual.is_none() || paint_resized || inline_changed {
+                stats.host_calls += self.update_paint(node, paint_resized || inline_changed);
             }
 
             // CSS background-image: url(...)

@@ -94,7 +94,7 @@ final class BakeTextDrawnLinesTests: XCTestCase {
       window.isHidden = true
     }
 
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let node = try XCTUnwrap(bake_native_node_create(doc, 1))
     let text = "wwwwww wwwwww wwwwww"
     bake_native_node_set_text(node, text, text.utf8.count)

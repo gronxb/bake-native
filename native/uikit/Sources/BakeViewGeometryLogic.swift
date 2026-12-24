@@ -36,7 +36,7 @@ struct BakeViewARGBComponents: Equatable, Sendable {
   }
 }
 
-/// Nine-level CSS font weight quantization shared between font cache keys and UIKit weight mapping.
+/// Nine-level CSS font weight quantization for the weights of the system font.
 enum BakeViewFontWeightBucket: Int, Equatable, Sendable {
   case ultraLight = 0
   case thin = 1
@@ -64,8 +64,8 @@ enum BakeViewFontWeightBucket: Int, Equatable, Sendable {
   }
 }
 
-/// Packs font size (quarter-point quantized), numeric variant bits, normalized weight bucket,
-/// and italic bit into a cache key.
+/// Packs font size (quarter-point quantized), numeric variant bits, weight and italic bit into a cache key.
+/// The weight is exact: a family can draw 500 and 501 with different files.
 @inline(__always)
 func bakeFontCacheKey(
   size: CGFloat,
@@ -75,9 +75,8 @@ func bakeFontCacheKey(
 ) -> UInt64 {
   let safeSize: CGFloat = size.isFinite ? max(1, min(size, 65_535)) : 1
   let sizeQ = UInt64((safeSize * 4.0).rounded())
-  let wBucket = UInt64(BakeViewFontWeightBucket(weight: weight).rawValue)
   let numericBits = UInt64(fontVariantNumeric & BakeFontVariantNumeric.supportedMask)
-  return (sizeQ << 13) | (numericBits << 5) | (wBucket << 1) | (italic ? 1 : 0)
+  return (sizeQ << 25) | (numericBits << 17) | (UInt64(weight) << 1) | (italic ? 1 : 0)
 }
 
 /// Platform-independent edge insets value type mirroring `UIEdgeInsets`.
