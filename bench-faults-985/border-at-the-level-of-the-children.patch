@@ -1,0 +1,11 @@
+--- a/native/uikit/Sources/BakeClipBorder.swift
++++ b/native/uikit/Sources/BakeClipBorder.swift
+@@ -44,7 +44,7 @@
+ import UIKit
+ 
+ /// Above every child: `z-index` is an `Int32`. The border needs no new place when children come or move.
+-let bakeAboveChildrenZ: CGFloat = 4_294_967_296
++let bakeAboveChildrenZ: CGFloat = 0
+ 
+ /// The background and border of a view whose border shows what is behind it, in the layer of the
+ /// superview right below the view, and the mask that cuts the view at its padding edge.
