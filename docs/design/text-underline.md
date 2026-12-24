@@ -10,7 +10,7 @@ Scope: `text-decoration: underline | line-through` with an `auto` thickness, and
 
 Each host had its own line-through. A 40 px text got a line of 1 px on macOS and Windows and of about 2 px on Android 14. Chromium's is 4 px.
 
-Underlines had one rule in four copies. It rounded to whole CSS px, so on a screen of 2x or 3x the line was up to a CSS px off.
+Underlines had one rule in four copies. It rounded to whole CSS px, so on a screen above 1x the line was up to about a CSS px off.
 
 ## Decision
 
@@ -29,9 +29,13 @@ thickness    = floor(T)
 x, width: the text's left edge and advance (not snapped)
 ```
 
-One call gives both tops and the thickness, so a text with both lines asks once. The core first rounds `size`, `A` and `B` to 1/64 px, Blink's layout unit. That takes away the noise of a host that comes from CSS px.
+A line has the colour of its text and is painted after the glyphs. Only the desktop's painter for system fonts paints the underline before them (`text_paint.rs`).
 
-A host breaks lines and finds baselines itself, so it asks while it draws. Text without a line makes no call.
+One call gives both tops and the thickness. iOS and Android ask once for a line of text with both; macOS and Windows ask once for each.
+
+The core first rounds `size`, `A` and `B` to 1/64 px, Blink's layout unit. That takes away the noise of a host that comes from CSS px.
+
+A host breaks lines and finds baselines itself, so it asks while it draws. For an inline piece, iOS and Android use the baseline and the ascent that the core sent with it. Text without a line makes no call.
 
 | Host | How it asks | Extra cost for each lined text line |
 |---|---|---|
@@ -46,7 +50,7 @@ A host breaks lines and finds baselines itself, so it asks while it draws. Text 
 | `paint/text_fragment_painter.cc` | the rounded box top |
 | `paint/decoration_line_painter.cc` `SnapYAxis` | the last rounding of top and thickness |
 
-The tests of every host read the measured rows from [`text-lines.tsv`](../../native/rust/crates/bake-text/corpus/text-lines.tsv). A test that asks for a missing row fails. Four of its sizes, Bake Parity Sans, as top from the baseline and thickness:
+The tests of every host read the measured rows from [`text-lines.tsv`](../../native/rust/crates/bake-text/corpus/text-lines.tsv). A test that asks for a missing row fails. Two of its sizes, Bake Parity Sans, as top from the baseline and thickness:
 
 | Line | Size | 1x | 2x | 2.625x | 3x |
 |---|---|---|---|---|---|
@@ -65,13 +69,13 @@ The tests of every host read the measured rows from [`text-lines.tsv`](../../nat
 
 ## Expected result
 
-E5 and E6 call the core, so build it from the same commit first: `BAKE_RUST_SLICES=ios-sim tools/build-rust-apple.sh` for iOS, `sh native/android/bakenative/build-rust.sh` for Android.
+E1 needs `fonts/Ahem.ttf` of web-platform-tests, which is not in this repository. E5 and E6 call the core, so build it from the same commit first: `BAKE_RUST_SLICES=ios-sim tools/build-rust-apple.sh` for iOS, `sh native/android/bakenative/build-rust.sh` for Android.
 
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
 | E1 | Chromium follows the rule | `cd tests/e2e; node parity5/underline-probe.ts <Ahem.ttf>` | `device px rule 0` in all 8 summary lines: 4 of 39 lines, 4 of 46 | ✅ 2026-12-24 |
 | E2 | The core gives the measured rows | `cargo test --manifest-path native/rust/Cargo.toml -p bake-core --test text_lines` | 2 passed; the 272 rows are compared for four box tops | ⏳ |
-| E3 | macOS and Windows paint them | `cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test text_lines_paint` | exit 0; it shows a window | ⏳ |
+| E3 | macOS and Windows paint them | `cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test text_lines_paint` | exit 0; it shows a window, on a display of 1x, 2x, 2.625x or 3x | ⏳ |
 | E4 | Android paints them | `sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest --tests '*TextLinesPlaceTest'` | 14 passed: 7 tests on API 28 and 34 | ⏳ |
 | E5 | iOS paints them | `RUNNER_TEMP=<dir> node tools/apple-host-tests.ts <simulator udid> <new .xcresult path> -only-testing:BakeNativeKitTests/BakeTextLinesPlaceTests` | 3 passed | ⏳ |
 | E6 | Android's library gives these numbers | `sh native/android/gradlew --project-dir native/android :bakenative:assembleDebugAndroidTest`, then `node tools/android-device-tests/run.ts --serial <adb serial>` | `DecorationLinesDeviceTest` passed | ⏳ |
@@ -79,15 +83,15 @@ E5 and E6 call the core, so build it from the same commit first: `BAKE_RUST_SLIC
 ## Not doing
 
 - Text that the system draws keeps the system's lines. The next pull request changes that:
-  - Android: right-to-left text, justified text and text with several styles
+  - Android: the line-through of right-to-left and justified text, and both lines of text with several styles
   - iOS: justified text without an ellipsis, `text-underline-offset` or a numeric font variant, and labels with several styles
-- Chromium leaves a gap in an underline where a glyph crosses it (`text-decoration-skip-ink: auto`). Our hosts draw through the glyph, and the CSS check refuses the property.
+- Chromium leaves a gap in an underline where a glyph crosses it (`text-decoration-skip-ink: auto`). Our hosts draw through the glyph, and the CSS check refuses the property. The probe turned it off for 116 of the 340 lines: Ahem's underlines and given offsets.
 - A line that a parent sets uses the parent's font and colour in Chromium. Here each piece of text uses its own (#976).
-- `BakeTextCoreText.swift` keeps its own copy of the old underline rule. Only its tests link it, no host does.
+- `BakeTextCoreText.swift` keeps the old underline rule, and `bake-text-windows/src/draw.rs` the font's own lines. No host paints with either.
 
 ## Risks
 
 | Risk | Signal | Response |
 |---|---|---|
-| Chromium changes the rule | E1 ends with another number than 0 | read the source again, write the rows again with `underline-rows.ts`, change the core |
-| A text view starts on a fraction of a device px | its line can be 1 device px off, because iOS and Android round inside the view; the probe saw this in 8 of 340 lines | give the core the view's place in the document |
+| Chromium changes the rule | E1 ends with another number than 0 | read the source again, write `text-lines.tsv` again with the command at the top of `underline-rows.ts`, change the core |
+| An inline piece in a box on a fraction of a device px: the core sends that fraction (`doc/snap.rs`) only with plain text | its line is 1 device px off; the probe has this for a host that rounds inside its view, in 8 of the 24 lines at a fraction | send the fraction with the pieces too |
