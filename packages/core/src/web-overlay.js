@@ -13,6 +13,7 @@ import {
   update,
 } from './overlay.js';
 import { webLayers } from './back-handler.js';
+import { inRowOrder } from './web-tab-order.js';
 
 export function overlayOptions(props) {
   const passThrough = props.passThrough ?? false;
@@ -39,14 +40,14 @@ function createContainer(container) {
   let styles;
   let press;
   const focusable = (root) =>
-    [...root.querySelectorAll('button,input,textarea,select,a[href],[tabindex],[contenteditable]')]
-      .filter(
+    inRowOrder(
+      [...root.querySelectorAll('button,input,textarea,select,a[href],[tabindex],[contenteditable]')].filter(
         (el) =>
           el.tabIndex >= 0 &&
           !el.closest('[inert],:disabled,[aria-disabled=true]') &&
           el.checkVisibility({ visibilityProperty: true }),
-      )
-      .sort((a, b) => (a.tabIndex || Infinity) - (b.tabIndex || Infinity));
+      ),
+    ).sort((a, b) => (a.tabIndex || Infinity) - (b.tabIndex || Infinity));
 
   // The controls the focus may be on, in Tab order. A layer inside another one comes after it.
   function controls() {

@@ -31,6 +31,23 @@ function runs(list) {
 
 const holds = (run, node) => run.some((slot) => slot.contains(node));
 
+/** `stops`, in the order of the document, in the order of the rows. */
+export function inRowOrder(stops) {
+  const lists = new Set();
+  for (const el of stops) {
+    let list = el.closest('[data-bake-virtual]');
+    for (; list; list = list.parentElement?.closest('[data-bake-virtual]')) lists.add(list);
+  }
+  for (const list of lists) {
+    const turned = runs(list);
+    if (!turned) continue;
+    const lead = stops.filter((el) => holds(turned.lead, el));
+    const tail = stops.filter((el) => holds(turned.tail, el));
+    if (lead.length) stops.splice(stops.indexOf(lead[0]), lead.length + tail.length, ...tail, ...lead);
+  }
+  return stops;
+}
+
 /** The first element in `els` that passes `test`, or from their end the last. Looks into open shadow roots. */
 function find(els, back, test) {
   for (const el of back ? [...els].reverse() : els) {
