@@ -31,11 +31,11 @@ x, width: the text's left edge and advance (not snapped)
 
 A line has the colour of its text and is painted after the glyphs. Only the desktop's painter for system fonts paints the underline before them (`text_paint.rs`).
 
-One call gives both tops and the thickness. iOS and Android ask once for a line of text with both; macOS and Windows ask once for each.
+One call gives both tops and the thickness. iOS and Android ask once while they draw a line of text with both, and iOS once more for the room an underline needs. macOS and Windows ask once for each.
 
 The core first rounds `size`, `A` and `B` to 1/64 px, Blink's layout unit. That takes away the noise of a host that comes from CSS px.
 
-A host breaks lines and finds baselines itself, so it asks while it draws. For an inline piece, iOS and Android use the baseline and the ascent that the core sent with it. Text without a line makes no call.
+A host breaks lines and finds baselines itself, so it asks while it draws. A text with inline paint comes in pieces that the core places; for those, iOS and Android use the core's baseline and ascent. Text without a line makes no call.
 
 | Host | How it asks | Extra cost for each lined text line |
 |---|---|---|
@@ -45,7 +45,8 @@ A host breaks lines and finds baselines itself, so it asks while it draws. For a
 
 | Chromium source (commit `5e16107da39e`) | What it gives |
 |---|---|
-| `paint/text_decoration_info.cc` | `T`, and the line-through's place `2 * A / 3 - T / 2` |
+| `core/style/text_decoration_thickness.cc` | `size / 10` for `auto` |
+| `paint/text_decoration_info.cc` | at least 1 px, and the line-through's place `2 * A / 3 - T / 2` |
 | `core/layout/text_decoration_offset.cc` | the underline's `gap` |
 | `paint/text_fragment_painter.cc` | the rounded box top |
 | `paint/decoration_line_painter.cc` `SnapYAxis` | the last rounding of top and thickness |
@@ -83,7 +84,7 @@ E1 needs `fonts/Ahem.ttf` of web-platform-tests, which is not in this repository
 ## Not doing
 
 - Text that the system draws keeps the system's lines. The next pull request changes that:
-  - Android: the line-through of right-to-left and justified text, and both lines of text with several styles
+  - Android: the line-through of right-to-left and justified text, and both lines of text with several styles and no inline paint
   - iOS: justified text without an ellipsis, `text-underline-offset` or a numeric font variant, and labels with several styles
 - Chromium leaves a gap in an underline where a glyph crosses it (`text-decoration-skip-ink: auto`). Our hosts draw through the glyph, and the CSS check refuses the property. The probe turned it off for 116 of the 340 lines: Ahem's underlines and given offsets.
 - A line that a parent sets uses the parent's font and colour in Chromium. Here each piece of text uses its own (#976).
