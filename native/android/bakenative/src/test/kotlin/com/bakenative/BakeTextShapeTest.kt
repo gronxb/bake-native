@@ -135,7 +135,7 @@ class BakeTextShapeTest {
         assertTrue(pixels.sameAs(original))
         assertTrue((0 until pixels.height).any { y -> (0 until pixels.width).any { x -> pixels.getPixel(x, y) != 0 } })
         val expected = view.paint.getRunAdvance(label, 0, label.length, 0, label.length, false, label.length)
-        assertEquals(expected, view.measuredDirectW, 0.001f)
+        assertEquals(expected, view.drawnLineW, 0.001f)
         view.layout(0, 0, 8, 80)
         view.applyText(label, Color.BLACK, 16f * host.density, 400, 0, 0)
         view.drawBakeText(canvas)

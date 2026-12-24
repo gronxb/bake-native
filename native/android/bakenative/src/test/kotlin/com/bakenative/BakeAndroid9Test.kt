@@ -58,7 +58,7 @@ class BakeAndroid9Test {
             assertTrue(text, view.canUseDirectSingleLine)
             assertNull(text, view.directLine)
             // The measured width is rounded up to 1/64 of a device pixel.
-            assertEquals(text, view.measuredDirectW, measured, 1f / 64 + 0.001f)
+            assertEquals(text, view.drawnLineW, measured, 1f / 64 + 0.001f)
             assertTrue(text, (0 until 80).any { y -> (0 until 400).any { x -> pixels.getPixel(x, y) != 0 } })
         }
     }
@@ -71,7 +71,7 @@ class BakeAndroid9Test {
                     val view = textView(text, sizeDp, rtl)
                     val width = ceil(widthPx(text, sizeDp)).toInt()
                     view.layout(0, 0, width, 200)
-                    assertEquals("$text $sizeDp rtl=$rtl", 1, view.ensureLayout(width).lineCount)
+                    assertEquals("$text $sizeDp rtl=$rtl", 1, view.ensureLayout(width.toFloat()).lineCount)
                 }
             }
         }

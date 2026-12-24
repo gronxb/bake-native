@@ -111,6 +111,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp: 'all',
   },
   TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
+  WordInItsOwnBoxDeviceTest: {
+    theWidthAtTheLayoutSizeIsWithinAndroidsRoundingOfTheRealOne: 'all',
+    aWordInABoxOfItsOwnWidthStaysWhole: 'all',
+    theLongestWordIsDrawnWholeInItsOwnBox: 'all',
+  },
 };
 
 export type DeviceTests = typeof DEVICE_TESTS;

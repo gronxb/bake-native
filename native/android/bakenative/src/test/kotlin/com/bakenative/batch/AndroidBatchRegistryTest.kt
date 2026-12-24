@@ -489,7 +489,7 @@ class AndroidBatchRegistryTest {
         assertEquals("🌄가", text.textValue)
         assertEquals("title", text.tag)
         assertEquals("hint", text.createAccessibilityNodeInfo().hintText)
-        val source = text.ensureLayout(200).text as Spanned
+        val source = text.ensureLayout(200f).text as Spanned
         val span = source.getSpans(2, 3, MetricAffectingSpan::class.java).single()
         assertEquals(2, source.getSpanStart(span))
         val paint = TextPaint()

@@ -15,7 +15,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 class BakeText(context: Context) : View(context), BakeFramedView {
     private companion object {
@@ -85,6 +84,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var lastLetterSpacingPx: Float = Float.NaN
     private var hasAppliedText: Boolean = false
     internal val density: Float = context.resources.displayMetrics.density
+    /** Its positions are in pixels of 1/64 device pixel for a text in one style, and in device pixels for `styledText`. */
     internal var staticLayout: StaticLayout? = null
     internal var styledText: CharSequence? = null
     /** `styledText` is not built: the text has inline paint and is drawn from `inlineRuns`. */
@@ -92,7 +92,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var layoutWidthPx: Int = -1
     internal var layoutDirty: Boolean = true
     internal var canUseDirectSingleLine: Boolean = false
-    internal var measuredDirectW: Float = 0f
+    internal var drawnLineW: Float = 0f
     internal var measuredLines: BakeTextLines? = null
     internal var directLine: Any? = null
     private var fontGeneration = BakeTextLines.fontGeneration
@@ -479,10 +479,10 @@ class BakeText(context: Context) : View(context), BakeFramedView {
      * inline paint: its lines are the core's, and a layout from before is not what is on screen.
      */
     internal fun drawnLines(): Int? {
-        val contentW = max(1, (width.toFloat() - insetLeftPx - insetRightPx).roundToInt())
-        if (hasInlinePaint || textValue.isEmpty() || directMeasuredWidthPx != contentW) return null
+        val widthUnits = BakeTextLineBreaker.widthUnits(contentWidthPx().toDouble())
+        if (hasInlinePaint || textValue.isEmpty() || directMeasuredWidthPx != widthUnits) return null
         if (canUseDirectSingleLine) return 1
-        val sl = staticLayout?.takeIf { !layoutDirty && layoutWidthPx == contentW } ?: return null
+        val sl = staticLayout?.takeIf { !layoutDirty && layoutWidthPx == widthUnits } ?: return null
         if (styledText == null || !box.overflowClip) return sl.lineCount
         return (0 until sl.lineCount).count { insetTopPx + (sl.getLineTop(it) + sl.getLineBottom(it)) / 2f < height }
     }
