@@ -1,6 +1,7 @@
 import { expect, test } from 'e2e';
 import { iosAccessibility } from '../../support/ios-accessibility.ts';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { keyboardTop } from '../../support/keyboard/frame.ts';
 import { isMobile } from '../../support/platform.ts';
 
 // Who has the focus when a layer opens (#643) or closes (#726), and that the page behind a modal is not reachable.
@@ -36,6 +37,11 @@ for (const id of ['layer-focus', 'layer-focus-react'] as const) {
         // The blur of the second modal's button counts too, so only the memo tells the number.
         const kept = name === 'Memo' ? /^focus Memo blur 0$/ : new RegExp(`focus ${name}`);
         await expect(screen.getByTestId(state)).toHaveText(kept);
+        if (isMobile(platform)) {
+          const box = await field.boundingBox().catch(String);
+          const top = await keyboardTop(device!).catch(String);
+          console.log('SHEET-FRAMES', id, name, JSON.stringify({ field: box, keyboardTop: top }));
+        }
         await field.pressSequentially('hello');
         await expect(field).toHaveValue('hello');
         await expect(screen.getByTestId(state)).toHaveText(kept);
