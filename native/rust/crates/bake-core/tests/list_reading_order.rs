@@ -2,6 +2,7 @@
 //! scrolled. Its slots are reused while it scrolls, so their order in the tree is not that order.
 mod support;
 use bake_core::a11y::{AxNodeSnapshot, AxRole};
+use bake_core::baked::{encode_baked_from_doc, load_baked};
 use bake_core::events::collect_focus_order;
 use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::{node::Node, tags::Tag};
@@ -124,6 +125,52 @@ fn other_children_keep_the_order_of_the_tree() {
     unsafe {
         // The same places without a List around them, as in the DOM.
         in_page(&mut doc, &[8, 9, 6, 7]);
+        let list = (&(*doc.root).children)[0];
+        doc.set_attr(list, "data-bake-virtual", None);
+        assert_eq!(tab_order(&doc), names(&[8, 9, 6, 7]));
+        assert_eq!(reader_order(&doc), names(&[8, 9, 6, 7]));
+    }
+}
+
+#[test]
+fn the_order_follows_the_attribute_of_the_list_at_once() {
+    let mut doc = mock_doc();
+    unsafe {
+        in_page(&mut doc, &[8, 9, 6, 7]);
+        let list = (&(*doc.root).children)[0];
+        let (rows, tree) = (names(&[6, 7, 8, 9]), names(&[8, 9, 6, 7]));
+        for (name, value, order) in [
+            ("data-bake-virtual", None, &tree),
+            ("data-bake-virtual", None, &tree),
+            ("data-bake-virtual", Some("40 100 4 1"), &rows),
+            ("data-bake-virtual", Some("40 200 4 1"), &rows),
+            ("data-bake-virtual", Some("40 200 4 1"), &rows),
+            ("data-bake-slot", Some("0"), &rows),
+            ("data-bake-slot", None, &rows),
+            ("data-bake-virtual", None, &tree),
+            // The name is stored in lower case. An empty value is a value.
+            ("DATA-BAKE-VIRTUAL", Some(""), &rows),
+            ("Data-Bake-Virtual", None, &tree),
+        ] {
+            doc.set_attr(list, name, value);
+            assert_eq!(&tab_order(&doc), order, "{name} {value:?}");
+            assert_eq!(&reader_order(&doc), order, "{name} {value:?}");
+        }
+    }
+}
+
+#[test]
+fn a_list_from_a_baked_file_is_met_from_top_to_bottom() {
+    let mut source = mock_doc();
+    let mut doc = mock_doc();
+    unsafe {
+        in_page(&mut source, &[8, 9, 6, 7]);
+        let file = encode_baked_from_doc(&source, "", 1, 7, 390., 844.);
+        load_baked(&mut doc, &file, Some(7)).expect("a file");
+        doc.commit(390., 844.);
+        assert_eq!(tab_order(&doc), names(&[6, 7, 8, 9]));
+        assert_eq!(reader_order(&doc), names(&[6, 7, 8, 9]));
+        // The app takes the same node over.
         let list = (&(*doc.root).children)[0];
         doc.set_attr(list, "data-bake-virtual", None);
         assert_eq!(tab_order(&doc), names(&[8, 9, 6, 7]));
