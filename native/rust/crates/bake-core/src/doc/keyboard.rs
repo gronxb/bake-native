@@ -345,6 +345,7 @@ mod tests {
         let update = |kind, pan| {
             let mut b = Binding {
                 node: std::ptr::null_mut(), kind, offset: 20., closed: 0., layout: 0., y: 0., suspended: false, scroll: None,
+                origin: None,
             };
             b.update(KeyboardFrame { pan, ..frame(SHOWN, 300.) });
             (b.layout, b.y)
