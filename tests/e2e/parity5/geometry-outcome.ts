@@ -1,6 +1,7 @@
 // Which of the two box rules a finished cell meets: 0.5 px with matching pixels (closes an issue), or
 // the exact check. Only counts what a stored report.json says. It changes no verdict.
 import { explainedByControlSize, type ListedRect } from './control-size.ts';
+import { isRectDifference } from './control-boxes.ts';
 import { boxesByDistance, distanceInPx, type Difference } from './exact-geometry.ts';
 
 /** The largest distance that still counts as rounding, in CSS px. */
@@ -12,6 +13,8 @@ interface CellReport {
   structure?: {
     notCompared?: string[];
     shape: unknown[];
+    notShown?: unknown[];
+    notOnNative?: unknown[];
     rects: ListedRect[];
     paint: unknown[];
     fonts: unknown[];
@@ -61,7 +64,9 @@ export function geometryOutcome({ geometry, structure, pixels, failures = [] }: 
     !!structure &&
     !structure.notCompared?.length &&
     !structure.shape.length &&
-    !structure.rects.some((r) => !r.platform && !r.byPlatformControl) &&
+    !structure.notShown?.length &&
+    !structure.notOnNative?.length &&
+    !structure.rects.some(isRectDifference) &&
     !structure.paint.length &&
     !structure.fonts.length;
   const pixelsOk = !!pixels?.hydrated.ok && pixels.snapshot?.ok !== false;

@@ -4,19 +4,47 @@ import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class BakePrefetchStoreTest {
+    private companion object {
+        /** Only a broken store or server takes this long. It is shorter than the 15 s a prefetch stays claimable. */
+        const val LIMIT_SECONDS = 10L
+    }
+
+    /**
+     * Waits until every request [store] started has ended and the store has kept or thrown away its answer.
+     * The answer of the test server comes earlier than that. The store tells nobody about an answer it throws
+     * away, so this reads its thread pool, where one task is one request with its redirects and its token refresh.
+     */
+    private fun awaitRequestsEnded(store: BakePrefetchStore) {
+        val pool = BakePrefetchStore::class.java.getDeclaredField("netPool")
+            .apply { isAccessible = true }
+            .get(store) as ThreadPoolExecutor
+        val started = store.startedCount
+        assertTrue("no request was started", started > 0)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(LIMIT_SECONDS)
+        while (pool.completedTaskCount < started) {
+            if (System.nanoTime() - deadline > 0) {
+                fail("${pool.completedTaskCount} of $started requests ended in $LIMIT_SECONDS s")
+            }
+            Thread.sleep(2)
+        }
+    }
+
     @Test
     fun claimsCompletedPrefetchOnceAndDiscardsNon2xx() {
         val okHits = AtomicInteger(0)
@@ -53,7 +81,7 @@ class BakePrefetchStoreTest {
                 ]
             """.trimIndent()
             store.startFromResolvedJson(resolvedJson)
-            Thread.sleep(200)
+            awaitRequestsEnded(store)
             assertEquals(2, store.startedCount)
             assertEquals(1, okHits.get())
 
@@ -71,7 +99,7 @@ class BakePrefetchStoreTest {
                     true,
                 ),
             )
-            assertTrue(doneLatch.await(2, TimeUnit.SECONDS))
+            assertTrue(doneLatch.await(LIMIT_SECONDS, TimeUnit.SECONDS))
             assertEquals(1, store.claimedCount)
             assertEquals("HttpStream.open", events[0].first)
             assertEquals(true, events[0].second["prefetched"])
@@ -100,7 +128,7 @@ class BakePrefetchStoreTest {
         val release = CountDownLatch(1)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/api/slow") { ex ->
-            release.await(3, TimeUnit.SECONDS)
+            release.await(LIMIT_SECONDS, TimeUnit.SECONDS)
             val body = "hello-inflight".toByteArray(Charsets.UTF_8)
             ex.sendResponseHeaders(200, body.size.toLong())
             ex.responseBody.use { it.write(body) }
@@ -121,7 +149,7 @@ class BakePrefetchStoreTest {
             store.startFromResolvedJson("""[{"method":"GET","url":"$url","headers":{},"credentials":"same-origin","ttlMs":15000}]""")
             assertTrue(store.claim(7, "GET", url, emptyMap(), "same-origin", true))
             release.countDown()
-            assertTrue(doneLatch.await(3, TimeUnit.SECONDS))
+            assertTrue(doneLatch.await(LIMIT_SECONDS, TimeUnit.SECONDS))
             assertEquals(1, store.claimedCount)
             assertEquals("HttpStream.open", events[0].first)
             assertEquals(true, events[0].second["prefetched"])
@@ -173,7 +201,7 @@ class BakePrefetchStoreTest {
             val reqBody = """{"topic":"bake"}"""
             val json = """[{"method":"POST","url":"$url","headers":{"Content-Type":"application/json","X-API-Key":"k1"},"body":"{\"topic\":\"bake\"}","credentials":"same-origin","ttlMs":15000}]"""
             store.startFromResolvedJson(json)
-            Thread.sleep(150)
+            awaitRequestsEnded(store)
 
             assertEquals(1, postHits.get())
             assertEquals(reqBody, lastBody.get())
@@ -202,7 +230,7 @@ class BakePrefetchStoreTest {
                     body = reqBody,
                 ),
             )
-            assertTrue(doneLatch.await(2, TimeUnit.SECONDS))
+            assertTrue(doneLatch.await(LIMIT_SECONDS, TimeUnit.SECONDS))
             assertEquals(listOf(1), claimedCallbacks)
             // Calling scheduleGraceCleanup after cancelAll() never throws RejectedExecutionException.
             store.scheduleGraceCleanup(100L)
@@ -233,9 +261,56 @@ class BakePrefetchStoreTest {
                 """[{"method":"GET","url":"$url","headers":{},"credentials":"same-origin","ttlMs":15000}]""",
                 allowHttp = false,
             )
-            Thread.sleep(150)
+            awaitRequestsEnded(store)
             assertFalse(store.claim(1, "GET", url, emptyMap(), "same-origin", true))
         } finally {
+            store.shutdown()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun claimDuringABlockedRedirectEndsWithAnErrorAndNeverContactsTheAddress() {
+        val arrived = CountDownLatch(1)
+        val claimed = CountDownLatch(1)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/redirect") { ex ->
+            arrived.countDown()
+            claimed.await(LIMIT_SECONDS, TimeUnit.SECONDS)
+            ex.responseHeaders.add("Location", "http://192.0.2.1/secret")
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
+        server.start()
+
+        val url = "http://127.0.0.1:${server.address.port}/api/redirect"
+        val contacted = CopyOnWriteArrayList<String>()
+        val events = CopyOnWriteArrayList<Pair<String, Map<String, Any?>>>()
+        val store = BakePrefetchStore(
+            postMain = { r -> r.run() },
+            dispatchEvent = { name, payload -> events.add(name to payload) },
+            openConnection = { target ->
+                contacted.add(target.toString())
+                target.openConnection() as HttpURLConnection
+            },
+        )
+        try {
+            store.startFromResolvedJson(
+                """[{"method":"GET","url":"$url","headers":{},"credentials":"same-origin","ttlMs":15000}]""",
+                allowHttp = false,
+            )
+            assertTrue(arrived.await(LIMIT_SECONDS, TimeUnit.SECONDS))
+            assertTrue(store.claim(1, "GET", url, emptyMap(), "same-origin", true))
+            assertEquals("nothing is reported while the request runs", emptyList<Any>(), events)
+            claimed.countDown()
+            awaitRequestsEnded(store)
+
+            assertEquals(listOf("HttpStream.error"), events.map { it.first })
+            assertEquals(1.0, events[0].second["id"])
+            assertEquals("Redirect blocked by prefetch security policy", events[0].second["error"])
+            assertEquals(listOf(url), contacted)
+        } finally {
+            claimed.countDown()
             store.shutdown()
             server.stop(0)
         }
@@ -269,7 +344,7 @@ class BakePrefetchStoreTest {
                     true
                 },
             )
-            Thread.sleep(150)
+            awaitRequestsEnded(store)
             assertEquals("Bearer host-secret", seenAuth.get())
             assertTrue(
                 store.claim(
@@ -281,7 +356,7 @@ class BakePrefetchStoreTest {
                     true,
                 ),
             )
-            assertTrue(doneLatch.await(2, TimeUnit.SECONDS))
+            assertTrue(doneLatch.await(LIMIT_SECONDS, TimeUnit.SECONDS))
         } finally {
             store.shutdown()
             server.stop(0)
@@ -329,7 +404,7 @@ class BakePrefetchStoreTest {
                 json,
                 onPersistStorage = { k, v -> persisted.add(k to v) },
             )
-            Thread.sleep(250)
+            awaitRequestsEnded(store)
             assertEquals(1, refreshHits.get())
             assertEquals(2, dataHits.get())
             assertEquals(listOf("kv:auth/access" to "fresh-tok-2"), persisted)
@@ -343,7 +418,7 @@ class BakePrefetchStoreTest {
                     true,
                 ),
             )
-            assertTrue(doneLatch.await(2, TimeUnit.SECONDS))
+            assertTrue(doneLatch.await(LIMIT_SECONDS, TimeUnit.SECONDS))
         } finally {
             store.shutdown()
             server.stop(0)
@@ -381,7 +456,7 @@ class BakePrefetchStoreTest {
         try {
             val json = """[{"method":"GET","url":"$srcUrl","headers":{"auth":"secret-val","x-public":"keep"},"credentials":"same-origin","ttlMs":15000,"sensitiveHeaders":["auth"]}]"""
             store.startFromResolvedJson(json)
-            Thread.sleep(200)
+            awaitRequestsEnded(store)
             assertEquals(null, seenAuth.get())
             assertEquals("keep", seenPublic.get())
         } finally {
