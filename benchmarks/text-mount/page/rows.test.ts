@@ -1,6 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { BOX, FONT, ROW_HEIGHT, ROWS, UPDATE, keptText, nameOf, piecesOf, rowsOf, updatedText, type TextKind } from './rows.ts';
+import {
+  BOX,
+  FONT,
+  ROW_HEIGHT,
+  ROWS,
+  UPDATE,
+  keptText,
+  nameOf,
+  piecesOf,
+  rowsOf,
+  updatedText,
+  type TextKind,
+} from './rows.ts';
 
 const KINDS: TextKind[] = ['wrapped', 'fits', 'address'];
 /** Widths in em, near those of San Francisco and Roboto. Not measured: the pictures of the first pair show the real lines. */
@@ -57,7 +69,11 @@ test('the other update changes only the digits of the name, and no text comes tw
   const texts = Array.from({ length: UPDATE.times + 1 }, (_, time) =>
     Array.from({ length: UPDATE.rows }, (_, row) => keptText(time, row)),
   );
-  expect(texts[0]).toEqual(rowsOf('wrapped').slice(0, UPDATE.rows).map(({ text }) => text));
+  expect(texts[0]).toEqual(
+    rowsOf('wrapped')
+      .slice(0, UPDATE.rows)
+      .map(({ text }) => text),
+  );
   expect(new Set(texts.flat()).size).toBe(UPDATE.rows * (UPDATE.times + 1));
   for (const at of texts) {
     at.forEach((text, row) => {
