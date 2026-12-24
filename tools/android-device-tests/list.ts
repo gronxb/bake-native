@@ -71,6 +71,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aButtonInAnOpenLayerClosesAndNoLayerComesBack: 'all',
     theOtherRootKeepsItsOpenModal: 'all',
   },
+  CommitAllocationDeviceTest: {
+    aCommitOfJavaScriptAllocatesNothing: 'all',
+    aFrameOfAnAnimationAllocatesNothing: 'all',
+    theCounterSeesAnArrayInEachCommit: 'all',
+  },
   ComposeGrowsDeviceTest: { composeContentThatGrowsIsLaidOutAgain: 'all' },
   DefaultFontWeightDeviceTest: { defaultFamilyTakesTheFaceTheCssRulePicks: 'all' },
   DialogHostedAlertTest: { alertOpensAboveTheHostDialogAndClosesWithItsRoot: 'all' },
