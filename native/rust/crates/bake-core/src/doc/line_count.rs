@@ -124,6 +124,10 @@ impl DocCore {
         if one <= 0.0 {
             return Err("no line height");
         }
+        // The box less its insets has noise in the last bits of its `f32`, far below half a layout unit.
+        if content_w < -0.5 / (64.0 * self.dpr) {
+            return Err("negative content width");
+        }
         let content_w = content_w.max(0.0);
         let fs = n.computed.inherited.font_size;
         let weight = n.computed.inherited.font_weight;
@@ -166,7 +170,7 @@ impl DocCore {
         };
         let (out_w, mut h) = measure_with(text, eff_max_w);
         if eff_max_w.is_finite() && extra_w > 0.0 && out_w > 0.0 && out_w + extra_w > eff_max_w {
-            let scaled_w = (eff_max_w * (out_w / (out_w + extra_w))).max(1.0);
+            let scaled_w = eff_max_w * (out_w / (out_w + extra_w));
             let (_, wrap_h) = measure_with(text, scaled_w);
             h = wrap_h.max(h);
         }

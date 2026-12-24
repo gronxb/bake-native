@@ -127,6 +127,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     ctrl.placeholder.as_str()
                 };
                 let max_w = match width_mode {
+                    // Chromium lays the text of a field out in at least 1px (`probes/532/widths.html`).
                     MeasureWidth::Definite(w) => w.max(1.0),
                     MeasureWidth::MinContent => 1.0,
                     MeasureWidth::MaxContent => f32::INFINITY,
@@ -247,7 +248,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 if extra_w.abs() > 0.001 && out_w > 0.0 {
                     if eff_max_w.is_finite() && extra_w > 0.0 && out_w + extra_w > eff_max_w {
                         // Re-measure with width scaled down so host wrapping accounts for kerning expansion.
-                        let scaled_w = (eff_max_w * (out_w / (out_w + extra_w))).max(1.0);
+                        let scaled_w = eff_max_w * (out_w / (out_w + extra_w));
                         let (wrap_w, wrap_h) = metrics.measure(Some(n), s, font_size, weight, ml, scaled_w);
                         out_w = (wrap_w + extra_w).min(eff_max_w);
                         out_h = wrap_h.max(out_h);
