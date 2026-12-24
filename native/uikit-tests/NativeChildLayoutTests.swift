@@ -15,7 +15,7 @@ final class NativeChildLayoutTests: XCTestCase {
     init(content: Content) { self.content = content }
     func definition() -> ViewDefinition<Content> {
       Name(NativeChildLayoutTests.name)
-      View { content }
+      View { self.content }
     }
   }
 
