@@ -355,7 +355,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
-        if (!suppressWatcher) revealsCaret = true
+        revealsCaret = true
     }
 
     /** A tap puts the caret under the finger and moves no text, as in Chromium: the next tap hits what the user saw. */
