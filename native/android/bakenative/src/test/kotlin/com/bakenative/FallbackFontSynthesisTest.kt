@@ -41,6 +41,9 @@ class FallbackFontSynthesisTest {
     @After
     fun noDefaultFont() = BakeTypefaceCache.setDefaultFamily(null)
 
+    @After
+    fun closeBundle() = BakeFontRegistry.replaceManifestFontFaces(emptyList())
+
     /** Every family of the process is a fallback, so each test names its own and draws characters only they have. */
     private fun register(kind: String, vararg files: File): String {
         val family = "$kind ${number.incrementAndGet()}"
@@ -126,5 +129,29 @@ class FallbackFontSynthesisTest {
         assertTrue("SETUP: the text is drawn", ink(file) > 0)
         assertEquals("none", file, drawn(700, NONE))
         assertTrue("allowed", ink(drawn(700, FONT_SYNTHESIS_ALL)) > ink(file) * 1.05)
+    }
+
+    /**
+     * The first font is an `@font-face` rule of the bundle. Its typeface asks for no style, so Android has no reason to
+     * embolden or slant the fallbacks. This guards that: it is green without the fix of the default font, too.
+     */
+    @Test
+    fun aFontFaceRuleOfTheBundleFollowsTheRule() {
+        register("Hebrew", hebrew)
+        BakeFontRegistry.replaceManifestFontFaces(
+            listOf(
+                BakeFontFaceRule(
+                    family = "Brand", familyLower = "brand", weightMin = 400, weightMax = 400, italic = false,
+                    unicodeRanges = emptyList(), file = regular, assetPath = null, assets = null, isVariable = false,
+                ),
+            ),
+        )
+        fun drawn(weight: Int, italic: Boolean, synthesis: Int) =
+            pixels(HEBREW, BakeFontRegistry.resolve(listOf("Brand"), weight, italic, synthesis, HEBREW)!!.primaryTypeface)
+        val file = drawn(400, false, FONT_SYNTHESIS_ALL)
+        assertTrue("SETUP: the text is drawn", ink(file) > 0)
+        for (weight in listOf(600, 700, 900)) assertEquals("none at $weight", file, drawn(weight, false, NONE))
+        assertEquals("none, italic", file, drawn(400, true, NONE))
+        assertTrue("allowed", ink(drawn(700, false, FONT_SYNTHESIS_ALL)) > ink(file) * 1.05)
     }
 }
