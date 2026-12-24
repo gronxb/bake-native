@@ -1,3 +1,4 @@
+use super::layout_state::page_box;
 use super::*;
 
 impl DocCore {
@@ -72,6 +73,7 @@ impl<H: NativeHostConfig> Doc<H> {
             layout_ran,
             false,
             doc_origin,
+            doc_origin,
             snapped_origin,
             scroll_origin,
             parent_in_scroll,
@@ -84,6 +86,7 @@ impl<H: NativeHostConfig> Doc<H> {
         node: *mut Node,
         layout_ran: bool,
         recheck_lifts: bool,
+        old_doc_origin: (f64, f64),
         doc_origin: (f64, f64),
         snapped_origin: (f32, f32),
         scroll_origin: (f32, f32),
@@ -110,6 +113,7 @@ impl<H: NativeHostConfig> Doc<H> {
         }
 
         let vk = (*node).effective_view_kind();
+        let old_frame = (*node).applied.frame;
 
         // Always update applied.frame even for Rust-direct hosts (like GPUI) that leave callbacks None.
         // For out-of-flow boxes (`absolute` / `fixed`), convert Taffy's containing-block-relative
@@ -181,6 +185,18 @@ impl<H: NativeHostConfig> Doc<H> {
                 (uf, (ax, ay), (sx, sy), sf)
             }
         };
+
+        // `onLayout` tells the place in the page, where a box moves with its ancestors. `onParentLayout` tells the
+        // place inside the parent. Rows of a List start at the origin: scrolling places them.
+        let at_origin = (*node).is_root || is_list_slot;
+        let old_box = old_frame.map(|f| page_box(old_doc_origin, f));
+        let old_place = if at_origin { (0.0, 0.0) } else { old_box.map_or(my_doc_origin, |b| b.0) };
+        let handlers = (*node).handlers | (*node).paragraph.as_ref().map_or(0, |p| p.handlers);
+        if !hidden && handlers & crate::style_keys::SILENT_HANDLERS != 0 {
+            let resized = old_frame.is_none_or(|f| (f.w, f.h) != (my_frame.w, my_frame.h));
+            let moved = !at_origin && old_frame.is_some_and(|f| (f.x, f.y) != (my_frame.x, my_frame.y));
+            self.note_layout_box(handlers, resized || old_place != my_doc_origin, resized || moved);
+        }
 
         // Recreate host view cleanly if effective view kind changed (e.g. `<input type="range">`
         // switching from INPUT -> CONTROL, or CSS `overflow: auto` switching VIEW -> SCROLL).
@@ -538,6 +554,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 c,
                 layout_ran,
                 child_recheck_lifts,
+                old_place,
                 my_doc_origin,
                 my_snapped_origin,
                 child_scroll_origin,

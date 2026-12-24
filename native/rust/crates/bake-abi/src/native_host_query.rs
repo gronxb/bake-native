@@ -75,6 +75,15 @@ pub unsafe extern "C" fn bake_native_doc_has_active_motion(doc: *const NativeDoc
     u8::from(doc.as_ref().is_some_and(|d| !d.motion.is_empty()))
 }
 
+/// Whether a commit changed a box JS observes since the last call. The host then sends `layout`.
+///
+/// # Safety
+/// Use a live native document or null on its thread, without reentry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_take_layout_report(doc: *mut NativeDoc) -> u8 {
+    u8::from(doc.as_mut().is_some_and(|d| d.take_layout_report()))
+}
+
 /// # Safety
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.

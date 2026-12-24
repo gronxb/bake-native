@@ -1316,11 +1316,55 @@
       "bundle": "layer-focus"
     },
     {
+      "id": "host-layout",
+      "renderer": "octane",
+      "category": "layout",
+      "section": "screen",
+      "order": 104,
+      "title": "Layout from the host",
+      "description": "onLayout after an image has loaded and after a full modal got the window's size (tests/e2e/scenarios/layout-events)",
+      "example": "tests/host-layout/octane",
+      "bundle": "host-layout"
+    },
+    {
+      "id": "host-layout",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 105,
+      "title": "Layout from the host",
+      "description": "onLayout after an image has loaded and after a full modal got the window's size (tests/e2e/scenarios/layout-events)",
+      "example": "tests/host-layout/react",
+      "bundle": "host-layout"
+    },
+    {
+      "id": "layout-loop",
+      "renderer": "octane",
+      "category": "layout",
+      "section": "screen",
+      "order": 106,
+      "title": "Layout that never settles",
+      "description": "An onLayout that changes its own box on every call: frames and presses go on (tests/e2e/scenarios/layout-loop)",
+      "example": "tests/layout-loop/octane",
+      "bundle": "layout-loop"
+    },
+    {
+      "id": "layout-loop",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 107,
+      "title": "Layout that never settles",
+      "description": "An onLayout that changes its own box on every call: frames and presses go on (tests/e2e/scenarios/layout-loop)",
+      "example": "tests/layout-loop/react",
+      "bundle": "layout-loop"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 104,
+      "order": 108,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",
