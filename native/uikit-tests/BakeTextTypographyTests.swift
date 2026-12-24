@@ -9,53 +9,15 @@ import UIKit
 #endif
 
 final class BakeTextTypographyTests: XCTestCase {
-  func testComputeUnderlineRectMatchesChromiumReference() {
-    // 16px: T = 1.6, height = 1.0, auto gap = ceil(0.8) = 1.0
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 39.0, fontSize: 16.0, explicitOffset: nil),
-      BakeUnderlineRect(top: 40.0, height: 1.0)
-    )
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 119.0, fontSize: 16.0, explicitOffset: 0.0),
-      BakeUnderlineRect(top: 119.0, height: 1.0)
-    )
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 279.0, fontSize: 16.0, explicitOffset: 3.0),
-      BakeUnderlineRect(top: 282.0, height: 1.0)
-    )
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 359.0, fontSize: 16.0, explicitOffset: 4.0),
-      BakeUnderlineRect(top: 363.0, height: 1.0)
-    )
-
-    // 24px: T = 2.4, height = 2.0, auto gap = ceil(1.2) = 2.0
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 48.0, fontSize: 24.0, explicitOffset: nil),
-      BakeUnderlineRect(top: 50.0, height: 2.0)
-    )
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 168.0, fontSize: 24.0, explicitOffset: 3.0),
-      BakeUnderlineRect(top: 171.0, height: 2.0)
-    )
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 228.0, fontSize: 24.0, explicitOffset: -2.0),
-      BakeUnderlineRect(top: 226.0, height: 2.0)
-    )
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 288.0, fontSize: 24.0, explicitOffset: 6.0),
-      BakeUnderlineRect(top: 294.0, height: 2.0)
-    )
-
-    // Sub-10px fonts clamp T = 1.0, height = 1.0, auto gap = 1.0
-    let small = BakeTextTypography.computeUnderlineRect(baselineY: 10.2, fontSize: 8.0, explicitOffset: nil)
-    XCTAssertEqual(small, BakeUnderlineRect(top: 11.0, height: 1.0))
-    XCTAssertEqual(small.bottom, 12.0)
-
-    // Non-finite explicit offset falls back to auto
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 48.0, fontSize: 24.0, explicitOffset: .nan),
-      BakeUnderlineRect(top: 50.0, height: 2.0)
-    )
+  /// `BakeTextLinesPlaceTests` compares the painted rows with Chromium's. This is the way to the core and back.
+  func testDecorationLinesAreInPoints() {
+    // 13 px at 3x, ascent 45: Chromium's lines are 2 and -17 from the baseline and 3 thick, in device px.
+    let lines = BakeTextTypography.decorationLines(baselineY: 20, fontSize: 13, ascent: 15, offset: nil, scale: 3)
+    XCTAssertEqual(lines.underline, BakeDecorationLine(top: 62.0 / 3, height: 1))
+    XCTAssertEqual(lines.lineThrough, BakeDecorationLine(top: 43.0 / 3, height: 1))
+    // -1.5 px are -4.5 device px, and Chromium draws at -5.
+    let above = BakeTextTypography.decorationLines(baselineY: 20, fontSize: 13, ascent: 15, offset: -1.5, scale: 3)
+    XCTAssertEqual(above.underline, BakeDecorationLine(top: 55.0 / 3, height: 1))
   }
 
   func testParseUnderlineOffsetHandlesNanAndFiniteValues() {

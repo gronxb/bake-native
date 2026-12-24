@@ -397,19 +397,15 @@ private fun BakeText.drawTextDecorations(
         lineX
     }
     decorationPaint.color = lastArgb
+    val lines = BakeDecorationLines.rule.lines(baselineY, paint.textSize, ascentPx, underlineOffsetDp, density)
+    val thickness = BakeDecorationLines.thickness(lines)
     if ((active and 1) != 0) {
-        val ul = computeUnderlineRectPx(
-            baselinePx = baselineY,
-            fontSizePx = paint.textSize,
-            explicitOffsetCssPx = underlineOffsetDp.takeIf { it.isFinite() },
-            density = density,
-        )
-        canvas.drawRect(x, ul.topPx, x + lineWidth, ul.topPx + ul.heightPx, decorationPaint)
+        val top = BakeDecorationLines.underlineTop(lines)
+        canvas.drawRect(x, top, x + lineWidth, top + thickness, decorationPaint)
     }
     if ((active and 2) != 0) {
-        BakeLineThrough.px(baselineY, paint.textSize, ascentPx, density) { top, bottom ->
-            canvas.drawRect(x, top, x + lineWidth, bottom, decorationPaint)
-        }
+        val top = BakeDecorationLines.lineThroughTop(lines)
+        canvas.drawRect(x, top, x + lineWidth, top + thickness, decorationPaint)
     }
 }
 

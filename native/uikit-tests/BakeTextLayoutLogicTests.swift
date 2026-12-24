@@ -102,7 +102,7 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     // Unclipped single-line box where ascender rises above 0 and descender + underline drop below height 20.
     let pad = BakeTextOverflowPadding.zero.includingLine(
       boundsHeight: 20, baseline: 16, ascent: 18, descent: 5,
-      underline: BakeTextTypography.computeUnderlineRect(baselineY: 16, fontSize: 20, explicitOffset: nil)
+      underline: BakeDecorationLine(top: 17, height: 2)
     )
     // topEdge = 16 - 18 - 1 = -3 -> padTop >= 3
     // bottomEdge = max(16+5+2=23, 16+1+2+1=20) = 23 -> 23 - 20 = 3 -> padBottom >= 3
@@ -116,7 +116,7 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     // Underline extending deeper than descender increases bottom padding.
     let underlinePad = BakeTextOverflowPadding.zero.includingLine(
       boundsHeight: 20, baseline: 16, ascent: 12, descent: 1,
-      underline: BakeTextTypography.computeUnderlineRect(baselineY: 16, fontSize: 40, explicitOffset: nil)
+      underline: BakeDecorationLine(top: 18, height: 4)
     )
     // bottomEdge = max(16+1+2=19, 16+2+4+1=23) = 23 -> padBottom = 3
     XCTAssertEqual(underlinePad.bottom, 3)

@@ -185,7 +185,9 @@ fn paint_gpui_text(
     let has_underline = (p.text_decoration & 1) != 0;
     let has_line_through = (p.text_decoration & 2) != 0;
     let ascent = bake_text::round_device(f64::from(font_asc), f64::from(scale).max(1.0)) as f32;
-    let decorated = |x: f32, width: f32, baseline: f32| DecoratedLine { x, width, baseline, font_size: p.font_size, ascent };
+    let decorated = |x: f32, width: f32, baseline: f32| DecoratedLine {
+        x, width, baseline, font_size: p.font_size, ascent, underline_offset: p.underline_offset, scale,
+    };
 
     let shape_single = |s: &str, window: &mut Window| {
         let run = TextRun {
@@ -245,7 +247,7 @@ fn paint_gpui_text(
         let baseline_y =
             draw_y + (lh_f + f32::from(shaped.ascent) - f32::from(shaped.descent)) * 0.5;
         if has_underline {
-            decorated(f32::from(seg_x), seg_w, baseline_y).paint_underline(p.underline_offset, color, window);
+            decorated(f32::from(seg_x), seg_w, baseline_y).paint_underline(color, window);
         }
         if !apply_ls && !cfg!(target_os = "macos") {
             let _ = shaped.paint(point(seg_x, px(draw_y)), lh, window, cx);
@@ -427,7 +429,7 @@ fn paint_gpui_text(
             let baseline_y = draw_y + (lh_f + font_asc - font_desc) * 0.5;
             let ell_x = text_bounds.origin.x + x_off + px(s_w);
             if has_underline {
-                decorated(f32::from(ell_x), ell_w, baseline_y).paint_underline(p.underline_offset, color, window);
+                decorated(f32::from(ell_x), ell_w, baseline_y).paint_underline(color, window);
             }
             let pos = point(ell_x, px(baseline_y));
             paint_glyph(window, pos, resolved_fid, raw_glyph_id(gid), px(p.font_size));

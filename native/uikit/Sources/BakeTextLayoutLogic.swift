@@ -32,7 +32,7 @@ struct BakeTextOverflowPadding: Equatable, Sendable {
 
   /// Include a single line's glyph bounds and any offset underline in the shadow outsets.
   func includingLine(
-    boundsHeight: CGFloat, baseline: CGFloat, ascent: Double, descent: Double, underline: BakeUnderlineRect?
+    boundsHeight: CGFloat, baseline: CGFloat, ascent: Double, descent: Double, underline: BakeDecorationLine?
   ) -> Self {
     var first = baseline - CGFloat(ascent) - 1
     var last = baseline + CGFloat(descent) + 2

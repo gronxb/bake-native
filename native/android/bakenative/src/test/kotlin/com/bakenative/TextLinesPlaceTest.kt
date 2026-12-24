@@ -3,12 +3,11 @@ package com.bakenative
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -20,22 +19,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [28, 34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TextLinesPlaceTest {
-    @get:Rule val core = CoreLineThrough()
-    @get:Rule val fonts = CoreFontAnswers()
-
-    @Before
-    fun openBundle() = BakeFontRegistry.replaceManifestFontFaces(
-        listOf(
-            BakeFontFaceRule(
-                family = FAMILY, familyLower = FAMILY.lowercase(), weightMin = 400, weightMax = 400, italic = false,
-                unicodeRanges = emptyList(), file = parityFontFile("Sans"), assetPath = null, assets = null,
-                isVariable = false,
-            ),
-        ),
-    )
-
-    @After
-    fun closeBundle() = BakeFontRegistry.replaceManifestFontFaces(emptyList())
+    @get:Rule val core = CoreDecorationLines()
+    @get:Rule val font: TestRule = parityFont()
 
     @Test @Config(qualifiers = "mdpi")
     fun aLineOfTextAt1x() = check(1f, inline = false)
@@ -99,14 +84,14 @@ class TextLinesPlaceTest {
         view.applyText(
             TEXT, Color.BLACK, size * scale, 400, 1, 0, textDecoration = decoration, lineHeightPx = height.toFloat(),
         )
-        view.applyTextExtras(FAMILY, FONT_SYNTHESIS_ALL, "", 0, offset ?: Float.NaN)
+        view.applyTextExtras(PARITY_FONT, FONT_SYNTHESIS_ALL, "", 0, offset ?: Float.NaN)
         if (inline) {
             val piece = BakeInlineTextFragment(
                 w = 150f, h = 60f, baseline = (40 * scale).toInt() / scale, ascent = ascent / scale, descent = 10f,
                 utf16End = TEXT.length,
             )
             view.applyInlinePaint(emptyList(), listOf(piece))
-            view.applyInlineRuns(listOf(BakeInlineRun(TEXT, FAMILY, Color.BLACK, size, 400, false, decoration, 0f, 60f)))
+            view.applyInlineRuns(listOf(BakeInlineRun(TEXT, PARITY_FONT, Color.BLACK, size, 400, false, decoration, 0f, 60f)))
         }
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.WHITE)
@@ -115,7 +100,6 @@ class TextLinesPlaceTest {
     }
 
     private companion object {
-        const val FAMILY = "Bake Parity Sans"
         const val TEXT = "H\u00a0\u00a0\u00a0H"
     }
 }

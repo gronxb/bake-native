@@ -1,6 +1,6 @@
 //! Where the core puts an underline and a line-through, against the rows Chromium drew (#442, #1007).
 
-use bake_core::text_extras::{compute_line_through_rect, compute_underline_rect};
+use bake_core::text_extras::decoration_lines;
 
 /// One row of `text-lines.tsv`. `offset`: `Some(None)` is an underline with `auto`, `None` a line-through.
 struct Row {
@@ -40,12 +40,9 @@ fn rows() -> Vec<Row> {
 
 /// Top and thickness in device px of the line of `row`, for a text whose box starts at `box_top` device px.
 fn core(row: &Row, box_top: f32) -> (i32, i32) {
-    let (baseline, size, s) = ((box_top + row.ascent) / row.scale, row.size, row.scale);
-    let (top, thickness) = match row.offset {
-        Some(offset) => compute_underline_rect(baseline, size, offset),
-        None => compute_line_through_rect(baseline, size, row.ascent / s),
-    };
-    ((top * s).round() as i32, (thickness * s).round() as i32)
+    let baseline = box_top + row.ascent;
+    let lines = decoration_lines(baseline, row.size * row.scale, row.ascent, row.offset.flatten(), row.scale);
+    (if row.offset.is_some() { lines.underline_top } else { lines.line_through_top }, lines.thickness)
 }
 
 fn check(box_top: f32, rounded: i32) {

@@ -40,12 +40,14 @@ typedef struct BakeStickyOffset {
 BakeStickyOffset bake_native_sticky_offset(BakeStickyConstraint constraint, float scroll_x,
                                            float scroll_y, float width, float height);
 
-typedef struct BakeLineThrough {
-  float top, thickness;
-} BakeLineThrough;
+typedef struct BakeDecorationLines {
+  int32_t underline_top, line_through_top, thickness;
+} BakeDecorationLines;
 
-/* Where a line-through is painted, in CSS px, y down. `ascent` is the one that placed the baseline. */
-BakeLineThrough bake_native_line_through(float baseline_y, float font_size, float ascent);
+/* Where the lines of `text-decoration` go for one line of text, in whole device px, y down. `baseline`, `font_size`
+ * and `ascent` are device px, `ascent` the one that placed the baseline. `underline_offset` is CSS px, NAN for auto. */
+BakeDecorationLines bake_native_decoration_lines(float baseline, float font_size, float ascent, float underline_offset,
+                                     float scale);
 
 typedef struct BakeHostSize {
   float width, height;

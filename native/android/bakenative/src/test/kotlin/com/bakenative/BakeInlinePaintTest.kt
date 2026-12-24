@@ -320,11 +320,9 @@ class BakeInlinePaintTest {
     }
 
     @Test
-    fun scaleInlineAlphaAndTypographyHelpersPreserveOpacityUnderlineAndTabularNums() {
+    fun scaleInlineAlphaAndTypographyHelpersPreserveOpacityAndTabularNums() {
         assertEquals(0x80FF_1122.toInt(), scaleInlineAlpha(0xFFFF_1122.toInt(), 0.5f))
         assertEquals(0x40FF_1122.toInt(), scaleInlineAlpha(0x80FF_1122.toInt(), 0.5f))
         assertEquals("\"tnum\" 1", fontFeatureSettingsForNumeric(FONT_VARIANT_NUMERIC_TABULAR))
-        val ul = computeUnderlineRectPx(baselinePx = 20f, fontSizePx = 16f, explicitOffsetCssPx = 6f, density = 2f)
-        assertTrue("expected explicit underline offset >= 31px, got ${ul.topPx}", ul.topPx >= 31f)
     }
 }

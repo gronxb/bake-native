@@ -182,9 +182,11 @@ pub(super) fn paint_custom_face_text(
                 baseline: target_baseline,
                 font_size: p.font_size,
                 ascent: asc_r,
+                underline_offset: p.underline_offset,
+                scale,
             };
             if (p.text_decoration & 1) != 0 {
-                decorated.paint_underline(p.underline_offset, color, window);
+                decorated.paint_underline(color, window);
             }
             if (p.text_decoration & 2) != 0 {
                 decorated.paint_line_through(color, window);

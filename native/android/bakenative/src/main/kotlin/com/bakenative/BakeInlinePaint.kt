@@ -320,7 +320,6 @@ internal fun BakeText.ensureInlineTextCache() {
         return
     }
     val numericFeatures = fontFeatureSettingsForNumeric(fontVariantNumeric)
-    val explicitUnderline = underlineOffsetDp.takeIf { it.isFinite() }
     val nextFrags = ArrayList<PreparedInlineFragment>(inlineFragments.size)
     for (i in inlineFragments.indices) {
         val frag = inlineFragments[i]
@@ -345,26 +344,14 @@ internal fun BakeText.ensureInlineTextCache() {
         val deco = if (frag.isEllipsis) 0 else (run.textDecoration and 3)
         val hasUl = (deco and 1) != 0 && fragW > 0.5f
         val hasSt = (deco and 2) != 0 && fragW > 0.5f
-        var ulTop = 0f
-        var ulBot = 0f
-        if (hasUl) {
-            val ul = computeUnderlineRectPx(
-                baselinePx = baselineY,
-                fontSizePx = fp.textSize,
-                explicitOffsetCssPx = explicitUnderline,
-                density = d,
-            )
-            ulTop = ul.topPx
-            ulBot = ul.topPx + ul.heightPx
+        val lines = if (hasUl || hasSt) {
+            BakeDecorationLines.rule.lines(baselineY, fp.textSize, frag.ascent * d, underlineOffsetDp, d)
+        } else {
+            0L
         }
-        var stTop = 0f
-        var stBot = 0f
-        if (hasSt) {
-            BakeLineThrough.px(baselineY, fp.textSize, frag.ascent * d, d) { top, bottom ->
-                stTop = top
-                stBot = bottom
-            }
-        }
+        val ulTop = BakeDecorationLines.underlineTop(lines)
+        val stTop = BakeDecorationLines.lineThroughTop(lines)
+        val thickness = BakeDecorationLines.thickness(lines)
         nextFrags.add(
             PreparedInlineFragment(
                 text = slice,
@@ -377,10 +364,10 @@ internal fun BakeText.ensureInlineTextCache() {
                 argb = run.argb,
                 hasUnderline = hasUl,
                 underlineTopPx = ulTop,
-                underlineBottomPx = ulBot,
+                underlineBottomPx = ulTop + thickness,
                 hasStrike = hasSt,
                 strikeTopPx = stTop,
-                strikeBottomPx = stBot,
+                strikeBottomPx = stTop + thickness,
             ),
         )
     }

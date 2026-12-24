@@ -103,19 +103,17 @@ extension BakeText {
         lineHeight: lineH
       )
     }
-    let underline = (meta.text_decoration & 1) != 0 ? BakeTextTypography.computeUnderlineRect(
-      baselineY: firstBaselineY, fontSize: CGFloat(meta.font_size), explicitOffset: underlineOffset
-    ) : nil
+    let underline = (meta.text_decoration & 1) != 0 ? BakeTextTypography.decorationLines(
+      baselineY: firstBaselineY, fontSize: meta.font_size, ascent: ascent, offset: underlineOffset, scale: scale
+    ).underline : nil
     if isSingle {
       return padding.includingLine(boundsHeight: bounds.height, baseline: firstBaselineY,
                                    ascent: ascent, descent: descent, underline: underline)
     }
     guard let underline else { return padding }
     let topEdge = underline.top - 1
-    let ul = BakeTextTypography.computeUnderlineRect(
-      baselineY: 0, fontSize: CGFloat(meta.font_size), explicitOffset: underlineOffset
-    )
-    let extraBelowBaseline = ul.bottom + 1
+    // Every line of the text has its underline this far below its baseline.
+    let extraBelowBaseline = underline.bottom - firstBaselineY + 1
     let lineClearance = min(CGFloat(descent), max(0, CGFloat(lineH) - (firstBaselineY - contentInsets.top)))
     let clearance = lineClearance + contentInsets.bottom
     return BakeTextOverflowPadding(
@@ -282,18 +280,13 @@ extension BakeText {
   ) {
     guard (textDecoration & 3) != 0, lineWidth > 0.5 else { return }
     ctx.setFillColor(color.cgColor)
-    if (textDecoration & 1) != 0 {
-      let ul = BakeTextTypography.computeUnderlineRect(
-        baselineY: baselineY,
-        fontSize: CGFloat(fontSize),
-        explicitOffset: underlineOffset
-      )
-      ctx.fill(CGRect(x: lineX, y: bounds.height - ul.top - ul.height, width: lineWidth, height: ul.height))
-    }
-    if (textDecoration & 2) != 0 {
-      let line = bake_native_line_through(Float(baselineY), fontSize, Float(ascent))
-      let top = CGFloat(line.top), thickness = CGFloat(line.thickness)
-      ctx.fill(CGRect(x: lineX, y: bounds.height - top - thickness, width: lineWidth, height: thickness))
+    let lines = BakeTextTypography.decorationLines(
+      baselineY: baselineY, fontSize: fontSize, ascent: ascent, offset: underlineOffset, scale: textScale
+    )
+    if (textDecoration & 1) != 0 { fill(lines.underline) }
+    if (textDecoration & 2) != 0 { fill(lines.lineThrough) }
+    func fill(_ line: BakeDecorationLine) {
+      ctx.fill(CGRect(x: lineX, y: bounds.height - line.bottom, width: lineWidth, height: line.height))
     }
   }
 
