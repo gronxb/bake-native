@@ -44,7 +44,7 @@ impl BakeDesktopHost {
         Some(hit)
     }
 
-    /// Route a scroll wheel delta at `(x, y)` to the nearest ancestor `List` or `ScrollView`.
+    /// Route a scroll wheel delta at `(x, y)` to the nearest text field, `List` or `ScrollView`.
     pub fn handle_scroll(&mut self, x: f32, y: f32, delta_x: f32, delta_y: f32) -> bool {
         let Some((delta_x, delta_y)) =
             filter_scroll_for_touch_action(self.pressed_at.is_some(), self.touch_action_lock, delta_x, delta_y)
@@ -65,7 +65,7 @@ impl BakeDesktopHost {
             return true;
         };
         while !cur.is_null() {
-            if self.scroll_container_by(cur, delta_x, delta_y) {
+            if self.scroll_field_by(cur, delta_x, delta_y) || self.scroll_container_by(cur, delta_x, delta_y) {
                 return true;
             }
             if self.doc.overlays.is_modal(cur) || unsafe { (*cur).effective_view_kind() } == VIEW_KIND_MODAL {

@@ -23,6 +23,7 @@ For a project with iOS enabled, look in `dist/ios/`. Substitute `android`, `mac`
 | Field | Meaning |
 | --- | --- |
 | `target` | Target platform (`ios`, `android`, `mac`, `windows`) |
+| `app` | `name` from the project's `package.json`; [`setLocale`](/docs/reference/api-locale#set-locale) saves its choice under it. Omitted without a name |
 | `renderer` | Compiler module, rendering target, text mode and supported renderer features |
 | `hostProtocol` | Target host protocol version |
 | `batchDigest` | Fingerprint of the renderer’s command format |

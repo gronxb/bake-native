@@ -12,6 +12,28 @@ extension BakeText {
   /// Vertical/horizontal overflow padding (pt) needed when an unclipped CoreText label's
   /// ascender/descender, underline, or text-shadow extends beyond `bounds`.
   func computeTextOverflowPadding() -> BakeTextOverflowPadding {
+    if let inline = inlinePaint {
+      guard bounds.width > 0.5, bounds.height > 0.5 else { return .zero }
+      let shadowPad = textShadows.isEmpty ? BakeTextOverflowPadding.zero : BakeTextOverflowPadding.forShadows(
+        textShadows, clamped: false, hasEffects: effectsOverlay != nil, requiresCoreText: true
+      )
+      guard !clipsToBounds else { return shadowPad }
+      var padL = shadowPad.left
+      var padT = shadowPad.top
+      var padR = shadowPad.right
+      var padB = shadowPad.bottom
+      for box in inline.boxes {
+        guard box.rect.width > 0, box.rect.height > 0, box.opacity > 0.001 else { continue }
+        if box.rect.minX < 0 { padL = max(padL, ceil(-box.rect.minX)) }
+        if box.rect.minY < 0 { padT = max(padT, ceil(-box.rect.minY)) }
+        if box.rect.maxX > bounds.width { padR = max(padR, ceil(box.rect.maxX - bounds.width)) }
+        if box.rect.maxY > bounds.height { padB = max(padB, ceil(box.rect.maxY - bounds.height)) }
+      }
+      return BakeTextOverflowPadding(
+        left: padL, top: padT, right: padR, bottom: padB,
+        forceOverlay: shadowPad.forceOverlay
+      )
+    }
     let needsCoreTextTypography = underlineOffset != nil || fontVariantNumeric != 0
     guard !hasStyledRuns, !rawText.isEmpty,
           bounds.width > 0.5,
@@ -162,7 +184,7 @@ extension BakeText {
 
   /// Draws a `CTLine` shaped without `.kern`/`.tracking` (preserving GPOS kerning tables) while
   /// adding CSS `letter-spacing` after each glyph and painting CSS `text-shadow` layers underneath.
-  private func drawCTLine(_ line: CTLine, at origin: CGPoint, letterSpacing: Float, color: UIColor, in ctx: CGContext) {
+  func drawCTLine(_ line: CTLine, at origin: CGPoint, letterSpacing: Float, color: UIColor, in ctx: CGContext) {
     func strokeOrDraw(_ drawBlock: () -> Void) {
       if !textShadows.isEmpty {
         for s in textShadows.reversed() {
@@ -248,7 +270,7 @@ extension BakeText {
   /// Draws single-line or wrapped LTR/RTL text with CoreText and Blink's device-pixel
   /// baseline and line step, preventing UILabel from dropping the last line when a snapped box
   /// height is a subpixel shorter than `UIFont.lineHeight * lineCount`.
-  private func drawCoreTextDecorations(
+  func drawCoreTextDecorations(
     textDecoration: UInt8,
     font: CTFont,
     fontSize: Float,

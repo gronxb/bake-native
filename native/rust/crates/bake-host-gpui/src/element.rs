@@ -4,10 +4,14 @@
 mod box_paint;
 mod controls_paint;
 mod geometry;
+mod inline_paint;
 mod media_chrome_paint;
 mod pointer;
 #[cfg(test)]
 pub(crate) use pointer::release_primary;
+mod sided_box;
+mod text_field_paint;
+pub(crate) use text_field_paint::FieldFont;
 mod text_paint;
 
 use std::cell::RefCell;
@@ -41,6 +45,7 @@ use crate::select_menu::SelectMenuPresenter;
 
 use box_paint::{paint_box_overlays, paint_box_surface};
 use controls_paint::{ControlPaintParams, paint_control_content};
+use inline_paint::paint_inline_boxes;
 use media_chrome_paint::{
     paint_chart_content, paint_header_content, paint_image_content, paint_svg_content,
     paint_tabbar_content,
@@ -114,7 +119,6 @@ fn paint_record(
     view: Option<&mut gpui::AnyElement>,
     origin: Point<Pixels>,
     default_font: Option<&str>,
-    single_face_font: bool,
     ellipsis_cmap_glyph: Option<u32>,
     app_fonts: &Rc<RefCell<crate::fonts::AppFontRegistry>>,
     svg_cache: &Rc<RefCell<SvgImageCache>>,
@@ -161,6 +165,7 @@ fn paint_record(
             PaintContent::Text {
                 text,
                 fragments,
+                inline_boxes,
                 color_argb,
                 font_size,
                 font_family,
@@ -201,6 +206,7 @@ fn paint_record(
                     text_align: *text_align,
                     max_lines: *max_lines,
                     ellipsis: *ellipsis,
+                    inserted_ellipsis: false,
                     preserve_spaces: *preserve_spaces,
                     nowrap: *nowrap,
                     word_break: *word_break,
@@ -212,10 +218,10 @@ fn paint_record(
                     letter_spacing: *letter_spacing,
                     insets: *insets,
                     default_font,
-                    single_face_font,
                     ellipsis_cmap_glyph,
                 };
-                if fragments.is_empty() {
+                paint_inline_boxes(rec, bounds, inline_boxes, svg_cache, window, cx);
+                if fragments.is_empty() && inline_boxes.is_empty() {
                     let lines = paint_text_content(&params, app_fonts, svg_cache, window, cx);
                     painted(svg_cache, rec.node_ptr, lines);
                 } else {
@@ -236,6 +242,7 @@ fn paint_record(
                 fraction,
                 accent,
                 value,
+                lines,
                 placeholder,
                 checked,
                 disabled,
@@ -253,6 +260,7 @@ fn paint_record(
                 text_align,
                 letter_spacing,
                 insets,
+                scroll,
                 dark_mode,
             } => {
                 let lines = paint_control_content(
@@ -264,11 +272,12 @@ fn paint_record(
                         has_bg: surface.has_bg,
                         has_border: surface.has_border,
                         default_font,
-                        single_face_font,
+                        app_fonts,
                         kind: *kind,
                         fraction: *fraction,
                         accent: *accent,
                         value,
+                        lines: lines.as_deref(),
                         placeholder,
                         checked: *checked,
                         disabled: *disabled,
@@ -285,6 +294,7 @@ fn paint_record(
                         text_align: *text_align,
                         letter_spacing: *letter_spacing,
                         insets: *insets,
+                        scroll: *scroll,
                         dark_mode: *dark_mode,
                     },
                     window,
@@ -355,7 +365,7 @@ fn paint_record(
         }
 
         // 4. Media border re-stroke, outer spread ring, and UA :focus-visible outline
-        paint_box_overlays(rec, &surface, bounds, clamped_r, corners, window);
+        paint_box_overlays(rec, &surface, bounds, clamped_r, corners, svg_cache, window, cx);
     };
 
     if let Some(c) = rec.clip_rect {
@@ -438,11 +448,10 @@ impl Element for BakeGpuiRootElement {
         self.svg_cache.borrow_mut().release_canvas_frames(window);
         drawn_text::begin(&self.svg_cache, &prepaint.scene.left_out, true);
         let origin = bounds.origin;
-        let (default_font, single_face, ellipsis_gid, app_fonts, root_bg_argb, separate_modals, cursor_style) = {
+        let (default_font, ellipsis_gid, app_fonts, root_bg_argb, separate_modals, cursor_style) = {
             let h = self.host.borrow();
             (
                 h.default_font_family().map(ToOwned::to_owned),
-                h.is_single_face_font(),
                 h.ellipsis_cmap_glyph(),
                 h.app_fonts(),
                 unsafe { h.doc.canvas_argb() },
@@ -473,7 +482,6 @@ impl Element for BakeGpuiRootElement {
                     bounds,
                     origin,
                     default_font.as_deref(),
-                    single_face,
                     ellipsis_gid,
                     &app_fonts,
                     &self.svg_cache,
@@ -486,7 +494,6 @@ impl Element for BakeGpuiRootElement {
                 prepaint.views.get_mut(&rec.node_ptr),
                 origin,
                 default_font.as_deref(),
-                single_face,
                 ellipsis_gid,
                 &app_fonts,
                 &self.svg_cache,
@@ -598,11 +605,10 @@ impl Element for BakeGpuiModalOverlayElement {
         cx: &mut App,
     ) {
         let origin = bounds.origin;
-        let (default_font, single_face, ellipsis_gid, app_fonts, root_bg_argb, cursor_style) = {
+        let (default_font, ellipsis_gid, app_fonts, root_bg_argb, cursor_style) = {
             let h = self.host.borrow();
             (
                 h.default_font_family().map(ToOwned::to_owned),
-                h.is_single_face_font(),
                 h.ellipsis_cmap_glyph(),
                 h.app_fonts(),
                 unsafe { h.doc.canvas_argb() },
@@ -643,7 +649,6 @@ impl Element for BakeGpuiModalOverlayElement {
                     bounds,
                     origin,
                     default_font.as_deref(),
-                    single_face,
                     ellipsis_gid,
                     &app_fonts,
                     &self.svg_cache,
@@ -656,7 +661,6 @@ impl Element for BakeGpuiModalOverlayElement {
                 prepaint.views.get_mut(&rec.node_ptr),
                 origin,
                 default_font.as_deref(),
-                single_face,
                 ellipsis_gid,
                 &app_fonts,
                 &self.svg_cache,

@@ -389,7 +389,7 @@ fn main() {
         }
         let mut host = BakeDesktopHost::new(app_args.width, app_args.height, 1.0);
         host.set_bundle_dir(Some(app_args.bundle.clone()));
-        host.set_default_font_family(Some(app_args.font.clone()), true);
+        host.set_default_font_family(Some(app_args.font.clone()));
         host.set_ellipsis_cmap_glyph(ellipsis_cmap_glyph);
         host.set_environment(app_args.scheme == "dark", 1.0, false, "en-US");
         host.try_load_sibling_css(&app_args.bundle);

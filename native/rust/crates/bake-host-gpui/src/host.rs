@@ -8,10 +8,11 @@
 
 mod a11y_actions;
 mod a11y_click;
+#[cfg(test)]
+mod a11y_page_behind_tests;
 mod a11y_context_menu;
 mod a11y_scroll;
 mod callbacks;
-mod caret;
 mod commands;
 mod console_sink;
 mod control_activation;
@@ -19,11 +20,14 @@ mod focus_report;
 mod handle;
 mod ime;
 mod keyboard;
+mod locale;
 mod pointer;
 mod pointer_stream;
+mod press_events;
 mod runtime;
 mod image_sync;
 mod measurement;
+mod module_calls;
 pub(crate) use measurement::DesktopFonts;
 mod scene_sync;
 mod select_activation;
@@ -33,6 +37,7 @@ mod slider_seek;
 mod test_bridge;
 mod text;
 mod text_commit;
+mod text_field;
 mod timers;
 
 use std::collections::HashMap;
@@ -59,7 +64,7 @@ pub(crate) use handle::WakeSignal;
 pub use handle::{
     DesktopHostHandle, DesktopModuleHandler, DesktopModuleResult, KeyDownOutcome, PendingTimer,
 };
-pub(crate) use text::{field_lines, wrap_paragraph_pub};
+pub(crate) use text::wrap_paragraph_pub;
 pub use text::{
     estimate_text_width, ttf_cmap_glyph_id, wrap_text_lines, wrap_text_lines_ex,
     wrap_text_lines_styled,
@@ -80,6 +85,7 @@ pub struct BakeDesktopHost {
     active_screen: Option<String>,
     active_screen_group: Option<String>,
     active_screen_params_json: Option<String>,
+    language: locale::HostLanguage,
     synced_images: HashMap<u64, String>,
     bundle_image_sizes: Option<HashMap<String, (f32, f32)>>,
     decoded_image_notified: HashMap<u64, String>,
@@ -93,6 +99,8 @@ pub struct BakeDesktopHost {
     focus_report: focus_report::FocusReport<usize>,
     /// Last sample of the primary press, until its release.
     pressed_at: Option<(f32, f32)>,
+    /// The node that heard `pressin` and is owed a `pressout`.
+    press_told: Option<u64>,
     /// Where the primary press began, until its click. Its nodes are in `doc.input.press`.
     press_start: Option<pointer::PressStart>,
     /// Generational ID of the last pointerover recipient.

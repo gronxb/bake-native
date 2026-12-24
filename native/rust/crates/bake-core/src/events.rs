@@ -49,11 +49,30 @@ pub struct InputState {
     /// The mouse press, until its click.
     pub press: crate::press::Press,
     pub(crate) arena: crate::gesture::Arena<*mut Node>,
+    /// The touch press: whose it is and when it shows.
+    pub(crate) touch_press: crate::press_intent::PressIntent<*mut Node>,
+    /// Someone was told that the press shows, so its end is owed too.
+    pub(crate) press_told: bool,
+    /// The list slot the touch landed in and the row it showed then.
+    pub(crate) pressed_row: Option<(*mut Node, u32)>,
+    /// A slot whose row was replaced under the finger, and when to forget it once the finger left.
+    pub(crate) dead_slot: Option<(*mut Node, Option<u64>)>,
 }
 
 impl InputState {
     pub unsafe fn clear_node(&mut self, node: *mut Node) {
         self.arena.remove(node);
+        if self.touch_press.owner() == Some(node) {
+            // Children go first, so the nodes around it are still there.
+            let heir = crate::doc::press_listener((*node).parent);
+            self.touch_press.remove(node, (!heir.is_null()).then_some(heir));
+        }
+        if self.pressed_row.is_some_and(|(slot, _)| slot == node) {
+            self.pressed_row = None;
+        }
+        if self.dead_slot.is_some_and(|(slot, _)| slot == node) {
+            self.dead_slot = None;
+        }
         if self.hovered == node {
             self.hovered = std::ptr::null_mut();
         }
@@ -605,16 +624,9 @@ pub unsafe fn collect_focus_order(scope: *mut Node) -> Vec<*mut Node> {
     out
 }
 
-/// Find the active modal focus-trap scope: native top-layer modal first, then any enclosing
-/// or topmost visible `aria-modal="true"` / `role="alertdialog"` node.
-unsafe fn active_modal_focus_scope(
-    root: *mut Node,
-    overlays: &OverlayStack,
-    focused: *mut Node,
-) -> *mut Node {
-    if let Some(m) = overlays.focus_scope() {
-        return m;
-    }
+/// Find the focus-trap scope when no open layer traps the focus: any enclosing or topmost
+/// visible `aria-modal="true"` / `role="alertdialog"` node.
+unsafe fn aria_modal_focus_scope(root: *mut Node, focused: *mut Node) -> *mut Node {
     let mut cur = focused;
     while !cur.is_null() {
         if !(*cur).removed && !(*cur).computed.is_hidden() && (*cur).a11y.modal {
@@ -646,15 +658,16 @@ unsafe fn active_modal_focus_scope(
     }
 }
 
-/// Move focus forward (`reverse = false`) or backward (`reverse = true`) in `scope` (trapping inside modal if present).
+/// Move focus forward (`reverse = false`) or backward (`reverse = true`): on the page, or
+/// in a modal and the layers above it.
 pub unsafe fn move_focus_next(
     root: *mut Node,
     overlays: &OverlayStack,
     input: &mut InputState,
     reverse: bool,
 ) -> *mut Node {
-    let scope = active_modal_focus_scope(root, overlays, input.focused);
-    let order = collect_focus_order(scope);
+    let order = overlays.focus_order()
+        .unwrap_or_else(|| collect_focus_order(aria_modal_focus_scope(root, input.focused)));
     if order.is_empty() {
         return std::ptr::null_mut();
     }

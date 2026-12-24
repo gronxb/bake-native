@@ -22,6 +22,10 @@ path = "src/bin/bake_gpui_check.rs"
 name = "bakenative-parity5"
 path = "src/bin/bakenative_parity5.rs"
 
+[[test]]
+name = "last_window"
+harness = false
+
 [features]
 default = []
 # Records what the painters drew for the parity layout dump. Only the parity host turns it on.
@@ -63,6 +67,7 @@ objc = "0.2"
 windows-core = "=0.62.2"
 windows = { version = "=0.62.2", features = [
     "Win32_Foundation",
+    "Win32_Globalization",
     "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_Storage_FileSystem",

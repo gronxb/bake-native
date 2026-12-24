@@ -15,6 +15,8 @@ import com.bakenative.newer.Insets30
 
 internal class RootImeState(touchSlopPx: Int) {
     var imeAnimTargetOverlapPx: Int = 0
+    /** The overlap that the page heard of last. */
+    var toldOverlapPx: Int = 0
     val imeInsetsGate = ImeInsetsGate()
     val keyboardEventDeduplicator = KeyboardEventDeduplicator()
     var tapDownFocusedEdit: EditText? = null
@@ -85,6 +87,7 @@ internal fun BakeNativeRootView.emitKeyboardEvent(
         "move" -> 4
         else -> 0
     }
+    imeState.toldOverlapPx = overlapPx
     val visible = overlapPx > 0 || imeBottomInsetPx > 0 || (phase == 2 && targetOverlapPx > 0)
     val observed = withDeferredListSync {
         nativeKeyboardFrame(
@@ -94,6 +97,22 @@ internal fun BakeNativeRootView.emitKeyboardEvent(
         )
     }
     if (observed) sendHostEventValue("__bakeKeyboard", null)
+}
+
+/**
+ * A keyboard that opened while the root still moved covers another part of it at rest. During an
+ * animation of the keyboard nothing is said here: its last event reads the place itself.
+ */
+internal fun BakeNativeRootView.reportKeyboardAtRest() {
+    if (Build.VERSION.SDK_INT < 30) return reportMovedRootBelow30()
+    if (imeState.imeInsetsGate.isAnimating) return
+    if (imeBottomInsetPx <= 0 && imeState.toldOverlapPx <= 0) return
+    val overlap = computeImeOverlapPx()
+    if (overlap == imeState.toldOverlapPx) return
+    val open = overlap > 0 || imeBottomInsetPx > 0
+    emitKeyboardEvent(
+        state = if (open) "didShow" else "didHide", overlapPx = overlap, progress = if (open) 1f else 0f,
+    )
 }
 
 private fun windowImeState(insets: WindowInsets?): Pair<Int, Boolean> {
@@ -284,11 +303,16 @@ internal fun BakeNativeRootView.dismissSoftKeyboardOnEscape(event: KeyEvent, foc
 
 /** Android dispatch chooses the native recipient before the CSS commit can move it. */
 internal inline fun BakeActivePress.dispatchPress(
-    ev: MotionEvent, surface: BakePressSurface, originX: Float, originY: Float, density: Float,
+    container: ViewGroup, ev: MotionEvent, surface: BakePressSurface, originX: Float, originY: Float, density: Float,
     dispatch: () -> Boolean,
 ): Boolean {
     var activated = false
-    if (ev.actionMasked != MotionEvent.ACTION_DOWN && !owns(surface)) return dispatch()
+    if (ev.actionMasked != MotionEvent.ACTION_DOWN && !owns(surface)) {
+        val handled = dispatch()
+        stream?.after(container, ev)
+        return handled
+    }
+    stream?.before(container, ev)
     when (ev.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
             if (density > 0f && (ev.buttonState == 0 || ev.isButtonPressed(MotionEvent.BUTTON_PRIMARY))) {
@@ -307,6 +331,8 @@ internal inline fun BakeActivePress.dispatchPress(
     }
     val handled = dispatch()
     if (activated) flushDown()
+    if (ev.actionMasked == MotionEvent.ACTION_DOWN) tellDown()
+    stream?.after(container, ev)
     // Android delivers no terminal event if neither the target nor CSS took this down.
     if (ev.actionMasked == MotionEvent.ACTION_DOWN && !handled && !activated && owns(surface)) clear()
     return handled || activated
@@ -316,7 +342,7 @@ internal fun BakeNativeRootView.dispatchTouchEventImpl(
     ev: MotionEvent,
     callSuper: (MotionEvent) -> Boolean,
 ): Boolean = dispatchEditingTouch(this, ev) {
-    activePress.dispatchPress(ev, BakePressSurface.PAGE, pageScrollView.x, pageScrollView.y, density) {
+    activePress.dispatchPress(this, ev, BakePressSurface.PAGE, pageScrollView.x, pageScrollView.y, density) {
         callSuper(ev)
     }
 }
@@ -346,6 +372,7 @@ internal inline fun BakeNativeRootView.dispatchEditingTouch(
         imeState.tapDownFocusedEdit = null
         // A press whose pointerdown default the page prevented keeps the focus where it is.
         if (wasTap && prevFocused != null && windowRoot.findFocus() === prevFocused &&
+            !host.stoppedScroll(ev) &&
             !host.pointerDownPrevented(ev.downTime)
         ) {
             prevFocused.getLocationOnScreen(imeState.tapHitLoc)

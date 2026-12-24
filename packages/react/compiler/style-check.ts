@@ -1,5 +1,5 @@
 // Pure React inline style & static literal extraction shared by `packages/react/compiler/compiler.ts`.
-// Validates primitive styles via `validateStyleProperty` and non-SVG intrinsic styles via
+// Validates primitive styles via `validateStyleProperty` (names of `StyleSheet`, values of the shared contract) and non-SVG intrinsic styles via
 // `@bake-native/compiler`'s `inlineStyleIssues` (the single source of truth shared with runtime).
 
 import { inlineStyleIssues, styleCss } from 'bake-native/compiler';
@@ -95,7 +95,8 @@ export function checkReactStyle(
       if (component !== null) {
         for (const branch of alternatives(p.value, scope)) {
           try {
-            validateStyleProperty(propName(p), literal(branch), component);
+            // No property of a component takes a list (a React Native `transform` array).
+            validateStyleProperty(propName(p), branch?.type === 'ArrayExpression' ? [] : literal(branch), component);
           } catch (e: any) {
             report(p, 'react-style', e.message, propName(p));
           }

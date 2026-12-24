@@ -1012,6 +1012,28 @@
       }
     },
     {
+      "id": "pressed-look",
+      "renderer": "react",
+      "category": "input",
+      "section": "screen",
+      "order": 76,
+      "title": "Pressed look",
+      "description": "Buttons whose pressed look changes the paint order: every tap is one press (tests/e2e/scenarios/pressed-look)",
+      "example": "tests/pressed-look/react",
+      "bundle": "pressed-look"
+    },
+    {
+      "id": "pressed-look",
+      "renderer": "octane",
+      "category": "input",
+      "section": "screen",
+      "order": 77,
+      "title": "Pressed look",
+      "description": "Buttons whose pressed look changes the paint order: every tap is one press (tests/e2e/scenarios/pressed-look)",
+      "example": "tests/pressed-look/octane",
+      "bundle": "pressed-look"
+    },
+    {
       "id": "heading-button",
       "renderer": "octane",
       "category": "a11y",
@@ -1272,11 +1294,33 @@
       "bundle": "effect-focus"
     },
     {
+      "id": "layer-focus",
+      "renderer": "octane",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 102,
+      "title": "Focus in layers",
+      "description": "Modals and overlays that close while a field above them has the focus (tests/e2e/scenarios/layer-focus)",
+      "example": "tests/layer-focus/octane",
+      "bundle": "layer-focus"
+    },
+    {
+      "id": "layer-focus",
+      "renderer": "react",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 103,
+      "title": "Focus in layers",
+      "description": "Modals and overlays that close while a field above them has the focus (tests/e2e/scenarios/layer-focus)",
+      "example": "tests/layer-focus/react",
+      "bundle": "layer-focus"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 102,
+      "order": 104,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

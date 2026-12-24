@@ -3,6 +3,12 @@
 
 use std::ops::Range;
 
+use crate::text_field::FieldView;
+pub use crate::text_field::shown::{
+    clamp_char_boundary, utf8_range_to_utf16, utf8_to_utf16_offset, utf16_range_to_utf8,
+    utf16_to_utf8_offset,
+};
+
 /// The text an input method still has open, and the whole value it belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Composition {
@@ -12,49 +18,13 @@ struct Composition {
 
 /// Per-control cursor, selection, IME composition (marked text), and undo state.
 /// All offsets are stored in UTF-8 byte indices into the control's `value` string.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct TextEditState {
     pub anchor: usize,
     pub cursor: usize,
     composition: Option<Composition>,
     pub undo_stack: Vec<(String, usize, usize)>,
-}
-
-/// Clamp `byte_idx` to a valid UTF-8 character boundary within `s`.
-pub fn clamp_char_boundary(s: &str, byte_idx: usize) -> usize {
-    let mut i = byte_idx.min(s.len());
-    while i > 0 && !s.is_char_boundary(i) {
-        i -= 1;
-    }
-    i
-}
-
-/// Convert a UTF-8 byte offset in `s` to a UTF-16 code-unit offset.
-pub fn utf8_to_utf16_offset(s: &str, utf8_idx: usize) -> usize {
-    let clamped = clamp_char_boundary(s, utf8_idx);
-    s[..clamped].encode_utf16().count()
-}
-
-/// Convert a UTF-16 code-unit offset in `s` to a UTF-8 byte offset.
-pub fn utf16_to_utf8_offset(s: &str, utf16_idx: usize) -> usize {
-    let mut u16_acc = 0usize;
-    for (byte_idx, ch) in s.char_indices() {
-        if u16_acc >= utf16_idx {
-            return byte_idx;
-        }
-        u16_acc += ch.len_utf16();
-    }
-    s.len()
-}
-
-pub fn utf8_range_to_utf16(s: &str, range: Range<usize>) -> Range<usize> {
-    utf8_to_utf16_offset(s, range.start)..utf8_to_utf16_offset(s, range.end)
-}
-
-pub fn utf16_range_to_utf8(s: &str, range: Range<usize>) -> Range<usize> {
-    let start = utf16_to_utf8_offset(s, range.start);
-    let end = utf16_to_utf8_offset(s, range.end);
-    start.min(end)..start.max(end)
+    pub view: FieldView,
 }
 
 pub fn prev_char_boundary(s: &str, idx: usize) -> usize {
@@ -164,40 +134,6 @@ pub fn line_end(s: &str, idx: usize) -> usize {
     s[i..].find('\n').map_or(s.len(), |off| i + off)
 }
 
-pub fn move_vertical(s: &str, idx: usize, delta_lines: i32) -> usize {
-    let i = clamp_char_boundary(s, idx);
-    let cur_start = line_start(s, i);
-    let col_chars = s[cur_start..i].chars().count();
-    if delta_lines < 0 {
-        if cur_start == 0 {
-            return 0;
-        }
-        let prev_end = cur_start - 1;
-        let prev_start = line_start(s, prev_end);
-        let line = &s[prev_start..prev_end];
-        prev_start
-            + line
-                .char_indices()
-                .nth(col_chars)
-                .map_or(line.len(), |(b, _)| b)
-    } else if delta_lines > 0 {
-        let cur_end = line_end(s, i);
-        if cur_end >= s.len() {
-            return s.len();
-        }
-        let next_start = cur_end + 1;
-        let next_end = line_end(s, next_start);
-        let line = &s[next_start..next_end];
-        next_start
-            + line
-                .char_indices()
-                .nth(col_chars)
-                .map_or(line.len(), |(b, _)| b)
-    } else {
-        i
-    }
-}
-
 fn truncate_to_max_chars(replacement: &str, current_len_chars: usize, removed_chars: usize, max_length: Option<u32>) -> &str {
     let Some(limit) = max_length else {
         return replacement;
@@ -222,6 +158,7 @@ impl TextEditState {
             cursor: end,
             composition: None,
             undo_stack: Vec::new(),
+            view: FieldView::default(),
         }
     }
 
@@ -276,18 +213,22 @@ impl TextEditState {
             self.anchor = p;
         }
         self.composition = None;
+        self.view.caret_moved();
     }
 
     pub fn set_selection(&mut self, text: &str, anchor: usize, cursor: usize) {
         self.anchor = clamp_char_boundary(text, anchor);
         self.cursor = clamp_char_boundary(text, cursor);
         self.composition = None;
+        self.view.caret_moved();
     }
 
+    /// Selects the whole text without scrolling to its end, as in Chromium.
     pub fn select_all(&mut self, text: &str) {
         self.anchor = 0;
         self.cursor = text.len();
         self.composition = None;
+        self.view.forget_goal();
     }
 
     pub fn unmark_text(&mut self) {
@@ -300,6 +241,7 @@ impl TextEditState {
         if !extend && !sel.is_empty() {
             self.anchor = sel.start;
             self.cursor = sel.start;
+            self.view.caret_moved();
             return;
         }
         let next = if word {
@@ -316,6 +258,7 @@ impl TextEditState {
         if !extend && !sel.is_empty() {
             self.anchor = sel.end;
             self.cursor = sel.end;
+            self.view.caret_moved();
             return;
         }
         let next = if word {
@@ -346,18 +289,6 @@ impl TextEditState {
         self.set_cursor(text, pos, extend);
     }
 
-    pub fn move_up(&mut self, text: &str, extend: bool) {
-        self.clamp_to(text);
-        let pos = move_vertical(text, self.cursor, -1);
-        self.set_cursor(text, pos, extend);
-    }
-
-    pub fn move_down(&mut self, text: &str, extend: bool) {
-        self.clamp_to(text);
-        let pos = move_vertical(text, self.cursor, 1);
-        self.set_cursor(text, pos, extend);
-    }
-
     pub fn replace_range_utf8(
         &mut self,
         value: &mut String,
@@ -378,6 +309,7 @@ impl TextEditState {
         let inserted_end = start + clipped.len();
         self.anchor = inserted_end;
         self.cursor = inserted_end;
+        self.view.caret_moved();
         start..inserted_end
     }
 
@@ -491,6 +423,7 @@ impl TextEditState {
         self.anchor = clamp_char_boundary(value, prev_anchor);
         self.cursor = clamp_char_boundary(value, prev_cursor);
         self.composition = None;
+        self.view.caret_moved();
         true
     }
 }
