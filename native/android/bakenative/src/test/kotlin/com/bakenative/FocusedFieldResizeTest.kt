@@ -87,7 +87,14 @@ class FocusedFieldResizeTest {
     private fun view(id: Long) = root.host.batchRegistry.lookup(id)!!
 
     /** The field at [top] of a page of 1200. With [innerTop] it is inside a scroll view of 200 by itself. */
-    private fun show(top: Int, height: Int = 40, innerTop: Int? = null, inDialog: Boolean = false, ofPage: Boolean = false) {
+    private fun show(
+        top: Int,
+        height: Int = 40,
+        innerTop: Int? = null,
+        inDialog: Boolean = false,
+        ofPage: Boolean = false,
+        multiline: Boolean = height > 40,
+    ) {
         this.ofPage = ofPage
         BakeNativeRootView.skipNativeInitForTest = true
         root = try {
@@ -116,7 +123,7 @@ class FocusedFieldResizeTest {
             }
             views.setHandlers(SCROLL, SCROLL, 0)
         }
-        if (height > 40) field.applyEditMode(multiline = true, readOnly = false)
+        field.applyEditMode(multiline, readOnly = false)
         ShadowRootWithForm.limits[SCROLL] = { maxOf(PAGE - scroll.height, 0).toFloat() }
         ShadowRootWithForm.limits[INNER] = { (INNER_PAGE - INNER_BOX).toFloat() }
         ShadowRootWithForm.layOut = { heightDp ->
@@ -297,11 +304,17 @@ class FocusedFieldResizeTest {
 
     @Test
     fun typingBringsTheCaretIntoView() {
-        show(top = 100)
+        // High enough for its line: in a lower field the caret's line is cut off in any place of the page.
+        show(top = 100, height = 60, multiline = false)
+        val spare = 60 - field.extendedPaddingTop - field.extendedPaddingBottom - field.layout.height
+        assertTrue("the line fits, $spare to spare", spare >= 0)
         resize(AFTER)
         scroll.moveTo(500)
         field.append("a")
         rest()
+        // Android centers the line and asks for it with the padding above it.
+        assertEquals("only as far as needed", 100 + spare / 2, scroll.scrollY)
+        assertEquals("the field's own scroll", 0, field.scrollY)
         assertCaretIsVisible(AFTER)
     }
 
