@@ -52,7 +52,8 @@ All numbers are nanoseconds, start-up is in milliseconds. Lower is better.
 | `ios` | `all` | background change on 40 paragraphs of five texts, one commit |
 | | `one` | the same on one paragraph; 400 commits are timed together, the number is per commit |
 | | `flex` | commit after the width of nested flex boxes with 24 texts changed |
-| `boxes` | `inline` | another background on 200 boxes inside text, each with a color per side and round corners: one commit, and the drawing of the 40 paragraphs |
+| `boxes` | `inline` | another background on 200 boxes inside text, each with a color per side and round corners: one commit, and the drawing of the 40 paragraphs. Its limit is 1 ms, not 3 % |
+| | `inline-plain` | the same 200 boxes without a border and with square corners |
 | | `mount` | 1,000 plain boxes in a new document, no border and no radius: the nodes are made, and the first commit lays them out and gives them views |
 | | `change` | another background on one of the 1,000; 400 commits are timed together, the number is per commit |
 | `start` | `<renderer> firstCommitMs` | the host's own time of the first commit, one cold start |
@@ -70,7 +71,7 @@ program refuses the row if one of them wrote nothing to the host. For `scroll` a
 the cache of the core, so the row times layout, not the measuring of fonts. A scroll without an
 anchored box gives the core nothing to do, so there is no time to compare for it.
 
-`ios` takes the median of 4,000 samples (`one`: 400). `boxes` takes the median of 400 (`mount`: 100, each in a new document). It is for #1017 and knows only
+`ios` takes the median of 4,000 samples (`one`: 400). `boxes` takes the median of 400 (`mount`: 100, each in a new document). It is for #1017, has the rules in [RULES-1017.md](RULES-1017.md), and knows only
 commits since #907. The hand-over to the system's compositor is in none of its rows.
 
 A scroll is 480 steps of a timer with 60 steps a second: 9,600 points down, one second of rest and back, while four

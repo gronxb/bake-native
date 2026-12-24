@@ -4,8 +4,8 @@ import CBakeNativeRust
 import UIKit
 import XCTest
 
-/// Three rows about borders that are drawn side by side (#1017): `inline`, the boxes that change changes; `mount` and
-/// `change`, plain boxes that must not pay for it. One sample is a commit with its writes to the host, and then the drawing
+/// Four rows about borders that are drawn side by side (#1017): `inline`, the boxes that change changes; `inline-plain`,
+/// `mount` and `change`, boxes without such a border that must not pay for it. One sample is a commit with its writes to the host, and then the drawing
 /// of the views it marked. No JavaScript, no compiler. It prints times and judges nothing.
 @MainActor
 final class PlainBoxBench: XCTestCase {
@@ -14,6 +14,7 @@ final class PlainBoxBench: XCTestCase {
   .box { width: 30px; height: 20px; background-color: #dddddd }
   .p { font-size: 16px; line-height: 24px; color: #111111 }
   .sides { padding: 2px 6px; border-style: solid; border-width: 1px 4px 3px 2px; border-color: red green blue magenta; border-radius: 6px; background-color: #dddddd }
+  .plain { padding: 2px 6px; background-color: #dddddd }
   """
   private static let background: UInt16 = 50
   private static let colors: [Double] = [Double(0xffee_eeee as UInt32), Double(0xffdd_dddd as UInt32)]
@@ -62,9 +63,9 @@ final class PlainBoxBench: XCTestCase {
     return "\(name)=\(ns[n / 2]) [\(ns[n / 4]) \(ns[n * 3 / 4])]"
   }
 
-  /// 40 paragraphs with 5 boxes each. A box has a color per side and round corners. One commit gives all 200 another
-  /// background, and the 40 paragraphs are drawn.
-  private func inlineBoxes() throws -> (String, UInt32) {
+  /// 40 paragraphs with 5 boxes each: `sides` has a color per side and round corners, `plain` neither border nor corners.
+  /// One commit gives all 200 another background, and the 40 paragraphs are drawn.
+  private func inlineBoxes(_ name: String, _ cls: String) throws -> (String, UInt32) {
     let page = try Page()
     defer { page.root.destroy() }
     let list = page.node(0, "page", bake_native_doc_root(page.core))
@@ -72,7 +73,7 @@ final class PlainBoxBench: XCTestCase {
     for p in 0..<40 {
       paragraphs.append(page.node(1, "p", list))
       for b in 0..<5 {
-        boxes.append(page.node(1, "sides", paragraphs[p]))
+        boxes.append(page.node(1, cls, paragraphs[p]))
         let text = "Item \(b)"
         bake_native_node_set_text(boxes[boxes.count - 1], text, text.utf8.count)
       }
@@ -94,7 +95,7 @@ final class PlainBoxBench: XCTestCase {
       change()
       for layer in layers { layer.displayIfNeeded() }
     }
-    return (row("inline", all), stats.host_calls)
+    return (row(name, all), stats.host_calls)
   }
 
   /// 1,000 boxes with a background, without a border or a radius, below a list.
@@ -143,7 +144,7 @@ final class PlainBoxBench: XCTestCase {
   }
 
   func testRows() throws {
-    let rows = [try inlineBoxes(), try mount(), try change()]
+    let rows = [try inlineBoxes("inline", "sides"), try inlineBoxes("inline-plain", "plain"), try mount(), try change()]
     print("BENCH \(rows.map(\.0).joined(separator: " ")) host calls \(rows.map { "\($0.1)" }.joined(separator: ", ")) END")
   }
 }

@@ -14,6 +14,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import settings
 
 LIMIT = 3  # %, for the whole 95 % range of the change, and points, for the width of its control
+# Rows with a limit in ns instead: the upper end of the 95 % range of the difference decides (RULES-1017.md). Their control still counts in %.
+MOST = {"inline": 1e6}
 
 
 def steady(n):
@@ -33,6 +35,15 @@ def verdict(n, control):
     if n["high"] <= LIMIT:
         return "ok"
     return "ABOVE 3 %" if n["low"] > LIMIT else "CANNOT ANSWER (range crosses 3 %)"
+
+
+def verdict_ns(row, n, control):
+    """A row of MOST: how much more time one sample takes."""
+    if not steady(control):
+        return "CANNOT ANSWER (control)"
+    return "ok" if n["moreHigh"] <= MOST[row] else f"ABOVE {MOST[row] / 1e6:g} ms: back to the audit"
+
+
 UNIT = {"ns": 1, "µs": 1e3, "ms": 1e6}
 
 
@@ -64,7 +75,7 @@ def parse(kind, text):
             found[f"{app} hostCalls"] = float(fields["hostCalls"])
         return found
     line = re.search(r"BENCH (.*)", text)
-    return {k: float(v) for k, v in re.findall(r"(\w+)=(\d+) ?\[", line[1])} if line else {}
+    return {k: float(v) for k, v in re.findall(r"([\w-]+)=(\d+) ?\[", line[1])} if line else {}
 
 
 def mounted(text):
@@ -146,6 +157,10 @@ def rows_of(pairs):
         d = [(y / x - 1) * 100 for x, y in zip(a, b)]
         boot = sorted(st.median(rnd.choices(d, k=len(d))) for _ in range(10000))
         found[row] |= {"change": st.median(d), "low": boot[250], "high": boot[9749]}
+        if row in MOST:
+            own, d = random.Random(1), [y - x for x, y in zip(a, b)]  # numbers of its own: the other rows keep theirs
+            boot = sorted(st.median(own.choices(d, k=len(d))) for _ in range(10000))
+            found[row] |= {"more": st.median(d), "moreLow": boot[250], "moreHigh": boot[9749]}
     return found
 
 
@@ -161,9 +176,11 @@ def line(row, n, control=None, mode="compare"):
         return f"{text}, too short for the clock: CANNOT ANSWER (clock)"
     width = n["high"] - n["low"]
     text += f", {n['change']:+.2f} % [{n['low']:+.2f}, {n['high']:+.2f}], width {width:.2f}"
+    if row in MOST:
+        text += ", {:+.3f} ms [{:+.3f}, {:+.3f}]".format(*(n[k] / 1e6 for k in ("more", "moreLow", "moreHigh")))
     if control is None:
         return text + ("" if mode == "prove" or steady(n) else ": CANNOT ANSWER (control)")
-    answer = verdict(n, control)
+    answer = verdict_ns(row, n, control) if row in MOST else verdict(n, control)
     if answer == "ok" and row.endswith(("commits", "hostCalls")) and n["change"] < -LIMIT:
         answer += ", but far lower: look for lost updates"
     return f"{text}: {answer}"

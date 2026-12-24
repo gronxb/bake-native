@@ -41,6 +41,23 @@ class Verdict(unittest.TestCase):
     def test_far_fewer_commits_are_named(self):
         self.assertIn("ok, but far lower", gate.line("react commits", row(-9, -5), QUIET))
 
+    def test_a_row_with_a_limit_in_ms_is_judged_by_the_upper_end_of_its_difference(self):
+        for low, high, answer in ((0.2e6, 1e6, "ok"), (0.2e6, 1.001e6, "ABOVE 1 ms: back to the audit"), (2e6, 3e6, "ABOVE 1 ms: back to the audit")):
+            slower = row(20, 40, more=(low + high) / 2, moreLow=low, moreHigh=high)
+            self.assertTrue(gate.line("inline", slower, QUIET).endswith(f": {answer}"), high)
+            self.assertTrue(gate.line("inline", slower, row(-1.6, 1.6)).endswith(": CANNOT ANSWER (control)"))
+        self.assertTrue(gate.line("inline-plain", row(20, 40), QUIET).endswith(": ABOVE 3 %"))
+
+    def test_the_difference_is_that_of_each_pair(self):
+        plain = [({"mount": 100.0 + i}, {"mount": 103.0 + 2 * i}) for i in range(9)]
+        both = [(a | {"inline": 5e6 + i}, b | {"inline": 5.4e6 + i}) for i, (a, b) in enumerate(plain)]
+        self.assertEqual([gate.rows_of(both)["inline"][k] for k in ("more", "moreLow", "moreHigh")], [0.4e6] * 3)
+        self.assertNotIn("more", gate.rows_of(both)["mount"])
+
+    def test_reads_the_four_rows_of_the_boxes(self):
+        text = "BENCH inline=900 [800 950] inline-plain=700 [600 750] mount=50 [40 60] change=7 [6 8] host calls 40, 40, 2002, 1 END"
+        self.assertEqual(gate.parse("boxes", text), {"inline": 900, "inline-plain": 700, "mount": 50, "change": 7})
+
     def test_the_javascript_programs_say_the_same(self):
         pairs = [(a, b) for a in RANGES for b in RANGES if a <= b]
         cases = [(change, control) for change in pairs for control in pairs]
