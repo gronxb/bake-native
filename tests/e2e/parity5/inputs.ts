@@ -35,6 +35,30 @@ export function sourceStamp(dir: string) {
   return readFileSync(join(dir, 'parity5-source.txt'), 'utf8');
 }
 
+/** The variant's own files are not all a build takes: `digest` stands for the packages, the registry
+ *  and the lockfile (support/source-digest.ts `FRAMEWORK_ROOTS`). */
+export function stampFramework(root: string, target: string, digest: string) {
+  writeFileSync(join(root, 'dist', target, 'parity5-framework.txt'), digest);
+}
+
+/** The framework stamp of a build, or null for one from before there was a stamp. */
+export function frameworkStamp(dir: string): string | null {
+  const file = join(dir, 'parity5-framework.txt');
+  return existsSync(file) ? readFileSync(file, 'utf8') : null;
+}
+
+/** Whether the native build and the Chromium page took the same framework. Without a stamp that is
+ *  unknown, never equal: a note for a saved cell, which cannot get one any more, else a failure. */
+export function frameworkFindings(native: string | null, web: string | null, saved: boolean) {
+  const failures: string[] = [],
+    notes: string[] = [];
+  const unknown = [!native && 'the native build', !web && 'the Chromium page'].filter(Boolean).join(' and ');
+  if (unknown) (saved ? notes : failures).push(`framework sources unknown: no stamp in ${unknown}`);
+  else if (native !== web)
+    failures.push(`framework sources differ (native ${native}, Chromium ${web}): packages, registry or lockfile`);
+  return { failures, notes };
+}
+
 interface Capture {
   viewport: number[];
   scale: number;

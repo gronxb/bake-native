@@ -23,7 +23,7 @@ import {
   textAA,
 } from './compare.ts';
 import { exactGeometry } from './exact-geometry.ts';
-import { inputFailures, sourceStamp } from './inputs.ts';
+import { frameworkFindings, frameworkStamp, inputFailures, sourceStamp } from './inputs.ts';
 import { MUTATIONS, VARIANTS, out } from './variants.ts';
 
 /** Web-only stand-ins for platform UI, hidden in the reference: the page under them is what is
@@ -222,6 +222,15 @@ export async function judge(c) {
     ? c.meta.source
     : sourceStamp(join(out, 'variants', c.variant, 'dist', c.platform));
   failures.push(...inputFailures(h, web, source, v.mutation ? source : reference));
+  const framework = {
+    native: c.meta?.rejudgedFrom
+      ? (c.meta.framework?.native ?? null)
+      : frameworkStamp(join(out, 'variants', c.variant, 'dist', c.platform)),
+    web: frameworkStamp(webDir),
+  };
+  const sameFramework = frameworkFindings(framework.native, framework.web, !!c.meta?.rejudgedFrom);
+  failures.push(...sameFramework.failures);
+  notes.push(...sameFramework.notes);
   if (v.base === 'app-geist') {
     const faces = web.nodes.flatMap((n) => n.fonts ?? []);
     if (!faces.length || faces.some((f) => f !== 'Geist')) failures.push('Chromium did not render with bundled Geist');
@@ -413,6 +422,7 @@ export async function judge(c) {
     ...c.meta,
     source,
     reference,
+    framework,
     geometry,
     structure: {
       ok: tr.ok && geometry.ok,

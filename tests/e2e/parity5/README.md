@@ -489,8 +489,10 @@ The reference itself: every variant's `dist/web` in two separate Chromium launch
 native legs' sizes, schemes and scroll states, at 1x, 2x and 3x). The element dump and the
 viewport PNG of the two launches must be identical (0 px, no allowance), every text element must
 use the test face and the page must not throw. A reference that changes between runs would make
-every native verdict meaningless. The SwiftUI stand-ins are platform UI (masked in every native
-leg): their symbols may come from another face. Results: `.e2e/parity5-web/`, a line in
+every native verdict meaningless. Each build is stamped with its variant's files and with the
+packages, the registry and the lockfile. A native build and a page with different stamps fail the
+cell. A saved cell from before the second stamp gets the note "framework sources unknown". The
+SwiftUI stand-ins are platform UI (masked in every native leg): their symbols may come from another face. Results: `.e2e/parity5-web/`, a line in
 `summary.md`. 2026-11-27, Chromium 159.0.8154.6 on Windows 11: 570/570.
 
 ## Windows

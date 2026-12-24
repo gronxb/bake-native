@@ -4,7 +4,15 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import { exactGeometry } from './exact-geometry.ts';
-import { captureFailures, inputFailures, sourceStamp, stampInputs } from './inputs.ts';
+import {
+  captureFailures,
+  frameworkFindings,
+  frameworkStamp,
+  inputFailures,
+  sourceStamp,
+  stampFramework,
+  stampInputs,
+} from './inputs.ts';
 
 const box = { path: '0/1', rect: [1, 2, 30, 40], sel: '#title' };
 const roles = new Set(['control']);
@@ -66,6 +74,25 @@ test.each(['fonts/Geist.ttf', 'src/parity5-imports/react/src/norrow.css'])(
     assert.notEqual(stamp('web'), stamp('mac'));
   },
 );
+
+test('a page and a native build from other packages are named, and a build without a stamp is unknown', () => {
+  const root = mkdtempSync(join(tmpdir(), 'parity-framework-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  for (const target of ['web', 'mac']) mkdirSync(join(root, 'dist', target), { recursive: true });
+  const find = (saved = false) =>
+    frameworkFindings(frameworkStamp(join(root, 'dist/mac')), frameworkStamp(join(root, 'dist/web')), saved);
+  const none = 'framework sources unknown: no stamp in the native build and the Chromium page';
+  assert.deepEqual(find(), { failures: [none], notes: [] });
+  assert.deepEqual(find(true), { failures: [], notes: [none] });
+  stampFramework(root, 'web', 'one');
+  const native = 'framework sources unknown: no stamp in the native build';
+  assert.deepEqual(find(true), { failures: [], notes: [native] });
+  stampFramework(root, 'mac', 'one');
+  assert.deepEqual(find(), { failures: [], notes: [] });
+  stampFramework(root, 'mac', 'two');
+  const differ = 'framework sources differ (native two, Chromium one): packages, registry or lockfile';
+  for (const saved of [false, true]) assert.deepEqual(find(saved), { failures: [differ], notes: [] });
+});
 
 test('a box off by more than half a pixel is counted apart from one off by less, and both still fail', () => {
   const at = (path: string, rect: number[], more = {}) => ({ path, sel: '#' + path, rect, ...more });
