@@ -23,7 +23,7 @@ PASS: the upper end of the 95 % range is at most +3 % in each row. Runs unpinned
 
 #1060, the repeat of the row "one style change", confirmed by Audit and written before its first pair, 25 December 2026.
 Why: the first run gave +2.38 % [-0.89, +5.77] with a control 3.67 points wide, so it could not answer. Its row "first mount" (-2.82 % [-3.57, -2.07]) stands and is not run again.
-Old side: `main` `d297aa706` plus the timing program (176401466). New side: `ed2513da1` plus the same program (999e4365e).
+Old side: `main` `d297aa706` plus the timing program (176401466). New side: `b0612283e` plus the same program (65bd3b84c). The head changed before the repeat and after the first result: it goes back to CSS pixels by a stored inverse instead of a division, with the same bits.
 Each program: 100 changes as warm-up, not counted, then 400 counted ones. Its number is the median of the 400. Each change gives a box a size that it never had before (+0.1 px), so no text width and no layout comes from a cache. The program stops with an error if a change lays out or measures fewer nodes or texts than the very first change (a few do a little more, on both sides alike).
 30 pairs old/new and 30 control pairs old/old, in turns. Same quiet rule, exceptions and "no pair is dropped" as above.
 CANNOT ANSWER: the control's 95 % range leaves -3 % to +3 % or is more than 3 points wide. PASS: the upper end of the 95 % range is at most +3 %.

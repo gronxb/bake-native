@@ -7,10 +7,10 @@ set -e
 here=${0:A:h}; mkdir -p "$1"; out=${1:A}
 [[ ! -e $out/src ]] || { echo "NOT STARTED: $out/src exists"; exit 1; }
 cd $here/..
-git fetch -q origin keep/1037-bench-old keep/1037-bench-new
+git fetch -q origin keep/1037-bench-old keep/1037-bench-new3
 typeset -A commits
-# old = main d297aa706; new = the head of #1060, ed2513da1, which contains it. Both hold the same timing program.
-commits=(old 1764014660d70a98208b8816e888ef65e301cf15 new 999e4365e03ac276dec6ab0b839810b7dd5487de)
+# old = main d297aa706; new = #1060 with the stored inverse, b0612283e, which contains it. Both hold the same timing program.
+commits=(old 1764014660d70a98208b8816e888ef65e301cf15 new 65bd3b84cd3ea04c876ec54dfef9808cffcf5a72)
 git worktree add -q --detach $out/src $commits[old]
 for side in old new; do
   git -C $out/src checkout -q --detach $commits[$side]
