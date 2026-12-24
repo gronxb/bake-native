@@ -163,7 +163,7 @@ fn placing_a_paragraph_again_allocates_only_its_fragment_texts() {
                 (*m.p).paragraph.as_mut().unwrap().positioned = positioned;
                 let mut stats = CommitStats::default();
                 ALLOCATIONS.set(Some(0));
-                let changes = m.doc.place_paragraph(m.p, frame, &mut stats);
+                let changes = m.doc.place_paragraph(m.p, frame, [0.; 4], &mut stats);
                 let allocations = ALLOCATIONS.replace(None).unwrap();
                 assert_eq!(allocations, want, "{class} {span_class}, positioned: {positioned}");
                 assert_eq!(changes, Default::default(), "{class} {span_class}: nothing is new for the host");
