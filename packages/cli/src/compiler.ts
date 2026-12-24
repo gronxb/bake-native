@@ -11,6 +11,7 @@ export {
   decodeMappings,
   elementRefIssues,
   inlineStyleIssues,
+  isNullishNode,
   lineStartsOf,
   parseSync,
   patternNames,

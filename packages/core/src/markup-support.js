@@ -8,6 +8,31 @@ export function issue(id, subject, what, entry, why, instead) {
   };
 }
 
+/** The list's entry of a handler; `onPointerDownCapture` is the capture phase of an event that propagates. */
+function listedEvent(h) {
+  const { supported } = SUPPORT.events;
+  if (supported[h]) return supported[h];
+  const base = h.endsWith('Capture') ? supported[h.slice(0, -7)] : undefined;
+  return base?.capture ? base : undefined;
+}
+
+function eventTargetIssue(h, entry, target) {
+  return issue(
+    'event-target',
+    h,
+    `\`${h}\` on ${target}`,
+    entry,
+    `the ${target} host does not feed the core raw input yet (delivered on ${entry.targets.join(', ')})`,
+    'onClick, or branch on import.meta.env.BAKE_TARGET',
+  );
+}
+
+/** The refusal of a handler whose event no native host sends, or undefined. For a component's props: checkElement sees only elements. */
+export function unsentEventIssue(h, target) {
+  const entry = listedEvent(h);
+  if (entry?.why && !entry.targets.includes(target)) return eventTargetIssue(h, entry, target);
+}
+
 const SVG_TEXT = SUPPORT.elements.unsupported.text;
 const svgTextTags = new Set(['svg-text']); // what <text> in an SVG was called before
 for (const [tag, entry] of Object.entries(SUPPORT.elements.unsupported)) {
@@ -163,28 +188,11 @@ export function checkElement(tag, props, handlers, target) {
   }
   const ev = SUPPORT.events;
   for (const h of handlers) {
-    if (any) continue;
-    let supported = ev.supported[h];
-    // onPointerDownCapture: the capture phase of an event that propagates.
-    const base = h.endsWith('Capture') && !h.endsWith('PointerCapture') ? h.slice(0, -7) : null;
-    if (!supported && base && ev.supported[base]?.capture) supported = ev.supported[base];
+    const supported = listedEvent(h);
+    // An adapter's own element is not checked, except for an event no host sends. An app's view names its own events.
+    if (any && (tag === 'bake-custom' || !supported?.why)) continue;
     if (supported?.targets && !supported.targets.includes(target)) {
-      const why =
-        'the ' +
-        target +
-        ' host does not feed the core raw input yet (delivered on ' +
-        supported.targets.join(', ') +
-        ')';
-      out.push(
-        issue(
-          'event-target',
-          h,
-          '`' + h + '` on ' + target,
-          null,
-          why,
-          'onClick, or branch on import.meta.env.BAKE_TARGET',
-        ),
-      );
+      out.push(eventTargetIssue(h, supported, target));
       continue;
     }
     if (supported && (!supported.elements || supported.elements.includes(tag))) continue;

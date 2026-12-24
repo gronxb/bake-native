@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import { test } from 'vitest';
+import { reactChecks } from './compiler.ts';
+
+async function check(jsx: string, target: string) {
+  const checks = reactChecks(process.cwd(), target);
+  // One line, every source column live, as in the identity transform before tree shaking.
+  const code = `import {View, Pressable} from '@bake-native/react'; export function App() { return ${jsx}; }`;
+  const map = {
+    version: 3,
+    sources: ['src/App.tsx'],
+    sourcesContent: [code],
+    names: [],
+    mappings: 'AAAA' + ',CAAC'.repeat(code.length - 1),
+  };
+  await checks.plugin.generateBundle.call(
+    { getModuleIds: () => [], getModuleInfo: () => null },
+    { dir: process.cwd() },
+    { 'app.js': { type: 'chunk', fileName: 'app.js', code, map } },
+  );
+  return checks.errors;
+}
+
+const UNSENT = {
+  onContextMenu: 'onPointerDown with event.button === 2',
+  onGotPointerCapture: 'setPointerCapture()',
+  onLostPointerCapture: 'onPointerUp',
+  onAnimationStart: 'onAnimationEnd',
+  onAnimationIteration: 'onAnimationEnd',
+  onTransitionRun: 'onTransitionEnd',
+  onTransitionStart: 'onTransitionEnd',
+  onTransitionCancel: 'onTransitionEnd',
+  onToggle: 'onPress',
+};
+
+test('a native build reports a handler whose event no host sends, with what works', async () => {
+  for (const target of ['ios', 'android', 'mac', 'windows'])
+    for (const tag of ['View', 'Pressable', 'bake-container'])
+      for (const [handler, instead] of Object.entries(UNSENT)) {
+        const errors = await check(`<${tag} ${handler}={() => {}} />`, target);
+        assert.deepEqual(
+          errors.map((e) => [e.id, e.subject]),
+          [['event-target', handler]],
+          `${tag} ${handler} ${target}`,
+        );
+        assert.ok(errors[0].message.includes(instead), errors[0].message);
+      }
+});
+
+test('a component prop left out on the target, and the end events, are no error', async () => {
+  for (const absent of ['void 0', 'null', 'undefined as any', '(undefined)'])
+    assert.deepEqual(await check(`<View onAnimationStart={${absent}} />`, 'ios'), [], absent);
+  const cast = await check('<View onAnimationStart={(() => {}) as any} />', 'ios');
+  assert.deepEqual(
+    cast.map((e) => e.id),
+    ['event-target'],
+  );
+  assert.deepEqual(await check('<View onAnimationEnd={() => {}} onTransitionEnd={() => {}} />', 'ios'), []);
+});

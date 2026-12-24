@@ -160,6 +160,8 @@ final class BakeUIKitHost {
   /// `setLocale`; empty: forget the choice.
   var onSaveLocale: ((String) -> Void)?
   weak var pendingBlur: UIView?
+  /// A field that waits for its Modal: UIKit takes the focus from a view that is in no window.
+  weak var pendingFocus: UIView?
   var onKeyboardCommand: ((String, [Any]) -> Any?)?
   var onLoadChunk: ((String) -> Data?)?
   var onDrainWorkerEvents: (() -> Void)?

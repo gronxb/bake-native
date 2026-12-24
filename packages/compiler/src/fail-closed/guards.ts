@@ -61,7 +61,8 @@ export function alwaysExits(stmt: any): boolean {
   return false;
 }
 
-function isNullishNode(node: any): boolean {
+/** `null`, or `undefined`, which the bundler writes as `void 0`. */
+export function isNullishNode(node: any): boolean {
   const n = unwrapExpr(node);
   return (
     (n?.type === 'Literal' && n.value === null) ||
