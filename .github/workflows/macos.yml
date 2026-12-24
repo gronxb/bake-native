@@ -259,6 +259,25 @@ jobs:
           xcrun xcresulttool get test-results tests --path "$result" |
             jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
               (unique | length) >= 6 and (any(startswith("testANormalBuild")) | not)'
+      # Swift's optimizer dropped borders and gradients that a Debug build draws (#1093). DEBUG stays defined, because
+      # other test files need the host's Debug-only members to compile.
+      - name: Paint tests of an optimized build (iOS Simulator)
+        shell: bash
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: |
+          result="$RUNNER_TEMP/BakeNativeKitOptimized.xcresult"
+          node tools/apple-host-tests.ts "$DEVICE_UDID" "$result" \
+            -derivedDataPath "$RUNNER_TEMP/optimized" \
+            -configuration Release ENABLE_TESTABILITY=YES \
+            -only-testing:BakeNativeKitTests/PaintPixelTests \
+            -only-testing:BakeNativeKitTests/PaintSpanFieldsTests \
+            -only-testing:BakeNativeKitTests/BakeScreenAnimationTests/testAnAppsOwnOptionsReachTheTransition \
+            'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG'
+          # Six pixel tests, the field test and the transition test: a lost test fails.
+          xcrun xcresulttool get test-results tests --path "$result" |
+            jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
+              (unique | length) >= 8'
       - name: Upload Apple host diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
