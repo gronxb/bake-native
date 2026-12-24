@@ -7,6 +7,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use bake_core::{
+    baked::{encode_baked_from_doc, load_baked},
     doc::Doc,
     node::Node,
     style_keys::{StyleKey, UNIT_POINT, UNIT_UNSET},
@@ -197,6 +198,29 @@ fn the_border_follows_a_style_that_changes() {
         for (class, expected) in [("box on", 18.), ("box", 10.)] {
             doc.set_class_list(outer, class);
             assert_eq!(height(&mut doc), expected, "{class}");
+        }
+    }
+}
+
+/// A `.baked` file holds the text of its stylesheets, not computed widths, so one written before
+/// `border-style` started as `none` is resolved by this engine too: 1px stays 1px.
+#[test]
+fn a_snapshot_resolves_its_stylesheet_again() {
+    const CSS: &str = ".box { width: 100px } .one { border: 1px solid } .bare { border-width: 1px }";
+    unsafe {
+        for (class, border) in [("box one", 1.), ("box bare", 0.)] {
+            let mut source = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+            let root = source.root;
+            let outer = append(&mut source, root);
+            source.set_class_list(outer, class);
+            let bytes = encode_baked_from_doc(&source, CSS, 0, 1, 320., 480.);
+
+            let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+            load_baked(&mut doc, &bytes, Some(1)).unwrap();
+            doc.commit(320., 480.);
+            let outer = (&(*doc.root).children)[0];
+            let frame = doc.host.views[&MockViewId((*outer).view as usize)].frame.unwrap();
+            assert_eq!(frame.h, 2. * border, "{class}");
         }
     }
 }
