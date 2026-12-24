@@ -59,6 +59,18 @@ class Settings(unittest.TestCase):
         self.assertFalse(self.run_check({}, {}, (on, on))[1])
         self.assertFalse(self.run_check({}, {}, (CLEAN, on))[1])
 
+    def test_the_mock_host_is_named(self):
+        with tempfile.TemporaryDirectory() as t:
+            for side, text in (("a", "fn go() {}\n"), ("b", "fn go() {}\n"), ("c", "fn go() { walk() }\n")):
+                (pathlib.Path(t) / side / "mock").mkdir(parents=True)
+                (pathlib.Path(t) / side / "mock/mock.rs").write_text(text)
+            self.assertEqual(len(settings.mocks(f"{t}/a", f"{t}/b")), 1)
+            other = settings.mocks(f"{t}/a", f"{t}/c")
+            self.assertTrue(other[0].startswith("MOCK HOST DIFFERS"))
+            self.assertIn("  mock.rs: +fn go() { walk() }", other)
+            with self.assertRaises(SystemExit):
+                settings.mocks(f"{t}/a", f"{t}/none")
+
 
 if __name__ == "__main__":
     unittest.main()

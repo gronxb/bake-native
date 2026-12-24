@@ -68,6 +68,16 @@ for side in BASE HEAD; do
   fi
   echo "$side sha256=$(sum "$apk") commit=$full $(settings "$apk")"
 done
+# What else ships in the app and can differ: build files, locked versions and R8 rules of the library and of the app. That is part of the
+# product, so it is named in the report and stops nothing.
+shipped() { # <old commit> <new commit>
+  local changed; changed=$(git diff -U0 "$1" "$2" -- ':(glob)native/android/**/*.gradle.kts' ':(glob)examples/android-brownfield/**/*.gradle.kts' \
+    ':(glob)**/android*/**/*.pro' ':(glob)**/libs.versions.toml' ':(glob)native/android/**/*.properties' ':(glob)examples/android-brownfield/**/*.properties' |
+    grep -E '^(\+\+\+ |[-+][^-+])' || true)
+  [ -n "$changed" ] || { echo "library and app build files, locked versions and R8 rules: the same on both sides"; return 0; }
+  echo "SHIPPED WITH THE APP AND DIFFERENT (- old, + new):"; echo "$changed"
+}
+shipped $OLD "$full" # the loop above ends with HEAD
 [ "$(settings "$BASE")" = "$(settings "$HEAD")" ] || { echo "STOP: the two APKs differ in their ABIs or in the bytecode version"; exit 1; }
 
 HERE=$(cd "$(dirname "$0")" && pwd); O=build/android-scroll/$(date +%Y%m%d-%H%M%S)-$$; mkdir -p "$O"
