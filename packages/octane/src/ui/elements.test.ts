@@ -314,3 +314,27 @@ test('A badge of the Octane CSS bars is the description of its button or tab, ex
     }
   }
 });
+
+test('A tab of the Octane CSS tab bar shows the text of its badge, and a tab without one draws nothing for it', async () => {
+  const tabs = [
+    { id: 'inbox', title: 'Inbox', badge: 3 },
+    { id: 'home', title: 'Home' },
+  ];
+  for (const target of ['web', 'windows', 'mac'] as const) {
+    const { CssTabBar } = await loadUi(target, 'css-tab-bar.tsrx');
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(CssTabBar, { tabs, selected: 'home' });
+      const textsIn = (parent: number | null): string[] =>
+        commands
+          .filter((c) => c.op === 'insert' && c.parent === parent)
+          .flatMap(({ id }) => {
+            const { type, props } = commands.find((c) => c.op === 'create' && c.id === id);
+            return type === '#text' ? [props.value] : textsIn(id);
+          });
+      assert.deepEqual(textsIn(null), ['Inbox', '3', 'Home'], target);
+    } finally {
+      root.unmount();
+    }
+  }
+});

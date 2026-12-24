@@ -509,3 +509,23 @@ test('A badge of the CSS bars is the description of its button or tab, exactly w
     vi.resetModules();
   }
 });
+
+test('A tab of the CSS tab bar shows the text of its badge, and a tab without one draws nothing for it', async () => {
+  const tabs = [
+    { id: 'inbox', title: 'Inbox', badge: 3 },
+    { id: 'home', title: 'Home' },
+  ];
+  try {
+    for (const target of ['web', 'mac', 'windows']) {
+      vi.stubGlobal('__BAKE_TARGET__', target);
+      vi.resetModules();
+      const { TabBar } = await import('./navigation.js');
+      const html = renderToStaticMarkup(h(TabBar, { tabs, selected: 'home' }));
+      const texts = [...html.matchAll(/>([^<]+)</g)].map((m) => m[1]);
+      assert.deepEqual(texts, ['Inbox', '3', 'Home'], target);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
