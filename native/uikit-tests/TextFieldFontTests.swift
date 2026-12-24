@@ -63,7 +63,8 @@ final class TextFieldFontTests: XCTestCase {
     let node: OpaquePointer
   }
 
-  /// A document with an input and a text area. Their fonts come from the CSS of the box around them.
+  /// A document with an input and a text area. They ask for the fonts of the box around them, as many style sheets do:
+  /// without `inherit` a field has the font `system-ui`, as in a browser.
   @MainActor
   private final class Page {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 400, height: 200))
@@ -77,7 +78,7 @@ final class TextFieldFontTests: XCTestCase {
       window.addSubview(root)
       window.makeKeyAndVisible()
       try load("page", """
-        .field { width: 400px; height: 80px; flex-shrink: 0; font-size: 40px; color: #000; \(extra) }
+        .field { width: 400px; height: 80px; flex-shrink: 0; font-family: inherit; font-size: 40px; color: #000; \(extra) }
         .field::placeholder { color: #000 }
         """)
       let box = try add(0, "box", to: XCTUnwrap(bake_native_doc_root(doc)))

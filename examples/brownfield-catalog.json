@@ -1316,11 +1316,22 @@
       "bundle": "layer-focus"
     },
     {
+      "id": "field-font",
+      "renderer": "octane",
+      "category": "input",
+      "section": "screen",
+      "order": 104,
+      "title": "Field font",
+      "description": "The value and the placeholder of a text field use its font-family (tests/e2e/scenarios/field-font)",
+      "example": "tests/field-font",
+      "bundle": "field-font"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 104,
+      "order": 105,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",
@@ -1328,17 +1339,6 @@
       "e2e": {
         "padStatements": 132000
       }
-    },
-    {
-      "id": "field-font",
-      "renderer": "octane",
-      "category": "input",
-      "section": "screen",
-      "order": 105,
-      "title": "Field font",
-      "description": "The value and the placeholder of a text field use its font-family (tests/e2e/scenarios/field-font)",
-      "example": "tests/field-font",
-      "bundle": "field-font"
     }
   ]
 }

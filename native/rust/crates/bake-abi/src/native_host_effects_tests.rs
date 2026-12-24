@@ -273,7 +273,7 @@ fn native_paint_tracks_gradient_pixels_typography_and_resets() {
             events.labels,
             vec![
                 ("Probe".into(), "2,3,4,4294901760".into(), 8, Some(3.)),
-                ("".into(), "".into(), 16, None)
+                ("system-ui".into(), "".into(), 16, None)
             ]
         );
         apply(2.);
@@ -480,7 +480,8 @@ fn inline_accessibility_follows_the_paragraph_without_mounting_more_labels() {
     assert_eq!(updates[1], "");
 }
 
-/// A text field draws its value and its placeholder with the fonts of `font-family`, as a text does (#458).
+/// A text field draws its value and its placeholder with the fonts of `font-family`, as a text does (#458). As in a
+/// browser it does not take the fonts of the box around it by itself: the user agent gives it `system-ui`.
 #[test]
 fn a_field_gets_the_font_family_and_the_synthesis_of_its_style() {
     use crate::native_host::*;
@@ -502,6 +503,7 @@ fn a_field_gets_the_font_family_and_the_synthesis_of_its_style() {
         let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
         (*doc).load_stylesheet(
             ".outer { font-family: Latin, Korean; text-shadow: 1px 1px red; text-underline-offset: 3px }
+             .heir { font-family: inherit }
              .upright { font-synthesis-style: none }
              .other { font-family: Korean }",
         );
@@ -512,13 +514,13 @@ fn a_field_gets_the_font_family_and_the_synthesis_of_its_style() {
             let field = (*doc).create_node(Tag::TextInput);
             (*doc).set_attr(field, "multiline", Some(multiline));
             (*doc).insert_node(outer, field, std::ptr::null_mut());
-            for class in ["", "upright", "upright", "other"] {
+            for class in ["", "heir", "heir upright", "heir upright", "other"] {
                 (*doc).set_class_list(field, class);
                 bake_native_doc_commit(doc, 390., 844.);
                 bake_native_doc_apply_effects(doc, state, 1., None, None, Some(typography));
             }
             // Told once for each change, without the shadow and the underline, which a field does not draw.
-            let told = [("Latin,Korean", 3), ("Latin,Korean", 1), ("Korean", 3)];
+            let told = [("system-ui", 3), ("Latin,Korean", 3), ("Latin,Korean", 1), ("Korean", 3)];
             let told = told.map(|(family, synthesis)| (family.to_owned(), synthesis, String::new(), None));
             assert_eq!(std::mem::take(&mut *ctx.cast::<Seen>()), told, "multiline: {multiline}");
         }
