@@ -13,6 +13,7 @@ const HEIGHT = ROW_HEIGHT[TEXT];
 const rows = rowsOf(TEXT);
 const textClass = TEXT === 'wrapped' ? 'text' : 'text cut';
 
+// A style belongs to its own component: the rules of App do not reach these rows.
 function UpdatedRows() @{
   const [time, setTime] = useState(0);
   useEffect(() => {
@@ -24,13 +25,19 @@ function UpdatedRows() @{
     return () => clearTimeout(timer);
   }, []);
 
-  <view>
-    @for (const r of rows.slice(0, UPDATE.rows); key r.id) {
-      <view class="row" style={{ height: HEIGHT + 'px' }}>
-        <text class="text" style={{ width: BOX + 'px', fontSize: FONT + 'px' }}>{updatedText(time, r.id) as string}</text>
-      </view>
-    }
-  </view>
+  <>
+    <style>
+      .row { padding: 4px 12px; box-sizing: border-box; }
+      .text { line-height: 20px; color: #111111; }
+    </style>
+    <view>
+      @for (const r of rows.slice(0, UPDATE.rows); key r.id) {
+        <view class="row" style={{ height: HEIGHT + 'px' }}>
+          <text class="text" style={{ width: BOX + 'px', fontSize: FONT + 'px' }}>{updatedText(time, r.id) as string}</text>
+        </view>
+      }
+    </view>
+  </>
 }
 
 export function App() @{
