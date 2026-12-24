@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-layout-loop",
+  "private": true,
+  "type": "module",
+  "description": "An onLayout that changes its own box on every call. tests/e2e/scenarios/layout-loop drives it on every host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

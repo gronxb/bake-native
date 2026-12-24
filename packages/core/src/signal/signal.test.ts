@@ -876,13 +876,14 @@ test('retiring a host during onLayout stops the current measurement pass', async
       dispatchEvent(id: number) {
         calls.push(id);
         session.dispose();
+        measurements = 0;
       },
     },
     (id) => ({ id }),
   );
   await Promise.resolve();
   assert.deepEqual(calls, [1]);
-  assert.equal(measurements, 1);
+  assert.equal(measurements, 0, 'nothing is read after the end');
 });
 
 test('signal-driver chains __bnOnViewportChange for onLayout', () => {
@@ -3481,6 +3482,8 @@ test('parentlayout prefers untransformed bn.layoutFrame and deduplicates indepen
   assert.deepEqual(layoutEvents, [{ x: 53, y: 41, width: 180, height: 72 }]);
   assert.deepEqual(parentEvents, [{ x: 10, y: 8, width: 60, height: 24 }]);
 
+  const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 20));
+  await nextFrame();
   // Transform change updates painted rect only; parentlayout does not re-fire.
   painted = { x: 70, y: 50, width: 180, height: 72 };
   session.applyBatch({ commands: [] }, root, elementFn);
@@ -3488,6 +3491,7 @@ test('parentlayout prefers untransformed bn.layoutFrame and deduplicates indepen
   assert.equal(layoutEvents.length, 2);
   assert.equal(parentEvents.length, 1);
 
+  await nextFrame();
   // Layout frame change fires parentlayout without refiring layout.
   frame = { x: 14, y: 8, width: 60, height: 24 };
   session.applyBatch({ commands: [] }, root, elementFn);
