@@ -16,8 +16,8 @@ use crate::host::estimate_text_width;
 use crate::images::SvgImageCache;
 use crate::scene::FieldFace;
 use crate::text_field::{
-    FieldLines, FieldStyle, KeptPieces, Longest, PieceFont, Rect, ShownText, TextPieces, field_insets, field_line_height,
-    longest_piece, quarter_px,
+    FieldLine, FieldLines, FieldStyle, KeptPieces, Longest, PieceFont, Rect, ShownText, TextPieces, field_insets,
+    field_line_height, longest_piece, quarter_px,
 };
 
 use super::controls_paint::{ControlPaintParams, DISABLED_OPACITY, placeholder_color};
@@ -203,6 +203,68 @@ fn fill(window: &mut Window, bounds: Bounds<Pixels>, radius: f32, color: Hsla) {
     ));
 }
 
+fn font_size(p: &ControlPaintParams<'_>) -> f32 {
+    if p.font_size > 0.0 { p.font_size } else { 14.0 }
+}
+
+/// The text of a field, its lines when they are kept, and its color with how much of it shows: the value, or the
+/// placeholder of an empty field.
+fn text_and_color<'a>(
+    p: &ControlPaintParams<'a>,
+    shown: &'a ShownText<'a>,
+    color_argb: u32,
+) -> (&'a str, Option<&'a [FieldLine]>, (u32, f32)) {
+    if p.value.is_empty() {
+        (p.placeholder, None, placeholder_color(p.placeholder_color_argb, color_argb))
+    } else {
+        (shown.as_str(), p.lines, (color_argb, 1.0))
+    }
+}
+
+/// What our own engine gets to draw a piece of a field's text from the left edge of `bounds`.
+fn piece_params<'a>(
+    p: &ControlPaintParams<'a>,
+    piece: &'a str,
+    bounds: Bounds<Pixels>,
+    (argb, strength): (u32, f32),
+    line_metrics: Option<(f32, f32, f32)>,
+) -> TextPaintParams<'a> {
+    TextPaintParams {
+        rec: p.rec,
+        bounds,
+        text: piece,
+        color_argb: argb,
+        font_size: font_size(p),
+        font_family: &p.face.families,
+        font_weight: p.font_weight,
+        font_synthesis_weight: p.face.synthesis_weight,
+        font_synthesis_style: p.face.synthesis_style,
+        smoothing: p.face.smoothing,
+        italic: p.face.italic,
+        line_height: field_line_height(font_size(p)),
+        // The piece is in its place already, also in a field that is centered or from right to left.
+        text_align: 0,
+        max_lines: 1,
+        ellipsis: false,
+        inserted_ellipsis: false,
+        preserve_spaces: true,
+        nowrap: true,
+        word_break: 0,
+        rtl: false,
+        bg_argb: p.face.bg_argb,
+        text_decoration: 0,
+        font_variant_numeric: p.font_variant_numeric,
+        underline_offset: None,
+        letter_spacing: p.letter_spacing,
+        insets: [0.0; 4],
+        default_font: p.default_font,
+        ellipsis_cmap_glyph: None,
+        own_engine: Some(true),
+        line_metrics,
+        fade: strength * if p.disabled { DISABLED_OPACITY } else { 1.0 },
+    }
+}
+
 /// Returns the lines of the text it drew with, also those that are scrolled out of the field.
 pub(super) fn paint_text_control(
     p: &ControlPaintParams<'_>,
@@ -211,7 +273,7 @@ pub(super) fn paint_text_control(
     window: &mut Window,
     cx: &mut App,
 ) -> u32 {
-    let font_size = if p.font_size > 0.0 { p.font_size } else { 14.0 };
+    let font_size = font_size(p);
     let color_argb = if ((p.color_argb >> 24) & 0xFF) > 0 {
         p.color_argb
     } else if p.dark_mode {
@@ -221,12 +283,7 @@ pub(super) fn paint_text_control(
     };
     let color = argb_to_hsla(color_argb, ctrl_opacity);
     let shown = ShownText::new(p.value, p.secure);
-    let (text, kept, (text_argb, strength)) = if p.value.is_empty() {
-        let color = placeholder_color(p.placeholder_color_argb, color_argb);
-        (p.placeholder, None, color)
-    } else {
-        (shown.as_str(), p.lines, (color_argb, 1.0))
-    };
+    let (text, kept, (text_argb, strength)) = text_and_color(p, &shown, color_argb);
     let font = FieldFont {
         face: p.face,
         default_font: p.default_font,
@@ -259,40 +316,8 @@ pub(super) fn paint_text_control(
     let line_metrics = if font.gpui.is_none() { font.line_metrics() } else { None };
     let text_color = argb_to_hsla(text_argb, ctrl_opacity * strength);
     let draw_piece = |piece: &str, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
-        let params = TextPaintParams {
-            rec: p.rec,
-            bounds,
-            text: &one_line(piece),
-            color_argb: text_argb,
-            font_size,
-            font_family: &p.face.families,
-            font_weight: p.font_weight,
-            font_synthesis_weight: p.face.synthesis_weight,
-            font_synthesis_style: p.face.synthesis_style,
-            smoothing: p.face.smoothing,
-            italic: p.face.italic,
-            line_height: style.line_height,
-            // The line is in its place already.
-            text_align: 0,
-            max_lines: 1,
-            ellipsis: false,
-            inserted_ellipsis: false,
-            preserve_spaces: true,
-            nowrap: true,
-            word_break: 0,
-            rtl: false,
-            bg_argb: p.face.bg_argb,
-            text_decoration: 0,
-            font_variant_numeric: p.font_variant_numeric,
-            underline_offset: None,
-            letter_spacing: p.letter_spacing,
-            insets: [0.0; 4],
-            default_font: p.default_font,
-            ellipsis_cmap_glyph: None,
-            own_engine: Some(true),
-            line_metrics,
-            fade: strength * if p.disabled { DISABLED_OPACITY } else { 1.0 },
-        };
+        let piece = one_line(piece);
+        let params = piece_params(p, &piece, bounds, (text_argb, strength), line_metrics);
         paint_text_content(&params, p.app_fonts, svg_cache, window, cx);
     };
     let lines = FieldLines::kept(text, kept, style, measure).with_pieces(font.pieces.clone());

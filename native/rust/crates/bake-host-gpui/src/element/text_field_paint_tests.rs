@@ -300,6 +300,94 @@ mod long_lines {
     }
 }
 
+/// The painter of a line has rules of its own for alignment and direction. A field has used both already when it found
+/// the place, so the painter must not hear of them.
+#[test]
+fn a_placeholder_and_a_field_from_right_to_left_are_drawn_from_the_left_edge_of_their_place() {
+    for (css, value, placeholder, text) in [
+        ("", "", "Name", "Name"),
+        ("text-align: center", "", "Name", "Name"),
+        ("text-align: right; direction: rtl", "", "שלום", "שלום"),
+        ("text-align: center; direction: rtl", "abc שלום", "Name", "abc שלום"),
+        ("text-align: right; direction: rtl", "abc", "Name", "abc"),
+    ] {
+        let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
+        host.load_stylesheet(&format!("input {{ width: 300px; height: 40px; {css} }}"));
+        let js = format!(
+            "var i = __bn.create({}); __bn.attr(i, 'value', {value:?}); __bn.attr(i, 'placeholder', {placeholder:?}); __bn.insert(__bn.root(), i, null); __bn.commit();",
+            Tag::TextInput as u32
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "placeholder.js").expect("eval the page");
+        let app_fonts = host.app_fonts();
+        let scene = host.build_scene(400.0, 300.0, 1.0);
+        let field = scene.records.iter().find(|r| matches!(r.content, PaintContent::Control { .. })).expect("the field");
+        let p = params_of(field, &app_fonts);
+        assert_eq!(p.text_align, ["", "center", "right"].iter().position(|a| !a.is_empty() && css.contains(a)).unwrap_or(0) as u8);
+
+        let shown = ShownText::new(p.value, p.secure);
+        let (drawn, _, color) = text_and_color(&p, &shown, 0xFF11_1111);
+        assert_eq!((drawn, color.1), (text, if value.is_empty() { 0.5 } else { 1.0 }), "{css}");
+        let style = FieldStyle { width: 300.0, height: 40.0, line_height: 25.0, align: p.text_align, multiline: false, longest_piece: None };
+        let lines = FieldLines::of(drawn, style, |s| s.chars().count() as f32 * 10.0);
+        let room = 300.0 - text.chars().count() as f32 * 10.0;
+        let at = lines.line_box(0);
+        assert_eq!(at.x, [0.0, room * 0.5, room][p.text_align as usize], "{css}: the field finds the place");
+
+        let bounds = Bounds { origin: point(px(at.x), px(at.y)), size: size(px(at.w), px(at.h)) };
+        let to_painter = piece_params(&p, drawn, bounds, color, None);
+        assert_eq!((to_painter.text, to_painter.bounds), (text, bounds), "{css}");
+        assert_eq!((to_painter.text_align, to_painter.rtl, to_painter.insets), (0, false, [0.0; 4]), "{css}");
+        assert_eq!((to_painter.max_lines, to_painter.ellipsis, to_painter.text_decoration), (1, false, 0), "{css}");
+    }
+}
+
+/// The record of a field as the painter gets it.
+fn params_of<'a>(rec: &'a crate::scene::PaintRecord, app_fonts: &'a Rc<RefCell<AppFontRegistry>>) -> ControlPaintParams<'a> {
+    let PaintContent::Control {
+        kind, fraction, accent, value, lines, pieces, placeholder, checked, disabled, secure, focused, cursor_utf8,
+        selection_utf8, marked_utf8, color_argb, placeholder_color_argb, font_variant_numeric, face, font_size,
+        font_weight, text_align, letter_spacing, insets, scroll, dark_mode, focus_visible: _,
+    } = &rec.content
+    else {
+        panic!("not a field")
+    };
+    ControlPaintParams {
+        rec,
+        bounds: Bounds::default(),
+        clamped_r: [0.0; 4],
+        corners: Corners::all(px(0.0)),
+        has_bg: false,
+        has_border: false,
+        default_font: None,
+        app_fonts,
+        kind: *kind,
+        fraction: *fraction,
+        accent: *accent,
+        value,
+        lines: lines.as_deref(),
+        pieces: pieces.as_deref(),
+        placeholder,
+        checked: *checked,
+        disabled: *disabled,
+        secure: *secure,
+        focused: *focused,
+        cursor_utf8: *cursor_utf8,
+        selection_utf8: *selection_utf8,
+        marked_utf8: *marked_utf8,
+        color_argb: *color_argb,
+        placeholder_color_argb: *placeholder_color_argb,
+        font_variant_numeric: *font_variant_numeric,
+        face,
+        font_size: *font_size,
+        font_weight: *font_weight,
+        text_align: *text_align,
+        letter_spacing: *letter_spacing,
+        insets: *insets,
+        scroll: *scroll,
+        dark_mode: *dark_mode,
+    }
+}
+
 #[test]
 fn a_field_has_its_own_text_shadow_and_none_from_the_page() {
     for (css, shadows) in [
