@@ -191,7 +191,7 @@ impl<H: NativeHostConfig> Doc<H> {
             let mut need_text = (dirty & DIRTY_TEXT) != 0
                 || !(*node).applied.text_applied
                 || (*node).applied.text_meta != Some(meta);
-            if !need_text && (*node).applied.snapped_insets != snapped_insets {
+            if (*node).applied.text_applied && (*node).applied.snapped_insets != snapped_insets {
                 need_text = !self.host.set_text_insets(H::view_from_raw(view), sent.insets());
                 stats.host_calls += u32::from(!need_text);
             }
