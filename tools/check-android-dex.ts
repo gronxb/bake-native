@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Which classes of a minified app name an Android API above MIN_SDK. Lint checks the source, but the app
 // that uses the AAR runs R8 over it, and R8 moves code: a cast it had moved in front of a version check
-// crashed every text on Android 9.
+// crashed every text on Android 9. It also checks that what the host looks up by name is still there.
 //   node tools/check-android-dex.ts            package the AAR, build tools/android-api/consumer, check it
 //     --agp <version> --gradle <gradle> --compile-sdk <level>   with other build tools
 //   node tools/check-android-dex.ts --apk <apk> --mapping <mapping.txt>   check an app that is built
@@ -12,6 +12,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { hasAppCompat, missingByName } from './android-api/by-name.ts';
 import {
   allowedBecause,
   hasKeepRule,
@@ -139,12 +140,17 @@ if (dump.error) throw dump.error;
 if (dump.status !== 0) throw new Error(`dexdump: ${dump.stderr}`);
 const mappingLines = readFileSync(app.mapping, 'utf8').split(/\r?\n/);
 const names = parseMapping(mappingLines);
+const dumpLines = dump.stdout.split(/\r?\n/);
 const report = newerApis(
-  dump.stdout.split(/\r?\n/),
+  dumpLines,
   parseApiLevels(readFileSync(sdkFile('platforms/android-37.0/data/api-versions.xml'), 'utf8')),
   names,
   MIN_SDK,
 );
+
+const checkByName = !options.apk || hasAppCompat(names);
+const lost = checkByName ? missingByName(dumpLines, names) : [];
+if (!checkByName) console.log('not checked: members of AppCompat, which this app does not have');
 
 if (!options.apk) {
   // A class that is not in the app was not checked.
@@ -195,6 +201,13 @@ if (problems.length) {
     `\n${problems.length} problems. Android ${MIN_SDK} runs these classes and does not have these APIs. Move the call into a class of ` +
       'com.bakenative.newer, named with its API level, and pass values of newer types as Any.',
   );
-  process.exit(1);
 }
+if (lost.length) {
+  for (const member of lost) console.error(member);
+  console.error(
+    `\n${lost.length} members of AppCompat that the host looks up by name are not in the shrunk app. The header then has no ` +
+      'app bar, or the lookup throws in the app. consumer-rules.pro has to keep them.',
+  );
+}
+if (problems.length || lost.length) process.exit(1);
 console.log(`Android dex: only guarded classes name an API above ${MIN_SDK}`);

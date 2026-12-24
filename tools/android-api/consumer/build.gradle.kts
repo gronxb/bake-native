@@ -33,4 +33,6 @@ android {
 
 dependencies {
     implementation("com.bakenative:bakenative:" + providers.gradleProperty("bakenative.version").get())
+    // The host looks members of AppCompat up by name (tools/android-api/by-name.ts).
+    implementation("androidx.appcompat:appcompat:1.7.0")
 }
