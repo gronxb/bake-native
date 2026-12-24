@@ -196,7 +196,8 @@ impl<H: NativeHostConfig> Doc<H> {
         let handlers = (*node).handlers | (*node).paragraph.as_ref().map_or(0, |p| p.handlers);
         if !hidden && handlers & crate::style_keys::SILENT_HANDLERS != 0 {
             let resized = old_frame.is_none_or(|f| (f.w, f.h) != (my_frame.w, my_frame.h));
-            let moved_in_page = old_place.is_some() && old_place != my_place;
+            // A box that was in a line of text had no place, and no place equals none: it counts as moved.
+            let moved_in_page = my_place.is_some() && old_place != my_place;
             let moved = !at_origin && old_frame.is_some_and(|f| (f.x, f.y) != (my_frame.x, my_frame.y));
             self.note_layout_box(handlers, resized || moved_in_page, resized || moved);
         }
