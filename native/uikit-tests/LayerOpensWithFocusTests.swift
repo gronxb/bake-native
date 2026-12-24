@@ -98,8 +98,9 @@ final class LayerOpensWithFocusTests: XCTestCase {
     XCTAssertTrue(field.isFirstResponder, line: line)
   }
 
-  /// The order of the host: it focuses the field in the page, and moves the Modal in a later turn.
-  func testAFieldThatHasTheFocusBeforeItsModalMovesKeepsIt() throws {
+  /// One Modal, no `autoFocus`, the field is its first control: what a `<BottomSheet>` with a field opens. The host
+  /// focuses the field in the page, and moves the Modal in a later turn.
+  func testTheFirstFieldOfAFirstModalWithoutAutoFocusKeepsTheFocus() throws {
     let field = try openModal(onFocus: {})
     try check(field)
   }
