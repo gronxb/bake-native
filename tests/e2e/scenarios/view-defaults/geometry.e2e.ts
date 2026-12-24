@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, type Screen, test } from 'e2e';
 import { PNG } from 'pngjs';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { atRest } from '../../support/at-rest.ts';
 import { isMobile } from '../../support/platform.ts';
 import { PAGE_SWIPE_MS, pageSwipe, scrollPageUntilVisible } from '../../support/scroll.ts';
 
@@ -426,6 +427,7 @@ test(
     await scrollPageUntilVisible(screen, mobile, showBtn);
     if (mobile && (await showBtn.boundingBox()).y / unit > 650) {
       await screen.swipe({ ...pageSwipe('down'), duration: PAGE_SWIPE_MS });
+      await atRest(showBtn);
     }
     await showBtn.tap();
     await scrollPageUntilVisible(screen, mobile, screen.getByTestId('mask-status'));

@@ -76,6 +76,7 @@ public final class BakeNativeRootView: UIView {
     fitsContent || (scrollsPage && (hasExplicitScrollsPage || !host.hasSafeAreaSwiftUIScene))
   }
   var doc: OpaquePointer?
+  let touchStream = BakeTouchStream()
   var runtime: OpaquePointer?
   var viewportSize: CGSize = .zero
   var pendingBundle: Data?
@@ -499,12 +500,13 @@ public final class BakeNativeRootView: UIView {
         }
       }
     }
-    return bakeHitTest(
+    let hit = bakeHitTest(
       container: self,
       point: point,
       with: event,
       passesPointerThrough: false
     )
+    return hit != nil && BakeCoasting.takesAround(self, event) ? self : hit
   }
 
   public override func layoutSubviews() {
@@ -546,6 +548,7 @@ public final class BakeNativeRootView: UIView {
   /// Ends the mounted document: what it holds outside its own views (overlays, pinned chrome,
   /// timers), the JS runtime, then the document, whose views leave `pageContentView`.
   func releaseDocument() {
+    touchStream.close()
     host.dismissDialogs()
     pendingDeferredHermes = false
     deferredHermesFallback?.cancel()

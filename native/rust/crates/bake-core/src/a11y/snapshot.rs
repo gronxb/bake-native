@@ -49,6 +49,28 @@ fn is_clickable_role(role: AxRole) -> bool {
     )
 }
 
+/// Whether the host gets the text inside `node` as its name.
+pub(crate) unsafe fn named_by_content(node: *const Node) -> bool {
+    let role = effective_role(node);
+    has_own_press(&*node)
+        || is_clickable_role(role)
+        || matches!(role, AxRole::Heading | AxRole::Cell | AxRole::GridCell | AxRole::ColumnHeader)
+        || is_grid_row(node, role)
+}
+
+/// A plain `<Text>` whose name is the text on the screen: the host answers with it when it is asked,
+/// so a new text needs no new name. `word-break: break-all` and `text-wrap: balance | pretty` put breaks
+/// into the shown text that are not in the app's.
+pub(crate) fn shown_text_is_name(n: &Node) -> bool {
+    n.kind == Tag::Text
+        && n.a11y.label.is_none()
+        && n.a11y.labelled_by.is_none()
+        && n.handlers & HANDLER_PRESS == 0
+        && n.computed.inherited.word_break != 1
+        && !matches!(n.computed.inherited.text_wrap, 2 | 3)
+        && AxRole::from_node(n) == AxRole::Text
+}
+
 fn is_snapshot_content_named_role(role: AxRole) -> bool {
     matches!(
         role,
@@ -123,8 +145,11 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
         flags |= BAKE_A11Y_HEADING;
     }
 
+    let host_answers = n.applied.view_kind == Some(crate::tags::VIEW_KIND_TEXT) && shown_text_is_name(n);
     let label = if let Some(lbl) = n.a11y.label.as_deref() {
         lbl.to_owned()
+    } else if host_answers {
+        String::new()
     } else {
         let by = resolve_labelled_by(node);
         let labels = if by.is_empty() {
@@ -138,11 +163,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
             labels
         } else if let Some(txt) = n.text.as_deref().filter(|s| !s.trim().is_empty()) {
             crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform).into_owned()
-        } else if clickable
-            || is_heading
-            || matches!(role, AxRole::Cell | AxRole::GridCell | AxRole::ColumnHeader)
-            || is_grid_row(node, role)
-        {
+        } else if named_by_content(node) {
             let mut buf = String::new();
             for &c in &n.children {
                 collect_descendant_text(c, &mut buf);

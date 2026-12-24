@@ -69,13 +69,13 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeSetScreenParams();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetStylesheet();
-    fn Java_com_bakenative_BakeNativeRootView_nativeSetTouchActive();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize();
     fn Java_com_bakenative_BakeNativeRootView_nativeSettlePromise();
     fn Java_com_bakenative_BakeNativeRootView_nativeStartHermesAndHydrate();
     fn Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber();
     fn Java_com_bakenative_BakeNativeRootView_nativeTickMotion();
     fn Java_com_bakenative_BakeNativeRootView_nativeTopModalView();
+    fn Java_com_bakenative_BakeNativeRootView_nativeTouch();
     fn Java_com_bakenative_BakeNativeRootView_nativeTrimMemory();
     fn Java_com_bakenative_BakeNativeRootView_nativeViewById();
     fn Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin();
@@ -140,13 +140,13 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeSetScreenParams", c"(JLjava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeSetScreenParams),
             (c"nativeSetScrollOffset", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset),
             (c"nativeSetStylesheet", c"(JLjava/lang/String;Ljava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeSetStylesheet),
-            (c"nativeSetTouchActive", c"(JFFI)J", Java_com_bakenative_BakeNativeRootView_nativeSetTouchActive),
             (c"nativeSetViewIntrinsicSize", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize),
             (c"nativeSettlePromise", c"(JJZLjava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeSettlePromise),
             (c"nativeStartHermesAndHydrate", c"(J[BFFF)[J", Java_com_bakenative_BakeNativeRootView_nativeStartHermesAndHydrate),
             (c"nativeTakeGlobalNumber", c"(JLjava/lang/String;D)D", Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber),
             (c"nativeTickMotion", c"(JD)I", Java_com_bakenative_BakeNativeRootView_nativeTickMotion),
             (c"nativeTopModalView", c"(J)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeTopModalView),
+            (c"nativeTouch", c"(JFFIJ)I", Java_com_bakenative_BakeNativeRootView_nativeTouch),
             (c"nativeTrimMemory", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeTrimMemory),
             (c"nativeViewById", c"(JLjava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewById),
             (c"nativeViewByIdWithin", c"(JLjava/lang/String;Ljava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin),

@@ -54,6 +54,8 @@ pub(crate) struct AndroidDirectInstance {
     pub(super) worker_wake_target: Option<Box<AndroidWakeTarget>>,
     pub(crate) doc: Box<AndroidDoc>,
     pub(super) text_press: std::cell::Cell<Option<u64>>,
+    /// Where the press events of the last touch go.
+    pub(super) touch_node: std::cell::Cell<u64>,
     pub(crate) services: AndroidServices,
     pub(crate) host_ref: GlobalRef,
     pub(super) start_time: Instant,
@@ -97,6 +99,7 @@ pub(super) fn create_instance(env: &mut JNIEnv, view_host: &JObject) -> jni::sys
         worker_wake_target: None,
         doc: document(sink),
         text_press: Default::default(),
+        touch_node: Default::default(),
         start_time: Instant::now(),
         last_commit: CommitStats::default(),
         pre_eval_scripts: Vec::new(),
