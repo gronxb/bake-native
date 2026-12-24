@@ -4,6 +4,9 @@ import CBakeNativeRust
 import UIKit
 
 extension BakeNativeRootView {
+  /// The core's document itself, for a test that keeps the root open while it uses it.
+  var core: OpaquePointer? { doc?.use { $0 } }
+
   func invokeKeyboardModuleForTesting(_ method: String, args: [Any] = []) -> Any? {
     switch host.invokeModule(reqId: 0, module: "Keyboard", method: method, args: args) {
     case .sync(let value): return value
@@ -23,7 +26,7 @@ extension BakeNativeRootView {
   func simulateCommitForTesting() {
     guard let doc, viewportSize.width > 0, viewportSize.height > 0 else { return }
     var stats = bake_commit_stats()
-    bake_native_doc_commit_current(doc, &stats)
+    doc.use { core in bake_native_doc_commit_current(core, &stats) }
     let settled = settlePendingLayoutUpdates(doc: doc)
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls

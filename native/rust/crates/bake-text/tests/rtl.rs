@@ -184,6 +184,32 @@ mod inline {
     }
 
     #[test]
+    fn every_piece_has_the_direction_of_its_own_text() {
+        for (rtl, want) in [(true, [("ab", false), (" ", true), ("אב ", true), ("12", false)]),
+                            (false, [("ab", false), (" ", false), ("אב ", true), ("12", false)])] {
+            let items = vec![text("ab", None), text(" ", None), text("אב 12", None)];
+            let p = paragraph(items, vec![], rtl);
+            let l = p.layout(Some(100.0), &[]);
+            // In reading order.
+            let got: Vec<_> = l.fragments.iter().map(|f| (p.fragment_text(f), f.rtl)).collect();
+            assert_eq!(got, want.map(|(t, r)| (t.to_owned(), r)), "rtl {rtl}");
+        }
+    }
+
+    #[test]
+    fn only_a_right_to_left_piece_gives_off_its_trailing_space() {
+        let p = paragraph(vec![text("אב  ", None), text("ab ", None), text(" ", None), text("גד", None)], vec![], true);
+        let l = p.layout(Some(100.0), &[]);
+        let split: Vec<_> = l.fragments.iter().filter_map(|f| p.split_trailing_space(f).map(|s| (f, s))).collect();
+        assert_eq!(split.len(), 1);
+        let (whole, (word, space)) = split[0];
+        assert_eq!((p.fragment_text(&word), p.fragment_text(&space)), ("אב".into(), "  ".into()));
+        assert_eq!((space.x, space.width), (whole.x, 10.0));
+        assert_eq!((word.x, word.width), (whole.x + 10.0, 10.0));
+        assert_eq!((word.item_offset, space.item_offset), (0, 2));
+    }
+
+    #[test]
     fn ltr_paragraphs_without_rtl_text_are_unchanged() {
         let p = paragraph(vec![text("abc ", None), text("def", None)], vec![], false);
         let l = p.layout(Some(100.0), &[]);

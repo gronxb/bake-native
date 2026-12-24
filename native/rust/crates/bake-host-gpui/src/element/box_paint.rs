@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use bake_core::paint_effects::replay::BorderPaint;
 use bake_core::style::Transform2D;
 use gpui::{
     App, Background, BorderStyle, Bounds, BoxShadow, Corners, Edges, Hsla, Interactivity,
@@ -18,6 +19,12 @@ use super::geometry::{
     snapped_box, subpixel_rounded, ua_focus_ring_strokes,
 };
 use super::media_chrome_paint::paint_bg_image;
+
+/// Whether the raster of a rounded box can draw this border: none at all, or one solid color.
+/// The style of a border that is not visible says nothing, inline boxes send `none` (3) there.
+fn raster_draws_border(border: &BorderPaint, styles: [u8; 4]) -> bool {
+    border.uniform.is_some() && (!border.visible || styles[0] == 0)
+}
 
 /// Paint GPUI primitives (`window.paint_image`, etc.) with hardware GPU opacity via
 /// `Interactivity`'s `base_style.opacity`, avoiding per-frame CPU pixel re-rasterization and
@@ -197,8 +204,7 @@ pub(super) fn paint_box_surface(
     let has_media_for_fx = rec.bg_image.is_some() || matches!(rec.content, PaintContent::Image { .. });
     let painted_effects = !general_xform
         && !has_media_for_fx
-        && uniform_border.is_some()
-        && rec.border_styles[0] == 0
+        && raster_draws_border(&rec.border, rec.border_styles)
         && !rec.opacity_group_has_ancestor_bg
         && crate::effects::has_box_effects(&rec.css_effects, rec.border_is_ring)
         && {
@@ -298,8 +304,7 @@ pub(super) fn paint_box_surface(
     };
     let painted_box = (has_border || has_bg)
         && rec.radius_y.is_none()
-        && uniform_border.is_some()
-        && rec.border_styles[0] == 0
+        && raster_draws_border(&rec.border, rec.border_styles)
         && !general_xform
         && !has_media_layer
         && !has_grad
@@ -702,5 +707,30 @@ pub(super) fn paint_box_overlays(
                 BorderStyle::Solid,
             ));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn drawn(widths: [f32; 4], color: u32, styles: [u8; 4]) -> bool {
+        let border = BorderPaint::resolve(widths, [color; 4], styles, false, false, [[10.0; 2]; 4], None);
+        raster_draws_border(&border, styles)
+    }
+
+    #[test]
+    fn a_box_without_a_border_is_rasterized_whatever_its_border_style() {
+        // The core marks the sides of an inline box without a border as `none` (3).
+        for style in 0..=3 {
+            assert!(drawn([0.0; 4], 0, [style; 4]), "style {style}");
+        }
+    }
+
+    #[test]
+    fn a_visible_border_is_rasterized_only_when_it_is_solid() {
+        assert!(drawn([1.0; 4], 0xFF00_0000, [0; 4]));
+        assert!(!drawn([1.0; 4], 0xFF00_0000, [1; 4]));
+        assert!(!drawn([1.0; 4], 0xFF00_0000, [2; 4]));
     }
 }
