@@ -146,10 +146,13 @@ impl BorderPaint {
     ) -> Self {
         let mut sides = (0..4).filter(|&i| widths[i] > 0.);
         let first = sides.next().map_or(0, |i| colors[i]);
+        // A side of width 0 has no say, so a solid box cut at a line end stays uniform. A dashed
+        // or dotted one still needs four equal styles: hosts draw those as they always did.
+        let same_style =
+            styles == [styles[0]; 4] || (0..4).all(|i| widths[i] <= 0. || styles[i] == 0);
         Self {
             visible: (0..4).any(|i| styles[i] != 3 && widths[i] > 0. && colors[i] >> 24 != 0),
-            uniform: (styles == [styles[0]; 4] && sides.all(|i| colors[i] == first))
-                .then_some(first),
+            uniform: (same_style && sides.all(|i| colors[i] == first)).then_some(first),
             origin: std::array::from_fn(|i| {
                 if ring || styles[i] == 3 {
                     0.
@@ -344,5 +347,32 @@ mod tests {
         assert!(!border([0; 4], false).visible);
         assert_eq!(border([0; 4], false).uniform, Some(0));
         assert_eq!(border([u32::MAX; 4], true).padding, None);
+    }
+
+    #[test]
+    fn a_solid_box_cut_at_a_line_end_is_uniform_and_a_dashed_one_stays_as_it_was() {
+        let border = |widths, colors, styles| {
+            BorderPaint::resolve(widths, colors, styles, false, false, [[10.; 2]; 4], None).uniform
+        };
+        let red = 0xFFFF_0000;
+        let cut = [2., 2., 2., 0.];
+        assert_eq!(border(cut, [red, red, red, 0], [0, 0, 0, 3]), Some(red));
+        assert_eq!(
+            border(cut, [red, 1, red, 0], [0, 0, 0, 3]),
+            None,
+            "two colors"
+        );
+        assert_eq!(
+            border([2.; 4], [red; 4], [0, 0, 0, 3]),
+            None,
+            "the side still has a width"
+        );
+        for style in [1, 2] {
+            assert_eq!(
+                border(cut, [red, red, red, 0], [style, style, style, 3]),
+                None
+            );
+            assert_eq!(border([2.; 4], [red; 4], [style; 4]), Some(red));
+        }
     }
 }

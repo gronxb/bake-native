@@ -8,6 +8,7 @@
 //! blur), outputting premultiplied RGBA8 so every native host (GPUI desktop, Android, etc.)
 //! shares one identical implementation.
 
+pub mod border_sides;
 mod box_pipeline;
 pub mod display;
 mod filters;
