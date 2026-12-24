@@ -44,23 +44,15 @@ test('counts the rows of the list and all views in them', () => {
   expect(() => mounted(views('View Hierarchy:\n' + line(4, [0, 0, 9, 9])))).toThrow('0 views look like the list');
 });
 
-test('a tree with fewer rows than the page shows, or none, is not read', () => {
-  const at = (scroll: number) => views(page(scroll));
-  // 11 whole rows, and the twelfth is cut off.
-  for (const read of [11, 12]) expect(() => complete(at(0), read)).not.toThrow();
-  for (const read of [0, 10, 13]) expect(() => complete(at(0), read)).toThrow(`screen reader: ${read} rows were read`);
-  expect(() => complete(at(100), 10)).toThrow('11 whole rows and 13');
-  // A list that begins 100 px above its window and ends below it: rows 1 to 5 are whole, 0 and 6 are cut off.
-  const cut = views(
-    [
-      'View Hierarchy:',
-      line(2, [0, 50, 1080, 1050]),
-      line(3, [0, -100, 1080, 1900]),
-      page(0).split('\n').slice(4, -2).join('\n'),
-    ].join('\n'),
-  );
-  for (const read of [5, 6, 7]) expect(() => complete(cut, read)).not.toThrow();
-  for (const read of [4, 8]) expect(() => complete(cut, read)).toThrow('5 whole rows and 7');
+test('no more rows can be read than the page has mounted, and at least four', () => {
+  for (const read of [4, 12, 13]) expect(() => complete(views(page(0)), read)).not.toThrow();
+  for (const read of [0, 3, 14])
+    expect(() => complete(views(page(0)), read)).toThrow(`screen reader: ${read} rows were read, but the page has 13`);
+  // The list's parent has no size of its own and lets its children draw outside it.
+  const rows = page(0).split('\n').slice(4, -2);
+  const open = views(['View Hierarchy:', line(2, [0, 0, 0, 0]), line(3, [0, 0, 1080, HEIGHT]), ...rows].join('\n'));
+  expect(mounted(open).rows).toBe(13);
+  expect(() => complete(open, 13)).not.toThrow();
 });
 
 /** A phone that drags without momentum and swipes far. */
@@ -127,12 +119,18 @@ test('a list that does not move ends the run', async () => {
   await expect(see({ stuck: true })).rejects.toThrow('did not move');
 });
 
-test('rows that are missing in the tree end the run', async () => {
-  await expect(see({ lost: 4 })).rejects.toThrow('starts at row 4');
-  const { shell, ...rest } = phone();
-  const half = (command: string) =>
-    command.includes('uiautomator') ? shell(command).replaceAll(/<node text="Q[7-9]"[^>]*>/g, '') : shell(command);
-  await expect(look({ shell: half, ...rest }, () => {})).rejects.toThrow('screen reader: 9 rows were read');
+test('the screen and the views are saved before a check ends the run', async () => {
+  const saved: string[][] = [];
+  const save = (...what: string[]) => saved.push(what);
+  const { shell, ...rest } = phone({ lost: 4 });
+  await expect(look({ shell, ...rest }, save)).rejects.toThrow('starts at row 4');
+  const few = phone({ lost: 10 }); // 3 rows are left;
+  await expect(look(few, save)).rejects.toThrow('its position is not known');
+  expect(saved.map(([name]) => name)).toEqual(['start', 'start']);
+  for (const [, xml, dump] of saved) {
+    expect(xml).toContain('</hierarchy>');
+    expect(dump).toContain('View Hierarchy:');
+  }
 });
 
 test('says whether the device can be read, and does not compare that between the builds', async () => {

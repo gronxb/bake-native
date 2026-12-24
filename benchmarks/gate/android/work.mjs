@@ -1,5 +1,5 @@
 // For scroll.sh: the proof that two builds do the same work in react/coin-list. It measures no time.
-//   work.mjs look <serial> <apk> <fling.jar> <out.json>   writes out.json, and out-start and out-after as .png and .xml
+//   work.mjs look <serial> <apk> <fling.jar> <out.json>   writes out.json, and out-start and out-after as .png, .xml and .views.txt
 //   work.mjs again <name> <1.json> <2.json>              one build read twice: exit status 0 the same, 2 it differs from itself
 //   work.mjs same <base.json> <head.json>                 exit status 0 the same work, 2 not, 3 no work times
 // It also says whether this device can be read at all: the list's position, one coast, and the columns for the work times.
@@ -63,7 +63,7 @@ export function views(dump) {
 const all = (list) => list.flatMap((view) => [view, ...all(view.children)]);
 
 /** The list is the view with the most children of one size, each below the other. */
-function listOf(roots) {
+export function mounted(roots) {
   const lists = all(roots).filter(({ children }) => {
     const rows = children.toSorted((a, b) => a.y - b.y);
     return (
@@ -73,32 +73,6 @@ function listOf(roots) {
   const list = lists.toSorted((a, b) => b.children.length - a.children.length)[0];
   if (!list || lists.some((other) => other !== list && other.children.length === list.children.length))
     throw new Error(`${lists.length} views look like the list`);
-  return list;
-}
-
-/**
- * Whether the reader gave the whole list. Each row that is completely in the visible part of the list must have been read, and no more than touch
- * it: a row that is cut off may have its ticker outside.
- */
-export function complete(roots, read) {
-  const list = listOf(roots);
-  const rows = list.children.filter(({ shown }) => shown);
-  // What the views around the list leave of it, in its own coordinates.
-  let [top, bottom, shift] = [0, list.h, 0];
-  for (let view = list, up; (up = all(roots).find(({ children }) => children.includes(view))); view = up) {
-    shift += view.y;
-    [top, bottom] = [Math.max(top, -shift), Math.min(bottom, up.h - shift)];
-  }
-  const whole = rows.filter(({ y, h }) => y >= top && y + h <= bottom).length;
-  const touching = rows.filter(({ y, h }) => y < bottom && y + h > top).length;
-  if (read === 0 || read < whole || read > touching)
-    throw new Error(
-      `screen reader: ${read} rows were read, but the page shows ${whole} whole rows and ${touching} with the cut ones`,
-    );
-}
-
-export function mounted(roots) {
-  const list = listOf(roots);
   return {
     rows: list.children.length,
     shown: list.children.filter((row) => row.shown).length,
@@ -107,6 +81,16 @@ export function mounted(roots) {
     height: list.h,
     rowHeights: [...new Set(list.children.map((row) => row.h))].toSorted((a, b) => a - b),
   };
+}
+
+/**
+ * Whether the reader can have given the whole list: at least four rows, as `mounted` asks, and no more than the page has mounted. Which of them are
+ * visible is not worked out from the frames of the views around the list: with `clipChildren = false` a view shows more than its own frame.
+ */
+export function complete(roots, read) {
+  const { rows } = mounted(roots);
+  if (read < 4 || read > rows)
+    throw new Error(`screen reader: ${read} rows were read, but the page has ${rows} rows mounted`);
 }
 
 /** Everything that must be the same, as [name, base, head]. */
@@ -121,28 +105,30 @@ export function differences(base, head) {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]).map((k) => [k, a[k], b[k]]);
 }
 
-const state = (shell) => {
-  const xml = screenOf(shell);
+const state = (shell, xml = screenOf(shell)) => {
   const rows = [...rowsOnScreen(xml).keys()].toSorted((a, b) => a - b);
   return { first: rows[0], last: rows.at(-1), onScreen: rows.length, position: Math.round(position(xml)), xml };
 };
 const without = ({ xml: _, ...rest }) => rest;
 
-export async function look({ shell, sleep, height }, picture) {
+export async function look({ shell, sleep, height }, save) {
   const middle = (xml) => {
     const boxes = [...rowsOnScreen(xml).values()];
     return (Math.min(...boxes.map((box) => box[0])) + Math.max(...boxes.map((box) => box[2]))) >> 1;
   };
-  const at = (now) => {
-    const roots = views(shell(`dumpsys activity ${APP}/${CODE}.ExampleActivity`));
+  // Everything is saved before anything is checked: when a check stops the run, its reason can be read.
+  const at = (name) => {
+    const xml = screenOf(shell);
+    const dump = shell(`dumpsys activity ${APP}/${CODE}.ExampleActivity`);
+    save(name, xml, dump);
+    const now = state(shell, xml);
+    const roots = views(dump);
     complete(roots, now.onScreen);
-    return { ...without(now), ...mounted(roots) };
+    return [now, { ...without(now), ...mounted(roots) }];
   };
-  let now = state(shell);
+  let [now, start] = at('start');
   if (now.first !== 0) throw new Error(`the list starts at row ${now.first}`);
   const origin = now.position;
-  const start = at(now);
-  picture('start', now.xml);
   const x = middle(now.xml);
   const [down, up] = [0.75, 0.25].map((part) => Math.round(height * part));
   for (let n = 0; n < DRAGS; n++) {
@@ -153,10 +139,10 @@ export async function look({ shell, sleep, height }, picture) {
     );
     await sleep(300);
   }
-  now = state(shell);
-  const after = { ...at(now), distance: now.position - origin };
+  let after;
+  [now, after] = at('after');
+  after.distance = now.position - origin;
   if (after.distance <= 0) throw new Error('the list did not move');
-  picture('after', now.xml);
   // One swipe as in a timed run. Only that it can be read counts, so it is not compared between the builds.
   const way = finger(0, now.xml, height);
   liftOf(shell(`CLASSPATH=${TOOL} app_process / Fling ${way.x} ${way.start} ${way.end}`));
@@ -206,15 +192,16 @@ async function main([action, ...args]) {
   const [serial, apk, jar, out] = args;
   await loadCoins();
   const phone = await open(serial, apk, jar);
-  const picture = (name, xml) => {
+  const save = (name, xml, dump) => {
     const file = out.replace(/\.json$/, `-${name}`);
     writeFileSync(
       `${file}.png`,
       execFileSync('adb', ['-s', serial, 'exec-out', 'screencap', '-p'], { maxBuffer: 1 << 26 }),
     );
     writeFileSync(`${file}.xml`, xml);
+    writeFileSync(`${file}.views.txt`, dump);
   };
-  writeFileSync(out, JSON.stringify(await look(phone, picture), null, 1));
+  writeFileSync(out, JSON.stringify(await look(phone, save), null, 1));
   phone.shell(`am force-stop ${APP}`);
   return 0;
 }
