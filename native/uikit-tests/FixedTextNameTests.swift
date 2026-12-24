@@ -91,21 +91,37 @@ final class FixedTextNameTests: XCTestCase {
     }
   }
 
-  func testAParagraphTellsItsWordsAndNotItsImage() throws {
+  func testAParagraphTellsAllItsWords() throws {
     let page = try Page("display: block; width: 300px", nil)
     defer { page.root.destroy() }
     let first = try page.run("Paid ")
     let bold = try page.run("30 EUR")
     bake_native_node_set_attr(bold, "style", 5, "font-weight: 700", 16)
-    let image = try XCTUnwrap(bake_native_node_create(page.doc, 2))
-    let box = "display: inline-block; width: 16px; height: 16px"
-    bake_native_node_set_attr(image, "style", 5, box, box.utf8.count)
-    bake_native_node_insert(page.text, image, nil)
     _ = try page.run(" today")
     page.commit()
     XCTAssertEqual(try page.name(page.text), "Paid 30 EUR today")
     page.set("Got ", in: first)
     XCTAssertEqual(try page.name(page.text), "Got 30 EUR today")
+    page.set("40 EUR", in: bold)
+    XCTAssertEqual(try page.name(page.text), "Got 40 EUR today")
+  }
+
+  /// With an image inside, every piece of text is a view of its own, so no name can hold an image.
+  func testTextsBesideAnImageTellTheirOwnWords() throws {
+    let page = try Page("display: block; width: 300px", nil)
+    defer { page.root.destroy() }
+    let first = try page.run("Paid ")
+    let image = try XCTUnwrap(bake_native_node_create(page.doc, 2))
+    let box = "display: inline-block; width: 16px; height: 16px"
+    bake_native_node_set_attr(image, "style", 5, box, box.utf8.count)
+    bake_native_node_insert(page.text, image, nil)
+    let last = try page.run("today")
+    page.commit()
+    XCTAssertFalse(try page.view(page.text).isAccessibilityElement)
+    XCTAssertEqual(try page.name(first), "Paid ")
+    page.set("Got ", in: first)
+    XCTAssertEqual(try page.name(first), "Got ")
+    XCTAssertEqual(try page.name(last), "today")
   }
 
   func testANameThatGoesAwayLeavesTheText() throws {
