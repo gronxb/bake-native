@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { iosAccessibility } from '../../support/ios-accessibility.ts';
 
 // Who has the focus when a layer closes (#726), and that the page behind a modal is not reachable.
 // A word that ends in "z" closes the first modal while the user types above it.
@@ -56,9 +57,10 @@ for (const id of ['layer-focus', 'layer-focus-react'] as const) {
     { tags },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id);
-      // The accessibility tree itself: on the web a role locator also finds an inert button.
+      // The accessibility tree itself: on the web a role locator also finds an inert button. On iOS XCUITest
+      // lists the page behind a modal, which UIKit hides from VoiceOver, so there the app walks its views.
       const buttons = async () => {
-        const tree = await screen.tree();
+        const tree = platform === 'ios' ? JSON.stringify(await iosAccessibility(device!)) : await screen.tree();
         return ['Behind', 'Open second'].filter((name) => tree.includes(name));
       };
       await expect.poll(buttons).toEqual(['Behind']);
