@@ -1,7 +1,7 @@
 import { Image, Modal, Pressable, Text, View } from '@bake-native/octane';
 import { useEffect, useState } from 'octane';
 
-// 48 x 24 px. The image has no size of its own in the page, so its box changes when it has loaded.
+// 48 x 24 px. The image has no size of its own in the page, so the box around it changes when it has loaded.
 const PHOTO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAYAQAAAACUhkNxAAAADElEQVR42mNgGBoAAACoAAEvJUq9AAAAAElFTkSuQmCC';
 
 const size = ({ nativeEvent: { layout } }) => Math.round(layout.width) + 'x' + Math.round(layout.height);
@@ -21,7 +21,9 @@ export function App() @{
   <View class="page">
     <Text>{'Image told ' + image}</Text>
     @if (photo) {
-      <Image source={{ uri: photo }} alt="Photo" onLayout={(event) => setImage(size(event))} />
+      <View class="photo" onLayout={(event) => setImage(size(event))}>
+        <Image source={{ uri: photo }} alt="Photo" />
+      </View>
     }
     <Pressable class="open" accessibilityLabel="Open" onPress={() => setOpen(true)}><Text>Open</Text></Pressable>
     <Modal visible={open} onRequestClose={() => setOpen(false)}>

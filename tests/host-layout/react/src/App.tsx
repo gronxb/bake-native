@@ -1,7 +1,7 @@
 import { Image, type LayoutChangeEvent, Modal, Pressable, Text, View } from '@bake-native/react';
 import { useEffect, useState } from 'react';
 
-// 48 x 24 px. The image has no size of its own in the page, so its box changes when it has loaded.
+// 48 x 24 px. The image has no size of its own in the page, so the box around it changes when it has loaded.
 const PHOTO =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAYAQAAAACUhkNxAAAADElEQVR42mNgGBoAAACoAAEvJUq9AAAAAElFTkSuQmCC';
 
@@ -22,7 +22,11 @@ export default function App() {
   return (
     <View className="page">
       <Text>{'Image told ' + image}</Text>
-      {photo ? <Image source={{ uri: photo }} alt="Photo" onLayout={(event) => setImage(size(event))} /> : null}
+      {photo ? (
+        <View className="photo" onLayout={(event) => setImage(size(event))}>
+          <Image source={{ uri: photo }} alt="Photo" />
+        </View>
+      ) : null}
       <Pressable className="open" accessibilityLabel="Open" onPress={() => setOpen(true)}>
         <Text>Open</Text>
       </Pressable>
