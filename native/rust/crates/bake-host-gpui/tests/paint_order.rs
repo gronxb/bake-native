@@ -220,5 +220,46 @@ fn z_index_auto_fixed_and_absolute_paint_and_hit_above_following_text_runs() {
     assert_eq!(unsafe { host.document().hit_test(30.0, 60.0) }, abs_overlay);
 }
 
+#[test]
+fn a_new_z_index_alone_changes_the_order_of_fixed_siblings() {
+    let mut host = BakeDesktopHost::new(390.0, 844.0, 1.0);
+    host.load_stylesheet(
+        "body { margin: 0 }
+         .scrim { position: fixed; inset: 0; background-color: #00000080 }
+         .still, .moving { position: fixed; left: 0; top: 0; width: 160px; height: 80px }
+         .still { z-index: 2; background-color: #ff0000 }
+         .moving { background-color: #0000ff }
+         .z3 { z-index: 3 } .z1 { z-index: 1 } .behind { z-index: -1 }",
+    );
+    let [scrim, still, moving] = unsafe {
+        let doc = host.document_mut();
+        let root = doc.root;
+        ["scrim", "still", "moving z3"].map(|class| {
+            let n = doc.create_node(Tag::View);
+            doc.set_class_list(n, class);
+            doc.insert_node(root, n, std::ptr::null_mut());
+            n
+        })
+    };
+    for (class, order) in [
+        ("moving z3", [scrim, still, moving]),
+        ("moving z1", [scrim, moving, still]),
+        ("moving behind", [moving, scrim, still]),
+        ("moving z3", [scrim, still, moving]),
+    ] {
+        unsafe { host.document_mut().set_class_list(moving, class) };
+        host.commit_current();
+        let scene = host.build_scene(390.0, 844.0, 1.0);
+        let painted: Vec<usize> = scene
+            .records
+            .iter()
+            .map(|r| r.node_ptr)
+            .filter(|&ptr| order.contains(&(ptr as *mut _)))
+            .collect();
+        assert_eq!(painted, order.map(|n| n as usize), "{class}");
+        assert_eq!(unsafe { host.document().hit_test(30.0, 12.0) }, order[2], "{class}");
+    }
+}
+
 #[path = "paint_order/display_list.rs"]
 mod display_list;

@@ -21,6 +21,7 @@ import { listIssues } from './list.ts';
 import { octanePrimitiveIssues } from './octane-primitives.ts';
 import { freeReferences } from './scope.ts';
 import { nativeMarkupIssues, SUPPORT, svgCssIssues, VIEW_ELEMENTS } from './support.ts';
+import { enclosingContexts, inside, planUse, type Enclosing } from './template-blocks.ts';
 import { targetSides } from './target-sides.ts';
 
 function emittedName(node: any): string | undefined {
@@ -356,16 +357,8 @@ export function markupIssues(
       ) {
         refs.set(n.name, (refs.get(n.name) ?? 0) + 1);
       }
-      if (
-        n.type === 'CallExpression' &&
-        n.arguments.length >= 2 &&
-        n.arguments[0]?.type === 'Identifier' &&
-        n.arguments[1]?.type === 'ArrayExpression'
-      ) {
-        const list = uses.get(n.arguments[0].name) ?? [];
-        list.push(n.arguments[1]);
-        uses.set(n.arguments[0].name, list);
-      }
+      const use = planUse(n);
+      if (use) uses.set(use.name, [...(uses.get(use.name) ?? []), use.values]);
       if (
         n.type === 'CallExpression' &&
         lit(n.arguments[0]) === 'native' &&
@@ -391,16 +384,18 @@ export function markupIssues(
     dead,
   );
   const checkStyles = hostStyleChecks(sheets, opts?.postcss);
+  const enclosing = enclosingContexts(plans, uses, dead);
   for (const [name, { plan, node }] of plans) {
     if (!refs.get(name)) continue;
     const values = uses.get(name) ?? [];
     const ordinal = new Map<string, number>();
-    const visitHost = (h: any, inSvg = false, inText = false): void => {
+    const visitHost = (h: any, around: Enclosing): void => {
       if (!h || typeof h !== 'object') return;
       if (Array.isArray(h)) {
-        h.forEach((c) => visitHost(c, inSvg, inText));
+        h.forEach((c) => visitHost(c, around));
         return;
       }
+      const { inSvg, inText } = around;
       if (h.kind === 'host') {
         const custom = h.type === 'bake-custom';
         if (custom && Number(h.props?.customTypeId) === CUSTOM_TYPE.Canvas) viewPlans.push([name, 'canvas']);
@@ -553,11 +548,10 @@ export function markupIssues(
           }
         }
       }
-      const under = inSvg || (h.kind === 'host' && h.type === 'svg');
-      const text = h.kind === 'host' ? h.type === 'bake-text' : inText;
-      for (const v of Object.values(h)) if (v && typeof v === 'object') visitHost(v, under, text);
+      const children = inside(h, around);
+      for (const v of Object.values(h)) if (v && typeof v === 'object') visitHost(v, children);
     };
-    visitHost(plan);
+    visitHost(plan, enclosing(name));
   }
   const used = (name: string): boolean => (refs.get(name) ?? 0) - (components.get(name)?.get(name) ?? 0) > 0;
   for (const [plan, tag] of viewPlans) {
@@ -574,7 +568,7 @@ export function markupIssues(
   out.push(
     ...(hostBindings.length ? elementRefIssues(program, dead, [], undefined, undefined, hostBindings) : []),
     ...(hasBakeList ? listIssues(program) : []),
-    ...octanePrimitiveIssues(program, dead, addStyle, (slot, tag) => checkInlineStyle(slot, tag, 0, false)),
+    ...octanePrimitiveIssues(program, dead, target, addStyle, (slot, tag) => checkInlineStyle(slot, tag, 0, false)),
   );
   return { issues: out, styles: styles.filter(({ css, start }) => once(`${start}:${css}`)), events, views };
 }

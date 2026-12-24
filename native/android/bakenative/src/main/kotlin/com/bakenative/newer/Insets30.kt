@@ -8,9 +8,10 @@ import androidx.annotation.RequiresApi
 
 /** The insets by type of Android 11, and the bars and the keyboard they stand for. */
 @RequiresApi(30)
+@Suppress("DEPRECATION")
 internal object Insets30 {
-    private const val LIGHT_BARS = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-        WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+    private const val LIGHT_STATUS = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+    private const val LIGHT_NAVIGATION = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
 
     @JvmStatic
     fun imeBottom(insets: WindowInsets): Int = insets.getInsets(WindowInsets.Type.ime()).bottom
@@ -30,18 +31,19 @@ internal object Insets30 {
         return intArrayOf(ins.top, ins.right, ins.bottom, ins.left)
     }
 
+    /** The bars of [window] with dark icons, in the bits of [View.setSystemUiVisibility]. */
     @JvmStatic
-    fun hasBarsController(window: Window): Boolean = window.insetsController != null
-
-    @JvmStatic
-    fun barsAppearance(window: Window): Int = window.insetsController?.systemBarsAppearance ?: 0
-
-    /** Sets only whether the bars are light, from the same bits of [appearance]. */
-    @JvmStatic
-    fun setLightBars(window: Window, appearance: Int) {
-        window.insetsController?.setSystemBarsAppearance(appearance and LIGHT_BARS, LIGHT_BARS)
+    fun darkIcons(window: Window): Int {
+        val bars = window.insetsController?.systemBarsAppearance ?: 0
+        val status = if (bars and LIGHT_STATUS != 0) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else 0
+        return if (bars and LIGHT_NAVIGATION != 0) status or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else status
     }
 
+    /** Takes the bits that [darkIcons] gives. */
     @JvmStatic
-    fun setLightBars(window: Window, light: Boolean) = setLightBars(window, if (light) LIGHT_BARS else 0)
+    fun setDarkIcons(window: Window, icons: Int) {
+        val status = if (icons and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR != 0) LIGHT_STATUS else 0
+        val navigation = if (icons and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR != 0) LIGHT_NAVIGATION else 0
+        window.insetsController?.setSystemBarsAppearance(status or navigation, LIGHT_STATUS or LIGHT_NAVIGATION)
+    }
 }

@@ -797,6 +797,7 @@ final class BakeUIKitTests: XCTestCase {
       out.push("variant=" + (globalThis.__bakeInitialProps && globalThis.__bakeInitialProps.variant));
       out.push("hasOrder=" + globalThis.__bnAllowedModules.includes("OrderScreen"));
       out.push("hasGhost=" + globalThis.__bnAllowedModules.includes("GhostModule"));
+      out.push("hasWebView=" + __bn.invokeModule("BakeViews", "isRegistered", [40788]));
       out.push("route=" + globalThis.__bnModuleConstants.GalleryScreen.route);
       out.push("sync=" + __bn.invokeModule("OrderScreen", "setTip", [5]));
       globalThis.__bnHostListeners["speed"] = [function(payload) {
@@ -837,7 +838,7 @@ final class BakeUIKitTests: XCTestCase {
 
     XCTAssertEqual(receivedTip, 5)
     XCTAssertTrue(
-      logs.contains("SUMMARY=variant=delivery|hasOrder=true|hasGhost=false|route=gallery|sync=ok5"),
+      logs.contains("SUMMARY=variant=delivery|hasOrder=true|hasGhost=false|hasWebView=true|route=gallery|sync=ok5"),
       "logs=\(logs)"
     )
     XCTAssertTrue(logs.contains("HOST_SPEED=express"), "logs=\(logs)")

@@ -9,6 +9,7 @@ import { PNG } from 'pngjs';
 import { test } from 'vitest';
 import { createAdb } from '@bake-native/testing/adb';
 import { androidLines, openSheet, parseUiautomator, providerVisibility, rangeProblems } from '../a11y/android-tree.ts';
+import { focusedWindow, isTestApp } from './focus.ts';
 import { EmulatorFault, extras, parity5Host } from '../parity5/android-host.ts';
 
 /** A fake adb: records every call, answers `answer(args)` (a string, Buffer or Error). */
@@ -47,6 +48,33 @@ test('the Android page and platform bar come from the same focused display frame
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// The Settings lines are copied from an emulator of each level, the others have the same form.
+// API 34 has mCurrentFocus in `dumpsys window displays` only, API 28 in `dumpsys window windows` only.
+const SETTINGS = {
+  28: 'Window{f9a339 u0 com.android.settings/com.android.settings.Settings}',
+  34: 'Window{48c2496 u0 com.android.settings/com.android.settings.homepage.SettingsHomepageActivity}',
+};
+const PAGE = 'Window{12 u0 com.bakenative.demo/com.bakenative.demo.Parity5Activity}';
+const TEST_HOST = { pkg: 'com.bakenative.demo', activity: 'Parity5Activity' };
+for (const api of [28, 34])
+  for (const [what, focus, window, ours] of [
+    ['the test app', PAGE, PAGE, true],
+    ['another app', SETTINGS[api], SETTINGS[api], false],
+    ['nothing', 'null', '', false],
+  ])
+    test(`the focused window on API ${api}: ${what}`, async () => {
+      const { adb, calls } = fakeAdb((args) => {
+        const section = /^shell dumpsys window (\w+) \| grep mCurrentFocus/.exec(args.join(' '))?.[1];
+        if (section === (api === 34 ? 'displays' : 'windows')) return `  mCurrentFocus=${focus}\n`;
+        // Must never be read: `windows` after an answer of `displays`, or the state at the last ANR.
+        return section === 'displays' ? '' : `  mCurrentFocus=${PAGE.replace('12', '99')}\n`;
+      });
+      const focused = await focusedWindow(adb);
+      assert.equal(focused, window);
+      assert.equal(isTestApp(focused, TEST_HOST), ours);
+      assert.equal(calls.length, api === 34 ? 1 : 2);
+    });
 
 test('intent extras: strings quoted, booleans as --ez, unset ones left out', () => {
   assert.equal(

@@ -1,5 +1,74 @@
 # create-bake-app
 
+## 0.13.0
+
+### Minor Changes
+
+- 4571b1c: **Breaking change.** Choose which content moves when the keyboard opens.
+  
+  ```diff
+  - import { Keyboard, TextInput, View } from '@bake-native/react';
+  - Keyboard.setAvoidanceMode('auto');
+  - export const Composer = () => <View><TextInput /></View>;
+  + import { KeyboardStickyView, TextInput } from '@bake-native/react';
+  + export const Composer = () => (
+  +   <KeyboardStickyView><TextInput /></KeyboardStickyView>
+  + );
+  ```
+  
+  Remove `KeyboardAvoidanceMode` imports and all setter calls, including manual mode. BakeNative leaves unwrapped pages, modals and sheets in place.
+  Use the same components from `@bake-native/octane` in Octane. Wrap short forms in `KeyboardAvoidingView` or use `KeyboardAwareScrollView` for longer forms. Reserve 44 px with `bottomOffset` when adding `KeyboardToolbar`.
+  
+  Existing Android activities should set `android:windowSoftInputMode="adjustNothing"` to prevent window resizing or panning.
+- 7e85eb7: **Breaking change for existing standalone mobile hosts.** Global `AppState` reads and subscriptions now throw `E_ROOT_CONTEXT` when the host has no app-level root or multiple roots. Declare the single app root to keep global access, including before mount.
+  
+  - On iOS, set `rootView.isAppRoot = true` before loading the bundle.
+  - On Android, set `rootView.isAppRoot = true` before loading the bundle.
+  
+  New standalone starters already set this flag. For embedded screens, leave it off and call `useAppState()` from `@bake-native/react` or `@bake-native/octane` to follow the owning screen.
+
+### Patch Changes
+
+- d378bb7: `@bake-native/debugger-frontend` no longer contains Lighthouse and React DevTools, which no BakeNative page uses, and its notices list the third-party code that is in it. The notices of `@bake-native/react`, `create-bake-app`, the Android runtime and the desktop hosts name the copied sources and icons that were missing. For code under MPL-2.0, the notices say where its source is.
+- a855d91: Use lowercase primitive tags in React and Octane starters. `bake migrate-primitives` now converts HTML and imported primitive components to these tags, removes unused imports, and preserves generic lists and browser-only files.
+- 6788003: In a new shadcn app, a text field on native now has the text color of the theme and a transparent background, as on the web. Before, a `TextInput` with shadcn's classes showed black text on a dark theme, which could not be read.
+  
+  An app you created earlier does not change. Add this rule inside the `@layer base` block in `src/styles.css`, or put `text-foreground` on the field. Outside the layer, the rule would win over your own classes. The block must not be inside `@supports not (-bake-native: true)`.
+  
+  ```css
+  @layer base {
+    .bake-textinput {
+      color: inherit;
+      background-color: transparent;
+    }
+  }
+  ```
+- e24b863: New apps from the shadcn and blank starters now look the same on native as on the web. In the shadcn starters, lines between rows and beside the sidebar use the border color instead of the text color, text uses the Geist font, and the page has no 8px edge. The blank and router starters follow the system color scheme.
+  
+  In the shadcn starters, CSS that you paste as `@layer base { … }` now also decides in a production web build. Before, Tailwind's preflight could reset it there, although it was right in `bake dev`.
+  
+  An app you created earlier does not change. To fix it, edit `src/styles.css`.
+  
+  In a blank or router app, replace the first `@supports not (-bake-native: true)` block with this line:
+  
+  ```css
+  :root { color-scheme: light dark; }
+  ```
+  
+  In a shadcn app:
+  
+  1. Give the preflight its own layer. Change both lines together, because one alone lets the preflight reset your rules:
+  
+  ```css
+  @layer theme, preflight, base;
+  @import "tailwindcss/preflight.css" layer(preflight) supports(not (-bake-native: true));
+  ```
+  
+  2. Move `@theme inline { … }` and `@layer base { … }` out of their `@supports not (-bake-native: true)` blocks, and add `margin: 0;` to the `body` rule.
+  
+  If your `src/styles.css` already has an `@layer app { … }` block, it keeps working. Its rules win over `@layer base`. Write `@layer theme, preflight, base, app;` in step 1.
+- 8e95b21: Set explicit row directions for the React shadcn starter’s navigation icon and buttons.
+
 ## 0.12.0
 
 No changes in this release.

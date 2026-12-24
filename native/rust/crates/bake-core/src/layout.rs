@@ -24,9 +24,18 @@ use crate::tags::{
 };
 
 pub(crate) use measure::LayoutEnv;
-pub use measure::MeasureWidth;
+pub use measure::{MeasureWidth, HEADER_HEIGHT, LARGE_HEADER_HEIGHT};
 
 pub type LayoutNodeId = taffy::NodeId;
+
+// The only two conversions between a layout ID and `NodeId`. Both keep all 64 bits.
+pub fn host_node_id(id: LayoutNodeId) -> bake_host::NodeId {
+    bake_host::NodeId::from_bits(u64::from(id))
+}
+
+pub fn layout_node_id(id: bake_host::NodeId) -> LayoutNodeId {
+    LayoutNodeId::from(id.bits())
+}
 
 pub trait LayoutEngine {
     fn create(&mut self, node_ptr: *mut Node) -> LayoutNodeId;
@@ -51,6 +60,8 @@ pub trait LayoutEngine {
 
 pub struct TaffyLayout {
     pub(crate) runs: u64,
+    #[cfg(test)]
+    pub(crate) child_writes: u32,
     tree: TaffyTree<*mut Node>,
     env: LayoutEnv,
 }
@@ -71,6 +82,8 @@ impl TaffyLayout {
             tree,
             env: LayoutEnv::default(),
             runs: 0,
+            #[cfg(test)]
+            child_writes: 0,
         }
     }
 
@@ -336,6 +349,10 @@ impl LayoutEngine for TaffyLayout {
     }
 
     fn set_children(&mut self, id: LayoutNodeId, children: &[LayoutNodeId]) {
+        #[cfg(test)]
+        {
+            self.child_writes += 1;
+        }
         let _ = self.tree.set_children(id, children);
     }
 

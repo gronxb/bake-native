@@ -12,6 +12,7 @@ import {
   checkSafeAreaEdgesSyntax,
   decodeMappings,
   elementRefIssues,
+  isNullishNode,
   lineStartsOf,
   parseSync,
   SUPPORT,
@@ -31,6 +32,7 @@ import {
   isPlatform,
   rootParams,
 } from './source-bindings.ts';
+import { unsentEventIssue } from '@bake-native/core/host';
 import { checkReactStyle, literal } from './style-check.ts';
 import * as contract from '../src/primitives.contract.js';
 import { reactViewWrapper } from './native-view-codegen.ts';
@@ -169,7 +171,7 @@ function checkSource(
 
   function host(tagNode, attributes, use = tagNode, call?: any) {
     const binding = (shared && intrinsicBinding(tagNode)) || reference(tagNode, scope);
-    const publicName = binding?.name ?? (nameOf(tagNode) === 'svg-text' ? 'text' : nameOf(tagNode));
+    const publicName = binding?.name ?? nameOf(tagNode);
     const name =
       binding?.module === '@bake-native/react/ui' && publicName === 'PickerItem' ? 'Picker.Item' : publicName;
     const isReactPkg = isReactModule(binding?.module);
@@ -281,6 +283,12 @@ function checkSource(
           }
         if (key === 'style') checkStyle(value, null, at);
       } else if (primitive) {
+        const handled = native && alternatives(value, scope).some((branch) => !isNullishNode(branch));
+        const unsent = handled && unsentEventIssue(key, target);
+        if (unsent) {
+          report(at, unsent.id, unsent.message, key);
+          continue;
+        }
         const imageSource = name === 'Image' && key === 'source';
         if (name === 'SafeAreaView' && key === 'edges') {
           for (const branch of alternatives(value, scope, new Set(), false)) {

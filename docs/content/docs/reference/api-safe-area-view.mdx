@@ -104,6 +104,8 @@ The app's own screen already keeps some insets clear, so an edge pads only where
 
 A native host that draws your screen edge to edge (`ignoresSafeArea`) reports all four insets, so every listed edge pads. The router starter's host is one.
 
+The keyboard is not part of the safe area on any Android version. Use `KeyboardAvoidingView`, `KeyboardAwareScrollView` or the [keyboard API](/docs/reference/api-keyboard) to keep a field visible.
+
 <Cards>
   <Card title="View" href="/docs/reference/api-view" description="Group children and lay them out with flexbox." />
   <Card title="KeyboardAvoidingView" href="/docs/reference/api-keyboard-avoiding-view" description="Move content out of the way of the keyboard." />

@@ -38,6 +38,7 @@ describe('the probe protocol', () => {
       'no-window': 'INVALID_STATE',
       'no-pattern': 'NOT_ACTIONABLE',
       'no-key': 'UNSUPPORTED_CAPABILITY',
+      'pointer-over': 'INVALID_STATE',
       error: 'ENGINE_FAILURE',
     };
     for (const [probeCode, code] of Object.entries(codes)) {

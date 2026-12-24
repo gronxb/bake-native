@@ -45,9 +45,9 @@ rules! {
     "css-line-clamp-overflow" => "-webkit-line-clamp without overflow: hidden / clip in the same rule",
         "Chromium paints the lines after the clamp below the box; native draws only the clamped lines",
         "overflow: hidden in the rule";
-    "css-filter-function" => "filter functions other than blur() / brightness() / contrast() / grayscale() / opacity() / saturate() / drop-shadow() (sepia(), invert(), hue-rotate(), url())",
-        "native implements only these color matrices, blurs and shadows: the function would be dropped",
-        "the supported functions, or wrap the rule in @supports not (-bake-native: true)";
+    "css-filter-function" => "filter with a value that changes what is drawn, or that the build cannot read",
+        "native hosts draw no CSS filter",
+        "opacity, box-shadow, a prepared image or backdrop-filter: blur(), or wrap the rule in @supports not (-bake-native: true)";
     "css-pseudo-never" => "pseudo-classes that never match on native (:visited, :lang(), :empty, :invalid, :has() on html / body / :root, ...)",
         "the engine treats them as never matching", "a class you set from state";
     "css-at-rule" => "at-rules other than @media, @container, @layer, @property, @keyframes and @supports", "the engine skips them",
@@ -63,9 +63,9 @@ rules! {
         "@supports (-bake-native: true) or @supports not (-bake-native: true)";
     "css-media-feature" => "media features the engine does not evaluate", "an unknown feature evaluates to false silently",
         "width / height / orientation / aspect-ratio / resolution / prefers-color-scheme / prefers-reduced-motion / hover / pointer";
-    "css-keyframes-property" => "@keyframes properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, filter, height",
+    "css-keyframes-property" => "@keyframes properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, height, and filter with a value that draws nothing",
         "native does not animate the other layout properties (width, margins, padding, insets) or the rest", "animate transform / opacity, height, or the paint properties";
-    "css-transition-property" => "transitions of properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, filter, height (and those Chromium does not animate either)",
+    "css-transition-property" => "transitions of properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, height, and filter, which has no effect (and those Chromium does not animate either)",
         "native does not animate the other layout properties (width, margins, padding, insets) or the rest", "transition transform / opacity, height, or the paint properties";
     "css-animation-paused" => "animation-play-state: paused (in the animation shorthand)", "it is ignored: the animation runs",
         "add / remove the animation with a class";

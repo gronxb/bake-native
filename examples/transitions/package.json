@@ -2,9 +2,9 @@
   "name": "@bake-native/example-transitions",
   "private": true,
   "type": "module",
-  "description": "The motion shadcn/ui and Tailwind ship (transition-colors, focus rings, tw-animate enter / exit, a Presence that unmounts on animationend) on web, iOS, macOS and Windows (Android: once its host draws shadows and filters)",
+  "description": "The motion shadcn/ui and Tailwind ship (transition-colors, focus rings, tw-animate enter / exit, a Presence that unmounts on animationend) on every target",
   "scripts": {
-    "build": "bake build --target web,ios,mac,windows"
+    "build": "bake build --target web,ios,android,mac,windows"
   },
   "dependencies": { "octane": "catalog:octane" },
   "devDependencies": { "@bake-native/octane": "workspace:*" }

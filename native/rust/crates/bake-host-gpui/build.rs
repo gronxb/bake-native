@@ -45,6 +45,9 @@ fn main() {
         .status()
         .expect("rc.exe not found in Windows SDK PATH");
     assert!(status.success(), "rc.exe failed to compile bake_host_gpui.rc");
-    println!("cargo:rustc-link-arg-bins=/MANIFEST:NO");
-    println!("cargo:rustc-link-arg-bins={}", res.display());
+    // The tests too: one that opens a window needs the common controls of the manifest.
+    for programs in ["bins", "tests"] {
+        println!("cargo:rustc-link-arg-{programs}=/MANIFEST:NO");
+        println!("cargo:rustc-link-arg-{programs}={}", res.display());
+    }
 }

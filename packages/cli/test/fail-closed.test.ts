@@ -504,8 +504,9 @@ test('Header item icons outside header-icons.json fail where there are no SF Sym
     ['bolt', 'flame', 'gift'],
   );
   assert.deepEqual(bad(`function A(items) { return c("native", H, p([["set", "leftItems", items]])); }`), []);
-  // Apple targets draw every SF Symbol; a dead template branch is not checked.
+  // iOS draws every SF Symbol; macOS uses shared CSS header icons; a dead template branch is not checked.
   assert.deepEqual(bad(`({ rightItems: [{ systemImage: "sparkles" }] })`, 'ios'), []);
+  assert.deepEqual(bad(`({ rightItems: [{ systemImage: "sparkles" }] })`, 'mac'), ['sparkles']);
   assert.deepEqual(
     bad(`const W = false; universalIf(W, () => ({ rightItems: [{ systemImage: "sparkles" }] }), null)`),
     [],
@@ -773,6 +774,8 @@ function makePageElementFixture() {
   return { root, bin: join(repo, 'packages/cli/dist/bake.js') };
 }
 
+// Two CLI starts that share no work, a web build and an iOS check: 5 s and 7 s alone on a PC. In CI, beside
+// other stages, both took 29 to 45 s in six runs and 66 s in a seventh, past the default limit of 60 s.
 test('document.documentElement and document.body pass in *.web.* files and BAKE_TARGET === "web" branches', () => {
   const { root, bin } = makePageElementFixture();
   writeFileSync(
@@ -812,7 +815,7 @@ export default function App() {
   });
   assert.equal(iosClean.status, 0, iosClean.stdout + iosClean.stderr);
   assert.equal(JSON.parse(iosClean.stdout).targets.ios.ok, true);
-});
+}, 120_000);
 
 test('unguarded, typeof-guarded, and dynamic documentElement/body accesses fail closed on native check', () => {
   const { root, bin } = makePageElementFixture();

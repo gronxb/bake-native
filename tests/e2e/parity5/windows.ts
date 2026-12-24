@@ -59,6 +59,8 @@ for (const c of selected) {
         ]
       : [];
     const actionArgs = c.actions ? ['--actions', JSON.stringify(c.actions)] : [];
+    const { readyText } = variantOf(c.variant);
+    const readyArgs = readyText ? ['--ready-text', readyText] : [];
     execFileSync(
       host,
       [
@@ -71,6 +73,7 @@ for (const c of selected) {
         '--out',
         raw,
         ...scrollArgs,
+        ...readyArgs,
         ...actionArgs,
       ],
       { stdio: ['ignore', 'ignore', 'pipe'], timeout: 90000 },

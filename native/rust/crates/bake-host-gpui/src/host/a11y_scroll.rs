@@ -5,6 +5,7 @@
 
 use bake_core::events::bounding_client_rect;
 use bake_core::node::Node;
+use bake_core::paint_order::host_parent;
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 
 use super::BakeDesktopHost;
@@ -64,7 +65,7 @@ impl BakeDesktopHost {
     fn scroll_into_view(&mut self, mut target: *mut Node) -> bool {
         let id = unsafe { u64::from((*target).layout_id) };
         let mut moved = false;
-        let mut cur = unsafe { (*target).parent };
+        let mut cur = unsafe { host_parent(target) };
         while !cur.is_null() && cur != self.doc.root {
             if matches!(unsafe { (*cur).effective_view_kind() }, VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
                 let (node, view) = unsafe { (bounding_client_rect(target), bounding_client_rect(cur)) };
@@ -79,7 +80,7 @@ impl BakeDesktopHost {
                     cur = parent;
                 }
             }
-            cur = unsafe { (*cur).parent };
+            cur = unsafe { host_parent(cur) };
         }
         let node = unsafe { bounding_client_rect(target) };
         let dy = reveal_delta(node.y, node.h, 0.0, self.doc.viewport_h);

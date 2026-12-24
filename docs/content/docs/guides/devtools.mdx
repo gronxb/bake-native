@@ -8,8 +8,8 @@ description: Inspect source-mapped HMR and runtime errors, copy AI-ready diagnos
 `bake dev` and watching `bake run` sessions provide a source-mapped error modal with syntax-highlighted code frames, a local Chrome DevTools Protocol (CDP) server and terminal shortcuts.
 Add [Rozenite](https://www.rozenite.dev) plugin panels to Chrome DevTools with the opt-in `@bake-native/plugin-rozenite` package.
 
-Live DevTools, Rozenite and server-side symbolication work on web, iOS Simulator, Android, macOS and Windows.
-Production `bake build` bundles omit them completely.
+The error modal, Rozenite panels and the DevTools console prompt work on web, iOS Simulator, Android, macOS and Windows.
+Some DevTools tabs show native apps only. See [which tabs work where](#devtools-tabs).
 
 <Callout title="Physical iPhone limit">
   `bake run ios --device` copies bundles without a loopback dev control server, so live CDP, Rozenite and server-side symbolication on iOS require the iOS Simulator.
@@ -70,6 +70,23 @@ Pass `--devtools` to start the server despite `devtools: false` or `BAKE_NO_DEVT
 | `q` or `Ctrl+C` | Stop the dev session |
 
 Raw-mode terminal shortcuts activate only in an interactive TTY and are skipped in `--json` and `--once` runs.
+
+### Which tabs work where [#devtools-tabs]
+
+| Tab | Native apps | Web |
+| --- | --- | --- |
+| **Console** | Logs, errors and a prompt | Uncaught errors and a prompt; no logs |
+| **Network** | `fetch` requests and text response bodies | Empty |
+| **Sources** | Your app's source files | Empty |
+| **Memory** | A partial object graph with estimated sizes | No data from your app |
+| **Performance** | Busy periods, garbage collection, logs and requests; no function-level profile | No data from your app |
+| **Rozenite** | Plugin panels | Plugin panels |
+
+For a web app, open your browser's own developer tools on the page for logs, requests, sources and breakpoints.
+
+<Callout type="warn" title="Breakpoints do not pause native apps">
+  You can set a breakpoint in **Sources**, but the app does not stop at it.
+</Callout>
 
 ## Connect Rozenite plugins [#rozenite]
 

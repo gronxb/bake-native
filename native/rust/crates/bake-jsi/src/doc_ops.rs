@@ -46,6 +46,7 @@ pub struct JsiDocOps {
     pub remove_child: unsafe extern "C" fn(Ctx, *mut Node, *mut Node),
     pub clear_children: unsafe extern "C" fn(Ctx, *mut Node),
     pub hide_overlay: unsafe extern "C" fn(Ctx, *mut Node),
+    pub bind_keyboard: unsafe extern "C" fn(Ctx, *mut Node, u8, f32, f32),
 }
 
 pub const fn ops_for<H: NativeHostConfig>() -> &'static JsiDocOps {
@@ -63,6 +64,7 @@ pub const fn ops_for<H: NativeHostConfig>() -> &'static JsiDocOps {
         remove_child: remove_child::<H>,
         clear_children: clear_children::<H>,
         hide_overlay: hide_overlay::<H>,
+        bind_keyboard: bind_keyboard::<H>,
     }
 }
 
@@ -214,6 +216,8 @@ unsafe extern "C" fn commit_current<H: NativeHostConfig>(
     };
     let before = doc.input.focused;
     let stats = doc.commit(doc.viewport_w, doc.viewport_h);
+    // JS reads its observed boxes after its own commit, also those a host commit changed before.
+    doc.take_layout_report();
     if before != doc.input.focused {
         focus.write(doc.input.focused);
     }
@@ -401,29 +405,30 @@ pub unsafe extern "C" fn bake_jsi_core_set_handlers(ctx: Ctx, node: *mut Node, m
     }
 }
 
+/// Returns 0, or why nothing changed: 1 no such parent, 2 no such child, 3 `before` is not in the
+/// parent, 4 the parent is in the child. `packages/core/src/signal/host-tree.js` names them.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_insert(
     handle: JsiDocHandle,
     parent: *mut Node,
     child: *mut Node,
     before: *mut Node,
-) {
+) -> u8 {
     let Some(doc) = core_owner(handle.ctx, parent) else {
-        return;
+        return 1;
     };
-    if !live(doc, child)
-        || child == doc.root
-        || before == child
-        || (!before.is_null() && (!live(doc, before) || (*before).parent != parent))
-    {
-        return;
+    if !live(doc, child) || child == doc.root {
+        return 2;
+    }
+    if !before.is_null() && (before == child || !live(doc, before) || (*before).parent != parent) {
+        return 3;
     }
     // A move must not make an ancestor its own descendant.
     if !(*child).children.is_empty() || child == parent {
         let mut ancestor = parent;
         while !ancestor.is_null() {
             if ancestor == child {
-                return;
+                return 4;
             }
             ancestor = (*ancestor).parent;
         }
@@ -433,6 +438,7 @@ pub unsafe extern "C" fn bake_jsi_core_insert(
     } else {
         ((*handle.ops).reparent)(handle.ctx, parent, child, before);
     }
+    0
 }
 
 #[unsafe(no_mangle)]
@@ -489,6 +495,11 @@ pub unsafe extern "C" fn bake_jsi_core_geometry(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_layout_changes(ctx: Ctx) -> u32 {
+    ctx.cast::<DocCore>().as_ref().map_or(0, |d| d.layout_changes())
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_measure_in_window(
     ctx: Ctx,
     node: *mut Node,
@@ -532,7 +543,7 @@ unsafe extern "C" fn focus<H: NativeHostConfig>(
     ctx: Ctx,
     node: *mut Node,
     action: u8,
-    visible: u8,
+    flag: u8,
 ) {
     let Some(doc) = owner::<H>(ctx, node) else {
         return;
@@ -541,10 +552,11 @@ unsafe extern "C" fn focus<H: NativeHostConfig>(
         return;
     }
     match action {
-        0 => doc.focus_node(node, visible != 0),
-        1 if doc.input.focused == node => doc.focus_node(null_mut(), false),
-        _ => return,
-    };
+        0 => _ = doc.focus_node(node, flag != 0),
+        1 if doc.input.focused == node => _ = doc.focus_node(null_mut(), false),
+        2 => doc.focus_reported(node, flag != 0),
+        _ => {}
+    }
 }
 
 unsafe extern "C" fn scroll_to<H: NativeHostConfig>(
@@ -612,10 +624,13 @@ unsafe extern "C" fn hide_overlay<H: NativeHostConfig>(ctx: Ctx, node: *mut Node
     (*ctx.cast::<Doc<H>>()).hide_overlay(node);
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_jsi_core_bind_keyboard(ctx: Ctx, node: *mut Node, kind: u8, offset: f32, closed: f32) {
-    if let Some(doc) = core_owner(ctx, node) {
-        doc.bind_keyboard(node, kind, offset, closed);
+unsafe extern "C" fn bind_keyboard<H: NativeHostConfig>(ctx: Ctx, node: *mut Node, kind: u8, offset: f32, closed: f32) {
+    if let Some(doc) = owner::<H>(ctx, node) {
+        if kind == bake_core::doc::SCROLL_FOCUS {
+            doc.scroll_to_focus(node, offset, closed);
+        } else {
+            doc.bind_keyboard(node, kind, offset, closed);
+        }
     }
 }
 
@@ -629,7 +644,7 @@ pub unsafe extern "C" fn bake_jsi_core_observe_keyboard(ctx: Ctx, bit: u8, enabl
 pub unsafe extern "C" fn bake_jsi_core_read_keyboard(ctx: Ctx, out: *mut f64) -> u8 {
     let Some(doc) = ctx.cast::<DocCore>().as_ref() else { return 0 };
     let f = doc.keyboard.frame;
-    let values = [f.height, f.target, f.inset, f.progress, f.duration, f.phase.into(), u8::from(f.visible).into()];
+    let values = [f.uncovered(f.height), f.uncovered(f.target), f.inset, f.progress, f.duration, f.phase.into(), u8::from(f.visible).into()];
     out.copy_from_nonoverlapping(values.as_ptr(), 7);
     1
 }

@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { intlInstaller, intlSources, type IntlLink } from '@bake-native/compiler';
 import { renderAndroidPermissionsManifest, type ResolvedPermissions } from '../permissions.ts';
+import { ANDROID_ABIS } from './android-abis.ts';
 import {
   appSources,
   linkHeader,
+  type IntlLibraryFiles,
   type AppModuleUnit,
   type ModuleUnit,
   type RegistrationView,
@@ -27,6 +29,7 @@ export function androidFiles(
   permissions?: ResolvedPermissions,
   customViews: AppModuleUnit[] = [],
   intl?: IntlLink,
+  intlLibrary?: IntlLibraryFiles,
 ): { path: string; text: string }[] {
   // Native views with commands: the app's view library (libbakeapp-views.so), each view's generated
   // kolibri bridge (<Name>ViewAndroid.h over <Name>ViewJSI.h) installed on every runtime by the
@@ -148,34 +151,37 @@ ${native.length ? '        com.bakenative.views.NativeViews.load("bakeapp-views"
     ...appSources(customViews, 'src/main/kotlin/app-custom-views'),
   ];
   if (!native.length && !intl) return files;
+  if (intl && !intlLibrary) throw new Error('the Android Intl library needs the files it is compiled with');
   if (intl)
     files.push(
-      { path: 'src/main/cpp/intl.cpp', text: intlInstaller(intl) },
+      { path: 'src/main/cpp/intl.cpp', text: intlInstaller(intl, { library: true }) },
       {
         path: 'src/main/assets/FormatJS_NOTICES.html',
         text: readFileSync(join(intl.sdk, 'THIRD_PARTY_NOTICES.html'), 'utf8'),
       },
     );
-  const intlCmake = intl
-    ? `
-set(SDK [==[${intl.sdk.replaceAll('\\', '/')}]==])
-if(ANDROID_ABI STREQUAL "arm64-v8a")
-  set(triple aarch64-linux-android)
-elseif(ANDROID_ABI STREQUAL "x86_64")
-  set(triple x86_64-linux-android)
-else()
+  const cmakePath = (path: string) => `[==[${path.replaceAll('\\', '/')}]==]`;
+  const intlCmake =
+    intl && intlLibrary
+      ? `
+set(SDK ${cmakePath(intl.sdk)})
+${ANDROID_ABIS.map(({ abi, rust }, i) => `${i ? 'elseif' : 'if'}(ANDROID_ABI STREQUAL "${abi}")\n  set(triple ${rust})\n`).join('')}else()
   message(FATAL_ERROR "Unsupported BakeNative Intl ABI: \${ANDROID_ABI}")
 endif()
-add_library(bakeapp-intl SHARED intl.cpp ${intlSources(intl)
-        .map((f) => `"\${SDK}/src/${f}"`)
-        .join(' ')})
-target_include_directories(bakeapp-intl PRIVATE "\${SDK}/include" "\${BAKENATIVE_ANDROID}/build/hermes-include")
-target_link_directories(bakeapp-intl PRIVATE "\${BAKENATIVE_ANDROID}/build/rustJniLibs/\${ANDROID_ABI}")
+if(NOT EXISTS "\${SDK}/lib/\${triple}/libformatjs_intl_hermes.a")
+  message(FATAL_ERROR "This app uses Intl, and FormatJS ${intl.version} has no library for \${ANDROID_ABI}. Remove \${ANDROID_ABI} from the app's ABIs, or remove \`locales\` from bake.config.ts.")
+endif()
+# Its own jsi.cpp, and no symbol of the host: a released host exports none.
+add_library(bakeapp-intl SHARED intl.cpp ${cmakePath(intlLibrary.source)} ${intlSources(intl)
+          .map((f) => `"\${SDK}/src/${f}"`)
+          .join(' ')})
+target_include_directories(bakeapp-intl PRIVATE "\${SDK}/include" ${intlLibrary.include.map(cmakePath).join(' ')})
+target_compile_definitions(bakeapp-intl PRIVATE JSI_EXPORT=)
 target_compile_options(bakeapp-intl PRIVATE -fexceptions -ffunction-sections -fdata-sections -fvisibility=hidden)
-target_link_libraries(bakeapp-intl PRIVATE "\${SDK}/lib/\${triple}/libformatjs_intl_hermes.a" hermesvm dl m)
+target_link_libraries(bakeapp-intl PRIVATE "\${SDK}/lib/\${triple}/libformatjs_intl_hermes.a" dl m)
 target_link_options(bakeapp-intl PRIVATE "LINKER:--no-undefined,--gc-sections,--exclude-libs,ALL,-z,max-page-size=16384")
 `
-    : '';
+      : '';
   files.push({
     path: 'src/main/cpp/CMakeLists.txt',
     text: `${linkHeader('#', target, units)}# The app's view library: the commands of the native views the bundles use (JSI host functions ->

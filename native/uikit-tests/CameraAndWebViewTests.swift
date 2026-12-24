@@ -125,10 +125,15 @@ final class CameraAndWebViewTests: XCTestCase {
     XCTAssertEqual(plain, bigPayload)
   }
 
-  func testCustomViewRegistryNameTypeIdsMatchJsAndWireMeasuring() {
-    XCTAssertEqual(BakeNativeCustomViewRegistry.typeId(for: "EnrichedMarkdown"), 15824)
-    XCTAssertEqual(BakeNativeCustomViewRegistry.typeId(for: "CameraView"), 51575)
-    XCTAssertEqual(BakeNativeCustomViewRegistry.typeId(for: "WebView"), 40788)
+  func testCustomViewRegistryNameTypeIdsMatchJsAndWireMeasuring() throws {
+    let list = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().appendingPathComponent("../../tests/fixtures/custom-view-type-ids.tsv")
+    let rows = try String(contentsOf: list, encoding: .utf8).split(separator: "\n")
+    XCTAssertGreaterThan(rows.count, 10)
+    for row in rows {
+      let cells = row.split(separator: "\t", omittingEmptySubsequences: false)
+      XCTAssertEqual(BakeNativeCustomViewRegistry.typeId(for: String(cells[1])), UInt32(cells[0]), String(cells[1]))
+    }
 
     final class ProbeMeasuringView: UIView, BakeNativeCustomViewMeasuring {
       var onCustomEvent: (@MainActor (String, String?) -> Void)?

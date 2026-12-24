@@ -146,6 +146,9 @@ async function main() {
 
     const title = await page.title();
     assert(title.includes('Bake Inspector'), `expected title to include "Bake Inspector", got "${title}"`);
+    const licenses = await page.getByRole('link', { name: 'Licenses' }).getAttribute('href');
+    const notices = await page.request.get(new URL(licenses ?? '', page.url()).href);
+    assert(notices.ok() && (await notices.text()).includes('bake-core.wasm'), 'the Licenses link opens the notices');
     assert(
       !(await page.locator('body').innerText()).includes('BakedError'),
       'BakedError banner must not appear on /playground',

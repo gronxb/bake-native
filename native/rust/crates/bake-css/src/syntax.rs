@@ -213,35 +213,6 @@ pub(crate) fn split_declaration_spans(b: &[u8], start: usize, end: usize) -> Vec
     spans
 }
 
-/// Collects every CSS function name (`fn(...)`, lowercased) appearing anywhere inside `value`
-/// using CSS Syntax Level 3 tokenization (ignoring strings, comments, and escaped characters).
-pub(crate) fn collect_function_names(value: &str) -> Vec<String> {
-    fn walk(parser: &mut Parser<'_>, out: &mut Vec<String>) {
-        while let Ok(tok) = parser.next_including_whitespace_and_comments() {
-            match tok {
-                Token::Function(name) => {
-                    out.push(name.to_ascii_lowercase());
-                    let _ = parser.parse_nested_block::<_, (), ()>(|nested| {
-                        walk(nested, out);
-                        Ok(())
-                    });
-                }
-                Token::ParenthesisBlock | Token::SquareBracketBlock | Token::CurlyBracketBlock => {
-                    let _ = parser.parse_nested_block::<_, (), ()>(|nested| {
-                        walk(nested, out);
-                        Ok(())
-                    });
-                }
-                _ => {}
-            }
-        }
-    }
-    let mut parser = Parser::new(value);
-    let mut out = Vec::new();
-    walk(&mut parser, &mut out);
-    out
-}
-
 fn fallback_scan_prelude(b: &[u8], start: usize, end: usize) -> usize {
     let mut j = start;
     let mut depth = 0i32;
@@ -346,11 +317,5 @@ mod tests {
             texts,
             vec!["content: \"a;b\"", "filter: drop-shadow(0 0 2px rgb(1, 2, 3))", "color: red"]
         );
-    }
-
-    #[test]
-    fn collect_function_names_ignores_strings_and_recurses_nested_calls() {
-        let fns = collect_function_names("blur(calc(2px + var(--r))) drop-shadow(0 0 4px rgb(0 0 0)) \"sepia(1)\"");
-        assert_eq!(fns, vec!["blur", "calc", "var", "drop-shadow", "rgb"]);
     }
 }

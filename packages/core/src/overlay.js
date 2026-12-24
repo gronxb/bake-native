@@ -26,6 +26,31 @@ export function scope(stack) {
   return stack.findLast((x) => x.trapFocus);
 }
 
+// The layers that may hold the focus while one traps it: the highest trap and all above it.
+export function reachable(stack) {
+  const top = scope(stack);
+  return top ? stack.slice(stack.indexOf(top)) : [];
+}
+
+// A layer that was opened from `closed` goes back to where `closed` was opened from.
+export function inherit(stack, closed) {
+  for (const x of stack) if (closed.el.contains(x.opener)) x.opener = closed.opener;
+}
+
+// The opener of `layer`. A dead one can be in a layer that is still to close in the same change.
+export function returnTo(stack, layer, live) {
+  if (live.includes(layer.opener)) return layer.opener;
+  const owner = stack.find((x) => x.el.contains(layer.opener));
+  return (
+    owner &&
+    returnTo(
+      stack.filter((x) => x !== owner),
+      owner,
+      live,
+    )
+  );
+}
+
 export function restore(live, opener, last) {
   return [opener, last].find((x) => live.includes(x)) ?? live[0];
 }

@@ -2,32 +2,11 @@
   "examples/android-brownfield/app/src/main/kotlin/com/bakenative/examples/brownfield/ChangeCue.kt": {
     "android.view.HapticFeedbackConstants#CONFIRM": 1
   },
-  "examples/android-brownfield/app/src/main/kotlin/com/bakenative/examples/brownfield/FrameProbe.kt": {
-    "android.view.ViewTreeObserver#registerFrameCommitCallback": 1
-  },
   "examples/android-brownfield/app/src/main/kotlin/com/bakenative/examples/brownfield/HomeActivity.kt": {
     "android.view.HapticFeedbackConstants#CONFIRM": 1
   },
-  "examples/android-brownfield/app/src/main/res/values/themes.xml": {
-    "@android:style/Theme.DeviceDefault.DayNight": 1
-  },
   "packages/create-bake-app/templates/base/android/app/src/main/res/values/themes.xml": {
-    "@android:style/Theme.DeviceDefault.DayNight": 1,
     "android:enforceNavigationBarContrast": 1
-  },
-  "registry/modules/biometrics/Biometrics.kt": {
-    "android.hardware.biometrics.BiometricManager": 1,
-    "android.hardware.biometrics.BiometricManager#BIOMETRIC_ERROR_NO_HARDWARE": 1,
-    "android.hardware.biometrics.BiometricManager#BIOMETRIC_SUCCESS": 1,
-    "android.hardware.biometrics.BiometricManager#canAuthenticate": 1,
-    "android.hardware.biometrics.BiometricPrompt.Builder#setDeviceCredentialAllowed": 1
-  },
-  "registry/modules/haptics/Haptics.kt": {
-    "android.os.VibrationEffect#EFFECT_CLICK": 2,
-    "android.os.VibrationEffect#EFFECT_DOUBLE_CLICK": 1,
-    "android.os.VibrationEffect#EFFECT_HEAVY_CLICK": 1,
-    "android.os.VibrationEffect#EFFECT_TICK": 2,
-    "android.os.VibrationEffect#createPredefined": 1
   },
   "registry/modules/hinge/Hinge.kt": {
     "android.app.Activity#unregisterActivityLifecycleCallbacks": 1

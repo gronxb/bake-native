@@ -1,0 +1,4 @@
+/* expect: css-filter-function
+   target: ios, mac, android, windows, web
+   The value used when nothing sets the variable draws something. */
+.a { filter: brightness(var(--x, 0.9)); }

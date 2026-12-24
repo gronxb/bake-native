@@ -1,40 +1,38 @@
-// Unit tests and workflow contract verification for `tools/ci-parity-plan.ts` and
-// `.github/workflows/parity.yml`.
+// Unit tests for `tools/ci-parity-plan.ts` and the wiring of `.github/workflows/macos.yml`.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'vitest';
 import { load } from '../examples/brownfield-catalog.ts';
 import { catalogExamples } from '../tests/e2e/prepare/plan.ts';
-import { catalogShard, needsCatalogBundles } from './check-plan.ts';
+import { catalogShard } from './check-plan.ts';
+import { bundledApps } from './example-apps.ts';
+import { repoRoot } from './ci-github.ts';
+import { MACOS_JOBS, HERMES_JOB_NAME } from './ci-macos-green.ts';
 import {
   allowedCacheRefs,
   classifyParityPath,
   computeHermesCacheKey,
   computeHermesPluginHash,
-  decideParityJobs,
-  detectPrChangedFiles,
+  decideMacosJob,
   extractHermesPinnedSha,
   hasAccessibleHermesCache,
+  jobBase,
   lookupHermesCache,
 } from './ci-parity-plan.ts';
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+/** The macOS jobs that a push runs when `changedFiles` changed since both last passed. */
+function jobsFor(...changedFiles: string[]): string[] {
+  const base = { changedFiles, since: 'it passed on abc' };
+  return (['signal-engine-and-rust', 'apple-host'] as const).filter((job) => decideMacosJob('push', job, base).run);
+}
+const BOTH = ['signal-engine-and-rust', 'apple-host'];
 
-test('JS/web/docs-only pull requests skip hermes, signal-engine-and-rust, and apple-host', () => {
-  const skippedPaths = [
+test('changes that no macOS job depends on run none of them', () => {
+  const paths = [
     'tests/e2e/parity5/web.ts',
     'docs/content/docs/guides/writing-apps.mdx',
     'docs/content/docs/index.mdx',
-    'packages/cli/cli/migrate-primitives.ts',
-    'packages/cli/src/build-web.ts',
-    'packages/cli/src/web-favicon.ts',
-    'packages/cli/src/migrate-defaults.ts',
-    'packages/cli/src/migrate-primitives.ts',
-    'packages/cli/src/terminal.ts',
-    'packages/react/src/ui/elements.js',
-    'packages/react/src/ui/swift-ui/index.js',
     'packages/core/README.md',
     'native/rust/README.md',
     'native/android/bakenative/Foo.kt',
@@ -44,99 +42,47 @@ test('JS/web/docs-only pull requests skip hermes, signal-engine-and-rust, and ap
     'tests/e2e/scenarios/router/basic.e2e.ts',
     '.changeset/example.md',
     'registry/modules/share/Share.kt',
+    'packages/react-router/src/index.js',
+    'packages/react/src/keyboard.test.ts',
+    // Named by the signal-js stage, which runs on Linux.
+    'packages/react/src/native-host.test.ts',
+    'packages/octane/src/renderer.test.ts',
+    'packages/core/src/signal/signal.test.ts',
+    'packages/cli/test/resumable.test.ts',
+    'tests/e2e/react-shadcn-base/catalog.test.ts',
     'tools/doc-page.ts',
     'tools/check-repo-rules.ts',
     'tools/build-android-aar/build.ts',
     'tools/release/publish.ts',
     'tools/ci-parity-plan.test.ts',
     'README.md',
+    '.changeset/new-change.md',
+    'registry/modules/clipboard/Clipboard.kt',
+    'tools/ci-gate.ts',
+    'tools/ci-linux-plan.ts',
+    'tools/ci-main-plan.ts',
   ];
-
-  for (const path of skippedPaths) {
-    const decision = decideParityJobs({
-      eventName: 'pull_request',
-      changedFiles: [path],
-      hermesCacheHit: false,
-    });
-    assert.equal(decision.signalEngineAndRust, false, `${path} must skip signal-engine-and-rust`);
-    assert.equal(decision.appleHost, false, `${path} must skip apple-host`);
-    assert.equal(decision.needsHermes, false, `${path} must not need hermes`);
-    assert.equal(decision.hermes, false, `${path} must skip hermes`);
-  }
-
-  // Combined JS/web/docs PR skips all three macOS jobs even on a cold cache.
-  const combined = decideParityJobs({
-    eventName: 'pull_request',
-    changedFiles: [
-      'tests/e2e/parity5/web.ts',
-      'docs/content/docs/index.mdx',
-      'packages/cli/src/build-web.ts',
-      'packages/react/src/ui/elements.js',
-    ],
-    hermesCacheHit: false,
-  });
-  assert.deepEqual(
-    {
-      hermes: combined.hermes,
-      signalEngineAndRust: combined.signalEngineAndRust,
-      appleHost: combined.appleHost,
-    },
-    { hermes: false, signalEngineAndRust: false, appleHost: false },
-  );
+  for (const path of paths) assert.deepEqual(jobsFor(path), [], path);
+  assert.deepEqual(jobsFor(...paths), []);
+  // One file among them is enough.
+  assert.deepEqual(jobsFor(...paths, 'native/uikit/Sources/BakeText.swift'), ['apple-host']);
 });
 
-test('a one-line Rust core change runs signal-engine-and-rust and apple-host (and hermes only on cache miss)', () => {
-  const cold = decideParityJobs({
-    eventName: 'pull_request',
-    changedFiles: ['native/rust/crates/bake-core/src/lib.rs'],
-    hermesCacheHit: false,
-  });
-  assert.equal(cold.signalEngineAndRust, true);
-  assert.equal(cold.appleHost, true);
-  assert.equal(cold.needsHermes, true);
-  assert.equal(cold.hermes, true);
-
-  const warm = decideParityJobs({
-    eventName: 'pull_request',
-    changedFiles: ['native/rust/crates/bake-core/src/lib.rs'],
-    hermesCacheHit: true,
-  });
-  assert.equal(warm.signalEngineAndRust, true);
-  assert.equal(warm.appleHost, true);
-  assert.equal(warm.needsHermes, true);
-  assert.equal(warm.hermes, false);
-});
-
-test('a packages/core/** change runs signal-engine-and-rust and apple-host (and hermes on cache miss)', () => {
+test('the shared core, its harness and the toolchain run both macOS jobs', () => {
   for (const path of [
+    'packages/cli/src/xcframework.ts',
+    'tests/fixtures/custom-view-type-ids.tsv',
+    'tests/locale/cases.json',
+    'native/rust/crates/bake-core/src/lib.rs',
     'packages/core/src/web-socket.js',
+    'packages/core/src/signal/baked-headless.test.ts',
     'packages/core/src/controls.css',
     'packages/core/compat.json',
-  ]) {
-    const cold = decideParityJobs({
-      eventName: 'pull_request',
-      changedFiles: [path],
-      hermesCacheHit: false,
-    });
-    assert.equal(cold.signalEngineAndRust, true, path);
-    assert.equal(cold.appleHost, true, path);
-    assert.equal(cold.hermes, true, path);
-
-    const warm = decideParityJobs({
-      eventName: 'pull_request',
-      changedFiles: [path],
-      hermesCacheHit: true,
-    });
-    assert.equal(warm.signalEngineAndRust, true, path);
-    assert.equal(warm.appleHost, true, path);
-    assert.equal(warm.hermes, false, path);
-  }
-});
-
-test('a parity workflow or shared toolchain change runs all macOS jobs', () => {
-  for (const path of [
-    '.github/workflows/parity.yml',
+    '.github/workflows/macos.yml',
+    '.github/actions/node-and-pnpm/action.yml',
     'tools/ci-parity-plan.ts',
+    'tools/ci-macos-green.ts',
+    'tools/ci-github.ts',
     'tools/check.ts',
     'tools/build-hermes/Plugins/BuildHermes/plugin.swift',
     'package.json',
@@ -146,20 +92,11 @@ test('a parity workflow or shared toolchain change runs all macOS jobs', () => {
     'native/jsi/bake_jsi.cpp',
     'native/hermes/BakeNativeHermes/include/bakenative_native_modules.h',
     'tests/e2e/parity5/fonts/BakeParitySans-Regular.ttf',
-  ]) {
-    const d = decideParityJobs({
-      eventName: 'pull_request',
-      changedFiles: [path],
-      hermesCacheHit: false,
-    });
-    assert.equal(d.signalEngineAndRust, true, path);
-    assert.equal(d.appleHost, true, path);
-    assert.equal(d.hermes, true, path);
-  }
+  ])
+    assert.deepEqual(jobsFor(path), BOTH, path);
 });
 
-test('job-scoped native changes only schedule the macOS job that tests them', () => {
-  // Apple-only changes run apple-host without queuing signal-engine-and-rust.
+test('job-scoped native changes run only the macOS job that tests them', () => {
   for (const path of [
     'native/uikit/Sources/BakeNativeRootView.swift',
     'native/uikit-tests/BakeUIKitTests.swift',
@@ -168,16 +105,9 @@ test('job-scoped native changes only schedule the macOS job that tests them', ()
     'tools/build-rust-apple.sh',
     'tools/apple-boot-sim.ts',
     'tools/apple-host-tests.ts',
-    'packages/cli/src/xcframework.ts',
     'packages/cli/test/xcframework.test.ts',
-  ]) {
-    const d = decideParityJobs({ eventName: 'pull_request', changedFiles: [path], hermesCacheHit: true });
-    assert.equal(d.appleHost, true, `${path} should run apple-host`);
-    assert.equal(d.signalEngineAndRust, false, `${path} should skip signal-engine-and-rust`);
-    assert.equal(d.hermes, false, `${path} should skip hermes on warm cache`);
-  }
-
-  // Signal-engine/Rust-only changes run signal-engine-and-rust without queuing apple-host.
+  ])
+    assert.deepEqual(jobsFor(path), ['apple-host'], path);
   for (const path of [
     'native/rust/crates/bake-host-gpui/src/lib.rs',
     'native/rust/crates/bake-host-android/src/lib.rs',
@@ -191,104 +121,72 @@ test('job-scoped native changes only schedule the macOS job that tests them', ()
     'packages/octane/src/renderer.js',
     'packages/react/src/primitives.css',
     'packages/react/src/native-reconciler.js',
-    'packages/react/src/native-host.test.ts',
     'packages/react/src/renderer.node.js',
     'packages/react/src/renderer.js',
     'packages/cli/src/native-chunks.ts',
     'packages/cli/test/first-screen-bake.test.ts',
+    'packages/cli/test/native-dev.test.ts',
+    'tests/e2e/react-shadcn-base/gallery.headless.test.ts',
     'examples/codex-relay/src/App.tsx',
     'examples/react-shadcn-base/src/App.tsx',
     'examples/rn-migration/src/App.tsx',
     'docs/scripts/build-studio-wasm.ts',
-  ]) {
-    const d = decideParityJobs({ eventName: 'pull_request', changedFiles: [path], hermesCacheHit: true });
-    assert.equal(d.signalEngineAndRust, true, `${path} should run signal-engine-and-rust`);
-    assert.equal(d.appleHost, false, `${path} should skip apple-host`);
-    assert.equal(d.hermes, false, `${path} should skip hermes on warm cache`);
-  }
-});
-
-test('push to main and workflow_dispatch always run all macOS test jobs regardless of changed files', () => {
-  for (const eventName of ['push', 'workflow_dispatch']) {
-    const cold = decideParityJobs({
-      eventName,
-      changedFiles: ['docs/content/docs/index.mdx'],
-      hermesCacheHit: false,
-    });
-    assert.equal(cold.signalEngineAndRust, true, `${eventName} cold: signal-engine-and-rust`);
-    assert.equal(cold.appleHost, true, `${eventName} cold: apple-host`);
-    assert.equal(cold.hermes, true, `${eventName} cold: hermes`);
-
-    const warm = decideParityJobs({
-      eventName,
-      changedFiles: ['docs/content/docs/index.mdx'],
-      hermesCacheHit: true,
-    });
-    assert.equal(warm.signalEngineAndRust, true, `${eventName} warm: signal-engine-and-rust`);
-    assert.equal(warm.appleHost, true, `${eventName} warm: apple-host`);
-    assert.equal(warm.hermes, false, `${eventName} warm: hermes skipped on cache hit`);
-  }
-});
-
-test('fail-closed catch-alls: unknown native/** runs both macOS jobs; unknown packages/** and tools/** run signal-engine-and-rust', () => {
-  // Unknown paths under native/** (not native/android/**) run BOTH signal-engine-and-rust and apple-host.
-  for (const path of ['native/new-dir/foo.rs', 'native/new-crate/foo.rs', 'native/new-dir/foo.c']) {
-    const cold = decideParityJobs({ eventName: 'pull_request', changedFiles: [path], hermesCacheHit: false });
-    assert.equal(cold.signalEngineAndRust, true, `${path} must fail closed and run signal-engine-and-rust`);
-    assert.equal(cold.appleHost, true, `${path} must fail closed and run apple-host`);
-    assert.equal(cold.needsHermes, true, `${path} must need hermes`);
-    assert.equal(cold.hermes, true, `${path} must run hermes on cache miss`);
-
-    const warm = decideParityJobs({ eventName: 'pull_request', changedFiles: [path], hermesCacheHit: true });
-    assert.equal(warm.signalEngineAndRust, true, `${path} warm: signal-engine-and-rust`);
-    assert.equal(warm.appleHost, true, `${path} warm: apple-host`);
-    assert.equal(warm.hermes, false, `${path} warm: skip hermes on cache hit`);
-  }
-
-  // Unknown paths under packages/** and tools/** run signal-engine-and-rust (and skip apple-host).
-  for (const path of [
-    'packages/cli/src/new-native-helper.ts',
-    'packages/new-pkg/src/index.ts',
-    'tools/new-check.ts',
-    'tools/new-tool.ts',
-  ]) {
-    const cold = decideParityJobs({ eventName: 'pull_request', changedFiles: [path], hermesCacheHit: false });
-    assert.equal(cold.signalEngineAndRust, true, `${path} must fail closed and run signal-engine-and-rust`);
-    assert.equal(cold.appleHost, false, `${path} should skip apple-host`);
-    assert.equal(cold.needsHermes, true, `${path} must need hermes`);
-    assert.equal(cold.hermes, true, `${path} must run hermes on cache miss`);
-
-    const warm = decideParityJobs({ eventName: 'pull_request', changedFiles: [path], hermesCacheHit: true });
-    assert.equal(warm.signalEngineAndRust, true, `${path} warm: signal-engine-and-rust`);
-    assert.equal(warm.appleHost, false, `${path} warm: apple-host`);
-    assert.equal(warm.hermes, false, `${path} warm: skip hermes on cache hit`);
-  }
-
-  // Explicit safe-to-skip paths still skip both macOS jobs.
-  for (const path of [
-    'native/android/bakenative/Foo.kt',
+    'docs/src/pages/index.tsx',
+    'docs/public/studio/samples/product-detail.baked',
     'packages/cli/cli/migrate-primitives.ts',
-    'packages/cli/src/migrate-defaults.ts',
-    'tests/e2e/parity5/web.ts',
-    'docs/content/docs/index.mdx',
-    'examples/shadcn/src/App.tsrx',
-    '.changeset/new-change.md',
-    'registry/modules/clipboard/Clipboard.kt',
-  ]) {
-    const d = decideParityJobs({ eventName: 'pull_request', changedFiles: [path], hermesCacheHit: false });
-    assert.equal(d.signalEngineAndRust, false, `${path} must skip signal-engine-and-rust`);
-    assert.equal(d.appleHost, false, `${path} must skip apple-host`);
-    assert.equal(d.hermes, false, `${path} must skip hermes`);
+    'packages/cli/src/build-web.ts',
+    'packages/cli/src/terminal.ts',
+    'packages/react/src/ui/elements.js',
+    'packages/screens/src/BakeNativeScreen.native.ts',
+    'examples/streaming-chat/server.ts',
+    'tests/native-programs/streaming-chat.test.ts',
+    'tests/fail-closed/fixtures.ts',
+  ])
+    assert.deepEqual(jobsFor(path), ['signal-engine-and-rust'], path);
+});
+
+test('unknown paths fail closed: packages/** and tools/** run signal-engine-and-rust, all others both jobs', () => {
+  for (const path of [
+    'new-folder/a.ts',
+    'new.config.ts',
+    'Makefile',
+    'native/new-dir/foo.rs',
+    'native/new-crate/foo.rs',
+    'native/new-dir/foo.c',
+  ])
+    assert.deepEqual(jobsFor(path), BOTH, path);
+  for (const path of ['packages/new-pkg/src/index.ts', 'tools/new-check.ts', 'tools/new-tool.ts'])
+    assert.deepEqual(jobsFor(path), ['signal-engine-and-rust'], path);
+});
+
+test('the daily run and a run by hand run every job; a push without a green commit to compare with does too', () => {
+  const nothing = { changedFiles: [], since: 'it passed on abc' };
+  for (const job of ['signal-engine-and-rust', 'apple-host'] as const) {
+    assert.deepEqual(decideMacosJob('push', job, nothing), {
+      run: false,
+      reason: 'no file it depends on changed since it passed on abc',
+    });
+    for (const event of ['schedule', 'workflow_dispatch', ''])
+      assert.equal(decideMacosJob(event, job, nothing).run, true);
+    assert.deepEqual(decideMacosJob('push', job, { run: 'it was red on abc' }), {
+      run: true,
+      reason: 'it was red on abc',
+    });
   }
 });
 
-test('pull_request fails safe when changedFiles is null or empty', () => {
-  for (const changedFiles of [null, []] as const) {
-    const d = decideParityJobs({ eventName: 'pull_request', changedFiles, hermesCacheHit: false });
-    assert.equal(d.signalEngineAndRust, true);
-    assert.equal(d.appleHost, true);
-    assert.equal(d.hermes, true);
-  }
+test('the files are the ones since the last green commit, and a red or missing result runs the job', () => {
+  const result = { job: 'apple-host', at: '', source: 'run 5', commit: 'a'.repeat(40) } as const;
+  const git = (args: string[]) => {
+    assert.deepEqual(args, ['diff', '--name-only', '--no-renames', 'a'.repeat(40), 'HEAD']);
+    return 'docs/a.md\nnative/uikit/Sources/A.swift\n';
+  };
+  assert.deepEqual(jobBase({ ...result, passed: true }, git), {
+    changedFiles: ['docs/a.md', 'native/uikit/Sources/A.swift'],
+    since: 'it passed on aaaaaaaaa (run 5)',
+  });
+  assert.deepEqual(jobBase({ ...result, passed: false }, git), { run: 'it was red on aaaaaaaaa (run 5)' });
+  assert.deepEqual(jobBase({ unknown: 'no result' }, git), { run: 'no result' });
 });
 
 test('Windows backslash paths normalize identically', () => {
@@ -339,80 +237,70 @@ test('Hermes cache scope lookup only accepts caches in the current, base, or def
   assert.equal(apiError.hit, false, 'API error must fail safe to cache miss');
 });
 
-test('detectPrChangedFiles prefers merge-commit diff and falls back cleanly', () => {
-  const mergeDiff = detectPrChangedFiles({ baseSha: 'aaa', headSha: 'bbb' }, (args) => {
-    if (args[0] === 'rev-parse') return 'parent2sha';
-    assert.deepEqual(args, ['diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD']);
-    return 'docs/a.mdx\npackages/core/src/web-socket.js\n';
-  });
-  assert.deepEqual(mergeDiff, ['docs/a.mdx', 'packages/core/src/web-socket.js']);
+const workflow = (file: string) =>
+  readFileSync(join(repoRoot, '.github/workflows', file), 'utf8').replaceAll('\r\n', '\n');
 
-  const nonMergeDiff = detectPrChangedFiles({ baseSha: 'aaa', headSha: 'bbb' }, (args) => {
-    if (args[0] === 'rev-parse') throw new Error('not a merge commit');
-    assert.deepEqual(args, ['diff', '--name-only', '--no-renames', 'aaa...bbb']);
-    return 'native/rust/crates/bake-core/src/lib.rs\n';
-  });
-  assert.deepEqual(nonMergeDiff, ['native/rust/crates/bake-core/src/lib.rs']);
-
-  const failed = detectPrChangedFiles({ baseSha: 'aaa', headSha: 'bbb' }, () => {
-    throw new Error('git unavailable');
-  });
-  assert.equal(failed, null);
+test('macos.yml never runs for a pull request, and no workflow with pull requests uses a Mac', () => {
+  const macos = workflow('macos.yml');
+  const on = macos.slice(macos.indexOf('\non:\n'), macos.indexOf('\nconcurrency:\n'));
+  assert.deepEqual([...on.matchAll(/^ {2}(\w+):/gm)].map(([, event]) => event).sort(), [
+    'push',
+    'schedule',
+    'workflow_dispatch',
+  ]);
+  assert.match(on, /push:\n {4}branches: \[main\]\n/);
+  for (const file of readdirSync(join(repoRoot, '.github/workflows'))) {
+    if (/^ {2}pull_request:/m.test(workflow(file))) {
+      assert.doesNotMatch(workflow(file), /runs-on: (?!ubuntu|\$\{\{)|xcode-27/, file);
+    }
+  }
 });
 
-test('.github/workflows/parity.yml wires plan -> hermes -> macOS jobs and uses no unguarded Mac runners', () => {
-  const yamlText = readFileSync(join(repoRoot, '.github/workflows/parity.yml'), 'utf8');
-  assert.match(yamlText, /actions:\s*read/);
-  assert.match(yamlText, /run:\s*node tools\/ci-parity-plan\.ts/);
-  assert.match(yamlText, /if:\s*needs\.plan\.outputs\.hermes == 'true'/);
-  assert.match(yamlText, /needs\.plan\.outputs\.signal_engine_and_rust == 'true'/);
-  assert.match(yamlText, /needs\.plan\.outputs\.apple_host == 'true'/);
-  assert.match(yamlText, /needs\.hermes\.result == 'success' \|\| needs\.hermes\.result == 'skipped'/);
-  assert.match(yamlText, /key:\s*\$\{\{\s*needs\.plan\.outputs\.hermes_key\s*\}\}/);
-  assert.doesNotMatch(yamlText, /needs\.hermes\.outputs\.key/);
+test('macos.yml: one push runs, the newest waits, and no push drops the daily run', () => {
+  assert.match(
+    workflow('macos.yml'),
+    /\n {2}group: macos-\$\{\{ github\.event_name \}\}-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: false\n/,
+  );
 });
 
-test('the workflow shards partition the entire Brownfield catalog exactly once', () => {
-  const workflow = readFileSync(join(repoRoot, '.github/workflows/parity.yml'), 'utf8');
-  const shards = JSON.parse(workflow.match(/shard: (\[.*\])/)![1]!) as number[];
+test('macos.yml wires plan -> hermes -> the jobs, under the names that the merge queue reads', () => {
+  const macos = workflow('macos.yml');
+  const jobs = macos.slice(macos.indexOf('\njobs:\n') + 7).split(/\n(?= {2}[\w-]+:\n)/);
+  const body = (id: string) => jobs.find((job) => job.trimStart().startsWith(id + ':\n'))!;
+  assert.match(body('plan'), /run: node tools\/ci-parity-plan\.ts/);
+  assert.ok(body('hermes').includes(`    name: ${HERMES_JOB_NAME}\n`));
+  assert.match(body('hermes'), /^ {4}if: needs\.plan\.outputs\.hermes == 'true'$/m);
+  for (const [id, name] of Object.entries(MACOS_JOBS)) {
+    const job = body(id);
+    assert.ok(job.includes(`    name: ${name}\n`), id);
+    const condition = /^ {4}if: >-\n((?: {6}.+\n)+)/m.exec(job)![1]!;
+    const starts = (plan: string, output: string, hermes: string) => {
+      const needs = {
+        plan: { result: plan, outputs: { [id.replaceAll('-', '_')]: output } },
+        hermes: { result: hermes },
+      };
+      return new Function('needs', 'always', 'cancelled', `return (${condition.replaceAll('\n', ' ')});`)(
+        needs,
+        () => true,
+        () => false,
+      ) as boolean;
+    };
+    assert.equal(starts('success', 'true', 'success'), true);
+    assert.equal(starts('success', 'true', 'skipped'), true);
+    assert.equal(starts('success', 'false', 'skipped'), false);
+    assert.equal(starts('success', 'true', 'failure'), false);
+    assert.equal(starts('failure', '', 'skipped'), false);
+  }
+});
+
+test('the workflow shards bundle the catalog and every other app exactly once', () => {
+  const parity = workflow('parity.yml');
+  const shards = JSON.parse(parity.match(/shard: (\[.*\])/)![1]!) as number[];
   assert.deepEqual(shards, [1, 2, 3, 4]);
-  const examples = catalogExamples(load().rows);
+  const examples = bundledApps();
+  assert.deepEqual(examples.slice(0, catalogExamples(load().rows).length), catalogExamples(load().rows));
   assert.deepEqual(shards.flatMap((id) => catalogShard(examples, id)).sort(), examples.sort());
   assert.throws(() => catalogShard(examples, 0));
   assert.throws(() => catalogShard(examples, 5));
-  assert.match(workflow, /if: needs\.plan\.outputs\.catalog_bundles == 'true'/);
-  assert.ok(workflow.includes('node tools/check-catalog-bundles.ts ${{ matrix.shard }}'));
-});
-
-test('catalog bundles run on main, unknown diffs and input changes including apps under tests/', () => {
-  const examples = catalogExamples(load().rows);
-  assert.equal(needsCatalogBundles(null, examples), true);
-  for (const path of [
-    'pnpm-lock.yaml',
-    'examples/brownfield-catalog.json',
-    'registry/modules/x/types.ts',
-    'packages/cli/src/check.ts',
-    'packages/compiler/src/css/lower.ts',
-    'packages/core/src/index.js',
-    'packages/react/src/app.ts',
-    'packages/octane/src/app.ts',
-    'native/rust/crates/bake-css/src/lib.rs',
-    'tools/check-catalog-bundles.ts',
-    ...examples.map((example) => example + '/app.tsx'),
-  ]) {
-    assert.equal(needsCatalogBundles([path], examples), true, path);
-  }
-  assert.equal(
-    needsCatalogBundles(
-      [
-        'docs/index.mdx',
-        'README.md',
-        'tests/e2e/scenarios.test.ts',
-        'tools/check-swift-api.ts',
-        'native/android/App.kt',
-      ],
-      examples,
-    ),
-    false,
-  );
+  assert.ok(parity.includes('node tools/check-catalog-bundles.ts ${{ matrix.shard }}'));
 });

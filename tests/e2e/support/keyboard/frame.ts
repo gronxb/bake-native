@@ -1,16 +1,51 @@
 import type { Device } from '@e2e-dev/mobile';
 
+type Snapshot = Awaited<ReturnType<Device['unstable_raw']['client']['capture']['snapshot']>>;
+type Keyboard = Snapshot['keyboard'];
+
+/** The keyboard with the frame the driver measured. Throws when it has none, and says why. */
+export function measuredKeyboard(device: Device, keyboard: Keyboard) {
+  if (keyboard?.kind === 'visible' || keyboard?.kind === 'derived') return keyboard;
+  const reading = JSON.stringify(keyboard);
+  if (keyboard?.kind === 'absent' || (keyboard && 'visible' in keyboard && keyboard.visible === false))
+    throw new Error(`the soft keyboard is not up (${reading})`);
+  const android = device.unstable_raw.platform === 'android';
+  throw new Error(
+    `no keyboard frame was measured (${reading}). Most likely this device draws no keyboard` +
+      (android ? ": apksim and agent-device's test keyboard report one as shown." : '.'),
+  );
+}
+
+/**
+ * Waits until the soft keyboard is up and has a window on the screen. For a test whose claim needs
+ * that window: what the keyboard covers, moves or gives back. "Shown" alone is no proof of one.
+ */
+export async function expectKeyboardWindow(
+  device: Device,
+  after: string,
+  { timeout = 15_000, interval = 250 }: { timeout?: number; interval?: number } = {},
+): Promise<void> {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const { keyboard } = await device.unstable_raw.client.capture.snapshot();
+    try {
+      measuredKeyboard(device, keyboard);
+      return;
+    } catch (error) {
+      if (Date.now() >= end) throw new Error(`${after}: ${(error as Error).message}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, interval));
+  }
+}
+
 /**
  * The soft keyboard's top edge. The driver reports the keyboard and a locator's box in the same
  * screen coordinates. The keyboard must be up.
  */
 export async function keyboardTop(device: Device) {
   const { keyboard, nodes } = await device.unstable_raw.client.capture.snapshot();
-  if (keyboard?.kind !== 'visible' && keyboard?.kind !== 'derived') {
-    throw new Error('Expected a measured software keyboard, got ' + JSON.stringify(keyboard));
-  }
   // XCTest can report the prediction strip as a sibling above the docked keys.
-  const top = keyboard.frame.y;
+  const top = measuredKeyboard(device, keyboard).frame.y;
   const strip = nodes.find(
     (node) => node.identifier === 'SystemInputAssistantView' && node.visibleToUser !== false,
   )?.rect;

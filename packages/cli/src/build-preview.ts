@@ -10,6 +10,7 @@ import { createContext, runInContext } from 'node:vm';
 import { createMockHost } from '@bake-native/core/host';
 import { type BuildFinding, failClosed, throwErrors, firstScreenBakeError, lintCSS } from './build-checks.ts';
 import { bakePreludeSource } from './build-hermes.ts';
+import { refusedInlineCss, withInlineCssCheck } from './preview-inline-css.ts';
 
 export interface CaughtRenderError {
   message: string;
@@ -32,43 +33,47 @@ export function previewCommit(
   lazyChunkCode?: Map<string, string>,
   captureCaughtErrors = true,
 ) {
-  const context = createContext(Object.create(null), {
-    codeGeneration: { strings: false, wasm: false },
-    microtaskMode: 'afterEvaluate',
-  });
-  const mockBn = createMockHost({
-    platform: target,
-    evalChunk: lazyChunkCode
-      ? (chunkId: string) => {
-          const chunkSrc = lazyChunkCode.get(chunkId);
-          if (chunkSrc === undefined) {
-            throw new Error(`chunk not found: ${chunkId}`);
+  return withInlineCssCheck(evaluate, refusedInlineCss(target));
+
+  function evaluate(lintInlineStyle: (css: string) => string | null) {
+    const context = createContext(Object.create(null), {
+      codeGeneration: { strings: false, wasm: false },
+      microtaskMode: 'afterEvaluate',
+    });
+    const mockBn = createMockHost({
+      platform: target,
+      lintInlineStyle,
+      evalChunk: lazyChunkCode
+        ? (chunkId: string) => {
+            const chunkSrc = lazyChunkCode.get(chunkId);
+            if (chunkSrc === undefined) {
+              throw new Error(`chunk not found: ${chunkId}`);
+            }
+            runInContext(chunkSrc, context, { timeout: 5000, filename: chunkId });
           }
-          runInContext(chunkSrc, context, { timeout: 5000, filename: chunkId });
-        }
-      : undefined,
-  });
-  context.__bn = mockBn;
-  context.__bnPlatform = target;
-  // Web screen discovery runs mount effects too. Only the per-screen probe records requests.
-  if (target === 'web') {
-    mockBn.fetchStart = () => new Promise(() => {});
-    context.__bakeRecordPrefetchProbe = () => {};
-  }
-  context.__bnViewport = { width: viewport[0], height: viewport[1] };
-  context.__bakeAppCss = css || '';
-  if (captureCaughtErrors) context.__bakeCaptureCaughtErrors = true;
-  if (screenName !== undefined) context.__bnScreen = screenName;
-  if (baking) {
-    context.__bakeBakePreview = true;
-    // The bake's traps (bake-prelude.js): every value the first render reads that a baked first
-    // screen cannot know (time, randomness, Intl, dialogs, the host's props) is recorded, and the
-    // render fails with all of them (FirstScreenReads). Strong also traps module initialization.
-    context.__bakeBaking = true;
-    if (strong) context.__bakeStrictBake = true;
-  }
-  runInContext(
-    `
+        : undefined,
+    });
+    context.__bn = mockBn;
+    context.__bnPlatform = target;
+    // Web screen discovery runs mount effects too. Only the per-screen probe records requests.
+    if (target === 'web') {
+      mockBn.fetchStart = () => new Promise(() => {});
+      context.__bakeRecordPrefetchProbe = () => {};
+    }
+    context.__bnViewport = { width: viewport[0], height: viewport[1] };
+    context.__bakeAppCss = css || '';
+    if (captureCaughtErrors) context.__bakeCaptureCaughtErrors = true;
+    if (screenName !== undefined) context.__bnScreen = screenName;
+    if (baking) {
+      context.__bakeBakePreview = true;
+      // The bake's traps (bake-prelude.js): every value the first render reads that a baked first
+      // screen cannot know (time, randomness, Intl, dialogs, the host's props) is recorded, and the
+      // render fails with all of them (FirstScreenReads). Strong also traps module initialization.
+      context.__bakeBaking = true;
+      if (strong) context.__bakeStrictBake = true;
+    }
+    runInContext(
+      `
     const posts = [];
     globalThis.console = { log() {}, warn() {}, error() {}, info() {}, debug() {} };
     globalThis.performance = { now: () => 0, mark() {} };
@@ -86,66 +91,67 @@ export function previewCommit(
       if (channel === 'batch' || channel === 'styles' || channel === 'firstScreenProps' || channel === 'caughtError') posts.push([String(channel), String(json)]);
     } };
   `,
-    context,
-  );
-  if (baking) runInContext(readFileSync(bakePreludeSource, 'utf8'), context, { filename: 'bake-prelude.js' });
-  let loadError: string | undefined, stack: string | undefined, hostErrors: BuildFinding[] | undefined;
-  let reads: { what: string; stack: string }[] | undefined;
-  /** The error the render threw after its reads (FirstScreenReads' cause). */
-  let cause: ReturnType<typeof evaluationError> | undefined;
-  try {
-    runInContext(code, context, { timeout: 5000, filename: 'app.js' });
-  } catch (error: any) {
-    ({ loadError, stack } = evaluationError(error));
+      context,
+    );
+    if (baking) runInContext(readFileSync(bakePreludeSource, 'utf8'), context, { filename: 'bake-prelude.js' });
+    let loadError: string | undefined, stack: string | undefined, hostErrors: BuildFinding[] | undefined;
+    let reads: { what: string; stack: string }[] | undefined;
+    /** The error the render threw after its reads (FirstScreenReads' cause). */
+    let cause: ReturnType<typeof evaluationError> | undefined;
     try {
-      hostErrors = JSON.parse(JSON.stringify(error?.bakeHostErrors ?? null))?.map(hostError);
-    } catch {}
-    try {
-      if (error?.name === 'FirstScreenReads') {
-        reads = JSON.parse(JSON.stringify(error.reads ?? []));
-        if (error.cause !== undefined) cause = evaluationError(error.cause);
-      }
-    } catch {}
+      runInContext(code, context, { timeout: 5000, filename: 'app.js' });
+    } catch (error: any) {
+      ({ loadError, stack } = evaluationError(error));
+      try {
+        hostErrors = JSON.parse(JSON.stringify(error?.bakeHostErrors ?? null))?.map(hostError);
+      } catch {}
+      try {
+        if (error?.name === 'FirstScreenReads') {
+          reads = JSON.parse(JSON.stringify(error.reads ?? []));
+          if (error.cause !== undefined) cause = evaluationError(error.cause);
+        }
+      } catch {}
+    }
+    const posts: [string, string][] = JSON.parse(runInContext('JSON.stringify(posts)', context, { timeout: 5000 }));
+    const registeredScreens: {
+      names: string[];
+      defaultScreen: string;
+      files?: Record<string, string>;
+      defaultGroup?: string;
+      groups?: Record<string, { default: string }>;
+      screenGroups?: Record<string, string>;
+      hasNotFound?: boolean;
+      unbaked?: string[];
+      params?: Record<string, string[]>;
+      search?: Record<string, string[]>;
+    } | null = JSON.parse(
+      runInContext('JSON.stringify(globalThis.__bnRegisteredScreens ?? null)', context, { timeout: 5000 }),
+    );
+    return {
+      file,
+      css,
+      target,
+      posts,
+      mockBn,
+      registeredScreens,
+      hasCommit: mockBn._stats.commits > 0 || mockBn._root.children.length > 0 || posts.some(([ch]) => ch === 'batch'),
+      loadError,
+      stack,
+      hostErrors,
+      reads,
+      cause,
+      // The root's prop reads in the first render (bake-prelude.js bakeProps), checked against its
+      // parameter defaults.
+      propReads: posts
+        .filter(([channel]) => channel === 'firstScreenProps')
+        .flatMap(([, json]) => JSON.parse(json) as { key: string; stack: string }[]),
+      // Render errors caught by ErrorBoundaries (React getDerivedStateFromError / componentDidCatch,
+      // Octane @try/@catch) during the first-frame render.
+      caughtErrors: posts
+        .filter(([channel]) => channel === 'caughtError')
+        .map(([, json]) => JSON.parse(json) as CaughtRenderError),
+    };
   }
-  const posts: [string, string][] = JSON.parse(runInContext('JSON.stringify(posts)', context, { timeout: 5000 }));
-  const registeredScreens: {
-    names: string[];
-    defaultScreen: string;
-    files?: Record<string, string>;
-    defaultGroup?: string;
-    groups?: Record<string, { default: string }>;
-    screenGroups?: Record<string, string>;
-    hasNotFound?: boolean;
-    unbaked?: string[];
-    params?: Record<string, string[]>;
-    search?: Record<string, string[]>;
-  } | null = JSON.parse(
-    runInContext('JSON.stringify(globalThis.__bnRegisteredScreens ?? null)', context, { timeout: 5000 }),
-  );
-  return {
-    file,
-    css,
-    target,
-    posts,
-    mockBn,
-    registeredScreens,
-    hasCommit: mockBn._stats.commits > 0 || mockBn._root.children.length > 0 || posts.some(([ch]) => ch === 'batch'),
-    loadError,
-    stack,
-    hostErrors,
-    reads,
-    cause,
-    // The root's prop reads in the first render (bake-prelude.js bakeProps), checked against its
-    // parameter defaults.
-    propReads: posts
-      .filter(([channel]) => channel === 'firstScreenProps')
-      .flatMap(([, json]) => JSON.parse(json) as { key: string; stack: string }[]),
-    // Render errors caught by ErrorBoundaries (React getDerivedStateFromError / componentDidCatch,
-    // Octane @try/@catch) during the first-frame render.
-    caughtErrors: posts
-      .filter(([channel]) => channel === 'caughtError')
-      .map(([, json]) => JSON.parse(json) as CaughtRenderError),
-  };
 }
 
 /** An error the bundle's evaluation threw (from the VM's realm: read defensively). */

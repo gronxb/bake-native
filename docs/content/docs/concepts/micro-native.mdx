@@ -118,8 +118,7 @@ fun createFeatureView(context: Context, dir: String, conversationId: String): Ba
     }
     val baked = context.assets.open("$dir/frame.baked").readBytes()
     val hbc = context.assets.open("$dir/app.hbc").readBytes()
-    val dm = context.resources.displayMetrics
-    rootView.loadBundle(baked, hbc, dm.widthPixels / dm.density, dm.heightPixels / dm.density)
+    rootView.loadBundle(baked, hbc, 0f, 0f) // Load at the size of the first layout.
     return rootView
 }
 ```

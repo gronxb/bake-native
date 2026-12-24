@@ -1,6 +1,6 @@
 {
   "name": "@bake-native/toolchain-win32-x64",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "type": "module",
   "description": "The prebuilt native tools BakeNative runs on Windows x64 (hermesc, bake-css-lint) and the Windows host app bake dev runs (bakenative-app). Installed by BakeNative as an optional dependency.",
   "files": [

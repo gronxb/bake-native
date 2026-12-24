@@ -6,11 +6,17 @@ import UIKit.UIGestureRecognizerSubclass
 /// Observe the primary contact even on plain elements with no event handlers. This observer
 /// never recognizes a gesture or prevents the control, scroll view or pointer recognizer.
 final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDelegate {
-  private let update: @MainActor (CGPoint?, Bool) -> Void
+  /// What the primary contact did, at a point of this recognizer's view.
+  enum Change { case down(CGPoint, stoppedScroll: Bool), lift(CGPoint), cancel }
+
+  private let update: @MainActor (Change, UITouch?) -> Void
   private var primary: ObjectIdentifier?
   private var press = BakePressTracker()
+  /// The touch that stopped a coasting scroll, and the pointer handler under it that UIKit skipped.
+  private var stopper: ObjectIdentifier?
+  private weak var relay: BakePointerRecognizer?
 
-  init(update: @escaping @MainActor (CGPoint?, Bool) -> Void) {
+  init(update: @escaping @MainActor (Change, UITouch?) -> Void) {
     self.update = update
     super.init(target: nil, action: nil)
     cancelsTouchesInView = false
@@ -35,25 +41,69 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
     return nil
   }
 
+  /// Whether `touch` only stopped a scroll. UIKit asks `shouldReceive` of every recognizer before any
+  /// of them sees the touch, so this answers from `touchesBegan` on, when the scroll already stands.
+  static func stoppedScroll(_ touch: UITouch) -> Bool {
+    nearest(to: touch.view)?.stopper == ObjectIdentifier(touch)
+  }
+
+  /// Whether the pointer handler under `touch` gets it from here, so that none around it may.
+  static func relaysPointer(of touch: UITouch) -> Bool {
+    guard let observer = nearest(to: touch.view), observer.stopper == ObjectIdentifier(touch) else { return false }
+    return observer.relay != nil
+  }
+
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    guard primary == nil, Self.nearest(to: touch.view) === self else { return false }
+    guard primary == nil, stopper == nil, Self.nearest(to: touch.view) === self else { return false }
     // Update before descendant pointerdown callbacks can synchronously read the layout.
     primary = ObjectIdentifier(touch)
     press.began(at: touch.location(in: nil), fingers: 1)
-    update(touch.location(in: view), false)
+    let stops = touch.type != .indirectPointer && BakeCoasting.stops(at: touch.view, time: touch.timestamp)
+    if stops { takeOver(touch) }
+    update(.down(touch.location(in: view), stoppedScroll: stops), touch)
     return true
   }
 
+  /// The scroll view keeps this touch, so the views under it are found without the event.
+  private func takeOver(_ touch: UITouch) {
+    stopper = ObjectIdentifier(touch)
+    guard let taker = touch.view else { return }
+    let content = taker.hitTest(touch.location(in: taker), with: nil)
+    BakeCoasting.stopInner(from: content, upTo: taker, time: touch.timestamp)
+    let handler = BakePointerRecognizer.pointerView(over: content, root: taker)
+    // A handler on or around the scroll view gets the touch from UIKit itself.
+    guard let handler, handler !== taker else { return }
+    relay = handler.gestureRecognizers?.lazy.compactMap { $0 as? BakePointerRecognizer }.first
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard let touch = touches.first(where: { ObjectIdentifier($0) == stopper }) else { return }
+    relay?.relayBegan(touch)
+  }
+
   override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    if stopper != nil {
+      for touch in touches where ObjectIdentifier(touch) == stopper { relay?.relayMoved(touch) }
+      return
+    }
     guard let touch = touches.first, !press.moved(to: touch.location(in: nil)) else { return }
     finish()
   }
 
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+    endRelay(touches, cancelled: false)
     if let touch = touches.first { releaseIfPrimary(touch, cancelled: false) }
     finish()
   }
-  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finish() }
+
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+    endRelay(touches, cancelled: true)
+    finish()
+  }
+
+  private func endRelay(_ touches: Set<UITouch>, cancelled: Bool) {
+    for touch in touches where ObjectIdentifier(touch) == stopper { relay?.relayEnded(touch, cancelled: cancelled) }
+  }
 
   /// A descendant recognizer can run before this observer on release or scroll takeover.
   /// Clear only the original contact, so a second finger cannot release the first.
@@ -61,7 +111,7 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
     guard primary == ObjectIdentifier(touch) else { return }
     primary = nil
     let tap = !cancelled && press.ended(at: touch.location(in: nil))
-    update(tap ? touch.location(in: view) : nil, tap)
+    update(tap ? .lift(touch.location(in: view)) : .cancel, touch)
   }
 
   private func finish() {
@@ -72,28 +122,43 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
   private func clear() {
     guard primary != nil else { return }
     primary = nil
-    update(nil, false)
+    update(.cancel, nil)
   }
 
   override func reset() {
     clear()
+    if stopper != nil { BakeCoasting.forget() }
+    stopper = nil
+    relay = nil
     press = BakePressTracker()
     super.reset()
   }
 }
 
 extension BakeNativeRootView {
-  /// Coordinate spaces of bake_native_doc_set_touch_active. Zero ends the contact.
+  /// The surfaces a touch lands on, see `DocCore::touch_step`.
   enum PressSurface: UInt8 { case page = 1, modal = 2, sheet = 3 }
 
   func observeActivePress(in container: UIView, surface: PressSurface) {
-    container.addGestureRecognizer(BakeActivePressGesture { [weak self, weak container] point, release in
-      guard let self else { return }
-      if let point, let container {
-        let local = self.pressPoint(point, in: container, surface: surface)
-        self.updateActivePress(at: local, surface: surface.rawValue, release: release)
-      } else {
-        self.updateActivePress(at: .zero, surface: 0)
+    touchStream.root = self
+    container.addGestureRecognizer(BakeActivePressGesture { [weak self, weak container] change, touch in
+      guard let self, let container else { return }
+      switch change {
+      case .down(let point, let stoppedScroll):
+        guard let touch else { return }
+        var facts: BakeTouchStream.Facts = []
+        if touch.type == .indirectPointer { facts.insert(.mouse) }
+        if stoppedScroll { facts.insert(.stoppedScroll) }
+        if BakeCoasting.hostCanScroll(around: touch.view) { facts.insert(.hostScrolls) }
+        let page = container.isDescendant(of: self) ? self : nil
+        self.touchStream.down(
+          at: self.pressPoint(point, in: container, surface: surface), surface: surface, facts: facts,
+          place: BakePointerPlace(of: touch, in: container, page: page, root: self)
+        )
+      case .lift(let point):
+        self.touchStream.lift(at: self.pressPoint(point, in: container, surface: surface))
+      case .cancel:
+        self.touchStream.cancel()
       }
     })
   }
@@ -115,18 +180,9 @@ extension BakeNativeRootView {
     }
   }
 
-  private func updateActivePress(at point: CGPoint, surface: UInt8, release: Bool = false) {
-    guard let doc else { return }
-    var changed: UInt8 = 0
-    if release {
-      if let node = bake_native_doc_release_touch(doc, Float(point.x), Float(point.y), &changed) {
-        host.onDispatchEvent?(node, "pressoutside", 0, nil)
-      }
-    } else {
-      changed = bake_native_doc_set_touch_active(doc, Float(point.x), Float(point.y), surface)
-    }
-    guard changed != 0, self.doc == doc else { return }
-    bake_native_doc_commit_current(doc, nil)
+  /// Shows a changed `:active` now.
+  func commitActivePress(_ doc: BakeDocument) {
+    doc.use { core in bake_native_doc_commit_current(core, nil) }
     settlePendingLayoutUpdates(doc: doc)
     updateMotionLink()
     schedulePostCommitChromeSync()

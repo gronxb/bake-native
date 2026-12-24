@@ -103,6 +103,12 @@ Continue with [Quick start](/docs/quick-start#source-starter) from the checkout'
 <Accordion title="Build Hermes and native runtimes locally">
 
 Install [Rust and Cargo](https://rustup.rs/) and CMake first.
+Add `rust-src`, which has license texts. Builds fail without it.
+
+```sh
+rustup component add rust-src
+```
+
 Run the commands for your host from the `bakenative` directory.
 
 <Tabs items={['Apple', 'Android', 'Windows']}>
@@ -117,11 +123,11 @@ sh tools/build-rust-apple.sh
 </Tab>
 <Tab value="Android">
 
-Install NDK 28.2.13676358 and CMake 3.22.1 in SDK Manager. Add `cargo-ndk` and the two default Rust targets.
+Install NDK 28.2.13676358 and CMake 3.22.1 in SDK Manager. Add `cargo-ndk` and the three Android Rust targets.
 
 ```sh
 cargo install cargo-ndk
-rustup target add aarch64-linux-android x86_64-linux-android
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 ```
 
 On macOS, build the host compiler with `pnpm hermes -- --no-android`.
@@ -140,6 +146,16 @@ node tools/build-hermes/hermesc.ts --out native/hermes/artifacts/bin
 bash tools/build-hermes/android.sh --static
 pnpm android:aar
 ```
+
+The AAR contains `arm64-v8a`, `x86_64` and the [experimental `armeabi-v7a`](/docs/guides/binary-distribution#choose-the-architectures). To build fewer, set `HERMES_ANDROID_ABIS` before the Hermes command and pass the same list to `pnpm android:aar`.
+
+```sh
+export HERMES_ANDROID_ABIS=arm64-v8a # PowerShell: $env:HERMES_ANDROID_ABIS = "arm64-v8a"
+# Run the Hermes command here.
+pnpm android:aar --abis arm64-v8a
+```
+
+See [Choose the architectures](/docs/guides/binary-distribution#choose-the-architectures) for the devices and limits of each one.
 
 </Tab>
 <Tab value="Windows">

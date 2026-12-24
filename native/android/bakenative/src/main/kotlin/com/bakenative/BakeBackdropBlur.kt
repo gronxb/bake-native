@@ -98,6 +98,10 @@ internal fun computeBackdropCaptureBounds(
 internal object BackdropCaptureSuppression {
     private var hidden: Set<View>? = null
 
+    /** True while the views behind a blur are drawn into its bitmap. */
+    var capturing = false
+        private set
+
     fun isHidden(view: View): Boolean = hidden?.contains(view) == true
 
     // Let Android dispatch normally except where a foreground child (including a plain
@@ -111,15 +115,54 @@ internal object BackdropCaptureSuppression {
         }.sortedBy { it.z }
     }
 
+    /**
+     * Draws a native view into the capture. The capture's canvas is a software one, and Android throws
+     * for what needs the GPU there, such as a `Bitmap.Config.HARDWARE` bitmap. The blur then goes
+     * without the rest of that view; the frame on screen draws it as always.
+     *
+     * A view with Compose content is not drawn at all: the error would leave `AndroidComposeView` in
+     * the middle of its draw, and it then loses later updates of its own layers on screen.
+     */
+    inline fun drawNative(canvas: Canvas, child: View, draw: () -> Boolean): Boolean {
+        if (holdsCompose(child)) return false
+        val save = canvas.save()
+        return try {
+            draw()
+        } catch (_: IllegalArgumentException) {
+            false
+        } finally {
+            canvas.restoreToCount(save)
+        }
+    }
+
     fun <T> withHidden(views: Set<View>, block: () -> T): T {
         val prev = hidden
+        val wasCapturing = capturing
         hidden = if (views.isEmpty()) null else views
+        capturing = true
         return try {
             block()
         } finally {
             hidden = prev
+            capturing = wasCapturing
         }
     }
+}
+
+/** Compose's base class for its hosts. By name, as this library has no Compose (kept in consumer-rules.pro). */
+private val composeHost: Class<*>? = try {
+    Class.forName("androidx.compose.ui.platform.AbstractComposeView", false, BakeView::class.java.classLoader)
+} catch (_: ClassNotFoundException) {
+    null
+}
+
+/** Whether drawing [view] draws a Compose host. Stops at each [BakeView], which guards its own children. */
+internal fun holdsCompose(view: View): Boolean {
+    if (composeHost == null || view.visibility != View.VISIBLE || view is BakeView) return false
+    if (composeHost.isInstance(view)) return true
+    if (view !is ViewGroup) return false
+    for (index in 0 until view.childCount) if (holdsCompose(view.getChildAt(index))) return true
+    return false
 }
 
 private fun isDescendantOf(view: View, ancestor: ViewGroup): Boolean {

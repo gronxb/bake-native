@@ -144,6 +144,7 @@ export {
   type RegistrationOptions,
   type RegistrationView,
 } from './link/types.ts';
+export { ANDROID_ABI_NAMES, ANDROID_ABIS, parseAndroidAbis } from './link/android-abis.ts';
 export { appCustomViewUnits, appUnits, appViewUnit, moduleUnits, targetFiles, targetNativeDeps } from './link/units.ts';
 export {
   appModuleSources,

@@ -43,7 +43,7 @@ cat >> "$sdk/BUILD.bazel" <<'EOF'
 
 pkg_tar(
     name = "bake_android",
-    srcs = [":sdk_sources", ":android_library", ":android_x86_64_library"],
+    srcs = [":sdk_sources", ":android_library", ":android_armeabi_v7a_library", ":android_x86_64_library"],
     out = "sdk-android.tar.gz",
     extension = "tar.gz",
 )
@@ -83,8 +83,18 @@ if grep -E '//crates/intl_[^:]+:(with_compiled_data|compiled_locale_data)\b' "$o
   exit 1
 fi
 
+# The notices list what is in the libraries, with the standard library of the Rust version that builds them.
+rust_version=$(sed -n '/^toolchains.toolchain($/,/^)$/s/^    version = "\(.*\)",$/\1/p' MODULE.bazel)
+rustup toolchain install "$rust_version" --profile minimal --component rust-src
+rust_commit=$(rustup run "$rust_version" rustc -vV | sed -n 's/^commit-hash: //p')
+test ${#rust_commit} -eq 40
+
 for platform in android apple windows; do
   dir="$out/$platform"
+  notices="$out/notices/$platform"
+  mkdir -p "$notices"
+  bazel cquery "${args[@]}" "deps(//$sdk:bake_$platform)" --output=label > "$notices/all-deps.txt"
+  bazel cquery "${args[@]}" --notool_deps "deps(//$sdk:bake_$platform)" --output=label > "$notices/deps.txt"
   mkdir "$dir"
   tar -xzf "$bin/$sdk/sdk-$platform.tar.gz" -C "$dir"
   cmp native/hermes/version.txt "$dir/version.txt"
@@ -96,17 +106,19 @@ for platform in android apple windows; do
     test -s "$dir/src/$adapter.inc"
   done
   case "$platform" in
-    android) slices=(aarch64-linux-android x86_64-linux-android) ;;
+    android) slices=(aarch64-linux-android armv7-linux-androideabi x86_64-linux-android) ;;
     apple) slices=(aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin) ;;
     windows) slices=(x86_64-pc-windows-msvc) ;;
   esac
+  rustup target add --toolchain "$rust_version" "${slices[@]}"
   for slice in "${slices[@]}"; do
     lib="$dir/lib/$slice/libformatjs_intl_hermes.a"
     if [[ $platform == windows ]]; then
       lib="$dir/lib/$slice/formatjs_intl_hermes.lib"
     fi
     llvm="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-    "$llvm/llvm-ar" t "$lib" > /dev/null
+    "$llvm/llvm-ar" t "$lib" > "$notices/members-$slice.txt"
+    grep -aq "/rustc/$rust_commit/" "$lib"
     if [[ $platform != android ]]; then
       bash "$script_dir/formatjs-isolate.sh" "$lib" "$llvm" "$out/symbols-$slice"
     fi
@@ -115,10 +127,18 @@ for platform in android apple windows; do
     done
     du -h "$lib"
   done
-  # Keep the source adapters and the original notices. Exclude SDK demos,
+  if [[ $platform == android ]]; then
+    for target in aarch64-linux-android arm-linux-androideabi x86_64-linux-android; do
+      for archive in libc++_static.a libc++abi.a; do
+        "$llvm/llvm-ar" t "$llvm/../sysroot/usr/lib/$target/$archive"
+      done
+    done > "$notices/libcxx.txt"
+  fi
+  node "$script_dir/formatjs-notices.ts" "$platform" "$notices" . "$dir" "$rust_version"
+  # Keep the source adapters and the notices. Exclude SDK demos,
   # build files, and unrelated data. Normalize order, times and ownership.
   tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -C "$dir" \
-    -cf - LICENSE.md THIRD_PARTY_NOTICES.html version.txt src include lib |
+    -cf - LICENSE.md THIRD_PARTY_NOTICES.{html,json} version.txt src include lib |
     gzip -n -9 > "$out/sdk-$platform.tar.gz"
 done
 cp "$sdk"/{LICENSE.md,THIRD_PARTY_NOTICES.html} "$out/"

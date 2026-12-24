@@ -74,6 +74,7 @@ test('a failed locale bake leaves no shippable native bundle', { timeout: 240_00
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
   mkdirSync(join(root, 'src'));
+  writeFileSync(join(root, 'package.json'), '{"name":"first-frame"}');
   writeFileSync(
     join(root, 'bake.config.ts'),
     `

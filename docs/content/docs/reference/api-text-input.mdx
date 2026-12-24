@@ -32,7 +32,7 @@ export default function App() {
         onSubmitEditing={() => setSent(name)} // [!code ++]
         returnKeyType="send"
         maxLength={24}
-        style={{ padding: 12, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, fontSize: 17 }}
+        style={{ padding: 12, borderWidth: 1, borderStyle: 'solid', borderColor: '#cbd5e1', borderRadius: 8, fontSize: 17 }}
       />
       <Text>{sent ? 'Sent: ' + sent : 'Press return to send'}</Text>
     </View>
@@ -60,7 +60,7 @@ export function App() @{
       onSubmitEditing={() => setSent(name)} // [!code ++]
       returnKeyType="send"
       maxLength={24}
-      style={{ padding: 12, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, fontSize: 17 }}
+      style={{ padding: 12, borderWidth: 1, borderStyle: 'solid', borderColor: '#cbd5e1', borderRadius: 8, fontSize: 17 }}
     />
     <Text>{sent ? 'Sent: ' + sent : 'Press return to send'}</Text>
   </View>
@@ -164,6 +164,8 @@ The text lives in component state. To keep it after a restart, save it with [key
 `TextInput` also takes `placeholderTextColor`, `readOnly`, `autoFocus`, `numberOfLines` and `onChange`. Its `ref` has `focus()` and `blur()`.
 
 `keyboardType`, `returnKeyType` and `placeholderTextColor` only change native keyboards and fields. In a browser, `onSubmitEditing` runs on **Enter** in a single-line field. The Enter that finishes a Korean, Japanese or Chinese word does not submit.
+
+Set `value` in `onChangeText` itself. A value set later, such as after an `await`, can end the Korean, Japanese or Chinese syllable the user is still typing, on every platform.
 
 To move between fields or dismiss the keyboard from code, use [KeyboardController](/docs/reference/api-keyboard-controller).
 

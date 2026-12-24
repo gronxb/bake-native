@@ -15,6 +15,14 @@ fn css_cursor_to_style_maps_standard_values_and_text_default() {
 }
 
 #[test]
+fn a_drag_starts_past_6px() {
+    assert!(!is_drag((10.0, 10.0), (16.0, 10.0)));
+    assert!(!is_drag((10.0, 10.0), (14.0, 14.0)));
+    assert!(is_drag((10.0, 10.0), (16.1, 10.0)));
+    assert!(is_drag((0.0, 0.0), (5.0, 5.0)));
+}
+
+#[test]
 fn mouse_pointer_fields_name_the_button_and_place_the_page_point() {
     let field = |fields: &[(String, JsiValue)], name: &str| {
         fields.iter().find(|(key, _)| key == name).map(|(_, value)| match value {
@@ -290,8 +298,9 @@ fn clicking_overflowing_child_inside_open_sheet_hits_child_instead_of_sibling_be
     assert_eq!(hits, ["sheet-over", "sheet-back"]);
 }
 
-#[test]
-fn h2_only_a_tap_on_the_same_blockers_backdrop_fires_once() {
+/// Two open Modals, A over B. What is outside their content is the Modal itself, which hears
+/// `onPressOutside`, or with `pressable` a pressable of the app that fills the Modal.
+fn two_layers(pressable: bool) -> BakeDesktopHost {
     let mut host = BakeDesktopHost::new(320., 480., 1.);
     host.load_stylesheet(
         "bake-modal { position: fixed; inset: 0; margin: 0; padding: 0; width: 100vw; height: 100vh }
@@ -304,10 +313,13 @@ fn h2_only_a_tap_on_the_same_blockers_backdrop_fires_once() {
             var m = __bn.create({modal});
             __bn.attr(m, "data-bake-level", level);
             __bn.insert(__bn.root(), m, null);
-            var outside = __bn.create({view});
-            __bn.className(outside, "outside");
-            __bn.handlers(outside, {press});
-            __bn.insert(m, outside, null);
+            var outside = m;
+            if ({pressable}) {{
+                outside = __bn.create({view});
+                __bn.className(outside, "outside");
+                __bn.handlers(outside, {press});
+                __bn.insert(m, outside, null);
+            }}
             var inside = __bn.create({view});
             __bn.className(inside, "inside");
             __bn.insert(m, inside, null);
@@ -316,7 +328,7 @@ fn h2_only_a_tap_on_the_same_blockers_backdrop_fires_once() {
         }}
         var a = layer("2"), b = layer("1");
         globalThis.__bnDispatch = function(key, type) {{
-            if (type === "press") console.log(key === __bn.key(a) ? "outside A" : "outside B");
+            if (type === "press" || type === "pressoutside") console.log(key === __bn.key(a) ? "outside A" : "outside B");
             return 1;
         }};
         __bn.commit();
@@ -325,9 +337,18 @@ fn h2_only_a_tap_on_the_same_blockers_backdrop_fires_once() {
     );
     host.boot_hermes_and_eval(js.as_bytes(), "outside.js").expect("eval");
     host.build_scene(320., 480., 1.);
+    host
+}
+
+fn outside_calls(host: &BakeDesktopHost) -> Vec<String> {
+    host.logs().iter().filter(|(_, s)| s.starts_with("outside ")).map(|(_, s)| s.clone()).collect()
+}
+
+#[test]
+fn h2_only_a_tap_on_the_same_blockers_backdrop_fires_once() {
+    let mut host = two_layers(false);
     let first = host.doc.overlays.top_modal().unwrap();
-    let calls = |host: &BakeDesktopHost| host.logs().iter()
-        .filter(|(_, s)| s.starts_with("outside ")).map(|(_, s)| s.clone()).collect::<Vec<_>>();
+    let calls = outside_calls;
     host.handle_pointer_down(80., 20.);
     host.handle_pointer_up(80., 20.);
     host.handle_click(80., 20.);
@@ -360,30 +381,67 @@ fn h2_only_a_tap_on_the_same_blockers_backdrop_fires_once() {
 }
 
 #[test]
+fn a_pressable_that_fills_a_modal_is_clicked_as_any_other() {
+    let mut host = two_layers(true);
+    let first = host.doc.overlays.top_modal().unwrap();
+    let mut press = |path: &[(f32, f32)], swap: bool| {
+        host.handle_pointer_down(path[0].0, path[0].1);
+        if swap {
+            unsafe { host.doc.set_attr(first, "data-bake-level", Some("0")) };
+            host.commit_current();
+        }
+        for p in &path[1..] {
+            host.handle_pointer_move(p.0, p.1, true);
+        }
+        let end = path[path.len() - 1];
+        host.handle_pointer_up(end.0, end.1);
+        host.handle_click(end.0, end.1);
+        outside_calls(&host)
+    };
+    assert_eq!(press(&[(80., 20.)], false), ["outside A"]);
+    assert_eq!(press(&[(80., 20.)], true), ["outside A"], "a swapped layer is not clicked");
+    let drag = [(80., 20.), (120., 20.), (80., 20.)];
+    assert_eq!(press(&drag, false), ["outside A", "outside B"], "a returning drag clicks");
+    let leave = [(49., 20.), (51., 20.)];
+    assert_eq!(press(&leave, false), ["outside A", "outside B"], "inside to outside does not");
+}
+
+#[test]
 fn hit_test_a11y_keys_in_window_resolves_painted_tabbar_over_page_content() {
     let mut host = BakeDesktopHost::new(400.0, 600.0, 1.0);
-    host.load_stylesheet("body { margin: 0 } .page { width: 400px; height: 600px }");
+    host.load_stylesheet(
+        "body { margin: 0 } \
+         .page { width: 400px; height: 600px } \
+         .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 900; display: flex; flex-direction: row; height: 57px; box-sizing: border-box; } \
+         .tab { flex: 1 1 0; }",
+    );
     let js = format!(
         r#"
         var root = __bn.root();
         var page = __bn.create({view});
         __bn.className(page, "page");
         __bn.insert(root, page, null);
-        var tb = __bn.createCustom({tabbar});
-        __bn.customPayload(tb, JSON.stringify({{
-            tabs: [
-                {{ id: "controls", title: "Controls" }},
-                {{ id: "about", title: "About" }}
-            ],
-            selected: "controls"
-        }}));
+        var tb = __bn.create({view});
+        __bn.className(tb, "tabs");
+        __bn.attr(tb, "role", "tablist");
+        var controls = __bn.create({view});
+        __bn.className(controls, "tab");
+        __bn.attr(controls, "role", "tab");
+        __bn.attr(controls, "aria-label", "Controls");
+        __bn.attr(controls, "aria-selected", "true");
+        __bn.insert(tb, controls, null);
+        var about = __bn.create({view});
+        __bn.className(about, "tab");
+        __bn.attr(about, "role", "tab");
+        __bn.attr(about, "aria-label", "About");
+        __bn.attr(about, "aria-selected", "false");
+        __bn.insert(tb, about, null);
         __bn.insert(page, tb, null);
         __bn.commit();
         "#,
         view = Tag::View as u32,
-        tabbar = bake_core::custom_view::CUSTOM_TYPE_TABBAR,
     );
-    host.boot_hermes_and_eval(js.as_bytes(), "chrome_hit_a11y.js")
+    host.boot_hermes_and_eval(js.as_bytes(), "css_tabbar_hit_a11y.js")
         .expect("eval");
     host.build_scene(400.0, 600.0, 1.0);
 
@@ -402,16 +460,14 @@ fn hit_test_a11y_keys_in_window_resolves_painted_tabbar_over_page_content() {
     }
     let tablist = find_by_role(&tree, "tablist", "").expect("tablist in a11y tree");
     let about = find_by_role(tablist, "tab", "About").expect("About tab in a11y tree");
-    assert!(crate::a11y::is_chrome_part_key(about.node_key));
-    let bar_key = tablist.node_key;
     let page_top = 28.0;
     let cx = about.frame.x + about.frame.w * 0.5;
     let cy = page_top + about.frame.y + about.frame.h * 0.5;
     let keys = host.hit_test_a11y_keys_in_window(cx, cy, page_top);
     assert_eq!(
         keys.first().copied(),
-        Some(bar_key),
-        "painted tab bar item must hit its bar node key instead of page content behind it"
+        Some(about.node_key),
+        "fixed CSS tab bar item must hit its tab node key over page content behind it"
     );
 }
 

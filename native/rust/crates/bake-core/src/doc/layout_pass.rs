@@ -10,6 +10,7 @@ impl DocCore {
             dpr: self.dpr,
             external_header: self.external_header,
             external_tabbar: self.external_tabbar,
+            switch_size: self.switch_size.known(),
         });
 
         // Release the cache borrow between passes so queries can restyle the document.
@@ -89,14 +90,14 @@ impl DocCore {
             return;
         };
 
-        let mut modals = Vec::new();
+        let mut layers = Vec::new();
         let mut parents = Vec::new();
         for entry in &overlays.entries {
             let node = entry.node;
-            if !entry.is_modal || node.is_null() || (*node).removed {
+            if !entry.in_window || node.is_null() || (*node).removed {
                 continue;
             }
-            modals.push(node);
+            layers.push(node);
             let parent = (*node).parent;
             if !parent.is_null() && !(*parent).removed && !parents.contains(&parent) {
                 parents.push(parent);
@@ -105,11 +106,11 @@ impl DocCore {
         }
         layout.compute(root_id, w, h, &mut *measure);
         let (mw, mh) = viewport.size;
-        for node in modals {
+        for node in layers {
             layout.compute_overlay((*node).layout_id, mw, mh, &mut *measure);
         }
         for parent in parents {
-            layout.set_children((*parent).layout_id, &ordered_child_lids(parent));
+            layout.set_children((*parent).layout_id, &ordered_child_lids(parent).0);
         }
     }
 
@@ -123,7 +124,10 @@ impl DocCore {
         let paragraph = inline_text::is_paragraph(&*node);
         let changed = paragraph != (*node).paragraph.is_some();
         if paragraph {
-            if changed || (*node).dirty & (DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_CHILDREN | DIRTY_SUBTREE | DIRTY_STYLE) != 0 {
+            let needs_layout = changed
+                || (*node).dirty & (DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_CHILDREN) != 0
+                || subtree_needs_paragraph_layout(node);
+            if needs_layout {
                 (*node).paragraph.get_or_insert_with(Box::default).refresh = true;
                 (*node).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;
                 self.layout.mark_dirty((*node).layout_id);
@@ -131,6 +135,10 @@ impl DocCore {
             }
         } else if changed {
             (*node).paragraph = None;
+            // The host still has the paragraph's inline items: draw the node again in full.
+            if std::mem::take(&mut (*node).inline_items) != 0 {
+                (*node).applied.visual = None;
+            }
             (*node).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;
             self.layout_state.invalidate();
         }
@@ -144,16 +152,28 @@ impl DocCore {
             DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
         );
         if changed || dirty_children
-            || (is_ordered_container
-                && (((*node).dirty & DIRTY_LAYOUT) != 0 || children_relaid)
-                && (*node).children.iter().any(|&c| (*c).computed.order != 0))
+            || ((((*node).dirty & DIRTY_LAYOUT) != 0 || children_relaid)
+                && ((*node).layout_reordered
+                    || (is_ordered_container && (*node).children.iter().any(|&c| (*c).computed.order != 0))))
         {
-            let child_lids = if paragraph { Vec::new() } else { ordered_child_lids(node) };
+            let (child_lids, reordered) =
+                if paragraph { (Vec::new(), false) } else { ordered_child_lids(node) };
+            (*node).layout_reordered = reordered;
             self.layout.set_children((*node).layout_id, &child_lids);
         }
         if ((*node).dirty & DIRTY_LAYOUT) != 0 || children_relaid {
             let mut computed_for_layout = (*node).computed;
             self.keyboard.layout(node, &mut computed_for_layout, eff_h);
+            // `auto` is the platform's own size for a switch, as a browser's theme sets it for a
+            // checkbox: a definite size, so a column does not stretch the box around the control.
+            if let Some(ctrl) = (*node).control.as_ref().filter(|c| c.kind == ControlKind::Toggle) {
+                let size = ctrl.intrinsic_size((*node).computed.inherited.font_size, self.switch_size.get());
+                if let Some((w, h)) = size {
+                    let or_own = |dim: Dim, own: f32| if dim == Dim::Auto { Dim::Point(own) } else { dim };
+                    computed_for_layout.width = or_own(computed_for_layout.width, w);
+                    computed_for_layout.height = or_own(computed_for_layout.height, h);
+                }
+            }
             if computed_for_layout.aspect_ratio.is_none() {
                 let nat = if (*node).kind == Tag::Image {
                     (*node).image_natural_size
@@ -204,6 +224,62 @@ impl DocCore {
                 eff_w,
                 eff_h,
             );
+        }
+    }
+}
+
+unsafe fn subtree_needs_paragraph_layout(node: *const Node) -> bool {
+    for &c in &(*node).children {
+        if ((*c).dirty & (DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_CHILDREN)) != 0
+            || subtree_needs_paragraph_layout(c)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bake_host::MockHostConfig;
+    use std::ptr::null_mut;
+
+    /// The children of a box are written to the layout once when its last `order` goes. A new layout
+    /// writes nothing after that, and nothing in a box that never had an `order`.
+    #[test]
+    fn the_last_order_that_goes_writes_the_children_once() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let mut boxes = vec![];
+            for _ in 0..2 {
+                let around = doc.create_baked_node(Tag::View);
+                doc.insert_node(root, around, null_mut());
+                for _ in 0..3 {
+                    let child = doc.create_baked_node(Tag::View);
+                    doc.insert_node(around, child, null_mut());
+                    boxes.push(child);
+                }
+            }
+            for &node in &boxes { doc.set_attr(node, "style", Some("height:40px;flex-shrink:0")); }
+            doc.commit(300., 400.);
+            let mut writes = |node: *mut Node, style: &str| {
+                doc.layout.child_writes = 0;
+                let runs = doc.layout.runs;
+                doc.set_attr(node, "style", Some(style));
+                doc.commit(300., 400.);
+                assert!(doc.layout.runs > runs, "{style}: a new layout");
+                (doc.layout.child_writes, doc.node_rect(boxes[0]).y)
+            };
+            assert_eq!(writes(boxes[3], "height:50px;flex-shrink:0"), (0, 0.), "never an order");
+            assert_eq!(writes(boxes[0], "height:40px;flex-shrink:0;order:2"), (1, 80.), "an order comes");
+            assert_eq!(writes(boxes[3], "height:60px;flex-shrink:0"), (0, 80.), "beside a box with an order");
+            assert_eq!(writes(boxes[0], "height:40px;flex-shrink:0"), (1, 0.), "the last order goes");
+            for height in [50, 60] {
+                let style = format!("height:{height}px;flex-shrink:0");
+                assert_eq!(writes(boxes[0], &style), (0, 0.), "a later commit");
+            }
         }
     }
 }

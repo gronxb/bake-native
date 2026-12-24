@@ -40,6 +40,11 @@ impl NativeHostConfig for HeadlessHost {
         0
     }
 
+    // As the hosts of all five targets.
+    fn can_move_children(&self) -> bool {
+        true
+    }
+
     fn create_view(&mut self, _: HostNodeKind, _: u32) -> usize {
         self.views_created += 1;
         Self::ROOT + self.views_created as usize

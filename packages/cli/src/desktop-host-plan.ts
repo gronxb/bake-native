@@ -446,6 +446,7 @@ export function parseNoticesText(text: string): NoticeComponent[] {
 
     let license: string | null = null;
     let url = '';
+    let source: string | undefined;
     let where: string[] = [];
     let cursor = 1;
     while (cursor < lines.length) {
@@ -455,6 +456,8 @@ export function parseNoticesText(text: string): NoticeComponent[] {
         if (license === 'null') license = null;
       } else if (line.startsWith('Source: ')) {
         url = line.slice('Source: '.length).trim();
+      } else if (line.startsWith('Source code: ')) {
+        source = line.slice('Source code: '.length).trim();
       } else if (line.startsWith('In: ')) {
         where = line
           .slice('In: '.length)
@@ -497,7 +500,7 @@ export function parseNoticesText(text: string): NoticeComponent[] {
     const verMatch = /^(.*?)\s+(\d+\.\d+[^\s]*|[0-9a-f]{7,40})$/.exec(labelLine);
     const name = verMatch ? verMatch[1] : labelLine;
     const version = verMatch ? verMatch[2] : null;
-    components.push({ name, version, license, url, where, texts });
+    components.push({ name, version, license, url, ...(source && { source }), where, texts });
   }
 
   return components;

@@ -31,6 +31,7 @@ import com.bakenative.BakeStickyConstraint
 import com.bakenative.BakeStickyHelper
 import com.bakenative.BakeText
 import com.bakenative.BakeTextInput
+import com.bakenative.applyInlinePaint
 import com.bakenative.BakeViewHost
 import com.bakenative.BakeWebView
 import com.bakenative.VIEW_KIND_CONTROL
@@ -47,6 +48,7 @@ import com.bakenative.flushPendingListUpdates
 import com.bakenative.releaseViewResources
 import com.bakenative.setA11yImpl
 import com.bakenative.setListFlags
+import com.bakenative.setTextInsets
 import com.bakenative.setTransformMatrix
 
 /** One registry per host. Rust allocates monotonically from 2, reserving 1 for the supplied root. */
@@ -254,7 +256,10 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
                     target.flatPaint = flat
                     target.box
                 }
-                is BakeText -> target.box
+                is BakeText -> {
+                    target.applyInlinePaint(visual.inlineBoxes, visual.inlineFragments)
+                    target.box
+                }
                 is BakeImageView -> target.box
                 else -> (target.background as? BakeBoxDrawable)?.box
             }
@@ -275,6 +280,9 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
     }
 
     override fun setText(view: Long, runs: DecodedTextRuns) = host.applyBatchText(resolve(view), runs)
+
+    override fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float) =
+        host.setTextInsets(resolve(view), top, right, bottom, left)
 
     override fun setImage(view: Long, image: DecodedImage) {
         with(image) {

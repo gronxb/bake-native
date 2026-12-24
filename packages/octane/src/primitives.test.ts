@@ -448,7 +448,10 @@ test('Octane native components only mount supported elements on each target', as
       'screen-stack',
       'web-view',
       'ui/header',
-      'ui/css-tab-bar',
+      // As ui/header.tsrx and ui/tab-bar.tsrx pick them.
+      ...(target === 'ios' || target === 'android'
+        ? ['ui/native-header', 'ui/native-tab-bar']
+        : ['ui/css-header', 'ui/css-tab-bar']),
       'ui/slider',
       'ui/elements',
     ]);
@@ -504,14 +507,14 @@ for (const [name, tag, component, attrs] of [
   ['pressable ref', 'pressable', 'Pressable', 'ref={props.ref}'],
   ['pressable spread', 'pressable', 'Pressable', '{...props.rest}'],
   ['list', 'list', 'List', 'data={["row"]} itemHeight={40} renderItem={({item}) => item}'],
-  ['svg with svg-text', 'svg', 'Svg', 'width="32"'],
+  ['svg with a title', 'svg', 'Svg', 'width="32"'],
 ]) {
   test(name + ' emits identical lowered source, Octane code and native host commands', async () => {
     const file = '/app/src/App.tsrx';
     const lower = (name: string) => {
-      const child = tag === 'svg' ? '<svg-text x="1">Title</svg-text>' : '';
+      const child = tag === 'svg' ? '<title>Title</title>' : '';
       const source = `export function App(props) @{ <${name} ${attrs}>${child}</${name}> }`;
-      return lowerViews(source, file, 'ios')!.code;
+      return lowerViews(source, file, 'ios')?.code ?? source;
     };
     const a = lower(tag);
     const b = lower(component);
@@ -690,7 +693,14 @@ for (const target of ['windows', 'web']) {
           assert.equal(host.style, undefined);
           assert.equal(host.class ?? host.className, target === 'web' ? 'bake-pressable ' + className : className);
         }
-        for (const name of eventNames) {
+        const presses = Component === Pressable && target !== 'web' ? ['onPressIn', 'onPressOut'] : [];
+        // No native host sends animationstart, so the native templates do not listen for it.
+        const names = target === 'web' ? eventNames : eventNames.filter((name) => name !== 'onAnimationStart');
+        assert.equal(
+          commands.some((c) => c.op === 'event' && c.type === 'onAnimationStart' && c.listener),
+          target === 'web',
+        );
+        for (const name of [...names, ...presses]) {
           const listener = commands
             .slice()
             .reverse()
@@ -700,7 +710,7 @@ for (const target of ['windows', 'web']) {
         }
         assert.deepEqual(
           seen.sort(),
-          [...eventNames, ...(Component === Pressable ? ['in', 'out', 'press'] : [])].sort(),
+          [...names, ...(Component === Pressable ? ['in', 'out', 'press'] : [])].sort(),
         );
       } finally {
         root.unmount();
@@ -709,20 +719,52 @@ for (const target of ['windows', 'web']) {
   });
 }
 
-test('native Pressable hands off only the long presses claimed by this host', async () => {
+test('native Pressable follows the press that shows, not the finger', async () => {
   const { Pressable } = await loadPrimitives('android', 'components');
   const { commands, root } = createTestRoot();
   vi.useFakeTimers();
   try {
     const seen = [];
-    root.render(Pressable, { onLongPress: () => seen.push('long'), delayLongPress: 40 });
-    const down = commands.find((c) => c.op === 'event' && c.type === 'onPointerDown').listener.id;
-    root.dispatchEvent(down, { __bakeCoreLongPress: true });
-    vi.advanceTimersByTime(80);
-    assert.deepEqual(seen, []);
-    root.dispatchEvent(down, {});
-    vi.advanceTimersByTime(40);
-    assert.deepEqual(seen, ['long']);
+    const props = {
+      onPointerDown: () => seen.push('down'),
+      onPressIn: () => seen.push('in'),
+      onPressOut: () => seen.push('out'),
+      onPress: () => seen.push('press'),
+      onLongPress: () => seen.push('long'),
+      delayLongPress: 140,
+      style: ({ pressed }) => ({ opacity: pressed ? 0.5 : 1 }),
+    };
+    root.render(Pressable, props);
+    const fire = (type, payload = {}) => {
+      const event = commands.findLast((c) => c.op === 'event' && c.type === type);
+      root.dispatchEvent(event.listener.id, payload);
+    };
+    const opacity = () => commands.findLast((c) => c.props?.style?.opacity !== undefined).props.style.opacity;
+    fire('onPointerDown');
+    vi.advanceTimersByTime(600);
+    assert.deepEqual(seen.splice(0), ['down']);
+    // A quick tap in something that scrolls: the click comes before the look ends.
+    fire('onPressIn', { heldMs: 40 });
+    assert.equal(opacity(), 0.5);
+    fire('onClick');
+    vi.advanceTimersByTime(600);
+    fire('onPressOut', { heldMs: 40 });
+    assert.equal(opacity(), 1);
+    assert.deepEqual(seen.splice(0), ['in', 'press', 'out']);
+    // The long press counts from the touch, not from the look.
+    fire('onPressIn', { heldMs: 100 });
+    vi.advanceTimersByTime(39);
+    assert.deepEqual(seen.splice(0), ['in']);
+    vi.advanceTimersByTime(1);
+    fire('onPressOut', { heldMs: 200 });
+    fire('onClick');
+    assert.deepEqual(seen.splice(0), ['long', 'out'], 'a long press is no click');
+    // Disabled by its own handler: the look still goes.
+    fire('onPressIn', { heldMs: 0 });
+    root.render(Pressable, { ...props, disabled: true });
+    fire('onPressOut', { heldMs: 10 });
+    assert.deepEqual(seen.splice(0), ['in', 'out']);
+    assert.equal(opacity(), 1);
   } finally {
     root.unmount();
     vi.useRealTimers();
@@ -881,7 +923,7 @@ test('web TextInput and Switch leave their size to controls.css: no inline width
   }
 });
 
-test('web Switch renders an accessible checkbox role="switch" while preserving radio and author overrides', async () => {
+test('web Switch renders an accessible checkbox role="switch" and keeps the control under any role', async () => {
   const { Switch } = await loadPrimitives('web', 'components');
   const cases = [
     {
@@ -900,9 +942,23 @@ test('web Switch renders an accessible checkbox role="switch" while preserving r
     },
     {
       props: { value: true, accessibilityRole: 'radio', name: 'density' },
-      type: 'radio',
+      type: 'checkbox',
       role: 'radio',
       checked: true,
+      disabled: undefined,
+    },
+    {
+      props: { value: true, role: 'radio' },
+      type: 'checkbox',
+      role: 'radio',
+      checked: true,
+      disabled: undefined,
+    },
+    {
+      props: { value: false, accessibilityRole: 'checkbox' },
+      type: 'checkbox',
+      role: 'checkbox',
+      checked: false,
       disabled: undefined,
     },
   ];
@@ -913,6 +969,7 @@ test('web Switch renders an accessible checkbox role="switch" while preserving r
       const host = commands.find((cmd) => cmd.op === 'create');
       assert.equal(host.type, 'input');
       assert.equal(host.props.type, c.type);
+      assert.equal(host.props['data-bake-switch'], '', 'the mark that controls.css draws a switch for');
       assert.equal(host.props.role, c.role);
       assert.equal(host.props.checked, c.checked);
       assert.equal(host.props.disabled, c.disabled);

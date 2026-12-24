@@ -11,6 +11,7 @@ function measure(style: Record<string, string>) {
     tagName: 'DIV',
     childNodes: [],
     matches: () => false,
+    checkVisibility: () => true,
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }),
   };
   const root = { children: [] as unknown[] };
@@ -31,7 +32,11 @@ function measure(style: Record<string, string>) {
   vi.stubGlobal('devicePixelRatio', 1);
   vi.stubGlobal('document', {
     documentElement: { scrollWidth: 100, scrollHeight: 100 },
-    body: { children: [root], style: { getPropertyValue: () => '', getPropertyPriority: () => '' } },
+    body: {
+      children: [root],
+      querySelectorAll: () => [],
+      style: { getPropertyValue: () => '', getPropertyPriority: () => '' },
+    },
     getElementById: () => root,
     querySelectorAll: () => [],
     createElement: () => ({ getContext: () => null }),

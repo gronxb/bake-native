@@ -2,8 +2,10 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'e2e';
+import { PNG } from 'pngjs';
 import { ParityError, expectParity } from '@bake-native/testing/parity';
 import { variantOf } from './cell.ts';
+import { captureFailures } from './inputs.ts';
 import { platformChecks } from './platform.ts';
 import {
   MUTATIONS,
@@ -33,7 +35,7 @@ import {
 // Artifacts: .e2e/parity5/windows/<cell>/ (report.json, *.png, diff-*.png), as before.
 // Self-test cells (mutated variants) pass when every injected difference was caught.
 //   PARITY5_ONLY=app-starter   only the cells whose name contains one of these (comma separated)
-// swift-ui and tabs are not Windows variants (WINDOWS_NOT_APPLICABLE); Windows has no Dynamic Type.
+// swift-ui is not a Windows variant (WINDOWS_NOT_APPLICABLE); Windows has no Dynamic Type.
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Same client sizes as the macOS cells. */
@@ -106,6 +108,10 @@ for (const c of selected) {
       const raw = join(dir, 'raw');
       mkdirSync(raw, { recursive: true });
       const failures: string[] = [];
+      const pngSize = (name: string) => {
+        const { width, height } = PNG.sync.read(readFileSync(join(raw, `${name}.png`)));
+        return [width, height];
+      };
       const bundle = join(out, 'variants', c.variant, 'dist/windows');
       const query = new URLSearchParams({ bundle, size: SIZES[c.size].join('x'), scheme: c.scheme, out: raw });
       if (c.innerScroll)
@@ -115,6 +121,8 @@ for (const c of selected) {
             .map(([id, [x, y]]) => `${id}=${x},${y}`)
             .join(';'),
         );
+      const { readyText } = variantOf(c.variant);
+      if (readyText) query.set('ready-text', readyText);
       if (c.actions) query.set('actions', JSON.stringify(c.actions));
       query.set('external-capture', '');
       let report: any;
@@ -141,10 +149,16 @@ for (const c of selected) {
             : null;
         if (check) failures.push(`adoption check: ${check.count} difference(s); first: ${check.first}`);
         if (dump.errors?.length) failures.push(`host errors: ${dump.errors.slice(0, 2).join(' | ')}`);
-        // The native navigation bar (examples/navigation) takes the top of the window: the page's
-        // viewport is the client area under it.
-        const bar = dump.navigationBar?.frame;
-        const expectViewport: [number, number] = [SIZES[c.size][0], SIZES[c.size][1] - (bar ? bar[3] : 0)];
+        // The page is the whole client area: the CSS header and tab bar are nodes inside it. The dump
+        // repeats the size it was asked for; only the captures show the window's real size.
+        const expectViewport: [number, number] = [...SIZES[c.size]];
+        failures.push(
+          ...captureFailures(
+            expectViewport,
+            dump.scale,
+            taken.map((name) => ({ name, size: pngSize(name) })),
+          ),
+        );
         try {
           report = await expectParity({
             dir,

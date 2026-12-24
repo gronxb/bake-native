@@ -92,8 +92,8 @@
       "registry": "bakenative",
       "module": "EnrichedMarkdown",
       "kind": "view",
-      "version": "1.0.7",
-      "sha256": "7bf4b2d8fa936883c1a44daa97a9285140f16bf12736b0b5b50e447b8a89ba53",
+      "version": "1.0.10",
+      "sha256": "90ff8769b38c155a26aa261d3d1ec7a4a48a8646c2c519e25350b1dc21facc72",
       "files": {
         "EnrichedMarkdown.kt": "0fc477630a91ec74d468f9d6de5d655a74268b6408d6cb064634e2604adc073e",
         "EnrichedMarkdown.native.ts": "fd921eaaa03d390e48503c628fdb55a2c177fa61f9572c42f7245b8d1f5200ee",
@@ -101,7 +101,7 @@
         "EnrichedMarkdownTest.kt": "5213ae62df0f72bf0bd6689f683335122fa259991ce9588d1b9a537aa49cca06",
         "index.tsrx": "bbc9be63b80c04756a83e21313d99f6fcf8dd184c87d6d34f846085d275e36e0",
         "index.tsx": "666124cd524c982c3b423ae006da86ba6b1403c51fd57f529e71989d133784b6",
-        "markdown.portable.tsx": "b9fdbc4a6081485570d6a0f2c09da89d732008b53ed1ff0174fa5642c7d14e1a",
+        "markdown.portable.tsx": "c530906559acfc6627f881f3299b7587d3ad1921a1b9e91d7c396f218c556a89",
         "markdown.web.tsx": "6fd35b985a3975dfe151bac81e9a7ef7040d3840edb8f80313472d175b956f86",
         "parser.ts": "a6802d0774d5af1b35f677a08223170771ae714dd7bd0b903f137212a657b26a",
         "render.tsx": "83b52d6d69842934362ff1f29d65db88eab13d40cf9ac348b14f66a1fca96441",
@@ -127,15 +127,15 @@
     "haptics": {
       "registry": "bakenative",
       "module": "Haptics",
-      "version": "2.0.5",
-      "sha256": "f549549fa6ca0807e6ba9c056681e152570f8e3d4790ada18e10c4417e6e07e9",
+      "version": "2.0.6",
+      "sha256": "77644088394cb075850030778fb50b60fa2926f4fa0d06d8fa0d0289c8d873b5",
       "files": {
         "Haptics.ios.swift": "060aeb9bbc7fadd26b2a485dec5238117e636a91ecda8994570967a1e4358c18",
-        "Haptics.kt": "ae85c91325f96f0c8e9696cdbe6441fbcd9b63735b3523bc743130f2b5be209e",
+        "Haptics.kt": "acf1fff2c8d74789dd5601ae515a2a8bc0f40565cb74c3f963ceb9e112be97c9",
         "Haptics.mac.swift": "d317013a08ba46053ad418abf1c3b7840ea0e742101c35a0738727df41fa3955",
         "Haptics.native.ts": "0784eae01d57b9d36b12852dc7fb7e0a0143b6ee4c9a9ca99768468794bf4e12",
         "Haptics.web.ts": "f4e2de7943ab20b95c2dc533037b37ce811d5efcc471b0546b9d9a1f1141ecc0",
-        "HapticsTest.kt": "78d7c368d153cae83d40a90c02a6d2b1db2478709459ac7b98f50720732bf3e8",
+        "HapticsTest.kt": "649324f869bf1c399231cf1dad64944950d714a9c2b303021cc3647fbce9fd5f",
         "HapticsTests.swift": "03cda86442c3b7807afdf87900626ede518c2f67442815dd850cfcbc36907eaa"
       }
     },

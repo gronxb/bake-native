@@ -1,15 +1,30 @@
 //! One Taffy leaf per Text paragraph. Descendant Text nodes retain DOM geometry
 //! and event identity, but never create competing host text views.
 use super::*;
-use bake_host::ResolvedTextRun;
-use bake_text::inline::{AtomicMetrics, BoxFragment, InlineBox, InlineItem, InlineLayout, InlineParagraph};
+use crate::text_extras::inherited_font_synthesis;
+use bake_host::{ResolvedTextRun, paint::PaintItem};
+use bake_text::inline::{AtomicMetrics, BoxFragment, InlineBox, InlineItem, InlineLayout, InlineLine, InlineParagraph};
 use bake_text::{BlockStyle, LineHeight, TextAlign, TextStyle, WhiteSpace};
+use line_count::LineCount;
 use measurement::Measurement;
 
+mod boxes;
+mod ellipsis;
+#[cfg(test)]
+mod ellipsis_doc_tests;
 mod fragments;
 mod geometry;
+mod placement;
+#[cfg(test)]
+mod placement_doc_tests;
+#[cfg(test)]
+mod rtl_doc_tests;
 mod shaping;
+#[cfg(test)]
+mod tests;
+pub use boxes::InlineBoxPaint;
 use shaping::Advances;
+pub use shaping::RunDirection;
 
 pub(super) unsafe fn is_paragraph(n: &Node) -> bool {
     n.kind == Tag::Text
@@ -39,8 +54,28 @@ pub(crate) struct ParagraphState {
     runs: Vec<Run>,
     boxes: Vec<(*mut Node, Option<usize>)>,
     hits: Vec<(usize, LayoutNodeId, Frame)>,
-    paint: Vec<PaintFragment>,
+    pub(crate) paint: Vec<PaintFragment>,
+    /// The inline items the host has (`Node::inline_items` counts them): boxes, then text.
+    pub(crate) box_paint: Vec<InlineBoxPaint>,
+    pub(crate) text_paint: Vec<PaintItem>,
+    /// `layout.boxes` by box, then line. Built when a box paints, empty until then.
+    box_order: Vec<usize>,
+    /// The `layout.boxes` that the ellipsis hides: they keep their place and are not painted.
+    hidden_boxes: Vec<usize>,
+    /// Placed `boxes`, by the same index.
+    spans: Vec<placement::SpanBox>,
+    /// What the host has of each run and of the ellipsis run.
+    run_paints: Vec<RunPaint>,
+    ellipsis_paint: Option<RunPaint>,
+    /// CSS lists of the runs with more than one font family, by run.
+    run_families: Vec<String>,
+    block_font_family: String,
+    clamped: bool,
+    has_ellipsis: bool,
     atoms: Vec<Atom>,
+    /// Inline-blocks inside another one, each with the offset of its box indexes. Only their lines
+    /// are read from here, by the layout dump: the paragraph paints their content through the outer one.
+    nested: Vec<(usize, Atom)>,
     basis: f32,
     positioned: bool,
     relative_basis: bool,
@@ -51,8 +86,17 @@ struct Atom {
     item: usize,
     offset: usize,
     geometry: geometry::AtomicBox,
+    /// Its own lines, kept for the layout dump. A fragment in `boxes` names one of them.
+    lines: Vec<InlineLine>,
     boxes: Vec<BoxFragment>,
     paint: Vec<PaintFragment>,
+}
+
+/// What of a run can change without a change of its text or place.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct RunPaint {
+    argb: u32,
+    synthesis: u8,
 }
 
 #[derive(PartialEq)]
@@ -64,39 +108,128 @@ struct Run {
 }
 
 /// A visible range positioned by the paragraph's line boxes.
+#[derive(Clone)]
 pub struct PaintFragment {
     pub run: usize,
     pub text: String,
     pub frame: Frame,
     pub baseline: f32,
+    pub ascent: f32,
+    pub descent: f32,
+    pub utf8_start: u32,
+    pub utf8_end: u32,
+    pub utf16_start: u32,
+    pub utf16_end: u32,
+    pub line: u32,
+    pub rtl: bool,
+    pub is_ellipsis: bool,
 }
 
 impl Node {
     pub fn text_fragments(&self) -> &[PaintFragment] {
         self.paragraph.as_ref().map_or(&[], |p| &p.paint)
     }
+
+    pub fn inline_boxes(&self) -> &[InlineBoxPaint] {
+        self.paragraph.as_ref().map_or(&[], |p| &p.box_paint)
+    }
 }
 
 impl ParagraphState {
-    pub(super) unsafe fn resolved_runs(&self) -> Vec<ResolvedTextRun> {
-        self.runs
-            .iter()
-            .map(|r| {
-                let n = &*r.node;
-                let m = build_applied_text_meta(n, [0.; 4]);
-                ResolvedTextRun::from_str(
-                    &r.text,
-                    text_measure::family(n),
-                    m.argb,
-                    m.font_size,
-                    m.weight,
-                    m.italic,
-                    m.text_decoration,
-                    m.letter_spacing,
-                    m.line_height,
-                )
-            })
-            .collect()
+    /// The lines the paragraph was broken into, after its line clamp, down to `bottom` (from the
+    /// content box top). `None` before its first layout.
+    pub(super) fn line_count(&self, bottom: f64) -> Option<usize> {
+        self.width.is_some().then(|| self.layout.lines.iter().filter(|l| l.top + l.height / 2. < bottom).count())
+    }
+
+    /// The lines on which `child`'s inline box has at least one fragment after line breaking and
+    /// clamping, down to `bottom`. Several fragments on one line count once. An inline-block lays out
+    /// lines of its own: it counts those, and so does an inline box in it. `None`: not a box of this
+    /// paragraph.
+    pub(super) unsafe fn child_line_count(&self, child: *const Node, bottom: f64) -> Option<LineCount> {
+        let index = self.boxes.iter().position(|&(n, _)| std::ptr::eq(n, child))?;
+        let shown = |l: &InlineLine, bottom: f64| l.top + l.height / 2. < bottom;
+        let on_lines = |boxes: &[BoxFragment], lines: &[InlineLine], index: usize, bottom: f64| {
+            let on = |i: usize| boxes.iter().any(|b| b.inline_box == index && b.line == i);
+            match lines.iter().enumerate().filter(|&(i, l)| shown(l, bottom) && on(i)).count() {
+                0 => LineCount::NoLine,
+                count => LineCount::Lines(count as u32),
+            }
+        };
+        let Some((base, atom)) = self.atom_around(index) else {
+            return Some(on_lines(&self.layout.boxes, &self.layout.lines, index, bottom));
+        };
+        // A clamp takes the whole inline-block away. Otherwise only its own box can cut its lines.
+        let own = base + atom.index;
+        if let LineCount::NoLine = on_lines(&self.layout.boxes, &self.layout.lines, own, f64::INFINITY) {
+            return Some(LineCount::NoLine);
+        }
+        let bottom = match (*self.boxes[own].0).computed.overflow_y {
+            0 => f64::INFINITY,
+            _ => atom.geometry.content_bottom(),
+        };
+        Some(if own == index {
+            LineCount::Lines(atom.lines.iter().filter(|l| shown(l, bottom)).count() as u32)
+        } else {
+            on_lines(&atom.boxes, &atom.lines, index - base, bottom)
+        })
+    }
+
+    /// The innermost inline-block that is the box `index` or holds it, with its box index offset.
+    fn atom_around(&self, index: usize) -> Option<(usize, &Atom)> {
+        let mut at = Some(index);
+        while let Some(i) = at {
+            let mut atoms = self.atoms.iter().map(|a| (0, a)).chain(self.nested.iter().map(|(base, a)| (*base, a)));
+            if let Some(found) = atoms.find(|(base, a)| base + a.index == i) {
+                return Some(found);
+            }
+            at = self.boxes[i].1;
+        }
+        None
+    }
+
+    pub(super) unsafe fn resolved_runs(&self, root: *const Node) -> Vec<ResolvedTextRun> {
+        let mut out = Vec::with_capacity(self.runs.len() + usize::from(self.has_ellipsis));
+        out.extend(self.runs.iter().enumerate().map(|(i, r)| {
+            let n = &*r.node;
+            let m = build_applied_text_meta(n, [0.; 4]);
+            let op = boxes::effective_span_opacity(r.node as *const Node, root);
+            let family: &str = match text_measure::node_font_families(n) {
+                [] => "",
+                [one] => one,
+                [first, ..] => self.run_families.get(i).unwrap_or(first),
+            };
+            ResolvedTextRun::from_str(
+                &r.text,
+                family,
+                boxes::scale_argb_alpha(m.argb, op),
+                m.font_size,
+                m.weight,
+                m.italic,
+                m.text_decoration,
+                m.letter_spacing,
+                m.line_height,
+            )
+            .with_synthesis(inherited_font_synthesis(n))
+        }));
+        if self.has_ellipsis {
+            // CSS Overflow 4 §4.1: ellipsis is styled according to the block (not the cut span).
+            // Empty text leaves plain-text concatenation / a11y unchanged while carrying exact block style.
+            let m = build_applied_text_meta(&*root, [0.; 4]);
+            let run = ResolvedTextRun::from_str(
+                "",
+                &self.block_font_family,
+                m.argb,
+                m.font_size,
+                m.weight,
+                m.italic,
+                0,
+                m.letter_spacing,
+                m.line_height,
+            );
+            out.push(run.with_synthesis(inherited_font_synthesis(root)));
+        }
+        out
     }
 
     pub(crate) unsafe fn hit(&self, root: &Node, x: f32, y: f32) -> Option<*mut Node> {
@@ -123,14 +256,36 @@ impl ParagraphState {
     }
 }
 
-fn style(n: &Node, dpr: f32) -> BlockStyle {
+unsafe fn inherited_css(n: &Node) -> Option<&bake_css::ComputedStyle> {
+    if let Some(cs) = n.css_computed.as_deref() {
+        return Some(cs);
+    }
+    let mut anc = n.parent;
+    while !anc.is_null() {
+        if let Some(cs) = (*anc).css_computed.as_deref() {
+            return Some(cs);
+        }
+        anc = (*anc).parent;
+    }
+    None
+}
+
+unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
     let i = &n.computed.inherited;
-    let mut s = n.css_computed.as_deref().map(BlockStyle::from).unwrap_or_default();
+    let mut s = inherited_css(n).map(BlockStyle::from).unwrap_or_default();
+    let families = text_measure::node_font_families(n);
+    let font_family = if !families.is_empty() && s.text.font_family.as_slice() != families {
+        Arc::new(families.to_vec())
+    } else {
+        s.text.font_family
+    };
     s.text = TextStyle {
+        font_family,
         font_size: i.font_size.into(),
         font_weight: i.font_weight.into(),
         italic: i.font_style != 0,
         letter_spacing: i.letter_spacing.into(),
+        font_variant_numeric: crate::text_extras::inherited_font_variant_numeric(n as *const Node),
         scale: dpr.into(),
         ..s.text
     };
@@ -153,6 +308,16 @@ fn style(n: &Node, dpr: f32) -> BlockStyle {
         5 => WhiteSpace::BreakSpaces,
         _ => WhiteSpace::Normal,
     };
+    s.word_break = match i.word_break {
+        1 => bake_text::WordBreak::BreakAll,
+        2 => bake_text::WordBreak::KeepAll,
+        _ => s.word_break,
+    };
+    s.overflow_wrap = match i.overflow_wrap {
+        1 => bake_text::OverflowWrap::BreakWord,
+        2 => bake_text::OverflowWrap::Anywhere,
+        _ => s.overflow_wrap,
+    };
     s
 }
 
@@ -168,7 +333,7 @@ struct Builder {
 impl Builder {
     // Defer a collapsed space until the next visible scalar, preserving the
     // font of the run that supplied it, even across empty spans.
-    fn push(&mut self, node: *mut Node, raw: &str, ws: WhiteSpace) {
+    unsafe fn push(&mut self, node: *mut Node, raw: &str, ws: WhiteSpace) {
         let index = self.state.runs.len();
         self.state.runs.push(Run {
             node,
@@ -268,8 +433,10 @@ impl Builder {
                     self.state.boxes.push((node, Some(p.map_or(index, |i| i + start))));
                 }
                 self.boxes.extend_from_slice(inner.shaped.unwrap().boxes());
+                self.state.nested.extend(inner.nested.into_iter().map(|(base, a)| (base + start, a)));
+                self.state.nested.extend(inner.atoms.into_iter().map(|a| (start, Atom { paint: Vec::new(), ..a })));
                 self.state.atoms.push(Atom {
-                    index, item, offset: 0, geometry, boxes: inner.layout.boxes, paint: inner.paint,
+                    index, item, offset: 0, geometry, lines: inner.layout.lines, boxes: inner.layout.boxes, paint: inner.paint,
                 });
                 continue;
             }
@@ -292,6 +459,14 @@ unsafe fn prepare(
     let block = style(root, metrics.dpr);
     let mut b = Builder::default();
     b.state.basis = basis;
+    // A relayout has about as many runs and boxes as the last one.
+    if let Some(previous) = &root.paragraph {
+        let (runs, boxes) = (previous.runs.len(), previous.boxes.len());
+        b.state.runs.reserve(runs);
+        b.state.boxes.reserve(boxes);
+        b.boxes.reserve(boxes);
+        b.items.reserve(runs + 2 * boxes);
+    }
     b.collect(ptr, None, block.clone(), metrics, styled, font);
     // A viewport or media change restyles every node. If only geometry
     // changed, break the existing shaped paragraph at its new width.
@@ -325,6 +500,7 @@ unsafe fn prepare(
         offset += 1;
         start = atom.item + 1;
     }
+    let levels = InlineParagraph::levels(&b.items, block.rtl);
     let backend = bake_text::TextSystem::installed().unwrap_or_else(|| {
         let mut backend = Advances::default();
         backend.has_tabs = b.state.runs.iter().any(|r| r.text.contains('\t'));
@@ -334,17 +510,18 @@ unsafe fn prepare(
         }
         for (i, item) in b.items.iter().enumerate() {
             match item {
-                InlineItem::Atomic { .. } => backend.widths.push(0.),
+                // One unit each: `append` takes its place in `levels` from the count of widths.
+                InlineItem::Atomic { .. } | InlineItem::Break { .. } => backend.widths.push(0.),
                 InlineItem::Text { text, .. } => {
                     let run = b.state.runs.partition_point(|r| r.item < i);
-                    backend.append(&*b.state.runs[run].node, text, metrics, styled);
+                    backend.append(&*b.state.runs[run].node, text, levels.as_deref(), metrics, styled);
                 }
-                _ => {}
+                InlineItem::Open(_) | InlineItem::Close(_) => {}
             }
         }
         Arc::new(backend)
     });
-    b.state.shaped = Some(InlineParagraph::new(backend, b.items, b.boxes, block));
+    b.state.shaped = Some(InlineParagraph::with_levels(backend, b.items, b.boxes, block, levels));
     b.state
 }
 
@@ -359,7 +536,9 @@ pub(super) unsafe fn layout(
     let basis = match width { MeasureWidth::Definite(w) => w, _ => 0. };
     if old.refresh || old.shaped.is_none() || (old.relative_basis && old.basis != basis) {
         let prepared = prepare(ptr, metrics, styled, font, basis, true);
-        (*ptr).paragraph = Some(Box::new(prepared));
+        let state = (*ptr).paragraph.as_mut().unwrap();
+        let old = std::mem::replace(&mut **state, prepared);
+        state.adopt(old);
     }
     let state = (*ptr).paragraph.as_mut().unwrap();
     if state.width != Some(width) {
@@ -378,7 +557,8 @@ fn layout_lines(state: &mut ParagraphState, width: MeasureWidth, limit: usize) {
     };
     let metrics: Vec<AtomicMetrics> = state.atoms.iter().map(|a| a.geometry.metrics).collect();
     let mut result = state.shaped.as_ref().unwrap().layout(width, &metrics);
-    if limit > 0 && result.lines.len() > limit {
+    state.clamped = limit > 0 && result.lines.len() > limit;
+    if state.clamped {
         result.lines.truncate(limit);
         result.fragments.retain(|f| f.line < limit);
         result.boxes.retain(|f| f.line < limit);
@@ -388,105 +568,44 @@ fn layout_lines(state: &mut ParagraphState, width: MeasureWidth, limit: usize) {
     state.layout = result;
 }
 
-impl<H: NativeHostConfig> Doc<H> {
-    pub(super) unsafe fn place_paragraph(&mut self, ptr: *mut Node, frame: Frame, stats: &mut CommitStats) {
-        let [top, right, _, left] = self.text_insets(ptr);
-        let width = (frame.w - left - right).max(0.);
-        let styled = self.styled_measure;
-        let font = self.styled_font_metrics;
-        layout(
-            ptr,
-            MeasureWidth::Definite(width),
-            &mut self.measurement(),
-            styled,
-            font,
-        );
-        let p = (*ptr).paragraph.as_mut().unwrap();
-        if !p.positioned {
-            p.position();
-            // Relative positioning moves the fragment and its descendants
-            // together after line breaking, leaving the next run in flow.
-            let shift = |mut node: *mut Node| {
-                let (mut x, mut y) = (0., 0.);
-                while node != ptr {
-                    let (dx, dy) = geometry::offset(&(*node).computed, width);
-                    x += dx;
-                    y += dy;
-                    node = (*node).parent;
-                }
-                (x, y)
-            };
-            for f in &mut p.layout.boxes {
-                let (x, y) = shift(p.boxes[f.inline_box].0);
-                f.x += x;
-                f.y += y;
-            }
-            for f in &mut p.paint {
-                let (x, y) = shift(p.runs[f.run].node);
-                f.frame.x += x as f32;
-                f.frame.y += y as f32;
-                f.baseline += y as f32;
-            }
-        }
-        p.hits.clear();
-        let mut bounds = vec![None; p.boxes.len()];
-        let mut lines = vec![0u8; p.boxes.len()];
-        for f in &p.layout.boxes {
-            let child = &*p.boxes[f.inline_box].0;
-            let mut rect = Frame {
-                x: left + f.x as f32,
-                y: top + f.y as f32,
-                w: f.width as f32,
-                h: f.height as f32,
-            };
-            if (*ptr).computed.number_of_lines > 0 {
-                let line = p.layout.lines[f.line];
-                rect.y = top + line.top as f32;
-                rect.h = line.height as f32;
-            }
-            if (*ptr).computed.text_overflow == 1 {
-                rect.w = rect.w.min((left + width - rect.x).max(0.));
-            }
-            if !is_text_run(child)
-                && !child.computed.is_hidden()
-                && !matches!(child.computed.inherited.pointer_events, 1 | 2)
-            {
-                p.hits.push((f.inline_box, child.layout_id, rect));
-            }
-            let line_count = &mut lines[f.inline_box];
-            *line_count = line_count.saturating_add(1);
-            let slot = &mut bounds[f.inline_box];
-            *slot = Some(union(*slot, rect));
-        }
-        for i in (0..p.boxes.len()).rev() {
-            let (child, parent) = p.boxes[i];
-            let mut rect = bounds[i].unwrap_or_default();
-            if let Some(parent) = parent {
-                let origin = bounds[parent].unwrap_or_default();
-                rect.x -= origin.x;
-                rect.y -= origin.y;
-            }
-            stats.host_calls += self.detach_view(child);
-            (*child).applied.frame = Some(rect);
-            (*child).applied.snapped_frame = None;
-            let mut meta = build_applied_text_meta(&*child, [0.; 4]);
-            if meta.max_lines > 0 {
-                meta.max_lines = meta.max_lines.min(lines[i]);
-            }
-            (*child).applied.text_meta = Some(meta);
-            (*child).dirty = 0;
-        }
+/// `rtl`: the direction `text` is drawn in.
+pub(super) unsafe fn measure_inline_str(
+    n: &Node,
+    text: &str,
+    rtl: bool,
+    m: &mut Measurement<impl NativeHostConfig>,
+    styled: Option<StyledMeasureFn>,
+) -> f32 {
+    if text.is_empty() {
+        return 0.0;
     }
-}
-
-fn union(old: Option<Frame>, f: Frame) -> Frame {
-    let Some(o) = old else { return f };
-    let x = o.x.min(f.x);
-    let y = o.y.min(f.y);
-    Frame {
-        x,
-        y,
-        w: (o.x + o.w).max(f.x + f.w) - x,
-        h: (o.y + o.h).max(f.y + f.h) - y,
+    if let Some(sys) = bake_text::TextSystem::installed() {
+        let block = BlockStyle { rtl, ..style(n, m.dpr) };
+        let item = InlineItem::Text {
+            text: text.to_owned(),
+            style: block.text.clone(),
+            parent: None,
+            nowrap: true,
+        };
+        return InlineParagraph::new(sys, vec![item], Vec::new(), block)
+            .layout(None, &[])
+            .width as f32;
+    }
+    let i = &n.computed.inherited;
+    let numeric = crate::text_extras::inherited_font_variant_numeric(n as *const Node);
+    // The other measure calls do not take a direction and read the text from left to right.
+    let directed = m.run_advances.filter(|_| rtl).and_then(|shape| shaping::shape_run(n, text, RunDirection::One { rtl }, shape));
+    let base = if let Some(widths) = directed {
+        widths.iter().sum::<f32>()
+    } else {
+        styled
+            .and_then(|cb| m.styled(cb, n, text, 1, f32::INFINITY, numeric))
+            .unwrap_or_else(|| m.measure(Some(n), text, i.font_size, i.font_weight, 1, f32::INFINITY))
+            .0
+    };
+    if i.letter_spacing.abs() > 0.001 {
+        (base + i.letter_spacing * text.chars().count() as f32).max(0.0)
+    } else {
+        base
     }
 }

@@ -5,7 +5,7 @@ import { useState } from 'octane';
 // - Dialog and Sheet: tw-animate enter / exit keyframes; on close the element stays mounted with
 //   the exit animation and unmounts on `animationend` (what Radix's Presence does);
 // - a disclosure that turns its chevron and fades its panel (transform / opacity, not height);
-// - a card that lifts (box-shadow, border-color) and dims (filter), a pulsing dot (keyframes).
+// - a card that lifts (box-shadow, border-color) and dims (filter on web, opacity on native), a pulsing dot (keyframes).
 
 // Class strings by state ('open' | 'closing'): tw-animate's data-[state=open] / closed variants.
 const OVERLAY = { open: 'overlay animate-in fade-in-0', closing: 'overlay animate-out fade-out-0' };
@@ -31,62 +31,61 @@ export function App() @{
   const card = lift ? (dim ? 'both' : 'lift') : dim ? 'dim' : 'none';
   const transitioned = (which) => (e) => setLog(which + ': ' + e.type + ' ' + e.propertyName + ' ' + e.elapsedTime + 's');
 
-  <div class="page">
-    <h1>{'Transitions'}</h1>
-    <div class="row">
-      <button class="btn primary" data-testid="open-dialog" onClick={() => setDialog('open')}>{'Open dialog'}</button>
-      <button class="btn" data-testid="open-sheet" onClick={() => setSheet('open')}>{'Open sheet'}</button>
-      <button class="btn danger" data-testid="danger">{'Delete'}</button>
-      <button class="btn slow" data-testid="slow">{'Slow hover'}</button>
-    </div>
-    <div class="disclosure">
-      <div class="summary" data-testid="disclosure" onClick={() => setOpen(!open)}>
-        <span>{'Is it accessible?'}</span>
-        <div class={open ? 'chevron open' : 'chevron'}></div>
-      </div>
+  <view class="page">
+    <text accessibilityRole="heading" aria-level={1} class="title">{'Transitions'}</text>
+    <view class="row">
+      <pressable accessibilityRole="button" class="btn primary" testID="open-dialog" onPress={() => setDialog('open')}>{'Open dialog'}</pressable>
+      <pressable accessibilityRole="button" class="btn" testID="open-sheet" onPress={() => setSheet('open')}>{'Open sheet'}</pressable>
+      <pressable accessibilityRole="button" class="btn danger" testID="danger">{'Delete'}</pressable>
+      <pressable accessibilityRole="button" class="btn slow" testID="slow">{'Slow hover'}</pressable>
+    </view>
+    <view class="disclosure">
+      <pressable class="summary" testID="disclosure" onPress={() => setOpen(!open)}>
+        <text>{'Is it accessible?'}</text>
+        <view class={open ? 'chevron open' : 'chevron'} />
+      </pressable>
       @if (open) {
-        <div class="panel animate-in fade-in-0">{'Yes. It adheres to the WAI-ARIA design pattern.'}</div>
+        <text class="panel animate-in fade-in-0">{'Yes. It adheres to the WAI-ARIA design pattern.'}</text>
       }
-    </div>
-    <div class={CARD[card]} data-testid="card" onTransitionEnd={transitioned('card')}>
-      <div class="row">
-        <div class="pulse"></div>
-        <button class="btn" data-testid="lift" onClick={() => setLift(!lift)}>{lift ? 'Drop' : 'Lift'}</button>
-        <button class="btn" data-testid="dim" onClick={() => setDim(!dim)}>{dim ? 'Undim' : 'Dim'}</button>
-      </div>
-      <div class="row">
-        <span class={TINT[tint ? 'on' : 'off']} onTransitionEnd={transitioned('tint')}>{'Tinted text'}</span>
-        <button class="btn" data-testid="tint" onClick={() => setTint(!tint)}>{tint ? 'Untint' : 'Tint'}</button>
-      </div>
-    </div>
-    <p class="log" data-testid="log">{log}</p>
+    </view>
+    <view class={CARD[card]} testID="card" onTransitionEnd={transitioned('card')}>
+      <view class="row">
+        <view class="pulse" />
+        <pressable accessibilityRole="button" class="btn" testID="lift" onPress={() => setLift(!lift)}>{lift ? 'Drop' : 'Lift'}</pressable>
+        <pressable accessibilityRole="button" class="btn" testID="dim" onPress={() => setDim(!dim)}>{dim ? 'Undim' : 'Dim'}</pressable>
+      </view>
+      <view class="row">
+        <text class={TINT[tint ? 'on' : 'off']} onTransitionEnd={transitioned('tint')}>{'Tinted text'}</text>
+        <pressable accessibilityRole="button" class="btn" testID="tint" onPress={() => setTint(!tint)}>{tint ? 'Untint' : 'Tint'}</pressable>
+      </view>
+    </view>
+    <text class="log" testID="log">{log}</text>
     @if (dialog !== 'closed') {
       <>
-      <div class={OVERLAY[dialog]} onClick={() => setDialog('closing')}></div>
-      <div
+      <pressable class={OVERLAY[dialog]} accessibilityLabel="Close" onPress={() => setDialog('closing')} />
+      <view
         class={DIALOG[dialog]}
-        data-testid="dialog"
-        onAnimationStart={(e) => setLog('dialog: animationstart ' + e.animationName)}
+        testID="dialog"
         onAnimationEnd={ended('dialog', setDialog)}
       >
-        <h2>{'Are you absolutely sure?'}</h2>
-        <p>{'This action cannot be undone. It closes with an exit animation and unmounts on animationend.'}</p>
-        <div class="row">
-          <button class="btn" data-testid="cancel" onClick={() => setDialog('closing')}>{'Cancel'}</button>
-          <button class="btn primary" onClick={() => setDialog('closing')}>{'Continue'}</button>
-        </div>
-      </div>
+        <text accessibilityRole="heading" aria-level={2} class="heading">{'Are you absolutely sure?'}</text>
+        <text class="body">{'This action cannot be undone. It closes with an exit animation and unmounts on animationend.'}</text>
+        <view class="row">
+          <pressable accessibilityRole="button" class="btn" testID="cancel" onPress={() => setDialog('closing')}>{'Cancel'}</pressable>
+          <pressable accessibilityRole="button" class="btn primary" onPress={() => setDialog('closing')}>{'Continue'}</pressable>
+        </view>
+      </view>
       </>
     }
     @if (sheet !== 'closed') {
       <>
-      <div class={OVERLAY[sheet]} onClick={() => setSheet('closing')}></div>
-      <div class={SHEET[sheet]} data-testid="sheet" onAnimationEnd={ended('sheet', setSheet)}>
-        <h2>{'Edit profile'}</h2>
-        <p>{'Slides in from the right; slides out, then unmounts.'}</p>
-        <button class="btn" data-testid="close-sheet" onClick={() => setSheet('closing')}>{'Close'}</button>
-      </div>
+      <pressable class={OVERLAY[sheet]} accessibilityLabel="Close" onPress={() => setSheet('closing')} />
+      <view class={SHEET[sheet]} testID="sheet" onAnimationEnd={ended('sheet', setSheet)}>
+        <text accessibilityRole="heading" aria-level={2} class="heading">{'Edit profile'}</text>
+        <text class="body">{'Slides in from the right; slides out, then unmounts.'}</text>
+        <pressable accessibilityRole="button" class="btn" testID="close-sheet" onPress={() => setSheet('closing')}>{'Close'}</pressable>
+      </view>
       </>
     }
-  </div>
+  </view>
 }

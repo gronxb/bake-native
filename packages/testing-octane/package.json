@@ -1,6 +1,6 @@
 {
   "name": "@bake-native/testing-octane",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Virtual component testing utilities (render, queries, fireEvent, native module mocking, octaneTestPlugin) for BakeNative Octane apps.",
   "type": "module",
   "exports": {

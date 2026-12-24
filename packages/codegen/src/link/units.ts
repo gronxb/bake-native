@@ -1,11 +1,12 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
-import { customViewTypeId } from '@bake-native/core';
 import { mergeNativeDeps, nativeDepLibraries } from '../deps/merge.ts';
 import { readNativeDeps } from '../deps/parse.ts';
 import { stripComments } from '../impl-check.ts';
 import { viewFiles } from '../views/emit.ts';
 import { readViewSpec } from '../views/ts-spec.ts';
+import { sameNameIssues, sharedTypeIdIssues } from './view-names.ts';
+import { BUILTIN_VIEWS } from '@bake-native/core/host';
 import {
   FAMILY,
   FIRST_PARTY,
@@ -171,20 +172,15 @@ export function appUnits(target: string, app: readonly AppModuleSource[]): AppMo
 
 /** UIKit and Android custom views. Desktop hosts register their GPUI implementations separately. */
 export function appCustomViewUnits(target: string, views: readonly AppModuleSource[]): AppModuleUnit[] {
+  const issues = [...sameNameIssues(views), ...sharedTypeIdIssues(views)];
+  if (issues.length) throw new Error(issues.join('\n'));
   if (target !== 'ios' && target !== 'android') return [];
-  const builtins = ['CameraView', 'WebView'];
-  const names = new Map(builtins.map((name) => [customViewTypeId(name), name]));
   const out: AppModuleUnit[] = [];
   for (const m of [...views].sort((a, b) => (a.module < b.module ? -1 : a.module > b.module ? 1 : 0))) {
     // These registry entries ship empty override classes. Registering them would hide the built-in views.
-    if (m.locked && builtins.includes(m.module)) continue;
+    if (m.locked && BUILTIN_VIEWS.includes(m.module)) continue;
     const files = targetFiles(m.files, target);
     if (!files.length) continue;
-    const id = customViewTypeId(m.module);
-    const previous = names.get(id);
-    if (previous && previous !== m.module)
-      throw new Error(`Custom views ${previous} and ${m.module} share type ID ${id} on ${target}. Rename one view.`);
-    names.set(id, m.module);
     const decl = new RegExp(`\\bclass\\s+(${m.module}(?:View)?|Bake${m.module}(?:View)?)\\b`);
     const file = files.find((f) => decl.test(f.text));
     if (!file)

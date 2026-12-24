@@ -1,8 +1,18 @@
 //! Device-pixel CSS backgrounds reused across frames and equal-sized elements.
+use crate::pictures::{Picture, Pictures};
 use bake_css::{BackgroundStyle, Rare};
-use gpui::{RenderImage, Window};
-use smallvec::smallvec;
+use gpui::RenderImage;
 use std::sync::Arc;
+
+mod sided;
+pub(crate) use sided::{Area, frame_pieces};
+
+/// A part of a box too large for one bitmap, in device pixels.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Piece {
+    pub full: [u32; 2],
+    pub at: [u32; 2],
+}
 
 #[derive(PartialEq)]
 pub(crate) enum Decoration {
@@ -20,6 +30,12 @@ pub(crate) enum Decoration {
         padding_clip: bool,
         sub_x: u8,
         sub_y: u8,
+    },
+    /// A rounded box whose solid border sides have their own colors, in CSS px.
+    Sided {
+        shape: bake_core::paint_effects::sided_box::SidedBox,
+        sub: [u8; 2],
+        piece: Option<Piece>,
     },
     Effects(Box<crate::effects::BoxEffectSpec>, u8, u8),
 }
@@ -159,6 +175,10 @@ impl Decoration {
                 }
                 image::RgbaImage::from_raw(w, h, crate::images::straight_bgra(canvas.finish().data))
             }
+            Self::Sided { shape, sub, piece } => {
+                let Piece { full, at: [x, y] } = piece.unwrap_or(Piece { full: [w, h], at: [0, 0] });
+                sided::raster(shape, *sub, full, [x, y, w, h], scale)
+            }
             Self::Effects(spec, sx, sy) => crate::effects::raster_box_effects_subpixel(spec, scale, *sx, *sy),
         }
     }
@@ -166,22 +186,22 @@ impl Decoration {
 
 struct Entry {
     key: (Decoration, u32, u32, f32),
-    image: Arc<RenderImage>,
-    used: bool,
+    picture: Picture,
 }
 
 #[derive(Default)]
-pub(crate) struct DecorationCache(Vec<Entry>);
+pub(crate) struct DecorationCache {
+    entries: Vec<Entry>,
+    pictures: Pictures,
+}
 
 impl DecorationCache {
-    pub fn begin_frame(&mut self, window: &mut Window) {
-        self.0.retain_mut(|entry| {
-            if std::mem::take(&mut entry.used) {
-                return true;
-            }
-            let _ = window.drop_image(entry.image.clone());
-            false
-        });
+    pub fn new(pictures: Pictures) -> Self {
+        Self { entries: Vec::new(), pictures }
+    }
+
+    pub fn forget_unused(&mut self) {
+        self.entries.retain(|entry| entry.picture.shown_in_last_frame());
     }
 
     pub fn get(
@@ -194,7 +214,7 @@ impl DecorationCache {
         // Bound texture dimensions even for a background spanning a long page.
         let scale = match decoration {
             Decoration::Gradient { .. } => scale.min(4096.0 / w.max(h)),
-            Decoration::Rounded { .. } | Decoration::Effects(..) => {
+            Decoration::Rounded { .. } | Decoration::Sided { .. } | Decoration::Effects(..) => {
                 // Keep oversize layers on the GPU instead of resampling a thin border.
                 if w.max(h) * scale > 4096.0 || w * h * scale * scale > 2_097_152.0 {
                     return None;
@@ -205,17 +225,13 @@ impl DecorationCache {
         let width = (w * scale).round().max(1.0) as u32;
         let height = (h * scale).round().max(1.0) as u32;
         let key = (decoration, width, height, scale);
-        if let Some(entry) = self.0.iter_mut().find(|e| e.key == key) {
-            entry.used = true;
-            return Some(entry.image.clone());
+        if let Some(entry) = self.entries.iter_mut().find(|e| e.key == key) {
+            return Some(entry.picture.show());
         }
         let pixels = key.0.raster(width, height, scale)?;
-        let image = Arc::new(RenderImage::new(smallvec![image::Frame::new(pixels)]));
-        self.0.push(Entry {
-            key,
-            image: image.clone(),
-            used: true,
-        });
+        let mut picture = self.pictures.make(pixels);
+        let image = picture.show();
+        self.entries.push(Entry { key, picture });
         Some(image)
     }
 }
@@ -223,6 +239,46 @@ impl DecorationCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_box_with_sided_borders_is_drawn_once_while_nothing_changes() {
+        let shape = bake_core::paint_effects::sided_box::SidedBox {
+            w: 100.0,
+            h: 60.0,
+            corners: [[12.0, 8.0]; 4],
+            widths: [3.0, 1.0, 0.0, 5.0],
+            colors: [0xFFE1_1D48, 0xFF16_A34A, 0, 0xFF25_63EB],
+            background: 0xFFFF_FFFF,
+            padding_clip: false,
+        };
+        let mut recolored = shape;
+        recolored.colors[3] = 0xFF25_63EC;
+        let piece = Some(Piece {
+            full: [100, 200],
+            at: [0, 0],
+        });
+        let mut cache = DecorationCache::default();
+        let mut paint = |shape, sub, piece, w, h, scale| {
+            cache
+                .get(Decoration::Sided { shape, sub, piece }, w, h, scale)
+                .expect("a bitmap")
+        };
+        let first = paint(shape, [0; 2], None, 100.0, 60.0, 1.0);
+        let others = [
+            ("a color", paint(recolored, [0; 2], None, 100.0, 60.0, 1.0)),
+            ("the size", paint(shape, [0; 2], None, 101.0, 60.0, 1.0)),
+            ("the shift", paint(shape, [1, 0], None, 100.0, 60.0, 1.0)),
+            // As many device pixels as before.
+            ("the scale", paint(shape, [0; 2], None, 50.0, 30.0, 2.0)),
+            ("the piece", paint(shape, [0; 2], piece, 100.0, 60.0, 1.0)),
+        ];
+        for (what, other) in others {
+            assert!(!Arc::ptr_eq(&first, &other), "{what} does not count");
+        }
+        // Found again behind all of them.
+        let again = paint(shape, [0; 2], None, 100.0, 60.0, 1.0);
+        assert!(Arc::ptr_eq(&first, &again), "drawn a second time");
+    }
 
     #[test]
     fn rounded_card_blends_its_border_once_over_the_inset_fill() {

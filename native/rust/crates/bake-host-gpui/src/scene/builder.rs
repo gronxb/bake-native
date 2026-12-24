@@ -8,6 +8,7 @@ use bake_core::node::Node;
 use bake_core::style::{Frame, Transform2D};
 use bake_core::tags::Tag;
 
+use crate::drawn_text::DrawnText;
 use crate::text_edit::TextEditState;
 
 use super::geometry::{center_rect_in_viewport, composite_argb_over, layer_record};
@@ -70,28 +71,27 @@ pub unsafe fn build_scene_frame_split(
         // The root links give a lower bound without another count traversal.
         records: Vec::with_capacity(doc.host.view(crate::native_host::GpuiNativeHost::ROOT_ID)
             .map_or(0, |root| root.children.len())),
+        left_out: Default::default(),
     };
     if doc.root.is_null() {
         return scene;
     }
 
     let vp = Frame { w: scene.width, h: scene.height, ..Frame::default() };
-    let mut env = VisitEnv::new(doc, text_edits, &mut scene.records, vp);
+    let mut env = VisitEnv::new(doc, text_edits, &mut scene.records, &mut scene.left_out, vp);
     let sheet = find_open_sheet_node(doc);
     let scroll = ((*doc.root).scroll_x, (*doc.root).scroll_y);
     let mut page = VisitState::layer(vp, env.page_bg, scroll);
     page.backdrop.solid = true;
     page.skip_node = sheet.unwrap_or_default();
     paint::visit_children(&mut env, doc.root, page);
-    env.flush_chrome();
 
     if let Some(sheet) = sheet {
         let bounds = compute_sheet_bounds(sheet, vp);
         let frame = (*sheet).applied.frame.unwrap_or_default();
         env.overlay(sheet, (bounds.x - frame.x, bounds.y - frame.y), 0x3300_0000);
-        env.flush_chrome();
     }
-    env.overlays(if include_modal_overlays { Layers::All } else { Layers::BelowModal });
+    env.overlays(if include_modal_overlays { Layers::All } else { Layers::Page });
     scene
 }
 
@@ -102,25 +102,25 @@ pub unsafe fn build_modal_overlay_scene(
     width: f32,
     height: f32,
 ) -> SceneFrame {
-    let mut scene = SceneFrame { width, height, records: Vec::new() };
+    let mut scene = SceneFrame { width, height, records: Vec::new(), left_out: Default::default() };
     if !doc.root.is_null() && !doc.overlays.entries.is_empty() {
         let vp = Frame { w: width, h: height, ..Frame::default() };
-        VisitEnv::new(doc, text_edits, &mut scene.records, vp).overlays(Layers::ModalAndAbove);
+        VisitEnv::new(doc, text_edits, &mut scene.records, &mut scene.left_out, vp).overlays(Layers::Window);
     }
     scene
 }
 
 enum Layers {
     All,
-    BelowModal,
-    ModalAndAbove,
+    Page,
+    Window,
 }
 
 struct VisitEnv<'a> {
     doc: &'a Doc,
     text_edits: &'a HashMap<u64, TextEditState>,
     out: &'a mut Vec<PaintRecord>,
-    chrome_out: Vec<PaintRecord>,
+    left_out: &'a mut DrawnText,
     viewport: Frame,
     page_bg: u32,
 }
@@ -130,34 +130,31 @@ impl<'a> VisitEnv<'a> {
         doc: &'a Doc,
         text_edits: &'a HashMap<u64, TextEditState>,
         out: &'a mut Vec<PaintRecord>,
+        left_out: &'a mut DrawnText,
         viewport: Frame,
     ) -> Self {
         let page_bg = composite_argb_over(
             (*doc.root).computed.background_color,
             if doc.dark_mode { 0xFF00_0000 } else { 0xFFFF_FFFF },
         );
-        Self { doc, text_edits, out, chrome_out: Vec::new(), viewport, page_bg }
-    }
-
-    fn flush_chrome(&mut self) {
-        self.out.append(&mut self.chrome_out);
+        Self { doc, text_edits, out, left_out, viewport, page_bg }
     }
 
     unsafe fn overlays(&mut self, layers: Layers) {
         let entries = &self.doc.overlays.entries;
-        let first_modal = entries.iter().position(|e| e.is_modal).unwrap_or(entries.len());
+        let first_window_layer = entries.iter().position(|e| e.in_window).unwrap_or(entries.len());
         let stack = match layers {
             Layers::All => &entries[..],
-            Layers::BelowModal => &entries[..first_modal],
-            Layers::ModalAndAbove => &entries[first_modal..],
+            Layers::Page => &entries[..first_window_layer],
+            Layers::Window => &entries[first_window_layer..],
         };
         let page = self.viewport;
         for entry in stack {
             if entry.node.is_null() || (*entry.node).removed {
                 continue;
             }
-            // In a combined scene only the modal itself gets the modal viewport.
-            self.viewport = if entry.is_modal && matches!(layers, Layers::All) {
+            // In a combined scene only the layers of the window get the modal viewport.
+            self.viewport = if entry.in_window && matches!(layers, Layers::All) {
                 self.doc.modal_viewport().map_or(page, |(w, h)| Frame { w, h, ..page })
             } else {
                 page
@@ -165,7 +162,6 @@ impl<'a> VisitEnv<'a> {
             let offset = lifted_parent_offset(entry.node, self.doc.root);
             self.overlay(entry.node, offset, 0);
         }
-        self.flush_chrome();
     }
 
     unsafe fn overlay(&mut self, node: *mut Node, (tx, ty): (f32, f32), backdrop: u32) {

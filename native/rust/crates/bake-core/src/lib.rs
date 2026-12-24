@@ -12,6 +12,7 @@
 
 pub mod a11y;
 pub mod baked;
+mod border;
 pub mod controls;
 pub mod css_bridge;
 pub mod custom_view;
@@ -24,6 +25,7 @@ mod host_compat;
 mod host_values;
 pub use doc::NativeDoc;
 pub mod layout;
+pub mod locale;
 pub(crate) mod line_height;
 pub mod motion;
 pub(crate) mod motion_interp;
@@ -34,6 +36,8 @@ pub mod overlay;
 pub mod paint_effects;
 pub mod paint_order;
 pub mod prefetch;
+pub mod press;
+pub mod press_intent;
 pub mod screen;
 pub mod sticky;
 pub mod style;

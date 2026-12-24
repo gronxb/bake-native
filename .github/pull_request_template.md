@@ -15,3 +15,4 @@ Do not reference private tracker ids or internal ticket numbers anywhere in this
 - [ ] `pnpm check` (or `pnpm check:quick`) passes
 - [ ] Tests added or updated
 - [ ] Docs updated if behavior or an API changed
+- [ ] Swift, Objective-C or `native/uikit` changed: the green run on a Mac at this commit is named above (CI runs macOS only after the merge)

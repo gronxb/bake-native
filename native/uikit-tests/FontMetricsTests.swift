@@ -87,7 +87,7 @@ final class HostFontMetricsTests: XCTestCase {
     defer { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     root.host.textScale = 1
     bake_native_doc_set_environment(doc, 0, 1, 0, "en", 2)
     let css = """
@@ -130,7 +130,7 @@ final class HostFontMetricsTests: XCTestCase {
     defer { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     root.host.textScale = 3
     bake_native_doc_set_environment(doc, 0, 3, 0, "en", 2)
     let chromium: [(String, Float)] = [
@@ -161,7 +161,7 @@ final class HostFontMetricsTests: XCTestCase {
   func testMissingFamilyMeasuresWithTheSameDefaultFaceAsDrawing() throws {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     root.host.textScale = 3
     bake_native_doc_set_environment(doc, 0, 3, 0, "en", 2)
     let css = "bake-text { position:absolute; font-size:14px; font-family:MissingProbe, system-ui, sans-serif }"

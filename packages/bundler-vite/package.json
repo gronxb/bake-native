@@ -1,6 +1,6 @@
 {
   "name": "@bake-native/bundler-vite",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Vite bundler adapter for BakeNative web, native, worker, and dev server builds.",
   "type": "module",
   "exports": {

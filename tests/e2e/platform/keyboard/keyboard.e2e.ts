@@ -1,6 +1,7 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags, type ScenarioId } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
+import { expectKeyboardWindow } from '../../support/keyboard/frame.ts';
 import { only } from '../../support/platform.ts';
 import { scrollPageUntilVisible } from '../../support/scroll.ts';
 
@@ -117,6 +118,7 @@ for (const [renderer, id] of RENDERERS) {
       const postalTop = async () => (await postal.boundingBox())?.y;
       const originalTop = (await postalTop())!;
       await postal.tap();
+      await expectKeyboardWindow(device!, 'Postal code tapped');
       await expect(screen.getByText(/^Keyboard: shown \d+ · hides 0$/)).toBeVisible();
       await expect(focused(screen, 'zip')).toBeVisible();
       await expect(screen.getByRole('button', 'Done')).toBeVisible();
@@ -168,6 +170,7 @@ for (const [renderer, id] of RENDERERS) {
       // Reopening after a full dismissal must start at the original scroll position.
       await expect.poll(postalTop).toBeCloseTo(originalTop, 0);
       await postal.tap();
+      await expectKeyboardWindow(device!, 'Postal code tapped');
       await expect(screen.getByText(/^Keyboard: shown \d+ · hides 1$/)).toBeVisible();
       await expect(focused(screen, 'zip')).toBeVisible();
       await expect(screen.getByRole('button', 'Done')).toBeVisible();
@@ -210,13 +213,15 @@ for (const [renderer, id] of RENDERERS) {
       // Let scroll deceleration and bounce settle before capturing the pre-keyboard scroll position.
       await atRest(postal);
       await postal.tap();
+      await expectKeyboardWindow(device!, 'Postal code tapped');
       await expect(focused(screen, 'zip')).toBeVisible();
       await screen.getByTestId('focus-next').tap();
       await expect(focused(screen, 'notes')).toBeVisible();
       await screen.getByTestId('focus-next').tap();
       await settle();
       await expect(focused(screen, 'notes')).toBeVisible();
-      // Dismiss (KeyboardController.dismiss) ends editing.
+      // A tap outside the field already ends editing: unlike Next, this button does not prevent it. So this does
+      // not show what its own KeyboardController.dismiss() does; the toolbar's Done above does.
       await screen.getByTestId('dismiss').tap();
       await expect(focused(screen, 'none')).toBeVisible();
       await expect(screen.getByText('Keyboard: hidden')).toBeVisible();
@@ -224,6 +229,7 @@ for (const [renderer, id] of RENDERERS) {
       // The renderer TextInput's send key runs onSubmitEditing and ends editing, as on iOS.
       const message = screen.getByRole('textbox', 'Message');
       await message.tap();
+      await expectKeyboardWindow(device!, 'Message tapped');
       await expect(focused(screen, 'other')).toBeVisible();
       if (platform === 'android') await message.fill('Ada');
       else await message.pressSequentially('Ada');

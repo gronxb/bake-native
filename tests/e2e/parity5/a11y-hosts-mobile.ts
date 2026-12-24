@@ -111,16 +111,23 @@ const KIND = {
   TextView: 'textField',
   Slider: 'adjustable',
   Stepper: 'adjustable',
-  Toggle: 'control',
-  Switch: 'control',
-  CheckBox: 'control',
+  Toggle: 'switch',
+  Switch: 'switch',
+  CheckBox: 'checkbox',
   Image: 'image',
   ProgressIndicator: 'progress',
   ActivityIndicator: 'progress',
-  PopUpButton: 'control',
-  DatePicker: 'control',
-  ColorWell: 'control',
+  PopUpButton: 'popUpButton',
+  DatePicker: 'datePicker',
+  ColorWell: 'colorWell',
 };
+
+/** Roles that UIKit has no trait for: the host spells them into the value. */
+const SPELLED: readonly (readonly [RegExp, string])[] = [
+  [/^checkbox, /, 'checkbox'],
+  [/^radio button, /, 'radio'],
+  [/^menu item\b/, 'menuitem'],
+];
 
 /** An element of the semantic tree's containers (`BakeAxContainer`, reported as Other). */
 const isContainer = (n) => /BakeAxContainer$/.test(n.role ?? '');
@@ -141,14 +148,7 @@ function linesBelow(nodes, at, lines) {
     }
     // A SwiftUI control without an element type of its own (a Gauge) is a labeled node; so is
     // a semantic leaf whose traits have none (`.updatesFrequently`: an ARIA progressbar / meter).
-    // A role UIKit has no trait for, spelled into the value (radio, menu item; the hosted SwiftUI
-    // radio too).
-    const spelled =
-      n.type === 'Other' && /^radio button, /.test(n.value ?? '')
-        ? 'radio'
-        : n.type === 'Other' && /^menu item\b/.test(n.value ?? '')
-          ? 'menuitem'
-          : null;
+    const spelled = n.type === 'Other' ? SPELLED.find(([value]) => value.test(n.value ?? ''))?.[1] : undefined;
     const kind =
       spelled ??
       KIND[n.type] ??

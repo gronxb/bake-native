@@ -15,11 +15,12 @@ impl DocCore {
     /// # Safety
     /// The root and registered nodes must be live and accessible on the document thread.
     pub unsafe fn node_by_id(&self, id: u64) -> *mut Node {
+        let id = crate::layout::layout_node_id(bake_host::NodeId::from_bits(id));
         std::iter::once(self.root).chain(self.nodes.iter().copied())
             .find(|&ptr| {
                 // SAFETY: the document owns its root and unregisters nodes before freeing them.
                 let n = unsafe { &*ptr };
-                !n.removed && u64::from(n.layout_id) == id
+                !n.removed && n.layout_id == id
             })
             .unwrap_or(std::ptr::null_mut())
     }
@@ -352,7 +353,8 @@ impl<H: NativeHostConfig> Doc<H> {
             && let Some(meta) = (*node).applied.text_meta
         {
             let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
-            self.host.apply_text((*node).view, &s, text_measure::family(&*node), meta);
+            let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
+            self.host.apply_text((*node).view, &s, text_measure::run_font(&*node), sent);
         }
     }
 
@@ -401,6 +403,7 @@ impl DocCore {
             && ((*node).dirty & DIRTY_LAYOUT) == 0;
         // Mark interactive/heading/label ancestors so aggregated a11y labels refresh
         let mut marked_a11y_anc = false;
+        let mut found = false;
         let mut anc = (*node).parent;
         while !anc.is_null() && !(*anc).is_root {
             if crate::a11y::names_another(&*anc) {
@@ -408,22 +411,26 @@ impl DocCore {
                 marked_a11y_anc = true;
                 self.labels_dirty = true;
             }
-            if ((*anc).handlers & HANDLER_PRESS) != 0
+            // The nearest one, and every one further out that is named by the text inside it.
+            if (((*anc).handlers & HANDLER_PRESS) != 0
                 || (*anc).a11y.role_override.is_some()
-                || ((*anc).a11y.heading_level != 0 && AxRole::from_node(&*anc) == AxRole::Heading)
+                || ((*anc).a11y.heading_level != 0 && AxRole::from_node(&*anc) == AxRole::Heading))
+                && (!found || crate::a11y::named_by_content(anc))
             {
                 mark_dirty(anc, DIRTY_A11Y);
                 marked_a11y_anc = true;
-                break;
+                found = true;
             }
             anc = (*anc).parent;
         }
         // An empty string may resolve to a generic box. Clear the live text
         // view using its applied kind before considering the next view kind.
         // Direct zero-commit fast path for fixed-box `<Text>` ticks: push straight to the live host view
-        // when no style/layout/a11y ancestor work is pending.
+        // when no style/layout/a11y ancestor work is pending. A text that the host got as a name
+        // (a heading, a press, `break-all`) takes the commit, which sends the new name.
         if fixed_box
             && !marked_a11y_anc
+            && ((*node).a11y.label.is_some() || crate::a11y::shown_text_is_name(&*node))
             && !(*node).is_root
             && !(*node).view.is_null()
             && (*node).applied.view_kind == Some(VIEW_KIND_TEXT)

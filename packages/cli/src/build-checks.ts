@@ -59,6 +59,18 @@ export interface SourcePos {
   abs?: string;
 }
 
+/** A read of an `Intl` API in the source. */
+export interface IntlUse extends SourcePos {
+  api: string;
+}
+
+/** Where a chunk reads the `Intl` APIs that the app's Intl library adds. */
+export function intlExtensionUses({ program, where }: Pick<PreparedBundleCheck, 'program' | 'where'>): IntlUse[] {
+  return intlUses(program)
+    .filter(({ name }) => isExtension(name))
+    .map(({ name, start }) => ({ ...where(start), api: name }));
+}
+
 /** Check the emitted chunks, including lazy modules, at the same positions as global checks. */
 export function intlLint(
   { program, where }: Pick<PreparedBundleCheck, 'program' | 'where'>,
@@ -434,7 +446,7 @@ export function prepareBundleCheck(
         return `${w.file}:${w.line}:${w.column}: warning: ${i.message}`;
       })
     : [];
-  if (chunk.code.includes('icon')) {
+  if (chunk.code.includes('systemImage')) {
     for (const i of headerIconIssues(program, target)) errors.push({ ...where(i.start), ...i });
   }
   const { issues, styles, events, views } = markupIssues(program, target, { code: chunk.code, renderer, postcss });

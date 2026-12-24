@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { ANDROID_ABI_NAMES } from '@bake-native/codegen';
 import { adbDevices } from './devices.ts';
 import type { MobileDevice } from './mobile-selection.ts';
 import type { execTool } from './tool-run.ts';
@@ -134,8 +135,10 @@ export async function prepareAndroid(
         run(androidTool('adb'), ['-s', serial, 'shell', 'getprop', key], { timeoutSec: 10 }).trim();
       if (device.kind === 'device' || getprop('sys.boot_completed') === '1') {
         const abi = getprop('ro.product.cpu.abi');
-        if (abi !== 'arm64-v8a' && abi !== 'x86_64')
-          throw new Error(`Unsupported Android ABI "${abi}" on ${serial}. Choose an arm64-v8a or x86_64 target.`);
+        if (!ANDROID_ABI_NAMES.includes(abi))
+          throw new Error(
+            `Unsupported Android ABI "${abi}" on ${serial}. Choose a target with one of ${ANDROID_ABI_NAMES.join(', ')}.`,
+          );
         return { ...device, abi };
       }
     }

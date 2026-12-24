@@ -1,6 +1,6 @@
 {
   "name": "@bake-native/codegen",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Native module and view spec parsing, cross-platform codegen, linking, dependency checks, permissions, and registry operations for BakeNative.",
   "type": "module",
   "sideEffects": false,

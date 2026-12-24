@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    App, BorderStyle, Bounds, Corners, Edges, FontStyle, FontWeight, Hsla, Pixels, SharedString,
+    App, BorderStyle, Bounds, Corners, Edges, FontStyle, Hsla, Pixels, SharedString,
     StrikethroughStyle, TextRun, Window, point, px, quad, size,
 };
 
@@ -13,9 +13,11 @@ use crate::host::wrap_text_lines_styled;
 use crate::images::SvgImageCache;
 use crate::scene::PaintRecord;
 
+#[cfg(target_os = "macos")]
+mod glyph_shadow;
 mod raster;
 use super::geometry::{
-    argb_to_hsla, blink_aligned_paint_y, font_weight_for_gpui_family, inset_bounds,
+    argb_to_hsla, blink_aligned_paint_y, inset_bounds,
     letter_spaced_glyph_x, light_on_dark_gamma_boost, preblend_argb_over_backdrop, raw_glyph_id,
 };
 
@@ -35,6 +37,9 @@ pub(super) struct TextPaintParams<'a> {
     pub text_align: u8,
     pub max_lines: u8,
     pub ellipsis: bool,
+    /// The text is only the "…" a cut line ends in, placed by the core. The bake-text raster draws
+    /// the glyph the core measured. The GPUI text system measures and draws it as any text.
+    pub inserted_ellipsis: bool,
     pub preserve_spaces: bool,
     pub nowrap: bool,
     pub word_break: u8,
@@ -46,7 +51,6 @@ pub(super) struct TextPaintParams<'a> {
     pub letter_spacing: f32,
     pub insets: [f32; 4],
     pub default_font: Option<&'a str>,
-    pub single_face_font: bool,
     pub ellipsis_cmap_glyph: Option<u32>,
 }
 
@@ -69,8 +73,11 @@ impl<'a> TextPaintParams<'a> {
             text_align: 0,
             insets: [0.; 4],
             max_lines: 1,
+            ellipsis: false,
+            inserted_ellipsis: fragment.is_ellipsis,
             nowrap: true,
             preserve_spaces: true,
+            rtl: fragment.rtl,
             default_font: fragment.families.first().map(String::as_str).or(self.default_font),
             ..*self
         }
@@ -125,21 +132,22 @@ fn paint_underline_quad(
     ));
 }
 
+/// Returns the number of lines drawn, 0 when there is no text or no room for it.
 pub(super) fn paint_text_content(
     p: &TextPaintParams<'_>,
     app_fonts: &Rc<RefCell<crate::fonts::AppFontRegistry>>,
     svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> u32 {
     if p.text.is_empty() {
-        return;
+        return 0;
     }
     let text_bounds = inset_bounds(p.bounds, p.insets);
     let content_w: f32 = text_bounds.size.width.into();
     let content_h: f32 = text_bounds.size.height.into();
     if content_w <= 0.5 || content_h <= 0.5 {
-        return;
+        return 0;
     }
     let use_bake_text_win = cfg!(target_os = "windows") && bake_text::TextSystem::installed().is_some();
     let use_custom_faces = use_bake_text_win
@@ -149,9 +157,9 @@ pub(super) fn paint_text_content(
                 .should_use_custom_faces(p.font_family, p.default_font, Some(p.text), p.rtl));
 
     if use_custom_faces {
-        raster::paint_custom_face_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx);
+        raster::paint_custom_face_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx)
     } else {
-        paint_gpui_text(p, text_bounds, content_w, content_h, svg_cache, window, cx);
+        paint_gpui_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx)
     }
 }
 
@@ -161,10 +169,11 @@ fn paint_gpui_text(
     text_bounds: Bounds<Pixels>,
     content_w: f32,
     content_h: f32,
+    app_fonts: &Rc<RefCell<crate::fonts::AppFontRegistry>>,
     svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> u32 {
     let (eff_fg_argb, eff_bg_argb, opacity) = p.colors();
     let color = argb_to_hsla(eff_fg_argb, opacity);
     let gamma_boost = if cfg!(target_os = "macos")
@@ -181,11 +190,7 @@ fn paint_gpui_text(
     if let Some(fam) = p.default_font {
         font.family = SharedString::from(fam.to_owned());
     }
-    font.weight = if p.single_face_font {
-        FontWeight::NORMAL
-    } else {
-        font_weight_for_gpui_family(p.font_weight, font.family.as_ref())
-    };
+    font.weight = app_fonts.borrow().gpui_weight(font.family.as_ref(), p.font_weight, p.italic);
     font.style = if p.italic { FontStyle::Italic } else { FontStyle::Normal };
     font.features = crate::fonts::font_variant_numeric_to_gpui_features(p.font_variant_numeric);
     let scale = window.scale_factor();
@@ -287,88 +292,7 @@ fn paint_gpui_text(
             }
             #[cfg(target_os = "macos")]
             if !p.rec.css_effects.text_shadow.is_empty() {
-                let mut masks: Vec<(i32, i32, u32, u32, Vec<u8>)> = Vec::new();
-                let (mut min_x, mut min_y) = (i32::MAX, i32::MAX);
-                let (mut max_x, mut max_y) = (i32::MIN, i32::MIN);
-                {
-                    let mut cache = svg_cache.borrow_mut();
-                    let SvgImageCache { glyphs, base_dir, .. } = &mut *cache;
-                    for run in &shaped.runs {
-                        for glyph in &run.glyphs {
-                            if glyph.is_emoji {
-                                continue;
-                            }
-                            let gx = seg_x
-                                + px(letter_spaced_glyph_x(
-                                    seg_text,
-                                    glyph.index,
-                                    f32::from(glyph.position.x),
-                                    ls,
-                                ));
-                            let pos = point(gx, px(baseline_y));
-                            if let Some((lx, ty, gw, gh, alpha)) = glyphs.glyph_alpha(
-                                window,
-                                base_dir.as_deref(),
-                                pos,
-                                run.font_id,
-                                glyph.id,
-                                shaped.font_size,
-                                p.smoothing,
-                            ) {
-                                min_x = min_x.min(lx);
-                                min_y = min_y.min(ty);
-                                max_x = max_x.max(lx + gw as i32);
-                                max_y = max_y.max(ty + gh as i32);
-                                masks.push((lx, ty, gw, gh, alpha));
-                            }
-                        }
-                    }
-                }
-                if !masks.is_empty() && max_x > min_x && max_y > min_y {
-                    let cw = (max_x - min_x) as u32;
-                    let ch = (max_y - min_y) as u32;
-                    let mut combined = vec![0u8; (cw as usize) * (ch as usize)];
-                    for (lx, ty, gw, gh, alpha) in masks {
-                        for row in 0..gh {
-                            let dy = (ty - min_y) as u32 + row;
-                            for col in 0..gw {
-                                let dx = (lx - min_x) as u32 + col;
-                                let dst_i = (dy * cw + dx) as usize;
-                                let a = alpha[(row * gw + col) as usize];
-                                if a > combined[dst_i] {
-                                    combined[dst_i] = a;
-                                }
-                            }
-                        }
-                    }
-                    if let Some((img, ox, oy)) = crate::effects::raster_text_shadows(
-                        &combined,
-                        cw,
-                        ch,
-                        &p.rec.css_effects.text_shadow,
-                        scale,
-                    ) {
-                        let sw = img.width() as f32 / scale;
-                        let sh = img.height() as f32 / scale;
-                        let render_img = std::sync::Arc::new(gpui::RenderImage::new(
-                            smallvec::smallvec![image::Frame::new(img)],
-                        ));
-                        let s_bounds = Bounds {
-                            origin: point(
-                                px((min_x + ox) as f32 / scale),
-                                px((min_y + oy) as f32 / scale),
-                            ),
-                            size: size(px(sw), px(sh)),
-                        };
-                        let _ = window.paint_image(
-                            s_bounds,
-                            Corners::all(px(0.0)),
-                            render_img,
-                            0,
-                            false,
-                        );
-                    }
-                }
+                glyph_shadow::paint_glyph_shadow(p, seg_text, shaped, seg_x, baseline_y, svg_cache, window);
             }
             for run in &shaped.runs {
                 for glyph in &run.glyphs {
@@ -492,6 +416,7 @@ fn paint_gpui_text(
     };
     if fits_single {
         paint_line_str(p.text, false, text_bounds.origin.y, window, cx);
+        1
     } else {
         let text_sys = window.text_system().clone();
         let f_for_measure = font.clone();
@@ -531,6 +456,7 @@ fn paint_gpui_text(
             let y_pos = text_bounds.origin.y + lh * (idx as f32);
             paint_line_str(line, *has_ell, y_pos, window, cx);
         }
+        wrapped.len() as u32
     }
 }
 

@@ -748,6 +748,11 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     unbindCell(sc, slotView: slotView)
   }
 
+  override public func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let hit = super.hitTest(point, with: event)
+    return hit != nil && BakeCoasting.takes(self, event) ? self : hit
+  }
+
   // MARK: - UICollectionViewDelegateFlowLayout
 
   public func collectionView(

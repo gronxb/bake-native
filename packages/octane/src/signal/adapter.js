@@ -235,7 +235,7 @@ export function createOctaneSignalAdapter(bnOverride) {
 
   function list({ data = [], itemHeight = 64, poolSize = 20, renderSlot, style }) {
     const count = data.length;
-    const pool = createListSlotPool(poolSize);
+    const pool = createListSlotPool(poolSize, true);
     const rows = pool.update(data).slots;
 
     return element(

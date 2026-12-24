@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, onTestFinished } from 'vitest';
-import { versionIssues } from './check-versions.ts';
+import { beyondZero, versionIssues } from './check-versions.ts';
 import { APPLE_SLICES, appleFiles, packageFiles, verifyAppleRuntime, zipEntries } from './release/stage-toolchain.ts';
 
 test('the version table agrees with the runtime, the hosts, the Hermes pin and the packages', () => {
@@ -13,6 +13,15 @@ test('the version table agrees with the runtime, the hosts, the Hermes pin and t
 
 test('a release tag must name the table version', () => {
   assert.match(versionIssues({ tag: 'v999.0.0' }).join('\n'), /release tag v999\.0\.0/);
+});
+
+test('a version from 1.0.0 on is refused', () => {
+  for (const version of ['0.12.0', '0.13.0', '0.100.2', '0.13.0-rc.1'])
+    assert.deepEqual(beyondZero('core', version), []);
+  for (const version of ['1.0.0', '1.0.0-rc.1', '10.2.0'])
+    assert.deepEqual(beyondZero('core', version), [
+      `core is ${version}: BakeNative stays on 0.x, so use a minor version`,
+    ]);
 });
 
 /** A zip of stored files: [name, Buffer][] (what the staged-runtime check reads, on any host). */

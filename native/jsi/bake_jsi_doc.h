@@ -10,7 +10,7 @@ extern "C" {
 // Mirrors bake-jsi/src/doc_ops.rs. String arguments are borrowed UTF-8 byte spans.
 enum { JSI_TEXT, JSI_IMAGE, JSI_CLASS, JSI_CUSTOM_PAYLOAD };
 enum { JSI_RECT, JSI_SCROLL_SIZE, JSI_LAYOUT_FRAME, JSI_IS_IN_MODAL };
-enum { JSI_FOCUS, JSI_BLUR };
+enum { JSI_FOCUS, JSI_BLUR, JSI_FOCUS_REPORT };
 enum { JSI_MODAL = 1, JSI_HIDE };
 
 typedef struct JsiDocOps {
@@ -27,6 +27,7 @@ typedef struct JsiDocOps {
   void (*remove_child)(void *, bake_node *, bake_node *);
   void (*clear_children)(void *, bake_node *);
   void (*hide_overlay)(void *, bake_node *);
+  void (*bind_keyboard)(void *, bake_node *, uint8_t, float, float);
 } JsiDocOps;
 
 typedef struct JsiDocHandle {
@@ -34,7 +35,6 @@ typedef struct JsiDocHandle {
   const JsiDocOps *ops;
 } JsiDocHandle;
 
-void bake_jsi_core_bind_keyboard(void *, bake_node *, uint8_t, float, float);
 void bake_jsi_core_observe_keyboard(void *, uint8_t, uint8_t);
 uint8_t bake_jsi_core_read_keyboard(void *, double out[7]);
 void bake_jsi_core_init_viewport(void *, float, float);
@@ -52,10 +52,12 @@ uint8_t bake_jsi_core_set_custom_floats(JsiDocHandle, bake_node *, const float *
 void bake_jsi_core_set_attr(void *, bake_node *, const uint8_t *, size_t, const uint8_t *, size_t, uint8_t);
 size_t bake_jsi_core_lint_inline_style(void *, const uint8_t *, size_t, uint8_t *, size_t);
 void bake_jsi_core_set_handlers(void *, bake_node *, uint32_t);
-void bake_jsi_core_insert(JsiDocHandle, bake_node *, bake_node *, bake_node *);
+// 0, or why nothing changed.
+uint8_t bake_jsi_core_insert(JsiDocHandle, bake_node *, bake_node *, bake_node *);
 void bake_jsi_core_remove(JsiDocHandle, bake_node *, bake_node *);
 void bake_jsi_core_clear(JsiDocHandle, bake_node *);
 void bake_jsi_core_geometry(void *, bake_node *, uint8_t, float *);
+uint32_t bake_jsi_core_layout_changes(void *);
 void bake_jsi_core_measure_in_window(void *, bake_node *, float, float, float *);
 size_t bake_jsi_core_computed_style(void *, bake_node *, const uint8_t *, size_t, uint8_t *, size_t);
 void bake_jsi_core_overlay(JsiDocHandle, bake_node *, uint8_t, bake_node *);

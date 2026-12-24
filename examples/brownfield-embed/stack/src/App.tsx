@@ -30,11 +30,11 @@ function Library() {
       <Text accessibilityRole="heading" className="heading">
         Photo library
       </Text>
-      <Text>{'Opened ' + visits + ' times'}</Text>
-      <Text>{'Favorites ' + count}</Text>
+      <Text className="small">{'Opened ' + visits + ' times'}</Text>
+      <Text className="small">{'Favorites ' + count}</Text>
       <Pressable className="action" onPress={open}>
         <Image nativeID="coast" className="thumbnail" source={coast} alt="" />
-        <Text>Open coast</Text>
+        <Text className="small">Open coast</Text>
       </Pressable>
     </View>
   );

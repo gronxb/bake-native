@@ -46,12 +46,33 @@ pub struct InputState {
     pub(crate) host_focused: *mut Node,
     pub focus_visible: bool,
     pub pointer_capture: *mut Node,
+    /// The mouse press, until its click.
+    pub press: crate::press::Press,
     pub(crate) arena: crate::gesture::Arena<*mut Node>,
+    /// The touch press: whose it is and when it shows.
+    pub(crate) touch_press: crate::press_intent::PressIntent<*mut Node>,
+    /// Someone was told that the press shows, so its end is owed too.
+    pub(crate) press_told: bool,
+    /// The list slot the touch landed in and the row it showed then.
+    pub(crate) pressed_row: Option<(*mut Node, u32)>,
+    /// A slot whose row was replaced under the finger, and when to forget it once the finger left.
+    pub(crate) dead_slot: Option<(*mut Node, Option<u64>)>,
 }
 
 impl InputState {
     pub unsafe fn clear_node(&mut self, node: *mut Node) {
         self.arena.remove(node);
+        if self.touch_press.owner() == Some(node) {
+            // Children go first, so the nodes around it are still there.
+            let heir = crate::doc::press_listener((*node).parent);
+            self.touch_press.remove(node, (!heir.is_null()).then_some(heir));
+        }
+        if self.pressed_row.is_some_and(|(slot, _)| slot == node) {
+            self.pressed_row = None;
+        }
+        if self.dead_slot.is_some_and(|(slot, _)| slot == node) {
+            self.dead_slot = None;
+        }
         if self.hovered == node {
             self.hovered = std::ptr::null_mut();
         }
@@ -66,6 +87,7 @@ impl InputState {
             self.focused = std::ptr::null_mut();
             self.focus_visible = false;
         }
+        self.press.forget(u64::from((*node).layout_id));
         if self.pointer_capture == node {
             self.pointer_capture = std::ptr::null_mut();
         }
@@ -78,7 +100,13 @@ impl InputState {
         if !target.is_null() && (*target).removed {
             return (prev, prev);
         }
-        if prev == target && self.focus_visible == visible {
+        // A text field always shows the focus. A host report repeats what is so already, and a style
+        // must not become dirty for that.
+        let is_text_input = !target.is_null()
+            && (*target).kind == crate::tags::Tag::TextInput
+            && (*target).effective_view_kind() != crate::tags::VIEW_KIND_CONTROL;
+        let effective_visible = visible || is_text_input;
+        if prev == target && self.focus_visible == effective_visible {
             return (prev, target);
         }
         if !prev.is_null() && !(*prev).removed {
@@ -89,10 +117,6 @@ impl InputState {
                 .without(ElementState::FOCUS_VISIBLE);
             mark_dirty(prev, DIRTY_STYLE);
         }
-        let is_text_input = !target.is_null()
-            && (*target).kind == crate::tags::Tag::TextInput
-            && (*target).effective_view_kind() != crate::tags::VIEW_KIND_CONTROL;
-        let effective_visible = visible || is_text_input;
         self.focused = target;
         self.focus_visible = effective_visible;
         if !target.is_null() {
@@ -156,6 +180,7 @@ unsafe fn clear_ancestor_flag(mut node: *mut Node, flag: ElementState) {
 
 pub(crate) use crate::paint_order::paints_above_flow;
 pub use crate::paint_order::paint_children;
+use crate::paint_order::{host_parent, passed_scroll};
 
 /// 2D hit-test at `(x, y)` in root logical coordinates.
 /// Respects top-layer modals, z-index stacking, overflow clipping, 2D transforms,
@@ -275,7 +300,7 @@ unsafe fn hit_test_local<const ANY: bool>(
         // identity and paint rank cannot affect the answer.
         if ANY {
             let mut found: *mut Node = std::ptr::null_mut();
-            crate::paint_order::visit_children(node, overlays, |child, _| {
+            crate::paint_order::visit_children(node, overlays, |child| {
                 if found.is_null() && !overlays.is_open(child) {
                     found = test_child(child);
                 }
@@ -366,7 +391,7 @@ unsafe fn sticky_scrollport(node: *const Node) -> Frame {
             let (dx, dy) = sc.offset_for_scroll(vp.x, vp.y, vp.w, vp.h);
             return Frame { x: vp.x - dx, y: vp.y - dy, ..vp };
         }
-        anc = n.parent;
+        anc = host_parent(anc);
     }
     Frame::default()
 }
@@ -386,10 +411,9 @@ const TOP_LAYER_STATES: ElementState = ElementState::MODAL;
 
 /// Absolute origin of `node`'s parent in root coordinates.
 pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
-    let mut x = 0.0f32;
-    let mut y = 0.0f32;
     let mut in_top_layer = (*node).element_state.intersects(TOP_LAYER_STATES);
     let mut viewport_fixed = (*node).computed.position == crate::sticky::POSITION_FIXED && !has_fixed_cb_ancestor(node);
+    let (mut x, mut y) = if in_top_layer || viewport_fixed { (0.0, 0.0) } else { passed_scroll(node) };
     let mut cur = (*node).parent;
     while !cur.is_null() {
         let f = (*cur).applied.frame.unwrap_or_default();
@@ -413,6 +437,11 @@ pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
             && !has_fixed_cb_ancestor(cur)
         {
             viewport_fixed = true;
+        }
+        if !in_top_layer && !viewport_fixed {
+            let (px, py) = passed_scroll(cur);
+            x += px;
+            y += py;
         }
         cur = (*cur).parent;
     }
@@ -442,13 +471,13 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
     let (lx, ly) = crate::node::list_slot_offset(node);
     let at = |tx: f32, ty: f32| Transform2D { tx, ty, ..Transform2D::IDENTITY };
 
-    let mut m = Transform2D::multiply(
-        at(f.x + sdx + lx, f.y + sdy + ly),
-        node_local_transform(&*node, f.w, f.h),
-    );
-
     let mut in_top_layer = (*node).element_state.intersects(TOP_LAYER_STATES);
     let mut viewport_fixed = (*node).computed.position == crate::sticky::POSITION_FIXED && !has_fixed_cb_ancestor(node);
+    let (px, py) = if in_top_layer || viewport_fixed { (0.0, 0.0) } else { passed_scroll(node) };
+    let mut m = Transform2D::multiply(
+        at(f.x + sdx + lx + px, f.y + sdy + ly + py),
+        node_local_transform(&*node, f.w, f.h),
+    );
     let mut cur = (*node).parent;
     while !cur.is_null() {
         if (*cur).computed.display == crate::tags::DISPLAY_NONE {
@@ -477,6 +506,12 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
             && !has_fixed_cb_ancestor(cur)
         {
             viewport_fixed = true;
+        }
+        if !in_top_layer && !viewport_fixed {
+            let (px, py) = passed_scroll(cur);
+            if px != 0.0 || py != 0.0 {
+                m = Transform2D::multiply(at(px, py), m);
+            }
         }
         cur = (*cur).parent;
     }
@@ -600,16 +635,9 @@ pub unsafe fn collect_focus_order(scope: *mut Node) -> Vec<*mut Node> {
     out
 }
 
-/// Find the active modal focus-trap scope: native top-layer modal first, then any enclosing
-/// or topmost visible `aria-modal="true"` / `role="alertdialog"` node.
-unsafe fn active_modal_focus_scope(
-    root: *mut Node,
-    overlays: &OverlayStack,
-    focused: *mut Node,
-) -> *mut Node {
-    if let Some(m) = overlays.focus_scope() {
-        return m;
-    }
+/// Find the focus-trap scope when no open layer traps the focus: any enclosing or topmost
+/// visible `aria-modal="true"` / `role="alertdialog"` node.
+unsafe fn aria_modal_focus_scope(root: *mut Node, focused: *mut Node) -> *mut Node {
     let mut cur = focused;
     while !cur.is_null() {
         if !(*cur).removed && !(*cur).computed.is_hidden() && (*cur).a11y.modal {
@@ -641,15 +669,16 @@ unsafe fn active_modal_focus_scope(
     }
 }
 
-/// Move focus forward (`reverse = false`) or backward (`reverse = true`) in `scope` (trapping inside modal if present).
+/// Move focus forward (`reverse = false`) or backward (`reverse = true`): on the page, or
+/// in a modal and the layers above it.
 pub unsafe fn move_focus_next(
     root: *mut Node,
     overlays: &OverlayStack,
     input: &mut InputState,
     reverse: bool,
 ) -> *mut Node {
-    let scope = active_modal_focus_scope(root, overlays, input.focused);
-    let order = collect_focus_order(scope);
+    let order = overlays.focus_order()
+        .unwrap_or_else(|| collect_focus_order(aria_modal_focus_scope(root, input.focused)));
     if order.is_empty() {
         return std::ptr::null_mut();
     }

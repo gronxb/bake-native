@@ -150,11 +150,11 @@ export default function App() {
         onRequestClose={requestCloseRn}
       >
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-          <Text>RN modal open</Text>
+          <Text style={{ fontSize: 14 }}>RN modal open</Text>
           <Pressable className="action secondary" onPress={requestCloseRn}>
             <Text>Request close</Text>
           </Pressable>
-          <Text testID="rn-requests">{`rn modal requests: ${rnRequests}`}</Text>
+          <Text testID="rn-requests" style={{ fontSize: 14 }}>{`rn modal requests: ${rnRequests}`}</Text>
         </View>
       </Modal>
 

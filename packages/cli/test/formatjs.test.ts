@@ -9,6 +9,7 @@ import { afterEach, test, vi } from 'vitest';
 import { intlLint } from '../src/build-checks.ts';
 import { formatjsEnabled, intlBootstrap, intlPlan, mergeIntlPlans } from '@bake-native/compiler';
 import { registrationFiles, writeRegistration } from '@bake-native/codegen';
+import { intlLibraryFiles } from '../src/intl-library-files.ts';
 import { interfaceFingerprint } from '../src/fingerprint.ts';
 
 const locales = ['ko', 'en'];
@@ -156,10 +157,21 @@ test('each Android app links and installs only its own API', () => {
   try {
     const link = { ...plural, sdk: root, packs };
     writeFileSync(join(root, 'THIRD_PARTY_NOTICES.html'), 'licenses');
-    const files = registrationFiles('android', [], { intl: link });
+    const files = registrationFiles('android', [], { intl: link, intlLibrary: intlLibraryFiles });
     const cmake = files.find((f) => f.path.endsWith('CMakeLists.txt'))!.text;
     assert.match(cmake, /pluralrules\.cpp/);
     assert.match(cmake, /--gc-sections/);
+    assert.match(cmake, /ANDROID_ABI STREQUAL "armeabi-v7a"\)\n  set\(triple armv7-linux-androideabi\)/);
+    // An SDK without the ABI's library stops CMake's configuration, before the linker.
+    assert.match(
+      cmake,
+      /if\(NOT EXISTS "\$\{SDK\}\/lib\/\$\{triple\}\/libformatjs_intl_hermes\.a"\)\n  message\(FATAL_ERROR/,
+    );
+    // Its own jsi.cpp, and neither the host's libraries nor its headers.
+    assert.ok(cmake.includes(`[==[${intlLibraryFiles.source.replaceAll('\\', '/')}]==]`));
+    assert.match(cmake, /JSI_EXPORT=\)/);
+    assert.doesNotMatch(cmake, /hermesvm|rustJniLibs|hermes-include/);
+    assert.throws(() => registrationFiles('android', [], { intl: link }), /needs the files it is compiled with/);
     assert.doesNotMatch(cmake, /segmenter\.cpp|numberformat\.cpp|kolibri-android/);
     const out = join(root, 'generated');
     writeRegistration(out, files);

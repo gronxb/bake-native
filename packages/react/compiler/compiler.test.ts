@@ -75,13 +75,13 @@ describe('react compiler fail-closed checks', () => {
 
   test('SVG diagnostics point at the authored attributes and handlers', async () => {
     const { errors } = await checkJsx(`export const icon = <svg viewBox="0 0 8 8" onClick={() => {}}>
-  <svg-text numberOfLines="2" />
+  <title numberOfLines="2" />
   <path d="M0 0" onMouseEnter={() => {}} />
 </svg>`);
     assert.deepEqual(
       errors.map(({ line, column, id, subject }) => [line, column, id, subject]),
       [
-        [2, 13, 'attribute-unknown', 'numberOfLines'],
+        [2, 10, 'attribute-unknown', 'numberOfLines'],
         [3, 18, 'event-onMouse', 'onMouseEnter'],
       ],
     );

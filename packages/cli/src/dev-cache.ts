@@ -3,7 +3,7 @@
 // fast across rebuild rounds without risking stale results.
 import { sha256 } from './native-chunks.ts';
 import type { CssLintFinding } from '@bake-native/compiler';
-import type { BuildFinding, CssSource } from './build-checks.ts';
+import type { BuildFinding, CssSource, IntlUse } from './build-checks.ts';
 
 /** Small bounded Map cache with LRU promotion on get(). */
 export class BoundedCache<K, V> {
@@ -60,7 +60,7 @@ export function cssLoweringCacheKey(input: {
   marked: string;
   /** CSS outside the stylesheet that sets variables it may use. */
   variables?: CssSource[];
-  baseline: string;
+  baseline: string[];
   webOnly?: string[];
   target: string;
   androidMinSdk?: number;
@@ -118,6 +118,7 @@ export interface CachedChunkStaticCheck {
   swiftUses: any[];
   styles: CssSource[];
   intlErrors: BuildFinding[];
+  intlUses: IntlUse[];
   /** True when the chunk cannot participate in native-module binding/usage linking. */
   noNativeRefs: boolean;
 }

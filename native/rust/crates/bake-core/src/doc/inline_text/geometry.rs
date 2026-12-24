@@ -7,14 +7,15 @@ use bake_text::inline::{AtomicMetrics, VerticalAlign};
 pub(super) fn edges(s: &StyleComputed, basis: f32, parent: Option<usize>, style: &BlockStyle) -> InlineBox {
     let px = |d| f64::from(dim_px(d, basis));
     let border = |w| if s.border_is_ring { 0. } else { f64::from(w) };
+    let pair = |left, right| if style.rtl { [right, left] } else { [left, right] };
     InlineBox {
         parent,
         style: style.text.clone(),
         line_height: style.line_height,
         vertical_align: VerticalAlign::Baseline,
-        margin: [px(s.margin_left), px(s.margin_right)],
-        border: [border(s.border_width_left), border(s.border_width_right)],
-        padding: [px(s.padding_left), px(s.padding_right)],
+        margin: pair(px(s.margin_left), px(s.margin_right)),
+        border: pair(border(s.border_width_left), border(s.border_width_right)),
+        padding: pair(px(s.padding_left), px(s.padding_right)),
         block_edges: [
             px(s.padding_top) + border(s.border_width_top),
             px(s.padding_bottom) + border(s.border_width_bottom),
@@ -39,10 +40,20 @@ pub(super) struct AtomicBox {
     pub content: (f64, f64),
 }
 
+impl AtomicBox {
+    /// The bottom of the box, from the top of its content.
+    pub fn content_bottom(&self) -> f64 {
+        f64::from(self.rect.y + self.rect.h) - self.content.1
+    }
+}
+
 pub(super) fn atomic(s: &StyleComputed, b: &InlineBox, basis: f32, layout: &InlineLayout) -> AtomicBox {
-    let [left, right] = b.margin;
-    let [top, bottom] = [s.margin_top, s.margin_bottom].map(|v| f64::from(dim_px(v, basis)));
-    let x = b.padding[0] + b.border[0];
+    let px = |d| f64::from(dim_px(d, basis));
+    let border = |w| if s.border_is_ring { 0. } else { f64::from(w) };
+    let [left, right] = [px(s.margin_left), px(s.margin_right)];
+    let [top, bottom] = [px(s.margin_top), px(s.margin_bottom)];
+    let x = px(s.padding_left) + border(s.border_width_left);
+    let xr = px(s.padding_right) + border(s.border_width_right);
     let y = b.block_edges[0];
     let size = |specified, natural, edges| match specified {
         Dim::Auto => natural + edges,
@@ -55,7 +66,7 @@ pub(super) fn atomic(s: &StyleComputed, b: &InlineBox, basis: f32, layout: &Inli
             }
         }
     };
-    let w = size(s.width, layout.width, x + b.padding[1] + b.border[1]);
+    let w = size(s.width, layout.width, x + xr);
     let h = size(s.height, layout.height, y + b.block_edges[1]);
     let height = top + h + bottom;
     let baseline = match (s.overflow_y, layout.last_baseline()) {

@@ -3,6 +3,9 @@ import { STYLE_KEY, TAG_ID, CUSTOM_TYPE, UNIT_POINT, UNIT_AUTO } from './style-k
 import { encodeColorEntry } from './style-color.js';
 import { resolveImageUrl, SIMPLE_STYLE_TAGS } from './properties.js';
 import { NO_DIRECT } from '../direct-style.js';
+import { noticeSvgText } from './svg-text-notice.js';
+
+const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 
 function diffChartOnlyProps(a, b) {
   let n = 0;
@@ -102,6 +105,7 @@ export function createDirectMutations({
           if (imgSrc === null) return 0;
           rec.props = nextProps;
           if (imgSrc === rec.lastImageSrc) return 2;
+          if (IS_DEV) noticeSvgText(rec, imgSrc);
           bn.image(h, imgSrc);
           rec.lastImageSrc = imgSrc;
           markDirty();

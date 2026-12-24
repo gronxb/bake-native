@@ -23,6 +23,16 @@ export declare class NativeListenerList<E = unknown> {
   clear(): void;
   [Symbol.iterator](): IterableIterator<((event: E) => void) & { capture: boolean }>;
 }
+export {
+  addDeclarations,
+  addLonghands,
+  addWhole,
+  encoderOrder,
+  inSourceOrder,
+  mergeStyle,
+  overlapsStyle,
+  webSourceOrder,
+} from './style-order.js';
 export { ABSOLUTE_FILL_OBJECT, createStyleEngine, passesThrough, validateStyleProperty } from './style.js';
 export declare function browserFrame(
   box: object,
@@ -142,18 +152,45 @@ export declare function submitOnKey(
     | undefined,
   submit: (text: string) => void,
 ): boolean;
+/** For a keydown of Enter or Space, which activate a button or a tab: prevents the key's default and calls `run`. */
+export declare function activateOnKey(e: { key?: string; preventDefault(): void }, run: () => void): void;
 export declare function isSafeAreaEdge(edge: unknown): boolean;
 export declare const safeAreaEdgesGuide: string;
 export declare function safeAreaStyle(style: unknown, edges?: readonly string[]): unknown;
+/** Views BakeNative brings itself. A host may lack one. */
+export declare const BUILTIN_VIEWS: readonly string[];
 export declare function customViewBindings(spec: {
+  readonly name?: string;
+  readonly typeId?: number;
   readonly props?: readonly string[];
   readonly events?: readonly string[];
   readonly serializePayload?: (props: any) => unknown;
   readonly onEvent?: (event: any, props: any) => void;
 }): (props: any) => { customPayload: unknown; onCustomEvent?: (event: any) => void };
+export declare const IMAGE_BACKGROUND_STYLE: Readonly<{
+  position: 'absolute';
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: '100%';
+  height: '100%';
+  zIndex: -1;
+}>;
 export declare function imageFit(mode?: string | null): string;
 export declare function imageSource(source: unknown): string | undefined;
 export declare function checkElement(tag: string, props: unknown, handlers: unknown, target?: string): any[];
+export declare function unsentEventIssue(
+  handler: string,
+  target: string,
+): { id: string; subject: string; message: string } | undefined;
+export declare function svgTextIssue(
+  tag: string,
+  isText?: boolean,
+): { id: string; subject: string; message: string } | undefined;
+export declare function svgHasText(xml: string): boolean;
+export declare function svgDataSource(uri: string): string | undefined;
+export declare function svgImageTextMessage(name: string): string;
 export declare function valueChecked(tag: string, name: string): boolean;
 export declare function validateInlineCssVarValue(
   name: string,
@@ -237,6 +274,7 @@ export interface ListWindow<T = unknown> {
   readonly first: number;
   row(slot: ListSlot): number;
   key(index: number): string;
+  rowChange(slot: ListSlot): number | undefined;
   renderKey(index: number): string | null;
 }
 export declare function defaultListKey(item: unknown, index: number): string;
@@ -252,14 +290,17 @@ type PrepareListWindow = <T>(
   keyExtractor?: (item: T, index: number) => string,
   recycleItems?: boolean,
 ) => ListWindow<T>;
-export declare function createListSlotPool(capacity: number): {
+export declare function createListSlotPool(
+  capacity: number,
+  hostBinds?: boolean,
+): {
   readonly capacity: number;
   prepare: PrepareListWindow;
   commit(view: ListWindow): void;
   update: PrepareListWindow;
   scroll(y: number, top: number, height: number, itemHeight: number, overscan: number): boolean;
-  bind(slot: number, index: number): void;
-  onBind(event: { slot: number; position: number }): void;
+  bind(slot: number, index: number, endPress?: () => void): void;
+  onBind(event: { slot: number; position: number; endPress?: () => void }): void;
   dispose(): void;
 };
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
@@ -439,6 +480,7 @@ export declare const HANDLER_TOUCH_ACTION_PAN_X: number;
 export declare const HANDLER_TOUCH_ACTION_PAN_Y: number;
 export declare const HANDLER_WHEEL: number;
 export declare const HANDLER_LIST_BIND_ONLY: number;
+export declare const HANDLER_PARENT_LAYOUT: number;
 export declare const CUSTOM_TYPE: Readonly<Record<string, number>>;
 /** Why an app-registered custom view refuses `points`, and what to use: one text for the build and the runtime. */
 export declare const CUSTOM_VIEW_POINTS: Readonly<{ what: string; why: string; instead: string }>;
@@ -468,9 +510,14 @@ export declare function encodeExtraInlineCss(style: unknown): string;
 export declare function encodePropsStyles(props: unknown, outMeta?: { mayHaveExtra?: boolean; checked?: boolean }): any;
 export declare const swiftHost: Record<string, any>;
 export declare const headerIcons: Record<string, any>;
+/** The height in px a `<Header>` takes in the page where BakeNative draws it (web, macOS, Windows). */
+export declare const headerHeights: { standard: number; large: number };
 export declare const TAB_ICONS: Record<string, any>;
 export declare function tabIcon(name: unknown): any;
+export declare function tabIconPath(tab: unknown, selected: boolean): string;
 export declare function tabLabel(item: unknown): any;
+/** The text of a badge that BakeNative draws, which its button or tab also says; undefined for no badge. */
+export declare function badgeText(badge: unknown): string | undefined;
 export declare function padding(args: any): any;
 export declare function frame(args: any): any;
 export declare function background(color: any, shape?: any): any;

@@ -1,5 +1,8 @@
 name: Scaffold
 
+# A single pull request runs it only when it changes a file that it depends on. A merge train always
+# does: the merge queue needs `success` there, and a skipped job would stop it.
+#
 # Blocks PRs when packed create-bake-app scaffolding, standalone npm install, TypeScript check,
 # web build, native iOS bundle, or standalone `bake dev` HMR fails on any template.
 on:
@@ -16,28 +19,50 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    name: Plan scaffold (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      scaffold: ${{ steps.plan.outputs.scaffold }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: plan
+        env:
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: node tools/ci-linux-plan.ts scaffold
+
   scaffold:
     name: Scaffold smoke
+    needs: plan
+    # A required check, and GitHub counts a skipped job as passed. So it is skipped only when the plan says
+    # that no changed file matters here (`tools/ci-linux-plan.ts`), not when the plan failed.
+    if: ${{ !cancelled() && needs.plan.outputs.scaffold != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node-and-pnpm
 
+      # starter-fields.test.ts needs Chromium, which this job does not install. The `Unit Tests (Linux)`
+      # jobs of parity.yml run it.
       - name: Unit tests for scaffold check
-        run: pnpm exec vitest run tools/check-scaffold.test.ts packages/create-bake-app/test/
+        run: >-
+          pnpm exec vitest run tools/check-scaffold.test.ts packages/create-bake-app/test/
+          --exclude '**/starter-fields.test.ts'
 
       - name: Fetch prebuilt hermesc and build bake-css-lint from source
         id: toolchain
         run: |
           dir="$RUNNER_TEMP/bake-toolchain"
           mkdir -p "$dir"
-          npm --prefix "$dir" install --no-save --no-audit --no-fund @bake-native/toolchain-linux-x64@latest
+          toolchain="$(node tools/ci-toolchain.ts)"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$toolchain"
           bin="$dir/node_modules/@bake-native/toolchain-linux-x64/bin"
           test -x "$bin/hermesc" || { echo "::error::missing hermesc in @bake-native/toolchain-linux-x64"; exit 1; }
           stage="$RUNNER_TEMP/bake-bin"
@@ -45,7 +70,7 @@ jobs:
           cp "$bin/hermesc" "$stage/hermesc"
           # Always build bake-css-lint from the checked-out commit so PRs changing bake-css or
           # @bake-native/compiler are never tested against a stale published npm binary.
-          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
           cargo build --manifest-path native/rust/Cargo.toml --release --locked -p bake-css-lint
           cp native/rust/target/release/bake-css-lint "$stage/bake-css-lint"
           chmod +x "$stage/hermesc" "$stage/bake-css-lint"

@@ -2,9 +2,10 @@
 // Needs Chromium, so the root config leaves it out like the other web.test.ts files.
 // Run: pnpm --filter @bake-native/e2e-tests exec vitest run parity5/web.test.ts
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PNG } from 'pngjs';
 import { test } from 'vitest';
 import { layerCuts } from './layer-paint.ts';
 import { chromiumSnap } from './web.ts';
@@ -65,6 +66,116 @@ test('Chromium records what each layer over a text paints', async () => {
       [10, k * 20, 60, 30],
       [10, k * 20, 60, 30],
     ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('Chromium records a scrim that lets taps through, and leaves the page as it was', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-scrim-web-'));
+  try {
+    const site = join(dir, 'site');
+    mkdirSync(site);
+    const layer = (css: string, inner = '') =>
+      `<div style="position: relative; height: 40px"><span style="display: block; height: 40px">text</span>` +
+      `<div style="position: absolute; inset: 0; ${css}">${inner}</div></div>`;
+    writeFileSync(
+      join(site, 'index.html'),
+      `<!doctype html><body style="margin: 0"><div id="root">` +
+        layer('pointer-events: none; background: rgba(0, 0, 0, 0.2)') +
+        layer('background: rgba(0, 0, 0, 0.2)') +
+        layer('pointer-events: none') +
+        layer(
+          'pointer-events: none; background: rgba(0, 0, 0, 0.2)',
+          '<p style="margin: 0; height: 40px; background: white">over</p>',
+        ) +
+        `</div></body>`,
+    );
+    const dump = await chromiumSnap({
+      webDir: site,
+      width: 200,
+      height: 160,
+      scale: 1,
+      scheme: 'light',
+      json: join(dir, 'web.json'),
+      png: join(dir, 'web.png'),
+    });
+    const text = (row: number) => dump.nodes.find((n: any) => n.path === `${row}/0`);
+    // The same dimming, whether or not the scrim takes the taps.
+    assert.deepEqual(text(0).overlays, ['#00000033']);
+    assert.deepEqual(text(1).overlays, ['#00000033']);
+    // Planted faults: nothing is dimmed under a clear layer, and an opaque box on the scrim still
+    // takes the text under it.
+    assert.equal(text(2).overlays, undefined);
+    assert.equal(text(3).overlays, undefined);
+    assert.equal(text(3).layers?.[0].paints, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('a fixed layer fills the window around an embedded root, in the coordinates of the page', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-window-'));
+  try {
+    const site = join(dir, 'site');
+    mkdirSync(site);
+    writeFileSync(
+      join(site, 'index.html'),
+      `<!doctype html><body style="margin: 0"><div id="root"><p style="margin: 0; height: 30px">page</p>` +
+        `<div style="position: fixed; inset: 0"><i style="position: absolute; bottom: 0; width: 10px; height: 60px; background: red"></i></div>` +
+        `<b></b><u style="display: block; height: 10vh"></u></div><script>const b = document.querySelector('b'), p = document.querySelector('p');` +
+        `b.style = 'display: block; position: fixed; width: 5px; height: 5px; top: ' + p.getBoundingClientRect().bottom + 'px'</script></body>`,
+    );
+    const snap = (rootInWindow?: unknown) =>
+      chromiumSnap({
+        webDir: site,
+        width: 200,
+        height: 100,
+        scale: 1,
+        scheme: 'light',
+        json: join(dir, 'web.json'),
+        png: join(dir, 'web.png'),
+        rootInWindow,
+      });
+    const boxes = (dump: any) => dump.nodes.map((n: any) => n.rect);
+    const page = [0, 0, 200, 30];
+    const embedded = await snap({ window: [200, 150], root: [0, 40, 200, 100] });
+    // The window is 40 px above and 10 px below the root. What script places by the page is right too.
+    assert.deepEqual(boxes(embedded).slice(0, 3), [page, [0, -40, 200, 150], [0, 50, 10, 60]]);
+    assert.deepEqual(
+      [embedded.viewport, embedded.scroll],
+      [
+        [200, 100],
+        [0, 0],
+      ],
+    );
+    // Named: `vh` is the window's here.
+    assert.deepEqual(embedded.viewportUnits, ['3']);
+    const png = PNG.sync.read(readFileSync(join(dir, 'web.png')));
+    assert.deepEqual([png.width, png.height], [200, 100]);
+    const red = (y: number) => png.data[(y * png.width + 2) * 4 + 1] === 0;
+    assert.deepEqual([red(49), red(50), red(99)], [false, true, true]);
+    // Without a window around it, the layer is as large as the root.
+    assert.deepEqual(boxes(await snap()).slice(0, 3), [page, [0, 0, 200, 100], [0, 40, 10, 60]]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('a page knows the native target it is compared with before its first script runs', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-target-'));
+  try {
+    writeFileSync(
+      join(dir, 'index.html'),
+      '<!doctype html><body><div id="root"><p></p></div><script>document.querySelector("p").textContent = String(globalThis.__parity5Target)</script></body>',
+    );
+    const shown = async (target?: string) => {
+      const options = { webDir: dir, width: 200, height: 100, scale: 1, scheme: 'light', target };
+      const dump = await chromiumSnap({ ...options, json: join(dir, 'web.json'), png: join(dir, 'web.png') });
+      return dump.nodes.find((n: any) => n.path === '0').text;
+    };
+    assert.equal(await shown('windows'), 'windows');
+    assert.equal(await shown(), 'undefined');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

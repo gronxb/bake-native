@@ -3,6 +3,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -34,6 +35,7 @@ const { CUSTOM_TYPE, KIND_TABLE_VERSION, STYLE_KEY, STYLE_SCHEMA_VERSION, resolv
 const rustDir = join(repoDir, 'native', 'rust');
 const outDir = join(docsDir, 'public', 'studio');
 const wasmOut = join(outDir, 'bake-core.wasm');
+const noticesOut = join(outDir, 'THIRD_PARTY_NOTICES.txt');
 const samplesDir = join(outDir, 'samples');
 const stampFile = join(repoDir, '.bake-check', 'studio-wasm.stamp');
 
@@ -85,7 +87,7 @@ function loadMsvcEnv(): Record<string, string | undefined> {
 
 function buildWasm() {
   const digest = computeRustStamp();
-  if (existsSync(wasmOut) && existsSync(stampFile) && readFileSync(stampFile, 'utf8').trim() === digest) {
+  if (existsSync(wasmOut) && existsSync(noticesOut) && existsSync(stampFile) && readFileSync(stampFile, 'utf8').trim() === digest) {
     console.log(`studio wasm: up to date (${wasmOut})`);
     return;
   }
@@ -105,7 +107,12 @@ function buildWasm() {
     );
   }
 
-  const env = loadMsvcEnv();
+  // Panic messages carry source paths: the published file must not name the builder's home folder.
+  const rustFlags = [
+    ...(process.env.RUSTFLAGS?.split(' ').filter(Boolean) ?? []),
+    `--remap-path-prefix=${homedir()}=~`,
+  ];
+  const env = { ...loadMsvcEnv(), CARGO_ENCODED_RUSTFLAGS: rustFlags.join('\x1f') };
   execFileSync(
     'cargo',
     [
@@ -133,6 +140,12 @@ function buildWasm() {
     throw new Error(`Expected built wasm at ${built}`);
   }
   copyFileSync(built, wasmOut);
+  // THIRD_PARTY_NOTICES.txt and .json next to it: the crates of this build and the Rust standard library.
+  execFileSync(process.execPath, [join(repoDir, 'tools', 'release', 'studio-notices.ts'), '--write'], {
+    cwd: repoDir,
+    env,
+    stdio: 'inherit',
+  });
   mkdirSync(dirname(stampFile), { recursive: true });
   writeFileSync(stampFile, `${digest}\n`);
   console.log(`studio wasm: built -> ${wasmOut}`);

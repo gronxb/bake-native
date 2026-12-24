@@ -72,6 +72,40 @@ extension BakeNativeRootView {
     }
   }
 
+  /// Moves a fixed view that is hoisted above the scrim to a new core index and leaves it in the
+  /// container. False when it is not such a view, or goes behind the scrim, back into the page.
+  func moveHoistedFixedSibling(_ child: UIView, to index: Int, in parent: UIView) -> Bool {
+    guard activeFixedScrimOriginalParent === parent,
+          (parent as? BakeView)?.plainSubviewCount != nil,
+          index > activeFixedScrimOriginalIndex,
+          let container = fixedOverlayContainer, child.superview === container,
+          let old = hoistedFixedForegroundViews.firstIndex(where: { $0.view === child }) else { return false }
+    var entry = hoistedFixedForegroundViews.remove(at: old)
+    for i in old..<hoistedFixedForegroundViews.count {
+      hoistedFixedForegroundViews[i].originalIndex -= 1
+    }
+    // `index` counts the other children only, as the slots do now.
+    let slot = hoistedFixedForegroundViews.firstIndex { $0.originalIndex >= index } ?? hoistedFixedForegroundViews.count
+    for i in slot..<hoistedFixedForegroundViews.count {
+      hoistedFixedForegroundViews[i].originalIndex += 1
+    }
+    entry.originalIndex = index
+    hoistedFixedForegroundViews.insert(entry, at: slot)
+    // The scrim is the container's first subview.
+    container.insertSubview(child, at: slot + 1)
+    return true
+  }
+
+  func hoistedFixedParent(of child: UIView) -> UIView? {
+    guard let parent = activeFixedScrimOriginalParent, isHoistedFixed(child, from: parent) else { return nil }
+    return parent
+  }
+
+  func isHoistedFixed(_ child: UIView, from parent: UIView) -> Bool {
+    activeFixedScrimOriginalParent === parent
+      && (child === activeFixedScrimView || hoistedFixedForegroundViews.contains { $0.view === child })
+  }
+
   private func restoreFixedSubviews() {
     if let scrim = activeFixedScrimView {
       if let savedBg = savedWrapperScrimBg {
@@ -157,9 +191,13 @@ extension BakeNativeRootView {
         "pointerType": "touch",
         "timeStamp": tsMs,
       ]
-      host.onDispatchEvent?(node, "pointerdown", 0, downPayload)
-      host.onDispatchEvent?(node, "pointerup", 0, upPayload)
-      host.onDispatchEvent?(node, "press", 0, nil)
+      // A listener can remove the scrim or close the root, so each event looks its node up again.
+      let events: [(String, [String: Any]?)] = [("pointerdown", downPayload), ("pointerup", upPayload), ("press", nil)]
+      let doc = doc
+      for (type, payload) in events {
+        guard self.doc === doc, host.findNode(for: scrim) == node else { return }
+        host.onDispatchEvent?(node, type, 0, payload)
+      }
     } else {
       dispatchCloseRequest()
     }
@@ -204,7 +242,7 @@ extension BakeNativeRootView {
     let vpW = safeFrame.width > 0 ? safeFrame.width : viewportSize.width
     let vpH = safeFrame.height > 0 ? safeFrame.height : viewportSize.height
     guard vpW > 1 && vpH > 1 else { return nil }
-    let allowZeroAlpha = (doc != nil && bake_native_doc_has_active_motion(doc!) != 0)
+    let allowZeroAlpha = (doc?.use { core in bake_native_doc_has_active_motion(core) } ?? 0) != 0
 
     if depth == 0,
        container === pageContentView,
@@ -293,12 +331,29 @@ extension BakeNativeRootView {
     )
   }
 
+  /// Whether this root is the whole page of the screen `hostContainer` shows. The page's safe area
+  /// says what bars cover it, wherever they are (an iPad's tab bar is at the top) and whether or not
+  /// the page reaches under them.
+  private func isWholePage(of hostContainer: UIView) -> Bool {
+    var page = nearestViewController()
+    if let nav = page?.navigationController {
+      while let parent = page?.parent, parent !== nav { page = parent }
+    }
+    let pageView: UIView = page?.viewIfLoaded ?? hostContainer
+    return BakeRootLayoutLogic.coversFreeArea(
+      root: convert(bounds, to: pageView),
+      free: pageView.bounds.inset(by: pageView.safeAreaInsets),
+      keyboardTop: pageView.keyboardLayoutGuide.layoutFrame.minY
+    )
+  }
+
   func syncFixedScrimTopBand() {
     guard !fitsContent,
           window != nil,
           host.fixedViewCount > 0,
           let match = findFixedFullViewportScrim(in: pageContentView),
-          let hostContainer = overlayHostContainer() else
+          let hostContainer = overlayHostContainer(),
+          isWholePage(of: hostContainer) else
     {
       if fixedOverlayContainer != nil || activeFixedScrimView != nil {
         teardownFixedOverlay()

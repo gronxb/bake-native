@@ -82,6 +82,41 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     ]);
   });
 
+  test('checks a block by the elements around its slot', () => {
+    const postcss = () => createRequire(import.meta.resolve('vite'))('postcss');
+    const found = (root: string, block: string) => {
+      const code = `
+        registerUniversalStyles('/src/App.tsrx', [{css: '.tag {padding: 0 5%} .dot {transform: rotate(5deg)}'}]);
+        const text = universalPlan('native', {kind:'host', type:'bake-text', props:{class:'tag', dir:'rtl'}});
+        const shape = universalPlan('native', {kind:'host', type:'circle', props:{class:'dot'}});
+        const range = universalPlan('native', {kind:'range', children:[{kind:'slot', slot:0}]});
+        const root = universalPlan('native', ${root});
+        universalValue(root, ['a value of a prop', ${block}]);`;
+      const { issues } = markupIssues(parseAst(code), 'windows', { postcss });
+      return issues.map((i) => i.id).sort();
+    };
+    const box = (type: string, child = "{kind:'slot', slot:1}") => `{kind:'host', type:'${type}', children:[${child}]}`;
+    const text = 'universalIf(on, () => universalValue(text, []))';
+    const shape = 'universalIf(on, () => universalValue(shape, []))';
+    const nested = (block: string) => `universalFor(rows, key, (row) => universalValue(range, [${block}]))`;
+    const passed = (block: string) =>
+      `universalComponent('native', Wrap, universalProps([], universalChildren('native', () => ${block})))`;
+    const inline = ['css-inline-isolate', 'css-inline-percent-edge'];
+
+    for (const wrap of [(block: string) => block, nested]) {
+      assert.deepEqual(found(box('bake-text'), wrap(text)), inline);
+      assert.deepEqual(found(box('bake-container'), wrap(text)), []);
+      assert.deepEqual(found(box('bake-text', box('bake-container')), wrap(text)), []);
+      assert.deepEqual(found(box('svg'), wrap(shape)), ['svg-css']);
+      assert.deepEqual(found(box('svg', box('g')), wrap(shape)), ['svg-css']);
+      assert.deepEqual(found(box('bake-container'), wrap(shape)), ['element-svg-context']);
+    }
+    // A component may render its children in a box, but a shape still needs the <svg> around it.
+    assert.deepEqual(found(box('bake-text'), passed(text)), []);
+    assert.deepEqual(found(box('svg'), passed(shape)), ['svg-css']);
+    assert.deepEqual(found(box('bake-container'), passed(shape)), ['element-svg-context']);
+  });
+
   test('rejects standalone SVG descendants and HTML without registering a Canvas view', () => {
     const program = parseAst(`
       const p = universalPlan('native', { kind: 'host', type: 'bake-container', children: [
@@ -435,17 +470,19 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     assert.ok(ids.includes('list-variable-height'));
   });
 
-  test('checks Header SF Symbol icons on non-Apple targets', () => {
+  test('checks Header icons on every target but iOS', () => {
     const validIcon = Object.keys(HEADER_ICONS)[0];
     const ast = parseAst(`
       const items = [{ systemImage: ${JSON.stringify(validIcon)} }, { systemImage: "nonexistent.symbol.xyz" }];
       const p = { rightItems: items };
     `);
     assert.deepEqual(headerIconIssues(ast, 'ios'), []);
-    assert.deepEqual(headerIconIssues(ast, 'mac'), []);
-    const androidIssues = headerIconIssues(ast, 'android');
-    assert.equal(androidIssues.length, 1);
-    assert.equal(androidIssues[0].id, 'header-icon');
-    assert.equal(androidIssues[0].subject, 'nonexistent.symbol.xyz');
+    for (const target of ['android', 'mac', 'windows', 'web']) {
+      const issues = headerIconIssues(ast, target);
+      assert.equal(issues.length, 1, target);
+      assert.equal(issues[0].id, 'header-icon');
+      assert.equal(issues[0].subject, 'nonexistent.symbol.xyz');
+      assert.ok(issues[0].message.includes(`not supported on ${target}`));
+    }
   });
 });

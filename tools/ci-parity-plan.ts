@@ -1,18 +1,19 @@
 #!/usr/bin/env node
-// Decides which macOS (`xcode-27`) jobs in `.github/workflows/parity.yml` need to run, computes
-// the macOS Hermes cache key, and checks whether that cache already exists so warm-cache runs and
-// JS/web/docs-only PRs do not queue a Mac runner for `hermes` (or the downstream macOS jobs).
+// Decides which macOS (`xcode-27`) jobs of `.github/workflows/macos.yml` need to run, computes the macOS
+// Hermes cache key, and checks whether that cache already exists, so a run with a warm cache does not queue a
+// Mac runner for `hermes`.
+//
+// On a push to `main` a job runs only when a file it depends on changed since the last commit on which it ran
+// and passed (`tools/ci-macos-green.ts`).
 //
 // Pure decision/matching helpers are exported so `tools/ci-parity-plan.test.ts` tests the exact
-// rules invoked by `.github/workflows/parity.yml`.
-import { execFileSync } from 'node:child_process';
+// rules invoked by the workflow.
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { load } from '../examples/brownfield-catalog.ts';
-import { catalogExamples } from '../tests/e2e/prepare/plan.ts';
-import { needsCatalogBundles } from './check-plan.ts';
+import { githubApi, type GitRunner, lines, repoRoot, runGit } from './ci-github.ts';
+import { type LastResult, type MacosJob, readLastResults } from './ci-macos-green.ts';
 
 export interface PathRule {
   test: RegExp;
@@ -24,23 +25,15 @@ export interface PathRule {
 export interface PathClassification {
   signalEngineAndRust: boolean;
   appleHost: boolean;
-  reason: string | null;
-}
-
-export interface ParityDecisionInput {
-  eventName: string;
-  changedFiles: readonly string[] | null;
-  hermesCacheHit: boolean;
-}
-
-export interface ParityDecision {
-  signalEngineAndRust: boolean;
-  appleHost: boolean;
-  needsHermes: boolean;
-  hermes: boolean;
   reason: string;
-  matchedSignalEngine: string[];
-  matchedAppleHost: string[];
+}
+
+/** The files that changed since a job last passed, or why it must run whatever changed. */
+export type JobBase = { readonly changedFiles: readonly string[]; readonly since: string } | { readonly run: string };
+
+export interface JobDecision {
+  readonly run: boolean;
+  readonly reason: string;
 }
 
 export interface ActionsCacheEntry {
@@ -51,15 +44,14 @@ export interface ActionsCacheEntry {
 
 /**
  * Ordered path rules (first match wins), derived directly from the commands executed by
- * `hermes`, `signal-engine-and-rust`, and `apple-host` in `.github/workflows/parity.yml` and
+ * `hermes`, `signal-engine-and-rust`, and `apple-host` in `.github/workflows/macos.yml` and
  * `tools/check.ts`.
  *
- * Fail-closed invariant:
- * - Unknown/unclassified paths under `native/**` (except `native/android/**`) run BOTH
- *   `signal-engine-and-rust` and `apple-host`.
- * - Unknown/unclassified paths under `packages/**` and `tools/**` run `signal-engine-and-rust`.
- * - Paths outside `native/**`, `packages/**`, and `tools/**` (`examples/**`, `tests/**`,
- *   `docs/**`, `.changeset/**`, `registry/**`, etc.) skip unless explicitly listed below.
+ * Fail-closed invariant: a path that no rule names runs a job.
+ * - Unknown paths under `packages/**` and `tools/**` run `signal-engine-and-rust`.
+ * - Every other unknown path runs BOTH jobs, also a new folder or file at the root.
+ * - Only paths that a rule names as not read by a macOS job skip. `tools/ci-macos-files.test.ts` compares the
+ *   rules with the files that the jobs' tests read.
  */
 export const PARITY_MACOS_RULES: readonly PathRule[] = [
   // Markdown documentation anywhere in the repository is never executed by macOS jobs.
@@ -71,10 +63,10 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Workflow, planner, and `pnpm check` harness shared by both macOS jobs.
   {
-    test: /^(?:\.github\/workflows\/parity\.yml|tools\/ci-parity-plan\.ts|tools\/check(?:-plan|-process|-cache)?\.ts)$/,
+    test: /^(?:\.github\/workflows\/macos\.yml|\.github\/actions\/.+|tools\/ci-(?:parity-plan|macos-green|github)\.ts|tools\/check(?:-plan|-process|-cache)?\.ts)$/,
     signalEngineAndRust: true,
     appleHost: true,
-    reason: 'parity workflow or check harness',
+    reason: 'macOS workflow or check harness',
   },
   // Hermes build plugin & pinned SHA (affects cache key and static Apple VM linked by both jobs).
   {
@@ -120,7 +112,7 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Core runtime (`host-runtime.js`, `signal/`, `controls.css`, `compat.json`, `dev-overlay.js`, Web APIs).
   {
-    test: /^packages\/core\//,
+    test: /^packages\/core\/(?!src\/signal\/(?:signal|properties|input-props)\.test\.ts$)/,
     signalEngineAndRust: true,
     appleHost: true,
     reason: '@bake-native/core runtime and signal protocol',
@@ -132,9 +124,16 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
     appleHost: true,
     reason: 'shared parity5 font fixtures',
   },
+  // Fixtures that the Rust and the Swift tests read, and the CLI files behind the Apple framework build.
+  {
+    test: /^(?:tests\/(?:fixtures|locale)\/|packages\/cli\/(?:package\.json|src\/(?:xcframework|package-root)\.ts)$)/,
+    signalEngineAndRust: true,
+    appleHost: true,
+    reason: 'fixture or CLI module used by both macOS jobs',
+  },
   // Apple SwiftPM package, UIKit host/tests, and Apple CI scripts.
   {
-    test: /^(?:Package\.swift|Package\.resolved|\.swiftpm\/|native\/uikit\/|native\/uikit-tests\/|tools\/build-rust-apple\.sh$|tools\/apple-boot-sim\.ts$|tools\/apple-host-tests\.ts$|packages\/cli\/(?:src|test)\/xcframework\.(?:ts|test\.ts)$)/,
+    test: /^(?:Package\.swift|Package\.resolved|\.swiftpm\/|native\/uikit\/|native\/uikit-tests\/|tools\/build-rust-apple\.sh$|tools\/apple-boot-sim\.ts$|tools\/apple-host-tests\.ts$|packages\/cli\/test\/xcframework\.test\.ts$)/,
     signalEngineAndRust: false,
     appleHost: true,
     reason: 'Apple host / SwiftPM / iOS Simulator tooling',
@@ -148,49 +147,57 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Conformance runner, bench builder, globals-audit, and Studio WASM builder run by `signal-engine`.
   {
-    test: /^(?:tools\/bench-build\.ts$|tools\/conformance\/|tools\/globals-audit(?:\.ts$|\/)|docs\/scripts\/build-studio-wasm\.ts$)/,
+    test: /^(?:tools\/bench-build\.ts$|tools\/conformance\/|tools\/globals-audit(?:\.ts$|\/))/,
     signalEngineAndRust: true,
     appleHost: false,
-    reason: 'Hermes conformance / bench / Studio WASM tooling',
+    reason: 'Hermes conformance / bench tooling',
   },
   // Fixtures, headless tests, and examples executed by `signal-engine` / `rust`.
   {
-    test: /^(?:tests\/conformance\/|tests\/fail-closed\/css\/|tests\/e2e\/(?:bake-studio|codex-relay|support\/codex-relay|react-shadcn-base)\/|examples\/(?:codex-relay|react-shadcn-base|rn-migration)\/|registry\/modules\/crypto\/)/,
+    test: /^(?:tests\/conformance\/|tests\/native-programs\/|tests\/fail-closed\/(?:css\/|(?!.*\.test\.ts$)[^/]+\.ts$)|tests\/e2e\/(?:bake-studio|codex-relay|support\/codex-relay|react-shadcn-base(?!\/catalog\.test\.ts$))\/|examples\/(?:codex-relay|react-shadcn-base|rn-migration|streaming-chat)\/|registry\/modules\/crypto\/)/,
     signalEngineAndRust: true,
     appleHost: false,
     reason: 'signal-engine / Rust test fixture or example',
   },
-  // Compiler, codegen (invoked by `desktop_plugin.rs`), Vite bundler, and Octane (`signal-engine` runs Octane tests).
+  // Compiler, codegen (invoked by `desktop_plugin.rs`), Vite bundler, and Octane (`signal-engine` builds Octane apps).
   {
-    test: /^packages\/(?:compiler|codegen|bundler-vite|octane)\//,
+    test: /^packages\/(?:compiler|codegen|bundler-vite|octane)\/(?!.*\.test\.ts$)/,
     signalEngineAndRust: true,
     appleHost: false,
     reason: 'compiler / codegen / bundler / Octane native integration',
   },
-  // React files directly tested by `bake-css` (`primitives.css`) or `signal-engine` (the native React host tests).
+  // The docs site: `signal-engine` builds it for the Bake Inspector test, and `bake-wasm` loads the committed
+  // samples. Its pages, pictures and videos are built and checked on Linux.
   {
-    test: /^packages\/react\/src\/(?:primitives\.css$|native-reconciler\.js$|native-host\.test\.ts$|renderer(?:\.node)?\.js$)/,
+    test: /^docs\/(?:src\/|scripts\/|public\/studio\/|[^/]+\.(?:json|jsonc|ts)$)/,
     signalEngineAndRust: true,
     appleHost: false,
-    reason: 'React native signal / default stylesheet',
+    reason: 'docs site code / Studio samples',
   },
-  // CLI tests and native-bundle / Hermes / desktop-build modules executed by `signal-engine`.
+  // The tests of these packages that `signal-engine` runs.
   {
-    test: /^packages\/cli\/(?:templates\/|test\/(?:first-screen-bake|lazy-chunks|resumable|formatjs-resumable|vite-config|native-dev)\.test\.ts$|src\/(?:build|build-bundle|build-checks|build-css|build-frames|build-hermes|build-hmr|build-modules|build-native|build-plugins|build-prefetch(?:-template|-vm)?|build-sources|build-tools|bundle-files|compat|compiler|config|desktop-[^/]+|fail-closed-plugins|native-bundle|native-chunks|native-hmr-[^/]+|plugin|toolchain|vite-config)\.ts$)/,
+    test: /^packages\/cli\/test\/(?:first-screen-bake|lazy-chunks|vite-config|native-dev)\.test\.ts$/,
     signalEngineAndRust: true,
     appleHost: false,
-    reason: 'CLI native / Hermes / desktop build modules',
+    reason: 'package test run by signal-engine',
+  },
+  // `signal-engine` builds and runs apps with the whole CLI, for native and the web, and the React package.
+  {
+    test: /^packages\/(?:react\/|screens\/|cli\/(?!licenses\/))(?!.*\.test\.ts$)/,
+    signalEngineAndRust: true,
+    appleHost: false,
+    reason: 'React / screens / CLI, used by the native program tests',
   },
   // Explicit safe-to-skip list for proven non-macOS `packages/**` paths (covered by Linux jobs).
   {
-    test: /^packages\/(?:(?:create-bake-app|debugger-frontend|plugin-rozenite|router-core|react-router|octane-router|screens|testing|testing-react|testing-octane|toolchain-(?:linux-x64|win32-x64|darwin-x64))\/|react\/src\/|cli\/(?:cli\/|licenses\/|src\/(?:(?:devtools|symbolication)\/|(?:build-web|build-web-prefetch|web-favicon|web-preview|dev-web-client|dev-web-waiting|migrate-[^/]+|baked-inspect[^/]*|baked-style-format|mobile-android[^/]*|aar-check|android-runtime|terminal|notices|third-party|devices|dev-report|dev-shortcuts|dev-symbolicate|first-screen-report)\.ts$)))/,
+    test: /^packages\/(?:(?:create-bake-app|debugger-frontend|plugin-rozenite|router-core|react-router|octane-router|testing|testing-react|testing-octane|toolchain-(?:linux-x64|win32-x64|darwin-x64))\/|cli\/licenses\/)/,
     signalEngineAndRust: false,
     appleHost: false,
     reason: 'proven non-macOS package path (tested on Linux)',
   },
   // Explicit safe-to-skip list for proven non-macOS `tools/**` paths (covered by Linux jobs).
   {
-    test: /^tools\/(?:(?:build-android-aar|kotlin-api|oracle-mutants|perf|release)\/|build-hermes\/(?:android(?:\.sh|\/)|windows(?:\.ps1|\/)|hermesc\.ts$)|(?:doc-[^/]+|docs-[^/]+|norrow-demo-build|check-brownfield|check-changeset|check-deps|check-file-size-ratchet|check-flex-direction|check-ignored-imports|check-js-api|check-kotlin-api|check-legacy-names|check-module-copies|check-no-objc|check-no-ticket-ids|check-repo-rules|check-scaffold|check-swift-api|check-targets|check-versions|file-size-ratchet|host-coupling(?:-logic)?|rn-doctor|verify-app)\.ts$|file-size-ratchet\.json$)/,
+    test: /^tools\/(?:(?:build-android-aar|kotlin-api|oracle-mutants|perf|release)\/|build-hermes\/(?:android(?:\.sh|\/)|windows(?:\.ps1|\/)|hermesc\.ts$)|(?:doc-[^/]+|docs-[^/]+|norrow-demo-build|check-brownfield|check-changeset|check-deps|check-file-size-ratchet|check-flex-direction|check-ignored-imports|check-js-api|check-kotlin-api|check-legacy-names|check-module-copies|check-no-objc|check-no-ticket-ids|check-repo-rules|check-scaffold|check-swift-api|check-targets|check-versions|file-size-ratchet|ci-(?:gate|linux-plan|main-plan)|host-coupling(?:-logic)?|rn-doctor|verify-app)\.ts$|file-size-ratchet\.json$)/,
     signalEngineAndRust: false,
     appleHost: false,
     reason: 'proven non-macOS tool (tested on Linux)',
@@ -202,26 +209,18 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
     appleHost: false,
     reason: 'unit test not executed by macOS parity jobs',
   },
-  // Fail-closed catch-alls:
-  // - Unknown `native/**` (outside `native/android/**`) runs BOTH `signal-engine-and-rust` and `apple-host`.
-  // - Unknown `packages/**` and `tools/**` run `signal-engine-and-rust`.
+  // Folders and root files that no macOS job reads, apart from the paths named above.
   {
-    test: /^native\//,
-    signalEngineAndRust: true,
-    appleHost: true,
-    reason: 'unclassified native/ path (fail closed)',
+    test: /^(?:(?:\.agents|\.changeset|\.claude|\.github|\.styleseed|benchmarks|docs|examples|registry|tests)\/|(?:\.gitattributes|\.gitignore|\.mcp\.json|\.oxfmtrc\.json|\.oxlintrc\.json|LICENSE|nx\.json|project\.json|skills-lock\.json|vitest\.oracle\.config\.ts)$)/,
+    signalEngineAndRust: false,
+    appleHost: false,
+    reason: 'not read by a macOS job',
   },
   {
-    test: /^packages\//,
+    test: /^(?:packages|tools)\//,
     signalEngineAndRust: true,
     appleHost: false,
-    reason: 'unclassified packages/ path (fail closed)',
-  },
-  {
-    test: /^tools\//,
-    signalEngineAndRust: true,
-    appleHost: false,
-    reason: 'unclassified tools/ path (fail closed)',
+    reason: 'unclassified packages/ or tools/ path (fail closed)',
   },
 ];
 
@@ -242,71 +241,34 @@ export function classifyParityPath(filePath: string): PathClassification {
       };
     }
   }
-  return { signalEngineAndRust: false, appleHost: false, reason: null };
+  return { signalEngineAndRust: true, appleHost: true, reason: 'unclassified path (fail closed)' };
 }
 
 /**
- * Pure job-scheduling decision for the macOS jobs in `.github/workflows/parity.yml`.
- * - Non-`pull_request` events (`push` to `main`, `workflow_dispatch`, etc.) always run both
- *   `signal-engine-and-rust` and `apple-host`.
- * - `pull_request` events with unknown/empty diffs fail safe and run both.
- * - `hermes` only runs when at least one macOS job needs Hermes AND the cache missed.
+ * Pure decision for one macOS job. The daily run and a run by hand always run it. A push runs it unless the
+ * files it depends on are the ones of its last green commit.
  */
-export function decideParityJobs({ eventName, changedFiles, hermesCacheHit }: ParityDecisionInput): ParityDecision {
-  if (eventName !== 'pull_request') {
-    const needsHermes = true;
-    return {
-      signalEngineAndRust: true,
-      appleHost: true,
-      needsHermes,
-      hermes: !hermesCacheHit,
-      reason: `${eventName}: always run all macOS parity jobs`,
-      matchedSignalEngine: [],
-      matchedAppleHost: [],
-    };
-  }
+export function decideMacosJob(eventName: string, job: MacosJob, base: JobBase): JobDecision {
+  if (eventName !== 'push') return { run: true, reason: `${eventName} runs every job` };
+  if ('run' in base) return { run: true, reason: base.run };
+  const hits = base.changedFiles.filter((file) => {
+    const { signalEngineAndRust, appleHost } = classifyParityPath(file);
+    return job === 'apple-host' ? appleHost : signalEngineAndRust;
+  });
+  const more = hits.length > 5 ? ` and ${hits.length - 5} more` : '';
+  return hits.length
+    ? { run: true, reason: `changed since ${base.since}: ${hits.slice(0, 5).join(', ')}${more}` }
+    : { run: false, reason: `no file it depends on changed since ${base.since}` };
+}
 
-  if (changedFiles === null || changedFiles.length === 0) {
-    const needsHermes = true;
-    return {
-      signalEngineAndRust: true,
-      appleHost: true,
-      needsHermes,
-      hermes: !hermesCacheHit,
-      reason: 'pull_request: changed file list unavailable or empty (fail safe)',
-      matchedSignalEngine: [],
-      matchedAppleHost: [],
-    };
-  }
-
-  const matchedSignalEngine: string[] = [];
-  const matchedAppleHost: string[] = [];
-
-  for (const rawPath of changedFiles) {
-    const normalized = normalizePath(rawPath);
-    if (!normalized) continue;
-    const hit = classifyParityPath(normalized);
-    if (hit.signalEngineAndRust) matchedSignalEngine.push(normalized);
-    if (hit.appleHost) matchedAppleHost.push(normalized);
-  }
-
-  const signalEngineAndRust = matchedSignalEngine.length > 0;
-  const appleHost = matchedAppleHost.length > 0;
-  const needsHermes = signalEngineAndRust || appleHost;
-  const hermes = needsHermes && !hermesCacheHit;
-
-  const reason = !needsHermes
-    ? `pull_request: ${changedFiles.length} changed file(s) outside macOS parity paths (skip all macOS jobs)`
-    : `pull_request: signal-engine-and-rust=${signalEngineAndRust} (${matchedSignalEngine.length}), apple-host=${appleHost} (${matchedAppleHost.length}), hermesCacheHit=${hermesCacheHit}`;
-
+/** Compares HEAD with the last commit on which the job passed. A red last result runs the job again. */
+export function jobBase(last: LastResult, git: GitRunner): JobBase {
+  if ('unknown' in last) return { run: last.unknown };
+  const where = `${last.commit.slice(0, 9)} (${last.source})`;
+  if (!last.passed) return { run: `it was red on ${where}` };
   return {
-    signalEngineAndRust,
-    appleHost,
-    needsHermes,
-    hermes,
-    reason,
-    matchedSignalEngine,
-    matchedAppleHost,
+    changedFiles: lines(git(['diff', '--name-only', '--no-renames', last.commit, 'HEAD'])),
+    since: `it passed on ${where}`,
   };
 }
 
@@ -431,105 +393,57 @@ export async function lookupHermesCache(
   }
 }
 
-export type GitRunner = (args: string[]) => string;
-
-/**
- * Computes changed files for a PR checkout.
- * Prefers `HEAD^1..HEAD` on GitHub's synthetic PR merge commit (`refs/pull/<N>/merge`), falls
- * back to `<baseSha>...<headSha>`, and returns `null` (fail safe) if git cannot resolve the diff.
- */
-export function detectPrChangedFiles(opts: { baseSha?: string; headSha?: string }, runGit: GitRunner): string[] | null {
-  try {
-    runGit(['rev-parse', '--verify', 'HEAD^2']);
-    const diff = runGit(['diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD']);
-    return diff
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-  } catch {
-    // Not a merge commit; fall back to three-dot base...head diff.
-  }
-
-  if (opts.baseSha && opts.headSha) {
-    try {
-      const diff = runGit(['diff', '--name-only', '--no-renames', `${opts.baseSha}...${opts.headSha}`]);
-      return diff
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean);
-    } catch {
-      return null;
-    }
-  }
-
-  return null;
-}
-
 async function main(): Promise<void> {
-  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const eventName = process.env.GITHUB_EVENT_NAME || 'workflow_dispatch';
+  const repository = process.env.GITHUB_REPOSITORY ?? '';
   const pluginSwiftPath = join(repoRoot, 'tools/build-hermes/Plugins/BuildHermes/plugin.swift');
   const pinnedSha = extractHermesPinnedSha(readFileSync(pluginSwiftPath, 'utf8'));
-  const pluginHash = process.env.HERMES_PLUGIN_HASH || computeHermesPluginHash(repoRoot);
-  const hermesKey = computeHermesCacheKey(pinnedSha, pluginHash);
+  const hermesKey = computeHermesCacheKey(
+    pinnedSha,
+    process.env.HERMES_PLUGIN_HASH || computeHermesPluginHash(repoRoot),
+  );
 
-  const runGit: GitRunner = (args) =>
-    execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  const decide = async (): Promise<Record<MacosJob, JobDecision>> => {
+    let bases: Record<MacosJob, JobBase>;
+    try {
+      if (eventName !== 'push') throw new Error('not needed');
+      const last = await readLastResults({ repository, git: runGit, api: githubApi(repository) });
+      bases = {
+        'signal-engine-and-rust': jobBase(last['signal-engine-and-rust'], runGit),
+        'apple-host': jobBase(last['apple-host'], runGit),
+      };
+    } catch (error) {
+      const run = { run: `the lookup failed: ${error instanceof Error ? error.message : String(error)}` };
+      bases = { 'signal-engine-and-rust': run, 'apple-host': run };
+    }
+    return {
+      'signal-engine-and-rust': decideMacosJob(eventName, 'signal-engine-and-rust', bases['signal-engine-and-rust']),
+      'apple-host': decideMacosJob(eventName, 'apple-host', bases['apple-host']),
+    };
+  };
+  const { 'signal-engine-and-rust': signal, 'apple-host': apple } = await decide();
+  const cache =
+    signal.run || apple.run
+      ? await lookupHermesCache({
+          repository,
+          token: process.env.GH_TOKEN || process.env.GITHUB_TOKEN,
+          key: hermesKey,
+          ref: process.env.GITHUB_REF,
+          apiBaseUrl: process.env.GITHUB_API_URL,
+        })
+      : { hit: false, reason: 'not looked up, no job needs it' };
 
-  const changedFiles =
-    eventName === 'pull_request'
-      ? detectPrChangedFiles({ baseSha: process.env.PR_BASE_SHA, headSha: process.env.PR_HEAD_SHA }, runGit)
-      : null;
-
-  const catalogBundles = needsCatalogBundles(changedFiles, catalogExamples(load().rows));
-
-  // Evaluate path filters first so JS/web/docs-only PRs skip even the Hermes cache API call.
-  const preliminary = decideParityJobs({ eventName, changedFiles, hermesCacheHit: false });
-  const cacheLookup = preliminary.needsHermes
-    ? await lookupHermesCache({
-        repository: process.env.GITHUB_REPOSITORY,
-        token: process.env.GH_TOKEN || process.env.GITHUB_TOKEN,
-        key: hermesKey,
-        ref: process.env.GITHUB_REF,
-        baseRef: process.env.GITHUB_BASE_REF,
-        defaultBranch: process.env.GITHUB_DEFAULT_BRANCH,
-        apiBaseUrl: process.env.GITHUB_API_URL,
-      })
-    : { hit: false, reason: 'skipped lookup (no macOS parity job needed)' };
-
-  const decision = decideParityJobs({
-    eventName,
-    changedFiles,
-    hermesCacheHit: cacheLookup.hit,
-  });
-
-  console.log(`event=${eventName}`);
-  console.log(`changed_files=${changedFiles === null ? 'all' : changedFiles.length}`);
-  console.log(`catalog_bundles=${catalogBundles}`);
-  console.log(`signal_engine_and_rust=${decision.signalEngineAndRust}`);
-  console.log(`apple_host=${decision.appleHost}`);
-  console.log(`hermes_key=${hermesKey}`);
-  console.log(`hermes_hit=${cacheLookup.hit} (${cacheLookup.reason})`);
-  console.log(`hermes=${decision.hermes}`);
-  console.log(`reason=${decision.reason}`);
-  if (decision.matchedSignalEngine.length > 0) {
-    console.log(`matched_signal_engine=${decision.matchedSignalEngine.slice(0, 10).join(', ')}`);
-  }
-  if (decision.matchedAppleHost.length > 0) {
-    console.log(`matched_apple_host=${decision.matchedAppleHost.slice(0, 10).join(', ')}`);
-  }
-
-  const outputPath = process.env.GITHUB_OUTPUT;
-  if (outputPath) {
-    const lines = [
-      `catalog_bundles=${catalogBundles}`,
-      `signal_engine_and_rust=${decision.signalEngineAndRust}`,
-      `apple_host=${decision.appleHost}`,
-      `hermes=${decision.hermes}`,
+  console.log(`signal-engine-and-rust: ${signal.run ? 'run' : 'skip'}, ${signal.reason}`);
+  console.log(`apple-host: ${apple.run ? 'run' : 'skip'}, ${apple.reason}`);
+  console.log(`hermes cache: ${cache.reason}`);
+  if (process.env.GITHUB_OUTPUT) {
+    const output = [
+      `signal_engine_and_rust=${signal.run}`,
+      `apple_host=${apple.run}`,
+      `hermes=${(signal.run || apple.run) && !cache.hit}`,
       `hermes_key=${hermesKey}`,
-      `hermes_hit=${cacheLookup.hit}`,
     ];
-    appendFileSync(outputPath, `${lines.join('\n')}\n`, 'utf8');
+    appendFileSync(process.env.GITHUB_OUTPUT, `${output.join('\n')}\n`, 'utf8');
   }
 }
 

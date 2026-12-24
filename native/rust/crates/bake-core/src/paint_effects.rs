@@ -8,6 +8,7 @@
 //! blur), outputting premultiplied RGBA8 so every native host (GPUI desktop, Android, etc.)
 //! shares one identical implementation.
 
+pub mod border_sides;
 mod box_pipeline;
 pub mod display;
 mod filters;
@@ -20,6 +21,7 @@ mod mask_composite;
 mod outline;
 pub mod radii;
 pub mod replay;
+pub mod sided_box;
 
 pub use box_pipeline::{
     raster_box_effects_premul_rgba, raster_box_effects_premul_rgba_subpixel,

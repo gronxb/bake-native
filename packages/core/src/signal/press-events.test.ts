@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import { test } from 'vitest';
+import { createListSlotPool } from '../list-slot-pool.js';
+import { createMockHost } from './mock-host.js';
+import { createSignalSession } from './signal-driver.js';
+
+// root └ outer(1) └ inner(2) └ label(3); beside(4) is a sibling of inner.
+function setup() {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const log: string[] = [];
+  const names = ['', 'outer', 'inner', 'label', 'beside'];
+  const root = {
+    dispatchEvent(lid: number, ev: any) {
+      log.push(`${ev.type}@${names[lid % 10]}`);
+    },
+  };
+  const elementFn = (id: number) => ({ id });
+  const apply = (commands: any[]) => session.applyBatch({ commands }, root, elementFn);
+  const commands: any[] = [];
+  for (const [id, parent] of [
+    [1, null],
+    [2, 1],
+    [3, 2],
+    [4, 1],
+  ]) {
+    commands.push({ op: 'create', id, type: 'View', props: {} }, { op: 'insert', id, parent });
+    if (id === 3) continue;
+    commands.push({ op: 'event', id, type: 'pressin', listener: { id: id! + 10 } });
+    commands.push({ op: 'event', id, type: 'pressout', listener: { id: id! + 20 } });
+  }
+  apply(commands);
+  const send = (type: string, id: number, heldMs = 0, extra: any = { pageX: 1, pageY: 2 }) =>
+    session.dispatchFromNative(root, elementFn, null, bn.key(session.nodes.get(id).handle), type, heldMs, extra);
+  return { session, apply, send, elementFn, take: () => log.splice(0) };
+}
+
+test('every listening node around the press hears it once, from the inside out', () => {
+  const { send, take } = setup();
+  assert.equal(send('pressin', 2), 1);
+  assert.equal(send('pressout', 2), 1);
+  assert.deepEqual(take(), ['pressin@inner', 'pressin@outer', 'pressout@inner', 'pressout@outer']);
+  assert.equal(send('pressout', 2), 0, 'an end without a start reaches no one');
+  assert.deepEqual(take(), []);
+});
+
+test('a second press ends the first one before it starts', () => {
+  const { send, take } = setup();
+  send('pressin', 2);
+  send('pressin', 4);
+  assert.deepEqual(take(), [
+    'pressin@inner',
+    'pressin@outer',
+    'pressout@inner',
+    'pressout@outer',
+    'pressin@beside',
+    'pressin@outer',
+  ]);
+});
+
+test('a disabled node hears no start, and one disabled while pressed still hears the end', () => {
+  const { apply, send, take } = setup();
+  apply([{ op: 'update', id: 2, props: { disabled: true }, previous: {} }]);
+  send('pressin', 2);
+  send('pressout', 2);
+  assert.deepEqual(take(), ['pressin@outer', 'pressout@outer']);
+  send('pressin', 1);
+  apply([{ op: 'update', id: 1, props: { disabled: true }, previous: {} }]);
+  send('pressout', 1);
+  assert.deepEqual(take(), ['pressin@outer', 'pressout@outer']);
+});
+
+test('a node that is gone hears nothing, the ones around it still hear the end', () => {
+  const { apply, send, take } = setup();
+  send('pressin', 2);
+  take();
+  apply([
+    { op: 'remove', id: 2, parent: 1 },
+    { op: 'destroy', id: 2 },
+  ]);
+  send('pressout', 1);
+  assert.deepEqual(take(), ['pressout@outer']);
+});
+
+// What the core and a host send for a quick tap whose view goes away after the lift.
+test('a view removed after a quick tap got its one press, and only the node around it hears the end', () => {
+  const { apply, send, take } = setup();
+  apply([
+    { op: 'event', id: 2, type: 'press', listener: { id: 32 } },
+    { op: 'event', id: 1, type: 'press', listener: { id: 31 } },
+  ]);
+  send('pressin', 2, 40);
+  send('press', 2);
+  // An `onPress` listener gets the DOM event, whose type is `click`.
+  assert.deepEqual(take(), ['pressin@inner', 'pressin@outer', 'click@inner', 'click@outer']);
+  apply([
+    { op: 'remove', id: 2, parent: 1 },
+    { op: 'destroy', id: 2 },
+  ]);
+  send('pressout', 1, 40);
+  send('pressout', 1, 40);
+  assert.deepEqual(take(), ['pressout@outer']);
+});
+
+test('the event says where the finger is and how long it was down', () => {
+  const { session, send, take } = setup();
+  const seen: any[] = [];
+  session.registerRefListener(2, 'pressin', (event: any) => seen.push(event));
+  send('pressin', 2, 100, { pageX: 7, pageY: 9 });
+  take();
+  assert.equal(seen.length, 1, 'plain JavaScript listens with addEventListener');
+  assert.deepEqual([seen[0].type, seen[0].heldMs, seen[0].pageX, seen[0].pageY], ['pressin', 100, 7, 9]);
+});
+
+// root └ page(1) └ list(2) └ slot(3) └ button(4), in plain JavaScript: one listener per slot reads the row.
+test.each([false, true])('a list slot that gets another row ends the press for the old row (recycleItems %s)', (recycle) => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const log: string[] = [];
+  const pool = createListSlotPool(1);
+  const data = Array.from({ length: 100 }, (_, index) => 'row ' + index);
+  const [slot] = pool.update(data, 1, (item: string) => item, recycle).slots;
+  let row = slot.index;
+  slot.subscribe((index: number) => void (row = index));
+  const root = { dispatchEvent: (_: number, event: any) => pool.onBind(event) };
+  const elementFn = (id: number) => ({ id });
+  const commands: any[] = [];
+  for (const [id, type] of [
+    [1, 'View'],
+    [2, 'List'],
+    [3, 'View'],
+    [4, 'View'],
+  ] as const) {
+    commands.push({ op: 'create', id, type, props: {} }, { op: 'insert', id, parent: id === 1 ? null : id - 1 });
+  }
+  commands.push({ op: 'event', id: 2, type: 'bind', listener: { id: 100 } });
+  session.applyBatch({ commands }, root, elementFn);
+  for (const type of ['pressin', 'pressout']) {
+    session.registerRefListener(1, type, () => log.push(`${type} page`));
+    session.registerRefListener(4, type, () => log.push(`${type} ${data[row]}`));
+  }
+  const send = (type: string, id: number, value = 0) =>
+    session.dispatchFromNative(root, elementFn, null, bn.key(session.nodes.get(id).handle), type, value, null);
+
+  send('pressin', 4);
+  assert.deepEqual(log.splice(0), ['pressin row 0', 'pressin page']);
+  send('bind', 2, 0);
+  assert.deepEqual(log, [], 'the same row again keeps its press');
+  send('bind', 2, 7);
+  assert.equal(row, 7);
+  assert.deepEqual(log.splice(0), ['pressout row 0', 'pressout page'], 'at once');
+  send('pressout', 4);
+  assert.deepEqual(log, [], 'the end the core sends at lift reaches no one');
+  send('pressin', 4);
+  send('pressout', 4);
+  assert.deepEqual(log, ['pressin row 7', 'pressin page', 'pressout row 7', 'pressout page']);
+});

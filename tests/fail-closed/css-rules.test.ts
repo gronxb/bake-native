@@ -3,14 +3,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'vitest';
-import { allowed } from '../../packages/compiler/src/index.ts';
+import { checkStyles } from '../../packages/cli/src/css-check.ts';
+import { allowed, markSource } from '../../packages/compiler/src/index.ts';
 import { FIX, generated } from '../../tools/native-support.ts';
 import { bake, expected, header, here } from './fixtures.ts';
 import * as bakeCore from '../../packages/cli/dist/internal.js';
 
 const { nativeTool } = bakeCore as any;
+const postcss = createRequire(import.meta.resolve('vite'))('postcss');
 
 test('every CSS fixture fails with its rule (and clean.css passes)', () => {
   const files = readdirSync(join(here, 'css')).filter((f) => f.endsWith('.css'));
@@ -65,6 +68,63 @@ test('every CSS fixture fails with its rule (and clean.css passes)', () => {
     if (treeOnly.has(r.id)) continue;
     assert.ok(files.includes(`${r.id}.css`), `no fixture for ${r.id} (tests/fail-closed/css/${r.id}.css)`);
   }
+});
+
+/** The targets a cell of the "Error on" column names. */
+function namedTargets(cell: string): string[] {
+  const native = { iOS: 'ios', macOS: 'mac', Android: 'android', Windows: 'windows' };
+  if (cell === 'every target, the web included') return ['web', ...Object.values(native)];
+  if (cell === 'every native target') return Object.values(native);
+  return cell.split(', ').map((name) => {
+    const target = { Web: 'web', ...native }[name];
+    assert.ok(target, `"Error on" names an unknown target: ${name}`);
+    return target;
+  });
+}
+
+test('the support list names the targets on which each CSS rule stops a build', () => {
+  const page = generated().find(([path]) => path.endsWith('support.mdx'))![1];
+  const table = page.split('\n<SupportTable').find((part) => part.includes('"Instead","Error on"]'))!;
+  const rows: string[][] = [...table.matchAll(/^ {4}(\[.*\]),$/gm)].map((m) => JSON.parse(m[1]!));
+  assert.ok(rows.length > 50, `${rows.length} rules in the table`);
+  const rules = rows.map((row) => ({ id: row[0]!.replaceAll('`', ''), named: namedTargets(row.at(-1)!) }));
+
+  // The check of every build (build-web.ts and the native builds) on each rule's fixture.
+  const stops = new Map(rules.map(({ id }) => [id, [] as string[]]));
+  const check = (sheets: { name: string; path: string; css: string }[], outside: { file: string; css: string }[]) => {
+    const styles = { sheets: new Map(sheets.map((s) => [s.path, s])), sources: [], baseline: [], merges: undefined };
+    const marked = sheets.map((sheet) => markSource(sheet.name, sheet.css)).join('\n');
+    const inline = outside.map((source) => ({ ...source, line: 1 }));
+    for (const target of ['web', 'ios', 'mac', 'android', 'windows']) {
+      const errors: { id: string; file: string }[] = [];
+      checkStyles({ root: join(here, 'css') }, target, () => postcss, styles as any, inline, marked, [], errors as any);
+      for (const [id, targets] of stops)
+        if (errors.some((e) => e.id === id && e.file === `${id}.css`)) targets.push(target);
+    }
+  };
+  const fixtures = rules.map(({ id }) => {
+    const path = join(here, 'css', `${id}.css`);
+    return { id, name: `${id}.css`, path, css: readFileSync(path, 'utf8') };
+  });
+  const parses = (css: string) => {
+    try {
+      return !!postcss.parse(css);
+    } catch {
+      return false;
+    }
+  };
+  check(
+    fixtures.filter(({ css }) => parses(css)),
+    [],
+  );
+  // Some rules hold only for CSS written in a component, a <style> block or an inline style: the bundler refuses
+  // a stylesheet that is not CSS (css-not-declaration), and the build answers @supports in one (css-supports).
+  const inComponent = fixtures.filter(({ id }) => !stops.get(id)!.length);
+  check(
+    [],
+    inComponent.map(({ name, css }) => ({ file: name, css })),
+  );
+  assert.deepEqual(new Map(rules.map(({ id, named }) => [id, named])), stops);
 });
 
 test('the support list in the docs and native-globals.d.ts are generated from the current data', () => {

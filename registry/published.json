@@ -1,0 +1,4 @@
+{
+  "$comment": "The newest BakeNative on npm. The docs site serves the newest version of each module that works with it. Raise it only after `npm view bake-native version` shows the new version.",
+  "bake": "0.13.0"
+}

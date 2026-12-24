@@ -90,3 +90,6 @@
   font-size: 15px;
   font-weight: 600;
 }
+
+/* The look before Text took the font of its page (#576). */
+.fp-eyebrow, .fp-title, .fp-meta, .fp-item-text { font-family: system-ui; }

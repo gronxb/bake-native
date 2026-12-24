@@ -318,6 +318,8 @@ pub unsafe extern "C" fn bake_native_doc_set_hooks(
         doc.styled_measure = None;
         doc.styled_font_metrics = None;
         doc.char_advances = None;
+        doc.ellipsis_width = None;
+        doc.set_switch_size_hook(None);
         doc.set_hooks(DocHooks {
             ctx,
             font_metrics,
@@ -325,6 +327,21 @@ pub unsafe extern "C" fn bake_native_doc_set_hooks(
             set_background_image,
             measure_text: None,
         });
+    }
+}
+
+/// The core asks for the size of the platform's switch once, at the first switch it lays out. Without
+/// a hook a switch keeps the size that the web gives it.
+/// # Safety
+/// Pass a live, idle document or null on its thread, after set_hooks. The callback must not unwind
+/// or reenter the document.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_set_switch_size_hook(
+    doc: *mut NativeDoc,
+    size: Option<bake_core::doc::SwitchSizeFn>,
+) {
+    if let Some(doc) = doc.as_mut() {
+        doc.set_switch_size_hook(size);
     }
 }
 
@@ -444,32 +461,35 @@ pub unsafe extern "C" fn bake_native_doc_set_stylesheet(
     0
 }
 
+/// One step of the primary touch, see `DocCore::touch_step`. Returns its flags, with the delay of the
+/// next wake-up in milliseconds from bit 8. `target` gets the id of the node for the events, or 0.
+///
 /// # Safety
-/// Use a live document or null on its thread, without reentry.
+/// Use a live document or null on its thread, without reentry. `target` must be writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_native_doc_set_touch_active(
+pub unsafe extern "C" fn bake_native_doc_touch(
     doc: *mut NativeDoc,
     x: f32,
     y: f32,
-    surface: u8,
-) -> u8 {
-    u8::from(
-        doc.as_mut()
-            .is_some_and(|d| d.set_host_touch_active(x, y, surface)),
-    )
+    step: u8,
+    facts: u8,
+    now_ms: u64,
+    target: *mut u64,
+) -> u32 {
+    let Some(doc) = doc.as_mut() else {
+        return 0;
+    };
+    let report = doc.touch_step(x, y, step, facts, now_ms);
+    *target = report.node.as_ref().map_or(0, |node| u64::from(node.layout_id));
+    u32::from(report.flags) | (u32::from(report.wake_ms) << 8)
 }
 
-/// # Safety
-/// The caller owns the live document and writable result on its thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_native_doc_release_touch(
-    doc: *mut NativeDoc, x: f32, y: f32, changed: *mut u8,
-) -> *mut Node {
-    let (commit, outside) = (*doc).release_touch(x, y);
-    *changed = u8::from(commit);
-    outside
-}
+/// `BAKE_MOTION_LAYOUT_REPORT` in the C header: `bake_native_doc_take_layout_report` has something to give.
+pub const MOTION_LAYOUT_REPORT: u32 = 1 << 31;
 
+/// Returns the number of running animations, with `MOTION_LAYOUT_REPORT` set when a box JS observes changed.
+/// So a host asks for the report only then, and not on each frame of an animation that moves no box.
+///
 /// # Safety
 /// Use a live document or null on its thread, without reentry.
 #[unsafe(no_mangle)]
@@ -479,7 +499,8 @@ pub unsafe extern "C" fn bake_native_doc_tick_motion(doc: *mut NativeDoc, now_ms
     }
     let d = &mut *doc;
     let _ = d.tick_motion_and_flush(now_ms);
-    (*doc).core.motion.active_count()
+    let report = if d.has_layout_report() { MOTION_LAYOUT_REPORT } else { 0 };
+    d.motion.active_count() | report
 }
 
 /// # Safety
@@ -532,6 +553,6 @@ pub unsafe extern "C" fn bake_native_doc_keyboard(
     duration: f64, phase: u8, visible: bool,
 ) -> bool {
     doc.as_mut().is_some_and(|doc| doc.keyboard_frame(bake_core::doc::KeyboardFrame {
-        height, target, inset, progress, duration, phase, visible,
+        height, target, pan: 0., inset, progress, duration, phase, visible,
     }))
 }

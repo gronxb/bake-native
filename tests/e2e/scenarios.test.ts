@@ -96,6 +96,11 @@ test('the config has the five targets, named after their platforms', async () =>
   assert.deepEqual(targets, [...PLATFORMS]);
 });
 
+test('a failed test is not run again, so passing on a second try is a failure', async () => {
+  const { default: config } = await import('./e2e.config.ts');
+  assert.equal(config.retries, 0);
+});
+
 test('only scenarios/ and platform/ are collected, and every spec file there is', async () => {
   const { pairs } = await collect();
   assert.deepEqual([...new Set(pairs.map(root))].sort(), ['platform', 'scenarios']);

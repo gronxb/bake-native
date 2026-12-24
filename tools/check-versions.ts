@@ -13,13 +13,16 @@
 //   every tool is hermesc or a Rust tool with a cargo binary, every app a binary of
 //   examples/windows
 // - hostProtocol = the one in runtime-provides.json
-// - hermes.commit = the pin in tools/build-hermes/Plugins/BuildHermes/plugin.swift
+// - hermes.commit = the pin in tools/build-hermes/Plugins/BuildHermes/plugin.swift = the commit the JSI
+//   files of bake-native were copied from, unchanged (tools/vendor-jsi.ts)
 // - schemaDigest = the generated Rust host ABI (what the Rust tools report in --version); batchDigest = batch-wire.js BATCH_DIGEST = the generated Rust
 //   batch reader; octane = the pnpm catalog's octane
 // - a release tag names exactly that version
+// - the version is 0.x: BakeNative does not release 1.0.0
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { repositoryJsiIssues } from './vendor-jsi.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFileSync(join(repo, path), 'utf8');
@@ -30,11 +33,15 @@ const grab = (text, re, what) => {
   return m[1];
 };
 
+/** What is wrong with a version that leaves 0.x; [] for 0.y.z. */
+export const beyondZero = (name: string, version: string): string[] =>
+  version.startsWith('0.') ? [] : [`${name} is ${version}: BakeNative stays on 0.x, so use a minor version`];
+
 /** Mismatches between the table and the repository; [] when everything agrees. */
 export function versionIssues({ tag }: { tag?: any } = {}) {
   const t = json('packages/core/compat.json');
   const v = t['@bake-native/core'];
-  const issues = [];
+  const issues = beyondZero('@bake-native/core', v);
   const expect = (what, actual, wanted) => {
     if (String(actual) !== String(wanted)) issues.push(`${what} is ${actual}; compat.json says ${wanted}`);
   };
@@ -150,6 +157,8 @@ export function versionIssues({ tag }: { tag?: any } = {}) {
       issues.push(`bake-native optionalDependencies has ${name}, which compat.json does not list`);
   if (Object.keys(js.optionalDependencies ?? {}).length)
     issues.push('@bake-native/core must not declare optionalDependencies (toolchains belong to bake-native)');
+
+  issues.push(...repositoryJsiIssues(repo));
 
   if (tag !== undefined) expect(`the release tag ${tag}`, tag.replace(/^v/, ''), v);
   return issues;

@@ -97,6 +97,30 @@ for (const id of ['universal-ui', 'universal-ui-react'] as const) {
   );
 
   test(
+    `${id}: hidden Host, Column, Row and Text show when hidden is removed and hide again`,
+    { tags: scenarioTags(id) },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      const aboutTab =
+        platform === 'android' ? screen.getByText('About', { exact: true }) : screen.getByRole('tab', 'About');
+      await aboutTab.tap();
+      await screen.getByRole('button', 'Slider width test').tap();
+
+      const parts = ['host', 'column', 'row', 'text'].map((part) =>
+        screen.getByText(`Narrow: ${part}`, { exact: true }),
+      );
+      await expect(screen.getByTestId('width-slider-value')).toBeVisible();
+      for (const part of parts) await expect(part).not.toBeVisible();
+
+      await screen.getByRole('button', 'Narrow row').tap();
+      for (const part of parts) await expect(part).toBeVisible();
+
+      await screen.getByRole('button', 'Wide row').tap();
+      for (const part of parts) await expect(part).not.toBeVisible();
+    },
+  );
+
+  test(
     `${id}: clicking and dragging the Volume slider updates its value`,
     { tags: [...scenarioTags(id), 'input'] },
     async ({ app, device, platform, screen }: Fixtures) => {

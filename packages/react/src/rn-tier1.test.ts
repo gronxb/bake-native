@@ -60,6 +60,12 @@ test('row padding and gaps apply once in visual order, with a flow fallback for 
   expect(rowInsets({ justifyContent: 'center' })).toBeNull();
 });
 
+test('the insets of the rows follow the order of the declarations', () => {
+  expect(rowInsets({ paddingTop: 20, padding: 10 })(0, 1, false)).toMatchObject({ paddingTop: 10, paddingBottom: 10 });
+  expect(rowInsets({ paddingLeft: 1, paddingHorizontal: 6 })(0, 1, false)).toMatchObject({ paddingLeft: 6 });
+  expect(rowInsets({ rowGap: 9, gap: 4 })(0, 2, false)).toMatchObject({ paddingBottom: 4 });
+});
+
 test('SectionList renders only visible slots and honors headers, empty content, footers and separating elements', () => {
   const { root, commands } = mount();
   const renderItem = vi.fn(({ item }) => h('span', null, item));
@@ -206,6 +212,28 @@ test('horizontal SectionList uses measured widths for later rows and measured po
   expect(scrollTo).toHaveBeenCalledTimes(2);
 });
 
+test('the gap of a horizontal SectionList follows the order of the declarations', () => {
+  const offsetOfRowTen = (contentContainerStyle) => {
+    const { root, scrollTo } = mount();
+    const ref = createRef<SectionListHandle>();
+    const props = {
+      ref,
+      horizontal: true,
+      estimatedItemSize: 50,
+      contentContainerStyle,
+      renderItem: renderers.renderItem,
+    };
+    root.render(() => h(SectionList, { ...props, sections: [{ data: Array.from({ length: 100 }, (_, i) => i) }] }), {});
+    ref.current!.scrollToLocation({ sectionIndex: 0, itemIndex: 10 });
+    return scrollTo.mock.calls[0][0].left;
+  };
+  expect(offsetOfRowTen({ columnGap: 9, gap: 4 })).toBe(540);
+  expect(offsetOfRowTen([{ columnGap: 9 }, { gap: 4 }])).toBe(540);
+  expect(offsetOfRowTen({ gap: 4, columnGap: 9 })).toBe(590);
+  expect(offsetOfRowTen({ gap: 4 })).toBe(540);
+  expect(offsetOfRowTen(undefined)).toBe(500);
+});
+
 test('inverted vertical SectionList uses scrollport metrics and counts offsets from the last row', () => {
   const { root, commands, scrollTo } = mount();
   const ref = createRef<SectionListHandle>();
@@ -253,7 +281,7 @@ test('horizontal SectionList uses row flow, inverted order, container style and 
   };
   const html = renderToStaticMarkup(h(SectionList, props));
   expect(html).toMatch(/flex-direction:row/);
-  for (const edge of ['top', 'right', 'bottom', 'left']) expect(html).toContain('padding-' + edge + ':12px');
+  expect(html).toContain('padding:12px');
   expect(html).toMatch(/end-two.*two-0-one.*start-two.*end-one.*one-1-header.*one-0-one.*start-one/);
   expect(html.match(/between/g)).toHaveLength(1);
   expect(html.match(/edge/g)).toHaveLength(4);

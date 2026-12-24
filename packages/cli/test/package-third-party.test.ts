@@ -140,7 +140,7 @@ function elf({ soname, needed = [], exports = [], ndk = null }) {
 }
 
 const MANIFEST = (body = '', attrs = '') =>
-  `<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" package="com.bakenative.example.norrow"${attrs}>\n  <uses-sdk android:minSdkVersion="29" />\n${body}\n</manifest>\n`;
+  `<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" package="com.bakenative.example.norrow"${attrs}>\n  <uses-sdk android:minSdkVersion="28" />\n${body}\n</manifest>\n`;
 
 function aar(extra = {}, { classes = ['com/bakenative/example/norrow/Norrow.class'], jarFiles = {} } = {}) {
   const jar = zip(
@@ -446,6 +446,21 @@ test('AAR: .so files: own prefix and SONAME, declared isolated renamed, undeclar
   assert.ok(bad.warnings.some((w) => w.code === 'exports' && /png_read/.test(w.message)));
 });
 
+test("AAR: a feature's Intl library has its two exports and its own C++ runtime", () => {
+  const exports = ['bake_app_install_intl', 'bake_app_intl_jsi'];
+  const file = 'libnorrow_intl.so';
+  const check = (so) => checkAar(aar({ [`jni/arm64-v8a/${file}`]: elf({ soname: file, ...so }) }), pkg());
+  const ok = check({ exports, needed: ['libc.so', 'libdl.so', 'libm.so'] });
+  assert.deepEqual([codes(ok), ok.warnings], [[], []]);
+  // The runtime AAR has no libc++_shared.so. That another library of the package brings one changes nothing.
+  assert.deepEqual(codes(check({ exports, needed: ['libc++_shared.so'] })), ['intl-library-cxx']);
+  const other = check({ exports: exports.slice(0, 1) });
+  assert.deepEqual(codes(other), ['intl-library-exports']);
+  assert.match(other.errors[0].message, /bake_app_intl_jsi/);
+  const leaks = check({ exports: [...exports, 'facebook_jsi'] });
+  assert.match(leaks.warnings[0].message, /1 symbols besides JNI \(facebook_jsi\)/);
+});
+
 test("AAR: libc++_shared.so must come from the runtime's NDK series", () => {
   const withCxx = (ndk) => aar({ 'jni/arm64-v8a/libc++_shared.so': elf({ soname: 'libc++_shared.so', ndk }) });
   assert.deepEqual(codes(checkAar(withCxx('r28c'), pkg())), []);
@@ -507,13 +522,32 @@ test('AAR: manifest entries that break the host merge', () => {
     'manifest-component',
     'manifest-override',
     'manifest-permission',
-    'min-sdk',
     'provider-authority',
   ]);
   assert.ok(r.warnings.some((w) => w.code === 'manifest-meta-data'));
   assert.deepEqual(r.contents.authorities, [
     '${applicationId}.files',
     '${applicationId}.com.bakenative.example.norrow.files',
+  ]);
+});
+
+test('AAR: the lowest Android version is reported, and compared only with an app that is known', () => {
+  const needs = (api: number) =>
+    checkAar(aar({ 'AndroidManifest.xml': MANIFEST(`<uses-sdk android:minSdkVersion="${api}" />`) }), pkg());
+  // MANIFEST has a <uses-sdk> of its own; the highest one counts.
+  assert.deepEqual(codes(needs(31)), []);
+  assert.equal(needs(31).contents.minSdk, 31);
+  const alpha = {
+    ...ip('Alpha', []),
+    aar: { so: [], authorities: [], namespace: null, kotlinModules: [], minSdk: 29 },
+  };
+  const unknown = integrateThirdParty([alpha]);
+  assert.deepEqual([unknown.ok, unknown.notes], [true, ['Alpha needs a host app with minSdk 29 or higher']]);
+  assert.equal(integrateThirdParty([alpha], { minSdk: 29 }).ok, true);
+  assert.equal(integrateThirdParty([alpha], { minSdk: 28, platforms: ['ios'] }).ok, true);
+  const refused = integrateThirdParty([alpha], { minSdk: 28 });
+  assert.deepEqual(refused.errors, [
+    "Alpha needs Android API 29, but the host app's minSdk is 28: Android's manifest merger refuses it. Raise the host's minSdk or build Alpha with minSdk 28",
   ]);
 });
 

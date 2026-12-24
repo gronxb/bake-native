@@ -7,21 +7,31 @@ description: Every CSS property and value, element, attribute, event handler and
 
 <Callout title="Native builds check support">
 On native targets, `bake build` reports unsupported features with their source location and a suggested replacement.
-Web builds use the browser’s own capabilities.
+In your app code, unsupported tags, SVG attributes and CSS are errors on the web too, such as `<div>` or [text inside an SVG](#svg-text).
+The web build does not check JavaScript globals in any file, or tags and their attributes in `.web.*` files.
 </Callout>
 
 See [porting React screens](/docs/guides/react-native#port-a-screen) and [Web API diagnostics](/docs/guides/web-apis#unsupported-is-a-build-error).
 
 ## Differences between targets
 
-✓: supported. ✗: a build error on that target.
+✓: supported. ✗: a build error on that target. For the web: in your app code.
 
 <SupportTable
   columns={["What","Kind","Web","iOS","macOS","Android","Windows"]}
   rows={[
-    ["`<bake-tabbar>` (internal to Universal UI)","element","HTML","✓","✓","✓","✗"],
+    ["`<bake-header>` (internal to Universal UI)","element","HTML","✓","✗","✓","✗"],
+    ["`<bake-tabbar>` (internal to Universal UI)","element","HTML","✓","✗","✓","✗"],
+    ["`<bake-webview>` (internal to WebView)","element","HTML","✓","✗","✓","✗"],
     ["`<swiftui-*>` (internal to the SwiftUI adapters)","element","HTML","✓","✓","✗","✗"],
-    ["Everything under \"Not supported\" below that is not in this table","all","✓","✗","✗","✗","✗"],
+    ["`WebView`","built-in view","✓","✓","✗","✓","✗"],
+    ["`CameraView`","built-in view","✓","✓","✗","✓","✗"],
+    ["Text inside an SVG (`element-text`, `image-svg-text`)","element","✗","✗","✗","✗","✗"],
+    ["Other elements under \"Not supported\" below","element","✗","✗","✗","✗","✗"],
+    ["Other CSS under \"Not supported\" below","CSS","✗","✗","✗","✗","✗"],
+    ["SVG attributes and event handlers under \"Not supported\" below","attribute, event","✗","✗","✗","✗","✗"],
+    ["Other attributes and event handlers under \"Not supported\" below, such as `title` or `onDoubleClick` on `<view>`","attribute, event","React ✗, Octane ✓","✗","✗","✗","✗"],
+    ["JavaScript globals and element APIs that this page does not list as supported","JS","✓","✗","✗","✗","✗"],
   ]}
 />
 
@@ -33,14 +43,16 @@ The native host has 14 primitives. Renderer components and internal bindings map
 
 Use `Svg` (the `<svg>` binding) for vector graphics. Its descendants are serialized into a single native view. These tags belong inside that view only.
 
-`<g>`, `<path>`, `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`, `<defs>`, `<symbol>`, `<use>`, `<linearGradient>`, `<radialGradient>`, `<stop>`, `<clipPath>`, `<mask>`, `<text>`, `<tspan>`, `<title>`, `<desc>`.
+`<g>`, `<path>`, `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`, `<defs>`, `<symbol>`, `<use>`, `<linearGradient>`, `<radialGradient>`, `<stop>`, `<clipPath>`, `<mask>`, `<title>`, `<desc>`.
 
 <SupportTable
   columns={["Element","Note"]}
   rows={[
     ["`<title>`","Not drawn, as in browsers"],
     ["`<desc>`","Not drawn, as in browsers"],
-    ["`<bake-tabbar>`","only on iOS, macOS, Android"],
+    ["`<bake-header>`","only on iOS, Android"],
+    ["`<bake-tabbar>`","only on iOS, Android"],
+    ["`<bake-webview>`","only on iOS, Android"],
     ["`<swiftui-*>`","only on iOS, macOS; `*` is one of `host`, `vstack`, `hstack`, `zstack`, `arrangementview`, `group`, `spacer`, `divider`, `scrollview`, `glasseffectcontainer`, `text`, `label`, `contentunavailableview`, `labeledcontent`, `link`, `image`, `progressview`, `button`, `toggle`, `slider`, `picker`, `textfield`, `securefield`, `menu`, `contextmenu`, `contextmenutrigger`, `contextmenuitems`, `contextmenupreview`, `form`, `list`, `section`, `swipeactions`, `swipeactiongroup`, `navigationstack`, `toolbaritem`, `bakeview`, `bottomsheet`, `tabview`, `tab` (any other is element-unknown)"],
   ]}
 />
@@ -85,7 +97,7 @@ Not supported (a build error):
     ["`<h6>`","native targets do not render HTML document tags","Text with heading level 6, e.g. `<Text accessibilityRole=\"heading\" aria-level={6}>Title</Text>`"],
     ["`<header>`","native targets do not render HTML document tags","a landmark View, e.g. `<View accessibilityRole=\"banner\">{children}</View>`"],
     ["`<hgroup>`","native targets do not render HTML document tags","View, e.g. `<View>{children}</View>`"],
-    ["`<hr>`","native targets do not render HTML document tags","a View with a border, e.g. `<View role=\"separator\" style={{ borderTopWidth: 1 }} />`"],
+    ["`<hr>`","native targets do not render HTML document tags","a View with a border, e.g. `<View role=\"separator\" style={{ borderWidth: 0, borderTopWidth: 1, borderStyle: 'solid' }} />`"],
     ["`<i>`","native targets do not render HTML document tags","italic Text, e.g. `<Text style={{ fontStyle: \"italic\" }}>Note</Text>`"],
     ["`<img>`","native targets do not render HTML document tags","Image with one selected source, e.g. `<Image source={url} alt=\"Portrait\" />`"],
     ["`<input>`","native targets do not render HTML document tags","TextInput for text, Switch or Slider for other controls, e.g. `<TextInput value={name} onChangeText={setName} />`"],
@@ -148,7 +160,9 @@ Not supported (a build error):
     ["`<pattern>`","SVG patterns are not drawn","plain SVG shapes, e.g. `<svg><path d=\"M0 0 L8 4 L0 8 Z\" /></svg>`"],
     ["`<filter>`","SVG filters are not drawn","plain SVG shapes, e.g. `<svg><path d=\"M0 0 L8 4 L0 8 Z\" /></svg>`"],
     ["`<marker>`","SVG markers are not drawn","plain SVG shapes, e.g. `<svg><path d=\"M0 0 L8 4 L0 8 Z\" /></svg>`"],
-    ["`<textPath>`","SVG text on a path is not drawn","positioned SVG text, e.g. `<svg><text x=\"0\" y=\"12\">Label</text></svg>`"],
+    ["`<text>` in `<svg>`","SVG text is not drawn","place `Text` over the SVG, e.g. `<Text style={{ position: \"absolute\" }}>Label</Text>`"],
+    ["`<tspan>` in `<svg>`","SVG text is not drawn","place `Text` over the SVG, e.g. `<Text style={{ position: \"absolute\" }}>Label</Text>`"],
+    ["`<textPath>` in `<svg>`","SVG text is not drawn","place `Text` over the SVG, e.g. `<Text style={{ position: \"absolute\" }}>Label</Text>`"],
     ["`<image>`","embedded raster images inside <svg> are not drawn on native targets","Image next to the SVG, e.g. `<Image source={url} alt=\"Photo\" />`"],
     ["`<foreignObject>`","SVG foreignObject is not drawn","a View over the SVG, e.g. `<View style={{ position: \"absolute\" }}>{content}</View>`"],
   ]}
@@ -156,13 +170,54 @@ Not supported (a build error):
 
 Any other tag is an error too (`element-unknown`).
 
+### SVG text
+
+Text inside an SVG in your app code stops the build on every target, the web included. The rule is `element-text` for inline SVG and `image-svg-text` for SVG files and `data:` URIs in the source. Place `Text` [over the SVG](/docs/guides/styling-and-controls#element-apis).
+
+Where the web build does not check, only the browser draws the text:
+
+<SupportTable
+  columns={["SVG with text the web build does not report","Web","iOS, Android, macOS, Windows"]}
+  rows={[
+    ["Inline SVG in an installed package (`node_modules`) that is not made for BakeNative","The browser draws the text","The build stops, for example with `element-text` or, in an Octane app, `element-unknown`"],
+    ["Inline SVG in a `.web.*` file","The browser draws the text","The build does not use the file"],
+    ["Image source made at run time or loaded from the network, or a `data:` URI in an installed package","The browser draws the text","The text is missing, the rest is drawn"],
+    ["Elements your code or a package creates at run time","The browser draws the text","Development: an error. Release: the build stops if the element is on a first screen it renders. Later, a console error, and the text is missing"],
+  ]}
+/>
+
+On a first screen of a React app, the build names the file and the line:
+
+```text
+src/App.tsx:7:53: error: <text> inside <svg> is not supported: SVG text is not drawn. Instead: place `Text` over the SVG, … (element-text).
+```
+
+Recharts, Victory, Nivo (`@nivo/bar`) and visx (`@visx/axis`) build for the web only, even with their labels off. Their code also uses HTML elements or browser objects such as `window`. See the [guide](/docs/guides/styling-and-controls#element-apis).
+
+Packages that ship JSX or TSRX source for BakeNative are checked like your app code.
+
+In development, an `Image` with such an SVG gives one console warning per source. On the web, inline SVG text that the build did not report does too. A release build does not check images.
+
+To read a network SVG, development downloads it a second time, after the image has loaded. It also does so when the address shows no type, as in `https://example.com/avatar`. Known cases without a warning:
+
+<SupportTable
+  columns={["Case","Why"]}
+  rows={[
+    ["CSS backgrounds, on every platform","Development does not check them. The build checks `data:` URIs and relative paths in a stylesheet, but not paths that start with `/` or an alias"],
+    ["A source that changes before the image has loaded","Development skips the replaced SVG. On iOS, Android, macOS and Windows it also skips a new network SVG"],
+    ["The second download fails","There is no file to read, for example when the address works only once"],
+    ["The server sends no SVG content type","Development reads only files sent as SVG (`image/svg+xml`)"],
+    ["The server blocks scripts from reading the file (CORS), on the web","Development cannot read it. The browser still draws the image"],
+  ]}
+/>
+
 ## Attributes
 
 <SupportTable
   columns={["Scope","Accepted values"]}
   rows={[
     ["Every element","`class`, `className`, `id`, `style`, `key`, `ref`, `hidden`, `role`, `tabindex`, `tabIndex`, `inert`, `autoFocus`, `autofocus`, `aria-label`, `ariaLabel`, `aria-hidden`, `aria-live`, `aria-expanded`, `aria-checked`, `aria-selected`, `aria-disabled`, `aria-pressed`, `aria-labelledby`, `aria-describedby`, `aria-description`, `aria-level`, `aria-valuenow`, `aria-valuemin`, `aria-valuemax`, `aria-valuetext`, `aria-modal`, `aria-current`, `aria-atomic`, `aria-required`, `aria-readonly`, `aria-haspopup`, `aria-controls`, `aria-busy`, `aria-orientation`, `aria-activedescendant`, `aria-invalid`, `aria-errormessage`, `aria-roledescription`, `testID`, `testId`, `dir`, `data-*`"],
-    ["SVG attributes","`viewBox`, `width`, `height`, `x`, `y`, `rx`, `ry`, `cx`, `cy`, `r`, `x1`, `y1`, `x2`, `y2`, `d`, `points`, `fill`, `stroke`, `stroke-width`, `strokeWidth`, `stroke-linecap`, `strokeLinecap`, `stroke-linejoin`, `strokeLinejoin`, `stroke-miterlimit`, `strokeMiterlimit`, `stroke-dasharray`, `strokeDasharray`, `stroke-dashoffset`, `strokeDashoffset`, `fill-rule`, `fillRule`, `fill-opacity`, `fillOpacity`, `stroke-opacity`, `strokeOpacity`, `opacity`, `transform`, `preserveAspectRatio`, `xmlns`, `visibility`, `display`, `color`, `overflow`, `offset`, `stop-color`, `stopColor`, `stop-opacity`, `stopOpacity`, `gradientUnits`, `gradientTransform`, `spreadMethod`, `fx`, `fy`, `clip-path`, `clipPath`, `clip-rule`, `clipRule`, `clipPathUnits`, `mask`, `maskUnits`, `maskContentUnits`, `mask-type`, `maskType`, `font-family`, `fontFamily`, `font-size`, `fontSize`, `font-weight`, `fontWeight`, `font-style`, `fontStyle`, `text-anchor`, `textAnchor`, `dominant-baseline`, `dominantBaseline`, `dx`, `dy`"],
+    ["SVG attributes","`viewBox`, `width`, `height`, `x`, `y`, `rx`, `ry`, `cx`, `cy`, `r`, `x1`, `y1`, `x2`, `y2`, `d`, `points`, `fill`, `stroke`, `stroke-width`, `strokeWidth`, `stroke-linecap`, `strokeLinecap`, `stroke-linejoin`, `strokeLinejoin`, `stroke-miterlimit`, `strokeMiterlimit`, `stroke-dasharray`, `strokeDasharray`, `stroke-dashoffset`, `strokeDashoffset`, `fill-rule`, `fillRule`, `fill-opacity`, `fillOpacity`, `stroke-opacity`, `strokeOpacity`, `opacity`, `transform`, `preserveAspectRatio`, `xmlns`, `visibility`, `display`, `color`, `overflow`, `offset`, `stop-color`, `stopColor`, `stop-opacity`, `stopOpacity`, `gradientUnits`, `gradientTransform`, `spreadMethod`, `fx`, `fy`, `clip-path`, `clipPath`, `clip-rule`, `clipRule`, `clipPathUnits`, `mask`, `maskUnits`, `maskContentUnits`, `mask-type`, `maskType`, `font-family`, `fontFamily`, `font-size`, `fontSize`, `font-weight`, `fontWeight`, `font-style`, `fontStyle`"],
     ["`role`","alert, alertdialog, article, banner, button, cell, checkbox, columnheader, combobox, complementary, contentinfo, dialog, figure, form, generic, grid, gridcell, group, heading, img, image, link, list, listbox, listitem, log, main, menu, menubar, menuitem, menuitemcheckbox, menuitemradio, meter, navigation, none, note, option, paragraph, presentation, progressbar, radio, radiogroup, region, row, search, searchbox, separator, slider, spinbutton, status, switch, tab, table, tablist, tabpanel, text, textbox, toolbar, tooltip"],
   ]}
 />
@@ -233,9 +288,6 @@ Not supported (a build error; any other attribute is `attribute-unknown`, an unr
     ["`marker-end`","SVG markers are not drawn","draw the arrowheads as shapes"],
     ["`markerEnd`","SVG markers are not drawn","draw the arrowheads as shapes"],
     ["`fr`","a radial gradient's focal radius is not drawn","a focal point (fx, fy) without fr"],
-    ["`textLength`","SVG text is not stretched to a length","a font size that fits"],
-    ["`lengthAdjust`","SVG text is not stretched to a length","a font size that fits"],
-    ["`rotate`","per-glyph rotation of SVG text is not drawn","a transform on the <text>"],
     ["`paint-order`","paint-order is not drawn (the fill is always under the stroke)","two shapes"],
     ["`paintOrder`","paint-order is not drawn (the fill is always under the stroke)","two shapes"],
     ["`vector-effect`","non-scaling strokes are not drawn","a stroke width in the scaled units"],
@@ -265,40 +317,42 @@ Not supported (a build error; any other attribute is `attribute-unknown`, an unr
     ["`onPointerDown`","`pointerdown` (the core hit-tests (paint order, pointer-events, transforms); event.currentTarget.setPointerCapture(event.pointerId) works)","any element; only on Windows, macOS, iOS, Android, Web","`onPointerDownCapture`"],
     ["`onPointerMove`","`pointermove`","any element; only on Windows, macOS, iOS, Android, Web","`onPointerMoveCapture`"],
     ["`onPointerUp`","`pointerup`","any element; only on Windows, macOS, iOS, Android, Web","`onPointerUpCapture`"],
-    ["`onPointerCancel`","`pointercancel`","any element; only on Windows, macOS, iOS, Android, Web","`onPointerCancelCapture`"],
+    ["`onPointerCancel`","`pointercancel` (the system took the touch; Windows and macOS never cancel a mouse press)","any element; only on Windows, macOS, iOS, Android, Web","`onPointerCancelCapture`"],
     ["`onPointerOver`","`pointerover`","any element; only on Windows, macOS, iOS, Android, Web","`onPointerOverCapture`"],
     ["`onPointerOut`","`pointerout`","any element; only on Windows, macOS, iOS, Android, Web","`onPointerOutCapture`"],
     ["`onPointerEnter`","`pointerenter` (the element only (no bubbling))","any element; only on Windows, macOS, iOS, Android, Web",""],
     ["`onPointerLeave`","`pointerleave` (the element only (no bubbling))","any element; only on Windows, macOS, iOS, Android, Web",""],
-    ["`onGotPointerCapture`","`gotpointercapture`","any element; only on Windows, macOS, iOS, Android, Web","`onGotPointerCaptureCapture`"],
-    ["`onLostPointerCapture`","`lostpointercapture`","any element; only on Windows, macOS, iOS, Android, Web","`onLostPointerCaptureCapture`"],
-    ["`onContextMenu`","`contextmenu` (a secondary click (on release on Windows), or a touch held 500 ms without moving, as Chromium on Android (its release is no click); native shows no menu of its own)","any element; only on Windows, macOS, iOS, Android, Web","`onContextMenuCapture`"],
+    ["`onGotPointerCapture`","`gotpointercapture`","any element; only on Web. On native targets: no native host sends this event; setPointerCapture() itself works. Instead: do the work right after your setPointerCapture() call","`onGotPointerCaptureCapture`"],
+    ["`onLostPointerCapture`","`lostpointercapture`","any element; only on Web. On native targets: no native host sends this event; setPointerCapture() itself works. Instead: onPointerUp and onPointerCancel, where a capture ends","`onLostPointerCaptureCapture`"],
+    ["`onContextMenu`","`contextmenu`","any element; only on Web. On native targets: no native host sends this event. Instead: onLongPress on a Pressable for touch, and onPointerDown with event.button === 2 for the mouse on Windows and macOS","`onContextMenuCapture`"],
     ["`onWheel`","`wheel` (a mouse wheel or trackpad scroll, at the nearest element listening before anything scrolls; preventDefault() cancels the scroll. iOS sends no wheel (a touch scrolls))","any element; only on Windows, macOS, Android, Web","`onWheelCapture`"],
     ["`onCompositionStart`","`compositionstart`","`<bake-textinput>`",""],
     ["`onCompositionUpdate`","`compositionupdate`","`<bake-textinput>`",""],
     ["`onCompositionEnd`","`compositionend`","`<bake-textinput>`",""],
-    ["`onToggle`","`toggle`","any element",""],
-    ["`onCancel`","`cancel`","`<bake-modal>`",""],
+    ["`onToggle`","`toggle`","any element; only on Web. On native targets: no native host sends this event. Instead: onPress on the control that opens and closes the element",""],
+    ["`onCancel`","`cancel`","`<bake-modal>`; only on Web. On native targets: no native host sends this event. Instead: onRequestClose on Modal",""],
     ["`onClose`","`close`","`<bake-modal>`",""],
     ["`onParentLayout`","`parentlayout` (BakeNative: the element's rect within its parent after layout)","`<bake-container>`, `<bake-scroll>`",""],
+    ["`onPressIn`","`pressin` (BakeNative: a press that can still become a click started; use the onPressIn prop of Pressable)","`<bake-container>`",""],
+    ["`onPressOut`","`pressout` (BakeNative: that press ended; use the onPressOut prop of Pressable)","`<bake-container>`",""],
     ["`onLayout`","`layout` (BakeNative: the element's rect after layout)","any element",""],
     ["`onScroll`","`scroll` (fired by an overflow: auto / scroll element; event.currentTarget.scrollTop / scrollLeft / clientWidth / clientHeight)","any element",""],
-    ["`onItemPress`","`itempress`","`<bake-header>`",""],
-    ["`onTabSelect`","`tabselect`","`<bake-tabbar>`",""],
+    ["`onItemPress`","`itempress`","`<bake-header>`; only on iOS, Android, Web",""],
+    ["`onTabSelect`","`tabselect`","`<bake-tabbar>`; only on iOS, Android, Web",""],
     ["`onLoad`","`load` (The image loaded (its natural size is laid out))","`<bake-image>`",""],
-    ["`onError`","`error` (The image failed to load or decode; the video failed to load or play (event.target.error: { code, message }))","`<bake-image>`, `<bake-view-video>`",""],
-    ["`onLoadedMetadata`","`loadedmetadata` (duration and videoWidth / videoHeight are known (the natural size is laid out))","`<bake-view-video>`",""],
-    ["`onPlay`","`play` (playback started (play(), autoplay))","`<bake-view-video>`",""],
-    ["`onPause`","`pause` (playback paused (pause(), or the end without loop))","`<bake-view-video>`",""],
-    ["`onEnded`","`ended` (playback reached the end (not while looping))","`<bake-view-video>`",""],
-    ["`onTimeUpdate`","`timeupdate` (the position moved: at most every 250 ms, the last one always arrives (event.target.currentTime))","`<bake-view-video>`",""],
-    ["`onAnimationStart`","`animationstart` (the element only (no bubbling); at the injected clock, for animations that start while the listener is attached)","any element",""],
-    ["`onAnimationIteration`","`animationiteration` (the element only (no bubbling))","any element",""],
+    ["`onError`","`error` (The image failed to load or decode; on iOS and Android, the video failed to load or play (event.target.error: { code, message }))","`<bake-image>`, `<bake-view-video>`",""],
+    ["`onLoadedMetadata`","`loadedmetadata` (duration and videoWidth / videoHeight are known (the natural size is laid out); not on Windows and macOS, which play no video)","`<bake-view-video>`",""],
+    ["`onPlay`","`play` (playback started (play(), autoplay); not on Windows and macOS)","`<bake-view-video>`",""],
+    ["`onPause`","`pause` (playback paused (pause(), or the end without loop); not on Windows and macOS)","`<bake-view-video>`",""],
+    ["`onEnded`","`ended` (playback reached the end (not while looping); not on Windows and macOS)","`<bake-view-video>`",""],
+    ["`onTimeUpdate`","`timeupdate` (the position moved: at most every 250 ms, the last one always arrives (event.target.currentTime); not on Windows and macOS)","`<bake-view-video>`",""],
+    ["`onAnimationStart`","`animationstart`","any element; only on Web. On native targets: no native host sends this event. Instead: onAnimationEnd, or do the work where you start the animation",""],
+    ["`onAnimationIteration`","`animationiteration`","any element; only on Web. On native targets: no native host sends this event. Instead: onAnimationEnd, which reports the end of the last iteration",""],
     ["`onAnimationEnd`","`animationend` (the element only (no bubbling); wait for it to unmount after an exit animation)","any element",""],
-    ["`onTransitionRun`","`transitionrun` (the element only (no bubbling))","any element",""],
-    ["`onTransitionStart`","`transitionstart` (the element only (no bubbling))","any element",""],
+    ["`onTransitionRun`","`transitionrun`","any element; only on Web. On native targets: no native host sends this event. Instead: onTransitionEnd, or do the work where you change the style",""],
+    ["`onTransitionStart`","`transitionstart`","any element; only on Web. On native targets: no native host sends this event. Instead: onTransitionEnd, or do the work where you change the style",""],
     ["`onTransitionEnd`","`transitionend` (the element only (no bubbling))","any element",""],
-    ["`onTransitionCancel`","`transitioncancel` (the element only (no bubbling); a transition replaced before its end)","any element",""],
+    ["`onTransitionCancel`","`transitioncancel`","any element; only on Web. On native targets: no native host sends this event. Instead: onTransitionEnd, which reports a transition that ran to its end",""],
   ]}
 />
 
@@ -316,15 +370,13 @@ Not supported (a build error; any other handler is `event-unknown`):
     ["`onTouch*`","touch events are not delivered","onPointer* (event.pointerType is \"touch\")"],
     ["`onDrag*`","drag and drop is not implemented","nothing yet"],
     ["`onDrop*`","drag and drop is not implemented","nothing yet"],
-    ["`onAnimation*`","this animation event is not delivered","onAnimationStart / Iteration / End"],
-    ["`onTransition*`","this transition event is not delivered","onTransitionRun / Start / End / Cancel"],
+    ["`onAnimation*`","this animation event is not delivered","onAnimationEnd"],
+    ["`onTransition*`","this transition event is not delivered","onTransitionEnd"],
     ["`onCopy*`","clipboard events are not delivered","a native module"],
     ["`onCut*`","clipboard events are not delivered","a native module"],
     ["`onPaste*`","clipboard events are not delivered","a native module"],
     ["`onSelect*`","text selection events are not delivered","nothing yet"],
-    ["`onBefore*`","beforetoggle is not delivered","onToggle"],
-    ["`onGot*`","this event is not delivered on native targets","onGotPointerCapture"],
-    ["`onLost*`","this event is not delivered on native targets","onLostPointerCapture"],
+    ["`onBefore*`","beforetoggle is not delivered","onPress on the control that opens and closes the element"],
   ]}
 />
 
@@ -418,15 +470,16 @@ The build checks dot access, literal keys, destructuring and const aliases. Guar
 
 ## Element APIs
 
-Read [element handles](/docs/guides/styling-and-controls#element-apis) synchronously through a ref or an event target. Every element accepts `inert` and `autoFocus`.
+Read [element handles](/docs/guides/styling-and-controls#element-apis) synchronously through a ref or an event target.
 
 <SupportTable
   columns={["API","Supported members or values"]}
   rows={[
+    ["Attributes of every element","`inert`, `autoFocus`"],
     ["Geometry","getBoundingClientRect(), getClientRects(), offsetLeft, offsetTop, offsetWidth, offsetHeight, offsetParent, clientLeft, clientTop, clientWidth, clientHeight"],
     ["Scrolling","scrollLeft, scrollTop, scrollWidth, scrollHeight"],
     ["Focus","focus(), blur(), contains(), document.activeElement"],
-    ["addEventListener / removeEventListener (capture, once)","`click`, `change`, `pointerdown`, `pointerup`, `pointermove`, `pointercancel`, `pointerover`, `pointerout`, `pointerenter`, `pointerleave`, `gotpointercapture`, `lostpointercapture`, `mousedown`, `mouseup`, `mousemove`, `mouseover`, `mouseout`, `mouseenter`, `mouseleave`, `keydown`, `keyup`, `beforeinput`, `focus`, `blur`, `focusin`, `focusout`, `wheel`, `toggle`, `cancel`, `close`, `animationstart`, `animationiteration`, `animationend`, `animationcancel`, `transitionrun`, `transitionstart`, `transitionend`, `transitioncancel`"],
+    ["addEventListener / removeEventListener (capture, once)","`click`, `change`, `pointerdown`, `pointerup`, `pointermove`, `pointercancel`, `pointerover`, `pointerout`, `pointerenter`, `pointerleave`, `keydown`, `keyup`, `beforeinput`, `focus`, `blur`, `focusin`, `focusout`, `wheel`, `close`, `animationend`, `transitionend`"],
     ["getComputedStyle(element)","`display`, `position`, `visibility`, `opacity`, `overflow`, `overflowX`, `overflowY`, `pointerEvents`, `zIndex`, `transform`, `animationName`, `animationDuration`, `animationDelay`, `animationIterationCount`, `animationFillMode`, `animationDirection`, `transitionProperty`, `transitionDuration`, `transitionDelay`, `width`, `height`, `boxSizing`, `direction`, `borderTopWidth`, `borderRightWidth`, `borderBottomWidth`, `borderLeftWidth`, `paddingTop`, `paddingRight`, `paddingBottom`, `paddingLeft`, `translate`, `scale`, `rotate`, `perspective`, `containerType`, `backdropFilter`, `willChange`, `contain`, `getPropertyValue('--name')`"],
   ]}
 />
@@ -458,10 +511,10 @@ The old import paths below fail the build. When an app calls a module by name wi
   columns={["CSS","Names"]}
   rows={[
     ["Properties","`-webkit-align-items`, `-webkit-align-self`, `-webkit-appearance`, `-webkit-backdrop-filter`, `-webkit-box-orient`, `-webkit-box-sizing`, `-webkit-flex`, `-webkit-flex-basis`, `-webkit-flex-direction`, `-webkit-flex-grow`, `-webkit-flex-shrink`, `-webkit-flex-wrap`, `-webkit-font-smoothing`, `-webkit-justify-content`, `-webkit-line-clamp`, `-webkit-margin-after`, `-webkit-margin-before`, `-webkit-margin-end`, `-webkit-margin-start`, `-webkit-padding-end`, `-webkit-padding-start`, `-webkit-text-decoration`, `-webkit-text-decoration-line`, `-webkit-transform`, `accent-color`, `align-content`, `align-items`, `align-self`, `anchor-name`, `animation`, `animation-delay`, `animation-direction`, `animation-duration`, `animation-fill-mode`, `animation-iteration-count`, `animation-name`, `animation-timing-function`, `appearance`, `aspect-ratio`, `backdrop-filter`, `background`, `background-clip`, `background-color`, `background-image`, `background-position`, `background-repeat`, `background-size`, `block-size`, `border`, `border-block`, `border-block-color`, `border-block-end`, `border-block-end-color`, `border-block-end-style`, `border-block-end-width`, `border-block-start`, `border-block-start-color`, `border-block-start-style`, `border-block-start-width`, `border-block-style`, `border-block-width`, `border-bottom`, `border-bottom-color`, `border-bottom-left-radius`, `border-bottom-right-radius`, `border-bottom-style`, `border-bottom-width`, `border-color`, `border-end-end-radius`, `border-end-start-radius`, `border-inline`, `border-inline-color`, `border-inline-end`, `border-inline-end-color`, `border-inline-end-style`, `border-inline-end-width`, `border-inline-start`, `border-inline-start-color`, `border-inline-start-style`, `border-inline-start-width`, `border-inline-style`, `border-inline-width`, `border-left`, `border-left-color`, `border-left-style`, `border-left-width`, `border-radius`, `border-right`, `border-right-color`, `border-right-style`, `border-right-width`, `border-start-end-radius`, `border-start-start-radius`, `border-style`, `border-top`, `border-top-color`, `border-top-left-radius`, `border-top-right-radius`, `border-top-style`, `border-top-width`, `border-width`, `bottom`, `box-shadow`, `box-sizing`, `clip-path`, `color`, `color-scheme`, `column-gap`, `container`, `container-name`, `container-type`, `content`, `cursor`, `direction`, `display`, `field-sizing`, `fill`, `fill-opacity`, `filter`, `flex`, `flex-basis`, `flex-direction`, `flex-flow`, `flex-grow`, `flex-shrink`, `flex-wrap`, `font`, `font-family`, `font-feature-settings`, `font-size`, `font-style`, `font-synthesis`, `font-synthesis-style`, `font-synthesis-weight`, `font-variant-numeric`, `font-variation-settings`, `font-weight`, `gap`, `grid-area`, `grid-auto-columns`, `grid-auto-flow`, `grid-auto-rows`, `grid-column`, `grid-column-end`, `grid-column-gap`, `grid-column-start`, `grid-gap`, `grid-row`, `grid-row-end`, `grid-row-gap`, `grid-row-start`, `grid-template`, `grid-template-areas`, `grid-template-columns`, `grid-template-rows`, `height`, `inline-size`, `inset`, `inset-block`, `inset-block-end`, `inset-block-start`, `inset-inline`, `inset-inline-end`, `inset-inline-start`, `isolation`, `justify-content`, `justify-items`, `justify-self`, `left`, `letter-spacing`, `line-height`, `margin`, `margin-block`, `margin-block-end`, `margin-block-start`, `margin-bottom`, `margin-inline`, `margin-inline-end`, `margin-inline-start`, `margin-left`, `margin-right`, `margin-top`, `max-block-size`, `max-height`, `max-inline-size`, `max-width`, `min-block-size`, `min-height`, `min-inline-size`, `min-width`, `object-fit`, `object-position`, `opacity`, `order`, `outline`, `outline-color`, `outline-offset`, `outline-style`, `outline-width`, `overflow`, `overflow-wrap`, `overflow-x`, `overflow-y`, `padding`, `padding-block`, `padding-block-end`, `padding-block-start`, `padding-bottom`, `padding-inline`, `padding-inline-end`, `padding-inline-start`, `padding-left`, `padding-right`, `padding-top`, `place-content`, `place-items`, `place-self`, `pointer-events`, `position`, `position-anchor`, `position-try-fallbacks`, `right`, `rotate`, `row-gap`, `scale`, `scroll-margin`, `scroll-margin-block`, `scroll-margin-block-end`, `scroll-margin-block-start`, `scroll-margin-bottom`, `scroll-margin-inline`, `scroll-margin-inline-end`, `scroll-margin-inline-start`, `scroll-margin-left`, `scroll-margin-right`, `scroll-margin-top`, `scroll-padding`, `scroll-padding-block`, `scroll-padding-block-end`, `scroll-padding-block-start`, `scroll-padding-bottom`, `scroll-padding-inline`, `scroll-padding-inline-end`, `scroll-padding-inline-start`, `scroll-padding-left`, `scroll-padding-right`, `scroll-padding-top`, `stroke`, `stroke-opacity`, `stroke-width`, `tab-size`, `text-align`, `text-decoration`, `text-decoration-line`, `text-indent`, `text-overflow`, `text-shadow`, `text-transform`, `text-underline-offset`, `text-wrap`, `top`, `touch-action`, `transform`, `transform-origin`, `transition`, `transition-delay`, `transition-duration`, `transition-property`, `transition-timing-function`, `translate`, `unicode-bidi`, `visibility`, `white-space`, `width`, `word-break`, `word-wrap`, `z-index`"],
+    ["`filter`","Only a value that changes nothing, such as `none` or `blur(0)`: native hosts draw no CSS filter (`css-filter-function`)"],
+    ["Accepted without effect (rendering hints)","`-moz-osx-font-smoothing`, `text-rendering`, `font-smooth`, `-webkit-tap-highlight-color`, `-webkit-text-size-adjust`, `text-size-adjust`"],
   ]}
 />
-
-Accepted without effect (rendering hints): `-moz-osx-font-smoothing`, `text-rendering`, `font-smooth`, `-webkit-tap-highlight-color`, `-webkit-text-size-adjust`, `text-size-adjust`.
 
 Keyword values each property accepts (values only some targets accept are in [Differences between targets](#differences-between-targets)):
 
@@ -510,71 +563,88 @@ Keyword values each property accepts (values only some targets accept are in [Di
   ]}
 />
 
+To keep a rule for the web only, wrap it in `@supports not (-bake-native: true)`.
+
 Not supported (a build error, with this id):
 
 <SupportTable
   columns={["Id","What","Why","Instead","Error on"]}
   rows={[
-    ["`css-display`","inline and list-item display roles","native views have no inline formatting context or list markers","use a flex or grid container","every native target"],
-    ["`css-mask`","mask and its longhands","native views do not support CSS masks","use a transparent image or overflow: hidden with border-radius","every native target"],
-    ["`css-mix-blend-mode`","mix-blend-mode","native views do not blend against the backdrop","use opacity or a translucent color","every native target"],
-    ["`css-table`","table layout, border collapsing, border spacing and captions","native views do not implement table layout","use flex rows with gap and explicit borders","every native target"],
-    ["`css-vertical-align`","vertical-align","native views do not participate in inline or table layout","use align-items or align-self in a flex row","every native target"],
-    ["`css-property`","properties the engine does not know","the engine has no such property, so the declaration would be dropped","a supported property, or wrap web-only declarations in @supports not (-bake-native: true)","every native target"],
-    ["`css-value`","values that do not parse","the engine cannot parse this value, so the declaration would be dropped","a supported value (see the support list)","every native target"],
-    ["`css-not-declaration`","text that is not a declaration","the engine would skip it","property: value;","every native target"],
-    ["`css-selector`","selectors the engine cannot parse","the whole rule would be dropped","a supported selector","every native target"],
-    ["`css-html-overlay`","[popover], :popover-open, :modal and ::backdrop","native overlays use controlled components","use Overlay or Modal with visible and backdropColor","every native target"],
-    ["`css-pseudo-element`","pseudo-elements other than ::before / ::after / ::placeholder (::first-line, ::first-letter, ::marker, ::selection, ...)","native supports only ::before / ::after / ::placeholder","a real element","every native target"],
-    ["`css-placeholder-property`","properties other than color and opacity inside ::placeholder","native hosts style ::placeholder text color and opacity only","color or opacity in ::placeholder, or style the input element directly","every native target"],
-    ["`css-line-clamp`","the standard line-clamp property","Chromium (the reference) does not implement it yet: the web would ignore it","display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: N; overflow: hidden","every native target"],
-    ["`css-line-clamp-overflow`","-webkit-line-clamp without overflow: hidden / clip in the same rule","Chromium paints the lines after the clamp below the box; native draws only the clamped lines","overflow: hidden in the rule","every native target"],
-    ["`css-filter-function`","filter functions other than blur() / brightness() / contrast() / grayscale() / opacity() / saturate() / drop-shadow() (sepia(), invert(), hue-rotate(), url())","native implements only these color matrices, blurs and shadows: the function would be dropped","the supported functions, or wrap the rule in @supports not (-bake-native: true)","every native target"],
-    ["`css-pseudo-never`","pseudo-classes that never match on native (:visited, :lang(), :empty, :invalid, :has() on html / body / :root, ...)","the engine treats them as never matching","a class you set from state","every native target"],
-    ["`css-at-rule`","at-rules other than @media, @container, @layer, @property, @keyframes and @supports","the engine skips them","wrap web-only rules in @supports not (-bake-native: true)","every native target"],
-    ["`css-font-face-remote`","@font-face src: url() of a remote font (http:, https:, //)","native hosts load fonts only from the app bundle, before the first frame","the font file in the app (url(./fonts/brand.woff2)): bake build bundles it","every native target"],
-    ["`css-font-face-format`","@font-face fonts other than TrueType / OpenType / WOFF2 files (WOFF, EOT, SVG, data: URLs, tech()); on android, WOFF2 and local()","native hosts register .ttf, .otf and .woff2 files (android: .ttf / .otf files only)","a .ttf, .otf or .woff2 file in the app","every native target"],
-    ["`css-font-face-descriptor`","@font-face descriptors other than font-family, src, font-weight, font-style, font-stretch, unicode-range, font-display, and invalid values","the host would ignore the descriptor","remove it, or wrap the rule in @supports not (-bake-native: true)","every native target"],
-    ["`css-font-face-incomplete`","@font-face without font-family or src","the face could never be used","font-family and src","every native target"],
-    ["`css-supports`","@supports conditions other than (-bake-native: true) and backdrop-filter probes","native evaluates only these feature queries","@supports (-bake-native: true) or @supports not (-bake-native: true)","every native target"],
-    ["`css-media-feature`","media features the engine does not evaluate","an unknown feature evaluates to false silently","width / height / orientation / aspect-ratio / resolution / prefers-color-scheme / prefers-reduced-motion / hover / pointer","every native target"],
-    ["`css-keyframes-property`","@keyframes properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, filter, height","native does not animate the other layout properties (width, margins, padding, insets) or the rest","animate transform / opacity, height, or the paint properties","every native target"],
-    ["`css-transition-property`","transitions of properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, filter, height (and those Chromium does not animate either)","native does not animate the other layout properties (width, margins, padding, insets) or the rest","transition transform / opacity, height, or the paint properties","every native target"],
-    ["`css-animation-paused`","animation-play-state: paused (in the animation shorthand)","it is ignored: the animation runs","add / remove the animation with a class","every native target"],
-    ["`css-display-table`","display: table and table display roles","native views do not implement table layout","use nested flex rows with explicit column widths","every native target"],
-    ["`css-display-ruby`","display: ruby and ruby display roles","native views do not implement ruby layout","use a separate Text for the annotation","every native target"],
-    ["`css-display-flow-root`","display: flow-root","it would lay out as a plain block (margins can collapse through it)","display: flex; flex-direction: column","every native target"],
-    ["`css-display-legacy-box`","display: -webkit-box / -webkit-inline-box outside the line clamp idiom","the 2009 flexbox would be approximated by flex","display: flex, or display: -webkit-box with -webkit-box-orient: vertical and -webkit-line-clamp in the same rule","every native target"],
-    ["`css-overflow-alias`","overflow: overlay / -webkit-paged-x / -webkit-paged-y","they would be approximated by auto","overflow: auto","every native target"],
-    ["`css-backdrop-filter`","backdrop-filter / -webkit-backdrop-filter functions other than none and blur()","native hosts draw only blur() for backdrop-filter: other filter functions would be dropped","backdrop-filter: blur(...), an opaque or translucent background-color, or wrap the rule in @supports not (-bake-native: true)","every native target"],
-    ["`css-align-value`","space-* in align-items / align-self / justify-items / justify-self, last baseline in align-content, baseline in justify-content","the layout would approximate or ignore them (Chrome treats align-content: last baseline as normal, and justify-content takes no baseline)","start / center / end / stretch / flex-start / flex-end / first or last baseline (items), baseline (align-content)","every native target"],
-    ["`css-border-style`","border styles other than none / hidden / solid","native draws every border solid","border-style: solid","every native target"],
-    ["`css-border-radius-elliptical`","elliptical border radii (`/` or two different radii)","the vertical radius is ignored","one radius per corner","every native target"],
-    ["`css-text-decoration`","text-decoration-line: overline / blink","native draws underline and line-through","an element with a border, or nothing","every native target"],
-    ["`css-text-transform`","text-transform: full-width / full-size-kana","they would be ignored","transform the text in JS","every native target"],
-    ["`css-font-style-oblique`","font-style: oblique","it would be drawn as italic","font-style: italic","every native target"],
-    ["`css-list-style`","list-style and its longhands","native lists have no generated markers","render a marker in a Text child","every native target"],
-    ["`css-background-clip`","background-clip: content-box / text","native paints a background within the border box or the padding box only (no content-box inset, no glyph mask)","border-box or padding-box (padding on an inner element for content-box)","every native target"],
-    ["`css-background-repeat`","background-repeat: space / round","native tiles repeat only (no spacing or rounding of the tile size)","repeat, no-repeat, repeat-x or repeat-y","every native target"],
-    ["`css-svg-paint-server`","fill / stroke: context-fill / context-stroke","context paints are not drawn (nothing is used)","a color","every native target"],
-    ["`css-color-p3`","color(display-p3 ...)","the components would be read as sRGB","an sRGB color","every native target"],
-    ["`css-env`","env() variables other than safe-area-inset-top / right / bottom / left (keyboard-inset-*, titlebar-area-*, viewport-segment-*, safe-area-max-inset-*, preferred-text-scale), and env() in @media conditions","hosts provide only the four safe-area insets: another variable would take its fallback or drop the declaration","env(safe-area-inset-top | right | bottom | left)","every native target"],
-    ["`css-unit`","the units ch, ex, cap, ic, lh, rlh and container units (cq*)","they would be approximated (ch = 0.5em, lh = 1.2em; container units as viewport units)","px, em, rem, %, vw / vh","every native target"],
-    ["`css-intrinsic-size`","stretch / fill-available for width and height, fit-content / stretch for min-width and max-width, and min-content / max-content / fit-content / stretch for min-height, max-height and flex-basis","they would be approximated by auto (or none); width and height size to min-content / max-content / fit-content, and min-width / max-width to min-content / max-content","auto, a length, width / height: fit-content, or flex / grid sizing","every native target"],
-    ["`css-text-justify`","text-align: justify","lines are not justified: it would lay out as start","text-align: start","every native target"],
-    ["`css-clip-path`","clip-path shapes other than none and empty inset(>=50%)","native hosts do not clip arbitrary clip-path geometry yet","overflow: hidden with border-radius, or clip-path: inset(50%) for visually hidden boxes","every native target"],
-    ["`css-font-feature-settings`","font-feature-settings other than normal","OpenType feature tags are not forwarded to all native text backends yet","font-feature-settings: normal, or wrap in @supports not (-bake-native: true)","every native target"],
-    ["`css-font-variation-settings`","font-variation-settings other than normal","variable font axes are not forwarded to all native text backends yet","font-variation-settings: normal, or wrap in @supports not (-bake-native: true)","every native target"],
-    ["`css-font-variant-numeric`","font-variant-numeric values ordinal, diagonal-fractions or stacked-fractions","native hosts forward tabular-nums, proportional-nums, lining-nums, oldstyle-nums and slashed-zero only","normal, tabular-nums, proportional-nums, lining-nums, oldstyle-nums or slashed-zero","every native target"],
-    ["`css-outline-style`","outline-style other than none / solid / dashed / dotted (auto, double, groove, ridge, inset, outset)","native draws only solid, dashed and dotted outlines","outline-style: solid, dashed or dotted","every native target"],
-    ["`css-interaction-pseudo`",":hover, :focus, :focus-visible, :focus-within, :active on a generated box (::before / ::after)","a generated box has no interaction state of its own (the core matches these on elements)","the pseudo-class on the element: .a:hover::before","every native target"],
-    ["`css-forgiving-selector`",":is() / :where() with an entry the engine cannot parse","the unparsable entry would be dropped silently","remove or fix the entry","every native target"],
-    ["`css-container-feature`","@container queries other than size features (width / inline-size / height / block-size / aspect-ratio / orientation)","style() / scroll-state() and unknown container features evaluate to false silently","width / inline-size / height / block-size / aspect-ratio / orientation","every native target"],
-    ["`css-appearance`","appearance values other than none / auto / button","they would be approximated by auto","appearance: none or auto","every native target"],
-    ["`css-cursor`","cursor values other than auto / default / pointer / text / not-allowed / grab / grabbing / crosshair / col-resize / row-resize / ew-resize / ns-resize / none / copy / alias / context-menu","native desktop hosts map only that cursor set (touch screens have no hover pointer)","auto, default, pointer, text, not-allowed, grab, grabbing, crosshair, col-resize, row-resize, ew-resize, ns-resize, none, copy, alias or context-menu","every native target"],
-    ["`css-unicode-bidi`","unicode-bidi other than normal and isolate (embed, bidi-override, isolate-override, plaintext)","embeddings, overrides and plaintext paragraphs are not implemented","unicode-bidi: isolate, or the dir attribute","every native target"],
-    ["`css-tab-size`","tab-size with a length value","native expands tabs in units of space characters (non-negative integer / number), not CSS lengths","a non-negative number (e.g. tab-size: 4)","every native target"],
-    ["`css-text-indent`","non-zero text-indent","first-line text indentation is not implemented on native targets","text-indent: 0, or padding-left on the block","every native target"],
-    ["`css-text-wrap`","text-wrap: stable","editing-stable line wrapping is not implemented on native targets","text-wrap: wrap, nowrap, balance or pretty","every native target"],
+    ["`css-display`","inline and list-item display roles","native views have no inline formatting context or list markers","use a flex or grid container","every target, the web included"],
+    ["`css-mask`","mask and its longhands","native views do not support CSS masks","use a transparent image or overflow: hidden with border-radius","every target, the web included"],
+    ["`css-mix-blend-mode`","mix-blend-mode","native views do not blend against the backdrop","use opacity or a translucent color","every target, the web included"],
+    ["`css-table`","table layout, border collapsing, border spacing and captions","native views do not implement table layout","use flex rows with gap and explicit borders","every target, the web included"],
+    ["`css-vertical-align`","vertical-align","native views do not participate in inline or table layout","use align-items or align-self in a flex row","every target, the web included"],
+    ["`css-property`","properties the engine does not know","the engine has no such property, so the declaration would be dropped","a supported property, or wrap web-only declarations in @supports not (-bake-native: true)","every target, the web included"],
+    ["`css-value`","values that do not parse","the engine cannot parse this value, so the declaration would be dropped","a supported value (see the support list)","every target, the web included"],
+    ["`css-not-declaration`","text that is not a declaration","the engine would skip it","property: value;","every target, the web included"],
+    ["`css-selector`","selectors the engine cannot parse","the whole rule would be dropped","a supported selector","every target, the web included"],
+    ["`css-html-overlay`","[popover], :popover-open, :modal and ::backdrop","native overlays use controlled components","use Overlay or Modal with visible and backdropColor","every target, the web included"],
+    ["`css-pseudo-element`","pseudo-elements other than ::before / ::after / ::placeholder (::first-line, ::first-letter, ::marker, ::selection, ...)","native supports only ::before / ::after / ::placeholder","a real element","every target, the web included"],
+    ["`css-placeholder-property`","properties other than color and opacity inside ::placeholder","native hosts style ::placeholder text color and opacity only","color or opacity in ::placeholder, or style the input element directly","every target, the web included"],
+    ["`css-line-clamp`","the standard line-clamp property","Chromium (the reference) does not implement it yet: the web would ignore it","display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: N; overflow: hidden","every target, the web included"],
+    ["`css-line-clamp-overflow`","-webkit-line-clamp without overflow: hidden / clip in the same rule","Chromium paints the lines after the clamp below the box; native draws only the clamped lines","overflow: hidden in the rule","every target, the web included"],
+    ["`css-filter-function`","filter with a value that changes what is drawn, or that the build cannot read","native hosts draw no CSS filter","opacity, box-shadow, a prepared image or backdrop-filter: blur(), or wrap the rule in @supports not (-bake-native: true)","every target, the web included"],
+    ["`css-pseudo-never`","pseudo-classes that never match on native (:visited, :lang(), :empty, :invalid, :has() on html / body / :root, ...)","the engine treats them as never matching","a class you set from state","every target, the web included"],
+    ["`css-at-rule`","at-rules other than @media, @container, @layer, @property, @keyframes and @supports","the engine skips them","wrap web-only rules in @supports not (-bake-native: true)","every target, the web included"],
+    ["`css-font-face-remote`","@font-face src: url() of a remote font (http:, https:, //)","native hosts load fonts only from the app bundle, before the first frame","the font file in the app (url(./fonts/brand.woff2)): bake build bundles it","every target, the web included"],
+    ["`css-font-face-format`","@font-face fonts other than TrueType / OpenType / WOFF2 files (WOFF, EOT, SVG, data: URLs, tech()); on android, WOFF2 and local()","native hosts register .ttf, .otf and .woff2 files (android: .ttf / .otf files only)","a .ttf, .otf or .woff2 file in the app","every target, the web included"],
+    ["`css-font-face-descriptor`","@font-face descriptors other than font-family, src, font-weight, font-style, font-stretch, unicode-range, font-display, and invalid values","the host would ignore the descriptor","remove it, or wrap the rule in @supports not (-bake-native: true)","every target, the web included"],
+    ["`css-font-face-incomplete`","@font-face without font-family or src","the face could never be used","font-family and src","every target, the web included"],
+    ["`css-supports`","@supports conditions other than (-bake-native: true) and backdrop-filter probes","native evaluates only these feature queries","@supports (-bake-native: true) or @supports not (-bake-native: true)","every target, the web included"],
+    ["`css-media-feature`","media features the engine does not evaluate","an unknown feature evaluates to false silently","width / height / orientation / aspect-ratio / resolution / prefers-color-scheme / prefers-reduced-motion / hover / pointer","every target, the web included"],
+    ["`css-keyframes-property`","@keyframes properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, height, and filter with a value that draws nothing","native does not animate the other layout properties (width, margins, padding, insets) or the rest","animate transform / opacity, height, or the paint properties","every target, the web included"],
+    ["`css-transition-property`","transitions of properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, height, and filter, which has no effect (and those Chromium does not animate either)","native does not animate the other layout properties (width, margins, padding, insets) or the rest","transition transform / opacity, height, or the paint properties","every target, the web included"],
+    ["`css-animation-paused`","animation-play-state: paused (in the animation shorthand)","it is ignored: the animation runs","add / remove the animation with a class","every target, the web included"],
+    ["`css-display-table`","display: table and table display roles","native views do not implement table layout","use nested flex rows with explicit column widths","every target, the web included"],
+    ["`css-display-ruby`","display: ruby and ruby display roles","native views do not implement ruby layout","use a separate Text for the annotation","every target, the web included"],
+    ["`css-display-flow-root`","display: flow-root","it would lay out as a plain block (margins can collapse through it)","display: flex; flex-direction: column","every target, the web included"],
+    ["`css-display-legacy-box`","display: -webkit-box / -webkit-inline-box outside the line clamp idiom","the 2009 flexbox would be approximated by flex","display: flex, or display: -webkit-box with -webkit-box-orient: vertical and -webkit-line-clamp in the same rule","every target, the web included"],
+    ["`css-overflow-alias`","overflow: overlay / -webkit-paged-x / -webkit-paged-y","they would be approximated by auto","overflow: auto","every target, the web included"],
+    ["`css-backdrop-filter`","backdrop-filter / -webkit-backdrop-filter functions other than none and blur()","native hosts draw only blur() for backdrop-filter: other filter functions would be dropped","backdrop-filter: blur(...), an opaque or translucent background-color, or wrap the rule in @supports not (-bake-native: true)","every target, the web included"],
+    ["`css-align-value`","space-* in align-items / align-self / justify-items / justify-self, last baseline in align-content, baseline in justify-content","the layout would approximate or ignore them (Chrome treats align-content: last baseline as normal, and justify-content takes no baseline)","start / center / end / stretch / flex-start / flex-end / first or last baseline (items), baseline (align-content)","every target, the web included"],
+    ["`css-border-style`","border styles other than none / hidden / solid","native draws every border solid","border-style: solid","every target, the web included"],
+    ["`css-border-radius-elliptical`","elliptical border radii (`/` or two different radii)","the vertical radius is ignored","one radius per corner","every target, the web included"],
+    ["`css-text-decoration`","text-decoration-line: overline / blink","native draws underline and line-through","an element with a border, or nothing","every target, the web included"],
+    ["`css-text-transform`","text-transform: full-width / full-size-kana","they would be ignored","transform the text in JS","every target, the web included"],
+    ["`css-font-style-oblique`","font-style: oblique","it would be drawn as italic","font-style: italic","every target, the web included"],
+    ["`css-list-style`","list-style and its longhands","native lists have no generated markers","render a marker in a Text child","every target, the web included"],
+    ["`css-background-clip`","background-clip: content-box / text","native paints a background within the border box or the padding box only (no content-box inset, no glyph mask)","border-box or padding-box (padding on an inner element for content-box)","every target, the web included"],
+    ["`css-background-repeat`","background-repeat: space / round","native tiles repeat only (no spacing or rounding of the tile size)","repeat, no-repeat, repeat-x or repeat-y","every target, the web included"],
+    ["`css-svg-paint-server`","fill / stroke: context-fill / context-stroke","context paints are not drawn (nothing is used)","a color","every target, the web included"],
+    ["`css-color-p3`","color(display-p3 ...)","the components would be read as sRGB","an sRGB color","every target, the web included"],
+    ["`css-env`","env() variables other than safe-area-inset-top / right / bottom / left (keyboard-inset-*, titlebar-area-*, viewport-segment-*, safe-area-max-inset-*, preferred-text-scale), and env() in @media conditions","hosts provide only the four safe-area insets: another variable would take its fallback or drop the declaration","env(safe-area-inset-top | right | bottom | left)","every target, the web included"],
+    ["`css-unit`","the units ch, ex, cap, ic, lh, rlh and container units (cq*)","they would be approximated (ch = 0.5em, lh = 1.2em; container units as viewport units)","px, em, rem, %, vw / vh","every target, the web included"],
+    ["`css-intrinsic-size`","stretch / fill-available for width and height, fit-content / stretch for min-width and max-width, and min-content / max-content / fit-content / stretch for min-height, max-height and flex-basis","they would be approximated by auto (or none); width and height size to min-content / max-content / fit-content, and min-width / max-width to min-content / max-content","auto, a length, width / height: fit-content, or flex / grid sizing","every target, the web included"],
+    ["`css-text-justify`","text-align: justify","lines are not justified: it would lay out as start","text-align: start","every target, the web included"],
+    ["`css-clip-path`","clip-path shapes other than none and empty inset(>=50%)","native hosts do not clip arbitrary clip-path geometry yet","overflow: hidden with border-radius, or clip-path: inset(50%) for visually hidden boxes","every target, the web included"],
+    ["`css-font-feature-settings`","font-feature-settings other than normal","OpenType feature tags are not forwarded to all native text backends yet","font-feature-settings: normal, or wrap in @supports not (-bake-native: true)","every target, the web included"],
+    ["`css-font-variation-settings`","font-variation-settings other than normal","variable font axes are not forwarded to all native text backends yet","font-variation-settings: normal, or wrap in @supports not (-bake-native: true)","every target, the web included"],
+    ["`css-font-variant-numeric`","font-variant-numeric values ordinal, diagonal-fractions or stacked-fractions","native hosts forward tabular-nums, proportional-nums, lining-nums, oldstyle-nums and slashed-zero only","normal, tabular-nums, proportional-nums, lining-nums, oldstyle-nums or slashed-zero","every target, the web included"],
+    ["`css-outline-style`","outline-style other than none / solid / dashed / dotted (auto, double, groove, ridge, inset, outset)","native draws only solid, dashed and dotted outlines","outline-style: solid, dashed or dotted","every target, the web included"],
+    ["`css-interaction-pseudo`",":hover, :focus, :focus-visible, :focus-within, :active on a generated box (::before / ::after)","a generated box has no interaction state of its own (the core matches these on elements)","the pseudo-class on the element: .a:hover::before","every target, the web included"],
+    ["`css-forgiving-selector`",":is() / :where() with an entry the engine cannot parse","the unparsable entry would be dropped silently","remove or fix the entry","every target, the web included"],
+    ["`css-container-feature`","@container queries other than size features (width / inline-size / height / block-size / aspect-ratio / orientation)","style() / scroll-state() and unknown container features evaluate to false silently","width / inline-size / height / block-size / aspect-ratio / orientation","every target, the web included"],
+    ["`css-appearance`","appearance values other than none / auto / button","they would be approximated by auto","appearance: none or auto","every target, the web included"],
+    ["`css-cursor`","cursor values other than auto / default / pointer / text / not-allowed / grab / grabbing / crosshair / col-resize / row-resize / ew-resize / ns-resize / none / copy / alias / context-menu","native desktop hosts map only that cursor set (touch screens have no hover pointer)","auto, default, pointer, text, not-allowed, grab, grabbing, crosshair, col-resize, row-resize, ew-resize, ns-resize, none, copy, alias or context-menu","every target, the web included"],
+    ["`css-unicode-bidi`","unicode-bidi other than normal and isolate (embed, bidi-override, isolate-override, plaintext)","embeddings, overrides and plaintext paragraphs are not implemented","unicode-bidi: isolate, or the dir attribute","every target, the web included"],
+    ["`css-tab-size`","tab-size with a length value","native expands tabs in units of space characters (non-negative integer / number), not CSS lengths","a non-negative number (e.g. tab-size: 4)","every target, the web included"],
+    ["`css-text-indent`","non-zero text-indent","first-line text indentation is not implemented on native targets","text-indent: 0, or padding-left on the block","every target, the web included"],
+    ["`css-text-wrap`","text-wrap: stable","editing-stable line wrapping is not implemented on native targets","text-wrap: wrap, nowrap, balance or pretty","every target, the web included"],
+  ]}
+/>
+
+### Overflow and absolutely positioned children [#overflow-children]
+
+An absolutely positioned child inside boxes without `position`:
+
+<SupportTable
+  columns={["Box without `position`","In a browser","On native targets","What to do"]}
+  rows={[
+    ["`ScrollView`, or a box with `overflow: hidden`","Does not scroll or cut the child","As in a browser","To hold the child, set `position: relative` on this box"],
+    ["The same box, or one between it and the child, with `opacity` below 1, `isolation: isolate`, or a `z-index` other than `auto`","Does not hold the child","Holds the child, which scrolls and is cut with it","`position: relative` on this box holds the child on every target. To free the child, move it out of this box"],
+    ["The same box, or one between it and the child, that is a native view of your app","Does not hold the child","Holds the child, which scrolls and is cut with it","`position: relative` on this box holds the child on every target. To free the child, move it out of this box"],
+    ["For a child without `z-index`, or with `z-index: 0`: the same box, or one between it and the child, that is a link or a button, such as a `Pressable` by default","Does not hold the child","Holds the child, which scrolls and is cut with it","`position: relative` on this box holds the child on every target. To free the child, move it out of this box"],
+    ["For a child with `visibility: visible`: the same box, one between it and the child, or one around both, with `visibility: hidden`","Does not hold the child","iOS and Android hold the child, and it takes no touch. macOS and Windows do not draw it","Move the child out of the hidden box"],
   ]}
 />

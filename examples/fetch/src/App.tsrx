@@ -32,22 +32,22 @@ export function App() @{
     }
   };
 
-  <main class="page">
-    <h1>Fetch</h1>
-    <div class="actions">
-      <button onClick={() => run('/items.json')}>Load</button>
-      <button onClick={() => run('/slow', 300)}>Timeout</button>
-      <button onClick={() => run('/missing')}>404</button>
-      <button onClick={() => getController()?.abort()}>Cancel</button>
-    </div>
-    <p class="status">{status}</p>
-    <ul class="list">
+  <view accessibilityRole="main" class="page">
+    <text accessibilityRole="heading" aria-level={1} class="title">Fetch</text>
+    <view class="actions">
+      <pressable accessibilityRole="button" class="action" onPress={() => run('/items.json')}>Load</pressable>
+      <pressable accessibilityRole="button" class="action" onPress={() => run('/slow', 300)}>Timeout</pressable>
+      <pressable accessibilityRole="button" class="action" onPress={() => run('/missing')}>404</pressable>
+      <pressable accessibilityRole="button" class="action" onPress={() => getController()?.abort()}>Cancel</pressable>
+    </view>
+    <text class="status">{status}</text>
+    <view role="list">
       @for (const item of items; key item.id) {
-        <li class="row">
-          <span class="name">{item.name}</span>
-          <span class="price">{item.price.toFixed(2)}</span>
-        </li>
+        <view role="listitem" class="row">
+          <text class="name">{item.name}</text>
+          <text class="price">{item.price.toFixed(2)}</text>
+        </view>
       }
-    </ul>
-  </main>
+    </view>
+  </view>
 }

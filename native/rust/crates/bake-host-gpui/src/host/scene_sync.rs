@@ -10,10 +10,7 @@ use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use bake_jsi::JsiValue;
 
 use crate::a11y::{A11yAnnouncement, DesktopA11yNode, build_desktop_a11y_tree};
-use crate::scene::{
-    SceneFrame, build_modal_overlay_scene, build_scene_frame_split,
-    collect_chrome_from_doc,
-};
+use crate::scene::{SceneFrame, build_modal_overlay_scene, build_scene_frame_split};
 use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState, SlotEvent};
 
 use super::BakeDesktopHost;
@@ -89,9 +86,18 @@ impl BakeDesktopHost {
             last_stats = unsafe { self.doc.commit(w, h) };
             let _ = self.sync_virtual_lists();
         }
-        // Focus the page moved itself (`element.focus()`, `blur()`, a dialog handing it back)
-        // reaches its blur and focus handlers too, which may change the page.
+        // Focus the page moved itself (`element.focus()`, `blur()`, a dialog handing it back) or
+        // that a commit took from a hidden node reaches its blur and focus handlers too, which may change the page.
         if self.report_focus() {
+            last_stats = unsafe { self.doc.commit(w, h) };
+            let _ = self.sync_virtual_lists();
+        }
+        // An `onLayout` handler may change the page too. If that changes another observed box in the
+        // host's commit, the next commit reports it.
+        if let Some(rt) = &self.runtime
+            && self.doc.take_layout_report()
+        {
+            rt.dispatch_layout();
             last_stats = unsafe { self.doc.commit(w, h) };
             let _ = self.sync_virtual_lists();
         }
@@ -99,9 +105,10 @@ impl BakeDesktopHost {
         self.text_edits.retain(|&id, _| unsafe {
             Self::is_descendant_of(doc.node_by_id(id), doc.root)
         });
+        self.settle_field_scrolls();
         self.prune_stale_pending_select_menu();
         if let Some(tree) = self.a11y_tree() {
-            self.a11y_tracker.observe(&tree);
+            self.a11y_tracker.observe(&tree, unsafe { self.doc.covered_live_regions() });
         }
         last_stats
     }
@@ -328,24 +335,6 @@ impl BakeDesktopHost {
         }
     }
 
-    pub fn has_visible_native_header(&self) -> bool {
-        !self.chrome_headers().is_empty()
-    }
-
-    pub fn set_external_chrome(&mut self, external_header: bool, external_tabbar: bool) {
-        unsafe {
-            self.doc.set_external_chrome(external_header, external_tabbar);
-        }
-    }
-
-    pub fn chrome_headers(&self) -> Vec<crate::scene::HeaderPaint> {
-        unsafe { collect_chrome_from_doc(&self.doc) }.0
-    }
-
-    pub fn chrome_tab_bars(&self) -> Vec<crate::scene::TabBarPaint> {
-        unsafe { collect_chrome_from_doc(&self.doc) }.1
-    }
-
     // ---- Desktop Accessibility (a11y) API ----
 
     /// Build the current desktop semantic accessibility tree.
@@ -361,19 +350,8 @@ impl BakeDesktopHost {
     pub fn a11y_tree_in_window(&self, page_top: f32) -> Option<DesktopA11yNode> {
         let mut tree = self.a11y_tree()?;
         if self.separate_modal_layer() && page_top != 0.0 {
-            let entries = &self.doc.overlays.entries;
-            let first_modal = entries
-                .iter()
-                .position(|e| e.is_modal)
-                .unwrap_or(entries.len());
-            for entry in &entries[first_modal..] {
-                crate::a11y::sheet::move_subtree_by(
-                    &mut tree,
-                    crate::a11y::node_key_of(entry.node as usize),
-                    0.0,
-                    -page_top,
-                );
-            }
+            let layers = crate::a11y::layers::layer_places(&self.doc.overlays);
+            crate::a11y::layers::place_window_layers(&mut tree, &layers, page_top);
         }
         Some(tree)
     }

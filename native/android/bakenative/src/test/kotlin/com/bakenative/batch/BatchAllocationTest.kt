@@ -1,6 +1,6 @@
 package com.bakenative.batch
 
-import com.sun.management.ThreadMXBean
+import com.bakenative.allocationCounter
 import java.lang.management.CompilationMXBean
 import java.lang.management.ManagementFactory
 import org.junit.Assert.assertEquals
@@ -27,6 +27,7 @@ class BatchAllocationTest {
             check(runs.runs.size == 2 && runs.runs[1].weight == 700)
             textWidth = runs.runs[0].fontSize + runs.runs[1].fontSize
         }
+        override fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float) { total += bottom }
         override fun commit(apply: () -> Unit) = apply()
         override fun setFrame(view: Long, x: Float, y: Float, w: Float, h: Float) { total += x }
         override fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float) { total += transform.tx }
@@ -52,7 +53,7 @@ class BatchAllocationTest {
         fun run(index: Int)
     }
 
-    private val bean = ManagementFactory.getThreadMXBean() as ThreadMXBean
+    private val bean = allocationCounter()
     private val compilation: CompilationMXBean? = ManagementFactory.getCompilationMXBean()
 
     private fun runCommits(count: Int, op: CommitOp) {
@@ -162,6 +163,20 @@ class BatchAllocationTest {
             applier.flushCommitBatch(buffer, 40 + ops.size, ints.size, floats.size, strings.size, strings.size, null)
         }
         println("bytes per commit = ${bytes / 1000.0}")
+        assertEquals("Expected 0 B allocated over 1,000 commits", 0L, bytes)
+    }
+
+    @Test
+    fun textInsetsAllocateNothing() {
+        val applier = BakeCommitBatchApplier(registry)
+        val tags = byteArrayOf(19)
+        val words = intArrayOf(2, 0)
+        val values = FloatArray(4)
+        val buffer = fixtureBuffer(tags, words, values, emptyArray())
+        val bytes = measure {
+            buffer.putFloat(4 + words.size * 4 + 2 * 4, it.toFloat() + 5f)
+            applier.flushCommitBatch(buffer, tags.size, words.size, values.size, 0, 0, null)
+        }
         assertEquals("Expected 0 B allocated over 1,000 commits", 0L, bytes)
     }
 

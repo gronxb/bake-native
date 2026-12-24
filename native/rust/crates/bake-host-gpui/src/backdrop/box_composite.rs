@@ -168,6 +168,7 @@ pub(super) fn fingerprint_backdrop(
                 value,
                 placeholder_color_argb,
                 font_variant_numeric,
+                scroll,
                 ..
             } => {
                 4u8.hash(&mut h);
@@ -176,6 +177,8 @@ pub(super) fn fingerprint_backdrop(
                 value.hash(&mut h);
                 placeholder_color_argb.hash(&mut h);
                 font_variant_numeric.hash(&mut h);
+                scroll.x.to_bits().hash(&mut h);
+                scroll.y.to_bits().hash(&mut h);
             }
             _ => {}
         }
@@ -251,7 +254,13 @@ pub(super) fn composite_record_box(
     let px_h = (by1 - by0).max(1) as u32;
 
     let any_radius = clamped_r.iter().any(|&r| r > 0.0);
-    if (has_bg || (has_border && !rec.border_is_ring && uniform_border.is_some())) && any_radius {
+    if let Some(shape) = rec.sided_box(rec.bg_argb) {
+        let sided = Decoration::Sided { shape, sub: [0; 2], piece: None };
+        if let Some(img) = sided.raster(px_w, px_h, scale) {
+            let (w, h) = img.dimensions();
+            canvas.blit_straight_bgra(bx0, by0, w, h, img.as_raw(), rec.opacity, scissor);
+        }
+    } else if (has_bg || (has_border && !rec.border_is_ring && uniform_border.is_some())) && any_radius {
         let dec = Decoration::Rounded {
             radii: clamped_r,
             widths: if has_border && !rec.border_is_ring {
@@ -286,6 +295,10 @@ pub(super) fn composite_record_box(
         }
         if has_border && !rec.border_is_ring {
             let [bt, br, bb, bl] = rec.border_widths.map(|w| (w * scale).round() as i32);
+            // One color: the corners belong to the top and the bottom, so a translucent border is
+            // not painted twice there.
+            let (side_y0, side_y1) =
+                if uniform_border.is_some() { (by0 + bt, by1 - bb) } else { (by0, by1) };
             if bt > 0 {
                 canvas.fill_rect(
                     bx0,
@@ -311,9 +324,9 @@ pub(super) fn composite_record_box(
             if bl > 0 {
                 canvas.fill_rect(
                     bx0,
-                    by0,
+                    side_y0,
                     bx0 + bl,
-                    by1,
+                    side_y1,
                     rec.border_colors[3],
                     rec.opacity,
                     scissor,
@@ -322,9 +335,9 @@ pub(super) fn composite_record_box(
             if br > 0 {
                 canvas.fill_rect(
                     bx1 - br,
-                    by0,
+                    side_y0,
                     bx1,
-                    by1,
+                    side_y1,
                     rec.border_colors[1],
                     rec.opacity,
                     scissor,
@@ -375,13 +388,17 @@ pub(super) fn composite_record_box(
 }
 
 #[cfg(test)]
+#[path = "box_composite_side_tests.rs"]
+mod side_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::backdrop::backdrop_blur_css_px;
     use bake_core::style::{Frame, GradientSpec, ShadowSpec, Transform2D};
     use bake_core::tags::Tag;
 
-    fn sample_record(bounds: Frame, opacity: f32, content: PaintContent) -> PaintRecord {
+    pub(super) fn sample_record(bounds: Frame, opacity: f32, content: PaintContent) -> PaintRecord {
         PaintRecord {
             node_ptr: 1,
             tag: Tag::View,

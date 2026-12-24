@@ -4,9 +4,14 @@
 mod box_paint;
 mod controls_paint;
 mod geometry;
+mod inline_paint;
 mod media_chrome_paint;
 mod pointer;
-pub(crate) use pointer::is_within_click_slop;
+#[cfg(test)]
+pub(crate) use pointer::release_primary;
+mod sided_box;
+mod text_field_paint;
+pub(crate) use text_field_paint::FieldFont;
 mod text_paint;
 
 use std::cell::RefCell;
@@ -19,6 +24,7 @@ use gpui::{
     Point, SharedString, Size, Style, Window, point, px, quad, size,
 };
 
+use crate::drawn_text::{self, painted, painted_from_core};
 pub use crate::images::{DecodedMedia, SvgImageCache};
 pub use geometry::{
     blink_aligned_paint_y, border_only_quad_bg, preblend_argb_over_backdrop,
@@ -39,9 +45,9 @@ use crate::select_menu::SelectMenuPresenter;
 
 use box_paint::{paint_box_overlays, paint_box_surface};
 use controls_paint::{ControlPaintParams, paint_control_content};
+use inline_paint::paint_inline_boxes;
 use media_chrome_paint::{
-    paint_chart_content, paint_header_content, paint_image_content, paint_svg_content,
-    paint_tabbar_content,
+    paint_chart_content, paint_image_content, paint_svg_content,
 };
 use pointer::register_pointer_handlers;
 use text_paint::{TextPaintParams, paint_text_content};
@@ -81,7 +87,7 @@ impl BakePrepaintState {
         cx: &mut App,
     ) -> Self {
         let mut views = HashMap::new();
-        if !host.views.is_empty() {
+        if !host.views().is_empty() {
             for rec in &scene.records {
                 let Some(mut element) = host.view_element(rec) else { continue };
                 let bounds = rec.world_aabb();
@@ -112,7 +118,6 @@ fn paint_record(
     view: Option<&mut gpui::AnyElement>,
     origin: Point<Pixels>,
     default_font: Option<&str>,
-    single_face_font: bool,
     ellipsis_cmap_glyph: Option<u32>,
     app_fonts: &Rc<RefCell<crate::fonts::AppFontRegistry>>,
     svg_cache: &Rc<RefCell<SvgImageCache>>,
@@ -159,6 +164,7 @@ fn paint_record(
             PaintContent::Text {
                 text,
                 fragments,
+                inline_boxes,
                 color_argb,
                 font_size,
                 font_family,
@@ -199,6 +205,7 @@ fn paint_record(
                     text_align: *text_align,
                     max_lines: *max_lines,
                     ellipsis: *ellipsis,
+                    inserted_ellipsis: false,
                     preserve_spaces: *preserve_spaces,
                     nowrap: *nowrap,
                     word_break: *word_break,
@@ -210,12 +217,14 @@ fn paint_record(
                     letter_spacing: *letter_spacing,
                     insets: *insets,
                     default_font,
-                    single_face_font,
                     ellipsis_cmap_glyph,
                 };
-                if fragments.is_empty() {
-                    paint_text_content(&params, app_fonts, svg_cache, window, cx);
+                paint_inline_boxes(rec, bounds, inline_boxes, svg_cache, window, cx);
+                if fragments.is_empty() && inline_boxes.is_empty() {
+                    let lines = paint_text_content(&params, app_fonts, svg_cache, window, cx);
+                    painted(svg_cache, rec.node_ptr, lines);
                 } else {
+                    painted_from_core(svg_cache, rec.node_ptr);
                     for fragment in fragments {
                         paint_text_content(&params.fragment(fragment), app_fonts, svg_cache, window, cx);
                     }
@@ -232,6 +241,7 @@ fn paint_record(
                 fraction,
                 accent,
                 value,
+                lines,
                 placeholder,
                 checked,
                 disabled,
@@ -245,13 +255,15 @@ fn paint_record(
                 placeholder_color_argb,
                 font_variant_numeric,
                 font_size,
+                line_height,
                 font_weight,
                 text_align,
                 letter_spacing,
                 insets,
+                scroll,
                 dark_mode,
             } => {
-                paint_control_content(
+                let lines = paint_control_content(
                     &ControlPaintParams {
                         rec,
                         bounds,
@@ -260,11 +272,12 @@ fn paint_record(
                         has_bg: surface.has_bg,
                         has_border: surface.has_border,
                         default_font,
-                        single_face_font,
+                        app_fonts,
                         kind: *kind,
                         fraction: *fraction,
                         accent: *accent,
                         value,
+                        lines: lines.as_deref(),
                         placeholder,
                         checked: *checked,
                         disabled: *disabled,
@@ -277,15 +290,21 @@ fn paint_record(
                         placeholder_color_argb: *placeholder_color_argb,
                         font_variant_numeric: *font_variant_numeric,
                         font_size: *font_size,
+                        line_height: *line_height,
                         font_weight: *font_weight,
                         text_align: *text_align,
                         letter_spacing: *letter_spacing,
                         insets: *insets,
+                        scroll: *scroll,
                         dark_mode: *dark_mode,
                     },
                     window,
                     cx,
                 );
+                // An empty field shows no text, so there is nothing to compare.
+                if lines > 0 {
+                    painted(svg_cache, rec.node_ptr, lines);
+                }
             }
             PaintContent::Image {
                 src,
@@ -314,12 +333,6 @@ fn paint_record(
                     cx,
                 );
             }
-            PaintContent::Header(hdr) => {
-                paint_header_content(rec, hdr, origin, bounds, svg_cache, window, cx);
-            }
-            PaintContent::TabBar(tb) => {
-                paint_tabbar_content(rec, tb, origin, bounds, svg_cache, window, cx);
-            }
             PaintContent::Canvas(frame) => {
                 let image = svg_cache.borrow_mut().canvas_image(frame);
                 paint_with_opacity(rec.opacity, bounds, window, cx, |window, _cx| {
@@ -347,7 +360,7 @@ fn paint_record(
         }
 
         // 4. Media border re-stroke, outer spread ring, and UA :focus-visible outline
-        paint_box_overlays(rec, &surface, bounds, clamped_r, corners, window);
+        paint_box_overlays(rec, &surface, bounds, clamped_r, corners, svg_cache, window, cx);
     };
 
     if let Some(c) = rec.clip_rect {
@@ -360,6 +373,13 @@ fn paint_record(
         });
     } else {
         draw_inner(window, cx);
+    }
+}
+
+fn load_missing_images(host: &RefCell<BakeDesktopHost>, images: &RefCell<SvgImageCache>) {
+    let missing = images.borrow_mut().take_missing();
+    if !missing.is_empty() {
+        host.borrow().load_images_again(missing);
     }
 }
 
@@ -423,17 +443,13 @@ impl Element for BakeGpuiRootElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        #[cfg(target_os = "macos")]
-        self.svg_cache.borrow_mut().glyphs.begin_frame(window);
-        self.svg_cache.borrow_mut().decorations.begin_frame(window);
-        self.svg_cache.borrow_mut().backdrops.begin_frame(window);
-        self.svg_cache.borrow_mut().release_canvas_frames(window);
+        self.svg_cache.borrow_mut().begin_frame(window);
+        drawn_text::begin(&self.svg_cache, &prepaint.scene.left_out, true);
         let origin = bounds.origin;
-        let (default_font, single_face, ellipsis_gid, app_fonts, root_bg_argb, separate_modals, cursor_style) = {
+        let (default_font, ellipsis_gid, app_fonts, root_bg_argb, separate_modals, cursor_style) = {
             let h = self.host.borrow();
             (
                 h.default_font_family().map(ToOwned::to_owned),
-                h.is_single_face_font(),
                 h.ellipsis_cmap_glyph(),
                 h.app_fonts(),
                 unsafe { h.doc.canvas_argb() },
@@ -464,7 +480,6 @@ impl Element for BakeGpuiRootElement {
                     bounds,
                     origin,
                     default_font.as_deref(),
-                    single_face,
                     ellipsis_gid,
                     &app_fonts,
                     &self.svg_cache,
@@ -477,7 +492,6 @@ impl Element for BakeGpuiRootElement {
                 prepaint.views.get_mut(&rec.node_ptr),
                 origin,
                 default_font.as_deref(),
-                single_face,
                 ellipsis_gid,
                 &app_fonts,
                 &self.svg_cache,
@@ -485,6 +499,8 @@ impl Element for BakeGpuiRootElement {
                 cx,
             );
         }
+
+        load_missing_images(&self.host, &self.svg_cache);
 
         if separate_modals {
             self.svg_cache.borrow_mut().page_backdrop_snapshot =
@@ -589,11 +605,10 @@ impl Element for BakeGpuiModalOverlayElement {
         cx: &mut App,
     ) {
         let origin = bounds.origin;
-        let (default_font, single_face, ellipsis_gid, app_fonts, root_bg_argb, cursor_style) = {
+        let (default_font, ellipsis_gid, app_fonts, root_bg_argb, cursor_style) = {
             let h = self.host.borrow();
             (
                 h.default_font_family().map(ToOwned::to_owned),
-                h.is_single_face_font(),
                 h.ellipsis_cmap_glyph(),
                 h.app_fonts(),
                 unsafe { h.doc.canvas_argb() },
@@ -601,6 +616,7 @@ impl Element for BakeGpuiModalOverlayElement {
             )
         };
         window.set_cursor_style(cursor_style, &prepaint.hitbox);
+        drawn_text::begin(&self.svg_cache, &prepaint.scene.left_out, false);
         let shifted_page_records = if prepaint
             .scene
             .records
@@ -633,7 +649,6 @@ impl Element for BakeGpuiModalOverlayElement {
                     bounds,
                     origin,
                     default_font.as_deref(),
-                    single_face,
                     ellipsis_gid,
                     &app_fonts,
                     &self.svg_cache,
@@ -646,7 +661,6 @@ impl Element for BakeGpuiModalOverlayElement {
                 prepaint.views.get_mut(&rec.node_ptr),
                 origin,
                 default_font.as_deref(),
-                single_face,
                 ellipsis_gid,
                 &app_fonts,
                 &self.svg_cache,
@@ -654,6 +668,7 @@ impl Element for BakeGpuiModalOverlayElement {
                 cx,
             );
         }
+        load_missing_images(&self.host, &self.svg_cache);
 
         if let Some(register) = &self.ime_register {
             if self.host.borrow().focused_is_text_input() {

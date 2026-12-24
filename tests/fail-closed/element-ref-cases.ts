@@ -10,6 +10,17 @@ export const refCases = [
       })),
     ),
   ),
+  // A ref must not set the variable behind a keyframe's `filter` (#574).
+  {
+    tag: 'view',
+    member: 'style',
+    expression: "box.current.style.setProperty('--tw-enter-blur', '3px')",
+  },
+  {
+    tag: 'view',
+    member: 'setNativeProps',
+    expression: "box.current.setNativeProps({ style: { '--tw-enter-blur': '3px' } })",
+  },
   { tag: 'input', member: 'setOpacity', expression: 'box.current.setOpacity(1)' },
   {
     tag: 'input',

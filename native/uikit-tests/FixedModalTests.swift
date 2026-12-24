@@ -456,7 +456,7 @@ final class FixedModalTests: XCTestCase {
         let bytes = Array("globalThis.__bumpBg(\(i));".utf8)
         bytes.withUnsafeBufferPointer { buf in
           "steady.js".withCString { urlPtr in
-            _ = bake_jsi_eval_bundle(rt, buf.baseAddress, buf.count, urlPtr, nil, 0)
+            _ = rt.use { js in bake_jsi_eval_bundle(js, buf.baseAddress, buf.count, urlPtr, nil, 0) }
           }
         }
       }

@@ -13,12 +13,15 @@ import {
   useState,
 } from 'react';
 import {
+  IMAGE_BACKGROUND_STYLE,
   overlayOptions,
   syncOverlay,
   customViewBindings,
   spinWebElement,
   submitOnKey,
   webSpinnerStyle,
+  inSourceOrder,
+  mergeStyle,
 } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { checked } from './checked.js';
@@ -62,17 +65,21 @@ function buildHostProps(name, kind, props, ref, { marker, extraStyle } = {}) {
 
 export const ImageBackground = forwardRef(function ImageBackground(props, ref) {
   validateComponentProps('ImageBackground', props);
-  const { source, resizeMode = 'cover', imageStyle, alt, style, children, onLoad, onError, ...rest } = props;
+  const { source, resizeMode = 'cover', imageStyle, alt, className, children, onLoad, onError, ...rest } = props;
   return createElement(
     View,
-    { ...rest, ref, style },
+    {
+      ...rest,
+      ref,
+      className: typeof className === 'string' ? `bake-image-background ${className}` : 'bake-image-background',
+    },
     createElement(Image, {
       source,
       resizeMode,
       alt,
       onLoad,
       onError,
-      style: [StyleSheet.absoluteFillObject, imageStyle],
+      style: [IMAGE_BACKGROUND_STYLE, imageStyle],
     }),
     children,
   );
@@ -284,6 +291,7 @@ export const Switch = forwardRef(function Switch(props, ref) {
     }
   } else {
     hostProps.type = 'checkbox';
+    hostProps['data-bake-switch'] = '';
     hostProps.role = hostProps.role ?? 'switch';
     hostProps.checked = Boolean(value);
     if (onValueChange) hostProps.onChange = (e) => onValueChange(Boolean(e.target.checked));
@@ -325,8 +333,8 @@ export function Modal(props) {
     marker: !isNative && 'bake-view bake-modal',
     extraStyle: [{ backgroundColor: options.color }],
   });
-  hostProps.style = {
-    ...hostProps.style,
+  // The app's margin and padding win over the reset, as on every other view.
+  hostProps.style = mergeStyle({ margin: 0, padding: 0 }, hostProps.style, {
     ...(props.backdropColor != null ? { backgroundColor: options.color } : {}),
     display: 'flex',
     flexDirection: 'column',
@@ -338,10 +346,8 @@ export function Modal(props) {
     left: 0,
     width: isNative ? '100vw' : '100%',
     height: isNative ? '100dvh' : '100%',
-    margin: 0,
-    padding: 0,
     zIndex: hostProps.style?.zIndex ?? 1000,
-  };
+  });
   if (onKeyDown) hostProps.onKeyDown = onKeyDown;
   hostProps['aria-modal'] = options.trapFocus ? 'true' : undefined;
   hostProps.tabIndex = -1;
@@ -458,8 +464,7 @@ export function useKeyboardFrame(enabled, component, phases = false) {
 }
 
 function readBasePaddingBottom(style) {
-  const flat = StyleSheet.flatten(style);
-  if (!flat || typeof flat !== 'object') return 0;
+  const flat = inSourceOrder(StyleSheet.flatten(style) ?? {});
   if (typeof flat.paddingBottom === 'number' && Number.isFinite(flat.paddingBottom)) return flat.paddingBottom;
   if (typeof flat.paddingVertical === 'number' && Number.isFinite(flat.paddingVertical)) return flat.paddingVertical;
   if (typeof flat.padding === 'number' && Number.isFinite(flat.padding)) return flat.padding;

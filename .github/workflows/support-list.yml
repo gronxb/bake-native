@@ -22,12 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node-and-pnpm
       - name: The support list in the docs matches the allow lists (fix with pnpm support-list)
         run: pnpm check:support
       - name: The generated files are committed

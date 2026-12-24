@@ -28,6 +28,7 @@ use crate::select_menu::SelectMenuPresenter;
 use crate::visibility::{WindowVisibilityObserver, extract_native_window_handle};
 
 mod launch;
+mod session_end;
 mod titlebar;
 pub use launch::{DesktopAppConfig, DesktopWindowKind, run_desktop_window};
 pub use titlebar::{TITLEBAR_HEIGHT, desktop_modal_insets};
@@ -169,7 +170,8 @@ impl BakeGpuiView {
             let scale = window.scale_factor();
             {
                 let mut h = view.host.borrow_mut();
-                h.set_environment(dark, scale, false, "en-US");
+                let rtl = h.is_right_to_left();
+                h.set_environment(dark, scale, rtl, "en-US");
                 if !font_scale_locked {
                     h.set_font_scale(crate::font_scale::read_system_font_scale());
                 }
@@ -341,8 +343,9 @@ impl BakeGpuiView {
     fn sync_document(host: &BakeDesktopHost, svg_cache: &RefCell<SvgImageCache>, seen: &mut u64) {
         if *seen != host.document_epoch() {
             *seen = host.document_epoch();
-            *svg_cache.borrow_mut() =
-                SvgImageCache::with_shared(host.bundle_dir.clone(), host.shared_media_cache());
+            svg_cache
+                .borrow_mut()
+                .start_document(host.bundle_dir.clone(), host.shared_media_cache());
         }
     }
 }
@@ -492,7 +495,7 @@ impl Render for BakeGpuiView {
             };
             (
                 h.detect_page_background_argb(),
-                !h.has_visible_native_header(),
+                !h.doc.has_visible_banner(),
                 quit,
                 needs_next,
                 h.focused_is_text_input(),

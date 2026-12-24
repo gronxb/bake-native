@@ -12,6 +12,7 @@ mod collections;
 pub(crate) mod encode;
 mod instance;
 mod jni_events;
+mod jni_fonts;
 mod jni_geometry;
 mod jni_lifecycle;
 mod jni_screen;
@@ -22,11 +23,13 @@ mod jsi_bridge;
 mod jsi_values;
 pub(crate) mod media;
 mod methods;
+mod node_ops;
 
 pub(crate) use instance::AndroidDirectInstance;
 pub(crate) use methods::METHODS;
 
 pub use jni_events::*;
+pub use jni_fonts::*;
 pub use jni_geometry::*;
 pub use jni_lifecycle::*;
 pub use jni_screen::*;

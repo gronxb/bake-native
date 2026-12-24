@@ -14,9 +14,12 @@ import {
   HANDLER_LAYOUT,
   HANDLER_LIST_BIND_ONLY,
   HANDLER_LOAD,
+  HANDLER_PARENT_LAYOUT,
   HANDLER_POINTER,
   HANDLER_PRESS,
+  HANDLER_PRESS_STATE,
   HANDLER_SCROLL,
+  HANDLER_KEYBOARD_SCROLL,
   HANDLER_SCROLL_BOX_NONE,
   HANDLER_SUBMIT,
   HANDLER_TOUCH_ACTION_NONE,
@@ -107,6 +110,9 @@ const HANDLER_FLAGS = [
   [HANDLER_WHEEL, 'wheel'],
   [HANDLER_LIST_BIND_ONLY, 'list-bind-only'],
   [HANDLER_SCROLL_BOX_NONE, 'scroll-box-none'],
+  [HANDLER_PRESS_STATE, 'press-state'],
+  [HANDLER_KEYBOARD_SCROLL, 'keyboard-scroll'],
+  [HANDLER_PARENT_LAYOUT, 'parent-layout'],
 ];
 
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true });

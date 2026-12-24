@@ -1,6 +1,8 @@
 package com.bakenative
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.util.Log
 import android.view.View
 import android.widget.FrameLayout
 import com.bakenative.modules.BakeNativeModuleError
@@ -71,10 +73,48 @@ internal class DefinedView<V : View>(
         emitter?.invoke(name, JSONObject(payload).toString())
     }
 
+    // Null while the constructor of ViewGroup runs, which asks for a layout already.
+    private val pass: NativeViewPass? = NativeViewPass(this, ::layOutWidget)
+    private var checkedSize = false
+
     init { addView(widget) }
+
+    /** Does not go up: a view of the engine on the way can hold a request and would stop this one. */
+    override fun requestLayout() {
+        pass?.ask()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        checkComposeOwner(widget, definition.name)
+        if (!checkedSize) post(::warnWithoutSize)
+    }
+
+    /** After the first layout in a window. Only in a debuggable app, and once for each view. */
+    private fun warnWithoutSize() {
+        if (checkedSize || !isAttachedToWindow || !isShown) return
+        checkedSize = true
+        val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (width > 0 && height > 0 || !debuggable) return
+        Log.w(
+            "BakeNative",
+            "The native view ${definition.name} is $width x $height px, so it is not visible. " +
+                "It does not get a size from its content. Give it one in its style, for example width and height.",
+        )
+    }
+
+    // A list measures its rows, also before it is in a window. Compose throws when it is measured there.
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (isAttachedToWindow) return super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        setMeasuredDimension(getDefaultSize(0, widthMeasureSpec), getDefaultSize(0, heightMeasureSpec))
+    }
 
     // Bake positions custom views directly, without Android's parent measure pass.
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        pass?.run()
+    }
+
+    private fun layOutWidget() {
         widget.measure(
             MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),

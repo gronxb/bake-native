@@ -293,6 +293,31 @@ function num(val: unknown): number | undefined {
   return undefined;
 }
 
+const WINDOW_FIELDS = ['fps', 'p50Ms', 'p95Ms', 'p99Ms', 'drops25', 'cpuMsPerSec', 'memEndMb'] as const;
+type WindowMetrics = Record<(typeof WINDOW_FIELDS)[number], number>;
+
+/** A measurement the ranking reads. A lost one must not become 0: 0 ms and 0 drops would win. */
+function measured(
+  value: unknown,
+  field: string,
+  arm: { shortName: string; deviceKey?: string; workload: string; ballCount?: number },
+): number {
+  const n = num(value);
+  if (n !== undefined) return n;
+  const where = [arm.shortName, arm.deviceKey, arm.workload, arm.ballCount].filter((v) => v !== undefined).join(' ');
+  throw new Error(`Trace for ${where} has no measurement for ${field}`);
+}
+
+function windowMetrics(
+  event: 'scroll_window' | 'balls_window',
+  args: Record<string, unknown>,
+  arm: Parameters<typeof measured>[2],
+): WindowMetrics {
+  const out = {} as WindowMetrics;
+  for (const field of WINDOW_FIELDS) out[field] = measured(args[field], `${event}.${field}`, arm);
+  return out;
+}
+
 function bool(val: unknown): boolean | undefined {
   if (typeof val === 'boolean') return val;
   if (val === 'true' || val === '1' || val === 1) return true;
@@ -640,20 +665,23 @@ export function buildTraceFromLaunchCapture(capture: CaptureLike, ctx: TraceBuil
   if (Object.keys(s).length > 0) {
     const elapsedMs = (num(s.elapsedS) ?? 8) * 1000;
     const windowStartMs = Math.max(processHydratedMs ?? firstCommittedMs ?? 0, 1200);
+    const existing = findEvent(events, 'scroll_window');
     const scrollArgs = {
-      fps: num(s.fps) ?? 0,
-      p50Ms: num(s.p50Ms) ?? 0,
-      p95Ms: num(s.p95Ms) ?? 0,
-      p99Ms: num(s.p99Ms) ?? 0,
+      ...windowMetrics(
+        'scroll_window',
+        {
+          ...s,
+          drops25: s.drops25 ?? s.late25,
+          memEndMb: s.memEndMb ?? s.pssMb ?? capture.pssMb,
+          ...existing?.args,
+        },
+        ctx,
+      ),
       ...(num(s.drops16) !== undefined ? { drops16: num(s.drops16) } : {}),
-      drops25: num(s.drops25 ?? s.late25) ?? 0,
-      cpuMsPerSec: num(s.cpuMsPerSec) ?? 0,
-      memEndMb: num(s.memEndMb ?? s.pssMb ?? capture.pssMb) ?? 0,
       ...(num(s.frames) !== undefined ? { frames: num(s.frames) } : {}),
       ...(memBefore !== undefined ? { memBeforeHermesMb: memBefore } : {}),
       ...(num(h.viewsCreatedOnAdopt) !== undefined ? { viewsCreatedOnAdopt: num(h.viewsCreatedOnAdopt) } : {}),
     };
-    const existing = findEvent(events, 'scroll_window');
     if (existing) {
       existing.args = { ...scrollArgs, ...existing.args };
     } else {
@@ -688,23 +716,26 @@ export function buildTraceFromLaunchCapture(capture: CaptureLike, ctx: TraceBuil
     const rafPerSec = rafMatch ? Number(rafMatch[1]) : undefined;
     const renderedBalls = num(b.renderedBalls ?? b.visibleCircles);
     const movedBalls = num(b.movedBalls);
+    const existing = findEvent(events, 'balls_window');
     const ballsArgs = {
       count: ctx.ballCount ?? num(b.count),
-      fps: num(b.fps) ?? 0,
+      ...windowMetrics(
+        'balls_window',
+        {
+          ...b,
+          drops25: b.drops25 ?? b.late25,
+          memEndMb: b.memEndMb ?? b.pssMb ?? capture.pssMb,
+          ...existing?.args,
+        },
+        ctx,
+      ),
       ...(rafPerSec !== undefined ? { rafPerSec } : {}),
       ...(rateText ? { rateText } : {}),
       ...(renderedBalls !== undefined ? { renderedBalls } : {}),
       ...(movedBalls !== undefined ? { movedBalls } : {}),
-      p50Ms: num(b.p50Ms) ?? 0,
-      p95Ms: num(b.p95Ms) ?? 0,
-      p99Ms: num(b.p99Ms) ?? 0,
-      drops25: num(b.drops25 ?? b.late25) ?? 0,
-      cpuMsPerSec: num(b.cpuMsPerSec) ?? 0,
-      memEndMb: num(b.memEndMb ?? b.pssMb ?? capture.pssMb) ?? 0,
       ...(num(b.thermalState) !== undefined ? { thermalState: num(b.thermalState) } : {}),
       ...(num(h.viewsCreatedOnAdopt) !== undefined ? { viewsCreatedOnAdopt: num(h.viewsCreatedOnAdopt) } : {}),
     };
-    const existing = findEvent(events, 'balls_window');
     if (existing) {
       existing.args = { ...ballsArgs, ...existing.args };
     } else {
@@ -1116,14 +1147,8 @@ export function buildReconstructedTrace(row: Record<string, any>, ctx: TraceBuil
       pid: 1,
       tid: TRACE_TID.WINDOW,
       args: {
-        fps: num(row.fps) ?? 0,
-        p50Ms: num(row.p50Ms) ?? 0,
-        p95Ms: num(row.p95Ms) ?? 0,
-        p99Ms: num(row.p99Ms) ?? 0,
+        ...windowMetrics('scroll_window', row, ctx),
         ...(num(row.drops16) !== undefined ? { drops16: num(row.drops16) } : {}),
-        drops25: num(row.drops25) ?? 0,
-        cpuMsPerSec: num(row.cpuMsPerSec) ?? 0,
-        memEndMb: num(row.memEndMb) ?? 0,
         ...(num(row.memBeforeHermesMb) !== undefined ? { memBeforeHermesMb: num(row.memBeforeHermesMb) } : {}),
       },
     });
@@ -1138,22 +1163,16 @@ export function buildReconstructedTrace(row: Record<string, any>, ctx: TraceBuil
       tid: TRACE_TID.WINDOW,
       args: {
         count: ctx.ballCount ?? num(row.sustainedBalls),
-        fps: num(row.fps) ?? 0,
+        ...windowMetrics('balls_window', row, ctx),
         ...(num(row.rafPerSec) !== undefined ? { rafPerSec: num(row.rafPerSec) } : {}),
         ...(num(row.renderedBalls) !== undefined ? { renderedBalls: num(row.renderedBalls) } : {}),
         ...(num(row.movedBalls) !== undefined ? { movedBalls: num(row.movedBalls) } : {}),
-        p50Ms: num(row.p50Ms) ?? 0,
-        p95Ms: num(row.p95Ms) ?? 0,
-        p99Ms: num(row.p99Ms) ?? 0,
-        drops25: num(row.drops25) ?? 0,
-        cpuMsPerSec: num(row.cpuMsPerSec) ?? 0,
-        memEndMb: num(row.memEndMb) ?? 0,
         ...(row.stalledJs ? { stalledJs: true } : {}),
       },
     });
   } else if (ctx.section === 'C') {
     const didLoadMs = num(row.didLoadMs);
-    const firstContentMs = num(row.firstContentMs) ?? 0;
+    const firstContentMs = measured(row.firstContentMs, 'first_content.firstContentMs', ctx);
     const interactiveMs = num(row.interactiveMs);
     const firstCommitMatch = typeof row.notes === 'string' ? row.notes.match(/firstCommit\s+([\d.]+)\s*ms/i) : null;
     const firstCommitMs = firstCommitMatch ? Number(firstCommitMatch[1]) : undefined;
@@ -1263,14 +1282,8 @@ export function deriveCoinListRunFromTrace(trace: BenchmarkTrace): CoinListRunMe
   const memBeforeHermesMb = num(a.memBeforeHermesMb ?? jsReady?.args?.memBeforeHermesMb);
   const viewsCreatedOnAdopt = num(a.viewsCreatedOnAdopt ?? jsReady?.args?.viewsCreatedOnAdopt);
   return {
-    fps: num(a.fps) ?? 0,
-    p50Ms: num(a.p50Ms) ?? 0,
-    p95Ms: num(a.p95Ms) ?? 0,
-    p99Ms: num(a.p99Ms) ?? 0,
+    ...windowMetrics('scroll_window', a, trace.metadata),
     ...(drops16 !== undefined ? { drops16 } : {}),
-    drops25: num(a.drops25) ?? 0,
-    cpuMsPerSec: num(a.cpuMsPerSec) ?? 0,
-    memEndMb: num(a.memEndMb) ?? 0,
     ...(memBeforeHermesMb !== undefined ? { memBeforeHermesMb } : {}),
     ...(viewsCreatedOnAdopt !== undefined ? { viewsCreatedOnAdopt } : {}),
   };
@@ -1288,7 +1301,7 @@ export function deriveBallsTrialFromTrace(
   }
   const jsReady = findEvent(trace.traceEvents, 'js_ready');
   const a = win.args;
-  const fps = num(a.fps) ?? 0;
+  const metrics = windowMetrics('balls_window', a, trace.metadata);
   const rateText = typeof a.rateText === 'string' ? a.rateText : '';
   const rafPerSec = num(a.rafPerSec);
   const renderedBalls = num(a.renderedBalls);
@@ -1308,17 +1321,17 @@ export function deriveBallsTrialFromTrace(
     id: trace.metadata.armId,
     name: trace.metadata.armName,
     shortName: trace.metadata.shortName,
-    fps: round2(fps),
+    fps: round2(metrics.fps),
     ...(rafPerSec !== undefined ? { rafPerSec } : {}),
     ...(stalledJs ? { stalledJs: true } : {}),
     ...(renderedBalls !== undefined ? { renderedBalls } : {}),
     ...(movedBalls !== undefined ? { movedBalls } : {}),
-    p50Ms: round2(num(a.p50Ms) ?? 0),
-    p95Ms: round2(num(a.p95Ms) ?? 0),
-    p99Ms: round2(num(a.p99Ms) ?? 0),
-    drops25: Math.round(num(a.drops25) ?? 0),
-    cpuMsPerSec: round2(num(a.cpuMsPerSec) ?? 0),
-    memEndMb: round2(num(a.memEndMb) ?? 0),
+    p50Ms: round2(metrics.p50Ms),
+    p95Ms: round2(metrics.p95Ms),
+    p99Ms: round2(metrics.p99Ms),
+    drops25: Math.round(metrics.drops25),
+    cpuMsPerSec: round2(metrics.cpuMsPerSec),
+    memEndMb: round2(metrics.memEndMb),
     ...(thermalState !== undefined ? { thermalState } : {}),
     ...(viewsCreatedOnAdopt !== undefined ? { viewsCreatedOnAdopt } : {}),
   };
@@ -1358,7 +1371,7 @@ export function deriveColdStartTrialFromTrace(trace: BenchmarkTrace): ColdStartT
     ...(didLoadMs !== undefined ? { didLoadMs } : {}),
     ...(firstLaidOutMs !== undefined ? { firstLaidOutMs } : {}),
     ...(num(fc.args?.amStartMs) !== undefined ? { amStartMs: num(fc.args?.amStartMs) } : {}),
-    memMb: round2(num(fc.args?.memAtFirstMb) ?? 0),
+    memMb: round2(measured(fc.args?.memAtFirstMb, 'first_content.memAtFirstMb', trace.metadata)),
     ...(memBeforeHermesMb !== undefined ? { memBeforeHermesMb } : {}),
     matchedViews: Math.round(num(fc.args?.matchedViews) ?? 0),
     totalViews: Math.round(num(fc.args?.totalViews ?? fc.args?.matchedViews) ?? 0),
@@ -1380,7 +1393,9 @@ export function deriveFirstInteractionTrialFromTrace(trace: BenchmarkTrace): Fir
   const secondInput = findEvent(trace.traceEvents, 'second_user_input');
   const secondPresented = findEvent(trace.traceEvents, 'second_interaction_presented');
 
-  const firstContentMs = round2(fc ? usToMs(fc.ts) : (num(presented?.args?.firstContentMs) ?? 0));
+  const firstContentMs = round2(
+    fc ? usToMs(fc.ts) : measured(presented?.args?.firstContentMs, 'first_content.firstContentMs', trace.metadata),
+  );
   const firstInputMs = round2(input ? usToMs(input.ts) : (num(presented?.args?.firstInputMs) ?? firstContentMs));
   const tapDelayMs = Math.round(
     num(

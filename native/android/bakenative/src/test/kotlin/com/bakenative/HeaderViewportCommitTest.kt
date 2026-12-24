@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toolbar
 import com.bakenative.batch.HostNodeKind
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -25,6 +26,19 @@ import org.robolectric.shadows.ShadowViewGroup
 internal object NativeCalls {
     val log = mutableListOf<String>()
     var sizeInJs = 0f to 0f
+    /** Height of the keyboard (dp) in each keyboard event. */
+    val keyboard = mutableListOf<Double>()
+    /** Height of the document (dp) once it is loaded; before that it has none. */
+    var contentHeight = 0f
+    var loaded = false
+    /** What the host set on `globalThis` before the app starts. */
+    val globals = mutableMapOf<String, Any?>()
+    /** The manifest has one prefetch, and its URL holds the prop `user`. */
+    var prefetchesUser = false
+    /** Every call about the language, in order. */
+    val language = mutableListOf<String>()
+    /** The user's languages, as the core got them. */
+    val textLanguages = mutableListOf<String>()
     var js: (() -> Unit)? = null
     /** Runs inside the next native commit, as what it flushes does. */
     var inNextCommit: (() -> Unit)? = null
@@ -32,7 +46,14 @@ internal object NativeCalls {
 
     fun reset() {
         log.clear()
+        keyboard.clear()
         sizeInJs = 0f to 0f
+        contentHeight = 0f
+        loaded = false
+        globals.clear()
+        prefetchesUser = false
+        language.clear()
+        textLanguages.clear()
         js = null
         inNextCommit = null
         depth = 0
@@ -55,6 +76,27 @@ internal object NativeCalls {
 /** Stands in for the JNI library; every other external function returns 0, false or null. */
 @Implements(BakeNativeRootView::class, isInAndroidSdk = false)
 class ShadowNativeRoot : ShadowViewGroup() {
+    /** No JavaScript runs in these tests, so the document is always freed at once. False takes the page out of the root. */
+    @Implementation
+    fun nativeDestroy(handle: Long): Boolean = true
+
+    @Implementation
+    fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int {
+        NativeCalls.loaded = true
+        NativeCalls.enter("load")
+        return 0
+    }
+
+    @Implementation
+    fun nativeContentHeight(handle: Long): Float = if (NativeCalls.loaded) NativeCalls.contentHeight else 0f
+
+    @Implementation
+    fun nativeStartHermesAndHydrate(handle: Long, hbc: ByteArray, wDp: Float, hDp: Float, dpr: Float): LongArray? {
+        NativeCalls.loaded = true
+        NativeCalls.enter("start $wDp x $hDp")
+        return null
+    }
+
     @Implementation
     fun nativeCommit(handle: Long, wDp: Float, hDp: Float, dpr: Float): LongArray? {
         NativeCalls.sizeInJs = wDp to hDp
@@ -62,6 +104,66 @@ class ShadowNativeRoot : ShadowViewGroup() {
             NativeCalls.inNextCommit.also { NativeCalls.inNextCommit = null }?.invoke()
         }
         return null
+    }
+
+    @Implementation
+    fun nativeKeyboardFrame(
+        handle: Long, height: Double, target: Double, pan: Double, inset: Double, progress: Double, duration: Double,
+        phase: Int, visible: Boolean,
+    ): Boolean {
+        NativeCalls.keyboard.add(height)
+        return false
+    }
+
+    @Implementation
+    fun nativeSetGlobal(handle: Long, name: String, value: Any?) {
+        NativeCalls.globals[name] = value
+    }
+
+    @Implementation
+    fun nativeResolveScreen(
+        manifest: String?, screen: String?, group: String?, params: String?,
+        hostLanguage: String?, savedLanguage: String?, systemLanguages: String?,
+    ): Array<String?>? {
+        NativeCalls.language += "resolve"
+        return if (NativeCalls.prefetchesUser) arrayOf(null, "frame.baked", null, null, "en", "ltr", "en", null) else null
+    }
+
+    @Implementation
+    fun nativeSavedLocaleKey(manifest: String?): String? {
+        NativeCalls.language += "key"
+        return null
+    }
+
+    @Implementation
+    fun nativeSetLocale(
+        handle: Long, tag: String?, rtl: Boolean, intl: String?, hostUnmatched: String?, hostProperty: String?, canSave: Boolean,
+    ) {
+        NativeCalls.language += "set $tag on $handle"
+    }
+
+    @Implementation
+    fun nativeSetEnvironment(handle: Long, dark: Boolean, dpr: Float, rtl: Boolean, locale: String) {
+        NativeCalls.textLanguages += locale
+    }
+
+    @Implementation
+    fun nativePrefetchInputKeys(manifest: String?, screen: String?): String? =
+        if (NativeCalls.prefetchesUser) """{"props":["user"]}""" else null
+
+    // Nothing listens on this loopback port, so the request fails at once.
+    @Implementation
+    fun nativeResolvePrefetches(
+        manifest: String?, screen: String?, params: String?, props: String?, storage: String?, allowHttp: Boolean,
+    ): String? = """[{"method":"GET","url":"http://127.0.0.1:9/${JSONObject(props!!).getString("user")}"}]"""
+
+    @Implementation
+    fun nativeEvalScript(handle: Long, code: String, url: String) = NativeCalls.enter("eval $code")
+
+    @Implementation
+    fun nativeLoadStylesheet(handle: Long, css: String): Boolean {
+        NativeCalls.enter("css $css")
+        return true
     }
 
     // jni_events.rs drops an event without a node unless it is pointerover or closerequest.

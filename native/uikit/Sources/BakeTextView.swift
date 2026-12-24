@@ -21,6 +21,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var lastWasPlainText: Bool = true
   var lastOverflowClip: Bool = false
   var lastMaxLines: UInt8 = 0
+  #if BAKE_DRAWN_LINES
+  var drawnLinesRecord: BakeDrawnLines?
+  #endif
   var lastEllipsis: Bool = false
   var contentInsets = UIEdgeInsets.zero
   private var isDrawingText: Bool = false
@@ -42,6 +45,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var fontVariantNumeric: UInt8 = BakeFontVariantNumeric.normal
   var underlineOffset: CGFloat?
   var resolvedFontFamily: String?
+  /// Nil for a label without inline paint. `applyInlinePaint` alone creates and drops it.
+  var inlinePaint: BakeInlinePaintState?
+  var hasInlinePaint: Bool { inlinePaint != nil }
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -53,6 +59,31 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
+
+  /// The name the core gave. Without one a text answers with all of its text, also when it is clamped.
+  private var givenLabel: String?
+  /// The same name with its attributes (the level of a heading), nil for a plain one. It is kept here because
+  /// UIKit does not promise to give it back: it may answer from the plain label, which has no level.
+  private var givenAttributedLabel: NSAttributedString?
+
+  override var accessibilityLabel: String? {
+    get { givenLabel ?? (rawText.isEmpty ? nil : rawText) }
+    set {
+      givenLabel = newValue
+      givenAttributedLabel = nil
+      super.accessibilityLabel = newValue
+    }
+  }
+
+  override var accessibilityAttributedLabel: NSAttributedString? {
+    get { givenAttributedLabel ?? accessibilityLabel.map { NSAttributedString(string: $0) } }
+    set {
+      super.accessibilityAttributedLabel = newValue
+      // Last: UIKit may set the plain label on the way.
+      givenLabel = newValue?.string
+      givenAttributedLabel = newValue
+    }
+  }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     if ((lastVisual?.border_curve ?? 0) & 0x08) != 0 { return nil }
@@ -184,6 +215,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       lastClampedWidth = -1
       refreshClampedTextIfNeeded()
     }
+    inlinePaint?.textDirty = true
     updateOverflowTextLayer()
     setNeedsDisplay()
   }
@@ -215,7 +247,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   /// Effective rect passed to `UILabel.drawText(in:)` after applying `contentInsets`,
   /// single-line tolerance widening, and CSS half-leading vertical alignment.
   func effectiveDrawTextRect(for rect: CGRect) -> CGRect {
-    let insets = BakeViewEdgeInsets(contentInsets)
+    let insets = BakeTextLayoutLogic.onDeviceRows(
+      BakeViewEdgeInsets(contentInsets), height: rect.height, scale: textScale
+    )
     let insetBox = insets.inset(rect)
     let widen = singleLineToleranceWidth(for: insetBox.width)
     var singleLineDeltaY: CGFloat = 0
@@ -263,6 +297,10 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     if overflowTextView != nil {
       return
     }
+    if hasInlinePaint {
+      drawText(in: bounds)
+      return
+    }
     // A plain label (or undecorated label handled by CoreText) already shapes and positions
     // its own lines. Avoid asking UILabel to lay out the same text first. Use the full bounds even
     // when only part of the layer is dirty.
@@ -280,8 +318,19 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   override func drawText(in rect: CGRect) {
+    #if BAKE_DRAWN_LINES
+    drawnLinesRecord = nil
+    #endif
+    if let inline = inlinePaint, let ctx = UIGraphicsGetCurrentContext() {
+      drawInlineBoxes(in: ctx)
+      if drawInlineFragments(in: ctx) || inline.fragments.isEmpty {
+        return
+      }
+    }
     if hasStyledRuns {
-      super.drawText(in: rect.inset(by: contentInsets))
+      super.drawText(in: BakeTextLayoutLogic.onDeviceRows(
+        BakeViewEdgeInsets(contentInsets), height: rect.height, scale: textScale
+      ).inset(rect))
       return
     }
     if let ctx = UIGraphicsGetCurrentContext(),
@@ -339,6 +388,20 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     syncLineBreakMode()
     updateOverflowTextLayer()
     attributedText = value
+    setNeedsDisplay()
+  }
+
+  /// The insets of the text it has. They go into `lastMeta`, which `applyText` compares with. The size of
+  /// the content box is the same after a move, so the refreshes only undo what `applyFrame` saw with the
+  /// insets of the frame before.
+  func applyTextInsets(_ insets: (top: Float, right: Float, bottom: Float, left: Float)) {
+    guard var meta = lastMeta else { return }
+    (meta.inset_top, meta.inset_right, meta.inset_bottom, meta.inset_left) = insets
+    lastMeta = meta
+    contentInsets = BakeTextLayoutLogic.textMetaEdgeInsets(meta).uiEdgeInsets
+    refreshLineHeightModeIfNeeded()
+    refreshClampedTextIfNeeded()
+    updateOverflowTextLayer()
     setNeedsDisplay()
   }
 

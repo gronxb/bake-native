@@ -6,7 +6,7 @@
 
 import { createElement, forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import { FocusedInput, Keyboard, KeyboardController } from '@bake-native/core';
-import { keyboardPhaseListener, settledKeyboardHeight } from '@bake-native/core/host';
+import { keyboardPhaseListener, mergeStyle, settledKeyboardHeight } from '@bake-native/core/host';
 import { useNativeHost } from './host-target.js';
 import { useKeyboardFrame, useKeyboardState } from './components.js';
 
@@ -147,28 +147,21 @@ export const KeyboardAwareScrollView = forwardRef(function KeyboardAwareScrollVi
       ref: setRef,
       className: withViewMarker(className, native),
       'data-testid': testID,
-      style: {
-        display: 'flex',
-        flexDirection: 'column',
-        flexGrow: 1,
-        flexShrink: 1,
-        minHeight: 0,
-        overflowY: 'auto',
-        ...style,
-      },
+      style: mergeStyle(
+        { display: 'flex', flexDirection: 'column', flexGrow: 1, flexShrink: 1, minHeight: 0, overflowY: 'auto' },
+        style,
+      ),
     },
     createElement(
       native ? 'bake-container' : 'div',
       {
         'data-bake-ime': direct && enabled ? `6:${bottomOffset + extraKeyboardSpace}` : undefined,
         className: withViewMarker(contentContainerClassName, native),
-        style: {
-          display: 'flex',
-          flexDirection: 'column',
-          flexShrink: 0,
-          ...contentContainerStyle,
-          paddingBottom: pad > 0 ? pad : contentContainerStyle?.paddingBottom,
-        },
+        style: mergeStyle(
+          { display: 'flex', flexDirection: 'column', flexShrink: 0 },
+          contentContainerStyle,
+          pad > 0 && { paddingBottom: pad },
+        ),
       },
       children,
     ),
@@ -189,6 +182,7 @@ const TOOLBAR = {
     paddingLeft: 8,
     paddingRight: 8,
     backgroundColor: '#f2f2f5',
+    borderWidth: 0,
     borderTopWidth: 1,
     borderStyle: 'solid',
     borderTopColor: '#d4d4d8',
@@ -272,7 +266,7 @@ export function KeyboardToolbar({
       'data-testid': testID,
       'data-bake-ime': direct ? `5:${opened}:${barHeight}` : undefined,
       ref: direct ? undefined : Keyboard._webLift(-lift + barHeight * (1 - kb.progress)),
-      style: { ...TOOLBAR.bar, ...style },
+      style: mergeStyle(TOOLBAR.bar, style),
     },
     showArrows
       ? button(

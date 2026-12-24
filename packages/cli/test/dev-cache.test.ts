@@ -112,7 +112,7 @@ test('extractClassTokens and hasNewClassToken detect added Tailwind utilities', 
 test('cache keys reflect every input dimension', () => {
   const baseCss = cssLoweringCacheKey({
     marked: '.a { color: red; }',
-    baseline: 'controls.css',
+    baseline: ['controls.css'],
     webOnly: ['resize'],
     target: 'ios',
   });
@@ -120,7 +120,7 @@ test('cache keys reflect every input dimension', () => {
     baseCss,
     cssLoweringCacheKey({
       marked: '.a { color: red; }',
-      baseline: 'controls.css',
+      baseline: ['controls.css'],
       webOnly: ['resize'],
       target: 'android',
       androidMinSdk: 26,
@@ -130,7 +130,7 @@ test('cache keys reflect every input dimension', () => {
     baseCss,
     cssLoweringCacheKey({
       marked: '.a { color: blue; }',
-      baseline: 'controls.css',
+      baseline: ['controls.css'],
       webOnly: ['resize'],
       target: 'ios',
     }),

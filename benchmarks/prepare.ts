@@ -14,7 +14,6 @@
  * or standalone via `node benchmarks/prepare.ts [--target ios] [--rebuild]`.
  */
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import {
   cpSync,
   existsSync,
@@ -36,6 +35,7 @@ import {
   generateLarge20Nitro,
   generateLarge20ReactNative,
 } from './apps/large20/generate.ts';
+import { COIN_DATA, prepareCoinData } from './coin-data.ts';
 import {
   CACHE_DIR,
   computeFingerprint,
@@ -51,22 +51,6 @@ import { NITRO_VERSION } from './nitro-version.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const IOS_APPS_CACHE = resolve(CACHE_DIR, 'apps/ios');
-const COIN_DATA = resolve(CACHE_DIR, 'coins.json');
-
-function prepareCoinData() {
-  if (!existsSync(COIN_DATA)) {
-    mkdirSync(CACHE_DIR, { recursive: true });
-    execFileSync(process.platform === 'win32' ? 'python' : 'python3', [
-      resolve(REPO, 'benchmarks/apps/coins.py'),
-      COIN_DATA,
-    ]);
-  }
-  // Expo Exact bench/crypto-list/data.sha256. All four arms must bundle the same input.
-  const digest = createHash('sha256').update(readFileSync(COIN_DATA)).digest('hex');
-  if (digest !== 'd583ce23274bb64785250caa204e860701886243df18161d9d57fbf993618033') {
-    throw new Error(`CoinList fixture mismatch at ${COIN_DATA}. Remove it and rerun prepare.`);
-  }
-}
 
 /** Returns bundle IDs currently installed on a connected physical iOS device. */
 export function listInstalledIosBundles(udid) {
@@ -521,6 +505,7 @@ export function prepareAndroidApps({ grep = '', rebuild = false } = {}) {
       'packages/octane',
       'packages/react',
       'native/jsi',
+      'packages/cli/native/intl',
       'native/rust/crates',
       'native/android/bakenative/src',
       resolve(gradleProject, 'shared-src'),
@@ -549,11 +534,11 @@ export function prepareAndroidApps({ grep = '', rebuild = false } = {}) {
       const genDir = resolve(CACHE_DIR, isReact ? 'large20-bake-react' : 'large20-bake-octane');
       if (isReact) generateLarge20BakeReact(genDir);
       else generateLarge20BakeOctane(genDir);
-      execFileSync(
-        process.execPath,
-        [BAKE_CLI, 'build', '--target', 'android'],
-        { cwd: genDir, stdio: 'inherit', env: { ...process.env } },
-      );
+      execFileSync(process.execPath, [BAKE_CLI, 'build', '--target', 'android'], {
+        cwd: genDir,
+        stdio: 'inherit',
+        env: { ...process.env },
+      });
       copyBundleRuntimeFiles(resolve(genDir, 'dist/android'), resolve(out, 'large20'));
     } else {
       buildBakeBundle('android', `benchmarks/apps/bake-native/coinlist-${module}`, resolve(out, 'coinlist'));

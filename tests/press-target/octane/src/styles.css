@@ -1,0 +1,5 @@
+.page { background-color: #ffffff; color: #111827; font-family: system-ui; font-size: 15px; line-height: 20px; gap: 8px; padding: 12px; }
+.field { height: 40px; padding: 0 8px; border: 1px solid #9ca3af; border-radius: 6px; background-color: #ffffff; font-size: 15px; }
+.box { align-items: center; justify-content: center; height: 64px; border-radius: 6px; }
+.hint { background-color: #fef3c7; }
+.delete { background-color: #fecaca; }

@@ -16,6 +16,11 @@ extension UIView {
   var bakeFramedView: BakeFramedView? {
     if let box = self as? BakeView { return box }
     if let text = self as? BakeText { return text }
+    return bakeFramedViewExceptBoxAndText
+  }
+
+  /// For a caller that has already ruled out `BakeView` and `BakeText`.
+  var bakeFramedViewExceptBoxAndText: BakeFramedView? {
     if let svg = self as? BakeSvgView { return svg }
     if let scroll = self as? BakeScrollView { return scroll }
     return self as? BakeFramedView
@@ -93,6 +98,12 @@ public final class BakeNativeCustomViewRegistry {
     factories.removeValue(forKey: id)
   }
 
+  /// Whether a view can be created now. An app may register views while the bundle runs.
+  func isRegistered(typeId: UInt32) -> Bool {
+    factories[typeId] != nil || Self.builtins[typeId] != nil
+      || typeId == BakeCameraView.customTypeId || typeId == BakeWebView.customTypeId
+  }
+
   public func create(typeId: UInt32) -> UIView? {
     factories[typeId]?.make()
   }
@@ -166,6 +177,9 @@ private var bakeCTFontAttrsCache: [UInt64: CFDictionary] = [:]
 enum BakeFontRegistry {
   static var defaultFamily: String?
   static var fallbackFamilies: [String] = []
+  static var defaultFaces: BakeDefaultFontFaces?
+  /// The larger of the two caches; each empties itself at 512 entries.
+  static var cachedFonts: Int { max(bakeFontCache.count, bakeCTFontAttrsCache.count) }
 
   static func setDefaultFamily(_ family: String?) {
     defaultFamily = family
@@ -178,7 +192,21 @@ enum BakeFontRegistry {
     invalidateCaches()
   }
 
-  private static func invalidateCaches() {
+  /// The font that draws a style of the default family.
+  static func defaultFont(_ family: String, size: CGFloat, weight: UInt16, italic: Bool) -> UIFont {
+    var faces = defaultFaces ?? BakeDefaultFontFaces(family: family)
+    defer { defaultFaces = faces }
+    if let name = faces.name(weight: weight, italic: italic), let font = UIFont(name: name, size: size) {
+      return font
+    }
+    return UIFont(name: family, size: size)
+      ?? UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: family]), size: size)
+  }
+
+  /// Also after a bundle registered more fonts: they can belong to a family that is already known.
+  static func invalidateCaches() {
+    defaultFaces = nil
+    BakeInstalledFonts.shared = BakeInstalledFonts()
     bakeFontCache.removeAll(keepingCapacity: true)
     bakeCTFontAttrsCache.removeAll(keepingCapacity: true)
     BakeTextLines.shared.clear()
@@ -200,10 +228,8 @@ func bakeFont(
   }
   let safeSize = max(1, size)
   if let fam = BakeFontRegistry.defaultFamily, !fam.isEmpty {
-    let customBase = UIFont(name: fam, size: safeSize)
-      ?? UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: fam]), size: safeSize)
-    var desc = customBase.fontDescriptor
-    if italic, let italicDesc = desc.withSymbolicTraits(.traitItalic) {
+    var desc = BakeFontRegistry.defaultFont(fam, size: safeSize, weight: weight, italic: italic).fontDescriptor
+    if italic, !desc.symbolicTraits.contains(.traitItalic), let italicDesc = desc.withSymbolicTraits(.traitItalic) {
       desc = italicDesc
     }
     let fallbacks = BakeFontRegistry.fallbackFamilies.filter { $0.caseInsensitiveCompare(fam) != .orderedSame }

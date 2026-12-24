@@ -7,6 +7,7 @@ import { Box } from './ui/bindings.tsrx';
 import { useEffect, useRef, useState } from 'octane';
 import { FocusedInput, Keyboard, KeyboardController } from '@bake-native/core';
 import { keyboardPhaseListener, settledKeyboardHeight } from '@bake-native/core/host';
+import { withDefaults } from './style.js';
 import { useKeyboardFrame, useKeyboardState } from './hooks.tsrx';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
@@ -91,14 +92,15 @@ export function KeyboardAwareScrollView(props) @{
     const el = scrollRef.current;
     if (el) Keyboard._syncScroll(session.current, el, field, open ? kb : null, bottomOffset, props.disableScrollOnKeyboardHide);
   }, [open, kb, field, bottomOffset, props.disableScrollOnKeyboardHide]);
-  const outer = { display: 'flex', flexDirection: 'column', flexGrow: 1, flexShrink: 1, minHeight: 0, overflowY: 'auto', ...props.style };
-  const inner = {
-    display: 'flex',
-    flexDirection: 'column',
-    flexShrink: 0,
-    ...props.contentContainerStyle,
-    paddingBottom: pad > 0 ? pad : props.contentContainerStyle?.paddingBottom,
-  };
+  const outer = withDefaults(
+    { display: 'flex', flexDirection: 'column', flexGrow: 1, flexShrink: 1, minHeight: 0, overflowY: 'auto' },
+    props.style,
+  );
+  const inner = withDefaults(
+    { display: 'flex', flexDirection: 'column', flexShrink: 0 },
+    props.contentContainerStyle,
+    pad > 0 && { paddingBottom: pad },
+  );
   @if (WEB) {
     <div ref={scrollRef} data-bn-view="" class={props.class ?? props.className} data-testid={props.testID} style={outer}>
       <div data-bn-view="" class={props.contentContainerClass ?? props.contentContainerClassName} style={inner}>{props.children}</div>
@@ -123,6 +125,7 @@ const BAR = {
   paddingLeft: 8,
   paddingRight: 8,
   backgroundColor: '#f2f2f5',
+  borderWidth: 0,
   borderTopWidth: 1,
   borderStyle: 'solid',
   borderTopColor: '#d4d4d8',
@@ -203,7 +206,7 @@ export function KeyboardToolbar(props) @{
       data-testid={testID}
       data-bake-ime={direct ? `5:${opened}:${barHeight}` : undefined}
       webRef={WEB ? Keyboard._webLift(-lift + barHeight * (1 - kb.progress)) : undefined}
-      style={{ ...BAR, ...props.style }}
+      style={withDefaults(BAR, props.style)}
     >
       @if (showArrows) {
         <>

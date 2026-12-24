@@ -121,6 +121,15 @@ Give each card a width. This renders every child, so use it for short rows.
 Store selections, drafts and expanded flags outside the row, keyed by a stable item ID.
 A row can show different items as you scroll. In React and Octane, enabling `recycleItems` keeps the row mounted, so local state can move to another contact.
 
+Give each item an `id`, or pass `keyExtractor`. When you reorder, insert or remove items, `List` can still create a row again. A text field in that row then loses focus and any text you did not store outside the row.
+
+Without a stable key, or with `recycleItems`, the field stays in its position, so its text appears next to another item.
+
+By default, a [`WebView`](/docs/modules/views#web-view) in a list row closes when that row shows another item, and loads again when you scroll back.
+Text typed into its page is lost, so open a page with a form on its own screen.
+
+With `recycleItems`, the page can stay and show that text under another item.
+
 ## List props [#list-props]
 
 Keep the default `initialCount` unless you need to tune rendering. For a native list with its own height, allow enough rows to cover the viewport, including partially visible rows.
@@ -143,7 +152,9 @@ Larger `overscan` values can keep more rows in memory.
 <Accordions type="single">
 <Accordion title="Customize row keys and reuse in React and Octane">
 
-Use `keyExtractor` to identify each item when a row component is remounted.
+Use `keyExtractor` to tell the rows apart. When you add, remove or move rows, a row whose key stays in the rendered window keeps its focus and typed text.
+
+This applies to lists that scroll with the page and to every list on the web. On iOS, Android, macOS and Windows, a list with its own height still remounts its rows when their positions change.
 
 ```tsx
 <List

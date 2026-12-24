@@ -1,3 +1,4 @@
+import { BAKE_CSS_SUPPORTED_PROPS, encodeExtraInlineCss } from '@bake-native/core/host';
 import { describe, expect, it } from 'vitest';
 import { inlineStyleIssues, markupIssues, parseSync, styleCss } from '../src/index.ts';
 
@@ -152,4 +153,21 @@ describe('markupIssues inline style checks on Octane bundles', () => {
       'x { padding-left: 12px; padding-right: 12px; box-shadow: banana; isolation: banana; grid-template-columns: repeat(2, 1ff) }',
     );
   });
+});
+
+describe('styleCss (what the linter reads)', () => {
+  // A numeric color is an ARGB value, not CSS.
+  it('writes a number as the runtime writes it, for every property the runtime sends as CSS', () => {
+    const camel = (name: string) => name.replace(/^-/, '').replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+    const names = [...BAKE_CSS_SUPPORTED_PROPS].filter((name) => !/^--|color$/.test(name)).map(camel);
+    const sent = names.map((name) => [name, encodeExtraInlineCss({ [name]: 2 })]).filter(([, css]) => css);
+    expect(sent.length).toBeGreaterThan(20);
+    for (const [name, css] of sent)
+      expect(styleCss(parseExpr(`{ ${name}: 2 }`)), name).toBe(`x { ${css.slice(0, -1).replace(':', ': ')} }`);
+  });
+
+  it.each(['aspectRatio', 'gridRowStart', 'gridRowEnd', 'gridColumnStart', 'gridColumnEnd', 'strokeWidth'])(
+    'writes a number of %s, which the runtime sends as a value, without a unit',
+    (name) => expect(styleCss(parseExpr(`{ ${name}: 2 }`))).toMatch(/: 2 }$/),
+  );
 });

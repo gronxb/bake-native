@@ -1,11 +1,12 @@
 package com.bakenative
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -105,39 +106,33 @@ class BakeTransformMathTest {
 
     @Test
     fun decomposeOrthogonal2dHandlesIdentityScaleRotationReflectionAndShear() {
-        assertEquals(BakeDecomposedTransform(1f, 1f, 0f), BakeTransformMath.decomposeOrthogonal2d(1f, 0f, 0f, 1f))
+        // Old values must not stay: the caller uses one array for every view.
+        val out = floatArrayOf(9f, 9f, 9f)
+        assertTrue(BakeTransformMath.decomposeOrthogonal2d(out, 1f, 0f, 0f, 1f))
+        assertArrayEquals(floatArrayOf(1f, 1f, 0f), out, 0f)
 
-        val scaled = BakeTransformMath.decomposeOrthogonal2d(2f, 0f, 0f, 3f)
-        assertNotNull(scaled)
-        assertEquals(2f, scaled!!.sx, 1e-4f)
-        assertEquals(3f, scaled.sy, 1e-4f)
-        assertEquals(0f, scaled.rotateDeg, 1e-4f)
+        assertTrue(BakeTransformMath.decomposeOrthogonal2d(out, 2f, 0f, 0f, 3f))
+        assertArrayEquals(floatArrayOf(2f, 3f, 0f), out, 1e-4f)
 
         val rad = Math.toRadians(45.0)
         val cosR = cos(rad).toFloat()
         val sinR = sin(rad).toFloat()
-        val rotScaled = BakeTransformMath.decomposeOrthogonal2d(2f * cosR, 2f * sinR, -3f * sinR, 3f * cosR)
-        assertNotNull(rotScaled)
-        assertEquals(2f, rotScaled!!.sx, 1e-4f)
-        assertEquals(3f, rotScaled.sy, 1e-4f)
-        assertEquals(45f, rotScaled.rotateDeg, 1e-3f)
+        assertTrue(BakeTransformMath.decomposeOrthogonal2d(out, 2f * cosR, 2f * sinR, -3f * sinR, 3f * cosR))
+        assertEquals(2f, out[0], 1e-4f)
+        assertEquals(3f, out[1], 1e-4f)
+        assertEquals(45f, out[2], 1e-3f)
 
         // Reflection across X axis (det < 0)
-        val flipped = BakeTransformMath.decomposeOrthogonal2d(1f, 0f, 0f, -2f)
-        assertNotNull(flipped)
-        assertEquals(1f, flipped!!.sx, 1e-4f)
-        assertEquals(-2f, flipped.sy, 1e-4f)
-        assertEquals(0f, flipped.rotateDeg, 1e-4f)
+        assertTrue(BakeTransformMath.decomposeOrthogonal2d(out, 1f, 0f, 0f, -2f))
+        assertArrayEquals(floatArrayOf(1f, -2f, 0f), out, 1e-4f)
 
         // Degenerate zero X column
-        val zeroX = BakeTransformMath.decomposeOrthogonal2d(0f, 0f, 0f, 2f)
-        assertNotNull(zeroX)
-        assertEquals(0f, zeroX!!.sx, 1e-4f)
-        assertEquals(2f, zeroX.sy, 1e-4f)
+        assertTrue(BakeTransformMath.decomposeOrthogonal2d(out, 0f, 0f, 0f, 2f))
+        assertArrayEquals(floatArrayOf(0f, 2f, 0f), out, 1e-4f)
 
-        // Shear (non-orthogonal) -> must return null
-        assertNull(BakeTransformMath.decomposeOrthogonal2d(1f, 0f, 0.5f, 1f))
-        assertNull(BakeTransformMath.decomposeOrthogonal2d(1f, 0.4f, 0f, 1f))
+        // Shear (non-orthogonal) needs the matrix
+        assertFalse(BakeTransformMath.decomposeOrthogonal2d(out, 1f, 0f, 0.5f, 1f))
+        assertFalse(BakeTransformMath.decomposeOrthogonal2d(out, 1f, 0.4f, 0f, 1f))
     }
 
     @Test
@@ -172,7 +167,12 @@ class BakeTransformMathTest {
         assertTrue(custom in 1000..60999)
         assertNotEquals(cam, web)
         assertNotEquals(cam, custom)
-        // FNV-1a 32-bit of empty string is 0x811c9dc5 = 2166136261 -> 1000 + (2166136261 % 60000) = 17261
-        assertEquals(17261, BakeTransformMath.customViewTypeId(""))
+        // Unit tests run in the module's directory, native/android/bakenative.
+        val rows = File("../../../tests/fixtures/custom-view-type-ids.tsv").readLines()
+        assertTrue(rows.size > 10)
+        for (row in rows) {
+            val (id, name) = row.split('\t')
+            assertEquals(name, id.toInt(), BakeTransformMath.customViewTypeId(name))
+        }
     }
 }

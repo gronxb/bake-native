@@ -24,6 +24,7 @@ import {
   listPageTop,
   usesTimelineScrollport,
   validateListProps,
+  mergeStyle,
 } from '@bake-native/core/host';
 import { hostStyle, styleKind } from './style.js';
 
@@ -34,7 +35,16 @@ const web = typeof __BAKE_TARGET__ === 'undefined' ? typeof window !== 'undefine
 
 const DYNAMIC_SLOT_STYLE = Object.freeze({ width: '100%' });
 
-const Slot = /* @__PURE__ */ memo(function Slot({ slot, index, itemHeight, item, itemKey, recycleViews, renderItem }) {
+const Slot = /* @__PURE__ */ memo(function Slot({
+  slot,
+  index,
+  itemHeight,
+  item,
+  itemKey,
+  rowChange,
+  recycleViews,
+  renderItem,
+}) {
   let content = renderItem({ item, index });
   if (itemKey !== null) content = h(Fragment, { key: itemKey }, content);
   return h(
@@ -49,6 +59,7 @@ const Slot = /* @__PURE__ */ memo(function Slot({ slot, index, itemHeight, item,
         height: itemHeight + 'px',
       },
       'data-bake-recycle': recycleViews ? undefined : 'off',
+      'data-bake-row-change': rowChange,
     },
     content,
   );
@@ -69,6 +80,7 @@ const Cell = /* @__PURE__ */ memo(function Cell({ slot, itemHeight, view, recycl
     itemHeight,
     item: view.data[index],
     itemKey: view.renderKey(index),
+    rowChange: web ? undefined : view.rowChange(slot),
     recycleViews,
     renderItem,
   });
@@ -107,6 +119,7 @@ const NativeSlot = /* @__PURE__ */ memo(function NativeSlot({
   return jsx('bake-container', {
     'data-bake-slot': slot.id,
     'data-bake-recycle': recycleViews ? undefined : 'off',
+    'data-bake-row-change': view.rowChange(slot),
     style: getSlotStyle(itemHeight, dynamic),
     children: content,
   });
@@ -142,7 +155,7 @@ function NativeList({
 }) {
   const count = data.length;
   const listEl = useRef(null);
-  const [pool] = useState(() => createListSlotPool(initialCount));
+  const [pool] = useState(() => createListSlotPool(initialCount, true));
   const view = pool.prepare(data, initialCount, keyExtractor, recycleItems);
   useLayoutEffect(() => pool.commit(view), [pool, view]);
   const scrollIndexSeq = useRef(0);
@@ -440,11 +453,12 @@ function TimelineWebList({
   }, [layout, syncDomScroll]);
 
   const range = layout.slotRange(initialCount);
+  const keys = layout.slotKeys(range, keyExtractor, recycleItems);
   const children = [];
   for (let i = range.start; i < range.end; i++) {
     children.push(
       h(TimelineRow, {
-        key: layout.slotKey(i, range.start, keyExtractor, recycleItems),
+        key: keys[i - range.start],
         index: i,
         item: data[i],
         top: layout.rowTop(i),
@@ -464,12 +478,10 @@ function TimelineWebList({
       ref: el,
       role: 'list',
       className: className ? 'bake-view ' + className : 'bake-view',
-      style: {
-        position: 'relative',
-        overflowY: 'auto',
-        '--bake-virtual-height': contentH + 'px',
-        ...hostStyle(listKind, style),
-      },
+      style: mergeStyle(
+        { position: 'relative', overflowY: 'auto', '--bake-virtual-height': contentH + 'px' },
+        hostStyle(listKind, style),
+      ),
       'data-bake-virtual': `${resolvedHeight} ${data.length} ${Math.max(initialCount, range.end - range.start)} ${overscan}`,
     },
     children,
@@ -492,7 +504,7 @@ function VirtualDivList({
   // one it is as tall as its rows and the page scrolls.
   const port = web && style != null;
   const [win] = useState(() => createListSlotPool(initialCount));
-  const [pool, setPool] = useState(initialCount);
+  const [, render] = useReducer(bump, 0);
   const view = win.prepare(data, win.capacity, keyExtractor, recycleItems);
   useLayoutEffect(() => win.commit(view), [win, view]);
   const viewport = useRef({ y: 0, height: 0 });
@@ -502,7 +514,7 @@ function VirtualDivList({
   const update = useCallback(() => {
     const { y, height } = viewport.current;
     if (!(height > 0)) return;
-    if (win.scroll(y, top.current, height, itemHeight, overscan)) setPool(win.capacity);
+    if (win.scroll(y, top.current, height, itemHeight, overscan)) render();
   }, [win, count, itemHeight, overscan]);
   const updateRef = useRef(update);
   useLayoutEffect(() => {
@@ -555,14 +567,12 @@ function VirtualDivList({
       onLayout: web ? undefined : onLayout,
       className: port ? (className ? 'bake-view ' + className : 'bake-view') : className,
       style: port
-        ? {
-            position: 'relative',
-            overflowY: 'auto',
-            '--bake-virtual-height': count * itemHeight + 'px',
-            ...hostStyle(listKind, style),
-          }
+        ? mergeStyle(
+            { position: 'relative', overflowY: 'auto', '--bake-virtual-height': count * itemHeight + 'px' },
+            hostStyle(listKind, style),
+          )
         : { position: 'relative', height: count * itemHeight + 'px' },
-      'data-bake-virtual': `${itemHeight} ${count} ${pool} ${overscan}`,
+      'data-bake-virtual': `${itemHeight} ${count} ${view.capacity} ${overscan}`,
     },
     slots,
   );

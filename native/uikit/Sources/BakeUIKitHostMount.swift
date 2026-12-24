@@ -96,8 +96,18 @@ extension BakeUIKitHost {
     let host = self
     if focused != 0 {
       if host.pendingBlur === v { host.pendingBlur = nil }
-      _ = v.becomeFirstResponder()
-    } else if v.isFirstResponder {
+      host.pendingFocus = nil
+      let root = host.rootView as? BakeNativeRootView
+      root?.placeLayersBeforeFocus()
+      if let modal = root?.presentedModalVC?.viewIfLoaded, modal.window == nil, v.isDescendant(of: modal) {
+        host.pendingFocus = v
+      } else {
+        _ = v.becomeFirstResponder()
+      }
+      return
+    }
+    if host.pendingFocus === v { host.pendingFocus = nil }
+    if v.isFirstResponder {
       // The core sends blur before focus. Give UIKit the chance to transfer first
       // responder directly instead of dismissing and re-presenting the keyboard.
       host.pendingBlur = v
@@ -107,6 +117,13 @@ extension BakeUIKitHost {
         if v.isFirstResponder { v.resignFirstResponder() }
       }
     }
+  }
+
+  /// The Modal with `surface` is on the screen, or closed before it was. The focus that waited for it ends its wait.
+  func endPendingFocus(in surface: UIView?, shown: Bool) {
+    guard let v = pendingFocus else { return }
+    pendingFocus = nil
+    if shown, let surface, v.isDescendant(of: surface) { _ = v.becomeFirstResponder() }
   }
 
   func scroll(_ rawView: UIView, x: Float, y: Float, animated: UInt8) {
@@ -187,7 +204,7 @@ extension BakeUIKitHost {
     pendingBindings.removeAll(keepingCapacity: true)
     guard let doc = docPtr else { return }
     for (_, (box, id, mask)) in bindings {
-      guard let original = box.view, let node = bake_native_doc_node_by_id(doc, UInt64(id)),
+      guard let original = box.view, let node = doc.use({ core in bake_native_doc_node_by_id(core, id) }),
             let ptr = bake_native_node_view(node) else { continue }
       let view = bakeMountedView(ptr)
       guard view === original || (original as? BakeHostLeaf)?.mounted === view else { continue }

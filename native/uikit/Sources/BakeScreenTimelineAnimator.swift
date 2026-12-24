@@ -63,7 +63,9 @@ final class BakeScreenTimelineAnimator: NSObject, UIViewControllerAnimatedTransi
 
     let width = Double(container.bounds.width > 0 ? container.bounds.width : toView.bounds.width)
     let height = Double(container.bounds.height > 0 ? container.bounds.height : toView.bounds.height)
-    let isRTL = container.effectiveUserInterfaceLayoutDirection == .rightToLeft
+    // From the language of the page's root: the container may belong to an embedding app.
+    let page = [ctx.viewController(forKey: .to), ctx.viewController(forKey: .from)].lazy.compactMap { $0 as? BakePageController }.first
+    let isRTL = page?.isRightToLeft ?? false
     let rawDuration = transitionDuration(using: ctx)
     let duration = (rawDuration.isFinite && rawDuration > 0) ? rawDuration : 0.001
     let totalMs = max(timeline.durationMs, 1)
@@ -248,7 +250,7 @@ final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognize
           !top.suppressesAnimation else {
       return false
     }
-    let isRTL = hostView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+    let isRTL = root.locale.isRightToLeft
     let inEdge = isRTL ? (startX >= hostView.bounds.width - Self.edgeWidth) : (startX <= Self.edgeWidth)
     guard inEdge else { return false }
     if let hit = hitView {
@@ -278,7 +280,7 @@ final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognize
     guard isEligibleTouch(startX: startX, hitView: touchDownView, in: hostView) else {
       return false
     }
-    let isRTL = hostView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+    let isRTL = root?.locale.isRightToLeft ?? false
     let velocity = velocity(in: hostView)
     let signedVx = isRTL ? -velocity.x : velocity.x
     return signedVx > 0 && abs(velocity.x) >= abs(velocity.y)
@@ -294,7 +296,7 @@ final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognize
   private func handleEdgePan(_ gesture: UIPanGestureRecognizer) {
     guard let nav = navigationController, let hostView = nav.view else { return }
     let width = max(hostView.bounds.width, 1)
-    let isRTL = hostView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+    let isRTL = root?.locale.isRightToLeft ?? false
     let translationX = gesture.translation(in: hostView).x
     let velocityX = gesture.velocity(in: hostView).x
     let signedDx = isRTL ? -translationX : translationX

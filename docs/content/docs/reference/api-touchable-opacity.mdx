@@ -93,11 +93,11 @@ export function App() @{
   },
   onPressIn: {
     type: '(event) => void',
-    description: 'Runs when a finger or pointer goes down.',
+    description: 'Runs when the button starts to look pressed: at once, or 100 ms after a touch in content that can scroll on iOS and Android. A quicker tap runs it at the lift.',
   },
   onPressOut: {
     type: '(event) => void',
-    description: 'Runs when the finger or pointer goes up.',
+    description: 'Runs when the press ends. On iOS and Android that is at the lift, up to 150 ms after it for a quick tap in content that can scroll, or when the finger moves away or starts a scroll. On macOS and Windows it also runs when the mouse leaves the button. On the web it runs with onPointerUp only.',
   },
   disabled: {
     type: 'boolean',

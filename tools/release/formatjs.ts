@@ -5,6 +5,8 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { readNoticesJson, REQUIRED, writeOutputNotices, type NoticeComponent } from '../../packages/cli/src/notices.ts';
+import { packageLicense } from './formatjs-notices.ts';
 
 const version = '2.3.3';
 const platforms = ['android', 'apple', 'windows'] as const;
@@ -80,6 +82,16 @@ export function writePacks(bin: string, out: string) {
 export function preparePackages(bin: string, sdk: string, out: string) {
   mkdirSync(out);
   const parts = [...platforms, 'data'];
+  // <sdk>/<platform> is the unpacked SDK, with the notices of its libraries (formatjs-notices.ts).
+  const notices: Record<string, NoticeComponent[]> = Object.fromEntries(
+    platforms.map((part) => [part, readNoticesJson(join(sdk, part, 'THIRD_PARTY_NOTICES.json'))]),
+  );
+  // The data package has no library: FormatJS made its files from the language data.
+  notices.data = [REQUIRED.formatjs, REQUIRED.cldr].map((name) => {
+    const component = notices.android!.find((c) => c.name === name);
+    assert(component, `The notices of the SDK do not list ${name}`);
+    return { ...component, where: ['data-*.json.gz'] };
+  });
   for (const part of parts) {
     const dir = join(out, part);
     mkdirSync(dir);
@@ -90,10 +102,15 @@ export function preparePackages(bin: string, sdk: string, out: string) {
       name: '@bake-native/formatjs-' + part,
       version: version + '-bake.1',
       description: `FormatJS Hermes Intl ${part} assets for BakeNative`,
-      license: 'MIT',
+      license: packageLicense(notices[part]!),
       repository: { type: 'git', url: 'git+https://github.com/gronxb/bake-native.git' },
     };
     writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
+    writeOutputNotices(dir, {
+      title: `${manifest.name} ${manifest.version}`,
+      generator: 'tools/release/formatjs.ts (https://github.com/gronxb/bake-native)',
+      components: notices[part]!,
+    });
   }
   function platform(part: (typeof platforms)[number]) {
     const file = `sdk-${part}.tar.gz`;

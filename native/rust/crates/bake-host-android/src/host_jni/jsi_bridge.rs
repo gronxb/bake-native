@@ -5,7 +5,7 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use bake_core::doc::CommitStats;
 use bake_host::NativeHostConfig;
 use bake_jsi::{BakeJsiValueRaw, JsiEnvC, JsiValue};
-use jni::objects::{JByteArray, JObject, JObjectArray, JValue};
+use jni::objects::{JByteArray, JMethodID, JObject, JObjectArray, JValue};
 use jni::signature::{Primitive, ReturnType};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jint, jlong};
 use jni::{JNIEnv, errors::Result};
@@ -33,6 +33,7 @@ pub(super) fn build_jsi_env(
         invoke_view_command: Some(jsi_invoke_view_command),
         fetch_start: Some(jsi_fetch_start),
         set_screen_group: Some(jsi_set_screen_group),
+        save_locale: Some(jsi_save_locale),
         platform_os,
         load_chunk: Some(jsi_load_chunk),
         wake_main: Some(jsi_wake_main),
@@ -125,19 +126,27 @@ pub(super) unsafe extern "C" fn jsi_console_log(
 }
 
 unsafe extern "C" fn jsi_set_screen_group(ctx: *mut c_void, group: *const c_char) {
+    call_with_string(ctx, group, METHODS.get().unwrap().set_screen_group);
+}
+
+unsafe extern "C" fn jsi_save_locale(ctx: *mut c_void, tag: *const c_char) {
+    call_with_string(ctx, tag, METHODS.get().unwrap().save_locale);
+}
+
+/// Call the view host's `method(String)`; null is the empty string.
+unsafe fn call_with_string(ctx: *mut c_void, value: *const c_char, method: JMethodID) {
     let inst = &*(ctx as *const AndroidDirectInstance);
     let Some(mut env) = inst.env() else { return };
-    let m = METHODS.get().unwrap();
-    let s = if group.is_null() {
+    let s = if value.is_null() {
         ""
     } else {
-        CStr::from_ptr(group).to_str().unwrap_or("")
+        CStr::from_ptr(value).to_str().unwrap_or("")
     };
     let _ = env.with_local_frame(4, |env| -> Result<()> {
         let jstr = env.new_string(s)?;
         env.call_method_unchecked(
             inst.host_ref.as_obj(),
-            m.set_screen_group,
+            method,
             ReturnType::Primitive(Primitive::Void),
             &[JValue::Object(&jstr).as_jni()],
         )?;

@@ -547,6 +547,13 @@ function runAndroid(allModules: DiscoveredModule[], outOverride?: string): void 
       writeFileSync(dest, f.text);
     }
   }
+  // Tests of a module in a real root. They reach into the host, so they are not shipped with the module.
+  const rootTests = join(repo, 'native/android/registry-modules/root-tests');
+  cpSync(join(rootTests, 'ClosedRoot.kt'), join(testKotlin, 'root/ClosedRoot.kt'));
+  for (const m of modules) {
+    if (existsSync(join(rootTests, m.name)))
+      cpSync(join(rootTests, m.name), join(testKotlin, 'root', m.name), { recursive: true });
+  }
 
   console.log(
     `registry modules with android tests (${modules.length}): ${modules.map((m) => m.name).join(', ')} -> ${relative(repo, out)}`,

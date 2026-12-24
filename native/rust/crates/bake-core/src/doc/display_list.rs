@@ -7,7 +7,7 @@ use bake_host::{ResolvedVisual, paint::*};
 fn flatten(n: &Node, v: &ResolvedVisual) -> bool {
     n.kind == Tag::View
         && n.effective_view_kind() == crate::tags::VIEW_KIND_VIEW
-        && n.handlers == 0
+        && !n.hears_input()
         && n.tab_index.is_none()
         && n.control.is_none()
         && n.a11y == Default::default()
@@ -34,7 +34,7 @@ pub(super) fn link(n: &Node, source_index: u32, item: &mut PaintItem) {
         f.x = x;
         f.y = y;
     }
-    let node = u64::from(n.layout_id);
+    let node = crate::layout::host_node_id(n.layout_id).bits();
     let slot = n.view.addr() as u64;
     *item = PaintItem {
         tag: match n.effective_view_kind() {
@@ -122,7 +122,8 @@ impl<H: NativeHostConfig> Doc<H> {
         let border = v.border_width > 0.;
         let span = PaintSpan {
             count: 2 + shadow as u32 + border as u32 + (stops > 0) as u32
-                + (border && v.radius != [0.; 4]) as u32 + (n.paint_ring.0 > 0.) as u32,
+                + (border && v.radius != [0.; 4]) as u32 + (n.paint_ring.0 > 0.) as u32
+                + n.inline_items,
             content_bytes: stops * 8,
             flat,
         };
@@ -140,7 +141,7 @@ fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32]) {
     let stops = span.content_bytes / 8;
     let frame = n.applied.snapped_frame.unwrap_or_default();
     let (w, h) = (frame.w, frame.h);
-    let id = u64::from(n.layout_id);
+    let id = crate::layout::host_node_id(n.layout_id).bits();
     let base = PaintItem {
         node_id: [id as u32, (id >> 32) as u32],
         xywh: [0., 0., w, h],
@@ -251,6 +252,66 @@ fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32]) {
         item.payload[0] = color;
         item.payload[1] = width.to_bits();
         item.payload[2..6].copy_from_slice(&spread_radii(corners, [width; 4]).map(f32::to_bits));
+    }
+    if n.inline_items != 0
+        && let Some(p) = n.paragraph.as_deref()
+    {
+        record_inline(p, out);
+    }
+}
+
+/// A paragraph's inline boxes and text. Out of line: most nodes have none.
+#[inline(never)]
+pub(super) fn record_inline(p: &inline_text::ParagraphState, mut out: std::slice::IterMut<'_, PaintItem>) {
+    for bx in &p.box_paint {
+        let item = out.next().unwrap();
+        let (primary_color, primary_style) = bx.primary_border();
+        let split = bx.has_split_borders();
+        let op_byte = (bx.opacity.clamp(0.0, 1.0) * 255.0).round() as u32;
+        let flags = u32::from(primary_style & 0x0F)
+            | (u32::from(bx.border_sides_mask()) << 4)
+            | (op_byte << 8)
+            | (u32::from(bx.background_clip == 1) << 16)
+            | (u32::from(bx.border_is_ring) << 17)
+            | (u32::from(split) << 18);
+        *item = PaintItem {
+            tag: INLINE_BOX,
+            flags,
+            node_id: [bx.layout_id as u32, (bx.layout_id >> 32) as u32],
+            xywh: [bx.rect.x, bx.rect.y, bx.rect.w, bx.rect.h],
+            payload: [
+                bx.bg_argb,
+                primary_color,
+                bx.radii[0].to_bits(),
+                bx.radii[1].to_bits(),
+                bx.radii[2].to_bits(),
+                bx.radii[3].to_bits(),
+                pack_width_pair(bx.border_widths[0], bx.border_widths[2]),
+                pack_width_pair(bx.border_widths[1], bx.border_widths[3]),
+            ],
+        };
+        if split {
+            let border_item = out.next().unwrap();
+            *border_item = PaintItem {
+                tag: INLINE_BOX_BORDER,
+                flags: u32::from_le_bytes(bx.border_styles),
+                node_id: item.node_id,
+                xywh: item.xywh,
+                payload: [
+                    bx.border_colors[0],
+                    bx.border_colors[1],
+                    bx.border_colors[2],
+                    bx.border_colors[3],
+                    bx.border_widths[0].to_bits(),
+                    bx.border_widths[1].to_bits(),
+                    bx.border_widths[2].to_bits(),
+                    bx.border_widths[3].to_bits(),
+                ],
+            };
+        }
+    }
+    for (slot, item) in out.zip(&p.text_paint) {
+        *slot = *item;
     }
 }
 

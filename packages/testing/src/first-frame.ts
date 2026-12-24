@@ -11,18 +11,25 @@
 //                    such as a folded iPhone Duo is past `content` of the area, not the screen)
 //     blankFrames    frames between them that are blank (a flat screen: white, or any one
 //                    color: the new screen shown before its first frame was drawn)
-//     tapToContentMs (contentFrame - tapFrame) / fps
+//     tapToContentMs (contentFrame - tapFrame) / fps; null when `fault` is set
+//     fault          why the recording gives no time, or null. The tap must show before the new
+//                    screen (the row's highlight): when the first change is already a blank frame
+//                    or the content, the start was not seen and the time would be too short.
+//                    `tapShows: false` turns that off, for a list that shows nothing on a tap
 //     jumpFrames     frames from the content on that differ from the recording's last frame in
 //                    more than 10 % of the content area (a static screen: another screen first,
 //                    e.g. a snapshot of another build replaced by the app's own)
 //   }
 // A frame is compared below the status bar and a large-title navigation bar (`top`, share of
 // the height: 0.2, an iPhone's large title ends near 0.18) and above
-// the home indicator (`bottom`). Needs ffmpeg.
+// the home indicator or navigation bar (`bottom`). Only the tap is looked for down to `tapBottom`
+// (0: the edge), because the tapped row can stand at the very bottom. Blank frames and content keep
+// `bottom`: a navigation bar of another color would make a blank screen look drawn. Needs ffmpeg;
+// analyzeFrames takes the frames themselves.
 import { execFileSync } from 'node:child_process';
 
-const W = 72;
-const H = 156;
+export const W = 72;
+export const H = 156;
 
 /** Gray frames of `video` resampled to `fps`, W x H each. */
 export function grayFrames(video, fps = 60) {
@@ -81,13 +88,28 @@ export function changedBand(a, b, y0, y1) {
   return first < 0 ? 0 : (last - first + 1) / (y1 - y0);
 }
 
-export function analyzeFirstFrame(
-  video,
-  { fps = 60, top = 0.2, bottom = 0.05, blank = 0.985, content = 0.15, band = 0.6, afterMs = 0 } = {},
+export function analyzeFirstFrame(video, options: any = {}) {
+  return analyzeFrames(grayFrames(video, options.fps), options);
+}
+
+/** analyzeFirstFrame on gray frames of W x H. */
+export function analyzeFrames(
+  fs,
+  {
+    fps = 60,
+    top = 0.2,
+    bottom = 0.05,
+    tapBottom = 0,
+    blank = 0.985,
+    content = 0.15,
+    band = 0.6,
+    afterMs = 0,
+    tapShows = true,
+  } = {},
 ) {
-  const fs = grayFrames(video, fps);
   const y0 = Math.round(H * top);
   const y1 = H - Math.round(H * bottom);
+  const tapY1 = H - Math.round(H * tapBottom);
   const result = {
     frames: fs.length,
     fps,
@@ -96,6 +118,7 @@ export function analyzeFirstFrame(
     blankFrames: 0,
     blankLevels: [],
     tapToContentMs: null,
+    fault: 'no tap seen',
     jumpFrames: 0,
   };
   if (fs.length < 2) return result;
@@ -103,8 +126,9 @@ export function analyzeFirstFrame(
   // caller taps no earlier), so a change before it (a counter, a scroll settling) is not the tap.
   const from = Math.min(fs.length - 1, Math.floor((afterMs * fps) / 1000));
   const list = fs[from];
-  result.tapFrame = fs.findIndex((f, i) => i > from && changed(f, list, y0, y1) > 0.01);
+  result.tapFrame = fs.findIndex((f, i) => i > from && changed(f, list, y0, tapY1) > 0.01);
   if (result.tapFrame < 0) return result;
+  const blankFirst = flatness(fs[result.tapFrame], y0, y1).flat >= blank;
   for (let i = result.tapFrame; i < fs.length; i++) {
     const { flat, level } = flatness(fs[i], y0, y1);
     if (flat >= blank) {
@@ -117,8 +141,11 @@ export function analyzeFirstFrame(
       break;
     }
   }
+  if (result.contentFrame < 0) result.fault = 'no content seen';
+  else if (tapShows && (blankFirst || result.contentFrame === result.tapFrame)) result.fault = 'start not seen';
+  else result.fault = null;
   if (result.contentFrame >= 0) {
-    result.tapToContentMs = Math.round(((result.contentFrame - result.tapFrame) * 1000) / fps);
+    if (!result.fault) result.tapToContentMs = Math.round(((result.contentFrame - result.tapFrame) * 1000) / fps);
     const last = fs[fs.length - 1];
     for (let i = result.contentFrame; i < fs.length; i++) if (changed(fs[i], last, y0, y1) > 0.1) result.jumpFrames++;
   }

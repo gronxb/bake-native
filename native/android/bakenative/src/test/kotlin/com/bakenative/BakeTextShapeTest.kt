@@ -3,7 +3,9 @@ package com.bakenative
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.text.SpannableString
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +36,74 @@ class BakeTextShapeTest {
         repeat(128) { lines.line("row $it", paint) }
         assertTrue(lines.line("123", paint) !== numeric)
         assertTrue(lines.line("x".repeat(1025), paint) == null)
+    }
+
+    @Test
+    fun drawnLinesComeOnlyFromTheLayoutTheTextWasDrawnWith() {
+        val view = BakeText(RuntimeEnvironment.getApplication())
+        val canvas = Canvas(Bitmap.createBitmap(320, 400, Bitmap.Config.ARGB_8888))
+        view.applyText("one two three", Color.BLACK, 16f, 400, 0, 0)
+        view.layout(0, 0, 320, 400)
+        assertNull(view.drawnLines())
+        assertNull(view.staticLayout)
+        view.drawBakeText(canvas)
+        assertEquals(1, view.drawnLines())
+        view.applyText("one\ntwo\nthree", Color.BLACK, 16f, 400, 0, 0)
+        assertNull(view.drawnLines())
+        view.drawBakeText(canvas)
+        assertEquals(3, view.drawnLines())
+        view.layout(0, 0, 200, 400)
+        assertNull(view.drawnLines())
+    }
+
+    @Test
+    fun aClippedMixedParagraphLeavesOutTheLinesBelowItsBox() {
+        val view = BakeText(RuntimeEnvironment.getApplication())
+        val canvas = Canvas(Bitmap.createBitmap(320, 400, Bitmap.Config.ARGB_8888))
+        view.applyText("one\ntwo\nthree", Color.BLACK, 16f, 400, 0, 0)
+        view.styledText = SpannableString("one\ntwo\nthree")
+        view.layout(0, 0, 320, 400)
+        view.drawBakeText(canvas)
+        assertEquals(3, view.drawnLines())
+        view.layout(0, 0, 320, checkNotNull(view.staticLayout).getLineTop(2))
+        assertEquals(3, view.drawnLines())
+        view.box.overflowClip = true
+        assertEquals(2, view.drawnLines())
+    }
+
+    @Test
+    fun aTextDrawnFromTheCoresLinesGivesNoCountOfAnOlderLayout() {
+        val view = BakeText(RuntimeEnvironment.getApplication())
+        val canvas = Canvas(Bitmap.createBitmap(320, 400, Bitmap.Config.ARGB_8888))
+        view.applyText("one two", Color.BLACK, 16f, 400, 0, 0)
+        view.layout(0, 0, 320, 400)
+        view.drawBakeText(canvas)
+        assertEquals(1, view.drawnLines())
+        val fragments = listOf(
+            BakeInlineTextFragment(w = 40f, h = 20f, baseline = 16f, utf16Start = 0, utf16End = 4, line = 0),
+            BakeInlineTextFragment(y = 20f, w = 40f, h = 20f, baseline = 36f, utf16Start = 4, utf16End = 7, line = 1),
+        )
+        view.applyInlinePaint(emptyList(), fragments)
+        view.drawBakeText(canvas)
+        assertNull(view.drawnLines())
+        view.applyInlinePaint(emptyList(), emptyList())
+        view.drawBakeText(canvas)
+        assertEquals(1, view.drawnLines())
+    }
+
+    @Test
+    fun aFieldReportsTheLinesOfItsValueAndNoneForItsPlaceholder() {
+        val field = BakeTextInput(RuntimeEnvironment.getApplication(), multiline = true)
+        field.applyPlaceholder("hint")
+        assertNull(field.drawnLines())
+        field.setText("a\nb\n")
+        val exact = android.view.View.MeasureSpec.EXACTLY
+        field.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(320, exact),
+            android.view.View.MeasureSpec.makeMeasureSpec(400, exact),
+        )
+        field.layout(0, 0, 320, 400)
+        assertEquals(3, field.drawnLines())
     }
 
     @Test

@@ -11,8 +11,9 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ANDROID_NATIVE_API, androidAbi } from '../../packages/codegen/src/link/android-abis.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const BUILT = join(root, 'build/android-runtime');
@@ -39,6 +40,28 @@ export function definedSymbols(text) {
 /** `NEEDED` entries of `llvm-readelf --dynamic-table` output. */
 export function neededLibraries(text) {
   return [...text.matchAll(/\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]/g)].map((m) => m[1]);
+}
+
+/** Class, machine and Android API level of `llvm-readelf --file-header --notes` output. */
+export function identity(text) {
+  const note = text.match(/NT_ANDROID_TYPE_IDENT[\s\S]*?description data: (\w\w) (\w\w) (\w\w) (\w\w)/);
+  return {
+    class: text.match(/^\s*Class:\s+(\S+)/m)?.[1],
+    machine: text.match(/^\s*Machine:\s+(.+?)\s*$/m)?.[1],
+    // NT_ANDROID_TYPE_IDENT starts with the API level, a little-endian 32-bit number.
+    api: note ? parseInt(note.slice(1, 5).reverse().join(''), 16) : undefined,
+  };
+}
+
+/** Problems with the CPU or the API level of a library built for `abi`. */
+export function identityProblems(text, abi) {
+  const { elf } = androidAbi(abi);
+  const found = identity(text);
+  const errors = [];
+  if (found.class !== elf.class || found.machine !== elf.machine)
+    errors.push(`is ${found.class} ${found.machine}, but ${abi} needs ${elf.class} ${elf.machine}`);
+  if (found.api !== ANDROID_NATIVE_API) errors.push(`is linked for API ${found.api}, not ${ANDROID_NATIVE_API}`);
+  return errors;
 }
 
 /** Problems with one library's dynamic symbols and dependencies (empty: it passes). */
@@ -76,12 +99,13 @@ export function readelfPath() {
   return null;
 }
 
-/** Checks one library; returns its problems. */
-export function checkLibrary(so, readelf = readelfPath()) {
+/** Checks one library built for `abi`; returns its problems. */
+export function checkLibrary(so, readelf = readelfPath(), abi = basename(dirname(so))) {
   if (!readelf) throw new Error('llvm-readelf not found: set ANDROID_NDK_ROOT (NDK 28.2.13676358)');
   const dynSyms = execFileSync(readelf, ['--dyn-syms', '--wide', so], { encoding: 'utf8' });
   const dynamic = execFileSync(readelf, ['--dynamic-table', so], { encoding: 'utf8' });
-  return problems({ dynSyms, dynamic });
+  const header = execFileSync(readelf, ['--file-header', '--notes', so], { encoding: 'utf8' });
+  return [...identityProblems(header, abi), ...problems({ dynSyms, dynamic })];
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

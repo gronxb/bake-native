@@ -1,0 +1,66 @@
+use super::*;
+
+fn card(w: f32, h: f32) -> SidedBox {
+    SidedBox {
+        w,
+        h,
+        corners: [[40., 30.], [6., 6.], [0., 0.], [24., 24.]],
+        widths: [3., 1., 0., 12.],
+        colors: [0xFFE1_1D48, 0x8016_A34A, 0, 0xFF25_63EB],
+        background: 0x80F5_9E0B,
+        padding_clip: false,
+    }
+}
+
+/// Rounding of a translucent color.
+fn near(a: &image::Rgba<u8>, b: &image::Rgba<u8>) -> bool {
+    a.0.iter().zip(b.0).all(|(a, b)| a.abs_diff(b) <= 2)
+}
+
+#[test]
+fn the_pieces_of_a_large_box_are_the_box() {
+    for sub in [[0, 0], [1, 2]] {
+        for (w, h) in [
+            (1300., 200.),
+            (200., 1300.),
+            (30., 1300.),
+            (30., 4500.),
+            (4500., 30.),
+        ] {
+            let shape = card(w, h);
+            let scale = 2.;
+            let full = [w as u32 * 2 + 1, h as u32 * 2 + 1];
+            let whole = raster(&shape, sub, full, [0, 0, full[0], full[1]], scale)
+                .expect("setup failed: no bitmap");
+            let (pieces, [mx, my, mw, mh]) = frame_pieces(&shape, full, scale);
+            assert!(pieces.len() >= 4, "setup failed: {} pieces", pieces.len());
+            let mut covered = vec![0; (full[0] * full[1]) as usize];
+            for piece @ [x, y, w, h] in pieces {
+                assert!(w <= PIECE_LENGTH && h <= PIECE_LENGTH);
+                let image = raster(&shape, sub, full, piece, scale).expect("a piece");
+                for (px, py, pixel) in image.enumerate_pixels() {
+                    let expected = whole.get_pixel(x + px, y + py);
+                    assert_eq!(pixel, expected, "({px}, {py}) of {piece:?}");
+                    covered[((y + py) * full[0] + x + px) as usize] += 1;
+                }
+                assert_eq!(image.dimensions(), (w, h));
+            }
+            for y in my..my + mh {
+                for x in mx..mx + mw {
+                    assert!(
+                        near(
+                            whole.get_pixel(x, y),
+                            &image::Rgba([0x0B, 0x9E, 0xF5, 0x80])
+                        ),
+                        "middle"
+                    );
+                    covered[(y * full[0] + x) as usize] += 1;
+                }
+            }
+            assert!(
+                covered.iter().all(|&times| times == 1),
+                "a gap or an overlap"
+            );
+        }
+    }
+}

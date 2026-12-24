@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-effect-focus-octane",
+  "private": true,
+  "type": "module",
+  "description": "The Octane version of ../react. focus() of a button in an effect, with an onFocus that sets state. tests/e2e/scenarios/effect-focus drives it on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

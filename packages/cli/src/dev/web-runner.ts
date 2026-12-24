@@ -9,14 +9,13 @@ import type { DevOptions } from '../../cli/dev.js';
 import {
   type BuildFinding,
   defines,
-  errorLines,
   failClosed,
-  failureResult,
   type Preflight,
   throwErrors,
   webAppFindings,
   webPlugins,
 } from '../build.ts';
+import { errorLines, failureResult } from '../build-errors.ts';
 import type { DevTiming, EmitFn } from '../dev-native-session.ts';
 import {
   buildErrorPayload,
@@ -24,6 +23,7 @@ import {
   symbolicateError,
   type WebFrameResolver,
 } from '../dev-symbolicate.ts';
+import { svgTextWatchSource } from '../dev-svg-text.ts';
 import { createWebDevClientSource } from '../dev-web-client.ts';
 import { renderWebWaitingPage } from '../dev-web-waiting.ts';
 import type { DevToolsServer } from '../devtools/cdp-server.ts';
@@ -57,7 +57,7 @@ import {
  * refreshes on a short timer after the last one) and two frames passed.
  */
 function devClient(react: boolean, webDevPreamble?: string): string {
-  return createWebDevClientSource({ react, reactRefreshUrl: REACT_REFRESH, webDevPreamble });
+  return createWebDevClientSource({ react, reactRefreshUrl: REACT_REFRESH, webDevPreamble }) + svgTextWatchSource();
 }
 
 export async function createWebRunner(
@@ -449,15 +449,16 @@ export async function createWebRunner(
         }
         if (structural) devSession!.invalidateAll();
         let { errors, ids } = await walk();
-        // The control baseline is in its layer while a stylesheet of the app has a layer of its own.
+        // The default stylesheets are in their layer while one of the app has a layer of its own.
         const baseline = web.baseline!;
         baseline.keep(ids);
-        if (!errors.length && baseline.stale() && baseline.controls) {
-          const inv = devSession!.invalidateModuleById(baseline.controls);
-          if (inv.invalidated) {
-            if (inv.file) held.add(inv.file);
-            ({ errors, ids } = await walk());
-          }
+        if (!errors.length) {
+          const again = baseline
+            .stale()
+            .map((id) => devSession!.invalidateModuleById(id))
+            .filter((inv) => inv.invalidated);
+          for (const inv of again) if (inv.file) held.add(inv.file);
+          if (again.length) ({ errors, ids } = await walk());
         }
         const found = failClosed(web.ledger!.of(ids), opts.root);
         // A finding says more than the error the bundler stopped at (an import that did not resolve).

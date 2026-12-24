@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'vitest';
+import { COMPAT, compatIssues } from '../packages/cli/src/compat.ts';
+import { detectPrChangedFiles, mergedPullHead, repoRoot } from './ci-github.ts';
+import { FAST_ONLY, needsScaffold, planLinux } from './ci-linux-plan.ts';
+
+const repository = 'o/r';
+const pr = (headBranch: string | undefined, headRepository: string | undefined = repository) => ({
+  name: 'pull_request',
+  repository,
+  headRepository,
+  headBranch,
+});
+
+test('a single pull request runs the fast checks, a train and the release pull request run everything', () => {
+  for (const branch of [
+    'fix/x',
+    'train',
+    'train/',
+    'train/x',
+    'train/7-b',
+    'my/train/7',
+    'changeset-release/v1',
+    undefined,
+  ])
+    assert.deepEqual(planLinux(pr(branch)), { heavy: false, reason: FAST_ONLY }, branch);
+  for (const branch of ['train/7', 'changeset-release/main']) {
+    assert.equal(planLinux(pr(branch)).heavy, true, branch);
+    for (const fork of ['x/r', '', undefined]) {
+      assert.equal(planLinux({ ...pr(branch), headRepository: fork }).heavy, false, `${branch} of ${fork}`);
+    }
+  }
+});
+
+test('only a push may skip the heavy jobs, and only with the word of the train lookup', () => {
+  const skip = { skip: true, reason: 'passed in train #7' };
+  assert.deepEqual(planLinux({ name: 'push', repository }, skip), { heavy: false, reason: 'passed in train #7' });
+  assert.equal(planLinux({ name: 'push', repository }, { skip: false, reason: 'red' }).heavy, true);
+  assert.equal(planLinux({ name: 'push', repository }).heavy, true);
+  for (const name of ['schedule', 'workflow_dispatch', '']) {
+    assert.equal(planLinux({ name, repository }, skip).heavy, true, name);
+  }
+});
+
+test('the scaffold check runs unless every file is known not to matter', () => {
+  const one = pr('fix/x');
+  for (const file of [
+    'docs/content/docs/index.mdx',
+    'README.md',
+    'native/uikit/Sources/A.swift',
+    'native/android/bakenative/A.kt',
+    'examples/app/src/App.tsrx',
+    'tests/e2e/scenarios/a.e2e.ts',
+    '.changeset/a.md',
+  ])
+    assert.equal(needsScaffold(one, [file]), false, file);
+  for (const file of [
+    'packages/create-bake-app/templates/react/package.json',
+    'packages/core/README.md',
+    'packages/new/index.ts',
+    'native/rust/crates/bake-css/src/lib.rs',
+    'native/new/a.c',
+    'registry/modules/share/types.ts',
+    'tools/check-scaffold.ts',
+    'tools/ci-linux-plan.ts',
+    '.github/workflows/scaffold.yml',
+    'pnpm-lock.yaml',
+    'docs',
+  ])
+    assert.equal(needsScaffold(one, ['docs/a.md', file]), true, file);
+  for (const files of [null, []]) assert.equal(needsScaffold(one, files), true);
+  // The merge queue needs `Scaffold smoke` as `success` in a train, whatever changed.
+  for (const event of [pr('train/7'), pr('changeset-release/main'), { name: 'push', repository }]) {
+    assert.equal(needsScaffold(event, ['docs/a.md']), true, event.name);
+  }
+});
+
+test('the scaffold job is skipped only by the plan, not by a failed plan', () => {
+  const text = readFileSync(join(repoRoot, '.github/workflows/scaffold.yml'), 'utf8').replaceAll('\r\n', '\n');
+  const job = text.slice(text.indexOf('\n  scaffold:\n'));
+  const condition = /^ {4}if: \$\{\{ (.+) \}\}$/m.exec(job)![1]!;
+  const runs = (scaffold?: string) =>
+    new Function('needs', 'cancelled', `return (${condition});`)({ plan: { outputs: { scaffold } } }, () => false);
+  assert.equal(runs('false'), false);
+  for (const value of ['true', '', undefined]) assert.equal(runs(value), true, String(value));
+});
+
+test('the changed files come from the merge commit, or are unknown', () => {
+  const git = (args: string[]) => {
+    if (args[0] === 'rev-parse') return 'parent2';
+    assert.deepEqual(args, ['diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD']);
+    return 'docs/a.mdx\r\npackages/core/a.js\n';
+  };
+  assert.deepEqual(detectPrChangedFiles(git), ['docs/a.mdx', 'packages/core/a.js']);
+  assert.equal(
+    detectPrChangedFiles(() => {
+      throw new Error('no merge commit');
+    }),
+    null,
+  );
+});
+
+test('the pull request of a commit is the last number of its title', () => {
+  const calls: string[] = [];
+  const git = (title: string) => (args: string[]) => {
+    calls.push(args.join(' '));
+    return args[0] === 'log' ? title : 'head\n';
+  };
+  assert.deepEqual(mergedPullHead(git('fix: train 1 (#706 one build) (#716)\n')), { number: 716, head: 'head' });
+  assert.ok(calls.includes('fetch --quiet --no-tags origin refs/pull/716/head'));
+  assert.equal(mergedPullHead(git('fix: by hand (#1) again')), null);
+});
+
+const workflows = readdirSync(join(repoRoot, '.github/workflows')).map((file) => ({
+  file,
+  text: readFileSync(join(repoRoot, '.github/workflows', file), 'utf8').replaceAll('\r\n', '\n'),
+}));
+
+test('the version pull request runs every job with a core one version ahead of the toolchain on npm', () => {
+  assert.equal(planLinux(pr('changeset-release/main')).heavy, true);
+  const next = { ...COMPAT, '@bake-native/core': '999.0.0' };
+  const bytecode = COMPAT.hermes.bytecode;
+  const published = { name: '@bake-native/toolchain-linux-x64', version: COMPAT['@bake-native/core'] };
+  // bake build refuses the published hermesc inside its package, and takes the same file outside it.
+  assert.match(
+    compatIssues(next, { hermesc: { path: 'a', bytecode, package: published } }).join(),
+    /released together/,
+  );
+  assert.deepEqual(compatIssues(next, { hermesc: { path: 'a', bytecode, package: null } }), []);
+  // So every job of a pull request that installs the published toolchain copies hermesc out of it.
+  const steps = workflows
+    .filter(({ text }) => /^ {2}pull_request:/m.test(text))
+    .flatMap(({ file, text }) => text.split(/\n(?= {6}- )/).map((step) => ({ file, step })))
+    .filter(({ step }) => /npm .*install .*toolchain/.test(step));
+  assert.deepEqual(steps.map(({ file }) => file).sort(), ['parity.yml', 'scaffold.yml']);
+  for (const { file, step } of steps) {
+    // In an assignment, so the job stops when the tool fails.
+    assert.match(step, /^ *toolchain="\$\(node tools\/ci-toolchain\.ts\)"$/m, file);
+    assert.match(step, /npm .*install .* "\$toolchain"$/m, file);
+    assert.match(step, /cp "[^"]*hermesc" "\$stage\/hermesc"/, file);
+    assert.deepEqual(step.match(/BAKE_HERMESC=\S+/g), ['BAKE_HERMESC=$stage/hermesc"'], file);
+  }
+});
+
+test('no condition of a workflow has ": " in a plain YAML value, which GitHub refuses to read', () => {
+  for (const { file, text } of workflows) {
+    for (const [, value] of text.matchAll(/^ *(?:- )?(?:if|run|name|group): (?![|>"'])(.+)$/gm)) {
+      assert.doesNotMatch(value!, /: /, file);
+    }
+  }
+});

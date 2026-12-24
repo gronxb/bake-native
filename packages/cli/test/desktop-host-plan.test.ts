@@ -450,6 +450,15 @@ test('parseNoticesText and loadPrebuiltDesktopNotices round-trip toolchain notic
       where: ['bin/bakenative-app'],
       texts: [{ title: 'LICENSE-MIT', text: sharedMit }],
     },
+    {
+      name: 'selectors',
+      version: '0.44.0',
+      license: 'MPL-2.0',
+      url: 'https://crates.io/crates/selectors/0.44.0',
+      source: 'The source of this version, unchanged, is at https://example.com/selectors-0.44.0.crate',
+      where: ['bin/bakenative-app'],
+      texts: [{ title: 'LICENSE', text: 'Mozilla Public License 2.0 text' }],
+    },
   ];
 
   const rendered = renderOutput({
@@ -460,7 +469,12 @@ test('parseNoticesText and loadPrebuiltDesktopNotices round-trip toolchain notic
   assert.match(rendered, /\(The same text as LICENSE of Hermes JavaScript engine \(with JSI\) f7b0b8632a92 above\.\)/);
 
   const parsed = parseNoticesText(rendered);
-  assert.equal(parsed.length, 4);
+  assert.equal(parsed.length, 5);
+  assert.equal(
+    parsed.find((c) => c.name === 'selectors')?.source,
+    sampleComponents[4].source,
+    'a packaged app must still say where the source is',
+  );
   const rustStd = parsed.find((c) => c.name === 'Rust standard library');
   assert.equal(rustStd?.version, '1.85.0');
   assert.equal(rustStd?.texts[0].text, sharedMit, 'deduplicated license backreference must resolve to full text');
@@ -468,7 +482,7 @@ test('parseNoticesText and loadPrebuiltDesktopNotices round-trip toolchain notic
   const selected = selectDesktopRuntimeNotices(parsed, 'mac', ['Contents/MacOS/MyApp']);
   assert.deepEqual(
     selected.map((c) => c.name),
-    ['BakeNative', 'Hermes JavaScript engine (with JSI)', 'Rust standard library'],
+    ['BakeNative', 'Hermes JavaScript engine (with JSI)', 'Rust standard library', 'selectors'],
   );
   assert.deepEqual(selected[0].where, ['Contents/MacOS/MyApp']);
 
@@ -479,6 +493,6 @@ test('parseNoticesText and loadPrebuiltDesktopNotices round-trip toolchain notic
     target: 'mac',
     packagedWhere: ['Contents/MacOS/MyApp'],
   });
-  assert.equal(loaded?.length, 3);
+  assert.equal(loaded?.length, 4);
   assert.equal(loaded?.[1].texts[0].text, sharedMit);
 });

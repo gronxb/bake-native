@@ -1,0 +1,4 @@
+/* expect: css-filter-function
+   target: ios, mac, android, windows, web
+   `grayscale()` draws */
+.a { filter: grayscale(1); }

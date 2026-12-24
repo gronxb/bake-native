@@ -1,6 +1,6 @@
 {
   "name": "haptics",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "description": "Haptic feedback: impact, notification and selection taps.",
   "bake": ">=0.0.1"
 }

@@ -134,7 +134,59 @@ $env:BAKE_ANDROID_MAVEN = "C:\bakenative\build\maven"
 </Tabs>
 
 The generated project uses its BakeNative version by default. Set `BAKE_ANDROID_VERSION` to override it.
-Ensure the runtime includes the device architecture, typically `arm64-v8a` or `x86_64`.
+
+### Choose the architectures
+
+The runtime AAR can contain a native library for each of these architectures:
+
+| Architecture | Devices | In a CLI build by default |
+| --- | --- | --- |
+| `arm64-v8a` | Current phones, and emulators on Apple silicon | Yes |
+| `x86_64` | Emulators on Intel or AMD computers | Yes |
+| `armeabi-v7a` (experimental) | Phones that run 32-bit apps only | No |
+
+<Callout type="warn" title="armeabi-v7a is experimental">
+  The published runtime contains it from version 0.13.0, but no app has run on it yet. Test yours on such a phone before you ship it.
+</Callout>
+
+A standalone app needs no setting for the defaults. To add `armeabi-v7a`, set the list before you run `npx bake package android --standalone`. `bake run` builds only for the device you select.
+
+<Tabs items={['macOS / Linux', 'PowerShell']}>
+<Tab value="macOS / Linux">
+
+```sh
+export BAKE_ANDROID_ABIS=arm64-v8a,armeabi-v7a
+```
+
+</Tab>
+<Tab value="PowerShell">
+
+```powershell
+$env:BAKE_ANDROID_ABIS = "arm64-v8a,armeabi-v7a"
+```
+
+</Tab>
+</Tabs>
+
+An existing host app chooses them in its own Gradle file. Without `abiFilters`, the app includes every architecture in its AARs.
+
+To leave `armeabi-v7a` out, set `abiFilters` to the architectures you tested. The filter applies to the whole app, so phones that run 32-bit apps only can no longer install it:
+
+```kotlin title="app/build.gradle.kts"
+android {
+    defaultConfig {
+        ndk { abiFilters += listOf("arm64-v8a") } // [!code ++]
+    }
+}
+```
+
+If you also run on an Intel or AMD emulator, use `listOf("arm64-v8a", "x86_64")`. To ship only the two phone architectures, use `listOf("arm64-v8a", "armeabi-v7a")`.
+
+Gradle does not report an architecture that the runtime AAR lacks. A phone with that architecture then refuses the app, or the app crashes when it opens its first BakeNative screen. Check that the AAR contains `jni/armeabi-v7a/libbakenative.so` before you add `armeabi-v7a` to the filter.
+
+<Callout title="Lowest Android version">
+  From the next release, the runtime needs Android 9 (API 28) or newer on every architecture. Version 0.13.0 needs Android 10.
+</Callout>
 
 ## Share one runtime across features
 
@@ -142,7 +194,7 @@ Ensure the runtime includes the device architecture, typically `arm64-v8a` or `x
 npx bake package ios,android --name Checkout
 ```
 
-This exports both packages on macOS. The host should link the runtime once and check for [conflicting dependencies](/docs/guides/packaging#third-party-libraries).
+This exports both packages on macOS. The host should link the runtime once and check for [conflicting dependencies and the Android version each package needs](/docs/guides/packaging#third-party-libraries).
 
 <Cards>
   <Card title="Integrate directly on iOS" href="/docs/guides/ios" description="Use BakeNativeKit in UIKit or SwiftUI." />

@@ -8,12 +8,15 @@
 namespace bake::intl {
 namespace jsi = facebook::jsi;
 using Install = void (*)(jsi::Runtime &, const std::string &, jsi::Array &, jsi::Array &);
+/** The installer of the Intl library that the bundle names, empty when it names none. Throws when there is none. */
+using Find = Install (*)(jsi::Runtime &, const std::string &library);
 
 // No JSI roots in a getter's captures. The host may run several independent bundles.
 struct Plan {
   std::string version;
   std::vector<std::string> tags;
-  Install install;
+  std::string library;
+  Find find;
 };
 
 template <typename T>
@@ -28,7 +31,8 @@ inline void define(jsi::Runtime &rt, const jsi::Object &object, const std::strin
 }
 
 // Preserve the SDK's static methods, prototype and subclass construction. Only
-// omitted locales need the app default. Locale and supportedValuesOf take no default.
+// omitted locales need a default: the system's language, as on the web, and not the app's
+// (`__bnIntlLocale`, chosen by bake-core among the packs). Locale and supportedValuesOf take none.
 inline jsi::Object withDefault(jsi::Runtime &rt, const jsi::Object &ctor, const std::string &fallback) {
   jsi::Object handler(rt);
   handler.setProperty(rt, "construct", jsi::Function::createFromHostFunction(
@@ -38,10 +42,7 @@ inline jsi::Object withDefault(jsi::Runtime &rt, const jsi::Object &ctor, const 
         auto params = args[1].asObject(rt).asArray(rt);
         if (!params.size(rt) || params.getValueAtIndex(rt, 0).isUndefined()) {
           auto locale = rt.global().getProperty(rt, "__bakeLocale");
-          if (!locale.isString()) {
-            auto app = rt.global().getProperty(rt, "__bakeAppLocale");
-            if (app.isObject()) locale = app.asObject(rt).getProperty(rt, "tag");
-          }
+          if (!locale.isString()) locale = rt.global().getProperty(rt, "__bnIntlLocale");
           if (!locale.isString()) locale = jsi::String::createFromUtf8(rt, fallback);
           params.setProperty(rt, "0", std::move(locale));
         }
@@ -74,7 +75,7 @@ inline void defer(jsi::Runtime &rt, const std::shared_ptr<const Plan> &plan, con
           for (size_t i = 0; i < plan->tags.size(); ++i)
             tags.setValueAtIndex(rt, i, jsi::String::createFromUtf8(rt, plan->tags[i]));
           names.setValueAtIndex(rt, 0, jsi::String::createFromUtf8(rt, api));
-          plan->install(rt, plan->version, tags, names);
+          plan->find(rt, plan->library)(rt, plan->version, tags, names);
           auto ctor = intl.getPropertyAsFunction(rt, api.c_str());
           if (api == "Locale" || api == "supportedValuesOf") return ctor;
           auto wrapped = withDefault(rt, ctor, plan->tags.front());
@@ -89,16 +90,17 @@ inline void defer(jsi::Runtime &rt, const std::shared_ptr<const Plan> &plan, con
       .call(rt, rt.global().getPropertyAsObject(rt, "Intl"), jsi::String::createFromUtf8(rt, api), desc);
 }
 
-inline void bind(jsi::Runtime &rt, Install install) {
+inline void bind(jsi::Runtime &rt, Find find) {
   rt.global().setProperty(rt, "__bnPrepareIntl", jsi::Function::createFromHostFunction(
       rt, jsi::PropNameID::forAscii(rt, "__bnPrepareIntl"), 3,
-      [install](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t n) {
-        if (n != 3) throw jsi::JSError(rt, "Expected Intl version, locales and APIs");
+      [find](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t n) {
+        if (n != 3 && n != 4) throw jsi::JSError(rt, "Expected Intl version, locales and APIs");
         auto tags = args[1].asObject(rt).asArray(rt);
         auto apis = args[2].asObject(rt).asArray(rt);
         if (!tags.size(rt)) throw jsi::JSError(rt, "Expected Intl locales");
         auto plan = std::make_shared<Plan>();
-        plan->install = install;
+        plan->find = find;
+        if (n == 4) plan->library = args[3].asString(rt).utf8(rt);
         plan->version = args[0].asString(rt).utf8(rt);
         for (size_t i = 0; i < tags.size(rt); ++i)
           plan->tags.push_back(tags.getValueAtIndex(rt, i).asString(rt).utf8(rt));

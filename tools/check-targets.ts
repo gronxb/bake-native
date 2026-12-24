@@ -26,19 +26,6 @@ const bakeExamples = argv.includes('--bake');
 const jobs =
   jobsArg >= 0 ? Number(argv[jobsArg + 1]) : Math.max(2, Math.min(8, Math.floor(availableParallelism() / 2)));
 
-/** Example apps that are, by design, not built for a target (each with the reason). Everything
- *  else under examples/ with a React or Octane entry must build for every target in TARGETS. */
-const NOT_ON = {
-  'examples/swift-ui': {
-    windows: 'SwiftUI is iOS / macOS only (ui-swift-ui-target)',
-    android: 'SwiftUI is iOS / macOS only (ui-swift-ui-target)',
-  },
-  'examples/native-view': {
-    windows: 'app-declared native view (Swatch): the example implements it for iOS, macOS and the web only',
-    android: 'app-declared native view (Swatch): the example implements it for iOS, macOS and the web only',
-  },
-};
-
 /** Example apps whose build must fail on a target with exactly that rule, until a host implements
  *  what they use (the build is the check: a native view without an implementation is an error). */
 const FAILS_ON = {
@@ -61,10 +48,9 @@ for (const name of readdirSync(join(repo, 'examples')).sort()) {
   const root = join(repo, dir);
   const config = await loadBakeConfig(root);
   const declared = config?.targets ?? TARGETS;
-  const targets = TARGETS.filter((t) => declared.includes(t) && !NOT_ON[dir]?.[t]);
+  const targets = TARGETS.filter((t) => declared.includes(t));
   for (const t of TARGETS)
     if (!declared.includes(t)) console.log(`  n/a ${dir} on ${t}: target not declared in ${config.name}`);
-  for (const t of TARGETS) if (NOT_ON[dir]?.[t]) console.log(`  n/a ${dir} on ${t}: ${NOT_ON[dir][t]}`);
   for (const t of TARGETS)
     if (FAILS_ON[dir]?.[t]) console.log(`  must fail ${dir} on ${t} with ${FAILS_ON[dir][t]}: ${FAILS_ON[dir].why}`);
   if (targets.length)

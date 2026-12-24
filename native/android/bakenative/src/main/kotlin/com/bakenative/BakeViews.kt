@@ -87,6 +87,11 @@ object BakeNativeCustomViewRegistry {
         }
     }
 
+    /** Whether a view can be created now. An app may register views while the bundle runs. */
+    internal fun isRegistered(typeId: Int): Boolean =
+        factories.containsKey(typeId) || builtins.containsKey(typeId) ||
+            typeId == BakeCameraView.CUSTOM_TYPE_ID || typeId == BakeWebView.CUSTOM_TYPE_ID
+
     fun create(typeId: Int, context: Context): View? = factories[typeId]?.make?.invoke(context)
 }
 
@@ -162,17 +167,29 @@ internal class BakePaintGroup(context: Context) : BakeView(context) {
         canvas.restoreToCount(save)
         return false
     }
-
-    // Moving an attached child must not clear focus or dispatch a window detach.
-    fun move(child: View, index: Int) {
-        if (getChildAt(index) === child) return
-        detachViewFromParent(child)
-        attachViewToParent(child, index, child.layoutParams)
-        invalidate()
-    }
 }
 
 open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
+    // Moving an attached child must not clear focus or dispatch a window detach.
+    internal fun move(child: View, index: Int) {
+        val at = index.coerceIn(0, childCount - 1)
+        if (getChildAt(at) === child) return
+        detachViewFromParent(child)
+        attachViewToParent(child, at, child.layoutParams)
+        invalidate()
+    }
+
+    /** Takes [child] over from another parent in the same window. It never detaches from the window, so it keeps the focus. */
+    internal fun adopt(child: View, from: BakeView, index: Int) {
+        val focused = child.findFocus()
+        from.detachViewFromParent(child)
+        if (focused != null) from.clearChildFocus(child)
+        from.invalidate()
+        attachViewToParent(child, index.coerceIn(0, childCount), child.layoutParams)
+        if (focused != null) requestChildFocus(child, focused)
+        invalidate()
+    }
+
     private var frameL = 0
     private var frameT = 0
     private var frameR = 0
@@ -304,7 +321,11 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
             handleOnTouchEvent = ::onTouchEvent,
         )
 
-    internal fun currentBackgroundArgb(): Int? = if (box.hasBg) box.bgArgb else null
+    /** Whether [backgroundArgb] is a colour that shows. Two answers, as an `Int?` would be an object on each commit. */
+    internal val hasBackground: Boolean get() = box.hasBg
+
+    /** Only with [hasBackground]: a view without a background holds black here. */
+    internal val backgroundArgb: Int get() = box.bgArgb
 
     internal fun copyCornerRadii(out: FloatArray): Boolean {
         if (!box.hasAnyRadius || out.size < 8) return false
@@ -449,43 +470,30 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
 
     // Android's implicit alpha layer ends at the view bounds, even with clipChildren=false.
     // Composite the group once in the parent clip so overflowing children remain visible.
-    internal var groupAlpha = 255
+    internal var groupAlpha = BakeAlphaLogic.OPAQUE
         private set
 
-    private fun applyAlphaDecision(decision: BakeAlphaDecision): Boolean {
-        if (decision.needsInvalidation) {
-            groupAlpha = decision.nextGroupAlpha
+    /** Returns whether the view blends [alphaByte] itself. */
+    private fun updateGroupAlpha(alphaByte: Int): Boolean {
+        val next = BakeAlphaLogic.nextGroupAlpha(alphaByte, box.overflowClip, effectsOverlay?.isActive == true)
+        if (groupAlpha != next) {
+            groupAlpha = next
             updateWillNotDraw()
             invalidate()
         }
-        return decision.handledByView
+        return next != BakeAlphaLogic.OPAQUE
     }
 
     private fun syncGroupAlphaAfterAlphaChange() {
-        val decision = BakeAlphaLogic.resolvePostAlphaSync(
-            viewAlpha = alpha,
-            transitionAlpha = BakeAndroid9Calls.transitionAlpha(this),
-            currentGroupAlpha = groupAlpha,
-            overflowClip = box.overflowClip,
-            hasActiveEffectsOverlay = effectsOverlay?.isActive == true,
-        )
-        if (decision != null) {
-            applyAlphaDecision(decision)
-        }
+        updateGroupAlpha(BakeAlphaLogic.effectiveAlphaByte(alpha, BakeAndroid9Calls.transitionAlpha(this)))
     }
 
-    override fun onSetAlpha(alpha: Int): Boolean {
-        // Hardware View.draw sends 255 to clear its drawing alpha after recording, even
-        // for translucent views. Keep the effective alpha for the next recording because
-        // Android calls setDisplayListProperties only after draw(Canvas) has finished.
-        val decision = BakeAlphaLogic.resolveOnSetAlpha(
-            alphaByte = if (alpha == 255) (this.alpha * BakeAndroid9Calls.transitionAlpha(this) * 255f).toInt() else alpha,
-            currentGroupAlpha = groupAlpha,
-            overflowClip = box.overflowClip,
-            hasActiveEffectsOverlay = effectsOverlay?.isActive == true,
-        )
-        return applyAlphaDecision(decision)
-    }
+    // Hardware View.draw sends 255 to clear its drawing alpha after recording, even
+    // for translucent views. Keep the effective alpha for the next recording because
+    // Android calls setDisplayListProperties only after draw(Canvas) has finished.
+    override fun onSetAlpha(alpha: Int): Boolean = updateGroupAlpha(
+        if (alpha == 255) (this.alpha * BakeAndroid9Calls.transitionAlpha(this) * 255f).toInt() else alpha,
+    )
 
     // Android can omit the effective alpha callback when a transition ends at 1.
     override fun setAlpha(alpha: Float) {
@@ -574,6 +582,14 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         // Core positions children directly via setFrame.
     }
 
+    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean =
+        if (BackdropCaptureSuppression.capturing) drawCapturedChild(canvas, child, drawingTime)
+        else super.drawChild(canvas, child, drawingTime)
+
+    private fun drawCapturedChild(canvas: Canvas, child: View, drawingTime: Long): Boolean =
+        if (child is BakeView) super.drawChild(canvas, child, drawingTime)
+        else BackdropCaptureSuppression.drawNative(canvas, child) { super.drawChild(canvas, child, drawingTime) }
+
     override fun dispatchDraw(canvas: Canvas) {
         if (BackdropCaptureSuppression.isHidden(this)) return
         val clip = box.overflowClip && width > 0 && height > 0
@@ -584,7 +600,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
             super.dispatchDraw(canvas)
         } else {
             val time = drawingTime
-            for (child in children) super.drawChild(canvas, child, time)
+            for (child in children) drawCapturedChild(canvas, child, time)
         }
         if (clip) canvas.restoreToCount(save)
     }

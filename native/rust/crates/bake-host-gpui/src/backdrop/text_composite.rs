@@ -7,13 +7,13 @@ use std::sync::Arc;
 
 use gpui::{Pixels, Window};
 #[cfg(target_os = "macos")]
-use gpui::{FontStyle, FontWeight, SharedString, TextRun, point, px};
+use gpui::{FontStyle, SharedString, TextRun, point, px};
 
 use super::canvas::BackdropCanvas;
 use crate::element::preblend_argb_over_backdrop;
 #[cfg(target_os = "macos")]
 use crate::element::{
-    argb_to_hsla, blink_aligned_paint_y, font_weight_for_gpui_family, letter_spaced_glyph_x,
+    argb_to_hsla, blink_aligned_paint_y, letter_spaced_glyph_x,
     raw_glyph_id,
 };
 use crate::fonts::AppFontRegistry;
@@ -21,6 +21,7 @@ use crate::host::wrap_text_lines_styled;
 use crate::images::SvgImageCache;
 use crate::scene::{PaintContent, PaintRecord};
 
+/// Returns the number of lines drawn, 0 when there is no text or nothing to draw it with.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn composite_record_text(
     canvas: &mut BackdropCanvas,
@@ -29,12 +30,11 @@ pub(crate) fn composite_record_text(
     scale: f32,
     scissor: [i32; 4],
     default_font: Option<&str>,
-    single_face_font: bool,
     ellipsis_cmap_glyph: Option<u32>,
     app_fonts: &Rc<RefCell<AppFontRegistry>>,
     svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
-) {
+) -> u32 {
     let PaintContent::Text {
         text,
         color_argb,
@@ -59,10 +59,10 @@ pub(crate) fn composite_record_text(
         ..
     } = &rec.content
     else {
-        return;
+        return 0;
     };
     if text.is_empty() || rec.opacity <= 0.001 {
-        return;
+        return 0;
     }
 
     let content_x = rec.bounds.x + insets[3];
@@ -224,20 +224,17 @@ pub(crate) fn composite_record_text(
                 );
             }
         }
-        return;
+        return wrapped.len() as u32;
     }
 
+    let lines;
     #[cfg(target_os = "macos")]
     {
         let mut font = window.text_style().font();
         if let Some(fam) = default_font {
             font.family = SharedString::from(fam.to_owned());
         }
-        font.weight = if single_face_font {
-            FontWeight::NORMAL
-        } else {
-            font_weight_for_gpui_family(*font_weight, font.family.as_ref())
-        };
+        font.weight = app_fonts.borrow().gpui_weight(font.family.as_ref(), *font_weight, *italic);
         font.style = if *italic {
             FontStyle::Italic
         } else {
@@ -441,6 +438,7 @@ pub(crate) fn composite_record_text(
                 0.0
             };
             blit_line(text, false, content_y + y_off, window);
+            lines = 1;
         } else {
             let text_sys = window.text_system().clone();
             let f_measure = font.clone();
@@ -486,18 +484,18 @@ pub(crate) fn composite_record_text(
                     window,
                 );
             }
+            lines = wrapped.len() as u32;
         }
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (
             origin,
-            single_face_font,
             ellipsis_cmap_glyph,
             svg_cache,
             window,
         );
-        if let Some(cache) = bake_text::TextSystem::installed_cache() {
+        lines = if let Some(cache) = bake_text::TextSystem::installed_cache() {
             let mut families: Vec<String> = (**font_family).clone();
             if let Some(def) = default_font {
                 if !families.iter().any(|f| f.eq_ignore_ascii_case(def)) {
@@ -536,9 +534,12 @@ pub(crate) fn composite_record_text(
                 eff_opacity,
                 scale,
                 scissor,
-            );
-        }
+            )
+        } else {
+            0
+        };
     }
+    lines
 }
 
 /// Cross-platform `bake_text::TextBackend::glyph_mask` software text compositor for backdrop blur
@@ -575,9 +576,9 @@ fn composite_text_with_bake_text(
     eff_opacity: f32,
     scale: f32,
     scissor: [i32; 4],
-) {
+) -> u32 {
     if text.is_empty() || eff_opacity <= 0.001 {
-        return;
+        return 0;
     }
     let s = f64::from(scale).max(1e-3);
     let r = f64::from((eff_argb >> 16) & 0xFF) / 255.0;
@@ -677,6 +678,7 @@ fn composite_text_with_bake_text(
             }
         }
     }
+    wrapped.len() as u32
 }
 
 #[cfg(test)]

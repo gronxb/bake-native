@@ -6,6 +6,7 @@ mod inline;
 mod json;
 pub use inline::inline_accessibility;
 pub(crate) mod name;
+pub(crate) mod reach;
 mod role;
 mod snapshot;
 mod text_value;
@@ -15,6 +16,7 @@ pub use name::{
     names_another,
 };
 pub use role::{AxRole, TriState};
+pub(crate) use snapshot::{named_by_content, shown_text_is_name};
 pub use snapshot::{build_a11y_snapshot, compute_applied_a11y, AxNodeSnapshot};
 
 pub const BAKE_A11Y_HIDDEN: u32 = 1 << 0;

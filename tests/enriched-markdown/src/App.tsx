@@ -67,7 +67,11 @@ const DARK_STYLE: MarkdownStyle = {
   link: { color: '#60A5FA', underline: true },
   list: { color: '#F4F4F5', bulletColor: '#A1A1AA', fontSize: 15, lineHeight: 22 },
   blockquote: { color: '#A1A1AA', borderColor: 'rgba(255, 255, 255, 0.3)' },
-  table: { color: '#F4F4F5', borderColor: 'rgba(255, 255, 255, 0.18)', headerBackgroundColor: 'rgba(255, 255, 255, 0.08)' },
+  table: {
+    color: '#F4F4F5',
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    headerBackgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
 };
 
 export default function App() {
@@ -85,7 +89,12 @@ export default function App() {
   }, []);
 
   return (
-    <SafeAreaView className="em-screen" edges={['top', 'left', 'right', 'bottom']} style={styles.screen} testID="enriched-markdown-screen">
+    <SafeAreaView
+      className="em-screen"
+      edges={['top', 'left', 'right', 'bottom']}
+      style={styles.screen}
+      testID="enriched-markdown-screen"
+    >
       <ScrollView contentContainerStyle={styles.content} style={styles.scroll}>
         <View style={styles.statusBar}>
           <Text style={styles.statusLabel} testID="last-link-url">
@@ -114,7 +123,9 @@ export default function App() {
             style={styles.btn}
             testID="stream-step-btn"
           >
-            <Text style={styles.btnText}>Stream Next ({streamStep}/{STREAM_CHUNKS.length - 1})</Text>
+            <Text style={styles.btnText}>
+              Stream Next ({streamStep}/{STREAM_CHUNKS.length - 1})
+            </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -172,10 +183,12 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.12)',
     borderRadius: 10,
     borderWidth: 1,
+    borderStyle: 'solid',
     gap: 4,
     padding: 10,
   },
   statusLabel: {
+    fontFamily: 'system-ui',
     color: '#D4D4D8',
     fontSize: 12,
     lineHeight: 16,
@@ -190,10 +203,12 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.16)',
     borderRadius: 8,
     borderWidth: 1,
+    borderStyle: 'solid',
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
   btnText: {
+    fontFamily: 'system-ui',
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '600',
@@ -203,10 +218,12 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.1)',
     borderRadius: 12,
     borderWidth: 1,
+    borderStyle: 'solid',
     gap: 10,
     padding: 14,
   },
   cardTitle: {
+    fontFamily: 'system-ui',
     color: '#A1A1AA',
     fontSize: 11,
     fontWeight: '700',

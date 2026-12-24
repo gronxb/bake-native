@@ -4,8 +4,76 @@ export function issue(id, subject, what, entry, why, instead) {
   return {
     id,
     subject,
-    message: `${what} is not supported on native targets: ${entry?.why ?? why}. Instead: ${entry?.instead ?? instead} (${id}).`,
+    message: `${what} is not supported${entry?.everyTarget ? '' : ' on native targets'}: ${entry?.why ?? why}. Instead: ${entry?.instead ?? instead} (${id}).`,
   };
+}
+
+/** The list's entry of a handler; `onPointerDownCapture` is the capture phase of an event that propagates. */
+function listedEvent(h) {
+  const { supported } = SUPPORT.events;
+  if (supported[h]) return supported[h];
+  const base = h.endsWith('Capture') ? supported[h.slice(0, -7)] : undefined;
+  return base?.capture ? base : undefined;
+}
+
+function eventTargetIssue(h, entry, target) {
+  return issue(
+    'event-target',
+    h,
+    `\`${h}\` on ${target}`,
+    entry,
+    `the ${target} host does not feed the core raw input yet (delivered on ${entry.targets.join(', ')})`,
+    'onClick, or branch on import.meta.env.BAKE_TARGET',
+  );
+}
+
+/** The refusal of a handler whose event no native host sends, or undefined. For a component's props: checkElement sees only elements. */
+export function unsentEventIssue(h, target) {
+  const entry = listedEvent(h);
+  if (entry?.why && !entry.targets.includes(target)) return eventTargetIssue(h, entry, target);
+}
+
+const SVG_TEXT = SUPPORT.elements.unsupported.text;
+const svgTextTags = new Set(['svg-text']); // what <text> in an SVG was called before
+for (const [tag, entry] of Object.entries(SUPPORT.elements.unsupported)) {
+  if (entry.id === SVG_TEXT.id) svgTextTags.add(tag);
+}
+
+/** The refusal of text inside an SVG, or undefined. Text primitives count when the caller saw one in an SVG. */
+export function svgTextIssue(tag, isText = false) {
+  if (isText || svgTextTags.has(tag)) return issue(SVG_TEXT.id, tag, `<${tag}> inside <svg>`, SVG_TEXT);
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+// Comments, CDATA and instructions first, so a tag they only mention is not one.
+const XML_TOKEN =
+  /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(?:([\w.-]+):)?([\w.-]+)(?:"[^"]*"|'[^']*'|[^"'>])*>/g;
+
+/** Whether SVG source contains a text element. */
+export function svgHasText(xml) {
+  for (const [, prefix, tag] of xml.matchAll(XML_TOKEN)) {
+    if (!tag || !svgTextTags.has(tag)) continue;
+    if (!prefix || new RegExp(`xmlns:${prefix.replaceAll('.', '\\.')}\\s*=\\s*["']${SVG_NS}["']`).test(xml))
+      return true;
+  }
+  return false;
+}
+
+/** The SVG source of a `data:image/svg+xml` URI, or undefined. */
+export function svgDataSource(uri) {
+  const match = /^data:image\/svg\+xml([^,]*),([\s\S]*)$/i.exec(uri);
+  if (!match) return undefined;
+  try {
+    if (!/;\s*base64\s*$/i.test(match[1])) return decodeURIComponent(match[2]);
+    return typeof atob === 'function' ? atob(decodeURIComponent(match[2])) : undefined;
+  } catch {
+    return match[2]; // Not valid percent-encoding: browsers read it as written.
+  }
+}
+
+/** The error (build) or warning (development) for an SVG image with text in it. */
+export function svgImageTextMessage(name) {
+  return `the SVG ${name} contains text, and ${SVG_TEXT.why}. Instead: ${SVG_TEXT.instead} (image-svg-text).`;
 }
 
 function elementEntry(tag) {
@@ -35,6 +103,8 @@ export function valueChecked(tag, name) {
 
 /** props: [[name, value|null]], handlers: ['onClick'] -> issues ({id, subject, message}). */
 export function checkElement(tag, props, handlers, target) {
+  const svgText = svgTextIssue(tag);
+  if (svgText) return [svgText];
   const out = [];
   // A native view (the component `bake native view gen` writes marks <bake-name> with
   // data-bake-view): its props are the spec's; `bake build` checks the view per target (view-<name>).
@@ -118,28 +188,11 @@ export function checkElement(tag, props, handlers, target) {
   }
   const ev = SUPPORT.events;
   for (const h of handlers) {
-    if (any) continue;
-    let supported = ev.supported[h];
-    // onPointerDownCapture: the capture phase of an event that propagates.
-    const base = h.endsWith('Capture') && !h.endsWith('PointerCapture') ? h.slice(0, -7) : null;
-    if (!supported && base && ev.supported[base]?.capture) supported = ev.supported[base];
+    const supported = listedEvent(h);
+    // An adapter's own element is not checked, except for an event no host sends. An app's view names its own events.
+    if (any && (tag === 'bake-custom' || !supported?.why)) continue;
     if (supported?.targets && !supported.targets.includes(target)) {
-      const why =
-        'the ' +
-        target +
-        ' host does not feed the core raw input yet (delivered on ' +
-        supported.targets.join(', ') +
-        ')';
-      out.push(
-        issue(
-          'event-target',
-          h,
-          '`' + h + '` on ' + target,
-          null,
-          why,
-          'onClick, or branch on import.meta.env.BAKE_TARGET',
-        ),
-      );
+      out.push(eventTargetIssue(h, supported, target));
       continue;
     }
     if (supported && (!supported.elements || supported.elements.includes(tag))) continue;

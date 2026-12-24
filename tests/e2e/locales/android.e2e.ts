@@ -11,8 +11,8 @@ import { STRINGS } from '../../first-screen-locales/src/strings.js';
 // (locales en, ko, ar) in the parity5 test host (bakenative-demo Parity5Activity, which writes the
 // first screen file the bundle opened, its app locale and the core's adoption check). The app's
 // language is the app's own (`cmd locale set-app-locales`, LocaleManager's per-app language),
-// never the device's: the host passes LocaleList.getDefault() and the SharedPreferences
-// `BakeNativeAppLocale` value to the core (locale.oschema), the core picks the app locale, and the
+// never the device's: the host passes LocaleList.getDefault() and its saved choice
+// (SharedPreferences `bakenative.locale`, key `BakeNativeAppLocale.<app>`) to the core (locale.rs), the core picks the app locale, and the
 // bundle opens app.<tag>.baked.
 //   en, ko, ar  app.baked / app.ko.baked / app.ar.baked, adopted as is: phase adopted, nothing made
 //            again, the first commit moved nothing (first_commit_shift 0); ar is laid out right
@@ -40,6 +40,7 @@ type Capture = {
 };
 const FILE: Record<Lang, string> = { en: 'app.baked', ko: 'app.ko.baked', ar: 'app.ar.baked' };
 const PKG = 'com.bakenative.demo';
+const SAVED = 'shared_prefs/bakenative.locale.xml';
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = join(here, '../../first-screen-locales/dist/android');
 const parityFont = join(here, '../parity5/fonts/BakeParitySans-Regular.ttf');
@@ -62,7 +63,7 @@ async function pushBundle(adb: Adb): Promise<string> {
 /** The app's own language (LocaleManager, Android 13+); '' follows the device again. */
 const setAppLocale = (adb: Adb, tag: string) => adb.shell(`cmd locale set-app-locales ${PKG} --locales '${tag}'`);
 /** Forgets the app's saved choice (setLocale): its SharedPreferences file. */
-const clearSaved = (adb: Adb) => adb.runAs(PKG, `rm -f shared_prefs/${PKG}_preferences.xml`);
+const clearSaved = (adb: Adb) => adb.runAs(PKG, `rm -f ${SAVED}`);
 
 /** Opens the bundle (hydrated without holding the snapshot) and returns its hydrated.json. */
 async function open(p5: Host, bundle: string, extra: Record<string, string | boolean> = {}): Promise<Capture> {
@@ -126,7 +127,7 @@ test(
   { platforms: ['android'], timeout: 240000, video: 'off' },
   async ({ adb, p5 }) => {
     const bundle = await pushBundle(adb);
-    const readPreferences = () => adb.runAs(PKG, `cat shared_prefs/${PKG}_preferences.xml 2>/dev/null || true`);
+    const readPreferences = () => adb.runAs(PKG, `cat ${SAVED} 2>/dev/null || true`);
     const tapAction = async (screen: Capture, lang: Lang) => {
       const nodes = screen.tree.nodes;
       const action =
@@ -150,7 +151,7 @@ test(
         await pause(150);
         saved = await readPreferences();
       }
-      assert.match(saved, /name="BakeNativeAppLocale">ko</, `setLocale('ko') saved nothing: ${saved}`);
+      assert.match(saved, /name="BakeNativeAppLocale\.[^"]+">ko</, `setLocale('ko') saved nothing: ${saved}`);
       // Relaunched, the app still in English: the saved choice goes first.
       const ko = await open(p5, bundle, { stay: true });
       console.log(

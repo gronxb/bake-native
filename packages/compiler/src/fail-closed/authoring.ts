@@ -1,4 +1,5 @@
 import selectorParser from 'postcss-selector-parser';
+import { svgTextIssue } from '@bake-native/core/host';
 import { checkElement, SUPPORT } from './support.ts';
 
 interface AuthoringIssue {
@@ -11,11 +12,11 @@ const tags = new Set<string>(SUPPORT.elements.authoring);
 
 /** Validate shared markup before a renderer introduces its private host tags. */
 export function authoringIssue(tag: string, inSvg: boolean): AuthoringIssue | undefined {
-  if (inSvg && tag === 'text') return { id: 'element-text', subject: tag, message: 'Use <svg-text> inside <svg>.' };
-  const svgChild = tag === 'svg-text' || SUPPORT.elements.supported[tag]?.svg;
-  if (inSvg && svgChild) return;
   if (!inSvg && tags.has(tag)) return;
-  if (svgChild) {
+  const svgText = svgTextIssue(tag);
+  if (svgText) return svgText;
+  if (SUPPORT.elements.supported[tag]?.svg) {
+    if (inSvg) return;
     const id = 'element-svg-context';
     return { id, subject: tag, message: `<${tag}> requires an enclosing <svg> (${id}).` };
   }

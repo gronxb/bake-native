@@ -13,6 +13,7 @@ import { imageAssets } from './assets.ts';
 import { markupIssues, scanBundleCapabilities } from '@bake-native/compiler';
 import { NATIVE_RENDERER } from './toolchain.js';
 import { formatjsEnabled, intlPlan } from '@bake-native/compiler';
+import { nodeGlobalPlugin } from './node-global.ts';
 import { platformFiles, withPlatformFindings } from './platform-files.ts';
 import { DEV_HOT, lazyRouteScreensPlugin } from './native-chunks.ts';
 import {
@@ -89,7 +90,7 @@ export const bakeExcluded = (opts: Record<string, any>): boolean => opts.unbaked
 export function defines(target: string, opts: Record<string, any>) {
   return {
     // The app's locales (@bake-native/octane/locale.js): the web resolves the user's languages against
-    // them; no native host hands a resolved one in yet (issue #693), so native uses the first.
+    // them; native hosts hand the resolved one in (globalThis.__bakeAppLocale).
     __BAKE_LOCALES__: JSON.stringify(bundleLocales(opts)),
     // Declared launch screens (@bake-native/core screen.js).
     __BAKE_SCREENS__: JSON.stringify(opts.screens?.names ?? []),
@@ -135,6 +136,8 @@ export function nativeDefines(
 ): Record<string, string> {
   return {
     ...defines(target, opts),
+    // For packages; app code is refused (node-global.ts).
+    global: 'globalThis',
     __BAKE_WEB_FETCH__: JSON.stringify(caps.webFetch),
     __BAKE_WEB_SOCKET__: JSON.stringify(caps.webSocket),
     __BAKE_ELEMENT_API__: JSON.stringify(caps.elementApi),
@@ -191,6 +194,7 @@ export async function bundleNative(
   let images = imageAssets(opts.root, target);
   let modules: ReturnType<typeof movedModules> | null = null;
   let builtins: ReturnType<typeof nodeBuiltinImports> | null = null;
+  let nodeGlobal: ReturnType<typeof nodeGlobalPlugin> | null = null;
   let moduleGraph: ReturnType<typeof moduleGraphPlugin> | null = null;
   let loadedModules = new Set<string>();
   // bake dev: each loaded module's static and dynamic imports (swift-ui-dev.ts reaching).
@@ -218,6 +222,7 @@ export async function bundleNative(
   const bundle = (caps: NativeCapabilities) => {
     modules = movedModules(opts.root);
     builtins = nodeBuiltinImports(opts.root);
+    nodeGlobal = nodeGlobalPlugin(opts.root);
     moduleGraph = moduleGraphPlugin(opts.root);
     platform = platformFiles(opts.root, target);
     workers = nativeWorkersPlugin(opts.root, parseAst);
@@ -283,6 +288,7 @@ export async function bundleNative(
               hostCalls?.(target !== 'web' && process.env.BAKE_REACT_HOST_CALLS !== '0'),
               ...(Array.isArray(opts.plugins) && opts.plugins.length ? toBundlerPlugins(opts.plugins) : []),
               builtins!.plugin,
+              nodeGlobal!.plugin,
               moduleGraph!.plugin,
             ],
             define: nativeDefines(target, opts, caps, direct, isHmr),
@@ -388,7 +394,7 @@ export async function bundleNative(
     ...workers.errors,
   ];
   const finalChunks = outputs.filter((o) => o.type === 'chunk');
-  errors.push(...builtins!.survivingErrors(finalChunks));
+  errors.push(...builtins!.survivingErrors(finalChunks), ...nodeGlobal!.survivingErrors(finalChunks));
   // Only bundle workers whose placeholders survived dead-code elimination (e.g. skip dead web branches).
   const activeWorkers = [...workers.registry.values()].filter((w) =>
     finalChunks.some((ch: any) => ch.code.includes(w.placeholder)),

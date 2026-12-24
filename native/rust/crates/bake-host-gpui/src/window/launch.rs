@@ -47,6 +47,9 @@ pub struct DesktopAppConfig {
     /// Optional explicit system text-size multiplier override (`--font-scale`).
     /// When `None`, resolves from `BAKE_FONT_SCALE` or the OS text-size setting.
     pub font_scale: Option<f32>,
+    /// The language this app gives the bundle, before the choice the bundle saved (`setLocale`) and
+    /// the system's languages. `None`: those decide. Choices are among `locales` in bake.config.ts.
+    pub language: Option<String>,
 }
 
 impl Default for DesktopAppConfig {
@@ -72,6 +75,7 @@ impl Default for DesktopAppConfig {
             dev_server: None,
             fresh_state: false,
             font_scale: None,
+            language: None,
         }
     }
 }
@@ -96,6 +100,7 @@ impl fmt::Debug for DesktopAppConfig {
             .field("has_on_window_ready", &self.on_window_ready.is_some())
             .field("dev_server", &self.dev_server)
             .field("fresh_state", &self.fresh_state)
+            .field("language", &self.language)
             .finish()
     }
 }
@@ -147,6 +152,7 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
     if let Some(dir) = bundle_dir.as_deref().filter(|_| config.fresh_state) {
         BakeDesktopHost::clear_persisted_state(dir);
     }
+    host.set_language(config.language.take());
     host.set_root_window_origin(0.0, if config.show_titlebar { TITLEBAR_HEIGHT } else { 0.0 });
     host.load_bundle(&BundleSource {
         bundle_bytes: std::mem::take(&mut config.bundle_bytes),
@@ -168,7 +174,20 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
     let host_slot = Rc::new(RefCell::new(Some(host)));
     let on_window_ready_slot = Rc::new(RefCell::new(config.on_window_ready.take()));
 
+    let last_calls = host_handle.clone();
     Application::new().run(move |cx: &mut App| {
+        // AppKit exits the process at the end of `terminate:` ("Quit", Cmd+Q, sign-out): `run` does
+        // not return there. The windows are still open at this point, so hide them for the wait.
+        #[cfg(target_os = "macos")]
+        {
+            let handle = host_handle.clone();
+            cx.on_app_quit(move |cx| {
+                cx.hide();
+                handle.finish_module_calls();
+                async {}
+            })
+            .detach();
+        }
         let win_h = if show_titlebar {
             h + TITLEBAR_HEIGHT
         } else {
@@ -221,7 +240,7 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
                 let dark = appearance_is_dark(window.appearance());
                 let scale = window.scale_factor();
                 host.ensure_text_system(window.text_system().clone());
-                host.set_environment(dark, scale, false, "en-US");
+                host.set_environment(dark, scale, host.is_right_to_left(), "en-US");
                 host.set_viewport(w, h, scale);
                 host.commit_current();
                 host.report_dev_shown();
@@ -240,6 +259,13 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
             },
         );
         if let Ok(window_handle) = handle_res {
+            #[cfg(target_os = "windows")]
+            {
+                let handle = host_handle.clone();
+                let _ = cx.update_window(window_handle.into(), |_, window, _| {
+                    super::session_end::attach(crate::visibility::extract_native_window_handle(window), handle);
+                });
+            }
             if let Some(hook) = on_window_ready_slot.borrow_mut().take() {
                 let _ = cx.update_window(window_handle.into(), |_, window, cx| {
                     hook(window, cx, host_handle);
@@ -250,6 +276,8 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
             cx.activate(true);
         }
     });
+    // Windows: the last window is closed, or the app was asked to quit. No window is left to freeze.
+    last_calls.finish_module_calls();
     Ok(())
 }
 

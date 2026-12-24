@@ -53,7 +53,7 @@ const table = (head, rows) =>
     '/>',
   ].join('\n');
 const names = (targets) => targets.map((t) => label[t]).join(', ');
-/** ✓ / ✗ per target column; `web` is the browser's own (no fail-closed check runs there). */
+/** ✓ / ✗ per target column; `web`: what the web build does with it in app code. */
 const marks = (onNative, web = YES) => [web, ...NATIVE.map((t) => (onNative.includes(t) ? YES : NO))];
 
 export function supportMarkdown(css) {
@@ -70,7 +70,8 @@ export function supportMarkdown(css) {
     '',
     '<Callout title="Native builds check support">',
     'On native targets, `bake build` reports unsupported features with their source location and a suggested replacement.',
-    'Web builds use the browser’s own capabilities.',
+    'In your app code, unsupported tags, SVG attributes and CSS are errors on the web too, such as `<div>` or [text inside an SVG](#svg-text).',
+    'The web build does not check JavaScript globals in any file, or tags and their attributes in `.web.*` files.',
     '</Callout>',
     '',
     'See [porting React screens](/docs/guides/react-native#port-a-screen) and [Web API diagnostics](/docs/guides/web-apis#unsupported-is-a-build-error).',
@@ -79,12 +80,15 @@ export function supportMarkdown(css) {
 
   // Target differences: every entry of the lists that is not the same on every native target.
   out.push('## Differences between targets', '');
-  out.push(`${YES}: supported. ${NO}: a build error on that target.`, '');
+  out.push(`${YES}: supported. ${NO}: a build error on that target. For the web: in your app code.`, '');
   const diff = [];
   for (const [t, e] of supported) {
     if (!e.targets) continue;
     const what = e.internal ? `${code(`<${t}>`)} (internal to ${e.internal})` : code(`<${t}>`);
     diff.push([what, 'element', ...marks(e.targets, e.internal ? 'HTML' : YES)]);
+  }
+  for (const [name, view] of Object.entries<any>(s.customViews)) {
+    if (!name.startsWith('$')) diff.push([code(name), 'built-in view', ...marks(view.targets)]);
   }
   if (s.globals.intl.targets.length !== NATIVE.length)
     diff.push([`${code('Intl')}`, 'JS global', ...marks(s.globals.intl.targets)]);
@@ -99,7 +103,22 @@ export function supportMarkdown(css) {
       if (on.length !== NATIVE.length) diff.push([code(`${p}: ${v}`), 'CSS value', ...marks(on)]);
     }
   }
-  diff.push(['Everything under "Not supported" below that is not in this table', 'all', ...marks([])]);
+  const refused = Object.values<any>(s.elements.unsupported).filter((e) => e.everyTarget);
+  if (refused.length) {
+    const ids = [...new Set(refused.map((e) => e.id)), 'image-svg-text'].map(code).join(', ');
+    diff.push([`Text inside an SVG (${ids})`, 'element', ...marks([], NO)]);
+  }
+  // What the web build checks too, in app code (build-web.ts: the same tag, SVG and CSS checks as native).
+  diff.push(['Other elements under "Not supported" below', 'element', ...marks([], NO)]);
+  diff.push(['Other CSS under "Not supported" below', 'CSS', ...marks([], NO)]);
+  diff.push(['SVG attributes and event handlers under "Not supported" below', 'attribute, event', ...marks([], NO)]);
+  // The React compiler checks the props of its components on the web too. Octane's web output has no such check.
+  diff.push([
+    'Other attributes and event handlers under "Not supported" below, such as `title` or `onDoubleClick` on `<view>`',
+    'attribute, event',
+    ...marks([], 'React \u2717, Octane \u2713'),
+  ]);
+  diff.push(['JavaScript globals and element APIs that this page does not list as supported', 'JS', ...marks([])]);
   out.push(table(['What', 'Kind', ...TARGETS.map(([, l]) => l)], diff), '');
 
   out.push('## Elements', '');
@@ -144,11 +163,86 @@ export function supportMarkdown(css) {
   out.push(
     table(
       ['Element', 'Why', 'Instead'],
-      Object.entries<any>(s.elements.unsupported).map(([t, e]) => [code(`<${t}>`), e.why, e.instead]),
+      Object.entries<any>(s.elements.unsupported).map(([t, e]) => [
+        code(`<${t}>`) + (e.everyTarget ? ' in `<svg>`' : ''),
+        e.why,
+        e.instead,
+      ]),
     ),
     '',
   );
   out.push('Any other tag is an error too (`element-unknown`).', '');
+
+  out.push('### SVG text', '');
+  out.push(
+    'Text inside an SVG in your app code stops the build on every target, the web included. ' +
+      'The rule is `element-text` for inline SVG and `image-svg-text` for SVG files and `data:` URIs in the source. ' +
+      'Place `Text` [over the SVG](/docs/guides/styling-and-controls#element-apis).',
+    '',
+    'Where the web build does not check, only the browser draws the text:',
+    '',
+    table(
+      ['SVG with text the web build does not report', 'Web', 'iOS, Android, macOS, Windows'],
+      [
+        [
+          'Inline SVG in an installed package (`node_modules`) that is not made for BakeNative',
+          'The browser draws the text',
+          'The build stops, for example with `element-text` or, in an Octane app, `element-unknown`',
+        ],
+        ['Inline SVG in a `.web.*` file', 'The browser draws the text', 'The build does not use the file'],
+        [
+          'Image source made at run time or loaded from the network, or a `data:` URI in an installed package',
+          'The browser draws the text',
+          'The text is missing, the rest is drawn',
+        ],
+        [
+          'Elements your code or a package creates at run time',
+          'The browser draws the text',
+          'Development: an error. Release: the build stops if the element is on a first screen it renders. Later, a console error, and the text is missing',
+        ],
+      ],
+    ),
+    '',
+    'On a first screen of a React app, the build names the file and the line:',
+    '',
+    '```text',
+    'src/App.tsx:7:53: error: <text> inside <svg> is not supported: SVG text is not drawn. Instead: place `Text` over the SVG, … (element-text).',
+    '```',
+    '',
+    'Recharts, Victory, Nivo (`@nivo/bar`) and visx (`@visx/axis`) build for the web only, even with their labels off. ' +
+      'Their code also uses HTML elements or browser objects such as `window`. ' +
+      'See the [guide](/docs/guides/styling-and-controls#element-apis).',
+    '',
+    'Packages that ship JSX or TSRX source for BakeNative are checked like your app code.',
+    '',
+    'In development, an `Image` with such an SVG gives one console warning per source. ' +
+      'On the web, inline SVG text that the build did not report does too. A release build does not check images.',
+    '',
+    'To read a network SVG, development downloads it a second time, after the image has loaded. ' +
+      'It also does so when the address shows no type, as in `https://example.com/avatar`. ' +
+      'Known cases without a warning:',
+    '',
+    table(
+      ['Case', 'Why'],
+      [
+        [
+          'CSS backgrounds, on every platform',
+          'Development does not check them. The build checks `data:` URIs and relative paths in a stylesheet, but not paths that start with `/` or an alias',
+        ],
+        [
+          'A source that changes before the image has loaded',
+          'Development skips the replaced SVG. On iOS, Android, macOS and Windows it also skips a new network SVG',
+        ],
+        ['The second download fails', 'There is no file to read, for example when the address works only once'],
+        ['The server sends no SVG content type', 'Development reads only files sent as SVG (`image/svg+xml`)'],
+        [
+          'The server blocks scripts from reading the file (CORS), on the web',
+          'Development cannot read it. The browser still draws the image',
+        ],
+      ],
+    ),
+    '',
+  );
 
   out.push('## Attributes', '');
   out.push(
@@ -195,7 +289,8 @@ export function supportMarkdown(css) {
   out.push('## Event handlers', '');
   const on = (e) =>
     (e.elements ? e.elements.map((t) => code(`<${t}>`)).join(', ') : 'any element') +
-    (e.targets ? `; only on ${names(e.targets)}` : '');
+    (e.targets ? `; only on ${names(e.targets)}` : '') +
+    (e.why ? `. On native targets: ${e.why}. Instead: ${e.instead}` : '');
   out.push(
     table(
       ['Handler', 'Event', 'On', 'Capture'],
@@ -303,11 +398,12 @@ export function supportMarkdown(css) {
 
   out.push('## Element APIs', '');
   out.push(
-    'Read [element handles](/docs/guides/styling-and-controls#element-apis) synchronously through a ref or an event target. Every element accepts `inert` and `autoFocus`.',
+    'Read [element handles](/docs/guides/styling-and-controls#element-apis) synchronously through a ref or an event target.',
     '',
     table(
       ['API', 'Supported members or values'],
       [
+        ['Attributes of every element', '`inert`, `autoFocus`'],
         [
           'Geometry',
           'getBoundingClientRect(), getClientRects(), offsetLeft, offsetTop, offsetWidth, offsetHeight, offsetParent, clientLeft, clientTop, clientWidth, clientHeight',
@@ -345,8 +441,20 @@ export function supportMarkdown(css) {
   );
 
   out.push('## CSS', '');
-  out.push(table(['CSS', 'Names'], [['Properties', css.properties.map(code).join(', ')]]), '');
-  out.push('Accepted without effect (rendering hints): ' + css.ignoredHints.map(code).join(', ') + '.', '');
+  out.push(
+    table(
+      ['CSS', 'Names'],
+      [
+        ['Properties', css.properties.map(code).join(', ')],
+        [
+          code('filter'),
+          `Only a value that changes nothing, such as ${code('none')} or ${code('blur(0)')}: native hosts draw no CSS filter (${code('css-filter-function')})`,
+        ],
+        ['Accepted without effect (rendering hints)', css.ignoredHints.map(code).join(', ')],
+      ],
+    ),
+    '',
+  );
   out.push(
     'Keyword values each property accepts (values only some targets accept are in [Differences between targets](#differences-between-targets)):',
     '',
@@ -363,7 +471,12 @@ export function supportMarkdown(css) {
     return [code(p), text];
   });
   out.push(table(['Property', 'Keywords'], rows), '');
-  out.push('Not supported (a build error, with this id):', '');
+  out.push(
+    'To keep a rule for the web only, wrap it in `@supports not (-bake-native: true)`.',
+    '',
+    'Not supported (a build error, with this id):',
+    '',
+  );
   out.push(
     table(
       ['Id', 'What', 'Why', 'Instead', 'Error on'],
@@ -372,8 +485,48 @@ export function supportMarkdown(css) {
         r.what,
         r.why,
         r.instead,
-        r.targets.length === NATIVE.length ? 'every native target' : names(r.targets),
+        r.targets.length === NATIVE.length ? 'every target, the web included' : names(r.targets),
       ]),
+    ),
+    '',
+  );
+  out.push('### Overflow and absolutely positioned children [#overflow-children]', '');
+  out.push('An absolutely positioned child inside boxes without `position`:', '');
+  out.push(
+    table(
+      ['Box without `position`', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          '`ScrollView`, or a box with `overflow: hidden`',
+          'Does not scroll or cut the child',
+          'As in a browser',
+          'To hold the child, set `position: relative` on this box',
+        ],
+        [
+          'The same box, or one between it and the child, with `opacity` below 1, `isolation: isolate`, or a `z-index` other than `auto`',
+          'Does not hold the child',
+          'Holds the child, which scrolls and is cut with it',
+          '`position: relative` on this box holds the child on every target. To free the child, move it out of this box',
+        ],
+        [
+          'The same box, or one between it and the child, that is a native view of your app',
+          'Does not hold the child',
+          'Holds the child, which scrolls and is cut with it',
+          '`position: relative` on this box holds the child on every target. To free the child, move it out of this box',
+        ],
+        [
+          'For a child without `z-index`, or with `z-index: 0`: the same box, or one between it and the child, that is a link or a button, such as a `Pressable` by default',
+          'Does not hold the child',
+          'Holds the child, which scrolls and is cut with it',
+          '`position: relative` on this box holds the child on every target. To free the child, move it out of this box',
+        ],
+        [
+          'For a child with `visibility: visible`: the same box, one between it and the child, or one around both, with `visibility: hidden`',
+          'Does not hold the child',
+          'iOS and Android hold the child, and it takes no touch. macOS and Windows do not draw it',
+          'Move the child out of the hidden box',
+        ],
+      ],
     ),
     '',
   );

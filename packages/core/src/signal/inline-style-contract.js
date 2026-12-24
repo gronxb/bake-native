@@ -108,7 +108,7 @@ export const ENUM_TABLES = nullMap({
   overflowY: nullMap({ visible: 0, hidden: 1, clip: 1, scroll: 2, auto: 2 }),
   visibility: nullMap({ visible: 0, hidden: 1, collapse: 1 }),
   borderCurve: nullMap({ circular: 0, continuous: 1 }),
-  borderStyle: nullMap({ solid: 0, dashed: 1, dotted: 2, none: 3 }),
+  borderStyle: nullMap({ solid: 0, dashed: 1, dotted: 2, none: 3, hidden: 3 }),
   pointerEvents: nullMap({ auto: 0, none: 1, 'box-none': 2, 'box-only': 3 }),
   cursor: nullMap({ auto: 0, default: 0, pointer: 1, text: 2, 'not-allowed': 3 }),
   objectFit: nullMap({ cover: 0, contain: 1, fill: 2, stretch: 2, none: 3, 'scale-down': 4 }),
@@ -313,81 +313,33 @@ export function parseBoxShorthand(val) {
   return [dims[0], dims[1], dims[2], dims[3]];
 }
 
-const BARE_NUM_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+const FLEX_FACTOR_RE = /^\+?(?:\d+|\d*\.\d+)$/;
+// Only 0 is a length without a unit. Another number may be a factor that core reads, such as 1e1.
+const FLEX_BASIS_RE = /^(?:auto|\+?0*\.?0+|\+?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?(?:px|%|rem|[dsl]?v[wh]))$/;
 
+/**
+ * Writes grow, shrink and basis of a `flex` text (CSS Flexbox 7.1.1) into `map`. False for a text that core has to
+ * read as CSS, also one that CSS refuses, such as a negative factor. A number is no text: see `flex` in style.d.ts.
+ */
 export function parseFlexShorthand(val, map) {
-  if (typeof val !== 'string' || val.includes('(')) return false;
-  const trimmed = val.trim().toLowerCase();
-  if (!trimmed) return false;
-  if (trimmed === 'none') {
-    if (map) {
-      map.set(STYLE_KEY.flexGrow, { value: 0, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexShrink, { value: 0, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexBasis, { value: 0, unit: UNIT_AUTO });
-    }
-    return true;
+  const text = val.trim().toLowerCase();
+  const parts = (text === 'none' ? '0 0 auto' : text === 'initial' ? '0 1 auto' : text).split(/\s+/);
+  let grow = 1;
+  let shrink = 1;
+  let i = 0;
+  if (FLEX_FACTOR_RE.test(parts[0])) {
+    grow = Number(parts[i++]);
+    if (FLEX_FACTOR_RE.test(parts[1])) shrink = Number(parts[i++]);
   }
-  if (trimmed === 'auto') {
-    if (map) {
-      map.set(STYLE_KEY.flexGrow, { value: 1, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexShrink, { value: 1, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexBasis, { value: 0, unit: UNIT_AUTO });
-    }
-    return true;
+  // Without a basis it is 0%, which is `content` in a container without a size. 0px is not.
+  const basis = parts[i] ?? '0%';
+  const read = parts.length <= i + 1 && FLEX_BASIS_RE.test(basis);
+  if (read && map) {
+    map.set(STYLE_KEY.flexGrow, { value: grow, unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexShrink, { value: shrink, unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexBasis, parseDim(basis));
   }
-  if (trimmed === 'initial') {
-    if (map) {
-      map.set(STYLE_KEY.flexGrow, { value: 0, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexShrink, { value: 1, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexBasis, { value: 0, unit: UNIT_AUTO });
-    }
-    return true;
-  }
-  const parts = trimmed.split(/\s+/);
-  if (parts.length === 1) {
-    if (BARE_NUM_RE.test(parts[0])) {
-      if (map) map.set(STYLE_KEY.flex, { value: Number(parts[0]), unit: UNIT_POINT });
-      return true;
-    }
-    const basis = parseDim(parts[0]);
-    if (!basis) return false;
-    if (map) {
-      map.set(STYLE_KEY.flexGrow, { value: 1, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexShrink, { value: 1, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexBasis, basis);
-    }
-    return true;
-  }
-  if (parts.length === 2 && BARE_NUM_RE.test(parts[0])) {
-    const grow = Number(parts[0]);
-    if (BARE_NUM_RE.test(parts[1])) {
-      if (map) {
-        map.set(STYLE_KEY.flexGrow, { value: grow, unit: UNIT_POINT });
-        map.set(STYLE_KEY.flexShrink, { value: Number(parts[1]), unit: UNIT_POINT });
-        map.set(STYLE_KEY.flexBasis, { value: 0, unit: UNIT_POINT });
-      }
-      return true;
-    }
-    const basis = parseDim(parts[1]);
-    if (!basis) return false;
-    if (map) {
-      map.set(STYLE_KEY.flexGrow, { value: grow, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexShrink, { value: 1, unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexBasis, basis);
-    }
-    return true;
-  }
-  if (parts.length === 3 && BARE_NUM_RE.test(parts[0]) && BARE_NUM_RE.test(parts[1])) {
-    const basis = parseDim(parts[2]);
-    if (!basis) return false;
-    if (map) {
-      map.set(STYLE_KEY.flexGrow, { value: Number(parts[0]), unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexShrink, { value: Number(parts[1]), unit: UNIT_POINT });
-      map.set(STYLE_KEY.flexBasis, basis);
-    }
-    return true;
-  }
-  return false;
+  return read;
 }
 
 export function parseTextDecoration(val) {
@@ -427,11 +379,7 @@ export function parseFontWeight(val) {
 
 export function isValidShadowOffset(val) {
   if (val == null || typeof val !== 'object' || Array.isArray(val)) return false;
-  const w = val.width;
-  const h = val.height;
-  if (w !== undefined && (typeof w !== 'number' || !Number.isFinite(w))) return false;
-  if (h !== undefined && (typeof h !== 'number' || !Number.isFinite(h))) return false;
-  return w !== undefined || h !== undefined;
+  return Number.isFinite(val.width) && Number.isFinite(val.height);
 }
 
 export const TRANSFORM_DEPS = {
@@ -540,7 +488,7 @@ export function isInlineStyleChecked() {
   return typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 }
 
-function formatValueForDiagnostic(v) {
+export function formatValueForDiagnostic(v) {
   if (typeof v === 'string') return JSON.stringify(v);
   if (typeof v === 'number') return String(v);
   if (v === null) return 'null';
@@ -595,6 +543,46 @@ export function validateInlineStyleKey(rawKey) {
   };
 }
 
+// An escaped character, a string, a comment or an unquoted URL: what it holds ends nothing.
+const CLOSED_TEXT = /\\[^\n]|"(?:[^"\\\n]|\\[^])*"|'(?:[^'\\\n]|\\[^])*'|\/\*[^]*?\*\/|url\([^"')]*\)/gi;
+
+/**
+ * Text that would change the declaration behind it: `red; width: 9px` writes a second one, and an open
+ * comment, quote or bracket takes in the next one. CSSOM refuses or closes such a value.
+ */
+function leavesDeclaration(value) {
+  if (!/[;{}"'\\()[\]]|\/\*/.test(value)) return false;
+  const rest = value.replace(CLOSED_TEXT, ' ');
+  if (/[;{}"'\\]|\/\*/.test(rest)) return true;
+  // The closing brackets still owed, the next one last.
+  let open = '';
+  for (const c of rest) {
+    if (c === '(') open += ')';
+    else if (c === '[') open += ']';
+    else if (c === ')' || c === ']') {
+      if (!open.endsWith(c)) return true;
+      open = open.slice(0, -1);
+    }
+  }
+  return open !== '';
+}
+
+/** What is wrong with the text of a style value, whatever the property, or null. */
+function textError(value) {
+  if (typeof value !== 'string') return null;
+  if (leavesDeclaration(value)) return 'a quote, comment or bracket stays open, or the value ends early';
+  // CSSOM refuses it in a value, and HTML from a server applies it. So the two would differ.
+  if (value.includes('!') && /!\s*important\b/i.test(value.replace(CLOSED_TEXT, ' ')))
+    return '`!important` is not part of a style value. Put the declaration into a class';
+  return null;
+}
+
+/** What the shadow keys of React Native take: they have no CSS text that the engine could check. */
+function isShadowValue(k, value) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return false;
+  return k !== 'shadowOpacity' || value <= 1;
+}
+
 /**
  * Validate a single inline style declaration `(rawKey, value)` against the exact same tables and
  * parsers used by `encodePropsStyles` + `encodeExtraInlineCss`.
@@ -604,9 +592,10 @@ export function validateInlineStyleEntry(rawKey, value) {
   if (value === undefined || value === null) return null;
   if (typeof rawKey !== 'string' || !rawKey) return validateInlineStyleKey(rawKey);
   const k = styleKey(rawKey);
+  const wrong = textError(value);
 
   if (k.startsWith('--')) {
-    const reason = validateInlineCssVarValue(k, value);
+    const reason = wrong ?? validateInlineCssVarValue(k, value);
     if (reason === null) return null;
     return {
       id: 'inline-style-value',
@@ -616,6 +605,14 @@ export function validateInlineStyleEntry(rawKey, value) {
     };
   }
 
+  if (wrong !== null) {
+    return {
+      id: 'inline-style-value',
+      key: rawKey,
+      cssProp: toCssPropName(k),
+      message: `Invalid inline style \`${rawKey}: ${formatValueForDiagnostic(value)}\`: ${wrong} (inline-style-value).`,
+    };
+  }
   if (isLogicalStyleKey(k)) {
     if (formatDelegatedCssValue(k, value) !== null) return null;
     const cssProp = toCssPropName(k);
@@ -625,9 +622,7 @@ export function validateInlineStyleEntry(rawKey, value) {
       cssProp,
       message: `Unencodable inline style \`${rawKey}: ${formatValueForDiagnostic(value)}\` on native targets: logical property expects a CSS value string or finite number (inline-style-value).`,
     };
-  }
-
-  if (k === 'padding' || k === 'margin' || k === 'inset') {
+  } else if (k === 'padding' || k === 'margin' || k === 'inset') {
     if (parseBoxShorthand(value) !== null || isExtraCssHandled(k, value)) return null;
   } else if (
     k === 'paddingHorizontal' ||
@@ -646,6 +641,8 @@ export function validateInlineStyleEntry(rawKey, value) {
     }
   } else if (k === 'shadowOffset') {
     if (isValidShadowOffset(value)) return null;
+  } else if (k === 'shadowRadius' || k === 'shadowOpacity' || k === 'elevation') {
+    if (isShadowValue(k, value)) return null;
   } else if (k === 'transform') {
     if (isEncodableTransformValue(value)) return null;
   } else if (k === 'resizeMode') {

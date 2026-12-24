@@ -12,13 +12,17 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { versionIssues } from '../check-versions.ts';
+import { beyondZero, versionIssues } from '../check-versions.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const version = process.argv[2] ?? JSON.parse(readFileSync(join(repo, 'packages/core/package.json'), 'utf8')).version;
 if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version ?? '')) {
   console.error('usage: version.ts [x.y.z[-pre]]');
   process.exit(2);
+}
+for (const issue of beyondZero('the release', version)) {
+  console.error(`✗ ${issue}`);
+  process.exit(1);
 }
 const [major, minor] = version.split('.').map(Number);
 

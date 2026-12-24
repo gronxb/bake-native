@@ -1,4 +1,4 @@
-import { libraryIntrinsics, privateReact, reactLibraryHooks } from './intrinsic-libraries.ts';
+import { checkRendererPeer, libraryIntrinsics, privateReact, reactLibraryHooks } from './intrinsic-libraries.ts';
 import { appSourcePath, projectError } from './app-source.ts';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { vitePostcss } from '@bake-native/bundler-vite';
@@ -14,6 +14,7 @@ import {
 } from '@bake-native/compiler';
 import { parseModuleSpec, viewCatalog } from '@bake-native/codegen';
 import { coreSource as here } from './toolchain.js';
+import { nativeRuntimeTransform } from './octane-runtime.ts';
 import { failClosed, throwErrors, type BuildFinding, type SwiftImport, realpathOr } from './build-checks.ts';
 
 export const octaneRenderer = '@bake-native/octane/renderer';
@@ -88,7 +89,9 @@ export function pureModules(adapter: string | null | undefined) {
       'ui/native-tab-bar.tsrx',
       'ui/tab-bar.tsrx',
       'ui/css-tab-bar.tsrx',
+      'ui/native-header.tsrx',
       'ui/header.tsrx',
+      'ui/css-header.tsrx',
       'ui/elements.tsrx',
       'ui/slider-css.tsrx',
       'swift-ui/index.tsrx',
@@ -105,7 +108,7 @@ export function pureModules(adapter: string | null | undefined) {
     transform: {
       order: 'post' as const,
       filter: {
-        id: /(?:list|view|components|hooks|native-tab-bar|tab-bar|css-tab-bar|header|elements|slider-css|swift-host|index)\.tsrx(?:\?|$)|(?:host|swift-ui[\\/]index|swift-ui[\\/]modifiers|ui[\\/]swift)\.js(?:\?|$)/,
+        id: /(?:list|view|components|hooks|native-tab-bar|tab-bar|css-tab-bar|header|css-header|native-header|elements|slider-css|swift-host|index)\.tsrx(?:\?|$)|(?:host|swift-ui[\\/]index|swift-ui[\\/]modifiers|ui[\\/]swift)\.js(?:\?|$)/,
       },
       handler(code: string, id: string) {
         if (files.has(normalize(id.split('?')[0]))) return { moduleSideEffects: false };
@@ -369,6 +372,7 @@ export const rendererModule = {
         return `export * from 'octane/universal/native';\nexport { registerUniversalStyles } from ${JSON.stringify(octaneRenderer)};`;
     },
   },
+  transform: nativeRuntimeTransform,
 };
 
 /**
@@ -402,6 +406,7 @@ export function builtInViews(
       if (!react && !file.endsWith('.tsrx')) return null;
       const app = opts && appSourcePath(opts.root, file);
       const library = !app && libraryIntrinsics(file, opts?.renderer);
+      if (opts && !app && !library) checkRendererPeer(code, file, opts.root, opts.renderer);
       let lowered: ReturnType<typeof lowerViews>;
       try {
         lowered = lowerViews(

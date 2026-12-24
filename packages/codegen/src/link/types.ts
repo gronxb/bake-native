@@ -5,8 +5,11 @@ import type { ModuleSpec } from '../specs/types.ts';
 /** Where the prebuilt Apple runtime is unpacked in an app, relative to its root. */
 export const APPLE_RUNTIME_DIR = '.bake/native/bakenative';
 
-/** The Android host's own minSdk: an app's when bake.config.ts has no android.minSdk. */
-export const ANDROID_MIN_SDK = 29;
+/**
+ * The Android host's own minSdk, Android 9: an app's when bake.config.ts has no android.minSdk. The copies that Gradle,
+ * Rust and the app template need are compared with it in tools/android-min-sdk.test.ts.
+ */
+export const ANDROID_MIN_SDK = 28;
 
 /** The host family of each native target (one build unit per family). */
 export const FAMILY: Record<string, string> = { ios: 'apple', mac: 'apple', android: 'android', windows: 'windows' };
@@ -52,9 +55,19 @@ export interface AppModuleUnit {
   rust?: string;
 }
 
+/** What an Intl library the host loads at run time is compiled with besides the FormatJS SDK. */
+export interface IntlLibraryFiles {
+  /** Include directories of `bake_intl_library.h` and `jsi/jsi.h`. */
+  include: string[];
+  /** `jsi.cpp`: the library has its own copy, so it needs no symbol of the host. */
+  source: string;
+}
+
 export interface RegistrationOptions {
   desktopHost?: boolean;
   intl?: IntlLink;
+  /** Android with `intl`: the files its Intl library is compiled with. */
+  intlLibrary?: IntlLibraryFiles;
   bakenative?: string;
   prebuilt?: boolean;
   views?: RegistrationView[];

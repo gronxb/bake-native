@@ -23,8 +23,12 @@ export default defineConfig({
 
 List distinct BCP 47 tags, default first. Omitting `locales` gives you English. Your app supplies the translations.
 
-<Callout type="warn">
-  Only the web follows the user's language today. On iOS, Android, macOS and Windows, `locale()` always returns the first tag, and the first screen is baked in it. Follow [issue #693](https://github.com/gronxb/bake-native/issues/693).
+Each target opens in the first of the user's languages that is in this list, else in the first tag. `ko` also matches `ko-KR`.
+
+The writing direction follows that language, never the device. Without a right-to-left language in `locales`, the app is laid out left to right on every device.
+
+<Callout type="info">
+  First screens are baked in the first tag only. In another language, the app shows its first screen when JavaScript has rendered it.
 </Callout>
 
 ```ts title="src/greeting.ts"
@@ -33,9 +37,9 @@ import { locale } from '@bake-native/core';
 export const greeting = locale() === 'ko' ? '안녕하세요' : 'Hello';
 ```
 
-Import `greeting` from `./greeting` and render it in your heading. [Run the web app](/docs/quick-start#run-the-counter) with Korean selected and look for **안녕하세요**.
+Import `greeting` from `./greeting` and render it in your heading. [Run the app](/docs/quick-start#run-the-counter) with Korean as the first language of the device or browser, and look for **안녕하세요**.
 
-On web, [setLocale](/docs/reference/api-locale) saves a preference when local storage is available. On iOS, Android, macOS and Windows it saves nothing.
+[setLocale](/docs/reference/api-locale#set-locale) saves the user's own choice for the next launch. Native apps save it under the `name` in your `package.json`: with more than one language, `bake build` for a native target stops without one.
 
 Check [which snapshots were emitted](/docs/reference/manifest#locales-and-frames).
 
@@ -134,6 +138,10 @@ With app-wide `bake: false`, omit `resumable` or set it to `false`.
 | `resumable: true` (default) | Right after the baked first screen, or on an earlier interaction. Effects run without a tap. |
 | `resumable: 'interaction'` | On the first interaction that needs the main bundle. Each baked screen needs a button, field or scrollable area to pass the build. |
 | `resumable: false` | Immediately, with no boot shell |
+
+On Android, macOS and Windows, `'interaction'` does not start the app on a mouse wheel or trackpad scroll handled by `onWheel`. The handler runs once another input has started the app.
+
+`bake build` warns about such screens. Use `true` if the wheel must work first.
 
 Without a snapshot, startup is immediate. `bake build` has no flag for this.
 

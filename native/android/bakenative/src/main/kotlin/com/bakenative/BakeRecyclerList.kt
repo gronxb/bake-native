@@ -55,6 +55,9 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal val isProgrammaticSmoothScrollForTest: Boolean
         get() = programmaticSmoothScroll
 
+    /** The pass of a row that is a view of the app, from `BakeViewHost.factoryPasses`. */
+    internal var passOf: ((View) -> NativeViewPass?)? = null
+
     private var onBindSlot: ((slotIndex: Int, position: Int) -> Unit)? = null
     private var onUnbindSlot: ((slotIndex: Int) -> Unit)? = null
 
@@ -76,6 +79,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         ) -> Unit
     )? = null
 
+    internal val coast = BakeListCoast(this)
+
     private val slotAdapter = SlotAdapter()
     private val linearLayoutManager = LinearLayoutManager(context, VERTICAL, false)
 
@@ -93,10 +98,12 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         adapter = slotAdapter
         addOnScrollListener(object : OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == SCROLL_STATE_SETTLING && !programmaticSmoothScroll) coast.start()
+                else if (newState == SCROLL_STATE_IDLE) coast.end()
                 if (newState == SCROLL_STATE_DRAGGING) {
                     userInitiatedScroll = true
                     programmaticSmoothScroll = false
-                    dismissKeyboardForUserInteraction(recyclerView)
+                    if (!coast.takesTouch) dismissKeyboardForUserInteraction(recyclerView)
                 } else if (newState == SCROLL_STATE_IDLE) {
                     if (userInitiatedScroll && !suppressPinUpdate) {
                         computeCurrentScrollOffsetDp()?.let { metrics.onUserScroll(it) }
@@ -108,6 +115,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 val moved = dx != 0 || dy != 0
+                if (moved && coast.scrolled(dx, dy)) dismissKeyboardForUserInteraction(recyclerView)
                 val offset = computeCurrentScrollOffsetDp()
                 if (offset != null) {
                     if (!suppressPinUpdate && !programmaticSmoothScroll && (userInitiatedScroll || moved)) {
@@ -721,7 +729,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             } else {
                 LayoutParams(LayoutParams.MATCH_PARENT, itemHeightPx)
             }
-            val container = FrameLayout(parent.context).apply { layoutParams = lp }
+            val container = BakeSlotContainer(parent.context) { passOf?.invoke(it) }.apply { layoutParams = lp }
             val holder = SlotViewHolder(container, slotIndex = -1, boundRow = -1, isBound = false)
             val freeIdx = findFreeSlotIndex()
             if (freeIdx >= 0) {

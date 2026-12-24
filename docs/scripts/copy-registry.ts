@@ -1,13 +1,19 @@
 // Serve both generations of CLI on the docs host. The original registry's index pins its final
 // releases. Bake uses the full history so it can merge app-owned changes from any locked version.
-import { cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { publishedVersion, servedIndex, type RegistryIndex } from './served-registry.ts';
 
 // Load the checkout's registry tool at build time. Codegen typechecks its own implementation.
 const registryTool = new URL('../../packages/codegen/src/index.ts', import.meta.url);
-const { buildRegistry, sha256 }: {
+const {
+  buildRegistry,
+  satisfies,
+  sha256,
+}: {
   buildRegistry(dir: string, options: { check: true }): { stale: string[] };
+  satisfies(version: string, range: string): boolean;
   sha256(text: string): string;
 } = await import(registryTool.href);
 
@@ -22,9 +28,26 @@ const legacyIndex: { modules: Record<string, { versions: Record<string, { sha256
   readFileSync(legacyIndexFile, 'utf8'),
 );
 
+const publishedFile = join(registry, 'published.json');
+const published = publishedVersion(existsSync(publishedFile) ? readFileSync(publishedFile, 'utf8') : null);
+const index: RegistryIndex = JSON.parse(readFileSync(join(registry, 'r', 'index.json'), 'utf8'));
+const served = servedIndex(index, (range) => satisfies(published, range));
+
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
-cpSync(join(registry, 'r'), join(outDir, 'bake'), { recursive: true });
+mkdirSync(join(outDir, 'bake'));
+writeFileSync(join(outDir, 'bake', 'index.json'), JSON.stringify(served, null, 2) + '\n');
+for (const [name, { versions }] of Object.entries(served.modules)) {
+  mkdirSync(join(outDir, 'bake', name));
+  for (const version of Object.keys(versions)) {
+    cpSync(join(registry, 'r', name, `${version}.json`), join(outDir, 'bake', name, `${version}.json`));
+  }
+}
+for (const [name, { latest }] of Object.entries(index.modules)) {
+  const now = served.modules[name]?.latest;
+  if (now !== latest)
+    console.log(`${name}@${latest} waits for a newer BakeNative on npm than ${published}; serving ${now ?? 'none'}`);
+}
 cpSync(legacyIndexFile, join(outDir, 'index.json'));
 for (const [name, { versions }] of Object.entries(legacyIndex.modules)) {
   mkdirSync(join(outDir, name), { recursive: true });

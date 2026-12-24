@@ -16,21 +16,21 @@ extension BakeUIKitHost {
         } else {
           handle = Unmanaged.passUnretained(slot).toOpaque()
         }
-        bake_native_doc_set_list_slot_layout(
-          doc, node, handle, Int32(clamping: row), Float(origin.x), Float(origin.y)
-        )
+        doc.use { core in bake_native_doc_set_list_slot_layout(
+          core, node, handle, Int32(clamping: row), Float(origin.x), Float(origin.y)
+        ) }
       }
     }
     list.onContentSize = { [weak self] list, size in
       self?.afterPatch { [weak self, weak list] in
         guard let self, let list, let doc = self.docPtr, let node = self.findNode(for: list) else { return }
-        bake_native_doc_set_list_content_size(doc, node, Float(size.width), Float(size.height))
+        doc.use { core in bake_native_doc_set_list_content_size(core, node, Float(size.width), Float(size.height)) }
       }
     }
     list.onScrollOffset = { [weak self] list, offset in
       self?.afterPatch { [weak self, weak list] in
         guard let self, let list, let doc = self.docPtr, let node = self.findNode(for: list) else { return }
-        bake_native_doc_set_scroll_offset(doc, node, Float(offset.x), Float(offset.y))
+        doc.use { core in bake_native_doc_set_scroll_offset(core, node, Float(offset.x), Float(offset.y)) }
       }
     }
   }

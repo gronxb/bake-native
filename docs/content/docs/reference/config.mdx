@@ -29,7 +29,7 @@ Without `targets`, the config selects web only. [Set the platform list, iOS mini
 
 ### Android API level (`android.minSdk`) [#android]
 
-Android defaults to API 29. [Set the minimum SDK, required hardware and manifest permissions](/docs/reference/config-platforms#android).
+Android defaults to API 28 (29 in version 0.13.0). [Set the minimum SDK, required hardware and manifest permissions](/docs/reference/config-platforms#android).
 
 ### Permissions [#permissions]
 
@@ -112,7 +112,7 @@ Use `css.webOnly` for styles that tooling generates. [Filter unsupported generat
 
 ### Languages (`locales`) [#locales]
 
-The first tag is the default, and the only one `locale()` returns on iOS, Android, macOS and Windows today. Omit `locales` for English. [Choose the default language and see what each target uses](/docs/reference/config-startup#locales).
+The first tag is the default, for a user whose languages are not in the list. Omit `locales` for English. [Choose the default language and see how the app picks one](/docs/reference/config-startup#locales).
 
 ### Launch screens (`screens`) [#screens]
 

@@ -82,7 +82,7 @@ final class BakeOverlayContainerView: UIView {
 // MARK: - Full-Screen Modal View Controller (`dialog.showModal()`)
 
 @MainActor
-final class BakeModalViewController: UIViewController {
+class BakeModalViewController: UIViewController {
   let container = BakeOverlayContainerView()
   let scrimView = UIView()
   var onViewportChange: (@MainActor (CGSize, UIEdgeInsets) -> Void)?
@@ -173,7 +173,7 @@ final class BakeModalViewController: UIViewController {
 @MainActor
 final class BakeSheetViewController: UIViewController, UISheetPresentationControllerDelegate {
   private static let contentDetentId = UISheetPresentationController.Detent.Identifier("bakeSheetContent")
-  private let scrollContainer = UIScrollView()
+  private let scrollContainer = BakeSheetScrollView()
   private weak var hostedView: UIView?
   private var lastOpenSnapshot: UIView?
   private var snapshotScheduled: Bool = false

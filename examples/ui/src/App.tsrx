@@ -147,6 +147,18 @@ export function App() @{
                 label={sliderWide ? 'Narrow row' : 'Wide row'}
                 onPress={() => setSliderWide(!sliderWide)}
               />
+              <Host hidden={sliderWide} testID="narrow-host">
+                <Text>{'Narrow: host'}</Text>
+              </Host>
+              <Column hidden={sliderWide} testID="narrow-column">
+                <Text>{'Narrow: column'}</Text>
+              </Column>
+              <Row hidden={sliderWide} testID="narrow-row">
+                <Text>{'Narrow: row'}</Text>
+              </Row>
+              <Text hidden={sliderWide} numberOfLines={2} testID="narrow-text">
+                {'Narrow: text'}
+              </Text>
             </>
           }
         </View>

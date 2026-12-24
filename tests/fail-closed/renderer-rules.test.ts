@@ -492,6 +492,8 @@ export default function App() {
   ]);
   // The last two views are ones the build read in full: their props go to the host as they are.
   const js = mainSource(release);
+  // The check of style values is the build's, and stays out of the bundle.
+  assert.doesNotMatch(js, /Invalid inline style|Unencodable inline style/);
   assert.equal(js.match(/View\.\$\$bakeAsWritten\(\{\s*className: "(bar|dot)"/g)?.length, 2);
   assert.deepEqual(created(device.batches[0]).slice(-2), [
     ['bake-container', { className: 'bar', style: { width: 80, opacity: 1 } }],
@@ -511,17 +513,20 @@ export default function App() {
     [
       ['update', { style: { width: 'wide', opacity: 1 } }],
       ['update', { value: 'After' }],
-      ['update', { style: { fontSize: 'NaNrem', color: 'red' } }],
+      ['update', { style: { fontSize: 'big', color: 'red' } }],
       ['event', 'click', null],
       ['update', { className: 'bar', style: { width: 'wide', opacity: 'faint' } }],
       ['update', { style: { left: 2 }, className: 'dot' }],
     ],
   );
-  // A bundle that checks every render, as a bake dev bundle does, refuses the same update.
+  // A bundle that checks every render, as a bake dev bundle does, refuses the same update. This host has
+  // no CSS engine to ask about the width, so the first refusal is the height, which is no value at all.
   const checked = await deviceRun(withEnv('BAKE_DEV_CHECKS', '1', () => build('ios')));
   assert.deepEqual(
     checked.thrown.map((error) => error.message),
-    ['Unsupported value for style "width". Use a non-negative number, percentage or "auto".'],
+    [
+      'Unencodable inline style `height: {}` on native targets: value cannot be encoded and would be dropped at runtime. Instead: pass a supported value for `height` (inline-style-value).',
+    ],
   );
   // React takes the screen down with the error, as every bundle did before release stopped checking.
   assert.deepEqual(
@@ -536,6 +541,6 @@ export default function App() {
   assert.match(diagnostics, /First-screen bake failed for ios/);
   assert.match(
     diagnostics,
-    /src\/App\.tsx:9:\d+: .*Unsupported value for style "width"\. Use a non-negative number, percentage or "auto"\./,
+    /src\/App\.tsx:9:\d+: .*Invalid inline style `width: "wide"`: `width: wide` is not supported on native targets/,
   );
 });

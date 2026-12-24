@@ -2,9 +2,9 @@ package com.bakenative
 
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.os.Build
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -22,6 +22,7 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BakeDeletedFontFileTest {
     @get:Rule val folder = TemporaryFolder()
+    @get:Rule val core = CoreFontAnswers()
 
     private val repository = generateSequence(File("").absoluteFile) { it.parentFile }
         .first { File(it, "packages/core/fonts").isDirectory }
@@ -41,12 +42,9 @@ class BakeDeletedFontFileTest {
         return bundle
     }
 
-    /** Android 9 takes one file for a family and slants it, so [italicFile] counts from Android 10 on. */
     private fun assertDefaultIs(regularFile: File, italicFile: File) {
-        val italicFace = if (Build.VERSION.SDK_INT >= 29) Typeface.createFromFile(italicFile)
-        else Typeface.create(Typeface.createFromFile(regularFile), 400, true)
         assertEquals("regular", width(Typeface.createFromFile(regularFile)), width(BakeTypefaceCache.get(400)), 0f)
-        assertEquals("italic", width(italicFace), width(BakeTypefaceCache.get(400, italic = true)), 0f)
+        assertEquals("italic", width(Typeface.createFromFile(italicFile)), width(BakeTypefaceCache.get(400, italic = true)), 0f)
     }
 
     @Test
@@ -66,6 +64,33 @@ class BakeDeletedFontFileTest {
         assertDefaultIs(regular, italic)
     }
 
+    @Test
+    fun aFamilyWithoutAnItalicFileSlantsTheRegularOne() {
+        BakeTypefaceCache.setDefaultFamily("No Italic")
+        open("no-italic", "No Italic", regular)
+        assertDefaultIs(regular, regular)
+        assertTrue("slanted", BakeTypefaceCache.get(400, italic = true).isItalic)
+        assertFalse("upright", BakeTypefaceCache.get(400).isItalic)
+    }
+
+    /** Deletes [gone] of a family of two files: first with nothing drawn yet, then with the family set up again. */
+    private fun deleteOne(name: String, gone: File, left: File) {
+        BakeTypefaceCache.setDefaultFamily(name)
+        val bundle = open(name, name, regular, italic)
+        assertTrue("SETUP: not deleted", File(bundle, gone.name).delete())
+        // The app has the file open, so it can still draw it.
+        assertDefaultIs(regular, italic)
+        BakeTypefaceCache.setDefaultFamily(null)
+        BakeTypefaceCache.setDefaultFamily(name)
+        assertDefaultIs(left, left)
+    }
+
+    @Test
+    fun withoutItsDeletedRegularFileTheFamilyDrawsTheItalicOne() = deleteOne("Regular Gone", regular, italic)
+
+    @Test
+    fun withoutItsDeletedItalicFileTheFamilyDrawsTheRegularOne() = deleteOne("Italic Gone", italic, regular)
+
     /** The deleted file is of another family, which is only a fallback of the default font. */
     @Test
     fun theDefaultFontKeepsItsItalicFileWhenAFallbackFontIsDeleted() {
@@ -74,6 +99,8 @@ class BakeDeletedFontFileTest {
         open("kept", "Kept Default", regular, italic)
         assertDefaultIs(regular, italic)
         assertTrue("SETUP: not deleted", other.deleteRecursively())
+        // Naming the same family again makes nothing new, so another one comes first.
+        BakeTypefaceCache.setDefaultFamily(null)
         BakeTypefaceCache.setDefaultFamily("Kept Default")
         assertDefaultIs(regular, italic)
     }

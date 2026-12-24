@@ -54,10 +54,10 @@ fn bake_text_backend_glyph_mask_blits_onto_backdrop_canvas() {
 
     let mut canvas = BackdropCanvas::new(0, 0, 32, 32, 0xFFFF_FFFF);
     let sc = canvas.full_scissor();
-    composite_text_with_bake_text(
+    let lines = composite_text_with_bake_text(
         &mut canvas,
         &bake_text::TextCache::new(Arc::new(MockMaskBackend)),
-        "Hi",
+        "Hi\nHo",
         &["system-ui".to_owned()],
         10.0,
         400,
@@ -84,6 +84,7 @@ fn bake_text_backend_glyph_mask_blits_onto_backdrop_canvas() {
         1.0,
         sc,
     );
+    assert_eq!(lines, 2);
     // Baseline = y(6) + ascent(8) = 14 -> mask covers x=[4..8), y=[10..14).
     let dark_off = (11 * 32 + 5) * 4;
     assert_eq!(

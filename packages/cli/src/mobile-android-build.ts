@@ -1,7 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { parseAndroidAbis } from '@bake-native/codegen';
 import { readZip } from './aar-check.ts';
 import { androidRuntime } from './android-runtime.ts';
+import { missingIntlLibrary, missingIntlMessage } from './missing-intl-library.ts';
 import { androidSdk } from './mobile-android.js';
 import type { MobileBuildOptions, MobileBuildTools } from './mobile-app.js';
 
@@ -62,13 +64,8 @@ export function buildAndroidApp(opts: MobileBuildOptions, tools: MobileBuildTool
   const host = join(opts.root, 'android');
   const sdk = androidSdk(tools.env, tools.platform);
   const env: NodeJS.ProcessEnv = { ...tools.env, ANDROID_HOME: sdk };
-  const selected = opts.abi
-    ? [opts.abi]
-    : (env.BAKE_ANDROID_ABIS || 'arm64-v8a,x86_64').split(',').map((abi) => abi.trim());
-  for (const abi of selected) {
-    if (!['arm64-v8a', 'x86_64'].includes(abi)) throw new Error(`Unsupported ABI: ${abi}. Choose arm64-v8a or x86_64.`);
-  }
-  const abis = [...new Set(selected)].join(',');
+  const selected = parseAndroidAbis(opts.abi || env.BAKE_ANDROID_ABIS || 'arm64-v8a,x86_64').map(({ abi }) => abi);
+  const abis = selected.join(',');
   const { repository, checkout, version } = androidRuntime(host, env, opts.bakenative);
   const runtime =
     repository !== undefined
@@ -96,10 +93,13 @@ export function buildAndroidApp(opts: MobileBuildOptions, tools: MobileBuildTool
   const product = join(dir, file);
   // Gradle accepts ABI filters even when the AAR has no native libraries for
   // that ABI. Fail here instead of crashing on the first System.loadLibrary.
-  const files = new Set(readZip(readFileSync(product)).map(({ name }) => name));
+  const entries = readZip(readFileSync(product));
+  const files = new Set(entries.map(({ name }) => name));
   for (const abi of selected) {
     const lib = `${opts.aab ? 'base/' : ''}lib/${abi}/libbakenative.so`;
     if (!files.has(lib)) throw new Error(`${file} is missing ${lib}. Use a BakeNative runtime built for ${abi}.`);
   }
+  const intl = missingIntlLibrary(entries, `${opts.aab ? 'base/' : ''}lib/`, selected);
+  if (intl) throw new Error(missingIntlMessage(intl, opts.intlUses));
   return product;
 }

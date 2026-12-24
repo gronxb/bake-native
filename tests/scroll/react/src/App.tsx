@@ -19,10 +19,10 @@ export default function App() {
   return (
     <View accessibilityRole="main" className="page">
       <View accessibilityRole="banner" className="head">
-        <Text accessibilityRole="heading" className="title">
+        <Text accessibilityRole="heading" className="title sans">
           Inner scroll
         </Text>
-        <Text className="status" testID="status">
+        <Text className="status sans small" testID="status">
           {'list scrollTop ' + top}
         </Text>
       </View>
@@ -33,8 +33,8 @@ export default function App() {
       >
         {ROWS.map((r) => (
           <View className="row" key={r}>
-            <Text className="row-n">{String(r)}</Text>
-            <Text className="row-label">{'Row ' + r}</Text>
+            <Text className="row-n sans small">{String(r)}</Text>
+            <Text className="row-label sans small">{'Row ' + r}</Text>
           </View>
         ))}
       </ScrollView>
@@ -51,16 +51,16 @@ export default function App() {
         contentContainerClassName="panel-content"
         bottomOffset={12}
       >
-        <Text className="panel-text">A panel that scrolls on its own, with a strip of chips inside it.</Text>
+        <Text className="panel-text sans small">A panel that scrolls on its own, with a strip of chips inside it.</Text>
         <ScrollView horizontal className="chips">
           {CHIPS.map((c) => (
-            <Text className="chip" key={c}>
+            <Text className="chip sans small" key={c}>
               {'Chip ' + c}
             </Text>
           ))}
         </ScrollView>
         {PARAGRAPHS.map((r) => (
-          <Text className="panel-text" key={r}>
+          <Text className="panel-text sans small" key={r}>
             {'Paragraph ' + r + ' of the panel, long enough to wrap onto a second line.'}
           </Text>
         ))}

@@ -40,3 +40,6 @@
 @supports (-bake-native: true) {
   .clip-menu-host { z-index: 1; transform: translateX(0px); }
 }
+
+/* The look before text without a style used the system font at 16px (#576). */
+.dialog { font-family: Times; }

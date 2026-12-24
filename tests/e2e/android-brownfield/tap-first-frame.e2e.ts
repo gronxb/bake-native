@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'e2e';
 import { test } from '../android/fixtures.ts';
+import { bundleFrame } from '../support/bundle-frame.ts';
 import { CATALOG, OCTANE_TAB, PKG, apk, findRow, pushBundle, repo } from './host.ts';
 import { analyze, record, stressStage } from './screen-frames.ts';
 
@@ -59,12 +60,7 @@ test(
         throw new Error('BROWNFIELD_STRESS_CACHE=1 requires BROWNFIELD_TAP_SCREENS=stress-views');
       const bundle = join(assets, 'stress-views');
       const manifest = JSON.parse(readFileSync(join(bundle, 'manifest.json'), 'utf8'));
-      if (
-        manifest.frame ||
-        manifest.frames ||
-        existsSync(join(bundle, 'frame.baked')) ||
-        existsSync(join(bundle, 'app.baked'))
-      ) {
+      if (manifest.frame || manifest.frames || readdirSync(bundle).some((file) => file.endsWith('.baked'))) {
         throw new Error('BROWNFIELD_STRESS_CACHE=1 requires a Release APK with no embedded Stress Views frame');
       }
     }
@@ -84,7 +80,7 @@ test(
       for (const s of subjects) {
         const stress = s.id === 'stress-views';
         const requireHit = stress && STRESS_CACHE;
-        const hasBakedFrame = existsSync(join(s.bundle, 'frame.baked')) || existsSync(join(s.bundle, 'app.baked'));
+        const hasBakedFrame = bundleFrame(s.bundle) !== null;
         const bytecodeSha256 = sha256(join(s.bundle, 'app.hbc'));
         for (const cache of requireHit ? [true] : [false, true]) {
           for (let run = 0; run < RUNS; run++) {

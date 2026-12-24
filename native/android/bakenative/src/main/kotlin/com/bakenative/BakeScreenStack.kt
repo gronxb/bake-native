@@ -18,6 +18,7 @@ internal class BakePageFragment : Fragment() {
     internal var pageContainer: BakePageContainer? = null
     internal var popEnterTransition: Transition? = null
     var hidesTabBar: Boolean = false
+    var rtl: Boolean = false
     var canPop: Boolean = false
     var onPageChanged: ((View?) -> Unit)? = null
     var onSyncHeader: ((BakePageContainer, View, Boolean) -> Unit)? = null
@@ -31,7 +32,7 @@ internal class BakePageFragment : Fragment() {
             existing.attachPage()
             return existing
         }
-        return BakePageContainer(context, target).also { pageContainer = it }
+        return BakePageContainer(context, target, rtl).also { pageContainer = it }
     }
 
     internal fun syncHeader() {
@@ -62,6 +63,22 @@ internal class BakePageFragment : Fragment() {
     override fun onDestroy() {
         super.onDestroy()
         if (isRemoving) removed?.invoke()
+        release()
+    }
+
+    /** The end of its stack: nobody hears of this page, and nothing of the root stays in it. */
+    fun end() {
+        removed = null
+        release()
+        enterTransition = null
+        exitTransition = null
+        reenterTransition = null
+        returnTransition = null
+        sharedElementEnterTransition = null
+        sharedElementReturnTransition = null
+    }
+
+    private fun release() {
         pageContainer?.detachAll()
         pageContainer = null
         popEnterTransition = null
@@ -81,7 +98,6 @@ internal class BakeScreenStack(
     private val entered: (String) -> Unit = {},
     templates: Map<String, (Map<*, *>) -> BakeScreenTransition> = emptyMap(),
     private val onPageChanged: (View?) -> Unit = {},
-    private val manager: FragmentManager = activity.supportFragmentManager,
     private val tab: BakeTabFragment? = null,
     private val onTabBarHostChanged: (ViewGroup?) -> Unit = {},
     private val isActive: () -> Boolean = { true },
@@ -111,16 +127,33 @@ internal class BakeScreenStack(
     private var pending: Enter? = null
     private var popping = false
 
-    init {
-        // The old runtime and its view handles did not survive Activity recreation.
-        reset()
+    /** Holds the pages. A root gets its own at the first push, a tab brings one. */
+    private var host: BakeStackFragment? = tab
+
+    /** Null before the first push, and after the host's Fragment has ended. */
+    internal val pageManager: FragmentManager? get() = host?.takeIf { it.isAdded }?.childFragmentManager
+
+    private val cannotCommit: Boolean
+        get() = (pageManager ?: activity.supportFragmentManager).let { it.isStateSaved || it.isDestroyed }
+
+    private fun mountHost(place: ViewGroup): BakeStackFragment? = host ?: BakeStackFragment().takeIf {
+        val manager = nearestFragmentManager(root, activity)
+        manager != null && it.mount(manager, place, HOST, onEnded = ::hostEnded)
+    }?.also { host = it }
+
+    /** The host removed its Fragment, and the pages went with it. */
+    internal fun hostEnded() {
+        pending?.finish()
+        if (tab == null) host = null
+        entries.clear()
+        popping = false
     }
 
     fun call(method: String, args: List<Any?>): Any {
         when (method) {
             "stack" -> return tabs?.call(args) ?: false
             "push", "replace" -> {
-                if (pending != null || popping || manager.isStateSaved || manager.isDestroyed) return false
+                if (pending != null || popping || cannotCommit) return false
                 val key = args.getOrNull(0) as? String ?: return false
                 val templateName = args.getOrNull(1) as? String ?: "default"
                 val payload = args.getOrNull(2) as? Map<*, *>
@@ -146,13 +179,13 @@ internal class BakeScreenStack(
                 }
             }
             "pop" -> {
-                if (popping || manager.isStateSaved) return false
+                if (popping || pageManager?.isStateSaved == true) return false
                 val enter = pending
                 if (enter != null) {
                     enter.cancel()
                 } else if (ownsTop()) {
                     popping = true
-                    manager.popBackStack()
+                    pageManager?.popBackStack()
                 } else if (tab == null) {
                     activity.finishAfterTransition()
                 } else return false
@@ -162,8 +195,7 @@ internal class BakeScreenStack(
         return Unit
     }
 
-    private fun ownsTop(): Boolean = manager.backStackEntryCount > 0 &&
-        manager.getBackStackEntryAt(manager.backStackEntryCount - 1).name == STACK
+    private fun ownsTop(): Boolean = (pageManager?.backStackEntryCount ?: 0) > 0
 
     fun canPop(): Boolean = tabs?.let { if (it.hasActiveTab) it.canPopActive() else ownsTop() } ?: ownsTop()
 
@@ -219,31 +251,37 @@ internal class BakeScreenStack(
         return entries.lastOrNull()?.pageContainer
     }
 
+    /** The document ends. A dev reload uses this stack again with the next one. */
     fun dispose() {
-        pending?.finish()
+        removePages()
         tabs?.dispose()
     }
 
     fun reset() {
         pending?.finish()
         tabs?.reset()
-        entries.clear()
         if (isActive()) onTabBarHostChanged(null)
-        if (manager.isDestroyed || manager.isStateSaved) return
-        manager.fragments.filterIsInstance<BakePageFragment>().forEach { it.removed = null }
-        if (ownsTop()) manager.popBackStackImmediate(STACK, FragmentManager.POP_BACK_STACK_INCLUSIVE)
-        val first = manager.findFragmentByTag(FIRST) as? BakePageFragment
-        if (first != null) {
-            manager.beginTransaction().remove(first).commitNow()
-            onPageChanged(null)
-        }
-        popping = false
+        if (removePages()) onPageChanged(null)
         onStackChanged()
+    }
+
+    /** Empties the pages first: the `FragmentManager` may have to keep them until its transaction is over. */
+    private fun removePages(): Boolean {
+        pending?.finish()
+        popping = false
+        val ended = host ?: return false
+        host = null
+        val pages = entries + (if (ended.isAdded) ended.childFragmentManager.fragments else emptyList())
+        entries.clear()
+        for (page in pages) (page as? BakePageFragment)?.end()
+        ended.end()
+        return true
     }
 
     private fun fragment(page: View, canPop: Boolean) = BakePageFragment().apply {
         this.page = page
         this.canPop = canPop
+        this.rtl = (root as? BakeNativeRootView)?.locale?.rtl == true
         this.onPageChanged = this@BakeScreenStack.onPageChanged
         this.onSyncHeader = this@BakeScreenStack.onSyncPageHeader
     }
@@ -265,14 +303,14 @@ internal class BakeScreenStack(
         private var notifyReplacedOutgoing: (() -> Unit)? = null
 
         override fun onPreDraw(): Boolean {
-            if (pending !== this || manager.isStateSaved || manager.isDestroyed) return true
+            if (pending !== this || cannotCommit) return true
             if (destination == null) {
                 val page = find(key) ?: return true
                 val parent = page.parent as? ViewGroup ?: return true
-                val container = tab?.view as? ViewGroup ?: parent
                 val first = find(tab?.rootKey ?: FIRST) ?: return true
+                val container = mountHost(parent)?.view as? ViewGroup ?: return true
+                val manager = pageManager ?: return true
                 parent.removeView(page)
-                if (container.id == View.NO_ID) container.id = View.generateViewId()
                 if (!container.isLaidOut && container.width > 0 && container.height > 0) {
                     container.layout(container.left, container.top, container.right, container.bottom)
                 }
@@ -322,8 +360,9 @@ internal class BakeScreenStack(
                 val activeEnter: Transition?
                 val activeExit: Transition?
                 if (atomicReplace && replaceAnimation != "push") {
-                    activeEnter = fromPage?.popEnterTransition ?: transition.popEnter
-                    activeExit = (from.returnTransition as? Transition) ?: transition.popExit
+                    // Both sides of one pop. Null means that the side stays still, as the page under a zoom does.
+                    activeEnter = if (fromPage != null) fromPage.popEnterTransition else transition.popEnter
+                    activeExit = if (fromPage != null) fromPage.returnTransition as Transition? else transition.popExit
                 } else {
                     activeEnter = transition.enter
                     activeExit = transition.exit
@@ -416,7 +455,8 @@ internal class BakeScreenStack(
             finish()
             if (destination != null) {
                 notifyReplacedOutgoing?.invoke()
-                if (!manager.isStateSaved && !manager.isDestroyed) {
+                val manager = pageManager
+                if (manager != null && !cannotCommit) {
                     popping = true
                     runCatching { manager.popBackStack() }.onFailure { popping = false }
                 } else {
@@ -435,6 +475,7 @@ internal class BakeScreenStack(
 
     private companion object {
         const val FIRST = "bn-screen-0"
+        const val HOST = "bn-stack"
         const val STACK = "BakeNativeScreen"
     }
 }

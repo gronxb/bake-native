@@ -106,6 +106,7 @@ internal class BakeBackDispatcher(
                 pressedDispatcher.addCallback(callback)
                 registeredPressedDispatcher = pressedDispatcher
                 pressedCallback = callback
+                withTargets.add(this)
             }
         } else {
             unregisterPressed()
@@ -152,5 +153,22 @@ internal class BakeBackDispatcher(
         registeredPressedDispatcher = null
         pressedCallback = null
         callback?.remove()
+        withTargets.remove(this)
+    }
+
+    companion object {
+        /** Those with something open, in the order it opened. Main thread only. */
+        private val withTargets = LinkedHashSet<BakeBackDispatcher>()
+
+        /**
+         * [OnBackPressedDispatcher] asks the callback that was added last. AndroidX adds the one of a screen stack
+         * when its first page comes and at every start, which would put it before a modal that is open already.
+         */
+        fun keepOpenOnTop(dispatcher: OnBackPressedDispatcher) {
+            for (each in withTargets.filter { it.registeredPressedDispatcher === dispatcher }) {
+                each.unregisterPressed()
+                each.reconcile()
+            }
+        }
     }
 }

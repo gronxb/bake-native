@@ -15,6 +15,7 @@ import { regexpFlagIssues } from './regexp-rules.ts';
 import { computedStyleIssues, dialogIssues, documentEventIssues } from './globals-rules.ts';
 import { freeReferences, type FreeReference } from './scope.ts';
 import { SUPPORT } from './support.ts';
+import { unreachableBranches } from './unreachable.ts';
 
 // One index drives native global checks, conditional runtime imports and the support list.
 const bundleByGlobal = /* @__PURE__ */ (() =>
@@ -181,13 +182,13 @@ export function globalIssues(
 ): any[] {
   const g = SUPPORT.globals;
   const out: any[] = keyboardIssues(program);
-  const dead = deadBranches(program);
-  const deadRanges: [number, number][] = dead.size ? [...dead].map((d) => [d.start, d.end]) : [];
-  const isDead = (pos: number): boolean => deadRanges.some(([a, b]) => pos >= a && pos < b);
   const scopes = new WeakMap<any, Set<string> | undefined>();
   const guardedPaths = new WeakMap<any, Set<string>>();
   const refs = freeReferences(program, undefined, scopes, guardedPaths, predeclared);
   if (outRefs) outRefs.push(...refs);
+  const dead = new Set([...deadBranches(program), ...unreachableBranches(program, scopes)]);
+  const deadRanges: [number, number][] = [...dead].map((d) => [d.start, d.end]);
+  const isDead = (pos: number): boolean => deadRanges.some(([a, b]) => pos >= a && pos < b);
   const refNames = new Set<string>();
   for (const r of refs) refNames.add(r.name);
   const handledDocumentRefs = new Set<any>();

@@ -6,7 +6,7 @@ val gen = file(providers.gradleProperty("fixtureGen").get()).resolve("beta")
 android {
     namespace = "com.bakenative.example.beta"
     compileSdk = 37
-    defaultConfig { minSdk = 29 }
+    defaultConfig { minSdk = 28 }
     resourcePrefix = "beta_"
 }
 

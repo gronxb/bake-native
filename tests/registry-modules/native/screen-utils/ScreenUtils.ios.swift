@@ -16,11 +16,51 @@ import UIKit
 public final class ScreenUtilsModule: ScreenUtilsSpec, @unchecked Sendable {
   private let lock = NSLock()
   private var secureField: UITextField?
+  /// How often a screen with this module closed.
+  private var closes = 0
+  @MainActor private static var awake = KeepAwakeOwners()
 
-  public init() {}
+  private let isIdleTimerDisabled: @MainActor () -> Bool
+  private let setIdleTimerDisabled: @MainActor (Bool) -> Void
 
-  @MainActor public func setKeepAwake(enabled: Bool) async throws {
-    UIApplication.shared.isIdleTimerDisabled = enabled
+  public convenience init() {
+    self.init(
+      isIdleTimerDisabled: { UIApplication.shared.isIdleTimerDisabled },
+      setIdleTimerDisabled: { UIApplication.shared.isIdleTimerDisabled = $0 })
+  }
+
+  /// Tests pass a flag of their own: without an app, the system's flag never changes.
+  init(
+    isIdleTimerDisabled: @escaping @MainActor () -> Bool,
+    setIdleTimerDisabled: @escaping @MainActor (Bool) -> Void
+  ) {
+    self.isIdleTimerDisabled = isIdleTimerDisabled
+    self.setIdleTimerDisabled = setIdleTimerDisabled
+  }
+
+  public func setKeepAwake(enabled: Bool) async throws {
+    let began = lock.withLock { closes }
+    try await setKeepAwake(enabled, began: began)
+  }
+
+  /// `began`: `closes` when JavaScript asked.
+  @MainActor func setKeepAwake(_ enabled: Bool, began: Int) throws {
+    // A call that comes late may neither keep the screen on nor turn off what is on since.
+    guard lock.withLock({ closes }) == began else {
+      throw BakeNativeModuleError(code: "E_FAILED", "ScreenUtils.setKeepAwake: the screen closed before it ran")
+    }
+    guard enabled else { return letSleep() }
+    setIdleTimerDisabled(Self.awake.hold(ObjectIdentifier(self), current: isIdleTimerDisabled()))
+  }
+
+  /// The screen closed: takes back its keep-awake.
+  @MainActor public func releaseResources() {
+    lock.withLock { closes += 1 }
+    letSleep()
+  }
+
+  @MainActor private func letSleep() {
+    setIdleTimerDisabled(Self.awake.release(ObjectIdentifier(self), current: isIdleTimerDisabled()))
   }
 
   @MainActor public func getBrightness() async throws -> Double {

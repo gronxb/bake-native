@@ -75,6 +75,8 @@ typedef struct bake_jsi_env_c {
                              const char *cmd_name, const bake_jsi_value *args,
                              bake_jsi_value **out_result, char *err_buf, size_t err_cap);
   void (*set_screen_group)(void *ctx, const char *group);
+  // Save the language the app chose (`setLocale`), or forget it when `tag` is empty.
+  void (*save_locale)(void *ctx, const char *tag);
   const char *platform_os;
   // Synchronously load a lazy chunk (.hbc or .js) by relative chunk_id (e.g. "chunks/foo.hbc").
   // Host sets *out_ptr and *out_len (and optional *out_release + *out_release_ctx to release
@@ -99,16 +101,28 @@ typedef struct bake_jsi_env_c {
 
 bake_jsi_runtime *bake_jsi_runtime_new(bake_doc *doc, const bake_jsi_env_c *env,
                                    float viewport_w, float viewport_h, float dpr);
+// Ends the runtime. From inside a call into it (a native module that closes its page) the free waits until the
+// outermost call has returned. Until then the code that runs goes on to its end and can still call native modules;
+// nothing enters the runtime any more, and timers, frames, requests and sockets do not start. The document and the
+// callback contexts must live until `freed` is called, once, right after the free. `freed` may be NULL.
+void bake_jsi_runtime_free_then(bake_jsi_runtime *rt, void (*freed)(void *ctx), void *ctx);
 void bake_jsi_runtime_free(bake_jsi_runtime *rt);
+// Only closes, for a host that itself knows when no call runs any more, and frees then.
+void bake_jsi_runtime_close(bake_jsi_runtime *rt);
 void bake_jsi_update_viewport(bake_jsi_runtime *rt, float w, float h, float dpr);
 void bake_jsi_set_font_scale(bake_jsi_runtime *rt, float font_scale);
-void bake_jsi_set_locale(bake_jsi_runtime *rt, const char *locale, const char *dir);
+// The app's language from `bake_resolve_screen`, before the bundle runs. `host_property`: the name of
+// the property the embedding app gave the language with, or NULL; `can_save`: the host has a key to
+// save the app's own choice under (`bake_saved_locale_key`).
+void bake_jsi_set_locale(bake_jsi_runtime *rt, const bake_app_locale *locale,
+                         const char *host_property, uint8_t can_save);
 void bake_jsi_set_screen(bake_jsi_runtime *rt, const char *screen);
 void bake_jsi_set_screen_group(bake_jsi_runtime *rt, const char *group);
 void bake_jsi_set_screen_params(bake_jsi_runtime *rt, const bake_jsi_value *params);
 void bake_jsi_set_global(bake_jsi_runtime *rt, const char *name, const bake_jsi_value *value);
 
-// Returns 0 on success, non-zero on JS exception (copied into err_buf if provided).
+// Returns 0 on success, non-zero on JS exception (copied into err_buf if provided). `rt` can be gone when any of the
+// calls from here on return: the code they ran can have closed the page.
 int  bake_jsi_eval_bundle(bake_jsi_runtime *rt, const uint8_t *bytes, size_t len,
                         const char *source_url, char *err_buf, size_t err_cap);
 int  bake_jsi_dispatch_event(bake_jsi_runtime *rt, bake_node *node, const char *type,

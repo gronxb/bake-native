@@ -100,15 +100,15 @@ export function App() @{
   },
   onPressIn: {
     type: '(event) => void',
-    description: 'Runs when a finger or pointer goes down.',
+    description: 'Runs when the button starts to look pressed: at once, or 100 ms after a touch in content that can scroll on iOS and Android. A quicker tap runs it at the lift.',
   },
   onPressOut: {
     type: '(event) => void',
-    description: 'Runs when the finger or pointer goes up.',
+    description: 'Runs when the press ends. On iOS and Android that is at the lift, up to 150 ms after it for a quick tap in content that can scroll, or when the finger moves away or starts a scroll. On macOS and Windows it also runs when the mouse leaves the button. On the web it runs with onPointerUp only.',
   },
   disabled: {
     type: 'boolean',
-    description: 'Stops onPress, onPressIn, onPressOut and onKeyDown, and marks the button disabled for assistive technology.',
+    description: 'Stops onPress, onPressIn, onPressOut and onKeyDown, and marks the button disabled for assistive technology. On native targets, a press that already began still runs onPressOut.',
   },
   style: {
     type: 'StyleProp<ViewStyle> | ({ pressed }) => StyleProp<ViewStyle>',
@@ -136,9 +136,45 @@ export function App() @{
   },
 }} />
 
-`Pressable` also takes `className` (or `class` in Octane), `nativeID`, `onKeyDown`, and all accessibility props of [View](/docs/reference/api-view#props), including `aria-hidden`.
+`Pressable` also takes `className` (or `class` in Octane), `nativeID`, `onKeyDown`, the pointer handlers such as `onPointerDown`, and all accessibility props of [View](/docs/reference/api-view#props), including `aria-hidden`.
 
 Setting `accessibilityState={{ disabled: true }}` disables the button too, unless `disabled` says otherwise.
+
+## Presses and scrolling [#presses-and-scrolling]
+
+On iOS and Android, a finger on a button in a list may be about to scroll. `Pressable` treats both cases the way a system list does:
+
+- **A drag never looks like a press.** The pressed style, `onPressIn` and `:active` wait 100 ms, and do not come at all if the content scrolls first. Where nothing can scroll, they come at once.
+- **A quick tap still shows.** `onPress` runs when the finger lifts, and the pressed style shows for at least 150 ms.
+- **A touch that stops a moving list only stops it.** It presses nothing, moves no focus and leaves the keyboard open. On iOS this is also true while the list bounces back at its end, where a plain `UIButton` does press.
+
+On the web, macOS and Windows nothing waits: `onPressIn` comes when the pointer goes down, and `onPressOut` when it goes up. On the web, `onPressOut` does not run if the browser starts to scroll or the mouse button is released outside the button. Use `onPointerCancel` and `onPointerLeave` there.
+
+The order of the last two events differs too:
+
+- **iOS and Android:** `onPress` comes before `onPressOut` if the content can scroll and the finger lifts in less than about 250 ms. That is the 100 ms wait plus 150 ms of pressed style.
+- **Everywhere else, and after a longer hold:** `onPressOut` comes first.
+
+Do not read in `onPress` what `onPressOut` stores:
+
+- Use `onPress` alone for the action.
+- Use `onPointerUp` for the moment the finger or the mouse button lifts.
+
+`onPointerDown` and `onPointerUp` do not wait for the pressed style. If the touch becomes a scroll, `onPointerCancel` runs instead of `onPointerUp`, as in a browser.
+
+To keep a text field focused while its toolbar button is pressed, cancel `onPointerDown` on iOS, Android and the web. On macOS and Windows the button takes focus anyway. `preventDefault()` in `onPressIn` does nothing on a native target:
+
+```tsx title="src/App.tsx"
+<Pressable
+  onPressIn={(event) => event.preventDefault()} // [!code --]
+  onPointerDown={(event) => event.preventDefault()} // [!code ++]
+  onPress={insertBold}
+>
+  <Text>Bold</Text>
+</Pressable>
+```
+
+Your own Android `ScrollView` around a BakeNative view keeps the touch that stops it. The BakeNative view then sends no pointer events for that touch.
 
 ## Layout and display [#layout-and-display]
 
@@ -146,7 +182,7 @@ On web, `Pressable` renders as an HTML `<button>` so focus, keyboard activation,
 
 Browsers always vertically center `<button>` contents for any non-flex, non-grid `display` value such as `block`, `inline-block`, or `flow-root`. Native targets do not.
 
-Keep `Pressable` on one of the six supported layout values in CSS stylesheets: `flex`, `inline-flex`, `grid`, `inline-grid`, `none`, or `contents`. On React inline `style`, `ViewStyle['display']` accepts only `'flex'` or `'none'`.
+Keep `Pressable` on one of the six supported layout values in CSS stylesheets: `flex`, `inline-flex`, `grid`, `inline-grid`, `none`, or `contents`. An inline `style` on React takes these six too.
 
 Static `display` values outside that set written directly on `Pressable` emit a build warning. On web, CSS classes and computed styles warn once per normalized class string (or display value when unclassed) in development. Production builds skip the runtime check completely.
 

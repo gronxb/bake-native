@@ -5,6 +5,7 @@ import {
   appCustomViewUnits,
   appModuleSources,
   appModules,
+  desktopViewDefinition,
   implementationIssues,
   parseModuleSpec,
   readLock,
@@ -14,7 +15,7 @@ import {
   verifyModules,
   viewIssues,
 } from '@bake-native/codegen';
-import { annotateVendorFindings, isVendorPath, withoutSourceMarks } from '@bake-native/compiler';
+import { annotateVendorFindings, builtinViewIssues, isVendorPath, withoutSourceMarks } from '@bake-native/compiler';
 import { splitNativeChunks, type ResumableWake } from './native-chunks.ts';
 import { linkNativeImports } from './native-bundle.ts';
 import {
@@ -22,7 +23,9 @@ import {
   throwErrors,
   type CssSource,
   swiftUiTarget,
+  intlExtensionUses,
   intlLint,
+  type IntlUse,
   moduleSupport,
   nativeRegistryChunks,
   prepareBundleCheck,
@@ -39,6 +42,12 @@ import { buildFindings, reaching, swiftUiSuspects, withBuildSwiftUiFindings } fr
 
 export type NativeSources = Awaited<ReturnType<typeof buildNativeSources>>;
 
+/** Whether an app view brings its own implementation for a desktop target. */
+const hasDesktopView = (m: any, target: string): boolean =>
+  targetFiles(m.files, target).some(
+    (f: any) => f.path.endsWith('.rs') && desktopViewDefinition(readFileSync(join(m.dir, f.path), 'utf8')),
+  );
+
 /** Bundle and validate all sources before evaluating any app code. */
 export async function buildNativeSources(opts: Record<string, any>, gen: string, target: string, tools: BuildTools) {
   const { parseAst, postcss } = tools;
@@ -49,7 +58,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     moduleCheck.errors.map((message: string) => ({ file: LOCK_FILE, line: 1, column: 1, id: 'app-module', message })),
     target,
   );
-  const styles = cssSources(opts.root);
+  const styles = cssSources(opts.root, tools.adapterStyles ?? []);
   const fonts = fontAssets(opts.root);
   const bundle = await bundleNative(opts, gen, target, tools, styles.plugins, fonts);
   const { outputs, errors, jsx, viewList, swiftImports } = bundle;
@@ -112,6 +121,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
       return false;
     return true;
   };
+  const intlUses: IntlUse[] = [];
   const uncachedChunks: { chunk: any; cacheKey?: string; pureVendor: boolean }[] = [];
   for (const chunk of checkableChunks) {
     const pureVendor = isPureVendorChunk(chunk);
@@ -131,6 +141,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
       const hit = chunkCheckCache.get(cacheKey);
       if (hit && hit.noNativeRefs) {
         errors.push(...hit.errors, ...hit.intlErrors);
+        intlUses.push(...hit.intlUses);
         sourceWarnings.push(...hit.warnings);
         inline.push(...hit.styles);
         for (const e of hit.events) events.add(e);
@@ -157,11 +168,28 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     ),
   );
   linkNativeImports(prepared);
+  // WebView and CameraView where the host has none. Unused components are only gone after
+  // tree-shaking, so `bake dev` leaves this to the same error at the first render.
+  const ownViews = new Set<string>(
+    installed.filter((m) => m.kind === 'view' && hasDesktopView(m, target)).map((m) => m.module),
+  );
+  const linkedChunks = prepared.map((p, i) => ({
+    file: p.file.replaceAll('\\', '/'),
+    code: uncachedChunks[i].chunk.code as string,
+    program: p.program,
+    where: p.where,
+    sourceOf: (offset: number) => p.where(offset).file,
+  }));
+  for (const { chunk, start, ...issue } of dev ? [] : builtinViewIssues(linkedChunks, target, ownViews)) {
+    errors.push({ ...chunk.where(start), ...issue });
+  }
   for (let i = 0; i < prepared.length; i++) {
     const p = prepared[i];
     const meta = uncachedChunks[i];
     const r = finishBundleCheck(p, moduleNames);
     const intlErrors = intlLint(p, target, !!bundle.intl);
+    const chunkIntlUses = bundle.intl ? intlExtensionUses(p) : [];
+    intlUses.push(...chunkIntlUses);
     const swiftErrors = swiftUiTarget(r.errors, r.swiftUses, swiftImports, target);
     errors.push(...intlErrors, ...swiftErrors);
     calls.push(...r.nativeUses);
@@ -187,6 +215,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
         swiftUses: [],
         styles: r.styles,
         intlErrors,
+        intlUses: chunkIntlUses,
         noNativeRefs: true,
       });
     }
@@ -291,5 +320,6 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     nativeDeps,
     moduleCheck,
     sourceWarnings,
+    intlUses,
   };
 }

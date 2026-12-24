@@ -135,6 +135,7 @@ internal fun BakeViewHost.setA11yImpl(
             }
         }
     }
+    if (view is BakeControlView) view.applyAccessibleValue(value)
 }
 
 /** A listbox can share its name with an adjacent title, including a wrapped text node. */
@@ -163,8 +164,7 @@ internal fun headingHoldsControl(host: View): Boolean {
  * A button or other non-text element the page focused (`element.focus()`) takes focus in touch
  * mode only while it holds it. Android spends a tap on a view that is focusable in touch mode
  * but not focused on giving it focus, with no click (`View.onTouchEvent`); on the web a press
- * always clicks. A view loses focus without the page asking (moved into a dialog's window,
- * another view took it), so it stops being focusable in touch mode then, or at once when it
+ * always clicks. A view loses focus without the page asking (another view took it), so it stops being focusable in touch mode then, or at once when it
  * could not take focus.
  */
 internal class TouchFocusCleanupListener(
@@ -191,7 +191,6 @@ internal fun keepTapsAfterFocus(view: View, took: Boolean) {
 }
 
 internal fun BakeViewHost.setFocusImpl(view: View, focused: Boolean) {
-    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     if (focused) {
         // A tapped EditText already started its IME request. The focus echo
         // from the document must not start another show during that animation.
@@ -200,17 +199,12 @@ internal fun BakeViewHost.setFocusImpl(view: View, focused: Boolean) {
         view.isFocusableInTouchMode = true
         val took = view.requestFocus()
         if (view !is EditText) keepTapsAfterFocus(view, took)
-        if (view is EditText && took) {
-            view.post {
-                if (!view.isFocused || !view.isShown) return@post
-                @Suppress("DEPRECATION")
-                imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
-            }
-        }
+        if (view is EditText && took) showKeyboardSoon(view)
     } else {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         val root = view.rootView
         val token = view.windowToken
-        view.clearFocus()
+        clearFocusToPage(view)
         // Focus transfers send blur and focus in the same turn. Keep the IME
         // attached if the next field has taken focus by the end of that turn.
         if (token == null) return

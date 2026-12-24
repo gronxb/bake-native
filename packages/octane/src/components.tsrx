@@ -5,12 +5,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'octane';
 import { pressableChildren } from './pressable-children.js';
 import {
   VIEW_UA_DECLARATIONS as WEB_VIEW_DEFAULTS,
-  overlayOptions, syncOverlay, customViewBindings,
+  IMAGE_BACKGROUND_STYLE, overlayOptions, syncOverlay, customViewBindings,
   spinWebElement,
   submitOnKey,
   viewRefCallback,
   webSpinnerStyle,
   writtenStyle,
+  inSourceOrder,
 } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import {
@@ -33,6 +34,7 @@ import {
   octaneStyle,
   wrapNativeLayoutHandler,
   wrapPressHandler,
+  withDefaults,
 } from './style.js';
 import { useKeyboardFrame, useWebLayout, useWebPressableDisplay } from './hooks.tsrx';
 
@@ -40,9 +42,10 @@ const WEB = import.meta.env.BAKE_TARGET === 'web';
 const DEV_WEB = WEB && (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__);
 
 export function ImageBackground(props) @{
+  const cls = props.class ?? props.className;
   <View
     ref={props.ref}
-    class={props.class ?? props.className}
+    class={cls ? 'bake-image-background ' + cls : 'bake-image-background'}
     style={props.style}
     nativeID={props.nativeID}
     testID={props.testID}
@@ -57,7 +60,7 @@ export function ImageBackground(props) @{
       source={props.source}
       resizeMode={props.resizeMode ?? 'cover'}
       alt={props.alt}
-      style={[StyleSheet.absoluteFillObject, props.imageStyle]}
+      style={[IMAGE_BACKGROUND_STYLE, props.imageStyle]}
     />
     {props.children}
   </View>
@@ -107,6 +110,8 @@ export function Pressable(props) @{
   const wrappedPress = wrapPressHandler(props.onPress, isDisabled);
   const onClick = host.onClick || wrappedPress || (!isDisabled && typeof props.onLongPress === 'function')
     ? (e) => {
+        // The finger is gone, also where the pressed look stays a moment longer.
+        cancelLongPress();
         if (longPressedRef.current) {
           longPressedRef.current = false;
           return;
@@ -115,55 +120,75 @@ export function Pressable(props) @{
         wrappedPress?.(e);
       }
     : undefined;
-  const onPointerDown = (e) => {
+  // `heldMs`: how long the finger was down before the press showed.
+  const begin = (e, heldMs) => {
     cancelLongPress();
     longPressedRef.current = false;
-    if (!isDisabled) setPressed(true);
-    // A migrated host marks pointerdown only when it owns the deadline and activation.
-    if (!isDisabled && typeof props.onLongPress === 'function' && (WEB || e?.__bakeCoreLongPress !== true)) {
-      const pressEv = {
-        type: 'press',
-        nativeEvent: {
-          locationX: e?.offsetX,
-          locationY: e?.offsetY,
-          pageX: e?.pageX,
-          pageY: e?.pageY,
-          timestamp: e?.timeStamp ?? Date.now(),
-        },
-      };
-      longPressTimerRef.current = setTimeout(() => {
+    if (isDisabled) return;
+    setPressed(true);
+    if (typeof props.onLongPress !== 'function') return;
+    const pressEv = {
+      type: 'press',
+      nativeEvent: {
+        locationX: e?.offsetX,
+        locationY: e?.offsetY,
+        pageX: e?.pageX,
+        pageY: e?.pageY,
+        timestamp: e?.timeStamp ?? Date.now(),
+      },
+    };
+    longPressTimerRef.current = setTimeout(
+      () => {
         longPressTimerRef.current = null;
         longPressedRef.current = true;
         props.onLongPress?.(pressEv);
-      }, delayLongPress);
-    }
-    host.onPointerDown?.(e);
-    if (!isDisabled && typeof props.onPressIn === 'function') props.onPressIn(e);
+      },
+      Math.max(0, delayLongPress - heldMs),
+    );
   };
-  const onPointerUp = (e) => {
-    cancelLongPress();
-    setPressed(false);
-    host.onPointerUp?.(e);
-    if (!isDisabled && typeof props.onPressOut === 'function') props.onPressOut(e);
-  };
-  const cancelPointer = () => {
+  const end = () => {
     cancelLongPress();
     setPressed(false);
   };
-  const handlers = {
-    ...host,
-    onClick,
-    onPointerDown,
-    onPointerUp,
-    onPointerCancel: (e) => {
-      cancelPointer();
-      host.onPointerCancel?.(e);
-    },
-    onPointerLeave: (e) => {
-      cancelPointer();
-      host.onPointerLeave?.(e);
-    },
+  // Also while disabled: a press that began before still ends.
+  const pressOut = (e) => {
+    end();
+    props.onPressOut?.(e);
   };
+  const handlers = WEB
+    ? {
+        ...host,
+        onClick,
+        onPointerDown: (e) => {
+          begin(e, 0);
+          host.onPointerDown?.(e);
+          if (!isDisabled && typeof props.onPressIn === 'function') props.onPressIn(e);
+        },
+        onPointerUp: (e) => {
+          end();
+          host.onPointerUp?.(e);
+          if (!isDisabled && typeof props.onPressOut === 'function') props.onPressOut(e);
+        },
+        onPointerCancel: (e) => {
+          end();
+          host.onPointerCancel?.(e);
+        },
+        onPointerLeave: (e) => {
+          end();
+          host.onPointerLeave?.(e);
+        },
+      }
+    : {
+        ...host,
+        onClick,
+        onPressIn: isDisabled ? undefined : (e) => {
+          begin(e, e.heldMs);
+          props.onPressIn?.(e);
+          // For the case that a List row leaves its slot while it is pressed.
+          e.rowEnd = pressOut;
+        },
+        onPressOut: pressOut,
+      };
   @if (WEB) {
     <button
       {...handlers}
@@ -387,7 +412,8 @@ export function Switch(props) @{
       : undefined;
   @if (WEB) {
     <input
-      type={(props.accessibilityRole ?? props.role) === 'radio' ? 'radio' : 'checkbox'}
+      type="checkbox"
+      data-bake-switch=""
       name={props.name}
       value={props.formValue}
       class={cls}
@@ -432,7 +458,7 @@ export function ActivityIndicator(props) @{
       <span
         ref={ring}
         class={cls}
-        style={{ ...webSpinnerStyle(dim), ...style }}
+        style={withDefaults(webSpinnerStyle(dim), style)}
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props.accessibilityLabel}
@@ -478,8 +504,8 @@ export function Modal(props) @{
     [{ backgroundColor: options.color }, props.style],
     WEB ? WEB_VIEW_DEFAULTS : undefined,
   );
-  const style = {
-    ...baseStyle,
+  // The app's margin and padding win over the reset, as on every other view.
+  const style = withDefaults({ margin: 0, padding: 0 }, baseStyle, {
     ...(props.backdropColor != null ? { backgroundColor: options.color } : {}),
     display: 'flex',
     flexDirection: 'column',
@@ -491,13 +517,11 @@ export function Modal(props) @{
     left: 0,
     width: WEB ? '100%' : '100vw',
     height: WEB ? '100%' : '100dvh',
-    margin: 0,
-    padding: 0,
     zIndex: baseStyle?.zIndex ?? 1000,
     ...(WEB
       ? { maxWidth: 'none', maxHeight: 'none', pointerEvents: options.passThrough ? 'none' : 'auto', overscrollBehavior: 'contain' }
       : {}),
-  };
+  });
   const cls = props.class ?? props.className;
   @if (visible) {
     @if (WEB) {
@@ -623,8 +647,7 @@ export function defineCustomView(spec) {
 }
 
 function readBasePaddingBottom(style) {
-  const flat = StyleSheet.flatten(style);
-  if (!flat || typeof flat !== 'object') return 0;
+  const flat = inSourceOrder(StyleSheet.flatten(style) ?? {});
   if (typeof flat.paddingBottom === 'number' && Number.isFinite(flat.paddingBottom)) return flat.paddingBottom;
   if (typeof flat.paddingVertical === 'number' && Number.isFinite(flat.paddingVertical)) return flat.paddingVertical;
   if (typeof flat.padding === 'number' && Number.isFinite(flat.padding)) return flat.padding;

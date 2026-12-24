@@ -27,11 +27,42 @@ fn apple_payload_layout() {
     assert_eq!(size_of::<TextMeasureReq>(), 56);
     assert_eq!(size_of::<HttpReq>(), 80);
     assert_eq!(size_of::<ModuleCall>(), 56);
-    assert_eq!(size_of::<CHostVTable>(), 216);
+    assert_eq!(size_of::<CHostVTable>(), 224);
     assert_eq!(size_of::<Request>(), 120);
     assert_eq!(size_of::<Head>(), 48);
     assert_eq!(size_of::<Callbacks>(), 48);
 }
+
+// A pointer and a length take 4 bytes each. u64 and f64 keep an alignment of 8 on 32-bit ARM.
+// Constants, so `cargo check --tests` for a 32-bit target proves them without a device.
+#[cfg(target_pointer_width = "32")]
+const _: () = {
+    use crate::prefetch::{Callbacks, Head, Request};
+    use bake_host::*;
+    assert!(align_of::<u64>() == 8);
+    assert!(align_of::<f64>() == 8);
+    assert!(size_of::<HostNodeKind>() == 1);
+    assert!(size_of::<ControlKind>() == 1);
+    assert!(size_of::<Transform2D>() == 24);
+    assert!(size_of::<ShadowSpec>() == 24);
+    assert!(size_of::<GradientSpec>() == 40);
+    assert!(size_of::<StickyConstraint>() == 52);
+    assert!(size_of::<ResolvedVisual>() == 156);
+    assert!(size_of::<ResolvedTextRun>() == 40);
+    assert!(size_of::<ResolvedTextRuns>() == 32);
+    assert!(size_of::<ResolvedImage>() == 44);
+    assert!(size_of::<ControlPatch>() == 64);
+    assert!(size_of::<CustomPayload>() == 24);
+    assert!(size_of::<ListConfig>() == 16);
+    assert!(size_of::<ResolvedA11y>() == 40);
+    assert!(size_of::<TextMeasureReq>() == 36);
+    assert!(size_of::<HttpReq>() == 48);
+    assert!(size_of::<ModuleCall>() == 32);
+    assert!(size_of::<CHostVTable>() == 112);
+    assert!(size_of::<Request>() == 64);
+    assert!(size_of::<Head>() == 24);
+    assert!(size_of::<Callbacks>() == 24);
+};
 
 unsafe fn append(doc: *mut NativeDoc, tag: Tag) -> *mut Node {
     let node = (*doc).create_baked_node(tag);
@@ -127,7 +158,7 @@ fn public_snapshot_handles_drive_gpu_and_recycler_callbacks() {
     }
     unsafe extern "C" fn bind(_: *mut c_void, _: *mut c_void, id: bake_host::NodeId, mask: u32) {
         let mut ids = IDS.get();
-        ids[(mask & 1) as usize] = id.0 as u64;
+        ids[(mask & 1) as usize] = id.bits();
         IDS.set(ids);
     }
     let mut mock = MockHostConfig::new();
@@ -316,6 +347,47 @@ fn document_hooks_share_services_context_and_copy_completions_before_removal() {
         }
         bake_native_doc_commit(doc, 320., 480.);
         assert!(bake_native_node_first_child(bake_native_doc_root(doc)).is_null());
+        bake_native_doc_free(doc);
+    });
+}
+
+#[test]
+fn a_motion_tick_says_when_an_observed_box_changed() {
+    let mut mock = MockHostConfig::new();
+    let root = mock.root_view().0 as *mut c_void;
+    mock.with_c_vtable(|table| unsafe {
+        let doc = bake_native_doc_new(table, root);
+        let view = append(doc, Tag::View);
+        (*doc).set_handlers(view, bake_core::style_keys::HANDLER_LAYOUT);
+        for (from, to, report) in [
+            ("opacity: 0.2", "opacity: 0.8", 0),
+            ("transform: translateX(0px)", "transform: translateX(40px)", 0),
+            ("height: 20px", "height: 120px", MOTION_LAYOUT_REPORT),
+        ] {
+            (*doc).set_attr(view, "style", Some(from));
+            bake_native_doc_commit(doc, 320., 480.);
+            (*doc).set_attr(view, "style", Some(&format!("{to}; transition: all 200ms linear")));
+            bake_native_doc_commit(doc, 320., 480.);
+            bake_native_doc_take_layout_report(doc);
+            // The first tick starts the clock, the last one ends the transition.
+            bake_native_doc_tick_motion(doc, 0.);
+            bake_native_doc_take_layout_report(doc);
+            assert_eq!(bake_native_doc_tick_motion(doc, 100.), 1 | report, "{to}");
+            assert_eq!(
+                bake_native_doc_take_layout_report(doc) != 0,
+                report != 0,
+                "{to}"
+            );
+            assert_eq!(
+                bake_native_doc_tick_motion(doc, 200.),
+                report,
+                "the end of {to}"
+            );
+            bake_native_doc_take_layout_report(doc);
+            assert_eq!(bake_native_doc_tick_motion(doc, 300.), 0, "after {to}");
+            (*doc).set_attr(view, "style", None);
+            bake_native_doc_commit(doc, 320., 480.);
+        }
         bake_native_doc_free(doc);
     });
 }

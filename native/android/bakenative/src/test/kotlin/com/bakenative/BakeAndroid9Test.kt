@@ -142,7 +142,7 @@ class BakeAndroid9Test {
         val bars = Rect(0, 48, 0, 96)
         val insets = if (Build.VERSION.SDK_INT >= 29) {
             @Suppress("DEPRECATION")
-            WindowInsets.Builder().setSystemWindowInsets(Insets.of(bars)).setDisplayCutout(cutout).build()
+            WindowInsets.Builder().setSystemWindowInsets(Insets.of(bars)).setStableInsets(Insets.of(bars)).setDisplayCutout(cutout).build()
         } else {
             // Android 9 has no builder.
             ReflectionHelpers.callConstructor(

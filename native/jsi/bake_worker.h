@@ -32,6 +32,7 @@ struct WorkerManagerConfig {
   WorkerChunkLoader load_chunk;
   WorkerWakeMain wake_main;
   WorkerConsoleSink console_log;
+  const bool *closed = nullptr; // The page is closed: a worker's message no longer reaches it.
 };
 
 struct MainInbox;

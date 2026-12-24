@@ -83,7 +83,7 @@ impl DocCore {
                 &(*c).computed,
                 line_clamp::ClampContext::default(),
             );
-            let in_modal = self.overlays.is_modal(c);
+            let in_modal = self.is_in_window_layer(c);
             let scope = self.css.scope_of(c);
             let kids = (*c).children.clone();
             let mut parent_hidden = false;

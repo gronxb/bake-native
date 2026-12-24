@@ -243,3 +243,30 @@ fn hit_test_subtree_local_applies_sheet_root_transform() {
     assert_eq!(unsafe { hit_test_subtree_local(sheet_ptr, 20.0, 20.0, &overlays) }, std::ptr::null_mut());
     assert_eq!(unsafe { hit_test_subtree_local(sheet_ptr, 60.0, 50.0, &overlays) }, button_ptr);
 }
+
+#[test]
+fn a_click_goes_to_the_nearest_common_ancestor_of_the_press_and_the_release() {
+    // root > [button > [x, y], other]
+    let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::new(), bake_host::MockHostConfig::ROOT_ID);
+    let root = doc.root;
+    let [button, x, y, other] = [(); 4].map(|_| unsafe { doc.create_node(Tag::View) });
+    unsafe {
+        let null = std::ptr::null_mut();
+        for (node, parent) in [(button, root), (x, button), (y, button), (other, root)] {
+            doc.insert_node(parent, node, null);
+        }
+        let id = |node: *mut Node| node.as_ref().map(|n| u64::from(n.layout_id));
+        for (pressed, released, target) in [
+            (x, x, x), (x, y, button), (x, button, button), (button, y, button),
+            (x, other, root), (other, x, root), (x, null, null), (null, x, null),
+        ] {
+            assert_eq!(doc.click_target(id(pressed), id(released)), target);
+        }
+        // The pressed node leaves the tree, and its parent does not inherit the press.
+        doc.input.press.down(id(x));
+        doc.remove_node(button, x);
+        doc.input.press.up(id(y));
+        assert_eq!(doc.input.press, crate::press::Press::Up { pressed: None, released: id(y) });
+        assert!(doc.click_target(None, id(y)).is_null());
+    }
+}

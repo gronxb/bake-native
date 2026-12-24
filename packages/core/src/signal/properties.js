@@ -16,6 +16,7 @@ import { encodeColorEntry } from './style-color.js';
 import { applyInputPropsPayload } from './input-props.js';
 import { parseCssInlineString } from './style-values.js';
 import { parseCssStyleObject } from './svg.js';
+import { noticeSvgText } from './svg-text-notice.js';
 import { applySwiftUiProps, extractSwiftTag } from './swift-ui.js';
 
 function parseInlineStyleText(raw) {
@@ -105,6 +106,7 @@ const PASSTHROUGH_ATTRS = new Set([
   'data-bake-virtual',
   'data-bake-slot',
   'data-bake-recycle',
+  'data-bake-row-change',
   'data-bake-list-prepend',
   'data-bake-scroll-index',
   'data-state',
@@ -236,6 +238,8 @@ export function resetHandleProps(rec) {
   rec.lastChartPts = null;
   rec.lastLayout = null;
   rec.lastParentLayout = null;
+  rec.scrollLeft = 0;
+  rec.scrollTop = 0;
   rec.buttonLabelHandle = null;
   rec.toggleLabelHandle = null;
 }
@@ -473,6 +477,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
       if (rec.kind === TAG_ID.Image) {
         const imgSrc = resolveImageUrl(props);
         if (imgSrc !== null && imgSrc !== rec.lastImageSrc) {
+          if (IS_DEV) noticeSvgText(rec, imgSrc);
           bn.image(h, imgSrc);
           rec.lastImageSrc = imgSrc;
         }

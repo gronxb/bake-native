@@ -3,17 +3,17 @@
 //! resolving transforms, scroll offsets, sticky/fixed constraints, virtual list slot positions,
 //! overflow clip rects, linear gradients, CSS background-image, inline SVGs (`bake-svg`),
 //! images (`object-fit` / `object-position` / content insets), text (`AppliedTextMeta` / insets /
-//! `text-transform` / decoration), CustomViews, controls, and `<Header>`/`<TabBar>` chrome.
+//! `text-transform` / decoration), CustomViews, and controls.
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod builder;
-mod chrome;
 mod content;
 mod geometry;
 pub mod retained;
 
 use bake_core::controls::ControlKind;
+use bake_core::paint_effects::sided_box::SidedBox;
 use bake_core::style::{AppliedBgImageSpec, Frame, GradientSpec, ShadowSpec, Transform2D};
 use bake_core::tags::Tag;
 
@@ -21,7 +21,6 @@ pub use builder::{
     build_modal_overlay_scene, build_scene_frame, build_scene_frame_split, compute_sheet_bounds,
     find_open_sheet_node,
 };
-pub use chrome::{collect_chrome_from_doc, parse_css_color, parse_header_paint, parse_tabbar_paint};
 pub(crate) use geometry::{blend_rgb, resolve_physical_text_align};
 
 #[derive(Debug, Clone)]
@@ -31,61 +30,26 @@ pub struct BgImagePaint {
 }
 
 #[derive(Debug, Clone)]
-pub struct HeaderItemPaint {
-    pub id: String,
-    pub title: String,
-    pub system_image: Option<String>,
-    pub badge: Option<String>,
-    pub disabled: bool,
-    pub hit_bounds: Frame,
-}
-
-#[derive(Debug, Clone)]
-pub struct HeaderPaint {
-    pub node_ptr: usize,
-    pub bounds: Frame,
-    pub title: String,
-    pub subtitle: Option<String>,
-    pub large_title: bool,
-    pub collapsed: bool,
-    pub transparent: bool,
-    pub shadow_visible: bool,
-    pub bg_argb: u32,
-    pub tint_argb: u32,
-    pub title_argb: u32,
-    pub divider_argb: u32,
-    pub left_items: Vec<HeaderItemPaint>,
-    pub right_items: Vec<HeaderItemPaint>,
-}
-
-#[derive(Debug, Clone)]
-pub struct TabBarItemPaint {
-    pub id: String,
-    pub title: String,
-    pub badge: Option<String>,
-    pub disabled: bool,
-    pub selected: bool,
-    pub icon_path: Option<String>,
-    pub selected_icon_path: Option<String>,
-    pub hit_bounds: Frame,
-}
-
-#[derive(Debug, Clone)]
-pub struct TabBarPaint {
-    pub node_ptr: usize,
-    pub items: Vec<TabBarItemPaint>,
-    pub labeled: bool,
-    pub bg_argb: u32,
-    pub tint_argb: u32,
-    pub inactive_tint_argb: u32,
-    pub divider_argb: u32,
-}
-
-#[derive(Debug, Clone)]
 pub struct StyledFragment {
     pub frame: Frame,
+    pub baseline: f32,
+    pub rtl: bool,
+    pub is_ellipsis: bool,
     pub run: bake_host::OwnedTextRun,
     pub families: std::sync::Arc<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InlineBoxRecord {
+    pub frame: Frame,
+    pub bg_argb: u32,
+    pub border_colors: [u32; 4],
+    pub border_widths: [f32; 4],
+    pub border_styles: [u8; 4],
+    pub radii: [f32; 4],
+    pub opacity: f32,
+    pub background_clip: u8,
+    pub border_is_ring: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -94,6 +58,7 @@ pub enum PaintContent {
     Text {
         text: String,
         fragments: Vec<StyledFragment>,
+        inline_boxes: Vec<InlineBoxRecord>,
         color_argb: u32,
         font_size: f32,
         font_family: std::sync::Arc<Vec<String>>,
@@ -148,6 +113,8 @@ pub enum PaintContent {
         fraction: f32,
         accent: Option<u32>,
         value: String,
+        /// The lines of `value` in a field with several, see [`crate::text_field::kept_lines`].
+        lines: Option<std::sync::Arc<[crate::text_field::FieldLine]>>,
         placeholder: String,
         checked: bool,
         disabled: bool,
@@ -163,14 +130,16 @@ pub enum PaintContent {
         /// Inherited CSS `font-variant-numeric` bitmask (`0` == `normal`).
         font_variant_numeric: u8,
         font_size: f32,
+        /// The CSS `line-height` of the text (`0` == `normal`).
+        line_height: f32,
         font_weight: u16,
         text_align: u8,
         letter_spacing: f32,
         insets: [f32; 4],
+        /// How far a text field has scrolled its text, at the scale of `bounds`.
+        scroll: crate::text_field::Scroll,
         dark_mode: bool,
     },
-    Header(HeaderPaint),
-    TabBar(TabBarPaint),
     Canvas(std::sync::Arc<bake_core::custom_view::CanvasFrame>),
     Custom {
         layout_id: u64,
@@ -242,6 +211,26 @@ impl PaintRecord {
         Some(std::array::from_fn(|i| [self.radius[i], y[i]]))
     }
 
+    /// The box as one shape, when it is rounded and its solid border sides do not share a color.
+    pub(crate) fn sided_box(&self, background: u32) -> Option<SidedBox> {
+        let round = self.radius.iter().any(|&r| r > 0.0);
+        let sided = self.border.visible && self.border.solid && self.border.uniform.is_none();
+        if !(round && sided) || self.border_is_ring || self.has_general_transform() {
+            return None;
+        }
+        Some(SidedBox {
+            w: self.bounds.w,
+            h: self.bounds.h,
+            corners: self.elliptical_radii().unwrap_or(self.radius.map(|r| [r; 2])),
+            widths: std::array::from_fn(|i| {
+                if self.border_styles[i] == 3 { 0.0 } else { self.border_widths[i] }
+            }),
+            colors: self.border_colors,
+            background,
+            padding_clip: self.border.padding.is_some(),
+        })
+    }
+
     /// True when the record carries rotation, skew, or reflection requiring transformed painting.
     pub fn has_general_transform(&self) -> bool {
         self.transform.b.abs() > 1e-4
@@ -270,4 +259,6 @@ pub struct SceneFrame {
     pub width: f32,
     pub height: f32,
     pub records: Vec<PaintRecord>,
+    /// The nodes that got no record, and why (parity layout dump only).
+    pub(crate) left_out: crate::drawn_text::DrawnText,
 }

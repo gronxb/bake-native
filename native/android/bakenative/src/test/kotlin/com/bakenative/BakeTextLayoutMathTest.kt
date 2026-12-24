@@ -1,8 +1,10 @@
 package com.bakenative
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BakeTextLayoutMathTest {
@@ -73,14 +75,14 @@ class BakeTextLayoutMathTest {
     fun resolveTypefaceStyleRespectsSynthesisAndCustomFaces() {
         val systemBold = BakeTextLayoutMath.resolveTypefaceStyle(
             weight = 700, italic = true, fontSynthesis = FONT_SYNTHESIS_ALL,
-            hasCustomBase = false, customHasBoldFace = false, customHasItalicFace = false,
+            faceWeight = null, faceItalic = false,
         )
         assertEquals(700, systemBold.effectiveWeight)
         assertEquals(true, systemBold.effectiveItalic)
 
         val noSynth = BakeTextLayoutMath.resolveTypefaceStyle(
             weight = 700, italic = true, fontSynthesis = 0,
-            hasCustomBase = false, customHasBoldFace = false, customHasItalicFace = false,
+            faceWeight = null, faceItalic = false,
         )
         assertEquals(400, noSynth.effectiveWeight)
         assertEquals(false, noSynth.effectiveItalic)
@@ -89,18 +91,32 @@ class BakeTextLayoutMathTest {
         // Custom base with real bold face honors weight even when synthesis is disabled
         val customRealBold = BakeTextLayoutMath.resolveTypefaceStyle(
             weight = 700, italic = true, fontSynthesis = 0,
-            hasCustomBase = true, customHasBoldFace = true, customHasItalicFace = false,
+            faceWeight = 700, faceItalic = false,
         )
         assertEquals(700, customRealBold.effectiveWeight)
         assertEquals(false, customRealBold.effectiveItalic)
 
-        // Single-weight custom base keeps weight 400 even with synthesis enabled, while still honoring italic synthesis
+        // A regular file alone is emboldened and slanted, as in a browser
         val customSingleWeight = BakeTextLayoutMath.resolveTypefaceStyle(
             weight = 700, italic = true, fontSynthesis = FONT_SYNTHESIS_ALL,
-            hasCustomBase = true, customHasBoldFace = false, customHasItalicFace = false,
+            faceWeight = 400, faceItalic = false,
         )
-        assertEquals(400, customSingleWeight.effectiveWeight)
+        assertEquals(700, customSingleWeight.effectiveWeight)
         assertEquals(true, customSingleWeight.effectiveItalic)
+    }
+
+    @Test
+    fun aFaceIsEmboldenedOnlyFrom600UpAndOnlyBelow600() {
+        // Android emboldens from 600 up when the style is 200 or more above the face.
+        fun emboldens(weight: Int, face: Int, synthesis: Int = FONT_SYNTHESIS_ALL): Boolean {
+            val style = BakeTextLayoutMath.resolveTypefaceStyle(weight, false, synthesis, face, false).effectiveWeight
+            return style >= 600 && style - face >= 200
+        }
+        for (weight in listOf(100, 400, 500, 501, 599, 600, 700, 800, 900)) {
+            for (face in listOf(100, 400, 500, 599)) assertEquals("$weight on $face", weight >= 600, emboldens(weight, face))
+            for (face in listOf(600, 700, 900)) assertEquals("$weight on $face", false, emboldens(weight, face))
+            assertEquals("font-synthesis: none at $weight", false, emboldens(weight, 400, 0))
+        }
     }
 
     @Test
@@ -112,6 +128,12 @@ class BakeTextLayoutMathTest {
         // Multi-line with spaces beyond tolerance stays at availW
         assertEquals(100, BakeTextLayoutMath.computeEffectiveLayoutWidth(100, 120, 6, 0, 0, false, true))
 
+        // A box as wide as its longest line, 100.4 px, keeps that line.
+        assertTrue(BakeTextLayoutMath.isSizedToText(100.4f, 100.39f))
+        assertFalse(BakeTextLayoutMath.isSizedToText(100.4f, 100.8f))
+        assertFalse(BakeTextLayoutMath.isSizedToText(120f, 100.4f))
+        assertEquals(101, BakeTextLayoutMath.computeEffectiveLayoutWidth(100, 101, 6, 0, 0, false, true, sizedToText = true))
+
         assertEquals("ab", BakeTextLayoutMath.dropLastCodePoint("abc"))
         val withEmoji = "hi\uD83D\uDE00"
         assertEquals("hi", BakeTextLayoutMath.dropLastCodePoint(withEmoji))
@@ -120,18 +142,18 @@ class BakeTextLayoutMathTest {
 
     @Test
     fun overflowingNoWrapLineStartsAtThePaddingEdge() {
-        assertEquals(20f, BakeTextLayoutMath.computeLineOrigin(20f, 140, 148f, 1, 0f, false, true), 0f)
-        assertEquals(24f, BakeTextLayoutMath.computeLineOrigin(20f, 148, 140f, 1, 0f, false, true), 0f)
+        assertEquals(20f, BakeTextLayoutMath.computeLineOrigin(20f, 140f, 148f, 1, 0f, false, true), 0f)
+        assertEquals(24f, BakeTextLayoutMath.computeLineOrigin(20f, 148f, 140f, 1, 0f, false, true), 0f)
     }
 
     @Test
     fun lineOriginDecorationAndRtlOffsetMath() {
         // Pre-API-35 shifts start left by half tracking, decorationStartX compensates back
-        val originPre35 = BakeTextLayoutMath.computeLineOrigin(10f, 100, 40f, textAlign = 1, letterSpacingPx = 4f, adjustPreApi35Tracking = true)
+        val originPre35 = BakeTextLayoutMath.computeLineOrigin(10f, 100f, 40f, textAlign = 1, letterSpacingPx = 4f, adjustPreApi35Tracking = true)
         assertEquals(38f, originPre35, 1e-4f)
         assertEquals(40f, BakeTextLayoutMath.computeDecorationStartX(originPre35, 4f, adjustPreApi35Tracking = true), 1e-4f)
 
-        val originApi35 = BakeTextLayoutMath.computeLineOrigin(10f, 100, 40f, textAlign = 2, letterSpacingPx = 4f, adjustPreApi35Tracking = false)
+        val originApi35 = BakeTextLayoutMath.computeLineOrigin(10f, 100f, 40f, textAlign = 2, letterSpacingPx = 4f, adjustPreApi35Tracking = false)
         assertEquals(70f, originApi35, 1e-4f)
 
         val dec = BakeTextLayoutMath.computeDecorationMetrics(baselineY = 20f, textSizePx = 30f)

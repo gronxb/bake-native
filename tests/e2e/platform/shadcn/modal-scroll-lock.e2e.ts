@@ -2,7 +2,7 @@ import { cssScale } from '../../support/css-box.ts';
 import { expect, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
-import { isMobile, isWeb, MACOS_NO_POINTER_GESTURE, only } from '../../support/platform.ts';
+import { isMobile, isWeb, only } from '../../support/platform.ts';
 import { scrollPageUntilVisible } from '../../support/scroll.ts';
 
 // A modal locks the page behind it (examples/shadcn): while a Dialog or a Sheet is open the page
@@ -108,7 +108,10 @@ test(
   {
     tags: scenarioTags('shadcn'),
     timeout: 240000,
-    ...only(['ios', 'android', 'web', 'windows'], MACOS_NO_POINTER_GESTURE),
+    ...only(
+      ['ios', 'android', 'web', 'windows'],
+      'macOS: the desktop engine reads a button that is scrolled under the title bar as visible, so the test presses the title bar (#702)',
+    ),
   },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'shadcn');

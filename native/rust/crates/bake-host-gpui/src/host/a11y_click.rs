@@ -68,6 +68,8 @@ impl BakeDesktopHost {
                 self.handle_pointer_down(x, y);
                 self.settle();
                 self.handle_pointer_up(x, y);
+                // It activates what is there now, whatever its pointer events replaced.
+                self.doc.input.press = Default::default();
                 return self.handle_click(x, y);
             }
         }
@@ -82,20 +84,22 @@ impl BakeDesktopHost {
         }
     }
 
+    /// The nearest node at or around the node `id` that has one of the handlers in `mask`, or null.
+    fn nearest_listening(&self, id: u64, mask: u32) -> *mut Node {
+        let mut cur = self.live_node(id).unwrap_or(std::ptr::null_mut());
+        while !cur.is_null() && unsafe { (*cur).handlers } & mask == 0 {
+            cur = unsafe { (*cur).parent };
+        }
+        cur
+    }
+
     /// `pointerdown`, `pointerup` and the click on `target` itself, the click's point being
     /// `(x, y)`, with focus moved first as a click on it moves it.
     fn dispatch_click_sequence(&mut self, target: *mut Node, x: f32, y: f32) -> bool {
         let id = unsafe { u64::from((*target).layout_id) };
         let focus = unsafe { self.nearest_focusable_ancestor(target) };
         self.set_focus_with_events(focus, false);
-        let nearest = |mask: u32| unsafe {
-            let Some(mut cur) = self.live_node(id) else { return std::ptr::null_mut() };
-            while !cur.is_null() && ((*cur).handlers & mask) == 0 {
-                cur = (*cur).parent;
-            }
-            cur
-        };
-        let listening = nearest(HANDLER_POINTER);
+        let listening = self.nearest_listening(id, HANDLER_POINTER);
         let scroll = if self.doc.root.is_null() {
             (0.0, 0.0)
         } else {
@@ -104,19 +108,23 @@ impl BakeDesktopHost {
         if self.runtime.is_none() {
             return false;
         }
-        if let Some(rt) = &self.runtime {
-            if !listening.is_null() {
-                let down = JsiValue::Object(mouse_pointer_fields(x, y, scroll, 0, 1));
-                rt.dispatch_event(listening, "pointerdown", 1.0, Some(&down));
-            }
-            let listening = nearest(HANDLER_POINTER);
-            if !listening.is_null() {
-                let up = JsiValue::Object(mouse_pointer_fields(x, y, scroll, 0, 0));
-                rt.dispatch_event(listening, "pointerup", 1.0, Some(&up));
-            }
+        if let Some(rt) = &self.runtime
+            && !listening.is_null()
+        {
+            let down = JsiValue::Object(mouse_pointer_fields(x, y, scroll, 0, 1));
+            rt.dispatch_event(listening, "pointerdown", 1.0, Some(&down));
         }
+        self.press_in(id, x, y);
+        let listening = self.nearest_listening(id, HANDLER_POINTER);
+        if let Some(rt) = &self.runtime
+            && !listening.is_null()
+        {
+            let up = JsiValue::Object(mouse_pointer_fields(x, y, scroll, 0, 0));
+            rt.dispatch_event(listening, "pointerup", 1.0, Some(&up));
+        }
+        self.press_out(x, y, 0);
         let Some(target) = self.live_node(id) else { return false };
-        let pressable = nearest(HANDLER_PRESS);
+        let pressable = self.nearest_listening(id, HANDLER_PRESS);
         if let Some(dirty) = self.activate_checkable_control(target, false) {
             return dirty;
         }

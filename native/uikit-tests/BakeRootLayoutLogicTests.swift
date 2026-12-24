@@ -522,6 +522,29 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     )
   }
 
+  func testOnlyAWholePageCoversTheFreeArea() {
+    func covers(_ root: CGRect, keyboardTop: CGFloat = 810) -> Bool {
+      // 390 × 844 with a 59 pt bar above and 34 pt below.
+      BakeRootLayoutLogic.coversFreeArea(
+        root: root, free: CGRect(x: 0, y: 59, width: 390, height: 751), keyboardTop: keyboardTop
+      )
+    }
+    XCTAssertTrue(covers(CGRect(x: 0, y: 59, width: 390, height: 751)), "between the bars")
+    XCTAssertTrue(covers(CGRect(x: 0, y: 59, width: 390, height: 785)), "under the lower one")
+    XCTAssertTrue(covers(CGRect(x: 0, y: 0, width: 390, height: 844)), "under both")
+    XCTAssertTrue(covers(CGRect(x: 0.4, y: 59.4, width: 389.2, height: 750.2)), "rounding")
+
+    XCTAssertFalse(covers(CGRect(x: 20, y: 160, width: 350, height: 240)), "offset card")
+    XCTAssertFalse(covers(CGRect(x: 0, y: 160, width: 390, height: 240)), "full-width card")
+    XCTAssertFalse(covers(CGRect(x: 0, y: 59, width: 390, height: 240)), "card from the bar down")
+    XCTAssertFalse(covers(CGRect(x: 0, y: 160, width: 390, height: 684)), "card down to the bottom")
+    XCTAssertFalse(covers(CGRect(x: 20, y: 0, width: 350, height: 844)), "full-height card")
+
+    XCTAssertTrue(covers(CGRect(x: 0, y: 59, width: 390, height: 441), keyboardTop: 500), "page made shorter")
+    XCTAssertFalse(covers(CGRect(x: 0, y: 59, width: 390, height: 600), keyboardTop: 500), "card under the keyboard")
+    XCTAssertFalse(BakeRootLayoutLogic.coversFreeArea(root: .zero, free: .zero, keyboardTop: 0))
+  }
+
   // MARK: - Manifest Helpers & Nested Prop Scalar Extraction
 
   func testReadNestedPropScalarAndEncodeDecodeScreenParams() {
@@ -703,20 +726,7 @@ final class BakeRootLayoutLogicTests: XCTestCase {
 
   // MARK: - Layout Dump Enrichment
 
-  func testLayoutDumpEnrichmentAndLineCountEstimation() {
-    XCTAssertEqual(
-      BakeLayoutDumpLogic.estimateLineCount(role: "text", fontSize: 16, lineHeightSpec: "20px", boxHeight: 60, existingLines: nil),
-      3
-    )
-    XCTAssertEqual(
-      BakeLayoutDumpLogic.estimateLineCount(role: "button", fontSize: 16, lineHeightSpec: "20px", boxHeight: 60, existingLines: nil),
-      1
-    )
-    XCTAssertEqual(
-      BakeLayoutDumpLogic.estimateLineCount(role: "text", fontSize: 16, lineHeightSpec: "normal", boxHeight: 40, existingLines: 5),
-      5
-    )
-
+  func testLayoutDumpEnrichmentKeepsTheLineCountOfTheCore() {
     let rawJson = """
       {
         "nodes": [
@@ -726,15 +736,18 @@ final class BakeRootLayoutLogicTests: XCTestCase {
             "fontSize": 16,
             "lineHeight": "20px",
             "rect": [0, 0, 200, 60],
+            "lines": 2,
             "text_node_ptr": 1234
           },
           {
-            "role": "button",
+            "role": "text",
             "text": "Save",
+            "linesError": "no line height",
             "fontSize": 16,
             "rect": [162.609375, 61, 64.796875, 34],
             "node_ptr": 5678
-          }
+          },
+          { "role": "box", "text": "", "lines": null }
         ]
       }
       """
@@ -752,15 +765,18 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertEqual(enriched?["contentSize"] as? String, "UICTContentSizeCategoryL")
 
     let nodes = enriched?["nodes"] as? [[String: Any]]
-    XCTAssertEqual(nodes?.count, 2)
+    XCTAssertEqual(nodes?.count, 3)
     XCTAssertEqual(nodes?[0]["font"] as? String, "JetBrainsMono")
-    XCTAssertEqual(nodes?[0]["lines"] as? Int, 3)
+    // The box is three lines tall. The core counted two.
+    XCTAssertEqual(nodes?[0]["lines"] as? Int, 2)
     XCTAssertNil(nodes?[0]["text_node_ptr"])
     let rect = (nodes?[1]["rect"] as? [NSNumber])?.map(\.floatValue)
     XCTAssertNotEqual(rect, [163, 61, 64, 34])
     XCTAssertEqual(rect?.map(\.bitPattern), [Float(162.609375), 61, 64.796875, 34].map(\.bitPattern))
     XCTAssertEqual(nodes?[1]["font"] as? String, ".SFUI")
-    XCTAssertEqual(nodes?[1]["lines"] as? Int, 1)
+    XCTAssertNil(nodes?[1]["lines"])
+    XCTAssertEqual(nodes?[1]["linesError"] as? String, "no line height")
+    XCTAssertTrue(nodes?[2]["lines"] is NSNull)
     XCTAssertNil(nodes?[1]["node_ptr"])
 
     XCTAssertNil(

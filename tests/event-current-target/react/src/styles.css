@@ -7,3 +7,8 @@
 .pointer-child { box-sizing: border-box; height: 32px; padding: 0 8px; display: flex; flex-direction: row; align-items: center; }
 .checks { display: flex; flex-direction: column; gap: 2px; }
 .check { margin: 0; font-size: 13px; line-height: 18px; }
+
+/* The look before text without a style used the system font at 16px (#576). */
+.page { font-family: Times; }
+.row, .check { font-family: system-ui; }
+.row { font-size: 0.875rem; }

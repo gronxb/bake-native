@@ -1,4 +1,5 @@
-// Biometrics on Android: platform BiometricManager and BiometricPrompt (API 29+). Spec:
+// Biometrics on Android: platform BiometricPrompt, and BiometricManager from API 29. Android 9 has a prompt for the
+// fingerprint only: it never offers the device's PIN, pattern or password there. Spec:
 // Biometrics.native.ts next to this file. Copied into the app by `bake add biometrics`
 // (registry/modules/biometrics); the app owns it.
 //
@@ -19,6 +20,7 @@ import com.bakenative.generated.BiometricPromptOptions
 import com.bakenative.generated.BiometricsSpec
 import com.bakenative.generated.BiometryType
 import com.bakenative.modules.BakeNativeModuleError
+import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
@@ -45,8 +47,9 @@ class BiometricsModule(
 
     private fun canAuthenticate(): Int {
         if (backend != null) return backend.canAuthenticate()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return fingerprintStatus()
         val manager = appContext?.getSystemService(BiometricManager::class.java)
-            ?: return BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE
+            ?: return NO_HARDWARE
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
         } else {
@@ -55,14 +58,31 @@ class BiometricsModule(
         }
     }
 
+    /**
+     * Android 9 has no BiometricManager, and its prompt reads the fingerprint only. The public class to ask there,
+     * FingerprintManager, is no longer in the SDK that apps compile with, so its methods are called by name.
+     */
+    private fun fingerprintStatus(): Int {
+        val sensor = appContext?.getSystemService("fingerprint") ?: return NO_HARDWARE
+        fun ask(method: String) = try {
+            sensor.javaClass.getMethod(method).invoke(sensor) == true
+        } catch (e: InvocationTargetException) {
+            throw e.targetException // Such as a missing USE_BIOMETRIC permission.
+        }
+        return when {
+            !ask("isHardwareDetected") -> NO_HARDWARE
+            ask("hasEnrolledFingerprints") -> SUCCESS
+            else -> NONE_ENROLLED
+        }
+    }
+
     override suspend fun isAvailable(): Boolean = when (canAuthenticate()) {
-        BiometricManager.BIOMETRIC_SUCCESS,
-        BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> true
+        SUCCESS, NONE_ENROLLED -> true
         else -> false
     }
 
     override suspend fun isEnrolled(): Boolean =
-        canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
+        canAuthenticate() == SUCCESS
 
     override suspend fun supportedTypes(): List<BiometryType> {
         val hasFeature: (String) -> Boolean = if (backend != null) {
@@ -107,6 +127,13 @@ class BiometricsModule(
             code = BiometricErrorCode.UNAVAILABLE,
             error = "Biometric authentication requires an Android Context",
         )
+        if (options.disableDeviceFallback == false && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return BiometricAuthResult(
+                success = false,
+                code = BiometricErrorCode.UNAVAILABLE,
+                error = "The prompt of Android 9 cannot offer the device's PIN, pattern or password",
+            )
+        }
         return suspendCoroutine { cont ->
             var settled = false
             fun finish(result: BiometricAuthResult) {
@@ -145,7 +172,7 @@ class BiometricsModule(
                         }
                     } else {
                         @Suppress("DEPRECATION")
-                        if (allowFallback) {
+                        if (allowFallback && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             builder.setDeviceCredentialAllowed(true)
                         } else {
                             builder.setNegativeButton(
@@ -202,6 +229,11 @@ class BiometricsModule(
     }
 
     companion object {
+        // The values of BiometricManager's constants, which are public from API 29.
+        private const val SUCCESS = 0
+        private const val NONE_ENROLLED = BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS
+        private const val NO_HARDWARE = BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT
+
         internal fun mapErrorCode(errorCode: Int): BiometricErrorCode = when (errorCode) {
             BiometricPrompt.BIOMETRIC_ERROR_CANCELED,
             BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED -> BiometricErrorCode.CANCELLED

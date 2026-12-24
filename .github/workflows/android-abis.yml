@@ -1,0 +1,111 @@
+name: Android ABIs
+
+# Builds the runtime AAR for both phone ABIs and reports what is in it. Nothing is published, and
+# this is not a required check. release.yml builds the AAR it ships only when there is a release.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-abis.yml'
+      - 'packages/codegen/src/link/android-abis.ts'
+      - 'tools/android-abis.ts'
+      - 'tools/build-android-aar/**'
+      - 'tools/build-hermes/**'
+      - 'native/hermes/**'
+      - 'native/jsi/**'
+      - 'packages/cli/native/intl/**'
+      - 'packages/cli/vendor/jsi/**'
+      - 'native/rust/Cargo.lock'
+      - 'native/rust/Cargo.toml'
+      - 'native/rust/crates/bake-jsi/build.rs'
+      - 'native/rust/crates/bake-host-android/Cargo.toml'
+      - 'native/android/bakenative/build.gradle.kts'
+      - 'native/android/bakenative/build-rust.sh'
+  workflow_dispatch:
+
+concurrency:
+  group: android-abis-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  ABIS: arm64-v8a,armeabi-v7a
+
+# pipefail: a check piped into tee must fail its step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  aar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0 ndk;28.2.13676358 cmake;3.22.1'
+      - name: Install the Rust targets and cargo-ndk
+        run: |
+          rustup component add rust-src && rustup target add $(node tools/android-abis.ts rust "$ABIS")
+          cargo install cargo-ndk --locked --version 4.1.2
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
+      - name: Build Hermes and the bridge
+        run: |
+          node tools/build-hermes/hermesc.ts --out native/hermes/artifacts/bin
+          HERMES_ANDROID_ABIS="$ABIS" bash tools/build-hermes/android.sh --static
+      - name: Build the AAR
+        run: node tools/build-android-aar/build.ts --abis "$ABIS"
+      - name: Check the AAR and report its libraries
+        run: |
+          mkdir -p out
+          cp "$(find build/maven -name 'bakenative-*.aar' | head -1)" out/bakenative.aar
+          cp build/android-runtime/sizes.json out/
+          bin=$(ls -d "$ANDROID_NDK_ROOT"/toolchains/llvm/prebuilt/*/bin)
+          for abi in ${ABIS//,/ }; do
+            so=build/android-runtime/$abi/libbakenative.so
+            rust=$(node tools/android-abis.ts rust "$abi")
+            {
+              "$bin/llvm-readelf" --file-header --program-headers --dynamic-table --notes "$so"
+              echo '== emulated thread-local variables: Hermes and the bridge, then the Rust core'
+              for a in native/hermes/artifacts/android/$abi/static/libbakehermes.a native/rust/target/$rust/release/libbakenative.a; do
+                echo "$a"
+                "$bin/llvm-nm" --demangle "$a" 2>/dev/null | grep -E '__emutls_(v|get)' | sed 's/^[0-9a-f ]*//' | sort | uniq -c || true
+              done
+            } > "out/readelf-$abi.txt"
+          done
+          node tools/build-android-aar/report.ts out/bakenative.aar --require "$ABIS" | tee out/sizes.md
+          cat out/sizes.md >> "$GITHUB_STEP_SUMMARY"
+      # The same arm64 library from the base branch, with the same Hermes archive.
+      - name: Compare arm64-v8a with the base branch
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
+          git -C "$RUNNER_TEMP/base" log -1 --oneline
+          mkdir -p "$RUNNER_TEMP/base/vendor"
+          ln -s "$PWD/vendor/hermes" "$RUNNER_TEMP/base/vendor/hermes"
+          export BAKE_HERMES_ARTIFACTS="$PWD/native/hermes/artifacts"
+          (cd "$RUNNER_TEMP/base" && node tools/build-android-aar/build.ts --abis arm64-v8a --no-publish)
+          cp "$RUNNER_TEMP/base/build/android-runtime/sizes.json" out/base-sizes.json
+          node tools/build-android-aar/report.ts out/bakenative.aar --require "$ABIS" --baseline out/base-sizes.json | tee out/compare.md
+          { echo; echo 'Against the base branch:'; cat out/compare.md; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-abis
+          path: out/
+          retention-days: 7
+          if-no-files-found: error

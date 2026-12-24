@@ -286,6 +286,8 @@ size_t WorkerManager::drainEvents(jsi::Runtime &rt) {
 
   size_t processed = 0;
   for (const auto &ev : batch) {
+    // A listener before this one can have closed the page.
+    if (cfg_.closed && *cfg_.closed) return processed;
     ++processed;
     try {
       switch (ev.kind) {

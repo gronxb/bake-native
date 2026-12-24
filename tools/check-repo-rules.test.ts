@@ -30,6 +30,7 @@ import {
   parseCliArgs,
   resolveEffectiveRoot,
 } from './check-repo-rules.ts';
+import { LISTED_WORKFLOWS } from './workflow-uploads.ts';
 
 const script = fileURLToPath(new URL('./check-repo-rules.ts', import.meta.url));
 const repoRoot = dirname(dirname(script));
@@ -249,6 +250,7 @@ test('closed lists: an entry that names no file is reported', () => {
     RATCHET_PATH,
     ...GENERATED_SOURCE_FILES.keys(),
     ...FILE_SIZE_RATCHET.keys(),
+    ...LISTED_WORKFLOWS,
   ];
   const missing = (files, ratchet = FILE_SIZE_RATCHET) =>
     listEntriesWithoutFile(files, ratchet).map((v) => `${v.file} [${v.rule}]`);
@@ -285,6 +287,7 @@ test('closed lists: an entry that names no file is reported', () => {
     ...PIPELINE_CONFIGS.keys(),
     RATCHET_PATH,
     ...GENERATED_SOURCE_FILES.keys(),
+    ...LISTED_WORKFLOWS,
   ];
   assert.deepEqual(missing(baseWithoutRatchet, customRatchet), [`packages/custom/src/big.ts [${FILE_SIZE_RULE_ID}]`]);
   // Files nobody listed do not make up for a missing one.

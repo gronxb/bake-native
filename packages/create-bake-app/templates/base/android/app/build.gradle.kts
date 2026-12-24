@@ -16,9 +16,9 @@ val appBranding = Properties().apply {
 }
 val bundleAssets = layout.buildDirectory.dir("generated/bakenative-assets")
 // The app's minSdk: android.minSdk in bake.config.ts, which `pnpm build:android` writes to
-// ../.bake/native/android/min-sdk (29, the BakeNative host's minimum, before the first build).
+// ../.bake/native/android/min-sdk (28, the BakeNative host's minimum, before the first build).
 val bakeMinSdk = providers.fileContents(layout.projectDirectory.file(rootDir.resolve("../.bake/native/android/min-sdk").canonicalPath))
-    .asText.map { it.trim().toInt() }.getOrElse(29)
+    .asText.map { it.trim().toInt() }.getOrElse(28)
 val copyBundle = tasks.register<Sync>("copyBakeNativeBundle") {
     // Local values, not the script's: the configuration cache cannot store a reference to the
     // build script object.

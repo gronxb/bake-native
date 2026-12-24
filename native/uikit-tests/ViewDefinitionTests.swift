@@ -29,6 +29,36 @@ final class ViewDefinitionTests: XCTestCase {
     registry.register(name: "DarkTab") { UIButton() }
     registry.unregister(name: "NewView")
     XCTAssertTrue(registry.create(typeId: id) is UIButton)
+    XCTAssertTrue(registry.isRegistered(typeId: id))
+    XCTAssertFalse(registry.isRegistered(typeId: BakeNativeCustomViewRegistry.typeId(for: "MissingView")))
+  }
+
+  func testAViewCanBeRegisteredAfterTheBundleLoadedAndBeforeItsFirstUse() {
+    let registry = BakeNativeCustomViewRegistry.shared
+    let host = BakeUIKitHost()
+    let late = BakeNativeCustomViewRegistry.typeId(for: "LateView")
+    let tooLate = BakeNativeCustomViewRegistry.typeId(for: "TooLateView")
+    defer {
+      registry.unregister(name: "LateView")
+      registry.unregister(name: "TooLateView")
+    }
+    func isRegistered(_ typeId: UInt32) -> Bool? {
+      let result = host.invokeModule(
+        reqId: 1, module: "BakeViews", method: "isRegistered", args: [NSNumber(value: Double(typeId))])
+      guard case .sync(let value) = result else { return nil }
+      return value as? Bool
+    }
+    XCTAssertEqual(isRegistered(late), false)
+    registry.register(name: "LateView") { UILabel() }
+    XCTAssertEqual(isRegistered(late), true)
+    XCTAssertTrue(host.createCustomView(kind: 9, customTypeId: late) is UILabel)
+
+    // The baked first screen creates the view before JavaScript asks: one empty box, then the view.
+    XCTAssertFalse(host.createCustomView(kind: 9, customTypeId: tooLate) is UILabel)
+    registry.register(name: "TooLateView") { UILabel() }
+    XCTAssertEqual(isRegistered(tooLate), false)
+    XCTAssertEqual(isRegistered(tooLate), true)
+    XCTAssertTrue(host.createCustomView(kind: 9, customTypeId: tooLate) is UILabel)
   }
 
   func testPayloadUpdatesAndEventsBelongToEachMountedView() throws {

@@ -181,7 +181,7 @@ class BakeBackDispatcherTest {
         val stack = BakeScreenStack(activity, root, views::get, popped::add)
         assertEquals(true, stack.call("push", listOf("detail", "default", emptyMap<String, Any>())))
         shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS)
-        assertEquals(1, activity.supportFragmentManager.backStackEntryCount)
+        assertEquals(1, stack.pageManager?.backStackEntryCount)
 
         // Simulate JS CloseWatcher opening on the pushed screen via BakeViewHost module bridge.
         var closeWatcherConsumed = 0
@@ -198,7 +198,7 @@ class BakeBackDispatcherTest {
         activity.onBackPressedDispatcher.onBackPressed()
         shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS)
         assertEquals(1, closeWatcherConsumed)
-        assertEquals(1, activity.supportFragmentManager.backStackEntryCount)
+        assertEquals(1, stack.pageManager?.backStackEntryCount)
         assertTrue(popped.isEmpty())
         assertFalse(root.backDispatcher.isInvokedRegistered)
         assertFalse(root.backDispatcher.isPressedRegistered)
@@ -206,7 +206,7 @@ class BakeBackDispatcherTest {
         // Second back pops the pushed Fragment screen.
         activity.onBackPressedDispatcher.onBackPressed()
         shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS)
-        assertEquals(0, activity.supportFragmentManager.backStackEntryCount)
+        assertEquals(0, stack.pageManager?.backStackEntryCount)
         assertEquals(listOf("detail"), popped)
     }
 

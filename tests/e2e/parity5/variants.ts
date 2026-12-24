@@ -24,6 +24,15 @@ export const repo = resolve(here, '../../..');
 export const out = join(here, '../.out/parity5');
 export const FONT_FAMILY = 'Bake Parity Sans';
 export const FONT_FILE = join(here, 'fonts/BakeParitySans-Regular.ttf');
+/** The faces of the family by the `font-weight` they are declared with. The CSS matching rule picks one. */
+export const FONT_FILES = { 400: FONT_FILE, 700: join(here, 'fonts/BakeParitySans-Bold.ttf') };
+export const parityFontFaces = (url: (file: string) => string) =>
+  Object.entries(FONT_FILES)
+    .map(
+      ([weight, file]) =>
+        `@font-face { font-family: "${FONT_FAMILY}"; src: url("${url(file)}") format("truetype"); font-weight: ${weight}; font-style: normal; }`,
+    )
+    .join('\n  ');
 
 const NORROW_TAB = (id) => ({
   file: 'src/App.tsrx',
@@ -35,6 +44,36 @@ const DEMO = (id) => ({
   find: "const DEFAULT_DEMO = 'starter';",
   replace: `const DEFAULT_DEMO = '${id}';`,
 });
+
+// codex-relay gives a desktop window the pairing field at every width, the web only in a wide one.
+// The web page shows what the target it is compared with shows (`__parity5Target`, web.ts); the
+// native code stays as it is. Deciding by width on native would leave the first-screen snapshot,
+// which knows one width, with the other panel.
+const CODEX_PAIRING_LIKE_TARGET = {
+  file: 'src/components/chat/ChatScreen.tsx',
+  find: "(import.meta.env.BAKE_TARGET === 'web' && usesExpandedSidebar)",
+  replace: `(import.meta.env.BAKE_TARGET === 'web' &&
+                (globalThis.__parity5Target
+                  ? ['mac', 'windows'].includes(globalThis.__parity5Target)
+                  : usesExpandedSidebar))`,
+};
+
+// The pairing screen shows its own state only while a relay answers. This stand-in answers inside the
+// app: the relay is there and gives an approval code, and the approval never comes, so the screen stays
+// still. No request leaves the app: any other address fails (192.0.2.0/24 is for documentation, RFC 5737).
+const RELAY_STAND_IN = 'http://192.0.2.1:8787';
+const CODEX_RELAY_STAND_IN = {
+  file: 'src/lib/codex-relay-api.ts',
+  find: '    return await requestWithNetworkTimeout(fetch(url, init), init?.timeoutMs);',
+  replace: `    const answers: Record<string, object> = {
+      [apiPaths.version]: { ok: true, service: "codex-relay-server", packageName: "codex-relay", packageVersion: "1.0.0" },
+      [apiPaths.pair]: { approvalCode: "482915" },
+    };
+    const path = url.startsWith("${RELAY_STAND_IN}/") ? url.slice("${RELAY_STAND_IN}".length) : "";
+    if (path === apiPaths.pairApproval("482915")) return await new Promise<Response>(() => {});
+    if (!answers[path]) throw new Error("the stand-in has no answer");
+    return new Response(JSON.stringify(answers[path]), { headers: { "content-type": "application/json" } });`,
+};
 
 // The Controls demo prints what the native Platform module answers (OS version, a measured
 // delay): platform code with a different value per host and run, and no line at all on the web.
@@ -73,6 +112,22 @@ const INLINE_SCREEN = [
     replace: "@import './controls.css';\n@import './Inline.css';",
   },
 ];
+
+const INLINE_BORDERS_SCREEN = [
+  ...screen('inline-borders', 'InlineBorders'),
+  {
+    file: 'src/styles.css',
+    find: "@import './controls.css';",
+    replace: "@import './controls.css';\n@import './InlineBorders.css';",
+  },
+];
+
+const INLINE_BORDERS_RTL_CSS = `/* parity5 inline-borders rtl */
+@supports not (-bake-native: true) {
+  @font-face { font-family: "Bake Parity Hebrew"; src: url(./fonts/BakeParityHebrew-Regular.ttf) format("truetype"); font-weight: 1 1000; }
+}
+.inline-borders-demo, .inline-borders-demo * { font-family: "Bake Parity Sans", "Bake Parity Hebrew" !important; }
+`;
 
 const IMAGE_FILES = Object.fromEntries(
   ['photo.png', 'photo.jpg', 'photo.webp', 'tall.gif', 'tile.png', 'badge.svg'].map((f) => [
@@ -124,6 +179,29 @@ const RTL_ROOT_CSS = `${RTL_FONT_CSS}html { direction: rtl; }
 
 const GEIST_FILE = '../../../packages/core/fonts/Geist-Variable.ttf';
 
+// One long line: it wraps in the widest window too.
+const EDITOR_CONTENT = [
+  "import { useState } from 'react';",
+  '',
+  `// ${'The relay keeps one session for each paired device and sends every message through it in order. '.repeat(4).trim()}`,
+  "export type RelayScreen = 'pair' | 'chat';",
+  'export default function App() {',
+  "  const [screen, setScreen] = useState('pair');",
+  '  return renderScreen(screen, setScreen);',
+  '}',
+].join('\n');
+const EDITOR_FILE = {
+  binary: false,
+  content: EDITOR_CONTENT,
+  directory: 'src',
+  language: 'tsx',
+  name: 'App.tsx',
+  path: 'src/App.tsx',
+  size: EDITOR_CONTENT.length,
+  truncated: false,
+  workspacePath: '/workspace/codex-relay',
+};
+
 /** name → example dir + patches. `platformUI`: parts drawn by the platform, not by CSS.
  *  `files`: extra sources (variant path → path under tests/e2e/parity5). */
 export const VARIANTS = {
@@ -166,6 +244,20 @@ export const VARIANTS = {
     dir: 'examples/app',
     files: { 'src/Inline.tsrx': 'screens/Inline.tsrx', 'src/Inline.css': 'screens/Inline.css' },
     patches: INLINE_SCREEN,
+  },
+  // Inline text shadows, wrapped rounded pills, per-side border colors and widths, and RTL.
+  'app-inline-borders': {
+    dir: 'examples/app',
+    targets: ['web', 'mac', 'ios', 'android', 'windows'],
+    css: INLINE_BORDERS_RTL_CSS,
+    fonts: ['Bake Parity Hebrew'],
+    processFonts: ['fonts/BakeParityHebrew-Regular.ttf'],
+    files: {
+      'src/InlineBorders.tsrx': 'screens/InlineBorders.tsrx',
+      'src/InlineBorders.css': 'screens/InlineBorders.css',
+      'src/fonts/BakeParityHebrew-Regular.ttf': 'fonts/BakeParityHebrew-Regular.ttf',
+    },
+    patches: INLINE_BORDERS_SCREEN,
   },
   // Web and Windows only: the Windows host is the one that maps the semantic tree (UIA) today.
   'app-a11y': {
@@ -219,23 +311,19 @@ export const VARIANTS = {
     patches: screen('cssc1', 'CssC1'),
     targets: ['web', 'ios', 'mac', 'windows', 'android'],
   },
-  // Full CSS paint effects across all five targets (including Android default minSdk 29+).
+  // Full CSS paint effects across all five targets (including Android 9).
   'css-c1-paint': {
     dir: 'examples/app',
     files: { 'src/CssC1Paint.tsrx': 'screens/CssC1Paint.tsrx' },
     patches: screen('cssc1paint', 'CssC1Paint'),
     targets: ['web', 'ios', 'mac', 'windows', 'android'],
   },
-  // Legacy Android baseline variant without filter: blur() / drop-shadow() (unfiltered box parity).
+  // The same screen under the name of the Android baseline.
   'css-c1-paint-android': {
     dir: 'examples/app',
     files: { 'src/CssC1Paint.tsrx': 'screens/CssC1Paint.tsrx' },
     targets: ['web', 'android'],
-    patches: [
-      ...screen('cssc1paint', 'CssC1Paint'),
-      { file: 'src/CssC1Paint.tsrx', find: '.p-blur { filter: blur(3px); }', replace: '.p-blur { }' },
-      { file: 'src/CssC1Paint.tsrx', find: 'filter: drop-shadow(4px 4px 4px rgba(0, 0, 0, 0.5)); }', replace: '}' },
-    ],
+    patches: screen('cssc1paint', 'CssC1Paint'),
   },
   // Every target.
   images: {
@@ -313,10 +401,15 @@ export const VARIANTS = {
     },
   },
   navigation: { dir: 'examples/navigation', patches: [], platformUI: 'header' },
-  // The native tab bar (TabBar) under the header: the page between the bars.
-  tabs: { dir: 'examples/tabs', patches: [], platformUI: 'tabBar', targets: ['web', 'ios', 'mac', 'android'] },
+  // The tab bar (TabBar) under the header: native on iOS/Android, shared CSS on web/macOS/Windows.
+  tabs: {
+    dir: 'examples/tabs',
+    patches: [],
+    platformUI: 'tabBar',
+    targets: ['web', 'ios', 'mac', 'android', 'windows'],
+  },
   // @bake-native/octane/ui (the Universal components): web and Windows draw them with the same CSS, so the
-  // whole page is compared, the CSS tab bar included; the header is the native bar on Windows.
+  // whole page is compared, the CSS header and tab bar included.
   // iOS, macOS and Android follow when their hosts take the Universal tree.
   ui: { dir: 'examples/ui', patches: [], platformUI: 'header', targets: ['web', 'windows'] },
   'ui-about': {
@@ -409,6 +502,7 @@ export const VARIANTS = {
     ],
   },
   // Orbit initializes its GPU device after hydration. Compare the arena before and after a hit.
+  // `readyText`: both sides wait for this text before they measure or tap.
   webgpu: {
     dir: 'examples/webgpu',
     project: ['bake.config.ts', 'bake-modules.json'],
@@ -416,7 +510,7 @@ export const VARIANTS = {
     styles: 'src/style.css',
     nodeModules: true,
     hydratedOnly: true,
-    webReadyText: 'FIRE TO ENGAGE',
+    readyText: 'FIRE TO ENGAGE',
     patches: [{ file: 'src/frames.ts', find: 'const running = active(p);', replace: 'const running = false;' }],
     actionStates: [{ suffix: 'first-hit', actions: [{ tap: 'fire' }] }],
   },
@@ -463,9 +557,15 @@ export const VARIANTS = {
       {
         file: 'src/lib/app-router.tsx',
         find: 'initialRoute = { pathname: "/", params: {} },',
-        replace: 'initialRoute = { pathname: "/pair", params: {} },',
+        replace: `initialRoute = { pathname: "/pair", params: { serverUrl: "${RELAY_STAND_IN}", serverPublicKey: "stand-in" } },`,
       },
+      CODEX_RELAY_STAND_IN,
+      CODEX_PAIRING_LIKE_TARGET,
     ],
+    // The first frame, before the answer, is not compared here. At phone and tablet size it is the one
+    // of codex-relay-chat, which compares it. At desktop size that one has a sidebar, so no cell does.
+    hydratedOnly: true,
+    readyText: 'Waiting for approval',
   },
   // Track C2.2 + C2.3: codex-relay Main Chat Shell, Timeline, Composer, Control Rail & Sheets
   'codex-relay-chat': {
@@ -475,7 +575,7 @@ export const VARIANTS = {
     nodeModules: true,
     project: ['bake.config.ts', 'postcss.config.ts', 'tsconfig.json', 'bake-modules.json', 'assets'],
     targets: ['web', 'ios', 'mac', 'android', 'windows'],
-    patches: [],
+    patches: [CODEX_PAIRING_LIKE_TARGET],
   },
   // Track C2.5: codex-relay Settings screen
   'codex-relay-settings': {
@@ -526,7 +626,20 @@ export const VARIANTS = {
       {
         file: 'src/lib/app-router.tsx',
         find: 'initialRoute = { pathname: "/", params: {} },',
-        replace: 'initialRoute = { pathname: "/workspace-file-editor", params: {} },',
+        replace: 'initialRoute = { pathname: "/workspace-file-editor", params: { path: "src/App.tsx" } },',
+      },
+      // The file comes from a server the parity run does not have.
+      {
+        file: 'src/app/workspace-file-editor.tsx',
+        find: '    staleTime: 10_000,',
+        replace: `    initialData: ${JSON.stringify(EDITOR_FILE)},\n    staleTime: Infinity,`,
+      },
+      // The desktop editor on every target: a text field instead of a web page in a WebView, whose
+      // pixels are not compared. No cell covers the WebView editor that phones really show.
+      {
+        file: 'src/components/chat/workspace-preview/WorkspaceCodeWebView.tsx',
+        find: 'if (import.meta.env.BAKE_TARGET === "mac" || import.meta.env.BAKE_TARGET === "windows") {',
+        replace: 'if (true) {',
       },
     ],
   },
@@ -581,7 +694,7 @@ export const VARIANTS = {
       css: `html, body { margin: 0; }
 .case { position: relative; height: 3200px; background-color: white; }
 .accent { position: absolute; top: calc(100vh + 50px); left: 16px; height: 10px; font-size: 180px; line-height: 10px; color: #aa0000; white-space: nowrap; }
-.shadow { position: absolute; top: 1360px; left: 120px; width: 100px; height: 16px; filter: drop-shadow(0 300px 0 #0088ff); }
+.shadow { position: absolute; top: 1360px; left: 120px; width: 100px; height: 16px; box-shadow: 0 300px 0 #0088ff; }
 .shadow > * { display: block; }`,
     },
     innerScroll: { root: [0, 1600 + 1 / 3] },
@@ -674,9 +787,9 @@ export const MUTATIONS = {
 // caret to hide in a snapshot). `font-synthesis: none` is for both sides: Windows and Android
 // draw a synthetic bold for `auto` as Chromium does, so a one-sided rule compared fake bold with
 // the regular face.
-const DETERMINISM_CSS = (fontURL) => `/* parity5 determinism (tests/e2e/parity5/variants.ts) */
+const DETERMINISM_CSS = (faces) => `/* parity5 determinism (tests/e2e/parity5/variants.ts) */
 @supports not (-bake-native: true) {
-  @font-face { font-family: "${FONT_FAMILY}"; src: url("${fontURL}") format("truetype"); font-weight: 1 1000; font-style: normal; }
+  ${faces}
   * { caret-color: transparent !important; }
 }
 * { font-family: "${FONT_FAMILY}" !important; font-synthesis: none !important; transition: none !important; animation: none !important; }
@@ -749,14 +862,14 @@ export function makeVariant(name) {
   for (const p of v.patches) patch(root, p, name);
   // The face: next to the CSS for the web build (Vite hashes it into assets/), and in fonts/ for
   // the native bundle directory (the test hosts register every fonts/*.ttf before launching).
-  cpSync(FONT_FILE, join(root, 'src/BakeParitySans-Regular.ttf'));
   mkdirSync(join(root, 'fonts'), { recursive: true });
-  cpSync(FONT_FILE, join(root, 'fonts/BakeParitySans-Regular.ttf'));
+  for (const file of Object.values(FONT_FILES))
+    for (const dir of ['src', 'fonts']) cpSync(file, join(root, dir, basename(file)));
   // More faces the native hosts register for the process (`processFonts`, as Bake Parity Sans).
   for (const f of v.processFonts ?? []) cpSync(join(here, f), join(root, 'fonts', basename(f)));
   const css = join(root, v.styles ?? 'src/styles.css');
   const base = existsSync(css) ? readFileSync(css, 'utf8') : '';
-  const rules = DETERMINISM_CSS('./BakeParitySans-Regular.ttf') + (v.css ?? '');
+  const rules = DETERMINISM_CSS(parityFontFaces((file) => `./${basename(file)}`)) + (v.css ?? '');
   writeFileSync(css, insertVariantCss(base, rules) + (mutation?.css ?? ''));
   writeFileSync(join(root, 'src/parity5-freeze.js'), FREEZE_JS);
   const app = join(root, v.app ?? 'src/App.tsrx');
@@ -773,7 +886,7 @@ checkReferenceCoverage(
 /** SwiftUI is Apple only; the platform tab bar is not drawn on Windows (CSS bar there). */
 export const ANDROID_NOT_APPLICABLE = ALL.filter((v) => VARIANTS[v].platformUI === 'swiftUI');
 export const ANDROID_VARIANTS = ALL.filter((v) => !ANDROID_NOT_APPLICABLE.includes(v) && onTarget(v, 'android'));
-export const WINDOWS_NOT_APPLICABLE = ALL.filter((v) => ['swiftUI', 'tabBar'].includes(VARIANTS[v].platformUI));
+export const WINDOWS_NOT_APPLICABLE = ALL.filter((v) => VARIANTS[v].platformUI === 'swiftUI');
 export const WINDOWS_VARIANTS = ALL.filter(
   (v) => !WINDOWS_NOT_APPLICABLE.includes(v) && onTarget(v, 'windows') && !VARIANTS[v].a11yOnly,
 );

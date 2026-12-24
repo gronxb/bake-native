@@ -112,6 +112,7 @@ fn run_scripted_sequence<H: NativeHostConfig>(
     ];
     let runs = ResolvedTextRuns::from_slice(&runs_buf, 2, 1, 1, 0, 0, [2.0, 4.0, 2.0, 4.0]);
     host.set_text(views[2], &runs);
+    assert!(host.set_text_insets(views[2], [2.5, 4.25, 1.5, -0.25]));
     host.set_text(views[2], &ResolvedTextRuns::default());
 
     let img_src = "https://cdn.example.invalid/hero.png";
@@ -171,7 +172,7 @@ fn run_scripted_sequence<H: NativeHostConfig>(
     };
     host.set_list_config(views[5], &list_cfg);
     host.list_scroll_to(views[5], 560.0, true);
-    host.set_handlers(primary, NodeId(42), 0b1011_0101);
+    host.set_handlers(primary, NodeId::from_bits(42), 0b1011_0101);
 
     let (label, a11y_val, test_id, hint) =
         ("Submit", "Ready", "submit-btn", "Double tap to submit");
@@ -337,7 +338,8 @@ fn run_prng_step<H: NativeHostConfig>(
                 (rng.next_u32() % 4) as u8,
                 rng.next_f32(-1.0, 3.0),
                 rng.next_f32(0.0, 40.0),
-            )];
+            )
+            .with_synthesis((rng.next_u32() % 4) as u8)];
             let runs = ResolvedTextRuns::from_slice(
                 &r,
                 (rng.next_u32() % 5) as u8,
@@ -434,7 +436,7 @@ fn run_prng_step<H: NativeHostConfig>(
             host.set_list_config(view, &cfg);
         }
         16 => host.list_scroll_to(view, rng.next_f32(0.0, 3000.0), rng.next_bool()),
-        17 => host.set_handlers(view, NodeId(step + 1), rng.next_u32()),
+        17 => host.set_handlers(view, NodeId::from_bits(step as u64 + 1), rng.next_u32()),
         18 => {
             let lbl = WORDS[rng.next_usize(WORDS.len())];
             let tid = WORDS[rng.next_usize(WORDS.len())];

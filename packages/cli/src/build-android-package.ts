@@ -7,6 +7,7 @@
 //                              `com.bakenative.BakeNativeRootView` (compileOnly; never bundled)
 //   - assets/bakenative/<id>/  app.hbc, frame.baked, app.css, manifest.json, BakeNativePackage.json,
 //                              chunks/, frames/, assets/, fonts/, THIRD_PARTY_NOTICES.*
+//   - jni/<abi>/               only for a bundle that needs it: lib<prefix>_intl.so (android-intl-library.ts)
 //   - proguard.txt             package-scoped keep rule only
 //   - R.txt                    empty resource symbol table (standard AGP AAR)
 //
@@ -177,7 +178,6 @@ export function androidFeatureEntryJava(androidPackage: string, product: string,
 package ${androidPackage};
 
 import android.content.Context;
-import android.util.DisplayMetrics;
 import android.view.ViewGroup;
 import com.bakenative.BakeNativeRootView;
 import java.io.File;
@@ -247,10 +247,8 @@ public final class ${product} {
         Configurator configure
     ) {
         BakeNativeRootView rootView = configuredView(context, fitsContent, initialProps, configure);
-        DisplayMetrics dm = context.getResources().getDisplayMetrics();
-        float widthDp = dm.widthPixels / dm.density;
-        float heightDp = fitsContent ? 1f : (dm.heightPixels / dm.density);
-        load(rootView, widthDp, heightDp, screen, params);
+        // The container's size is not known yet: the first screen waits for the first layout.
+        load(rootView, 0f, 0f, screen, params);
         return rootView;
     }
 
@@ -299,24 +297,8 @@ public final class ${product} {
 
 /** Minimal compile-only stubs so `javac` compiles the feature entry class without bundling Android/BakeNative runtime classes. */
 const COMPILE_ONLY_STUBS: Record<string, string> = {
-  'android/util/DisplayMetrics.java': `package android.util;
-public class DisplayMetrics {
-    public float density;
-    public int widthPixels;
-    public int heightPixels;
-}
-`,
-  'android/content/res/Resources.java': `package android.content.res;
-import android.util.DisplayMetrics;
-public class Resources {
-    public DisplayMetrics getDisplayMetrics() { return null; }
-}
-`,
   'android/content/Context.java': `package android.content;
-import android.content.res.Resources;
-public class Context {
-    public Resources getResources() { return null; }
-}
+public class Context {}
 `,
   'android/view/ViewGroup.java': `package android.view;
 import android.content.Context;
@@ -435,6 +417,8 @@ export interface BuildAndroidPackageOptions {
   manifest: Record<string, any>;
   minSdk: number;
   permissions?: Pick<ResolvedPermissions, 'androidUsesPermissions' | 'androidUsesFeatures'>;
+  /** The feature's own native libraries: `jni/<abi>/<file>` and the bytes. */
+  libraries?: Record<string, Buffer>;
   work: string;
   outDir: string;
 }
@@ -448,6 +432,7 @@ export function buildPackageAar({
   manifest,
   minSdk,
   permissions,
+  libraries = {},
   work,
   outDir,
 }: BuildAndroidPackageOptions): { aar: string; pom: string } {
@@ -465,6 +450,7 @@ export function buildPackageAar({
     'R.txt': '',
     'proguard.txt': `-keep class ${pkg.android.package}.** { *; }\n`,
     'classes.jar': classesJar,
+    ...libraries,
     [`${assetPrefix}/BakeNativePackage.json`]: JSON.stringify(manifest, null, 2) + '\n',
   };
   for (const file of BUNDLE_ASSET_FILES) {

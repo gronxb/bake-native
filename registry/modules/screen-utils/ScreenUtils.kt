@@ -1,4 +1,4 @@
-// ScreenUtils on Android: WindowManager flags (FLAG_KEEP_SCREEN_ON, FLAG_SECURE),
+// ScreenUtils on Android: View.keepScreenOn, the window flag FLAG_SECURE,
 // WindowManager.LayoutParams.screenBrightness, Activity.requestedOrientation, and
 // OrientationEventListener. Spec: ScreenUtils.native.ts next to this file. Copied into the app
 // by `bake add screen-utils` (registry/modules/screen-utils); the app owns it.
@@ -14,6 +14,8 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.OrientationEventListener
 import android.view.Surface
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import com.bakenative.generated.OrientationLock
 import com.bakenative.generated.ScreenOrientation
@@ -57,10 +59,48 @@ class ScreenUtilsModule(
         }
     }
 
-    override suspend fun setKeepAwake(enabled: Boolean) = onMain {
-        val window = requireActivity().window
-        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    /**
+     * An empty view in the window that asks for the screen to stay on. Android keeps it on while any
+     * view asks, so each root has its own, and the host app's window flag is never touched.
+     */
+    private var awakeView: View? = null
+
+    /** How often a screen with this module closed. Written on the main thread. */
+    @Volatile private var closes = 0
+
+    override suspend fun setKeepAwake(enabled: Boolean) {
+        val began = closes
+        onMain {
+            // A call that comes late may neither keep the screen on nor turn off what is on since.
+            if (closes != began) {
+                throw BakeNativeModuleError("E_FAILED", "ScreenUtils.setKeepAwake: the screen closed before it ran")
+            }
+            val activity = requireActivity()
+            if (enabled) stayAwake(activity) else letSleep()
+        }
+    }
+
+    private fun stayAwake(activity: Activity) {
+        if (awakeView != null) return
+        awakeView = View(activity).apply {
+            keepScreenOn = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            (activity.window.decorView as ViewGroup).addView(this, ViewGroup.LayoutParams(0, 0))
+        }
+    }
+
+    private fun letSleep() {
+        val view = awakeView ?: return
+        awakeView = null
+        view.keepScreenOn = false
+        // Later: a root also closes while its window detaches its views, and none may leave during that.
+        mainHandler.post { (view.parent as? ViewGroup)?.removeView(view) }
+    }
+
+    /** The screen closed: takes back its keep-awake. */
+    override fun releaseResources() {
+        closes += 1
+        letSleep()
     }
 
     override suspend fun getBrightness(): Double = onMain {

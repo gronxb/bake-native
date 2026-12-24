@@ -23,7 +23,8 @@ import {
 import { exactGeometry } from './exact-geometry.ts';
 import { MUTATIONS } from './variants.ts';
 
-const box = { path: '0', rect: [0, 0, 100, 20] };
+const paint = { color: '#000000ff', background: '#00000000', fontSize: 16, fontWeight: 400 };
+const box = { ...paint, path: '0', rect: [0, 0, 100, 20] };
 const pair = (native: string, web: string, sel?: string, inputType?: string) =>
   compareTrees({ nodes: [{ ...box, tag: native }] }, { nodes: [{ ...box, tag: web, sel, inputType }] });
 
@@ -64,6 +65,19 @@ test('only a Pressable button matches a native container', () => {
   assert.equal(pair('bake-container', 'button', 'div.bake-pressable > button.bake-pressable-other').ok, false);
 });
 
+test.each([
+  ['bake-container', 'header', 'bake-ui-header'],
+  ['bake-container', 'button', 'bake-ui-header-item'],
+  ['bake-text', 'div', 'bake-ui-header-title'],
+  ['bake-text', 'div', 'bake-ui-header-subtitle'],
+  ['bake-container', 'nav', 'bake-ui-tabbar'],
+])('the CSS bars: %s matches Chromium %s only with the class %s', (native, web, name) => {
+  assert.equal(pair(native, web, `main > ${web}.${name}.other:nth-child(1)`).ok, true);
+  assert.equal(pair(native, web, `main > ${web}.${name}-other:nth-child(1)`).ok, false);
+  assert.equal(pair(native, web, `header.${name} > ${web}.other:nth-child(1)`).ok, false);
+  assert.equal(pair('bake-image', web, `main > ${web}.${name}:nth-child(1)`).ok, false);
+});
+
 test('input types distinguish switches, sliders and text fields', () => {
   assert.equal(pair('bake-switch', 'input', undefined, 'checkbox').ok, true);
   assert.equal(pair('bake-slider', 'input', undefined, 'range').ok, true);
@@ -98,6 +112,7 @@ test('paint compares device edges while the layout check still rejects a snapped
 
 test('the starter mutations reach the rect and paint checks on Octane Text', () => {
   const web = ['brand', 'brand-note', 'lede'].map((cls, i) => ({
+    ...paint,
     path: String(i),
     tag: 'span',
     sel: '#root > span.' + cls,
@@ -357,10 +372,18 @@ test('calibration 3: blank modal fails on both structure and pixels', () => {
     const web = {
       document: [w, h],
       nodes: [
-        { path: '0', tag: 'div', sel: 'div.page', rect: [0, 0, w, h] },
-        { path: '0/0', tag: 'div', sel: 'div.modal', rect: [0, 0, w, h] },
-        { path: '0/0/0', tag: 'div', sel: 'div.modal-card', rect: [16, 24, 88, 72] },
-        { path: '0/0/0/0', tag: 'span', sel: 'span.modal-title', rect: [24, 34, 72, 20], text: 'Invite' },
+        { ...paint, path: '0', tag: 'div', sel: 'div.page', rect: [0, 0, w, h] },
+        { ...paint, path: '0/0', tag: 'div', sel: 'div.modal', rect: [0, 0, w, h] },
+        { ...paint, path: '0/0/0', tag: 'div', sel: 'div.modal-card', rect: [16, 24, 88, 72] },
+        {
+          ...paint,
+          path: '0/0/0/0',
+          tag: 'span',
+          sel: 'span.modal-title',
+          rect: [24, 34, 72, 20],
+          text: 'Invite',
+          lines: 1,
+        },
       ],
     };
 
@@ -368,8 +391,8 @@ test('calibration 3: blank modal fails on both structure and pixels', () => {
       const native = {
         document: [w, h],
         nodes: [
-          { path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, w, h] },
-          { path: '0/0', tag: 'bake-modal', role: modalRole, rect: [0, 0, w, h] },
+          { ...paint, path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, w, h] },
+          { ...paint, path: '0/0', tag: 'bake-modal', role: modalRole, rect: [0, 0, w, h] },
         ],
       };
       const tr = compareTrees(native, web);
@@ -466,8 +489,8 @@ test('PR B calibration 1: clipped iOS UIView visibleRect (#392) and hidden/off-w
   const web = {
     document: [390, 844],
     nodes: [
-      { path: '0', tag: 'div', sel: 'div.page', rect: [0, 0, 390, 844] },
-      { path: '0/0', tag: 'div', sel: 'div.ov-menu', rect: [40, 241, 200, 66] },
+      { ...paint, path: '0', tag: 'div', sel: 'div.page', rect: [0, 0, 390, 844] },
+      { ...paint, path: '0/0', tag: 'div', sel: 'div.ov-menu', rect: [40, 241, 200, 66] },
     ],
   };
 
@@ -475,8 +498,16 @@ test('PR B calibration 1: clipped iOS UIView visibleRect (#392) and hidden/off-w
   const clippedNative = {
     document: [390, 844],
     nodes: [
-      { path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, 390, 844], visibleRect: [0, 0, 390, 844] },
       {
+        ...paint,
+        path: '0',
+        tag: 'bake-container',
+        role: 'box',
+        rect: [0, 0, 390, 844],
+        visibleRect: [0, 0, 390, 844],
+      },
+      {
+        ...paint,
         path: '0/0',
         tag: 'bake-container',
         role: 'box',
@@ -497,8 +528,22 @@ test('PR B calibration 1: clipped iOS UIView visibleRect (#392) and hidden/off-w
   const healthyNative = {
     document: [390, 844],
     nodes: [
-      { path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, 390, 844], visibleRect: [0, 0, 390, 844] },
-      { path: '0/0', tag: 'bake-container', role: 'box', rect: [40, 241, 200, 66], visibleRect: [40, 241, 200, 66] },
+      {
+        ...paint,
+        path: '0',
+        tag: 'bake-container',
+        role: 'box',
+        rect: [0, 0, 390, 844],
+        visibleRect: [0, 0, 390, 844],
+      },
+      {
+        ...paint,
+        path: '0/0',
+        tag: 'bake-container',
+        role: 'box',
+        rect: [40, 241, 200, 66],
+        visibleRect: [40, 241, 200, 66],
+      },
     ],
   };
   assert.equal(compareTrees(healthyNative, web).ok, true);
@@ -507,8 +552,16 @@ test('PR B calibration 1: clipped iOS UIView visibleRect (#392) and hidden/off-w
   const hiddenNative = {
     document: [390, 844],
     nodes: [
-      { path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, 390, 844] },
-      { path: '0/0', tag: 'bake-container', role: 'box', rect: [0, 0, 0, 0], isHidden: true, onScreen: false },
+      { ...paint, path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, 390, 844] },
+      {
+        ...paint,
+        path: '0/0',
+        tag: 'bake-container',
+        role: 'box',
+        rect: [0, 0, 0, 0],
+        isHidden: true,
+        onScreen: false,
+      },
     ],
   };
   assert.equal(compareTrees(hiddenNative, web).ok, false);
@@ -856,19 +909,19 @@ test('PR B calibration 8: header role is masked only on iOS and Android, and com
     const web = {
       document: [w, h],
       nodes: [
-        { path: '0', tag: 'div', sel: 'div.page', rect: [0, 0, w, h] },
-        { path: '0/0', tag: 'header', sel: 'header.bar', rect: headerRect, background: '#0f172aff' },
+        { ...paint, path: '0', tag: 'div', sel: 'div.page', rect: [0, 0, w, h] },
+        { ...paint, path: '0/0', tag: 'header', sel: 'header.bar', rect: headerRect, background: '#0f172aff' },
       ],
     };
     const native = {
       document: [w, h],
       nodes: [
-        { path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, w, h] },
-        { path: '0/0', tag: 'bake-header', role: 'header', rect: headerRect, background: '#dc2626ff' },
+        { ...paint, path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, w, h] },
+        { ...paint, path: '0/0', tag: 'bake-header', role: 'header', rect: headerRect, background: '#dc2626ff' },
       ],
     };
 
-    // On macOS and Windows (GPUI chrome.rs), header is NOT masked: both pixels and paint fail.
+    // On macOS and Windows (core's ui.css, as on the web), header is NOT masked: both pixels and paint fail.
     for (const platform of ['macos', 'mac', 'windows']) {
       const masks = platformMasks(native, [], platform);
       assert.deepEqual(masks, [], `${platform} must not mask header nodes`);

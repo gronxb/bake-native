@@ -5,6 +5,7 @@
 //! events (`bn.focus`, `bn.blur`, a focused node leaving the tree), so the host remembers the node
 //! it last reported and sends what a move owes before each host move and after each commit.
 
+use bake_core::controls::ControlKind;
 use bake_core::doc::Doc;
 use bake_core::node::Node;
 
@@ -114,6 +115,8 @@ impl BakeDesktopHost {
         let id = unsafe { u64::from((*prev).layout_id) };
         if let Some(ed) = self.text_edits.get_mut(&id) {
             ed.unmark_text();
+            let control = unsafe { (*prev).control.as_ref() };
+            ed.view.blurred(control.is_some_and(|c| c.kind == ControlKind::TextArea));
         }
         self.commit_field_on_blur(prev);
         let Some(prev) = self.live_node(id) else { return };

@@ -10,6 +10,7 @@ mod mac_ct;
 #[cfg(any(target_os = "macos", test))]
 mod raster_bounds;
 mod types;
+mod weight;
 
 use std::path::Path;
 
@@ -37,6 +38,7 @@ use types::extract_manifest_font_css;
 #[derive(Default)]
 pub(crate) struct AppFontRegistry {
     set: FontFaceSet,
+    weights: weight::WeightCache,
     #[cfg(target_os = "macos")]
     mac: mac_ct::CtFaceCache,
 }
@@ -54,6 +56,7 @@ impl AppFontRegistry {
         }
         Self {
             set: FontFaceSet::from_manifest_css(&bodies, bundle_dir),
+            weights: Default::default(),
             #[cfg(target_os = "macos")]
             mac: mac_ct::CtFaceCache::default(),
         }
@@ -63,10 +66,16 @@ impl AppFontRegistry {
         &self.set
     }
 
+    /// The weight to ask GPUI for when it draws `family`.
+    pub fn gpui_weight(&self, family: &str, weight: u16, italic: bool) -> gpui::FontWeight {
+        self.weights.get(&self.set, family, weight, italic)
+    }
+
     #[cfg(test)]
     pub fn from_manifest_css(bodies: &[String], dir: &Path) -> Self {
         Self {
             set: FontFaceSet::from_manifest_css(bodies, dir),
+            weights: Default::default(),
             #[cfg(target_os = "macos")]
             mac: mac_ct::CtFaceCache::default(),
         }

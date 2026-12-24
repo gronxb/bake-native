@@ -128,6 +128,31 @@ impl Parity5View {
                 return;
             }
 
+            if let Some(text) = &args.ready_text {
+                let spec = format!("text:{text}");
+                let end = std::time::Instant::now() + Duration::from_secs(30);
+                loop {
+                    let ready = this.update(cx, |view, cx| {
+                        let mut h = view.host.borrow_mut();
+                        h.drain_host_commands();
+                        h.flush_due_timers();
+                        h.flush_rafs();
+                        h.commit_current();
+                        cx.notify();
+                        h.has_test_target(&spec)
+                    });
+                    match ready {
+                        Err(_) => return,
+                        Ok(true) => break,
+                        Ok(false) if std::time::Instant::now() > end => {
+                            errors.borrow_mut().push(format!("no text \"{text}\" after 30 s"));
+                            break;
+                        }
+                        Ok(false) => cx.background_executor().timer(Duration::from_millis(50)).await,
+                    }
+                }
+            }
+
             if !args.actions.is_empty() {
                 cx.background_executor().timer(Duration::from_millis(120)).await;
                 for act in &args.actions {
@@ -184,7 +209,7 @@ impl Parity5View {
 
             let dump1 = this.update(cx, |view, _cx| {
                 let h = view.host.borrow();
-                let tree: Value = serde_json::from_str(&h.layout_dump_json())
+                let tree: Value = serde_json::from_str(&h.layout_dump_json_with(&view.svg_cache.borrow().drawn_text))
                     .unwrap_or_else(|_| json!({"nodes": []}));
                 let phase = if h.baked_loaded { "adopted" } else { "mounted" };
                 let diff_count = if h.baked_loaded {
@@ -215,42 +240,6 @@ impl Parity5View {
                 if !inner_scrolled.is_empty() {
                     obj["innerScrolled"] = Value::Object(inner_scrolled.clone());
                 }
-                #[cfg(target_os = "windows")]
-                if let Some(hdr) = h.chrome_headers().first() {
-                    if hdr.bounds.h > 0.0 {
-                        let bh = r3(hdr.bounds.h as f64);
-                        obj["header"] = json!({
-                            "title": hdr.title,
-                            "subtitle": hdr.subtitle,
-                            "largeTitle": hdr.large_title,
-                        });
-                        obj["navigationBar"] = json!({
-                            "frame": [0.0, 0.0, r3(hdr.bounds.w as f64), bh],
-                        });
-                        obj["viewportInWindow"] = json!([
-                            0.0,
-                            bh,
-                            r3(args.width as f64),
-                            r3((args.height as f64 - bh).max(0.0)),
-                        ]);
-                    }
-                }
-                if let Some(tb) = h.chrome_tab_bars().first() {
-                    let ids: Vec<String> = tb.items.iter().map(|it| it.id.clone()).collect();
-                    let sel = tb
-                        .items
-                        .iter()
-                        .find(|it| it.selected)
-                        .map(|it| it.id.clone())
-                        .unwrap_or_default();
-                    obj["coreTabBar"] = json!({
-                        "items": ids,
-                        "selected": sel,
-                    });
-                    if let Some(toolbar_state) = platform_capture::sync_tab_toolbar(tb) {
-                        obj["tabToolbar"] = toolbar_state;
-                    }
-                }
                 obj
             });
             if let Ok(d1) = dump1 {
@@ -264,7 +253,7 @@ impl Parity5View {
             }
             let dump2 = this.update(cx, |view, _cx| {
                 let h = view.host.borrow();
-                let tree: Value = serde_json::from_str(&h.layout_dump_json())
+                let tree: Value = serde_json::from_str(&h.layout_dump_json_with(&view.svg_cache.borrow().drawn_text))
                     .unwrap_or_else(|_| json!({"nodes": []}));
                 let phase = if h.baked_loaded { "adopted" } else { "mounted" };
                 json!({
@@ -364,7 +353,7 @@ fn main() {
         }
         let mut host = BakeDesktopHost::new(app_args.width, app_args.height, 1.0);
         host.set_bundle_dir(Some(app_args.bundle.clone()));
-        host.set_default_font_family(Some(app_args.font.clone()), true);
+        host.set_default_font_family(Some(app_args.font.clone()));
         host.set_ellipsis_cmap_glyph(ellipsis_cmap_glyph);
         host.set_environment(app_args.scheme == "dark", 1.0, false, "en-US");
         host.try_load_sibling_css(&app_args.bundle);

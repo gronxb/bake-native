@@ -167,9 +167,19 @@ async function runCell(p5: any, c: Cell, os: string) {
     const unsupported = (c.actions ?? []).filter((a) => !a.tap);
     if (unsupported.length) throw new Error(`parity5 android: no driver for actions ${JSON.stringify(unsupported)}`);
     const tap = c.actions?.map((a) => a.tap).join(';');
+    const { readyText } = variantOf(c.variant);
     for (const warm of [true, false]) {
       await p5.stop();
-      await p5.start({ bundle, out: o, scheme: c.scheme, size: s.size.join('x'), hold: !warm, innerScroll, tap });
+      await p5.start({
+        bundle,
+        out: o,
+        scheme: c.scheme,
+        size: s.size.join('x'),
+        hold: !warm,
+        innerScroll,
+        readyText,
+        tap,
+      });
       if (warm) {
         await timed('warm', () => p5.waitFile(o, 'hydrated.json'));
         continue;
@@ -207,7 +217,7 @@ async function runCell(p5: any, c: Cell, os: string) {
       if (check) failures.push(`adoption check: ${check.count} difference(s); first: ${check.first}`);
       if (h1.errors?.length) failures.push(`host errors: ${h1.errors.slice(0, 2).join(' | ')}`);
       // The page's viewport is the view below the header bar (navigation) and above the native
-      // tab bar (`tabBar`: x, y, w, h), as windows.e2e.ts takes its bar off.
+      // tab bar (`tabBar`: x, y, w, h).
       const tabBar = Array.isArray(h1.tabBar) ? h1.tabBar[3] : 0;
       const expectViewport = [s.size[0], Math.round((s.size[1] - (h1.pageInView ?? 0) - tabBar) * 1000) / 1000];
       try {

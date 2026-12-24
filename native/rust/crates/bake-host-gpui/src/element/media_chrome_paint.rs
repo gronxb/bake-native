@@ -1,91 +1,21 @@
-//! Media, SVG, Chart, CSS background-image, and `<Header>` / `<TabBar>` chrome painting.
+//! Media, SVG, Chart, and CSS background-image painting.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use bake_core::style::{Frame, Transform2D};
 use gpui::{
-    App, BorderStyle, Bounds, ContentMask, Corners, Edges, FontWeight, PathBuilder, Pixels, Point,
-    SharedString, TextRun, Window, point, px, quad, size,
+    App, BorderStyle, Bounds, ContentMask, Corners, Edges, PathBuilder, Pixels, Window, point, px,
+    quad, size,
 };
 
-use crate::header_icons::{lookup_header_icon_path, svg_xml_from_path};
 use crate::images::{DecodedMedia, SvgImageCache};
-use crate::scene::{BgImagePaint, HeaderPaint, PaintRecord, TabBarPaint};
+use crate::scene::{BgImagePaint, PaintRecord};
 
 use super::box_paint::paint_with_opacity;
 use super::geometry::{
-    argb_to_hsla, argb_to_u32_with_opacity, compute_object_fit_box, inset_bounds, inset_corners,
-    svg_bitmap,
+    argb_to_hsla, compute_object_fit_box, inset_bounds, inset_corners, svg_bitmap,
 };
-
-fn paint_svg_path_icon(
-    path_data: &str,
-    icon_bounds: Bounds<Pixels>,
-    color_argb: u32,
-    svg_cache: &Rc<RefCell<SvgImageCache>>,
-    window: &mut Window,
-) {
-    let xml = svg_xml_from_path(path_data, color_argb);
-    let scale = window.scale_factor();
-    let css_w: f32 = icon_bounds.size.width.into();
-    let css_h: f32 = icon_bounds.size.height.into();
-    let pw = (css_w * scale).round().max(1.0) as u32;
-    let ph = (css_h * scale).round().max(1.0) as u32;
-    if let Some(img) = svg_cache
-        .borrow_mut()
-        .get_or_rasterize_scaled(&xml, css_w, css_h, pw, ph)
-    {
-        let _ = window.paint_image(icon_bounds, Corners::all(px(0.0)), img, 0, false);
-    }
-}
-
-fn paint_badge(
-    anchor_right: Pixels,
-    anchor_top: Pixels,
-    text: &str,
-    opacity: f32,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    if text.is_empty() {
-        return;
-    }
-    let mut font = window.text_style().font();
-    font.weight = FontWeight::BOLD;
-    let run = TextRun {
-        len: text.len(),
-        font,
-        color: argb_to_hsla(0xFFFFFFFF, opacity),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    let shaped = window.text_system().shape_line(
-        SharedString::from(text.to_owned()),
-        px(10.5),
-        &[run],
-        None,
-    );
-    let sw: f32 = shaped.width.into();
-    let pill_w = (sw + 8.0).max(16.0);
-    let pill_h = 16.0f32;
-    let pill_bounds = Bounds {
-        origin: point(anchor_right - px(pill_w * 0.65), anchor_top),
-        size: size(px(pill_w), px(pill_h)),
-    };
-    window.paint_quad(quad(
-        pill_bounds,
-        Corners::all(px(8.0)),
-        argb_to_hsla(0xFFFF3B30, opacity),
-        Edges::all(px(0.0)),
-        gpui::transparent_black(),
-        BorderStyle::Solid,
-    ));
-    let tx = pill_bounds.origin.x + px((pill_w - sw) * 0.5);
-    let ty = pill_bounds.origin.y + px(1.5);
-    let _ = shaped.paint(point(tx, ty), px(13.0), window, cx);
-}
 
 pub(super) fn paint_bg_image(
     bounds: Bounds<Pixels>,
@@ -343,7 +273,6 @@ pub(super) fn paint_svg_content(
             ph,
             Some(scaled_tr),
             color_argb,
-            1.0,
         ) {
             paint_with_opacity(rec.opacity, bounds, window, cx, |window, _cx| {
                 let _ = window.paint_image(bounds, Corners::all(px(0.0)), img, 0, false);
@@ -359,7 +288,6 @@ pub(super) fn paint_svg_content(
             ph,
             Some(transform),
             color_argb,
-            1.0,
         ) {
             paint_with_opacity(rec.opacity, bounds, window, cx, |window, _cx| {
                 let _ = window.paint_image(bounds, corners, img, 0, false);
@@ -431,7 +359,6 @@ pub(super) fn paint_image_content(
                         ph,
                         Some(scaled_tr),
                         0xFF000000,
-                        1.0,
                     )
                 }
             };
@@ -526,213 +453,6 @@ pub(super) fn paint_image_content(
                     let _ = window.paint_image(draw_bounds, img_corners, img, 0, false);
                 });
             });
-        }
-    }
-}
-
-pub(super) fn paint_header_content(
-    rec: &PaintRecord,
-    hdr: &HeaderPaint,
-    origin: Point<Pixels>,
-    bounds: Bounds<Pixels>,
-    svg_cache: &Rc<RefCell<SvgImageCache>>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    if hdr.shadow_visible {
-        let line_b = Bounds {
-            origin: point(bounds.origin.x, bounds.origin.y + bounds.size.height - px(1.0)),
-            size: size(bounds.size.width, px(1.0)),
-        };
-        window.paint_quad(quad(
-            line_b,
-            Corners::all(px(0.0)),
-            argb_to_hsla(hdr.divider_argb, rec.opacity),
-            Edges::all(px(0.0)),
-            gpui::transparent_black(),
-            BorderStyle::Solid,
-        ));
-    }
-
-    let large = hdr.large_title && !hdr.collapsed;
-    let fs = if large { 26.0 } else { 17.0 };
-    let mut font = window.text_style().font();
-    font.weight = if large { FontWeight::BOLD } else { FontWeight::SEMIBOLD };
-    let run = TextRun {
-        len: hdr.title.len(),
-        font,
-        color: argb_to_hsla(hdr.title_argb, rec.opacity),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    let shaped = window.text_system().shape_line(
-        SharedString::from(hdr.title.clone()),
-        px(fs),
-        &[run],
-        None,
-    );
-    let lh = fs * 1.2;
-    let tx = if large {
-        bounds.origin.x + px(16.0)
-    } else {
-        let sw: f32 = shaped.width.into();
-        bounds.origin.x + px(((rec.bounds.w - sw) * 0.5).max(16.0))
-    };
-    let ty = if hdr.subtitle.is_some() && !large {
-        bounds.origin.y + px(4.0)
-    } else {
-        bounds.origin.y + px(((rec.bounds.h - lh) * 0.5).max(4.0))
-    };
-    let _ = shaped.paint(point(tx, ty), px(lh), window, cx);
-
-    if let Some(sub) = &hdr.subtitle {
-        if !large && !sub.is_empty() {
-            let sub_run = TextRun {
-                len: sub.len(),
-                font: window.text_style().font(),
-                color: argb_to_hsla(hdr.title_argb, rec.opacity * 0.7),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let sub_shaped = window.text_system().shape_line(
-                SharedString::from(sub.clone()),
-                px(11.5),
-                &[sub_run],
-                None,
-            );
-            let sw: f32 = sub_shaped.width.into();
-            let sx = bounds.origin.x + px(((rec.bounds.w - sw) * 0.5).max(16.0));
-            let _ = sub_shaped.paint(point(sx, bounds.origin.y + px(24.0)), px(14.0), window, cx);
-        }
-    }
-
-    for item in hdr.left_items.iter().chain(hdr.right_items.iter()) {
-        let ib = Bounds {
-            origin: point(origin.x + px(item.hit_bounds.x), origin.y + px(item.hit_bounds.y)),
-            size: size(px(item.hit_bounds.w), px(item.hit_bounds.h)),
-        };
-        let item_opacity = if item.disabled { rec.opacity * 0.4 } else { rec.opacity };
-        let icon_argb = argb_to_u32_with_opacity(hdr.tint_argb, item_opacity);
-        if let Some(path_data) = item.system_image.as_deref().and_then(lookup_header_icon_path) {
-            let icon_sz = 20.0f32;
-            let icon_b = Bounds {
-                origin: point(
-                    ib.origin.x + (ib.size.width - px(icon_sz)) * 0.5,
-                    ib.origin.y + (ib.size.height - px(icon_sz)) * 0.5,
-                ),
-                size: size(px(icon_sz), px(icon_sz)),
-            };
-            paint_svg_path_icon(path_data, icon_b, icon_argb, svg_cache, window);
-        } else if !item.title.is_empty() {
-            let mut font = window.text_style().font();
-            font.weight = FontWeight::MEDIUM;
-            let run = TextRun {
-                len: item.title.len(),
-                font,
-                color: argb_to_hsla(hdr.tint_argb, item_opacity),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let shaped = window.text_system().shape_line(
-                SharedString::from(item.title.clone()),
-                px(13.5),
-                &[run],
-                None,
-            );
-            let sw: f32 = shaped.width.into();
-            let ix = ib.origin.x + px((item.hit_bounds.w - sw) * 0.5);
-            let iy = ib.origin.y + px((item.hit_bounds.h - 17.0) * 0.5);
-            let _ = shaped.paint(point(ix, iy), px(17.0), window, cx);
-        }
-        if let Some(badge) = &item.badge {
-            paint_badge(
-                ib.origin.x + ib.size.width - px(2.0),
-                ib.origin.y,
-                badge,
-                item_opacity,
-                window,
-                cx,
-            );
-        }
-    }
-}
-
-pub(super) fn paint_tabbar_content(
-    rec: &PaintRecord,
-    tb: &TabBarPaint,
-    origin: Point<Pixels>,
-    bounds: Bounds<Pixels>,
-    svg_cache: &Rc<RefCell<SvgImageCache>>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let div_b = Bounds {
-        origin: bounds.origin,
-        size: size(bounds.size.width, px(1.0)),
-    };
-    window.paint_quad(quad(
-        div_b,
-        Corners::all(px(0.0)),
-        argb_to_hsla(tb.divider_argb, rec.opacity),
-        Edges::all(px(0.0)),
-        gpui::transparent_black(),
-        BorderStyle::Solid,
-    ));
-    for item in &tb.items {
-        let ib = Bounds {
-            origin: point(origin.x + px(item.hit_bounds.x), origin.y + px(item.hit_bounds.y)),
-            size: size(px(item.hit_bounds.w), px(item.hit_bounds.h)),
-        };
-        let item_opacity = if item.disabled { rec.opacity * 0.4 } else { rec.opacity };
-        let color = if item.selected { tb.tint_argb } else { tb.inactive_tint_argb };
-        let path_data = if item.selected {
-            item.selected_icon_path.as_deref().or(item.icon_path.as_deref())
-        } else {
-            item.icon_path.as_deref()
-        };
-        if let Some(d) = path_data {
-            let icon_sz = 22.0f32;
-            let iy_off = if tb.labeled { 6.0 } else { (item.hit_bounds.h - icon_sz) * 0.5 };
-            let icon_b = Bounds {
-                origin: point(ib.origin.x + (ib.size.width - px(icon_sz)) * 0.5, ib.origin.y + px(iy_off)),
-                size: size(px(icon_sz), px(icon_sz)),
-            };
-            paint_svg_path_icon(d, icon_b, argb_to_u32_with_opacity(color, item_opacity), svg_cache, window);
-            if let Some(badge) = &item.badge {
-                paint_badge(
-                    icon_b.origin.x + icon_b.size.width + px(4.0),
-                    ib.origin.y + px(2.0),
-                    badge,
-                    item_opacity,
-                    window,
-                    cx,
-                );
-            }
-        }
-        if tb.labeled && !item.title.is_empty() {
-            let mut font = window.text_style().font();
-            font.weight = if item.selected { FontWeight::SEMIBOLD } else { FontWeight::NORMAL };
-            let run = TextRun {
-                len: item.title.len(),
-                font,
-                color: argb_to_hsla(color, item_opacity),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let shaped = window.text_system().shape_line(
-                SharedString::from(item.title.clone()),
-                px(11.0),
-                &[run],
-                None,
-            );
-            let sw: f32 = shaped.width.into();
-            let tx = ib.origin.x + px((item.hit_bounds.w - sw) * 0.5);
-            let ty = ib.origin.y + px(31.0);
-            let _ = shaped.paint(point(tx, ty), px(14.0), window, cx);
         }
     }
 }

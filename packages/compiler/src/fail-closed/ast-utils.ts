@@ -181,6 +181,7 @@ export const isPropsCall = (n: any): boolean =>
 const camelToKebab = (k: string): string =>
   k.startsWith('--') ? k : k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()).replace(/^(webkit|moz|ms)-/, '-$1-');
 
+/** Properties that take a plain number, as the runtime writes them (`UNITLESS_EXTRA_CSS_PROPS` in core). */
 const UNITLESS = new Set([
   'opacity',
   'z-index',
@@ -193,6 +194,17 @@ const UNITLESS = new Set([
   'zoom',
   'fill-opacity',
   'stroke-opacity',
+  'stroke-width',
+  'aspect-ratio',
+  'scale',
+  'tab-size',
+  'grid-area',
+  'grid-row',
+  'grid-row-start',
+  'grid-row-end',
+  'grid-column',
+  'grid-column-start',
+  'grid-column-end',
   'animation-iteration-count',
   '-webkit-line-clamp',
   'line-clamp',

@@ -1,3 +1,4 @@
+import type { WindowsDesktopFixtures } from '@bake-native/testing/windows-engine';
 import type { MobileFixtures } from '@e2e-dev/mobile';
 import type { WebFixtures } from '@e2e-dev/web';
 import type { TestFixtures } from 'e2e';
@@ -6,9 +7,9 @@ import { launch } from './support/launch.ts';
 import { type Platform, isPlatform } from './support/platform.ts';
 import { scenarioLaunchPlan } from './support/scenario-launch.ts';
 
-// The selected target contributes either a device or a browser.
+// The selected target contributes a device, a browser or a desktop. macOS has more on `desktop` than Windows; this is what both have.
 export type Fixtures = Pick<TestFixtures, 'app' | 'screen' | 'platform'> &
-  Partial<MobileFixtures & Pick<WebFixtures, 'browser'> & Pick<TestFixtures, 'agent'>>;
+  Partial<MobileFixtures & WindowsDesktopFixtures & Pick<WebFixtures, 'browser'> & Pick<TestFixtures, 'agent'>>;
 
 export type ScenarioSpec = {
   category: string;
@@ -85,6 +86,19 @@ export const SCENARIOS = {
   'keyboard-react': scenario('react/keyboard', animated),
   'text-onchange': scenario('octane/text-onchange'),
   'text-onchange-react': scenario('react/text-onchange'),
+  'list-insert': scenario('octane/list-insert'),
+  'list-insert-react': scenario('react/list-insert'),
+  'keyed-move': scenario('octane/keyed-move'),
+  'keyed-move-react': scenario('react/keyed-move'),
+  'keyed-list': scenario('octane/keyed-list'),
+  'keyed-list-react': scenario('react/keyed-list'),
+  'focus-loop': scenario('react/focus-loop'),
+  'press-target': scenario('octane/press-target'),
+  'press-target-react': scenario('react/press-target'),
+  'effect-focus': scenario('octane/effect-focus'),
+  'effect-focus-react': scenario('react/effect-focus'),
+  'layer-focus': scenario('octane/layer-focus'),
+  'layer-focus-react': scenario('react/layer-focus'),
   'event-targets-react': scenario('react/event-targets'),
   'field-focus-value': scenario('octane/field-focus-value'),
   'visual-viewport': scenario('react/visual-viewport', english),
@@ -98,6 +112,10 @@ export const SCENARIOS = {
   'safe-area-react': scenario('react/safe-area'),
   'view-defaults-react': scenario('react/view-defaults'),
   'layout-events-react': scenario('react/layout-events', english),
+  'host-layout': scenario('octane/host-layout', english),
+  'host-layout-react': scenario('react/host-layout', english),
+  'layout-loop': scenario('octane/layout-loop'),
+  'layout-loop-react': scenario('react/layout-loop'),
   'font-scale-react': scenario('react/font-scale', english),
   pretext: scenario('octane/pretext'),
   'pretext-react': scenario('react/pretext'),
@@ -147,6 +165,8 @@ export const SCENARIOS = {
   'web-standards': scenario('react/web-standards', english),
 
   'page-visibility': scenario('octane/page-visibility', english),
+  'pressed-look': scenario('octane/pressed-look', english),
+  'pressed-look-react': scenario('react/pressed-look', english),
   'mount-listener-react': scenario('react/mount-listener'),
   'frame-prefetch': scenario('react/frame-prefetch'),
 

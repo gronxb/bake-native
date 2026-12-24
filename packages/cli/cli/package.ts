@@ -5,7 +5,7 @@ import { message } from '@optique/core/message';
 import { multiple, optional, withDefault } from '@optique/core/modifiers';
 import type { InferValue } from '@optique/core/parser';
 import { argument, command, constant, flag, option } from '@optique/core/primitives';
-import { choice, string } from '@optique/core/valueparser';
+import { choice, integer, string } from '@optique/core/valueparser';
 import { type AarReport, aarPackageManifest, checkAar } from '../src/aar-check.js';
 import { packageConfig } from '../src/package.js';
 import {
@@ -46,6 +46,11 @@ export const packageHostCheck = command(
         description: message`Check one host target: android or ios (default: both).`,
       }),
     ),
+    minSdk: optional(
+      option('--min-sdk', integer({ metavar: 'API', min: 1 }), {
+        description: message`The host app's Android minSdk: a package that needs a newer version fails.`,
+      }),
+    ),
     json: withDefault(flag('--json', { description: message`Print the result as JSON.` }), false),
   }),
   {
@@ -84,6 +89,7 @@ function loadPackage(path: string): { pkg: IntegrationPackage; report?: AarRepor
       authorities: report.contents.authorities,
       namespace: report.contents.namespace,
       kotlinModules: report.contents.kotlinModules,
+      minSdk: report.contents.minSdk,
     };
     return { pkg, report };
   }
@@ -135,6 +141,7 @@ export function packageCheckCommand(o: InferValue<typeof packageCheck>) {
     console.log(
       `${report.ok ? '✓' : '✗'} ${relative(process.cwd(), abs)} (${pkg.name}, ${pkg.android.package}): ${c.ownClasses}/${c.classes} classes own, ${c.so.length} .so, ${c.resources} resources`,
     );
+    if (c.minSdk) console.log(`  needs a host app with minSdk ${c.minSdk} or higher`);
     printIssues('only its own code and declared libraries', report);
   }
   process.exitCode = report.ok ? 0 : 1;
@@ -154,7 +161,7 @@ export function packageHostCheckCommand(o: InferValue<typeof packageHostCheck>) 
   const platforms = o.target ? [o.target as ThirdPartyPlatform] : undefined;
   const result = integrateThirdParty(
     loaded.map((l) => l.pkg),
-    { provide, platforms },
+    { provide, platforms, minSdk: o.minSdk },
   );
   const packageErrors = loaded.filter((l) => l.report && !l.report.ok);
   const ok = result.ok && !packageErrors.length;

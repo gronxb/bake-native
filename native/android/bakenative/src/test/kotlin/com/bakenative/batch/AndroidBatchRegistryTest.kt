@@ -14,7 +14,6 @@ import android.widget.SeekBar
 import android.widget.Spinner
 import com.bakenative.BakeHeaderView
 import com.bakenative.BakeTabBarView
-import org.json.JSONArray
 import com.bakenative.BakeImageView
 import com.bakenative.HANDLER_LOAD
 import com.bakenative.HANDLER_FOCUS
@@ -185,20 +184,7 @@ class AndroidBatchRegistryTest {
     }
 
     // Rust's document_builtin_batches_match_android_registry_fixture verifies the full wire data.
-    private fun replayBuiltins(index: Int) {
-        val resource = requireNotNull(javaClass.getResourceAsStream("/android-builtins.json"))
-        val batch = resource.bufferedReader().use { JSONArray(it.readText()).getJSONArray(index) }
-        val ops = batch.getJSONArray(0)
-        val ints = batch.getJSONArray(1)
-        val floats = batch.getJSONArray(2)
-        val strings = batch.getJSONArray(3)
-        host.flushCommitBatch(
-            ByteArray(ops.length()) { ops.getInt(it).toByte() },
-            IntArray(ints.length()) { ints.getInt(it) },
-            FloatArray(floats.length()) { floats.getDouble(it).toFloat() },
-            Array(strings.length()) { strings.getString(it) },
-        )
-    }
+    private fun replayBuiltins(index: Int) = host.replayFixture("android-builtins.json", index)
 
     @Test
     fun documentChromeSurvivesMovesAndReleasesExactlyOnce() {

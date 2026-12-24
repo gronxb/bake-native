@@ -9,7 +9,7 @@ import {
   useReducer,
   useRef,
 } from 'react';
-import { createHeightIndex } from '@bake-native/core/host';
+import { createHeightIndex, inSourceOrder } from '@bake-native/core/host';
 import { List } from './list.js';
 import { ScrollView } from './components.js';
 import { View } from './primitives.js';
@@ -99,12 +99,12 @@ export const SectionList = /* @__PURE__ */ forwardRef(function SectionList(props
 
   // List's host slots only support the vertical axis. Window horizontal rows
   // in a real horizontal scrollport using the same prefix-sum index as List.
-  const container = StyleSheet.flatten(contentContainerStyle);
+  const container = inSourceOrder(StyleSheet.flatten(contentContainerStyle) ?? {});
   const insets = rowInsets(container);
   const flow = horizontal || insets === null;
   const axis = horizontal ? 'x' : 'y';
   const size = horizontal ? 'width' : 'height';
-  const gap = Number(container?.columnGap ?? container?.gap) || 0;
+  const gap = Number(container.columnGap ?? container.gap) || 0;
   const widths = useMemo(
     () => (horizontal ? createHeightIndex(rows.length, estimatedItemSize + gap) : null),
     [horizontal, rows, estimatedItemSize, gap],

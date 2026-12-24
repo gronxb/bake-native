@@ -8,7 +8,11 @@
 //! Coordinates are CSS px of the box; [`BoxCanvas::new`] maps them to the bitmap like
 //! [`crate::rasterize_at`] (device scale, pixel phase, whole-pixel device origin).
 
-use crate::skia::stroke::{Cap, Join, StrokeRec, stroke_path};
+mod coverage;
+mod ring;
+use coverage::Coverage;
+pub use ring::{RingHole, RingPart};
+
 use crate::skia::{Dir, FillType, Matrix, SkPath};
 use crate::{Raster, SvgRgba, Transform};
 
@@ -141,7 +145,6 @@ impl RoundedRect {
         }
         p
     }
-
 }
 
 fn next_toward_zero(v: f32) -> f32 {
@@ -149,24 +152,6 @@ fn next_toward_zero(v: f32) -> f32 {
         return v;
     }
     f32::from_bits(v.to_bits() - 1)
-}
-
-/// `WebCoreFloatNearlyEqual`.
-fn nearly_equal(a: f32, b: f32) -> bool {
-    (a - b).abs() <= f32::EPSILON
-}
-
-/// Blink's `IsSimpleDRRect`: an even ring whose inner corners are the outer ones less the width
-/// is drawn as a stroked round rect.
-fn simple_ring(outer: &RoundedRect, inner: &RoundedRect) -> Option<f32> {
-    let (sx, sy) = (inner.rect.0 - outer.rect.0, inner.rect.1 - outer.rect.1);
-    if !(sy != 0.0 && nearly_equal(sx / sy, 1.0)) || !nearly_equal(sx, outer.rect.2 - inner.rect.2) || !nearly_equal(sy, outer.rect.3 - inner.rect.3) {
-        return None;
-    }
-    let corner = |o: (f32, f32), i: (f32, f32)| {
-        (o == (0.0, 0.0) && i == (0.0, 0.0)) || (nearly_equal(o.0, o.1) && nearly_equal(i.0, i.1) && nearly_equal(o.0, i.0 + sx))
-    };
-    (0..4).all(|k| corner(outer.radii[k], inner.radii[k])).then_some(sx)
 }
 
 /// Premultiplied 8-bit color (`SkColor4f` premultiplied, then to bytes).
@@ -190,25 +175,6 @@ fn mul_div255_round(a: u32, b: u32) -> u32 {
     (p + (p >> 8)) >> 8
 }
 
-/// A coverage mask over device pixels `left .. left + width`, `top .. top + height` (bitmap
-/// pixels, not absolute device pixels).
-struct Coverage {
-    left: i32,
-    top: i32,
-    width: i32,
-    height: i32,
-    data: Vec<u8>,
-}
-
-impl Coverage {
-    fn at(&self, x: i32, y: i32) -> u8 {
-        if x < self.left || y < self.top || x >= self.left + self.width || y >= self.top + self.height {
-            return 0;
-        }
-        self.data[((y - self.top) * self.width + (x - self.left)) as usize]
-    }
-}
-
 /// How a shadow is clipped: Blink clips an outer shadow out of the border box and an inset
 /// shadow into the padding box.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -225,6 +191,8 @@ pub struct BoxCanvas {
     /// Box px to absolute device px (the bitmap's origin added).
     matrix: Matrix,
     origin: (i32, i32),
+    /// The device pixels a path's edges are cut at: this bitmap, or the one it is a part of.
+    whole: (i32, i32, i32, i32),
     res_scale: f32,
     /// Open clip layers: the pixels under them and the clip coverage.
     layers: Vec<(Vec<u8>, Coverage)>,
@@ -255,6 +223,7 @@ impl BoxCanvas {
             pixels: vec![0; width as usize * height as usize * 4],
             matrix,
             origin: device_origin,
+            whole: (device_origin.0, device_origin.1, device_origin.0 + width as i32, device_origin.1 + height as i32),
             res_scale: if s.is_finite() && s > 0.0 { s } else { 1.0 },
             layers: Vec::new(),
         })
@@ -276,34 +245,6 @@ impl BoxCanvas {
     /// Nothing drawn yet (or only transparent pixels).
     pub fn is_blank(&self) -> bool {
         self.pixels.iter().skip(3).step_by(4).all(|&a| a == 0)
-    }
-
-    /// Coverage of a box-space path, in the bitmap, grown by `margin` px on every side.
-    fn coverage(&self, path: &SkPath, margin: i32) -> Option<Coverage> {
-        let mut device = path.clone();
-        device.transform(&self.matrix);
-        self.device_coverage(&device, margin)
-    }
-
-    fn device_coverage(&self, device: &SkPath, margin: i32) -> Option<Coverage> {
-        let (l, t, r, b) = device.bounds()?;
-        let (ox, oy) = self.origin;
-        let lim = 1 << 20;
-        let x0 = ((l.floor() as i32).clamp(-lim, lim) - ox - 1 - margin).max(-margin);
-        let y0 = ((t.floor() as i32).clamp(-lim, lim) - oy - 1 - margin).max(-margin);
-        let x1 = ((r.ceil() as i32).clamp(-lim, lim) - ox + 1 + margin).min(self.width as i32 + margin);
-        let y1 = ((b.ceil() as i32).clamp(-lim, lim) - oy + 1 + margin).min(self.height as i32 + margin);
-        if x0 >= x1 || y0 >= y1 {
-            return None;
-        }
-        let (width, height) = (x1 - x0, y1 - y0);
-        let mut data = vec![0u8; width as usize * height as usize];
-        {
-            let o = (ox + x0, oy + y0);
-            let mut target = crate::skia::aaa::Target { data: &mut data, width, origin: o, clip: (o.0, o.1, o.0 + width, o.1 + height), touched: None };
-            crate::skia::aaa::fill_path(device, &mut target);
-        }
-        Some(Coverage { left: x0, top: y0, width, height, data })
     }
 
     /// Paints `color` through `coverage` (times the open clip layer's clip): Skia lowp's
@@ -351,34 +292,6 @@ impl BoxCanvas {
             return;
         }
         self.fill_path(&shape.draw_path(), color);
-    }
-
-    /// Blink's `GraphicsContext::FillDRRect`: the ring between `outer` and `inner` (a border or
-    /// an outline). An even ring is a stroked round rect, any other the even-odd `drawDRRect`.
-    pub fn fill_ring(&mut self, outer: &RoundedRect, inner: &RoundedRect, color: SvgRgba) {
-        if outer.is_empty() {
-            return;
-        }
-        if inner.is_empty() {
-            return self.fill_rrect(outer, color);
-        }
-        if let Some(width) = simple_ring(outer, inner) {
-            let mid = outer.inset(width / 2.0, width / 2.0);
-            if mid.is_empty() {
-                return;
-            }
-            if self.hairline(&mid.draw_path(), width, color) {
-                return;
-            }
-            let rec = StrokeRec { width, miter_limit: 4.0, cap: Cap::Butt, join: Join::Miter, res_scale: self.res_scale };
-            let outline = stroke_path(&mid.draw_path(), &rec);
-            return self.fill_path(&outline, color);
-        }
-        let mut path = SkPath::new();
-        outer.add_to(&mut path);
-        inner.add_to(&mut path);
-        path.fill = FillType::EvenOdd;
-        self.fill_path(&path, color);
     }
 
     /// Skia's `SkDrawTreatAsHairline`: under a scale / translate matrix, a stroke no wider
@@ -946,17 +859,6 @@ mod tests {
         assert_eq!(alpha(&c, 0, 0), 0);
         let edge = alpha(&c, 1, 5);
         assert!(edge > 0 && edge < 255, "{edge}");
-    }
-
-    #[test]
-    fn even_border_is_a_stroke_and_leaves_the_middle_clear() {
-        let mut c = canvas(20, 20);
-        let outer = RoundedRect::new(0.0, 0.0, 20.0, 20.0, [(6.0, 6.0); 4]);
-        let inner = RoundedRect::new(2.0, 2.0, 16.0, 16.0, [(4.0, 4.0); 4]);
-        assert_eq!(simple_ring(&outer, &inner), Some(2.0));
-        c.fill_ring(&outer, &inner, SvgRgba::new(1.0, 0.0, 0.0, 1.0));
-        assert_eq!(alpha(&c, 10, 0), 255);
-        assert_eq!(alpha(&c, 10, 10), 0);
     }
 
     #[test]

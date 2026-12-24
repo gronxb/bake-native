@@ -7,10 +7,8 @@
 use bake_core::a11y::{AxRole, effective_role};
 use bake_core::controls::ControlKind;
 use bake_core::node::{DIRTY_A11Y, Node, mark_dirty};
-use bake_jsi::JsiValue;
 
-use crate::a11y::{ChromeInvoke, is_chrome_part_key, node_key_of, resolve_chrome_invoke};
-use crate::scene::collect_chrome_from_doc;
+use crate::a11y::node_key_of;
 
 use crate::text_edit::{TextEditState, utf16_to_utf8_offset};
 
@@ -40,17 +38,16 @@ impl BakeDesktopHost {
         action: &str,
         value: Option<&str>,
     ) -> bool {
-        // A title, a bar button or a tab of a native header or tab bar: not a node, a part of one.
-        // A client that reads a tab as a toggle presses it with `toggle`.
-        if is_chrome_part_key(node_key) {
-            return matches!(action, "invoke" | "toggle") && self.invoke_chrome_part(node_key);
-        }
         let target = unsafe {
             find_live_node(self.doc.root, |n| {
                 node_key_of(n as *const Node as usize) == node_key
             })
         };
         if target.is_null() {
+            return false;
+        }
+        // A client can still hold a node from before a modal covered it.
+        if unsafe { !self.doc.overlays.is_reachable(target) } {
             return false;
         }
         // Scrolling shows a node, it does not use it: a disabled one scrolls like any other.
@@ -150,32 +147,6 @@ impl BakeDesktopHost {
         unsafe { mark_dirty(target, DIRTY_A11Y) };
         self.commit_current();
         true
-    }
-
-    /// Invoke a header's bar button or a tab bar's tab: the event a click on it sends.
-    fn invoke_chrome_part(&mut self, part_key: u64) -> bool {
-        let (headers, tab_bars) = unsafe { collect_chrome_from_doc(&self.doc) };
-        match resolve_chrome_invoke(&headers, &tab_bars, part_key) {
-            Some(invoke) => self.dispatch_chrome_invoke(invoke),
-            None => false,
-        }
-    }
-
-    /// Send a painted bar's event (`headeritem`, `tabselect`) for one of its items to the bar's
-    /// node. A click on the item and assistive technology both take this one path.
-    pub(super) fn dispatch_chrome_invoke(&mut self, invoke: ChromeInvoke) -> bool {
-        let Some(rt) = &self.runtime else {
-            return false;
-        };
-        let extra = JsiValue::String(invoke.item_id);
-        let ok = rt.dispatch_event(
-            invoke.node_ptr as *mut Node,
-            invoke.event,
-            0.0,
-            Some(&extra),
-        );
-        self.commit_current();
-        ok
     }
 
     /// Bring a slider that is only a role to `value` with the keys its user would press, each a

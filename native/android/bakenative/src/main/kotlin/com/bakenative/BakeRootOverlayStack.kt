@@ -8,17 +8,26 @@ import kotlin.math.roundToInt
 
 /** Tracks views currently hoisted into a host overlay or modal container so commit tree sync does not pull them back into clipping ancestors. */
 internal object BakeHoistedOverlays {
-    private val hoisted = WeakHashMap<View, Boolean>()
+    // The value is the core index that the view got while it was hoisted, or NOT_MOVED.
+    private val hoisted = WeakHashMap<View, Int>()
+    const val NOT_MOVED = -1
 
-    fun isHoisted(view: View): Boolean = hoisted.isNotEmpty() && hoisted[view] == true
+    fun isHoisted(view: View): Boolean = hoisted.isNotEmpty() && hoisted.containsKey(view)
 
     fun setHoisted(view: View, active: Boolean) {
         if (active) {
-            if (hoisted[view] != true) hoisted[view] = true
+            if (!hoisted.containsKey(view)) hoisted[view] = NOT_MOVED
         } else {
             if (hoisted.isNotEmpty()) hoisted.remove(view)
         }
     }
+
+    /** The core moved a hoisted view among its siblings: it goes back to [index] when it closes. */
+    fun move(view: View, index: Int) {
+        hoisted[view] = index
+    }
+
+    fun movedIndex(view: View): Int = hoisted[view] ?: NOT_MOVED
 }
 
 /** Pre-allocated reusable slot for core-resolved overlay metadata (0 B per steady-state commit). */
@@ -32,6 +41,9 @@ internal class ResolvedOverlaySlot {
     var explicitLayer: Boolean = false
     var trapFocus: Boolean = false
 
+    /** The core's `in_window`: a modal or a layer above one, so it is shown in the modal's window. */
+    var inWindow: Boolean = false
+
     fun set(
         view: Any,
         xDp: Float,
@@ -41,6 +53,7 @@ internal class ResolvedOverlaySlot {
         isModal: Boolean,
         explicitLayer: Boolean,
         trapFocus: Boolean,
+        inWindow: Boolean = isModal,
     ) {
         this.view = view
         this.xDp = xDp
@@ -50,6 +63,7 @@ internal class ResolvedOverlaySlot {
         this.isModal = isModal
         this.explicitLayer = explicitLayer
         this.trapFocus = trapFocus
+        this.inWindow = inWindow
     }
 
     fun clearView() {
@@ -101,6 +115,7 @@ internal interface OverlayHostOps {
     fun addChildAt(container: Any, child: Any, index: Int)
     fun bringToFront(child: Any)
     fun setHoisted(view: Any, active: Boolean)
+    fun movedIndex(view: Any): Int = BakeHoistedOverlays.NOT_MOVED
     fun clearStickyOffset(view: Any)
     fun getA11y(view: Any): Int
     fun setA11y(view: Any, value: Int)
@@ -131,6 +146,7 @@ internal object AndroidOverlayHostOps : OverlayHostOps {
     override fun setHoisted(view: Any, active: Boolean) {
         BakeHoistedOverlays.setHoisted(view as View, active)
     }
+    override fun movedIndex(view: Any): Int = BakeHoistedOverlays.movedIndex(view as View)
     override fun clearStickyOffset(view: Any) {
         BakeStickyHelper.clearStickyOffset(view as View)
     }
@@ -368,6 +384,7 @@ internal fun restoreSingleHoistedOverlay(
     ops: OverlayHostOps = AndroidOverlayHostOps,
 ) {
     val v = rec.view
+    val movedIndex = ops.movedIndex(v)
     ops.setHoisted(v, false)
     if (rec.appliedA11y != rec.prevImportantForA11y) {
         ops.setA11y(v, rec.prevImportantForA11y)
@@ -377,7 +394,7 @@ internal fun restoreSingleHoistedOverlay(
         ops.removeFromParent(container, v)
         val origParent = rec.origParent
         if (origParent != null && ops.parentOf(v) == null) {
-            ops.addChildAt(origParent, v, rec.origIndex)
+            ops.addChildAt(origParent, v, if (movedIndex >= 0) movedIndex else rec.origIndex)
             ops.reapplyFrameOnRestore(v)
         }
     }
@@ -385,9 +402,8 @@ internal fun restoreSingleHoistedOverlay(
 
 /**
  * Unclipped viewport-pinned overlay host added directly to [BakeNativeRootView] above
- * [BakeNativeRootView.pageScrollView]. Hoists every page-level open `<Overlay>` (and the full
- * stack when a floating layer sits above a modal) out of `overflow: hidden` / transformed
- * ancestors in exact core stack order.
+ * [BakeNativeRootView.pageScrollView]. Hoists every open `<Overlay>` that lies below the modals out
+ * of `overflow: hidden` / transformed ancestors in exact core stack order.
  */
 internal class BakeInlineOverlayContainer(
     context: Context,
@@ -446,15 +462,37 @@ internal fun BakeNativeRootView.applyActiveOverlayStack(
     backdropArgb: Int,
     openSheetView: View?,
 ) {
-    var firstModalIdx = activeCount
-    for (i in 0 until activeCount) {
-        if (entries[i].isModal) {
-            firstModalIdx = i
-            break
+    var inlineEnd = 0
+    while (inlineEnd < activeCount && !(useModalDialog && entries[inlineEnd].inWindow)) inlineEnd++
+    val focused = focusThatMoves(entries, activeCount, inlineEnd)
+    if (focused == null) {
+        placeOverlayStack(entries, inlineEnd, activeCount, useModalDialog, backdropArgb, openSheetView)
+    } else {
+        keepFocus(focused) {
+            placeOverlayStack(entries, inlineEnd, activeCount, useModalDialog, backdropArgb, openSheetView)
         }
     }
-    val inlineEnd = if (useModalDialog) firstModalIdx else activeCount
+}
 
+/** A layer that went below an open modal goes to its own parent first, so the card's container remembers that one. */
+private fun BakeNativeRootView.releaseLoweredLayers(entries: ArrayList<ResolvedOverlaySlot>, inlineEnd: Int) {
+    val records = modalState.hoistedModals
+    for (i in 0 until inlineEnd) {
+        for (j in records.size - 1 downTo 0) {
+            if (records[j].view !== entries[i].view) continue
+            restoreSingleHoistedOverlay(records.removeAt(j), modalState.container)
+        }
+    }
+}
+
+private fun BakeNativeRootView.placeOverlayStack(
+    entries: ArrayList<ResolvedOverlaySlot>,
+    inlineEnd: Int,
+    activeCount: Int,
+    useModalDialog: Boolean,
+    backdropArgb: Int,
+    openSheetView: View?,
+) {
     if (!useModalDialog && (modalState.dialog != null || modalState.hoistedModals.isNotEmpty())) {
         // Restore views leaving the modal dialog to their DOM parents before inlineContainer adopts them.
         dismissModalDialog(clearNativeViewport = nativeHandle != 0L)
@@ -464,9 +502,10 @@ internal fun BakeNativeRootView.applyActiveOverlayStack(
     }
     if (useModalDialog) {
         removeDecorOuterScrim()
+        releaseLoweredLayers(entries, inlineEnd)
     }
     syncInlineOverlays(entries, 0, inlineEnd)
-    if (useModalDialog && firstModalIdx < activeCount) {
-        presentOrUpdateModalDialog(entries, firstModalIdx, activeCount, backdropArgb)
+    if (useModalDialog && inlineEnd < activeCount) {
+        presentOrUpdateModalDialog(entries, inlineEnd, activeCount, backdropArgb)
     }
 }

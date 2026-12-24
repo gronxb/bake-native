@@ -2,7 +2,7 @@
 //! adjacent vertical segments.
 
 use super::super::{Pt, Seg, SkPath, geometry};
-use super::clipper::{Clipped, EdgeClipper, Rect, clip_line, inside};
+use super::clipper::{Clipped, EdgeClipper, Rect, clip_line, holds, inside};
 use super::edge::{Edge, EdgeType};
 use super::fixed::Fixed;
 
@@ -158,11 +158,39 @@ impl Builder {
         self.add(|e| e.set_cubic(c));
     }
 
+    /// A curve that needs no clip.
+    fn add_whole_quad(&mut self, q: &[Pt; 3]) {
+        let (mono, n) = geometry::chop_quad_at_y_extrema(q);
+        for m in &mono[..n] {
+            self.add_quad(m);
+        }
+    }
+
+    fn add_whole_conic(&mut self, q: [Pt; 3], w: f32, quads: &mut Vec<Pt>) {
+        geometry::conic_to_quads(q, w, 0.25, quads);
+        let mut i = 0;
+        while i + 2 < quads.len() {
+            self.add_whole_quad(&[quads[i], quads[i + 1], quads[i + 2]]);
+            i += 2;
+        }
+    }
+
+    fn add_whole_cubic(&mut self, c: &[Pt; 4]) {
+        for m in geometry::chop_cubic_at_y_extrema(c) {
+            self.add_cubic(&m);
+        }
+    }
+
     /// `buildEdges(path, clip)` with `SkEdgeClipper::ClipPath` (`SkPathEdgeIter`). `quads` and
     /// `clipped` are storage for one segment's pieces (what they hold is dropped).
+    ///
+    /// Skia's clipper drops what is on the right border of the clip or beyond it, and splits
+    /// curves that it does not have to clip: the walker then takes other steps. A `cut` must
+    /// not show, so there a segment that the clip holds is added as [`Builder::build`] adds it.
     pub(super) fn build_clipped(
         path: &SkPath,
         convex: bool,
+        cut: bool,
         clip: Rect,
         list: Vec<Edge>,
         quads: &mut Vec<Pt>,
@@ -170,21 +198,26 @@ impl Builder {
     ) -> Vec<Edge> {
         let mut b = Builder { list, can_cull_to_the_right: !convex };
         clipped.clear();
-        let mut ec = EdgeClipper { out: clipped, cull_right: !convex };
+        let cull_right = !convex && !cut;
+        let mut ec = EdgeClipper { out: clipped, cull_right };
+        let whole = |points: &[Pt]| cut && points.iter().all(|&p| holds(clip, p));
         edge_iter(path, |a, seg| {
             match seg {
                 EdgeSeg::Line(p) => {
                     // A line inside the clip is what the clipper would return.
-                    if inside(a, clip) && inside(p, clip) {
+                    if (inside(a, clip) && inside(p, clip)) || whole(&[a, p]) {
                         b.add_line(a, p);
                         return;
                     }
-                    let pts = clip_line([a, p], clip, !convex);
+                    let pts = clip_line([a, p], clip, cull_right);
                     for w in pts.as_slice().windows(2) {
                         b.add_line(w[0], w[1]);
                     }
                     return;
                 }
+                EdgeSeg::Quad(c, p) if whole(&[a, c, p]) => return b.add_whole_quad(&[a, c, p]),
+                EdgeSeg::Conic(c, p, w) if whole(&[a, c, p]) => return b.add_whole_conic([a, c, p], w, quads),
+                EdgeSeg::Cubic(c1, c2, p) if whole(&[a, c1, c2, p]) => return b.add_whole_cubic(&[a, c1, c2, p]),
                 EdgeSeg::Quad(c, p) => ec.clip_quad([a, c, p], clip),
                 EdgeSeg::Conic(c, p, w) => {
                     geometry::conic_to_quads([a, c, p], w, 0.25, quads);
@@ -211,12 +244,6 @@ impl Builder {
     /// conic's quads (what it holds is dropped).
     pub(super) fn build(path: &SkPath, convex: bool, list: Vec<Edge>, quads: &mut Vec<Pt>) -> Vec<Edge> {
         let mut b = Builder { list, can_cull_to_the_right: !convex };
-        let handle_quad = |b: &mut Builder, q: &[Pt; 3]| {
-            let (mono, n) = geometry::chop_quad_at_y_extrema(q);
-            for m in &mono[..n] {
-                b.add_quad(m);
-            }
-        };
         let mut needs_close = false;
         let mut move_pt = Pt::default();
         let mut last = Pt::default();
@@ -242,24 +269,17 @@ impl Builder {
                     needs_close = true;
                 }
                 Seg::Quad(q) => {
-                    handle_quad(&mut b, &q);
+                    b.add_whole_quad(&q);
                     last = q[2];
                     needs_close = true;
                 }
                 Seg::Conic(q, w) => {
-                    geometry::conic_to_quads(q, w, 0.25, quads);
-                    let mut i = 0;
-                    while i + 2 < quads.len() {
-                        handle_quad(&mut b, &[quads[i], quads[i + 1], quads[i + 2]]);
-                        i += 2;
-                    }
+                    b.add_whole_conic(q, w, quads);
                     last = q[2];
                     needs_close = true;
                 }
                 Seg::Cubic(c) => {
-                    for m in geometry::chop_cubic_at_y_extrema(&c) {
-                        b.add_cubic(&m);
-                    }
+                    b.add_whole_cubic(&c);
                     last = c[3];
                     needs_close = true;
                 }

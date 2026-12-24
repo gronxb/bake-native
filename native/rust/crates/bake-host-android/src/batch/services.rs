@@ -6,12 +6,12 @@ use crate::host_jni::{
     METHODS,
     encode::{normalize_max_width, unpack_measured_size},
 };
-use bake_core::doc::HostFontMetrics;
+use bake_core::doc::{HostFontMetrics, RunDirection};
 use bake_host::{HttpReq, ModuleCall, Size, TextMeasureReq};
 use jni::{
     JNIEnv, JavaVM,
     errors::Result,
-    objects::{GlobalRef, JFloatArray, JObject, JValue},
+    objects::{GlobalRef, JFloatArray, JIntArray, JObject, JValue},
     signature::{Primitive, ReturnType},
 };
 use std::cell::{OnceCell, RefCell};
@@ -24,6 +24,32 @@ pub(crate) struct AndroidServices {
     pub(crate) released: Rc<RefCell<Vec<usize>>>,
     pub(crate) vm: Rc<JavaVM>,
     pub(crate) host: GlobalRef,
+    pub(crate) cuts: Rc<RefCell<CutPoints>>,
+}
+
+/// Where a text changes its direction, in a Java array that is kept and only grows. Each entry is
+/// the UTF-16 end of a part, times two, plus one when the part is drawn from right to left. The last
+/// part ends with the text, so entries after it are never read.
+#[derive(Default)]
+pub(crate) struct CutPoints {
+    entries: Vec<i32>,
+    array: Option<GlobalRef>,
+    capacity: usize,
+}
+
+impl CutPoints {
+    fn write(&mut self, env: &JNIEnv, parts: impl Iterator<Item = (usize, bool)>) -> Result<&JObject<'static>> {
+        self.entries.clear();
+        self.entries.extend(parts.map(|(end, rtl)| ((end as i32) << 1) | i32::from(rtl)));
+        if self.array.is_none() || self.capacity < self.entries.len() {
+            self.capacity = self.entries.len().next_power_of_two().max(16);
+            let array = env.new_int_array(self.capacity as i32)?;
+            self.array = Some(env.new_global_ref(&array)?);
+        }
+        let array = self.array.as_ref().unwrap().as_obj();
+        env.set_int_array_region(<&JIntArray>::from(array), 0, &self.entries)?;
+        Ok(array)
+    }
 }
 
 thread_local! {
@@ -204,14 +230,22 @@ pub(crate) unsafe fn styled_measure(
     )
 }
 
-// Shape a cold inline run in one call. Reflow reuses the paragraph's advances.
+// Shape a cold inline run in one call, also when it has parts in both directions. Reflow reuses the
+// paragraph's advances.
 pub(crate) fn run_advances(
-    families: &[String], text: &str, size: f32, weight: u16, italic: bool, rtl: bool, numeric: u8,
+    families: &[String], text: &str, size: f32, weight: u16, italic: bool, direction: RunDirection<'_>, numeric: u8,
 ) -> Option<Vec<f32>> {
     let service = CURRENT.with_borrow(Clone::clone)?;
     service.call(|env, host| unsafe {
         let family = env.new_string(families.join(","))?;
         let string = env.new_string(text)?;
+        let units = text.encode_utf16().count();
+        let none = JObject::null();
+        let mut cuts = service.cuts.borrow_mut();
+        let (rtl, parts) = match direction {
+            RunDirection::One { rtl } => (rtl, &none),
+            RunDirection::Mixed(_) => (false, cuts.write(env, direction.parts(units))?),
+        };
         let result = env.call_method_unchecked(
             host, METHODS.get().unwrap().run_advances, ReturnType::Array,
             &[
@@ -222,9 +256,11 @@ pub(crate) fn run_advances(
                 JValue::Bool(italic.into()).as_jni(),
                 JValue::Bool(rtl.into()).as_jni(),
                 JValue::Int(numeric.into()).as_jni(),
+                JValue::Object(parts).as_jni(),
             ],
         )?.l()?;
-        let mut widths = vec![0.; text.encode_utf16().count()];
+        // Kotlin keeps this array for the next call. It can be longer than the text.
+        let mut widths = vec![0.; units];
         env.get_float_array_region(JFloatArray::from(result), 0, &mut widths)?;
         Ok(Some(widths))
     })
@@ -240,7 +276,7 @@ pub(crate) unsafe fn char_advances(
     _: *mut c_void, families: &[String], size: f32, weight: u16, italic: bool,
 ) -> Option<(f32, f32)> {
     let advance = |ch| {
-        let widths = run_advances(families, ch, CHAR_ADVANCE_SIZE, weight, italic, false, 0)?;
+        let widths = run_advances(families, ch, CHAR_ADVANCE_SIZE, weight, italic, RunDirection::One { rtl: false }, 0)?;
         Some(widths.first()? / CHAR_ADVANCE_SIZE * size)
     };
     Some((advance("x")?, advance("0")?))

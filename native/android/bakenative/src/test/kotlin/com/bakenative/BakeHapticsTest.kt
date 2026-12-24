@@ -3,6 +3,7 @@ package com.bakenative
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -10,12 +11,14 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowVibrator
 import org.robolectric.util.ReflectionHelpers
 
@@ -75,9 +78,20 @@ class BakeHapticsTest {
         assertEquals(VibrationEffect.EFFECT_DOUBLE_CLICK, playedEffect())
     }
 
-    private fun failing(error: RuntimeException) = object : ContextWrapper(activity) {
+    private fun failing(error: RuntimeException, debuggable: Boolean = true) = object : ContextWrapper(activity) {
         override fun getSystemService(name: String): Any? =
             if (name == Context.VIBRATOR_SERVICE) throw error else super.getSystemService(name)
+
+        override fun getApplicationInfo() = ApplicationInfo(super.getApplicationInfo()).apply {
+            flags = if (debuggable) flags or ApplicationInfo.FLAG_DEBUGGABLE else flags and ApplicationInfo.FLAG_DEBUGGABLE.inv()
+        }
+    }
+
+    private fun warnings() = ShadowLog.getLogsForTag("BakeNative").map { it.msg }.filter { "VIBRATE" in it }
+
+    @Before
+    fun aNewRunOfTheApp() {
+        missingVibrateWarned = false
     }
 
     /** An app without the VIBRATE permission gets no feedback and no error. */
@@ -92,5 +106,27 @@ class BakeHapticsTest {
         val result = play("impact", failing(IllegalStateException("broken")))
         assertEquals(-1, result[0])
         assertTrue("${result[1]}", "${result[1]}".contains("broken"))
+    }
+
+    /** Silence is hard to find: a development build says once what is missing, with the line to add. */
+    @Test
+    fun aDevelopmentBuildNamesTheMissingPermissionOnce() {
+        val context = failing(SecurityException("VIBRATE"))
+        for (method in listOf("impact", "selection", "notification")) play(method, context)
+        assertEquals(1, warnings().size)
+        val line = "<uses-permission android:name=\"android.permission.VIBRATE\" />"
+        assertTrue(warnings().single(), line in warnings().single())
+    }
+
+    @Test
+    fun aReleaseBuildDoesNotNameIt() {
+        play("impact", failing(SecurityException("VIBRATE"), debuggable = false))
+        assertEquals(emptyList<String>(), warnings())
+    }
+
+    @Test
+    fun anAppWithThePermissionHearsNothing() {
+        play("impact")
+        assertEquals(emptyList<String>(), warnings())
     }
 }

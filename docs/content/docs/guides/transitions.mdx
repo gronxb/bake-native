@@ -23,7 +23,9 @@ router.push('/detail/$id', {
 
 Built-in templates run natively in `UINavigationController` on iOS and AndroidX `FragmentManager` on Android across both React and Octane. On macOS, Windows, and web, the same calls switch screens without native motion.
 
-On iOS, the nine animated presets (`fade`, `fadeFrom*`, `slideFrom*`, and `iosFrom*`) support interactive left-edge swipe back while respecting `touch-action` and horizontal controls. On Android, timeline presets support predictive-back seeking. Unknown template names fall back to `default`.
+On iOS, the nine animated presets (`fade`, `fadeFrom*`, `slideFrom*`, and `iosFrom*`) support interactive left-edge swipe back while respecting `touch-action` and horizontal controls.
+
+On Android 14 and newer, `default` and the same nine presets follow the Back swipe ([turn it on for Android 14 and 15](/docs/guides/android#back-preview)). On older versions, Back plays the pop animation. Unknown template names fall back to `default`.
 
 ## Transition options [#options]
 
@@ -60,11 +62,11 @@ Each template accepts only the `context` fields listed in its section below. Dis
   },
   'context.sourceId': {
     type: 'string',
-    description: 'Required on zoom. Matches the id attribute of the starting element on the source screen.',
+    description: 'Required on zoom. The nativeID of the starting element in the source screen.',
   },
   'context.destinationId': {
     type: 'string',
-    description: 'Optional on zoom. Matches the id attribute of the target element on the destination screen (defaults to sourceId).',
+    description: 'Optional on zoom. The nativeID of the target element in the destination screen. Defaults to sourceId.',
   },
 }} />
 
@@ -72,7 +74,7 @@ Each template accepts only the `context` fields listed in its section below. Dis
 
 ### `default` [#default]
 
-Platform-native push and pop. Uses UIKit's standard slide on iOS, Android 13+ horizontal slide with fade on API 33+, and cross-zoom on API 29–32.
+Platform-native push and pop. Uses UIKit's standard slide on iOS, Android 13+ horizontal slide with fade on API 33+, and cross-zoom on API 28–32.
 
 **Allowed `context`:** `postpone`.
 
@@ -93,7 +95,7 @@ router.push('/detail/$id', {
 </Tab>
 <Tab value="Android">
 
-<TeaserVideo video="transitionDefaultAndroid" caption="default on Android: Android 13+ slide with fade (API 29–32 cross-zoom)." />
+<TeaserVideo video="transitionDefaultAndroid" caption="default on Android: Android 13+ slide with fade (API 28–32 cross-zoom)." />
 
 </Tab>
 </Tabs>
@@ -138,7 +140,7 @@ router.push('/detail/$id', {
   transition: { // [!code ++]
     template: 'fade', // [!code ++]
     context: { // [!code ++]
-      duration: 240, // [!code ++]
+      duration: 360, // [!code ++]
       easing: 'easeInOut', // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
@@ -170,7 +172,7 @@ router.push('/detail/$id', {
   transition: { // [!code ++]
     template: 'fadeFromBottom', // [!code ++]
     context: { // [!code ++]
-      duration: 400, // [!code ++]
+      duration: 500, // [!code ++]
       easing: 'emphasizedDecelerate', // [!code ++]
       distance: '16%', // [!code ++]
     }, // [!code ++]
@@ -203,7 +205,7 @@ router.push('/detail/$id', {
   transition: { // [!code ++]
     template: 'fadeFromTop', // [!code ++]
     context: { // [!code ++]
-      duration: 400, // [!code ++]
+      duration: 500, // [!code ++]
       distance: 56, // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
@@ -235,7 +237,7 @@ router.push('/detail/$id', {
   transition: { // [!code ++]
     template: 'slideFromRight', // [!code ++]
     context: { // [!code ++]
-      duration: 350, // [!code ++]
+      duration: 450, // [!code ++]
       easing: 'standard', // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
@@ -267,7 +269,8 @@ router.push('/detail/$id', {
   transition: { // [!code ++]
     template: 'slideFromLeft', // [!code ++]
     context: { // [!code ++]
-      duration: 350, // [!code ++]
+      duration: 450, // [!code ++]
+      easing: [0.2, 0, 0, 1], // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
 });
@@ -297,8 +300,7 @@ router.push('/composer', {
   transition: { // [!code ++]
     template: 'slideFromBottom', // [!code ++]
     context: { // [!code ++]
-      duration: 350, // [!code ++]
-      easing: 'emphasizedDecelerate', // [!code ++]
+      duration: 450, // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
 });
@@ -328,7 +330,7 @@ router.push('/filters', {
   transition: { // [!code ++]
     template: 'slideFromTop', // [!code ++]
     context: { // [!code ++]
-      duration: 350, // [!code ++]
+      duration: 450, // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
 });
@@ -359,8 +361,7 @@ router.push('/detail/$id', {
   transition: { // [!code ++]
     template: 'iosFromRight', // [!code ++]
     context: { // [!code ++]
-      duration: 300, // [!code ++]
-      easing: [0.2, 0, 0, 1], // [!code ++]
+      duration: 450, // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
 });
@@ -391,7 +392,7 @@ router.push('/detail/$id', {
   transition: { // [!code ++]
     template: 'iosFromLeft', // [!code ++]
     context: { // [!code ++]
-      duration: 300, // [!code ++]
+      duration: 450, // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
 });
@@ -412,17 +413,17 @@ router.push('/detail/$id', {
 
 ## Shared-element `zoom` [#zoom]
 
-`zoom` morphs a specific view on the start screen into its matching view on the end screen. It uses UIKit's `.zoom` on **iOS 18+** (falling back to `default` on iOS 16–17) and AndroidX shared elements on **Android API 29+**.
+`zoom` morphs a specific view on the start screen into its matching view on the end screen. It uses UIKit's `.zoom` on **iOS 18+** (falling back to `default` on iOS 16–17) and AndroidX shared elements on **Android API 28+**. In version 0.13.0 that is API 29+.
 
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">
 
-<TeaserVideo video="gallery" caption="zoom on iOS 18+: expand from a grid tile and drag from the left edge to return." />
+<TeaserVideo video="gallery" caption="UIKit's zoom on iOS 18+ in the Brownfield gallery example, which has other headers and buttons than the code below. Drag from the left edge to return." />
 
 </Tab>
 <Tab value="Android">
 
-<TeaserVideo video="galleryAndroid" caption="zoom on Android API 29+: shared-element expand and back return over the grid." />
+<TeaserVideo video="galleryAndroid" caption="A similar zoom in the Brownfield gallery example on Android, which opens the photo in a second activity. It is not a recording of the code below." />
 
 </Tab>
 </Tabs>
@@ -431,11 +432,11 @@ router.push('/detail/$id', {
   sourceId: {
     type: 'string',
     required: true,
-    description: 'The id attribute on the starting element in the source screen.',
+    description: 'The nativeID of the starting element in the source screen.',
   },
   destinationId: {
     type: 'string',
-    description: 'The id attribute on the ending element in the destination screen. Defaults to sourceId when omitted.',
+    description: 'The nativeID of the ending element in the destination screen. Defaults to sourceId when omitted.',
   },
   postpone: {
     type: 'boolean',
@@ -448,9 +449,9 @@ router.push('/detail/$id', {
 
 Connect the two screens in three places:
 
-1. Give the starting element on the source screen a unique `id` (for example, `id={photo.id}`).
-2. Pass that `id` as `context.sourceId` and the target element's `id` as `context.destinationId` in `router.push`.
-3. Put the matching `id` (for example, `id="expanded-photo"`) on the destination element. If both screens use `id={photo.id}`, omit `destinationId`.
+1. Give the starting element on the source screen a unique `nativeID`, here `nativeID={photo.id}`.
+2. Pass it as `context.sourceId` and the target element's `nativeID` as `context.destinationId` in `router.push`.
+3. Put the matching `nativeID` (here `expanded-photo`) on the destination element. If both elements use `photo.id`, omit `destinationId`.
 
 <FrameworkTabs label="Zoom start and end">
 <FrameworkTab value="React">
@@ -461,7 +462,7 @@ import { Header } from '@bake-native/react/ui';
 import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/react-router';
 import { photos } from './photos';
 
-// 1. Start screen: tag each thumbnail with a unique id and pass sourceId + destinationId.
+// 1. Start screen: give each thumbnail a unique nativeID and pass sourceId + destinationId.
 function Library() {
   const router = useRouter<typeof appRouter>();
 
@@ -480,12 +481,13 @@ function Library() {
 
   return (
     <View accessibilityRole="main">
-      <Header title="Library" transparent />
+      <Header title="Library" transparent titleColor="#ffffff" tintColor="#ffffff" />
       <View className="library">
         {photos.map((photo) => (
           <Pressable key={photo.id} onPress={() => open(photo.id)}>
             <Image
-              id={photo.id} // [!code ++]
+              nativeID={photo.id} // [!code ++]
+              className="thumbnail"
               source={photo.src}
               alt=""
             />
@@ -503,7 +505,7 @@ function Photo({ route }: RouteProps<'/photo/$id'>) {
     <View accessibilityRole="main">
       <Header title={photo.id} />
       <Image
-        id="expanded-photo" // [!code ++]
+        nativeID="expanded-photo" // [!code ++]
         className="full-photo"
         source={photo.src}
         alt={photo.id}
@@ -531,7 +533,7 @@ import { Header } from '@bake-native/octane/ui';
 import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/octane-router';
 import { photos } from './photos';
 
-// 1. Start screen: tag each thumbnail with a unique id and pass sourceId + destinationId.
+// 1. Start screen: give each thumbnail a unique nativeID and pass sourceId + destinationId.
 function Library() @{
   const router = useRouter<typeof appRouter>();
 
@@ -549,12 +551,13 @@ function Library() @{
   }
 
   <View accessibilityRole="main">
-    <Header title="Library" transparent />
+    <Header title="Library" transparent titleColor="#ffffff" tintColor="#ffffff" />
     <View class="library">
       @for (const photo of photos; key photo.id) {
         <Pressable onPress={() => open(photo.id)}>
           <Image
-            id={photo.id} // [!code ++]
+            nativeID={photo.id} // [!code ++]
+            class="thumbnail"
             source={photo.src}
             alt=""
           />
@@ -570,7 +573,7 @@ function Photo({ route }: RouteProps<'/photo/$id'>) @{
   <View accessibilityRole="main">
     <Header title={photo.id} />
     <Image
-      id="expanded-photo" // [!code ++]
+      nativeID="expanded-photo" // [!code ++]
       class="full-photo"
       source={photo.src}
       alt={photo.id}
@@ -591,30 +594,74 @@ export function App() @{
 </FrameworkTab>
 </FrameworkTabs>
 
-Launch with `npm run ios` or `npm run android` ([mobile launch guide](/docs/guides/run-mobile)). For the full 9-photo gallery, copy the [sample photos](https://github.com/gronxb/bake-native/tree/main/examples/brownfield-embed/src/gallery-photos) into `src/photos/`. Then save [photos.ts](/gallery/photos.ts), [gallery.d.ts](/gallery/gallery.d.ts), [styles.css](/gallery/styles.css), and [App.tsx](/gallery/App.tsx) (or [App.tsrx](/gallery/App.tsrx)) in `src/`.
+Both tabs use these styles. Add them to `src/styles.css`:
+
+```css title="src/styles.css"
+.library { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
+.thumbnail { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; }
+.full-photo { width: 100%; height: 100vh; object-fit: contain; }
+```
+
+For the nine photos, copy the [sample photos](https://github.com/gronxb/bake-native/tree/main/examples/brownfield-embed/src/gallery-photos) into `src/photos/`. Then save [photos.ts](/gallery/photos.ts) and [gallery.d.ts](/gallery/gallery.d.ts) in `src/`.
+
+Launch with `npm run ios` or `npm run android` ([mobile launch guide](/docs/guides/run-mobile)).
 
 ### Wait for async images with `postpone` [#postpone]
 
 When a destination screen loads a remote image, set `postpone: true` on `push`. Call `startPostponedEnterTransition()` from `@bake-native/screens` once it settles. Native hosts enforce a 3-second timeout so a failed load never freezes navigation.
 
+This example changes the gallery above. First give each entry in `src/photos.ts` a `remoteUrl`, the address of its full-size image. The address here is a placeholder:
+
+```ts
+{ id: 'coast', src: coast, remoteUrl: 'https://example.com/coast.jpg' }, // [!code ++]
+```
+
+Then load that image on the photo screen:
+
 <FrameworkTabs label="Postpone async zoom">
 <FrameworkTab value="React">
 
 ```tsx title="src/App.tsx"
+import { Image, Pressable, View } from '@bake-native/react';
+import { Header } from '@bake-native/react/ui';
+import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/react-router';
 import { startPostponedEnterTransition } from '@bake-native/screens'; // [!code ++]
+import { photos } from './photos';
 
-function open(id: string) {
-  router.push('/photo/$id', {
-    params: { id },
-    transition: {
-      template: 'zoom',
-      context: {
-        sourceId: id,
-        destinationId: 'expanded-photo',
-        postpone: true, // [!code ++]
+function Library() {
+  const router = useRouter<typeof appRouter>();
+
+  function open(id: string) {
+    router.push('/photo/$id', {
+      params: { id },
+      transition: {
+        template: 'zoom',
+        context: {
+          sourceId: id,
+          destinationId: 'expanded-photo',
+          postpone: true, // [!code ++]
+        },
       },
-    },
-  });
+    });
+  }
+
+  return (
+    <View accessibilityRole="main">
+      <Header title="Library" transparent titleColor="#ffffff" tintColor="#ffffff" />
+      <View className="library">
+        {photos.map((photo) => (
+          <Pressable key={photo.id} onPress={() => open(photo.id)}>
+            <Image
+              nativeID={photo.id}
+              className="thumbnail"
+              source={photo.src}
+              alt=""
+            />
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
 }
 
 function Photo({ route }: RouteProps<'/photo/$id'>) {
@@ -623,9 +670,9 @@ function Photo({ route }: RouteProps<'/photo/$id'>) {
     <View accessibilityRole="main">
       <Header title={photo.id} />
       <Image
-        id="expanded-photo"
+        nativeID="expanded-photo"
         className="full-photo"
-        source={{ uri: photo.remoteUrl }}
+        source={{ uri: photo.remoteUrl }} // [!code ++]
         alt={photo.id}
         onLoad={() => startPostponedEnterTransition()} // [!code ++]
         onError={() => startPostponedEnterTransition()} // [!code ++]
@@ -633,26 +680,59 @@ function Photo({ route }: RouteProps<'/photo/$id'>) {
     </View>
   );
 }
+
+const appRouter = createRouter([
+  route('/', { component: Library }),
+  route('/photo/$id', { component: Photo, defaultParams: { id: 'coast' } }),
+]);
+
+export default function App() {
+  return <RouterProvider router={appRouter} />;
+}
 ```
 
 </FrameworkTab>
 <FrameworkTab value="Octane">
 
 ```tsx title="src/App.tsrx"
+import { Image, Pressable, View } from '@bake-native/octane';
+import { Header } from '@bake-native/octane/ui';
+import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/octane-router';
 import { startPostponedEnterTransition } from '@bake-native/screens'; // [!code ++]
+import { photos } from './photos';
 
-function open(id: string) {
-  router.push('/photo/$id', {
-    params: { id },
-    transition: {
-      template: 'zoom',
-      context: {
-        sourceId: id,
-        destinationId: 'expanded-photo',
-        postpone: true, // [!code ++]
+function Library() @{
+  const router = useRouter<typeof appRouter>();
+
+  function open(id: string) {
+    router.push('/photo/$id', {
+      params: { id },
+      transition: {
+        template: 'zoom',
+        context: {
+          sourceId: id,
+          destinationId: 'expanded-photo',
+          postpone: true, // [!code ++]
+        },
       },
-    },
-  });
+    });
+  }
+
+  <View accessibilityRole="main">
+    <Header title="Library" transparent titleColor="#ffffff" tintColor="#ffffff" />
+    <View class="library">
+      @for (const photo of photos; key photo.id) {
+        <Pressable onPress={() => open(photo.id)}>
+          <Image
+            nativeID={photo.id}
+            class="thumbnail"
+            source={photo.src}
+            alt=""
+          />
+        </Pressable>
+      }
+    </View>
+  </View>
 }
 
 function Photo({ route }: RouteProps<'/photo/$id'>) @{
@@ -660,14 +740,23 @@ function Photo({ route }: RouteProps<'/photo/$id'>) @{
   <View accessibilityRole="main">
     <Header title={photo.id} />
     <Image
-      id="expanded-photo"
+      nativeID="expanded-photo"
       class="full-photo"
-      source={{ uri: photo.remoteUrl }}
+      source={{ uri: photo.remoteUrl }} // [!code ++]
       alt={photo.id}
       onLoad={() => startPostponedEnterTransition()} // [!code ++]
       onError={() => startPostponedEnterTransition()} // [!code ++]
     />
   </View>
+}
+
+const appRouter = createRouter([
+  route('/', { component: Library }),
+  route('/photo/$id', { component: Photo, defaultParams: { id: 'coast' } }),
+]);
+
+export function App() @{
+  <RouterProvider router={appRouter} />
 }
 ```
 
@@ -685,8 +774,7 @@ router.replace('/checkout/$step', {
     template: 'slideFromRight',
     replaceAnimation: 'push', // [!code ++]
     context: {
-      duration: 350,
-      easing: [0.2, 0, 0, 1],
+      duration: 450,
     },
   },
 });

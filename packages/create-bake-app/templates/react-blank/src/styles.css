@@ -1,6 +1,4 @@
-@supports not (-bake-native: true) {
-  :root { color-scheme: light dark; }
-}
+:root { color-scheme: light dark; }
 body { margin: 0; font-family: system-ui, sans-serif; }
 
 @media (prefers-reduced-motion: reduce) {

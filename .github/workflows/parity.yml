@@ -1,36 +1,42 @@
 name: CI
 
-# The regression gate (`pnpm check`, tools/check.ts), split into isolated per-concern jobs so no
-# single runner holds Xcode + Android SDK + Playwright + multiple Rust target trees at once:
-#   - plan (ubuntu-latest): decides which macOS jobs a PR needs (`tools/ci-parity-plan.ts`) and
-#     checks the Actions Cache API for the macOS Hermes cache so warm-cache runs and JS/web/docs
-#     PRs never queue a Mac runner for `hermes`
-#   - js-and-rules (ubuntu-latest): rules, deps (fail-closed, SSOT sync, oracles), names, brownfield,
-#     react, swift-api, e2e-helpers, licenses
-#   - android (ubuntu-latest): JNI allocation, android-host, android-api, kotlin-api
-#   - unit-tests (ubuntu-latest, sharded): every Vitest file that no other job names
-#     (`tools/ci-tests.ts`), so a new test file runs without being listed anywhere
-#   - web-and-docs (ubuntu-latest): web-virtual, docs (Playwright Chromium + WebKit, WASM)
-#   - hermes (xcode-27): builds the static Apple Hermes VM on cold cache misses only
-#   - signal-engine-and-rust (xcode-27): signal-engine (incl. live conformance:hermes), then rust
-#     (`--profile unit-perf`, no fat LTO) after cleaning debug/tools targets
-#   - apple-host (xcode-27): rust-apple -> reclaim apple-xcframework target -> apple-host, apple-text,
-#     and iOS Simulator xcodebuild test
-#   - catalog-bundles (ubuntu-latest): four shards bundle the catalog for every native target
-#   - ci-gate (ubuntu-latest): one result for all of the above
-# A draft pull request skips the macOS jobs, and its gate fails as "not complete". Marking it ready
-# for review starts a new run with all jobs.
+# The Linux half of the regression gate (`pnpm check`, tools/check.ts), split into isolated jobs so no single
+# runner holds the Android SDK, Playwright and several Rust target trees at once. The macOS half runs after
+# the merge, in macos.yml.
+#   - plan: decides if this run needs the heavy jobs (`tools/ci-linux-plan.ts`)
+#   - js-and-rules: rules, deps (fail-closed, SSOT sync, oracles), names, brownfield, react, swift-api,
+#     e2e-helpers, licenses. The only fast job here
+#   - heavy, android: JNI allocation, android-host, android-api, kotlin-api
+#   - heavy, unit-tests (sharded): every Vitest file that no other job names (`tools/ci-tests.ts`), so a new
+#     test file runs without being listed anywhere, and the files of its list ALSO_ON_LINUX
+#   - heavy, web-and-docs: web-virtual, docs (Playwright Chromium + WebKit, WASM)
+#   - heavy, catalog-bundles: four shards bundle the catalog, every other example and the
+#     benchmark apps for their native targets
+#   - ci-gate: one result for all of the above
+# The heavy jobs run once per merge train, not once per pull request. They run for the branches `train/<n>`
+# and `changeset-release/main`, once a day, by hand on any branch, and once for the label `ci: full`
+# (full-ci.yml). A push to main skips them when a train passed them on the same files.
 on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+  schedule:
+    # Every job on main once a day, also the ones that pushes skip.
+    - cron: '17 19 * * *'
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # main: let every push finish (its caches are the ones PRs restore); PRs: newest wins.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # The daily run has its own group: in main's, a push would replace it while it waits. A pull request and a
+  # run by hand of its branch share one: both write the gate of the same commit, and the newer one counts.
+  group: >-
+    ci-${{
+      github.event_name == 'schedule' && 'daily' ||
+      github.event_name == 'pull_request' && format('{0}:{1}', github.event.pull_request.head.repo.full_name, github.head_ref) ||
+      github.ref != 'refs/heads/main' && format('{0}:{1}', github.repository, github.ref_name) ||
+      'main'
+    }}
+  # main: let every push finish (its caches are the ones PRs restore); branches: newest wins.
+  cancel-in-progress: ${{ github.event_name != 'schedule' && github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -39,13 +45,36 @@ permissions:
 env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: never
-  # Caches that grow with every run (cargo target, SwiftPM .build) are saved by main and by manual
-  # runs only; a PR restores main's and does not spend the repository's cache quota.
-  SAVE_CACHES: ${{ github.event_name != 'pull_request' }}
+  # Only main saves caches. A pull request or another branch restores them and does not spend the
+  # repository's cache quota (`tools/ci-caches.test.ts`).
+  SAVE_CACHES: ${{ github.ref == 'refs/heads/main' }}
   # Each Vitest run of a job adds its files here (`tools/vitest-counts.ts`); `counts` prints them.
   BAKE_TEST_COUNTS: /tmp/bake-test-counts.jsonl
 
 jobs:
+  # Decides if this run needs the heavy jobs (`tools/ci-linux-plan.ts`, ~10s, no pnpm install).
+  plan:
+    # The merge queue still asks for this name.
+    name: Plan macOS Jobs (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      heavy: ${{ steps.plan.outputs.heavy }}
+      reason: ${{ steps.plan.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Plan the heavy Linux jobs
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: node tools/ci-linux-plan.ts
+
   js-and-rules:
     name: JS, Rules, Fail-closed & Oracles (Linux)
     runs-on: ubuntu-latest
@@ -54,13 +83,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
       - name: Cache cargo (bake-css-lint)
         uses: Swatinem/rust-cache@v2
         with:
@@ -74,11 +98,15 @@ jobs:
         run: node tools/ci-tests-cli.ts counts --job js-and-rules
       - name: Every test file has a job, and the exceptions only shrink
         run: node tools/ci-tests-cli.ts check
+      # For the reader, also when a check above is red. It fails nothing.
+      - name: Changed test files that no Linux job runs
+        if: ${{ !cancelled() }}
+        run: node tools/ci-tests-cli.ts not-on-linux
 
   catalog-bundles:
-    name: Catalog bundles (Linux, ${{ matrix.shard }}/4)
+    name: Example bundles (Linux, ${{ matrix.shard }}/4)
     needs: plan
-    if: needs.plan.outputs.catalog_bundles == 'true'
+    if: needs.plan.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -93,12 +121,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node-and-pnpm
       - run: pnpm build
       - name: Restore cargo cache (bake-css-lint)
         uses: Swatinem/rust-cache@v2
@@ -106,7 +129,7 @@ jobs:
           workspaces: native/rust -> target/tools
           shared-key: ci-js-rules-tools
           save-if: 'false'
-      - name: Bundle for Android, iOS, macOS and Windows
+      - name: Bundle for Android, iOS, macOS, Windows and the web
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
           CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
@@ -118,6 +141,8 @@ jobs:
   # accepted, and a listed test that passes fails the job.
   unit-tests:
     name: Unit Tests (Linux) ${{ matrix.shard }}
+    needs: plan
+    if: needs.plan.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -128,13 +153,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
       - name: Cache cargo (bake-css-lint)
         uses: Swatinem/rust-cache@v2
         with:
@@ -142,12 +162,12 @@ jobs:
           shared-key: ci-js-rules-tools
           cache-on-failure: true
           save-if: false
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
+      # The web-and-docs job saves the browsers and the packages.
+      - name: Restore Playwright browsers
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      # The web-and-docs job saves them.
       - name: Restore browser packages (Ubuntu)
         uses: actions/cache/restore@v4
         with:
@@ -161,10 +181,16 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends ffmpeg
           dir="$RUNNER_TEMP/bake-toolchain"
-          npm --prefix "$dir" install --no-save --no-audit --no-fund @bake-native/toolchain-linux-x64@latest
+          toolchain="$(node tools/ci-toolchain.ts)"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$toolchain"
           hermesc="$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc"
           test -x "$hermesc" || { echo "::error::missing hermesc in @bake-native/toolchain-linux-x64"; exit 1; }
-          echo "BAKE_HERMESC=$hermesc" >> "$GITHUB_ENV"
+          # Outside its package, as in scaffold.yml: the version pull request raises @bake-native/core before the
+          # toolchain of that version is on npm. bake build still checks the bytecode version.
+          stage="$RUNNER_TEMP/bake-bin"
+          mkdir -p "$stage"
+          cp "$hermesc" "$stage/hermesc"
+          echo "BAKE_HERMESC=$stage/hermesc" >> "$GITHUB_ENV"
       - name: Build the JS packages
         run: pnpm check --only js-build --no-cache
       - name: Build the CSS checker
@@ -178,21 +204,18 @@ jobs:
 
   android:
     name: Android Host & Kotlin API (Linux)
+    needs: plan
+    if: needs.plan.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node-and-pnpm
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
       - name: Check real JNI commits against HotSpot (without Hermes)
         shell: bash
         run: |
@@ -208,37 +231,52 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-37.0 build-tools;37.0.0'
-      - name: Cache Gradle and Robolectric Maven jars
-        uses: actions/cache@v4
+      # The Robolectric version is in libs.versions.toml, the SDK levels are read from the tests.
+      - name: Robolectric SDK levels
+        id: robolectric
+        run: |
+          sdks=$(node tools/ci-robolectric-sdks.ts)
+          echo "sdks=$sdks" >> "$GITHUB_OUTPUT"
+      # A new level starts from the last cache, so only its jar is downloaded.
+      - name: Restore Gradle and Robolectric Maven jars
+        id: gradle
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.m2/repository
-          # sdkN: the SDK level the Robolectric tests added last. Change it when a test uses a new level:
-          # a cache whose key matches is never saved again, so every run would download that level's jar.
-          # The restore key has no version, so the old cache is still the start and only the new jar is downloaded.
-          key: android-gradle-robolectric-${{ runner.os }}-sdk28-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
+          key: android-gradle-robolectric-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
           restore-keys: |
             android-gradle-robolectric-${{ runner.os }}-
       - name: pnpm check (android-host, android-api, kotlin-api)
         run: pnpm check --only android-host,android-api,kotlin-api --no-cache
+      - name: Save Gradle and Robolectric Maven jars
+        if: env.SAVE_CACHES == 'true' && steps.gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: android-gradle-robolectric-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
       - name: Files and tests of this job
         run: node tools/ci-tests-cli.ts counts --job android
+      # pnpm check keeps Gradle's output in its own log. A task that ran no test is red here.
+      - name: Gradle tests of this job
+        if: ${{ !cancelled() }}
+        run: node tools/ci-gradle-tests.ts native/android :bakenative:testDebugUnitTest :bakenative:testDebugAllocation
 
   web-and-docs:
     name: Web Virtual & Docs (Linux)
+    needs: plan
+    if: needs.plan.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustup target add wasm32-unknown-unknown
+      - uses: ./.github/actions/node-and-pnpm
       - name: Cache cargo (studio WASM)
         uses: Swatinem/rust-cache@v2
         with:
@@ -246,8 +284,9 @@ jobs:
           shared-key: ci-web-docs-wasm
           cache-on-failure: true
           save-if: ${{ env.SAVE_CACHES == 'true' }}
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
+      - name: Restore Playwright browsers
+        id: playwright
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -269,254 +308,21 @@ jobs:
           path: ~/.cache/browser-packages
           key: browser-packages-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+      - name: Save Playwright browsers
+        if: env.SAVE_CACHES == 'true' && steps.playwright.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm exec vitest run tools/ci-browser-packages.test.ts
       - name: pnpm check (web-virtual, docs)
         run: pnpm check --only web-virtual,docs --no-cache
       - name: Files and tests of this job
         run: node tools/ci-tests-cli.ts counts --job web-and-docs
 
-  # Lightweight Linux planner (~10s, no pnpm install): decides whether a PR touches any path tested
-  # by the macOS jobs (`tools/ci-parity-plan.ts`), computes the macOS Hermes cache key, and checks
-  # the Actions Cache API so JS/web/docs PRs and warm-cache runs never wait for a Mac runner on `hermes`.
-  # On `push` to `main` and `workflow_dispatch`, both macOS test jobs always run.
-  plan:
-    name: Plan macOS Jobs (Linux)
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      catalog_bundles: ${{ steps.plan.outputs.catalog_bundles }}
-      signal_engine_and_rust: ${{ steps.plan.outputs.signal_engine_and_rust }}
-      apple_host: ${{ steps.plan.outputs.apple_host }}
-      hermes: ${{ steps.plan.outputs.hermes }}
-      hermes_key: ${{ steps.plan.outputs.hermes_key }}
-      hermes_hit: ${{ steps.plan.outputs.hermes_hit }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - name: Plan macOS jobs and check Hermes cache
-        id: plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_REF: ${{ github.ref }}
-          GITHUB_BASE_REF: ${{ github.base_ref }}
-          GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          HERMES_PLUGIN_HASH: ${{ hashFiles('tools/build-hermes/Package.swift', 'tools/build-hermes/Plugins/**') }}
-        run: node tools/ci-parity-plan.ts
-
-  # Hermes VM + hermesc (and the static VM bake-jsi links), built from the commit pinned in the
-  # build-hermes plugin. Runs only when a macOS parity job needs Hermes AND the cache missed.
-  hermes:
-    name: Hermes (macOS)
-    needs: plan
-    if: needs.plan.outputs.hermes == 'true' && github.event.pull_request.draft != true
-    runs-on: xcode-27
-    timeout-minutes: 90
-    outputs:
-      key: ${{ needs.plan.outputs.hermes_key }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Select Xcode 27.2
-        run: |
-          sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
-          xcodebuild -version
-      - name: Look up the cache
-        id: cache
-        uses: actions/cache/restore@v4
-        with:
-          path: native/hermes/artifacts
-          key: ${{ needs.plan.outputs.hermes_key }}
-          lookup-only: true
-      - name: Build Hermes (static Apple VM)
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          swift package --package-path tools/build-hermes --allow-writing-to-package-directory \
-            --allow-writing-to-directory "$PWD" --allow-network-connections all build-hermes --platforms macosx,iphoneos,iphonesimulator --static
-          # Package.swift detects static Hermes by the device archive.
-          for f in native/hermes/artifacts/static/{macosx,iphoneos,iphonesimulator}/libhermes.a native/hermes/artifacts/bin/hermesc \
-                   native/hermes/artifacts/hermesvm.xcframework/macos-arm64; do
-            test -e "$f" || { echo "::error::missing $f (build-hermes --platforms macosx,iphoneos,iphonesimulator --static)"; exit 1; }
-          done
-      - name: Save the cache
-        if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: native/hermes/artifacts
-          key: ${{ needs.plan.outputs.hermes_key }}
-
-  signal-engine-and-rust:
-    name: Signal Engine, Hermes Conformance & Rust Workspace (macOS)
-    needs: [plan, hermes]
-    if: >-
-      always() && !cancelled() &&
-      github.event.pull_request.draft != true &&
-      needs.plan.result == 'success' &&
-      needs.plan.outputs.signal_engine_and_rust == 'true' &&
-      (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
-    runs-on: xcode-27
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - name: Select Xcode 27.2
-        run: |
-          sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
-          xcodebuild -version
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Restore Hermes
-        id: hermes-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: native/hermes/artifacts
-          key: ${{ needs.plan.outputs.hermes_key }}
-      - name: Build Hermes (fallback on cache miss)
-        if: steps.hermes-cache.outputs.cache-hit != 'true'
-        run: |
-          swift package --package-path tools/build-hermes --allow-writing-to-package-directory \
-            --allow-writing-to-directory "$PWD" --allow-network-connections all build-hermes --platforms macosx,iphoneos,iphonesimulator --static
-          for f in native/hermes/artifacts/static/{macosx,iphoneos,iphonesimulator}/libhermes.a native/hermes/artifacts/bin/hermesc \
-                   native/hermes/artifacts/hermesvm.xcframework/macos-arm64; do
-            test -e "$f" || { echo "::error::missing $f (build-hermes --platforms macosx,iphoneos,iphonesimulator --static)"; exit 1; }
-          done
-      - name: Save Hermes (fallback on cache miss)
-        if: steps.hermes-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: native/hermes/artifacts
-          key: ${{ needs.plan.outputs.hermes_key }}
-      - run: rustup target add wasm32-unknown-unknown
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: native/rust -> target
-          shared-key: ci-signal-rust
-          cache-on-failure: true
-          save-if: ${{ env.SAVE_CACHES == 'true' }}
-      - name: Cache Playwright Chromium (Bake Inspector)
-        uses: actions/cache@v4
-        with:
-          path: ~/Library/Caches/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm --filter @bake-native/parity-tests exec playwright install chromium
-      - name: pnpm check (signal-engine + live conformance:hermes)
-        run: pnpm check --only signal-engine --no-cache
-      - name: Reclaim debug/tools targets before Rust workspace tests
-        run: |
-          rm -rf native/rust/target/debug native/rust/target/tools docs/dist
-          df -h .
-      - name: pnpm check (rust workspace via unit-perf)
-        run: pnpm check --only rust --no-cache
-      - name: Files and tests of this job
-        run: node tools/ci-tests-cli.ts counts --job signal-engine-and-rust
-
-  apple-host:
-    name: Apple Host & iOS Simulator (macOS)
-    needs: [plan, hermes]
-    if: >-
-      always() && !cancelled() &&
-      github.event.pull_request.draft != true &&
-      needs.plan.result == 'success' &&
-      needs.plan.outputs.apple_host == 'true' &&
-      (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
-    runs-on: xcode-27
-    timeout-minutes: 60
-    env:
-      BAKE_RUST_SLICES: macos ios-sim
-    steps:
-      - uses: actions/checkout@v4
-      - name: Select Xcode 27.2
-        run: |
-          sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
-          xcodebuild -version
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Restore Hermes
-        id: hermes-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: native/hermes/artifacts
-          key: ${{ needs.plan.outputs.hermes_key }}
-      - name: Build Hermes (fallback on cache miss)
-        if: steps.hermes-cache.outputs.cache-hit != 'true'
-        run: |
-          swift package --package-path tools/build-hermes --allow-writing-to-package-directory \
-            --allow-writing-to-directory "$PWD" --allow-network-connections all build-hermes --platforms macosx,iphoneos,iphonesimulator --static
-          for f in native/hermes/artifacts/static/{macosx,iphoneos,iphonesimulator}/libhermes.a native/hermes/artifacts/bin/hermesc \
-                   native/hermes/artifacts/hermesvm.xcframework/macos-arm64; do
-            test -e "$f" || { echo "::error::missing $f (build-hermes --platforms macosx,iphoneos,iphonesimulator --static)"; exit 1; }
-          done
-      - name: Save Hermes (fallback on cache miss)
-        if: steps.hermes-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: native/hermes/artifacts
-          key: ${{ needs.plan.outputs.hermes_key }}
-      - run: rustup target add aarch64-apple-ios-sim
-      - name: Restore SwiftPM builds
-        id: swiftpm
-        uses: actions/cache/restore@v4
-        with:
-          path: .build
-          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
-          restore-keys: |
-            swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
-      - name: Build Rust Apple xcframework (rust-apple)
-        run: pnpm check --only rust-apple --no-cache
-      - name: Reclaim Apple xcframework cargo target before Swift/Xcode tests
-        run: |
-          rm -rf native/rust/target/apple-xcframework
-          df -h .
-      - name: pnpm check (apple-host, apple-text)
-        run: pnpm check --only apple-host,apple-text --no-cache
-      - name: Files and tests of this job
-        run: node tools/ci-tests-cli.ts counts --job apple-host
-      - name: Boot iOS Simulator
-        id: boot-sim
-        timeout-minutes: 10
-        run: node tools/apple-boot-sim.ts
-      - name: Apple host tests (iOS Simulator)
-        shell: bash
-        env:
-          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
-        run: |
-          result="$RUNNER_TEMP/BakeNativeKitTests.xcresult"
-          node tools/apple-host-tests.ts "$DEVICE_UDID" "$result"
-          # A green build with UIKit compiled out must fail this gate.
-          xcrun xcresulttool get test-results tests --path "$result" |
-            jq -e 'any(.. | objects; .name == "BakeUIKitTests" and .result == "Passed" and (.children | length) > 0)'
-      - name: Upload Apple host diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: apple-host-diagnostics
-          path: |
-            ${{ runner.temp }}/apple-host-diagnostics/
-            ${{ runner.temp }}/BakeNativeKitTests.xcresult/
-      - name: Save SwiftPM builds
-        if: always() && env.SAVE_CACHES == 'true' && steps.swiftpm.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: .build
-          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
-
-  # One result for the whole workflow (`tools/ci-gate.ts`): fails when a job failed or was cancelled,
-  # and accepts a skipped job only when `plan` said this change does not need it. It never passes for
-  # a draft: that result would still count for the same commit after the draft is marked ready.
+  # One result for the whole workflow (`tools/ci-gate.ts`). It is a required check. It can pass for a merge
+  # train, the version pull request and main. On every other pull request it is always red, also after a run by
+  # hand of its branch in which every job passed: a merge train is the only way in.
   ci-gate:
     name: CI gate
     if: always()
@@ -527,9 +333,6 @@ jobs:
       - web-and-docs
       - unit-tests
       - plan
-      - hermes
-      - signal-engine-and-rust
-      - apple-host
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -540,5 +343,6 @@ jobs:
       - name: Check every job result
         env:
           NEEDS: ${{ toJSON(needs) }}
-          DRAFT: ${{ github.event.pull_request.draft == true }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
         run: node tools/ci-gate.ts

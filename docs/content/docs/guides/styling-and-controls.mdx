@@ -87,13 +87,15 @@ body { font-size: 1rem; color: light-dark(#111, #f4f4f6); }
 | Animation category | Properties | Behavior |
 |---|---|---|
 | **Compositor** | `opacity`, `transform`, `background-color` | Host compositor; interrupted/reversed transitions match Chromium |
-| **Repaint-only** | `color`, border colors, `outline-color`, `box-shadow`, `filter` | Per-frame repaint without layout |
+| **Repaint-only** | `color`, border colors, `outline-color`, `box-shadow` | Per-frame repaint without layout |
 | **Also supported** | `height`, `translate`, `rotate`, `scale` | Animated natively; `display` / `fill` / `stroke` are transition no-ops |
 | **Build error** | `width`, margins, padding, insets | Fails (`css-transition-property` / `css-keyframes-property`) — animate `transform` |
+| **Build error** | `filter` with a visible effect | Fails (`css-filter-function`) — [keep it on web only](/docs/guides/shadcn#web-only-filter). Naming `filter` in `transition` is allowed |
 
 - `onAnimationEnd` and `onTransitionEnd` fire on the target (non-bubbling), for example to unmount after an exit animation.
 - Native views have no inline formatting context: `display: inline` fails with `css-display` and `vertical-align` fails with `css-vertical-align`; use flex containers with `align-items` or `align-self`.
 - Native supports `::before`, `::after`, and `::placeholder` (`color` and `opacity` only, else `css-placeholder-property`). Use `backdropColor` on `<modal>` instead of `::backdrop` (`css-html-overlay`), and avoid other pseudo-elements (`css-pseudo-element`).
+- `backdrop-filter: blur()` blurs what is behind the element. On Android, a native view that has Jetpack Compose content or draws a hardware bitmap is not part of the blur. What is behind that view shows there instead.
 
 ## Keep content clear of screen edges [#safe-area]
 
@@ -178,8 +180,76 @@ The topmost blocking layer receives the close request first. Without an active l
 
 ## Draw SVG and measure views [#element-apis]
 
-Inline `<svg>` supports paths, shapes, gradients, clipping, masks, `<svg-text>`, and `currentColor`.
-Avoid filters, patterns, markers and embedded `<image>` elements.
+Inline `<svg>` supports paths, shapes, gradients, clipping, masks and `currentColor`.
+Filters, patterns, markers and embedded `<image>` elements in your app code are build errors on every platform. Only a `.web.*` file may use them.
+
+Text inside an SVG (`<text>`, `<tspan>` or `<textPath>`) in your app code stops the build on every platform with the error `element-text`. Place `Text` over the SVG, for example for the labels of a chart axis:
+
+<FrameworkTabs label="Chart with axis labels">
+<FrameworkTab value="React">
+
+```tsx
+import { Text, View } from '@bake-native/react';
+
+const days = ['Mon', 'Tue', 'Wed', 'Thu'];
+
+export function HoursChart() {
+  return (
+    <View style={{ position: 'relative', width: 160 }}>
+      <svg viewBox="0 0 160 100" width="160" height="100">
+        <path d="M8 50h24v30H8z M48 20h24v60H48z M88 40h24v40H88z M128 0h24v80H128z" fill="#3b82f6" />
+      </svg>
+      {/* [!code ++:5] */}
+      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row' }}>
+        {days.map((day) => (
+          <Text key={day} style={{ flex: 1, textAlign: 'center', fontSize: 12 }}>{day}</Text>
+        ))}
+      </View>
+    </View>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx
+import { Text, View } from '@bake-native/octane';
+
+const days = ['Mon', 'Tue', 'Wed', 'Thu'];
+
+export function HoursChart() @{
+  <View style={{ position: 'relative', width: 160 }}>
+    <svg viewBox="0 0 160 100" width="160" height="100">
+      <path d="M8 50h24v30H8z M48 20h24v60H48z M88 40h24v40H88z M128 0h24v80H128z" fill="#3b82f6" />
+    </svg>
+    {/* [!code ++:5] */}
+    <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row' }}>
+      @for (const day of days; key day) {
+        <Text style={{ flex: 1, textAlign: 'center', fontSize: 12 }}>{day}</Text>
+      }
+    </View>
+  </View>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+![Windows, React: four blue bars with Mon, Tue, Wed and Thu centered below them](/images/svg-chart-labels-windows.png)
+
+Each label takes an equal share of the width, so it stays centered under its bar.
+
+Recharts, Victory, Nivo (`@nivo/bar`) and visx (`@visx/axis`) do not build for iOS, Android, macOS and Windows. The web build passes, and the browser draws their charts and labels.
+
+Turning the labels off does not help, because the iOS, Android, macOS and Windows builds check all library code in the app. That code also uses HTML elements or browser objects such as `window`.
+
+- **Keep such a library in the [web version](/docs/guides/web-apis#platform-branches) of the component,** `HoursChart.web.tsx` or `HoursChart.web.tsrx`. In `HoursChart.tsx` or `HoursChart.tsrx`, draw the chart with your own `<svg>` and `Text`, as above.
+- **To calculate shapes on every platform, use a library such as `d3-shape`.** It returns path data for `<path>` and draws nothing itself.
+
+[SVG text](/docs/reference/support#svg-text) covers SVG files and SVGs loaded at run time.
+
+For a simple line chart on iOS, Android, macOS and Windows, use [`Chart`](/docs/reference/api-chart). It draws no line on the web.
 
 Use `onLayout` on `<view>` or `<pressable>` to read parent-relative layout (`x`, `y`, `width`, `height`) after layout commits.
 Attach a `ViewRef` to `<view>`, `<text>`, or `<pressable>` to update transforms and opacity (`setTransform`, `setOpacity`) or measure window bounds on demand (`measureInWindow`).
@@ -275,6 +345,7 @@ export function AnchoredMenu() @{
 - Use `env()` in declarations. Native builds reject it in media queries and reject `keyboard-inset-*`.
 - Software keyboards can shrink the visible area while `vh` and fixed elements stay in place.
 - `onLayout` fires after mount once layout commits and again whenever the view's box changes.
+- If the box changes again in the same frame, `onLayout` can wait for the next frame. It then gets the newest box.
 
 </Accordion>
 </Accordions>

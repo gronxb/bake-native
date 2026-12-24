@@ -1,5 +1,16 @@
-//! Resolve chrome and overlay hits before dispatching a click to page content.
+//! Resolve overlay hits before dispatching a click to page content.
 use super::*;
+use bake_core::press::Press;
+
+impl ClickRoute {
+    /// The layout ID of the sheet this dismisses. `None` for the page's own content.
+    pub(super) fn backdrop(&self) -> Option<u64> {
+        match self {
+            Self::Node { .. } => None,
+            Self::DismissSheet(sheet) => Some(unsafe { u64::from((**sheet).layout_id) }),
+        }
+    }
+}
 
 impl BakeDesktopHost {
     /// What a click at logical `(x, y)` reaches. Hit-testing only: nothing changes.
@@ -10,37 +21,26 @@ impl BakeDesktopHost {
                 SheetHit::Backdrop(node) => ClickRoute::DismissSheet(node),
             };
         }
-        let inside = |f: Frame| x >= f.x && y >= f.y && x < f.x + f.w && y < f.y + f.h;
-
-        if !self.doc.has_modal() {
-            let (headers, tabbars) = unsafe { collect_chrome_from_doc(&self.doc) };
-
-            for hdr in headers {
-                for item in hdr.left_items.into_iter().chain(hdr.right_items.into_iter()) {
-                    if !item.disabled && inside(item.hit_bounds) {
-                        return ClickRoute::Chrome(ChromeInvoke::header_item(hdr.node_ptr, item.id));
-                    }
-                }
-            }
-
-            for tb in tabbars {
-                for item in tb.items {
-                    if !item.disabled && inside(item.hit_bounds) {
-                        return ClickRoute::Chrome(ChromeInvoke::tab(tb.node_ptr, item.id));
-                    }
-                }
-            }
-        }
 
         let hit = unsafe { self.doc.hit_test(x, y) };
         ClickRoute::Node { hit }
     }
 
-    /// Route a mouse click at logical `(x, y)`.
+    /// Route the click of a mouse release at logical `(x, y)`. It goes to the nearest common
+    /// ancestor of the pressed and the released node. Without a press released at that point, it is
+    /// a whole click there.
     pub fn handle_click(&mut self, x: f32, y: f32) -> bool {
-        let press = self.overlay_press.take();
+        let start = self.press_start.take().filter(|s| s.released == Some((x, y)));
+        let press = std::mem::take(&mut self.doc.input.press);
+        let press = if start.is_some() { press } else { Press::Idle };
         let outside = self.doc.overlays.take_outside();
-        match self.click_route(x, y) {
+        let route = self.click_route(x, y);
+        let backdrop = route.backdrop();
+        // A backdrop that was not pressed, or whose press ended, is not clicked.
+        if backdrop.is_some() && start.as_ref().is_some_and(|s| s.backdrop != backdrop) {
+            return false;
+        }
+        match route {
             ClickRoute::DismissSheet(sheet) => {
                 unsafe { self.doc.set_attr(sheet, "open", None) };
                 if let Some(rt) = &self.runtime {
@@ -49,29 +49,32 @@ impl BakeDesktopHost {
                 self.commit_current();
                 true
             }
-            ClickRoute::Chrome(invoke) => self.dispatch_chrome_invoke(invoke),
             ClickRoute::Node { hit } => {
                 // Pointer-up listeners can replace the blocker before click dispatch.
-                if let Some(press) = press {
-                    let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
-                    let target = self.doc.overlays.press_target(id);
-                    if press.target != target || (target.is_some() && press.interrupted) {
-                        return true;
-                    }
+                if start.as_ref().is_some_and(|s| s.show != self.modal_show()) {
+                    return true;
                 }
                 if outside == Some(hit) {
+                    if start.is_some_and(|s| s.dragged) {
+                        return true;
+                    }
                     if let Some(rt) = &self.runtime {
                         rt.dispatch_event(hit, "pressoutside", 0.0, None);
                         self.commit_current();
                     }
                     return true;
                 }
-                self.dispatch_click_on_hit(hit, x, y)
+                let Press::Up { pressed, released } = press else {
+                    return self.click_with_focus(hit, x, y);
+                };
+                // The press moved the focus and the caret. The click moves neither.
+                let target = unsafe { self.doc.click_target(pressed, released) };
+                !target.is_null() && self.dispatch_click(target)
             }
         }
     }
 
-    fn dispatch_click_on_hit(&mut self, hit: *mut Node, x: f32, y: f32) -> bool {
+    fn click_with_focus(&mut self, hit: *mut Node, x: f32, y: f32) -> bool {
         if hit.is_null() {
             self.set_focus_with_events(std::ptr::null_mut(), false);
             return false;
@@ -80,6 +83,11 @@ impl BakeDesktopHost {
             self.commit_current();
             return true;
         };
+        self.dispatch_click(hit)
+    }
+
+    /// Activate the control at `hit`, or send `press` to the nearest node that listens for it.
+    fn dispatch_click(&mut self, hit: *mut Node) -> bool {
         if let Some(dirty) = self.activate_checkable_control(hit, false) {
             if !dirty {
                 self.commit_current();
@@ -109,3 +117,11 @@ impl BakeDesktopHost {
         false
     }
 }
+
+#[cfg(test)]
+#[path = "click_tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "click_target_tests.rs"]
+mod target_tests;

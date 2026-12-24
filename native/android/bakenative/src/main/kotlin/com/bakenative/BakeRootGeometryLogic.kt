@@ -5,13 +5,11 @@ import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-internal fun resolveDumpLineCount(coreLines: Int, viewLines: Int): Int =
-    if (coreLines == 0) 0 else viewLines
-
 internal data class DumpNodeViewMetrics(
     val onScreen: Boolean,
-    val dumpLineCount: Int? = null,
     val dumpFontFamily: String? = null,
+    /** The lines the view really drew. Null: the view has not drawn this text, or keeps no layout of it. */
+    val drawnLines: Int? = null,
 )
 
 internal fun enrichLayoutDumpJson(
@@ -26,11 +24,10 @@ internal fun enrichLayoutDumpJson(
         val textPtr = n.optLong("text_node_ptr", ptr)
         val metrics = if (ptr != 0L) lookupMetrics(ptr, textPtr) else null
         if (metrics != null) {
+            // `lines` stays the core's, `null` included. The view's own line breaking goes beside it.
+            metrics.drawnLines?.let { n.put("drawnLines", it) }
             // Keep core's CSS rect. Android view bounds have already been snapped for paint.
             n.put("onScreen", metrics.onScreen)
-            if (metrics.dumpLineCount != null) {
-                n.put("lines", resolveDumpLineCount(n.optInt("lines", -1), metrics.dumpLineCount))
-            }
             if (metrics.dumpFontFamily != null) {
                 n.put("font", metrics.dumpFontFamily)
             }
@@ -82,6 +79,20 @@ internal fun evaluateFixedScrimCandidate(
     return (alphaByte shl 24) or (bgArgb and 0x00FFFFFF)
 }
 
+/**
+ * Where the free area ends above a bottom [bar]. It ends at the [keyboard] only for a root that ends
+ * there too: the host made that page shorter. A card that reaches under the keyboard stays a card.
+ */
+internal fun bottomFreeOfBars(decorH: Int, bar: Int, keyboard: Int, rootB: Int): Int {
+    val keyboardTop = decorH - keyboard
+    return if (keyboard > bar && abs(rootB - keyboardTop) <= 1) keyboardTop else decorH - bar
+}
+
+/**
+ * Whether a dark fixed layer also dims what is around the root (in the decor's pixels): only for a root
+ * that covers all the window's bars leave free ([freeL] … [freeB]). A smaller root is a card in the app's
+ * own screen, and its layer ends at its edge. 1 px of difference is rounding.
+ */
 internal fun shouldPaintOuterScrim(
     rootL: Int,
     rootT: Int,
@@ -89,7 +100,15 @@ internal fun shouldPaintOuterScrim(
     rootB: Int,
     decorW: Int,
     decorH: Int,
-): Boolean = decorW > 0 && decorH > 0 && !(rootL <= 0 && rootT <= 0 && rootR >= decorW && rootB >= decorH)
+    freeL: Int = 0,
+    freeT: Int = 0,
+    freeR: Int = decorW,
+    freeB: Int = decorH,
+): Boolean {
+    if (freeR <= freeL || freeB <= freeT) return false
+    if (rootL <= 0 && rootT <= 0 && rootR >= decorW && rootB >= decorH) return false
+    return rootL <= freeL + 1 && rootT <= freeT + 1 && rootR >= freeR - 1 && rootB >= freeB - 1
+}
 
 internal class BakeTapOutsideTracker(private val touchSlopPx: Int) {
     private var downRawX: Float = 0f

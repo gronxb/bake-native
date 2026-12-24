@@ -183,7 +183,7 @@ export interface BakeIosTarget {
 /** Configured `android` entry inside `targets`. */
 export interface BakeAndroidTarget {
   target: 'android';
-  /** Lowest Android API level (29–37). Same meaning as top-level `android.minSdk`. Default: `29`. */
+  /** Lowest Android API level (28–37). Same meaning as top-level `android.minSdk`. Default: `28`. */
   minSdk?: number;
   /** Android-specific permission overrides merged on top of top-level `permissions`. */
   permissions?: BakePermissionsConfig;
@@ -323,8 +323,9 @@ export interface BakeConfig {
   /**
    * The languages the app ships, as BCP 47 tags (`['en', 'ko']`); the first is the default.
    * `bake build` bakes first screens in the first tag only. The bundle reads the current tag with
-   * `locale()` from `@bake-native/core`: on the web it follows the user's languages; on iOS,
-   * Android, macOS and Windows it is always the first tag (issue #693).
+   * `locale()` from `@bake-native/core`: the language the embedding app gives, else the one saved
+   * with `setLocale`, else the first of the user's languages that is in this list, else the first
+   * tag. The writing direction follows it, never the device.
    * Without it the app has one locale, `en`. Right-to-left locales are
    * supported on every target (web, iOS, macOS, Android, and Windows). An explicit list selects FormatJS data for
    * statically referenced Intl APIs. On Android, iOS, macOS and Windows the build fetches

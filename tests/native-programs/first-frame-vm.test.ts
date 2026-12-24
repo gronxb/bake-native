@@ -16,6 +16,7 @@ test(
   (t) => {
     const { root, source, run } = buildApp(t);
     const config = join(root, 'bake.config.ts');
+    writeFileSync(join(root, 'package.json'), '{"name":"first-frame"}');
     writeFileSync(
       config,
       "export default { compiler: { strong: true }, targets: ['mac', 'ios'], locales: ['en', 'ko'] };",

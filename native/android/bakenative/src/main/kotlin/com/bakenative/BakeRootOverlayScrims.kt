@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import com.bakenative.newer.Insets30
 import kotlin.math.roundToInt
 
 internal data class FixedScrimMatch(val view: View, val argb: Int)
@@ -31,9 +32,10 @@ internal fun findFixedFullViewportScrim(
         val effAlphaMul = inheritedAlpha * child.alpha
         if (!allowZeroAlpha && effAlphaMul <= 0.01f) continue
         val isFixed = insideFixed || BakeStickyHelper.isFixed(child)
-        val bgArgb = (child as? BakeView)?.currentBackgroundArgb()
-            ?: (child.background as? ColorDrawable)?.color
-        if (bgArgb != null) {
+        val own = if (child is BakeView && child.hasBackground) child else null
+        val plain = if (own == null) child.background as? ColorDrawable else null
+        if (own != null || plain != null) {
+            val bgArgb = if (own != null) own.backgroundArgb else plain!!.color
             val matchedArgb = evaluateFixedScrimCandidate(
                 childWidth = child.width,
                 childHeight = child.height,
@@ -199,6 +201,27 @@ private fun BakeNativeRootView.synthesizeTapOnFixedScrim(target: View) {
     }
 }
 
+/** The part of the Activity's content that system bars and cutouts leave free, in [decor]'s pixels. */
+private fun BakeNativeRootView.areaFreeOfBars(decor: ViewGroup, decorLoc: IntArray, rootB: Int): Rect {
+    val free = Rect(0, 0, decor.width, decor.height)
+    decor.rootWindowInsets?.let { insets ->
+        val (top, right, bar, left) = extractSafeAreaInsetsPx(insets, insets)
+        // Before API 30 the system inset includes the keyboard.
+        @Suppress("DEPRECATION")
+        val keyboard = if (Build.VERSION.SDK_INT >= 30) Insets30.imeBottom(insets) else insets.systemWindowInsetBottom
+        free.set(left, top, decor.width - right, bottomFreeOfBars(decor.height, bar, keyboard, rootB))
+    }
+    // An action bar is above the content. The content itself may reach under the system bars.
+    val content = hostActivity()?.findViewById<View>(android.R.id.content) ?: return free
+    if (content.width <= 0 || content.height <= 0) return free
+    val at = IntArray(2)
+    content.getLocationInWindow(at)
+    val left = at[0] - decorLoc[0]
+    val top = at[1] - decorLoc[1]
+    if (!free.intersect(left, top, left + content.width, top + content.height)) free.setEmpty()
+    return free
+}
+
 internal fun BakeNativeRootView.syncDecorOuterScrim(motionActive: Boolean? = null) {
     if (fitsContent || modalState.dialog != null || sheetState.dialog != null ||
         !isAttachedToWindow || width <= 0 || height <= 0
@@ -208,8 +231,9 @@ internal fun BakeNativeRootView.syncDecorOuterScrim(motionActive: Boolean? = nul
     }
     val h = nativeHandle
     val allowFadingZero = motionActive ?: (h != 0L && jniHasActiveMotion(h))
-    val vpW = pageScrollView.width.takeIf { it > 0 } ?: width
-    val vpH = pageScrollView.height.takeIf { it > 0 } ?: height
+    // Each commit comes here. `takeIf` on an Int would make an object of it.
+    val vpW = if (pageScrollView.width > 0) pageScrollView.width else width
+    val vpH = if (pageScrollView.height > 0) pageScrollView.height else height
     val fixedMatch = findFixedFullViewportScrim(
         pageScrollView,
         vpW,
@@ -233,7 +257,11 @@ internal fun BakeNativeRootView.syncDecorOuterScrim(motionActive: Boolean? = nul
     val rt = rootLoc[1] - decorLoc[1]
     val rr = rl + width
     val rb = rt + height
-    if (!shouldPaintOuterScrim(rl, rt, rr, rb, decor.width, decor.height)) {
+    val free = areaFreeOfBars(decor, decorLoc, rb)
+    if (!shouldPaintOuterScrim(
+            rl, rt, rr, rb, decor.width, decor.height, free.left, free.top, free.right, free.bottom,
+        )
+    ) {
         removeDecorOuterScrim()
         return
     }

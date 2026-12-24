@@ -377,3 +377,6 @@
     order: 6;
   }
 }
+
+/* React: Text keeps the plain system font it had before it took the font of the page (#576). */
+.root.system-font { font-family: system-ui; }

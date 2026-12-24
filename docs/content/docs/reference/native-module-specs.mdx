@@ -104,7 +104,7 @@ The type checks catch signature mismatches. The button test catches a method tha
 
 ## Register a view in an existing host [#host-registration]
 
-Compile the scaffolded view into your host and register its name before loading the bundle. Starter apps generate registration on rebuild.
+Compile the scaffolded view into your host and register its name before loading the bundle. Registering the factory is enough: the host creates the view when a screen shows it. Starter apps generate registration on rebuild.
 
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">
@@ -127,6 +127,12 @@ BakeNativeCustomViewRegistry.register("BadgeView") { ctx -> BakeBadgeView(ctx) }
 
 </Tab>
 </Tabs>
+
+Limits of a native view:
+
+- **On Android, a view with Jetpack Compose inside needs a lifecycle owner in its screen.** Show the `BakeNativeRootView` in a `ComponentActivity` or a `FragmentActivity`. A plain `Activity` has none.
+- **A `com.bakenative.NativeView` or a Swift `NativeView` needs a size in its style**, for example `width` and `height`. It does not get one from its content. On Android, a debug build logs a warning for a view of 0 × 0.
+- **On Android, a view registered with a factory, as above, is not laid out again by itself.** When its content changes, it keeps its layout until the page lays it out again. For content that changes on its own, register a class that implements `com.bakenative.NativeView`.
 
 ## Generated types
 

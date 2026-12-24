@@ -394,6 +394,53 @@ test('add refuses another version of an added module (bake upgrade merges) and a
   );
 });
 
+// audio and screen-utils 1.1.3 call host code that BakeNative 0.13.0 adds. Without this check an older app
+// would only see a Kotlin or Swift compile error.
+for (const name of ['audio', 'screen-utils']) {
+  test(`${name}@1.1.3 names the BakeNative version it needs, and leaves an older app as it was`, async (t) => {
+    const a = { ...app(t, ['ios', 'android']), registry: join(repo, 'registry/r'), ...quiet };
+    const old = { ...a, bakeVersion: '0.12.0' };
+    const needs = new RegExp(`${name}@1\\.1\\.3 needs bake >=0\\.13\\.0; this is @bake-native/core 0\\.12\\.0`);
+    await assert.rejects(addModules([`${name}@1.1.3`], old), (error: Error) => {
+      assert.match(error.message, needs);
+      assert.match(error.message, new RegExp(`add an older version: bake add ${name}@<version>`));
+      return true;
+    });
+    assert.ok(!existsSync(join(a.root, 'native')));
+    assert.ok(!existsSync(join(a.root, 'bake-modules.json')));
+
+    // The older version that the message offers works, and an upgrade is refused before it writes.
+    await addModules([`${name}@1.1.2`], old);
+    const before = readFileSync(join(a.root, 'bake-modules.json'), 'utf8');
+    await assert.rejects(upgradeModules(name, { ...old, to: '1.1.3' }), needs);
+    assert.equal(readFileSync(join(a.root, 'bake-modules.json'), 'utf8'), before);
+    assert.deepEqual(verifyModules(a.root).errors, []);
+
+    await upgradeModules(name, { ...a, bakeVersion: '0.13.0', to: '1.1.3' });
+    assert.equal(readLock(a.root).modules[name].version, '1.1.3');
+  });
+}
+
+test('bake add fails with the version a module needs when BakeNative is older', (t) => {
+  const reg = registry(t);
+  put(reg, {
+    'modules/extra/module.json': JSON.stringify({
+      name: 'extra',
+      version: '2.0.0',
+      description: 'Extra',
+      bake: '>=999.0.0',
+    }),
+  });
+  buildRegistry(reg);
+  const a = app(t);
+  const r = spawnSync(process.execPath, [bake, 'add', 'extra', '--root', a.root, '--registry', join(reg, 'r')], {
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /extra@2\.0\.0 needs bake >=999\.0\.0; this is @bake-native\/core \d/);
+  assert.ok(!existsSync(join(a.root, 'native')));
+});
+
 test('add --dry-run writes nothing', async (t) => {
   const reg = registry(t);
   const a = app(t);

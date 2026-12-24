@@ -2,7 +2,7 @@
   "name": "@bake-native/example-bench",
   "private": true,
   "type": "module",
-  "description": "Runtime stress app for tools/bake-mac bake-mac-check (pnpm check): a long list with small and large updates",
+  "description": "Runtime stress app: a long list with small and large updates, with state (src) and with signals (signals/src)",
   "scripts": {
     "build": "bake build --target web,mac"
   },

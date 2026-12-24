@@ -101,7 +101,7 @@ extension BakeNativeUIKitHost {
     }
   }
 
-  func bind(_ v: UIView, id: UInt, mask: UInt32) {
+  func bind(_ v: UIView, id: UInt64, mask: UInt32) {
     let flags = BakeEventFlagDecoder.decodeHandlerMask(mask)
     v.bakeTouchActionMask = flags.touchActionMask
     let send: @MainActor (String, Double, Any?) -> Void = { [weak self] name, value, payload in

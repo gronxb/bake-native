@@ -1,8 +1,12 @@
-// Shared React Native style engine (`StyleSheet`, validation, flattening, and conversion)
-// used by both `@bake-native/react` and `@bake-native/octane`.
+// Shared React Native style engine (`StyleSheet`, names, flattening, and conversion)
+// used by both `@bake-native/react` and `@bake-native/octane`. Which values a property takes
+// is decided in one place for every style, signal/inline-style-check.js.
 
 import { setStyleOverlay } from './direct-style.js';
 import { pixelScale } from './platform.js';
+import { checkInlineStyle } from './signal/inline-style-check.js';
+import { COLOR_KEYS } from './signal/style-color.js';
+import { addDeclarations, addLonghands, addWhole, overlapsStyle, webSourceOrder } from './style-order.js';
 import { Transform } from './transform.js';
 
 // How convert() writes a property's value to the host style.
@@ -17,145 +21,36 @@ const AS_IS = 0,
 
 // A property's rule by its name. No prototype: a name such as `constructor` has no rule.
 const rules = Object.create(null);
-function register(names, accepts, guide) {
-  // `text`: a Text-only property. `write`: how its value reaches the host style.
-  for (const name of names.split(' ')) rules[name] = { accepts, guide, write: AS_IS };
+function register(name, write, text = false) {
+  rules[name] = { write, text };
 }
-function keywords(name, choices) {
-  const values = choices.split(' ');
-  register(name, (value) => values.includes(value), values.join(', '));
-}
-
-const percentage = /^-?(?:\d+(?:\.\d+)?|\.\d+)%$/;
-const dimension = (value) =>
-  typeof value === 'number' ? Number.isFinite(value) : typeof value === 'string' && percentage.test(value);
-const positiveDimension = (value) =>
-  typeof value === 'number'
-    ? Number.isFinite(value) && value >= 0
-    : typeof value === 'string' && percentage.test(value) && parseFloat(value) >= 0;
-const nonnegative = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-
-register(
-  'width height flexBasis',
-  (v) => positiveDimension(v) || v === 'auto',
-  'a non-negative number, percentage or "auto"',
-);
-register(
-  'minWidth maxWidth minHeight maxHeight padding paddingHorizontal paddingVertical paddingLeft paddingRight paddingTop paddingBottom',
-  positiveDimension,
-  'a non-negative number or percentage',
-);
-register(
-  'margin marginHorizontal marginVertical marginTop marginRight marginBottom marginLeft',
-  (v) => dimension(v) || v === 'auto',
-  'a number, percentage or "auto"',
-);
-register('top right bottom left', dimension, 'a number or percentage');
-register(
-  'aspectRatio borderWidth borderTopWidth borderRightWidth borderBottomWidth borderLeftWidth borderRadius borderTopLeftRadius borderTopRightRadius borderBottomRightRadius borderBottomLeftRadius gap rowGap columnGap fontSize lineHeight flexGrow flexShrink shadowRadius elevation',
-  nonnegative,
-  'a non-negative number',
-);
-register('letterSpacing', (v) => typeof v === 'number' && Number.isFinite(v), 'a number');
-register('flex', (v) => nonnegative(v) || v === -1, 'a non-negative number or -1');
-// The transform functions the core draws (bake-css motion.rs), as a CSS string.
-const transformFunction = String.raw`(?:(?:translate|scale)(?:[xyz]|3d)?|rotatez?)\([^()]*\)`;
-const transformList = new RegExp(String.raw`^\s*(?:none|${transformFunction}(?:\s*${transformFunction})*)\s*$`, 'i');
-register(
-  'transform',
-  (value) => value instanceof Transform || (typeof value === 'string' && transformList.test(value)),
-  'transform().translate(x, y).rotate(deg).scale(s), or a CSS transform string of translate, translateX, translateY, scale, scaleX, scaleY and rotate functions, such as "translate(4px, 8px) rotate(45deg)"',
-);
-register('opacity shadowOpacity', (v) => nonnegative(v) && v <= 1, 'a number between 0 and 1');
-register('zIndex', Number.isSafeInteger, 'an integer');
-register(
-  'shadowOffset',
-  (v) =>
-    v != null &&
-    typeof v === 'object' &&
-    !Array.isArray(v) &&
-    typeof v.width === 'number' &&
-    Number.isFinite(v.width) &&
-    typeof v.height === 'number' &&
-    Number.isFinite(v.height),
-  'an object { width, height } with finite numbers',
-);
-keywords('display', 'flex none');
-keywords('position', 'relative absolute');
-keywords('alignContent', 'flex-start flex-end center stretch space-between space-around space-evenly');
-keywords('alignItems', 'flex-start flex-end center stretch baseline');
-keywords('alignSelf', 'auto flex-start flex-end center stretch baseline');
-keywords('justifyContent', 'flex-start flex-end center space-between space-around space-evenly');
-keywords('flexDirection', 'row column row-reverse column-reverse');
-keywords('flexWrap', 'wrap nowrap wrap-reverse');
-keywords('overflow', 'visible hidden scroll');
-keywords('pointerEvents', 'auto none');
-keywords('borderStyle', 'solid dashed dotted');
-keywords('fontStyle', 'normal italic');
-keywords('textAlign', 'auto left center right justify');
-register(
-  'textDecorationLine',
-  (v) => v === 'none' || v === 'underline' || v === 'line-through' || v === 'underline line-through',
-  'none, underline, line-through or underline line-through',
-);
-keywords('textTransform', 'none uppercase lowercase capitalize');
-register(
-  'fontWeight',
-  (v) =>
-    v === 'normal' || v === 'bold' || ((typeof v === 'string' || typeof v === 'number') && /^[1-9]00$/.test(String(v))),
-  'normal, bold or a weight between 100 and 900 in steps of 100',
-);
-register(
-  'fontFamily',
-  (v) => typeof v === 'string' && /^[a-zA-Z0-9\u0080-\uFFFF_ ,'"-]+$/.test(v) && v.trim().length > 0,
-  'a font family name, comma-separated font stack, or "System"',
-);
-
-const colors = new Set(
-  'transparent black silver gray grey white maroon red purple fuchsia green lime olive yellow navy blue teal aqua orange pink'.split(
-    ' ',
-  ),
-);
-const hexColor = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-const rgbColor = /^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/i;
-const rgbaColor = /^rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(?:1(?:\.0+)?|0(?:\.\d+)?|\.\d+)\s*\)$/i;
-// A hex color starts with "#" and is nothing else, so it skips the name lookup.
-register(
-  'backgroundColor borderColor borderTopColor borderRightColor borderBottomColor borderLeftColor shadowColor color',
-  (v) =>
-    typeof v === 'string' &&
-    (v.charCodeAt(0) === 35 ? hexColor.test(v) : colors.has(v.toLowerCase()) || rgbColor.test(v) || rgbaColor.test(v)),
-  'a hex color, rgb(), rgba() or a basic named color',
-);
-
-for (const name of [
-  'color',
-  'fontFamily',
-  'fontSize',
-  'fontStyle',
-  'fontWeight',
-  'letterSpacing',
-  'lineHeight',
-  'textAlign',
-  'textDecorationLine',
-  'textTransform',
-])
-  rules[name].text = true;
+for (const name of (
+  'width height minWidth maxWidth minHeight maxHeight aspectRatio inset top right bottom left ' +
+  'display position overflow overflowX overflowY pointerEvents opacity zIndex transform ' +
+  'flexGrow flexShrink flexBasis flexDirection flexWrap gap rowGap columnGap ' +
+  'alignContent alignItems alignSelf justifyContent backgroundColor borderStyle ' +
+  'borderColor borderTopColor borderRightColor borderBottomColor borderLeftColor ' +
+  'borderWidth borderTopWidth borderRightWidth borderBottomWidth borderLeftWidth ' +
+  'borderRadius borderTopLeftRadius borderTopRightRadius borderBottomRightRadius borderBottomLeftRadius'
+).split(' '))
+  register(name, AS_IS);
+// `text`: a property of Text and TextInput only.
+for (const name of ['color', 'fontStyle', 'fontWeight', 'letterSpacing', 'textTransform', 'whiteSpace'])
+  register(name, AS_IS, true);
+register('fontSize', REM, true);
+register('lineHeight', REM, true);
+register('fontFamily', FONT_FAMILY, true);
+register('textAlign', TEXT_ALIGN, true);
+register('textDecorationLine', TEXT_DECORATION, true);
 
 const edges = ['Top', 'Right', 'Bottom', 'Left'];
-const axes = ['Vertical', 'Horizontal', 'Vertical', 'Horizontal'];
 // A margin / padding property is expanded to its edges, flex to grow, shrink and basis.
 for (const kind of ['margin', 'padding']) {
-  for (const suffix of ['', 'Horizontal', 'Vertical', ...edges]) rules[kind + suffix].write = SPACING;
+  for (const suffix of ['', 'Horizontal', 'Vertical', ...edges]) register(kind + suffix, SPACING);
 }
-rules.flex.write = FLEX;
-rules.fontSize.write = rules.lineHeight.write = REM;
-rules.fontFamily.write = FONT_FAMILY;
-rules.textAlign.write = TEXT_ALIGN;
-rules.textDecorationLine.write = TEXT_DECORATION;
-for (const name of ['shadowColor', 'shadowOffset', 'shadowRadius', 'shadowOpacity', 'elevation']) {
-  rules[name].write = SHADOW;
-}
+register('flex', FLEX);
+for (const name of ['shadowColor', 'shadowOffset', 'shadowRadius', 'shadowOpacity', 'elevation'])
+  register(name, SHADOW);
 
 export const ABSOLUTE_FILL_OBJECT = Object.freeze({
   position: 'absolute',
@@ -175,9 +70,16 @@ function checkStyleProperty(key, value, component) {
   if (rule.text && component && component !== 'Text' && component !== 'TextInput') {
     throw new Error(`Unsupported ${component} style "${key}". Apply this property to a Text child.`);
   }
-  if (value != null && !rule.accepts(value)) {
-    throw new Error(`Unsupported value for style "${key}". Use ${rule.guide}.`);
+  // Values of the signal encoder that a React Native style does not have.
+  if (key === 'transform' && Array.isArray(value)) {
+    throw new Error(
+      `Unsupported value for style "transform". Use transform().translate(x, y).rotate(deg).scale(s), or a CSS transform string such as "translate(4px, 8px) rotate(45deg)".`,
+    );
   }
+  if (typeof value === 'number' && COLOR_KEYS.has(key)) {
+    throw new Error(`Unsupported value for style "${key}". Use a CSS color such as "#2563eb".`);
+  }
+  checkInlineStyle(key, value);
   return rule;
 }
 
@@ -195,9 +97,10 @@ export function passesThrough(component, name) {
   return rule !== undefined && rule.write === AS_IS && (!rule.text || component === 'Text');
 }
 
-// A style value the host takes. Anything else is an error where the adapter checks; where it
-// does not, the declaration is left out.
-const usable = (value) => (typeof value === 'number' || typeof value === 'string' ? value : undefined);
+/** A font size or line height: a number is dp, text has a unit of its own. */
+const toRem = (value) => (typeof value === 'number' ? value / 16 + 'rem' : value);
+
+const isFlexShorthand = (flex) => (typeof flex === 'number' ? Number.isFinite(flex) : typeof flex === 'string');
 
 function applyWebShadowOpacity(color, opacity) {
   if (typeof opacity !== 'number' || !Number.isFinite(opacity)) return color;
@@ -251,7 +154,8 @@ export function createStyleEngine(checked) {
 
   function mergeFlexShorthand(result, part) {
     if (!part) return;
-    if (typeof part.flex === 'number' && Number.isFinite(part.flex)) {
+    // A text can be invalid, and then sets none of them.
+    if (typeof part.flex === 'number' && isFlexShorthand(part.flex)) {
       if (part.flexGrow === undefined) delete result.flexGrow;
       if (part.flexShrink === undefined) delete result.flexShrink;
       if (part.flexBasis === undefined) delete result.flexBasis;
@@ -260,7 +164,7 @@ export function createStyleEngine(checked) {
     if (Object.hasOwn(part, '__proto__')) {
       Object.defineProperty(result, '__proto__', { writable: true, enumerable: true, configurable: true });
     }
-    Object.assign(result, part);
+    addDeclarations(result, part);
   }
 
   function flatten(style) {
@@ -296,9 +200,8 @@ export function createStyleEngine(checked) {
   function convert(kind, flat) {
     const text = kind.name === 'Text';
     const defaults = kind.defaults;
-    const result = defaults === undefined ? {} : { ...defaults };
+    const result = {};
     const names = Object.keys(flat);
-    let spacing = false;
     let hasShadow = false;
     for (let i = 0; i < names.length; i++) {
       const name = names[i];
@@ -323,11 +226,14 @@ export function createStyleEngine(checked) {
         case AS_IS:
           result[name] = value;
           break;
+        case FLEX:
+          if (!isFlexShorthand(value)) break;
+        // falls through
         case SPACING:
-          spacing = true;
+          (native ? addLonghands : addWhole)(result, name, value);
           break;
         case REM:
-          result[name] = value / 16 + 'rem';
+          result[name] = toRem(value);
           break;
         case FONT_FAMILY:
           result.fontFamily = value === 'System' ? 'system-ui' : value;
@@ -342,7 +248,6 @@ export function createStyleEngine(checked) {
           hasShadow = true;
           if (native) result[name] = value;
           break;
-        // FLEX: written below, with the grow, shrink and basis the style sets itself.
       }
     }
     if (hasShadow && !native) {
@@ -370,22 +275,9 @@ export function createStyleEngine(checked) {
         result.boxShadow = `${ox}px ${oy}px ${blur}px ${color}`;
       }
     }
-    // Yoga resolves explicit edges before axis aliases, then the all-edges shorthand.
-    if (spacing) {
-      for (const prefix of ['margin', 'padding']) {
-        for (let i = 0; i < 4; i++) {
-          const value = usable(flat[prefix + edges[i]]) ?? usable(flat[prefix + axes[i]]) ?? usable(flat[prefix]);
-          if (value !== undefined) result[prefix + edges[i]] = value;
-        }
-      }
-    }
-    const flex = flat.flex;
-    if (typeof flex === 'number' && Number.isFinite(flex)) {
-      result.flexGrow = usable(flat.flexGrow) ?? Math.max(0, flex);
-      result.flexShrink = usable(flat.flexShrink) ?? (flex === 0 ? 0 : 1);
-      result.flexBasis = usable(flat.flexBasis) ?? (flex > 0 ? 0 : 'auto');
-    }
-    return result;
+    const all = defaults === undefined ? result : addDeclarations({ ...defaults }, result);
+    // On native the encoder does this (signal/style-keys.js).
+    return native ? all : webSourceOrder(all);
   }
 
   function sheetHostStyle(kind, style) {
@@ -434,7 +326,8 @@ export function createStyleEngine(checked) {
                   (type !== 'number' && type !== 'string') ||
                   write === SPACING ||
                   write === FLEX ||
-                  write === SHADOW
+                  write === SHADOW ||
+                  overlapsStyle(base, name)
                 ) {
                   fallback = true;
                   break;
@@ -443,7 +336,7 @@ export function createStyleEngine(checked) {
                   write === AS_IS
                     ? value
                     : write === REM
-                      ? value / 16 + 'rem'
+                      ? toRem(value)
                       : write === FONT_FAMILY
                         ? value === 'System'
                           ? 'system-ui'
@@ -501,5 +394,12 @@ export function createStyleEngine(checked) {
     absoluteFillObject: ABSOLUTE_FILL_OBJECT,
   };
 
-  return { StyleSheet, styleKind, hostStyle, validateStyleProperty, passesThrough, flatten };
+  return {
+    StyleSheet,
+    styleKind,
+    hostStyle,
+    validateStyleProperty,
+    passesThrough,
+    flatten,
+  };
 }

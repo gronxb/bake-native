@@ -1,3 +1,5 @@
+import { inSourceOrder } from '@bake-native/core/host';
+
 const itemKey = (item, index) => String(item?.key ?? item?.id ?? index);
 
 // Each indexed width includes one gap. The container itself supplies the gap
@@ -66,8 +68,10 @@ export function rowInsets(style) {
     paddingRight = paddingHorizontal,
     gap = 0,
     rowGap = gap,
+    // Rows in one column have no gap between columns.
+    columnGap: _columnGap,
     ...other
-  } = style;
+  } = inSourceOrder(style);
   if (
     Object.keys(other).length ||
     ![paddingTop, paddingBottom, paddingLeft, paddingRight, rowGap].every(Number.isFinite)

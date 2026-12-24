@@ -110,3 +110,15 @@ Use a [debug host with the inspector enabled](/docs/guides/dev-tool#bake-inspect
 Look for a JavaScript error or a slow frame around the last interaction.
 
 On iOS, use `BakeNativeRootView.onJsLog`. On Android, check Logcat in Android Studio.
+
+### Octane error 15 names a hook [#octane-error-15]
+
+Import hooks at the top of the file. A hook taken from `await import('octane')` has no place to keep its state.
+
+```ts title="src/use-counter.ts"
+import { useState } from 'octane';
+
+export function useCounter() {
+  return useState(0);
+}
+```

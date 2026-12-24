@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { test as base, describe, expect } from 'e2e';
 import { checkAndroidApks, ensureAndroidApkInstalled } from '../../../benchmarks/android-arms.ts';
-import { ballEffectiveRate, isBallCountSustained, recommendedBallsVideoCount } from '../../../benchmarks/ranking.ts';
+import { ballEffectiveRate, recommendedBallsVideoCount } from '../../../benchmarks/ranking.ts';
 import {
   type BenchmarkTrace,
   buildTraceFromLaunchCapture,
@@ -15,6 +15,7 @@ import {
   traceSlug,
   writeTraceFile,
 } from '../../../benchmarks/trace.ts';
+import { aggregateBallTrials, type BallTrial, everyOrNone, median, round2 } from '../../../benchmarks/trials.ts';
 import { captureAndComposeSection } from '../../../benchmarks/video/capture.ts';
 import type config from '../pipeline.bench.config';
 import type { ConnectedBenchDevice } from './device-detect';
@@ -25,10 +26,8 @@ import {
   IOS_ARMS,
   launchAndroidAndCapture,
   launchIosAndCapture,
-  median,
   mergeBenchmarkSlice,
   resolveTracesDir,
-  round2,
 } from './bench-lib';
 
 export interface BallsSweepOptions {
@@ -181,7 +180,10 @@ export const test = base.extend<{ benchDevice: ConnectedBenchDevice; benchRunner
           }
           const repTrace = pickMedianTrace(trialTraces, (t) => deriveCoinListRunFromTrace(t).cpuMsPerSec);
           const traceSummary = persistTrace(repTrace, [benchDevice.deviceKey, 'a', 'coinlist20hz', arm.id]);
-          const hasDrops16 = rawRuns.some((r) => r.drops16 !== undefined);
+          const drops16 = everyOrNone(
+            rawRuns.map((r) => r.drops16),
+            `${arm.shortName} drops16`,
+          );
           rows.push({
             id: arm.id,
             name: arm.name,
@@ -190,7 +192,7 @@ export const test = base.extend<{ benchDevice: ConnectedBenchDevice; benchRunner
             p50Ms: round2(median(rawRuns.map((r) => r.p50Ms))),
             p95Ms: round2(median(rawRuns.map((r) => r.p95Ms))),
             p99Ms: round2(median(rawRuns.map((r) => r.p99Ms))),
-            ...(hasDrops16 ? { drops16: Math.round(median(rawRuns.map((r) => r.drops16 ?? 0))) } : {}),
+            ...(drops16.length ? { drops16: Math.round(median(drops16)) } : {}),
             drops25: Math.round(median(rawRuns.map((r) => r.drops25))),
             cpuMsPerSec: round2(median(rawRuns.map((r) => r.cpuMsPerSec))),
             memEndMb: round2(median(rawRuns.map((r) => r.memEndMb))),
@@ -267,23 +269,7 @@ export const test = base.extend<{ benchDevice: ConnectedBenchDevice; benchRunner
           return [...list.slice(k), ...list.slice(0, k)];
         };
 
-        type MeasuredBallRow = {
-          id: string;
-          name: string;
-          shortName: string;
-          fps: number;
-          rafPerSec?: number;
-          stalledJs?: boolean;
-          renderedBalls?: number;
-          movedBalls?: number;
-          p50Ms: number;
-          p95Ms: number;
-          p99Ms: number;
-          drops25: number;
-          cpuMsPerSec: number;
-          memEndMb: number;
-          sustained: boolean;
-        };
+        type MeasuredBallRow = BallTrial;
 
         const ballsRef: Record<string, MeasuredBallRow[]> = {};
         const armEntries = new Map<string, Map<number, { row: MeasuredBallRow; confirmed: boolean }>>();
@@ -395,39 +381,6 @@ export const test = base.extend<{ benchDevice: ConnectedBenchDevice; benchRunner
           );
         };
 
-        const aggregateTrials = (trials: MeasuredBallRow[], count: number): MeasuredBallRow => {
-          if (trials.length === 1) return trials[0]!;
-          const passCount = trials.filter((t) => t.sustained).length;
-          const sustained = passCount >= majority;
-          const matching = trials.filter((t) => t.sustained === sustained);
-          const sample = matching.length > 0 ? matching : trials;
-          const rafVals = sample.map((t) => t.rafPerSec).filter((v): v is number => v !== undefined);
-          const renderedVals = sample.map((t) => t.renderedBalls).filter((v): v is number => v !== undefined);
-          const movedVals = sample.map((t) => t.movedBalls).filter((v): v is number => v !== undefined);
-          const base = sample[0]!;
-          const combined = {
-            id: base.id,
-            name: base.name,
-            shortName: base.shortName,
-            fps: round2(median(sample.map((t) => t.fps))),
-            ...(rafVals.length > 0 ? { rafPerSec: Math.round(median(rafVals)) } : {}),
-            ...(sample.every((t) => t.stalledJs) ? { stalledJs: true } : {}),
-            ...(renderedVals.length > 0 ? { renderedBalls: Math.round(median(renderedVals)) } : {}),
-            ...(movedVals.length > 0 ? { movedBalls: Math.round(median(movedVals)) } : {}),
-            p50Ms: round2(median(sample.map((t) => t.p50Ms))),
-            p95Ms: round2(median(sample.map((t) => t.p95Ms))),
-            p99Ms: round2(median(sample.map((t) => t.p99Ms))),
-            drops25: Math.round(median(sample.map((t) => t.drops25))),
-            cpuMsPerSec: round2(median(sample.map((t) => t.cpuMsPerSec))),
-            memEndMb: round2(median(sample.map((t) => t.memEndMb))),
-          };
-          // Preserve majority verdict even if rounded medians straddle the threshold.
-          return {
-            ...combined,
-            sustained: sustained && isBallCountSustained(combined, count, benchDevice.refreshHz),
-          };
-        };
-
         /**
          * Run a batch of (arm, count) measurements with trial-level interleaving and Latin-square
          * arm rotation so NO arm ever runs consecutive hot confirmation trials back-to-back.
@@ -477,7 +430,7 @@ export const test = base.extend<{ benchDevice: ConnectedBenchDevice; benchRunner
                 failCount >= majority ||
                 item.trials.length >= confirmRuns;
               if (decided) {
-                const row = aggregateTrials(item.trials, item.count);
+                const row = aggregateBallTrials(item.trials, item.count, benchDevice.refreshHz, majority);
                 const confirmed = item.needsConfirm || confirmRuns <= 1;
                 const trialTag = item.trials.length > 1 ? ` [${passCount}/${item.trials.length} trials]` : '';
                 console.log(
@@ -705,10 +658,15 @@ export const test = base.extend<{ benchDevice: ConnectedBenchDevice; benchRunner
           const runValues = arr.map((x) => round2(x.committed));
           const first = arr[0]!;
           const apkSizeMb = apkSizes.get(arm.id);
-          const amVals = arr.map((x) => x.amStart).filter((v): v is number => v !== undefined);
-          const didVals = arr.map((x) => x.didLoad).filter((v): v is number => v !== undefined);
-          const jsReadyRuns = arr.flatMap((x) => (x.jsReady === undefined ? [] : [round2(x.jsReady)]));
-          const commitVals = arr.map((x) => x.firstCommitMs).filter((v): v is number => v !== undefined);
+          const metric = (field: 'amStart' | 'didLoad' | 'jsReady' | 'firstCommitMs') =>
+            everyOrNone(
+              arr.map((x) => x[field]),
+              `${arm.shortName} ${field}`,
+            );
+          const amVals = metric('amStart');
+          const didVals = metric('didLoad');
+          const jsReadyRuns = metric('jsReady').map(round2);
+          const commitVals = metric('firstCommitMs');
           const repTrace = pickMedianTrace(
             arr.map((x) => x.trace),
             (t) => deriveColdStartTrialFromTrace(t).committedMs,
@@ -726,7 +684,7 @@ export const test = base.extend<{ benchDevice: ConnectedBenchDevice; benchRunner
             firstContentMs: round2(median(runValues)),
             minMs: round2(Math.min(...runValues)),
             maxMs: round2(Math.max(...runValues)),
-            ...(jsReadyRuns.length === arr.length
+            ...(jsReadyRuns.length
               ? {
                   interactiveMs: round2(median(jsReadyRuns)),
                   interactiveRuns: jsReadyRuns,
@@ -827,9 +785,15 @@ export const test = base.extend<{ benchDevice: ConnectedBenchDevice; benchRunner
             ]);
             if (delayMs === tapDelaysMs[0]) representativeZeroDelayTrace = repTrace;
 
-            const secondLatencies = captured
-              .map((m) => m.secondTapLatencyMs)
-              .filter((v): v is number => v !== undefined);
+            const where = `${arm.shortName} (${delayMs} ms)`;
+            const secondLatencies = everyOrNone(
+              captured.map((m) => m.secondTapLatencyMs),
+              `${where} secondTapLatencyMs`,
+            );
+            const jsReady = everyOrNone(
+              trialMetrics.map((m) => m.jsReadyMs),
+              `${where} jsReadyMs`,
+            );
             delayBuckets.push({
               tapDelayMs: delayMs,
               runs: trialMetrics.length,
@@ -841,13 +805,7 @@ export const test = base.extend<{ benchDevice: ConnectedBenchDevice; benchRunner
                 : null,
               firstTapLatencyMs: captured.length ? round2(median(captured.map((m) => m.firstTapLatencyMs))) : null,
               ...(secondLatencies.length ? { secondTapLatencyMs: round2(median(secondLatencies)) } : {}),
-              ...(trialMetrics.some((m) => m.jsReadyMs !== undefined)
-                ? {
-                    jsReadyMs: round2(
-                      median(trialMetrics.map((m) => m.jsReadyMs).filter((v): v is number => v !== undefined)),
-                    ),
-                  }
-                : {}),
+              ...(jsReady.length ? { jsReadyMs: round2(median(jsReady)) } : {}),
               traceSummary: bucketTraceSummary,
             });
           }
@@ -856,7 +814,11 @@ export const test = base.extend<{ benchDevice: ConnectedBenchDevice; benchRunner
           const overallSuccess = round2(
             delayBuckets.reduce((sum, b) => sum + b.earlyTapSuccessRate, 0) / delayBuckets.length,
           );
-          const secondVals = delayBuckets.map((b) => b.secondTapLatencyMs).filter((v): v is number => v !== undefined);
+          // A delay where no tap was captured has no tap latency at all.
+          const secondVals = everyOrNone(
+            delayBuckets.filter((b) => b.firstTapLatencyMs !== null).map((b) => b.secondTapLatencyMs),
+            `${baseArm.shortName} secondTapLatencyMs`,
+          );
           const traceSummary = representativeZeroDelayTrace
             ? persistTrace(representativeZeroDelayTrace, [benchDevice.deviceKey, 'd', 'first-interaction', baseArm.id])
             : zeroBucket.traceSummary;
@@ -943,14 +905,14 @@ export const test = base.extend<{ benchDevice: ConnectedBenchDevice; benchRunner
           const fcRuns = arr.map((x) => round2(x.cold.committedMs));
           const interRuns = arr.map((x) => round2(x.inter.firstSuccessfulInteractionMs));
           const tapLatRuns = arr.map((x) => round2(x.inter.firstTapLatencyMs));
-          const secondRuns = arr
-            .map((x) => x.inter.secondTapLatencyMs)
-            .filter((v): v is number => v !== undefined)
-            .map(round2);
-          const jsReadyRuns = arr
-            .map((x) => x.cold.jsReadyMs ?? x.inter.jsReadyMs)
-            .filter((v): v is number => v !== undefined)
-            .map(round2);
+          const secondRuns = everyOrNone(
+            arr.map((x) => x.inter.secondTapLatencyMs),
+            `${arm.shortName} secondTapLatencyMs`,
+          ).map(round2);
+          const jsReadyRuns = everyOrNone(
+            arr.map((x) => x.cold.jsReadyMs ?? x.inter.jsReadyMs),
+            `${arm.shortName} jsReadyMs`,
+          ).map(round2);
           const memAtFirstRuns = arr.map((x) => round2(x.cold.memMb));
           const memEndRuns = arr.map((x) => round2(x.inter.memMb ?? x.cold.memMb));
           const queuedCount = arr.filter((x) => x.inter.eventQueuedBeforeJs).length;

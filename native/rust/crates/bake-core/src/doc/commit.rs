@@ -83,6 +83,9 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             return stats;
         }
+        if self.blur_hidden_focus() {
+            self.restyle_commit(w, h, &mut stats);
+        }
         let root = self.root;
 
         // 3. Run Taffy 0.16.0 layout ONLY if layout_dirty or viewport changed
@@ -147,6 +150,7 @@ impl<H: NativeHostConfig> Doc<H> {
             );
         }
 
+        self.finish_parked(&mut stats);
         self.sync_host_focus();
         self.host.on_commit_end();
         stats

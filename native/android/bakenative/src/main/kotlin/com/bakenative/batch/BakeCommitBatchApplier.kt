@@ -12,6 +12,8 @@ internal interface BakeViewMutations {
     fun applyPaint(view: Long, visual: DecodedPaint)
     fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float)
     fun setText(view: Long, runs: DecodedTextRuns)
+    /** In dp. The text itself stays as the last [setText] gave it. */
+    fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float)
     fun setImage(view: Long, image: DecodedImage)
     fun setControl(view: Long, patch: DecodedControlPatch)
     fun setCustom(view: Long, type: Int, accent: Int, utf8: String, values: BatchFloats)

@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { workspaceDirs } from '../check-deps.ts';
-import { versionIssues } from '../check-versions.ts';
+import { beyondZero, versionIssues } from '../check-versions.ts';
 import { appleFiles, expectedFiles, verify as verifyToolchain } from './stage-toolchain.ts';
 import { inventory, NOTICES, render } from './third-party.ts';
 
@@ -122,6 +122,7 @@ const distTag = version.includes('-') ? 'next' : 'latest';
 // 2. Preconditions per package.
 const problems = [];
 for (const { dir, pkg } of packages) {
+  problems.push(...beyondZero(pkg.name, pkg.version));
   if (keyOf[pkg.name]) problems.push(...verifyToolchain(keyOf[pkg.name]));
   if (!existsSync(join(dir, 'LICENSE'))) problems.push(`${pkg.name}: no LICENSE file`);
   // The third-party notices (a toolchain package's were written when it was staged and checked above).

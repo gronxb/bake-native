@@ -1,0 +1,4 @@
+/* expect: css-filter-function
+   target: ios, mac, android, windows, web
+   Nothing in the build says what the variable holds. */
+.a { filter: blur(var(--set-at-run-time)); }

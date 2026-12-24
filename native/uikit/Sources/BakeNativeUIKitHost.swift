@@ -45,7 +45,7 @@ final class BakeNativeUIKitHost {
     self.services = services
   }
 
-  typealias Event = @MainActor (UInt, String, Double, Any?) -> Void
+  typealias Event = @MainActor (UInt64, String, Double, Any?) -> Void
   // The owner must enqueue any work that reenters the document until after
   // the current Rust call returns, including programmatic scroll notifications.
   var onEvent: Event?
@@ -149,6 +149,11 @@ final class BakeNativeUIKitHost {
       withPayload(ctx, ptr, runs) { _, v, runs in
         guard let runs else { return }
         BakeHostText.apply(runs.pointee, to: v)
+      }
+    }
+    table.set_text_insets = { ctx, ptr, top, right, bottom, left in
+      withMountedView(ctx, ptr) { _, v in
+        BakeHostText.applyInsets((top, right, bottom, left), to: v)
       }
     }
     table.set_image = { ctx, ptr, image in

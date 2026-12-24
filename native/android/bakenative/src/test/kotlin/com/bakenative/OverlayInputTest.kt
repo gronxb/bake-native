@@ -324,6 +324,58 @@ class OverlayInputTest {
     }
 
     @Test
+    fun aDialogThatMovesWhileItIsOpenGoesBackToItsNewPlace() {
+        activity.setContentView(root)
+        val page = BakeView(activity)
+        root.pageScrollView.addView(page)
+        val dialog = BakeModalView(activity)
+        val rows = List(2) { BakeView(activity) }
+        (listOf(dialog) + rows).forEachIndexed { i, view -> root.host.insertChild(page, view, i) }
+        val entries = arrayListOf(
+            ResolvedOverlaySlot().apply { set(dialog, 0f, 0f, 390f, 844f, isModal = true, explicitLayer = true, trapFocus = true) },
+        )
+        fun children() = List(page.childCount, page::getChildAt)
+        for ((index, order) in listOf(1 to listOf(rows[0], dialog, rows[1]), 2 to rows + dialog, 0 to listOf(dialog) + rows)) {
+            root.presentOrUpdateModalDialog(entries, 0, 1, 0)
+            root.host.insertChild(page, dialog, index)
+            assertSame(root.modalState.container, dialog.parent)
+            root.dismissModalDialog(clearNativeViewport = false)
+            assertEquals(order, children())
+        }
+        // Without a move it goes back to where it was.
+        root.presentOrUpdateModalDialog(entries, 0, 1, 0)
+        root.dismissModalDialog(clearNativeViewport = false)
+        assertEquals(listOf(dialog) + rows, children())
+    }
+
+    @Test
+    fun aNewZIndexAloneReordersFixedSiblingsUnderTheRoot() {
+        activity.setContentView(root)
+        val page = BakeView(activity)
+        root.pageScrollView.addView(page)
+        val (scrim, still, moving) = List(3) { BakeView(activity) }
+        listOf(scrim, still, moving).forEachIndexed { i, view -> root.host.insertChild(page, view, i) }
+        fun zIndex(view: BakeView, z: Int) =
+            root.host.setVisual(view, 0, 0f, 0f, 0f, 0f, 0f, 0, 1f, 0, 0f, z)
+        zIndex(still, 2)
+        // The calls of the core: `a_new_z_index_alone_moves_one_fixed_sibling_of_the_root` in keyed_move.rs.
+        for ((z, index, order) in listOf(
+            Triple(3, 2, listOf(scrim, still, moving)),
+            Triple(1, 1, listOf(scrim, moving, still)),
+            Triple(-1, 0, listOf(moving, scrim, still)),
+            Triple(3, 2, listOf(scrim, still, moving)),
+        )) {
+            root.host.batchRegistry.commit {
+                zIndex(moving, z)
+                root.host.insertChild(page, moving, index)
+            }
+            assertEquals(order, List(page.childCount, page::getChildAt))
+            // Android paints by z first and by child order after that.
+            assertEquals(order, order.sortedBy { it.z })
+        }
+    }
+
+    @Test
     fun steadyStateCommitsBehindOpenMenuAndModalTriggerZeroRequestLayoutPasses() {
         var layoutRequests = 0
         val spyParent = object : FrameLayout(activity) {

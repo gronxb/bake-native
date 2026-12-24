@@ -1,0 +1,277 @@
+name: macOS
+
+# The macOS half of the regression gate (`pnpm check`, tools/check.ts). It never runs for a pull request.
+# On main it runs a job only when a file that the job depends on changed since the last commit on which that
+# job ran and passed (`tools/ci-parity-plan.ts`). The daily run and a run by hand run every job.
+#   - plan (ubuntu-latest): decides, and looks for the Hermes cache, so a run that needs no Mac waits for none
+#   - hermes: builds the static Apple Hermes VM on cold cache misses only
+#   - signal-engine-and-rust: signal-engine (incl. live conformance:hermes), then rust (`--profile unit-perf`,
+#     no fat LTO) after cleaning debug/tools targets
+#   - apple-host: rust-apple -> reclaim apple-xcframework target -> apple-host, apple-text, and iOS Simulator
+#     xcodebuild test
+# The merge queue reads the result of this workflow and the names of its jobs.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 19 * * *'
+
+concurrency:
+  # Pushes: one run at a time, the newest waits, and GitHub drops an older waiting one (cancelled, without
+  # jobs). Its files are not lost: the next plan compares with the last green commit. The daily run and runs
+  # by hand have groups of their own, so that no push drops them.
+  group: macos-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+  statuses: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  # Only main saves caches (`tools/ci-caches.test.ts`).
+  SAVE_CACHES: ${{ github.ref == 'refs/heads/main' }}
+  # Each Vitest run of a job adds its files here (`tools/vitest-counts.ts`); `counts` prints them.
+  BAKE_TEST_COUNTS: /tmp/bake-test-counts.jsonl
+
+jobs:
+  plan:
+    name: Plan macOS (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      signal_engine_and_rust: ${{ steps.plan.outputs.signal_engine_and_rust }}
+      apple_host: ${{ steps.plan.outputs.apple_host }}
+      hermes: ${{ steps.plan.outputs.hermes }}
+      hermes_key: ${{ steps.plan.outputs.hermes_key }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Plan macOS jobs and check Hermes cache
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HERMES_PLUGIN_HASH: ${{ hashFiles('tools/build-hermes/Package.swift', 'tools/build-hermes/Plugins/**') }}
+        run: node tools/ci-parity-plan.ts
+
+  # Hermes VM + hermesc (and the static VM bake-jsi links), built from the commit pinned in the
+  # build-hermes plugin. Runs only when a job below needs Hermes AND the cache missed.
+  hermes:
+    name: Hermes (macOS)
+    needs: plan
+    if: needs.plan.outputs.hermes == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 90
+    outputs:
+      key: ${{ needs.plan.outputs.hermes_key }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 27.2
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
+          xcodebuild -version
+      - name: Look up the cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: ${{ needs.plan.outputs.hermes_key }}
+          lookup-only: true
+      - name: Build Hermes (static Apple VM)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          swift package --package-path tools/build-hermes --allow-writing-to-package-directory \
+            --allow-writing-to-directory "$PWD" --allow-network-connections all build-hermes --platforms macosx,iphoneos,iphonesimulator --static
+          # Package.swift detects static Hermes by the device archive.
+          for f in native/hermes/artifacts/static/{macosx,iphoneos,iphonesimulator}/libhermes.a native/hermes/artifacts/bin/hermesc \
+                   native/hermes/artifacts/hermesvm.xcframework/macos-arm64; do
+            test -e "$f" || { echo "::error::missing $f (build-hermes --platforms macosx,iphoneos,iphonesimulator --static)"; exit 1; }
+          done
+      - name: Save the cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: native/hermes/artifacts
+          key: ${{ needs.plan.outputs.hermes_key }}
+
+  signal-engine-and-rust:
+    name: Signal Engine, Hermes Conformance & Rust Workspace (macOS)
+    needs: [plan, hermes]
+    if: >-
+      always() && !cancelled() &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.signal_engine_and_rust == 'true' &&
+      (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 27.2
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
+          xcodebuild -version
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Restore Hermes
+        id: hermes-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: ${{ needs.plan.outputs.hermes_key }}
+      - name: Build Hermes (fallback on cache miss)
+        if: steps.hermes-cache.outputs.cache-hit != 'true'
+        run: |
+          swift package --package-path tools/build-hermes --allow-writing-to-package-directory \
+            --allow-writing-to-directory "$PWD" --allow-network-connections all build-hermes --platforms macosx,iphoneos,iphonesimulator --static
+          for f in native/hermes/artifacts/static/{macosx,iphoneos,iphonesimulator}/libhermes.a native/hermes/artifacts/bin/hermesc \
+                   native/hermes/artifacts/hermesvm.xcframework/macos-arm64; do
+            test -e "$f" || { echo "::error::missing $f (build-hermes --platforms macosx,iphoneos,iphonesimulator --static)"; exit 1; }
+          done
+      - name: Save Hermes (fallback on cache miss)
+        if: steps.hermes-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: native/hermes/artifacts
+          key: ${{ needs.plan.outputs.hermes_key }}
+      - run: rustup target add wasm32-unknown-unknown && rustup component add rust-src
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target
+          shared-key: ci-signal-rust
+          cache-on-failure: true
+          save-if: ${{ env.SAVE_CACHES == 'true' }}
+      - name: Restore Playwright Chromium (Bake Inspector)
+        id: playwright
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm --filter @bake-native/parity-tests exec playwright install chromium
+      - name: Save Playwright Chromium (Bake Inspector)
+        if: env.SAVE_CACHES == 'true' && steps.playwright.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: pnpm check (signal-engine + live conformance:hermes)
+        run: pnpm check --only signal-engine --no-cache
+      - name: Reclaim debug/tools targets before Rust workspace tests
+        run: |
+          rm -rf native/rust/target/debug native/rust/target/tools docs/dist
+          df -h .
+      - name: pnpm check (rust workspace via unit-perf)
+        run: pnpm check --only rust --no-cache
+      - name: Files and tests of this job
+        run: node tools/ci-tests-cli.ts counts --job signal-engine-and-rust
+
+  apple-host:
+    name: Apple Host & iOS Simulator (macOS)
+    needs: [plan, hermes]
+    if: >-
+      always() && !cancelled() &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.apple_host == 'true' &&
+      (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      BAKE_RUST_SLICES: macos ios-sim
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 27.2
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
+          xcodebuild -version
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Restore Hermes
+        id: hermes-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: ${{ needs.plan.outputs.hermes_key }}
+      - name: Build Hermes (fallback on cache miss)
+        if: steps.hermes-cache.outputs.cache-hit != 'true'
+        run: |
+          swift package --package-path tools/build-hermes --allow-writing-to-package-directory \
+            --allow-writing-to-directory "$PWD" --allow-network-connections all build-hermes --platforms macosx,iphoneos,iphonesimulator --static
+          for f in native/hermes/artifacts/static/{macosx,iphoneos,iphonesimulator}/libhermes.a native/hermes/artifacts/bin/hermesc \
+                   native/hermes/artifacts/hermesvm.xcframework/macos-arm64; do
+            test -e "$f" || { echo "::error::missing $f (build-hermes --platforms macosx,iphoneos,iphonesimulator --static)"; exit 1; }
+          done
+      - name: Save Hermes (fallback on cache miss)
+        if: steps.hermes-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: native/hermes/artifacts
+          key: ${{ needs.plan.outputs.hermes_key }}
+      - run: rustup target add aarch64-apple-ios-sim && rustup component add rust-src
+      - name: Restore SwiftPM builds
+        id: swiftpm
+        uses: actions/cache/restore@v4
+        with:
+          path: .build
+          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+      - name: Build Rust Apple xcframework (rust-apple)
+        run: pnpm check --only rust-apple --no-cache
+      - name: Reclaim Apple xcframework cargo target before Swift/Xcode tests
+        run: |
+          rm -rf native/rust/target/apple-xcframework
+          df -h .
+      - name: pnpm check (apple-host, apple-text)
+        run: pnpm check --only apple-host,apple-text --no-cache
+      - name: Files and tests of this job
+        run: node tools/ci-tests-cli.ts counts --job apple-host
+      - name: Boot iOS Simulator
+        id: boot-sim
+        timeout-minutes: 10
+        run: node tools/apple-boot-sim.ts
+      - name: Apple host tests (iOS Simulator)
+        shell: bash
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: |
+          result="$RUNNER_TEMP/BakeNativeKitTests.xcresult"
+          node tools/apple-host-tests.ts "$DEVICE_UDID" "$result"
+          # A green build with UIKit compiled out must fail this gate.
+          xcrun xcresulttool get test-results tests --path "$result" |
+            jq -e 'any(.. | objects; .name == "BakeUIKitTests" and .result == "Passed" and (.children | length) > 0) and
+              any(.. | objects; .name == "testANormalBuildRecordsNothing()" and .result == "Passed")'
+      # The parity build records the lines a text drew; the run above builds without that.
+      - name: Drawn line tests of the parity build (iOS Simulator)
+        shell: bash
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: |
+          result="$RUNNER_TEMP/BakeNativeKitDrawnLines.xcresult"
+          node tools/apple-host-tests.ts "$DEVICE_UDID" "$result" \
+            -derivedDataPath "$RUNNER_TEMP/drawn-lines" \
+            -only-testing:BakeNativeKitTests/BakeTextDrawnLinesTests \
+            'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) BAKE_DRAWN_LINES'
+          # At least the six tests of the parity half: a lost test fails. Without the flag the class has
+          # one other test, which would pass here too.
+          xcrun xcresulttool get test-results tests --path "$result" |
+            jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
+              (unique | length) >= 6 and (any(startswith("testANormalBuild")) | not)'
+      - name: Upload Apple host diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-host-diagnostics
+          path: |
+            ${{ runner.temp }}/apple-host-diagnostics/
+            ${{ runner.temp }}/BakeNativeKitTests.xcresult/
+            ${{ runner.temp }}/BakeNativeKitDrawnLines.xcresult/
+          retention-days: 14
+      - name: Save SwiftPM builds
+        if: env.SAVE_CACHES == 'true' && steps.swiftpm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .build
+          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}

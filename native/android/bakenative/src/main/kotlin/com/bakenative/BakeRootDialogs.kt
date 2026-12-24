@@ -13,6 +13,12 @@ import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.findViewTreeViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.findViewTreeSavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.bakenative.newer.Back33
 import com.bakenative.newer.ImeAnimation30
 
@@ -21,9 +27,25 @@ private open class BakeInputDialog(
     theme: Int,
     private val root: BakeNativeRootView,
 ) : Dialog(activity, theme) {
+    override fun onStart() {
+        super.onStart()
+        // A window of its own would take the direction of the device.
+        window?.decorView?.layoutDirection = root.layoutDirection
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val decor = window?.decorView ?: return super.dispatchTouchEvent(ev)
         return root.dispatchEditingTouch(decor, ev) { super.dispatchTouchEvent(ev) }
+    }
+
+    /** A plain Dialog has none of the owners that Compose looks for. It gets those of the page's window. */
+    override fun show() {
+        window?.decorView?.let { top ->
+            top.setViewTreeLifecycleOwner(root.findViewTreeLifecycleOwner())
+            top.setViewTreeViewModelStoreOwner(root.findViewTreeViewModelStoreOwner())
+            top.setViewTreeSavedStateRegistryOwner(root.findViewTreeSavedStateRegistryOwner())
+        }
+        super.show()
     }
 }
 
@@ -38,7 +60,7 @@ internal class ModalOverlayState {
     val activeScratch = ArrayList<ResolvedOverlaySlot>(4)
     val retainedScratch = ArrayList<HoistedOverlayRecord>(4)
     val singleModalScratch = ArrayList<ResolvedOverlaySlot>(1)
-    val metaScratch = FloatArray(7)
+    val metaScratch = FloatArray(8)
     var lastBackdropArgb: Int = 0
     var hasBackdropArgb: Boolean = false
     var lastInlinePassThrough: Boolean = false
@@ -100,7 +122,7 @@ internal class BakeModalDialogContainer(
         if (dialog == null) return super.dispatchTouchEvent(ev)
         // Use the pre-transform origin. Core applies the dialog transform in its hit test.
         return press.dispatchPress(
-            ev, BakePressSurface.MODAL, dialog.left.toFloat(), (dialog.top - scrollY).toFloat(), resources.displayMetrics.density,
+            this, ev, BakePressSurface.MODAL, dialog.left.toFloat(), (dialog.top - scrollY).toFloat(), resources.displayMetrics.density,
         ) { super.dispatchTouchEvent(ev) }
     }
 
@@ -167,6 +189,7 @@ private fun BakeNativeRootView.collectActiveOverlaysIntoScratch(h: Long): Int {
             isModal = meta[4] != 0f,
             explicitLayer = meta[5] != 0f,
             trapFocus = meta[6] != 0f,
+            inWindow = meta[7] != 0f,
         )
         writeIdx++
     }
@@ -177,7 +200,8 @@ private fun BakeNativeRootView.collectActiveOverlaysIntoScratch(h: Long): Int {
 internal fun BakeNativeRootView.teardownInlineOverlays() {
     modalState.hasInlinePassThrough = false
     restoreHoistedOverlayList(modalState.hoistedInlineOverlays, modalState.inlineContainer)
-    if (modalState.hoistedModals.isEmpty()) {
+    // A running sync still reads its list of layers, and clears it at the end.
+    if (modalState.hoistedModals.isEmpty() && !modalState.syncing) {
         clearTrailingOverlaySlots(modalState.activeScratch, 0)
         clearTrailingOverlaySlots(modalState.singleModalScratch, 0)
         modalState.retainedScratch.clear()
@@ -277,7 +301,7 @@ internal fun BakeNativeRootView.syncOverlayAndScrollLock() {
             applyActiveOverlayStack(
                 entries = modalState.activeScratch,
                 activeCount = activeCount,
-                useModalDialog = jniHasModal(h) && jniTopModalView(h) != null,
+                useModalDialog = modalState.activeScratch[activeCount - 1].inWindow,
                 backdropArgb = jniOverlayBackdropArgb(h),
                 openSheetView = jniOpenSheetView(h),
             )
@@ -311,6 +335,7 @@ private fun BakeNativeRootView.updateModalViewport(
     wPx: Int,
     hPx: Int,
     insets: WindowInsets?,
+    window: WindowInsets?,
     forceSyncCommit: Boolean = false,
 ) {
     val h = nativeHandle
@@ -318,8 +343,8 @@ private fun BakeNativeRootView.updateModalViewport(
     val wDp = wPx.toFloat() / density
     val hDp = hPx.toFloat() / density
     val insPx = when {
-        insets != null -> extractSafeAreaInsetsPx(insets)
-        else -> hostActivity()?.window?.decorView?.rootWindowInsets?.let(::extractSafeAreaInsetsPx)
+        insets != null -> extractSafeAreaInsetsPx(insets, window)
+        else -> hostActivity()?.window?.decorView?.rootWindowInsets?.let { extractSafeAreaInsetsPx(it, it) }
             ?: intArrayOf(windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx)
     }
     val topDp = insPx[0].toFloat() / density
@@ -389,6 +414,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
     var dlg = modalState.dialog
     var container = modalState.container
     var backdrop = modalState.backdropView
+    syncModalBarIcons()
     if (dlg != null &&
         dlg.isShowing &&
         container != null &&
@@ -434,15 +460,19 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
                 lastModalInsets = insets
                 val wPx = if (v.width > 0) v.width else act.window?.decorView?.width ?: this@presentOrUpdateModalDialog.width
                 val hPx = if (v.height > 0) v.height else act.window?.decorView?.height ?: this@presentOrUpdateModalDialog.height
-                updateModalViewport(wPx, hPx, insets)
+                updateModalViewport(wPx, hPx, insets, v.rootWindowInsets)
                 applyImeWindowInsets(insets)
                 insets
             }
             if (Build.VERSION.SDK_INT >= 30) {
                 ImeAnimation30.observe(this, this@presentOrUpdateModalDialog)
+                addOnAttachStateChangeListener(BakeImeInsetWatcher(this@presentOrUpdateModalDialog, this))
+            } else {
+                addOnAttachStateChangeListener(BakeImeWatcher(this@presentOrUpdateModalDialog, this))
             }
             addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                updateModalViewport(v.width, v.height, v.rootWindowInsets ?: lastModalInsets)
+                val window = v.rootWindowInsets
+                updateModalViewport(v.width, v.height, window ?: lastModalInsets, window)
             }
         }
         val newDialog = object : BakeInputDialog(act, android.R.style.Theme_Translucent_NoTitleBar, this) {
@@ -514,11 +544,18 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
         dlg = newDialog
         container = newContainer
         backdrop = newBackdrop
+        syncModalBarIcons()
         val decor = act.window?.decorView
         val seedW = if (decor != null && decor.width > 0) decor.width else width
         val seedH = if (decor != null && decor.height > 0) decor.height else height
         if (seedW > 0 && seedH > 0) {
-            updateModalViewport(seedW, seedH, decor?.rootWindowInsets, forceSyncCommit = true)
+            val window = decor?.rootWindowInsets
+            val h = nativeHandle
+            updateModalViewport(seedW, seedH, window, window, forceSyncCommit = true)
+            // That commit can close the root, which took this dialog out of the state. Shown now, it would lock the app.
+            if (h != nativeHandle) return
+            // That commit gave the layers of this window their new boxes.
+            if (entries === modalState.activeScratch) collectActiveOverlaysIntoScratch(h)
         }
         newDialog.show()
         newContainer.requestApplyInsets()
@@ -544,7 +581,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
 internal fun BakeNativeRootView.dismissModalDialog(clearNativeViewport: Boolean) {
     restoreHoistedModalViews()
     clearTrailingOverlaySlots(modalState.singleModalScratch, 0)
-    if (modalState.hoistedInlineOverlays.isEmpty()) {
+    if (modalState.hoistedInlineOverlays.isEmpty() && !modalState.syncing) {
         clearTrailingOverlaySlots(modalState.activeScratch, 0)
         modalState.retainedScratch.clear()
     }
@@ -597,21 +634,31 @@ private fun BakeNativeRootView.restoreHoistedSheetView(): View? {
 
 internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
     (sheetView as? BakeModalView)?.lightDismissEnabled = false
-    val act = hostActivity()
-    if (act == null || act.isFinishing || act.isDestroyed) {
-        return
-    }
     // WindowManager moves a floating bottom window above the IME even
     // with ADJUST_NOTHING. Give page-sized sheets a stable layout viewport.
     val fillsPage = height > 0 && sheetView is BakeView && sheetView.frameHeightPx() >= height
     val previous = sheetState.dialog?.window
-    if (previous != null && previous.isFloating == fillsPage) dismissSheetDialog(notifyJs = false)
+    val needsOtherWindow = previous != null && previous.isFloating == fillsPage
+    val focused = if (needsOtherWindow || sheetState.hoistedView !== sheetView) sheetView.findFocus() else null
+    if (focused == null) {
+        placeSheet(sheetView, fillsPage, needsOtherWindow)
+    } else {
+        keepFocus(focused) { placeSheet(sheetView, fillsPage, needsOtherWindow) }
+    }
+}
+
+private fun BakeNativeRootView.placeSheet(sheetView: View, fillsPage: Boolean, needsOtherWindow: Boolean) {
+    val act = hostActivity()
+    if (act == null || act.isFinishing || act.isDestroyed) {
+        return
+    }
+    if (needsOtherWindow) dismissSheetDialog(notifyJs = false)
     var dlg = sheetState.dialog
     var container = sheetState.container
     if (dlg == null || !dlg.isShowing || container == null) {
         val newContainer = object : FrameLayout(act) {
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
-                activePress.dispatchPress(ev, BakePressSurface.SHEET, 0f, 0f, resources.displayMetrics.density) {
+                activePress.dispatchPress(this, ev, BakePressSurface.SHEET, 0f, 0f, resources.displayMetrics.density) {
                     super.dispatchTouchEvent(ev)
                 }
 
@@ -641,7 +688,12 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
             clipChildren = false
             clipToPadding = false
             if (Build.VERSION.SDK_INT >= 30) {
-                ImeAnimation30.observe(this, this@presentOrUpdateSheetDialog)
+                ImeAnimation30.observe(this, this@placeSheet)
+                // The system moves a floating sheet above the keyboard, so its window's inset goes back to 0 while the
+                // keyboard is open. The insets that such a sheet is given say it once.
+                if (fillsPage) addOnAttachStateChangeListener(BakeImeInsetWatcher(this@placeSheet, this))
+            } else {
+                addOnAttachStateChangeListener(BakeImeWatcher(this@placeSheet, this))
             }
             setOnApplyWindowInsetsListener { _, insets ->
                 applyImeWindowInsets(insets)
@@ -698,7 +750,10 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
         sheetView.translationY = 0f
         container.addView(sheetView)
     }
-    if (!dlg.isShowing) dlg.show()
+    if (!dlg.isShowing) {
+        imeState.below30.pageKeepsKeyboard = imeBottomInsetPx > 0
+        dlg.show()
+    }
     container.requestLayout()
 }
 

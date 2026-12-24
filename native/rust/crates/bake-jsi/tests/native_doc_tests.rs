@@ -1,7 +1,7 @@
 //! Run the same Hermes history against three concrete document layouts.
 use bake_core::baked::{encode_baked_from_doc, load_baked};
 use bake_core::doc::{CommitStats, Doc, HostCallbacks};
-use bake_core::style_keys::{StyleKey, UNIT_POINT};
+use bake_core::style_keys::{HANDLER_LAYOUT, StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
 use bake_jsi::doc_ops;
@@ -142,6 +142,14 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
     );
     assert!(doc.input.focused.is_null());
     assert_eq!(unsafe { (*tile).get_attr("data-empty") }, None);
+
+    // What the host did (#638), told by JavaScript through the C++ binding.
+    eval(&rt, "b.focusReport(tile, true);");
+    assert_eq!(doc.input.focused, tile);
+    eval(&rt, "b.focusReport(tile);"); // No answer is not a blur.
+    assert_eq!(doc.input.focused, tile);
+    eval(&rt, "b.focusReport(tile, false);");
+    assert!(doc.input.focused.is_null());
     let custom = unsafe { (&(*doc.root).children)[2] };
     let data = unsafe { (*custom).custom.as_ref().unwrap() };
     assert_eq!(data.floats.as_deref(), Some([7., 9.].as_slice()));
@@ -326,6 +334,43 @@ fn creation_rejects_reserved_root_and_out_of_table_ids() {
 }
 
 #[test]
+fn a_keyed_move_keeps_every_view_and_a_refused_insert_says_why() {
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        function same(got, want, what) { if (got !== want) throw Error(what + ": " + got); }
+        var b = __bn, root = b.root(), rows = [0, 1, 2].map(function () {
+            var row = b.create(0);
+            b.attr(row, "style", "width: 40px; height: 20px; flex-shrink: 0;");
+            same(b.insert(root, row), undefined, "accepted insert");
+            return row;
+        });
+        b.commit();
+        same(b.insert(root, rows[2], rows[0]), undefined, "accepted move");
+        b.insert(root, rows[1], rows[0]);
+        b.commit();
+        same([2, 1, 0].map(function (i) { return b.rect(rows[i]).y; }).join(), "0,20,40", "order");
+        var gone = b.create(0), free = b.create(0);
+        b.insert(rows[0], gone);
+        b.remove(rows[0], gone);
+        same(b.insert(gone, free), 1, "removed parent");
+        same(b.insert(root, gone), 2, "removed child");
+        same(b.insert(root, root), 2, "root");
+        same(b.insert(rows[0], free, rows[1]), 3, "sibling of another parent");
+        same(b.insert(root, rows[0], rows[0]), 3, "before itself");
+        b.insert(rows[0], free);
+        same(b.insert(free, rows[0]), 4, "cycle");
+        b.commit();
+        same([2, 1, 0].map(function (i) { return b.rect(rows[i]).y; }).join(), "0,20,40", "after refusals");
+    "#,
+    );
+    assert_eq!(doc.host.views_created, 4);
+    assert_eq!(doc.host.views_released, 0);
+}
+
+#[test]
 fn reject_foreign_nodes_including_secondary_arguments() {
     let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
     let foreign = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
@@ -336,8 +381,9 @@ fn reject_foreign_nodes_including_secondary_arguments() {
         assert_eq!(doc_ops::bake_jsi_core_is_live(handle.ctx, foreign.root), 0);
         assert_eq!(doc_ops::bake_jsi_core_is_live(handle.ctx, node), 1);
         doc_ops::bake_jsi_core_set_handlers(handle.ctx, foreign.root, 7);
-        doc_ops::bake_jsi_core_insert(handle, doc.root, foreign.root, null_mut());
-        doc_ops::bake_jsi_core_insert(handle, doc.root, node, foreign.root);
+        assert_eq!(doc_ops::bake_jsi_core_insert(handle, foreign.root, node, null_mut()), 1);
+        assert_eq!(doc_ops::bake_jsi_core_insert(handle, doc.root, foreign.root, null_mut()), 2);
+        assert_eq!(doc_ops::bake_jsi_core_insert(handle, doc.root, node, foreign.root), 3);
         doc_ops::bake_jsi_core_overlay(handle, node, 1, foreign.root);
         assert!(!doc.overlays.is_open(node));
         assert!((*doc.root).children.is_empty());
@@ -631,6 +677,37 @@ fn layout_frame_preserves_parent_coordinates_under_nested_transforms() {
 }
 
 #[test]
+fn js_sees_the_changes_of_observed_boxes_by_its_own_commits_and_by_the_host() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(&rt, &format!(r#"
+        var b = __bn, box = b.create(0), at = [b.layoutChanges()];
+        function changed(what, expected) {{
+            at.push(b.layoutChanges());
+            if ((at.at(-1) !== at.at(-2)) !== expected) throw Error(what + ': ' + at);
+        }}
+        b.attr(box, 'style', 'height:20px');
+        b.handlers(box, {HANDLER_LAYOUT});
+        b.insert(b.root(), box, null);
+        changed('before the commit', false);
+        b.commit();
+        changed('the first layout', true);
+        b.commit();
+        changed('nothing new', false);
+        b.attr(box, 'style', 'height:30px');
+        b.commit();
+        changed('a new height', true);
+    "#));
+    unsafe {
+        let node = (&(*doc.root).children)[0];
+        doc.set_attr(node, "style", Some("height:40px"));
+        doc.commit(320., 480.);
+        assert!(doc.take_layout_report(), "a commit of the host leaves its note");
+    }
+    eval(&rt, "changed('a commit of the host', true);");
+}
+
+#[test]
 fn toolbar_binding_rejects_invalid_bridge_numbers_before_narrowing() {
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     let rt = runtime(&mut doc);
@@ -652,11 +729,41 @@ fn toolbar_binding_rejects_invalid_bridge_numbers_before_narrowing() {
 }
 
 #[test]
+fn a_page_scrolls_to_the_focused_field_through_the_keyboard_binding_only_when_it_contains_it() {
+    for (position, top, end) in [("relative", 680, 240.), ("static", 580, 100.)] {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let rt = unsafe { BakeRuntime::new(&mut *doc, &JsiEnvC::default(), 390., 800., 1.) };
+        eval(&rt, &format!(r#"
+            var b = __bn, scroll = b.create(3), content = b.create(0), field = b.create(5);
+            b.insert(b.root(), scroll, null);
+            b.insert(scroll, content, null);
+            b.insert(content, field, null);
+            b.attr(scroll, 'style', 'height: 100%; position: {position}');
+            b.attr(content, 'style', 'height: 1200px; flex-shrink: 0');
+            b.attr(field, 'style', 'position: absolute; box-sizing: border-box; height: 40px; top: {top}px');
+            b.bindKeyboard(content, 6, 20, 0);
+            b.commit();
+            b.scrollTo(scroll, 0, 100);
+            b.focus(field);
+            if (b.rect(field).y !== 580) throw Error('the field is not at 580');
+        "#));
+        unsafe {
+            doc.keyboard_frame(bake_core::doc::KeyboardFrame {
+                phase: 1, height: 300., target: 300., visible: true, progress: 1., ..Default::default()
+            });
+        }
+        eval(&rt, "b.bindKeyboard(scroll, 8, 20, 0);");
+        let scrolled = unsafe { (*(&(*doc.root).children)[0]).scroll_y };
+        assert_eq!(scrolled, end, "{position}");
+    }
+}
+
+#[test]
 fn keyboard_reads_and_direct_binding_do_not_subscribe_to_motion() {
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     let rt = unsafe { BakeRuntime::new(&mut *doc, &JsiEnvC::default(), 390., 844., 1.) };
     let mut frame = bake_core::doc::KeyboardFrame {
-        phase: 4, height: 120., target: 300., visible: true, progress: 0.4, inset: 20., duration: 250.,
+        phase: 4, height: 120., target: 300., pan: 0., visible: true, progress: 0.4, inset: 20., duration: 250.,
     };
     assert!(!unsafe { doc.keyboard_frame(frame) });
     eval(&rt, r#"
@@ -682,6 +789,9 @@ fn keyboard_reads_and_direct_binding_do_not_subscribe_to_motion() {
     "#);
     frame.height = 200.;
     assert!(unsafe { doc.keyboard_frame(frame) });
+    frame.pan = 80.;
+    assert!(unsafe { doc.keyboard_frame(frame) });
+    eval(&rt, "var k = b.keyboardState(); if (k.height !== 120 || k.targetHeight !== 220) throw Error('pan ' + JSON.stringify(k));");
 }
 
 #[test]
