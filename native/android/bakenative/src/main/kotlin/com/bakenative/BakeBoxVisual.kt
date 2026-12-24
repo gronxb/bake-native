@@ -97,8 +97,11 @@ internal class BakeBoxVisual {
     private val clipPath: Path get() = shape ?: Path().also { shape = it }
     val radii = FloatArray(8)
     val contour = FloatArray(8)
-    /** How far the line between two sides goes beyond the padding box, x and y for each corner, px (`BORDER_JOINS`). */
-    private val joins = FloatArray(8)
+    /**
+     * How far the line between two sides goes beyond the padding box, x and y for each corner, px (`BORDER_JOINS`).
+     * Made by the first drawn border that has any: null is 0 everywhere.
+     */
+    private var joins: FloatArray? = null
     private val strokeRadii = FloatArray(8)
     private val endpoints = FloatArray(4)
     internal val colors = IntArray(4)
@@ -112,7 +115,7 @@ internal class BakeBoxVisual {
         splitBorder = false
         for (i in contour.indices) {
             contour[i] = v.contour[i] * density
-            joins[i] = v.joins[i] * density
+            setJoin(i, v.joins[i] * density)
         }
         val path = v.stroke
         strokeRadii[0] = path.first * density; strokeRadii[1] = strokeRadii[0]
@@ -148,8 +151,7 @@ internal class BakeBoxVisual {
         private set
     var hasUniformRadius = true
         private set
-    var uniformRadiusPx = 0f
-        private set
+    val uniformRadiusPx: Float get() = radii[0]
     var hasAnyRadius = false
         private set
     var borderWidthPx = 0f
@@ -220,7 +222,6 @@ internal class BakeBoxVisual {
         radii[6] = rBL; radii[7] = rBL
         hasAnyRadius = rTL > 0f || rTR > 0f || rBR > 0f || rBL > 0f
         hasUniformRadius = rTL == rTR && rTR == rBR && rBR == rBL
-        uniformRadiusPx = rTL
         this.borderWidthPx = borderWidthPx
         if (hasBorder) {
             val paint = stroke ?: Paint(Paint.ANTI_ALIAS_FLAG).also {
@@ -380,10 +381,10 @@ internal class BakeBoxVisual {
         contour[5] = (bbr - bb).coerceAtLeast(0f)
         contour[6] = (bbl - bl).coerceAtLeast(0f)
         contour[7] = (bbl - bb).coerceAtLeast(0f)
-        joins[0] = box.joinTlX * density; joins[1] = box.joinTlY * density
-        joins[2] = box.joinTrX * density; joins[3] = box.joinTrY * density
-        joins[4] = box.joinBrX * density; joins[5] = box.joinBrY * density
-        joins[6] = box.joinBlX * density; joins[7] = box.joinBlY * density
+        setJoin(0, box.joinTlX * density); setJoin(1, box.joinTlY * density)
+        setJoin(2, box.joinTrX * density); setJoin(3, box.joinTrY * density)
+        setJoin(4, box.joinBrX * density); setJoin(5, box.joinBrY * density)
+        setJoin(6, box.joinBlX * density); setJoin(7, box.joinBlY * density)
         val half = maxW * 0.5f
         strokeRadii[0] = (tl - half).coerceAtLeast(0f); strokeRadii[1] = strokeRadii[0]
         strokeRadii[2] = (tr - half).coerceAtLeast(0f); strokeRadii[3] = strokeRadii[2]
@@ -406,6 +407,17 @@ internal class BakeBoxVisual {
         sideWidths[0] = left; sideWidths[1] = top; sideWidths[2] = right; sideWidths[3] = bottom
     }
 
+    /** After `applyVisual`, which knows whether a border is drawn. */
+    private fun setJoin(i: Int, px: Float) {
+        val own = joins ?: if (hasBorder && px != 0f) FloatArray(8).also { joins = it } else return
+        own[i] = px
+    }
+
+    private fun join(i: Int): Float {
+        val own = joins
+        return if (own == null) 0f else own[i]
+    }
+
     /** Sets [clipPath] to the part of the box in which `side` (top, right, bottom, left) paints the border. */
     private fun sidePath(side: Int, w: Float, h: Float) {
         val next = (side + 1) % 4
@@ -419,12 +431,12 @@ internal class BakeBoxVisual {
 
     /** Where the line between the two sides of `corner` (clockwise from the top left) ends. */
     private fun joinX(corner: Int, w: Float): Float {
-        val x = joins[corner * 2]
+        val x = join(corner * 2)
         return if (corner == 1 || corner == 2) w - sideWidths[2] - x else sideWidths[0] + x
     }
 
     private fun joinY(corner: Int, h: Float): Float {
-        val y = joins[corner * 2 + 1]
+        val y = join(corner * 2 + 1)
         return if (corner >= 2) h - sideWidths[3] - y else sideWidths[1] + y
     }
 
