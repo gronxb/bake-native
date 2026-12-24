@@ -1,10 +1,5 @@
 package com.bakenative
 
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.TextPaint
-import android.text.style.MetricAffectingSpan
-
 internal const val ZERO_WIDTH_SPACE = '\u200B'
 
 /**
@@ -60,24 +55,4 @@ internal fun offsetsWithSignBreaks(text: String, broken: String, offsets: IntArr
         }
         to
     }
-}
-
-/** [text] whose zero-width spaces take no `letter-spacing`, for a layout that measures or draws them itself. */
-internal fun withoutSpacingAtBreaks(text: CharSequence): CharSequence {
-    var at = text.indexOf(ZERO_WIDTH_SPACE)
-    if (at < 0) return text
-    val out = SpannableString(text)
-    while (at >= 0) {
-        out.setSpan(NoLetterSpacing(), at, at + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        at = text.indexOf(ZERO_WIDTH_SPACE, at + 1)
-    }
-    return out
-}
-
-private class NoLetterSpacing : MetricAffectingSpan() {
-    override fun updateMeasureState(paint: TextPaint) {
-        paint.letterSpacing = 0f
-    }
-
-    override fun updateDrawState(paint: TextPaint) = updateMeasureState(paint)
 }

@@ -89,9 +89,7 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     // Lines drawn by the layout are cut out one by one, so they must not lie over each other.
     val extra = (lineHeightPx - (fm.descent - fm.ascent)).coerceAtLeast(0f) * BakeTextLineBreaker.PX_PER_DP / density
     fun buildLayout(src: CharSequence, limitLines: Int): StaticLayout =
-        BakeTextLineBreaker.breakLines(
-            if (lastLetterSpacingPx == 0f) src else withoutSpacingAtBreaks(src), paint, widthUnits, density, whole,
-        ) {
+        BakeTextLineBreaker.breakLines(src, paint, widthUnits, density, whole) {
             setTextDirection(directionHeuristic())
             setLineSpacing(extra, 1f)
             if (textAlign == 3) setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
