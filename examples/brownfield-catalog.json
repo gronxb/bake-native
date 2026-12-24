@@ -1328,6 +1328,17 @@
       "e2e": {
         "padStatements": 132000
       }
+    },
+    {
+      "id": "field-font",
+      "renderer": "octane",
+      "category": "input",
+      "section": "screen",
+      "order": 105,
+      "title": "Field font",
+      "description": "The value and the placeholder of a text field use its font-family (tests/e2e/scenarios/field-font)",
+      "example": "tests/field-font",
+      "bundle": "field-font"
     }
   ]
 }

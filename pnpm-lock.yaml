@@ -1088,6 +1088,19 @@ importers:
         specifier: catalog:devtools
         version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
 
+  tests/field-font:
+    dependencies:
+      octane:
+        specifier: catalog:octane
+        version: 0.34.0(@tsrx/oxc@0.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
+    devDependencies:
+      '@bake-native/octane':
+        specifier: workspace:*
+        version: link:../../packages/octane
+      vite:
+        specifier: catalog:devtools
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
+
   tests/first-screen-locales:
     dependencies:
       octane:
