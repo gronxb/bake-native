@@ -1,7 +1,7 @@
 import { Modal } from '../components.js';
 import { useNativeHost } from '../host-target.js';
 import { createContext, createElement as h, useContext, useRef } from 'react';
-import { CUSTOM_TYPE, submitOnKey } from '@bake-native/core/host';
+import { CUSTOM_TYPE, lineClampStyle, submitOnKey } from '@bake-native/core/host';
 import { sliderKeyValue, snap } from './slider-values.js';
 
 const PickerContext = createContext(null);
@@ -73,13 +73,7 @@ export function Text(p) {
         lineHeight: lineHeight(t),
         textAlign: t.textAlign,
         // An inline `display` would show a hidden text.
-        ...(lines > 1 &&
-          !p.hidden && {
-            display: '-webkit-box',
-            WebkitBoxOrient: 'vertical',
-            WebkitLineClamp: lines,
-            overflow: 'hidden',
-          }),
+        ...(lines > 1 && !p.hidden && lineClampStyle(undefined, lines)),
         ...p.style,
       },
     },
