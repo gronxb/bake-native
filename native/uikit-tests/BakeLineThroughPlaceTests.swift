@@ -5,7 +5,7 @@ import UIKit
 import XCTest
 
 /// Where a line-through of a 40 px text is painted, read from the pixels (#442).
-/// UNCONFIRMED: the expected numbers are calculated from Chromium's source, not measured yet.
+/// Chromium 159 confirmed the rule of the expected numbers in 114 of 114 lines (docs/design/text-underline.md).
 @MainActor
 final class BakeLineThroughPlaceTests: XCTestCase {
   private let size = CGSize(width: 200, height: 50)
@@ -51,7 +51,9 @@ final class BakeLineThroughPlaceTests: XCTestCase {
       space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     ))
     copy.draw(source, in: CGRect(x: 0, y: 0, width: source.width, height: source.height))
-    let ascent = try XCTUnwrap(label.font).ascender.rounded()
+    // The one that placed the baseline. UIKit's own number for the system font is another one.
+    let font = try XCTUnwrap(label.font) as CTFont
+    let ascent = CGFloat(BakeTextMeasure.metrics(font, scale: label.textScale).ascent)
     return (Picture(width: source.width, height: source.height, bytes: bytes), Int(label.textScale), ascent)
   }
 
