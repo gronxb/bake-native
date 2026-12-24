@@ -82,25 +82,59 @@ fn paint(path: &SkPath, area: (i32, i32, i32, i32)) -> Vec<u8> {
     data
 }
 
+/// How two pictures of `width` px a line differ, or nothing.
+fn difference(what: &str, width: usize, got: &[u8], expected: &[u8]) -> Option<String> {
+    assert_eq!(got.len(), expected.len(), "setup failed: {what}");
+    let differ: Vec<_> = (0..got.len()).filter(|&i| got[i] != expected[i]).collect();
+    let most = differ.iter().map(|&i| got[i].abs_diff(expected[i])).max()?;
+    let some: Vec<_> = differ.iter().take(12).map(|&i| format!("({}, {}) {} not {}", i % width, i / width, got[i], expected[i])).collect();
+    Some(format!("{what}: {} px differ, by {most} at most: {}", differ.len(), some.join(", ")))
+}
+
+/// Only that a fill ends: `steps` fails one that does not.
+#[test]
+fn a_convex_shape_of_any_length_ends() {
+    let ends = |what: String, fill: &dyn Fn()| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(fill)).err().map(|_| what)
+    };
+    let mut endless = Vec::new();
+    for length in LENGTHS {
+        let shape = Shape { length, tall: true, ring: false };
+        endless.extend(ends(format!("{} as a path", shape.name()), &|| drop(shape.lines(Corners::All))));
+        for (name, element) in [
+            ("a closed <path>", format!(r##"<path d="M0 0H40V{length}H0Z"/>"##)),
+            ("a rounded <rect>", format!(r##"<rect width="40" height="{length}" rx="8"/>"##)),
+            ("an <ellipse>", format!(r##"<ellipse cx="20" cy="{0}" rx="20" ry="{0}"/>"##, length / 2)),
+        ] {
+            endless.extend(ends(format!("{name} of {length} px"), &|| drop(raster((40, length), &element))));
+        }
+    }
+    assert!(endless.is_empty(), "no end: {endless:#?}");
+}
+
 #[test]
 fn a_long_shape_starts_and_ends_as_a_short_one_and_has_no_seam() {
     let view = VIEW as usize;
+    let mut wrong = Vec::new();
     for shape in Shape::all() {
         let long = shape.lines(Corners::All);
         let short = Shape { length: 300, ..shape }.lines(Corners::Start);
         assert!(short[..view].concat().iter().any(|&a| a > 0 && a < 255), "setup failed: no curve");
-        assert!(long[..view] == short[..view], "the start of {}", shape.name());
+        let mut compare = |what: &str, got: &[Vec<u8>], expected: &[Vec<u8>]| {
+            wrong.extend(difference(&format!("{what} of {}", shape.name()), SHORT as usize, &got.concat(), &expected.concat()));
+        };
+        compare("the start", &long[..view], &short[..view]);
 
-        for (at, line) in long.iter().enumerate().take(long.len() - view).skip(view) {
-            assert_eq!(*line, short[150], "{at} px along {}", shape.name());
-        }
+        let middle = &long[view..long.len() - view];
+        compare("the middle", middle, &vec![short[150].clone(); middle.len()]);
 
         // A multiple of 4,096 px shorter: fits, and its corners are cut from the same numbers.
         let short = Shape { length: shape.length - (shape.length - 8191 + 4095) / 4096 * 4096, ..shape };
         assert!((VIEW..=8191).contains(&short.length), "setup failed: {}", short.name());
         let end = short.lines(Corners::End);
-        assert!(long[long.len() - view..] == end[end.len() - view..], "the end of {}", shape.name());
+        compare("the end", &long[long.len() - view..], &end[end.len() - view..]);
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// A shape that has a curve everywhere, so also where it is cut. Its lines are as long as those
@@ -139,7 +173,7 @@ fn a_corner_at_a_cut_is_painted_as_in_a_short_shape() {
     };
     let short = corners(8191);
     assert!(short.iter().any(|&a| a > 0 && a < 255), "setup failed: no curve");
-    assert!(corners(40_000) == short);
+    assert_eq!(difference("beside a bar of 40,000 px", SHORT as usize, &corners(40_000), &short), None);
 }
 
 /// The place of a box is no size: far away it is painted as at the origin.
@@ -162,7 +196,19 @@ fn a_box_far_away_is_painted_as_a_near_one() {
 /// Points far outside a small bitmap, on both sides of it.
 #[test]
 fn a_shape_from_far_left_to_far_right_fills_a_small_bitmap() {
-    for (l, t, r, b) in [(-50_000.0, -50_000.0, 50_000.0, 50_000.0), (-50_000.0, 10.0, 50_000.0, 20.0), (10.0, -3.0e6, 20.0, 3.0e6)] {
+    for far in [50_000.0, 3.0e6] {
+        fills_a_small_bitmap(far);
+    }
+}
+
+/// Wider than an `i32` can count.
+#[test]
+fn a_shape_without_an_end_fills_a_small_bitmap() {
+    fills_a_small_bitmap(1.0e10);
+}
+
+fn fills_a_small_bitmap(far: f32) {
+    for (l, t, r, b) in [(-far, -far, far, far), (-far, 10.0, far, 20.0), (10.0, -far, 20.0, far)] {
         for curved in [false, true] {
             let mut path = SkPath::new();
             if curved {
@@ -180,15 +226,20 @@ fn a_shape_from_far_left_to_far_right_fills_a_small_bitmap() {
     }
 }
 
-/// Through the entry of every host. Half transparent, so that a pixel painted twice shows.
+/// `element` through the entry of every host.
+fn raster((w, h): (i32, i32), element: &str) -> crate::Raster {
+    let xml = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}">{element}</svg>"##);
+    let svg = SvgElement::parse(&xml).expect("setup failed: no SVG");
+    let (size, black) = (Size::new(f64::from(w), f64::from(h)), SvgRgba::new(0.0, 0.0, 0.0, 1.0));
+    crate::rasterize(&svg, size, w as u32, h as u32, Transform::IDENTITY, black).unwrap()
+}
+
+/// A plain `<rect>` does not come through `fill_path`, a `<path>` does. Half transparent, so that a pixel painted twice shows.
 #[test]
 fn a_long_svg_is_painted_once_from_start_to_end() {
     for length in LENGTHS {
         for (w, h) in [(40, length), (length, 40)] {
-            let xml = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}"><rect width="{w}" height="{h}" fill="#000" fill-opacity="0.5"/></svg>"##);
-            let svg = SvgElement::parse(&xml).expect("setup failed: no SVG");
-            let (size, black) = (Size::new(f64::from(w), f64::from(h)), SvgRgba::new(0.0, 0.0, 0.0, 1.0));
-            let raster = crate::rasterize(&svg, size, w as u32, h as u32, Transform::IDENTITY, black).unwrap();
+            let raster = raster((w, h), &format!(r##"<path d="M0 0H{w}V{h}H0Z" fill-opacity="0.5"/>"##));
             let first = raster.data[3];
             assert!((127..=128).contains(&first), "setup failed: alpha {first}");
             let other = raster.data.chunks_exact(4).filter(|pixel| pixel[3] != first).count();
@@ -245,4 +296,4 @@ fn shapes_of_up_to_8191_px_keep_every_byte() {
 }
 
 /// Printed by the test above on `main` `913a1a81d`.
-const BYTES_BEFORE: u64 = 0;
+const BYTES_BEFORE: u64 = 0xd7c7_88a6_36c4_b162;
