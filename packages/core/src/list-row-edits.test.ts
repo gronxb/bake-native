@@ -75,7 +75,8 @@ test('for every change the edits lead to the new rows, and as many rows as possi
     for (let step = 0; step <= random(4); step++) {
       const at = random(next.length + 1);
       const kind = random(3);
-      if (kind === 0) next.splice(at, 0, ...Array.from({ length: 1 + random(3) }, (_, i) => `n${history}-${step}-${i}`));
+      if (kind === 0)
+        next.splice(at, 0, ...Array.from({ length: 1 + random(3) }, (_, i) => `n${history}-${step}-${i}`));
       else if (kind === 1) next.splice(at, 1 + random(3));
       else next.splice(random(next.length + 1), 0, ...next.splice(at, 1));
     }

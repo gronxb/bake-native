@@ -2,6 +2,8 @@
 // Shared by @bake-native/react and @bake-native/octane on Web and pinned to the exact same
 // coordinate system & scroll-anchor invariants as GPUI (Rust), UIKit (Swift), and Android (Kotlin).
 
+import { rowThatStays } from './list-place.js';
+import { listRowEdits } from './list-row-edits.js';
 import { listRowKey } from './list-slot-pool.js';
 import { STICKY_BOTTOM_THRESHOLD } from './list-contract.js';
 
@@ -121,6 +123,8 @@ export function createHeightIndex(count, defaultHeight) {
   };
 }
 
+const AT_START = 'start';
+
 /**
  * Pure dynamic-height & chat-timeline layout engine.
  *
@@ -154,7 +158,6 @@ export function createTimelineLayout({
   let scrollY = 0;
   let isPinnedToBottom = isSticky;
   let initializedSticky = false;
-  let lastFirstKey;
   let lastCount = itemCount;
   let lastDataRef = null;
   let lastConfigSig = '';
@@ -216,6 +219,33 @@ export function createTimelineLayout({
     return scrollY;
   }
 
+  /** What holds its place through new data: the start of the list, or a visible row as
+   * `[old index, new index, distance from the top of the viewport]`. Null when no visible row stays. */
+  function placeToKeep(data, keyExtractor) {
+    if (!lastDataRef?.length || !(viewportHeight > 0)) return null;
+    if (isInverted || isSticky ? maxScroll() - scrollY <= 0.5 : scrollY <= 0) return AT_START;
+    const { first, last } = rowsInView();
+    const edits = keyExtractor ? listRowEdits(lastDataRef, data, keyExtractor, last + 1) : null;
+    const row = rowThatStays(edits, first, Math.min(last, lastDataRef.length - 1), isSticky && !isInverted);
+    return row && [...row, rowTop(row[0]) - scrollY];
+  }
+
+  /** The rows with a part in the viewport, without the overscan. */
+  function rowsInView() {
+    if (isInverted) {
+      const end = contentHeight() - scrollY;
+      return { first: heights.rowAtOffset(end - viewportHeight), last: rowBefore(end) };
+    }
+    const start = scrollY - rowTop(0);
+    return { first: heights.rowAtOffset(start), last: rowBefore(start + viewportHeight) };
+  }
+
+  /** The last row that begins before `offset`. */
+  function rowBefore(offset) {
+    const row = Math.min(itemCount - 1, heights.rowAtOffset(offset));
+    return row > 0 && heights.prefixSum(row) >= offset ? row - 1 : row;
+  }
+
   function syncConfig({
     data,
     keyExtractor,
@@ -232,12 +262,7 @@ export function createTimelineLayout({
       return { scrollY, contentHeight: contentHeight(), maxScroll: maxScroll() };
     }
     const nextCount = data.length;
-    const oldContent = contentHeight();
-    const oldCount = itemCount;
-    const firstKey = nextCount > 0 && keyExtractor ? keyExtractor(data[0], 0) : undefined;
-    const prependedAtZero =
-      oldCount > 0 && nextCount > oldCount && lastFirstKey !== undefined && firstKey !== lastFirstKey;
-
+    const stays = data === lastDataRef ? null : placeToKeep(data, keyExtractor);
     const wasSticky = isSticky;
     const wasInverted = isInverted;
     estH = Math.max(1, Number(nextEst) || 1);
@@ -274,21 +299,13 @@ export function createTimelineLayout({
       scrollY = newMax;
       if (isSticky) isPinnedToBottom = true;
       initializedSticky = true;
-    } else if (isSticky && isPinnedToBottom && nextCount > oldCount) {
+    } else if (isSticky ? isPinnedToBottom : isInverted && stays === AT_START) {
       scrollY = newMax;
-    } else if (!isInverted && prependedAtZero && !isPinnedToBottom) {
-      // Older history prepended at index 0 in normal chronological mode: preserve viewport anchor.
-      const added = Math.max(0, newContent - oldContent);
-      scrollY = Math.max(0, Math.min(newMax, scrollY + added));
-    } else if (isInverted && nextCount > oldCount && !prependedAtZero && !isPinnedToBottom) {
-      // Older history appended at the end of an inverted list (physically at top): preserve anchor.
-      const added = Math.max(0, newContent - oldContent);
-      scrollY = Math.max(0, Math.min(newMax, scrollY + added));
     } else {
-      scrollY = Math.max(0, Math.min(newMax, scrollY));
+      const target = Array.isArray(stays) ? rowTop(stays[1]) - stays[2] : scrollY;
+      scrollY = Math.max(0, Math.min(newMax, target));
     }
 
-    lastFirstKey = firstKey;
     lastCount = nextCount;
     lastDataRef = data;
     lastConfigSig = sig;
@@ -300,13 +317,18 @@ export function createTimelineLayout({
       return { changed: false, scrollY, delta: 0 };
     }
     const oldTop = rowTop(row);
+    // The estimate of a row was never on the screen, so its first height moves nothing below it. A
+    // row that grows later keeps its own top, where it is the first one in view.
+    const holds =
+      !isInverted && !isSticky && keyedHeights.has(key) && oldTop + rowHeight(row) > scrollY && oldTop < scrollY;
     const delta = heights.setMeasured(row, measuredHeight);
+    // Also a height equal to the estimate is a measured one.
+    if (key !== undefined && (delta !== 0 || !keyedHeights.has(key))) keyedHeights.set(key, rowHeight(row));
     if (delta === 0) return { changed: false, scrollY, delta: 0 };
-    if (key !== undefined) keyedHeights.set(key, Math.max(1, measuredHeight));
     const newMax = maxScroll();
     if (isSticky && isPinnedToBottom) {
       scrollY = newMax;
-    } else if (oldTop < scrollY) {
+    } else if (oldTop < scrollY && !holds) {
       scrollY = Math.max(0, Math.min(newMax, scrollY + delta));
     } else {
       scrollY = Math.max(0, Math.min(newMax, scrollY));
