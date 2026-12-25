@@ -191,9 +191,9 @@ useEffect(() => {
   Use [`onPressOutside` on Modal](/docs/reference/api-modal#props) for outside taps and `onRequestClose` for Back or Escape.
   Listen for `pointerdown` on an element ref.
 
-## Read dark mode and root size in JavaScript [#media-queries]
+## Dark mode and root size in JavaScript [#media-queries]
 
-`matchMedia` answers as CSS `@media` does.
+`matchMedia` answers like `@media`.
 
 ```ts title="src/theme.ts"
 const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -207,11 +207,14 @@ export function watchTheme(show: (theme: 'dark' | 'light') => void) {
 ```
 
 ```tsx title="src/App.tsx"
+import { watchTheme } from './theme';
+
+// In your component, with the hooks of your framework:
 const [theme, setTheme] = useState('light');
 useEffect(() => watchTheme(setTheme), []);
 ```
 
-In React, `useColorScheme()` from `@bake-native/react` does both steps: `const theme = useColorScheme();`.
+In React, `useColorScheme()` from `@bake-native/react` reads and follows it.
 
 | Query | Answer on native targets |
 |---|---|
@@ -220,7 +223,7 @@ In React, `useColorScheme()` from `@bake-native/react` does both steps: `const t
 | `resolution` | Pixel density of the display |
 | `hover`, `pointer`, `prefers-reduced-motion` | Always `hover`, `fine` and `no-preference` for now |
 
-Prefer CSS `@media` for colors. A scheme that the first render reads [costs the instant first screen](/docs/concepts/instant-first-frame#dark-mode) in dark mode.
+Prefer CSS `@media`: a first-render read, as with `useColorScheme()`, [costs the instant dark screen](/docs/concepts/instant-first-frame#dark-mode).
 
 ## Replace browser-only APIs
 
