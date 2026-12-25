@@ -93,9 +93,9 @@ internal object BakeTextLineBreaker {
     /**
      * Breaks [text] into the lines of a box of [widthUnits], or only at its own line breaks when it stays [whole].
      * [paint] has the size in device pixels. The layout's positions are in its own pixels, [LAYOUT_SCALE] for each
-     * device pixel. The offsets need no change.
+     * device pixel. The offsets need no change. Inline, so that [configure] is no object.
      */
-    fun breakLines(
+    inline fun breakLines(
         text: CharSequence,
         paint: TextPaint,
         widthUnits: Int,
