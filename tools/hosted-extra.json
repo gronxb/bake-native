@@ -1,0 +1,68 @@
+{
+  "dark-main": {
+    "commit": "ddf77a440a5fe86107876977839d603aabc76551",
+    "rust": true,
+    "only": ["DarkPageSchemeTests"],
+    "expected": {
+      "DarkPageSchemeTests/testADarkPageInAStackHearsEveryChange": {
+        "must": [104]
+      },
+      "DarkPageSchemeTests/testALightPageInAStackHearsEveryChange": "passed",
+      "DarkPageSchemeTests/testADarkPageWithoutAControllerAboveHearsEveryChange": "passed",
+      "DarkPageSchemeTests/testAStyleFixedOnTheControllerAboveWinsOverTheWindow": "passed",
+      "DarkPageSchemeTests/testAStyleThatTheControllerAboveGetsLaterReachesADarkPage": {
+        "open": [142]
+      },
+      "DarkPageSchemeTests/testADarkPageThatMovesToAnotherStackIsToldItsStyle": {
+        "open": [161, 164]
+      },
+      "DarkPageSchemeTests/testADarkPageUnderAnotherScreenHasTheNewSchemeWhenItIsBack": {
+        "open": [185]
+      },
+      "DarkPageSchemeTests/testTwoDarkPagesInOneStackHearEveryChange": {
+        "open": [198, 203]
+      }
+    }
+  },
+  "dark-736": {
+    "commit": "410a4e8732817487c6346123ad77f5de4df69116",
+    "rust": true,
+    "only": ["DarkPageSchemeTests"],
+    "expected": {
+      "DarkPageSchemeTests/testADarkPageInAStackHearsEveryChange": "passed",
+      "DarkPageSchemeTests/testALightPageInAStackHearsEveryChange": "passed",
+      "DarkPageSchemeTests/testADarkPageWithoutAControllerAboveHearsEveryChange": "passed",
+      "DarkPageSchemeTests/testAStyleFixedOnTheControllerAboveWinsOverTheWindow": "passed",
+      "DarkPageSchemeTests/testAStyleThatTheControllerAboveGetsLaterReachesADarkPage": {
+        "open": [142]
+      },
+      "DarkPageSchemeTests/testADarkPageThatMovesToAnotherStackIsToldItsStyle": {
+        "open": [161, 164]
+      },
+      "DarkPageSchemeTests/testADarkPageUnderAnotherScreenHasTheNewSchemeWhenItIsBack": {
+        "open": [185]
+      },
+      "DarkPageSchemeTests/testTwoDarkPagesInOneStackHearEveryChange": {
+        "open": [198, 203]
+      }
+    }
+  },
+  "word-alone-main": {
+    "commit": "4b7d73deaecfed52a55d311b0770d4f578b9659c",
+    "rust": true,
+    "only": ["ParagraphJoinedWordTests/testAColoredWordAloneIsAsWideAsItsBox"],
+    "expected": {
+      "ParagraphJoinedWordTests/testAColoredWordAloneIsAsWideAsItsBox": {
+        "must": [70]
+      }
+    }
+  },
+  "word-alone-pr": {
+    "commit": "9e18d90e5bdcb2caf01c960c4e77d361c3c2c15c",
+    "rust": true,
+    "only": ["ParagraphJoinedWordTests/testAColoredWordAloneIsAsWideAsItsBox"],
+    "expected": {
+      "ParagraphJoinedWordTests/testAColoredWordAloneIsAsWideAsItsBox": "passed"
+    }
+  }
+}
