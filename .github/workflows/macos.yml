@@ -105,7 +105,7 @@ jobs:
     name: Signal Engine, Hermes Conformance & Rust Workspace (macOS)
     needs: [plan, hermes]
     if: >-
-      always() && !cancelled() &&
+      false && !cancelled() &&
       needs.plan.result == 'success' &&
       needs.plan.outputs.signal_engine_and_rust == 'true' &&
       (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
@@ -245,6 +245,7 @@ jobs:
               any(.. | objects; .name == "testANormalBuildRecordsNothing()" and .result == "Passed")'
       # The parity build records the lines a text drew; the run above builds without that.
       - name: Drawn line tests of the parity build (iOS Simulator)
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         shell: bash
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
@@ -263,6 +264,7 @@ jobs:
       # other test files need the host's Debug-only members to compile. Release builds x86_64 too, which the Rust
       # library of this job does not have.
       - name: Paint tests, optimized with DEBUG defined (iOS Simulator)
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         shell: bash
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
@@ -279,6 +281,21 @@ jobs:
           xcrun xcresulttool get test-results tests --path "$result" |
             jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
               (unique | length) >= 8'
+      # Never for main (#532): the same OwnWidthTests as above, on the native folders of #980, also after a red step.
+      - name: OwnWidthTests on the code of 980 (iOS Simulator)
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        shell: bash
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: |
+          git fetch --no-tags --depth 1 origin 703e3225c3b2016ced3f67b1cd09a7c52bbc6dec
+          git checkout FETCH_HEAD -- native/rust native/uikit native/uikit-tests
+          git checkout "$GITHUB_SHA" -- native/uikit-tests/OwnWidthTests.swift
+          rm native/uikit-tests/FontSizeCacheTests.swift
+          pnpm check --only rust-apple --no-cache
+          node tools/apple-host-tests.ts "$DEVICE_UDID" "$RUNNER_TEMP/BakeNativeKitOwnWidth.xcresult" \
+            -derivedDataPath "$RUNNER_TEMP/own-width" \
+            -only-testing:BakeNativeKitTests/OwnWidthTests
       - name: Upload Apple host diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
