@@ -82,3 +82,18 @@ test('missing, package and non-CSS imports are left for the build to resolve', (
   const theme = panel.match(/['"]([^'"]+theme.css)['"]/)!;
   expect(readFileSync(resolve(root, 'src', theme[1]), 'utf8')).toContain('.theme');
 });
+
+test('the web page of ui-about shows the SwiftUI card only when the target it is compared with draws it', () => {
+  const source = readFileSync(join(makeVariant('ui-about'), 'src/App.tsrx'), 'utf8');
+  const constant = source.match(/^const WEB_SWIFT_UI_CARD =[^;]*;/m)?.[0] ?? '';
+  const condition = source.match(/@if \((.*)\) \{\s*<SwiftHost matchContents/)![1];
+  const script = `${constant} return ${condition}`;
+  const shown = (build: string, comparedWith?: string) =>
+    new Function('globalThis', script.replaceAll('import.meta.env.BAKE_TARGET', JSON.stringify(build)))({
+      __parity5Target: comparedWith,
+    });
+  expect(['ios', 'mac', 'android', 'windows'].filter((target) => shown(target))).toEqual(['ios']);
+  expect(['ios', 'mac', 'android', 'windows'].filter((target) => shown('web', target))).toEqual(['ios']);
+  // The web page alone, compared with nothing.
+  expect(shown('web')).toBe(true);
+});
