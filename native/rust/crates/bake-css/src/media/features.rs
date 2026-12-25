@@ -153,17 +153,7 @@ fn boolean(name: &str, env: &MediaEnvironment) -> Truth {
 
 /// `<mf-range>`: `width >= 600px`, `600px <= width`, `400px <= width <= 700px`. A name alone is a boolean.
 fn range(s: &str, env: &MediaEnvironment) -> Truth {
-    let mut operands = Vec::new();
-    let mut ops = Vec::new();
-    let mut rest = s;
-    while let Some(at) = rest.find(['<', '>', '=']) {
-        let after = &rest[at + 1..];
-        let len = if !rest[at..].starts_with('=') && after.starts_with('=') { 2 } else { 1 };
-        operands.push(text::trim(&rest[..at]));
-        ops.push(&rest[at..at + len]);
-        rest = &rest[at + len..];
-    }
-    operands.push(text::trim(rest));
+    let (operands, ops) = operands(s);
     match (&operands[..], &ops[..]) {
         ([name], []) => boolean(name, env),
         ([a, b], [op]) => match (Number::ranged(a), Number::ranged(b)) {
@@ -179,6 +169,22 @@ fn range(s: &str, env: &MediaEnvironment) -> Truth {
         }
         _ => None,
     }
+}
+
+/// What stands between the comparison signs of a range, and the signs.
+pub(super) fn operands(s: &str) -> (Vec<&str>, Vec<&str>) {
+    let mut operands = Vec::new();
+    let mut ops = Vec::new();
+    let mut rest = s;
+    while let Some(at) = rest.find(['<', '>', '=']) {
+        let after = &rest[at + 1..];
+        let len = if !rest[at..].starts_with('=') && after.starts_with('=') { 2 } else { 1 };
+        operands.push(text::trim(&rest[..at]));
+        ops.push(&rest[at..at + len]);
+        rest = &rest[at + len..];
+    }
+    operands.push(text::trim(rest));
+    (operands, ops)
 }
 
 /// `<ratio>`: `16/9`, or a number for one over 1. Anything over 0 is infinite, `0/0` too: it stands for `1/0`

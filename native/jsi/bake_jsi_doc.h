@@ -20,7 +20,8 @@ typedef struct JsiDocOps {
   void (*opacity_direct)(void *, bake_node *, float);
   void (*set_string)(void *, bake_node *, uint8_t, const uint8_t *, size_t);
   void (*focus)(void *, bake_node *, uint8_t, uint8_t);
-  void (*scroll_to)(void *, bake_node *, float, float, uint8_t);
+  // Returns 1 when the scroll waits for the next commit.
+  uint8_t (*scroll_to)(void *, bake_node *, float, float, uint8_t);
   void (*publish_background)(void *, bake_node *);
   void (*publish_custom_floats)(void *, bake_node *);
   void (*reparent)(void *, bake_node *, bake_node *, bake_node *);
@@ -61,6 +62,11 @@ void bake_jsi_core_geometry(void *, bake_node *, uint8_t, float *);
 uint32_t bake_jsi_core_layout_changes(void *);
 void bake_jsi_core_measure_in_window(void *, bake_node *, float, float, float *);
 size_t bake_jsi_core_computed_style(void *, bake_node *, const uint8_t *, size_t, uint8_t *, size_t);
+// matchMedia. The text is written as for computed_style. A report is due once, after a commit, while JS listens.
+size_t bake_jsi_core_media_text(const uint8_t *, size_t, uint8_t *, size_t);
+uint8_t bake_jsi_core_media_matches(void *, const uint8_t *, size_t);
+void bake_jsi_core_watch_media(void *, uint8_t);
+uint8_t bake_jsi_core_take_media_report(void *);
 void bake_jsi_core_overlay(JsiDocHandle, bake_node *, uint8_t, bake_node *);
 
 // The document and callback context must outlive the runtime.

@@ -9,12 +9,14 @@ mod char_widths;
 mod commit;
 mod restyle;
 mod scroll_limit;
+mod scroll_wish;
 mod computed_style;
 mod dump_paints;
 mod font_metrics;
 mod host_apply;
 mod host_content;
 mod child_order;
+mod child_positions;
 mod host_lift;
 mod interaction;
 pub(crate) mod inline_text;
@@ -23,11 +25,13 @@ mod keyboard;
 pub use keyboard::{KeyboardFrame, SCROLL_FOCUS};
 mod layout_dump;
 mod letter_spacing;
+mod media;
 mod line_count;
 mod layout_queries;
 mod layout_pass;
 mod layout_state;
 pub(crate) mod line_clamp;
+mod names;
 mod overlays;
 mod parked_views;
 pub use overlays::HostOverlayEntry;
@@ -186,6 +190,7 @@ pub struct DocCore {
     switch_size: switch_size::SwitchSize,
     pub layout: TaffyLayout,
     pub root: *mut Node,
+    child_changes: child_positions::ChildChanges,
     // Generated leaves removed during cascade. The host releases them before painting.
     retired_pseudos: Vec<*mut Node>,
     pub viewport_w: f32,
@@ -194,9 +199,12 @@ pub struct DocCore {
     /// Changes of boxes with one of `SILENT_HANDLERS`, and how many of them JS has read or was told to read.
     layout_changes: u32,
     layout_reported: u32,
+    /// While a `MediaQueryList` has a listener: the changes of the environment that JS was told of.
+    media_watch: Option<u32>,
     scroll_moves: Vec<*mut Node>,
     /// What the host has. `NAN` before the first layout, so every document sends its own once.
     page_height: f32,
+    scroll_wishes: Vec<scroll_wish::ScrollWish>,
     unreported_scrolls: Vec<u64>,
     page_background: page_background::PageBackground,
     pub dpr: f32,
@@ -265,14 +273,17 @@ impl DocCore {
             present_canvas: None,
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),
+            child_changes: Default::default(),
             retired_pseudos: Vec::new(),
             viewport_w: 0.0,
             viewport_h: 0.0,
             layout_state: LayoutState::new(),
             layout_changes: 0,
             layout_reported: 0,
+            media_watch: None,
             scroll_moves: Vec::new(),
             page_height: f32::NAN,
+            scroll_wishes: Vec::new(),
             unreported_scrolls: Vec::new(),
             page_background: Default::default(),
             dpr: 1.0,
@@ -593,34 +604,3 @@ pub fn dump_ptr(p: usize) -> i64 {
     p as u64 as i64
 }
 
-/// Whether inserting or removing `child` under `parent` can change what a `<label>` or a
-/// `<legend>` names: the child is one (`deep`: or holds one), or it is inside one. React builds a
-/// subtree bottom-up, so a label deep in an inserted subtree was seen when it was inserted into its
-/// own parent.
-unsafe fn touches_label(parent: *const Node, child: *const Node, deep: bool) -> bool {
-    use crate::a11y::names_another;
-    unsafe fn holds_label(n: *const Node) -> bool {
-        names_another(&*n) || (*n).children.iter().any(|&c| !c.is_null() && holds_label(c))
-    }
-    let mut cur = parent;
-    while !cur.is_null() {
-        if names_another(&*cur) {
-            return true;
-        }
-        cur = (*cur).parent;
-    }
-    if deep { holds_label(child) } else { names_another(&*child) }
-}
-
-/// Marks every element another can name (`a11y::named_by_another`) for a new accessible name.
-unsafe fn mark_labelable_dirty(n: *mut Node) {
-    if n.is_null() || (*n).removed {
-        return;
-    }
-    if crate::a11y::named_by_another(&*n) {
-        mark_dirty(n, DIRTY_A11Y);
-    }
-    for &c in &(*n).children {
-        mark_labelable_dirty(c);
-    }
-}

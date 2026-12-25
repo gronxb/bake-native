@@ -33,6 +33,8 @@ export interface DesktopLaunchRequest {
   clearState?: boolean;
   /** Explicit system text-size multiplier override (`--font-scale`). */
   fontScale?: number;
+  /** The color scheme of this window, whatever the system has (`--color-scheme`). */
+  colorScheme?: 'light' | 'dark';
 }
 
 function buildTarget(platform: DesktopPlatform): 'mac' | 'windows' {
@@ -94,6 +96,7 @@ export function desktopLaunchArgs(
     ...(params ? ['--params', params] : []),
     ...(request.clearState ? ['--fresh-state'] : []),
     ...(request.fontScale !== undefined ? ['--font-scale', String(request.fontScale)] : []),
+    ...(request.colorScheme ? ['--color-scheme', request.colorScheme] : []),
   ];
 }
 
