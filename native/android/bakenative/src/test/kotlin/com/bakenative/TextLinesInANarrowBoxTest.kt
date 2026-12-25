@@ -6,6 +6,7 @@ import android.graphics.Color
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.nextUp
 import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -24,9 +25,9 @@ private const val LINE_HEIGHT = 24
  * one string without inline content. A `StaticLayout` takes whole pixels, so a host that breaks such lines itself has
  * to round the box. Rounded down, a word that fits is cut. Rounded up, a line that is too wide stays.
  *
- * Each expected line is Chromium 159.0.8154.6's, measured with `probes/514/lines.cjs` at 1, 2, 2.625 and 3, for first
- * lines of 84 to 105 px. There a word is never cut: in a box that is too narrow it sticks out. A line of several words,
- * or of Korean syllables, loses its last part when the box is 2 units of 1/64 device px too narrow.
+ * Each expected line is Chromium 159.0.8154.6's, measured with `docs/design/narrow-text/lines.cjs` at 1, 2, 2.625
+ * and 3, for first lines of 84 to 105 px. There a word is never cut: in a box that is too narrow it sticks out. A line
+ * of several words, or of Korean syllables, loses its last part when the box is 2 units of 1/64 device px too narrow.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
@@ -63,22 +64,25 @@ class TextLinesInANarrowBoxTest {
     private val korean = "native/rust/crates/bake-text/corpus/fonts/BakeCorpusSans-Regular.ttf"
 
     private val word = "extraordinary"
-    private val hebrewWord = "\u05e2\u05d5\u05dc\u05de\u05d5\u05ea\u05e9\u05dc\u05d5\u05dd"
-    private val shalom = "\u05e9\u05dc\u05d5\u05dd"
+
+    // These Hebrew letters are as wide in either direction, so #1086 (the host measures them from left to right) does not
+    // move the box. By the font's widths each text has a size that ends its first line where each of [boxes] does.
+    private val olam = "\u05e2\u05d5\u05dc\u05dd"
+    private val hebrewWord = olam + "\u05e2\u05d5\u05dc\u05de\u05d5\u05ea"
     private val syllables = "\uad6d\uaddc".repeat(7)
 
     // A cut letter has room on a short second line. A full one makes a line more of it.
     private val shortSecond = Case("a word, short second line", latin, word, listOf(word, "text"))
     private val fullSecond = Case("a word, full second line", latin, word, listOf(word, "text" + "i".repeat(15)))
     private val hebrewSecond =
-        Case("a Hebrew word, full second line", hebrew, hebrewWord, listOf(hebrewWord, shalom + "\u05d5".repeat(9)), rtl = true)
+        Case("a Hebrew word, full second line", hebrew, hebrewWord, listOf(hebrewWord, olam + "\u05d5".repeat(9)), rtl = true)
     private val koreanWord =
         Case("7 of 14 Korean syllables", korean, syllables.take(7), listOf(syllables.take(7), syllables.drop(7)), space = "")
     private val exact = listOf(shortSecond, fullSecond, hebrewSecond, koreanWord)
 
     private val narrowerLines = listOf(
         Case("two words", latin, "some words", listOf("some", "words text")),
-        Case("two Hebrew words", hebrew, "$shalom $shalom", listOf(shalom, "$shalom \u05e9\u05dc"), rtl = true),
+        Case("two Hebrew words", hebrew, "$olam $olam", listOf(olam, "$olam \u05e9\u05dc"), rtl = true),
         Case(
             "7 of 14 Korean syllables", korean, syllables.take(7),
             listOf(syllables.take(6), syllables.substring(6, 12), syllables.drop(12)), space = "",
@@ -122,8 +126,9 @@ class TextLinesInANarrowBoxTest {
         useFont(case.font)
         val steps = 64f * 1000f / (measured(density, case.first, 1000f, 0, -1f).first * density)
         return ((82 * steps).toInt()..(106 * steps).toInt()).map { it / 64f }
-            // The core's size is in dp. Only sizes that come back as they are.
-            .filter { (it / density) * density == it }
+            // The core's size is in dp. At 2.625 one size in ten does not come back as it is, four in a row. The next
+            // float does, and the library cuts it to the same 1/64 px.
+            .map { size -> generateSequence(size) { it.nextUp() }.first { (it / density) * density == it } }
             .map { it to firstLineUnits(case, density, it) }
     }
 
