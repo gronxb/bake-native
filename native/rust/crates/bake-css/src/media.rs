@@ -1,22 +1,16 @@
-//! Media Queries Level 4 subset evaluator (port of `Parser/Media.swift`).
+//! Media Queries Level 4 subset evaluator, and the container conditions.
+
+mod features;
+mod syntax;
 
 use crate::lengths::{self, LenCtx};
-use crate::text::{self, parse_double, parse_int, smax};
+use crate::text::{self, smax};
 use crate::types::{ColorScheme, MediaEnvironment};
-
-/// Media features [`plain`] and range syntax evaluate (anything else is false: the lint rejects it).
-const KNOWN_FEATURES: &[&str] = &[
-    "prefers-color-scheme", "min-width", "min-device-width", "max-width", "max-device-width", "width", "device-width",
-    "min-height", "min-device-height", "max-height", "max-device-height", "height", "device-height", "orientation",
-    "min-aspect-ratio", "max-aspect-ratio", "aspect-ratio", "device-aspect-ratio", "prefers-reduced-motion", "prefers-contrast",
-    "prefers-reduced-transparency", "prefers-reduced-data", "forced-colors", "inverted-colors", "hover", "any-hover", "pointer",
-    "any-pointer", "display-mode", "scripting", "update", "color-gamut", "dynamic-range", "video-dynamic-range", "color",
-    "min-color", "grid", "-webkit-min-device-pixel-ratio", "min--moz-device-pixel-ratio", "-webkit-max-device-pixel-ratio",
-    "-webkit-device-pixel-ratio", "min-resolution", "max-resolution", "resolution",
-];
+use features::ratio;
 
 /// The first media feature in a `@media` prelude the engine does not evaluate.
 pub(crate) fn unknown_feature(list: &str) -> Option<String> {
+    let any = MediaEnvironment::new(ColorScheme::Light, 0.0, 0.0);
     let t = text::lower(list);
     let b = t.as_bytes();
     let mut i = 0;
@@ -41,7 +35,7 @@ pub(crate) fn unknown_feature(list: &str) -> Option<String> {
                 .collect()
         };
         for n in names {
-            if !KNOWN_FEATURES.contains(&n) {
+            if !features::is_known(n, &any) {
                 return Some(n.to_owned());
             }
         }
@@ -50,303 +44,23 @@ pub(crate) fn unknown_feature(list: &str) -> Option<String> {
     None
 }
 
+/// Whether a media query list matches: no query at all does, and a query with a syntax error is `not all`
+/// (Media Queries 4, section 3.2).
 pub(crate) fn matches(list: &str, env: &MediaEnvironment) -> bool {
-    let t = text::lower(text::trim(list));
+    let t = text::lower(text::trim(&text::strip_comments(list)));
     if t.is_empty() {
         return true;
     }
-    text::split_top_level(&t, b',').iter().any(|q| query(q, env))
-}
-
-fn query(q: &str, env: &MediaEnvironment) -> bool {
-    let s = text::trim(q);
-    if s.is_empty() {
-        return false;
-    }
-    if s.starts_with('(') || s.starts_with("not (") || s.starts_with("not(") {
-        return condition(s, env).unwrap_or(false);
-    }
-    // Swift `split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)`.
-    let mut words = split_max(s, 2);
-    let mut negate = false;
-    if words.first().map(|w| w.as_str()) == Some("not") {
-        negate = true;
-        words.remove(0);
-    } else if words.first().map(|w| w.as_str()) == Some("only") {
-        words.remove(0);
-    }
-    let Some(ty) = words.first().cloned() else { return false };
-    let rest = words[1..].join(" ");
-    let type_ok = ty == "all" || ty == "screen";
-    let mut result = type_ok;
-    let r = text::trim(&rest);
-    if !r.is_empty() {
-        let Some(after) = r.strip_prefix("and") else { return false };
-        let cond = text::trim(after);
-        let Some(c) = condition(cond, env) else { return false };
-        result = result && c;
-    }
-    if negate { !result } else { result }
-}
-
-/// Swift `split(separator: " ", maxSplits:, omittingEmptySubsequences: true)`.
-fn split_max(s: &str, max_splits: usize) -> Vec<String> {
-    let b = s.as_bytes();
-    let mut out: Vec<String> = Vec::new();
-    let mut start = 0usize;
-    let mut end = 0usize;
-    while end < b.len() {
-        if b[end] == b' ' {
-            let appended = if start != end {
-                out.push(s[start..end].to_owned());
-                true
-            } else {
-                false
-            };
-            end += 1;
-            start = end;
-            if appended && out.len() == max_splits {
-                break;
-            }
-            continue;
-        }
-        end += 1;
-    }
-    if start != b.len() {
-        out.push(s[start..].to_owned());
-    }
-    out
-}
-
-/// condition := 'not' in-parens | in-parens (('and' | 'or') in-parens)*
-fn condition(s: &str, env: &MediaEnvironment) -> Option<bool> {
-    let mut p = Scanner { b: s.as_bytes(), i: 0 };
-    let v = p.condition(env)?;
-    p.ws();
-    if p.i == p.b.len() { Some(v) } else { None }
-}
-
-struct Scanner<'a> {
-    b: &'a [u8],
-    i: usize,
-}
-
-impl Scanner<'_> {
-    fn ws(&mut self) {
-        while self.i < self.b.len() && text::is_ws(self.b[self.i]) {
-            self.i += 1;
-        }
-    }
-    fn keyword(&mut self, k: &str) -> bool {
-        let kb = k.as_bytes();
-        if !(self.i + kb.len() <= self.b.len() && &self.b[self.i..self.i + kb.len()] == kb) {
-            return false;
-        }
-        let after = self.i + kb.len();
-        if after < self.b.len() && !(text::is_ws(self.b[after]) || self.b[after] == b'(') {
-            return false;
-        }
-        self.i = after;
-        true
-    }
-    fn condition(&mut self, env: &MediaEnvironment) -> Option<bool> {
-        self.ws();
-        if self.keyword("not") {
-            self.ws();
-            return self.in_parens(env).map(|v| !v);
-        }
-        let mut v = self.in_parens(env)?;
-        loop {
-            self.ws();
-            if self.keyword("and") {
-                let r = self.in_parens(env)?;
-                v = v && r;
-                continue;
-            }
-            if self.keyword("or") {
-                let r = self.in_parens(env)?;
-                v = v || r;
-                continue;
-            }
-            return Some(v);
-        }
-    }
-    fn in_parens(&mut self, env: &MediaEnvironment) -> Option<bool> {
-        self.ws();
-        if !(self.i < self.b.len() && self.b[self.i] == b'(') {
-            return None;
-        }
-        let close = text::matching_paren(self.b, self.i)?;
-        let inner_s = text::decode(&self.b[self.i + 1..close]);
-        let inner = text::trim(&inner_s);
-        self.i = close + 1;
-        if inner.starts_with('(') || inner.starts_with("not ") || inner.starts_with("not(") {
-            return Some(condition(inner, env).unwrap_or(false));
-        }
-        Some(feature(inner, env))
-    }
+    let feature = |s: &str| features::feature(s, env);
+    text::split_top_level(&t, b',').iter().any(|query| syntax::matches(query, &feature) == Ok(true))
 }
 
 fn length(s: &str, env: &MediaEnvironment) -> Option<f64> {
-    let l = lengths::lin(text::trim(s))?;
-    if l.has_pct {
-        return None;
-    }
+    let l = lengths::spec(text::trim(s), lengths::ANY).filter(|l| !l.has_pct())?;
     // em / rem in a media query are the initial font size (Media Queries 4), which follows the
     // system text size as a browser's default font size setting does.
     let c = LenCtx::new(env.root_font_size, env.root_font_size, env.viewport_width, env.viewport_height);
-    Some(c.px(&l))
-}
-
-fn ratio(s: &str) -> Option<f64> {
-    // Swift `split(separator: "/")` omits empty pieces.
-    let parts: Vec<&str> = s.split('/').filter(|p| !p.is_empty()).map(text::trim).collect();
-    if parts.len() == 2
-        && let (Some(a), Some(b)) = (parse_double(parts[0]), parse_double(parts[1]))
-        && b != 0.0
-    {
-        return Some(a / b);
-    }
-    parse_double(text::trim(s))
-}
-
-fn resolution(s: &str) -> Option<f64> {
-    let (v, u) = text::dimension(text::trim(s))?;
-    match u.as_str() {
-        "dppx" | "x" => Some(v),
-        "dpi" => Some(v / 96.0),
-        "dpcm" => Some(v * 2.54 / 96.0),
-        _ => None,
-    }
-}
-
-fn feature(s: &str, env: &MediaEnvironment) -> bool {
-    if let Some(colon) = s.find(':') {
-        let name = text::trim(&s[..colon]);
-        let value = text::trim(&s[colon + 1..]);
-        return plain(name, value, env);
-    }
-    // Range syntax: `width >= 600px`, `400px <= width <= 700px`.
-    const OPS: [&str; 5] = ["<=", ">=", "<", ">", "="];
-    let mut tokens: Vec<String> = Vec::new();
-    let mut cur = String::new();
-    let mut idx = 0usize;
-    while idx < s.len() {
-        let rest = &s[idx..];
-        if let Some(op) = OPS.iter().find(|op| rest.starts_with(**op)) {
-            tokens.push(text::trim(&cur).to_owned());
-            cur.clear();
-            tokens.push((*op).to_owned());
-            idx += op.len();
-        } else {
-            let ch = rest.chars().next().unwrap();
-            cur.push(ch);
-            idx += ch.len_utf8();
-        }
-    }
-    tokens.push(text::trim(&cur).to_owned());
-    if tokens.len() == 1 {
-        return boolean(&tokens[0], env);
-    }
-    fn cmp(a: f64, op: &str, b: f64) -> bool {
-        match op {
-            "<" => a < b,
-            "<=" => a <= b,
-            ">" => a > b,
-            ">=" => a >= b,
-            _ => (a - b).abs() < 0.0001,
-        }
-    }
-    let value = |name: &str| -> Option<f64> {
-        match name {
-            "width" | "device-width" => Some(env.viewport_width),
-            "height" | "device-height" => Some(env.viewport_height),
-            "aspect-ratio" | "device-aspect-ratio" => Some(env.viewport_width / smax(1.0, env.viewport_height)),
-            "resolution" => Some(env.device_pixel_ratio),
-            _ => None,
-        }
-    };
-    let operand = |s: &str, feature: &str| -> Option<f64> {
-        if feature.contains("aspect-ratio") {
-            return ratio(s);
-        }
-        if feature == "resolution" {
-            return resolution(s);
-        }
-        length(s, env)
-    };
-    if tokens.len() == 3 {
-        if let Some(f) = value(&tokens[0])
-            && let Some(v) = operand(&tokens[2], &tokens[0])
-        {
-            return cmp(f, &tokens[1], v);
-        }
-        if let Some(f) = value(&tokens[2])
-            && let Some(v) = operand(&tokens[0], &tokens[2])
-        {
-            return cmp(v, &tokens[1], f);
-        }
-        return false;
-    }
-    if tokens.len() == 5
-        && let Some(f) = value(&tokens[2])
-        && let Some(a) = operand(&tokens[0], &tokens[2])
-        && let Some(c) = operand(&tokens[4], &tokens[2])
-    {
-        return cmp(a, &tokens[1], f) && cmp(f, &tokens[3], c);
-    }
-    false
-}
-
-fn boolean(name: &str, env: &MediaEnvironment) -> bool {
-    match name {
-        "width" | "height" | "color" | "grid" | "orientation" | "device-width" | "device-height" | "aspect-ratio"
-        | "resolution" => name != "grid",
-        "hover" | "any-hover" => env.has_fine_pointer,
-        "pointer" | "any-pointer" => true,
-        "prefers-reduced-motion" => env.prefers_reduced_motion,
-        "prefers-color-scheme" => true,
-        _ => false,
-    }
-}
-
-fn plain(name: &str, value: &str, env: &MediaEnvironment) -> bool {
-    let w = env.viewport_width;
-    let h = env.viewport_height;
-    let dpr = env.device_pixel_ratio;
-    match name {
-        "prefers-color-scheme" => value == if env.color_scheme == ColorScheme::Dark { "dark" } else { "light" },
-        "min-width" | "min-device-width" => length(value, env).map(|v| w >= v).unwrap_or(false),
-        "max-width" | "max-device-width" => length(value, env).map(|v| w <= v).unwrap_or(false),
-        "width" | "device-width" => length(value, env).map(|v| (w - v).abs() < 0.01).unwrap_or(false),
-        "min-height" | "min-device-height" => length(value, env).map(|v| h >= v).unwrap_or(false),
-        "max-height" | "max-device-height" => length(value, env).map(|v| h <= v).unwrap_or(false),
-        "height" | "device-height" => length(value, env).map(|v| (h - v).abs() < 0.01).unwrap_or(false),
-        "orientation" => value == if h >= w { "portrait" } else { "landscape" },
-        "min-aspect-ratio" => ratio(value).map(|v| w / smax(1.0, h) >= v).unwrap_or(false),
-        "max-aspect-ratio" => ratio(value).map(|v| w / smax(1.0, h) <= v).unwrap_or(false),
-        "prefers-reduced-motion" => value == if env.prefers_reduced_motion { "reduce" } else { "no-preference" },
-        "prefers-contrast" | "prefers-reduced-transparency" | "prefers-reduced-data" => value == "no-preference",
-        "forced-colors" | "inverted-colors" => value == "none",
-        "hover" | "any-hover" => value == if env.has_fine_pointer { "hover" } else { "none" },
-        "pointer" | "any-pointer" => value == if env.has_fine_pointer { "fine" } else { "coarse" },
-        "display-mode" => value == "browser",
-        "scripting" => value == "enabled",
-        "update" => value == "fast",
-        "color-gamut" => value == "srgb" || value == "p3",
-        "dynamic-range" | "video-dynamic-range" => value == "standard",
-        "color" => parse_int(value).unwrap_or(0) <= 8,
-        "min-color" => parse_int(value).unwrap_or(99) <= 8,
-        "-webkit-min-device-pixel-ratio" | "min--moz-device-pixel-ratio" => {
-            parse_double(value).map(|v| dpr >= v).unwrap_or(false)
-        }
-        "-webkit-max-device-pixel-ratio" => parse_double(value).map(|v| dpr <= v).unwrap_or(false),
-        "-webkit-device-pixel-ratio" => parse_double(value).map(|v| dpr == v).unwrap_or(false),
-        "min-resolution" => resolution(value).map(|v| dpr >= v).unwrap_or(false),
-        "max-resolution" => resolution(value).map(|v| dpr <= v).unwrap_or(false),
-        "resolution" => resolution(value).map(|v| dpr == v).unwrap_or(false),
-        _ => false,
-    }
+    c.length(&l).resolve(None)
 }
 
 /// A parsed `@container` prelude: optional container name and size condition string.
