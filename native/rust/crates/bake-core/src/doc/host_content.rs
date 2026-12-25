@@ -188,7 +188,17 @@ impl<H: NativeHostConfig> Doc<H> {
         if vk == VIEW_KIND_TEXT {
             let meta = build_applied_text_meta(&*node, insets);
             let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
-            let unbroken = H::BREAKS_LINES && unbroken::is_unbroken(&*node, my_in_scroll.w - insets[1] - insets[3]);
+            if H::BREAKS_LINES && (*node).computed.inherited.letter_spacing.abs() > 0.001 {
+                let text = (*node).text.as_deref().unwrap_or("");
+                self.host.measure_text(&bake_host::TextMeasureReq {
+                    text_ptr: text.as_ptr(),
+                    text_len: text.len(),
+                    font_size: 10.0,
+                    max_width: f32::INFINITY,
+                    ..Default::default()
+                });
+            }
+            let unbroken = unbroken::is_unbroken(&*node, my_in_scroll.w - insets[1] - insets[3]);
             let unbroken_moved = std::mem::replace(&mut (*node).applied.unbroken, unbroken) != unbroken;
             let mut need_text = (dirty & DIRTY_TEXT) != 0
                 || !(*node).applied.text_applied
