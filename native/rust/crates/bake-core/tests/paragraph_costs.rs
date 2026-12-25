@@ -12,7 +12,9 @@ use std::ptr::null_mut;
 use bake_core::doc::{HostFontMetrics, NativeDoc};
 use bake_core::node::Node;
 use bake_core::tags::Tag;
-use bake_host::{CHostVTable, HostNodeKind, PaintItem, PaintProperties, ResolvedTextRuns, Size, TextMeasureReq};
+use bake_host::c_vtable::{CHostVTable, PaintProperties};
+use bake_host::paint::PaintItem;
+use bake_host::{HostNodeKind, ResolvedTextRuns, Size, TextMeasureReq};
 
 const PARAGRAPHS: usize = 500;
 const CSS: &str = ".p { width: 150px; font-family: Inter; font-size: 16px; line-height: 24px; } .color { color: #cc0000; }";
@@ -82,6 +84,17 @@ unsafe extern "C" fn measure_text(_: *mut c_void, req: *const TextMeasureReq) ->
     Size::new(w, h)
 }
 
+unsafe fn styled_measure(
+    _: *mut c_void, _: &[String], text: &str, _: f32, _: u16, _: bool, _: u8, _: f32, _: u8, _: u8,
+) -> Option<(f32, f32)> {
+    Some(size(text.chars().count()))
+}
+
+unsafe fn styled_font_metrics(_: *mut c_void, _: &[String], _: f32, _: u16, _: bool) -> Option<HostFontMetrics> {
+    count(|c| c.fonts += 1);
+    Some(HostFontMetrics { ascent: 15., descent: 5., normal_line_height: 20., ..Default::default() })
+}
+
 /// Null `props`: a child gets its place, which is no paint.
 unsafe extern "C" fn apply_paint(
     _: *mut c_void, _: *mut c_void, props: *const PaintProperties, _: *const PaintItem, items: u32, _: usize, _: u32,
@@ -130,11 +143,8 @@ unsafe fn run(letters: &str, inside: bool) -> [(Counts, (usize, usize)); 2] {
         ..Default::default()
     };
     let mut doc = NativeDoc::new_with_host(table, 8 as *mut c_void);
-    doc.styled_measure = Some(|_, _, text, _, _, _, _, _, _, _| Some(size(text.chars().count())));
-    doc.styled_font_metrics = Some(|_, _, _, _, _| {
-        count(|c| c.fonts += 1);
-        Some(HostFontMetrics { ascent: 15., descent: 5., normal_line_height: 20., ..Default::default() })
-    });
+    doc.styled_measure = Some(styled_measure);
+    doc.styled_font_metrics = Some(styled_font_metrics);
     doc.load_stylesheet(CSS);
     let space = if inside { "" } else { " " };
     let w = |n| word(letters, n);
