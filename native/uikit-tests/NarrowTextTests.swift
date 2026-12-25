@@ -64,7 +64,8 @@ final class NarrowTextTests: XCTestCase {
 
   /// Boxes narrower than one character, with this host's own measure. `narrow_text_tests.rs` and
   /// `NarrowTextMeasureDeviceTest.kt` have the same cases. The expected lines are the ones of Chromium 159.0.8154.6 at
-  /// device scale 1 and 3 (`probes/532/widths.html`). The core places the lines unless a word may be cut (`anywhere`).
+  /// device scale 1 and 3 (`docs/design/narrow-text/widths.html`). The core places the lines unless a
+  /// word may be cut (`anywhere`).
   func testNarrowLinesBreakAsInChromium() throws {
     let cases = [
       Case(name: "two words", css: "", text: "Mina Kim", lines: 2),

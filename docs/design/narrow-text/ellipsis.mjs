@@ -1,5 +1,5 @@
 // Where Chromium draws "…" under a line clamp, read from the pixels: the DOM does not tell it.
-//   node probes/532/ellipsis.mjs     prints, for each case of widths.html, what each line shows
+//   node docs/design/narrow-text/ellipsis.mjs     prints, for each case of widths.html, what each line shows
 // A line is compared with every text it could show, drawn in the same font in a box that clips: the whole line, and
 // each start with "…" that fits. "text" is the nearest one, "off" the values in which it differs (0 is an exact
 // match) and "next" the same number for the second nearest. An answer counts only when "off" is far below "next".

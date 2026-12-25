@@ -1,7 +1,7 @@
 //! A width of 0 is a real width (#532): only an infinite one means "no limit". A line breaks at each
 //! opportunity, a word that does not fit is not cut, and a line that is too long starts at the start edge.
 //! Every character is 6px wide and every line 12px high, as with 10px Courier New in Chromium. The expected
-//! numbers follow CSS Text 3 (§5.2, §7.1); `probes/532/widths.html` prints the ones of Chromium.
+//! numbers follow CSS Text 3 (§5.2, §7.1); `docs/design/narrow-text/widths.html` prints the ones of Chromium.
 use bake_core::doc::Doc;
 use bake_core::node::Node;
 use bake_core::style_keys::{StyleKey, UNIT_POINT};
@@ -285,7 +285,7 @@ unsafe fn beside_mina(scale: f32, class: &str, beside: i32, text: &str) -> (Box<
 
 /// One unit of the layout decides. A word that just fits stays with its host, which draws it on one line. One that
 /// is a unit too wide would be cut there, so the core places it. Chromium 159.0.8154.6 keeps the word on one line
-/// in both boxes at each scale (`probes/532/one-unit.cjs`).
+/// in both boxes at each scale (`docs/design/narrow-text/one-unit.cjs`).
 #[test]
 fn a_word_that_is_one_unit_too_wide_is_not_cut_at_any_scale() {
     let mut wrong = Vec::new();
@@ -512,7 +512,7 @@ fn a_word_with_a_slash_is_cut_at_a_character() {
 }
 
 /// A clamp ends its last line in "…" when more lines follow. `text-overflow` does it for each line that is too
-/// wide, also the first of two. The lines are the ones of Chromium 159 (`probes/532/ellipsis.mjs`).
+/// wide, also the first of two. The lines are the ones of Chromium 159 (`docs/design/narrow-text/ellipsis.mjs`).
 #[test]
 fn a_clamp_and_text_overflow_cut_the_lines_chromium_cuts() {
     let cases: [(&str, &str, &[&str], &[&str]); 6] = [
@@ -584,7 +584,8 @@ unsafe fn with_characters(doc: &mut Doc<MockHostConfig>, char_width: f32) {
 }
 
 /// Letter spacing counts for each character, also in a box narrower than 1px. The lines are the ones of Chromium
-/// 159.0.8154.6 at device scale 1 and 3 (`probes/532/widths.html`). A character of 0.1px would fit without its spacing.
+/// 159.0.8154.6 at device scale 1 and 3 (`docs/design/narrow-text/widths.html`). A character of 0.1px would fit
+/// without its spacing.
 #[test]
 fn letter_spacing_counts_in_a_box_below_one_pixel() {
     let mut wrong = Vec::new();
@@ -606,7 +607,8 @@ fn letter_spacing_counts_in_a_box_below_one_pixel() {
 }
 
 /// The control: a textarea that sizes to its text lays it out in at least 1px. Chromium 159.0.8154.6 gives 8 characters
-/// of 0.3px three lines at each of these widths, and a box without a field 8, 8, 4 and 3 (`probes/532/widths.html`).
+/// of 0.3px three lines at each of these widths, and a box without a field 8, 8, 4 and 3
+/// (`docs/design/narrow-text/widths.html`).
 #[test]
 fn a_textarea_lays_its_text_out_in_at_least_one_pixel() {
     unsafe {

@@ -1,6 +1,6 @@
 //! Text in a box narrower than one character, from the stylesheet to the lines, with this host's own measure (#532).
 //! `NarrowTextTests.swift` and `NarrowTextMeasureDeviceTest.kt` have the same cases. The expected lines are the ones
-//! of Chromium 159.0.8154.6 at device scale 1 and 3 (`probes/532/widths.html`).
+//! of Chromium 159.0.8154.6 at device scale 1 and 3 (`docs/design/narrow-text/widths.html`).
 use super::BakeDesktopHost;
 use bake_core::tags::Tag;
 

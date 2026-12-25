@@ -127,7 +127,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     ctrl.placeholder.as_str()
                 };
                 let max_w = match width_mode {
-                    // Chromium lays the text of a field out in at least 1px (`probes/532/widths.html`).
+                    // Chromium lays the text of a field out in at least 1px (`docs/design/narrow-text/widths.html`).
                     MeasureWidth::Definite(w) => w.max(1.0),
                     MeasureWidth::MinContent => 1.0,
                     MeasureWidth::MaxContent => f32::INFINITY,

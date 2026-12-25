@@ -382,7 +382,8 @@ fn wrong_line_counts(measure: impl Fn(&str, f32) -> f32, expected: &[(f32, usize
 }
 
 /// A host measures the lines of a text only where a word may be cut (`overflow-wrap: anywhere`). At a width of 0
-/// each character has a line of its own, as in Chromium (`probes/532/widths.html`). Only an infinite width is no limit.
+/// each character has a line of its own, as in Chromium (`docs/design/narrow-text/widths.html`). Only an
+/// infinite width is no limit.
 const CUT: [(f32, usize); 5] = [(0., 13), (0.3, 13), (0.6, 13), (52., 2), (f32::INFINITY, 1)];
 
 #[test]

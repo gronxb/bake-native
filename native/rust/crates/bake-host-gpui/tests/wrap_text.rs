@@ -31,7 +31,7 @@ fn spaces_at_the_end_of_a_line_hang() {
 }
 
 /// Also when the last letter before the space does not fit itself. Chromium gives "Mina Kim" with
-/// `overflow-wrap: anywhere` 7 lines in these boxes (`probes/532/widths.html`), none of them empty.
+/// `overflow-wrap: anywhere` 7 lines in these boxes (`docs/design/narrow-text/widths.html`), none of them empty.
 #[test]
 fn a_space_after_a_cut_word_has_no_line_of_its_own() {
     for width in [0.0, 0.3, 0.6] {
@@ -40,7 +40,7 @@ fn a_space_after_a_cut_word_has_no_line_of_its_own() {
 }
 
 /// A no-break space does not hang, so a cut word may end before it. An ideographic space hangs. Chromium
-/// 159.0.8154.6 has these lines in a box of 3.3 characters (`probes/532/widths.html`).
+/// 159.0.8154.6 has these lines in a box of 3.3 characters (`docs/design/narrow-text/widths.html`).
 #[test]
 fn only_a_space_that_hangs_stays_on_the_line_of_a_cut_word() {
     for space in ["\u{a0}", "\u{202f}"] {

@@ -15,8 +15,8 @@ import org.junit.Test
 /**
  * Text in a box narrower than one character, from the core through this host's own measure (#532). `narrow_text_tests.rs`
  * and `NarrowTextTests.swift` have the same cases. The expected lines are the ones of Chromium 159.0.8154.6 at device
- * scale 1 and 3 (`probes/532/widths.html`). The core places the lines unless a word may be cut (`anywhere`). Needs the
- * JNI libraries.
+ * scale 1 and 3 (`docs/design/narrow-text/widths.html`). The core places the lines unless a word may
+ * be cut (`anywhere`). Needs the JNI libraries.
  */
 class NarrowTextMeasureDeviceTest {
     private class Case(val name: String, val css: String, val text: String, val lines: Int)
