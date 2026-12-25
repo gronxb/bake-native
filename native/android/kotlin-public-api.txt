@@ -428,5 +428,6 @@ var com.bakenative.BakeNativeRootView.onContentHeight: ((Float) -> Unit)?
 var com.bakenative.BakeNativeRootView.onMetricsUpdated: ((BakeNativeMetrics) -> Unit)?
 var com.bakenative.BakeNativeRootView.onPreparePrefetch: ((BakePrefetchRequest) -> Boolean)?
 var com.bakenative.BakeNativeRootView.onPrepareRequest: ((BakePrefetchRequest) -> Boolean)?
+var com.bakenative.BakeNativeRootView.showsUncaughtErrors: Boolean
 var com.bakenative.BakeNativeRootView.syncsHostWindowChrome: Boolean
 var com.bakenative.BakePrefetchRequest.url: String
