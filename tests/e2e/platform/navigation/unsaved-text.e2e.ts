@@ -51,7 +51,7 @@ for (const way of ['system back', 'header button'] as const) {
 
       await screen.getByText('Keep', { exact: true }).tap();
       await expect(asks).toBeHidden();
-      await field.tap();
+      // It taps the field itself. A tap of our own right before would make a double tap, which selects the word.
       await field.pressSequentially(' more');
       await expect(field, 'the user types on').toHaveValue('draft more');
       if (platform === 'android') await device!.dismissKeyboard();
