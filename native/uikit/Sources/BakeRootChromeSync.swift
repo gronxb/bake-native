@@ -17,7 +17,10 @@ extension BakeNativeRootView {
     }
     if !isHostingExternalHeader {
       BakeHostBar.giveBack(vc.navigationItem)
-      if let nav = vc.navigationController { BakeHostBar.setTint(nil, on: nav.navigationBar) }
+      // Under a pushed page the shared bar has that page's tint, which it gives back itself.
+      if let nav = vc.navigationController, !(nav.topViewController is BakePageController) {
+        BakeHostBar.setTint(nil, on: nav.navigationBar)
+      }
     }
     if !isHostingExternalHeader, vc.contentScrollView(for: .top) === pageScrollView {
       vc.setContentScrollView(nil, for: .top)
