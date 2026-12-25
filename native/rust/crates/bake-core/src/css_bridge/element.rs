@@ -7,6 +7,20 @@ use bake_css::{CssElement, ElementState};
 use crate::node::Node;
 use crate::tags::Tag;
 
+#[cfg(test)]
+thread_local! {
+    /// How often a child list was read, one for each entry.
+    pub(super) static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// An entry of a child list. The matcher reads each one through here, so that a test can count.
+#[inline]
+fn read(child: &*mut Node) -> *mut Node {
+    #[cfg(test)]
+    READS.set(READS.get() + 1);
+    *child
+}
+
 /// Cheap, zero-copy `CssElement` handle wrapping a `*const Node` pointer.
 #[derive(Clone, Copy)]
 pub struct NodeCssHandle(pub *const Node);
@@ -101,7 +115,7 @@ impl CssElement for NodeCssHandle {
 
     fn first_child(&self) -> Option<Self> {
         unsafe {
-            (*self.0).children.iter().copied().find(|&c| (*c).is_sibling()).map(|c| NodeCssHandle(c))
+            (*self.0).children.iter().map(read).find(|&c| (*c).is_sibling()).map(|c| NodeCssHandle(c))
         }
     }
 
@@ -112,8 +126,8 @@ impl CssElement for NodeCssHandle {
                 return None;
             }
             let kids = &(*p).children;
-            let pos = kids.iter().position(|&c| c as *const Node == self.0)?;
-            kids[..pos].iter().rev().copied().find(|&c| (*c).is_sibling()).map(|c| NodeCssHandle(c))
+            let pos = kids.iter().position(|c| read(c) as *const Node == self.0)?;
+            kids[..pos].iter().rev().map(read).find(|&c| (*c).is_sibling()).map(|c| NodeCssHandle(c))
         }
     }
 
@@ -124,8 +138,8 @@ impl CssElement for NodeCssHandle {
                 return None;
             }
             let kids = &(*p).children;
-            let pos = kids.iter().position(|&c| c as *const Node == self.0)?;
-            kids[pos + 1..].iter().copied().find(|&c| (*c).is_sibling()).map(|c| NodeCssHandle(c))
+            let pos = kids.iter().position(|c| read(c) as *const Node == self.0)?;
+            kids[pos + 1..].iter().map(read).find(|&c| (*c).is_sibling()).map(|c| NodeCssHandle(c))
         }
     }
 
