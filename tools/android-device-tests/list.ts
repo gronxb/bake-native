@@ -97,6 +97,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   FieldLetterPlaceDeviceTest: { theLettersOfAFieldStandWhereATextHasThem: 'all' },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
+  JoinedWordWidthDeviceTest: {
+    anArabicWordIsAsWideAsTheOneTextThatIsMeasured: 'all',
+    aLatinWordIsAsWideAsItsParts: 'all',
+  },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
   PageColorDeviceTest: {
     aDarkPageColoursTheWindowAfterItsFirstCommit: 'all',
