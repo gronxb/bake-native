@@ -49,7 +49,7 @@ pub use counters::{TextCounters, caching, counters, reset_counters, set_caching}
 pub use backend::{FontMetrics, GlyphMask, LineBox, LineWidth, OutlineVerb, PaintTarget, Paragraph, ShapeRun, Shaped, TextBackend};
 pub use faces::{ChainEntry, FaceSource, FontFace, FontFaceSet};
 pub use fixed::FixedBackend;
-pub use line_fit::line_fits;
+pub use line_fit::{layout_unit, line_fits, snapped_width};
 pub use layout::{Line, TAB_SIZE, TextLayout, TruncPiece, ceil_px, cluster_boundary, ellipsis, hangs, line_height, single_line_width, soft_wrap_opportunities};
 pub use style::{BlockStyle, LineHeight, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, WordBreak, baseline_offset, line_breaking, round_device};
 pub use system::TextSystem;

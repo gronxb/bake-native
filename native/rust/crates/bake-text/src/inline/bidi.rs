@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::{InlineBox, InlineItem, InlineParagraph, Item, Kind, TextFragment};
 use crate::backend::TextBackend;
-use crate::layout::{ceil_px, hangs};
+use crate::{layout::hangs, line_fit::snapped_width};
 use crate::style::BlockStyle;
 
 impl InlineParagraph {
@@ -46,7 +46,7 @@ impl InlineParagraph {
             return None;
         }
         let end = f.start + len;
-        let width = ceil_px(self.text.piece_width(f.start, end)).min(f.width);
+        let width = snapped_width(self.text.piece_width(f.start, end), self.block.text.scale).min(f.width);
         let space = f.width - width;
         Some((
             TextFragment { end, x: f.x + space, width, ..*f },
