@@ -60,6 +60,8 @@ test('the browser control of the shared table is refused, because React does not
   for (const from of ['@bake-native/react', '@bake-native/react/ui'])
     assert.deepEqual(await subjects('<Slider value={1} appearance="native" />', from), [['ui-prop', 'appearance']]);
   const ui = '@bake-native/react/ui';
-  assert.deepEqual(await subjects('<Picker selectedValue="a" appearance="native" />', ui), [['ui-value', 'appearance']]);
+  assert.deepEqual(await subjects('<Picker selectedValue="a" appearance="native" />', ui), [
+    ['ui-value', 'appearance'],
+  ]);
   assert.deepEqual(await subjects('<Picker selectedValue="a" appearance="wheel" />', ui), []);
 });

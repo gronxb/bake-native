@@ -67,7 +67,10 @@ describe('fail-closed/ui-issues and ui-scope', () => {
             [['ui-prop', prop]],
             `${tag} ${target}`,
           );
-        assert.match(check('nonsense')[0].message, /has no prop `nonsense`. Instead: one of value, onValueChange, disabled/);
+        assert.match(
+          check('nonsense')[0].message,
+          /has no prop `nonsense`. Instead: one of value, onValueChange, disabled/,
+        );
         // The color props have a refusal of their own (prop-unused), so they are not reported twice.
         assert.deepEqual(check('trackColor={x}'), []);
         assert.deepEqual(
@@ -79,7 +82,7 @@ describe('fail-closed/ui-issues and ui-scope', () => {
       }
     // The Switch of /ui is another component: it takes a label.
     assert.deepEqual(
-      uiIssues("import { Switch } from '@bake-native/octane/ui'; const s = <Switch label=\"a\" />;", UI_SCOPE),
+      uiIssues('import { Switch } from \'@bake-native/octane/ui\'; const s = <Switch label="a" />;', UI_SCOPE),
       [],
     );
   });

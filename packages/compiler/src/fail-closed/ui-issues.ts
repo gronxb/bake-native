@@ -1,4 +1,5 @@
 // Source-level fail-closed checks for @bake-native/octane/ui, SwiftUI, and removed host.emit.
+import { unusedPropIssue } from '@bake-native/core/host';
 
 /** Source with comments blanked (same length, newlines kept); strings and templates untouched. */
 function blankComments(text: string): string {
@@ -136,14 +137,15 @@ function swiftStyleIssues(raw: string | null, scope: any): { key: string; what: 
  * @bake-native/octane/ui v0.1 fail closed (every target): an import of something @bake-native/octane/ui does not
  * have, and on its components a prop it does not take, a literal value it does not know, or a
  * spread (its keys cannot be checked). Reads the module source: `scope` is ui-scope.
- * A component that the root of the package exports too (`fromRoot`) takes the same props there, and any
- * CSS and spreads, as the other primitives of the root do.
+ * A control of the root of the package (`UI_ROOT`) takes its own props there, and any CSS and spreads, as the
+ * other primitives of the root do. With `tags`, a lowercase tag such as `<slider>` is that control.
  * Returns [{ id, subject, message, index }] (`index`: offset in `text`).
  */
 export function uiIssues(
   text: string,
   scope: any,
   target = 'web',
+  tags = false,
 ): { id: string; subject: string; index: number; message: string }[] {
   const code = blankComments(text);
   const out: { id: string; subject: string; index: number; message: string }[] = [];
@@ -155,12 +157,17 @@ export function uiIssues(
   const named = new Map<string, string>();
   const spaces = new Set<string>();
   const rootNames = new Set<string>(); // local names that come from the root of the package
+  if (tags)
+    for (const [name, { tag }] of Object.entries<{ tag: string }>(scope.UI_ROOT)) {
+      named.set(tag, name);
+      rootNames.add(tag);
+    }
   for (const m of code.matchAll(/\bimport\s+(?!type\b)([^'";]*?)\s*from\s*(['"])@bake-native\/octane\2/g)) {
     const star = /\*\s*as\s+([\w$]+)/.exec(m[1]);
     if (star) rootNames.add(star[1]);
     for (const part of /\{([^}]*)\}/.exec(m[1])?.[1].split(',') ?? []) {
       const [, name, local = name] = /^\s*([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part) ?? [];
-      if (!name || !scope.UI_COMPONENTS[name]?.fromRoot) continue;
+      if (!name || !scope.UI_ROOT[name]) continue;
       named.set(local, name);
       rootNames.add(local);
     }
@@ -203,13 +210,15 @@ export function uiIssues(
   for (const m of code.matchAll(/<([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)(?=[\s/>])/g)) {
     const parts = m[1].split('.');
     const root = rootNames.has(parts[0]);
+    // A tag in a string is text. An import names its component, so only a lowercase tag needs the question.
+    if (root && /^[a-z]/.test(m[1]) && /['"`]/.test(code[m.index - 1] ?? '')) continue;
     let comp: string;
     if (spaces.has(parts[0]) && parts.length > 1) comp = parts.slice(1).join('.');
-    else if (root && scope.UI_COMPONENTS[parts[1]]?.fromRoot) comp = parts[1];
+    else if (root && scope.UI_ROOT[parts[1]]) comp = parts[1];
     else if (named.has(parts[0])) comp = [named.get(parts[0]), ...parts.slice(1)].join('.');
     else continue;
     if (comp === 'PickerItem') comp = 'Picker.Item';
-    const entry = scope.UI_COMPONENTS[comp];
+    const entry = (root ? scope.UI_ROOT : scope.UI_COMPONENTS)[comp];
     if (!entry) {
       if (!scope.UI_EXPORTS.includes(comp))
         add(
@@ -270,6 +279,7 @@ export function uiIssues(
             `\`style\` ${f.what} on \`<${comp}>\` is not drawn on ${target}: inside a Host, SwiftUI draws @bake-native/octane/ui and takes ${scope.UI_SWIFT_STYLE_KEYS.join(', ')} (lengths in px). Instead: ${f.instead}`,
           );
       }
+      if (root && ((entry.attributes && /^(?:aria|data)-/.test(name)) || unusedPropIssue(comp, name))) continue;
       if (!entry.props.includes(name)) {
         // Not every component has an accessibilityLabel to send an aria-label to.
         const hinted = name !== 'aria-label' || entry.props.includes('accessibilityLabel');
@@ -277,7 +287,7 @@ export function uiIssues(
           'ui-prop',
           name,
           at,
-          `the prop \`${name}\` of \`<${comp}>\` is not in @bake-native/octane/ui yet${(hinted && later(name, scope.UI_PROPS_LATER)) || `. Instead: one of ${entry.props.join(', ')}`}`,
+          `${root ? `\`<${comp}>\` has no prop \`${name}\`` : `the prop \`${name}\` of \`<${comp}>\` is not in @bake-native/octane/ui yet`}${(hinted && later(name, scope.UI_PROPS_LATER)) || `. Instead: one of ${entry.props.join(', ')}`}`,
         );
         continue;
       }
