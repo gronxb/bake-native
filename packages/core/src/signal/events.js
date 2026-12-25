@@ -3,6 +3,7 @@ import { dispatchSwiftUiEvent } from './swift-ui.js';
 import { createLayoutRounds } from './layout-events.js';
 import { BUBBLING_EVENTS, EVENT_TO_MASK, MEDIA_EVENTS } from './event-types.js';
 import { createPressEvents } from './press-events.js';
+import { setWritableProp, syncNaturalSize, syncTargetValue } from './element-props.js';
 import { TAG_ID } from './style-keys.js';
 import { syncDimensions } from '../platform.js';
 import {
@@ -446,37 +447,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
 
   const unwatchViewport = watchViewportChange(() => layoutRounds.tell(boundRoot));
 
-  function hasProtoSetter(obj, prop) {
-    let cur = obj ? Object.getPrototypeOf(obj) : null;
-    while (cur) {
-      const desc = Object.getOwnPropertyDescriptor(cur, prop);
-      if (desc) return typeof desc.set === 'function';
-      cur = Object.getPrototypeOf(cur);
-    }
-    return false;
-  }
-
-  function syncTargetValue(obj, val) {
-    if (!obj || hasProtoSetter(obj, 'value')) return;
-    setWritableProp(obj, 'value', val);
-  }
-
-  function setWritableProp(obj, prop, val) {
-    if (!obj) return;
-    let cur = obj;
-    while (cur) {
-      const desc = Object.getOwnPropertyDescriptor(cur, prop);
-      if (desc) {
-        if (desc.writable || typeof desc.set === 'function') {
-          obj[prop] = val;
-        }
-        return;
-      }
-      cur = Object.getPrototypeOf(cur);
-    }
-    obj[prop] = val;
-  }
-
   function dispatchFromNative(root, elementFn, closeRequestFn, key, rawType, payload, extra, mediaApiArg) {
     if (disposed) return 0;
     if (root) boundRoot = root;
@@ -613,8 +583,12 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
     const targetEl = elementFn(targetRec.id);
 
-    const basePayload =
-      parsedPayload && typeof parsedPayload === 'object' && !Array.isArray(parsedPayload) ? parsedPayload : {};
+    const basePayload = syncNaturalSize(
+      targetRec.kind,
+      type,
+      parsedPayload && typeof parsedPayload === 'object' && !Array.isArray(parsedPayload) ? parsedPayload : {},
+      targetEl,
+    );
 
     // A keyboard activation has a click count of zero. A native tap can
     // arrive as a press alone when no one listens for pointer events.
