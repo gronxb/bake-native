@@ -6,7 +6,7 @@ Status: Draft · Owner: List lane · Date: 2026-12-26 · Type: decision
 
 ## Problem
 
-A `List` only noticed rows that came before its first row. A chat with a fixed first row jumped by the height of every older message. The web `List` kept no place at all with equal row heights.
+A `List` only noticed rows that came before its first row. A chat with a fixed first row jumped with every older message. The web `List` kept no place at all with equal row heights.
 
 A scroll box in Chromium keeps the reader's place in all of these cases.
 
@@ -27,9 +27,9 @@ A scroll box in Chromium keeps the reader's place in all of these cases.
 2. The slot pool, which both renderers use, puts them in `data-bake-list-rows="number:at:removed:added:..."`. It also holds older changes, 64 runs in all, because a host can see two in one frame.
 3. `list_place.rs` in `bake-core` joins the changes that the view still lacks. It picks the row from the slots and the offset that the host reported.
 4. Each host moves the measured heights with their rows, then its offset, before it draws. A new view starts at the newest change.
-5. A new row has the estimate until it is measured. In a list that starts at its end, every measured row whose lower edge is in view or above moves the offset by the difference. A row cut by the lower edge does not, so an answer that streams stays under the reader's eyes.
-6. Our own decision, not Chromium's: after the app scrolls a `stickyToBottom` list, its upper edge holds, also when rows change. That ends when the reader scrolls or the list is at its end. An `inverted` list always holds the lower edge, where `scrollToIndex` puts the row. Each host keeps this next to its offset, and no call into JavaScript is needed.
-7. `data-bake-scroll-index="number:index:animated:rows"` says after which change of rows the index counts. A host can see a scroll and later rows at once. The core then moves the index with the rows, so an animated scroll still ends at its row.
+5. A new row has the estimate until it is measured. In a list that starts at its end, a measured row then moves the offset by the difference. A row cut by the lower edge, or below it, does not: an answer that streams stays in view.
+6. Our own decision, not Chromium's: after the app scrolls a `stickyToBottom` list, its upper edge holds. The reader's scroll or the end of the list ends that. An `inverted` list always holds the lower edge, where `scrollToIndex` puts the row. Each host keeps this next to its offset.
+7. `data-bake-scroll-index="number:index:animated:rows"` says in which rows the index counts. A host can see a scroll and later rows at once, so the core moves the index with them.
 
 The browser runs the same rule in `list-place.js`. Chromium's results for 59 changes are in [cases.json](list-place/cases.json), written by [measure.mjs](list-place/measure.mjs), and every engine is tested against them.
 
