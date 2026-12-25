@@ -174,16 +174,16 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         if (!src.exists()) {
             throw BakeNativeModuleError("E_NOT_FOUND", "FileSystem.copy: \"$from\" does not exist")
         }
-        val srcCanon = src.canonicalPath
-        val dstCanon = dst.canonicalPath
-        if (srcCanon == dstCanon) return
-        if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
-            throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.copy: cannot copy directory \"$from\" into itself \"$to\"")
-        }
-        if (isIn(src, dst)) {
-            throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.copy: cannot replace directory \"$to\" by \"$from\", which is in it")
-        }
         try {
+            val srcCanon = src.canonicalPath
+            val dstCanon = dst.canonicalPath
+            if (srcCanon == dstCanon) return
+            if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
+                throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.copy: cannot copy directory \"$from\" into itself \"$to\"")
+            }
+            if (isIn(src, dst)) {
+                throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.copy: cannot replace directory \"$to\" by \"$from\", which is in it")
+            }
             replace(dst) { src.copyRecursively(it) }
         } catch (e: IOException) {
             throw BakeNativeModuleError("E_FAILED", "FileSystem.copy: ${e.message ?: e}")
@@ -196,16 +196,16 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         if (!src.exists()) {
             throw BakeNativeModuleError("E_NOT_FOUND", "FileSystem.move: \"$from\" does not exist")
         }
-        val srcCanon = src.canonicalPath
-        val dstCanon = dst.canonicalPath
-        if (srcCanon == dstCanon) return
-        if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
-            throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.move: cannot move directory \"$from\" into itself \"$to\"")
-        }
-        if (isIn(src, dst)) {
-            throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.move: cannot replace directory \"$to\" by \"$from\", which is in it")
-        }
         try {
+            val srcCanon = src.canonicalPath
+            val dstCanon = dst.canonicalPath
+            if (srcCanon == dstCanon) return
+            if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
+                throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.move: cannot move directory \"$from\" into itself \"$to\"")
+            }
+            if (isIn(src, dst)) {
+                throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.move: cannot replace directory \"$to\" by \"$from\", which is in it")
+            }
             val dest = placeOf(dst)
             try {
                 alone(beside(dest)) { put(src, dest) }

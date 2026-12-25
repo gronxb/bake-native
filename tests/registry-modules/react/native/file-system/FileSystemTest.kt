@@ -33,7 +33,7 @@ import kotlin.concurrent.thread
  * inside the Robolectric app context and a loopback HttpServer for downloadFile / toTempFile.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [28, 34])
 class FileSystemTest {
     private lateinit var context: Context
     private lateinit var m: FileSystemModule
