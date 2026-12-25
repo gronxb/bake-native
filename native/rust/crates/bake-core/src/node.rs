@@ -60,6 +60,19 @@ pub enum ListSlotBinding {
     Bound { row: u32, offset: Option<(f32, f32)> },
 }
 
+/// What moves with a box that follows the keyboard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum KeyboardCarries {
+    #[default]
+    Nothing,
+    /// The motion is a transform: all that is in the box.
+    All,
+    /// The motion stands in for the layout at its end: what the box contains.
+    Contained,
+    /// The motion stands in for scrolling: what the scroll view around the box contains.
+    Scrolled,
+}
+
 pub struct Node {
     pub doc: *mut c_void,
     pub kind: Tag,
@@ -91,6 +104,8 @@ pub struct Node {
     pub computed: StyleComputed,
     /// Optional compositor-bypass direct transform/opacity overrides (survive restyles).
     pub(crate) keyboard_y: f32,
+    /// Set while the box follows the keyboard, also when that is closed and `keyboard_y` is 0.
+    pub(crate) keyboard_carries: KeyboardCarries,
     pub direct_transform: Option<crate::style::Transform2D>,
     pub direct_transform_origin: Option<(f32, f32)>,
     pub direct_opacity: Option<f32>,
@@ -111,6 +126,10 @@ pub struct Node {
     /// box, `[top, right, bottom, left]` ([`crate::doc::Doc`] sets it after layout). The hosts draw
     /// the text in it.
     pub text_item_insets: [f32; 4],
+    /// The narrowest box in which the core breaks no line of this text, see `doc/unbroken.rs`. Infinite when unknown.
+    pub(crate) unbroken_from: std::cell::Cell<f32>,
+    /// The same for the lines of `balanced_text`.
+    pub(crate) balanced_from: f32,
     /// Remaining lines for this run after wrapping siblings. Some(0) means exhausted.
     pub(crate) shared_line_limit: Option<u8>,
     pub a11y: A11yProps,
@@ -167,6 +186,13 @@ pub struct Node {
 }
 
 impl Node {
+    /// Whether a transform can move this box without a commit, moved at the moment or not. Such a box is a
+    /// stacking context, as with `will-change: transform`: what it holds must hang on its view to follow it.
+    /// Transforms and sticky boxes of the style are contexts by their computed values.
+    pub(crate) fn transforms_without_commit(&self) -> bool {
+        self.keyboard_carries == KeyboardCarries::All || self.direct_transform.is_some()
+    }
+
     /// Compose user * translate(0, y) without replacing the animation or its pivot.
     pub(crate) fn presented_transform(&self) -> crate::style::Transform2D {
         let mut t = self.computed.transform;
@@ -208,6 +234,7 @@ impl Node {
             container_size: None,
             computed,
             keyboard_y: 0.,
+            keyboard_carries: KeyboardCarries::Nothing,
             direct_transform: None,
             direct_transform_origin: None,
             direct_opacity: None,
@@ -220,6 +247,8 @@ impl Node {
             control: None,
             paragraph: None,
             text_item_insets: [0.0; 4],
+            unbroken_from: std::cell::Cell::new(f32::INFINITY),
+            balanced_from: f32::INFINITY,
             shared_line_limit: None,
             default_width: Default::default(),
             a11y: A11yProps::default(),
