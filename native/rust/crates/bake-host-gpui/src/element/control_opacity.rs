@@ -2,10 +2,11 @@
 
 use bake_core::controls::ControlKind;
 
-/// The strength of a control whose box has `opacity`. The core dims a disabled switch.
+/// The strength of a control whose box has `opacity`. The core dims a disabled switch and gives a disabled
+/// field its colors.
 pub(super) fn control_opacity(kind: ControlKind, disabled: bool, opacity: f32) -> f32 {
     match kind {
-        ControlKind::Toggle => opacity,
+        ControlKind::Toggle | ControlKind::TextInput | ControlKind::TextArea => opacity,
         _ if disabled => opacity * 0.45,
         _ => opacity,
     }
