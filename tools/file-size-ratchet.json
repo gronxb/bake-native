@@ -3,7 +3,6 @@
   "native/rust/crates/bake-core/src/motion.rs": 1019,
   "native/rust/crates/bake-core/src/url_whatwg.rs": 966,
   "native/rust/crates/bake-svg/src/boxes.rs": 892,
-  "native/rust/crates/bake-text/src/inline.rs": 847,
   "packages/cli/cli/desktop-app.ts": 1142,
   "packages/cli/src/baked-inspect.ts": 898,
   "packages/cli/src/baked-inspector-page.ts": 1195,
