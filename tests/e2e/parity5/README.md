@@ -141,7 +141,9 @@ same per element with `getBoundingClientRect` and `getComputedStyle`. `compare.t
   Older dumps can be judged wrong both ways: between unequal paddings a centered box reads as start or end, so
   its right place fails and a control drawn at that side passes. Capture again before using such a cell as proof.
   A control elsewhere is reported as "platform control in the wrong place". A label beside a larger control may
-  move both ways at once, by exactly the added width of that one control and to the center of the row it made taller
+  move both ways at once, by exactly the added width of that one control and to the center of the row it made taller.
+  The switch of iOS 26 is wider and lower than the web's (63 x 28 for 51 x 31 px). Only a control with exactly these
+  two sizes may move its label that way in a row it made lower
 - boxes Chromium does not show (`display: none` on the element or an ancestor, or a control of 0 × 0): any
   native box with an area there is a difference. An empty native control under `display: none` has no place to
   compare; the report names it, and its children are still checked
