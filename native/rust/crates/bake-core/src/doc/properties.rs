@@ -404,8 +404,10 @@ impl DocCore {
     unsafe fn invalidate_text(&mut self, node: *mut Node) -> bool {
         // Fixed-box `<Text>` layout skip: when width is explicit point/percent and height is explicit
         // logical point with no pending layout change, changing text cannot alter geometry — skip Taffy & measureText!
+        // Not for a text in a line: that one has no size of its own, and its paragraph draws it.
         let fixed_box = matches!((*node).computed.width, Dim::Point(_) | Dim::Percent(_))
             && matches!((*node).computed.height, Dim::Point(_))
+            && (*node).applied.place.is_some()
             && ((*node).dirty & DIRTY_LAYOUT) == 0;
         // Mark interactive/heading/label ancestors so aggregated a11y labels refresh
         let mut marked_a11y_anc = false;
