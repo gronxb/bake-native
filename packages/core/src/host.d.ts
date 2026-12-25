@@ -335,6 +335,7 @@ export declare function createListSlotPool(
   commit(view: ListWindow): void;
   update: PrepareListWindow;
   scroll(y: number, top: number, height: number, itemHeight: number, overscan: number): boolean;
+  waitWhile(inUse?: () => boolean): void;
   bind(slot: number, index: number, endPress?: () => void): void;
   onBind(event: { slot: number; position: number; endPress?: () => void }): void;
   dispose(): void;
