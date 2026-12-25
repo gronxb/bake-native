@@ -320,7 +320,7 @@ To close the screen after the user answers, remove it from `screens`.
 | Swipe back, the system back, the native header's back button | The screen stays and `onDismissPrevented` runs. On Android, the first back closes an open keyboard, and the next one asks |
 | Dragging or pinching a screen opened with [`zoom`](/docs/guides/transitions#zoom) (iOS 18+) | The same. A [custom iOS template](/docs/guides/custom-transitions#ios-configure) with UIKit's `.zoom` is not covered |
 | Back on the first screen | On Android it leaves the app, and `BackHandler` still works there. On iOS nothing happens. In an embedded app, both go to the host's screen |
-| Back in a `RouterProvider` | The screen closes. The router does not take `preventDismiss` yet. Use `ScreenStack` instead of `RouterProvider`, not inside a route. Your app then keeps the list of screens itself |
+| Back in a `RouterProvider` | Call [`usePreventDismiss`](/docs/guides/router#prevent-dismiss) in the screen. Do not put a `ScreenStack` inside a route |
 | Closing, reloading or leaving a web page | Not covered. Use the browser's [`beforeunload`](https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event) |
 | The example's Close button | It asks on every platform, also on the web and desktop, which have no native stack |
 
