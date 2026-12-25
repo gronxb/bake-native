@@ -144,7 +144,7 @@ impl BackdropCanvas {
         ]
     }
 
-    pub(super) fn intersect_scissor(&self, clip: Option<Frame>, scale: f32) -> Option<[i32; 4]> {
+    pub(crate) fn intersect_scissor(&self, clip: Option<Frame>, scale: f32) -> Option<[i32; 4]> {
         let [mut l, mut t, mut r, mut b] = self.full_scissor();
         if let Some(c) = clip {
             l = l.max((c.x * scale).floor() as i32);
