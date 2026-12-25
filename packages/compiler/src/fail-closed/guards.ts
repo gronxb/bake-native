@@ -173,7 +173,9 @@ export function conditionGuards(
 
       const matchNullish = (a: any, b: any): GuardSets | null => {
         if (!isNullishNode(b)) return null;
-        const ua = unwrapExpr(a);
+        let ua = unwrapExpr(a);
+        // A variable may be compared; a bare global throws there when it is missing.
+        for (let i = 0; i < 4 && ua?.type === 'Identifier'; i++) ua = unwrapExpr(resolveAlias?.(ua));
         if (ua?.type !== 'MemberExpression') return null;
         const path = featurePath(ua);
         if (!path) return null;
