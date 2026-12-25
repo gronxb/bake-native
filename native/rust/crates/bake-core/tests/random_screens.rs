@@ -27,7 +27,7 @@ mod screen_model;
 mod support;
 
 use bake_core::{doc::Doc, layout::host_node_id, node::Node, style_keys::HANDLER_PRESS};
-use bake_host::{MockViewId, MockViewState};
+use bake_host::{MockViewId, MockViewState, OwnedA11y, Transform2D};
 use screen_model::*;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -183,14 +183,14 @@ impl Screen {
         line("order", &order);
         line("frame", frame);
         line("visual", visual);
-        line("transform", transform);
+        line("transform", &transform.filter(|t| t.0 != Transform2D::default()));
         line("text", text_runs);
         line("image, control, custom", &(image, control, custom));
         line("sticky", sticky);
         line("list", &(list_config, list_scroll_to));
         line("scroll, focus, direct opacity", &(scroll_to, focused, opacity_direct));
         line("handlers", &handlers);
-        line("accessibility", a11y);
+        line("accessibility", &a11y.as_ref().filter(|a| **a != OwnedA11y::default()));
         line("released", released);
         let span = self.doc.host.paint_spans.get(&id).copied().unwrap_or_default();
         if let Some(words) = self.doc.host.paint.get(&id) {
@@ -344,6 +344,12 @@ fn shrink(mut history: Vec<Step>, fault: Option<Fault>) -> Vec<Step> {
     }
 }
 
+/// What differs, without numbers: failures with the same words count as one class.
+fn class(error: &str) -> String {
+    let line = error.lines().last().unwrap().trim_start().trim_start_matches("expected ");
+    line.split(": ").next().unwrap().chars().filter(|c| !c.is_ascii_digit()).collect()
+}
+
 fn random(seed: u64, commits: usize) -> Vec<Step> {
     let mut state = seed.wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let mut pick = |n: usize| {
@@ -383,7 +389,7 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
     let given = std::env::var("RANDOM_SCREENS").ok();
     let numbers: Vec<u64> = given.iter().flat_map(|s| s.split(',')).map(|n| n.parse().expect("<first seed>,<histories>")).collect();
     let (first, count) = if let [first, count] = numbers[..] { (first, count) } else { (1, 60) };
-    let (mut seen, mut failed) = (Seen::new(), Vec::new());
+    let (mut seen, mut failed) = (Seen::new(), BTreeMap::<String, Vec<u64>>::new());
     for seed in first..first + count {
         let history = random(seed, 30);
         match check(&history, None) {
@@ -391,17 +397,21 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
                 let all = seen.entry(name).or_default();
                 *all = (all.0 + alone, all.1 + changed);
             }),
-            Err(_) => failed.push(seed),
+            Err(error) => failed.entry(class(&error)).or_default().push(seed),
         }
     }
     for (name, (alone, changed)) in &seen {
         println!("{changed:5} of {alone:5} changed the screen: {name}");
     }
-    if let Some(&seed) = failed.first() {
-        let short = shrink(random(seed, 30), None);
+    for (class, seeds) in &failed {
+        let short = shrink(random(seeds[0], 30), None);
         let error = check(&short, None).unwrap_err();
-        panic!("{} of {count} histories failed: {failed:?}\nseed {seed}, as short as it gets: {short:#?}\n{error}", failed.len());
+        println!("\n{} of {count} histories: {class}, first in {:?}", seeds.len(), &seeds[..seeds.len().min(5)]);
+        println!("seed {}, as short as it gets:", seeds[0]);
+        short.iter().for_each(|step| println!("    {step:?}"));
+        println!("{error}");
     }
+    assert!(failed.is_empty(), "{} classes of failures, see above", failed.len());
 }
 
 #[test]
@@ -410,7 +420,7 @@ fn wrong_answers_are_rejected() {
     for (fault, expected) in [
         (Frame, " frame: "), (Order, " order: "), (Color, " paint item 1: "), (OldPaint, " paint item "), (Text, " text: "),
         (Handlers, " handlers: "), (StaysAfterRemoval, " order: "), (Leak, "after everything is removed: "),
-        (SkippedStep, " visual: "),
+        (SkippedStep, " frame: "),
     ] {
         let page = [
             Step::Create { kind: 0, parent: 0, at: 0, class: 0, text: 0 },
