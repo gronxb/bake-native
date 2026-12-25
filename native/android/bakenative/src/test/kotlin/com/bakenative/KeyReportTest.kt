@@ -34,7 +34,7 @@ class ShadowRootThatHearsKeys : ShadowViewGroup() {
  * have a window of their own, whose keys never pass the root. `KeyReportTests` is the same on iOS.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], shadows = [ShadowRootThatHearsKeys::class], instrumentedPackages = ["com.bakenative"])
+@Config(sdk = [28, 34], shadows = [ShadowRootThatHearsKeys::class], instrumentedPackages = ["com.bakenative"])
 class KeyReportTest {
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val root = run {
