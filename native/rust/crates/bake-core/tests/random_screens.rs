@@ -27,7 +27,7 @@ mod screen_model;
 mod support;
 
 use bake_core::{doc::Doc, layout::host_node_id, node::Node, style_keys::HANDLER_PRESS};
-use bake_host::{MockViewId, MockViewState, OwnedA11y, Transform2D};
+use bake_host::{MockViewId, MockViewState, OwnedA11y, ResolvedA11y, Transform2D};
 use screen_model::*;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -190,7 +190,7 @@ impl Screen {
         line("list", &(list_config, list_scroll_to));
         line("scroll, focus, direct opacity", &(scroll_to, focused, opacity_direct));
         line("handlers", &handlers);
-        line("accessibility", &a11y.as_ref().filter(|a| **a != OwnedA11y::default()));
+        line("accessibility", &a11y.as_ref().filter(|a| **a != unsafe { OwnedA11y::from_raw(&ResolvedA11y::default()) }));
         line("released", released);
         let span = self.doc.host.paint_spans.get(&id).copied().unwrap_or_default();
         if let Some(words) = self.doc.host.paint.get(&id) {
