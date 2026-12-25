@@ -248,12 +248,12 @@ function createTimeline(
       updatedAt: item.updatedAt,
     };
     messages.set(message.id, message);
-    if (listeners.size > 0) event('message.updated', message);
+    event('message.updated', message);
   };
   const putRun = (run: OrchestrationV2Run, isNew: boolean) => {
     if (isNew) runs.push(run);
     else runs[runs.length - 1] = run;
-    if (listeners.size > 0) event(isNew ? 'run.created' : 'run.updated', run);
+    event(isNew ? 'run.created' : 'run.updated', run);
   };
   const place = (id: string) => {
     const index = items.findIndex((item) => item.id === id);
@@ -325,7 +325,7 @@ function createTimeline(
       } as OrchestrationV2TurnItem;
       items.push(item);
       putMessage(item);
-      if (listeners.size > 0) event('turn-item.updated', item);
+      event('turn-item.updated', item);
       return id as string;
     },
     change(id: string, fields: Partial<ItemBody>) {

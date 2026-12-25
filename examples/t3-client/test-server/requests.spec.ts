@@ -189,3 +189,34 @@ test('questions that do not hold the work up can be skipped', async (t) => {
   await settled();
   assert.equal(lastReply(server).type, 'thread.user-input.dismiss');
 });
+
+test('sends what came while nobody had the thread open', async (t) => {
+  const server = await startTestServer();
+  t.after(() => server.close());
+  addSampleThreads(server.conversations, 0);
+  const timeline = server.conversations.timeline(ID);
+  type Item = Parameters<Parameters<typeof timeline.follow>[1]>[0];
+  let sequence = -1;
+  const close = timeline.follow(undefined, (item: Item) => {
+    if (item.kind === 'snapshot') sequence = item.snapshotSequence;
+  });
+  close();
+  const id = server.commands.ask(ID, 'command');
+
+  const sent: string[] = [];
+  const ask = (item: Item) => {
+    if (item.kind !== 'event') return;
+    if (item.event.type === 'turn-item.updated' && item.event.payload.type === 'approval_request')
+      sent.push(item.event.payload.prompt ?? '');
+    else if (item.event.type === 'runtime-request.updated') sent.push(item.event.payload.id);
+    else sent.push(item.event.type);
+  };
+  t.after(timeline.follow(sequence, ask));
+  assert.deepEqual(sent, [
+    'run.created',
+    'message.updated',
+    'turn-item.updated',
+    'npm run migrate -- --name add_cache_key',
+    id,
+  ]);
+});
