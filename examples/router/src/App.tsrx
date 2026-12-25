@@ -62,7 +62,7 @@ function Trips() @{
     router.push('/city/$id', { params: { id: 'Kyoto' }, search: { tab: 'map' } });
   }
   <View accessibilityRole="main" class="screen">
-    <Header title="Itinerary" rightItems={[{ id: 'action', title: 'Explore' }]} onItemPress={open} />
+    <Header title="Itinerary" tintColor="#be123c" rightItems={[{ id: 'action', title: 'Explore' }]} onItemPress={open} />
     <Text accessibilityRole="heading" class="heading">My trips</Text>
     <Text>{'Trips opened ' + visits}</Text>
     <Pressable class="action" onPress={open}>Open Kyoto</Pressable>
