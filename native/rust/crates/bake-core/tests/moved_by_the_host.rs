@@ -1,0 +1,166 @@
+//! What the host can move without a commit is a stacking context, whether it is moved at the moment or not
+//! (as with `will-change: transform`). Otherwise a positioned box in it hangs on a view further out, and
+//! stays behind when the host moves the box: the ScrollView of a card in a `KeyboardStickyView` did.
+#![allow(unsafe_op_in_unsafe_fn)]
+
+mod support;
+use bake_core::doc::KeyboardFrame;
+use bake_core::events::paint_children;
+use bake_core::node::Node;
+use bake_core::style::Transform2D;
+use bake_core::tags::Tag;
+use bake_host::MockViewId;
+use std::ptr::null_mut;
+use support::{mock_doc, MockDoc as Doc};
+
+/// The kinds of `data-bake-ime`. The last one is the content of a `KeyboardAwareScrollView`.
+const KINDS: [(u8, &str); 6] =
+    [(1, "padding"), (2, "height"), (3, "position"), (4, "sticky"), (5, "toolbar"), (6, "scroll")];
+const SHOWN: u8 = 1;
+const WILL_SHOW: u8 = 2;
+const MOVE: u8 = 4;
+
+const CSS: &str = "body { margin: 0 }
+    .box { width: 100px; height: 40px }
+    .on { position: relative }
+    .out { position: absolute; top: 0; left: 0 }
+    .fixed { position: fixed; top: 0; left: 0 }";
+
+unsafe fn div(doc: &mut Doc, parent: *mut Node, tag: Tag, class: &str) -> *mut Node {
+    let n = doc.create_node(tag);
+    doc.set_class_list(n, class);
+    doc.insert_node(parent, n, null_mut());
+    n
+}
+
+fn keyboard(phase: u8, height: f64) -> KeyboardFrame {
+    KeyboardFrame { height, phase, progress: height / 300., target: 300., visible: height > 0., ..Default::default() }
+}
+
+/// How far the host has moved the pixels of `node`: the translations of the views that hold it.
+unsafe fn moved(doc: &Doc, node: *mut Node) -> f32 {
+    let mut at = MockViewId((*node).view as usize);
+    let mut y = 0.;
+    loop {
+        y += doc.host.views[&at].transform.map_or(0., |(t, ..)| t.ty);
+        let Some((&up, _)) = doc.host.views.iter().find(|(_, v)| v.children.contains(&at)) else { return y };
+        at = up;
+    }
+}
+
+/// The page > bar > plain wrapper > positioned box, as in `KeyboardStickyView > View > ScrollView`.
+unsafe fn page(inner: Tag, class: &str) -> (Box<Doc>, *mut Node, *mut Node) {
+    let mut doc = mock_doc();
+    doc.load_stylesheet(CSS);
+    let root = doc.root;
+    let page = div(&mut doc, root, Tag::View, "");
+    let bar = div(&mut doc, page, Tag::View, "");
+    let card = div(&mut doc, bar, Tag::View, "");
+    let inner = div(&mut doc, card, inner, class);
+    (doc, bar, inner)
+}
+
+#[test]
+fn a_positioned_box_moves_with_the_box_that_follows_the_keyboard() {
+    unsafe {
+        for (kind, name) in KINDS {
+            for (tag, class) in [(Tag::ScrollView, "box on"), (Tag::View, "box on"), (Tag::View, "box out"), (Tag::View, "box fixed")] {
+                for late in [false, true] {
+                    let what = format!("{name}, {tag:?} \"{class}\", bound after the first commit: {late}");
+                    let (mut doc, bar, inner) = page(tag, class);
+                    if late { doc.commit(300., 800.); }
+                    doc.bind_keyboard(bar, kind, 0., 0.);
+                    doc.commit(300., 800.);
+                    assert_eq!(moved(&doc, inner), 0., "{what}: closed");
+                    doc.keyboard_frame(keyboard(WILL_SHOW, 0.));
+                    doc.keyboard_frame(keyboard(MOVE, 150.));
+                    // Without a plan for the scrolling the content of a scroll view stays where it is.
+                    let on_the_way = if kind == 6 { 0. } else { -150. };
+                    assert_eq!((moved(&doc, bar), moved(&doc, inner)), (on_the_way, on_the_way), "{what}: on the way");
+                    doc.keyboard_frame(keyboard(SHOWN, 300.));
+                    let open = if matches!(kind, 1 | 2 | 6) { 0. } else { -300. };
+                    assert_eq!((moved(&doc, bar), moved(&doc, inner)), (open, open), "{what}: open");
+                }
+            }
+        }
+    }
+}
+
+/// The host's tree does not change while the keyboard moves: a view that changes its parent loses the
+/// focus and its scrolling.
+#[test]
+fn no_view_changes_its_parent_when_the_keyboard_opens() {
+    unsafe {
+        for (kind, name) in KINDS {
+            let (mut doc, bar, _) = page(Tag::ScrollView, "box on");
+            doc.bind_keyboard(bar, kind, 0., 0.);
+            doc.commit(300., 800.);
+            let tree = |doc: &Doc| doc.host.views.iter().map(|(id, v)| (*id, v.children.clone())).collect::<Vec<_>>();
+            let closed = tree(&doc);
+            for frame in [keyboard(WILL_SHOW, 0.), keyboard(MOVE, 150.), keyboard(SHOWN, 300.)] {
+                doc.keyboard_frame(frame);
+                assert_eq!(tree(&doc), closed, "{name}, phase {}", frame.phase);
+            }
+            doc.commit(300., 800.);
+            assert_eq!(tree(&doc), closed, "{name}, after a commit");
+        }
+    }
+}
+
+#[test]
+fn a_box_is_released_when_its_binding_ends() {
+    unsafe {
+        let (mut doc, bar, inner) = page(Tag::ScrollView, "box on");
+        doc.commit(300., 800.);
+        let holder = |doc: &Doc| [bar, (*bar).parent].map(|n| paint_children(n, &doc.overlays).contains(&inner));
+        let unbound = holder(&doc);
+        assert!(!unbound[0], "a plain wrapper does not hold it");
+        doc.bind_keyboard(bar, 4, 0., 0.);
+        doc.commit(300., 800.);
+        assert_eq!(holder(&doc), [true, false], "bound");
+        doc.bind_keyboard(bar, 0, 0., 0.);
+        doc.commit(300., 800.);
+        assert_eq!(holder(&doc), unbound, "as before the binding");
+    }
+}
+
+/// The other boxes that a host moves by itself, before their first move.
+#[test]
+fn every_other_box_that_the_host_moves_holds_its_content() {
+    unsafe {
+        for mover in ["ViewRef", "sticky", "transform"] {
+            let (mut doc, bar, inner) = page(Tag::ScrollView, "box on");
+            match mover {
+                "ViewRef" => { doc.set_transform_direct(bar, Transform2D::default()); }
+                "sticky" => { doc.set_attr(bar, "style", Some("position:sticky;top:0")); }
+                _ => { doc.set_attr(bar, "style", Some("transform:translateY(0px)")); }
+            }
+            doc.commit(300., 800.);
+            doc.set_transform_direct(bar, Transform2D { ty: -30., ..Default::default() });
+            assert_eq!((moved(&doc, bar), moved(&doc, inner)), (-30., -30.), "{mover}");
+        }
+    }
+}
+
+/// CSS 2.2 Appendix E: a stacking context of level zero is painted after the boxes in the flow, and a press
+/// finds it first. The order is the same before and after the keyboard moves it.
+#[test]
+fn a_box_that_follows_the_keyboard_is_painted_after_the_flow() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(CSS);
+        let root = doc.root;
+        let bar = div(&mut doc, root, Tag::View, "box");
+        let text = div(&mut doc, root, Tag::View, "box");
+        doc.bind_keyboard(bar, 4, 0., 0.);
+        doc.commit(300., 800.);
+        let expected = [text, bar].map(|n| MockViewId((*n).view as usize));
+        for (phase, height) in [(0, 0.), (SHOWN, 300.)] {
+            doc.keyboard_frame(keyboard(phase, height));
+            doc.commit(300., 800.);
+            assert_eq!(paint_children(root, &doc.overlays), [text, bar], "phase {phase}: the core's order");
+            let host = &doc.host.views[&MockViewId((*root).view as usize)].children;
+            assert_eq!(host, &expected, "phase {phase}: the host's order");
+        }
+    }
+}
