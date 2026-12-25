@@ -18,6 +18,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.inspector.WindowInspector
 import android.widget.FrameLayout
 import com.bakenative.BakeHeaderView
 import com.bakenative.BakeNativeRootView
@@ -33,8 +35,9 @@ import kotlin.math.roundToInt
  *
  * Driven over adb by `tests/e2e/parity5/android.e2e.ts`:
  *   am start -W -n com.bakenative.demo/.Parity5Activity --es bundle <dir> --es out <dir>
- *     --es scheme light|dark [--es size WxH] [--ez hold true] [--es font "Bake Parity Sans"]
+ *     --es scheme light|dark [--es size WxH|window] [--ez hold true] [--es font "Bake Parity Sans"]
  *     [--es innerScroll id=x,y;...] [--es tap testid;...] [--es readyText text]
+ * `size window`: the root fills the window and the system bars are hidden (tests/e2e/parity5/full-window.ts).
  */
 class Parity5Activity : Activity() {
     private val main = Handler(Looper.getMainLooper())
@@ -48,6 +51,7 @@ class Parity5Activity : Activity() {
     private var taps: List<String> = emptyList()
     private var readyText: String? = null
     private var size: IntArray? = null
+    private var fullWindow = false
     private val opened = JSONObject()
     private var hasBaked = false
 
@@ -77,6 +81,14 @@ class Parity5Activity : Activity() {
         taps = (intent.getStringExtra("tap") ?: "").split(';').filter { it.isNotEmpty() }
         readyText = intent.getStringExtra("readyText")
         size = intent.getStringExtra("size")?.split('x')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }?.toIntArray()
+        fullWindow = intent.getStringExtra("size") == "window"
+        if (fullWindow) {
+            if (Build.VERSION.SDK_INT < 30) return fail("--es size window needs Android 11")
+            window.setDecorFitsSystemWindows(false)
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        }
         val hold = intent.getBooleanExtra("hold", true)
         val family = intent.getStringExtra("font") ?: "Bake Parity Sans"
 
@@ -105,6 +117,7 @@ class Parity5Activity : Activity() {
         window.decorView.setBackgroundColor(if (dark) 0xff000000.toInt() else 0xffffffff.toInt())
         val frame = FrameLayout(this)
         frame.setOnApplyWindowInsetsListener { v, insets ->
+            if (fullWindow) return@setOnApplyWindowInsetsListener WindowInsets.CONSUMED
             val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             v.setPadding(b.left, b.top, b.right, b.bottom)
             WindowInsets.CONSUMED
@@ -129,11 +142,13 @@ class Parity5Activity : Activity() {
         lp.gravity = Gravity.TOP or Gravity.START
         frame.addView(view, lp)
         setContentView(frame)
+        if (fullWindow) hideSystemBars()
 
         registerReceiver(receiver, IntentFilter(ACTION_NEXT), RECEIVER_EXPORTED)
 
-        val wantW = size?.get(0)?.toFloat() ?: (resources.displayMetrics.widthPixels / d)
-        val wantH = size?.get(1)?.toFloat() ?: (resources.displayMetrics.heightPixels / d)
+        val whole = if (fullWindow) windowManager.currentWindowMetrics.bounds else null
+        val wantW = size?.get(0)?.toFloat() ?: ((whole?.width() ?: resources.displayMetrics.widthPixels) / d)
+        val wantH = size?.get(1)?.toFloat() ?: ((whole?.height() ?: resources.displayMetrics.heightPixels) / d)
         val hbcBytes = hbcFile.readBytes()
         val bakedBytes = bakedFile?.readBytes()
 
@@ -179,7 +194,7 @@ class Parity5Activity : Activity() {
         val end = SystemClock.uptimeMillis() + 30_000
         fun poll() {
             if (view.isHydrated) {
-                main.postDelayed({ whenReady { tapThen(taps) { scrollThenDump() } } }, 600)
+                main.postDelayed({ whenReady { tapThen(taps) { barsHiddenThen { scrollThenDump() } } } }, 600)
                 return
             }
             if (SystemClock.uptimeMillis() > end) return fail("no hydrated screen after 30 s; errors: $errors")
@@ -310,6 +325,17 @@ class Parity5Activity : Activity() {
         return (group.childCount - 1 downTo 0).firstNotNullOfOrNull { group.getChildAt(it).deepestViewAt(x, y) } ?: this
     }
 
+    /** In every window of the app: an open Modal has one, and the bars are those the front window asks for. */
+    private fun hideSystemBars() {
+        for (decor in WindowInspector.getGlobalWindowViews()) decor.windowInsetsController?.hide(WindowInsets.Type.systemBars())
+    }
+
+    private fun barsHiddenThen(then: () -> Unit) {
+        if (!fullWindow) return then()
+        hideSystemBars()
+        main.postDelayed(then, 600)
+    }
+
     private fun scrollThenDump() {
         if (innerScroll.isEmpty()) return dumpPhase(0)
         val got = JSONObject()
@@ -378,7 +404,7 @@ class Parity5Activity : Activity() {
             .put("fontScale", r3(resources.configuration.fontScale.toDouble()))
             .put("colorScheme", scheme)
             .put("os", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) ${Build.MODEL}")
-            .put("window", JSONArray(listOf(r3(view.width / d), r3(view.height / d))))
+            .put("window", windowDp(d))
             .put("screen", JSONArray(listOf(at[0], at[1], view.width, view.height)))
             .put("page", JSONArray(listOf(at[0], at[1] + topPx, view.width, pageH)))
             .put("pageInView", r3(topPx / d))
@@ -395,6 +421,12 @@ class Parity5Activity : Activity() {
             o.put("tabBar", JSONArray(listOf(0.0, r3((view.height - tabPx) / d), r3(view.width / d), r3(tabPx / d))))
         }
         return o
+    }
+
+    /** The real window of a full-window cell, else the view. */
+    private fun windowDp(d: Double): JSONArray {
+        val whole = if (fullWindow) windowManager.currentWindowMetrics.bounds else null
+        return JSONArray(listOf(r3((whole?.width() ?: view.width) / d), r3((whole?.height() ?: view.height) / d)))
     }
 
     private fun fail(message: String) {

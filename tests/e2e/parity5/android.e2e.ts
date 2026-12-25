@@ -7,6 +7,7 @@ import { test } from '../android/fixtures.ts';
 import { FocusLost } from '../android/focus.ts';
 import { EMULATOR_FAULT, EmulatorFault } from './android-host.ts';
 import { variantOf } from './cell.ts';
+import { isFullWindow, windowFault } from './full-window.ts';
 import { artifactNote, knownArtifacts } from './known-artifacts.ts';
 import { platformChecks } from './platform.ts';
 import { classifyDesktopReference } from './reference-raster.ts';
@@ -150,6 +151,7 @@ async function runCell(p5: any, c: Cell, os: string) {
   let emulator: string | null = null;
   try {
     const s = SIZES[c.size];
+    const fullWindow = isFullWindow(c.name);
     const settle = await p5.setDisplay(s);
     // The default system font size (a flicker -font<N> cell in the same worker leaves its own).
     await p5.adb.fontScale(1);
@@ -174,7 +176,7 @@ async function runCell(p5: any, c: Cell, os: string) {
         bundle,
         out: o,
         scheme: c.scheme,
-        size: s.size.join('x'),
+        size: fullWindow ? 'window' : s.size.join('x'),
         hold: !warm,
         innerScroll,
         readyText,
@@ -185,11 +187,15 @@ async function runCell(p5: any, c: Cell, os: string) {
         continue;
       }
       const snap = await timed('snapshot', () => p5.waitFile(o, 'snapshot.json'));
+      const fault = fullWindow && windowFault(snap);
+      if (fault) throw new Error(fault);
       await pause(200);
       await timed('capture', () => p5.capture(join(raw, 'snapshot.png'), snap.page));
       writeFileSync(join(raw, 'snapshot.json'), JSON.stringify(snap, null, 2));
       await p5.next();
       const h1 = await timed('hydrated', () => p5.waitFile(o, 'hydrated.json'));
+      const hydratedFault = fullWindow && windowFault(h1);
+      if (hydratedFault) throw new Error(hydratedFault);
       await timed('capture', () =>
         p5.capture(join(raw, 'hydrated.png'), h1.page, join(raw, 'display.png'), {
           file: join(raw, 'hydrated-screen.png'),
@@ -219,7 +225,11 @@ async function runCell(p5: any, c: Cell, os: string) {
       // The page's viewport is the view below the header bar (navigation) and above the native
       // tab bar (`tabBar`: x, y, w, h).
       const tabBar = Array.isArray(h1.tabBar) ? h1.tabBar[3] : 0;
-      const expectViewport = [s.size[0], Math.round((s.size[1] - (h1.pageInView ?? 0) - tabBar) * 1000) / 1000];
+      const expectViewport = fullWindow
+        ? undefined // the window's, which windowFault checked
+        : [s.size[0], Math.round((s.size[1] - (h1.pageInView ?? 0) - tabBar) * 1000) / 1000];
+      // The WebView's page stays inside the system bars, so it cannot be as high as the window.
+      if (WEBVIEW && fullWindow) referenceNotes.push('text ink judged against desktop Chromium: full-window cell');
       try {
         report = await expectParity({
           dir,
@@ -228,7 +238,7 @@ async function runCell(p5: any, c: Cell, os: string) {
           expectViewport,
           innerScroll: c.innerScroll,
           actions: c.actions,
-          reference: WEBVIEW ? webviewReference(p5, c, referenceNotes) : undefined,
+          reference: WEBVIEW && !fullWindow ? webviewReference(p5, c, referenceNotes) : undefined,
           hydrated: { dump: h1, png: join(raw, 'hydrated.png'), dump2: h2, png2: join(raw, 'hydrated-again.png') },
           snapshot,
           meta: {
@@ -239,6 +249,7 @@ async function runCell(p5: any, c: Cell, os: string) {
             adoptionCheck: check,
             launch: h1.launch,
             pageInView: h1.pageInView,
+            ...(fullWindow ? { systemBars: 'hidden', window: h1.window } : {}),
           },
           failures,
           after: (r: any) => {

@@ -82,6 +82,11 @@ rules:
   **Limit:** `vh` and the other viewport units then measure the window, where the host measures
   the root. A page that uses them can differ for that reason alone; the report's notes name the
   elements that do.
+  The four cells whose page does (`full-window.ts`) run with the system's bars hidden, on iOS and
+  Android: the root is then the window, and one viewport is right for both. The report says so
+  (`systemBars: hidden`). If the root is not exactly the window, or the window is not a whole number
+  of CSS px, the cell is red with "not judged". A smaller root is tested on the devices
+  (`tests/e2e/platform/catalog/offset-card.e2e.ts`).
 - A custom native view that holds elements of the app is masked only where none of them is: what is
   left of its box is what it draws itself. Its elements are compared as anywhere else, and the report
   lists them (`comparedInside`), because a fault there was hidden before and is not a new one. A
