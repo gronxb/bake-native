@@ -199,7 +199,7 @@ its conditions. No run of the new side has started.
   the CPU time is read after each. No word comes twice in the 180. It takes about 15 minutes. It writes the free space before and after.
 - It says for 60, 120 and 180 remounts how far two runs are apart, how many rounds two leases hold, and the chance of an "ok" without a difference.
 - **A page gets a time only if that chance is 90 % or more in two leases.** The number of remounts with the best chance is taken. It goes into the plan and here, before
-  the first lease. The kit is then built with that `REMOUNT_BLOCKS` for all sides. None of the trial's times counts for a row.
+  the first lease of that page. The kit is then built with that `REMOUNT_BLOCKS` for all sides. None of the trial's times counts for a row.
 - **Otherwise the page gets counts, and the text says "no time could be measured".**
 
 ### Counts for `label` and `wrapped`
@@ -225,5 +225,21 @@ its conditions. No run of the new side has started.
 ### Order
 
 1. The counts, and `OneLineLabelDeviceTest`. A red one ends it here: a time would say nothing.
-2. The trial.
-3. `mount`, `update`, then `label` if the trial allows it. `wrapped` comes last.
+2. `mount` (one lease), then `update` (two leases).
+3. The trial, then `label` if the trial allows it. `wrapped` comes last.
+
+Changed on 2026-12-25: the trial stood before `mount`. This was written at 17:08, half a minute after the lease of `mount` had started at 17:07:56, without a look at a number.
+Neither the trial nor `update` had run. The trial needs about 2,000 MiB, after which `mount` could be short of the space it starts with.
+Nothing in `mount` or `update` depends on the trial: it decides only about the two remount pages.
+
+**Starts before the leases, with the builds of the leases:** on API 34, from 17:01 to 17:03 on 2026-12-25.
+
+| Side | `text-wrapped-mount` | `text-wrapped-update` |
+|---|---|---|
+| `main` `d297aa706` | 6: one for the picture, five to see how long a run takes | 1, for the picture |
+| new `2fba55954` | 1, for the picture | 1, for the picture |
+| planted `4deee2e52` | 1, for the picture | 1, for the picture |
+
+- The output of the kit went to `/dev/null`, so nobody saw a measured time. Only the seconds of whole runs and the pictures were kept.
+- Earlier builds of `main` at the same commit ran from 05:28 to 11:47 in the trials, the controls and the earlier comparisons, also on these two pages. Their times were seen,
+  and the numbers of rounds come from their spread. None of those runs is in the result of a lease.
