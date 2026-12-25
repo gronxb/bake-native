@@ -6,8 +6,8 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-/** Counted at 4458bceec (main, train 49), the commit of the big run. */
-export const AGREED = { e2e: { 28: 400, 34: 400 }, device: { 28: [47, 0], 34: [38, 9] }, parity5: { 28: 98, 34: 462 } };
+/** Counted at 4458bceec (main, train 49), the commit of the big run; API 28 has 98 `-native` cells and `PHONE_28`. */
+export const AGREED = { e2e: { 28: 400, 34: 400 }, device: { 28: [47, 0], 34: [38, 9] }, parity5: { 28: 105, 34: 462 } };
 
 /** What the device suite does on `api`: [passed, skipped]. */
 export function deviceCounts(list, api) {
@@ -21,8 +21,17 @@ export const notToRun = (json) => pairs(json).filter((p) => p.disposition !== 'r
 /** The parity5 check that makes no result folder. */
 const NO_CELL = 'SwiftUI is iOS / macOS only';
 export const cells = (tests) => tests.filter((t) => !t.name.endsWith(NO_CELL)).map((t) => t.name.split('parity5 android: ')[1]);
-/** On API 28 only the cells at the device's own density. */
-export const PARITY_GREP = { 28: '^parity5 android: .*-phone-native$', 34: '^parity5 android' };
+/** Seven cells at 2x besides the `-native` ones on API 28 (Audit, 2026-12-26). They hide the system bars (#1209), and at
+ *  the device's own density that needs a display of its own size, which Android 9 does not put in a picture. Without them no
+ *  Modal, no menu over a page and no page with `vh` units would be judged there. */
+export const PHONE_28 = [
+  ...['codex-relay-pair', 'shadcn-dialog', 'shadcn-menu'].flatMap((name) => [`${name}-light-phone`, `${name}-dark-phone`]),
+  'rn-parity-suite-modal-open-light-phone',
+];
+/** Red with "not judged" on API 28, for that reason: known, not a finding. */
+export const NOT_JUDGED_28 = PHONE_28.slice(0, 6).map((name) => `${name}-native`);
+/** On API 28 only the cells at the device's own density, and `PHONE_28`. */
+export const PARITY_GREP = { 28: `^parity5 android: (.*-phone-native|${PHONE_28.join('|')})$`, 34: '^parity5 android' };
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [checkout, apiText, dir, ...stages] = process.argv.slice(2);
