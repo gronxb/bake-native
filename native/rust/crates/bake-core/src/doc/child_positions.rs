@@ -27,8 +27,8 @@ unsafe fn ends(children: &[*mut Node]) -> [*const Node; 2] {
 impl DocCore {
     /// Call before a child comes or goes. `before` and `after`: the other children on each side of it.
     pub(super) unsafe fn note_child_change(&mut self, parent: *mut Node, before: usize, after: usize) {
-        // The children of a new parent are new to the style pass too.
-        let styled = (*parent).is_root || (*parent).relational_key.is_some();
+        // The children of a new parent are new to the style pass too. A removed one can be freed.
+        let styled = !(*parent).removed && ((*parent).is_root || (*parent).relational_key.is_some());
         if !styled || !self.css.invalidation().is_some_and(|index| index.reads_child_list) {
             return;
         }
@@ -49,6 +49,13 @@ impl DocCore {
 }
 
 impl ChildChanges {
+    /// Before a node is removed or freed: its address can come back.
+    pub(super) fn forget(&mut self, parent: *mut Node) {
+        if !self.0.is_empty() {
+            self.0.remove(&parent);
+        }
+    }
+
     pub(super) fn clear(&mut self) {
         self.0.clear();
     }
@@ -101,11 +108,28 @@ impl ChildChanges {
                 }
             }
             carried = reach.unwrap_or_default();
-            if let Some(reach) = reach
-                && !is_text_run(n)
-            {
+            if let Some(reach) = reach {
                 marks.push((c, DIRTY_STYLE | if reach.subtree { DIRTY_RESTYLE_SUBTREE } else { 0 }));
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bake_host::MockHostConfig;
+
+    #[test]
+    fn the_built_in_styles_ask_no_child_for_its_place() {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        unsafe {
+            doc.load_stylesheet(".x { opacity: 0.5 }");
+            doc.commit(400., 800.);
+            assert!(!doc.css.invalidation().unwrap().reads_child_list);
+            let list = doc.create_baked_node(Tag::View);
+            doc.insert_node(doc.root, list, std::ptr::null_mut());
+            assert!(doc.child_changes.0.is_empty());
         }
     }
 }

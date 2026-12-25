@@ -1,7 +1,12 @@
 //! A selector can ask where a node stands: `:first-child`, `:nth-child(2n)`, `a + b`, `.open .x`.
 //! When a child comes, goes or moves, the nodes that ask restyle, and no others.
 //!
-//! The model of each edit is a new document that gets the final tree in one commit.
+//! The model of each edit is a new document that gets the final tree in one commit. That a new document is
+//! right itself is measured in Chromium 159.0.8154.6: `position_selectors.chromium.html` is what this prints
+//! in the directory of this file, with `file://` and the full path of the page:
+//!
+//! `chrome-headless-shell --dump-dom position_selectors.html`
+//!
 //! Found by the random screens of #1164.
 #![allow(unsafe_op_in_unsafe_fn)]
 
@@ -194,6 +199,54 @@ fn every_edit_of_a_child_list_shows_what_a_new_document_shows() {
     }
 }
 
+#[test]
+fn every_child_is_styled_as_in_chromium() {
+    unsafe {
+        let edits: [Edit; 8] = [
+            ("nothing", |_| {}), EDITS[0], EDITS[4], EDITS[5], EDITS[6], EDITS[7], EDITS[8], EDITS[12],
+        ];
+        let mut count = 0;
+        let mut wrong = Vec::new();
+        for line in include_str!("position_selectors.chromium.html").lines().filter(|line| line.contains('\t')) {
+            let line = line.rsplit_once("<body>").map_or(line, |(_, line)| line).replace("&gt;", ">");
+            let line = line.trim_end_matches("</body></html>");
+            let [selector, what, chromium] = line.split('\t').collect::<Vec<_>>().try_into().unwrap();
+            assert_eq!(selector, SELECTORS[count / edits.len()]);
+            let (name, edit) = edits[count % edits.len()];
+            assert_eq!(what, name);
+            let mut page = Page::new(&format!("{selector} {FADE}"), &["#s", "a", "b", "#s", "a", "text", "a"]);
+            edit(&mut page);
+            page.commit();
+            let faded = |opacity: f32| u8::from(opacity == 0.5);
+            let shown: Vec<_> = page.shown().iter().map(|&(name, row, inner)| match name {
+                "#s" => "--".to_owned(),
+                _ => format!("{}{}", faded(row), faded(inner)),
+            }).collect();
+            if shown.join(" ") != chromium {
+                wrong.push(format!("{selector}, {what}: {} and not {chromium}", shown.join(" ")));
+            }
+            count += 1;
+        }
+        assert_eq!(count, SELECTORS.len() * edits.len());
+        assert!(wrong.is_empty(), "{} of {count}:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// CSS: only elements have a place, and a string makes its parent no longer empty.
+#[test]
+fn a_string_is_no_sibling_but_its_parent_is_not_empty() {
+    unsafe {
+        let shown = |selector: &str, rows: &[&'static str]| {
+            let page = Page::new(&format!("{selector} {FADE}"), rows);
+            ((*page.list).computed.opacity, page.shown().last().map(|row| row.1))
+        };
+        assert_eq!(shown(".a:only-child", &["#s", "a"]).1, Some(0.5));
+        assert_eq!(shown(".list:empty", &["#s"]).0, 1.);
+        assert_eq!(shown(".list:has(*)", &["#s"]).0, 1.);
+        assert_eq!(shown(".list:has(*)", &["#s", "a"]).0, 0.5);
+    }
+}
+
 /// Most pairs of an edit and a selector change nothing, so these say what must change.
 #[test]
 fn a_child_gets_and_loses_a_style_by_its_place() {
@@ -280,5 +333,61 @@ fn many_new_rows_in_one_commit_cost_one_visit_each() {
         for css in [".x .inner { opacity: 0.5 }", ".a:first-child { opacity: 0.5 }", ".a:nth-child(2n) { opacity: 0.5 }", SPACING] {
             assert_eq!(visited(css, 0, fill), plain, "{css}");
         }
+    }
+}
+
+unsafe fn baked(doc: &mut MockDoc, parent: *mut Node, name: &str, before: *mut Node) -> *mut Node {
+    let node = doc.create_baked_node(Tag::View);
+    doc.set_attr(node, "class", Some(name));
+    doc.insert_node(parent, node, before);
+    node
+}
+
+/// What the document remembers of a list must go with the list: its address can come back at once.
+#[test]
+fn a_new_parent_at_the_address_of_an_old_one_starts_without_a_past() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(".a:first-child { opacity: 0.5 } .a:nth-last-child(2) { opacity: 0.25 }");
+        let root = doc.root;
+        let mut came_back = 0;
+        for _ in 0..200 {
+            let old = baked(&mut doc, root, "list", null_mut());
+            let first = baked(&mut doc, old, "a", null_mut());
+            (0..7).for_each(|_| _ = baked(&mut doc, old, "a", null_mut()));
+            doc.commit(400., 800.);
+            baked(&mut doc, old, "a", first);
+            doc.remove_node(root, old);
+            let new: Vec<_> = (0..4).map(|_| baked(&mut doc, root, "list", null_mut())).collect();
+            came_back += usize::from(new.contains(&old));
+            for &list in &new {
+                baked(&mut doc, list, "a", null_mut());
+                baked(&mut doc, list, "a", null_mut());
+            }
+            doc.commit(400., 800.);
+            for &list in &new {
+                let shown: Vec<_> = (*list).children.iter().map(|&c| (*c).computed.opacity).collect();
+                assert_eq!(shown, [0.25, 1.]);
+                doc.remove_node(root, list);
+            }
+        }
+        assert!(came_back > 0, "no address came back, so this shows nothing");
+    }
+}
+
+/// Dark mode restyles every node, and until then no list is watched.
+#[test]
+fn a_list_can_change_before_and_after_the_environment_in_one_commit() {
+    unsafe {
+        let css = ".a:first-child { opacity: 0.5 } .a:nth-child(2n) { opacity: 0.25 }";
+        let mut page = Page::new(css, &["a"; 8]);
+        page.insert(0, "a");
+        page.doc.set_environment(true, 1., false, "en");
+        page.clear();
+        page.insert(0, "a");
+        page.insert(1, "a");
+        page.check(css, "dark mode in between");
+        page.insert(0, "a");
+        page.check(css, "and the next commit");
     }
 }
