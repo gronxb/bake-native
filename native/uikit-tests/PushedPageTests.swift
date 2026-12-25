@@ -242,7 +242,7 @@ final class PushedPageTests: PageAppearanceTestCase {
 
 /// Moves the front page to the right as far as `update` says.
 @MainActor
-private final class Swipe: UIPercentDrivenInteractiveTransition, UINavigationControllerDelegate,
+final class Swipe: UIPercentDrivenInteractiveTransition, UINavigationControllerDelegate,
   UIViewControllerAnimatedTransitioning
 {
   func navigationController(

@@ -301,6 +301,42 @@ final class PushedPageTintTests: PageAppearanceTestCase {
     }
   }
 
+  /// The bar takes the color of the page below as soon as the finger moves, and has to give it up again.
+  func testASwipeBackThatIsGivenUp() async throws {
+    try await forEachCase { host, page, what in
+      for tint in [nil, "#0000ff"] {
+        let what = "B with \(tint ?? "no tint"): \(what)"
+        let screen = try await open("A", tint: "#ff0000", page: page, on: host)
+        try await push("B", tint: tint, on: screen)
+        let front = screen.nav.topViewController
+        let before = try look("B", on: screen)
+        XCTAssertNotEqual(before.bar, Self.red, "calibration: \(what)")
+
+        let swipe = Swipe()
+        let delegate = screen.nav.delegate
+        screen.nav.delegate = swipe
+        XCTAssertNotNil(screen.nav.popViewController(animated: true))
+        for step in 1...4 {
+          swipe.update(CGFloat(step) / 10)
+          try await Task.sleep(nanoseconds: 30_000_000)
+        }
+        XCTAssertNotNil(screen.nav.transitionCoordinator, "calibration: the swipe goes on: \(what)")
+        XCTAssertEqual(barTint(screen), Self.red, "during the swipe: \(what)")
+        swipe.cancel()
+        for _ in 0..<100 where screen.nav.transitionCoordinator != nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        screen.nav.delegate = delegate
+
+        XCTAssertTrue(screen.nav.topViewController === front, "calibration: the swipe was given up: \(what)")
+        XCTAssertEqual(barTint(screen), before.bar, "after the swipe: \(what)")
+        await settle(screen)
+        XCTAssertEqual(try look("B", on: screen), before, "after the next commit: \(what)")
+        await pop(on: screen)
+        XCTAssertEqual(barTint(screen), Self.red, "back on A: \(what)")
+        screen.close()
+      }
+    }
+  }
+
   /// The user leaves all pages at once: the host's list gets its own bar back.
   func testTheHostsTintComesBackOnItsOwnScreen() async throws {
     try await forEachCase { host, page, what in
