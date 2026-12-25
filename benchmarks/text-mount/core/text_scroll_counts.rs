@@ -19,15 +19,30 @@ use support::{MockDoc, mock_doc};
 /// The two parity devices: Android and iOS.
 const SCALES: [f32; 2] = [2.625, 3.];
 const KINDS: [&str; 3] = ["wrapped", "fits", "address"];
-/// The most measures one text may take, at its mount and when a slot is bound to it. `main` takes one for each kind.
-/// `wrapped` and `fits` may take one more, and `address`, which the core cuts, four more.
-fn limit(kind: &str) -> usize {
-    if kind == "address" { 5 } else { 2 }
+/// The most measures one text may take, at its mount and when a slot is bound to it. `main` takes one for each kind, and #980 may
+/// take one more. Only a host without a call for the characters may take five for `address`, which the core cuts.
+fn limit(kind: &str, host: Host) -> usize {
+    if kind == "address" && host == Host::Whole { 5 } else { 2 }
 }
 
-/// How a host tells widths: iOS only of a whole text, Android also of each character of a text in one call.
-/// Such a call is a measure like any other here.
-const HOSTS: [bool; 2] = [false, true];
+/// How a host tells widths. Each call is a measure like any other here.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Host {
+    /// Only of a whole text: iOS before #980.
+    Whole,
+    /// Also of each character of a run in one call: Android.
+    Runs,
+    /// Also of each character of a word that is cut in one call: iOS with #980.
+    Words,
+}
+
+/// core.mjs writes `false`, and takes the marked lines below out, on a side whose core has no such call.
+const WORDS: bool = true;
+
+fn hosts() -> Vec<(f32, Host)> {
+    let hosts = [Host::Whole, Host::Runs, Host::Words].into_iter().filter(|&host| WORDS || host != Host::Words);
+    hosts.flat_map(|host| SCALES.map(|dpr| (dpr, host))).collect()
+}
 thread_local! {
     static ADVANCES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
@@ -89,16 +104,24 @@ struct Page {
 
 impl Page {
     /// A page without rows, committed once. `list`: the page for scrolling, otherwise the one for the first mount.
-    unsafe fn open(kind: &'static str, dpr: f32, list: bool, advances: bool) -> Self {
+    unsafe fn open(kind: &'static str, dpr: f32, list: bool, host: Host) -> Self {
         let mut doc = mock_doc();
         doc.dpr = dpr;
-        if advances {
+        if host == Host::Runs {
             doc.run_advances = Some(|_, text, size, _, _, _, _| {
                 ADVANCES.with_borrow_mut(|asked| asked.push(text.to_owned()));
                 // As wide as a character of the mock host. Every text of a page is ASCII.
                 Some(vec![size * 0.6; text.len()])
             });
         }
+        // <words>
+        if host == Host::Words {
+            doc.word_advances = Some(|_, _, text, size, _, _, _| {
+                ADVANCES.with_borrow_mut(|asked| asked.push(text.to_owned()));
+                Some(vec![size * 0.6; text.len()])
+            });
+        }
+        // </words>
         doc.load_stylesheet(CSS);
         let root = doc.root;
         let page = doc.create_node(Tag::View);
@@ -290,12 +313,12 @@ unsafe fn others_rest(calls: &[HostCall], page: &Page, except: usize) {
 #[test]
 fn a_row_mounted_alone_has_the_calls_of_a_row_in_a_full_page() {
     unsafe {
-        for (dpr, advances) in SCALES.into_iter().flat_map(|dpr| HOSTS.map(|advances| (dpr, advances))) {
+        for (dpr, host) in hosts() {
             for kind in KINDS {
                 let last = ROWS - 1;
                 let text = text_of(kind, last);
                 let full = |list| {
-                    let mut page = Page::open(kind, dpr, list, advances);
+                    let mut page = Page::open(kind, dpr, list, host);
                     page.add(0..ROWS);
                     let calls = page.commit();
                     page.check();
@@ -304,7 +327,7 @@ fn a_row_mounted_alone_has_the_calls_of_a_row_in_a_full_page() {
                 let (first_mount, full_list) = (full(false), full(true));
 
                 // After the other rows, so the sizes that all rows share are known.
-                let mut page = Page::open(kind, dpr, true, advances);
+                let mut page = Page::open(kind, dpr, true, host);
                 page.add(0..last);
                 page.commit();
                 page.add([last]);
@@ -313,17 +336,17 @@ fn a_row_mounted_alone_has_the_calls_of_a_row_in_a_full_page() {
                 let after = calls_for(&calls, page.mounted[last].1, &text);
 
                 // As the first row, with an empty word cache.
-                let mut page = Page::open(kind, dpr, true, advances);
+                let mut page = Page::open(kind, dpr, true, host);
                 page.add([last]);
                 let calls = page.commit();
                 let fresh = calls_for(&calls, page.mounted[0].1, &text);
 
                 println!(
-                    "COUNT mount {kind} {dpr} advances={advances}: writes={} measures={} shared={} pieces={} {:?}",
+                    "COUNT mount {kind} {dpr} host={host:?}: writes={} measures={} shared={} pieces={} {:?}",
                     after.writes.values().sum::<usize>(), after.measures, fresh.shared, page.pieces(page.mounted[0].1), after.writes,
                 );
                 assert!(after.measures > 0 && after.writes.contains_key("SetText"), "{kind}: {after:?}");
-                assert!(after.measures <= limit(kind), "{kind} {dpr} advances={advances}: {} measures, not {}", after.measures, limit(kind));
+                assert!(after.measures <= limit(kind, host), "{kind} {dpr} host={host:?}: {} measures, not {}", after.measures, limit(kind, host));
                 for (what, other) in [("in the first mount", &first_mount), ("in a full List", &full_list), ("as the first row", &fresh)] {
                     assert_eq!((&after.writes, after.measures), (&other.writes, other.measures), "{kind} {dpr}: alone and {what}");
                 }
@@ -347,17 +370,17 @@ fn a_row_mounted_alone_has_the_calls_of_a_row_in_a_full_page() {
 #[test]
 fn a_slot_bound_to_another_row_leaves_the_others_alone() {
     unsafe {
-        for (dpr, advances) in SCALES.into_iter().flat_map(|dpr| HOSTS.map(|advances| (dpr, advances))) {
+        for (dpr, host) in hosts() {
             for kind in KINDS {
                 // All six lengths of `wrapped`.
                 for next in 20..26 {
                     let text = text_of(kind, next);
-                    let mut alone = Page::open(kind, dpr, true, advances);
+                    let mut alone = Page::open(kind, dpr, true, host);
                     alone.add([next]);
                     let calls = alone.commit();
                     let mount = calls_for(&calls, alone.mounted[0].1, &text);
 
-                    let mut page = Page::open(kind, dpr, true, advances);
+                    let mut page = Page::open(kind, dpr, true, host);
                     page.add(0..ROWS);
                     page.commit();
                     let slot = page.mounted[0].1;
@@ -370,12 +393,12 @@ fn a_slot_bound_to_another_row_leaves_the_others_alone() {
                     others_rest(&calls, &page, next);
                     let bind = calls_for(&calls, slot, &text);
                     println!(
-                        "COUNT bind {kind} {dpr} advances={advances} row {next}: bind={} mount={} measures={} of {} pieces={} {:?} rest={:?}",
+                        "COUNT bind {kind} {dpr} host={host:?} row {next}: bind={} mount={} measures={} of {} pieces={} {:?} rest={:?}",
                         bind.total(), mount.total(), bind.measures, mount.measures, page.pieces(slot), bind.writes, bind.rest,
                     );
                     assert!(bind.writes.contains_key("SetText"), "{kind} {dpr}: the new text is sent");
                     for (when, measures) in [("bind", bind.measures), ("mount", mount.measures)] {
-                        assert!(measures <= limit(kind), "{when} {kind} {dpr} advances={advances} row {next}: {measures} measures, not {}", limit(kind));
+                        assert!(measures <= limit(kind, host), "{when} {kind} {dpr} host={host:?} row {next}: {measures} measures, not {}", limit(kind, host));
                     }
                     assert_eq!(page.pieces(slot), alone.pieces(alone.mounted[0].1), "{kind} {dpr}: drawn as a new row");
                 }
@@ -390,7 +413,7 @@ fn a_scroll_step_without_a_new_row_does_nothing() {
     unsafe {
         for dpr in SCALES {
             for kind in KINDS {
-                let mut page = Page::open(kind, dpr, true, false);
+                let mut page = Page::open(kind, dpr, true, Host::Whole);
                 page.add(0..ROWS);
                 page.commit();
                 let list = page.rows;
@@ -405,6 +428,32 @@ fn a_scroll_step_without_a_new_row_does_nothing() {
                 }
             }
         }
+    }
+}
+
+/// `core.mjs reach` runs it twice: red without the planted measure, and green with it. The measure is planted where #980 looks at the
+/// words of a text, so this says that the code that is new runs once for every text of the first mount, which is what the rows time.
+#[test]
+#[ignore = "only with the planted measure of core.mjs"]
+fn the_planted_measure_is_asked_once_for_each_text() {
+    unsafe {
+        let mut wrong = 0;
+        for (dpr, host) in hosts() {
+            for kind in KINDS {
+                let mut page = Page::open(kind, dpr, false, host);
+                page.add(0..ROWS);
+                let calls = page.commit();
+                let mut asked: Vec<_> = calls
+                    .iter()
+                    .filter_map(|call| if let HostCall::MeasureText { req, .. } = call { req.text.strip_prefix("planted ") } else { None })
+                    .collect();
+                asked.sort_unstable();
+                let all: Vec<_> = (0..ROWS).map(|row| text_of(kind, row)).collect();
+                println!("PLANTED {kind} {dpr} host={host:?}: {} of {ROWS}", asked.len());
+                wrong += usize::from(asked != all);
+            }
+        }
+        assert_eq!(wrong, 0);
     }
 }
 
@@ -432,7 +481,7 @@ fn time_of_a_visit() {
     unsafe {
         for kind in KINDS {
             let mut pages = [FEW, MANY, 20].map(|rows| {
-                let mut page = Page::open(kind, 2.625, true, false);
+                let mut page = Page::open(kind, 2.625, true, Host::Whole);
                 page.add(0..rows);
                 page.commit();
                 page.check();

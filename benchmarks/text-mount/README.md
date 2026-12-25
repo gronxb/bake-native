@@ -21,8 +21,8 @@ One session with two builds. #1015 comes later, in a session with its own contro
 
 | Build | Commit | Is |
 | --- | --- | --- |
-| `base` | `b18ff28b043197b656b560ec77c7dd93c3c59a83` | `main`, the commit that is merged into #980 |
-| `980` | `52c5d368ec7966266d97ef80b40dea94aa986e2b`, also in `HEAD_980` of `run-980-ios.sh` | `base` and #980 (#532), which measures only words that may be wider than the box |
+| `base` | `7c69509a987ac8d90cf1c8e23f4c7b1666e22644` | `main`, the commit that is merged into #980 |
+| `980` | `fc03aa884aacc5d62a562881289e1e07aae9e84f`, also in `HEAD_980` of `run-980-ios.sh` | `base` and #980 (#532), which measures only words that may be wider than the box |
 
 Both have the same compiler, examples and bench app. #980 also changes how the components of the packages write `numberOfLines`. The
 pages use plain `<text>` with CSS and never run that code, but it is in their bundle: with #980 it was 304 bytes longer at 2e728f6fa (780,076 to 780,380 bytes,
@@ -31,13 +31,13 @@ pages use plain `<text>` with CSS and never run that code, but it is in their bu
 
 ## The plan for #980
 
-Written on 25 December 2026, before any run. The audit agreed to it. **It goes before everything below that says something else.**
+Written on 25 December 2026, before any run, and on 26 December for the two commits above and the limit of row 3. The audit agreed to the plan. **It goes before everything below that says something else.**
 
 | | What | Pairs | Passes when |
 | --- | --- | --- | --- |
 | 1 | First mount of `address` on iOS, `base` against `980`, with its control | 20 | the whole 95 % range is at +3 % or below |
-| 2 | The counts of all pages, for iOS and Android: `core.mjs count` and `mutations` | | `fits` and `wrapped`: at most 2 measures and no new allocation. `address`: at most 5 measures |
-| 3 | The core alone, release, no device: the layout of 1,000 `fits` and of 1,000 `wrapped` texts, with a host that answers from a fixed table | in its own kit | the added time for 1,000 texts is at most 1 % of the page's mount time on iOS, from the starts of `base` |
+| 2 | The counts of all pages, for iOS and Android: `core.mjs count`, `mutations`, and on `980` `reach` | | At most 2 measures for a text, and 5 for `address` on a host without a call for the characters of a word. `reach`: a measure planted in the new code is seen once for each text |
+| 3 | The core alone, release, no device: the layout of 1,000 `fits` and of 1,000 `wrapped` texts, with a host that answers from a fixed table | in its own kit | the added time for 1,000 texts is at most 1 % of the page's mount time on iOS, from the starts of `base`: [the formula](../core-row/980/rules.md) |
 | 4 | The visit of an `address` that did not change, in the core alone: the page `address-visit` in the kit of row 3 | as in row 3 | no limit of its own: it goes into row 5 |
 | 5 | Scrolling on iOS | | calculated: the rows with the values of 1 and 3, the visits with 4 for `address` and 3 for the others. At most 3 % |
 | 6 | After #980 has landed, on Android: scroll of `address`, `main` before it against `main` with it. The same runs write down the first mount | from its control | the scroll's whole 95 % range is at +3 % or below. A mount above it goes to the audit |
@@ -46,13 +46,14 @@ Written on 25 December 2026, before any run. The audit agreed to it. **It goes b
 - **Row 3 is strict for `fits`:** its page has 500 rows, not 1,000. If only this form fails, the number for 500 texts goes to the audit beside it.
 - **20 pairs** give a clear answer with a chance of about 90 % when two runs of a pair differ by 2 % (standard deviation) and the change is 0.5 to 1 %. The number is fixed: there is no second control.
 - Row 1 and the starts of `base` are one lease on the Mac mini: `run-980-ios.sh`. First `trial`, whose times do not count, then `row`, each with a new results folder.
+  - Planned are 10 minutes for the trial and 19 for the row, with 25 % more than estimated. After 13 and 24 minutes no pair begins, and there is no result.
   - Its start: `cleaned.py wait`, the file that holds the merges, the quiet check, and `own.py`. `quiet.mjs` and `hold-merges.sh` come unchanged from `bench-mini/` at `8dc17a6424e4a7d7f5485344d9526261fdc41c48`;
     `cleaned.py` is that of `benchmarks/host-check/` at `fdabec19aaa4e1575b3588724964b9e798ee7da3`. `own.py` and `lib.mjs` are those of `913254386ba69e260fd74606fe518e40efc0e9fc`.
   - The owner's programs stand in two lists in `~/.bench-host`, and the two standing services in a third one, on the machine only. The result says which lists it used by their SHA-256. Without one of them nothing starts.
-- **What runs beside a row:** `beside.mjs`, `host-processes.mjs` and `twice.py` of `cb7317ecc75cc1c9d279cf9e4707ad26d4e7b2f9`, and `standing.mjs`. `run.py` looks after each pair and asks `cleaned.py` too.
+- **What runs beside a row:** `beside.mjs`, `host-processes.mjs` and `twice.py` of `cb7317ecc75cc1c9d279cf9e4707ad26d4e7b2f9`, with the parents of each mark, and `standing.mjs`. `run.py` looks after each pair and asks `cleaned.py` too.
   - A mark drops no pair. The verdict is made with all pairs and without the marked ones. If the two differ, if more than 15 % of the pairs are marked, or if load of ours ran, only the reason is printed.
   - **Two standing services** of the Mac mini ask `simctl` and `devicectl` every few seconds. Such a start is listed and counted and marks nothing, when its parent
-    is proved and it only asks (`standing.mjs`). They stand in `~/.bench-host/standing-services.txt`, on the machine only. A mark keeps the name of its parent in the state file.
+    is proved and it only asks (`standing.mjs`). They stand in `~/.bench-host/standing-services.txt`, on the machine only. A mark keeps the names of its parents in the state file, the nearest first, and no line that is printed has them.
   - **The starts of `base`** (`run.py ... starts`): 8, with a look after each one. A marked start and the next one do not count, and after load no later one. 4 have to stay,
     else the row is closed. Only the smallest time counts, so leaving a start out never makes `main` look faster than it was. The audit fixed this on 26 December, before any number.
   - `LANES` and the filled `host-processes.txt` stay on the machine and go into no branch and no message.
@@ -80,6 +81,7 @@ for t in ios android; do   # expected: no output
 done
 
 for side in base 980; do node $kit/core.mjs count $side && node $kit/core.mjs mutations $side && node $kit/core.mjs build $side out/$side || break; done
+node $kit/core.mjs reach 980
 
 export LANES=<file>                           # the lanes on this machine, see beside.mjs. Every kind needs it
 export SIM=<simulator id>                     # iOS
@@ -165,10 +167,11 @@ Written down before any run. The pairs, the 95 % range and the words "ok", "ABOV
 | --- | --- | --- |
 | all mounts, and `address` scrolled on Android | "ok": the whole 95 % range at +3 % or below | the limit stays, and the number goes to #532 |
 | calculated scrolls: `wrapped` and `fits` on both targets, `address` on iOS | at most 3 % | that page is timed on both sides |
-| `COUNT mount` and `COUNT bind`, measures of one text, with and without `advances` | `base` 1. `980` at most 2 for `wrapped` and `fits`, at most 5 for `address`. The test checks it | no time counts: the reason comes first |
+| `COUNT mount` and `COUNT bind`, measures of one text, for each `host` | `base` 1. `980` at most 2, and at most 5 for `address` with `host=Whole`. The test checks it | no time counts: the reason comes first |
 | `COUNT mount`, shared | `980` has "W" beside those of `base`, and "…" for `address`: once for each font | read why before a time counts |
 | `COUNT mount`, pieces | 0 on `base`. On `980` 0, 0 and 2 for `address` | the draw commands above are wrong: count again |
 | `COUNT bind` | no more calls than the mount: f = 1 | the higher number goes into the limit as f |
+| `core.mjs reach 980` | `PLANTED`: 0 of 12 without the measure and 12 of 12 with it, for each page and host. The core row: 1,000 more measures for `fits` and for `wrapped` | the rows do not time the new code: repair them first |
 | `core.mjs mutations` | each fault is caught by its own count and by no other | the count proves nothing: repair it first |
 | #1008 (its own session): `text-wrapped-mount`, `text-wrapped-update`, `text-wrapped-scroll` | "ok": the whole 95 % range at +3 % or below | the limit stays, and the number goes into #1008 |
 | dropped pairs | none | read the reason in the `.jsonl` file first. A dropped pair is not a time |

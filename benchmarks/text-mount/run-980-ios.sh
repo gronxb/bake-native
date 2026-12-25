@@ -5,8 +5,8 @@
 # <lanes>, the filled host-processes.txt beside this file and the three lists in ~/.bench-host stay on the machine.
 # Exit 0: the control and the comparison are ok. 1: something is missing or broke off. 3: not quiet, another bench holds the merges, or a run is closed.
 # 4: above 3 %, or the control cannot answer. 6: a process of ours is not on the list of own.py.
-BASE=b18ff28b043197b656b560ec77c7dd93c3c59a83
-HEAD_980=52c5d368ec7966266d97ef80b40dea94aa986e2b
+BASE=7c69509a987ac8d90cf1c8e23f4c7b1666e22644
+HEAD_980=fc03aa884aacc5d62a562881289e1e07aae9e84f
 PAIRS=20    # fixed before the first run
 
 here=${0:A:h}; bench=${here:h:h}/bench-mini
@@ -25,16 +25,19 @@ run() { /usr/bin/python3 $here/run.py "$@"; }
 main_starts() {  # <folder>: 8 starts of `main` for each page. A marked one does not count, and 4 have to stay
   local code worst=0
   for kind texts in ios-scroll "wrapped fits address" ios-mount "wrapped fits"; do
+    (( $(date +%s) < UNTIL )) || { echo "STOPPED: the time is over, no starts of $kind"; return 1; }
     TEXT_KINDS=$texts run $kind starts $out/base $out/base $1 8; code=$?
     (( code == 0 )) || worst=$code
   done
   return $worst
 }
-minutes=15; [[ $what == trial ]] && minutes=8   # estimated; the trial shows the time of a pair
+# Planned: 15 and 8 minutes by estimate, and 25 % more. The trial shows the time of a pair. At `most` the run stops itself, without a result.
+minutes=19 most=24; [[ $what == trial ]] && minutes=10 most=13
 {
   date -u
   /usr/bin/python3 $bench/cleaned.py wait $minutes
-  hold_merges "#980, iOS, ends at about $(date -v+$((minutes + 1))M +%H:%M)" || exit 3
+  hold_merges "#980, iOS, ends at about $(date -v+${minutes}M +%H:%M), at ${most} minutes at the latest" || exit 3
+  export UNTIL=$(( $(date +%s) + most * 60 ))
   node $bench/quiet.mjs || { echo "#980 NOT STARTED: not quiet"; exit 3; }
   # Which local lists of the owner's programs this result used: their SHA-256 only, never a line of them.
   for list in owner-programs quiet-exceptions standing-services; do

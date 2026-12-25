@@ -9,12 +9,13 @@ const line = (pid: number, ppid: number, args: string) =>
   `${pid} ${ppid} me Fri Dec 25 19:00:0${pid % 10} 2026 ${args}`;
 const standing = line(20, 1, '/opt/watch-devices watch');
 /** What a look finds when `more` started since the one before it. */
-const found = (more: string[], by = services) => {
+const found = (more: string[], by = services, names = () => '1 0 /sbin/launchd\n 30 1 /bin/zsh\n') => {
   const at = (started: string[]) =>
     look({
       lanes: [],
       patterns: [],
       services: by,
+      names,
       user: 'me',
       self: 50,
       ps: () => [line(1, 0, '/sbin/launchd'), line(50, 1, 'node row'), standing, ...started].join('\n'),
@@ -81,9 +82,13 @@ test('a start of a standing service is counted and marks nothing', () => {
   assert.equal(said(0, 0), 'starts of standing services, no marks: base 0, head 0');
 
   // A mark says which program started it. A named exception and a known program do not need it.
-  assert.equal(found([zsh, line(7, 30, SIM)]).find((one) => one.process === 'simctl')?.parent, 'zsh 30');
-  assert.equal(found([line(7, 99, SIM)])[0].parent, 'gone');
-  assert.equal('parent' in start[0], false);
+  assert.deepEqual(found([zsh, line(7, 30, SIM)]).find((one) => one.process === 'simctl')?.parents, ['zsh', 'launchd']);
+  assert.deepEqual(found([line(7, 99, SIM)])[0].parents, ['gone (99)']);
+  assert.equal('parents' in start[0], false);
+  const never = () => {
+    throw new Error('nobody asks for the names');
+  };
+  assert.equal(found([line(7, 20, SIM)], services, never).length, 1);
   // What is printed never has it: the program can be one of the owner's.
-  assert.doesNotMatch(besideLine(found([line(31, 1, '/opt/secret'), line(7, 31, SIM)]).slice(1)), /secret/);
+  assert.doesNotMatch(besideLine(found([line(31, 1, '/opt/secret'), line(7, 31, SIM)], services, () => '1 0 launchd\n31 1 /opt/secret').slice(1)), /secret/);
 });

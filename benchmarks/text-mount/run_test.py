@@ -6,8 +6,8 @@ import os
 import tempfile
 import unittest
 import unittest.mock
+import run  # first: it tells Python where the gate is
 import gate
-import run
 
 IOS = "BAKE_IOS_HYDRATED label=a mode=cold-norrow baked={} viewsBeforeHermes={} viewsCreatedOnAdopt={} adoptedNodes=2003 firstCommitMs=80.500 evalMs=3.0\n"
 
@@ -119,6 +119,13 @@ class Beside(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("THE NUMBERS", said)
         self.assertIn("no pair is marked", said)
+
+    def test_a_run_stops_itself_when_its_time_is_over(self):
+        with unittest.mock.patch.dict(os.environ, {"UNTIL": "1"}), self.assertRaisesRegex(SystemExit, "the time is over"):
+            self.row("control", lambda pair: 0, {}, pairs=2)
+        self.folder = tempfile.mkdtemp(dir=self.folder)
+        with unittest.mock.patch.dict(os.environ, {"UNTIL": "99999999999"}):
+            self.assertEqual(self.row("control", lambda pair: 0, {}, pairs=2)[0], 0)
 
     def test_load_of_ours_closes_the_row_and_no_number_is_seen(self):
         code, said, _ = self.row("control", lambda pair: 0, {"load": True, "pairs": [3]})

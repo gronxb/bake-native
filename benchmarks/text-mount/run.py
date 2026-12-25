@@ -12,9 +12,10 @@ LANES is needed for every kind: the list of the lanes on this machine, see besid
 cleaning job, never inside a pair. A look marks a pair and drops none. The verdict is made with all pairs and without the marked ones (twice.py).
 starts: the starts of `main` for the calculated scroll, an even number, one build. Only the smallest time counts, so a marked start, also one with load, is left out:
 that never makes `main` look faster than it was. Nobody sees when load ends, so after it no later start counts. It looks after each start. At least 4 have to stay, else the row is closed.
+UNTIL, seconds since 1970: after it no pair and no start begins, and there is no result. run-980-ios.sh sets it.
 Exit status: 0 every row is ok; 1 a pair was dropped; 3 the row is closed, and only the reason is printed; 4 a row is above 3 % or cannot answer.
 """
-import contextlib, glob, io, json, os, re, shutil, subprocess, sys
+import contextlib, glob, io, json, os, re, shutil, subprocess, sys, time
 
 if sys.version_info < (3, 9):
     sys.exit("Python 3.9 or newer is needed")
@@ -148,6 +149,8 @@ def between_pairs(command, after_pair, runs=2):
     def looked(kind, out):
         nonlocal calls
         if calls and calls % runs == 0:
+            if time.time() > float(os.environ.get("UNTIL") or "inf"):
+                sys.exit(f"STOPPED, no result: the time is over after {calls // runs} pairs or starts")
             after_pair()
         calls += 1
         return command(kind, out)

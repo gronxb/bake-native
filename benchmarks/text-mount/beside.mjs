@@ -12,7 +12,7 @@
 // times is on the list too: its own agent can wake beside its row. Nothing else is looked at: no folder is searched and no file is opened. The list stays on the machine that measures, like the filled host-processes.txt.
 // A LANE'S OWN WATCH CAN WAKE IT DURING A LEASE: a monitor, a timer, a watched pull request or a message. So before a lease the lane that times asks
 // every lane to end its watches and timers, and its start line names the lanes that answered.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { basename, isAbsolute } from 'node:path';
@@ -37,6 +37,19 @@ export function lanesOf(text) {
   return lanes;
 }
 
+/** The names of a program's parents, the nearest first, without a path or an argument. `ps`: the lines of `ps -axo pid=,ppid=,comm=`. */
+export function parentsOf(parent, ps) {
+  const all = new Map(
+    [...ps.matchAll(/^ *(\d+) +(\d+) +(.+?) *$/gm)].map(([, pid, up, path]) => [pid, { up, name: basename(path) }]),
+  );
+  const names = [];
+  for (let pid = String(parent); pid !== '0' && names.length < 20; pid = all.get(pid).up) {
+    if (!all.has(pid)) return [...names, `gone (${pid})`];
+    names.push(all.get(pid).name);
+  }
+  return names;
+}
+
 const clock = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour12: false });
 
 /**
@@ -51,22 +64,22 @@ export function newSince(before, now) {
       .map(([lane, ms]) => ({ lane, at: clock(ms) })),
     ...now.processes
       .filter(({ key }) => !known.has(key))
-      .map(({ name, listed, since, load, service, parent }) => ({
+      .map(({ name, listed, since, load, service, parents }) => ({
         process: name,
         at: since,
         listed,
         ...(load && { load }),
         ...(service && { service }),
-        ...(parent && { parent }),
+        ...(parents && { parents }),
       })),
   ];
 }
 
 /**
- * The state of the machine now. It names no path, no session and no argument of a command. A process that would mark also says which program started it.
- * That can be a program of the owner's: the state stays on the machine, and no line that is printed has it.
+ * The state of the machine now. It names no path, no session and no argument of a command. A process that would mark also says which programs started it,
+ * see parentsOf. `names` is only asked when there is one. A parent can be a program of the owner's: the state stays on the machine, and no line that is printed has it.
  */
-export function look({ lanes, patterns, services = [], ps, time = (file) => statSync(file).mtimeMs, user, self }) {
+export function look({ lanes, patterns, services = [], ps, names, time = (file) => statSync(file).mtimeMs, user, self }) {
   const files = {};
   for (const { name, file } of lanes)
     try {
@@ -75,22 +88,21 @@ export function look({ lanes, patterns, services = [], ps, time = (file) => stat
       throw new Error(`the session file of ${name} cannot be read`); // without its path
     }
   const all = processesOf(ps());
-  const nameOf = (command) => basename(command.split(' ')[0]);
+  let running;
   const processes = ours(all, { user, self }).map((one) => {
     const { pid, since, command } = one;
     if (!since) throw new Error('ps does not say when a process started');
     const listed = patterns.some((pattern) => pattern.test(command));
     const load = isLoad(command, listed);
     const service = load ? {} : serviceOf(one, all, services);
-    const by = all.find((other) => other.pid === one.parent);
     return {
       key: `${pid} ${since}`,
       since: since.slice(11, 19),
-      name: nameOf(command),
+      name: basename(command.split(' ')[0]),
       listed,
       load,
       ...service,
-      ...((load || (!listed && !service.service)) && { parent: by ? `${nameOf(by.command)} ${by.pid}` : 'gone' }),
+      ...((load || (!listed && !service.service)) && { parents: parentsOf(one.parent, (running ??= names())) }),
     };
   });
   return { files, processes };
@@ -103,12 +115,16 @@ const ps = () =>
     maxBuffer: 1 << 26,
   });
 
+/** Without an answer the parents are "gone", and the row goes on. */
+export const running = () => spawnSync('ps', ['-axo', 'pid=,ppid=,comm='], { encoding: 'utf8', maxBuffer: 1 << 26 }).stdout ?? '';
+
 const state = (lanes) =>
   look({
     lanes: lanesOf(readFileSync(lanes, 'utf8')),
     patterns: patternsOf(readFileSync(LIST, 'utf8')),
     services: existsSync(SERVICES) ? servicesOf(readFileSync(SERVICES, 'utf8')) : [],
     ps,
+    names: running,
     user: userInfo().username,
     self: process.pid,
   });

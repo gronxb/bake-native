@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { MUTATIONS, mutated, results, TESTS, wrong } from './core.mjs';
+import { asked, forSide, MUTATIONS, mutated, REACHED, results, TESTS, wrong } from './core.mjs';
 import { counting, share, upper, visitsOnMain, worst } from './share.mjs';
 import { CHANGES, changed } from './texts_patch.mjs';
 
@@ -20,6 +20,25 @@ test('the counts of the kit are the tests of the Rust file', () => {
   const source = read('benchmarks/text-mount/core/text_scroll_counts.rs');
   expect([...source.matchAll(/^#\[test\]\nfn (\w+)/gm)].map(([, name]) => name).toSorted()).toEqual(TESTS);
   expect(source).toContain('fn time_of_a_visit()');
+  expect(source).toContain(`fn ${REACHED}()`);
+});
+
+test('a side without the call for the characters of a word gets the counts without that host', () => {
+  const source = read('benchmarks/text-mount/core/text_scroll_counts.rs');
+  expect(source).toContain('doc.word_advances = Some(');
+  expect(forSide(source, true)).toBe(source);
+  const without = forSide(source, false);
+  expect(without).not.toContain('word_advances');
+  expect(without).toContain('doc.run_advances = Some(');
+  // As in the source, where one `{` stands in quotes.
+  const open = (text: string) => text.split('{').length - text.split('}').length;
+  expect(open(without)).toBe(open(source));
+  expect(() => forSide(source.replace('// <words>', ''), false)).toThrow('not where they were');
+});
+
+test('the measures of the core row are read from its own lines', () => {
+  expect(asked('\nCOUNT fits 1001 1001\nCOUNT wrapped 2003 2003\ntest probe ... ok')).toEqual({ fits: 1001, wrapped: 2003 });
+  expect(() => asked('COUNT fits 1001 1001')).toThrow('no counts');
 });
 
 test('a run counts only when every test ran, and only the wanted one is red', () => {
