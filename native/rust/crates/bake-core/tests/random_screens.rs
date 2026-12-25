@@ -327,21 +327,35 @@ fn check(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
     })
 }
 
-/// Takes out halves, then smaller parts, then single steps, as long as it still fails.
-fn shrink(mut history: Vec<Step>, fault: Option<Fault>) -> Vec<Step> {
+/// Takes out halves, then smaller parts, then single steps, then makes the numbers of the steps small,
+/// as long as it fails in the same way.
+fn shrink(mut history: Vec<Step>, kind: &str) -> Vec<Step> {
+    let fails = |history: &[Step]| check(history, None).is_err_and(|error| class(&error) == kind);
     let mut part = history.len().div_ceil(2);
     loop {
         let (mut at, before) = (0, history.len());
         while at < history.len() {
             let mut shorter = history.clone();
             shorter.drain(at..(at + part).min(shorter.len()));
-            if check(&shorter, fault).is_err() { history = shorter } else { at += part }
+            if fails(&shorter) { history = shorter } else { at += part }
         }
         if part == 1 && history.len() == before {
-            return history;
+            break;
         }
         part = part.div_ceil(2);
     }
+    for at in 0..history.len() {
+        for field in 0..5 {
+            for small in 0..8 {
+                let mut simpler = history.clone();
+                if simpler[at].set(field, small) && fails(&simpler) {
+                    history = simpler;
+                    break;
+                }
+            }
+        }
+    }
+    history
 }
 
 /// What differs, without numbers: failures with the same words count as one class.
@@ -404,7 +418,7 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
         println!("{changed:5} of {alone:5} changed the screen: {name}");
     }
     for (class, seeds) in &failed {
-        let short = shrink(random(seeds[0], 30), None);
+        let short = shrink(random(seeds[0], 30), class);
         let error = check(&short, None).unwrap_err();
         println!("\n{} of {count} histories: {class}, first in {:?}", seeds.len(), &seeds[..seeds.len().min(5)]);
         println!("seed {}, as short as it gets:", seeds[0]);

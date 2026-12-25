@@ -78,6 +78,22 @@ pub enum Step {
     Commit,
 }
 
+impl Step {
+    /// Gives the nth number of the step another value, or says that it is not a larger one.
+    pub fn set(&mut self, nth: usize, small: usize) -> bool {
+        let mut all: [Option<&mut usize>; 5] = Default::default();
+        match self {
+            Self::Create { kind, parent, at, class, text } => all = [Some(class), Some(text), Some(at), Some(kind), Some(parent)],
+            Self::Move { node, parent, at } => (all[0], all[1], all[2]) = (Some(at), Some(parent), Some(node)),
+            Self::PutBack { node, parent } => (all[0], all[1]) = (Some(parent), Some(node)),
+            Self::Remove { node, .. } | Self::Renew { node } | Self::Text { node, .. } | Self::Class { node, .. }
+            | Self::Style { node, .. } | Self::Number { node, .. } | Self::Label { node, .. } | Self::Press { node, .. } => all[0] = Some(node),
+            Self::Sheet(_) | Self::Window(_) | Self::Settings(_) | Self::Commit => {}
+        }
+        all[nth].take().filter(|n| **n > small).map(|n| *n = small).is_some()
+    }
+}
+
 /// What a step did, for the document to do the same.
 #[derive(Clone, Copy, Debug)]
 pub enum Change {
