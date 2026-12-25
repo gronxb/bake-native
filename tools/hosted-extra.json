@@ -1,0 +1,22 @@
+{
+  "number-main": {
+    "commit": "c9ad8b48fb4e28ec9fde576e8544c596b2d62c6a",
+    "rust": true,
+    "only": ["NumberedListBaselineTests"],
+    "expected": {
+      "NumberedListBaselineTests/testTheNumberStandsBesideALineWithInlineCodeAsInChromium": {
+        "must": [49, 49, 49, 49, 51, 51, 51, 51]
+      },
+      "NumberedListBaselineTests/testTheNumberStandsBesideAPlainLineAsInChromium": "passed"
+    }
+  },
+  "number-pr": {
+    "commit": "7b058c89ff5aa0dfc4e3804681da998b5b07cb61",
+    "rust": true,
+    "only": ["NumberedListBaselineTests"],
+    "expected": {
+      "NumberedListBaselineTests/testTheNumberStandsBesideALineWithInlineCodeAsInChromium": "passed",
+      "NumberedListBaselineTests/testTheNumberStandsBesideAPlainLineAsInChromium": "passed"
+    }
+  }
+}
