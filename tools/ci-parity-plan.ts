@@ -68,12 +68,12 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
     appleHost: true,
     reason: 'macOS workflow or check harness',
   },
-  // Hermes build plugin & pinned SHA (affects cache key and static Apple VM linked by both jobs).
+  // Hermes build plugin, our Intl code & pinned SHA (affects cache key and static Apple VM linked by both jobs).
   {
-    test: /^tools\/build-hermes\/(?:Package\.swift|Plugins\/)/,
+    test: /^tools\/build-hermes\/(?:Package\.swift|(?:Plugins|intl)\/)/,
     signalEngineAndRust: true,
     appleHost: true,
-    reason: 'Hermes Apple build plugin / pin',
+    reason: 'Hermes Apple build plugin / Intl code / pin',
   },
   // Vendored sources, patches, workspace manifests, lockfile, and Rust toolchain config.
   {
