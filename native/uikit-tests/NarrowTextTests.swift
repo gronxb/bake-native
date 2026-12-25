@@ -235,6 +235,16 @@ final class NarrowTextTests: XCTestCase {
     XCTAssertTrue(BakeTextLayoutLogic.sideOverflow(of: fromTheRight, insetLeft: 10, width: 10) == (15, 0))
   }
 
+  func testOnlyAPieceThatSticksOutNeedsRoomAboveOrBelow() {
+    let pieces = [CGRect(x: 0, y: -0.4, width: 60, height: 20), CGRect(x: 0, y: 20, width: 60, height: 20)]
+    XCTAssertTrue(BakeTextLayoutLogic.rowOverflow(of: pieces, insetTop: 0, height: 40) == (0, 0))
+    XCTAssertTrue(BakeTextLayoutLogic.rowOverflow(of: pieces, insetTop: 0, height: 22) == (0, 19))
+    let tight = [CGRect(x: 0, y: -3.2, width: 60, height: 24)]
+    XCTAssertTrue(BakeTextLayoutLogic.rowOverflow(of: tight, insetTop: 0, height: 21) == (5, 0))
+    // The pieces count from the content box: a padding above them moves them down.
+    XCTAssertTrue(BakeTextLayoutLogic.rowOverflow(of: tight, insetTop: 10, height: 21) == (0, 11))
+  }
+
   /// A line has at least one character, and never half of one.
   func testALineWithoutWidthHasOneCharacter() {
     let text = "a👍🏽b" as NSString
