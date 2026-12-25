@@ -16,7 +16,13 @@ const EVERY = ['tools/build-hermes/Plugins/', 'tools/build-hermes/intl/'];
 export const HERMES_INPUTS = {
   apple: [...EVERY, 'tools/build-hermes/Package.swift'],
   windows: [...EVERY, 'tools/build-hermes/windows.ps1', 'tools/build-hermes/windows/', 'native/hermes/'],
-  android: [...EVERY, 'tools/build-hermes/android.sh', 'tools/build-hermes/android/', 'native/hermes/'],
+  android: [
+    ...EVERY,
+    'tools/build-hermes/android.sh',
+    'tools/build-hermes/android/',
+    'tools/android-abis.ts',
+    'native/hermes/',
+  ],
 };
 export type HermesTarget = keyof typeof HERMES_INPUTS;
 

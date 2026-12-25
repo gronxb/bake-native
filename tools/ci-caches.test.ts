@@ -102,6 +102,7 @@ test('one changed byte in our Intl code gives each target another Hermes', () =>
   assert.deepEqual(differ('tools/build-hermes/Plugins/BuildHermes/plugin.swift'), targets);
   assert.deepEqual(differ('tools/build-hermes/windows/CMakeLists.txt'), ['windows']);
   assert.deepEqual(differ('native/hermes/HermesBridge/HermesBridge.cpp'), ['windows', 'android']);
+  assert.deepEqual(differ('tools/android-abis.ts'), ['android']);
   assert.deepEqual(differ('tools/build-hermes/hermesc.ts'), []);
 });
 
