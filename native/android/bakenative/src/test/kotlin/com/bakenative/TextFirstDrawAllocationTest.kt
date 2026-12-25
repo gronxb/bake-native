@@ -34,11 +34,12 @@ class TextFirstDrawAllocationTest {
         val rounds = List(12) { round -> bytesOf(host, kind, round * TEXTS) }.drop(4)
         val steps = NAMES.indices.map { step -> rounds.minOf { it[step] } / TEXTS }
         println("BYTES api=${Build.VERSION.SDK_INT} $kind: " + NAMES.zip(steps).joinToString { (name, bytes) -> "$name $bytes" })
-        val again = (12 until 20).minOf { bytesOf(host, kind, it * TEXTS, planted = true).last() } / TEXTS
-        assertEquals("SETUP: 16 B more in each drawing are seen", 16.0, (again - steps.last()).toDouble(), 1.0)
+        // The same texts, drawn once more with an object beside each drawing.
+        val planted = rounds.minOf { it.last() } / TEXTS
+        assertEquals("SETUP: 16 B more in each drawing are seen", 16.0, (planted - steps.last()).toDouble(), 1.0)
     }
 
-    private fun bytesOf(host: BakeViewHost, kind: CountedText, from: Int, planted: Boolean = false): List<Long> {
+    private fun bytesOf(host: BakeViewHost, kind: CountedText, from: Int): List<Long> {
         val pages = List(TEXTS) { TextOnAPage(host, kind, from + it) }
         val canvases = pages.map { Canvas(it.pixels) }
         fun weighed(step: (Int) -> Unit): Long {
@@ -51,9 +52,10 @@ class TextFirstDrawAllocationTest {
             weighed { pages[it].measure() },
             weighed { pages[it].mount() },
             weighed { pages[it].draw(canvases[it]) },
+            weighed { pages[it].draw(canvases[it]) },
             weighed {
                 pages[it].draw(canvases[it])
-                if (planted) kept = Any()
+                kept = Any()
             },
         )
     }
