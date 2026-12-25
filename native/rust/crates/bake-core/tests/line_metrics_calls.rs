@@ -72,6 +72,32 @@ fn a_text_in_a_box_that_changes_asks_for_its_font_no_more() {
     assert_eq!((spaced, plain), (vec![0; 6], vec![0; 6]), "questions of each commit, with spacing and without");
 }
 
+/// The width of a field without a width of its own comes from its font too, by another way than a line of a text.
+#[test]
+fn a_field_and_a_text_in_one_font_ask_for_it_once() {
+    const FONT: &str = "font-family: Own; font-size: 10px; line-height: 14px";
+    for kinds in [[Tag::TextInput, Tag::Text], [Tag::Text, Tag::TextInput]] {
+        unsafe {
+            let mut doc = mock_doc();
+            doc.styled_measure = Some(|_, _, text, _, _, _, _, width, _, _| {
+                Some(((text.chars().count() as f32 * 6.0).min(width), 12.0))
+            });
+            doc.styled_font_metrics = Some(metrics);
+            let root = doc.root;
+            for kind in kinds {
+                let node = add(&mut doc, root, kind, FONT);
+                if kind == Tag::Text {
+                    doc.set_text(node, "abcd");
+                }
+            }
+            ASKED.set(0);
+            doc.commit(280.0, 160.0);
+            assert_eq!(doc.default_width_runs(), 1, "SETUP: the field has its width from the font, {kinds:?}");
+            assert_eq!(ASKED.get(), 1, "questions about the font, {kinds:?}");
+        }
+    }
+}
+
 /// Two texts that stand on one baseline. Returns how far the first one is below the second.
 unsafe fn step(doc: &mut Doc, [first, second]: [*mut Node; 2]) -> f32 {
     doc.commit(280.0, 160.0);
