@@ -6,7 +6,7 @@ import { useNativeHost } from './host-target.js';
 
 export { TabBar } from './ui/navigation.js';
 
-export function ScreenStack({ screens, renderScreen, onDismiss, stackId, active = true }) {
+export function ScreenStack({ screens, renderScreen, onDismiss, onDismissPrevented, stackId, active = true }) {
   const native = useNativeHost();
   const containerRef = useRef(null);
   const [webHeight, setWebHeight] = useState('100%');
@@ -16,7 +16,10 @@ export function ScreenStack({ screens, renderScreen, onDismiss, stackId, active 
   useLayoutEffect(() => {
     if (stackId) host.activate(active);
   }, [host, stackId, active]);
-  useLayoutEffect(() => host.update(screens, onDismiss), [host, screens, onDismiss]);
+  useLayoutEffect(
+    () => host.update(screens, onDismiss, onDismissPrevented),
+    [host, screens, onDismiss, onDismissPrevented],
+  );
   useLayoutEffect(() => {
     if (native || !active) return;
     return observeWebScreenStackHeight(containerRef.current, setWebHeight);
