@@ -2,12 +2,14 @@
 // Each round ends with a fourth program: the new one with 6 us more per frame in the paint code. The run has to see that, or it counts for nothing.
 // node pairs2.mjs <out> <main> <new> <plant> [--stub]   Rounds only in the gaps of DevDiskLRU (gaps.mjs). `--selftest`: the verdicts on made-up rounds.
 // node pairs2.mjs <out> <main> --control-only [--stub]   30 rounds of main against main, no other program. For chance.mjs, which decides whether the judged run may start.
-// `--stub`: no bench program, each one is a pause of 4.5 s with made-up times; for the gaps, the watch and the end of a run.
+// `--left-out=<file>`: the rows that chance.mjs left out before this run. They are measured and printed, stop no look and get no verdict.
+// `--stub`: no bench program, each one is a pause of 1 s with made-up times; for the gaps, the watch and the end of a run.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { FIRST, LAST, STEP, alone, good, middle, range } from './control.mjs';
 import { inGaps, readTask } from './gaps.mjs';
+import { readAll, say, selftest, strangers } from './ours.mjs';
 const dir = 'C:\\scratch\\runs\\field-bench\\', [out, main, fresh, plant] = process.argv.slice(2);
 const stub = process.argv.includes('--stub'), self = process.argv.includes('--selftest');
 const only = process.argv.includes('--control-only');
@@ -17,15 +19,17 @@ const SHOW = ['default', 'named'].flatMap((kind) => TEXTS.flatMap((text) => ['re
 const sides = [['before', main], ['control', main], ...(only ? [] : [['new', fresh]])];
 const program = (exe) => (execFileSync('cmd', ['/d', '/c', 'start', '/b', '/wait', '/high', '/affinity', '100', dir + exe + '\\field_bench.exe', 'judge', ...(exe === plant ? ['plant'] : [])], { encoding: 'utf8', windowsHide: true, env: { ...process.env, PATH: 'C:\\src\\bn-hermes-artifacts\\windows\\x64;' + process.env.PATH } }));
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const run = (exe) => stub ? (pause(7000), Object.fromEntries(SHOW.map((row) => [row, 40 + Math.random() / 10 + (exe === plant ? PLANT : 0)]))) : measured(program(exe), exe === plant);
+const run = (exe) => stub ? (pause(1000), Object.fromEntries(SHOW.map((row) => [row, 40 + Math.random() / 10 + (exe === plant ? PLANT : 0)]))) : measured(program(exe), exe === plant);
 // The frames that a row has to have, of all four passes. The planted program does no clicks beside one a pass.
 const PRESS = { 'latin 20': 800, 'latin 200': 800, 'korean 20': 800, 'area 50 lines': 400, 'url 2000': 200, 'latin 10000': 160, 'korean 10000': 160 }, CLICK = { ...PRESS, 'url 2000': 800 };
 const frames = (row, plants) => { const [what, , text] = row.split(', '); return what === 'press' ? PRESS[text] : what === 'click' ? (plants ? 4 : CLICK[text]) : 1600; };
 const measured = (text, plants) => { const r = JSON.parse(text); if (String(r.window) !== '400,300') throw new Error(`the bench window is ${r.window}, not 400 x 300`); const rows = Object.keys(r.us), off = rows.filter((row) => r.calls[row] !== frames(row, plants)); if (rows.length !== 54 || off.length) throw new Error(`${rows.length} rows, ${off.length} with another number of frames`); return r.us; };
 const percent = (rounds, name, row) => range(rounds.map((r) => (r[name][row] / r.before[row] - 1) * 100));
 const micros = (rounds, name, row) => range(rounds.map((r) => r[name][row] - r.before[row]));
+const leftFile = process.argv.find((a) => a.startsWith('--left-out='))?.slice(11), leftOut = new Map((leftFile ? JSON.parse(readFileSync(dir + leftFile, 'utf8')) : []).map((r) => [r.row, r.half]));
+if (leftOut.size > 4 || [...leftOut.keys()].some((row) => !row.includes(', named, '))) { console.log('NOT STARTED: at most 4 rows, all of a named font, can be left out'); process.exit(44); }
 const base = (rounds, row) => middle(rounds.map((r) => r.before[row]));
-const bad = (rounds) => Object.keys(rounds[0].before).filter((row) => !alone(row, base(rounds, row)) && !good(percent(rounds, 'control', row)));
+const bad = (rounds) => Object.keys(rounds[0].before).filter((row) => !leftOut.has(row) && !alone(row, base(rounds, row)) && !good(percent(rounds, 'control', row)));
 function verdict(rounds, row) {
   const c = percent(rounds, 'control', row), n = percent(rounds, 'new', row), u = micros(rounds, 'new', row), b = base(rounds, row), own = middle(rounds.map((r) => r.new[row]));
   const v = alone(row, b) ? (own > 1000 ? 'NOT PASSED: above 1 ms' : own > 2 * b ? "PASS, but more than twice main's time: name it" : 'PASS')
@@ -43,7 +47,7 @@ const seen = (rounds, row) => { const r = verdict(planted(rounds), row), { lo, h
 // Why the whole run counts for nothing, or ''. A loud row alone does not void it.
 const voids = (words) => { const n = words.filter((w) => w === 'SEEN').length; return words.includes('NOT SEEN') ? 'the range of a row leaves out the planted 6 us' : n < ENOUGH ? `only ${n} of ${words.length} rows show the planted slowdown, ${ENOUGH} are needed` : ''; };
 // The head's verdict of a row, after the plant: a row that is too loud to show 6 us cannot answer, whatever its own rule says.
-const final = (v, word) => word === 'CANNOT ANSWER' ? 'CANNOT ANSWER: too loud for the planted 6 us' : v;
+const final = (v, word, row) => leftOut.has(row) ? `NOT MEASURED, too loud (half width ${leftOut.get(row)} in the control-only run)` : word === 'CANNOT ANSWER' ? 'CANNOT ANSWER: too loud for the planted 6 us' : v;
 // The load, a record only: how much of the processor time since the last read was busy, in all and without processor 8, where the bench runs.
 // Windows' own counters for each processor, read in this process.
 const OWN = 8, counters = () => cpus().map(({ times: t }) => ({ busy: t.user + t.nice + t.sys, all: t.user + t.nice + t.sys + t.idle }));
@@ -55,6 +59,9 @@ if (self) {
     ['press, named, latin 20', 300, 0.005, 85, 'PASS: at most 0.5 ms more'], ['press, named, latin 20', 600, 0.005, 85, 'NOT PASSED: above 0.5 ms more'], ['press, default, latin 20', 300, 0.005, 85, 'NOT PASSED: above +3 %'],
     ['press, named, url 2000', 100, 0.005, 300, 'PASS'], ['press, named, url 2000', 800, 0.005, 300, 'NOT PASSED: above 1 ms'], ['press, named, url 2000', 400, 0.2, 300, "PASS, but more than twice main's time: name it"], ['press, named, latin 10000', -400, 0.005, 1400, 'PASS'], ['press, named, latin 10000', 100, 0.005, 1400, 'NOT PASSED: above +3 %']];
   let wrong = 0; for (const [row, add, noise, b, want] of cases) { const got = verdict(made(row, add, noise, b), row).v; if (got !== want) { wrong++; console.log('WRONG', row, add, got, 'want', want); } }
+  // A row that was left out: a bad control stops no look, and it gets no verdict; the same row without that does both.
+  { const row = 'click, named, latin 200', loud = made(row, 0, 0.2); const plain = [bad(loud).length, verdict(loud, row).v]; leftOut.set(row, 2.5); const without = [bad(loud).length, final(verdict(loud, row).v, undefined, row)]; leftOut.delete(row);
+    if (plain.join() !== '1,CANNOT ANSWER: control' || without.join() !== '0,NOT MEASURED, too loud (half width 2.5 in the control-only run)') { wrong++; console.log('WRONG left out', plain, without); } }
   // The load: 12 processors, only the bench's one is busy; then another one is half busy too.
   const none = Array.from({ length: 12 }, () => ({ busy: 0, all: 0 })), after = (work) => none.map((_, i) => ({ busy: work[i] ?? 0, all: 1000 }));
   for (const [work, all, others] of [[{ 8: 1000 }, 8.33, 0], [{ 8: 1000, 3: 500 }, 12.5, 4.55]]) { const got = busy(none, after(work)); if (got.all !== all || got.others !== others) { wrong++; console.log('WRONG load', got); } }
@@ -64,7 +71,7 @@ if (self) {
   // Whole runs: every row quiet with 6 us, then some rows changed. A loud plant with a quiet control is the case of one loud row.
   const whole = (change) => { const parts = SHOW.map((row, k) => { const [add, loud, control, b = 40] = change(row, k) ?? [6, 0, 0.005]; return made(row, b === 40 ? 1 : 0, control, b).map((r, i) => ({ ...r, plant: { [row]: r.new[row] + add + loud * (((i * 7) % 11) / 5 - 1) } })); });
     const rounds = parts[0].map((_, i) => Object.fromEntries(['before', 'control', 'new', 'plant'].map((side) => [side, Object.assign({}, ...parts.map((p) => p[i][side]))])));
-    const words = SHOW.map((row) => seen(rounds, row).word); return { words, why: voids(words), plant: (row) => seen(rounds, row).v, v: (row) => final(verdict(rounds, row).v, words[SHOW.indexOf(row)]) }; };
+    const words = SHOW.map((row) => seen(rounds, row).word); return { words, why: voids(words), plant: (row) => seen(rounds, row).v, v: (row) => final(verdict(rounds, row).v, words[SHOW.indexOf(row)], row) }; };
   const area = 'scroll, named, area 50 lines', long = 'scroll, named, latin 10000', LOUD = [6, 30, 0.005], count = (w, word) => w.words.filter((x) => x === word).length;
   const runs = [
     ['all quiet', () => null, (w) => !w.why && count(w, 'SEEN') === 26 && w.v(area).startsWith('PASS')],
@@ -81,7 +88,8 @@ if (self) {
     ['one row with a bad control', (row, k) => k === 0 && [6, 0, 0.2], (w) => !w.why && w.v(SHOW[0]).startsWith('CANNOT ANSWER')],
   ];
   for (const [name, change, right] of runs) { const w = whole((row, k) => change(row, k) || null); const ok = right(w); if (!ok) { wrong++; console.log('WRONG', name, w.why, w.words.join(), w.v(area), w.v(long)); } console.log(`${ok ? 'ok   ' : 'WRONG'} ${name}: ${count(w, 'SEEN')} SEEN, ${count(w, 'CANNOT ANSWER')} CANNOT ANSWER, ${count(w, 'NOT SEEN')} NOT SEEN -> ${w.why || 'the run counts'}`); }
-  console.log(`${cases.length} made-up rows, ${runs.length} made-up runs and ${SHOW.length * plants.length} made-up plants, ${wrong} wrong`); process.exit(wrong ? 1 : 0);
+  const lists = selftest(); wrong += lists.wrong;
+  console.log(`${lists.count} made-up lists of processes, ${cases.length} made-up rows, ${runs.length} made-up runs and ${SHOW.length * plants.length} made-up plants, ${wrong} wrong`); process.exit(wrong ? 1 : 0);
 }
 const file = dir + out + '.json';
 if (existsSync(file)) { console.log(`NOT STARTED: ${file} exists`); process.exit(42); }
@@ -99,7 +107,11 @@ try {
   await inGaps({
     now: Date.now, sleep, readTask: () => { const task = readTask(); report(`the task's next start is ${new Date(task.next).toTimeString().slice(0, 8)}`); return task; },
     disarm: () => rmSync(armed, { force: true }),
-    arm: async () => { writeFileSync(armed, String(++gap)); for (const end = Date.now() + 10000; !(existsSync(on) && readFileSync(on, 'utf8').trim() === String(gap)); ) { ended(); if (Date.now() > end) throw new Error('nothing watches the front window'); await sleep(50); } },
+    arm: async () => {
+      // Before the first pair, in the gap itself, so that the task's own programs are gone: nothing of ours runs that is not on the list of ours.mjs.
+      if (!gap) { const why = say(strangers(readAll(), process.pid)); report(why || 'our processes: only what is on the list'); if (why && !stub) { console.log('NOT STARTED: see the line above'); process.exit(10); } }
+      writeFileSync(armed, String(++gap)); for (const end = Date.now() + 10000; !(existsSync(on) && readFileSync(on, 'utf8').trim() === String(gap)); ) { ended(); if (Date.now() > end) throw new Error('nothing watches the front window'); await sleep(50); }
+    },
     // Never counted and never looked at: the times are thrown away here.
     warmUp: () => { for (const exe of only ? [main] : [main, fresh, plant]) each(exe); readLoad(); report(`gap ${gap}: warm-up done, not counted`); },
     round: () => {
@@ -123,6 +135,6 @@ const shown = SHOW.map((row) => seen(rounds, row)), why = voids(shown.map((r) =>
 for (const r of shown) console.log(`plant, ${r.row}: ${s(r.u.m, 2)} us (${s(r.u.lo, 2)}..${s(r.u.hi, 2)}) for ${PLANT} us planted, ${s(r.n.m, 1)} % (${s(r.n.lo, 1)}..${s(r.n.hi, 1)}) -> ${r.word}. Beside it, the rule of the row says "${r.v}"`);
 if (why) { console.log(`${rounds.length} rounds: ${why}, so the RUN COUNTS FOR NOTHING. No row is printed.`); process.exit(7); }
 console.log('| Row | main us | new us | new - main % | new - main us | control % | plant | verdict |\n|---|---|---|---|---|---|---|---|');
-for (const row of Object.keys(rounds[0].before)) { const r = verdict(rounds, row), word = words.get(row); r.v = final(r.v, word); const k = r.v.split(/[:,]/)[0]; count[k] = (count[k] ?? 0) + 1;
+for (const row of Object.keys(rounds[0].before)) { const r = verdict(rounds, row), word = words.get(row); r.v = final(r.v, word, row); const k = r.v.split(/[:,]/)[0]; count[k] = (count[k] ?? 0) + 1;
   console.log(`| ${row} | ${r.b.toFixed(1)} | ${r.own.toFixed(1)} | ${s(r.n.m, 1)} (${s(r.n.lo, 1)}..${s(r.n.hi, 1)}) | ${s(r.u.m, 2)} (${s(r.u.lo, 2)}..${s(r.u.hi, 2)}) | ${s(r.c.m, 1)} (${s(r.c.lo, 1)}..${s(r.c.hi, 1)}) | ${word ?? '-'} | ${r.v} |`); }
 console.log(`${rounds.length} rounds`, count);

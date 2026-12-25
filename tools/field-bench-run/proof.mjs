@@ -1,6 +1,6 @@
 // node proof.mjs   Letters painted and pictures inserted per frame, in each of the 26 repaint and scroll rows, on both sides. From `field_bench calls`.
 import { readFileSync } from 'node:fs';
-const read = (side) => { const rows = new Map(); for (const line of readFileSync(`p3-${side}/calls.tsv`, 'utf8').split('\n')) { const [c, row, f, n] = line.split('\t'); if (c !== 'C') continue; const r = rows.get(row) ?? { glyph: 0, mono: 0, image: 0, poly: 0 }; rows.set(row, r);
+const read = (side) => { const rows = new Map(); for (const line of readFileSync(`p3-${side}/calls.tsv`, 'utf8').split('\n')) { const [c, row, f, n] = line.split('\t'); if (c !== 'C' || !/^(repaint|scroll)/.test(row)) continue; const r = rows.get(row) ?? { glyph: 0, mono: 0, image: 0, poly: 0 }; rows.set(row, r);
   if (/6Window11paint_glyph$/.test(f)) r.glyph += +n; if (/6Window11paint_image$/.test(f)) r.image += +n;
   // GPUI asks for the place in the drawing order only after its test against the window's bounds: these are in the frame.
   if (/unwrap_or_else.*insert_primitive.*16MonochromeSprite/.test(f)) r.mono += +n; if (/unwrap_or_else.*insert_primitive.*16PolychromeSprite/.test(f)) r.poly += +n; } return rows; };

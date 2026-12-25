@@ -146,7 +146,7 @@ This section replaces what the earlier ones say about frames, rounds, length and
 - **Frames, for all programs alike:** a program run goes four times over all rows, each time on new pages, and the value of a row is the median of all its frames. Repaint and scroll 1,600 (as before). Clicks 800 for the short rows and the URL, 400 for the area, 160 for 10,000 letters (before 200, 200, 100, 40). Presses from four pages instead of one, 40 to 200 on each: 800, 400 for the area, 200 for the URL, 160 for 10,000 letters. The planted program does one click a pass. The script checks the number of frames of each row and stops when one is off.
 - **Rounds:** at least 30, at most 120. The control alone is looked at after 30, 45, 60, 75, 90, 105 and 120.
 - **First the control-only run:** `main` against `main`, 30 rounds, the order turns, no head and no planted program in it. Same gaps, watch, warm-up, quiet check and idle PC. It judges nothing and its rounds are never added to the judged run.
-- **Then `chance.mjs control-4.json`.** The judged run starts only when it says at least **90 %** for the whole table. It then starts without a new word. Under 90 % it does not start; Audit gets the rows that fail and the rounds each would need.
+- **Then `chance.mjs control-4.json`.** The judged run starts only when it says at least **90 %** for the whole table. It then starts without a new word. Under 90 % it does not start; Audit gets the rows that fail and the rounds each would need. The next section adds the rows that may be left out.
 - **The method of the calculation, fixed before that run:**
   - Its only data are those 30 rounds. They come from the judged run's own program with its frames and passes. So the noise between program runs and the noise inside them are both in the values in their real size. Nothing is scaled, and no share between the two is assumed.
   - A made-up run is drawn from them in blocks of 5 rounds that follow each other, whole rounds with all rows. So rows that are loud together stay together, and a slow spell over some rounds stays one.
@@ -158,6 +158,25 @@ This section replaces what the earlier ones say about frames, rounds, length and
   - Self-test of the script: 9 cases, 0 wrong.
 - **Expected length,** planned with rounds of 29 to 34 s (an estimate until the programs are built): 30 rounds 18 to 23 min, 60 37 to 44, 90 56 to 65, 120 74 to 87, each plus at most 30 min for the quiet check.
 - **End by 23:00:** the script does not start the judged run when 95 min from now would end after 23:00. Then it moves to tomorrow evening.
-- **Programs,** the same bench source in all: `main` 82ab01e9c1b751b0eb319ee991be89190b4f7005, head 4674dc09f63da662e8ea5de82f69c47ae5d8eaaa, plant 4f27d8000eb8ac8ea6a96993c80605a0cf5af614 (branches `keep/747-field-bench-main-3`, `keep/747-field-bench-3`, `keep/747-field-bench-plant-3`). Product code is unchanged. The plant's code is the same file as before.
+- **Programs,** the same bench source in all: `main` f5728e01c7fd2aa47fe11a91fa638aec0bbccb5a, head 129bb6fc418802e9f339b9f7387eea3f58148be1, plant af787f90aff09e458f8ecea3cb1879ff4479fbaa (branches `keep/747-field-bench-main-3`, `keep/747-field-bench-3`, `keep/747-field-bench-plant-3`). Product code is unchanged. The plant's code is the same file as before.
 - **The proof of the letters is repeated with the new programs,** in all 26 repaint and scroll rows, before the control-only run (`proof.mjs`).
 - The scripts check the sums of the programs and of the rules and scripts (`rules.sha256`) before each start.
+
+## Rows that may be left out (written 25 Dec 2026, 13:40, before the control-only run; Audit's addition)
+
+- When the whole table is below 90 %, `chance.mjs` leaves out rows, the loudest first, **at most four**, until the rest reaches 90 %. Then the judged run starts without a new word. When it does not reach it, nothing starts.
+- The loudest is the row with the widest half width at 120 rounds, of the rows whose control fails in any made-up run. A row that never fails is not left out, because that would help nothing.
+- **Only rows of a named font.** Every row with an absolute limit is one of them. Never a default row, whatever it does: not one of the 13 repaint and scroll rows, no click and no press. When one of those is too loud, there is no start and the rows go to the coordinator.
+- A row left out is measured and printed all the same. It stops no look and gets no verdict; the table says "NOT MEASURED, too loud (half width x in the control-only run)". The PR text names it.
+- The planted 6 us are looked at in all 26 rows as before, also in a row left out. The plant's rules do not change: 20 of 26 have to show it, and a range that leaves out 6 us voids the run.
+- **The choice comes from the control-only run alone** (`control-4.left.json`, written by `chance.mjs`). `pairs2.mjs` reads it before the first round. After that no row is left out.
+- **What stands in for a row left out:** shapings, layouts and allocations per frame, new against `main`, none higher (`counts.mjs`, from the proof programs, where each function keeps its name). A press or a click is counted with `field_bench calls "row=<row>"`.
+- Self-tests added: one named row too loud = it starts without that row; one default row too loud = no start; also one of each = no start, four named = start, five named = no start.
+
+## Our own processes (written 25 Dec 2026, 13:50, before the control-only run; Audit's addition for every timed row)
+
+- Before the first pair, in the first gap, `pairs2.mjs` lists our own processes and does not start (exit 10) when one is not on the written list in `ours.mjs`. `judged4.sh` looks at the same list while it waits for a quiet PC. Both runs of tonight have it.
+- Ours: our tools by name (cargo, rustc, node, git, gh, shells, tail, sleep, adb, our app windows and so on), every program in our folders and tool folders, and a browser that a program drives.
+- The list, what has to be there: T3 Code with its monitor, tunnel and own git; its agents (`claude.exe`) and their e2e servers; the device farm's two services; the adb server; this run itself.
+- The owner's programs are not ours, also when they start a `node` of their own (ChatGPT, Logitech), and also a shell in the owner's own window. The run does not stop for them by name, and nobody closes them. The load and input checks see them.
+- It only reads and ends no process. Self-test: 14 made-up lists, one of them an unknown process of ours = no start.
