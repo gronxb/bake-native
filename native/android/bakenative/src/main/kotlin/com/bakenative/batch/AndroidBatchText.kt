@@ -41,7 +41,10 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
     } else if (view.inlineRuns.isNotEmpty()) {
         view.applyInlineRuns(emptyList())
     }
-    if (!mixed) return
+    if (!mixed) {
+        view.layoutDirty = true
+        return
+    }
     view.styledTextPending = view.hasInlinePaint
     if (!view.hasInlinePaint) view.styledText = styledText(value, text.runs, density)
     view.layoutDirty = true
