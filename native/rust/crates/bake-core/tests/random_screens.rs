@@ -26,7 +26,7 @@
 mod screen_model;
 mod support;
 
-use bake_core::{layout::host_node_id, node::Node, style_keys::HANDLER_PRESS};
+use bake_core::{doc::Doc, layout::host_node_id, node::Node, style_keys::HANDLER_PRESS};
 use bake_host::{MockViewId, MockViewState};
 use screen_model::*;
 use std::{
@@ -137,7 +137,7 @@ impl Screen {
     }
 
     unsafe fn release(&mut self, item: usize) {
-        MockDoc::release_node_async(std::mem::replace(&mut self.nodes[item], null_mut()));
+        Doc::release_node_async(std::mem::replace(&mut self.nodes[item], null_mut()));
     }
 
     /// One line for each value of each shown view, then what the core tells of each node.
