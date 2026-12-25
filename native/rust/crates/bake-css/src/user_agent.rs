@@ -8,6 +8,10 @@ pub fn placeholder_color() -> Rgba {
     Rgba::from_u8(117.0, 117.0, 117.0, 1.0)
 }
 
+/// Follows [`USER_AGENT_CSS`] on a host that draws the switch itself. The same value as in controls.css, which
+/// has it for the web; a rule or a class of the app replaces it.
+pub(crate) const DRAWN_SWITCH_CSS: &str = "input[data-bake-switch]:disabled { opacity: 0.4 }\n";
+
 pub const USER_AGENT_CSS: &str = r#"
 bake-container, bake-list { box-sizing: border-box; display: flex; flex-direction: column }
 /* The web List has it too, for the absolute boxes in its rows. */

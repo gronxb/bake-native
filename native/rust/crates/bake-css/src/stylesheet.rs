@@ -12,7 +12,7 @@ use crate::selectors::{self, ComplexSelector};
 use crate::shorthands::{self, Declaration};
 use crate::syntax;
 use crate::text;
-use crate::user_agent::USER_AGENT_CSS;
+use crate::user_agent::{DRAWN_SWITCH_CSS, USER_AGENT_CSS};
 
 #[derive(Clone, Debug)]
 pub(crate) struct StyleRule {
@@ -75,6 +75,15 @@ impl StyleSheet {
     pub fn user_agent() -> &'static Arc<StyleSheet> {
         static UA: OnceLock<Arc<StyleSheet>> = OnceLock::new();
         UA.get_or_init(|| Arc::new(StyleSheet::with_origin(UA_TEXT.get_or_init(|| USER_AGENT_CSS), Origin::UserAgent)))
+    }
+
+    /// [`StyleSheet::user_agent`] for a host that draws the switch itself.
+    pub fn user_agent_with_drawn_switch() -> &'static Arc<StyleSheet> {
+        static UA: OnceLock<Arc<StyleSheet>> = OnceLock::new();
+        UA.get_or_init(|| {
+            let css = [*UA_TEXT.get_or_init(|| USER_AGENT_CSS), DRAWN_SWITCH_CSS].concat();
+            Arc::new(StyleSheet::with_origin(&css, Origin::UserAgent))
+        })
     }
 
     /// Makes `css` this process's user-agent sheet in place of `USER_AGENT_CSS`. Only for tests

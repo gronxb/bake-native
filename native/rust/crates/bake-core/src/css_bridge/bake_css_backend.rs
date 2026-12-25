@@ -25,8 +25,13 @@ impl CssBackend for BakeCssBackend {
         StyleSheet::new(css)
     }
 
-    fn build_resolver(sheets: &[&Self::Sheet], env: MediaEnvironment) -> Self::Resolver {
-        StyleResolver::new(sheets, env)
+    fn build_resolver(sheets: &[&Self::Sheet], env: MediaEnvironment, host_draws_switch: bool) -> Self::Resolver {
+        let user_agent = if host_draws_switch {
+            StyleSheet::user_agent_with_drawn_switch()
+        } else {
+            StyleSheet::user_agent()
+        };
+        StyleResolver::with_user_agent(user_agent, sheets, env)
     }
 }
 
