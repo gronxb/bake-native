@@ -5,7 +5,9 @@ import {
   imageFit,
   imageSource,
   mergeStyle,
+  pressEvent,
   safeAreaStyle,
+  startLongPress,
   viewRefCallback,
 } from '@bake-native/core/host';
 import { checked } from './checked.js';
@@ -137,20 +139,6 @@ function applyLineClamp(host, numberOfLines) {
   }
 }
 
-function makePressEvent(event) {
-  const nativeEv = event?.nativeEvent ?? event;
-  return {
-    type: 'press',
-    nativeEvent: {
-      locationX: nativeEv?.offsetX,
-      locationY: nativeEv?.offsetY,
-      pageX: nativeEv?.pageX,
-      pageY: nativeEv?.pageY,
-      timestamp: nativeEv?.timeStamp,
-    },
-  };
-}
-
 function compose(first, second) {
   if (!first) return second;
   if (!second) return first;
@@ -170,7 +158,7 @@ function keepsEnd(end, begin) {
 
 function applyPress(host, onPress) {
   if (typeof onPress === 'function') {
-    host.onClick = compose(host.onClick, (event) => onPress(makePressEvent(event)));
+    host.onClick = compose(host.onClick, (event) => onPress(pressEvent(event)));
   }
 }
 
@@ -418,13 +406,10 @@ const usePressableDisplayCheck = webPressableCheck ? useWebPressableDisplayCheck
 
 function PressableDynamic(props) {
   const [pressed, setPressed] = useState(false);
-  const longPressTimerRef = useRef(null);
-  const longPressFiredRef = useRef(false);
+  const longPressRef = useRef(null);
   const clearLongPress = () => {
-    if (longPressTimerRef.current !== null) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
+    longPressRef.current?.();
+    longPressRef.current = null;
   };
   useEffect(() => clearLongPress, []);
   const resolvedStyle = typeof props.style === 'function' ? props.style({ pressed }) : props.style;
@@ -437,35 +422,17 @@ function PressableDynamic(props) {
   const disabled = host.disabled === true;
   const origClick = host.onClick;
   const onLongPress = !disabled && typeof props.onLongPress === 'function' ? props.onLongPress : null;
-  const delayLongPress =
-    typeof props.delayLongPress === 'number' && props.delayLongPress >= 0 ? props.delayLongPress : 500;
   if (origClick || onLongPress) {
     host.onClick = (e) => {
       // The finger is gone, also where the pressed look stays a moment longer.
       clearLongPress();
-      if (longPressFiredRef.current) {
-        longPressFiredRef.current = false;
-        return;
-      }
-      if (origClick) origClick(e);
+      origClick?.(e);
     };
   }
-  // `heldMs`: how long the finger was down before the press showed.
-  const begin = (e, heldMs) => {
+  const begin = (e) => {
     if (!disabled) setPressed(true);
-    longPressFiredRef.current = false;
     clearLongPress();
-    if (onLongPress) {
-      const pressEv = makePressEvent(e);
-      longPressTimerRef.current = setTimeout(
-        () => {
-          longPressTimerRef.current = null;
-          longPressFiredRef.current = true;
-          onLongPress(pressEv);
-        },
-        Math.max(0, delayLongPress - heldMs),
-      );
-    }
+    if (onLongPress) longPressRef.current = startLongPress(e, onLongPress, props.delayLongPress);
   };
   const end = () => {
     setPressed(false);
@@ -473,9 +440,9 @@ function PressableDynamic(props) {
   };
   if (direct) {
     host.onPressOut = compose(end, host.onPressOut);
-    if (!disabled) host.onPressIn = keepsEnd(host.onPressOut, compose((e) => begin(e, e.heldMs), host.onPressIn));
+    if (!disabled) host.onPressIn = keepsEnd(host.onPressOut, compose(begin, host.onPressIn));
   } else {
-    host.onPointerDown = compose((e) => begin(e, 0), host.onPointerDown);
+    host.onPointerDown = compose(begin, host.onPointerDown);
     host.onPointerUp = compose(end, host.onPointerUp);
     host.onPointerCancel = compose(end, host.onPointerCancel);
     host.onPointerLeave = compose(end, host.onPointerLeave);

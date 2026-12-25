@@ -715,13 +715,13 @@ test('dynamic Pressable follows the press that shows, not the finger', () => {
     fire('onPressOut', { heldMs: 40 });
     assert.deepEqual(take(), ['in', 'look on', 'onClick', 'out', 'look off']);
     // The long press counts from the touch, not from the look.
-    fire('onPressIn', { heldMs: 100 });
+    fire('onPressIn', { heldMs: 100, useUp: () => seen.push('used up') });
     vi.advanceTimersByTime(399);
     assert.deepEqual(take(), ['in', 'look on']);
     vi.advanceTimersByTime(1);
     fire('onPressOut', { heldMs: 600 });
-    fire('onClick');
-    assert.deepEqual(take(), ['long', 'out', 'look off'], 'a long press is no click');
+    // The core keeps the click of a press that is used up (tests/nested-press).
+    assert.deepEqual(take(), ['used up', 'long', 'out', 'look off'], 'a long press is no click');
     // Disabled by its own handler: the look still goes.
     fire('onPressIn', { heldMs: 0 });
     render({ disabled: true });

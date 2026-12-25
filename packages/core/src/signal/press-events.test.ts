@@ -30,9 +30,10 @@ function setup() {
     commands.push({ op: 'event', id, type: 'pressout', listener: { id: id! + 20 } });
   }
   apply(commands);
+  const keyOf = (id: number) => bn.key(session.nodes.get(id).handle);
   const send = (type: string, id: number, heldMs = 0, extra: any = { pageX: 1, pageY: 2 }) =>
-    session.dispatchFromNative(root, elementFn, null, bn.key(session.nodes.get(id).handle), type, heldMs, extra);
-  return { session, apply, send, elementFn, take: () => log.splice(0) };
+    session.dispatchFromNative(root, elementFn, null, keyOf(id), type, heldMs, extra);
+  return { session, apply, send, elementFn, keyOf, take: () => log.splice(0) };
 }
 
 test('every listening node around the press hears it once, from the inside out', () => {
@@ -154,4 +155,42 @@ test.each([false, true])('a list slot that gets another row ends the press for t
   send('pressin', 4);
   send('pressout', 4);
   assert.deepEqual(log, ['pressin row 7', 'pressin page', 'pressout row 7', 'pressout page']);
+});
+
+test('a press that is used up sends no click, to no element around it and once only', () => {
+  const { apply, send, take, session, elementFn, keyOf } = setup();
+  const commands = [1, 2, 3, 4].map((id) => ({ op: 'event', id, type: 'click', listener: { id: id + 30 } }));
+  apply(commands);
+  let useUp: any;
+  let holder = 12;
+  const root = { dispatchEvent: (lid: number, event: any) => lid === holder && (useUp = event.useUp) };
+  const hold = () => {
+    session.dispatchFromNative(root, elementFn, null, keyOf(2), 'pressin', 0, {});
+    useUp();
+  };
+  // The click may name the pressed element or one in it.
+  for (const id of [2, 3]) {
+    hold();
+    assert.equal(send('click', id), 1);
+    assert.deepEqual(take(), [], `click at ${id}`);
+    send('click', id);
+    assert.notDeepEqual(take(), [], 'the next click is a press again');
+  }
+  // The finger left: a click elsewhere is another one, and so is the click of the next press.
+  hold();
+  send('click', 1);
+  assert.deepEqual(take(), ['click@outer'], 'a tap on the row beside the button');
+  send('click', 4);
+  assert.deepEqual(take(), ['click@beside', 'click@outer']);
+  send('pressin', 2);
+  take();
+  send('click', 2);
+  assert.deepEqual(take(), ['click@inner', 'click@outer']);
+  // The element around the pressed one has the long press: a click on it or in it is used up.
+  holder = 11;
+  for (const id of [2, 1, 4]) {
+    hold();
+    send('click', id);
+    assert.deepEqual(take(), [], `click at ${id}`);
+  }
 });

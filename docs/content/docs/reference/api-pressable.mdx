@@ -96,7 +96,11 @@ export function App() @{
 <TypeTable id="pressable-props" type={{
   onPress: {
     type: '(event: PressEvent) => void',
-    description: 'Runs when a press ends on the button. event.nativeEvent has locationX, locationY, pageX, pageY and timestamp where the host reports them.',
+    description: 'Runs when a press ends on the button. event.nativeEvent has locationX, locationY, pageX, pageY and timestamp where the host reports them. event.stopPropagation() keeps the press from a button around this one.',
+  },
+  onLongPress: {
+    type: '(event: PressEvent) => void',
+    description: 'Runs when the press has lasted 500 ms, or delayLongPress ms. No onPress follows at the lift. A button around this one then runs its own onLongPress, unless you call event.stopPropagation().',
   },
   onPressIn: {
     type: '(event) => void',
@@ -108,7 +112,7 @@ export function App() @{
   },
   disabled: {
     type: 'boolean',
-    description: 'Stops onPress, onPressIn, onPressOut and onKeyDown, and marks the button disabled for assistive technology. On native targets, a press that already began still runs onPressOut.',
+    description: 'Stops onPress, onLongPress, onPressIn, onPressOut and onKeyDown, and marks the button disabled for assistive technology. On native targets, a press that already began still runs onPressOut.',
   },
   style: {
     type: 'StyleProp<ViewStyle> | ({ pressed }) => StyleProp<ViewStyle>',
@@ -139,6 +143,29 @@ export function App() @{
 `Pressable` also takes `className` (or `class` in Octane), `nativeID`, `onKeyDown`, the pointer handlers such as `onPointerDown`, and all accessibility props of [View](/docs/reference/api-view#props), including `aria-hidden`.
 
 Setting `accessibilityState={{ disabled: true }}` disables the button too, unless `disabled` says otherwise.
+
+## A button inside a button [#a-button-inside-a-button]
+
+A press goes to the inner button, then to the one around it. `event.stopPropagation()` keeps it inside:
+
+```tsx title="src/App.tsx"
+<Pressable onPress={openMessage}>
+  <Text>Hello</Text>
+  <Pressable
+    accessibilityLabel="Message menu"
+    onPress={(event) => {
+      event.stopPropagation(); // [!code ++]
+      openMenu();
+    }}
+  >
+    <Text>…</Text>
+  </Pressable>
+</Pressable>
+```
+
+The outer button still gets `onPressIn` and its pressed style. After a long press with `onLongPress`, neither button gets `onPress`.
+
+On iOS, VoiceOver takes both as one element and cannot reach the inner button. Offer its action elsewhere too, or put the buttons side by side in a `View`.
 
 ## Presses and scrolling [#presses-and-scrolling]
 

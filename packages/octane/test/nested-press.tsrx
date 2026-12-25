@@ -1,0 +1,12 @@
+import { Pressable, View } from '@bake-native/octane';
+
+// The screen of tests/nested-press.
+export function App({ outer, outerLong, inner, long, click }) @{
+  <Pressable onPress={outer} onLongPress={outerLong}>
+    @if (click) {
+      <View onClick={click} />
+    } @else {
+      <Pressable onPress={inner} onLongPress={long} delayLongPress={500} />
+    }
+  </Pressable>
+}

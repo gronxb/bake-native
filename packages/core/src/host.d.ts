@@ -133,6 +133,31 @@ export declare const fireEvent: import('./test-harness/types.js').FireEventFn;
 export declare function webSpinnerStyle(side: number): Record<string, string | number>;
 /** Turns `el` once every 0.8 s; the result stops it. */
 export declare function spinWebElement(el: unknown): () => void;
+/** What `onPress` and `onLongPress` get. */
+export interface PressEvent {
+  readonly type: 'press';
+  readonly nativeEvent: {
+    readonly locationX?: number;
+    readonly locationY?: number;
+    readonly pageX?: number;
+    readonly pageY?: number;
+    readonly timestamp?: number;
+  };
+  /** Keeps the press, or the long press, from the elements around this one. */
+  stopPropagation(): void;
+}
+/** The press event for a click, or for the event that began the press. */
+export declare function pressEvent(event: unknown): PressEvent;
+/**
+ * Runs `onLongPress` when the press that began with `start` (`pressin`, `pointerdown` on the web) has
+ * lasted `delay` ms, 500 by default. No click follows then, if the element also listens for clicks.
+ * The result cancels it.
+ */
+export declare function startLongPress(
+  start: unknown,
+  onLongPress: (event: PressEvent) => void,
+  delay?: number,
+): () => void;
 /**
  * For a keydown that submits a single-line field (Enter, not ending an IME composition, not
  * prevented): prevents the key's default, so no keypress clicks whatever the submit focuses, and
