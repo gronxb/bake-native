@@ -19,6 +19,8 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   /// A finger is on the content, or it still coasts. Replaceable: a test cannot hold a real drag.
   var scrollActivity: @MainActor (BakeScrollView) -> Bool = { $0.isTracking || $0.isDragging || $0.isDecelerating }
   var isUserScrolling: Bool { scrollActivity(self) }
+  /// Where an animated scroll that is under way goes.
+  private(set) var animatedTarget: CGPoint?
   private var stickyEntries: [ObjectIdentifier: StickyEntry] = [:]
   private var stickyViewport: CGSize = .zero
   private var contentSizeDirty: Bool = false
@@ -276,6 +278,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   }
 
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    animatedTarget = nil
     if keyboardDismissMode == .onDrag {
       window?.endEditing(true)
     }
@@ -297,6 +300,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   }
 
   func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+    animatedTarget = nil
     settleIfIdle()
   }
 
@@ -307,6 +311,8 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   /// A programmatic offset stops a coasting scroll view without `scrollViewDidEndDecelerating`.
   override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
     let interruptsDeceleration = isDecelerating
+    // UIKit tells no end of a scroll to the place where it is.
+    animatedTarget = animated && contentOffset != self.contentOffset ? contentOffset : nil
     super.setContentOffset(contentOffset, animated: animated)
     if interruptsDeceleration { settleWhenIdle() }
   }

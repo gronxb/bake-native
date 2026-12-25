@@ -150,6 +150,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     anOffsetThatIsStillInsideStays: 'all',
     aPageInATallerRootAndAShorterPageEndAtTheNewEnd: 'all',
     aFlingAwayFromTheNewEndGoesOnAndOneIntoItStops: 'all',
+    anAnimatedScrollGoesOnToATargetThatStillExists: 'all',
   },
   SecondFontFamilyDeviceTest: {
     theKoreanFontAlone: 'all',
