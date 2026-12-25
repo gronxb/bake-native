@@ -423,7 +423,6 @@ extension BakeNativeRootView {
     // keep the legacy red UILabel hidden so it does not linger beneath a dismissed modal.
     if devClient != nil { return }
     #endif
-    guard showsUncaughtErrors else { return }
     uncaughtErrors.append(message)
     let panel = uncaughtErrorPanel ?? {
       let label = UILabel()
