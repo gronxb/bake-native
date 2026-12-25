@@ -4,7 +4,7 @@
 /// A box is on the grid of the units, but its width comes as the difference of two places in CSS px, and the width of the
 /// text as one more number, all `f32`. Together they are off the grid by less than this part of a unit up to scale 3, for a
 /// box up to 4,000 px wide that starts up to 4,000 px from the left: at most 3.7e-4 px, and 1/8 unit is 6.5e-4 px.
-const OFF_GRID: f64 = 1.0 / 8.0;
+const OFF_GRID: f64 = 1.0 / 16.0;
 
 fn units_per_px(scale: f64) -> f64 {
     if scale > 0.0 { 64.0 * scale } else { 64.0 }
@@ -26,7 +26,7 @@ pub fn line_fits(width: f64, room: f64, scale: f64) -> bool {
 /// sent it as `f32` in CSS px.
 pub fn snapped_width(width: f64, scale: f64) -> f64 {
     let units = width * units_per_px(scale);
-    (units - units.abs() * 2.0 * f64::from(f32::EPSILON)).ceil() / units_per_px(scale)
+    units.ceil() / units_per_px(scale)
 }
 
 #[cfg(test)]
