@@ -64,7 +64,7 @@ fn the_rule_of_these_tests_is_chromiums() {
     }
 }
 
-fn mock(scale: f32) -> Box<MockDoc> {
+unsafe fn mock(scale: f32) -> Box<MockDoc> {
     let mut doc = mock_doc();
     mono::install(&mut doc);
     doc.dpr = scale;
@@ -232,6 +232,37 @@ fn a_move_by_a_fraction_of_a_pixel_sends_the_paint_once_and_a_move_by_whole_pixe
         doc.host.calls.clear();
         commit(&mut doc);
         assert_eq!(sent(&doc, line), (0, 0), "a commit in which nothing moves");
+    }
+}
+
+/// Every other text gets its new insets after such a move, as before, and nothing else.
+#[test]
+fn a_paragraph_without_inline_items_gets_no_paint_when_it_moves() {
+    unsafe {
+        let mut doc = mock(ANDROID);
+        let root = doc.root;
+        let column = add(&mut doc, root, Tag::View, "width: 400px");
+        let above = add(&mut doc, column, Tag::View, "height: 112px");
+        let plain = add(&mut doc, column, Tag::Text, "");
+        doc.set_class_list(plain, "line");
+        doc.set_text(plain, "abc");
+        let runs = add(&mut doc, column, Tag::Text, "");
+        doc.set_class_list(runs, "line");
+        for part in ["ab ", "cd"] {
+            let run = add(&mut doc, runs, Tag::Text, "display: inline");
+            doc.set_text(run, part);
+        }
+        commit(&mut doc);
+        assert!((*runs).paragraph.is_some() && paint(&doc, runs).inline_texts.is_empty());
+
+        doc.host.calls.clear();
+        doc.set_attr(above, "style", Some("height: 156px"));
+        commit(&mut doc);
+        for line in [plain, runs] {
+            assert_eq!(sent(&doc, line), (0, 0));
+            let insets = |call: &&HostCall| matches!(call, HostCall::SetTextInsets { view: id, .. } if *id == view(line));
+            assert_eq!(doc.host.calls.iter().filter(insets).count(), 1);
+        }
     }
 }
 
