@@ -162,3 +162,12 @@ test('what own.py does not know: a build is load, another program is not, a fail
   expect(foreign({ status: 0, stdout: 'OWN PROCESSES: ok, 300 seen\n' })).toEqual([]);
   expect(foreign({ status: 1, stdout: '' })).toEqual([{ unknown: true }]);
 });
+
+test.each(['1176', '1276'])('the row %s: full commits, limits, and each page that decides is a page', async (name) => {
+  const row = (await import(`./${name}/row.mjs`)).default;
+  const pages = readFileSync(new URL(`${name}/pages.rs`, import.meta.url), 'utf8');
+  expect(() => checkLimits(row)).not.toThrow();
+  expect(new Set(Object.values(row.sides)).size).toBe(Object.keys(row.sides).length);
+  for (const sha of Object.values(row.sides)) expect(sha).toMatch(/^[0-9a-f]{40}$/);
+  for (const page of row.decides) expect(pages).toContain(`Page { name: "${page}"`);
+});
