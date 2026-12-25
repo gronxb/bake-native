@@ -1,6 +1,6 @@
 # #514 against #1008: time of a text's first mount and first drawing on Android
 
-Written before the first run. Nothing has been built or run yet. Results are added as they come; the limits do not change.
+Written before the first run. Results are added as they come; the limits do not change. The last section says what changed after the first control, and it goes before the lines above it.
 
 #514 breaks lines, and measures widths, at 64 times the size on the screen. A label is then shaped twice for its first drawing, once on the old side. A wrapped text is shaped twice on both. A label's first mount is where it can cost most.
 
@@ -22,7 +22,7 @@ Written before the first run. Nothing has been built or run yet. Results are add
 | Row | Pairs | Planted work for each text | SHA of the planted side |
 | --- | --- | --- | --- |
 | `text-label-remount` | not known yet | 32,480 ns (trial: `remountMs` 32.480 x 0.10 / 100 labels) | `cbc3066ca2b9c5b0e5caf60ff2fc5b94f76627ce` |
-| `text-wrapped-remount` | not known yet | 110,896 ns (trial: `remountMs` 26.615 x 0.10 / 24 texts) | `cbc3066ca2b9c5b0e5caf60ff2fc5b94f76627ce` |
+| `text-wrapped-remount` | by counts, see the last section | 110,896 ns (trial: `remountMs` 26.615 x 0.10 / 24 texts) | `cbc3066ca2b9c5b0e5caf60ff2fc5b94f76627ce` |
 
 `remountMs` of the trial is the mean of its four runs, two pairs of one APK: 32.877, 32.850, 31.520, 32.675 and 22.417, 27.649, 28.158, 28.236 ms.
 
@@ -34,3 +34,15 @@ Written before the first run. Nothing has been built or run yet. Results are add
 - **Place:** an API 34 emulator on the MacBook Air. One device and one boot for control, planted slowdown, comparison and the sum against `main`, the display at 60 Hz, nothing else running on the machine.
 - **The lease lives 3 hours.** If it would end inside the comparison with `main`, that part does not start: a new boot needs its own control and planted slowdown.
 - **Invalid, and no result:** a reboot or another device in between; another build or other work on the machine during a run; a different number of pairs or another APK than in the control. A dropped pair is named with its reason and is not a time. "CANNOT ANSWER" is not a pass.
+
+## Changed on 2026-12-25, after the first control and before any run of the planted or the new side
+
+- **The first control (12 pairs, 09:58 to 10:15) is invalid and no result.** The device farm started an iOS simulator on the same machine from 10:00:19 to 10:00:53; the load was 28 in pair 1, and one label run took 56.5 ms. Its numbers, for the record: `label` -0.47 % [-2.63, +1.57], asked for 24 pairs; `wrapped` -0.82 % [-4.03, +0.94], asked for 34.
+- **`text-label-remount` is decided by time.** One new control of 12 pairs takes the place of the invalid one. The row takes its own number of pairs, which is the number its own range asks for, no longer the widest of both pages. It is at most 26, what fits in one lease. Above 26 it goes to counts of instructions too.
+- **`text-wrapped-remount` is decided by counts of instructions**, whatever a new control would say about its time. It gets no verdict from times.
+  - What is counted: the instructions of the app's main thread for one remount, over the same 60 remounts.
+  - First, the emulator has to show that it counts real instructions of the processor: the old side against itself within 1.5 points, and a planted cost of known size found within 10 % of that size. If it does not, the row stops and is reported. No clock takes the place of the counter.
+  - Then the planted slowdown is seen, before the new side runs. The limit stays: the whole 95 % range at +3 % or below, against `affb819bd` and against `main`.
+- **The time row opens the label page only** (`REMOUNT_PAGES=text-label-remount` in `run.py`). Each page has always run in a new process of its own.
+- **A lease of anyone else on the same machine during a run makes it invalid, and it is taken again.** The farm's list of leases is read before the numbers of a row are looked at.
+- The text of the pull request says which row is time and which is instructions.
