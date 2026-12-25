@@ -277,6 +277,37 @@ class SqliteTest {
         for (handle in listOf(first, second)) a.start { close(handle) }.answer()
     }
 
+    @Test fun aSecondTransactionInsideOneFailsAndTheFirstKeepsItsRows() {
+        val handle = a.table(path("nested.db"))
+        assertEquals("E_FAILED", code { a.run(handle, "COMMIT") })
+        a.run(handle, "BEGIN")
+        a.run(handle, "INSERT INTO t VALUES (1)")
+        assertEquals("E_FAILED", code { a.run(handle, "BEGIN") })
+        assertEquals("E_FAILED", code { a.start { executeBatch(handle, listOf("INSERT INTO t VALUES (2)")) }.answer() })
+        a.run(handle, "COMMIT")
+        assertEquals(1.0, a.count(handle))
+        assertEquals("E_FAILED", code { a.start { executeBatch(handle, listOf("BEGIN")) }.answer() })
+        a.run(handle, "BEGIN")
+        a.run(handle, "ROLLBACK")
+        a.start { close(handle) }.answer()
+    }
+
+    @Test fun savepointsWorkInsideATransaction() {
+        val handle = a.table(path("savepoint.db"))
+        a.run(handle, "BEGIN")
+        a.run(handle, "INSERT INTO t VALUES (1)")
+        a.run(handle, "SAVEPOINT one")
+        a.run(handle, "INSERT INTO t VALUES (2)")
+        a.run(handle, "ROLLBACK TO one")
+        a.run(handle, "RELEASE one")
+        a.run(handle, "SAVEPOINT two")
+        a.run(handle, "INSERT INTO t VALUES (3)")
+        a.run(handle, "RELEASE two")
+        a.run(handle, "COMMIT")
+        assertEquals(2.0, a.count(handle))
+        a.start { close(handle) }.answer()
+    }
+
     @Test fun everyCallThatMeetsCloseGetsAnAnswer() {
         val handle = a.table(path("race.db"))
         val calls = List(200) { i ->
