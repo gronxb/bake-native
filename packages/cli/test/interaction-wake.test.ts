@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import {
   HANDLER_ANIMATION,
+  HANDLER_BUTTON,
   HANDLER_LAYOUT,
   HANDLER_LOAD,
   HANDLER_PARENT_LAYOUT,
@@ -30,6 +31,9 @@ test('a baked tree is interactive only when a live node has a handler user input
   const inert =
     layout | HANDLER_LOAD | HANDLER_ANIMATION | HANDLER_TRANSITION | HANDLER_TOUCH_ACTION_NONE | HANDLER_WHEEL;
   assert.equal(hasInteractiveNode(tree({ handlers: inert })), false);
+  // A Pressable without a listener: a press gives it focus, but there is nothing to start the app for.
+  assert.equal(hasInteractiveNode(tree({ handlers: HANDLER_BUTTON })), false);
+  assert.equal(hasInteractiveNode(tree({ handlers: HANDLER_BUTTON | HANDLER_PRESS })), true);
   assert.equal(hasInteractiveNode(tree({ children: [{ children: [{ handlers: HANDLER_PRESS }] }] })), true);
   assert.equal(hasInteractiveNode(tree({ handlers: HANDLER_POINTER })), true);
   assert.equal(hasInteractiveNode(tree({ handlers: HANDLER_SCROLL })), true);

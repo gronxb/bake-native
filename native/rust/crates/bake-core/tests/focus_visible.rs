@@ -339,6 +339,31 @@ fn hosts_never_see_the_button_bit() {
     }
 }
 
+/// A button without a listener takes focus from a press, but costs the host nothing: the same views, the same
+/// calls and the same hit as a view that is no button.
+#[test]
+fn a_button_without_a_listener_is_mounted_and_hit_as_a_view_without_one() {
+    let mount = |handlers| unsafe {
+        let mut page = Page::new();
+        let node = page.doc.create_node(Tag::View);
+        page.doc.set_class_list(node, "box");
+        page.doc.set_attr(node, "role", Some("button"));
+        page.doc.set_handlers(node, handlers);
+        page.doc.insert_node(page.doc.root, node, null_mut());
+        page.doc.commit(320., 400.);
+        let frame = page.doc.node_rect(node);
+        page.doc.set_host_touch_active(frame.x + 1., frame.y + 1., 1);
+        assert_eq!(page.doc.input.active, node, "hit");
+        let takes_focus = press_focus_target(node, &page.doc.overlays) == node;
+        (page.doc.host.calls.clone(), (*node).hears_input(), takes_focus)
+    };
+    let (view, button) = (mount(0), mount(HANDLER_BUTTON));
+    assert_eq!(button.0, view.0, "host calls");
+    assert_eq!((view.1, view.2), (false, false));
+    assert_eq!((button.1, button.2), (false, true));
+    assert!(mount(HANDLER_BUTTON | HANDLER_PRESS).1);
+}
+
 /// The focused node is freed during the tap and a new one, which the allocator likes to put at the
 /// same address, gets focus. The tap was not on the old node, so the new one keeps its ring.
 #[test]
