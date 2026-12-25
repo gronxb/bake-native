@@ -415,7 +415,19 @@ export const VARIANTS = {
   'ui-about': {
     dir: 'examples/ui',
     patches: [
-      { file: 'src/App.tsrx', find: "const DEFAULT_TAB = 'controls';", replace: "const DEFAULT_TAB = 'about';" },
+      {
+        file: 'src/App.tsrx',
+        find: "const DEFAULT_TAB = 'controls';",
+        replace: `const DEFAULT_TAB = 'about';
+const WEB_SWIFT_UI_CARD =
+  import.meta.env.BAKE_TARGET === 'web' && (globalThis.__parity5Target ?? 'ios') === 'ios';`,
+      },
+      // By nature not compared: only iOS draws the SwiftUI card, so the web page leaves it out for every other target.
+      {
+        file: 'src/App.tsrx',
+        find: "import.meta.env.BAKE_TARGET === 'web') {",
+        replace: "(import.meta.env.BAKE_TARGET === 'web' && WEB_SWIFT_UI_CARD)) {",
+      },
     ],
     platformUI: 'header',
     targets: ['web', 'windows'],
