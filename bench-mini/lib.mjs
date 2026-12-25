@@ -1,6 +1,8 @@
 // What both measurements need on macOS: the quiet check and the CPU shares of the named exceptions. Only reads; stops nothing.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpus, version } from 'node:os';
+import { statSync } from 'node:fs';
+import { cpus, homedir, version } from 'node:os';
+import { join } from 'node:path';
 
 const onMac = process.platform === 'darwin';
 
@@ -80,6 +82,17 @@ export function parsePs(text) {
   return times;
 }
 
+/** When the owner's cleaning job last wrote its log, in ms, or null. Only the time of the file is read. */
+const cleaned = () => statSync(join(homedir(), 'Library/Logs/hu-load.log'), { throwIfNoEntry: false })?.mtimeMs ?? null;
+let lastCleaned = cleaned();
+
+/** Minutes to wait until `minutes` fit before the next run of the cleaning job, which comes every 30 minutes. */
+export function waitForCleaning(minutes, last = cleaned(), now = Date.now()) {
+  const next = last === null ? Infinity : (last + 30 * 60_000 - now) / 60_000;
+  // Overdue by more than 2 minutes: it does not come in time, and nobody can say when.
+  return next < -2 || next >= minutes ? 0 : Math.max(1, Math.ceil(next) + 1);
+}
+
 /** Runs `part`; returns its value and what each named exception used meanwhile, in % of ONE core. Reads only before and after. */
 export async function withLoad(part) {
   // Elsewhere only a trial runs, and it judges nothing.
@@ -92,5 +105,8 @@ export async function withLoad(part) {
   const after = [...ps()];
   const used = (e) =>
     after.filter(([, p]) => e.is(p.path)).reduce((sum, [pid, p]) => sum + p.time - (before.get(pid)?.time ?? 0), 0);
-  return { value, share: shares(exceptions(), (e) => (100 * used(e)) / seconds) };
+  const wrote = cleaned();
+  const mark = wrote === lastCleaned ? '' : ', hu-load wrote its log';
+  lastCleaned = wrote;
+  return { value, share: shares(exceptions(), (e) => (100 * used(e)) / seconds) + mark };
 }

@@ -10,7 +10,7 @@ for f in before after mark; do [[ -x $out/$f ]] || { echo "NOT STARTED: no $out/
 [[ ! -e $out/mark-rounds.json ]] || { echo "NOT STARTED: this folder already holds a measurement; its result counts"; exit 1; }
 {
   date -u
-  node $here/quiet.mjs || { echo "#1028 NOT STARTED: not quiet"; exit 3; }
+  node $here/quiet.mjs 16 || { echo "#1028 NOT STARTED: not quiet"; exit 3; }
   /usr/bin/python3 $here/own.py || { echo "#1028 NOT STARTED: own.py"; exit 6; }
   node $here/reading-order.mjs $out; code=$?
   date -u

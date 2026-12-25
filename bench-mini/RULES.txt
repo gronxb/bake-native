@@ -27,3 +27,6 @@ Proposed by Lane JS, waits for the word of Audit (no counted Tab run before it):
 Every timed row. Source: Audit, given through the coordinator, 25 December 2026.
 Before the first pair the row's own script lists our own processes on the host and stops if one is not on the written list. It never stops or closes a process itself. #1028 does this before each part, #1019 before its timed rows, which run first.
 The check is own.py, with its test own_test.py, both unchanged from benchmarks/host-check at f7994ea38e3aeb83d0cdfb89791d68484e000f24. Its test starts a real unknown process and expects no start.
+
+The owner's cleaning job hu-load. Source: the coordinator, given through the bench thread of the Mac mini, 25 December 2026.
+It runs every 30 minutes and nobody touches it. Only the time of its log is read, between two programs. When it has changed, that stands beside the run. No pair is dropped for it. A part of #1028 starts only when it fits before the next run of the job.
