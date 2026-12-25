@@ -2,7 +2,7 @@
 //   count.mjs <serial> <text.apk>
 // It opens text-wrapped-mount and text-wrapped-update once each. For the mount the two time stamps are those of firstCommitMs, for the update
 // the two readings of the main thread's CPU time that android.mjs makes. It prints every line of the counters and, for each place,
-// the runs, the thread and how many of them lie between the time stamps.
+// the thread and the runs inside the time stamps, outside, and in groups that cross one.
 import { execFileSync } from 'node:child_process';
 import { firstCommit, waiting } from './android.mjs';
 import { APP, CODE } from '../gate/android/frames.mjs';
@@ -50,7 +50,7 @@ const mount = places();
 if (mount.stamps.length !== 1) throw new Error(`${mount.stamps.length} mounts in the log, not one`);
 const [, from, to, thread] = mount.stamps[0];
 console.log(`stamps of firstCommitMs: ${from}..${to}, thread ${thread}`);
-summary(mount.found, ({ wall }) => wall[0] >= +from && wall[1] <= +to, 1);
+summary(mount.found, ({ wall }) => sideOf(wall, +from, +to), 1);
 
 console.log('== text-wrapped-update');
 const pid = await open('text-wrapped-update');
@@ -63,27 +63,37 @@ console.log(`stamps of updateMs, CPU time of the main thread in ns: ${before}..$
 // Hundred 0 is the first screen of this page. The updates are 1 to 60.
 const updates = update.found.filter(({ hundred }) => hundred > 0);
 console.log(`updates seen: ${new Set(updates.map(({ hundred }) => hundred)).size} of ${UPDATE.times}`);
-summary(updates, ({ thread: on, cpu }) => on === 'main' && cpu[0] >= before && cpu[1] <= after, UPDATE.times);
+summary(updates, ({ thread: on, cpu }) => (on === 'main' ? sideOf(cpu, before, after) : 'outside'), UPDATE.times);
 shell(`am force-stop ${APP}`);
 
-/** For each place and thread: its runs, those in a group that lies whole between the time stamps, and the planted time in those. */
-function summary(found, inside, times) {
+/** Where a group of runs lies, by its first and its last run. A group that crosses a stamp has runs on both sides of it. */
+function sideOf([first, last], from, to) {
+  if (first >= from && last <= to) return 'inside';
+  return last < from || first > to ? 'outside' : 'crosses';
+}
+
+/**
+ * For each place and thread: its runs and the CPU time in them, inside the time stamps, outside, and in groups that cross one. A group that
+ * crosses is in no sum but its own: then the number for one update or mount is only a least one, and a line says so.
+ */
+function summary(found, side, times) {
   const sums = new Map();
   for (const one of found) {
     const key = `${one.place} on ${one.thread}`;
-    const sum = sums.get(key) ?? { runs: 0, inside: 0, took: 0, most: 0, least: Infinity };
-    sum.runs += one.runs;
-    sum.most = Math.max(sum.most, one.runs);
-    sum.least = Math.min(sum.least, one.runs);
-    if (inside(one)) {
-      sum.inside += one.runs;
-      sum.took += one.took;
-    }
+    const sum = sums.get(key) ?? { inside: [0, 0], outside: [0, 0], crosses: [0, 0], sizes: [] };
+    const where = sum[side(one)];
+    where[0] += one.runs;
+    where[1] += one.took;
+    sum.sizes.push(one.runs);
     sums.set(key, sum);
   }
-  for (const [key, { runs, inside: within, took, most, least }] of sums)
+  const ms = (ns) => (ns / 1e6 / times).toFixed(3);
+  const one = times === 1 ? 'mount' : 'update';
+  for (const [key, { inside, outside, crosses, sizes }] of sums) {
     console.log(
-      `SUM ${key}: runs ${runs}, between the time stamps ${within}, in one group ${least} to ${most}` +
-        (took ? `, planted CPU time between them ${(took / 1e6 / times).toFixed(3)} ms for one ${times === 1 ? 'mount' : 'update'}` : ''),
+      `SUM ${key}: runs inside ${inside[0]}, outside ${outside[0]}, crossing ${crosses[0]}; in one group ${Math.min(...sizes)} to ${Math.max(...sizes)}; ` +
+        `CPU time inside ${ms(inside[1])} ms for one ${one}, crossing ${ms(crosses[1])} ms`,
     );
+    if (crosses[0]) console.log(`CROSSES A TIME STAMP: ${key}. The number inside is a least one, with the crossing groups it is at most ${ms(inside[1] + crosses[1])} ms.`);
+  }
 }
