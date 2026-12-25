@@ -1,11 +1,15 @@
 //! A word in a box of exactly its own width stays on one line, with this host's own measure (#532). `OwnWidthTests.swift`
 //! and `OwnWidthTest.kt` are the same check. A file of its own: the device scale belongs to the whole process.
 //!
-//! The row of the system font uses the measure without a window. It is no proof for a text in a window, which has another
-//! measure (#1132).
+//! On a Mac the rows of the initial family and of `system-ui` are the same font, and use the measure without a window. They
+//! are no proof for a text in a window, which has another measure (#1132). On Windows they are Times New Roman and Segoe UI.
 
 use bake_core::tags::Tag;
 use bake_host_gpui::host::BakeDesktopHost;
+
+/// Name, declaration, and whether the app brings the font. A text without a `font-family` has the initial one of CSS, Times.
+const FONTS: [(&str, &str, bool); 3] =
+    [("initial family", "", false), ("system-ui", "font-family: system-ui", false), ("app font", "font-family: Probe", true)];
 
 /// The scales to check a font at. A Mac has only the scales 1 and 2, and an app font can miss at the others there (#1132).
 fn scales(app_font: bool) -> &'static [f32] {
@@ -70,29 +74,33 @@ fn a_word_in_a_box_of_its_own_width_is_on_one_line() {
     let mut words: Vec<(&str, f32)> = ON_THE_GRID.iter().flat_map(|(_, words)| words.iter().copied()).collect();
     words.extend((90..=200_u16).flat_map(|tenths| ["Mina", "Kim"].map(|word| (word, f32::from(tenths) / 10.))));
     let mut wrong = Vec::new();
-    for font in ["", "font-family: Probe"] {
+    let mut widths = Vec::new();
+    for (name, font, app_font) in FONTS {
         // One em of 2048px is one px for each unit of Bake Parity Sans.
         let long: Vec<_> = words.iter().map(|(word, _)| (*word, 2048.)).collect();
         let units = boxes(&mut host, 1., font, &long);
-        for &scale in scales(!font.is_empty()) {
+        widths.push(units.iter().map(|(w, _)| *w).collect::<Vec<_>>());
+        for &scale in scales(app_font) {
             let rects = boxes(&mut host, scale, font, &words);
             let mut wider = 0;
             for (((word, size), (w, h)), (units, _)) in words.iter().zip(&rects).zip(&units) {
                 assert!(*w > 5. && *w < 200., "SETUP: {word} at {size}px is {w}px wide");
                 // Where the box ends before the unrounded word, a host that compares the two breaks the line.
                 let whole = f64::from(*units) * f64::from(*size) / 2048.;
-                let left = !font.is_empty() && whole as f32 > *w;
+                let left = app_font && whole as f32 > *w;
                 wider += usize::from(left);
                 if left || *h != 20. {
-                    println!("{font:?} {word} {size}px at {scale}: word {whole}, box {w}, wider {left}, {}", h / 20.);
+                    println!("{name}: {word} {size}px at {scale}: word {whole}, box {w}, wider {left}, {}", h / 20.);
                 }
                 if *h != 20. {
-                    wrong.push(format!("{font:?} {word} {size}px at {scale}: {w}px wide, {} lines", h / 20.));
+                    wrong.push(format!("{name}: {word} {size}px at {scale}: {w}px wide, {} lines", h / 20.));
                 }
             }
-            println!("{font:?} at {scale}: {wider} of {} words are wider than their box", words.len());
+            // Only the units of the app font are known, so only there the word itself is compared with its box.
+            let wider = if app_font { format!(", {wider} wider than their box") } else { String::new() };
+            println!("{name} at {scale}: {} words{wider}", words.len());
         }
-        if !font.is_empty() {
+        if app_font {
             for (scale, sample) in ON_THE_GRID {
                 for (word, size) in sample {
                     let i = words.iter().position(|w| w == &(*word, *size)).unwrap();
@@ -103,5 +111,7 @@ fn a_word_in_a_box_of_its_own_width_is_on_one_line() {
         }
     }
     std::fs::remove_dir_all(&bundle).unwrap();
+    assert!(!cfg!(windows) || widths[0] != widths[1], "SETUP: system-ui is the initial family here");
+    assert!(widths[1] != widths[2], "SETUP: the app font is system-ui here");
     assert!(wrong.is_empty(), "{} boxes:\n{}", wrong.len(), wrong.join("\n"));
 }
