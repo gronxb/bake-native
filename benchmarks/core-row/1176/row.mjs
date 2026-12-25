@@ -5,5 +5,5 @@ export default {
     pr1176: 'f8c91f5495de024e4909f225676f3ef290aaf650',
     pr1177: 'b38d14876b8cebae311e1082679ac8f5e581d298',
   },
-  decides: ['rows-1000'],
+  decides: ['rows-1000', 'rows-100'],
 };

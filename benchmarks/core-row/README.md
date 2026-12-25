@@ -3,11 +3,12 @@
 Measuring branch only, never merged. **Not compiled and not run yet, also not its tests.**
 
 ```sh
-pnpm exec vitest run benchmarks/core-row     # 7 tests, green
-bash benchmarks/core-row/row.sh benchmarks/core-row/1176 <new folder>
+pnpm exec vitest run benchmarks/core-row     # 8 tests, green
+LANES=<list> bash benchmarks/core-row/row.sh benchmarks/core-row/1176 <new folder>
 ```
 
 Start it in a clean checkout of this branch, straight from the shell. It does everything else itself.
+`<list>` is an absolute path to the list of the lanes on this machine, as `../text-mount/beside.mjs` describes it. It stays on the machine. Without it, or when a file on it cannot be read, nothing starts.
 
 ## A new row
 
@@ -25,7 +26,7 @@ Each `.rs` file of the folder goes to `bake-core/tests/core_row/`. `crate::suppo
 
 1. In the heavy slot: a release build of each side with the same pages. Two equal programs stop it.
 2. In the bench slot: `cleaned.py wait`, then `~/.merge-keeper/quiet`, then the check for a quiet machine, then `own.py`. The file is removed at the end, also after an error. When it is already there, nothing starts and it stays.
-3. `once()` on `main`, then a trial of 24 starts of `main`. From its spread `chanceAfter` takes the least number of rounds, from 24 to 168, with a chance of 90 % that the control is good and a side without a real difference says "ok". That is for each page and side, with the widest spread of the deciding pages. The number is printed before the first round. When the rounds do not fit, none starts.
+3. `once()` on `main`, whose lines are printed at once, then a trial of 24 starts of `main`. From its spread `chanceAfter` takes the least number of rounds, from 24 to 168, with a chance of 90 % that the control is good and a side without a real difference says "ok". That is for each page and side, with the widest spread of the deciding pages. The number is printed before the first round. When the rounds do not fit, none starts.
 4. The rounds: `main1`, `main2` and the others in orders in which each run has each place, and follows each other run, equally often. All of 2 to 4 takes 19 minutes at most.
 
 ## The answer
@@ -46,7 +47,7 @@ Each side is compared with the mean of both `main` runs of its round. The contro
 `marksOf` and `judgedTwice` of `../text-mount/beside.mjs`, the same for every timed row. After each round the script asks `own.py` and `cleaned.py`.
 
 - A program that `own.py` does not know marks its round and the next one. If it is a build, a test, an install or a device, the row is void. After the audit decided that it was not ours, `node benchmarks/core-row/rows.mjs decided <row> <folder>` judges the same rounds again.
-- The owner's cleaning job marks its round. A turn of a lane does too, but it is only seen with `LANES=<list>`. The report says when there is none.
+- The owner's cleaning job marks its round. A turn of a lane does too.
 - The answer is made with and without the marked rounds. If the two differ, or if more than 15 % are marked, the row cannot answer.
 - A program that starts and ends inside one round is not seen.
 

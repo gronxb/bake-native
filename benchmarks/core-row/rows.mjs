@@ -1,10 +1,10 @@
 // The numbers of a core row: the trial, the number of rounds, the rounds and the answer. row.sh calls it. See README.md.
 //   rows.mjs timed <row> <out> <end, s since 1970>    the timed part
 //   rows.mjs decided <row> <out>    the answer again, after the audit decided that load beside the rounds was not ours. It runs no program
-//   rows.mjs sides|title <row>, rows.mjs program <messages of cargo>    for row.sh
+//   rows.mjs lanes, rows.mjs sides|title <row>, rows.mjs program <messages of cargo>    for row.sh
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { besideLine, closedBy, judgedTwice, lanesOf, marksOf } from '../text-mount/beside.mjs';
 import { isLoad } from '../text-mount/host-processes.mjs';
@@ -149,9 +149,26 @@ function cleaning(...args) {
   return stdout.trim().split('\n');
 }
 
-/** A function that says what is new since its last call: programs, the owner's cleaning job and, with LANES, the lanes. The first call only remembers. */
+/** The lanes on the list LANES, each with the time of its file. It throws without a list, and names no path. */
+export function lanesNow(list = process.env.LANES, time = (file) => statSync(file).mtimeMs) {
+  if (!list || !isAbsolute(list)) throw new Error('LANES is not the absolute path of the list of the lanes');
+  let text;
+  try {
+    text = readFileSync(list, 'utf8');
+  } catch {
+    throw new Error('the list of the lanes cannot be read');
+  }
+  return lanesOf(text).map(({ name, file }) => {
+    try {
+      return { name, time: time(file) };
+    } catch {
+      throw new Error(`the file of lane ${name} cannot be read`);
+    }
+  });
+}
+
+/** A function that says what is new since its last call: programs, the owner's cleaning job and the lanes. The first call only remembers. */
 function watcher() {
-  const lanes = process.env.LANES ? lanesOf(readFileSync(process.env.LANES, 'utf8')) : [];
   const known = new Set();
   const files = {};
   let cleaned;
@@ -163,8 +180,7 @@ function watcher() {
     const [now, mark] = cleaned === undefined ? cleaning('changed') : cleaning('beside', cleaned, '0');
     cleaned = now;
     if (mark) marks.push({ lane: 'the-cleaning-job', at });
-    for (const { name, file } of lanes) {
-      const time = statSync(file).mtimeMs;
+    for (const { name, time } of lanesNow()) {
       if (files[name] !== undefined && files[name] !== time) marks.push({ lane: name, at });
       files[name] = time;
     }
@@ -192,7 +208,7 @@ function timed(row, out, end) {
   };
   const note = (file, line) => appendFileSync(join(out, file), `${JSON.stringify(line)}\n`);
   writeFileSync(join(out, 'report.txt'), `${row.title}\n${readFileSync(join(out, 'built'), 'utf8')}`, { flag: 'wx' });
-  say(process.env.LANES ? 'the lanes on the list are watched' : 'no list of lanes: a turn of a lane is not seen');
+  say(`watched lanes: ${lanesNow().map(({ name }) => name).join(', ')}`);
   for (const [, line] of run('main', { PROBE: 'once' }).matchAll(/^SAY (.*)$/gm)) say(line);
 
   // The trial: how far two starts of main are apart, and how long a start takes.
@@ -257,6 +273,15 @@ function decided(row, out) {
 }
 
 async function main([action, given, out, end]) {
+  if (action === 'lanes') {
+    try {
+      lanesNow();
+      return 0;
+    } catch (error) {
+      console.error(`NOT STARTED: ${error.message}`);
+      return 6;
+    }
+  }
   if (action === 'program') {
     const messages = readFileSync(given, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
     console.log(messages.findLast((one) => one.executable && one.target.name === 'core_row').executable);

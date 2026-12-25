@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { exitOf, foreign, notOurs, orderOf, result, STEP, timesOf, verdict } from './rows.mjs';
+import { exitOf, foreign, lanesNow, notOurs, orderOf, result, STEP, timesOf, verdict } from './rows.mjs';
 
 test.each([[['a']], [['a', 'b']]])('each run has each place, and follows each other run, equally often: %s', (sides) => {
   const orders = Array.from({ length: STEP }, (_, round) => orderOf(round, sides));
@@ -42,6 +42,12 @@ test('the answer for each side', () => {
   expect(verdict(rounds(100, 100, 0.2, 2), { ...plan, decides: ['big', 'small'] }).answer).toContain('a small: ABOVE');
   // 6 ms for 1,000 items are 6 us for one.
   expect(verdict(rounds(106, 100), plan).pages[0].each[0].us.change).toBeCloseTo(6, 1);
+});
+
+test('without a list of the lanes nothing starts', () => {
+  expect(() => lanesNow('')).toThrow('LANES is not');
+  expect(() => lanesNow('lanes.txt')).toThrow('LANES is not');
+  expect(() => lanesNow(import.meta.filename)).toThrow('a line of the lanes');
 });
 
 test('the exit status: above goes before cannot answer', () => {

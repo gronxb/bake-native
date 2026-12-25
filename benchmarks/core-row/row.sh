@@ -2,7 +2,7 @@
 # row.sh <folder of the row> <new folder> : a core row on the Mac mini, from the builds to the answer. See README.md. Nothing else has to be started.
 # It takes the heavy slot for the builds, then the bench slot for the times, and it sets and removes ~/.merge-keeper/quiet.
 # Start it in a checkout of this branch, straight from the shell: own.py knows a slot only below the shell that asked.
-# LANES=<list> is optional: the lanes on this machine, see ../text-mount/beside.mjs. Then a turn of a lane marks its round.
+# LANES=<list>, an absolute path, is needed: the lanes on this machine, see ../text-mount/beside.mjs. A turn of a lane marks its round.
 # Exit: 0 ok, 1 above 3 %, 2 cannot answer, 3 void, 6 not started, anything else: it broke off.
 set -euo pipefail
 kit=$(cd "$(dirname "$0")" && pwd)
@@ -49,6 +49,7 @@ row=$(cd "$1" && pwd)
 case "${3-}" in
   build | timed) out=$2; "$3" ;;
   '')
+    node "$kit/rows.mjs" lanes || exit 6
     mkdir "$2"; out=$(cd "$2" && pwd)
     "$slot" heavy -- bash "$kit/row.sh" "$row" "$out" build
     exec "$slot" bench -- bash "$kit/row.sh" "$row" "$out" timed ;;
