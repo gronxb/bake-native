@@ -361,8 +361,8 @@ impl<H: NativeHostConfig> Doc<H> {
             let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
             let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
             // No layout measures this text.
-            (*node).applied.unbroken = false;
-            self.host.apply_text((*node).view, &s, text_measure::run_font(&*node), sent, false);
+            let old = (*node).applied.unbroken;
+            self.host.apply_text((*node).view, &s, text_measure::run_font(&*node), sent, old);
         }
     }
 
