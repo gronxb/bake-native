@@ -83,9 +83,10 @@ internal class BakeTextMeasurer(
 
     private val seen = HashSet<String>()
 
-    /** PLANTED for rules-514.md, never to land: CPU time of this thread, once for each new text. A label has two words. */
+    /** PLANTED for rules-514.md, never to land: CPU time of this thread, once for each new text. A label has two words.
+     *  The core also asks for each word alone; a text without a space costs nothing here. */
     private fun plantedWork(text: String) {
-        if (!seen.add(text)) return
+        if (' ' !in text || !seen.add(text)) return
         val end = Debug.threadCpuTimeNanos() + if (text.count { it == ' ' } == 1) LABEL_NS else WRAPPED_NS
         while (Debug.threadCpuTimeNanos() < end) Unit
     }
