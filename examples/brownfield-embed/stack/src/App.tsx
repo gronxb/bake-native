@@ -2,10 +2,11 @@ import { Image, Pressable, Text, View } from '@bake-native/react';
 import { createContext, useContext, useState } from 'react';
 import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/react-router';
 import { startPostponedEnterTransition } from '@bake-native/screens';
+import Beside from './Beside';
 import coast from './coast.jpg';
 import Notes from './Notes';
 
-const Favorites = createContext({ count: 0, add: () => {}, openNotes: () => {} });
+const Favorites = createContext({ count: 0, add: () => {}, openNotes: () => {}, openBeside: () => {} });
 
 const appRouter = createRouter([
   route('/', { component: Library }),
@@ -15,7 +16,7 @@ const appRouter = createRouter([
 function Library() {
   const router = useRouter<typeof appRouter>();
   const [visits, setVisits] = useState(0);
-  const { count, openNotes } = useContext(Favorites);
+  const { count, openNotes, openBeside } = useContext(Favorites);
   function open() {
     setVisits((n) => n + 1);
     router.push('/photo/$id', {
@@ -39,6 +40,9 @@ function Library() {
       </Pressable>
       <Pressable className="action" onPress={openNotes}>
         Notes
+      </Pressable>
+      <Pressable className="action" onPress={openBeside}>
+        Stack beside a bar
       </Pressable>
     </View>
   );
@@ -84,9 +88,17 @@ function Photo({ route }: RouteProps<'/photo/$id'>) {
 export default function App() {
   const [count, setCount] = useState(0);
   const [notes, setNotes] = useState(false);
+  const [beside, setBeside] = useState(false);
   if (notes) return <Notes onBack={() => setNotes(false)} />;
+  if (beside) return <Beside onBack={() => setBeside(false)} />;
+  const favorites = {
+    count,
+    add: () => setCount((n) => n + 1),
+    openNotes: () => setNotes(true),
+    openBeside: () => setBeside(true),
+  };
   return (
-    <Favorites.Provider value={{ count, add: () => setCount((n) => n + 1), openNotes: () => setNotes(true) }}>
+    <Favorites.Provider value={favorites}>
       <RouterProvider router={appRouter} />
     </Favorites.Provider>
   );

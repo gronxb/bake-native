@@ -167,6 +167,7 @@ function ToolbarButton(props) @{
     >{props.children}</button>
   } @else {
     <bake-container
+      data-bake-button={true}
       role="button"
       aria-label={props.label}
       data-testid={props.testID}
