@@ -94,6 +94,8 @@ final class ParagraphJoinedWordTests: XCTestCase {
       bake_native_node_insert(paragraph, part, nil)
     }
     _ = bake_native_doc_commit(doc, 300, 120)
+    // As the root view does after a commit: it gives a label of one text its font family.
+    root.host.applyEffects(doc: try XCTUnwrap(root.doc))
 
     let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(paragraph))) as? BakeText)
     XCTAssertEqual(label.bounds.height, 76, accuracy: 0.01, "SETUP: one line")
