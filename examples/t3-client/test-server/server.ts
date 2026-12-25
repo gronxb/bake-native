@@ -60,6 +60,7 @@ export async function startTestServer(port = 0, address = '127.0.0.1'): Promise<
     write: (query) =>
       void writeAnswer(conversations.timeline(query.get('id')!), { everyMs: Number(query.get('ms') ?? 40) }),
     ask: (query) => void commands.ask(query.get('id')!, (query.get('kind') ?? 'command') as AskKind),
+    keep: (query) => void (conversations.timeline(query.get('id')!).keepBack = true),
     remove: (query) => conversations.removeThread(query.get('id')!),
   };
 

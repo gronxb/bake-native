@@ -9,6 +9,7 @@ import {
   setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
 } from '@t3tools/client-runtime/state/pending-user-input';
+import { displacedCustomAnswer } from '@t3tools/client-runtime/state/thread-requests';
 import { EnvironmentId, RuntimeRequestId, ThreadId } from '@t3tools/contracts/baseSchemas';
 import type { ProviderApprovalDecision } from '@t3tools/contracts/providerPolicy';
 import * as Effect from 'effect/Effect';
@@ -35,6 +36,8 @@ export interface Requests {
   answer(requestId: string): Promise<void>;
   /** Leaves the questions without an answer. */
   dismiss(requestId: string): Promise<void>;
+  /** These requests ended without an answer: what was written for them goes to `keep`. */
+  closed(requestIds: readonly string[]): void;
 }
 
 interface Local {
@@ -47,7 +50,13 @@ type Reply = ReturnType<
   typeof respondToThreadApproval | typeof respondToThreadUserInput | typeof dismissThreadUserInput
 >;
 
-export function createRequests(client: ClientParts, serverId: string, id: string): Requests {
+/** `keep` takes the words of an answer that will not be sent, so that they are not lost. */
+export function createRequests(
+  client: ClientParts,
+  serverId: string,
+  id: string,
+  keep: (words: readonly string[]) => void,
+): Requests {
   const { atoms, runtime, registry, store } = client;
   const environmentId = EnvironmentId.make(serverId);
   const threadId = ThreadId.make(id);
@@ -82,10 +91,10 @@ export function createRequests(client: ClientParts, serverId: string, id: string
     if (!question) return;
     const { drafts } = registry.get(local);
     const own = drafts[requestId] ?? {};
-    update({
-      drafts: { ...drafts, [requestId]: { ...own, [questionId]: next(question, own[questionId]) } },
-      problem: null,
-    });
+    const before = own[questionId];
+    const after = next(question, before);
+    update({ drafts: { ...drafts, [requestId]: { ...own, [questionId]: after } }, problem: null });
+    return { before, after };
   };
 
   /**
@@ -112,10 +121,27 @@ export function createRequests(client: ClientParts, serverId: string, id: string
     state: store(state),
     decide: (requestId, decision) =>
       reply(requestId, respondToThreadApproval({ threadId, requestId: RuntimeRequestId.make(requestId), decision })),
-    choose: (requestId, questionId, value) =>
-      change(requestId, questionId, (question, draft) => togglePendingUserInputOptionSelection(question, draft, value)),
-    write: (requestId, questionId, text) =>
-      change(requestId, questionId, (question, draft) => setPendingUserInputCustomAnswer(question, draft, text)),
+    choose(requestId, questionId, value) {
+      const changed = change(requestId, questionId, (question, draft) =>
+        togglePendingUserInputOptionSelection(question, draft, value),
+      );
+      const replaced = changed && displacedCustomAnswer(changed.before, changed.after);
+      if (replaced) keep([replaced]);
+    },
+    write(requestId, questionId, text) {
+      change(requestId, questionId, (question, draft) => setPendingUserInputCustomAnswer(question, draft, text));
+    },
+    closed(requestIds) {
+      const { drafts } = registry.get(local);
+      const ended = requestIds.filter((requestId) => drafts[requestId] !== undefined);
+      if (ended.length === 0) return;
+      keep(
+        ended.flatMap((requestId) =>
+          Object.values(drafts[requestId]!).flatMap(({ customAnswer }) => customAnswer?.trim() || []),
+        ),
+      );
+      update({ drafts: Object.fromEntries(Object.entries(drafts).filter(([key]) => !ended.includes(key))) });
+    },
     async answer(requestId) {
       const request = registry.get(pending)?.userInputs.find((candidate) => candidate.requestId === requestId);
       const answers = request && answersOf(request, registry.get(local).drafts[requestId] ?? {});

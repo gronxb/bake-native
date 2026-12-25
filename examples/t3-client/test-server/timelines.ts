@@ -39,6 +39,8 @@ const encodeItem = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ThreadStr
 const encodeOneItem = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
 const PAGE = 60;
 const LOG = 'test-log';
+/** How many kept steps one answer holds; small, so that a client has to ask more than once. */
+const WORK_PAGE = 2;
 const PATH = /^\/api\/orchestration\/threads\/([^/]+)\/(bounded|history)$/;
 
 type StreamItem = OrchestrationV2ThreadStreamItem;
@@ -79,6 +81,11 @@ export interface Timeline {
   settle(id: string, fields: Pick<OrchestrationV2RuntimeRequest, 'status' | 'decision' | 'answers'>): boolean;
   /** The requests that still wait, oldest first. */
   readonly waiting: readonly OrchestrationV2RuntimeRequest[];
+  /**
+   * Keeps back what a real server keeps back: of finished work only the first step is sent, and no
+   * output of a command. A client asks for the rest. For clients that open the thread after this is set.
+   */
+  keepBack: boolean;
   /** More text of an answer or a thought that is still being written. */
   write(id: string, chunk: string, done?: boolean): void;
 }
@@ -107,8 +114,12 @@ export function serveTimelines(
         const [, id = '', kind] = PATH.exec(url.pathname)!;
         if (!threads.has(decodeURIComponent(id))) return new Response(null, { status: 404 });
         const timeline = of(decodeURIComponent(id));
+        if (kind === 'bounded') return Response.json(timeline.newest());
+        const cursor = url.searchParams.get('cursor') ?? '';
         return Response.json(
-          kind === 'bounded' ? timeline.newest() : timeline.page(Number(url.searchParams.get('cursor'))),
+          url.searchParams.get('view') === 'work'
+            ? timeline.work(url.searchParams.get('throughEntryId') ?? '', cursor)
+            : timeline.page(Number(cursor)),
         );
       }),
   );
@@ -169,7 +180,35 @@ function createTimeline(
     sourceItemId: item.id,
     item,
   });
-  const rows = (from: number, to: number) => items.slice(from, to).map((item, index) => row(item, from + index));
+  let keepBack = false;
+  /** An item without the output a real server leaves out. */
+  const light = (item: OrchestrationV2TurnItem): OrchestrationV2TurnItem => {
+    if (!keepBack || item.type !== 'command_execution' || !item.output) return item;
+    const { output: _left, ...rest } = item;
+    return { ...rest, outputOmitted: true };
+  };
+  const allRows = (from: number, to: number) =>
+    items.slice(from, to).map((item, index) => row(light(item), from + index));
+  const isKeptWork = ({ item }: OrchestrationV2ProjectedTurnItem) =>
+    !['user_message', 'assistant_message', 'user_input_request', 'approval_request'].includes(item.type) &&
+    runs.find((run) => run.id === item.runId)?.completedAt != null;
+  /** The rows as they are sent: of each block of finished work the first, which says what is missing. */
+  const rows = (from: number, to: number) => {
+    const all = allRows(from, to);
+    if (!keepBack) return all;
+    const sent: OrchestrationV2ProjectedTurnItem[] = [];
+    for (let start = 0; start < all.length;) {
+      let end = start + 1;
+      const first = all[start]!;
+      if (isKeptWork(first))
+        while (end < all.length && isKeptWork(all[end]!) && all[end]!.item.runId === first.item.runId) end += 1;
+      const lastOrdinal = all[end - 1]!.item.ordinal;
+      const deferredWork = { cursor: `work-${lastOrdinal + 1}`, itemCount: end - start, lastOrdinal };
+      sent.push(end - start > 1 ? { ...first, item: { ...first.item, deferredWork } } : first);
+      start = end;
+    }
+    return sent;
+  };
   const messagesOf = (page: readonly OrchestrationV2ProjectedTurnItem[]) =>
     page.flatMap(({ item }) => ('messageId' in item ? [messages.get(item.messageId)!] : []));
   const projection = (from: number): OrchestrationV2ThreadProjection => {
@@ -381,6 +420,26 @@ function createTimeline(
         nextCursor,
         hasMoreHistory,
       });
+    },
+    /** Steps that were kept back: the last ones before the cursor, down to the step that stands for them. */
+    work(anchorId: string, cursor: string) {
+      const end = Number(cursor.slice('work-'.length));
+      const anchor = place(anchorId);
+      const from = Math.max(anchor + 1, end - WORK_PAGE);
+      const more = from > anchor + 1;
+      return encodePage({
+        snapshotSequence: sequence,
+        items: allRows(from, end),
+        messages: [],
+        nextCursor: more ? `work-${from}` : null,
+        hasMoreHistory: more,
+      });
+    },
+    get keepBack() {
+      return keepBack;
+    },
+    set keepBack(value: boolean) {
+      keepBack = value;
     },
     follow(after: number | undefined, send: (item: StreamItem) => void) {
       if (after === undefined) {

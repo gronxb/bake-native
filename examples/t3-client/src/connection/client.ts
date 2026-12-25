@@ -1,5 +1,6 @@
 import { type EnvironmentConnectionPresentation, connectionStatusText } from '@t3tools/client-runtime/connection';
 import { ConnectionOnboarding, EnvironmentRegistry } from '@t3tools/client-runtime/connection';
+import { onThreadRequestsResolved } from '@t3tools/client-runtime/state/thread-requests';
 import { EnvironmentId } from '@t3tools/contracts/baseSchemas';
 import { type Composer, createComposer } from './composer.ts';
 import { type Requests, createRequests } from './requests.ts';
@@ -96,7 +97,13 @@ export async function startClient(host: Host): Promise<Client> {
   };
   const views = perThread((serverId, threadId) => createThreadView(parts, serverId, threadId));
   const composers = perThread((serverId, threadId) => createComposer(parts, serverId, threadId));
-  const requests = perThread((serverId, threadId) => createRequests(parts, serverId, threadId));
+  const requests = perThread((serverId, threadId) =>
+    createRequests(parts, serverId, threadId, (words) => composers.get(serverId, threadId).keep(words)),
+  );
+  // Also when another device or the end of the work closed them.
+  const stopFollowing = onThreadRequestsResolved(({ environmentId, threadId, unansweredRequestIds }) =>
+    requests.get(environmentId, threadId).closed(unansweredRequestIds),
+  );
 
   return {
     thread: views.get,
@@ -119,6 +126,7 @@ export async function startClient(host: Host): Promise<Client> {
       requests.forget(id);
     },
     async close() {
+      stopFollowing();
       registry.dispose();
       await runtime.dispose();
     },

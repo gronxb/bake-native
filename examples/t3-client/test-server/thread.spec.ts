@@ -9,11 +9,12 @@ import { addSampleThreads } from './sample.ts';
 import { startTestServer } from './server.ts';
 import { until } from './until.ts';
 
-async function openThread(t: TestContext, turns: number) {
+async function openThread(t: TestContext, turns: number, keepBack = false) {
   const server = await startTestServer();
   t.after(() => server.close());
   addSampleThreads(server.conversations, 1);
   addSampleMessages(server.conversations, turns);
+  server.conversations.timeline('cache').keepBack = keepBack;
   const client = await startClient(memoryHost());
   t.after(() => client.close());
   const serverId = await client.pair(server.pairingUrl);
@@ -64,6 +65,35 @@ test('folds finished work, and keeps the answer in the open', async (t) => {
   );
   const read = await view.readStep(work.steps[1]!.id);
   assert.match(read!.detail!.text, /src\/guard\.ts:12/);
+});
+
+test('asks for the steps and the output that the server kept back', async (t) => {
+  const { view } = await openThread(t, 2, true);
+  const work = () => view.rows.get().find((row) => row.kind === 'work')!;
+  const kinds = () => view.rows.get().map((row) => row.kind);
+  assert.deepEqual(kinds(), ['user', 'work', 'answer', 'user', 'answer']);
+  assert.deepEqual([work().steps.length, work().deferred.length], [1, 1]);
+
+  // The server answers in two parts; T3 Code's own code asks for both.
+  await view.loadWork(work().deferred);
+  await until(view.rows, () => work().deferred.length === 0);
+  assert.deepEqual(
+    work().steps.map((step) => step.label),
+    [
+      'The loop needs two pages that send to each other. I start with the guard and the cookie.',
+      'rg -n "redirect" src',
+      'Edited guard.ts',
+      'pnpm test guard',
+    ],
+  );
+  assert.deepEqual(kinds(), ['user', 'work', 'answer', 'user', 'answer']);
+
+  const command = work().steps[1]!;
+  assert.equal(command.detailOnServer, true);
+  assert.doesNotMatch(command.detail?.text ?? '', /guard\.ts:12/);
+  const read = await view.readStep(command.id);
+  assert.match(read!.detail!.text, /src\/guard\.ts:12/);
+  assert.equal(read!.detailOnServer, false);
 });
 
 test('shows an answer while it is written; only its row and its last block change', async (t) => {

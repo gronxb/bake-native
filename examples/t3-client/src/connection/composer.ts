@@ -6,6 +6,7 @@ import {
   startThreadTurn,
   updateThreadMetadata,
 } from '@t3tools/client-runtime/operations';
+import { appendUnsentAnswers } from '@t3tools/client-runtime/state/thread-requests';
 import { resolveComposerDispatchMode } from '@t3tools/client-runtime/state/composer-dispatch';
 import { CommandId, EnvironmentId, MessageId, type RunId, ThreadId } from '@t3tools/contracts/baseSchemas';
 import type { ModelSelection } from '@t3tools/contracts/modelSelection';
@@ -36,6 +37,8 @@ export interface Composer {
   readonly state: Store<ComposerState>;
   readonly models: Store<readonly ModelChoice[]>;
   write(text: string): void;
+  /** Adds words that were written elsewhere and would be lost, below what is in the field. */
+  keep(words: readonly string[]): void;
   send(): Promise<void>;
   stop(): Promise<void>;
   chooseModel(key: string): Promise<void>;
@@ -107,6 +110,9 @@ export function createComposer(client: ClientParts, serverId: string, id: string
     state: store(state),
     models: store(models),
     write: (text) => update({ text, problem: null }),
+    keep: (unsent) => {
+      if (unsent.length > 0) update({ text: appendUnsentAnswers(registry.get(draft).text, unsent) });
+    },
     async send() {
       const { text: written, sending, model } = registry.get(draft);
       const text = written.trim();

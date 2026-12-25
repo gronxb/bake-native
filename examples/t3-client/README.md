@@ -26,7 +26,8 @@ fake host behind a port; `npm run test-server` starts it for the app and prints 
 
 While it runs, a request makes something happen, for example
 `curl "http://127.0.0.1:<port>/test/ask?id=cache&kind=questions"`: `ask` (kinds in
-`test-server/sample-requests.ts`), `write`, `rename`, `remove`, `refuse` (the next command) and `drop`
+`test-server/sample-requests.ts`), `write`, `keep` (steps and outputs the server
+holds until they are asked for; before the thread is opened), `rename`, `remove`, `refuse` (the next command) and `drop`
 (the connection).
 
 ## Plain HTTP only in a debug build

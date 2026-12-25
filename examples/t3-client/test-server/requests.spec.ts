@@ -164,6 +164,23 @@ test('answers questions with options and own words, and shows the answer in the 
   );
 });
 
+test('words of an answer that was not sent go into the message field', async (t) => {
+  const { client, serverId, requests, ask, settled } = await open(t);
+  const composer = client.composer(serverId, ID);
+  t.after(composer.state.subscribe(() => {}));
+  composer.write('A message I began.');
+  const { id } = await ask('questions', 'questions');
+  requests.write(id, 'place', 'On disk');
+  requests.choose(id, 'place', 'redis');
+  assert.equal(composer.state.get().text, 'A message I began.\n\nOn disk', 'an option replaced them');
+
+  requests.write(id, 'parts', 'Only the first page');
+  await until(composer.state, (value) => value.running);
+  await composer.stop();
+  await settled();
+  await until(composer.state, (value) => value.text === 'A message I began.\n\nOn disk\n\nOnly the first page');
+});
+
 test('questions that do not hold the work up can be skipped', async (t) => {
   const { server, requests, ask, settled } = await open(t);
   const { id, dismissible } = await ask('message', 'questions');
