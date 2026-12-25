@@ -48,6 +48,8 @@ pub(crate) mod text_breaks;
 mod text_measure;
 mod measurement;
 mod narrow_text;
+pub(crate) use narrow_text::NarrowKnown;
+mod number_widths;
 mod touch;
 pub use touch::*;
 mod transitions;
@@ -55,6 +57,7 @@ mod tree;
 
 pub use callbacks::{
     CanvasPresenter, CharAdvancesFn, DocHooks, EllipsisWidthFn, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
+    TextAdvancesFn,
 };
 pub use font_metrics::{HostFontMetrics, half_leading_above, snap_border_width};
 use layout_state::LayoutState;
@@ -180,6 +183,7 @@ pub struct DocCore {
     pub styled_measure: Option<StyledMeasureFn>,
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub char_advances: Option<CharAdvancesFn>,
+    pub text_advances: Option<TextAdvancesFn>,
     pub ellipsis_width: Option<EllipsisWidthFn>,
     switch_size: switch_size::SwitchSize,
     pub layout: TaffyLayout,
@@ -253,6 +257,7 @@ impl DocCore {
             styled_measure: None,
             styled_font_metrics: None,
             char_advances: None,
+            text_advances: None,
             ellipsis_width: None,
             switch_size: Default::default(),
             present_canvas: None,

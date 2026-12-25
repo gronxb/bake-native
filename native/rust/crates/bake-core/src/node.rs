@@ -106,6 +106,8 @@ pub struct Node {
     /// In a content box narrower than this, a word of the text sticks out (`doc::narrow_text`). Layout sets
     /// it when it measures the text and needs to know. 0: every word fits, or nobody asked.
     pub(crate) narrow_below: std::cell::Cell<f32>,
+    /// The widths that `narrow_below` answers for.
+    pub(crate) narrow_known: std::cell::Cell<crate::doc::NarrowKnown>,
     /// The text of a flex container is its anonymous flex item: the item's box from the content
     /// box, `[top, right, bottom, left]` ([`crate::doc::Doc`] sets it after layout). The hosts draw
     /// the text in it.
@@ -217,6 +219,7 @@ impl Node {
             control: None,
             paragraph: None,
             narrow_below: Default::default(),
+            narrow_known: Default::default(),
             text_item_insets: [0.0; 4],
             shared_line_limit: None,
             default_width: Default::default(),

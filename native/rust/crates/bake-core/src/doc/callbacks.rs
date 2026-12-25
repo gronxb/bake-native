@@ -181,6 +181,11 @@ pub type StyledFontMetricsFn =
 /// field multiplies them by its `size`, and the rounding with them.
 pub type CharAdvancesFn = unsafe fn(*mut c_void, &[String], f32, u16, bool) -> Option<(f32, f32)>;
 
+/// The advances of `text` in CSS px, one for each UTF-16 unit, shaped as the host measures and draws it on one line: the
+/// `font-family` list, the text, size, weight, `italic` and `font-variant-numeric`. The core adds letter spacing. `false`:
+/// the host cannot tell. Only for the widths of numbers (`number_widths`): the host decides nothing.
+pub type TextAdvancesFn = unsafe fn(*mut c_void, &[String], &str, f32, u16, bool, u8, &mut [f32]) -> bool;
+
 /// Optional document services independent of native view and event dispatch.
 /// The context is also shared by styled measurement and canvas presentation.
 #[derive(Clone, Copy, Default)]

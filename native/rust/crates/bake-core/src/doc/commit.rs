@@ -80,6 +80,8 @@ impl<H: NativeHostConfig> Doc<H> {
         self.viewport_w = w;
         self.viewport_h = h;
 
+        self.core.field_fonts.next_commit();
+
         // 1. Drain release queue
         self.drain_release_queue();
 

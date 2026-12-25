@@ -18,7 +18,7 @@ impl DocCore {
             {
                 let mut metrics = measurement::Measurement {
                     hooks: self.hooks, run_advances: self.run_advances, host, cache: &mut self.text_cache, dpr,
-                    char_advances: self.char_advances, field_fonts: &mut self.field_fonts,
+                    char_advances: self.char_advances, text_advances: self.text_advances, field_fonts: &mut self.field_fonts,
                 };
                 let layout = &mut self.layout;
                 let clamps = {
@@ -58,7 +58,7 @@ impl DocCore {
         items.dedup();
         let mut metrics = measurement::Measurement {
             hooks: self.hooks, run_advances: self.run_advances, host, cache: &mut self.text_cache, dpr,
-            char_advances: self.char_advances, field_fonts: &mut self.field_fonts,
+            char_advances: self.char_advances, text_advances: self.text_advances, field_fonts: &mut self.field_fonts,
         };
         let mut measure = text_measure::measurer(
             &mut metrics,

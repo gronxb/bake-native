@@ -134,6 +134,25 @@ pub(super) fn expand_tabs<'a>(text: &'a str, white_space: u8, tab_size: u8) -> C
 /// soft wrap opportunities before any letter/digit after a letter/digit/non-opening punctuation
 /// and before `-` after a letter/digit, matching Chromium and `bake-text` across hosts whose
 /// native line breakers (`StaticLayout`, CoreText) do not expose a CSS `break-all` mode.
+/// The text of `n` as it is laid out: transformed, with its tabs as spaces and the breaks that `word-break` adds. Without
+/// an allocation when all this changes nothing.
+pub(super) unsafe fn laid_out_text(n: &Node) -> Cow<'_, str> {
+    fn then<'a>(text: Cow<'a, str>, step: impl for<'b> Fn(&'b str) -> Cow<'b, str>) -> Cow<'a, str> {
+        match text {
+            Cow::Borrowed(text) => step(text),
+            Cow::Owned(text) => match step(&text) {
+                Cow::Borrowed(same) if same.len() == text.len() => Cow::Owned(text),
+                other => Cow::Owned(other.into_owned()),
+            },
+        }
+    }
+    let i = &n.computed.inherited;
+    let text = apply_text_transform(n.text.as_deref().unwrap_or(""), i.text_transform);
+    let text = then(text, |text| expand_tabs(text, i.white_space, i.tab_size));
+    let text = then(text, |text| Cow::Borrowed(flex_trimmed_text(n, text)));
+    then(text, |text| apply_word_break_opportunities(text, i.word_break))
+}
+
 pub(super) fn apply_word_break_opportunities<'a>(text: &'a str, word_break: u8) -> Cow<'a, str> {
     if word_break != 1 || text.len() <= 1 {
         return Cow::Borrowed(text);

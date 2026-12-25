@@ -1,6 +1,7 @@
 //! The default width of a text field, kept on its node, and the widths of a few characters of each font: the ones a
-//! text field needs, "W" and "…". They are kept until the fonts change, so a font used before asks the host for none.
+//! text field needs, "W", "…" and those of numbers. They are kept until the fonts change, so a font used before asks the host for none.
 use super::measurement::Measurement;
+use super::number_widths::NumberWidths;
 use super::text_measure::node_font_families;
 use super::*;
 use crate::controls::input_size;
@@ -8,6 +9,8 @@ use crate::text_field_size::{CharWidths, DefaultWidth, fallback_width, intrinsic
 
 /// Enough for the fonts of one screen. A miss past it replaces the oldest entry.
 const CAPACITY: usize = 32;
+/// One for each `font-variant-numeric` that the numbers of a font have.
+const NUMBER_TABLES: usize = 4;
 
 /// The font of a node at a device scale.
 #[derive(Clone, Copy)]
@@ -44,6 +47,26 @@ struct Entry {
     italic: bool,
     dpr: f32,
     known: Known,
+    /// The first commit that wanted to know the width of a number.
+    number_commit: Option<u32>,
+    numbers: Vec<NumberWidths>,
+}
+
+impl Entry {
+    /// The table for `numeric`, which may be new. The first commit has none: a font size that changes in each frame
+    /// would fill one in each.
+    fn number_table(&mut self, numeric: u8, commit: u32) -> Option<&mut NumberWidths> {
+        if *self.number_commit.get_or_insert(commit) == commit {
+            return None;
+        }
+        let at = self.numbers.iter().position(|table| table.numeric == numeric).or_else(|| {
+            (self.numbers.len() < NUMBER_TABLES).then(|| {
+                self.numbers.push(NumberWidths::new(numeric));
+                self.numbers.len() - 1
+            })
+        })?;
+        Some(&mut self.numbers[at])
+    }
 }
 
 #[derive(Default)]
@@ -51,7 +74,8 @@ pub(super) struct CharWidthCache {
     entries: Vec<Entry>,
     oldest: usize,
     /// Changes when the fonts may have: a `DefaultWidth` of another generation is stale.
-    generation: u32,
+    pub generation: u32,
+    commit: u32,
     default_widths: u64,
 }
 
@@ -60,6 +84,10 @@ impl CharWidthCache {
         self.entries.clear();
         self.oldest = 0;
         self.generation = self.generation.wrapping_add(1);
+    }
+
+    pub fn next_commit(&mut self) {
+        self.commit = self.commit.wrapping_add(1);
     }
 
     fn position(&self, Font { families, size, weight, italic, dpr }: Font) -> Option<usize> {
@@ -72,13 +100,18 @@ impl CharWidthCache {
         self.position(font).map_or_else(Known::default, |at| self.entries[at].known)
     }
 
-    /// The entry of `font` to write to: its own, a new one, or the oldest one when there is no room.
     fn entry(&mut self, font: Font) -> &mut Known {
+        &mut self.slot(font).known
+    }
+
+    /// The entry of `font` to write to: its own, a new one, or the oldest one when there is no room.
+    fn slot(&mut self, font: Font) -> &mut Entry {
         let Font { families, size, weight, italic, dpr } = font;
         let at = self.position(font).unwrap_or_else(|| {
             if self.entries.len() < CAPACITY {
-                let known = Known::default();
-                self.entries.push(Entry { families: families.to_vec(), size, weight, italic, dpr, known });
+                let (known, number_commit, numbers) = (Known::default(), None, Vec::new());
+                let families = families.to_vec();
+                self.entries.push(Entry { families, size, weight, italic, dpr, known, number_commit, numbers });
                 return self.entries.len() - 1;
             }
             // Keep the names' buffers: an animated font size replaces an entry each frame.
@@ -86,11 +119,12 @@ impl CharWidthCache {
             let entry = &mut self.entries[at];
             families.clone_into(&mut entry.families);
             (entry.size, entry.weight, entry.italic) = (size, weight, italic);
-            (entry.dpr, entry.known) = (dpr, Known::default());
+            (entry.dpr, entry.known, entry.number_commit) = (dpr, Known::default(), None);
+            entry.numbers.clear();
             self.oldest = (at + 1) % CAPACITY;
             at
         });
-        &mut self.entries[at].known
+        &mut self.entries[at]
     }
 }
 
@@ -185,6 +219,35 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
         let size = self.one_line(n, "W", styled_measure);
         self.field_fonts.entry(font).widest_letter = Some(size);
         size
+    }
+
+    /// The width of "W" if it was asked for, without letter spacing.
+    pub unsafe fn known_widest_letter(&self, n: &Node) -> Option<f32> {
+        self.field_fonts.get(Font::of(n, self.dpr)).widest_letter.map(|size| size.0)
+    }
+
+    /// No less than the width of the number `word` in `n`'s font, with letter spacing. `None` when that is not known: the
+    /// word has to be measured then. With `ask` the host may be asked for the characters that are new, once for each.
+    pub unsafe fn number_bound(&mut self, n: &Node, word: &str, ask: bool) -> Option<f32> {
+        let (font, commit) = (Font::of(n, self.dpr), self.field_fonts.commit);
+        let numeric = crate::text_extras::inherited_font_variant_numeric(n);
+        let spacing = n.computed.inherited.letter_spacing;
+        let known = self.field_fonts.position(font).and_then(|at| {
+            let table = self.field_fonts.entries[at].numbers.iter().find(|table| table.numeric == numeric)?;
+            table.bound(word, spacing)
+        });
+        let advances = self.text_advances.filter(|_| ask && known.is_none());
+        let Some(advances) = advances else { return known };
+        let table = self.field_fonts.slot(font).number_table(numeric, commit)?;
+        let text = table.question(word)?;
+        // Each character is one UTF-16 unit (`is_number`).
+        let mut widths = vec![0.; text.chars().count()];
+        let Font { families, size, weight, italic, .. } = font;
+        if !advances(self.hooks.ctx, families, &text, size, weight, italic, numeric, &mut widths) {
+            return None;
+        }
+        table.learn(&text, &widths);
+        table.bound(word, spacing)
     }
 
     /// The width of the "…" of a cut line in `n`'s font. `ask` gets it from the host.

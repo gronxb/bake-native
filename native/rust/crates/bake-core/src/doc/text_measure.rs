@@ -155,17 +155,8 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 return ((tw * dpr).ceil() / dpr, lines * line_h);
             }
         }
-        let raw_text = n.text.as_deref().unwrap_or("");
-        let transformed =
-            apply_text_transform(raw_text, n.computed.inherited.text_transform);
-        let tabbed = expand_tabs(
-            transformed.as_ref(),
-            n.computed.inherited.white_space,
-            n.computed.inherited.tab_size,
-        );
-        let trimmed = flex_trimmed_text(n, tabbed.as_ref());
-        let broken = apply_word_break_opportunities(trimmed, n.computed.inherited.word_break);
-        let text = broken.as_ref();
+        let laid_out = text::laid_out_text(n);
+        let text = laid_out.as_ref();
         if text.is_empty() {
             return (0.0, 0.0);
         }
@@ -314,7 +305,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         let (w, mut h) = match width_mode {
             MeasureWidth::MaxContent => {
                 let size = measure_slice(metrics, text, f32::INFINITY, max_lines);
-                narrow_text::fits(n, size.0);
+                narrow_text::fits(n, size.0, metrics);
                 size
             }
             MeasureWidth::Definite(v) => {
@@ -334,7 +325,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     if narrow_text::is_narrow(v, whole, dpr) {
                         narrow = narrow_text::settle(n, text, v, metrics, styled_measure, &measure_slice);
                     } else {
-                        narrow_text::fits(n, v);
+                        narrow_text::fits(n, v, metrics);
                     }
                     (whole.min(v), line_h)
                 } else {
@@ -348,7 +339,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     if size.1 > one_line * 1.5 {
                         narrow = narrow_text::settle(n, text, v, metrics, styled_measure, &measure_slice);
                     } else {
-                        narrow_text::fits(n, v);
+                        narrow_text::fits(n, v, metrics);
                     }
                     size
                 }

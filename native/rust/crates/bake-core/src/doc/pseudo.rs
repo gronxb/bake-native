@@ -76,6 +76,7 @@ impl DocCore {
                 let anon = (&(*node).children)[pos];
                 if (*anon).text != want_text {
                     (*anon).text = want_text;
+                    (*anon).narrow_known.take();
                     (*anon).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;
                     self.layout.mark_dirty((*anon).layout_id);
                     self.layout_state.invalidate();
@@ -131,6 +132,7 @@ impl DocCore {
                         (*ptr).kind = want_tag;
                         (*ptr).pending_pseudo_css = Some(css_arc);
                         (*ptr).text = want_text;
+                        (*ptr).narrow_known.take();
                         (*ptr).dirty |= DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_TEXT;
                         self.layout.mark_dirty((*ptr).layout_id);
                         self.layout_state.invalidate();

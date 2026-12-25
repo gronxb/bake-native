@@ -354,6 +354,7 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         (*node).text = Some(text.into());
+        (*node).narrow_known.take();
         (*node).pending_text_width = self.absolute_text_width(node);
         if self.invalidate_text(node) && self.host.supports(|h| h.set_text.is_some())
             && let Some(meta) = (*node).applied.text_meta
@@ -435,7 +436,8 @@ impl DocCore {
         // view using its applied kind before considering the next view kind.
         // Direct zero-commit fast path for fixed-box `<Text>` ticks: push straight to the live host view
         // when no style/layout/a11y ancestor work is pending. A text that the host got as a name
-        // (a heading, a press, `break-all`) takes the commit, which sends the new name.
+        // (a heading, a press, `break-all`) takes the commit, which sends the new name. So does a text with a
+        // word that could be wider than the box: the core has to ask then.
         if fixed_box
             && (*node).paragraph.is_none()
             && !marked_a11y_anc
@@ -447,6 +449,7 @@ impl DocCore {
             && ((*node).dirty & (DIRTY_STYLE | DIRTY_LAYOUT)) == 0
             && (*node).applied.text_applied
             && let Some(mut meta) = (*node).applied.text_meta
+            && self.new_text_fits(node)
         {
             meta.argb = (*node).computed.inherited.color;
             (*node).applied.text_meta = Some(meta);
