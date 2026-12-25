@@ -33,6 +33,10 @@ assert.equal(
   'nothing of ours was seen beside it; starts of standing services: simctl 1, devicectl 1',
 );
 
+// What the services were really seen to ask.
+for (const asks of ['simctl --set testing list devices', 'simctl list', 'devicectl device info lockState --device x'])
+  assert.equal(found([line(7, 20, `/Library/X/${asks}`)])[0].service, 'service 1', asks);
+
 // Unknown parent, a lane, or not proved: it marks its pair and the next one, as always.
 const zsh = line(30, 1, 'zsh');
 for (const [why, more, by] of [
@@ -41,9 +45,17 @@ for (const [why, more, by] of [
   ['a copy of the service that a lane started', [zsh, line(21, 30, '/opt/watch-devices watch'), line(7, 21, SIM)]],
   ['the program of the service with other arguments', [line(21, 1, '/opt/watch-devices clean'), line(7, 21, SIM)]],
   ['another program of the service', [line(7, 20, '/usr/local/bin/other')]],
+  ...['boot x', 'install x a.app', 'launch x a.b', 'shutdown all', '--set testing boot x', 'listen', ''].map((acts) => [
+    `it acts: simctl ${acts}`,
+    [line(7, 20, `/Library/X/simctl ${acts}`.trim())],
+  ]),
+  ...['device install app', 'device process launch', 'device reboot'].map((acts) => [
+    `it acts: devicectl ${acts}`,
+    [line(7, 20, `/Library/X/devicectl ${acts}`)],
+  ]),
   ['no list on this machine', [line(7, 20, SIM)], []],
 ]) {
-  const seen = found(more, by).filter(({ process }) => /simctl|other/.test(process));
+  const seen = found(more, by).filter(({ process }) => /simctl|devicectl|other/.test(process));
   assert.equal(seen.length, 1, why);
   assert.equal(seen[0].service, undefined, why);
   assert.deepEqual(marksOf([[], seen, [], []]).pairs, [2, 3], why);
@@ -53,15 +65,16 @@ assert.deepEqual(marksOf([[...start, { lane: 'x', at: '' }], []]).pairs, [1]);
 assert.equal(marksOf([[{ ...start[0], load: true }]]).load, true);
 assert.deepEqual(marksOf([[{ ...start[0], load: true }]]).pairs, [1]);
 
-// How many fell in each side: 3 to 2 is 1.5 times, 4 to 2 is more.
+// How many fell in each side: 6 to 4 is 1.5 times, 7 to 4 is more. Below 10 in all it is only said.
 const looks = (base, head) => [
   ...Array(base).fill(['base', start.slice(0, 1)]),
   ...Array(head).fill(['head', start.slice(0, 1)]),
   ['head', []],
 ];
 const said = (base, head) => startsLine(looks(base, head), ['base', 'head']);
-assert.equal(said(3, 2), 'starts of standing services, no marks: base 3, head 2');
-assert.equal(said(2, 4), 'starts of standing services, no marks: base 2, head 4. UNEVEN, to Audit with the verdict');
-assert.match(said(0, 1), /UNEVEN/);
+assert.equal(said(6, 4), 'starts of standing services, no marks: base 6, head 4');
+assert.equal(said(4, 7), 'starts of standing services, no marks: base 4, head 7. UNEVEN, to Audit with the verdict');
+assert.equal(said(9, 0), 'starts of standing services, no marks: base 9, head 0');
+assert.match(said(0, 10), /UNEVEN/);
 assert.equal(said(0, 0), 'starts of standing services, no marks: base 0, head 0');
 console.log('standing: ok');
