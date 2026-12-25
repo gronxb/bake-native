@@ -12,8 +12,12 @@ export function App() @{
   <View class="page">
     <Pressable class="btn" accessibilityLabel="Swap" onPress={() => setBusy((b) => !b)}><Text>Swap</Text></Pressable>
     <View class="row">
-      {busy ? <Action name="Stop" look="stop" /> : null}
-      {busy ? null : <Action name="Send" look="send" />}
+      @if (busy) {
+        <Action name="Stop" look="stop" />
+      }
+      @if (!busy) {
+        <Action name="Send" look="send" />
+      }
     </View>
   </View>
 }
