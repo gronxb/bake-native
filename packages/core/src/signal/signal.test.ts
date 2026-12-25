@@ -636,8 +636,8 @@ test('a label focuses a text field and toggles a native checkbox without overwri
   ]);
 });
 
-// A text field whose value no `value` prop sets (a SwiftUI field's `text`, an uncontrolled input's
-// `defaultValue`) keeps what the user put in it when its owner renders again, as a browser does.
+// A text field whose value no `value` prop sets (its `defaultValue` does) keeps what the user put in it
+// when its owner renders again, as a browser does.
 test("an input event does not leave a value the next render's attribute diff removes", () => {
   const bn = createMockHost();
   const session = createSignalSession(bn);
@@ -647,15 +647,10 @@ test("an input event does not leave a value the next render's attribute diff rem
   const input = (id, text) =>
     session.dispatchFromNative(root, element, null, session.getHandle(id)._key, 'input', 0, text);
   apply(
-    { op: 'create', id: 1, type: 'swiftui-textfield', props: { text: 'Ada', placeholder: 'Name' } },
     { op: 'create', id: 2, type: 'TextInput', props: { defaultValue: '', placeholder: 'Notes' } },
-    ...[1, 2].map((id) => ({ op: 'insert', id, parent: null })),
-    { op: 'event', id: 1, type: 'input', listener: { id: 3 } },
+    { op: 'insert', id: 2, parent: null },
     { op: 'event', id: 2, type: 'input', listener: { id: 4 } },
   );
-  input(1, 'Daegu');
-  apply({ op: 'update', id: 1, props: { text: 'Daegu', placeholder: 'Name' } });
-  assert.equal(session.getHandle(1).attrs.get('value'), 'Daegu', 'the SwiftUI field shows its new text');
   // The host holds what was typed into an uncontrolled input: the render must not clear it.
   const cleared = [];
   const attr = bn.attr;
@@ -1434,7 +1429,7 @@ test('SwiftUI ignores late events from a previous host or a detached subtree', (
   session.dispose();
 });
 
-test('signal-driver serializes SwiftUI ContextMenu slots on iOS and hides items/preview on non-native fallback', () => {
+test('signal-driver serializes SwiftUI ContextMenu slots on iOS and refuses SwiftUI on every other host', () => {
   const iosHost = createMockHost({ platform: 'ios' });
   const iosSession = createSignalSession(iosHost);
   const calls: number[] = [];
@@ -1476,15 +1471,17 @@ test('signal-driver serializes SwiftUI ContextMenu slots on iOS and hides items/
   assert.deepEqual(calls, [410]);
   iosSession.dispose();
 
-  const macHost = createMockHost({ platform: 'mac' });
-  const macSession = createSignalSession(macHost);
-  macSession.applyBatch({ commands }, root, element);
-  const menuNode = macHost._root.children[0].children[0];
-  const [triggerNode, itemsNode, previewNode] = menuNode.children;
-  assert.equal(triggerNode.styles.get(STYLE_KEY.display), undefined);
-  assert.deepEqual(itemsNode.styles.get(STYLE_KEY.display), { value: 3, unit: UNIT_POINT });
-  assert.deepEqual(previewNode.styles.get(STYLE_KEY.display), { value: 3, unit: UNIT_POINT });
-  macSession.dispose();
+  for (const platform of ['macos', 'windows', 'android', undefined]) {
+    const session = createSignalSession(createMockHost({ platform }));
+    for (const type of ['swiftui-host', 'swiftui-text', 'swiftui-bakeview']) {
+      assert.throws(
+        () => session.applyBatch({ commands: [{ op: 'create', id: 1, type }] }, root, element),
+        new RegExp(`fail-closed: ${type} is drawn by SwiftUI, on iOS only`),
+        `${platform}: ${type}`,
+      );
+    }
+    session.dispose();
+  }
 });
 
 test('signal-driver mounts BakeView portals on iOS SwiftUI Host with native handles, explicit portal IDs, events, re-attach, and cleanup', () => {
@@ -3156,7 +3153,6 @@ test('switch/toggle input does not double-fire valuechange, uncontrolled checkab
 
   apply(
     { op: 'create', id: 1, type: 'bake-switch', props: {} },
-    { op: 'create', id: 2, type: 'swiftui-toggle', props: {} },
     { op: 'create', id: 3, type: 'Custom', props: { customTypeId: 10 } },
     { op: 'create', id: 4, type: 'Custom', props: { customTypeId: 10, checked: false } },
     {
@@ -3173,15 +3169,14 @@ test('switch/toggle input does not double-fire valuechange, uncontrolled checkab
       props: { customTypeId: 11, name: 'other', value: 'x', defaultChecked: true },
     },
     { op: 'create', id: 8, type: 'Custom', props: { customTypeId: 11, name: 'tier', value: 'ctl', checked: true } },
-    ...[1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({ op: 'insert', id, parent: null })),
+    ...[1, 3, 4, 5, 6, 7, 8].map((id) => ({ op: 'insert', id, parent: null })),
     { op: 'event', id: 1, type: 'click', listener: { id: 101 } },
     { op: 'event', id: 1, type: 'valuechange', listener: { id: 102 } },
-    { op: 'event', id: 2, type: 'valuechange', listener: { id: 202 } },
     { op: 'event', id: 4, type: 'click', listener: { id: 401 } },
     { op: 'event', id: 4, type: 'change', listener: { id: 402 } },
   );
 
-  // 1) bake-switch & swiftui-toggle: press -> input -> change fires valuechange ONCE (not on input).
+  // 1) bake-switch: press -> input -> change fires valuechange ONCE (not on input).
   session.dispatchFromNative(root, elementFn, null, session.keyForId(1), 'press', 1, { checked: true });
   session.dispatchFromNative(root, elementFn, null, session.keyForId(1), 'input', 1, 'true');
   session.dispatchFromNative(root, elementFn, null, session.keyForId(1), 'change', 1, 'true');
@@ -3200,12 +3195,6 @@ test('switch/toggle input does not double-fire valuechange, uncontrolled checkab
   onClickHook = null;
   assert.equal(swPrevented, 3);
   assert.equal(elementFn(1).checked, true, 'preventDefault reverts bake-switch target.checked');
-
-  log.length = 0;
-  session.dispatchFromNative(root, elementFn, null, session.keyForId(2), 'press', 1, { checked: true });
-  session.dispatchFromNative(root, elementFn, null, session.keyForId(2), 'input', 1, 'true');
-  session.dispatchFromNative(root, elementFn, null, session.keyForId(2), 'change', 1, 'true');
-  assert.deepEqual(log, [[202, 'change', true, true]], 'swiftui-toggle valuechange fires once');
 
   // 2) Uncontrolled checkbox syncs checked attr back to bake-core on change.
   session.dispatchFromNative(root, elementFn, null, session.keyForId(3), 'change', 1, 'true');
