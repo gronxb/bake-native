@@ -181,11 +181,13 @@ fn range(s: &str, env: &MediaEnvironment) -> Truth {
     }
 }
 
-/// `<ratio>`: `16/9`, or a number for one over 1.
+/// `<ratio>`: `16/9`, or a number for one over 1. Anything over 0 is infinite, `0/0` too: it stands for `1/0`
+/// (Values and Units 4, "degenerate ratio"; Media Queries 4, section 2.4.3).
 pub(super) fn ratio(s: &str) -> Option<f64> {
     let (a, b) = s.split_once('/').unwrap_or((s, "1"));
     let part = |s: &str| text::number(text::trim(s)).filter(|n| *n >= 0.0);
-    Some(part(a)? / part(b)?)
+    let (a, b) = (part(a)?, part(b)?);
+    Some(if b == 0.0 { f64::INFINITY } else { a / b })
 }
 
 fn resolution(s: &str) -> Option<f64> {
