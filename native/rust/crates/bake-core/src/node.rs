@@ -122,6 +122,10 @@ pub struct Node {
     /// box, `[top, right, bottom, left]` ([`crate::doc::Doc`] sets it after layout). The hosts draw
     /// the text in it.
     pub text_item_insets: [f32; 4],
+    /// The narrowest box in which the core breaks no line of this text, see `doc/unbroken.rs`. Infinite when unknown.
+    pub(crate) unbroken_from: std::cell::Cell<f32>,
+    /// The same for the lines of `balanced_text`.
+    pub(crate) balanced_from: f32,
     /// Remaining lines for this run after wrapping siblings. Some(0) means exhausted.
     pub(crate) shared_line_limit: Option<u8>,
     pub a11y: A11yProps,
@@ -237,6 +241,8 @@ impl Node {
             control: None,
             paragraph: None,
             text_item_insets: [0.0; 4],
+            unbroken_from: std::cell::Cell::new(f32::INFINITY),
+            balanced_from: f32::INFINITY,
             shared_line_limit: None,
             default_width: Default::default(),
             a11y: A11yProps::default(),

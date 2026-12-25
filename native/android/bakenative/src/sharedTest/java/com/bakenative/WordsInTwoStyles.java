@@ -39,17 +39,18 @@ public final class WordsInTwoStyles {
         return first + second;
     }
 
-    /** The width of the box in device pixels: the sum of the parts, up to the next 1/64, as the core makes it. */
     public float boxPx(float density) {
-        BakeTextMeasurer measurer = new BakeTextMeasurer(density, null);
-        double sum = (double) spacingDp * text().length() + widthDp(measurer, first) + widthDp(measurer, second);
-        return (float) (Math.ceil(sum * density * 64) / 64);
+        return boxPx(density, spacingDp, first, second);
     }
 
-    private double widthDp(BakeTextMeasurer measurer, String part) {
-        float[] advances = measurer.runAdvances("", part, SIZE_DP, 400, false, false, 0, null);
+    /** The width of the box in device pixels: the sum of the parts, up to the next 1/64, as the core makes it. */
+    static float boxPx(float density, float spacingDp, String... parts) {
+        BakeTextMeasurer measurer = new BakeTextMeasurer(density, null);
         double sum = 0;
-        for (int i = 0; i < part.length(); i++) sum += advances[i];
-        return sum;
+        for (String part : parts) {
+            float[] advances = measurer.runAdvances("", part, SIZE_DP, 400, false, false, 0, null);
+            for (int i = 0; i < part.length(); i++) sum += (double) advances[i] + spacingDp;
+        }
+        return (float) (Math.ceil(sum * density * 64) / 64);
     }
 }
