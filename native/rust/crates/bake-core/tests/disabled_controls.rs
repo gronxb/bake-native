@@ -58,6 +58,7 @@ fn a_disabled_field_has_the_colors_of_chromium_and_loses_them_when_it_is_enabled
                 let field = add(&mut doc, Tag::TextInput, attrs);
                 commit(&mut doc);
                 assert_eq!(colors(&doc, field), enabled, "enabled, dark {dark}, {attrs:?}");
+                // Each look is there at the next commit: nobody wrote a transition.
                 for _ in 0..2 {
                     doc.set_attr(field, "disabled", Some("true"));
                     commit(&mut doc);
@@ -97,41 +98,59 @@ fn the_colors_of_the_app_win_over_those_of_a_disabled_field() {
     }
 }
 
-/// Only one color of the app: the other two are the browser's for a disabled field.
+/// Each color by itself: the two that the app does not set are the browser's for a disabled field.
 #[test]
 fn a_color_that_the_app_does_not_set_is_the_browsers() {
+    let Colors(text, background, border) = LIGHT_DISABLED;
     unsafe {
-        let mut doc = page(false, ".own { background-color: #00ff00 }");
-        let field = add(&mut doc, Tag::TextInput, &[("class", "own"), ("disabled", "true")]);
-        commit(&mut doc);
-        let Colors(text, _, border) = LIGHT_DISABLED;
-        assert_eq!(colors(&doc, field), Colors(text, 0xFF00_FF00, border));
+        for (css, expected) in [
+            ("color: #ff0000", Colors(0xFFFF_0000, background, border)),
+            ("background-color: #00ff00", Colors(text, 0xFF00_FF00, border)),
+            ("border-color: #0000ff", Colors(text, background, 0xFF00_00FF)),
+        ] {
+            let mut doc = page(false, &format!(".own {{ {css} }}"));
+            let field = add(&mut doc, Tag::TextInput, &[("class", "own"), ("disabled", "true")]);
+            commit(&mut doc);
+            assert_eq!(colors(&doc, field), expected, "{css}");
+        }
     }
 }
 
-/// The colors of a disabled field are not for controls that draw themselves or have a face of their own.
+/// Tailwind's base gives a field the color of its place. A disabled one keeps it, also when the place changes.
 #[test]
-fn checkbox_radio_button_range_and_switch_keep_their_background() {
+fn a_disabled_field_that_inherits_its_color_follows_its_place() {
+    let Colors(_, background, border) = LIGHT_DISABLED;
+    unsafe {
+        let mut doc = page(false, "@layer base { input { color: inherit } } .red { color: #ff0000 } .blue { color: #0000ff }");
+        let place = add(&mut doc, Tag::View, &[("class", "red")]);
+        let field = doc.create_node(Tag::TextInput);
+        doc.set_attr(field, "disabled", Some("true"));
+        doc.insert_node(place, field, std::ptr::null_mut());
+        commit(&mut doc);
+        assert_eq!(colors(&doc, field), Colors(0xFFFF_0000, background, border));
+        doc.set_class_list(place, "blue");
+        commit(&mut doc);
+        assert_eq!(colors(&doc, field), Colors(0xFF00_00FF, background, border));
+    }
+}
+
+/// The host draws these controls. The background of a disabled field must not appear behind them.
+#[test]
+fn a_disabled_control_that_the_host_draws_has_no_field_background() {
     unsafe {
         for dark in [false, true] {
             let mut doc = page(dark, "");
             for (tag, ty) in [
                 (Tag::TextInput, Some("checkbox")),
                 (Tag::TextInput, Some("radio")),
-                (Tag::TextInput, Some("button")),
-                (Tag::TextInput, Some("submit")),
-                (Tag::TextInput, Some("reset")),
                 (Tag::TextInput, Some("range")),
                 (Tag::Slider, None),
                 (Tag::Switch, None),
             ] {
-                let attrs: Vec<_> = ty.iter().map(|ty| ("type", *ty)).collect();
+                let attrs: Vec<_> = ty.iter().map(|ty| ("type", *ty)).chain([("disabled", "true")]).collect();
                 let node = add(&mut doc, tag, &attrs);
                 commit(&mut doc);
-                let before = background(node);
-                doc.set_attr(node, "disabled", Some("true"));
-                commit(&mut doc);
-                assert_eq!(background(node), before, "{tag:?} {ty:?}, dark {dark}");
+                assert_eq!(background(node), 0, "{tag:?} {ty:?}, dark {dark}");
             }
         }
     }

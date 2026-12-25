@@ -179,6 +179,25 @@ class BakeTextTypographyTest {
             assertEquals(0xFF757575.toInt(), field.hintTextColors.getColorForState(disabled, 0))
             assertEquals(1f, field.alpha)
         }
+
+        /** A field in the three colors of a disabled one, over white. */
+        fun picture(disabled: Boolean, textArgb: Int): Bitmap {
+            val field = BakeTextInput(ctx)
+            field.applyFrame(0, 0, 160, 40)
+            field.applyVisual(0x4DEFEFEF, 0f, 0f, 0f, 0f, 2f, 0x4D767676, 1f, false, 0f)
+            field.applyTextStyle(textArgb, 24f, 700, false, 0, 4f, 4f, 4f, 4f)
+            field.applyControlValue("MMMM", disabled)
+            return Bitmap.createBitmap(160, 40, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.WHITE)
+                field.draw(Canvas(this))
+            }
+        }
+        val gray = 0xFF545454.toInt()
+        val enabled = picture(false, gray)
+        assertTrue("text, background and border are drawn alike", picture(true, gray).sameAs(enabled))
+        assertTrue("the picture has the background", enabled.getPixel(150, 6) != Color.WHITE)
+        assertTrue("the picture has the border", enabled.getPixel(150, 0) != enabled.getPixel(150, 6))
+        assertTrue("the picture has the text", !picture(false, Color.RED).sameAs(enabled))
     }
 
     @Test
