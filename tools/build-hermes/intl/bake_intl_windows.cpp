@@ -11,6 +11,7 @@
 #include <icu.h>
 
 #include "bake_intl_abi.h"
+#include "bake_intl_locales.h"
 #include "bake_intl_message.h"
 
 #include <algorithm>
@@ -54,6 +55,7 @@ using bake_intl::Writer;
   X(ufieldpositer_close)                                                                        \
   X(ufieldpositer_next)                                                                         \
   X(ufieldpositer_open)                                                                         \
+  X(uloc_addLikelySubtags)                                                                      \
   X(uloc_countAvailable)                                                                        \
   X(uloc_forLanguageTag)                                                                        \
   X(uloc_getAvailable)                                                                          \
@@ -225,31 +227,51 @@ const char *hourCycleOf(const std::u16string &pattern) {
 
 // ---- The calls (intl.oschema) -----------------------------------------------------------------
 
-/// () -> (default locale, available locales)
-std::string locales(const Icu &i, Reader &) {
-  Writer w;
+/// The user's locale, as Windows names it.
+std::u16string userLocale() {
   wchar_t name[LOCALE_NAME_MAX_LENGTH];
-  std::u16string def = u"en-US";
-  if (GetUserDefaultLocaleName(name, LOCALE_NAME_MAX_LENGTH) > 0) {
-    def.assign(reinterpret_cast<const char16_t *>(name));
-    // A sort order suffix ("de-DE_phoneb") is not part of the tag.
-    size_t sort = def.find(u'_');
-    if (sort != std::u16string::npos)
-      def.resize(sort);
-  }
+  if (GetUserDefaultLocaleName(name, LOCALE_NAME_MAX_LENGTH) <= 0)
+    return u"en-US";
+  std::u16string user(reinterpret_cast<const char16_t *>(name));
+  // A sort order suffix ("de-DE_phoneb") is not part of the tag.
+  return user.substr(0, user.find(u'_'));
+}
+
+/// The tag of an ICU locale ID; empty when it has none.
+std::u16string languageTag(const Icu &i, const char *id) {
+  char tag[ULOC_FULLNAME_CAPACITY];
+  UErrorCode status = U_ZERO_ERROR;
+  i.uloc_toLanguageTag(id, tag, int32_t(sizeof tag), false, &status);
+  return U_FAILURE(status) ? std::u16string() : ascii(tag);
+}
+
+/// "zh-Hant-TW" for "zh-TW", from CLDR's likely subtags in icu.dll; empty when it does not know.
+std::u16string withLikelyScript(const Icu &i, const std::u16string &tag) {
+  char id[ULOC_FULLNAME_CAPACITY];
+  UErrorCode status = U_ZERO_ERROR;
+  i.uloc_addLikelySubtags(localeId(i, tag).c_str(), id, int32_t(sizeof id), &status);
+  return U_FAILURE(status) ? std::u16string() : languageTag(i, id);
+}
+
+/// () -> (default locale, available locales); (locale) -> (the locale with its likely script)
+std::string locales(const Icu &i, Reader &r) {
+  std::u16string request = r.str();
+  Writer w;
+  w.str(bake_intl::localeAnswer(
+      request, userLocale(), [&](const std::u16string &tag) { return withLikelyScript(i, tag); }));
+  if (!request.empty())
+    return w.bytes();
   std::u16string list;
   int32_t n = i.uloc_countAvailable();
   for (int32_t k = 0; k < n; ++k) {
-    char tag[ULOC_FULLNAME_CAPACITY];
-    UErrorCode status = U_ZERO_ERROR;
-    i.uloc_toLanguageTag(i.uloc_getAvailable(k), tag, int32_t(sizeof tag), false, &status);
-    if (U_FAILURE(status))
+    std::u16string tag = languageTag(i, i.uloc_getAvailable(k));
+    if (tag.empty())
       continue;
     if (!list.empty())
       list += u'\n';
-    list += ascii(tag);
+    list += tag;
   }
-  w.str(def).str(list);
+  w.str(list);
   return w.bytes();
 }
 

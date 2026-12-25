@@ -187,6 +187,7 @@ if ($header -notmatch 'BYTECODE_VERSION\s*=\s*(\d+)') { throw 'BYTECODE_VERSION 
 Write-Host "==> hermesc: $($hbcLine.Trim()); BytecodeVersion.h: $($Matches[1])"
 
 if (-not $SkipSmoke) {
+  Invoke-Native (Join-Path $bridgeBuild 'bakenative_intl_smoke.exe') @()
   $smokeDir = Join-Path $hermesBuild 'smoke'
   New-Item -ItemType Directory -Force $smokeDir | Out-Null
   $hbc = Join-Path $smokeDir 'smoke.hbc'

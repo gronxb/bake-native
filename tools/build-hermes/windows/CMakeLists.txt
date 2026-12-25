@@ -50,3 +50,9 @@ target_include_directories(bakenative_views_smoke PRIVATE
 target_compile_definitions(bakenative_views_smoke PRIVATE NOMINMAX)
 target_compile_options(bakenative_views_smoke PRIVATE /EHsc /utf-8 /W3)
 target_link_libraries(bakenative_views_smoke PRIVATE bakenative_hermes hermesvm jsi)
+
+# The Intl provider alone over the system's icu.dll. hermesvm.dll has the same source inside.
+set(INTL "${CMAKE_CURRENT_LIST_DIR}/../intl")
+add_executable(bakenative_intl_smoke "${CMAKE_CURRENT_LIST_DIR}/smoke/intl_smoke.cpp" "${INTL}/bake_intl_windows.cpp")
+target_include_directories(bakenative_intl_smoke PRIVATE "${INTL}")
+target_compile_options(bakenative_intl_smoke PRIVATE /EHsc /utf-8 /W3)

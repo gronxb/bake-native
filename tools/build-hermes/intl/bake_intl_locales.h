@@ -76,6 +76,14 @@ std::u16string nameForIcu(
   return full.append(tag, extension, std::u16string::npos);
 }
 
+/// The first field of a provider's answer to `locales`: \p user, the user's locale, for a request without a name, and
+/// otherwise the name's \p likely one. Never the user's locale for a name: with sr-Latn-RS set, an app that asks for
+/// sr-RS would get Latin.
+template <typename Likely>
+std::u16string localeAnswer(const std::u16string &request, const std::u16string &user, Likely likely) {
+  return request.empty() ? user : likely(request);
+}
+
 /// [[AvailableLocales]] for the platform's \p list, one name per line ("zh_Hant_TW" or "zh-Hant-TW"). \p canonicalize
 /// gives the canonical tag, or nullopt for a name that is not one. Without the names that addNamesWithoutScript adds.
 template <typename Canonicalize>

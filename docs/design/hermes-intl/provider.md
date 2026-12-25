@@ -35,7 +35,7 @@ Any other result answers nothing: formatting yields `""`, and compare and case m
 | Call | Request | Answer |
 |---|---|---|
 | `locales` | none | default locale, then the available locales joined by `\n`; the C++ layer adds `zh-TW` for `zh-Hant-TW`, as ECMA-402 asks |
-| `locales` | an added locale, once per process | the locale with its likely script: `zh-Hant-TW` for `zh-TW`. Windows does not answer this yet (#1137): it ignores the request, so `icu.dll` gets `zh-TW` as it is |
+| `locales` | an added locale, once per process | the locale with its likely script: `zh-Hant-TW` for `zh-TW` |
 | `time_zone` | zone name, or `""` for the default | canonical name, or `""` if invalid |
 | `locale_info` | locale | calendar, numbering system, default hour cycle |
 | `date_pattern` | locale, skeleton, dateStyle, timeStyle, hourCycle | ICU pattern |
@@ -56,7 +56,7 @@ Any other result answers nothing: formatting yields `""`, and compare and case m
 
 Windows needs no install: with none installed, the VM uses `bake_intl_windows_provider()`, resolved on the first call.
 
-**Windows.** `bake_intl_windows.cpp` resolves 40 ICU C functions with `LoadLibraryExW(L"icu.dll", …, LOAD_LIBRARY_SEARCH_SYSTEM32)`.
+**Windows.** `bake_intl_windows.cpp` resolves 41 ICU C functions with `LoadLibraryExW(L"icu.dll", …, LOAD_LIBRARY_SEARCH_SYSTEM32)`.
 
 `icu.dll` ships with Windows 10 1903 and later; without it every call fails, as with no provider.
 
@@ -73,7 +73,7 @@ The default locale is `GetUserDefaultLocaleName` without its sort suffix (`de-DE
 |---|---|---|---|---|
 | E1 | The no-provider error text | `tools/build-hermes/intl/PlatformIntlBake.cpp:100` | `"Intl is unavailable: the host has not installed its ICU provider"` | ✅ 2026-12-12 |
 | E2 | Buffer-too-small status and retry | `tools/build-hermes/intl/bake_intl_message.h:16`, `PlatformIntlBake.cpp:76` | `kBufferTooSmall = -8`; `out(512, '\0')`, `attempt < 4` | ✅ 2026-12-12 |
-| E3 | Windows resolves 40 ICU functions from System32 | `tools/build-hermes/intl/bake_intl_windows.cpp:31` and `:81` | 40 `X(...)` entries; `LOAD_LIBRARY_SEARCH_SYSTEM32` | ✅ 2026-12-12 |
+| E3 | Windows resolves 41 ICU functions from System32 | `tools/build-hermes/intl/bake_intl_windows.cpp:32` and `:83` | 41 `X(...)` entries; `LOAD_LIBRARY_SEARCH_SYSTEM32` | ✅ 2026-12-25 |
 | E4 | Fallback collation is code-unit order | `tools/build-hermes/intl/PlatformIntlBake.cpp:1251` | `return x < y ? -1 : x > y ? 1 : 0;` | ✅ 2026-12-12 |
 | E5 | The CMake edit is idempotent | `tools/build-hermes/intl/hermes-cmake.ts:20` | exits 0 when the file already names `HERMES_INTL_BACKEND_SOURCES` | ✅ 2026-12-12 |
 | E6 | The contract header exists for a rebuild | `git ls-files native/rust/schema/generated/c/bake_intl_abi.h` | prints the path | ❌ 2026-12-12: no output; deleted in 297b3a75d |

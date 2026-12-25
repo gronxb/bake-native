@@ -1,6 +1,6 @@
 // Runs bake_intl_locales.h for bake_intl_locales.test.ts, without Hermes. The first line of the input is the platform's
-// list and the second what the system calls the likely names, both between spaces. The first line of the output is the
-// finished list; then each question gets the name the app sees and the one ICU gets.
+// list, the second what the system calls the likely names, both between spaces, and the third the user's locale. The first
+// line of the output is the finished list; then each question gets the name the app sees and the one ICU gets.
 #include <iostream>
 
 #include "bake_intl_locales.h"
@@ -23,7 +23,7 @@ static std::vector<std::u16string> words(const std::string &line) {
 }
 
 int main() {
-  std::string lines[2];
+  std::string lines[3];
   for (auto &line : lines) {
     std::getline(std::cin, line);
     std::replace(line.begin(), line.end(), ' ', '\n');
@@ -31,6 +31,7 @@ int main() {
   auto locales = words(lines[0]);
   auto added = addNamesWithoutScript(locales);
   auto likely = words(lines[1]);
+  std::u16string user = wide(lines[2]);
   for (const auto &l : locales)
     std::cout << utf8(l) << ' ';
   std::cout << '\n';
@@ -44,10 +45,12 @@ int main() {
     // As PlatformIntlBake.cpp does it: the extension goes to both names.
     std::u16string seen = *found + tag.substr(std::min(tag.find(u"-u-"), tag.size()));
     std::cout << utf8(seen) << ' ' << utf8(nameForIcu(seen, locales, added, [&](const std::u16string &name) {
-      for (const auto &l : likely)
-        if (withoutScript(l) == name)
-          return l;
-      return std::u16string(u"en-US");
+      return localeAnswer(name, user, [&](const std::u16string &tag) {
+        for (const auto &l : likely)
+          if (withoutScript(l) == tag)
+            return l;
+        return std::u16string();
+      });
     })) << '\n';
   }
 }

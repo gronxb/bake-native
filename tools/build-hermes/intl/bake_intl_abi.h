@@ -19,8 +19,7 @@ typedef struct bake_intl_provider {
   uint32_t struct_size;
   void *ctx;
   /// () -> (default locale, available locales: one tag per line). (locale) -> (the locale with the script of CLDR's
-  /// likely subtags: "zh-Hant-TW" for "zh-TW"). Windows does not answer the second yet: bake_intl_windows.cpp ignores the
-  /// request and gives its default locale (#1137).
+  /// likely subtags: "zh-Hant-TW" for "zh-TW")
   bake_intl_fn locales;
   /// (name: empty for the device's zone) -> (canonical IANA ID, the name matched ASCII
   /// case-insensitively; empty when the name is unknown)

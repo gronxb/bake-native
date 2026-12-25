@@ -20,8 +20,8 @@ describe.skipIf(process.platform === 'win32')('the locales of Hermes’ Intl bac
   const dir = mkdtempSync(join(tmpdir(), 'bake-intl-locales-'));
   const program = join(dir, 'check');
   /** The finished list, and for each locale the name the app sees and the one ICU gets. */
-  const ask = (names: string[], locales: string[] = [], likelyNames = short.map(likely)) => {
-    const input = [names.join(' '), likelyNames.join(' '), ...locales].join('\n');
+  const ask = (names: string[], locales: string[] = [], likelyNames = short.map(likely), user = 'en-US') => {
+    const input = [names.join(' '), likelyNames.join(' '), user, ...locales].join('\n');
     const [list, ...answers] = execFileSync(program, { input, encoding: 'utf8' }).split('\n');
     const pairs = answers.slice(0, locales.length).map((answer) => answer.split(' '));
     return {
@@ -96,6 +96,20 @@ describe.skipIf(process.platform === 'win32')('the locales of Hermes’ Intl bac
     ])
       expect(ask(names, ['xx-IN'], ['xx_Arab_IN']).icu).toEqual(['xx-Beng-IN']);
     expect(ask(ANDROID_9, ['zh-TW'], ['en_US'])).toMatchObject({ seen: ['zh-TW'], icu: ['zh-TW'] });
+  });
+
+  // Windows names the user's locale with a script for some languages.
+  test.each([
+    ['sr-Latn-RS', 'sr-RS', 'sr-Cyrl-RS', 'sr-Latn-RS'],
+    // Android 9 does not list this one, so it would not reach ICU.
+    ['zh-Hans-TW', 'zh-TW', 'zh-Hant-TW', 'zh-Hant-TW'],
+    ['uz-Cyrl-UZ', 'uz-UZ', 'uz-Latn-UZ', 'uz-Cyrl-UZ'],
+  ])('a user with %s: an app that asks for %s gets %s', (user, asked, wanted, mistaken) => {
+    expect(ask(ANDROID_9, [asked], undefined, user)).toMatchObject({ seen: [asked], icu: [wanted] });
+    // What ICU gets when a provider answers with the user's locale.
+    expect(ask(ANDROID_9, [asked], [user], user).icu).toEqual([mistaken]);
+    // Not known to the system: the name as it is, and not the user's.
+    expect(ask(ANDROID_9, [asked], [], user).icu).toEqual([asked]);
   });
 
   test('a name that is no locale, a repeated name and a variant', () => {
