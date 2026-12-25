@@ -904,8 +904,26 @@ test('native List clears stale slotPositions across empty->repopulate and emits 
   // scrollToIndex emits data-bake-scroll-index="1:2:1".
   host.run(() => listRef.current.scrollToIndex({ index: 2, animated: true }));
   assert.equal(listNode.props['data-bake-scroll-index'], '1:2:1');
+});
 
-  // The last call of an event wins, also when React renders the index after the offset went to the host.
+test('the last scroll call of an event wins in a native List, and an offset alone renders nothing', (t) => {
+  const host = modelHost(t);
+  const listRef: { current: any } = { current: null };
+  let renders = 0;
+  const data = new Proxy(rows.slice(0, 4), {
+    get(target, key) {
+      if (key === 'length') renders += 1;
+      return Reflect.get(target, key);
+    },
+  });
+  host.render({
+    ref: listRef,
+    data,
+    itemHeight: 60,
+    style: { flex: 1 },
+    renderItem: ({ item }: any) => h('span', null, item.id),
+  });
+  const listNode = [...host.nodes.values()].find((n) => n.type === 'bake-list');
   const offsets = host.scrolls;
   host.run(() => {
     listRef.current.scrollToIndex({ index: 3 });
@@ -921,7 +939,11 @@ test('native List clears stale slotPositions across empty->repopulate and emits 
     listRef.current.scrollToOffset({ offset: 90 });
     listRef.current.scrollToIndex({ index: 3 });
   });
-  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets], ['4:3:0', [90, 240, 90]]);
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets], ['3:3:0', [90, 240, 90]]);
+
+  renders = 0;
+  for (let i = 0; i < 3; i++) host.run(() => listRef.current.scrollToOffset({ offset: 90 }));
+  assert.deepEqual([renders, offsets.length], [0, 6], 'no index waits any more');
 });
 
 test('StrictMode preserves committed List slots across an abandoned empty render', (t) => {

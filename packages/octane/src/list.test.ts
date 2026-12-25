@@ -342,14 +342,21 @@ test('an Octane onLayout handler under an offset root receives only the document
   }
 });
 
-test('the last scroll call of an event wins in a native Octane List', async () => {
+test('the last scroll call of an event wins in a native Octane List, and an offset alone renders nothing', async () => {
   const { List } = await loadPrimitives('ios', 'list');
   const offsets = [];
   const { root, commands } = createTestRoot((id) => ({ id, scrollTo: (to) => offsets.push(to.top) }));
   const ref = { current: null };
+  let renders = 0;
+  const data = new Proxy(['a', 'b', 'c', 'd'], {
+    get(target, key) {
+      if (key === 'length') renders += 1;
+      return Reflect.get(target, key);
+    },
+  });
   root.render(List, {
     ref,
-    data: ['a', 'b', 'c', 'd'],
+    data,
     itemHeight: 40,
     style: { height: 80 },
     renderItem: ({ item }) => item,
@@ -372,6 +379,9 @@ test('the last scroll call of an event wins in a native Octane List', async () =
       ref.current.scrollToIndex({ index: 3 });
     });
     assert.deepEqual([index(), offsets], ['3:3:0', [30, 160, 30]]);
+    renders = 0;
+    for (let i = 0; i < 3; i++) flushUniversalSync(() => ref.current.scrollToOffset({ offset: 30 }));
+    assert.deepEqual([renders, offsets.length], [0, 6], 'no index waits any more');
   } finally {
     root.unmount();
   }

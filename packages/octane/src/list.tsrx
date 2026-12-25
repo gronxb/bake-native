@@ -272,6 +272,16 @@ export function BakeList(props) @{
   const [, setTimelineTick] = useState(0);
   const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
   const scrollIndexSeq = useRef(0);
+  // An index waits from the call to its render. A later offset drops it; without one an offset renders nothing.
+  const indexWaits = useRef(false);
+  useLayoutEffect(() => {
+    indexWaits.current = false;
+  }, [scrollIndexAttr]);
+  const dropWaitingIndex = () => {
+    if (!indexWaits.current) return;
+    indexWaits.current = false;
+    setScrollIndexAttr(undefined);
+  };
   const style = octaneStyle(props.style);
   const useNativeList = !WEB && style != null;
   const win = useMemo(() => createListSlotPool(initialPool, useNativeList), [useNativeList]);
@@ -393,15 +403,14 @@ export function BakeList(props) @{
             const node = el.current;
             if (!node || typeof node.scrollTo !== 'function') return;
             const offset = Math.max(0, Number(options?.offset ?? 0));
-            // This call came later than an index that is not rendered yet.
-            setScrollIndexAttr(undefined);
+            dropWaitingIndex();
             node.scrollTo({ left: 0, top: offset, behavior: options?.animated ? 'smooth' : 'auto' });
           },
           scrollToEnd(options) {
             const node = el.current;
             if (!node || typeof node.scrollTo !== 'function') return;
             const target = Math.max(Number(node.scrollHeight) || 0, n * h);
-            setScrollIndexAttr(undefined);
+            dropWaitingIndex();
             node.scrollTo({ left: 0, top: target, behavior: options?.animated ? 'smooth' : 'auto' });
           },
           scrollToIndex(options) {
@@ -409,6 +418,7 @@ export function BakeList(props) @{
             const idx = Math.max(0, Math.min(n - 1, Number(options?.index ?? 0) | 0));
             const animated = options?.animated ? 1 : 0;
             scrollIndexSeq.current += 1;
+            indexWaits.current = true;
             setScrollIndexAttr(`${scrollIndexSeq.current}:${idx}:${animated}`);
           },
         };
