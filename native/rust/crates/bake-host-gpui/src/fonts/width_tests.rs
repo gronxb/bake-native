@@ -29,6 +29,8 @@ fn check(name: &str, mut measure: impl FnMut(&str, u8, f32) -> (f32, f32)) {
         ("One\nOne two\ntwo", 0, space, short, Some(3.)),
         ("One\nOne two\ntwo", 0, f32::INFINITY, short, Some(3.)),
         ("One\nOne two", 1, space, short, Some(1.)),
+        ("\nOne two", 0, space, short, Some(2.)),
+        ("\nOne two three four five six seven", 0, space, space, None),
         // The space at the end of the line hangs.
         ("One ", 0, word + 0.5, word, Some(1.)),
     ] {
@@ -36,6 +38,9 @@ fn check(name: &str, mut measure: impl FnMut(&str, u8, f32) -> (f32, f32)) {
         if w != width || lines.map_or(h < 2. * line, |n| h != n * line) {
             wrong.push(format!("{text:?}, {max_lines} lines, {max_w}: {w} x {h}, not {width} x {lines:?} lines of {line}"));
         }
+    }
+    if measure("\n", 0, space).0 != 0. {
+        wrong.push("a line break alone has a width".into());
     }
     assert!(wrong.is_empty(), "{name}:\n{}", wrong.join("\n"));
 }
