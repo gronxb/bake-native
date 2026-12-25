@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
+import android.graphics.Point
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -24,6 +26,7 @@ import android.widget.FrameLayout
 import com.bakenative.BakeHeaderView
 import com.bakenative.BakeNativeRootView
 import com.bakenative.parityLayoutDumpJson
+import com.bakenative.presentedWindows
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -83,10 +86,13 @@ class Parity5Activity : Activity() {
         size = intent.getStringExtra("size")?.split('x')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }?.toIntArray()
         fullWindow = intent.getStringExtra("size") == "window"
         if (fullWindow) {
-            if (Build.VERSION.SDK_INT < 30) return fail("--es size window needs Android 11")
-            window.setDecorFitsSystemWindows(false)
+            if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
             window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
             }
         }
         val hold = intent.getBooleanExtra("hold", true)
@@ -146,7 +152,7 @@ class Parity5Activity : Activity() {
 
         registerReceiver(receiver, IntentFilter(ACTION_NEXT), RECEIVER_EXPORTED)
 
-        val whole = if (fullWindow) windowManager.currentWindowMetrics.bounds else null
+        val whole = if (fullWindow) windowBounds() else null
         val wantW = size?.get(0)?.toFloat() ?: ((whole?.width() ?: resources.displayMetrics.widthPixels) / d)
         val wantH = size?.get(1)?.toFloat() ?: ((whole?.height() ?: resources.displayMetrics.heightPixels) / d)
         val hbcBytes = hbcFile.readBytes()
@@ -327,7 +333,21 @@ class Parity5Activity : Activity() {
 
     /** In every window of the app: an open Modal has one, and the bars are those the front window asks for. */
     private fun hideSystemBars() {
-        for (decor in WindowInspector.getGlobalWindowViews()) decor.windowInsetsController?.hide(WindowInsets.Type.systemBars())
+        if (Build.VERSION.SDK_INT >= 30) {
+            for (decor in WindowInspector.getGlobalWindowViews()) decor.windowInsetsController?.hide(WindowInsets.Type.systemBars())
+            return
+        }
+        val presented = if (view.isHydrated) view.presentedWindows() else emptySet()
+        @Suppress("DEPRECATION")
+        for (decor in presented + window.decorView) decor.systemUiVisibility = decor.systemUiVisibility or BARS_HIDDEN
+    }
+
+    /** All of the window, with what the system bars cover. The app has the whole display. */
+    private fun windowBounds(): Rect {
+        if (Build.VERSION.SDK_INT >= 30) return windowManager.currentWindowMetrics.bounds
+        @Suppress("DEPRECATION")
+        val size = Point().also(windowManager.defaultDisplay::getRealSize)
+        return Rect(0, 0, size.x, size.y)
     }
 
     private fun barsHiddenThen(then: () -> Unit) {
@@ -425,7 +445,7 @@ class Parity5Activity : Activity() {
 
     /** The real window of a full-window cell, else the view. */
     private fun windowDp(d: Double): JSONArray {
-        val whole = if (fullWindow) windowManager.currentWindowMetrics.bounds else null
+        val whole = if (fullWindow) windowBounds() else null
         return JSONArray(listOf(r3((whole?.width() ?: view.width) / d), r3((whole?.height() ?: view.height) / d)))
     }
 
@@ -443,6 +463,12 @@ class Parity5Activity : Activity() {
     private companion object {
         const val TAG = "Parity5"
         const val ACTION_NEXT = "com.bakenative.parity5.NEXT"
+
+        /** Before Android 11: no bars, also after a touch, and the layout does not leave room for them. */
+        @Suppress("DEPRECATION")
+        const val BARS_HIDDEN = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         fun r3(v: Double) = Math.round(v * 1000.0) / 1000.0
     }
 }
