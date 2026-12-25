@@ -217,22 +217,22 @@ for (const name of ['react', 'octane'] as const)
     });
 
     // Sections with a header and 100 rows. Which ones are open is state outside of `data`.
-    for (const [count, header, then] of [
+    for (const [count, header, order] of [
       [5, 60, ['s1', 's4']],
       [30, 20, ['s29']],
       [30, 20, ['s0', 's29']],
     ] as const)
-      test(`${count} closed sections: ${then.join(', then ')} opens and closes again`, async () => {
+      test(`${count} closed sections: ${order.join(', then ')} opens and closes again`, async () => {
         const data = Array.from({ length: count }, (_, i) => [
           { id: 'h' + i, height: header },
           ...rows(`s${i}-r`, 100, 40),
         ]).flat();
         const got = await run(
-          async (g, { data, size, then }) => {
+          async (g, { data, size, order }) => {
             const app = g.show({ data, sections: [] });
             const closed = await g.settle(app.list);
             const opened = [];
-            for (const section of then) {
+            for (const section of order) {
               app.set({ sections: [section] });
               const { height } = await g.settle(app.list);
               // The header goes to the top, and the first row of its section is right below.
@@ -246,11 +246,11 @@ for (const name of ['react', 'octane'] as const)
             app.end();
             return { closed, opened, again };
           },
-          { data, size: header, then },
+          { data, size: header, order },
         );
         assert.deepEqual(
           got.opened,
-          then.map((section) => [true, 'h' + section.slice(1), section + '-r0']),
+          order.map((section) => [true, 'h' + section.slice(1), section + '-r0']),
         );
         assert.equal(got.closed.height, Math.max(600, count * header));
         assert.deepEqual([got.again.height, got.again.seen], [got.closed.height, got.closed.seen]);
