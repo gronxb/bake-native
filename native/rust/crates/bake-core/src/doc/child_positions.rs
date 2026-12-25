@@ -108,9 +108,7 @@ impl ChildChanges {
                 }
             }
             carried = reach.unwrap_or_default();
-            if let Some(reach) = reach
-                && !is_text_run(n)
-            {
+            if let Some(reach) = reach {
                 marks.push((c, DIRTY_STYLE | if reach.subtree { DIRTY_RESTYLE_SUBTREE } else { 0 }));
             }
         }
