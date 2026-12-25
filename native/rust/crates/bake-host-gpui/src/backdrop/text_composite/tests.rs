@@ -180,9 +180,9 @@ fn bake_text_backend_backdrop_shapes_an_rtl_line_of_the_page_once() {
     assert_eq!(*calls, [("שלום".to_owned(), true)], "the page has broken, trimmed and placed the line");
 }
 
-/// CSS Inline 3: the first line starts at the top of the content box, however high the box is.
+/// CSS Inline 3: the first line starts at the top of the content. The page gives its lines, and no height of a box.
 #[test]
-fn one_line_stays_at_the_top_of_a_stretched_box() {
+fn the_first_line_starts_at_the_top_of_the_content() {
     use std::sync::Mutex;
 
     struct BaselineBackend(Mutex<Vec<f64>>);
@@ -220,45 +220,34 @@ fn one_line_stays_at_the_top_of_a_stretched_box() {
 
     // The line box is 20 high with 5 above the text: 6 + 5 + ascent 8. `normal` has nothing above it.
     for (line_height, want) in [(20.0, 19.0), (0.0, 14.0)] {
-        for content_h in [20.0, 60.0] {
-            for rtl in [false, true] {
-                let backend = Arc::new(BaselineBackend(Mutex::new(Vec::new())));
-                let mut canvas = BackdropCanvas::new(0, 0, 32, 80, 0xFFFF_FFFF);
-                let sc = canvas.full_scissor();
-                let lines = composite_text_with_bake_text(
-                    &mut canvas,
-                    &bake_text::TextCache::new(backend.clone()),
-                    "Hi",
-                    &["system-ui".to_owned()],
-                    10.0,
-                    400,
-                    false,
-                    false,
-                    false,
-                    line_height,
-                    0,
-                    0,
-                    false,
-                    false,
-                    false,
-                    0,
-                    rtl,
-                    0,
-                    0.0,
-                    4.0,
-                    6.0,
-                    24.0,
-                    content_h,
-                    false,
-                    0xFF00_0000,
-                    0xFF00_0000,
-                    1.0,
-                    1.0,
-                    sc,
-                );
-                assert_eq!(lines, 1);
-                assert_eq!(*backend.0.lock().unwrap(), [want], "{line_height} in {content_h}, rtl {rtl}");
-            }
+        for rtl in [false, true] {
+            let backend = Arc::new(BaselineBackend(Mutex::new(Vec::new())));
+            let mut canvas = BackdropCanvas::new(0, 0, 32, 80, 0xFFFF_FFFF);
+            let sc = canvas.full_scissor();
+            let lines = composite_text_with_bake_text(
+                &mut canvas,
+                &bake_text::TextCache::new(backend.clone()),
+                [line("Hi")].into_iter(),
+                &["system-ui".to_owned()],
+                10.0,
+                400,
+                false,
+                false,
+                false,
+                line_height,
+                rtl,
+                0,
+                0.0,
+                4.0,
+                6.0,
+                0xFF00_0000,
+                0xFF00_0000,
+                1.0,
+                1.0,
+                sc,
+            );
+            assert_eq!(lines, 1);
+            assert_eq!(*backend.0.lock().unwrap(), [want], "line-height {line_height}, rtl {rtl}");
         }
     }
 }

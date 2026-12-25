@@ -72,7 +72,7 @@ impl<H: NativeHostConfig> Doc<H> {
         vk: u32,
         dirty: u16,
         my_in_scroll: Frame,
-        snapped_insets: [f32; 4],
+        insets_moved: bool,
         stats: &mut CommitStats,
     ) {
         let view = (*node).view;
@@ -187,18 +187,16 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         if vk == VIEW_KIND_TEXT {
             let meta = build_applied_text_meta(&*node, insets);
-            let sent = meta.in_snapped_frame(snapped_insets);
+            let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
             let unbroken = H::BREAKS_LINES && unbroken::is_unbroken(&*node, my_in_scroll.w - insets[1] - insets[3]);
+            let unbroken_moved = std::mem::replace(&mut (*node).applied.unbroken, unbroken) != unbroken;
             let mut need_text = (dirty & DIRTY_TEXT) != 0
                 || !(*node).applied.text_applied
                 || (*node).applied.text_meta != Some(meta);
-            let applied = &mut (*node).applied;
-            let unbroken_before = std::mem::replace(&mut applied.unbroken, unbroken);
-            if !need_text && (applied.snapped_insets != snapped_insets || unbroken_before != unbroken) {
+            if !need_text && (insets_moved || unbroken_moved) {
                 need_text = !self.host.set_text_insets(H::view_from_raw(view), sent.insets(), unbroken);
                 stats.host_calls += u32::from(!need_text);
             }
-            applied.snapped_insets = snapped_insets;
             if need_text {
                 if self.host.supports(|h| h.set_text.is_some()) {
                     if let Some(p) = &(*node).paragraph {

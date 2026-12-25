@@ -27,6 +27,10 @@ pub trait NativeHostConfig {
     /// and no call for it.
     const BREAKS_LINES: bool = false;
 
+    /// The operating system draws the switch, and dims a disabled one by itself. The core dims it for a host
+    /// that draws the switch itself.
+    const SYSTEM_DRAWS_SWITCH: bool = true;
+
     /// Handles round-trip through a node's opaque slot. The null handle maps to null.
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void;
     fn view_from_raw(raw: *mut std::ffi::c_void) -> Self::View;
