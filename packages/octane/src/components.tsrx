@@ -19,6 +19,7 @@ import {
 } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import {
+  ariaHidden,
   extraHostAttrs,
   hostAttributes,
   NATIVE_BOX_EXPLICIT_ATTRS,
@@ -32,8 +33,6 @@ import { ForwardedView, Image, NativeBox, View } from './view.tsrx';
 import {
   StyleSheet,
   keepMark,
-  mapAriaFlag,
-  mapAriaHidden,
   mapRole,
   octaneStyle,
   wrapNativeLayoutHandler,
@@ -259,8 +258,9 @@ export function ScrollView(props) @{
       style={scrollStyle}
       id={props.nativeID}
       data-testid={props.testID}
-      aria-label={props['aria-label'] ?? props.accessibilityLabel}
-      aria-hidden={mapAriaHidden(props['aria-hidden'])}
+      aria-hidden={ariaHidden(props)}
+      role={mapRole(props.accessibilityRole ?? props.role)}
+      {...extraHostAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
       onScroll={props.onScroll}
     >
       @if (hasContentStyle) {
@@ -275,8 +275,8 @@ export function ScrollView(props) @{
       style={scrollStyle}
       id={props.nativeID}
       data-testid={props.testID}
-      aria-label={props['aria-label'] ?? props.accessibilityLabel}
-      aria-hidden={mapAriaHidden(props['aria-hidden'])}
+      aria-hidden={ariaHidden(props)}
+      role={mapRole(props.accessibilityRole ?? props.role)}
       data-bake-attrs={extraHostAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
       onScroll={props.onScroll}
       onParentLayout={wrapNativeLayoutHandler(props.onLayout)}
@@ -324,6 +324,7 @@ export function TextInput(props) @{
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       role={mapRole(props.accessibilityRole ?? props.role)}
+      {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       value={props.value}
       defaultValue={props.defaultValue}
       placeholder={props.placeholder}
@@ -347,6 +348,7 @@ export function TextInput(props) @{
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       role={mapRole(props.accessibilityRole ?? props.role)}
+      {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       value={props.value}
       defaultValue={props.defaultValue}
       placeholder={props.placeholder}
@@ -417,6 +419,7 @@ export function Switch(props) @{
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       role={mapRole(props.accessibilityRole ?? props.role) ?? 'switch'}
+      {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       checked={value}
       disabled={disabled ? true : undefined}
       onChange={onChange}
@@ -456,7 +459,8 @@ export function ActivityIndicator(props) @{
         style={withDefaults(webSpinnerStyle(dim), style)}
         id={props.nativeID}
         data-testid={props.testID}
-        aria-label={props.accessibilityLabel}
+        aria-label={props['aria-label'] ?? props.accessibilityLabel}
+        {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
         role="progressbar"
       />
     } @else {
@@ -525,7 +529,8 @@ export function Modal(props) @{
         style={style}
         id={props.nativeID}
         data-testid={props.testID}
-        aria-label={props.accessibilityLabel}
+        role={mapRole(props.accessibilityRole ?? props.role)}
+        {...extraHostAttrs(props, NATIVE_MODAL_EXPLICIT_ATTRS)}
         ref={layer}
         tabIndex={-1}
         data-bake-pass={options.passThrough ? 'true' : undefined}
@@ -538,7 +543,7 @@ export function Modal(props) @{
         style={style}
         id={props.nativeID}
         data-testid={props.testID}
-        aria-label={props['aria-label'] ?? props.accessibilityLabel}
+        role={mapRole(props.accessibilityRole ?? props.role)}
         aria-modal={options.trapFocus ? 'true' : undefined}
         data-bake-pass={options.passThrough ? 'true' : undefined}
         data-bake-attrs={extraHostAttrs(props, NATIVE_MODAL_EXPLICIT_ATTRS)}
@@ -563,19 +568,16 @@ export function Chart(props) @{
   @if (WEB) {
     <View {...viewProps(props, CHART_OWN)} style={[WEB_VIEW_DEFAULTS, props.style]}>{props.children}</View>
   } @else {
-    const a11y = props.accessibilityState;
     <bake-chart
       ref={props.ref == null ? undefined : viewRefCallback(props.ref)}
       class={props.class ?? props.className}
       style={octaneStyle(props.style)}
       id={props.nativeID}
       data-testid={props.testID}
-      aria-label={props.accessibilityLabel}
-      aria-description={props.accessibilityHint}
-      role={props.accessibilityRole === undefined ? undefined : mapRole(props.accessibilityRole)}
-      aria-hidden={props['aria-hidden'] === undefined ? undefined : mapAriaHidden(props['aria-hidden'])}
-      aria-busy={a11y === undefined ? undefined : mapAriaFlag(a11y, 'busy')}
-      aria-disabled={a11y === undefined ? undefined : mapAriaFlag(a11y, 'disabled')}
+      aria-label={props['aria-label'] ?? props.accessibilityLabel}
+      aria-description={props['aria-description'] ?? props.accessibilityHint}
+      role={mapRole(props.accessibilityRole ?? props.role)}
+      aria-hidden={ariaHidden(props)}
       data-bake-attrs={extraHostAttrs(props, NATIVE_CHART_EXPLICIT_ATTRS)}
       onKeyDown={props.onKeyDown}
       onParentLayout={props.onLayout === undefined ? undefined : wrapNativeLayoutHandler(props.onLayout)}
@@ -589,13 +591,21 @@ export function CustomView(props) @{
   const style = octaneStyle(props.style, WEB ? WEB_VIEW_DEFAULTS : undefined);
   const cls = props.class ?? props.className;
   @if (WEB) {
-    <div class={cls} style={style} id={props.nativeID} data-testid={props.testID}>{props.children}</div>
+    <div
+      class={cls}
+      style={style}
+      id={props.nativeID}
+      data-testid={props.testID}
+      role={mapRole(props.accessibilityRole ?? props.role)}
+      {...extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+    >{props.children}</div>
   } @else {
     <bake-custom
       class={cls}
       style={style}
       id={props.nativeID}
       data-testid={props.testID}
+      role={mapRole(props.accessibilityRole ?? props.role)}
       data-bake-attrs={extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
       customTypeId={props.customTypeId}
       customPayload={props.customPayload}
