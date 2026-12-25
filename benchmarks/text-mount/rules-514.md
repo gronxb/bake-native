@@ -154,6 +154,11 @@ its conditions. No run of the new side has started.
   - The middle of the planted side is between +7 % and +13 % in each lease, and its whole range over all rounds is above +3 %.
   - The whole range of the new side is at +3 % or below.
 - **Nothing of ours runs beside a row.** Before the first run, `rounds.mjs` and `trial.mjs` list our own processes on the machine and stop when one is not on `host-processes.txt`.
+  - **The filled list stays on the machine that measures.** It names private programs, so it goes into no branch, pull request, issue or message. The file in this folder stays empty.
+  - The SHA-256 of the filled list stands beside the result of the trial and of each lease. After a change of the list, both hashes and the reason stand there.
+- **A lease that stopped before its first run is not started,** so it may start again. This holds only when its file has no line of a round, says `"finished":0`, and the
+  reason is the process check or the free space at the start. The file is kept as `lease-<n>.not-started-<k>.jsonl`. If the same lease is stopped three times, it does not
+  try again before the cause is known.
 - If `mount` or `update` gives no answer, it goes back to the audit.
 - All rounds of a lease are on one boot. `rounds.mjs` reads the boot's id after each round and stops when it is another one.
 
