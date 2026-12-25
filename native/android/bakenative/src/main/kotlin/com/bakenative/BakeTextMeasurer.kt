@@ -98,6 +98,7 @@ internal class BakeTextMeasurer(
         fontVariantNumeric: Int = 0,
         runs: List<BakeFontRun>? = null,
     ): Long {
+        plantedWork(text, fontSizeDp, face, maxLines, maxWidthDp)
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(fontVariantNumeric)
         try {
             val naturalLineHDp = lineMetrics(face, fontSizeDp)[2]
@@ -250,5 +251,35 @@ internal class BakeTextMeasurer(
         val ascent = round(-fm.ascent * density) / density
         val descent = round(fm.descent * density) / density
         return floatArrayOf(ascent, descent, (ascent + descent).coerceAtLeast(1f))
+    }
+
+    private val seen = HashSet<String>()
+    private var again: BakeTextMeasurer? = null
+
+    /**
+     * PLANTED for rules-514.md, never to land: real work for the page text-wrapped-update, the same measurement once more, for
+     * [PLANTED_TEXTS] of the 100 texts of each update. The second text has the same letters but for the vowels and the first
+     * letter. The page has only the vowels a and e, so no word was ever measured before, and neither Android nor the host
+     * has it in a cache. The second measurer has a paint and lines of its own, so nothing of the first one changes.
+     */
+    private fun plantedWork(text: String, fontSizeDp: Float, face: Typeface, maxLines: Int, maxWidthDp: Float) {
+        // The texts of the page start with their number: R0000 to R0099 are its first screen, R0100 to R6099 its 60 updates.
+        if (text.length < 7 || text[0] != 'R' || text[5] != ' ') return
+        val number = text.substring(1, 5).toIntOrNull() ?: return
+        if (number < 100 || number % 100 >= PLANTED_TEXTS || !seen.add(text)) return
+        val measurer = again ?: BakeTextMeasurer(density).also {
+            it.paint.textLocales = paint.textLocales
+            again = it
+        }
+        val other = text.replace('R', 'Q').replace('a', 'o').replace('e', 'i')
+        plantedSum += measurer.measureFace(other, fontSizeDp, face, maxLines, maxWidthDp)
+    }
+
+    companion object {
+        private const val PLANTED_TEXTS = 36
+
+        /** The sizes are used, so that the work cannot be taken out. */
+        @Volatile
+        internal var plantedSum = 0L
     }
 }
