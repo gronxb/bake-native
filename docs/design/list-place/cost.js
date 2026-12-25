@@ -36,14 +36,21 @@ for (const [count, limit] of [
   sample(before);
   sample(after);
   const more = [];
+  const times = { before: 0, after: 0 };
   for (let pair = 0; pair < PAIRS; pair++) {
     const first = pair % 2 ? sample(after) : sample(before);
     const second = pair % 2 ? sample(before) : sample(after);
-    more.push(pair % 2 ? first - second : second - first);
+    const [old, now] = pair % 2 ? [second, first] : [first, second];
+    times.before += old / PAIRS;
+    times.after += now / PAIRS;
+    more.push(now - old);
   }
   const mean = more.reduce((sum, ms) => sum + ms, 0) / PAIRS;
   const spread = Math.sqrt(more.reduce((sum, ms) => sum + (ms - mean) ** 2, 0) / (PAIRS - 1));
   const half = (T19 * spread) / Math.sqrt(PAIRS);
   const verdict = mean + half <= limit ? 'within' : mean - half > limit ? 'over' : 'not decided';
-  print(`${count} rows: ${mean.toFixed(4)} ms more, +-${half.toFixed(4)}, limit ${limit}: ${verdict}`);
+  print(
+    `${count} rows: before ${times.before.toFixed(4)} ms, after ${times.after.toFixed(4)} ms for each change; ` +
+      `${mean.toFixed(4)} ms more, +-${half.toFixed(4)}, limit ${limit}: ${verdict}`,
+  );
 }
