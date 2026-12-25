@@ -36,6 +36,7 @@ const CSS: &str = r#"
 .other { font-family: Three, Five; }
 .unslanted { font-synthesis: weight; }
 .real { font-synthesis: none; }
+.gone { display: none; }
 "#;
 
 struct Mixed {
@@ -184,6 +185,51 @@ fn placing_an_image_again_makes_no_host_call_and_no_allocation() {
             m.doc.apply_images(m.p, true, origin, frame, &mut stats);
             assert_eq!(ALLOCATIONS.replace(None), Some(0), "{class} {span_class}");
             assert_eq!((stats.host_calls, m.doc.host.calls.len()), (0, 0), "{class} {span_class}");
+        }
+    }
+}
+
+/// A child with `display: none` has no view to take away: each commit costs what it costs without that child.
+#[test]
+fn a_hidden_child_of_a_text_without_an_image_adds_no_host_call_and_no_allocation() {
+    unsafe {
+        for (class, span_class) in [("p", ""), ("p", "pill"), ("p nowrap narrow", "pill")] {
+            let costs = [false, true].map(|with_hidden| {
+                let mut m = mixed(class, span_class);
+                let hidden = m.doc.create_node(if with_hidden { Tag::Text } else { Tag::View });
+                if with_hidden {
+                    m.doc.set_class_list(hidden, "gone");
+                    m.doc.set_text(hidden, "never shown");
+                    m.doc.insert_node(m.p, hidden, m.span);
+                }
+                let mut costs = Vec::new();
+                // The first round fills the buffers and caches that later commits reuse.
+                for round in 0..3 {
+                    for (text, argb, opacity) in [("two", 0xff11_2233u32, 0.5), ("six", 0xff44_5566, 0.75)] {
+                        for change in 0..4 {
+                            match change {
+                                0 => m.doc.set_text(m.lead, text),
+                                1 => m.color(argb),
+                                2 => m.doc.set_style(m.p, StyleKey::Opacity, opacity, UNIT_POINT),
+                                _ => {} // Nothing is new.
+                            }
+                            m.doc.host.calls.clear();
+                            ALLOCATIONS.set(Some(0));
+                            let stats = m.doc.commit(300., 200.);
+                            let allocations = ALLOCATIONS.replace(None).unwrap();
+                            if round > 0 {
+                                costs.push((change, stats.host_calls, m.doc.host.calls.clone(), allocations));
+                            }
+                        }
+                    }
+                }
+                assert!((*hidden).view.is_null() && !(*hidden).view_attached, "it has no view");
+                costs
+            });
+            assert!(costs[0].iter().any(|c| c.1 > 0), "the commits do reach the host");
+            for (without, with) in costs[0].iter().zip(&costs[1]) {
+                assert_eq!(with, without, "{class} {span_class}: (change, calls, their list, allocations)");
+            }
         }
     }
 }
