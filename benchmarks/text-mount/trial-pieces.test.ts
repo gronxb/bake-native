@@ -11,7 +11,13 @@ test('each of the twelve pages of the rules starts twelve times, and every secon
   const notes: Record<string, unknown>[] = [];
   let clock = 0;
   const run = (plan: { kind: string; page: string }) => ((clock += 3000), said(plan));
-  runAll({ run, free: () => 40_000, now: () => clock, note: (line: Record<string, unknown>) => notes.push(line), beside: () => [] });
+  runAll({
+    run,
+    free: () => 40_000,
+    now: () => clock,
+    note: (line: Record<string, unknown>) => notes.push(line),
+    beside: () => [],
+  });
   expect(notes).toHaveLength(12 * STARTS + 1);
   expect(notes[0]).toEqual({ start: 0, page: 'text-wrapped-mount', ms: 90, seconds: 3, freeMib: 40_000, beside: [] });
   expect(notes[12]).toMatchObject({ start: 1, page: 'text-clamped-keep', ms: 34 });
@@ -50,7 +56,11 @@ test('the report names a page that is not complete', () => {
 });
 
 test('the planted work is measured on the three pages of `pieces`, and a wrong size is named', () => {
-  expect(PLANTED_PAGES.map(({ page }) => page)).toEqual(['text-pieces-mount', 'text-pieces-update', 'text-pieces-keep']);
+  expect(PLANTED_PAGES.map(({ page }) => page)).toEqual([
+    'text-pieces-mount',
+    'text-pieces-update',
+    'text-pieces-keep',
+  ]);
   const old = PLANTED_PAGES.flatMap(({ page }) => starts(page, 100));
   const planted = [
     ...starts('text-pieces-mount', 110),

@@ -139,7 +139,8 @@ function main(given) {
   const decided = given.includes('--decided');
   const [action, ...rest] = given.filter((word) => word !== '--decided');
   const planted = action === 'run' && rest[2] === 'planted';
-  if (rest.length !== { run: planted ? 3 : 2, read: 1, size: 2 }[action]) throw new Error('see the first lines of this file');
+  if (rest.length !== { run: planted ? 3 : 2, read: 1, size: 2 }[action])
+    throw new Error('see the first lines of this file');
   const results = action === 'run' ? [rest[1]] : rest;
   if (action === 'run' && !runTrial(rest[0], rest[1], planted ? PLANTED_PAGES : PAGES)) process.exitCode = 1;
   const trials = results.map(linesOf);
@@ -154,7 +155,9 @@ function main(given) {
           `${first.commit}: free space ${first.freeMib} MiB before, ${more.at(-1).freeMib} MiB at the end, ${first.at} to ${more.at(-1).at}`,
       ),
     ].join('\n');
-  console.log(printed({ line: besideLine(found), alarm: alarmed(found), decided, file: results.map(fileIn).join(' '), numbers }));
+  console.log(
+    printed({ line: besideLine(found), alarm: alarmed(found), decided, file: results.map(fileIn).join(' '), numbers }),
+  );
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) main(process.argv.slice(2));
