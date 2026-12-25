@@ -16,6 +16,8 @@ mod ellipsis_doc_tests;
 mod ellipsis_sign_tests;
 mod fragments;
 mod geometry;
+#[cfg(test)]
+mod joined_doc_tests;
 mod placement;
 #[cfg(test)]
 mod placement_doc_tests;
