@@ -151,6 +151,7 @@ export function createTimelineLayout({
   let initializedSticky = false;
   let lastCount = itemCount;
   let lastDataRef = null;
+  let lastKeyExtractor = null;
   let lastConfigSig = '';
 
   function totalHeight() {
@@ -306,6 +307,7 @@ export function createTimelineLayout({
 
     lastCount = nextCount;
     lastDataRef = data;
+    lastKeyExtractor = keyExtractor;
     lastConfigSig = sig;
     return { scrollY, contentHeight: newContent, maxScroll: newMax };
   }
@@ -319,6 +321,11 @@ export function createTimelineLayout({
     // The estimate of a row was never on the screen, so its first height moves nothing below it. A
     // row that grows later keeps its own top, where it is the first one in view.
     return top < scrollY && !(isMeasured && bottom > scrollY);
+  }
+
+  /** Whether `row` still is the one with `key`. */
+  function hasRow(row, key) {
+    return row < itemCount && (!lastKeyExtractor || lastKeyExtractor(lastDataRef[row], row) === key);
   }
 
   function measureRow(row, key, measuredHeight) {
@@ -432,6 +439,7 @@ export function createTimelineLayout({
     scrollEvent,
     setViewport,
     syncConfig,
+    hasRow,
     measureRow,
     onUserScroll,
     scrollToOffset,

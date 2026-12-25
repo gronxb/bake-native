@@ -15,6 +15,7 @@ import { host } from '@bake-native/core';
 import {
   STICKY_BOTTOM_THRESHOLD,
   createListSlotPool,
+  createMeasureRounds,
   createTimelineLayout,
   createWebListViewportObserver,
   defaultListKey,
@@ -347,16 +348,18 @@ function TimelineWebList({
     }
   }, []);
 
-  const handleMeasure = useCallback(
-    (row, key, height) => {
-      const res = layout.measureRow(row, key, height);
-      if (res.changed) {
-        syncDomScroll(res.scrollY);
-        rerender();
-      }
-    },
-    [layout, syncDomScroll],
+  const [rounds] = useState(() =>
+    createMeasureRounds({
+      hasRow: layout.hasRow,
+      // The offset goes to the page with the render, in the layout effect below.
+      apply(row, key, height) {
+        const { changed } = layout.measureRow(row, key, height);
+        if (changed) rerender();
+        return changed;
+      },
+    }),
   );
+  useLayoutEffect(() => rounds.stop, [rounds]);
 
   useLayoutEffect(() => {
     const node = el.current;
@@ -369,6 +372,7 @@ function TimelineWebList({
     } else {
       syncDomScroll(layout.scrollY);
     }
+    rounds.rendered();
   });
 
   useLayoutEffect(() => {
@@ -465,7 +469,7 @@ function TimelineWebList({
         keyExtractor,
         recycleItems,
         renderItem,
-        onMeasure: handleMeasure,
+        onMeasure: rounds.measure,
       }),
     );
   }

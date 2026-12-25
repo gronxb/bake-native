@@ -5,6 +5,7 @@ import { host } from '@bake-native/core';
 import {
   STICKY_BOTTOM_THRESHOLD,
   createListSlotPool,
+  createMeasureRounds,
   createTimelineLayout,
   createWebListViewportObserver,
   defaultListKey,
@@ -341,15 +342,20 @@ export function BakeList(props) @{
     }
   };
 
-  const onTimelineMeasure = (row, key, measuredH) => {
-    const tl = timelineRef.current;
-    if (!tl) return;
-    const res = tl.measureRow(row, key, measuredH);
-    if (res.changed) {
-      syncDomScroll(res.scrollY);
-      setTimelineTick((t) => t + 1);
-    }
-  };
+  const [rounds] = useState(() =>
+    WEB
+      ? createMeasureRounds({
+          hasRow: (row, key) => timelineRef.current.hasRow(row, key),
+          // The offset goes to the page with the render, in the layout effect below.
+          apply(row, key, height) {
+            const { changed } = timelineRef.current.measureRow(row, key, height);
+            if (changed) setTimelineTick((t) => t + 1);
+            return changed;
+          },
+        })
+      : null,
+  );
+  useLayoutEffect(() => rounds?.stop, [rounds]);
 
   const update = () => {
     const v = view.current;
@@ -427,6 +433,7 @@ export function BakeList(props) @{
     } else {
       syncDomScroll(tl.scrollY);
     }
+    rounds.rendered();
     // `null`: after every render. Without it Octane infers a list, which new data does not change.
   }, null);
 
@@ -594,7 +601,7 @@ export function BakeList(props) @{
           keyExtractor={keyExtractor}
           recycleItems={recycleItems}
           renderItem={props.renderItem}
-          onMeasure={onTimelineMeasure}
+          onMeasure={rounds?.measure}
         />
       }
     </ListBox>
