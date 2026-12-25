@@ -1,0 +1,65 @@
+import { expect, test } from 'e2e';
+import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { osMajor } from '../../support/os-version.ts';
+import { only } from '../../support/platform.ts';
+
+// The note of the Native screen stack example (examples/brownfield-embed/stack): the screen has `preventDismiss`
+// while it holds text. Each way back that the system has must leave the screen, its text and its focus alone.
+for (const way of ['system back', 'header button'] as const) {
+  test(
+    `a native back by ${way} asks before a screen with unsaved text goes`,
+    {
+      tags: scenarioTags('screen-stack'),
+      timeout: 120000,
+      ...only(['ios', 'android'], 'no native stack elsewhere'),
+    },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      const gestures = device!.unstable_raw.client.interactions;
+      // Android 9 has no back gesture. There the system's way back is the Back key.
+      const swipes = platform === 'ios' || (await osMajor(device!.unstable_raw)) >= 10;
+      async function back() {
+        if (way === 'header button') {
+          if (platform === 'ios') await screen.getByRole('navigation').getByRole('button').first().tap();
+          else await screen.getByRole('button', 'Navigate up').tap();
+        } else if (swipes) await gestures.gesture({ kind: 'swipe', preset: 'right-edge' });
+        else await device!.back();
+      }
+
+      await openScenario({ app, device, platform }, 'screen-stack');
+      await screen.getByText('Notes', { exact: true }).tap();
+      const field = screen.getByRole('textbox', 'Note text');
+      const asks = screen.getByText('Discard the text?', { exact: true });
+
+      // Control: a note without text goes by the same way.
+      await screen.getByText('Write a note', { exact: true }).tap();
+      await expect(field).toBeVisible();
+      await back();
+      await expect(screen.getByText('Notes closed 1', { exact: true }), 'this way back works').toBeVisible();
+
+      await screen.getByText('Write a note', { exact: true }).tap();
+      await field.tap();
+      await field.pressSequentially('draft');
+      // On Android the first back would only close the keyboard.
+      if (platform === 'android') await device!.dismissKeyboard();
+      await expect(field).toBeFocused();
+      await back();
+      await expect(asks, 'the app asks').toBeVisible();
+      await expect(field, 'the text is still there').toHaveValue('draft');
+      await expect(field, 'the field keeps the focus').toBeFocused();
+      await expect(screen.getByText('Tried to leave 1 times', { exact: true }), 'told once').toBeVisible();
+
+      await screen.getByText('Keep', { exact: true }).tap();
+      await expect(asks).toBeHidden();
+      await field.tap();
+      await field.pressSequentially(' more');
+      await expect(field, 'the user types on').toHaveValue('draft more');
+      if (platform === 'android') await device!.dismissKeyboard();
+
+      await back();
+      await expect(screen.getByText('Tried to leave 2 times', { exact: true }), 'a new try tells again').toBeVisible();
+      await screen.getByText('Discard', { exact: true }).tap();
+      await expect(screen.getByText('Notes closed 2', { exact: true }), 'the app removed it, once').toBeVisible();
+      await expect(field).toBeHidden();
+    },
+  );
+}

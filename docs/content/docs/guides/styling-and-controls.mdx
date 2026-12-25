@@ -182,6 +182,28 @@ useEffect(() => {
 
 The topmost blocking layer receives the close request first. Without an active layer handling it, subscriptions run newest first until one returns `true`.
 
+### Ask before a screen with unsaved text closes [#prevent-dismiss]
+
+On iOS and Android, a swipe or the back button removes the top screen of a `ScreenStack`, and `onDismiss` runs afterwards. Set `preventDismiss` on the screen while it holds unsaved text. The screen then stays, and each try calls `onDismissPrevented`.
+
+```tsx
+import { ScreenStack } from '@bake-native/react/screens';
+
+<ScreenStack
+  screens={[{ key: 'notes' }, { key: 'note', preventDismiss: text !== '' }]}
+  onDismiss={closeNote}
+  onDismissPrevented={() => setAsking(true)}
+  renderScreen={renderScreen}
+/>
+```
+
+To close the screen after the user answers, remove it from `screens`. In Octane, import `ScreenStack` from `@bake-native/octane/screens`.
+
+`preventDismiss` covers the swipe, the system back, and the native header's back button. It has no effect in two places:
+
+- **The first screen:** back belongs to the host app there. On Android, `BackHandler` still works on it.
+- **The web and desktop:** they have no native stack. In a web page, use the browser's own [`beforeunload`](https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event) event.
+
 ## Draw SVG and measure views [#element-apis]
 
 Inline `<svg>` supports paths, shapes, gradients, clipping, masks and `currentColor`.
