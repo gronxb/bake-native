@@ -65,6 +65,7 @@ internal class BakeListMetrics {
 
     /** The height of each row that was measured, 0 for the others. Empty before the first one. */
     private var measured = FloatArray(0)
+    private val boxed = HashMap<Int, Float>()
 
     val dynamicHeight: Boolean
         get() = (flags and LIST_FLAG_DYNAMIC_HEIGHT) != 0
@@ -350,7 +351,10 @@ internal class BakeListMetrics {
     /** Marks a row that measures [extentDp] as measured where that moves nothing. False when its height changes. */
     fun recordSameExtent(dataRow: Int, extentDp: Float): Boolean {
         if (abs(extentDp - rowExtentDp(dataRow)) > HEIGHT_EPSILON_DP) return false
-        if (dynamicHeight && dataRow in 0 until itemCount && !isMeasured(dataRow)) setMeasured(dataRow, defaultItemExtentDp)
+        if (dynamicHeight && dataRow in 0 until itemCount && !isMeasured(dataRow)) {
+            boxed[dataRow] = extentDp
+            setMeasured(dataRow, defaultItemExtentDp)
+        }
         return true
     }
 
