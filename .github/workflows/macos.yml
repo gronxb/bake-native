@@ -160,13 +160,24 @@ jobs:
           path: ~/Library/Caches/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: pnpm check (signal-engine + live conformance:hermes)
+        # A folder of its own: each `pnpm check` empties its log folder first.
+        env:
+          BAKE_CHECK_LOGS: .bake-check/logs-signal-engine
         run: pnpm check --only signal-engine --no-cache
+      # Only for the hosted run, not for main: a red test hides no crate behind it, and the log names every test.
       - name: Reclaim debug/tools targets before Rust workspace tests
+        if: ${{ !cancelled() }}
         run: |
           rm -rf native/rust/target/debug native/rust/target/tools docs/dist
           df -h .
       - name: pnpm check (rust workspace via unit-perf)
+        if: ${{ !cancelled() }}
+        env:
+          BAKE_CHECK_LOGS: .bake-check/logs-rust
         run: pnpm check --only rust --no-cache
+      - name: Every Rust test by name
+        if: ${{ !cancelled() }}
+        run: node tools/ci-test-names.ts .bake-check/logs-signal-engine/signal-engine.log .bake-check/logs-rust/rust.log
       - name: Files and tests of this job
         run: node tools/ci-tests-cli.ts counts --job signal-engine-and-rust
 
@@ -224,7 +235,12 @@ jobs:
           rm -rf native/rust/target/apple-xcframework
           df -h .
       - name: pnpm check (apple-host, apple-text)
+        env:
+          BAKE_CHECK_LOGS: .bake-check/logs-apple
         run: pnpm check --only apple-host,apple-text --no-cache
+      - name: Every macOS Swift test by name
+        if: ${{ !cancelled() }}
+        run: node tools/ci-test-names.ts .bake-check/logs-apple/apple-host.log .bake-check/logs-apple/apple-text.log
       - name: Files and tests of this job
         run: node tools/ci-tests-cli.ts counts --job apple-host
       - name: Boot iOS Simulator
