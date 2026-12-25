@@ -1,4 +1,5 @@
 .page { background-color: #ffffff; gap: 8px; padding: 12px; }
 .control { height: 40px; background-color: #f3f4f6; }
 .control:focus-visible { height: 60px; }
-.bake-ui-tab:focus-visible { padding-top: 20px; }
+/* The bar stretches its tabs to 44px, so padding would not show. */
+.bake-ui-tab:focus-visible { height: 64px; }
