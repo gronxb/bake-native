@@ -236,6 +236,7 @@ impl<H: NativeHostConfig> Doc<H> {
         mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
     }
 
+    #[track_caller] // COUNT ONLY
     pub unsafe fn clear_children(&mut self, parent: *mut Node) {
         if parent.is_null() {
             return;

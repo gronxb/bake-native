@@ -5,9 +5,6 @@
 use super::*;
 use bake_css::{InvalidationIndex, Reach};
 
-/// COUNT ONLY, never to land and never timed: the noted changes since the last line.
-static COUNTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
 /// One parent since the last style pass.
 struct Change {
     /// Children before the first and after the last change.
@@ -16,6 +13,18 @@ struct Change {
     /// Only compared. The node can be gone.
     first: *const Node,
     last: *const Node,
+    /// COUNT ONLY, never to land and never timed: how often this parent changed, and who noted it last.
+    noted: usize,
+    by: &'static std::panic::Location<'static>,
+}
+
+/// COUNT ONLY: what no style pass has read when the document goes.
+impl Drop for ChildChanges {
+    fn drop(&mut self) {
+        for change in self.0.values() {
+            println!("LEFT noted {} by {}", change.noted, change.by);
+        }
+    }
 }
 
 /// The changed parents. Empties with each style pass and keeps its capacity.
@@ -29,19 +38,22 @@ unsafe fn ends(children: &[*mut Node]) -> [*const Node; 2] {
 
 impl DocCore {
     /// Call before a child comes or goes. `before` and `after`: the other children on each side of it.
+    #[track_caller]
     pub(super) unsafe fn note_child_change(&mut self, parent: *mut Node, before: usize, after: usize) {
         // The children of a new parent are new to the style pass too. A removed one can be freed.
         let styled = !(*parent).removed && ((*parent).is_root || (*parent).relational_key.is_some());
         if !styled || !self.css.invalidation().is_some_and(|index| index.reads_child_list) {
             return;
         }
+        let by = std::panic::Location::caller();
         let change = self.child_changes.0.entry(parent).or_insert_with(|| {
             let [first, last] = ends(&(*parent).children);
-            Change { before, after, first, last }
+            Change { before, after, first, last, noted: 0, by }
         });
         change.before = change.before.min(before);
         change.after = change.after.min(after);
-        COUNTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        change.noted += 1;
+        change.by = by;
     }
 
     /// Call before a node goes to another parent, whose ancestors its subtree can match.
@@ -67,8 +79,7 @@ impl ChildChanges {
     pub(super) unsafe fn mark(&self, parent: *mut Node, index: &InvalidationIndex, marks: &mut Vec<(*mut Node, u16)>) {
         let Some(change) = self.0.get(&parent) else { return };
         let children = &(*parent).children;
-        let noted = COUNTED.swap(0, std::sync::atomic::Ordering::Relaxed);
-        println!("REACHED noted {noted} children {}", children.len());
+        println!("REACHED noted {} children {}", change.noted, children.len());
         let asked = &index.positions;
         let start = change.before;
         let end = children.len() - change.after;
