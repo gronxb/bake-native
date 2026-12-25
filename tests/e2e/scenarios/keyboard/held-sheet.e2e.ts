@@ -15,7 +15,8 @@ for (const id of ['universal-ui', 'universal-ui-react'] as const) {
       const dialogs = await systemDialogs({ browser, device, platform, screen });
       await openScenario({ app, device, platform }, id);
       const edit = screen.getByRole('button', 'Edit name');
-      const title = screen.getByText('Display name', { exact: true });
+      // The text above the field. iOS also gives the field this text, as its name.
+      const title = screen.getByText('Display name', { exact: true }).first();
       const field = screen.getByRole('textbox', 'Display name');
       const done = screen.getByRole('button', 'Done');
 
