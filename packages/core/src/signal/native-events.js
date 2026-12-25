@@ -16,7 +16,7 @@ const IS_DEV_BUNDLE = typeof __BAKE_DEV__ !== 'undefined' && __BAKE_DEV__;
 /** The handlers a node has on the host without one of the app. */
 export function defaultHandlers(rec) {
   if (IS_DEV_BUNDLE && svgLoadHandlers(rec)) return svgLoadHandlers(rec);
-  if (rec.type === 'swiftui-button' || isControlLabel(rec) || isCheckableRec(rec)) return EVENT_TO_MASK.click;
+  if (isControlLabel(rec) || isCheckableRec(rec)) return EVENT_TO_MASK.click;
   return isTextFieldRec(rec) ? TEXT_FIELD_MASK : 0;
 }
 

@@ -10,7 +10,6 @@ use gpui::{Pixels, Window};
 use gpui::{FontStyle, SharedString, TextRun, point, px};
 
 use super::canvas::BackdropCanvas;
-use crate::element::preblend_argb_over_backdrop;
 #[cfg(target_os = "macos")]
 use crate::element::{
     argb_to_hsla, blink_aligned_paint_y, letter_spaced_glyph_x,
@@ -69,23 +68,8 @@ pub(crate) fn composite_record_text(
     let content_y = rec.bounds.y + insets[0];
     let content_w = (rec.bounds.w - insets[3] - insets[1]).max(0.0);
     let content_h = (rec.bounds.h - insets[0] - insets[2]).max(0.0);
-    let own_bg_painted = ((rec.bg_argb >> 24) & 0xFF) > 0;
-    let eff_argb = if let Some(grp) = rec
-        .opacity_group
-        .filter(|_| rec.opacity_group_has_ancestor_bg || own_bg_painted)
-    {
-        preblend_argb_over_backdrop(*color_argb, grp.backdrop_argb, grp.group_opacity)
-    } else {
-        *color_argb
-    };
-    let eff_opacity = if let Some(grp) = rec
-        .opacity_group
-        .filter(|_| rec.opacity_group_has_ancestor_bg || own_bg_painted)
-    {
-        grp.inner_opacity
-    } else {
-        rec.opacity
-    };
+    let colors = rec.text_colors(*color_argb);
+    let (eff_argb, eff_opacity) = (colors.paint, colors.opacity);
 
     let use_custom = cfg!(target_os = "macos")
         && app_fonts
@@ -203,7 +187,7 @@ pub(crate) fn composite_record_text(
                 *font_synthesis_weight,
                 *font_synthesis_style,
                 eff_argb,
-                *color_argb,
+                colors.ink,
                 *smoothing,
                 scale,
                 quarter_x,
@@ -530,6 +514,7 @@ pub(crate) fn composite_record_text(
                 content_h,
                 false,
                 eff_argb,
+                colors.ink,
                 eff_opacity,
                 scale,
                 scissor,
@@ -572,6 +557,7 @@ fn composite_text_with_bake_text(
     content_h: f32,
     center_y: bool,
     eff_argb: u32,
+    ink_argb: u32,
     eff_opacity: f32,
     scale: f32,
     scissor: [i32; 4],
@@ -580,9 +566,9 @@ fn composite_text_with_bake_text(
         return 0;
     }
     let s = f64::from(scale).max(1e-3);
-    let r = f64::from((eff_argb >> 16) & 0xFF) / 255.0;
-    let g = f64::from((eff_argb >> 8) & 0xFF) / 255.0;
-    let b = f64::from(eff_argb & 0xFF) / 255.0;
+    let r = f64::from((ink_argb >> 16) & 0xFF) / 255.0;
+    let g = f64::from((ink_argb >> 8) & 0xFF) / 255.0;
+    let b = f64::from(ink_argb & 0xFF) / 255.0;
     let a = (f64::from((eff_argb >> 24) & 0xFF) / 255.0) * f64::from(eff_opacity.clamp(0.0, 1.0));
     let style = bake_text::TextStyle {
         font_family: Arc::new(families.to_vec()),

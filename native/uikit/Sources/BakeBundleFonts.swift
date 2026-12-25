@@ -311,24 +311,17 @@ final class BakeBundleFonts {
     return nil
   }
 
-  /// Builds a `CFAttributedString` assigning per-character `CTFont` runs across `unicode-range`
-  /// and family fallthrough boundaries, plus the primary CSS family name for layout dumps.
-  func buildAttributedString(
-    text: String,
+  /// The fonts of the list in order, up to the first one of the platform, which draws every other character.
+  private func listedFonts(
     familiesCSV: String,
     size: CGFloat,
     weight: UInt16,
     italic: Bool,
     synthesis: UInt8,
     fallbackFont: CTFont,
-    extraAttrs: [NSAttributedString.Key: Any] = [:],
-    fontVariantNumeric: UInt8 = 0
-  ) -> (attributed: NSMutableAttributedString, primaryFamily: String, primaryFont: CTFont)? {
-    guard !familiesCSV.isEmpty else { return nil }
+    fontVariantNumeric: UInt8
+  ) -> [(rule: BakeFontFaceRule?, font: CTFont, family: String)] {
     let chain = resolvedChain(familiesCSV: familiesCSV, weight: weight, italic: italic)
-    guard !chain.isEmpty else { return nil }
-
-    // Pre-resolve CTFonts for each chain entry once per string.
     var resolvedEntries: [(rule: BakeFontFaceRule?, font: CTFont, family: String)] = []
     for item in chain {
       if let rule = item.rule {
@@ -352,6 +345,55 @@ final class BakeBundleFonts {
         if let last = resolvedEntries.last, last.rule == nil { break }
       }
     }
+    return resolvedEntries
+  }
+
+  /// One font for a view that takes no more than one: the first available font of the list. CoreText asks the others in
+  /// their order for a character it does not have, and `fallbackFont` last.
+  func fieldFont(
+    familiesCSV: String,
+    size: CGFloat,
+    weight: UInt16,
+    italic: Bool,
+    synthesis: UInt8,
+    defaultFamily: String?,
+    fallbackFont: CTFont,
+    fontVariantNumeric: UInt8 = 0
+  ) -> CTFont {
+    guard hasCustomMatch(familiesCSV: familiesCSV, defaultFamily: defaultFamily) else { return fallbackFont }
+    var fonts = listedFonts(
+      familiesCSV: familiesCSV, size: size, weight: weight, italic: italic, synthesis: synthesis,
+      fallbackFont: fallbackFont, fontVariantNumeric: fontVariantNumeric
+    )
+    guard !fonts.isEmpty else { return fallbackFont }
+    let first = fonts.remove(at: fonts.firstIndex { $0.rule?.coversCodePoint(0x20) ?? true } ?? 0).font
+    // The descriptor of a font keeps its slant and its features.
+    var others = (fonts.map { $0.font } + [fallbackFont]).map(CTFontCopyFontDescriptor)
+    if let more = CTFontCopyAttribute(fallbackFont, kCTFontCascadeListAttribute) as? [CTFontDescriptor] { others += more }
+    let descriptor = CTFontDescriptorCreateCopyWithAttributes(
+      CTFontCopyFontDescriptor(first), [kCTFontCascadeListAttribute: others] as CFDictionary
+    )
+    return CTFontCreateWithFontDescriptor(descriptor, CTFontGetSize(first), nil)
+  }
+
+  /// Builds a `CFAttributedString` assigning per-character `CTFont` runs across `unicode-range`
+  /// and family fallthrough boundaries, plus the primary CSS family name for layout dumps.
+  func buildAttributedString(
+    text: String,
+    familiesCSV: String,
+    size: CGFloat,
+    weight: UInt16,
+    italic: Bool,
+    synthesis: UInt8,
+    fallbackFont: CTFont,
+    extraAttrs: [NSAttributedString.Key: Any] = [:],
+    fontVariantNumeric: UInt8 = 0
+  ) -> (attributed: NSMutableAttributedString, primaryFamily: String, primaryFont: CTFont)? {
+    guard !familiesCSV.isEmpty else { return nil }
+    let resolvedEntries = listedFonts(
+      familiesCSV: familiesCSV, size: size, weight: weight, italic: italic, synthesis: synthesis,
+      fallbackFont: fallbackFont, fontVariantNumeric: fontVariantNumeric
+    )
     guard !resolvedEntries.isEmpty else { return nil }
 
     let primaryEntry = resolvedEntries.first(where: { $0.rule?.coversCodePoint(0x20) ?? true }) ?? resolvedEntries[0]

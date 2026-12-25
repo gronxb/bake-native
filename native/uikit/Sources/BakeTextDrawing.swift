@@ -199,21 +199,13 @@ extension BakeText {
   /// Draws a `CTLine` shaped without `.kern`/`.tracking` (preserving GPOS kerning tables) while
   /// adding CSS `letter-spacing` after each glyph and painting CSS `text-shadow` layers underneath.
   func drawCTLine(_ line: CTLine, at origin: CGPoint, letterSpacing: Float, color: UIColor, in ctx: CGContext) {
-    func strokeOrDraw(_ drawBlock: () -> Void) {
-      if !textShadows.isEmpty {
-        for s in textShadows.reversed() {
-          ctx.saveGState()
-          // CoreGraphics shadow offsets live in default user space (y-down in UIKit).
-          ctx.setShadow(offset: CGSize(width: s.dx, height: s.dy), blur: s.blur, color: bakeColor(s.argb).cgColor)
-          drawBlock()
-          ctx.restoreGState()
-        }
-      }
-      drawBlock()
+    func paint(_ drawGlyphs: () -> Void) {
+      ctx.setFillColor(color.cgColor)
+      drawTextShadows(baseline: origin.y, fontSize: CGFloat(lastMeta?.font_size ?? 0), in: ctx, drawGlyphs)
+      drawGlyphs()
     }
     if abs(letterSpacing) <= 0.01 {
-      strokeOrDraw {
-        ctx.setFillColor(color.cgColor)
+      paint {
         ctx.textPosition = origin
         CTLineDraw(line, ctx)
       }
@@ -221,8 +213,7 @@ extension BakeText {
     }
     let ls = CGFloat(letterSpacing)
     let runs = (CTLineGetGlyphRuns(line) as? [CTRun]) ?? []
-    strokeOrDraw {
-      ctx.setFillColor(color.cgColor)
+    paint {
       var glyphIndex = 0
       for run in runs {
         let count = CTRunGetGlyphCount(run)

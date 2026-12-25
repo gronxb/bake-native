@@ -2610,11 +2610,15 @@ fn a_list_is_a_scroll_container_for_layout() {
         assert_eq!(doc.node_rect(sized).h, 108.0);
         assert_eq!(doc.node_rect(column).h, 108.0);
 
-        // Like a View, a List doesn't shrink (flex-shrink: 0, div.bake-view on the web):
-        // tests/rn-parity-suite's 108px List in a box with 106px inside stays 108 tall.
+        // Like a View, a List shrinks: tests/rn-parity-suite's 108px List in a box with 106px inside is
+        // 106 tall in Chromium 159.0.8154.6 (tests/style-order/list-height.test.ts).
         doc.set_style(column, StyleKey::Height, 106.0, UNIT_POINT);
         doc.commit(390.0, 844.0);
-        assert_eq!(doc.node_rect(sized).h, 108.0, "a List keeps its height in a shorter column");
+        assert_eq!(doc.node_rect(sized).h, 106.0, "a List shrinks in a shorter column");
+        assert_eq!(doc.node_rect(flexed).h, 0.0);
+        doc.set_style(sized, StyleKey::FlexShrink, 0.0, UNIT_POINT);
+        doc.commit(390.0, 844.0);
+        assert_eq!(doc.node_rect(sized).h, 108.0, "flex-shrink: 0 keeps its height");
         assert_eq!(doc.node_rect(flexed).h, 0.0);
     }
 }

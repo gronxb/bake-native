@@ -621,7 +621,11 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
                 dst.transform_origin_px_y = src.transform_origin_px_y;
             }
             StyleKey::Color => dst.inherited.color = src.inherited.color,
-            StyleKey::FontSize => dst.inherited.font_size = src.inherited.font_size,
+            StyleKey::FontSize => {
+                if inline.relative_font_size().is_some() {
+                    dst.inherited.font_size = src.inherited.font_size;
+                }
+            }
             StyleKey::FontWeight => dst.inherited.font_weight = src.inherited.font_weight,
             StyleKey::FontStyle => dst.inherited.font_style = src.inherited.font_style,
             StyleKey::LineHeight => {}

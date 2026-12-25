@@ -22,6 +22,7 @@ import {
   webSpinnerStyle,
   inSourceOrder,
   mergeStyle,
+  withPlaceholderColor,
 } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { checked } from './checked.js';
@@ -226,6 +227,7 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
         onSubmitEditing({ nativeEvent: { text: e?.target?.value ?? e?.nativeEvent?.text ?? '' } });
     }
   } else {
+    hostProps.style = withPlaceholderColor(hostProps.style, placeholderTextColor);
     // React DOM uses one change listener for both callbacks. The native reconciler
     // already runs onInput and then onChange for the same edit.
     hostProps.onChange = onChangeText

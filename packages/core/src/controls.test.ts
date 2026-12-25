@@ -289,6 +289,15 @@ test('Switch, range and slider geometry is shared by web and native, declared on
   }
 });
 
+test('the placeholder color of a prop wins over a ::placeholder rule of the app, and applies only with the prop', () => {
+  const rules = parseRules(splitControlSections(CONTROLS_CSS).web).filter((r) => r.selector.includes('::placeholder'));
+  assert.deepEqual(
+    rules.map((r) => r.selector),
+    [".bake-textinput[style*='--bake-placeholder-color']::placeholder"],
+  );
+  assert.equal(rules[0].decls.get('color'), 'var(--bake-placeholder-color) !important');
+});
+
 test('every shared rule stays at zero specificity so author class and style win', () => {
   const rules = parseRules(splitControlSections(CONTROLS_CSS).shared);
   assert.ok(rules.length >= 7, 'switch, range, slider, track, fill, thumb and disabled');

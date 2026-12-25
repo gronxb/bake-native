@@ -18,7 +18,7 @@ mod glyph_shadow;
 mod raster;
 use super::geometry::{
     argb_to_hsla, blink_aligned_paint_y, inset_bounds,
-    letter_spaced_glyph_x, light_on_dark_gamma_boost, preblend_argb_over_backdrop, raw_glyph_id,
+    letter_spaced_glyph_x, light_on_dark_gamma_boost, raw_glyph_id,
 };
 
 pub(super) struct TextPaintParams<'a> {
@@ -80,18 +80,6 @@ impl<'a> TextPaintParams<'a> {
             rtl: fragment.rtl,
             default_font: fragment.families.first().map(String::as_str).or(self.default_font),
             ..*self
-        }
-    }
-
-    fn colors(&self) -> (u32, u32, f32) {
-        let group = self.rec.opacity_group.filter(|_| {
-            self.rec.opacity_group_has_ancestor_bg || self.rec.bg_argb >> 24 != 0
-        });
-        if let Some(g) = group {
-            let blend = |color| preblend_argb_over_backdrop(color, g.backdrop_argb, g.group_opacity);
-            (blend(self.color_argb), blend(self.bg_argb), g.inner_opacity)
-        } else {
-            (self.color_argb, self.bg_argb, self.rec.opacity)
         }
     }
 
@@ -175,15 +163,15 @@ fn paint_gpui_text(
     window: &mut Window,
     cx: &mut App,
 ) -> u32 {
-    let (eff_fg_argb, eff_bg_argb, opacity) = p.colors();
-    let color = argb_to_hsla(eff_fg_argb, opacity);
+    let colors = p.rec.text_colors(p.color_argb);
+    let color = argb_to_hsla(colors.paint, colors.opacity);
     let gamma_boost = if cfg!(target_os = "macos")
         && matches!(
             p.smoothing,
             bake_css::CssFontSmoothing::Auto | bake_css::CssFontSmoothing::SubpixelAntialiased
         )
     {
-        light_on_dark_gamma_boost(eff_fg_argb, eff_bg_argb)
+        light_on_dark_gamma_boost(colors.paint, p.rec.text_colors(p.bg_argb).paint)
     } else {
         0.0
     };
@@ -214,6 +202,9 @@ fn paint_gpui_text(
         color: Some(color),
     });
 
+    // By the way of `color`, which cuts channels off: without a faded parent the two must be equal.
+    #[cfg(target_os = "macos")]
+    let ink = u32::from(argb_to_hsla(colors.ink, 1.0).to_rgb()) >> 8;
     let shape_single = |s: &str, window: &mut Window| {
         let run = TextRun {
             len: s.len(),
@@ -240,7 +231,7 @@ fn paint_gpui_text(
             let mut cache = svg_cache.borrow_mut();
             let SvgImageCache { glyphs, base_dir, .. } = &mut *cache;
             if glyphs
-                .paint(window, base_dir.as_deref(), pos, face, glyph, size, color, p.smoothing)
+                .paint(window, base_dir.as_deref(), pos, face, glyph, size, color, ink, p.smoothing)
                 .is_some()
             {
                 return;

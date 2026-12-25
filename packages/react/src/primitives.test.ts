@@ -616,6 +616,17 @@ test('web TextInput and Switch leave their size to controls.css: no inline width
   }
 });
 
+test('web TextInput gives its placeholder color to controls.css, once and only when it has one', () => {
+  for (const multiline of [false, true]) {
+    const html = renderToStaticMarkup(
+      h(TextInput, { multiline, style: { color: 'red' }, placeholderTextColor: '#33669980' }),
+    );
+    assert.match(html, / style="color:red;--bake-placeholder-color:#33669980"/);
+    assert.doesNotMatch(html, /placeholdertextcolor/i);
+    assert.doesNotMatch(renderToStaticMarkup(h(TextInput, { multiline })), /--bake-placeholder-color/);
+  }
+});
+
 test('web TextInput passes size to its input and not to a textarea', () => {
   assert.match(renderToStaticMarkup(h(TextInput, { size: 10 })), /^<input [^>]*size="10"/);
   assert.doesNotMatch(renderToStaticMarkup(h(TextInput, { size: 10, multiline: true })), /size=/);
