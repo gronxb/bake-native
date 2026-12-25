@@ -137,7 +137,8 @@ fn a_joined_word_with_a_box_or_a_sign_sends_its_pieces() {
 fn the_pieces_go_and_come_back_with_the_text() {
     unsafe {
         let mut w = word("p", "", &["\u{645}\u{62D} ", HAH_MEEM]);
-        assert_eq!(w.pieces(), 2, "SETUP: the edge is at a space");
+        // A space at the end of a right-to-left text is a piece of its own.
+        assert_eq!(w.pieces(), 3, "SETUP: the edge is at a space");
         for _ in 0..2 {
             w.doc.set_text(w.parts[0], "\u{645}\u{62D}\u{645}");
             assert_eq!(w.commit(), (1, 1), "the pieces are taken away");
@@ -153,7 +154,7 @@ fn the_pieces_go_and_come_back_with_the_text() {
 
             w.doc.set_text(w.parts[0], "\u{645}\u{62D} ");
             assert_eq!(w.commit(), (1, 1), "the pieces are given again");
-            assert_eq!(w.pieces(), 2);
+            assert_eq!(w.pieces(), 3);
         }
     }
 }
