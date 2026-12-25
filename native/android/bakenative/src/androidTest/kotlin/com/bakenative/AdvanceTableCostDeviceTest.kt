@@ -56,6 +56,54 @@ class AdvanceTableCostDeviceTest {
         assertEquals(400, (0 until 400).map(::name).toSet().size)
     }
 
+    /**
+     * What is left of the first fill's cost when a screen was measured before it, as in an app. Each of the next two
+     * tests has to run in a process of its own: only the first calls of a process count.
+     */
+    @Test
+    fun coldMeasuresThenFill() = cold("measures first", measuresFirst = true)
+
+    @Test
+    fun coldFillThenMeasures() = cold("fill first", measuresFirst = false)
+
+    private fun cold(name: String, measuresFirst: Boolean) {
+        val startSet = allPairs(start)
+        val won = added('원', start)
+        val lines = ArrayList<String>()
+        var sum = 0f
+        instrumentation.runOnMainSync {
+            val measurer = BakeTextMeasurer(density, instrumentation.targetContext)
+            fun timed(what: String, ask: () -> Float) {
+                val from = System.nanoTime()
+                val answer = ask()
+                lines += "$what %.1f us".format((System.nanoTime() - from) / 1000.0)
+                sum += answer
+            }
+            fun measure(text: String) =
+                measurer.measure(text, 16f, 600, 1, Float.POSITIVE_INFINITY).toFloat()
+            fun advances(text: String) = measurer.runAdvances("", text, 16f, 600, false, false, 0)[0]
+            fun fills(which: String) {
+                timed("$which start set") { advances(startSet) }
+                timed("$which syllable") { advances(won) }
+            }
+            // The timer itself is warm before the first line that counts.
+            repeat(100) { timed("") { 0f } }
+            lines.clear()
+            if (!measuresFirst) fills("first")
+            // The prices of a first screen, in dollars and in won.
+            timed("first price") { measure("\$1,000.56") }
+            timed("11 more prices") { (1..11).map { measure("\${1000 + it}.56") }.sum() }
+            timed("first price in won") { measure("1,000원") }
+            timed("11 more in won") { (1..11).map { measure("${1000 + it}원") }.sum() }
+            if (measuresFirst) fills("first")
+            fills("second")
+        }
+        assertTrue("SETUP: the host gave widths", sum != 0f)
+        val report = "${Build.MODEL}, API ${Build.VERSION.SDK_INT}, $name: ${lines.joinToString(", ")}"
+        instrumentation.sendStatus(2, Bundle().apply { putString("stream", "\nADVANCE COLD on $report\n") })
+        Log.i("AdvanceCost", "COLD $report")
+    }
+
     @Test
     fun theCostOfAFill() {
         val startSet = allPairs(start)
