@@ -1,10 +1,9 @@
-//! A picture outside Taffy's tree: a line of text holds it, and gets its size with the rules of a box in the tree.
-use super::{MeasureWidth, device_grid::DeviceGrid, measure::{LayoutEnv, measure_leaf_node}, set_math_grid, to_taffy_style};
+//! A picture outside Taffy's tree: a line of text holds it, and it gets its size with CSS 2.2 §10.3.2 and §10.4.
+use super::{MeasureWidth, device_grid::DeviceGrid, set_math_grid, to_taffy_style};
 use crate::node::Node;
 use crate::style::{AspectRatio, StyleComputed};
 use crate::tags::Tag;
-use taffy::prelude::{AvailableSpace, Line, Size};
-use taffy::{LayoutInput, RequestedAxis, RunMode, SizingMode};
+use taffy::{BoxSizing, MaybeResolve, ResolveOrZero, Size, resolve_length_percentage_calc as calc};
 
 /// What `aspect-ratio: auto` is for a box that has a natural size (CSS Sizing 4 §5.1).
 pub(crate) fn use_natural_ratio(node: &Node, style: &mut StyleComputed) {
@@ -21,40 +20,113 @@ pub(crate) fn use_natural_ratio(node: &Node, style: &mut StyleComputed) {
 
 /// The border box of the image `node` in a line, in CSS pixels. A percentage of the width counts from `available`.
 /// Without a definite one it is as `auto`, and the box can become as narrow as nothing (CSS Sizing 3 §5.2.2).
+/// A percentage of the height is always as `auto`: a line has no definite height.
 ///
 /// # Safety
 /// `node` must be live.
 pub(crate) unsafe fn replaced_size(node: *mut Node, available: MeasureWidth, dpr: f32) -> (f32, f32) {
+    let node = &*node;
     let grid = DeviceGrid::new(dpr);
     set_math_grid(grid);
-    let mut computed = (*node).computed;
-    use_natural_ratio(&*node, &mut computed);
-    let style = to_taffy_style(&computed, (*node).css_computed.as_deref(), false, false, 0.0, 0.0, grid);
+    let style = to_taffy_style(&node.computed, node.css_computed.as_deref(), false, false, 0.0, 0.0, grid);
     let width = match available {
         MeasureWidth::Definite(w) => Some(grid.measured(w)),
         MeasureWidth::MinContent | MeasureWidth::MaxContent => None,
     };
-    let inputs = LayoutInput {
-        run_mode: RunMode::ComputeSize,
-        sizing_mode: SizingMode::InherentSize,
-        axis: RequestedAxis::Both,
-        known_dimensions: Size::NONE,
-        known_dimensions_are_definite: Size { width: true, height: true },
-        parent_size: Size { width, height: None },
-        available_space: Size {
-            width: width.map_or(AvailableSpace::MaxContent, AvailableSpace::Definite),
-            height: AvailableSpace::MaxContent,
-        },
-        vertical_margins_are_collapsible: Line::FALSE,
+    let parent = Size { width, height: None };
+    let edges = (style.padding.resolve_or_zero(width, calc) + style.border.resolve_or_zero(width, calc)).sum_axes();
+    let outside = if style.box_sizing == BoxSizing::ContentBox { edges } else { Size::ZERO };
+    let border_box = |size: Size<Option<f32>>| Size {
+        width: size.width.map(|v| (v + outside.width).max(edges.width)),
+        height: size.height.map(|v| (v + outside.height).max(edges.height)),
     };
-    let mut ptr = node;
-    let out = taffy::compute_leaf_layout(inputs, &style, taffy::resolve_length_percentage_calc, |known, space| {
-        // A picture has no text to measure.
-        measure_leaf_node(Some(&mut ptr), &style, known, space, LayoutEnv::default(), grid, &mut |_, _| (0.0, 0.0))
-    });
-    let shrinks = available == MeasureWidth::MinContent
-        && (computed.width.is_relative() || computed.max_width.is_relative());
-    (if shrinks { 0.0 } else { grid.css(out.size.width) }, grid.css(out.size.height))
+    let natural = node.image_natural_size.map(|(w, h)| (grid.picture(w), grid.picture(h)));
+    let natural_ratio = natural.filter(|&(w, h)| w > 0.0 && h > 0.0).map(|(w, h)| w / h);
+    // A ratio of the picture, or one with `auto`, is one of the content (CSS Sizing 4 §5.1).
+    let ratio_edges = if matches!(node.computed.aspect_ratio, AspectRatio::Fixed(_)) { outside } else { edges };
+    let (w, h) = Limits {
+        min: border_box(style.min_size.maybe_resolve(parent, calc)).map(|v| v.unwrap_or(0.0)),
+        max: border_box(style.max_size.maybe_resolve(parent, calc)).map(|v| v.unwrap_or(f32::INFINITY)),
+        ratio: node.computed.aspect_ratio.used(natural_ratio).filter(|r| *r > 0.0),
+        edges: ratio_edges,
+        grid,
+    }
+    .used(
+        border_box(style.size.maybe_resolve(parent, calc)),
+        natural.map_or(edges, |(w, h)| Size { width: w + edges.width, height: h + edges.height }),
+    );
+    let c = &node.computed;
+    let shrinks = available == MeasureWidth::MinContent && (c.width.is_relative() || c.max_width.is_relative());
+    (if shrinks { 0.0 } else { grid.css(w) }, grid.css(h))
+}
+
+/// What limits a border box, in device pixels. `edges`: the part of the box that `ratio` leaves out.
+struct Limits {
+    min: Size<f32>,
+    max: Size<f32>,
+    ratio: Option<f32>,
+    edges: Size<f32>,
+    grid: DeviceGrid,
+}
+
+impl Limits {
+    fn width(&self, w: f32) -> f32 {
+        w.min(self.max.width).max(self.min.width)
+    }
+
+    fn height(&self, h: f32) -> f32 {
+        h.min(self.max.height).max(self.min.height)
+    }
+
+    /// The width that goes with the height `h`, and `old` without a ratio.
+    fn width_for(&self, h: f32, old: f32) -> f32 {
+        self.ratio.map_or(old, |r| self.grid.cut_device((h - self.edges.height).max(0.0) * r) + self.edges.width)
+    }
+
+    fn height_for(&self, w: f32, old: f32) -> f32 {
+        self.ratio.map_or(old, |r| self.grid.cut_device((w - self.edges.width).max(0.0) / r) + self.edges.height)
+    }
+
+    /// The used border box of a replaced element with `size` (None: `auto`) and the border box it has by itself.
+    fn used(&self, size: Size<Option<f32>>, natural: Size<f32>) -> (f32, f32) {
+        match (size.width, size.height) {
+            (Some(w), Some(h)) => (self.width(w), self.height(h)),
+            (Some(w), None) => {
+                let w = self.width(w);
+                (w, self.height(self.height_for(w, natural.height)))
+            }
+            (None, Some(h)) => {
+                let h = self.height(h);
+                (self.width(self.width_for(h, natural.width)), h)
+            }
+            (None, None) => {
+                // Blink takes the height from the width, and then the width from that height.
+                let h = self.height_for(natural.width, natural.height);
+                self.keep_ratio(self.width_for(h, natural.width), h)
+            }
+        }
+    }
+
+    /// The table of CSS 2.2 §10.4 for a box of `w` x `h` with `width: auto` and `height: auto`.
+    fn keep_ratio(&self, w: f32, h: f32) -> (f32, f32) {
+        let min = self.min;
+        let max = Size { width: self.max.width.max(min.width), height: self.max.height.max(min.height) };
+        let by_width = |to: f32| (to, self.height(self.height_for(to, h)));
+        let by_height = |to: f32| (self.width(self.width_for(to, w)), to);
+        match (w > max.width, w < min.width, h > max.height, h < min.height) {
+            (true, _, true, _) if max.width * h <= max.height * w => by_width(max.width),
+            (true, _, true, _) => by_height(max.height),
+            (_, true, _, true) if min.width * h <= min.height * w => by_height(min.height),
+            (_, true, _, true) => by_width(min.width),
+            (_, true, true, _) => (min.width, max.height),
+            (true, _, _, true) => (max.width, min.height),
+            (true, ..) => by_width(max.width),
+            (_, true, ..) => by_width(min.width),
+            (_, _, true, _) => by_height(max.height),
+            (_, _, _, true) => by_height(min.height),
+            _ => (w, h),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -62,6 +134,51 @@ mod tests {
     use super::*;
     use crate::doc::Doc;
     use bake_host::MockHostConfig;
+
+    /// The size of a picture of 200 x 100.
+    fn size(style: &str, available: MeasureWidth) -> (f32, f32) {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let image = doc.create_node(Tag::Image);
+            doc.set_attr(image, "style", Some(style));
+            doc.set_intrinsic_size(image, 200., 100.);
+            doc.insert_node(doc.root, image, std::ptr::null_mut());
+            doc.commit(400., 300.);
+            replaced_size(image, available, 1.)
+        }
+    }
+
+    /// A picture of 200 x 100 in a block of `width: 120px`, with `box-sizing: border-box`, in Chromium 159.0.8154.6.
+    #[test]
+    fn limits_and_edges_give_chromiums_size() {
+        for (style, want) in [
+            ("max-height:10px", (20., 10.)),
+            ("max-width:20%", (24., 12.)),
+            ("max-width:50px;max-height:10px", (20., 10.)),
+            ("max-width:10px;max-height:10px", (10., 5.)),
+            ("min-height:150px", (300., 150.)),
+            ("min-width:300px", (300., 150.)),
+            ("min-width:300px;min-height:200px", (400., 200.)),
+            ("max-width:50px;min-height:80px", (50., 80.)),
+            ("min-width:300px;max-height:60px", (300., 60.)),
+            ("max-width:50px;padding:0 5px", (50., 20.)),
+            ("max-height:30px;padding:5px 0", (40., 30.)),
+            ("width:50px;padding:0 5px;aspect-ratio:2", (50., 25.)),
+            ("width:50px;padding:0 5px;aspect-ratio:1", (50., 50.)),
+            ("width:50px;max-height:10px", (50., 10.)),
+            ("height:50px;max-width:20px", (20., 50.)),
+            ("height:50px;padding:5px", (90., 50.)),
+            ("aspect-ratio:1", (200., 200.)),
+            ("aspect-ratio:1;max-height:40px", (40., 40.)),
+            ("box-sizing:content-box;width:50px;padding:5px", (60., 35.)),
+            ("max-width:50%;width:100px", (60., 30.)),
+            ("max-height:50%", (200., 100.)),
+            ("padding:60px;width:50px", (120., 120.)),
+            ("max-width:0", (0., 0.)),
+        ] {
+            assert_eq!(size(style, MeasureWidth::Definite(120.)), want, "{style}");
+        }
+    }
 
     /// A picture of 200 x 100 alone in a block of `width: 120px`, and the width of the block itself with `width:
     /// max-content` and `min-content`, in Chromium 159.0.8154.6 with `box-sizing: border-box`.
@@ -76,18 +193,9 @@ mod tests {
             ("height:50%", (200., 100.), 200., 200.),
             ("min-width:50%;width:10px", (60., 30.), 10., 10.),
         ] {
-            unsafe {
-                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
-                let image = doc.create_node(Tag::Image);
-                doc.set_attr(image, "style", Some(style));
-                doc.set_intrinsic_size(image, 200., 100.);
-                doc.insert_node(doc.root, image, std::ptr::null_mut());
-                doc.commit(400., 300.);
-                let size = |available| replaced_size(image, available, 1.);
-                assert_eq!(size(DEFINITE), definite, "{style}");
-                assert_eq!(size(MeasureWidth::MaxContent).0, max, "{style}: max-content");
-                assert_eq!(size(MeasureWidth::MinContent).0, min, "{style}: min-content");
-            }
+            assert_eq!(size(style, DEFINITE), definite, "{style}");
+            assert_eq!(size(style, MeasureWidth::MaxContent).0, max, "{style}: max-content");
+            assert_eq!(size(style, MeasureWidth::MinContent).0, min, "{style}: min-content");
         }
     }
 }

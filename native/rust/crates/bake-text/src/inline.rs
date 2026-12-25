@@ -5,8 +5,8 @@
 //! a flat list of [`InlineItem`]s in document order (text, the start and end of non-atomic inline
 //! boxes, atomic inlines, forced breaks) and the styles of its inline boxes. It is shaped once,
 //! as one paragraph: text, U+FFFC for each atomic inline and U+000A for each forced break, so
-//! soft wrap opportunities come from the same shared rules as [`TextLayout`] (an atomic inline has
-//! the Unicode line-breaking class CB: a break before and after it).
+//! soft wrap opportunities come from the same shared rules as [`TextLayout`], and
+//! beside an atomic inline from one rule for every platform (`breaks.rs`).
 //!
 //! [`InlineParagraph::layout`] lays it out at a content-box width with the atomic inlines' margin
 //! boxes and baselines (the caller lays those out first):
@@ -33,6 +33,7 @@ use crate::layout::{LAYOUT_UNIT, TextLayout, ceil_px, hangs};
 use crate::style::{BlockStyle, LineHeight, TextAlign, TextRun, TextStyle, WhiteSpace, baseline_offset, round_device};
 
 mod bidi;
+mod breaks;
 use bidi::{BoxSpan, split_runs};
 
 /// `vertical-align` of an inline box or atomic inline.
@@ -89,7 +90,7 @@ pub enum InlineItem {
     Open(usize),
     Close(usize),
     /// The next atomic inline (they are numbered in order: 0, 1, ...).
-    Atomic { parent: Option<usize>, vertical_align: VerticalAlign },
+    Atomic { parent: Option<usize>, vertical_align: VerticalAlign, nowrap: bool },
     /// A forced line break (`<br>`).
     Break { parent: Option<usize> },
 }
@@ -321,7 +322,7 @@ impl InlineParagraph {
                     text_metrics.push((0.0, 0.0));
                     (Kind::Close(*b), 0, boxes[*b].parent, VerticalAlign::Baseline)
                 }
-                InlineItem::Atomic { parent, vertical_align } => {
+                InlineItem::Atomic { parent, vertical_align, .. } => {
                     runs.push(TextRun::new("\u{FFFC}", style_of(*parent)));
                     atomic_count += 1;
                     text_metrics.push((0.0, 0.0));
@@ -342,13 +343,7 @@ impl InlineParagraph {
         let root = BoxMetrics::new(&backend.device_font_metrics(&block.text), backend.x_height(&block.text), &block.text, &block.line_height);
         let text = TextLayout::new(backend, runs, block.clone());
         debug_assert_eq!(text.utf16().len(), offset);
-        let mut nowrap = vec![false; offset];
-        for (item, it) in items.iter().zip(&out) {
-            if let InlineItem::Text { nowrap: true, .. } = item {
-                nowrap[it.start..it.end].fill(true);
-            }
-        }
-        let breaks = text.break_opportunities().iter().copied().filter(|&p| p == 0 || !nowrap[p - 1]).collect();
+        let breaks = breaks::opportunities(&text, &items, &out, block.white_space.wraps());
         let base_level = u8::from(block.rtl);
         let bidi = levels.is_some() || boxes.iter().any(|b| b.rtl);
         let out = match levels { Some(levels) => split_runs(out, &levels), None => out };

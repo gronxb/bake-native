@@ -130,7 +130,8 @@ impl DocCore {
                 || (*node).get_attr("accessibilitylabel").is_some();
             if !has_explicit_aria {
                 let next: Option<Box<str>> = value.filter(|s| !s.is_empty()).map(|s| s.into());
-                if (*node).a11y.label != next {
+                // An empty `alt` is not the same as none in the name of the text around the image.
+                if next.is_none() || (*node).a11y.label != next {
                     (*node).a11y.label = next;
                     mark_dirty(node, DIRTY_A11Y);
                 }

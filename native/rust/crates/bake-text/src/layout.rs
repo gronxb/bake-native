@@ -653,7 +653,7 @@ fn char_at(text: &[u16], i: usize) -> u32 {
 }
 
 /// The code point that ends just before UTF-16 offset `i`.
-fn char_before(text: &[u16], i: usize) -> u32 {
+pub(crate) fn char_before(text: &[u16], i: usize) -> u32 {
     let c = text[i - 1] as u32;
     if (0xDC00..0xE000).contains(&c) && i >= 2 && (0xD800..0xDC00).contains(&(text[i - 2] as u32)) {
         char_at(text, i - 2)
@@ -664,7 +664,7 @@ fn char_before(text: &[u16], i: usize) -> u32 {
 
 /// Characters that extend the grapheme before them (combining marks, joiners, variation
 /// selectors, emoji modifiers and tags, Hangul medial / final jamo, Indic dependent signs).
-fn extends(c: u32) -> bool {
+pub(crate) fn extends(c: u32) -> bool {
     matches!(c,
         0x0300..=0x036F | 0x0483..=0x0489 | 0x0591..=0x05BD | 0x05BF | 0x05C1..=0x05C2 | 0x05C4..=0x05C5 | 0x05C7
         | 0x0610..=0x061A | 0x064B..=0x065F | 0x0670 | 0x06D6..=0x06DC | 0x06DF..=0x06E4 | 0x06E7..=0x06E8 | 0x06EA..=0x06ED
@@ -713,7 +713,7 @@ fn letter(c: u32) -> bool {
 /// What may come right before a `break-all` opportunity (a letter treated as an ideograph): not
 /// a space, an opening bracket, a quotation mark or a no-break glue character (UAX #14 OP, QU,
 /// GL), which keep the next character with them.
-fn breaks_before_letter(c: u32) -> bool {
+pub(crate) fn breaks_before_letter(c: u32) -> bool {
     !matches!(c,
         0x09 | 0x0A | 0x0D | 0x20 | 0x3000 | 0x22 | 0x27 | 0x28 | 0x5B | 0x7B | 0xA0 | 0xA1 | 0xAB | 0xBB | 0xBF
         | 0x2018..=0x201F | 0x2039 | 0x203A | 0x2060 | 0x202F | 0xFEFF | 0x3008 | 0x300A | 0x300C | 0x300E | 0x3010

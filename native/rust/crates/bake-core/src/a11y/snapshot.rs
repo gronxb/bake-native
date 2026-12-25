@@ -3,7 +3,7 @@
 use super::name::{
     collect_descendant_text, effective_expanded, effective_role, error_message_text, find_node_by_id,
     is_grid_row,
-    label_element_name, name_of_text_with_images, resolve_labelled_by, root_of,
+    label_element_name, name_from_content, resolve_labelled_by, root_of,
 };
 use super::role::{role_name_from_author_only, AxRole, TriState};
 use super::text_value::plain_child_text_value;
@@ -149,7 +149,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
     let label = if let Some(lbl) = n.a11y.label.as_deref() {
         lbl.to_owned()
     } else if host_answers {
-        name_of_text_with_images(node)
+        String::new()
     } else {
         let by = resolve_labelled_by(node);
         let labels = if by.is_empty() {
@@ -163,20 +163,13 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
             labels
         } else if let Some(txt) = n.text.as_deref().filter(|s| !s.trim().is_empty()) {
             crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform).into_owned()
-        } else if named_by_content(node) {
-            let mut buf = String::new();
-            for &c in &n.children {
-                collect_descendant_text(c, &mut buf);
-            }
-            buf
-        } else if role == AxRole::Region {
-            n.get_attr("title")
-                .map(|s| s.trim())
-                .filter(|s| !s.is_empty())
-                .unwrap_or("")
-                .to_owned()
         } else {
-            String::new()
+            let takes = named_by_content(node);
+            let title = if role == AxRole::Region && !takes { n.get_attr("title") } else { None };
+            match title.map(str::trim).filter(|s| !s.is_empty()) {
+                Some(title) => title.to_owned(),
+                None => name_from_content(node, takes),
+            }
         }
     };
 
@@ -289,11 +282,7 @@ pub unsafe fn build_a11y_snapshot(
                 || is_snapshot_content_named_role(role)
                 || is_grid_row(node, role)
             {
-                let mut buf = String::new();
-                for &c in &n.children {
-                    collect_descendant_text(c, &mut buf);
-                }
-                buf
+                name_from_content(node, true)
             } else {
                 String::new()
             }

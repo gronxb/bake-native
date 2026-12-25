@@ -254,7 +254,7 @@ mod inline {
     fn right_to_left_runs_and_atomic_inlines_are_reordered() {
         // Hebrew, an atomic inline, Hebrew: one right-to-left run (the atomic inline is a
         // neutral U+FFFC between strong rtl text), drawn right to left.
-        let items = vec![text("אב ", None), InlineItem::Atomic { parent: None, vertical_align: VerticalAlign::Baseline }, text(" גד", None)];
+        let items = vec![text("אב ", None), InlineItem::Atomic { parent: None, vertical_align: VerticalAlign::Baseline, nowrap: false }, text(" גד", None)];
         let p = paragraph(items, vec![], true);
         let l = p.layout(Some(100.0), &[AtomicMetrics { width: 30.0, height: 10.0, baseline: 8.0 }]);
         // 6 × 5 px + 30 px = 60 px, right-aligned at 40.

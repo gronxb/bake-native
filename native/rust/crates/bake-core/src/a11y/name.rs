@@ -47,6 +47,10 @@ unsafe fn collect_text_ex(
     if n.a11y.label.as_deref().is_some_and(&mut push) {
         return;
     }
+    if let Some((line, _)) = line_with_images(node, skip, include_hidden) {
+        push(&line);
+        return;
+    }
     if let Some(txt) = n.text.as_deref() {
         let transformed =
             crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform);
@@ -57,33 +61,63 @@ unsafe fn collect_text_ex(
     }
 }
 
-/// The name of a text with images in its lines (accname 1.2 §4.3.2, name from content): its words as they are written,
-/// and the name of each image at its place, with a space on both sides. Empty when no image adds to it. Then the words
+/// The name of `node` from its content (accname 1.2 §4.3.2), the same for every role. `takes` tells whether its role
+/// takes its name from there. Any other text has a name here only when an image in its lines adds to it: else the words
 /// on the screen are the name, and the host answers with them.
-pub(super) unsafe fn name_of_text_with_images(node: *const Node) -> String {
-    unsafe fn collect(node: *const Node, out: &mut String) -> bool {
-        let n = &*node;
-        if n.computed.is_hidden() || n.a11y.hidden {
-            return false;
+pub(super) unsafe fn name_from_content(node: *const Node, takes: bool) -> String {
+    match line_with_images(node, std::ptr::null(), false) {
+        Some((name, told)) if takes || told => name,
+        None if takes => {
+            let mut name = String::new();
+            for &child in &(*node).children {
+                collect_descendant_text(child, &mut name);
+            }
+            name
         }
-        let label = n.a11y.label.as_deref().filter(|label| !label.trim().is_empty());
-        if n.kind == Tag::Image {
-            out.extend(label.into_iter().flat_map(|label| [" ", label, " "]));
-            return label.is_some();
-        }
-        if let Some(label) = label {
-            out.push_str(label);
-        } else if let Some(text) = n.text.as_deref() {
+        _ => String::new(),
+    }
+}
+
+/// The content of a text with images in its lines: its words as they are written, and the name of each image at its
+/// place with a space on both sides. The second value tells whether an image added its name. `None` for all other nodes.
+unsafe fn line_with_images(node: *const Node, skip: *const Node, include_hidden: bool) -> Option<(String, bool)> {
+    unsafe fn content(n: &Node, skip: *const Node, include_hidden: bool, out: &mut String) -> bool {
+        if let Some(text) = n.text.as_deref() {
             out.push_str(&crate::doc::apply_text_transform(text, n.computed.inherited.text_transform));
         }
         // Not `any`: each child adds its part.
-        label.is_none() && n.children.iter().fold(false, |named, &child| collect(child, out) | named)
+        n.children.iter().fold(false, |told, &child| part(child, skip, include_hidden, out) | told)
+    }
+    unsafe fn part(node: *const Node, skip: *const Node, include_hidden: bool, out: &mut String) -> bool {
+        let n = &*node;
+        if node == skip || n.removed || !include_hidden && (n.computed.is_hidden() || n.a11y.hidden) {
+            return false;
+        }
+        match n.a11y.label.as_deref().filter(|label| !label.trim().is_empty()) {
+            Some(label) if n.kind == Tag::Image => {
+                out.extend([" ", label, " "]);
+                true
+            }
+            Some(label) => {
+                out.push_str(label);
+                false
+            }
+            // Chromium parts the words also for an image without an `alt`, and not for an empty one.
+            None if n.kind == Tag::Image => {
+                out.extend(n.get_attr("alt").is_none().then_some(' '));
+                false
+            }
+            None => content(n, skip, include_hidden, out),
+        }
+    }
+    let n = &*node;
+    // A hidden text has no lines. Chromium puts a space between its parts (`aria-labelledby` can name one).
+    if n.computed.is_hidden() || !n.paragraph.as_ref().is_some_and(|p| p.has_images()) {
+        return None;
     }
     let mut raw = String::new();
-    let named = !node.is_null()
-        && (*node).paragraph.as_ref().is_some_and(|p| p.has_images())
-        && collect(node, &mut raw);
-    if named { raw.split_whitespace().collect::<Vec<_>>().join(" ") } else { String::new() }
+    let told = content(n, skip, include_hidden, &mut raw);
+    Some((raw.split_whitespace().collect::<Vec<_>>().join(" "), told))
 }
 
 /// The error message of an invalid field: the text of the elements its `aria-errormessage`

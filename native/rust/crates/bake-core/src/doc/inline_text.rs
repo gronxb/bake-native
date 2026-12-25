@@ -382,12 +382,12 @@ impl Builder {
     }
 
     /// An atomic inline is one item, and like a letter for the spaces around it.
-    fn push_atomic(&mut self, parent: Option<usize>, vertical_align: VerticalAlign) -> usize {
+    fn push_atomic(&mut self, parent: Option<usize>, vertical_align: VerticalAlign, nowrap: bool) -> usize {
         if let Some(i) = self.pending_space.take() {
             self.state.runs[i].text.push(' ');
         }
         self.has_text = true;
-        self.items.push(InlineItem::Atomic { parent, vertical_align });
+        self.items.push(InlineItem::Atomic { parent, vertical_align, nowrap });
         self.items.len() - 1
     }
 
@@ -402,6 +402,7 @@ impl Builder {
     ) {
         let dpr = metrics.dpr;
         let n = &*ptr;
+        let nowrap = !s.white_space.wraps();
         if let Some(raw) = n.text.as_deref() {
             let transformed = apply_text_transform(raw, n.computed.inherited.text_transform);
             self.push(ptr, &transformed, s.white_space);
@@ -409,7 +410,7 @@ impl Builder {
                 text: String::new(),
                 style: s.text,
                 parent,
-                nowrap: !s.white_space.wraps(),
+                nowrap,
             });
         }
         for &child in &n.children {
@@ -425,7 +426,7 @@ impl Builder {
             let vertical_align = bx.vertical_align;
             self.boxes.push(bx);
             if c.kind == Tag::Image {
-                self.push_image(child, index, parent, dpr);
+                self.push_image(child, index, parent, nowrap, dpr);
                 continue;
             }
             // The cascade blockifies flex items. Keep anonymous runs in the
@@ -433,7 +434,7 @@ impl Builder {
             if matches!(c.computed.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
                 || (n.computed.display == DISPLAY_INLINE_FLEX && c.computed.display == DISPLAY_BLOCK && !is_text_run(c))
             {
-                let item = self.push_atomic(parent, vertical_align);
+                let item = self.push_atomic(parent, vertical_align, nowrap);
                 let available = self.state.available.unwrap_or(MeasureWidth::MaxContent);
                 let mut inner = prepare(child, metrics, styled, font, available, false);
                 layout_lines(&mut inner, MeasureWidth::MaxContent, 0);

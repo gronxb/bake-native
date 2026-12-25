@@ -65,14 +65,14 @@ pub(in crate::doc) unsafe fn image_insets(node: &Node) -> Option<[f32; 4]> {
 }
 
 impl Builder {
-    pub(super) unsafe fn push_image(&mut self, node: *mut Node, index: usize, parent: Option<usize>, dpr: f32) {
+    pub(super) unsafe fn push_image(&mut self, node: *mut Node, index: usize, parent: Option<usize>, nowrap: bool, dpr: f32) {
         let available = self.state.available.unwrap_or(MeasureWidth::MaxContent);
         let c = &(*node).computed;
         let size = crate::layout::replaced_size(node, available, dpr);
         self.state.relative_image |= [c.width, c.min_width, c.max_width].into_iter().any(Dim::is_relative);
         self.state.images.push(InlineImage { index, drawn: None });
         let geometry = geometry::replaced(c, self.state.basis, size);
-        let item = self.push_atomic(parent, self.boxes[index].vertical_align);
+        let item = self.push_atomic(parent, self.boxes[index].vertical_align, nowrap);
         self.state.atoms.push(Atom {
             index, item, offset: 0, geometry, lines: Vec::new(), boxes: Vec::new(), paint: Vec::new(),
         });
