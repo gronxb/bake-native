@@ -60,7 +60,7 @@ class ListWindow {
     this.capacity = capacity;
     this.keyExtractor = keyExtractor;
     this.recycleItems = recycleItems;
-    /** For `data-bake-list-rows` on a native list: `number:at:removed:added:...`, from `rowsCommand`. */
+    /** For `data-bake-list-rows` on a native list: `number:at:removed:added:...;...`, from `rowsCommand`. */
     this.rows = undefined;
   }
 
@@ -100,13 +100,17 @@ function getsAnotherRow(slot, view, index, next = view) {
 }
 
 /** Tells a native list which rows came or went, up to the last row with a slot. The host keeps the row
- * in view in its place, and the measured heights at their rows. The number says that it is a new change. */
+ * in view in its place, and the measured heights at their rows. It takes the changes with a number that it
+ * has not seen: more than one when the data changes twice before the host looks. */
 function rowsCommand(slots, prev, next) {
   if (prev.data === next.data) return prev.rows;
   let end = 0;
   for (const slot of slots) end = Math.max(end, slot.index + 1);
   const edits = listRowEdits(prev.data, next.data, next.keyExtractor, end);
-  return edits ? [Number.parseInt(prev.rows ?? '0', 10) + 1, ...edits].join(':') : prev.rows;
+  if (!edits) return prev.rows;
+  const sent = prev.rows?.split(';') ?? [];
+  const number = sent.length ? Number.parseInt(sent[sent.length - 1], 10) + 1 : 1;
+  return [...sent.slice(-7), [number, ...edits].join(':')].join(';');
 }
 
 const empty = [];

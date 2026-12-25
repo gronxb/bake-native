@@ -148,3 +148,18 @@ fn a_wrong_row_fails_the_table() {
     let failing = cases.iter().filter(wrong).count();
     assert!(failing >= 20, "{failing} cases notice a list that only keeps its offset");
 }
+
+#[test]
+fn two_changes_before_the_host_looks_keep_the_same_row() {
+    let (viewport, cases) = table();
+    let case = &cases[0];
+    unsafe {
+        let mut doc = mock_doc();
+        let list = show(&mut doc, case, viewport, false);
+        doc.set_attr(list, "data-bake-list-rows", Some("4:0:3:3;5:0:0:2;6:0:0:2"));
+        let rows = list_rows_command(list, 4).unwrap();
+        // Chromium ends at 425 with "two loads in one task": 225 and four rows of 50.
+        assert_eq!((rows.seq, rows.keep.as_pair()), (6, (4, 8)));
+        assert_eq!(rows.edits.iter().map(|edit| (edit.at, edit.removed, edit.added)).collect::<Vec<_>>(), [(0, 0, 4)]);
+    }
+}

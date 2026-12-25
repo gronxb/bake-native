@@ -65,25 +65,79 @@ pub fn row_that_stays(edits: &[RowEdit], first: u32, last: u32, from_last_row: b
     .unwrap_or(Keep::Offset)
 }
 
-fn parse(raw: &str) -> Option<(u32, impl Iterator<Item = u32>)> {
+/// One change, `seq:at:removed:added:...`.
+fn parse(raw: &str) -> Option<(u32, Vec<RowEdit>)> {
     let mut numbers = raw.split(':').map_while(|part| part.parse::<u32>().ok());
     let seq = numbers.next().filter(|&seq| seq > 0)?;
-    Some((seq, numbers))
-}
-
-/// The change of the rows in `data-bake-list-rows="seq:at:removed:added:..."`, once for each `seq`.
-///
-/// # Safety
-/// `list` and its slots must be live.
-pub unsafe fn list_rows_command(list: *const Node, last_seq: u32) -> Option<RowsCommand> {
-    let (seq, mut numbers) = parse((*list).get_attr("data-bake-list-rows")?)?;
-    if seq == last_seq {
-        return None;
-    }
     let mut edits = Vec::new();
     while let (Some(at), Some(removed), Some(added)) = (numbers.next(), numbers.next(), numbers.next()) {
         edits.push(RowEdit { at, removed, added });
     }
+    Some((seq, edits))
+}
+
+/// A run of rows: `Some(old)` starts at that old row, `None` is new.
+type Run = (Option<u32>, u32);
+
+/// The edits that do what `first` and then `then` do. `then` counts in the rows that `first` leaves.
+fn join(first: &[RowEdit], then: &[RowEdit]) -> Vec<RowEdit> {
+    let edited = apply(&apply(&[(Some(0), u32::MAX)], first), then);
+    let (mut edits, mut old, mut added) = (Vec::new(), 0, 0);
+    for (from, len) in edited {
+        let Some(from) = from else {
+            added += len;
+            continue;
+        };
+        if from > old || added > 0 {
+            edits.push(RowEdit { at: old, removed: from - old, added });
+        }
+        (old, added) = (from.saturating_add(len), 0);
+    }
+    edits
+}
+
+fn apply(runs: &[Run], edits: &[RowEdit]) -> Vec<Run> {
+    let mut rest = runs.iter().rev().copied().collect::<Vec<_>>();
+    let mut take = |mut rows: u32, out: Option<&mut Vec<Run>>| {
+        let mut taken = Vec::new();
+        while rows > 0 {
+            let Some((from, len)) = rest.pop() else { break };
+            let part = len.min(rows);
+            taken.push((from, part));
+            if part < len {
+                rest.push((from.map(|from| from + part), len - part));
+            }
+            rows -= part;
+        }
+        if let Some(out) = out {
+            out.extend(taken);
+        }
+    };
+    let (mut out, mut at) = (Vec::new(), 0);
+    for edit in edits {
+        take(edit.at - at, Some(&mut out));
+        take(edit.removed, None);
+        out.push((None, edit.added));
+        at = edit.at + edit.removed;
+    }
+    take(u32::MAX, Some(&mut out));
+    out
+}
+
+/// The changes of the rows in `data-bake-list-rows="seq:at:removed:added:...;seq:..."` that came after
+/// `last_seq`, as one.
+///
+/// # Safety
+/// `list` and its slots must be live.
+pub unsafe fn list_rows_command(list: *const Node, last_seq: u32) -> Option<RowsCommand> {
+    let changes = (*list).get_attr("data-bake-list-rows")?;
+    // Most commits change no rows: look at the last number alone.
+    let newest = changes.rsplit(';').next()?;
+    if newest.split(':').next()?.parse::<u32>().ok()? <= last_seq {
+        return None;
+    }
+    let fresh = changes.split(';').filter_map(parse).filter(|&(seq, _)| seq > last_seq);
+    let (seq, edits) = fresh.reduce(|(_, first), (seq, then)| (seq, join(&first, &then)))?;
     let keep = place_to_keep(&*list, &edits);
     Some(RowsCommand { seq, edits, keep })
 }
@@ -157,9 +211,36 @@ mod tests {
 
     #[test]
     fn the_attribute_holds_a_number_and_the_edits() {
-        let (seq, numbers) = parse("7:1:0:2:5:2:0").unwrap();
-        assert_eq!((seq, numbers.collect::<Vec<_>>()), (7, vec![1, 0, 2, 5, 2, 0]));
+        assert_eq!(parse("7:1:0:2:5:2:0"), Some((7, edits(&[1, 0, 2, 5, 2, 0]))));
         assert!(parse("0:1:0:2").is_none());
         assert!(parse("").is_none());
+    }
+
+    #[test]
+    fn two_changes_are_one() {
+        let two_loads = join(&edits(&[1, 0, 2]), &edits(&[1, 0, 2]));
+        assert_eq!(two_loads, edits(&[1, 0, 4]));
+        let new_row_leaves = join(&edits(&[0, 0, 1]), &edits(&[0, 1, 0]));
+        assert!(new_row_leaves.is_empty());
+        assert_eq!(join(&edits(&[4, 2, 0]), &edits(&[3, 2, 1])), edits(&[3, 4, 1]));
+
+        // Every pair of small changes, against a list of rows.
+        let small = |a: u32| edits(&[a % 5, a / 5 % 3, a / 15 % 3, a % 5 + a / 5 % 3 + 1 + a / 45 % 3, a / 135 % 2, 1]);
+        let run = |rows: Vec<Option<u32>>, change: &[RowEdit]| {
+            let mut rows = rows;
+            for e in change.iter().rev() {
+                let at = e.at as usize;
+                rows.splice(at..at + e.removed as usize, std::iter::repeat_n(None, e.added as usize));
+            }
+            rows
+        };
+        for a in 0..270 {
+            for b in 0..270 {
+                let (first, then) = (small(a), small(b));
+                let rows: Vec<_> = (0..30).map(Some).collect();
+                let want = run(run(rows.clone(), &first), &then);
+                assert_eq!(run(rows, &join(&first, &then)), want, "{first:?}, then {then:?}");
+            }
+        }
     }
 }
