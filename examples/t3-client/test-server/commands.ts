@@ -6,6 +6,7 @@ import * as DateTime from 'effect/DateTime';
 import type { Conversations } from './conversations.ts';
 import { writeAnswer } from './sample-messages.ts';
 import type { AskKind } from './sample-requests.ts';
+import { threadChange } from './thread-changes.ts';
 import type { Timeline } from './timelines.ts';
 import type { FakeHost } from '../vendor/t3code/packages/client-runtime/testkit/FakeHost.ts';
 
@@ -106,8 +107,12 @@ export function serveCommands(host: FakeHost, conversations: Conversations): Com
       case 'thread.model-selection.set':
         conversations.setThread(command.threadId, { modelSelection: command.modelSelection });
         return null;
-      default:
-        return `The test server does not know ${command.type}.`;
+      default: {
+        const change = threadChange(command, DateTime.nowUnsafe());
+        if (change === null) return `The test server does not know ${command.type}.`;
+        conversations.setThread((command as { threadId: string }).threadId, change);
+        return null;
+      }
     }
   };
 
