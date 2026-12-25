@@ -30,3 +30,7 @@ body {
 /* The look before text without a style used the system font at 16px (#576). */
 .page .action { font-family: Times; }
 .small { font-family: system-ui; font-size: 0.875rem; }
+.beside { display: flex; flex-direction: column; height: 100vh; }
+.beside-row { display: flex; flex-direction: column; justify-content: center; flex-shrink: 0; height: 80px; padding: 0 20px; background: #d5e4f3; }
+.beside-screen { display: flex; flex-direction: column; min-height: 100%; padding: 20px; gap: 18px; background: #f2f7fc; }
+.beside-screen.detail { background: #ffffff; }

@@ -2,9 +2,10 @@ import { Image, Pressable, Text, View } from '@bake-native/react';
 import { createContext, useContext, useState } from 'react';
 import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/react-router';
 import { startPostponedEnterTransition } from '@bake-native/screens';
+import Beside from './Beside';
 import coast from './coast.jpg';
 
-const Favorites = createContext({ count: 0, add: () => {} });
+const Favorites = createContext({ count: 0, add: () => {}, openBeside: () => {} });
 
 const appRouter = createRouter([
   route('/', { component: Library }),
@@ -14,7 +15,7 @@ const appRouter = createRouter([
 function Library() {
   const router = useRouter<typeof appRouter>();
   const [visits, setVisits] = useState(0);
-  const { count } = useContext(Favorites);
+  const { count, openBeside } = useContext(Favorites);
   function open() {
     setVisits((n) => n + 1);
     router.push('/photo/$id', {
@@ -35,6 +36,9 @@ function Library() {
       <Pressable className="action" onPress={open}>
         <Image nativeID="coast" className="thumbnail" source={coast} alt="" />
         <Text className="small">Open coast</Text>
+      </Pressable>
+      <Pressable className="action" onPress={openBeside}>
+        Stack beside a bar
       </Pressable>
     </View>
   );
@@ -79,8 +83,10 @@ function Photo({ route }: RouteProps<'/photo/$id'>) {
 
 export default function App() {
   const [count, setCount] = useState(0);
+  const [beside, setBeside] = useState(false);
+  if (beside) return <Beside onBack={() => setBeside(false)} />;
   return (
-    <Favorites.Provider value={{ count, add: () => setCount((n) => n + 1) }}>
+    <Favorites.Provider value={{ count, add: () => setCount((n) => n + 1), openBeside: () => setBeside(true) }}>
       <RouterProvider router={appRouter} />
     </Favorites.Provider>
   );
