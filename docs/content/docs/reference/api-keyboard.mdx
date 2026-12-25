@@ -140,7 +140,10 @@ For a long form, use [KeyboardAwareScrollView](/docs/reference/api-keyboard-awar
 
 On iOS and Android, a plain `ScrollView` that gets shorter while the keyboard is open keeps a visible focused field in view. `KeyboardAvoidingView` or your own layout can make it shorter. On Android, `adjustResize` does too in a window that is not edge-to-edge.
 
-A `ScrollView` that keeps its height does not move for the keyboard. That is the case in an edge-to-edge window, the default on Android 15 and newer for an app with `targetSdk` 35 or newer, and with `adjustNothing` as in apps from `create-bake-app`. Use `KeyboardAwareScrollView` there.
+A `ScrollView` that keeps its height does not move for the keyboard. Use `KeyboardAwareScrollView` there. On Android this is the case:
+
+- in an edge-to-edge window, the default on Android 15 and newer with `targetSdk` 35 or newer
+- with `adjustNothing`, as in apps from `create-bake-app`
 
 ## Platform differences [#platforms]
 
