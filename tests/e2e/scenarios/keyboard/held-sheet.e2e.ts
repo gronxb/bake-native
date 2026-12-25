@@ -15,20 +15,19 @@ for (const id of ['universal-ui', 'universal-ui-react'] as const) {
       const dialogs = await systemDialogs({ browser, device, platform, screen });
       await openScenario({ app, device, platform }, id);
       const edit = screen.getByRole('button', 'Edit name');
-      // The text above the field. iOS also gives the field this text, as its name.
-      const title = screen.getByText('Display name', { exact: true }).first();
       const field = screen.getByRole('textbox', 'Display name');
       const done = screen.getByRole('button', 'Done');
 
       const pressOutside = async () => {
-        const box = await atRest(title);
+        const box = await atRest(field);
         await screen.tapAt({ x: box.x + 20, y: box.y / 2 });
       };
       // The way of the system: a pull on iOS, Back on Android, Escape elsewhere.
       const systemWay = async () => {
         if (platform === 'ios') {
-          const box = await atRest(title);
-          const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+          // Just above the field, still in the sheet.
+          const box = await atRest(field);
+          const from = { x: box.x + box.width / 2, y: box.y - 8 };
           await screen.swipe({ from, to: { ...from, y: from.y + 400 }, duration: 300 });
         } else if (platform === 'android') {
           // The first Back would only close the keyboard.
