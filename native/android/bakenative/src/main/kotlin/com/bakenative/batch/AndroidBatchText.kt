@@ -10,7 +10,6 @@ import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
 import android.view.View
 import com.bakenative.BakeFontRegistry
-import com.bakenative.BakeFontRun
 import com.bakenative.BakeInlineRun
 import com.bakenative.BakeText
 import com.bakenative.BakeTypefaceCache
@@ -100,14 +99,15 @@ private fun styledText(value: String, runs: List<DecodedTextRun>, density: Float
         )
         val face = font?.primaryTypeface
             ?: BakeTypefaceCache.getForText(run.text, run.weight, run.italic != 0, run.synthesis)
-        for (part in font?.runs ?: listOf(BakeFontRun(0, run.text.length, face))) {
-            val spacing = if (part.spaced && run.fontSize > 0f) run.letterSpacing / run.fontSize else 0f
-            val next = FontSpan(part.typeface, run.fontSize * density, spacing, run.weight, run.italic, run.fontFamily)
-            // A neighbour in the same font makes the span longer.
-            val same = last?.takeIf { it == next }
-            val from = if (same != null) styled.getSpanStart(same) else start + part.start
-            last = same ?: next
-            styled.setSpan(last, from, start + part.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val spacing = if (run.fontSize > 0f) run.letterSpacing / run.fontSize else 0f
+        val parts = font?.runs
+        if (parts == null) {
+            last = styled.setFont(last, start, end, face, spacing, run, density)
+        } else {
+            for (part in parts) {
+                val partSpacing = if (part.spaced) spacing else 0f
+                last = styled.setFont(last, start + part.start, start + part.end, part.typeface, partSpacing, run, density)
+            }
         }
         start = end
     }
@@ -115,13 +115,30 @@ private fun styledText(value: String, runs: List<DecodedTextRun>, density: Float
     return styled
 }
 
+/** The span of this font. It is [last], made longer, when the part before is in the same font. */
+private fun SpannableString.setFont(
+    last: FontSpan?, start: Int, end: Int, face: Typeface, spacing: Float, run: DecodedTextRun, density: Float,
+): FontSpan {
+    val sizePx = run.fontSize * density
+    val span = if (last != null && last.isLike(face, sizePx, spacing, run)) last
+    else FontSpan(face, sizePx, spacing, run.weight, run.italic, run.fontFamily)
+    setSpan(span, if (span === last) getSpanStart(span) else start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    return span
+}
+
 /**
  * Android joins letters only up to the end of such a span, so a color inside an Arabic word must not end it. The core
  * measures neighbours in one font as one text too, and tells fonts apart by the weight, not by the file.
  */
-private data class FontSpan(
-    val face: Typeface, val sizePx: Float, val spacing: Float, val weight: Int, val italic: Int, val family: String,
+private class FontSpan(
+    private val face: Typeface, private val sizePx: Float, private val spacing: Float,
+    private val weight: Int, private val italic: Int, private val family: String,
 ) : MetricAffectingSpan() {
+    /** Compared without a new span, so that a text of several colors makes only one. */
+    fun isLike(face: Typeface, sizePx: Float, spacing: Float, run: DecodedTextRun): Boolean =
+        this.sizePx == sizePx && this.spacing == spacing && weight == run.weight && italic == run.italic &&
+            family == run.fontFamily && this.face == face
+
     override fun updateMeasureState(paint: TextPaint) {
         paint.typeface = face
         paint.textSize = sizePx
