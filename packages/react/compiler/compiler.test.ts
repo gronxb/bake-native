@@ -243,8 +243,8 @@ describe('react compiler fail-closed checks', () => {
     `);
     assert.deepEqual(res.errors, []);
 
-    // Third-party / framework package `.Provider` or `.Consumer` must still fail closed.
-    const badPkg = await checkJsx(`
+    // The build does not know a package's members: they are checked when they are created.
+    const members = `
       import { View } from '@bake-native/react';
       import { Foo } from 'some-unsupported-pkg';
       export function App() {
@@ -254,11 +254,10 @@ describe('react compiler fail-closed checks', () => {
           </View.Provider>
         );
       }
-    `);
-    assert.ok(
-      badPkg.errors.filter((e) => e.id === 'react-element').length === 2,
-      `expected package .Provider/.Consumer to fail closed, got: ${JSON.stringify(badPkg.errors)}`,
-    );
+    `;
+    assert.deepEqual((await checkJsx(members)).errors, []);
+    const { code } = reactChecks(root, 'android').plugin.transform.handler(members, join(root, 'src/App.tsx'))!;
+    assert.equal(code.match(/__bakeCheckedHost\.element\(/g)?.length, 2);
   });
 
   test('validates View style objects returned by useMemo including conditional branches', async () => {
@@ -307,18 +306,15 @@ describe('react compiler fail-closed checks', () => {
   });
 
   test.each(['getTag(c)', "'press' + 'able'", "['pressable', 'view'][c]"])(
-    'web rejects an unchecked shared JSX tag from %s',
+    'web checks a shared JSX tag from %s when it is created',
     async (expression) => {
       const source = `
         function getTag(c) { return c ? 'pressable' : 'view'; }
         export function App({ c }) { const Tag = ${expression}; return <Tag />; }
       `;
-      const { errors } = await checkJsx(source, 'src/App.tsx', 'web');
-      assert.deepEqual(
-        errors.map((e) => e.id),
-        ['react-element'],
-      );
-      for (const file of ['src/App.web.tsx', 'node_modules/lib/App.tsx']) {
+      const { handler } = reactChecks(root, 'web').plugin.transform;
+      assert.match(handler(source, join(root, 'src/App.tsx'))!.code, /return __bakeCheckedHost\.element\(/);
+      for (const file of ['src/App.tsx', 'src/App.web.tsx', 'node_modules/lib/App.tsx']) {
         assert.deepEqual((await checkJsx(source, file, 'web')).errors, []);
       }
     },
@@ -363,7 +359,7 @@ describe('react compiler fail-closed checks', () => {
     }
   });
 
-  test('accepts dynamic expressions in createElement and jsx calls while keeping JSX and literal checks fail-closed', async () => {
+  test('accepts dynamic expressions in createElement, jsx calls and JSX while keeping literal checks fail-closed', async () => {
     const ok = await checkJsx(`
       import React, { createElement } from 'react';
       import { jsx } from 'react/jsx-runtime';
@@ -386,18 +382,15 @@ describe('react compiler fail-closed checks', () => {
     `);
     assert.deepEqual(ok.errors, []);
 
-    // Dynamic JSX tags without a call site must still fail closed.
-    const badJsx = await checkJsx(`
+    // A dynamic JSX tag is checked when the element is created (made-components.test.ts).
+    const dynamicJsx = await checkJsx(`
       function getTag(): any { return 'bake-container'; }
       export function App() {
         const Tag = getTag();
         return <Tag />;
       }
     `);
-    assert.ok(
-      badJsx.errors.some((e) => e.id === 'react-element'),
-      `expected dynamic JSX tag to fail closed, got: ${JSON.stringify(badJsx.errors)}`,
-    );
+    assert.deepEqual(dynamicJsx.errors, []);
 
     // Non-string literals in createElement still fail closed statically.
     const badLiteral = await checkJsx(`

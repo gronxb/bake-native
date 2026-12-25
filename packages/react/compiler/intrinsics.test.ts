@@ -50,6 +50,16 @@ test('every canonical tag lowers like its component, including refs, spreads and
   assert.match(await compile('export const App = () => <svg><g><title>Hi</title></g></svg>'), /"title"/);
 });
 
+test('lowering adds no line, so an error keeps the line of the source', () => {
+  const source = 'const a = 1;\nexport const App = () => (\n  <view>\n    <text>hi</text>\n  </view>\n);\n';
+  const { code } = lowerViews(source, file, 'ios')!;
+  assert.equal(code.split('\n').length, source.split('\n').length);
+  assert.equal(
+    code.split('\n').findIndex((line) => line.includes('>hi<')),
+    3,
+  );
+});
+
 for (const target of ['ios', 'web']) {
   test(target + ' rejects ambiguous SVG text, HTML input types and literal React factories', () => {
     const reject = (source: string, message: string) =>
