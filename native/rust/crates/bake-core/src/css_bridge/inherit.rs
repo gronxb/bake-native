@@ -53,6 +53,8 @@ pub(crate) fn inherit_inline_style(
                 };
             }
             StyleKey::Color => o.color = argb_to_rgba(inherited.color),
+            // The cascade has decided the size and its share already.
+            StyleKey::FontSize if css.has_inline_font_size => {}
             StyleKey::FontSize => {
                 if let Some(relative) = inline.relative_font_size() {
                     o.font_size = f64::from(inherited.font_size);
