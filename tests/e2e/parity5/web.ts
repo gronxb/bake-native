@@ -646,9 +646,21 @@ const REPAINT_ALL = async (css) => {
 const embeddedCSS = ([x, y, width]: number[]) =>
   `body { display: flow-root !important; } #root { margin: ${y}px 0 0 ${x}px !important; width: ${width}px !important; }`;
 
-/** `o.rootInWindow` ({ window: [width, height], root: [x, y, width, height] }): Chromium's viewport is
- *  the whole window, with the page at `root`; captured and measured is the page's part of it. */
-export async function chromiumSnap(o) {
+interface SnapOptions {
+  /** `window`: [width, height], `root`: [x, y, width, height]. Null: the page is all there is. */
+  rootInWindow?: { window: number[]; root: number[] } | null;
+  [option: string]: any;
+}
+interface Clip {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** With `o.rootInWindow`, Chromium's viewport is the whole window, with the page at `root`; captured and
+ *  measured is the page's part of it. */
+export async function chromiumSnap(o: SnapOptions) {
   const server = await serve(o.webDir);
   const browser = o.browser ?? (await chromium.launch({ args: chromiumArgs(o.scale) }));
   const around = o.rootInWindow;
@@ -664,7 +676,8 @@ export async function chromiumSnap(o) {
     // The native target this page is compared with, for a variant whose app differs by target.
     if (o.target) await context.addInitScript((target) => (globalThis.__parity5Target = target), o.target);
     const page = await context.newPage();
-    const clip = around && { x: around.root[0], y: around.root[1], width: o.width, height: o.height };
+    // Playwright takes a clip or none, but not null.
+    const clip = around ? { x: around.root[0], y: around.root[1], width: o.width, height: o.height } : undefined;
     // In place before the page's first script, which may measure.
     if (around)
       await context.addInitScript(
@@ -692,7 +705,7 @@ export async function chromiumSnap(o) {
  * scroll origin is negative), so such a page is captured with CDP's `Page.captureScreenshot`,
  * which shows what the viewport shows.
  */
-async function viewportShot(page, path, clip = undefined) {
+async function viewportShot(page, path, clip?: Clip) {
   const leftOverflow = await page.evaluate(
     () =>
       getComputedStyle(document.documentElement).direction === 'rtl' &&

@@ -47,8 +47,7 @@ use box_paint::{paint_box_overlays, paint_box_surface};
 use controls_paint::{ControlPaintParams, paint_control_content};
 use inline_paint::paint_inline_boxes;
 use media_chrome_paint::{
-    paint_chart_content, paint_header_content, paint_image_content, paint_svg_content,
-    paint_tabbar_content,
+    paint_chart_content, paint_image_content, paint_svg_content,
 };
 use pointer::register_pointer_handlers;
 use text_paint::{TextPaintParams, paint_text_content};
@@ -333,12 +332,6 @@ fn paint_record(
                     window,
                     cx,
                 );
-            }
-            PaintContent::Header(hdr) => {
-                paint_header_content(rec, hdr, origin, bounds, svg_cache, window, cx);
-            }
-            PaintContent::TabBar(tb) => {
-                paint_tabbar_content(rec, tb, origin, bounds, svg_cache, window, cx);
             }
             PaintContent::Canvas(frame) => {
                 let image = svg_cache.borrow_mut().canvas_image(frame);

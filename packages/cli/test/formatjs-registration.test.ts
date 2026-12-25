@@ -25,7 +25,7 @@ test('the Windows installer preserves large UTF-8 records across MSVC literal li
   const json = JSON.stringify({ label: '한국어'.repeat(8192) });
   const source = intlInstaller(
     { ...plan, packs: [{ kind: 'PluralRules', locale: 'ko', tags: plan.locales, json }] },
-    true,
+    { msvc: true },
   );
   const bytes = source.match(/unsigned char pack0Bytes\[\] = \{([^}]+)\}/)![1];
   assert.deepEqual(Buffer.from(bytes.split(',').map(Number)), Buffer.from(json));
@@ -77,4 +77,14 @@ test('incomplete and conflicting pack mappings fail before the native build', ()
     /Conflicting FormatJS PluralRules data for en/,
   );
   assert.throws(() => intlInstaller({ ...plan, apis: ['unknown'] }), /Unknown FormatJS extension/);
+});
+
+test('an installer in a library of its own says its JSI and hands its errors to Hermes', () => {
+  const plan = link(['PluralRules']);
+  const library = intlInstaller(plan, { library: true });
+  assert.match(library, /^#include <bake_intl_library\.h>/);
+  assert.match(library, /const char bake_app_intl_jsi\[\] = BAKE_JSI_VERSION;/);
+  assert.match(library, /bake::own_jsi::guarded\(rt, /);
+  // A host that links the installer has one JSI: nothing to compare and nothing to hand over.
+  assert.doesNotMatch(intlInstaller(plan), /bake_intl_library|BAKE_JSI_VERSION|own_jsi/);
 });

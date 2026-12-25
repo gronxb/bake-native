@@ -1,7 +1,7 @@
 {
   "name": "enriched-markdown",
   "kind": "view",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "High-performance native rich Markdown view (UITextView + NSAttributedString on iOS, TextView + SpannableStringBuilder on Android, semantic HTML on Web, BakeNative elements on macOS and Windows) with GFM, inline spans, native selection, link events, and streaming auto-height.",
   "bake": ">=0.0.1"
 }

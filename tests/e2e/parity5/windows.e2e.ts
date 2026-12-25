@@ -35,7 +35,7 @@ import {
 // Artifacts: .e2e/parity5/windows/<cell>/ (report.json, *.png, diff-*.png), as before.
 // Self-test cells (mutated variants) pass when every injected difference was caught.
 //   PARITY5_ONLY=app-starter   only the cells whose name contains one of these (comma separated)
-// swift-ui and tabs are not Windows variants (WINDOWS_NOT_APPLICABLE); Windows has no Dynamic Type.
+// swift-ui is not a Windows variant (WINDOWS_NOT_APPLICABLE); Windows has no Dynamic Type.
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Same client sizes as the macOS cells. */
@@ -149,8 +149,8 @@ for (const c of selected) {
             : null;
         if (check) failures.push(`adoption check: ${check.count} difference(s); first: ${check.first}`);
         if (dump.errors?.length) failures.push(`host errors: ${dump.errors.slice(0, 2).join(' | ')}`);
-        // The host draws the navigation bar inside the page, so the page is the whole client area. The
-        // dump repeats the size it was asked for; only the captures show the window's real size.
+        // The page is the whole client area: the CSS header and tab bar are nodes inside it. The dump
+        // repeats the size it was asked for; only the captures show the window's real size.
         const expectViewport: [number, number] = [...SIZES[c.size]];
         failures.push(
           ...captureFailures(

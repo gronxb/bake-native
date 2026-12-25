@@ -55,6 +55,9 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal val isProgrammaticSmoothScrollForTest: Boolean
         get() = programmaticSmoothScroll
 
+    /** Whether it is one of its host's [BakeActiveLists], which writes this. */
+    internal var isActive = false
+
     /** The pass of a row that is a view of the app, from `BakeViewHost.factoryPasses`. */
     internal var passOf: ((View) -> NativeViewPass?)? = null
 

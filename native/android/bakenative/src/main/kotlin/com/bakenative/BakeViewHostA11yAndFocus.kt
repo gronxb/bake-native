@@ -2,11 +2,14 @@ package com.bakenative
 
 import android.content.Context
 import android.os.Build
+import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 
 internal fun BakeViewHost.setA11yImpl(
     view: View,
@@ -54,12 +57,23 @@ internal fun BakeViewHost.setA11yImpl(
     if (pane) view.accessibilityPaneTitle = config.contentDescription
     view.contentDescription = if (pane) null else config.contentDescription
 
+    // A list scrolls for a screen reader in a delegate of its own. The one below replaces it, so it asks it first.
+    val scrolling = (view as? BakeRecyclerList)?.compatAccessibilityDelegate
     view.accessibilityDelegate = object : View.AccessibilityDelegate() {
         override fun getAccessibilityNodeProvider(host: View) =
             (host as? BakeText)?.inlineProvider ?: super.getAccessibilityNodeProvider(host)
 
+        override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean =
+            scrolling?.performAccessibilityAction(host, action, args)
+                ?: super.performAccessibilityAction(host, action, args)
+
+        override fun onInitializeAccessibilityEvent(host: View, event: AccessibilityEvent) =
+            scrolling?.onInitializeAccessibilityEvent(host, event)
+                ?: super.onInitializeAccessibilityEvent(host, event)
+
         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-            super.onInitializeAccessibilityNodeInfo(host, info)
+            scrolling?.onInitializeAccessibilityNodeInfo(host, AccessibilityNodeInfoCompat.wrap(info))
+                ?: super.onInitializeAccessibilityNodeInfo(host, info)
             if (pane) info.paneTitle = host.accessibilityPaneTitle
             if (hint.isNotEmpty()) info.hintText = hint
             if (host !is BakeView) restoreOverflowBounds(host, info)
@@ -164,8 +178,7 @@ internal fun headingHoldsControl(host: View): Boolean {
  * A button or other non-text element the page focused (`element.focus()`) takes focus in touch
  * mode only while it holds it. Android spends a tap on a view that is focusable in touch mode
  * but not focused on giving it focus, with no click (`View.onTouchEvent`); on the web a press
- * always clicks. A view loses focus without the page asking (moved into a dialog's window,
- * another view took it), so it stops being focusable in touch mode then, or at once when it
+ * always clicks. A view loses focus without the page asking (another view took it), so it stops being focusable in touch mode then, or at once when it
  * could not take focus.
  */
 internal class TouchFocusCleanupListener(
@@ -192,7 +205,6 @@ internal fun keepTapsAfterFocus(view: View, took: Boolean) {
 }
 
 internal fun BakeViewHost.setFocusImpl(view: View, focused: Boolean) {
-    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     if (focused) {
         // A tapped EditText already started its IME request. The focus echo
         // from the document must not start another show during that animation.
@@ -201,14 +213,9 @@ internal fun BakeViewHost.setFocusImpl(view: View, focused: Boolean) {
         view.isFocusableInTouchMode = true
         val took = view.requestFocus()
         if (view !is EditText) keepTapsAfterFocus(view, took)
-        if (view is EditText && took) {
-            view.post {
-                if (!view.isFocused || !view.isShown) return@post
-                @Suppress("DEPRECATION")
-                imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
-            }
-        }
+        if (view is EditText && took) showKeyboardSoon(view)
     } else {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         val root = view.rootView
         val token = view.windowToken
         clearFocusToPage(view)

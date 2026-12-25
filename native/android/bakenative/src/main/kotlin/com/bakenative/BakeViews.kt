@@ -307,9 +307,12 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         super.setOnTouchListener(l)
     }
 
+    // As ViewGroup does, but with the dispatcher's flag. ViewGroup clears its own only in the dispatch that ours replaces,
+    // and with that flag still set it would not tell the parent in the next gesture.
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        if (touchDispatcher.disallowIntercept == disallowIntercept) return
         touchDispatcher.disallowIntercept = disallowIntercept
-        super.requestDisallowInterceptTouchEvent(disallowIntercept)
+        parent?.requestDisallowInterceptTouchEvent(disallowIntercept)
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
@@ -321,7 +324,11 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
             handleOnTouchEvent = ::onTouchEvent,
         )
 
-    internal fun currentBackgroundArgb(): Int? = if (box.hasBg) box.bgArgb else null
+    /** Whether [backgroundArgb] is a colour that shows. Two answers, as an `Int?` would be an object on each commit. */
+    internal val hasBackground: Boolean get() = box.hasBg
+
+    /** Only with [hasBackground]: a view without a background holds black here. */
+    internal val backgroundArgb: Int get() = box.bgArgb
 
     internal fun copyCornerRadii(out: FloatArray): Boolean {
         if (!box.hasAnyRadius || out.size < 8) return false

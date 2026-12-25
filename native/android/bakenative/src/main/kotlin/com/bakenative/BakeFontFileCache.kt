@@ -30,6 +30,9 @@ internal class BakeFontFileCache<T : Any>(private val stampOf: (File) -> Any? = 
         files.forEach(::check)
     }
 
+    /** What [check] saw of the file last. */
+    fun stamp(source: String): Any? = stamps[source]
+
     operator fun get(source: String, variant: String): T? = values[source]?.get(variant)
 
     operator fun set(source: String, variant: String, value: T) {
