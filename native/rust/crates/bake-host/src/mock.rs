@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use crate::c_vtable::CHostVTable;
 use crate::config::NativeHostConfig;
 use crate::mock_trampolines;
+use crate::paint::PaintSpan;
 use crate::types::{
     ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
     ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
@@ -27,6 +28,8 @@ pub struct MockHostConfig {
     pub frame_requests: u32,
     pub direct_gpu_calls: u32,
     pub paint: BTreeMap<MockViewId, Vec<u32>>,
+    /// The size of the last full paint, and the last `flat`, which a span without items sends too.
+    pub paint_spans: BTreeMap<MockViewId, PaintSpan>,
     next_id: usize,
 }
 
@@ -52,6 +55,7 @@ impl MockHostConfig {
             frame_requests: 0,
             direct_gpu_calls: 0,
             paint: BTreeMap::new(),
+            paint_spans: BTreeMap::new(),
             next_id: 2,
         }
     }
@@ -225,7 +229,9 @@ impl NativeHostConfig for MockHostConfig {
         });
     }
 
-    fn reserve_paint(&mut self, view: Self::View, visual: &ResolvedVisual, span: crate::paint::PaintSpan) -> Option<&mut [u32]> {
+    fn reserve_paint(&mut self, view: Self::View, visual: &ResolvedVisual, span: PaintSpan) -> Option<&mut [u32]> {
+        let last = self.paint_spans.entry(view).or_default();
+        *last = if span.count == 0 { PaintSpan { flat: span.flat, ..*last } } else { span };
         if span.count == 0 {
             self.views.get_mut(&view).unwrap().visual = Some(*visual);
             return None;

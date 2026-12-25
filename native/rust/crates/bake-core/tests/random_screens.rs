@@ -31,11 +31,15 @@ use bake_host::{MockViewId, MockViewState};
 use screen_model::*;
 use std::{
     collections::{BTreeMap, HashMap},
-    fmt::Write,
     panic::{AssertUnwindSafe, catch_unwind},
     ptr::null_mut,
 };
 use support::{MockDoc, mock_doc};
+
+/// The first word of the lines that are read from the core, after all lines of the host.
+const RECT: &str = "rect of item ";
+/// An id in the host that belongs to no node of the page.
+const UNKNOWN: &str = "an unknown node";
 
 /// A document, and the node of each item of the page. A released node is null.
 struct Screen {
@@ -88,7 +92,6 @@ impl Screen {
     }
 
     unsafe fn apply(&mut self, page: &Page, change: Change) {
-        let of = |item: usize| (self.nodes[item], &page.items[item]);
         match change {
             Change::Insert { item, parent, before, new } => {
                 if new {
@@ -104,16 +107,20 @@ impl Screen {
                     page.subtree(item).into_iter().for_each(|i| self.release(i));
                 }
             }
+            Change::Renew { old, item, parent, before } => {
+                self.apply(page, Change::Remove { item: old, keep: false });
+                self.apply(page, Change::Insert { item, parent, before, new: true });
+            }
             Change::PutBack { item, parent } => self.doc.insert_node(self.nodes[parent], self.nodes[item], null_mut()),
             Change::Text(item) => {
-                if let (node, Item { text: Some(text), .. }) = of(item) {
-                    self.doc.set_text(node, text);
+                if let Some(text) = page.items[item].text {
+                    self.doc.set_text(self.nodes[item], text);
                 }
             }
             Change::Class(item) => self.doc.set_class_list(self.nodes[item], &page.items[item].class),
             Change::Style(item) => {
-                let (node, Item { style, .. }) = of(item);
-                self.doc.set_attr(node, "style", (!style.is_empty()).then_some(*style));
+                let style = page.items[item].style;
+                self.doc.set_attr(self.nodes[item], "style", (!style.is_empty()).then_some(style));
             }
             Change::Number(item, number) => {
                 let (key, value, unit) = NUMBERS[number];
@@ -144,7 +151,7 @@ impl Screen {
         let mut lines = Vec::new();
         self.view_lines(MockViewId((*self.doc.root).view as usize), &ids, &views, &mut lines);
         for item in page.subtree(0) {
-            lines.push(format!("item {item} rect: {:?}", self.doc.node_rect(self.nodes[item])));
+            lines.push(format!("{RECT}{item}: {:?}", self.doc.node_rect(self.nodes[item])));
         }
         // The dump has the addresses of views and nodes.
         for (i, line) in self.doc.layout_dump_json().split("{\"path\":").enumerate() {
@@ -167,9 +174,10 @@ impl Screen {
             custom, sticky, scroll_to, list_config, list_scroll_to, handlers, a11y, focused, released, ..
         } = &self.doc.host.views[&id];
         // NEVER_SENT: each field whose first value a host has without being told, with that value.
-        let handlers = handlers.map_or((None, 0), |(node, mask)| (ids.get(&node.bits()), mask));
-        let handlers = if handlers.1 == 0 { (None, 0) } else { handlers };
+        let who = |id: u64| ids.get(&id).map_or(UNKNOWN.into(), |item| format!("item {item}"));
+        let handlers = handlers.filter(|h| h.1 != 0).map(|(node, mask)| (who(node.bits()), mask));
         let order: Vec<_> = children.iter().map(|c| views.get(c)).collect();
+        // A line for each part, so that the first difference names it.
         let mut line = |what: &str, value: &dyn std::fmt::Debug| out.push(format!("{name} {what}: {value:?}"));
         line("kind", &(kind, custom_type));
         line("order", &order);
@@ -184,15 +192,17 @@ impl Screen {
         line("handlers", &handlers);
         line("accessibility", a11y);
         line("released", released);
-        let words = self.doc.host.paint.get(&id).map_or(&[][..], |words| words);
-        let mut paint = String::new();
-        for item in words.chunks(16) {
-            // Words 2 and 3 of an item are the id of its node. The rest at the end are gradient stops.
-            let node = item.get(3).map(|_| ids.get(&(u64::from(item[2]) | (u64::from(item[3]) << 32))));
-            let rest = if item.len() == 16 { (&item[..2], node.flatten(), &item[4..]) } else { (item, None, &[][..]) };
-            let _ = write!(paint, "{rest:x?} ");
+        let span = self.doc.host.paint_spans.get(&id).copied().unwrap_or_default();
+        if let Some(words) = self.doc.host.paint.get(&id) {
+            let (items, stops) = words.split_at(span.count as usize * 16);
+            for (i, item) in items.chunks(16).enumerate() {
+                // Words 2 and 3 are the id of the node.
+                let node = who(u64::from(item[2]) | (u64::from(item[3]) << 32));
+                line(&format!("paint item {i}"), &format_args!("{node} {:x?} {:x?}", &item[..2], &item[4..]));
+            }
+            line("paint stops", &format_args!("{stops:x?}"));
         }
-        line("paint", &paint);
+        line("paint size and flat", &span);
         for &child in children {
             self.view_lines(child, ids, views, out);
         }
@@ -201,7 +211,7 @@ impl Screen {
 
 /// A wrong answer that the check must reject.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Fault { Frame, Order, Color, Text, Handlers, StaysAfterRemoval, Leak, SkippedStep }
+enum Fault { Frame, Order, Color, OldPaint, Text, Handlers, StaysAfterRemoval, Leak, SkippedStep }
 
 /// Changes what the host was told, or false when the screen has nothing to change.
 unsafe fn plant(screen: &mut Screen, fault: Fault) -> bool {
@@ -225,7 +235,7 @@ unsafe fn plant(screen: &mut Screen, fault: Fault) -> bool {
             let old = host.views.iter().find(|(_, v)| v.released).map(|(&id, _)| id);
             old.map(|id| host.views.get_mut(&root).unwrap().children.push(id))
         }
-        Fault::Leak | Fault::SkippedStep => None,
+        Fault::Leak | Fault::SkippedStep | Fault::OldPaint => None,
     }
     .is_some()
 }
@@ -252,7 +262,6 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
     let (mut planted, mut commits) = (false, 0);
     for &step in history.iter().chain([&Step::Commit]) {
         if step != Step::Commit {
-            // `Change::Remove` needs the parent, which a removed item keeps in the page.
             let change = page.change(step);
             if fault == Some(Fault::SkippedStep) && !planted && commits > 0 && matches!(step, Step::Class { class: 6, .. }) {
                 planted = true;
@@ -262,7 +271,13 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
             steps.push(step);
             continue;
         }
+        // The new properties without the new paint, as if the core had sent a span without items.
+        let old = (fault == Some(Fault::OldPaint) && commits > 0)
+            .then(|| (screen.doc.host.paint.clone(), screen.doc.host.paint_spans.clone()));
         screen.commit(&page);
+        if let Some(old) = old {
+            (screen.doc.host.paint, screen.doc.host.paint_spans) = old;
+        }
         commits += 1;
         if let Some(fault) = fault.filter(|_| !planted) {
             planted = plant(&mut screen, fault);
@@ -274,10 +289,14 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
             let line = |lines: &[String]| lines.get(at).cloned().unwrap_or("nothing".into());
             return Err(format!("after commit {commits}\n  shows    {}\n  expected {}", line(&lines), line(&expected)));
         }
+        if let Some(line) = lines.iter().find(|line| line.contains(UNKNOWN)) {
+            return Err(format!("after commit {commits}: {line}"));
+        }
         if let [step] = steps[..] {
+            let shown = |lines: &[String]| lines.iter().take_while(|l| !l.starts_with(RECT)).cloned().collect::<Vec<_>>();
             let counts = seen.entry(name(step)).or_default();
             counts.0 += 1;
-            counts.1 += u32::from(lines != last);
+            counts.1 += u32::from(shown(&lines) != shown(&last));
         }
         (last, steps) = (lines, Vec::new());
     }
@@ -340,7 +359,8 @@ fn random(seed: u64, commits: usize) -> Vec<Step> {
             history.push(match kind {
                 0..=5 => Step::Create { kind: pick(6), parent, at, class: pick(CLASSES.len()), text: pick(TEXTS.len()) },
                 6..=9 => Step::Move { node, parent, at },
-                10..=12 => Step::Remove { node, keep: pick(3) == 0 },
+                10..=11 => Step::Remove { node, keep: pick(3) == 0 },
+                12 => Step::Renew { node },
                 13 => Step::PutBack { node, parent },
                 14..=15 => Step::Text { node, text: pick(TEXTS.len()) },
                 16..=21 => Step::Class { node, class: pick(CLASSES.len()), leaf: pick(2) == 0 },
@@ -388,7 +408,7 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
 fn wrong_answers_are_rejected() {
     use Fault::*;
     for (fault, expected) in [
-        (Frame, " frame: "), (Order, " order: "), (Color, " paint: "), (Text, " text: "),
+        (Frame, " frame: "), (Order, " order: "), (Color, " paint item 1: "), (OldPaint, " paint item "), (Text, " text: "),
         (Handlers, " handlers: "), (StaysAfterRemoval, " order: "), (Leak, "after everything is removed: "),
         (SkippedStep, " visual: "),
     ] {
@@ -396,12 +416,12 @@ fn wrong_answers_are_rejected() {
             Step::Create { kind: 0, parent: 0, at: 0, class: 0, text: 0 },
             Step::Create { kind: 2, parent: 1, at: 0, class: 0, text: 2 },
             Step::Create { kind: 0, parent: 1, at: 1, class: 0, text: 0 },
+            Step::Press { node: 2, on: true },
             Step::Commit,
             Step::Class { node: 2, class: 6, leaf: false },
-            Step::Remove { node: 0, keep: true },
+            Step::Remove { node: 1, keep: true },
         ];
-        // The first item stays, so that something is shown next to the view that should be gone.
-        let history = if fault == StaysAfterRemoval { page.to_vec() } else { page[..5].to_vec() };
+        let history = if fault == StaysAfterRemoval { page.to_vec() } else { page[..6].to_vec() };
         assert_eq!(check(&history, None).err(), None, "{fault:?}: right without the fault");
         let error = check(&history, Some(fault)).expect_err(&format!("{fault:?} was accepted"));
         println!("{fault:?}: {error}");

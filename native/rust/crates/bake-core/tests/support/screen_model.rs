@@ -62,6 +62,8 @@ pub enum Step {
     Create { kind: usize, parent: usize, at: usize, class: usize, text: usize },
     Move { node: usize, parent: usize, at: usize },
     Remove { node: usize, keep: bool },
+    /// A new node with the same content takes the place of the old one, as after a new `key`.
+    Renew { node: usize },
     /// A removed node is dead, so the document refuses it.
     PutBack { node: usize, parent: usize },
     Text { node: usize, text: usize },
@@ -81,6 +83,7 @@ pub enum Step {
 pub enum Change {
     Insert { item: usize, parent: usize, before: Option<usize>, new: bool },
     Remove { item: usize, keep: bool },
+    Renew { old: usize, item: usize, parent: usize, before: Option<usize> },
     PutBack { item: usize, parent: usize },
     Text(usize),
     Class(usize),
@@ -115,6 +118,7 @@ pub struct Page {
     pub items: Vec<Item>,
     pub sheets: Vec<(&'static str, &'static str)>,
     pub window: (f32, f32),
+    /// Dark, scale, right to left.
     pub settings: (bool, f32, bool),
 }
 
@@ -172,6 +176,13 @@ impl Page {
         self.items[parent].children.retain(|&c| c != item);
     }
 
+    fn die(&mut self, item: usize, keep: bool) {
+        self.unlink(item);
+        for i in self.subtree(item) {
+            (self.items[i].live, self.items[i].kept) = (false, keep);
+        }
+    }
+
     /// None when no node fits.
     pub fn change(&mut self, step: Step) -> Option<Change> {
         Some(match step {
@@ -197,11 +208,19 @@ impl Page {
             }
             Step::Remove { node, keep } => {
                 let item = self.live(node)?;
-                self.unlink(item);
-                for i in self.subtree(item) {
-                    (self.items[i].live, self.items[i].kept) = (false, keep);
-                }
+                self.die(item, keep);
                 Change::Remove { item, keep }
+            }
+            Step::Renew { node } => {
+                let old = self.live(node)?;
+                let parent = self.items[old].parent;
+                let at = self.items[parent].children.iter().position(|&c| c == old)?;
+                self.die(old, false);
+                let item = self.items.len();
+                self.items.push(Item { children: Vec::new(), live: true, ..self.items[old].clone() });
+                let before = self.items[parent].children.get(at).copied();
+                self.items[parent].children.insert(at, item);
+                Change::Renew { old, item, parent, before }
             }
             Step::PutBack { node, parent } => {
                 let item = self.nth(node, |i| self.items[i].kept)?;
