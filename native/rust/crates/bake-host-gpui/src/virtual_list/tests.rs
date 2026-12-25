@@ -1,4 +1,5 @@
 use super::*;
+use bake_core::list_place::RowEdit;
 
 #[test]
 fn dynamic_height_update_above_viewport_preserves_scroll_anchor() {
@@ -124,7 +125,7 @@ fn item_count_zero_unbinds_all_slots_and_scroll_boundary_reports_unmoved() {
 }
 
 #[test]
-fn prepend_shifts_heights_and_scroll_to_index_uses_measured_offsets() {
+fn rows_at_the_front_shift_heights_and_scroll_to_index_uses_measured_offsets() {
     // Normal dynamic list: rows [120, 80, 60, 50] -> scroll_to_index(2) = 200!
     let cfg = GpuiListConfig {
         item_count: 4,
@@ -144,10 +145,15 @@ fn prepend_shifts_heights_and_scroll_to_index_uses_measured_offsets() {
 
     // Prepend 2 items at index 0 -> old row 0 (120) moves to index 2, scroll shifts +100,
     // and visible shifted rows emit Bind events so JS updates slot content.
-    let prepend_events = vl.apply_prepend(2, 100.0);
+    let front = |added, old| RowsCommand {
+        seq: 1,
+        edits: vec![RowEdit { at: 0, removed: 0, added }],
+        keep: Keep::Row { old, new: old + added },
+    };
+    let events = vl.apply_rows(&front(2, 2), 6, 100.0);
     assert!(
-        prepend_events.iter().any(|e| matches!(e, SlotEvent::Bind { row_pos: 2, .. })),
-        "prepend must emit Bind for shifted visible row 2: {prepend_events:?}"
+        events.iter().any(|e| matches!(e, SlotEvent::Bind { row_pos: 2, .. })),
+        "the visible row 2 has another index: {events:?}"
     );
     assert_eq!(vl.row_height(0), 50.0);
     assert_eq!(vl.row_height(1), 50.0);
@@ -179,7 +185,7 @@ fn prepend_shifts_heights_and_scroll_to_index_uses_measured_offsets() {
     // Prepend 1 newest item at index 0 while unpinned at scroll_offset = 100:
     // top-down rowTop(old + 1) is unchanged -> scroll_offset stays at 100!
     inv.scroll_to(100.0, 150.0);
-    inv.apply_prepend(1, 150.0);
+    inv.apply_rows(&front(1, 1), 5, 150.0);
     assert_eq!(inv.row_height(1), 40.0);
     assert_eq!(inv.row_height(2), 100.0);
     assert_eq!(inv.scroll_offset, 100.0);
@@ -197,5 +203,61 @@ fn recycled_slot_keeps_row_and_content_offset_on_the_scroll_axis() {
         assert_eq!(list.slot_placement(slot, len), Some((10, content)));
         assert_eq!(list.scroll_xy(), if horizontal { (105., 0.) } else { (0., 105.) });
         assert_eq!(list.slot_placement(8, len), None);
+    }
+}
+
+/// `docs/design/list-place/cases.json`: what Chromium does. The core chose the row in `keep`.
+#[test]
+fn the_list_is_where_chromium_has_it_after_rows_came_or_went() {
+    let table: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../../../docs/design/list-place/cases.json")).unwrap();
+    let numbers = |value: &serde_json::Value| -> Vec<f32> {
+        value.as_array().unwrap().iter().map(|n| n.as_f64().unwrap() as f32).collect()
+    };
+    let viewport = table["viewport"].as_f64().unwrap() as f32;
+    for case in table["cases"].as_array().unwrap() {
+        let (old_rows, mut added) = (numbers(&case["rows"]), numbers(&case["added"]).into_iter());
+        let edits: Vec<_> = numbers(&case["edits"])
+            .chunks(3)
+            .map(|e| RowEdit { at: e[0] as u32, removed: e[1] as u32, added: e[2] as u32 })
+            .collect();
+        let mut rows: Vec<f32> = (0..old_rows.len())
+            .map(|i| case["changed"][i.to_string()].as_f64().map_or(old_rows[i], |h| h as f32))
+            .collect();
+        let mut shift = 0i64;
+        for edit in &edits {
+            let from = (i64::from(edit.at) + shift) as usize;
+            rows.splice(from..from + edit.removed as usize, added.by_ref().take(edit.added as usize));
+            shift += i64::from(edit.added) - i64::from(edit.removed);
+        }
+        let keep = match (case["keep"][0].as_i64().unwrap(), case["keep"][1].as_i64().unwrap()) {
+            (-2, _) => Keep::Start,
+            (-1, _) => Keep::Offset,
+            (old, new) => Keep::Row { old: old as u32, new: new as u32 },
+        };
+        let mut cfg = GpuiListConfig {
+            item_count: old_rows.len(),
+            item_height: 50.0,
+            horizontal: false,
+            dynamic_height: true,
+            sticky_to_bottom: case["start"] == "end",
+            align_to_end: false,
+            inverted: case["start"] == "inverted",
+        };
+        let mut list = GpuiVirtualListState::new_with_config(cfg, 14);
+        let _ = list.sync_config_with_viewport(cfg, 14, viewport);
+        for (row, height) in old_rows.iter().enumerate() {
+            list.update_measured_size(row, *height, viewport);
+        }
+        list.scroll_to(case["offset"].as_f64().unwrap() as f32, viewport);
+        cfg.item_count = rows.len();
+        if !edits.is_empty() {
+            list.apply_rows(&RowsCommand { seq: 1, edits, keep }, rows.len(), viewport);
+        }
+        let _ = list.sync_config_with_viewport(cfg, 14, viewport);
+        for (row, height) in rows.iter().enumerate() {
+            list.update_measured_size(row, *height, viewport);
+        }
+        assert_eq!(list.scroll_offset, case["expected"].as_f64().unwrap() as f32, "{} {}", case["start"], case["name"]);
     }
 }

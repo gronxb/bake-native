@@ -1,0 +1,80 @@
+package com.bakenative
+
+import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** `docs/design/list-place/cases.json`: what Chromium does when rows come or go. The core chose the row in `keep`. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 34])
+class BakeListPlaceTest {
+    private val table = JSONObject(File("../../../docs/design/list-place/cases.json").readText())
+    private val viewport = table.getDouble("viewport").toFloat()
+    private val cases = table.getJSONArray("cases").let { all -> List(all.length()) { all.getJSONObject(it) } }
+
+    private fun JSONArray.floats() = List(length()) { getDouble(it).toFloat() }
+
+    private fun heightsAfter(case: JSONObject, edits: IntArray): List<Float> {
+        val changed = case.getJSONObject("changed")
+        val old = case.getJSONArray("rows").floats().mapIndexed { i, h -> changed.optDouble("$i", h.toDouble()).toFloat() }
+        val added = ArrayDeque(case.getJSONArray("added").floats())
+        val next = ArrayList<Float>()
+        var from = 0
+        for (e in edits.indices step 3) {
+            next += old.subList(from, edits[e])
+            repeat(edits[e + 2]) { next += added.removeFirst() }
+            from = edits[e] + edits[e + 1]
+        }
+        return next + old.subList(from, old.size)
+    }
+
+    private fun offsetAfter(case: JSONObject, keep: (JSONArray) -> Pair<Int, Int>): Float {
+        val rows = case.getJSONArray("rows").floats()
+        val start = when (case.getString("start")) {
+            "inverted" -> LIST_FLAG_INVERTED
+            "end" -> LIST_FLAG_STICKY_BOTTOM
+            else -> 0
+        }
+        val list = BakeListMetrics()
+        list.setFlags(LIST_FLAG_DYNAMIC_HEIGHT or start)
+        list.setViewportExtent(viewport)
+        list.setConfig(rows.size, 50f)
+        rows.forEachIndexed { row, height -> list.recordMeasuredExtent(row, height) }
+        list.onUserScroll(case.getDouble("offset").toFloat())
+        val edits = case.getJSONArray("edits").floats().map { it.toInt() }.toIntArray()
+        val next = heightsAfter(case, edits)
+        val (old, new) = keep(case.getJSONArray("keep"))
+        if (edits.isNotEmpty()) list.applyRows(BakeListRows(1, edits, old, new), next.size)
+        list.setConfig(next.size, 50f)
+        next.forEachIndexed { row, height -> list.recordMeasuredExtent(row, height) }
+        return list.currentScrollOffsetDp
+    }
+
+    @Test
+    fun theListIsWhereChromiumHasIt() {
+        for (case in cases) {
+            val offset = offsetAfter(case) { it.getInt(0) to it.getInt(1) }
+            val name = "${case.getString("start")}: ${case.getString("name")}"
+            assertEquals(name, case.getDouble("expected").toFloat(), offset, 0.01f)
+        }
+    }
+
+    @Test
+    fun aListThatOnlyKeepsItsOffsetFailsTheTable() {
+        val failing = cases.count { case -> offsetAfter(case) { -1 to -1 } != case.getDouble("expected").toFloat() }
+        assertTrue("$failing cases", failing >= 20)
+    }
+
+    @Test
+    fun aRowThatWentHasNoNewIndex() {
+        val rows = BakeListRows(1, intArrayOf(1, 0, 2, 5, 2, 0), 0, 0)
+        assertEquals(listOf(0, 3, 6, -1, -1, 7), listOf(0, 1, 4, 5, 6, 7).map(rows::rowAfter))
+        assertEquals(10, rows.countAfter(10))
+    }
+}

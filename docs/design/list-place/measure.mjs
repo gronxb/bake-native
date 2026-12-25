@@ -12,7 +12,8 @@ const same = Array.from({ length: 30 }, () => 50);
 const mixed = Array.from({ length: 30 }, (_, i) => 30 + ((i * 37) % 90));
 
 // `edits` is [at, removed, added, ...] in old rows, `added` the heights of the new rows in order,
-// `changed` new heights of old rows. `offset` is the distance from the top of the content.
+// `changed` new heights of old rows. `offset` is the distance from the top of the content. `keep` is the
+// first visible row from the start that is still there, as [old, new]: [-1, -1] for none, [-2, -2] at the start.
 const top = [
   ['2 rows at the front', { edits: [0, 0, 2] }],
   ['2 rows behind the first row', { edits: [1, 0, 2] }],
@@ -96,6 +97,12 @@ const measure = (c) =>
       await tick();
       await tick();
       const from = offset();
+      const box = list.getBoundingClientRect();
+      const visible = nodes.filter((node) => {
+        const { top, bottom } = node.getBoundingClientRect();
+        return bottom > box.top && top < box.bottom;
+      });
+      const atStart = list.scrollTop === 0;
       const next = [];
       const fresh = c.added.map(row);
       let old = 0;
@@ -111,15 +118,17 @@ const measure = (c) =>
       inDocument(next).forEach((node, i) => node.isConnected || list.insertBefore(node, list.children[i] ?? null));
       await tick();
       await tick();
-      return { from, to: offset() };
+      const stays = (c.start === 'end' ? visible.toReversed() : visible).find((node) => node.isConnected);
+      const keep = atStart ? [-2, -2] : [nodes.indexOf(stays), next.indexOf(stays)];
+      return { from, to: offset(), keep };
     },
     [c, VIEWPORT],
   );
 const measured = [];
 for (const c of cases) {
-  const { from, to } = await measure(c);
+  const { from, to, keep } = await measure(c);
   if (from !== c.offset) throw new Error(`${c.name}: the list is at ${from}, not at ${c.offset}`);
-  measured.push({ ...c, expected: to });
+  measured.push({ ...c, keep, expected: to });
 }
 const file = fileURLToPath(new URL('cases.json', import.meta.url));
 const lines = measured.map((c) => '    ' + JSON.stringify(c)).join(',\n');

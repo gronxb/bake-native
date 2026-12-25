@@ -31,7 +31,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   private let listLayout: BakeListCollectionLayout
   internal var metrics = BakeListMetrics()
-  internal var lastPrependSeq: UInt32 = 0
+  internal var lastRowsSeq: UInt32 = 0
   internal var lastScrollIndexSeq: UInt32 = 0
   private var configuredItemCount: Int = 0
   private var loadedItemCount: Int = 0
@@ -44,6 +44,9 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   private var isApplyingProgrammaticOffset: Bool = false
   private var isAnimatingProgrammaticScroll: Bool = false
   private var programmaticScrollTarget: CGPoint?
+  /// The row that an animated `scrollToIndex` goes to.
+  private var programmaticScrollRow: Int?
+  private var measuresAfterReload = false
   private var reportedOffset: CGPoint = .zero
   private var reportedContentSize: CGSize = CGSize(width: -1, height: -1)
   private var reportedSlotLayouts: [ObjectIdentifier: (row: Int, x: CGFloat, y: CGFloat)] = [:]
@@ -236,17 +239,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   private func emitScrollEventIfNeeded(offset: CGPoint) {
     guard let onScrollEvent else { return }
     let ev = metrics.scrollEvent(offset: offset)
-    if let last = lastEmittedScrollEvent,
-       abs(last.x - ev.x) <= 0.01,
-       abs(last.y - ev.y) <= 0.01,
-       abs(last.contentWidth - ev.contentWidth) <= 0.01,
-       abs(last.contentHeight - ev.contentHeight) <= 0.01,
-       abs(last.viewportWidth - ev.viewportWidth) <= 0.01,
-       abs(last.viewportHeight - ev.viewportHeight) <= 0.01,
-       last.isAtEnd == ev.isAtEnd
-    {
-      return
-    }
+    if let last = lastEmittedScrollEvent, last.isClose(to: ev) { return }
     lastEmittedScrollEvent = ev
     onScrollEvent(ev)
   }
@@ -281,6 +274,33 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     onScrollOffset?(self, clamped)
     if changed {
       emitScrollEventIfNeeded(offset: clamped)
+    }
+  }
+
+  /// The content moved by `delta` under the reader. A finger on the list, a fling and an animated scroll
+  /// go on: only setting the property keeps them, as in Apple's StreetScroller. UIKit did `done` already.
+  private func moveContentOffset(by delta: CGFloat, done: CGFloat = 0) {
+    let goal = isAnimatingProgrammaticScroll ? programmaticScrollTarget : nil
+    guard isDragging || isDecelerating || goal != nil else {
+      applyContentOffsetProgrammatically(pointForAlongAxis(currentAlongAxisOffset + delta - done))
+      return
+    }
+    let prev = isApplyingProgrammaticOffset
+    isApplyingProgrammaticOffset = true
+    if metrics.horizontal {
+      contentOffset.x += delta - done
+    } else {
+      contentOffset.y += delta - done
+    }
+    isApplyingProgrammaticOffset = prev
+    if let goal {
+      let row = programmaticScrollRow.map(metrics.scrollOffsetForIndex)
+      let along = row ?? (metrics.horizontal ? goal.x : goal.y) + delta
+      applyContentOffsetProgrammatically(pointForAlongAxis(along), animated: true)
+    } else {
+      reportedOffset = pointForAlongAxis(currentAlongAxisOffset)
+      onScrollOffset?(self, reportedOffset)
+      emitScrollEventIfNeeded(offset: reportedOffset)
     }
   }
 
@@ -334,6 +354,11 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
         isInLayoutPass = false
       }
       sweepOffscreenBoundCells()
+    }
+
+    if measuresAfterReload && !isInLayoutPass && !needsReload {
+      measuresAfterReload = false
+      syncDynamicSlotMeasurements()
     }
 
     // Only bordered lists can have a padding-box background or a border ring.
@@ -458,7 +483,9 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
         listLayout.pendingContentOffsetAdjustment = .zero
         listLayout.pendingTargetContentOffset = nil
       }
-      if abs(currentAlongAxisOffset - targetAlong) > 0.25 || adjustInverted {
+      if adjustInverted {
+        moveContentOffset(by: deltaAlong, done: currentAlongAxisOffset - currentAlong)
+      } else if abs(currentAlongAxisOffset - targetAlong) > 0.25 {
         applyContentOffsetProgrammatically(pointForAlongAxis(targetAlong), animated: false)
       }
       syncContentSizeToCoreIfNeeded()
@@ -476,7 +503,11 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
 
     if abs(targetAlong - currentAlong) > 0.25 && bounds.width > 0 && bounds.height > 0 {
-      pendingScrollOffset = pointForAlongAxis(targetAlong)
+      if flags.contains(.inverted) && hasPerformedInitialLoad && !orientationOrModeChanged && pendingScrollOffset == nil {
+        moveContentOffset(by: targetAlong - currentAlong)
+      } else {
+        pendingScrollOffset = pointForAlongAxis(targetAlong)
+      }
     }
 
     listLayout.invalidateLayout()
@@ -535,24 +566,27 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     onUnbindSlot?(slotIndex)
   }
 
-  /// Applies a prepend of `delta` items at index 0 (signaled via `data-bake-list-prepend`),
-  /// shifting measured height deltas right by `delta`, preserving scroll anchor, and forcing
-  /// a reload so visible cells rebind to their shifted logical rows.
-  internal func applyPrepend(delta: Int) {
-    guard delta > 0, configuredItemCount > 0 else { return }
+  /// Rows came or went, and there are `count` now. The cells get their new rows with the next layout,
+  /// which is in the same frame.
+  internal func applyRows(_ rows: BakeListRows, count: Int) {
     syncMetricsViewportIfNeeded()
-    let currentAlong = effectiveAlongAxisOffset
-    let targetAlong = metrics.prepend(delta: delta, currentScrollOffset: currentAlong)
-    configuredItemCount = metrics.itemCount
+    let current = effectiveAlongAxisOffset
+    let target = metrics.apply(rows, count: count, currentScrollOffset: current)
+    configuredItemCount = count
+    programmaticScrollRow = programmaticScrollRow.flatMap(rows.rowAfter)
     for cell in slotOwners.values {
       cell.boundRow = -1
     }
-    if bounds.width > 0 && bounds.height > 0 {
-      pendingScrollOffset = pointForAlongAxis(targetAlong)
-    }
     listLayout.invalidateLayout()
     syncContentSizeToCoreIfNeeded()
+    if pendingScrollOffset != nil || !hasPerformedInitialLoad || bounds.width <= 0 || bounds.height <= 0 {
+      pendingScrollOffset = pointForAlongAxis(target)
+    } else if abs(target - current) > 0.01 {
+      moveContentOffset(by: target - current)
+    }
     if !slots.isEmpty {
+      // A slot that gets the row it had is not laid out again, so its new height is read after the reload.
+      measuresAfterReload = metrics.dynamicHeight
       scheduleReload()
     }
   }
@@ -561,18 +595,14 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   func onSlotMeasuredExtent(_ slotView: UIView, size: CGSize) {
     guard metrics.dynamicHeight else { return }
     let sid = ObjectIdentifier(slotView)
-    guard let ownerCell = slotOwners[sid], ownerCell.boundRow >= 0, ownerCell.boundRow < configuredItemCount else {
-      return
-    }
+    guard let ownerCell = slotOwners[sid], (0..<configuredItemCount).contains(ownerCell.boundRow) else { return }
     let measured = metrics.horizontal ? size.width : size.height
     guard measured.isFinite && measured > 0 else { return }
 
     let currentAlong = effectiveAlongAxisOffset
 
     let result = metrics.recordMeasuredExtent(
-      row: ownerCell.boundRow,
-      extent: measured,
-      currentScrollOffset: currentAlong
+      row: ownerCell.boundRow, extent: measured, currentScrollOffset: currentAlong
     )
     guard result.changed else { return }
 
@@ -590,7 +620,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       needsPostLayoutPass = true
     } else {
       if offsetChanged {
-        applyContentOffsetProgrammatically(targetPoint, animated: false)
+        moveContentOffset(by: result.nextScrollOffset - currentAlong)
       }
       setNeedsLayout()
     }
@@ -617,11 +647,14 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     syncMetricsViewportIfNeeded()
     let along = metrics.scrollOffsetForIndex(index)
     let target = pointForAlongAxis(along)
-    return scrollToProgrammatic(target, animated: animated)
+    let clamped = scrollToProgrammatic(target, animated: animated)
+    programmaticScrollRow = index
+    return clamped
   }
 
   @discardableResult
   func scrollToProgrammatic(_ target: CGPoint, animated: Bool) -> CGPoint {
+    programmaticScrollRow = nil
     syncMetricsViewportIfNeeded()
     let cs = computedContentSize()
     let maxX = max(0, cs.width - bounds.width + adjustedContentInset.left + adjustedContentInset.right)

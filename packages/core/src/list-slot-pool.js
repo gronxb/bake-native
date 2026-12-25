@@ -1,3 +1,4 @@
+import { listRowEdits } from './list-row-edits.js';
 import { keepSlots } from './list-slot-order.js';
 import { virtualFirst, virtualPool, virtualSlotRow } from './virtual-window.js';
 
@@ -59,6 +60,8 @@ class ListWindow {
     this.capacity = capacity;
     this.keyExtractor = keyExtractor;
     this.recycleItems = recycleItems;
+    /** For `data-bake-list-rows` on a native list: `number:at:removed:added:...`, from `rowsCommand`. */
+    this.rows = undefined;
   }
 
   get first() {
@@ -94,6 +97,16 @@ class ListWindow {
 function getsAnotherRow(slot, view, index, next = view) {
   const key = (window, row) => listRowKey(window.keyExtractor, window.data[row], row, true);
   return !(slot.index < view.count && index < next.count && key(view, slot.index) === key(next, index));
+}
+
+/** Tells a native list which rows came or went, up to the last row with a slot. The host keeps the row
+ * in view in its place, and the measured heights at their rows. The number says that it is a new change. */
+function rowsCommand(slots, prev, next) {
+  if (prev.data === next.data) return prev.rows;
+  let end = 0;
+  for (const slot of slots) end = Math.max(end, slot.index + 1);
+  const edits = listRowEdits(prev.data, next.data, next.keyExtractor, end);
+  return edits ? [Number.parseInt(prev.rows ?? '0', 10) + 1, ...edits].join(':') : prev.rows;
 }
 
 const empty = [];
@@ -133,6 +146,7 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
   function place(view) {
     const { current } = state;
     const length = Math.min(view.count, view.capacity);
+    if (hostBinds && current) view.rows = rowsCommand(slots, current, view);
     if (hostBinds || view.recycleItems) {
       view.slots = keepPlaces(length);
     } else if (current && sameRows(view, length)) {

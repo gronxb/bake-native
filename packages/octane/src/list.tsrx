@@ -8,7 +8,6 @@ import {
   createTimelineLayout,
   createWebListViewportObserver,
   defaultListKey,
-  detectPrependDelta,
   listRowKey,
   encodeListFlags,
   listPageTop,
@@ -282,20 +281,6 @@ export function BakeList(props) @{
   useLayoutEffect(() => { onScrollRef.current = props.onScroll; }, [props.onScroll]);
   const smoothTargetRef = useRef(null);
   const programmaticScrollRef = useRef(null);
-  const prependState = useRef(null);
-  let prepend = prependState.current ?? { data: null, count: 0, firstKey: undefined, seq: 0, attr: undefined };
-
-  // M4: Detect prepend-at-index-0 idempotently for native hosts.
-  if (props.data !== prepend.data) {
-    const prev = prepend;
-    const delta = detectPrependDelta(props.data, prev.count, prev.firstKey, keyExtractor);
-    const nextSeq = delta > 0 ? prev.seq + 1 : prev.seq;
-    const nextAttr = delta > 0 ? `${nextSeq}:${delta}` : prev.attr;
-    const nextFirstKey = n > 0 ? keyExtractor(props.data[0], 0) : undefined;
-    prepend = { data: props.data, count: n, firstKey: nextFirstKey, seq: nextSeq, attr: nextAttr };
-  }
-
-  useLayoutEffect(() => { prependState.current = prepend; }, [prepend]);
   const useTimelineWeb = WEB && style != null && usesTimelineScrollport(props);
   const slotWindow = useTimelineWeb ? null : win.prepare(props.data, win.capacity, keyExtractor, recycleItems);
   useLayoutEffect(() => {
@@ -544,7 +529,7 @@ export function BakeList(props) @{
       listItemCount={n}
       listItemHeight={h}
       listFlags={listFlags}
-      data-bake-list-prepend={prepend.attr}
+      data-bake-list-rows={slotWindow.rows}
       data-bake-scroll-index={scrollIndexAttr}
       style={style}
       class={className}

@@ -18,7 +18,6 @@ import {
   createTimelineLayout,
   createWebListViewportObserver,
   defaultListKey,
-  detectPrependDelta,
   listRowKey,
   encodeListFlags,
   listPageTop,
@@ -160,22 +159,6 @@ function NativeList({
   useLayoutEffect(() => pool.commit(view), [pool, view]);
   const scrollIndexSeq = useRef(0);
   const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
-  const prependState = useRef({ data: null, count: 0, firstKey: undefined, seq: 0, attr: undefined });
-
-  // M4: Detect prepend-at-index-0 idempotently and communicate delta to native hosts.
-  let prepend = prependState.current;
-  if (data !== prepend.data) {
-    const prev = prependState.current;
-    const delta = detectPrependDelta(data, prev.count, prev.firstKey, keyExtractor);
-    const nextSeq = delta > 0 ? prev.seq + 1 : prev.seq;
-    const nextAttr = delta > 0 ? `${nextSeq}:${delta}` : prev.attr;
-    const nextFirstKey = count > 0 ? keyExtractor(data[0], 0) : undefined;
-    prepend = { data, count, firstKey: nextFirstKey, seq: nextSeq, attr: nextAttr };
-  }
-
-  useLayoutEffect(() => {
-    prependState.current = prepend;
-  }, [prepend]);
 
   const handleNativeScroll = useCallback(
     (e) => {
@@ -232,7 +215,7 @@ function NativeList({
       listItemCount: count,
       listItemHeight: resolvedHeight,
       listFlags,
-      'data-bake-list-prepend': prepend.attr,
+      'data-bake-list-rows': view.rows,
       'data-bake-scroll-index': scrollIndexAttr,
       style,
       className,

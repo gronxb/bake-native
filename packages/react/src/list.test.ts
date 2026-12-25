@@ -886,7 +886,7 @@ test('native List clears stale slotPositions across empty->repopulate and emits 
   assert.ok(host.find('fresh-0'), 'slot 0 renders fresh-0 instead of blank stale row 8');
   assert.ok(host.find('fresh-1'));
 
-  // Prepend 2 items at index 0 -> emits data-bake-list-prepend="1:2".
+  // Prepend 2 items at index 0 -> the host hears that two rows came before row 0.
   const prepended = [{ id: 'older-1' }, { id: 'older-0' }, ...repopulated];
   host.render({
     ref: listRef,
@@ -897,7 +897,7 @@ test('native List clears stale slotPositions across empty->repopulate and emits 
     keyExtractor: (item: any) => item.id,
     renderItem: ({ item }: any) => h('span', null, item.id),
   });
-  assert.equal(listNode.props['data-bake-list-prepend'], '1:2');
+  assert.equal(listNode.props['data-bake-list-rows'], '1:0:0:2');
 
   // scrollToIndex emits data-bake-scroll-index="1:2:1".
   host.run(() => listRef.current.scrollToIndex({ index: 2, animated: true }));

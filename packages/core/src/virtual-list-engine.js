@@ -7,18 +7,6 @@ import { listRowEdits } from './list-row-edits.js';
 import { listRowKey } from './list-slot-pool.js';
 import { STICKY_BOTTOM_THRESHOLD } from './list-contract.js';
 
-/** Detect how many items were prepended at index 0 compared to `prevFirstKey` (0 if not a prepend). */
-export function detectPrependDelta(data, prevCount, prevFirstKey, keyExtractor) {
-  if (!(prevCount > 0) || data.length <= prevCount || prevFirstKey === undefined || !keyExtractor) return 0;
-  const firstKey = keyExtractor(data[0], 0);
-  if (firstKey === prevFirstKey) return 0;
-  const maxShift = Math.min(data.length - prevCount, data.length - 1);
-  for (let shift = 1; shift <= maxShift; shift++) {
-    if (keyExtractor(data[shift], shift) === prevFirstKey) return shift;
-  }
-  return 0;
-}
-
 /**
  * Fenwick tree (Binary Indexed Tree) storing per-row height deltas from `defaultHeight`.
  * Provides O(log N) prefix sums, O(log N) height updates, and O(log^2 N) offset lookup.

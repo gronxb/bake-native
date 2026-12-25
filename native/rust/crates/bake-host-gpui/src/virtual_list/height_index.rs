@@ -221,20 +221,29 @@ mod tests {
             heights.row_window(20.0, 30.0, usize::MAX),
             (0, heights.len())
         );
-        assert_eq!(heights.deltas.capacity() + heights.bit.capacity(), 0);
+        assert_eq!(heights.deltas.capacity() + heights.measured.capacity() + heights.bit.capacity(), 0);
     }
 
     #[test]
-    fn prepend_and_truncation_preserve_only_surviving_measurements() {
+    fn edits_and_truncation_preserve_only_surviving_measurements() {
         let mut heights = HeightIndex::new(3, 10.0);
         heights.set_measured(0, 12.5);
         heights.set_measured(2, 18.0);
-        heights.prepend(2);
+        heights.apply_edits(&[RowEdit { at: 0, removed: 0, added: 2 }], 5);
         heights.resize(4, 10.0, true);
         heights.resize(5, 10.0, true);
         assert_eq!(heights.total_height(), 52.5);
         assert_eq!(heights.row_window(20.0, 32.5, 0), (2, 4));
         assert_eq!(heights.set_measured(5, 20.0), None);
         assert_eq!(heights.set_measured(1, f32::NAN), None);
+
+        // Rows [10, 10, 12.5, 10, 10]: the measured row leaves, and one comes behind the first.
+        assert!(heights.is_measured(2));
+        heights.apply_edits(
+            &[RowEdit { at: 1, removed: 0, added: 1 }, RowEdit { at: 2, removed: 1, added: 0 }],
+            5,
+        );
+        assert!((0..5).all(|row| !heights.is_measured(row)));
+        assert_eq!(heights.total_height(), 50.0);
     }
 }
