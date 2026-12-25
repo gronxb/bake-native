@@ -34,6 +34,8 @@ internal class BakeUncaughtErrorPanel(private val root: BakeNativeRootView) {
         place()
     }
 
+    fun remove() = root.overlay.remove(view)
+
     /** An overlay lays out nothing by itself: the root calls this after each layout of its own. */
     fun place() {
         fun px(dp: Float) = (dp * root.density).roundToInt()

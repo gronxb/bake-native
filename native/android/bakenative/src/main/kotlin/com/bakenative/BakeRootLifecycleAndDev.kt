@@ -476,6 +476,8 @@ internal fun BakeNativeRootView.releaseDocumentChrome() {
         devState.motionCallbackPosted = false
     }
     removeDecorOuterScrim()
+    uncaughtErrorPanel?.remove()
+    uncaughtErrorPanel = null
     hostHeaderBar?.restore()
     hostHeaderBar = null
     hostHeaderLooked = false
