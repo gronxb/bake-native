@@ -25,3 +25,20 @@ it('hidesWhenStopped on an Octane ActivityIndicator is refused with what to do',
   expect(found.message).toContain('a stopped indicator renders nothing. Instead: remove hidesWhenStopped');
   expect(issues('animating', 'ActivityIndicator')).toEqual([]);
 });
+
+it('a web build, which reads each module alone, refuses the same props on an imported primitive', () => {
+  const code = `
+    import { Switch as Toggle, ActivityIndicator } from '@bake-native/octane';
+    import { Switch } from './switch';
+    function App() {
+      render('native', Toggle, props([['set', 'value', true], ['set', 'trackColor', color]]));
+      render('native', ActivityIndicator, props([['set', 'hidesWhenStopped', true]]));
+      render('native', Switch, props([['set', 'trackColor', color]]));
+    }
+  `;
+  const found = markupIssues(parseSync('App.tsrx.ts', code).program, 'web', { code }).issues;
+  expect(found.map((i) => [i.id, i.subject])).toEqual([
+    ['prop-unused', 'trackColor'],
+    ['prop-unused', 'hidesWhenStopped'],
+  ]);
+});

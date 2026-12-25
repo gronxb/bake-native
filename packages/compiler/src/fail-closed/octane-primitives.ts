@@ -181,6 +181,12 @@ export function octanePrimitiveIssues(
 ): any[] {
   const components = new Map<string, string>();
   const styleOnlyComponents = new Map<string, string>();
+  // The web build checks each module alone: there a primitive is an import, not its definition.
+  const imported = new Map<string, string>();
+  for (const node of program.body)
+    if (node.type === 'ImportDeclaration' && node.source.value === '@bake-native/octane')
+      for (const { imported: from, local } of node.specifiers)
+        if (from) imported.set(local.name, from.name ?? from.value);
   walkAst(program, (node) => {
     if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier' && node.init?.type === 'Identifier') {
       const tag = components.get(node.init.name);
@@ -210,13 +216,25 @@ export function octanePrimitiveIssues(
     if (found && !isNullishNode(value)) out.push({ ...found, start, tag, nth: 0 });
     return Boolean(found);
   };
-  if (components.size === 0 && styleOnlyComponents.size === 0) return out;
+  const reportUnused = (tag: string, name: unknown, start: number) => {
+    const found = unusedPropIssue(tag, String(name));
+    if (found) out.push({ ...found, start, tag, nth: 0 });
+  };
+  if (components.size === 0 && styleOnlyComponents.size === 0 && imported.size === 0) return out;
   walkLive(
     program,
     (node) => {
       if (node.type !== 'CallExpression' || node.arguments.length !== 3) return;
       const [target, component, props] = node.arguments;
       if (lit(target) !== 'native' || component.type !== 'Identifier' || !isPropsCall(props)) return;
+      const importedTag = imported.get(component.name);
+      if (importedTag) {
+        for (const entry of props.arguments[0].elements) {
+          const [op, key] = entry.elements;
+          if (lit(op) !== 'spread') reportUnused(importedTag, lit(key), entry.start);
+        }
+        return;
+      }
       const styleOnlyTag = styleOnlyComponents.get(component.name);
       if (styleOnlyTag) {
         for (const entry of props.arguments[0].elements) {
@@ -224,8 +242,7 @@ export function octanePrimitiveIssues(
           if (lit(op) === 'spread') continue;
           const name = lit(key);
           if (reportUnsentEvent(styleOnlyTag, name, value, entry.start)) continue;
-          const unused = unusedPropIssue(styleOnlyTag, String(name));
-          if (unused) out.push({ ...unused, start: entry.start, tag: styleOnlyTag, nth: 0 });
+          reportUnused(styleOnlyTag, name, entry.start);
           if (typeof name === 'string' && STYLE_PROP_NAMES.has(name)) {
             addStyle(value);
             addInlineStyle?.(value, styleOnlyTag);
