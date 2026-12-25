@@ -162,12 +162,22 @@ jobs:
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: pnpm check (signal-engine + live conformance:hermes)
         run: pnpm check --only signal-engine --no-cache
+      # Only for the hosted run, not for main: a red test hides no crate behind it, and the log names every test.
       - name: Reclaim debug/tools targets before Rust workspace tests
+        if: ${{ !cancelled() }}
         run: |
           rm -rf native/rust/target/debug native/rust/target/tools docs/dist
           df -h .
       - name: pnpm check (rust workspace via unit-perf)
+        if: ${{ !cancelled() }}
         run: pnpm check --only rust --no-cache
+      - name: Every Rust test by name
+        if: ${{ !cancelled() }}
+        run: |
+          for stage in signal-engine rust; do
+            echo "#### $stage"
+            grep -vE '^ *(Compiling|Checking|Fresh|Downloading|Downloaded) ' ".bake-check/logs/$stage.log" || true
+          done
       - name: Files and tests of this job
         run: node tools/ci-tests-cli.ts counts --job signal-engine-and-rust
 

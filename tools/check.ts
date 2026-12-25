@@ -355,8 +355,8 @@ const STEPS = {
   'signal-engine': () => [
     step('direct Rust engine & GPUI desktop host (bake-core, bake-jsi, bake-host-gpui, bake-wasm)', 'cargo', [
       'test',
-      '--manifest-path',
-      join(repo, 'native/rust/Cargo.toml'),
+      '--no-fail-fast',
+      `--manifest-path=${join(repo, 'native/rust/Cargo.toml')}`,
       '-p',
       'bake-core',
       '-p',
@@ -687,12 +687,12 @@ const STEPS = {
     // Uses `unit-perf` (opt-level 2, no fat LTO) so CI and local checks avoid shipping fat-LTO link cost/disk bloat.
     step('Rust workspace tests (cargo test --profile unit-perf --workspace)', 'cargo', [
       'test',
+      '--no-fail-fast',
       '--manifest-path',
       'native/rust/Cargo.toml',
       '--profile',
       'unit-perf',
       '--workspace',
-      '-q',
     ]),
   ],
   'rust-apple': () => [
