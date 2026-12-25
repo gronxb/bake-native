@@ -6,6 +6,7 @@
 The pairs, their order, the 95 % range and the rule are those of ../gate/gate.py, which is used as it is.
 ios needs SIM, the simulator's id. android needs SERIAL and FLING_JAR (tools/android-fling of keep/738-fling at d94d09280).
 TEXT_KINDS, for example "wrapped", leaves the pages of the other texts out. Without it all three run.
+REMOUNT_PAGES, for example "text-label-remount", does the same for the two pages of android-remount.
 """
 import os, re, shutil, subprocess, sys
 
@@ -22,12 +23,15 @@ if not set(TEXTS) <= set(ROWS):
     sys.exit(f"TEXT_KINDS={os.environ['TEXT_KINDS']}: only {' '.join(ROWS)}")
 MOUNT = tuple(f"text-{kind}-mount" for kind in TEXTS)
 SCROLL = tuple(f"text-{kind}-scroll" for kind in TEXTS)
+REMOUNT = tuple(os.environ.get("REMOUNT_PAGES", "text-label-remount text-wrapped-remount").split())
+if not REMOUNT or not set(REMOUNT) <= {"text-label-remount", "text-wrapped-remount"}:
+    sys.exit(f"REMOUNT_PAGES={os.environ['REMOUNT_PAGES']}: only text-label-remount text-wrapped-remount")
 gate.APPS |= {
     "ios-mount": ("BakeTextIOS.app", MOUNT, "cold-norrow", "BAKE_IOS_HYDRATED ", 30),  # the mode of the gate's start: no scrolling
     "ios-scroll": ("BakeTextIOS.app", SCROLL, "coinlist", "GATE_SCROLL ", 40),
     "android-mount": MOUNT,  # android.mjs opens them
     "android-update": ("text-wrapped-update",),
-    "android-remount": ("text-label-remount", "text-wrapped-remount"),
+    "android-remount": REMOUNT,
     "android-scroll": SCROLL,
 }
 KINDS = tuple(kind for kind in gate.APPS if "-" in kind)
