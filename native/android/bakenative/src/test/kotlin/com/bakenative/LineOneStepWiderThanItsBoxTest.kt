@@ -20,6 +20,9 @@ import org.robolectric.annotation.GraphicsMode
  * and 3: 400 of 400 lines are kept with one step and 0 of 400 with two, as the last line and inside a text.
  *
  * Every text here has more lines after its first one. [BakeTextLineBreaker.SLACK_DP] is about a text that is one line.
+ * The step is one of the device. With 1/64 CSS px a line could be 2 steps wider at density 2 and up to 3 at density 3:
+ * [aLineTwoStepsWiderThanItsBoxBreaks] rejects that. The 6,000 texts do not, none of them is that close.
+ *
  * The API 28 rows have Android 9's Java code, not its text library.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -110,6 +113,40 @@ class LineOneStepWiderThanItsBoxTest {
                 if (drawn == expected) null else "at $density, $steps steps: \"$drawn\" for \"$expected\""
             }
         }
+    }
+
+    /** Word [k] of the bench page of #1008 (`src/test/chromium/line-fit.mjs` measures the same texts). */
+    private fun word(k: Int): String {
+        var rest = (k.toLong() * 7919 % 160_000).toInt()
+        val letters = StringBuilder()
+        repeat(4) {
+            val syllable = rest % 20
+            letters.append("bdgkmnpsvz"[syllable / 2]).append("ae"[syllable % 2])
+            rest /= 20
+        }
+        return letters.append(listOf("", "n", "ns")[k % 3]).toString()
+    }
+
+    private fun benchText(row: Int): String =
+        "R" + row.toString().padStart(4, '0') + (0 until 4 + row % 6).joinToString("") { " " + word(row * 9 + it) }
+
+    /**
+     * Texts 100 to 6099 of the bench page, 100 for each line of the file. It has Chromium's number of lines for each,
+     * the same at 1, 2 and 3. At 2.625 Chromium on Windows has one line less for R1928 and R2075, see above.
+     */
+    @Test
+    fun the6000TextsOfTheBenchPageHaveTheLinesOfChromium() {
+        val chromium = javaClass.getResource("/line-fit-chromium.txt")!!.readText().filter { it.isDigit() }.map { it.digitToInt() }
+        assertEquals("SETUP", 6000 to 16_529, chromium.size to chromium.sum())
+        for ((text, _) in oneStepOver + moreStepsOver) assertEquals("SETUP", text, benchText(text.substring(1, 5).toInt()))
+        val wrong = atEachDensity { density ->
+            val one = measured(density, "R", -1f).second
+            chromium.mapIndexedNotNull { i, lines ->
+                val measured = (measured(density, benchText(100 + i), 280f).second / one).roundToInt()
+                if (measured == lines) null else "R${100 + i} at $density: $measured lines, Chromium $lines"
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
     }
 
     @Test
