@@ -11,10 +11,28 @@ export interface SingleWrites {
   writes: Map<any, Map<string, any>>;
   /** By the node that is read (`globalThis.X`, or the key `X` of a pattern): the expression in `writes`. */
   inits: Map<any, any>;
+  /** By the node that opens a scope: its declared functions, and the arguments of a function that is called at once. */
+  passed: Map<any, Map<string, any>>;
 }
 
 /** Nodes without a write, a scope or a child that could hold one. */
 const LEAVES = new Set(['Identifier', 'Literal', 'TemplateElement', 'ThisExpression', 'Super', 'PrivateIdentifier']);
+
+/** Kept apart from the values of variables, in `passed`. */
+class Passed {
+  constructor(readonly node: any) {}
+}
+
+/** The arguments of `(function (a) {})(x)` and `(function (a) {}).call(self, x)`. */
+function argumentsOf(call: any): { fn: any; args: any[] } | undefined {
+  const callee = unwrapExpr(call.callee);
+  const byCall = callee.type === 'MemberExpression' && staticPropName(callee.property, callee.computed) === 'call';
+  const fn = byCall ? unwrapExpr(callee.object) : callee;
+  if (fn.type !== 'FunctionExpression' && fn.type !== 'ArrowFunctionExpression') return;
+  const spread = call.arguments.findIndex((a: any) => a.type === 'SpreadElement');
+  const args = spread < 0 ? call.arguments : call.arguments.slice(0, spread);
+  return { fn, args: byCall ? args.slice(1) : args };
+}
 
 interface Scope {
   owner: any;
@@ -26,6 +44,7 @@ interface Scope {
 export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
   const scopes: Scope[] = [];
   const all: Scope[] = [];
+  const calledWith = new Map<any, any[]>();
   const declared: SingleWrites['names'] = new Map();
   const write = (name: string, value: any): void => {
     for (let i = scopes.length - 1; i >= 0; i--) {
@@ -84,11 +103,13 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
       case 'FunctionDeclaration':
       case 'FunctionExpression':
       case 'ArrowFunctionExpression':
-        if (node.type === 'FunctionDeclaration' && node.id) write(node.id.name, null);
+        if (node.type === 'FunctionDeclaration' && node.id) write(node.id.name, new Passed(node));
         open(node, functionNames(node, imported));
         if (node.type === 'FunctionExpression' && node.id) write(node.id.name, null);
-        for (const p of node.params) {
-          writeUnknown(p);
+        for (const [i, p] of node.params.entries()) {
+          const argument = p.type === 'Identifier' && calledWith.get(node)?.[i];
+          if (argument) write(p.name, new Passed(argument));
+          else writeUnknown(p);
           visit(p, node);
         }
         // The body shares the scope of the parameters.
@@ -138,6 +159,11 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
       case 'VariableDeclarator':
         if (node.init) writePattern(node.id, node.init);
         break;
+      case 'CallExpression': {
+        const call = argumentsOf(node);
+        if (call) calledWith.set(call.fn, call.args);
+        break;
+      }
       case 'UpdateExpression':
         writeUnknown(node.argument);
         break;
@@ -153,10 +179,17 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
 
   const writes: SingleWrites['writes'] = new Map();
   const inits: SingleWrites['inits'] = new Map();
+  const passed: SingleWrites['passed'] = new Map();
   for (const { owner, values } of all) {
     for (const [name, value] of values) {
       if (value === null) {
         values.delete(name);
+        continue;
+      }
+      if (value instanceof Passed) {
+        values.delete(name);
+        if (!passed.has(owner)) passed.set(owner, new Map());
+        passed.get(owner)!.set(name, value.node);
         continue;
       }
       const init = unwrapExpr(value);
@@ -165,5 +198,5 @@ export function singleWrites(program: any, imported?: Set<any>): SingleWrites {
     }
     if (values.size) writes.set(owner, values);
   }
-  return { names: declared, writes, inits };
+  return { names: declared, writes, inits, passed };
 }
