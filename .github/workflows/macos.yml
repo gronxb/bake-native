@@ -230,3 +230,38 @@ jobs:
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" secure-red
+      - name: 'Expected green: PointerEventsNoneTests, 18 tests'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" pointer-green
+      - name: 'EXPECTED RED: PointerEventsNoneTests, 13 of 18'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" pointer-red
+      - name: 'Expected green: ProtectedPageTests, 11 tests'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" dismiss-green
+      - name: 'EXPECTED RED: ProtectedPageTests, 9 of 11'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" dismiss-red
+      - name: 'Expected green: BakeListPlaceTests, 8 tests'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" list-first-rows-green
+      - name: 'EXPECTED RED: BakeListPlaceTests, 1 of 8'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" list-first-rows-red
+      - name: 'Expected green: the whole iOS suite, 724 tests, at the head of #1259'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" whole-suite-1259

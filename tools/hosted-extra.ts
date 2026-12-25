@@ -89,13 +89,23 @@ export function differences(log: string, expected: Step['expected']): string[] {
   return found;
 }
 
+/** Why no test ran, or nothing if one did. A fault before the tests is no red test. */
+export function noTest(log: string, status: number | null): string | undefined {
+  if (/^Test Case '/m.test(log)) return undefined;
+  const line = /^.*\berror: .*$/m.exec(log)?.[0];
+  return line ? `the build failed, no test ran: ${line}` : `setup failed, no test ran (the tool ended with ${status})`;
+}
+
 function run(command: string, args: readonly string[], env = {}): void {
   console.log(`$ ${command} ${args.join(' ')}`);
   const { status } = spawnSync(command, args, {
     stdio: 'inherit',
     env: { ...process.env, ...env },
   });
-  if (status !== 0) throw new Error(`${command} ended with ${status}`);
+  if (status !== 0) {
+    console.error(`::error::setup failed, no test ran: ${command} ended with ${status}`);
+    process.exit(1);
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -125,6 +135,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     maxBuffer: 1 << 29,
   });
   console.log(stdout);
+  const none = noTest(stdout, status);
+  if (none) {
+    console.error(`::error::${name}: ${none}`);
+    process.exit(1);
+  }
   const found = differences(stdout, step.expected);
   const isOpen = (want: Expected) => typeof want === 'object' && 'open' in want;
   const red = Object.values(step.expected).filter((want) => want !== 'passed' && !isOpen(want)).length;

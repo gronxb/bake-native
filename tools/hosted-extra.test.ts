@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { differences, loud } from './hosted-extra.ts';
+import { differences, loud, noTest } from './hosted-extra.ts';
 
 const line = (name: string, result: string) =>
   `Test Case '-[BakeNativeKitTests.${name.replace('/', ' ')}]' ${result} (0.012 seconds).`;
@@ -84,4 +84,12 @@ test('each named line has to fail as often as it is named, and only the allowed 
   expect(differences([good[0], good[3]].join('\n'), more)).toHaveLength(1);
   expect(differences([good[0], at(44), good[3]].join('\n'), must)).toHaveLength(1);
   expect(differences([good[0], line('A/testRed', 'passed')].join('\n'), must)).toHaveLength(2);
+});
+
+test('a fault before the tests is told once, and not as red tests', () => {
+  expect(noTest(good.join('\n'), 65)).toBeUndefined();
+  expect(noTest('registry modules with ios tests (1)', 1)).toBe('setup failed, no test ran (the tool ended with 1)');
+  expect(noTest("$ xcodebuild test\n/x/A.swift:9:3: error: cannot find 'a' in scope\n** TEST FAILED **", 65)).toBe(
+    "the build failed, no test ran: /x/A.swift:9:3: error: cannot find 'a' in scope",
+  );
 });
