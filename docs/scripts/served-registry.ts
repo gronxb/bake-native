@@ -37,8 +37,8 @@ export function readPublished(text: string | null): Published {
 }
 
 /**
- * The index that the site serves: `latest` of each module is its line in `published`, and null leaves it out. Every version whose `bake`
- * range `fits` stays listed, also a newer one: an app may have it, and `bake module` reads it again.
+ * The index that the site serves: `latest` of each module is its line in `published`, and null leaves it out. Every
+ * version whose `bake` range `fits` stays listed, also a newer one: an app may have it, and `bake module` reads it again.
  */
 export function servedIndex<I extends RegistryIndex>(
   index: I,
@@ -69,7 +69,7 @@ export function servedIndex<I extends RegistryIndex>(
       const usable = versions.map(([version]) => version);
       if (usable.length) {
         throw new Error(
-          `${FILE} says that ${name} waits for a release, but ${usable.join(', ')} can be used on BakeNative ${published.bake}: name one, or correct "bake" in the module.json of a version that is not merged yet`,
+          `${FILE} says that ${name} waits for a release, but ${usable.join(', ')} can be used on BakeNative ${published.bake}: name one, or raise "bake" in the module.json of a new version that needs a later BakeNative`,
         );
       }
       continue;

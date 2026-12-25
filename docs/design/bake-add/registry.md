@@ -79,7 +79,7 @@ A merge to `main` deploys the site. A module version must not be offered before 
 | Add a module that needs an unreleased BakeNative | Write `null` as its version: the site leaves it out, and the docs build prints that it waits. Not possible when a version works with the published BakeNative |
 | Publish a new version of a module | Nothing: it waits, and the docs build prints its name |
 | Raise a line | Compile the module in an app on the published BakeNative first. Name the app and the platforms in the pull request |
-| Release BakeNative | Check `npm view bake-native version`. Then raise `bake`, and every line to the module's `latest` at the release tag (`git show v<version>:registry/r/index.json`), in one edit. No compile is asked for here: the tag holds the module and its BakeNative. A version added after the tag follows the row above |
+| Release BakeNative | Check `npm view bake-native version`. Make one app on that version with all modules added at the versions of the release tag (`git show v<version>:registry/r/index.json`). Import every module: one that is only added is not compiled. Build it for Android and iOS, and for desktop the modules that have a desktop part. Two modules that cannot stand in one app go into a second one. Then, in one edit, raise `bake` and the line of each module that compiles. One that does not keeps its old line and gets an issue line |
 
 Every version whose range includes the published BakeNative keeps its address, also one newer than its line. An app that has it can go back with `bake add <name>@<version> --overwrite`, which replaces its own edits. GitHub raw is not used: its `latest` would also name versions that wait, and a URL we serve survives a move of repository or host.
 
