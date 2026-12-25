@@ -1,11 +1,14 @@
 import { createElement, Fragment, useLayoutEffect, useRef, useState } from 'react';
-import { observeWebScreenStackHeight } from '@bake-native/core/host';
+import { observeWebScreenStackHeight, VIEW_UA_DECLARATIONS } from '@bake-native/core/host';
 import { createScreenHost } from '@bake-native/screens';
 
 import { useNativeHost } from './host-target.js';
 
 export { TabBar } from './ui/navigation.js';
 
+const SCREEN_STYLE = { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', overflow: 'auto' };
+
+// On native the container of a screen lays out its page as a View does. On the web it is a `div`.
 export function ScreenStack({ screens, renderScreen, onDismiss, onDismissPrevented, stackId, active = true }) {
   const native = useNativeHost();
   const containerRef = useRef(null);
@@ -39,9 +42,7 @@ export function ScreenStack({ screens, renderScreen, onDismiss, onDismissPrevent
         {
           key: id,
           id,
-          style: hidden
-            ? { display: 'none' }
-            : { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', overflow: 'auto' },
+          style: hidden ? { display: 'none' } : { ...(native ? null : VIEW_UA_DECLARATIONS), ...SCREEN_STYLE },
         },
         screen && createElement(Fragment, { key: screen.key }, renderScreen(screen)),
       ),
