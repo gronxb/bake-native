@@ -74,6 +74,16 @@ final class BakeMenulessBackItem: UIBarButtonItem {
   /// The item that was here before. Nil when there was none.
   private var original: UIBarButtonItem?
 
+  /// The app keeps its design for as long as it runs.
+  static let newDesign: Bool = {
+    let info = Bundle.main.infoDictionary
+    return BakeBackButtonLogic.hasNewDesign(
+      system: ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
+      sdk: BakeBackButtonLogic.major(info?["DTPlatformVersion"] as? String),
+      compatibility: info?["UIDesignRequiresCompatibility"] as? Bool == true
+    )
+  }()
+
   override var menu: UIMenu? {
     get { nil }
     set {}
@@ -91,7 +101,7 @@ final class BakeMenulessBackItem: UIBarButtonItem {
       ours.tintColor = original.tintColor
       ours.accessibilityLabel = original.accessibilityLabel
     } else if item.backButtonDisplayMode == .default {
-      ours.title = item.backButtonTitle ?? item.title
+      ours.title = BakeBackButtonLogic.text(ofButton: item.backButtonTitle, ofPage: item.title, newDesign: newDesign)
     }
     item.backBarButtonItem = ours
   }

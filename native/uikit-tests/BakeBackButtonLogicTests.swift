@@ -30,6 +30,43 @@ final class BakeBackButtonLogicTests: XCTestCase {
     }
   }
 
+  func testThePageTitleIsInTheButtonOnlyWhereUIKitWritesItToo() {
+    // The system, the SDK of the app, its `UIDesignRequiresCompatibility`, and whether only the arrow is drawn.
+    let cases: [(Int, Int?, Bool, Bool)] = [
+      (18, 26, false, false),
+      (18, 27, true, false),
+      (26, 26, false, true),
+      (26, 27, false, true),
+      (26, 26, true, false),
+      (26, 18, false, false),
+      (26, 27, true, true),
+      (27, 26, true, false),
+      (27, 27, true, true),
+      (27, 27, false, true),
+      (27, 18, false, false),
+      (26, nil, false, true),
+      (26, nil, true, false),
+      (18, nil, false, false),
+    ]
+    for (system, sdk, compatibility, arrowOnly) in cases {
+      let new = BakeBackButtonLogic.hasNewDesign(system: system, sdk: sdk, compatibility: compatibility)
+      let name = "iOS \(system), SDK \(sdk.map(String.init) ?? "missing"), compatibility \(compatibility)"
+      func text(_ button: String?, _ page: String?) -> String? {
+        BakeBackButtonLogic.text(ofButton: button, ofPage: page, newDesign: new)
+      }
+      XCTAssertEqual(new, arrowOnly, name)
+      XCTAssertEqual(text(nil, "Host"), arrowOnly ? nil : "Host", name)
+      XCTAssertEqual(text("Inbox", "Host"), "Inbox", name)
+      XCTAssertEqual(text("", "Host"), "", name)
+      XCTAssertNil(text(nil, nil), name)
+    }
+  }
+
+  func testTheMajorVersionOfAnInfoPlist() {
+    XCTAssertEqual(["26.4.1", "18", "27.2", "", "x.1"].map(BakeBackButtonLogic.major), [26, 18, 27, nil, nil])
+    XCTAssertNil(BakeBackButtonLogic.major(nil))
+  }
+
   /// For every stack of ours over one page of the host: exactly the pages from the protected one on have a button without a menu.
   func testExactlyThePagesFromAProtectedOneOnHaveNoMenu() {
     for count in 1...6 {

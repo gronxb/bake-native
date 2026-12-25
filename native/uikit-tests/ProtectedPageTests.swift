@@ -191,7 +191,9 @@ final class ProtectedPageTests: XCTestCase {
         stage.owner.navigationItem.backBarButtonItem = host
         stage.root.sendEvent("protect", payload: "note")
         XCTAssertFalse(try givesAMenu(stage.owner), "\(name): a menu")
-        XCTAssertEqual(stage.owner.navigationItem.backBarButtonItem?.title, host?.title ?? "Host", name)
+        // With the design of iOS 26 UIKit writes no page title into the button, so ours does not either.
+        let own: String? = if #available(iOS 26.0, *) { nil } else { "Host" }
+        XCTAssertEqual(stage.owner.navigationItem.backBarButtonItem?.title, host?.title ?? own, name)
         leave(stage)
         stage.settle(for: 0.2)
         XCTAssertTrue(stage.owner.navigationItem.backBarButtonItem === host, "\(name): not the item of the host")
