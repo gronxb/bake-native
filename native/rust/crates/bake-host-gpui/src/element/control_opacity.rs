@@ -68,23 +68,42 @@ mod tests {
         }
     }
 
-    /// Chromium shows a disabled field by its colors, which the core resolves.
+    /// Chromium draws a disabled checkbox and radio in gray. Until the core resolves their colors, the host dims
+    /// them (#1161). Every other kind has the strength of its box.
     #[test]
-    fn disabled_adds_nothing_to_the_strength_of_a_field() {
-        for kind in [ControlKind::TextInput, ControlKind::TextArea] {
+    fn the_host_dims_only_a_disabled_checkbox_and_radio() {
+        let kinds: Vec<ControlKind> = (0..=14).map(ControlKind::from_u8).collect();
+        assert_eq!(kinds.last(), Some(&ControlKind::TextArea));
+        assert_eq!(ControlKind::from_u8(15), ControlKind::None, "a new kind belongs in this test");
+        for kind in kinds {
+            let dims = matches!(kind, ControlKind::Checkbox | ControlKind::Radio);
             for opacity in [1.0, 0.5] {
-                assert_eq!(control_opacity(kind, true, opacity), opacity, "{kind:?}");
+                let disabled = if dims { opacity * 0.45 } else { opacity };
+                assert!(same(control_opacity(kind, true, opacity), disabled), "{kind:?}, disabled at {opacity}");
                 assert_eq!(control_opacity(kind, false, opacity), opacity, "{kind:?}");
             }
         }
     }
 
-    /// Chromium draws them in gray instead. Until the core resolves their colors, the host dims them (#1161).
+    /// The 0.4 of a disabled universal Slider comes from controls.css alone.
     #[test]
-    fn a_disabled_checkbox_and_radio_are_still_dimmed_by_the_host() {
-        for kind in [ControlKind::Checkbox, ControlKind::Radio] {
-            assert!(same(control_opacity(kind, true, 1.0), 0.45), "{kind:?}");
-            assert_eq!(control_opacity(kind, false, 1.0), 1.0, "{kind:?}");
+    fn a_disabled_range_is_dimmed_once() {
+        let mut host = BakeDesktopHost::new(390.0, 844.0, 1.0);
+        unsafe {
+            host.doc.load_stylesheet(CONTROLS_CSS);
+            let root = host.doc.root;
+            let found = ["bake-ui-slider bake-ui-disabled", ""].map(|class| {
+                let node = host.doc.create_node(Tag::TextInput);
+                host.doc.set_class_list(node, class);
+                host.doc.set_attr(node, "type", Some("range"));
+                host.doc.set_attr(node, "disabled", Some("true"));
+                host.doc.insert_node(root, node, std::ptr::null_mut());
+                node
+            });
+            host.commit_current();
+            assert_eq!((*found[0]).control.as_ref().map(|c| c.kind), Some(ControlKind::Slider));
+            assert!(same(drawn(found[0]), 0.4), "with the classes of the Slider: {}", drawn(found[0]));
+            assert_eq!(drawn(found[1]), 1.0, "without them");
         }
     }
 }

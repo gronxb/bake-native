@@ -442,3 +442,19 @@ pub(crate) fn split_important(value: &str) -> (&str, bool) {
     }
     (value, false)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_host_that_draws_the_switch_has_one_rule_more() {
+        let rules = |sheet: &StyleSheet| sheet.rules.iter().map(|rule| format!("{rule:?}")).collect::<Vec<_>>();
+        let [shared, drawn] = [StyleSheet::user_agent(), StyleSheet::user_agent_with_drawn_switch()];
+        let mut wanted = rules(shared);
+        let switch = StyleSheet::with_origin(DRAWN_SWITCH_CSS, Origin::UserAgent);
+        assert_eq!(switch.rule_count(), 1);
+        wanted.extend(rules(&switch));
+        assert_eq!(rules(drawn), wanted);
+    }
+}
