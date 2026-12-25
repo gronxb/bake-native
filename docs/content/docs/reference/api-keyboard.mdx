@@ -138,12 +138,13 @@ Import [KeyboardStickyView](/docs/reference/api-keyboard-sticky-view) from `@bak
 For a short form, wrap its fields and actions in [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view).
 For a long form, use [KeyboardAwareScrollView](/docs/reference/api-keyboard-aware-scroll-view) and leave room for an optional [KeyboardToolbar](/docs/reference/api-keyboard-toolbar).
 
-On iOS and Android, a plain `ScrollView` that gets shorter while the keyboard is open keeps a visible focused field in view. `KeyboardAvoidingView` or your own layout can make it shorter. On Android, `adjustResize` does too in a window that is not edge-to-edge.
+On iOS and Android, a plain `ScrollView` that gets shorter while the keyboard is open keeps a visible focused field in view, if the field fits in it. `KeyboardAvoidingView` with `'padding'` (the default) or `'height'`, or your own layout, can make it shorter. On Android, `adjustResize` does too in a window that is not edge-to-edge.
 
-A `ScrollView` that keeps its height does not move for the keyboard. Use `KeyboardAwareScrollView` there. On Android this is the case:
+A `ScrollView` that keeps its height does not move for the keyboard. Wrap it in `KeyboardAvoidingView`, or use `KeyboardAwareScrollView` instead. The system does not make it shorter:
 
-- in an edge-to-edge window, the default on Android 15 and newer with `targetSdk` 35 or newer
-- with `adjustNothing`, as in apps from `create-bake-app`
+- on iOS
+- on Android in an edge-to-edge window, the default on Android 15 and newer with `targetSdk` 35 or newer
+- on Android with `adjustNothing`, as in apps from `create-bake-app`
 
 ## Platform differences [#platforms]
 
