@@ -21,10 +21,10 @@ test('the complete web build covers the configured parity5 references', () => {
 
 test('losing one reference fails even if another appears twice', () => {
   const missing = web.filter((variant) => variant !== 'app-layout');
-  expect(() => checkReferenceCoverage(ALL, [...missing, 'app-starter'])).toThrow(/67\/68.*app-layout/);
+  expect(() => checkReferenceCoverage(ALL, [...missing, 'app-starter'])).toThrow(/68\/69.*app-layout/);
 });
 
 test('deleting the same variant from the registry and build cannot reset the baseline', () => {
   const reduced = web.slice(1);
-  expect(() => checkReferenceCoverage(reduced, reduced)).toThrow(/67.*68/);
+  expect(() => checkReferenceCoverage(reduced, reduced)).toThrow(/68.*69/);
 });
