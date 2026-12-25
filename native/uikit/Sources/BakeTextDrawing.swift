@@ -22,9 +22,13 @@ extension BakeText {
       var padT = shadowPad.top
       var padR = shadowPad.right
       var padB = shadowPad.bottom
-      let sides = BakeTextLayoutLogic.sideOverflow(of: inline.fragments.map(\.rect), width: bounds.width)
+      let pieces = inline.fragments.map(\.rect)
+      let sides = BakeTextLayoutLogic.sideOverflow(of: pieces, width: bounds.width)
       if sides.left > 0 { padL = max(padL, sides.left) }
       if sides.right > 0 { padR = max(padR, sides.right) }
+      let rows = BakeTextLayoutLogic.rowOverflow(of: pieces, height: bounds.height)
+      padT = max(padT, rows.top)
+      padB = max(padB, rows.bottom)
       for box in inline.boxes {
         guard box.rect.width > 0, box.rect.height > 0, box.opacity > 0.001 else { continue }
         if box.rect.minX < 0 { padL = max(padL, ceil(-box.rect.minX)) }

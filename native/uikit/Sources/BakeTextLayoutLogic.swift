@@ -313,6 +313,14 @@ enum BakeTextLayoutLogic {
     return (left > 0.5 ? ceil(left) : 0, right > 0.5 ? ceil(right) : 0)
   }
 
+  /// How far the pieces of text that the core placed stick out above and below a box `height` high, from their
+  /// ascent and descent. One point more is for the baseline, which is drawn on a device row.
+  static func rowOverflow(of pieces: [CGRect], height: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
+    let top = pieces.reduce(0) { max($0, -$1.minY) }
+    let bottom = pieces.reduce(0) { max($0, $1.maxY - height) }
+    return (top > 0.5 ? ceil(top + 1) : 0, bottom > 0.5 ? ceil(bottom + 1) : 0)
+  }
+
   /// Computes horizontal drawing origin for a line of width `lineWidth` inside `availWidth`.
   static func alignedLineX(
     alignment: BakeTextAlignmentKind,
