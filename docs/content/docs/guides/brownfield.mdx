@@ -199,7 +199,15 @@ root.showsUncaughtErrors = true // [!code ++]
 #endif
 ```
 
-New starter apps have this line. Without it, the error is only in the Xcode console.
+The BakeNative framework is published as a release build. So the panel is off by default, even in your app's debug build. New starter apps have this line.
+
+To hear of errors in a release build, set this before you load the bundle:
+
+```swift
+root.onUncaughtError = { message in /* send it to your reporter */ }
+```
+
+Then [turn the message into source lines](/docs/guides/crash-symbolication#capture-stack).
 
 </Tab>
 <Tab value="Android Views">
@@ -214,9 +222,7 @@ The error is also in Logcat, with the tag `bn`.
 </Tab>
 </Tabs>
 
-Without the panel, a screen that fails while it starts can look fine: its saved first screen appears, but its JavaScript has stopped.
-
-While `bake dev` is connected, its own error screen replaces the panel. To report errors from a release build of an iOS app, [use `onUncaughtError`](/docs/guides/crash-symbolication).
+Without the panel, a screen that fails while it starts can look fine: its saved first screen appears, but its JavaScript has stopped. While `bake dev` is connected, its own error screen replaces the panel.
 
 ## Fit a card inside a scrolling page [#embedded-views-height-from-content]
 
