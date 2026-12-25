@@ -81,7 +81,7 @@ A merge to `main` deploys the site. A module version must not be offered before 
 | Raise a line | Compile the module in an app on the published BakeNative first. Name the app and the platforms in the pull request |
 | Release BakeNative | Check `npm view bake-native version`. Then raise `bake`, and every line to the module's `latest` at the release tag (`git show v<version>:registry/r/index.json`), in one edit. No compile is asked for here: the tag holds the module and its BakeNative. A version added after the tag follows the row above |
 
-Every version whose range includes the published BakeNative keeps its address, also one newer than its line. An app that has it can go back with `bake add <name>@<version> --overwrite`. GitHub raw is not used: its `latest` would also name versions that wait, and a URL we serve survives a move of repository or host.
+Every version whose range includes the published BakeNative keeps its address, also one newer than its line. An app that has it can go back with `bake add <name>@<version> --overwrite`, which replaces its own edits. GitHub raw is not used: its `latest` would also name versions that wait, and a URL we serve survives a move of repository or host.
 
 The build does not ask npm. It stops with a message when:
 
