@@ -191,7 +191,7 @@ useEffect(() => {
   Use [`onPressOutside` on Modal](/docs/reference/api-modal#props) for outside taps and `onRequestClose` for Back or Escape.
   Listen for `pointerdown` on an element ref.
 
-## Read dark mode and screen size in JavaScript [#media-queries]
+## Read dark mode and root size in JavaScript [#media-queries]
 
 `matchMedia` answers as CSS `@media` does.
 
@@ -206,14 +206,21 @@ export function watchTheme(show: (theme: 'dark' | 'light') => void) {
 }
 ```
 
-React's `useColorScheme()` returns the same scheme.
+```tsx title="src/App.tsx"
+const [theme, setTheme] = useState('light');
+useEffect(() => watchTheme(setTheme), []);
+```
+
+In React, `useColorScheme()` from `@bake-native/react` does both steps: `const theme = useColorScheme();`.
 
 | Query | Answer on native targets |
 |---|---|
-| `prefers-color-scheme`, `width`, `height`, `orientation`, `aspect-ratio`, `resolution` | For the root that asks: a dark card in a light app is dark |
+| `prefers-color-scheme` | Light or dark setting of the root that asks |
+| `width`, `height`, `orientation`, `aspect-ratio` | Size of that root, not of the screen |
+| `resolution` | Pixel density of the display |
 | `hover`, `pointer`, `prefers-reduced-motion` | Always `hover`, `fine` and `no-preference` for now |
 
-Prefer CSS `@media` for colors: it [keeps the instant first screen](/docs/concepts/instant-first-frame#dark-mode) in dark mode.
+Prefer CSS `@media` for colors. A scheme that the first render reads [costs the instant first screen](/docs/concepts/instant-first-frame#dark-mode) in dark mode.
 
 ## Replace browser-only APIs
 
