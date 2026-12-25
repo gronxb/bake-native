@@ -115,7 +115,7 @@ fn bounding_client_rect_modal_ignores_ancestor_rotation_and_scroll() {
     parent.computed.has_transform = true;
     parent.computed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
 
-    // Top-layer modal stored relative to DOM parent (`taffy_frame_relative_to_parent` subtracts parent frame).
+    // Top-layer modal stored relative to DOM parent (`offset_in_parent` subtracts the offset of the parent).
     let mut modal = test_node(false);
     modal.parent = &mut parent as *mut Node;
     modal.element_state = ElementState::MODAL;

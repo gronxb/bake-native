@@ -2,11 +2,14 @@ package com.bakenative
 
 import android.content.Context
 import android.os.Build
+import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 
 internal fun BakeViewHost.setA11yImpl(
     view: View,
@@ -54,12 +57,23 @@ internal fun BakeViewHost.setA11yImpl(
     if (pane) view.accessibilityPaneTitle = config.contentDescription
     view.contentDescription = if (pane) null else config.contentDescription
 
+    // A list scrolls for a screen reader in a delegate of its own. The one below replaces it, so it asks it first.
+    val scrolling = (view as? BakeRecyclerList)?.compatAccessibilityDelegate
     view.accessibilityDelegate = object : View.AccessibilityDelegate() {
         override fun getAccessibilityNodeProvider(host: View) =
             (host as? BakeText)?.inlineProvider ?: super.getAccessibilityNodeProvider(host)
 
+        override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean =
+            scrolling?.performAccessibilityAction(host, action, args)
+                ?: super.performAccessibilityAction(host, action, args)
+
+        override fun onInitializeAccessibilityEvent(host: View, event: AccessibilityEvent) =
+            scrolling?.onInitializeAccessibilityEvent(host, event)
+                ?: super.onInitializeAccessibilityEvent(host, event)
+
         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-            super.onInitializeAccessibilityNodeInfo(host, info)
+            scrolling?.onInitializeAccessibilityNodeInfo(host, AccessibilityNodeInfoCompat.wrap(info))
+                ?: super.onInitializeAccessibilityNodeInfo(host, info)
             if (pane) info.paneTitle = host.accessibilityPaneTitle
             if (hint.isNotEmpty()) info.hintText = hint
             if (host !is BakeView) restoreOverflowBounds(host, info)

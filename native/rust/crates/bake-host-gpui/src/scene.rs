@@ -22,6 +22,8 @@ pub use builder::{
     find_open_sheet_node,
 };
 pub(crate) use geometry::{blend_rgb, resolve_physical_text_align};
+#[cfg(test)]
+pub(crate) use geometry::layer_record;
 
 #[derive(Debug, Clone)]
 pub struct BgImagePaint {

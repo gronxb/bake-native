@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { test } from 'vitest';
 import { layerCuts } from './layer-paint.ts';
+import { windowAround } from './page-view.ts';
 import { chromiumSnap } from './web.ts';
 
 test('Chromium records what each layer over a text paints', async () => {
@@ -157,6 +158,27 @@ test('a fixed layer fills the window around an embedded root, in the coordinates
     assert.deepEqual([red(49), red(50), red(99)], [false, true, true]);
     // Without a window around it, the layer is as large as the root.
     assert.deepEqual(boxes(await snap()).slice(0, 3), [page, [0, 0, 200, 100], [0, 40, 10, 60]]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('a page that no Modal covers is captured whole', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-no-window-'));
+  try {
+    writeFileSync(
+      join(dir, 'index.html'),
+      '<!doctype html><body style="margin: 0"><div id="root"><p style="margin: 0; height: 100px; background: red"></p></div></body>',
+    );
+    // What the judge hands on for nearly every cell: null, not undefined.
+    const rootInWindow = windowAround({ window: [200, 150], viewportInWindow: [0, 40, 200, 100], scale: 1 }, []);
+    assert.equal(rootInWindow, null);
+    const png = join(dir, 'web.png');
+    const options = { webDir: dir, width: 200, height: 100, scale: 1, scheme: 'light', json: join(dir, 'web.json') };
+    const dump = await chromiumSnap({ ...options, png, rootInWindow });
+    assert.deepEqual(dump.viewport, [200, 100]);
+    const { width, height, data } = PNG.sync.read(readFileSync(png));
+    assert.deepEqual([width, height, ...data.subarray(-4)], [200, 100, 255, 0, 0, 255]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
