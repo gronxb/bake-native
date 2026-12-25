@@ -24,14 +24,24 @@ async function check(jsx: string, target: string, from = '@bake-native/react') {
 test('a prop that Slider does not have is refused on every target, from the root as from /ui', async () => {
   for (const from of ['@bake-native/react', '@bake-native/react/ui'])
     for (const target of ['ios', 'android', 'mac', 'windows', 'web'])
-      for (const prop of ['minimumTrackTintColor', 'thumbTintColor', 'minimumValue', 'onSlidingComplete', 'nonsense']) {
+      for (const prop of [
+        'minimumTrackTintColor',
+        'thumbTintColor',
+        'minimumValue',
+        'onSlidingComplete',
+        'aria-label',
+        'nonsense',
+      ]) {
         const errors = await check(`<Slider value={1} ${prop}={props.x} />`, target, from);
         assert.deepEqual(
           errors.map((e) => [e.id, e.subject]),
           [['ui-prop', prop]],
           `${from} ${target} ${prop}`,
         );
-        assert.match(errors[0].message, /<Slider> does not support \w+\. Use one of .*\bmin, max, step\b/);
+        assert.match(
+          errors[0].message,
+          /does not support [\w-]+\. Use one of .*\bmin, max, step\b.*\baccessibilityLabel\b/,
+        );
       }
 });
 

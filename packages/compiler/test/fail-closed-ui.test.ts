@@ -35,10 +35,17 @@ describe('fail-closed/ui-issues and ui-scope', () => {
           );
         assert.match(check('minimumValue={1}')[0].message, /Instead: min \(ui-prop\)/);
         assert.match(check('thumbTintColor="red"')[0].message, /each platform draws the slider in its own colors/);
+        assert.match(check('aria-label="Volume"')[0].message, /Instead: accessibilityLabel \(ui-prop\)/);
         assert.match(check('nonsense')[0].message, /Instead: one of .*\bmin, max, step\b/);
         // As on the other primitives of the root: any CSS, and a spread.
         assert.deepEqual(check('min={0} max={9} step={1} class="a" style={{ marginTop: 4, flex: 1 }} {...rest}'), []);
       }
+    // A Button has no accessibilityLabel, so the message does not send there.
+    const [button] = uiIssues(
+      'import { Button } from \'@bake-native/octane/ui\'; const s = <Button aria-label="a" />;',
+      UI_SCOPE,
+    );
+    assert.match(button.message, /Instead: one of children, label,/);
     // Another package's Slider, and the root's other components, are not this table's.
     assert.deepEqual(uiIssues("import { Slider } from './slider'; const s = <Slider nonsense />;", UI_SCOPE), []);
     assert.deepEqual(

@@ -174,6 +174,7 @@ export const UI_PROPS_LATER: Record<string, string> = {
   readOnly: 'render the value as Text',
   autoFocus: 'nothing yet (focus is not moved on mount on native targets)',
   snapPoints: 'BottomSheet sizes itself to its content',
+  'aria-label': 'accessibilityLabel',
   minimumValue: 'min',
   maximumValue: 'max',
   onSlidingComplete: 'onValueChange (it runs for every new value)',

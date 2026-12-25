@@ -271,11 +271,13 @@ export function uiIssues(
           );
       }
       if (!entry.props.includes(name)) {
+        // Not every component has an accessibilityLabel to send an aria-label to.
+        const hinted = name !== 'aria-label' || entry.props.includes('accessibilityLabel');
         add(
           'ui-prop',
           name,
           at,
-          `the prop \`${name}\` of \`<${comp}>\` is not in @bake-native/octane/ui yet${later(name, scope.UI_PROPS_LATER) || `. Instead: one of ${entry.props.join(', ')}`}`,
+          `the prop \`${name}\` of \`<${comp}>\` is not in @bake-native/octane/ui yet${(hinted && later(name, scope.UI_PROPS_LATER)) || `. Instead: one of ${entry.props.join(', ')}`}`,
         );
         continue;
       }
