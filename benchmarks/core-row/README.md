@@ -1,9 +1,9 @@
 # A core row: one commit of `main` against one or two others, on the Mac mini, without a phone
 
-Measuring branch only, never merged. **Not compiled and not run yet, also not its tests.**
+Measuring branch only, never merged. The three programs of `1176/` compile on the Mac mini at `f0cdf0c16`; the pages as they are now, and the three programs that count, have not been compiled. No row has finished yet.
 
 ```sh
-pnpm exec vitest run benchmarks/core-row     # 10 tests, green
+pnpm exec vitest run benchmarks/core-row     # 13 tests, green
 LANES=<list> bash benchmarks/core-row/row.sh benchmarks/core-row/1176 <new folder>
 ```
 
@@ -17,17 +17,17 @@ A folder beside `1176/` with three files:
 
 | File | What is in it |
 | --- | --- |
-| `row.mjs` | the title, `main` and one or two other commits with their full SHAs, and the pages that decide. `limitUs: { <page>: <number> }` is optional: for that page the limit is so many us more for one item, in place of 3 %. Without a number nothing starts |
-| `pages.rs` | `PAGES`: for each page its name, its number of items and one function that returns times in ms. `once()`: runs one time on `main` alone, each line `SAY <text>` goes into the report. It may be empty |
+| `row.mjs` | the title, `main` and one or two other commits with their full SHAs, and the pages that decide. `limitUs: { <page>: <number> }` is optional: for that page the limit is so many us more for one item, in place of 3 %. Without a number nothing starts. `elseCounted: [<page>]` is optional too: when the trial needs more than 168 rounds only because of these pages, the others decide by time, and for these a count decides that may not be above the one of `main`. It needs `countPatch: { <file>: [[from, to, places]] }`, which puts the counter into each side |
+| `pages.rs` | `PAGES`: for each page its name, its number of items and one function that returns times in ms. `once()`: runs one time on `main` alone, each line `SAY <text>` goes into the report. It may be empty. `count()`: with the counter in, `COUNT <page> <number>` for each page in `elseCounted`. It may be empty as well when there is none |
 | `rules.md` | what is timed and which limit holds, written before any number |
 
 Each `.rs` file of the folder goes to `bake-core/tests/core_row/`. `crate::support` is `tests/support` of the side that is built. A page makes its own document and its own host, warms up, and checks what it drew: a wrong result has to stop the program.
 
 ## What happens
 
-1. In the heavy slot: a release build of each side with the same pages. Two equal programs stop it.
+1. In the heavy slot: a release build of each side with the same pages. Two equal programs stop it. With `elseCounted`, each side is built once more with the counter, and those programs run once here. They are never timed, and the timed ones have no counter.
 2. In the bench slot: `cleaned.py wait`, then `~/.merge-keeper/quiet`, then the check for a quiet machine, then `own.py`. The file is removed at the end, also after an error. When it is already there, nothing starts and it stays.
-3. `once()` on `main`, whose lines are printed at once, then a trial of 24 starts of `main`. From its spread `chanceAfter` takes the least number of rounds, from 24 to 168, with a chance of 90 % that the control is good and a side without a real difference says "ok". That is for each page and side, with the widest spread of the deciding pages. The number is printed before the first round. It is planned for 3 %, also for a page in `limitUs`: when that limit is less than 3 % of the page, "cannot answer" is more likely. When the rounds do not fit, none starts.
+3. `once()` on `main`, whose lines are printed at once, then a trial of 24 starts of `main`. From its spread `chanceAfter` takes the least number of rounds, from 24 to 168, with a chance of 90 % that the control is good and a side without a real difference says "ok". That is for each page and side, with the widest spread of the deciding pages. The number is printed before the first round. It is planned for 3 %, also for a page in `limitUs`: when that limit is less than 3 % of the page, "cannot answer" is more likely. When the rounds do not fit, none starts, except that the pages in `elseCounted` stop deciding by time first.
 4. The rounds: `main1`, `main2` and the others in orders in which each run has each place, and follows each other run, equally often. All of 2 to 4 takes 19 minutes at most.
 
 ## The answer

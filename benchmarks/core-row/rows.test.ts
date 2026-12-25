@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { checkLimits, exitOf, foreign, lanesNow, listsUsed, notOurs, orderOf, result, STEP, timesOf, verdict } from './rows.mjs';
+import { checkLimits, countAnswer, countsOf, exitOf, foreign, lanesNow, listsUsed, notOurs, orderOf, patched, planFor, result, STEP, timesOf, verdict } from './rows.mjs';
 
 test.each([[['a']], [['a', 'b']]])('each run has each place, and follows each other run, equally often: %s', (sides) => {
   const orders = Array.from({ length: STEP }, (_, round) => orderOf(round, sides));
@@ -56,6 +56,54 @@ test('a limit in us for one item takes the place of the 3 %', () => {
   expect(() => checkLimits({ decides: ['big'], limitUs: { big: undefined } })).toThrow('no number yet');
   expect(() => checkLimits({ decides: ['big'], limitUs: { small: 1 } })).toThrow('does not decide');
   expect(() => checkLimits({ decides: ['big'] })).not.toThrow();
+});
+
+test('a page that alone needs too many rounds decides no more by its time, when the row says so', () => {
+  const row = { decides: ['big', 'small'], elseCounted: ['small'] };
+  // The spreads of the first try, 25 December.
+  const first = planFor({ big: 1.74, small: 8.06 }, row);
+  expect(first.decides).toEqual(['big']);
+  expect(first.plan?.rounds).toBe(24);
+  // Narrow enough: both decide, and the wider one sets the rounds.
+  const narrow = planFor({ big: 1.74, small: 3.6 }, row);
+  expect(narrow.decides).toEqual(['big', 'small']);
+  expect(narrow.plan?.rounds).toBe(72);
+  // The other page is too wide as well, or the row does not say so: no round starts.
+  for (const [spreads, given] of [
+    [{ big: 8, small: 8 }, row],
+    [{ big: 8, small: 1 }, row],
+    [{ big: 1.74, small: 8.06 }, { decides: row.decides }],
+    [{ small: 8 }, { decides: ['small'], elseCounted: ['small'] }],
+  ] as const)
+    expect(planFor(spreads, given)).toEqual({ decides: given.decides, plan: undefined });
+  expect(() => checkLimits({ decides: ['big'], elseCounted: ['small'] })).toThrow('does not decide');
+  expect(() => checkLimits(row)).toThrow('needs a countPatch');
+});
+
+test('then its count decides: no side takes more steps than main', () => {
+  const counts = { main: { small: 10 }, a: { small: 10 }, b: { small: 11 } };
+  const said = countAnswer(counts, ['small'], ['a', 'b']);
+  expect(said).toBe('a small: ok by the count (10 steps, main 10), b small: ABOVE main by the count (11 steps, main 10)');
+  const quiet = Array.from({ length: 24 }, () => []);
+  const all = rounds(100, 100, 0.2, 2);
+  expect(result(all, quiet, { sides: { main: '', a: '', b: '' }, decides: ['big'] }, said)).toMatchObject({ exit: 1 });
+  const fine = result(all, quiet, { sides: { main: '', a: '' }, decides: ['big'] }, countAnswer(counts, ['small'], ['a']));
+  expect(fine.exit).toBe(0);
+  expect(fine.lines.at(-1)).toBe('ANSWER: a big: ok, a small: ok by the count (10 steps, main 10)');
+  // Both decide by their times: the count says nothing.
+  expect(countAnswer(counts, [], ['a', 'b'])).toBe('');
+  expect(countsOf('\nCOUNT small 12\nok\n', ['small'])).toEqual({ small: 12 });
+  for (const wrong of ['COUNT small 0\n', 'COUNT big 3\n', '']) expect(() => countsOf(wrong, ['small'])).toThrow('no counts of small');
+});
+
+test('the counter goes to every place or nowhere, and the pages of #1176 have theirs', async () => {
+  expect(patched('a b a', [['a', 'c', 2], ['b', 'd']])).toBe('c d c');
+  for (const text of ['a', 'a a a', '']) expect(() => patched(text, [['a', 'c', 2]])).toThrow('in place of 2');
+  const row = (await import('./1176/row.mjs')).default;
+  expect(() => checkLimits(row)).not.toThrow();
+  const pages = readFileSync(new URL('1176/pages.rs', import.meta.url), 'utf8');
+  const [, changes] = Object.entries(row.countPatch).find(([file]) => file.endsWith('pages.rs')) ?? [];
+  expect(patched(pages, changes)).toContain('NodeCssHandle::steps;');
 });
 
 test('without a list of the lanes nothing starts', () => {

@@ -1,12 +1,12 @@
 // The numbers of a core row: the trial, the number of rounds, the rounds and the answer. row.sh calls it. See README.md.
 //   rows.mjs timed <row> <out> <end, s since 1970>    the timed part
 //   rows.mjs decided <row> <out>    the answer again, after the audit decided that load beside the rounds was not ours. It runs no program
-//   rows.mjs ready|sides|title <row>, rows.mjs program <messages of cargo>    for row.sh
+//   rows.mjs ready|sides|title|counts <row>, patch <row> <checkout>, count <row> <out>, program <messages of cargo>    for row.sh
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { besideLine, closedBy, judgedTwice, lanesOf, marksOf } from '../text-mount/beside.mjs';
 import { isLoad } from '../text-mount/host-processes.mjs';
@@ -67,8 +67,52 @@ export function roundsFor(spread) {
   return undefined;
 }
 
-/** Throws when a page of `limitUs` does not decide, or when a limit has no number yet. */
-export function checkLimits({ decides, limitUs = {} }) {
+/**
+ * The pages that decide, and the rounds for the widest of their `spreads` ({ <page>: % }). When they need more than MOST rounds, and without the
+ * pages in `elseCounted` they do not, then the count of those decides, and their time is only reported. `plan` is undefined when the others are too wide as well.
+ */
+export function planFor(spreads, { decides, elseCounted = [] }) {
+  const rounds = (pages) => (pages.length ? roundsFor(Math.max(...pages.map((page) => spreads[page]))) : undefined);
+  const plan = rounds(decides);
+  if (plan) return { decides, plan };
+  const rest = decides.filter((page) => !elseCounted.includes(page));
+  const other = rounds(rest);
+  return other ? { decides: rest, plan: other } : { decides, plan };
+}
+
+/** The text with each change in it: [from, to, how often it is there]. Another number of places throws: then the count would miss some. */
+export function patched(text, changes) {
+  for (const [from, to, places = 1] of changes) {
+    const parts = text.split(from);
+    if (parts.length !== places + 1) throw new Error(`${parts.length - 1} places in place of ${places}: ${from}`);
+    text = parts.join(to);
+  }
+  return text;
+}
+
+/** The counts of one side: { <page>: steps }. A program without the counter says 0, and that throws. */
+export function countsOf(said, pages) {
+  const counts = Object.fromEntries([...said.matchAll(/^COUNT (\S+) (\d+)$/gm)].map(([, page, steps]) => [page, Number(steps)]));
+  if (!pages.every((page) => counts[page] > 0)) throw new Error(`no counts of ${pages.join(', ')}: ${said.slice(-300)}`);
+  return counts;
+}
+
+/** The answer of the pages whose count decides: no side may take more steps than `main`. `counts`: { <side>: { <page>: steps } }. */
+export const countAnswer = (counts, pages, sides) =>
+  pages
+    .flatMap((page) =>
+      sides.map((side) => {
+        const [steps, base] = [counts[side][page], counts.main[page]];
+        return `${side} ${page}: ${steps <= base ? 'ok' : 'ABOVE main'} by the count (${steps} steps, main ${base})`;
+      }),
+    )
+    .join(', ');
+
+/** Throws when a page of `limitUs` or `elseCounted` does not decide, when nothing counts it, or when a limit has no number yet. */
+export function checkLimits({ decides, limitUs = {}, elseCounted = [], countPatch }) {
+  for (const page of elseCounted)
+    if (!decides.includes(page)) throw new Error(`elseCounted has ${page}, which does not decide`);
+  if (elseCounted.length && !countPatch) throw new Error('elseCounted needs a countPatch');
   for (const [page, us] of Object.entries(limitUs)) {
     if (!decides.includes(page)) throw new Error(`limitUs has ${page}, which does not decide`);
     if (!(Number.isFinite(us) && us > 0)) throw new Error(`the limit of ${page} has no number yet`);
@@ -117,8 +161,8 @@ const signed = (n, digits) => `${n >= 0 ? '+' : ''}${n.toFixed(digits)}`;
 const range = ({ change, low, high }, unit, digits) =>
   `${signed(change, digits)} ${unit} [${signed(low, digits)}, ${signed(high, digits)}]`;
 
-/** The lines of the answer and the exit status. When the row is closed, only the reason: then nobody sees a number. */
-export function result(rounds, looks, row) {
+/** The lines of the answer and the exit status. When the row is closed, only the reason: then nobody sees a time. `byCount` is a countAnswer. */
+export function result(rounds, looks, row, byCount = '') {
   const { closed, all, said } = judgedTwice(marksOf(looks), rounds.length, (keep) =>
     verdict(
       rounds.filter((_, i) => keep(i + 1)),
@@ -126,16 +170,17 @@ export function result(rounds, looks, row) {
     ),
   );
   if (closed) return { lines: [`ANSWER: ${closed}`], exit: exitOfClosed(closed) };
+  const answer = [all.answer, byCount].filter(Boolean).join(', ');
   return {
     lines: [
       said,
       ...all.pages.flatMap(({ page, decides, ms, control, each }) => [
-        `${page}${decides ? '' : ', decides nothing'}: main ${ms.toFixed(3)} ms, control ${range(control, '%', 2)}`,
+        `${page}${decides ? '' : ', its time decides nothing'}: main ${ms.toFixed(3)} ms, control ${range(control, '%', 2)}`,
         ...each.map(({ side, change, us }) => `  ${side}: ${range(change, '%', 2)}, for each item ${range(us, 'us', 3)}`),
       ]),
-      `ANSWER: ${all.answer}`,
+      `ANSWER: ${answer}`,
     ],
-    exit: exitOf(all.answer),
+    exit: exitOf(answer),
   };
 }
 
@@ -220,6 +265,34 @@ function watcher() {
   };
 }
 
+/** One start of a program of row.sh: what it said. */
+function start(program, env = {}) {
+  const found = spawnSync(program, ['--nocapture'], { encoding: 'utf8', env: { ...process.env, ...env }, timeout: 120_000 });
+  if (found.status !== 0)
+    throw new Error(`${basename(program)} stopped, status ${found.status}: ${`${found.stdout}${found.stderr}`.slice(-500)}`);
+  return found.stdout;
+}
+
+/** Puts the counter into a checkout. */
+function patch({ countPatch }, checkout) {
+  for (const [name, changes] of Object.entries(countPatch)) {
+    const file = join(checkout, name);
+    writeFileSync(file, patched(readFileSync(file, 'utf8'), changes));
+  }
+}
+
+/** Runs the programs that count, after the builds and outside the timed part. */
+function count(row, out) {
+  const counts = Object.fromEntries(
+    Object.keys(row.sides).map((side) => [side, countsOf(start(join(out, 'counted', side), { PROBE: 'count' }), row.elseCounted)]),
+  );
+  writeFileSync(join(out, 'counts.json'), JSON.stringify(counts));
+}
+const countsIn = (row, out) => (row.elseCounted?.length ? JSON.parse(readFileSync(join(out, 'counts.json'), 'utf8')) : {});
+/** For the pages that decide no more by their time. */
+const byCountOf = (row, counts, deciding) =>
+  countAnswer(counts, row.decides.filter((page) => !deciding.includes(page)), sidesOf(row));
+
 function timed(row, out, end) {
   const { decides } = row;
   const sides = sidesOf(row);
@@ -227,21 +300,14 @@ function timed(row, out, end) {
     console.log(line);
     appendFileSync(join(out, 'report.txt'), `${line}\n`);
   };
-  const run = (name, env = {}) => {
-    const program = join(out, 'bin', /^main\d$/.test(name) ? 'main' : name);
-    const found = spawnSync(program, ['--nocapture'], {
-      encoding: 'utf8',
-      env: { ...process.env, ...env },
-      timeout: 120_000,
-    });
-    if (found.status !== 0)
-      throw new Error(`${name} stopped, status ${found.status}: ${`${found.stdout}${found.stderr}`.slice(-500)}`);
-    return found.stdout;
-  };
+  const run = (name, env) => start(join(out, 'bin', /^main\d$/.test(name) ? 'main' : name), env);
   const note = (file, line) => appendFileSync(join(out, file), `${JSON.stringify(line)}\n`);
   writeFileSync(join(out, 'report.txt'), `${row.title}\n${readFileSync(join(out, 'built'), 'utf8')}`, { flag: 'wx' });
   listsUsed().forEach(say);
   say(`watched lanes: ${lanesNow().map(({ name }) => name).join(', ')}`);
+  const counts = countsIn(row, out);
+  for (const [side, pages] of Object.entries(counts))
+    for (const [page, steps] of Object.entries(pages)) say(`count, no time: ${side} ${page} ${steps} steps`);
   for (const [, line] of run('main', { PROBE: 'once' }).matchAll(/^SAY (.*)$/gm)) say(line);
 
   // The trial: how far two starts of main are apart, and how long a start takes.
@@ -262,9 +328,11 @@ function timed(row, out, end) {
     say(`ANSWER: ${shut}. The rounds did not start`);
     return exitOfClosed(shut);
   }
-  const spreads = decides.map((page) => spreadOf(trial.map((times) => times[page].ms)));
-  say(`trial: spread of a pair ${decides.map((page, i) => `${page} ${spreads[i].toFixed(2)} %`).join(', ')}; ${seconds.toFixed(1)} s a start`);
-  const plan = roundsFor(Math.max(...spreads));
+  const spreads = Object.fromEntries(decides.map((page) => [page, spreadOf(trial.map((times) => times[page].ms))]));
+  say(`trial: spread of a pair ${decides.map((page) => `${page} ${spreads[page].toFixed(2)} %`).join(', ')}; ${seconds.toFixed(1)} s a start`);
+  const { plan, decides: deciding } = planFor(spreads, row);
+  if (deciding.length < decides.length)
+    say(`more than ${MOST} rounds are needed only because of ${decides.filter((page) => !deciding.includes(page)).join(', ')}, whose count decides now. ${deciding.join(', ')} decides by time`);
   const needed = plan && plan.rounds * (sides.length + 2) * seconds * 1.25;
   if (!plan || Date.now() / 1000 + needed > end) {
     say(`ANSWER: CANNOT ANSWER: ${plan ? `${plan.rounds} rounds need ${(needed / 60).toFixed(0)} minutes` : `more than ${MOST} rounds are needed`}. The rounds did not start`);
@@ -283,21 +351,22 @@ function timed(row, out, end) {
     note('rounds.jsonl', { times, beside: looks.at(-1) });
   }
   // Without this file a row broke off, and `decided` has nothing to judge.
-  writeFileSync(join(out, 'finished'), `${rounds.length}\n`);
+  writeFileSync(join(out, 'finished'), JSON.stringify({ rounds: rounds.length, decides: deciding }));
   say(`rounds: ${besideLine(looks.flat())}`);
-  const { lines, exit } = result(rounds, looks, row);
+  const { lines, exit } = result(rounds, looks, { ...row, decides: deciding }, byCountOf(row, counts, deciding));
   lines.forEach(say);
   return exit;
 }
 
 function decided(row, out) {
-  const planned = Number(readFileSync(join(out, 'finished'), 'utf8'));
+  const { rounds: planned, decides } = JSON.parse(readFileSync(join(out, 'finished'), 'utf8'));
   const lines = readFileSync(join(out, 'rounds.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   if (lines.length !== planned) throw new Error(`${lines.length} of ${planned} rounds`);
   const found = result(
     lines.map(({ times }) => times),
     notOurs(lines.map(({ beside }) => beside)),
-    row,
+    { ...row, decides },
+    byCountOf(row, countsIn(row, out), decides),
   );
   const text = ['after the decision of the audit: the load was not ours', ...found.lines].join('\n');
   console.log(text);
@@ -322,6 +391,9 @@ async function main([action, given, out, end]) {
     }
   else if (action === 'title') console.log(row.title);
   else if (action === 'sides') for (const side of ['main', ...sidesOf(row)]) console.log(`${side} ${row.sides[side]}`);
+  else if (action === 'counts') console.log(row.elseCounted?.length ? 'yes' : 'no');
+  else if (action === 'patch' && out) patch(row, out);
+  else if (action === 'count' && out) count(row, out);
   else if (action === 'timed' && end) return timed(row, out, Number(end));
   else if (action === 'decided' && out) return decided(row, out);
   else throw new Error('see the first lines of this file');

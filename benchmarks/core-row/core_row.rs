@@ -21,9 +21,10 @@ pub fn median(mut all: Vec<f64>) -> f64 {
 fn probe() {
     println!(); // the test's name can stand in front of the first line
     unsafe {
-        if std::env::var("PROBE").as_deref() == Ok("once") {
-            pages::once();
-            return;
+        match std::env::var("PROBE").as_deref() {
+            Ok("once") => return pages::once(),
+            Ok("count") => return pages::count(),
+            _ => {}
         }
         for page in pages::PAGES {
             println!("TIME {} {} {:.6}", page.name, page.items, median((page.times)()));

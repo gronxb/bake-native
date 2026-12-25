@@ -10,11 +10,19 @@ host=$kit/../host-check
 slot=${SLOT:-$HOME/.bake-slots/slot}
 minutes=19 # the most that the timed part takes. rows.mjs stops there
 
+# compile <side> <folder for the program>
+compile() {
+  CARGO_TARGET_DIR=$out/target cargo test --locked --release --manifest-path "$out/src/native/rust/Cargo.toml" \
+    -p bake-core --test core_row --no-run --message-format=json </dev/null >"$out/$2-$1.json"
+  cp "$(node rows.mjs program "$out/$2-$1.json")" "$out/$2/$1"
+}
+
 build() {
   cd "$kit"
   node rows.mjs sides "$row" >"$out/sides"
   while read -r side sha; do git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch -q origin "$sha"; done <"$out/sides"
-  mkdir "$out/bin"
+  counts=$(node rows.mjs counts "$row")
+  mkdir "$out/bin" "$out/counted"
   git worktree add --detach "$out/src" "$(sed -n 's/^main //p' "$out/sides")"
   tests=$out/src/native/rust/crates/bake-core/tests
   # Also after an error: this script made both.
@@ -24,13 +32,18 @@ build() {
     mkdir "$tests/core_row"
     cp "$kit/core_row.rs" "$tests/"
     cp "$row"/*.rs "$tests/core_row/"
-    CARGO_TARGET_DIR=$out/target cargo test --locked --release --manifest-path "$out/src/native/rust/Cargo.toml" \
-      -p bake-core --test core_row --no-run --message-format=json </dev/null >"$out/$side.json"
-    cp "$(node rows.mjs program "$out/$side.json")" "$out/bin/$side"
+    compile "$side" bin
+    if test "$counts" = yes; then
+      # The same side with the counter in it. The timed program is already copied and has none.
+      node rows.mjs patch "$row" "$out/src"
+      compile "$side" counted
+      git -C "$out/src" checkout -q -- .
+    fi
     rm -r "$tests/core_row" "$tests/core_row.rs"
     echo "$side $sha $(shasum -a 256 "$out/bin/$side" | cut -d ' ' -f 1)" | tee -a "$out/built"
   done <"$out/sides"
   test "$(cut -d ' ' -f 3 "$out/built" | sort -u | wc -l)" -eq "$(wc -l <"$out/sides")" || { echo "two of the programs are the same" >&2; exit 5; }
+  if test "$counts" = yes; then node rows.mjs count "$row" "$out"; fi
 }
 
 timed() {
