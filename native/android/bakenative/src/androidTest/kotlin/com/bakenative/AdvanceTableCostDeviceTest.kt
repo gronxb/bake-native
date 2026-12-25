@@ -92,7 +92,7 @@ class AdvanceTableCostDeviceTest {
             if (!measuresFirst) fills("first")
             // The prices of a first screen, in dollars and in won.
             timed("first price") { measure("\$1,000.56") }
-            timed("11 more prices") { (1..11).map { measure("\${1000 + it}.56") }.sum() }
+            timed("11 more prices") { (1..11).map { measure("\$${1000 + it}.56") }.sum() }
             timed("first price in won") { measure("1,000원") }
             timed("11 more in won") { (1..11).map { measure("${1000 + it}원") }.sum() }
             if (measuresFirst) fills("first")
