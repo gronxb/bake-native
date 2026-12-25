@@ -39,10 +39,21 @@ impl StyleSpecified {
         let value = e.value as f32;
         match e.unit {
             UNIT_POINT => Some(value),
+            UNIT_PERCENT if key == StyleKey::FontSize => Some(value * 0.01 * font_size),
             UNIT_EM => Some(value * font_size),
             UNIT_REM => Some(value * root_font_size),
             UNIT_VW => Some(value * viewport_w * 0.01),
             UNIT_VH => Some(value * viewport_h * 0.01),
+            _ => None,
+        }
+    }
+
+    /// How many times its parent's size an `em` or `%` font size is. None for every other size.
+    pub fn relative_font_size(&self) -> Option<f64> {
+        let e = self.get(StyleKey::FontSize)?;
+        match e.unit {
+            UNIT_EM => Some(e.value),
+            UNIT_PERCENT => Some(e.value / 100.0),
             _ => None,
         }
     }
@@ -179,5 +190,18 @@ mod tests {
         assert_eq!(resolve(UNIT_VW), Dim::Point(6.));
         assert_eq!(resolve(UNIT_VH), Dim::Point(8.));
         assert_eq!(resolve(UNIT_PERCENT), Dim::Percent(2.));
+    }
+
+    #[test]
+    fn a_percentage_is_a_length_for_the_font_size_alone() {
+        let px = |key, value, unit| {
+            let mut style = StyleSpecified::default();
+            style.set(key, value, unit);
+            (style.length_px(key, 20., 16., 300., 400.), style.relative_font_size())
+        };
+        assert_eq!(px(StyleKey::FontSize, 150., UNIT_PERCENT), (Some(30.), Some(1.5)));
+        assert_eq!(px(StyleKey::FontSize, 1.5, UNIT_EM), (Some(30.), Some(1.5)));
+        assert_eq!(px(StyleKey::FontSize, 1.5, UNIT_REM), (Some(24.), None));
+        assert_eq!(px(StyleKey::LetterSpacing, 150., UNIT_PERCENT), (None, None));
     }
 }
