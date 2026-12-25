@@ -1,5 +1,5 @@
-// What Chromium keeps in place when rows of a scroll box come or go. Writes cases.json, which the tests
-// of every List engine read. Usage: node docs/design/list-place/measure.mjs
+// What Chromium keeps in place when rows of a scroll box come or go. Writes cases.json, and zero.json for rows
+// that are 0 high. The tests of every List engine read both. Usage: node docs/design/list-place/measure.mjs
 // A list that starts at its top is a column. A list that starts at its end is a `column-reverse`:
 // `inverted` has its first row at the bottom, `end` (stickyToBottom) its last.
 import { writeFileSync } from 'node:fs';
@@ -67,20 +67,61 @@ const end = [
   ['the lowest visible row, cut and full of text, grows', { offset: 875, edits: [], changed: { 8: 110 }, text: true }],
 ];
 
-const turned = ({ edits, changed, added, ...rest }) => {
+// Rows that are 0 high, or become so, or grow again.
+const zeros = (from, to = from + 1) => Object.fromEntries(Array.from({ length: to - from }, (_, i) => [from + i, 0]));
+const withZeros = (from, to) => same.map((height, i) => zeros(from, to)[i] ?? height);
+const zeroTop = [
+  ['a row above becomes 0', { edits: [], changed: zeros(1) }],
+  ['8 rows above become 0', { offset: 425, edits: [], changed: zeros(0, 8) }],
+  ['the first visible row becomes 0', { edits: [], changed: zeros(4) }],
+  ['a row below the first visible one becomes 0', { edits: [], changed: zeros(6) }],
+  ['a 0 row above grows', { rows: withZeros(1), edits: [], changed: { 1: 50 } }],
+  ['a 0 row at the upper edge grows', { rows: withZeros(4), offset: 200, edits: [], changed: { 4: 50 } }],
+  [
+    'a row inside a run of 0 rows at the upper edge grows',
+    { rows: withZeros(4, 7), offset: 200, edits: [], changed: { 5: 50 } },
+  ],
+  ['a 0 row in view grows', { rows: withZeros(6), edits: [], changed: { 6: 50 } }],
+  ['at the start, the first row is 0 and grows', { rows: withZeros(0), offset: 0, edits: [], changed: { 0: 50 } }],
+  ['at the start, the first row becomes 0', { offset: 0, edits: [], changed: zeros(0) }],
+  ['2 rows of 0 come above', { edits: [1, 0, 2], added: [0, 0] }],
+  ['2 rows come above a run of 0 rows', { rows: withZeros(1, 3), offset: 175, edits: [1, 0, 2] }],
+  ['a run of 0 rows above leaves', { rows: withZeros(1, 3), offset: 175, edits: [1, 2, 0] }],
+];
+const zeroEnd = [
+  ['a row below becomes 0', { offset: 875, edits: [], changed: zeros(1) }],
+  ['a visible row becomes 0', { offset: 875, edits: [], changed: zeros(10) }],
+  ['a 0 row below grows', { rows: withZeros(1), offset: 875, edits: [], changed: { 1: 50 } }],
+  ['a 0 row at the lower edge grows', { rows: withZeros(4), offset: 1050, edits: [], changed: { 4: 50 } }],
+  ['at the start, the newest row is 0 and grows', { rows: withZeros(0), offset: 1250, edits: [], changed: { 0: 50 } }],
+  ['a 0 row above the screen grows', { rows: withZeros(25), offset: 875, edits: [], changed: { 25: 50 } }],
+  ['2 newest rows of 0', { offset: 875, edits: [0, 0, 2], added: [0, 0] }],
+];
+// Where `scrollToIndex` ends: the row at the upper edge, in an `inverted` list at the lower one.
+const scrolls = [
+  ['a 0 row', withZeros(10), 10],
+  ['a row inside a run of 0 rows', withZeros(10, 13), 11],
+  ['the row behind a run of 0 rows', withZeros(10, 13), 13],
+  ['a 0 row at the start', withZeros(0), 0],
+  ['a 0 row at the end', withZeros(29), 29],
+  ['only 0 rows', withZeros(0, 30), 15],
+];
+
+const turned = ({ edits, changed, added, rows, ...rest }) => {
   const parts = [];
   for (let e = 0; e < edits.length; e += 3) parts.unshift([30 - edits[e] - edits[e + 1], edits[e + 1], edits[e + 2]]);
   const heights = changed && Object.fromEntries(Object.entries(changed).map(([row, h]) => [29 - row, h]));
-  return { ...rest, edits: parts.flat(), changed: heights, added: added?.toReversed() };
+  return { ...rest, edits: parts.flat(), changed: heights, added: added?.toReversed(), rows: rows?.toReversed() };
 };
-const cases = [
-  ...top.map(([name, c]) => ({ name, start: 'top', offset: 225, ...c })),
-  ...end.map(([name, c]) => ({ name, start: 'inverted', ...c })),
-  ...end.map(([name, c]) => ({ name, start: 'end', ...turned(c) })),
-].map(({ rows = same, added, changed = {}, ...c }) => {
-  const count = c.edits.reduce((sum, n, i) => (i % 3 === 2 ? sum + n : sum), 0);
-  return { ...c, rows, added: added ?? Array.from({ length: count }, () => 50), changed };
-});
+const casesOf = (top, end) =>
+  [
+    ...top.map(([name, c]) => ({ name, start: 'top', offset: 225, ...c })),
+    ...end.map(([name, c]) => ({ name, start: 'inverted', ...c })),
+    ...end.map(([name, c]) => ({ name, start: 'end', ...turned(c) })),
+  ].map(({ rows = same, added, changed = {}, ...c }) => {
+    const count = c.edits.reduce((sum, n, i) => (i % 3 === 2 ? sum + n : sum), 0);
+    return { ...c, rows, added: added ?? Array.from({ length: count }, () => 50), changed };
+  });
 
 const browser = await chromium.launch();
 const page = await browser.newPage();
@@ -141,17 +182,45 @@ const measure = (c) =>
     },
     [c, VIEWPORT],
   );
-const measured = [];
-for (const c of cases) {
-  const { from, to, keep } = await measure(c);
-  if (from !== c.offset) throw new Error(`${c.name}: the list is at ${from}, not at ${c.offset}`);
-  const { text, ...data } = c;
-  measured.push({ ...data, keep, expected: to });
+async function measureAll(cases) {
+  const measured = [];
+  for (const c of cases) {
+    const { from, to, keep } = await measure(c);
+    if (from !== c.offset) throw new Error(`${c.name}: the list is at ${from}, not at ${c.offset}`);
+    const { text, ...data } = c;
+    measured.push({ ...data, keep, expected: to });
+  }
+  return measured;
 }
-const file = fileURLToPath(new URL('cases.json', import.meta.url));
-const lines = measured.map((c) => '    ' + JSON.stringify(c)).join(',\n');
-writeFileSync(
-  file,
-  `{\n  "chromium": "${browser.version()}",\n  "viewport": ${VIEWPORT},\n  "cases": [\n${lines}\n  ]\n}\n`,
-);
+async function measureScrolls() {
+  const measured = [];
+  for (const start of ['top', 'inverted'])
+    for (const [name, rows, index] of scrolls) {
+      const expected = await page.evaluate(
+        ([start, rows, index, viewport]) => {
+          const reverse = start === 'inverted';
+          document.body.innerHTML = `<div style="display:flex;flex-direction:${reverse ? 'column-reverse' : 'column'};width:300px;height:${viewport}px;overflow:auto;scrollbar-width:none"></div>`;
+          const list = document.body.firstChild;
+          for (const height of rows)
+            list.append(Object.assign(document.createElement('div'), { style: `flex:none;height:${height}px` }));
+          list.children[index].scrollIntoView({ block: reverse ? 'end' : 'start' });
+          return list.scrollTop + (reverse ? list.scrollHeight - list.clientHeight : 0);
+        },
+        [start, rows, index, VIEWPORT],
+      );
+      measured.push({ name, start, rows, index, expected });
+    }
+  return measured;
+}
+function write(name, lists) {
+  const parts = Object.entries(lists).map(
+    ([key, list]) => `  "${key}": [\n${list.map((c) => '    ' + JSON.stringify(c)).join(',\n')}\n  ]`,
+  );
+  writeFileSync(
+    fileURLToPath(new URL(name, import.meta.url)),
+    `{\n  "chromium": "${browser.version()}",\n  "viewport": ${VIEWPORT},\n${parts.join(',\n')}\n}\n`,
+  );
+}
+write('cases.json', { cases: await measureAll(casesOf(top, end)) });
+write('zero.json', { cases: await measureAll(casesOf(zeroTop, zeroEnd)), scrolls: await measureScrolls() });
 await browser.close();
