@@ -131,7 +131,7 @@ impl ParagraphState {
     /// `nowrap` text can be wider.
     pub(super) fn is_unbroken(&self, width: f32) -> bool {
         let ends = self.layout.lines.iter().map(|l| l.end);
-        bake_text::line_fits(self.layout.width, width.into())
+        self.layout.width <= f64::from(width)
             && self.shaped.as_ref().is_some_and(|text| !unbroken::soft_line_end(text.utf16(), ends, self.clamped))
     }
 }
