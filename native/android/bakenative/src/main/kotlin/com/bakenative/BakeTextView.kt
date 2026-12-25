@@ -71,6 +71,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var textAlign: Int = 0
     internal var textOverflow: Int = 0
     internal var textDirection: Int = 0
+    internal var unbroken = false
+        private set
     internal var lineHeightPx: Float = 0f
     internal var insetTopPx: Float = 0f
     internal var insetRightPx: Float = 0f
@@ -465,6 +467,15 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         insetRightPx = rightPx
         insetBottomPx = bottomPx
         insetLeftPx = leftPx
+        invalidate()
+    }
+
+    /** Whether the core made the box for unbroken lines, with the text and the insets it has now. */
+    internal fun applyUnbroken(value: Boolean) {
+        if (unbroken == value) return
+        unbroken = value
+        layoutDirty = true
+        directMeasuredWidthPx = -1
         invalidate()
     }
 

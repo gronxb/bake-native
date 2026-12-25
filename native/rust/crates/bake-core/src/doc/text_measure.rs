@@ -318,6 +318,12 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 }
             }
         };
+        // Without spacing the host measured the letters that it draws, and finds these lines by itself. With it, the
+        // whole lines were measured first, so this is an answer of the cache.
+        if H::BREAKS_LINES && width_mode != MeasureWidth::MinContent {
+            let spaced = letter_spacing.abs() > 0.001;
+            n.unbroken_from.set(if spaced { measure_slice(text, f32::INFINITY, max_lines).0 } else { f32::INFINITY });
+        }
         if trailing_breaks > 1 {
             let line_h = single_line_height(metrics, styled_font_metrics, n);
             h += ((trailing_breaks - 1) as f32) * line_h;

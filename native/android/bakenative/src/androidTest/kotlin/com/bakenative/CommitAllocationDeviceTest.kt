@@ -70,6 +70,9 @@ class CommitAllocationDeviceTest {
         if (view is BakeView && view.width == width) view
         else (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { box(g.getChildAt(it), width) } }
 
+    private fun text(view: View): BakeText? =
+        view as? BakeText ?: (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { text(g.getChildAt(it)) } }
+
     private fun lists(view: View): List<BakeRecyclerList> =
         if (view is BakeRecyclerList) listOf(view)
         else (view as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { lists(g.getChildAt(it)) } }.orEmpty()
@@ -106,7 +109,7 @@ class CommitAllocationDeviceTest {
             size.leftMargin = (24 * dp).toInt()
             size.topMargin = (120 * dp).toInt()
             parent.addView(root, size)
-            root.loadBundle(null, (page(page.color) + lists(page.rows) + start).toByteArray(), 280f, 160f)
+            root.loadBundle(null, (page(page.color) + lists(page.rows) + (if (page.words) WORDS else "") + start).toByteArray(), 280f, 160f)
             root.hydrate()
         }
         SystemClock.sleep(300)
@@ -127,6 +130,7 @@ class CommitAllocationDeviceTest {
         }
         val parts = List(if (quietFirst) 2 else 1) { IntArray(WARM_UP + BLOCKS) }
         val moved = IntArray(parts.size)
+        var values = emptyList<Boolean>()
         done = 0
         main {
             val button = checkNotNull(pressable(root))
@@ -145,6 +149,11 @@ class CommitAllocationDeviceTest {
                 }
                 return Debug.getThreadAllocSize()
             }
+            // After the presses that do nothing, two show both values. They are not counted.
+            val both = {
+                val text = checkNotNull(text(root))
+                List(2) { commit(root, button); text.unbroken }
+            }
             @Suppress("DEPRECATION")
             Debug.startAllocCounting()
             try {
@@ -153,8 +162,12 @@ class CommitAllocationDeviceTest {
                 @Suppress("DEPRECATION")
                 Debug.stopAllocCounting()
             }
+            if (page.words && quietFirst) values = both()
             root.destroy()
             activity.finish()
+        }
+        if (page.words && quietFirst) {
+            assertEquals("SETUP, $name: each press breaks the lines or joins them", setOf(true, false), values.toSet())
         }
         val all = COMMITS * (WARM_UP + BLOCKS)
         for (part in parts.indices) {
@@ -221,6 +234,9 @@ class CommitAllocationDeviceTest {
 
     @Test fun twoListsAddNothing() = aPageAddsNothing("two lists", Page(rows = listOf(FIXED, FIXED)))
 
+    /** The core tells a text in several lines so without sending the text again. */
+    @Test fun aTextThatBreaksAndJoinsAddsNothing() = aPageAddsNothing("a text that breaks and joins", Page(words = true))
+
     /** Limit: rows below 128. From there on the list still makes a key of 16 B for each row on the screen (#1070). */
     @Test fun aListThatMeasuresItsRowsAddsNothing() = aPageAddsNothing("a list that measures its rows", Page(rows = listOf(MEASURED)))
 
@@ -249,8 +265,8 @@ class CommitAllocationDeviceTest {
         Choreographer.getInstance().removeFrameCallback(root.motionFrameCallback)
     }
 
-    /** [rows]: a list for each, with the height of its rows. */
-    private class Page(val color: String = "#101014", val rows: List<Int> = emptyList())
+    /** [rows]: a list for each, with the height of its rows. [words]: a text whose lines each commit breaks or joins. */
+    private class Page(val color: String = "#101014", val rows: List<Int> = emptyList(), val words: Boolean = false)
 
     private companion object {
         const val COMMITS = 200
@@ -319,6 +335,23 @@ class CommitAllocationDeviceTest {
 
             """.trimIndent()
         }
+
+        /** 54 dp or less of text with spacing, in a box of 90 dp and then of 40 dp. It changes with each press that commits. */
+        val WORDS = """
+            var holder = __bn.create(0), line = __bn.create(1), press = globalThis.__bnDispatch;
+            __bn.attr(holder, "style", "width: 90px; height: 28px");
+            __bn.attr(line, "style", "font-size: 10px; line-height: 14px; letter-spacing: 1px");
+            __bn.text(line, "abcd efgh");
+            __bn.insert(holder, line, null);
+            __bn.insert(page, holder, null);
+            globalThis.__bnDispatch = function (key, type) {
+              if (type === "press" && presses >= ${COMMITS * (WARM_UP + BLOCKS)})
+                __bn.attr(holder, "style", odd ? "width: 90px; height: 28px" : "width: 40px; height: 28px");
+              return press(key, type);
+            };
+            __bn.commit();
+
+        """.trimIndent()
 
         /** One dp in each frame of 100 ms. */
         val GROW = """

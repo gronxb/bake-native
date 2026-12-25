@@ -191,8 +191,8 @@ class BakeTextLayoutMathTest {
         assertEquals(18463, BakeTextLineBreaker.widthUnits(288.48441))
         assertEquals(1, BakeTextLineBreaker.widthUnits(0.0))
         // One step more than the box is still whole, as in Chromium.
-        assertTrue(BakeTextLineBreaker.staysWhole(288.48f, 18463 - 1, density = 2f))
-        assertFalse(BakeTextLineBreaker.staysWhole(288.48f, 18463 - 2, density = 2f))
+        assertTrue(BakeTextLineBreaker.staysWhole(288.48f, 18463 - 1))
+        assertFalse(BakeTextLineBreaker.staysWhole(288.48f, 18463 - 2))
     }
 
     @Test

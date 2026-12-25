@@ -29,7 +29,7 @@
 use std::sync::Arc;
 
 use crate::backend::{FontMetrics, TextBackend};
-use crate::layout::{LAYOUT_UNIT, TextLayout, ceil_px, hangs};
+use crate::{layout::{TextLayout, ceil_px, hangs}, line_fit::line_fits};
 use crate::style::{BlockStyle, LineHeight, TextAlign, TextRun, TextStyle, WhiteSpace, baseline_offset, round_device};
 
 mod bidi;
@@ -502,7 +502,7 @@ impl InlineParagraph {
             while lo < hi {
                 let mid = (lo + hi) / 2;
                 let end = candidate(mid);
-                if self.line_width(start, end, atomics) <= w + LAYOUT_UNIT {
+                if line_fits(self.line_width(start, end, atomics), w) {
                     fit = Some(end);
                     lo = mid + 1;
                 } else {
