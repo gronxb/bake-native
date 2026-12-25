@@ -98,6 +98,7 @@ impl<H: NativeHostConfig> Doc<H> {
         // 3. Run Taffy 0.16.0 layout ONLY if layout_dirty or viewport changed
         //    (fixed-box `<Text>` updates skip this completely -> layout_ms = 0.0).
         if self.layout_dirty() {
+            let field = self.field_in_view();
             #[cfg(not(target_arch = "wasm32"))]
             let t0 = Instant::now();
             self.core.run_layout(&mut self.host, w, h);
@@ -144,6 +145,11 @@ impl<H: NativeHostConfig> Doc<H> {
             if sync_root_rtl_scroll && !(*root).view.is_null() {
                 self.host.set_scroll_to(H::view_from_raw((*root).view), (*root).scroll_x, (*root).scroll_y, false);
             }
+            // Also after `apply_tree`: the views have their new heights.
+            if let Some(field) = field {
+                self.keep_in_view(field);
+            }
+            self.tell_scroll_moves();
         } else if (*root).dirty != 0 {
             self.apply_tree(
                 root,

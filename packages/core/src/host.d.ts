@@ -30,6 +30,7 @@ export {
   encoderOrder,
   inSourceOrder,
   mergeStyle,
+  withPlaceholderColor,
   overlapsStyle,
   webSourceOrder,
 } from './style-order.js';
@@ -183,6 +184,10 @@ export declare function checkElement(tag: string, props: unknown, handlers: unkn
 export declare function unsentEventIssue(
   handler: string,
   target: string,
+): { id: string; subject: string; message: string } | undefined;
+export declare function unusedPropIssue(
+  component: string,
+  prop: string,
 ): { id: string; subject: string; message: string } | undefined;
 export declare function svgTextIssue(
   tag: string,
@@ -481,6 +486,7 @@ export declare const HANDLER_TOUCH_ACTION_PAN_Y: number;
 export declare const HANDLER_WHEEL: number;
 export declare const HANDLER_LIST_BIND_ONLY: number;
 export declare const HANDLER_PARENT_LAYOUT: number;
+export declare const HANDLER_BUTTON: number;
 export declare const CUSTOM_TYPE: Readonly<Record<string, number>>;
 /** Why an app-registered custom view refuses `points`, and what to use: one text for the build and the runtime. */
 export declare const CUSTOM_VIEW_POINTS: Readonly<{ what: string; why: string; instead: string }>;

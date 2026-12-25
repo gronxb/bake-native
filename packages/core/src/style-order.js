@@ -363,6 +363,16 @@ export function webSourceOrder(style) {
   return out;
 }
 
+/**
+ * `placeholderTextColor` on the web: `style` with the custom property that controls.css colors `::placeholder` with.
+ * On native the attribute goes to the engine instead.
+ */
+export function withPlaceholderColor(style, color) {
+  if (color === undefined || color === null) return style;
+  if (typeof style === 'string') return `${style};--bake-placeholder-color:${color}`;
+  return { ...style, '--bake-placeholder-color': color };
+}
+
 /** `base` and then each of `parts`, as one style in source order. */
 export function mergeStyle(base, ...parts) {
   const out = { ...base };

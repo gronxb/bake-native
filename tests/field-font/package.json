@@ -1,0 +1,16 @@
+{
+  "name": "@bake-native/field-font-fixture",
+  "private": true,
+  "type": "module",
+  "description": "Field font fixture: the value and the placeholder of a text field use its font-family",
+  "scripts": {
+    "build": "bake build --target web,ios"
+  },
+  "dependencies": {
+    "octane": "catalog:octane"
+  },
+  "devDependencies": {
+    "@bake-native/octane": "workspace:*",
+    "vite": "catalog:devtools"
+  }
+}

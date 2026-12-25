@@ -181,6 +181,7 @@ internal fun BakeNativeRootView.bindViewHost() {
             0
         }
     }
+    host.earlyImages.jsListens = { hermesStarted }
     host.onSettlePromise = { promiseId, ok, value -> settlePromise(promiseId, ok, value) }
     host.onDrainWorkerEvents = {
         val h = nativeHandle
@@ -219,6 +220,7 @@ internal fun BakeNativeRootView.jniPreHermesInput(type: String, queued: Int, bak
 internal fun BakeNativeRootView.jniDispatchEventFlags(h: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Int = ifOpen(h, 0) { withDeferredListSync { nativeDispatchEventFlags(h, nodePtr, type, payload, extra) } }
 internal fun BakeNativeRootView.jniClose(h: Long) = nativeClose(h)
 internal fun BakeNativeRootView.jniDestroy(h: Long): Boolean = nativeDestroy(h)
+internal fun BakeNativeRootView.jniNoteKeyDown(h: Long, shortcut: Boolean) = ifOpen(h, Unit) { nativeNoteKeyDown(h, shortcut) }
 internal fun BakeNativeRootView.jniTickMotion(h: Long, nowMs: Double): Int = ifOpen(h, 0) { withDeferredListSync { nativeTickMotion(h, nowMs) } }
 internal fun BakeNativeRootView.jniHasActiveMotion(h: Long): Boolean = ifOpen(h, false) { nativeHasActiveMotion(h) }
 internal fun BakeNativeRootView.jniContentHeight(h: Long): Float = ifOpen(h, 0f) { nativeContentHeight(h) }

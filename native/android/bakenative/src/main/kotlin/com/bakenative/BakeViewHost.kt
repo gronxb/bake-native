@@ -87,6 +87,7 @@ class BakeViewHost(
     /** False while Rust holds the document, for a batch or another JNI call. */
     internal fun canCallNative(): Boolean = !deferListSync && !batchRegistry.applying
     internal val activeLists = BakeActiveLists()
+    internal val earlyImages = BakeEarlyImages()
     internal val pendingListSyncs = LinkedHashSet<BakeRecyclerList>()
     internal var flushingListUpdates: Boolean = false
 
@@ -327,12 +328,9 @@ class BakeViewHost(
     ) {
         val text = if (view is BakeControlView) view.authorLabel else view as? BakeText
         text?.applyTextExtras(fontFamilyCsv, fontSynthesis, textShadowSpec, fontVariantNumeric, underlineOffsetDp)
-        (view as? BakeTextInput)?.applyFontVariantNumeric(fontVariantNumeric)
-    }
-
-    @JvmName("applyPlaceholderColor")
-    internal fun applyPlaceholderColor(view: View, hasColor: Boolean, argb: Int) {
-        (view as? BakeTextInput)?.applyPlaceholderColor(hasColor, argb)
+        if (view !is BakeTextInput) return
+        view.applyFontFamily(fontFamilyCsv, fontSynthesis)
+        view.applyFontVariantNumeric(fontVariantNumeric)
     }
 
     fun setCustomPayload(view: View, customTypeId: Int, payload: String) {

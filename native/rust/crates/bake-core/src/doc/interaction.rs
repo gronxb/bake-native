@@ -255,6 +255,12 @@ impl<H: NativeHostConfig> Doc<H> {
         change
     }
 
+    /// Focus moved by the page (`element.focus()`): the last input decides whether it shows.
+    pub unsafe fn focus_node_from_script(&mut self, node: *mut Node) -> (*mut Node, *mut Node) {
+        let visible = self.shows_script_focus();
+        self.focus_node(node, visible)
+    }
+
     /// Takes the focus from a node that is not rendered any more, as a browser does after an update. The commit
     /// calls it before it changes a view. Returns whether the focus went.
     pub(super) unsafe fn blur_hidden_focus(&mut self) -> bool {

@@ -17,7 +17,7 @@ use bake_core::paint_effects::blur_premul_rgba_mirror;
 use gpui::{App, Bounds, Corners, Pixels, RenderImage, Window, point, px, size};
 
 use crate::drawn_text::DrawnText;
-use crate::element::{compute_object_fit_box, paint_with_opacity, snapped_box};
+use crate::element::{clip_mask, compute_object_fit_box, paint_with_opacity, snapped_box};
 use crate::fonts::AppFontRegistry;
 use crate::images::{DecodedMedia, SvgImageCache};
 use crate::pictures::{Picture, Pictures};
@@ -103,7 +103,7 @@ pub(crate) fn paint_backdrop_blur(
 
     let key = {
         let cache = svg_cache.borrow();
-        fingerprint_backdrop(behind, target, cap, blur_css, scale, root_bg_argb, &|src| {
+        fingerprint_backdrop(behind, target, cap, blur_css, scale, root_bg_argb, &cache.page_lines, &|src| {
             cache.media_dimensions_if_ready(src)
         })
     };
@@ -117,6 +117,8 @@ pub(crate) fn paint_backdrop_blur(
     } else {
         let mut canvas = BackdropCanvas::new(cx0, cy0, cw, ch, root_bg_argb);
         let mut drawn_text = DrawnText::default();
+        // The page has painted all of `behind` in this frame. Out of the cache while the painters below borrow it.
+        let page_lines = std::mem::take(&mut svg_cache.borrow_mut().page_lines);
         for bg in behind {
             let Some(scissor) = canvas.intersect_scissor(bg.clip_rect, scale) else {
                 continue;
@@ -130,6 +132,7 @@ pub(crate) fn paint_backdrop_blur(
                     let lines = composite_record_text(
                         &mut canvas,
                         bg,
+                        &page_lines,
                         origin,
                         scale,
                         content_scissor,
@@ -271,6 +274,7 @@ pub(crate) fn paint_backdrop_blur(
                 _ => {}
             }
         }
+        svg_cache.borrow_mut().page_lines = page_lines;
         blur_premul_rgba_mirror(&mut canvas.rgba, cw, ch, blur_css * scale);
         let Some(cropped) = canvas.crop_to_straight_bgra(tx0, ty0, tw, th) else {
             return;
@@ -302,11 +306,7 @@ pub(crate) fn paint_backdrop_blur(
         });
     };
     if let Some(c) = target.clip_rect {
-        let mask_bounds = Bounds {
-            origin: point(origin.x + px(c.x), origin.y + px(c.y)),
-            size: size(px(c.w.max(0.0)), px(c.h.max(0.0))),
-        };
-        window.with_content_mask(Some(gpui::ContentMask { bounds: mask_bounds }), |window| {
+        window.with_content_mask(Some(clip_mask(c, origin, scale)), |window| {
             draw_blur(window, cx);
         });
     } else {

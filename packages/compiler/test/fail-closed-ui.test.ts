@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
 import { hostEmitIssues, swiftUiIssues, swiftUiTargetMessage, uiIssues } from '../src/fail-closed/ui-issues.ts';
-import { UI_COMPONENTS, UI_SCOPE, UI_SWIFT_STYLE_KEYS } from '../src/ui-scope.ts';
+import { SUPPORT } from '../src/fail-closed/support.ts';
+import { SWIFT_UI_TARGETS, UI_COMPONENTS, UI_SCOPE, UI_SWIFT_STYLE_KEYS } from '../src/ui-scope.ts';
 
 describe('fail-closed/ui-issues and ui-scope', () => {
   test('Slider accepts accessibilityLabel, style, class, and className and rejects undeclared props', () => {
@@ -14,6 +15,42 @@ describe('fail-closed/ui-issues and ui-scope', () => {
     assert.deepEqual(
       check('accessibilityHint="Volume"').map((i) => i.id),
       ['ui-prop'],
+    );
+  });
+
+  test('a Slider from the root of the package takes the same props as from /ui', () => {
+    const imports = {
+      "import { View, Slider } from '@bake-native/octane';": 'Slider',
+      "import { Slider as Range } from '@bake-native/octane';": 'Range',
+      "import * as Bake from '@bake-native/octane';": 'Bake.Slider',
+    };
+    for (const [line, tag] of Object.entries(imports))
+      for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
+        const check = (attrs: string) => uiIssues(`${line} const s = <${tag} value={1} ${attrs} />;`, UI_SCOPE, target);
+        for (const prop of ['minimumTrackTintColor', 'minimumValue', 'onSlidingComplete', 'nonsense'])
+          assert.deepEqual(
+            check(`${prop}={x}`).map((i) => [i.id, i.subject]),
+            [['ui-prop', prop]],
+            `${line} ${target}`,
+          );
+        assert.match(check('minimumValue={1}')[0].message, /Instead: min \(ui-prop\)/);
+        assert.match(check('thumbTintColor="red"')[0].message, /each platform draws the slider in its own colors/);
+        assert.match(check('aria-label="Volume"')[0].message, /Instead: accessibilityLabel \(ui-prop\)/);
+        assert.match(check('nonsense')[0].message, /Instead: one of .*\bmin, max, step\b/);
+        // As on the other primitives of the root: any CSS, and a spread.
+        assert.deepEqual(check('min={0} max={9} step={1} class="a" style={{ marginTop: 4, flex: 1 }} {...rest}'), []);
+      }
+    // A Button has no accessibilityLabel, so the message does not send there.
+    const [button] = uiIssues(
+      'import { Button } from \'@bake-native/octane/ui\'; const s = <Button aria-label="a" />;',
+      UI_SCOPE,
+    );
+    assert.match(button.message, /Instead: one of children, label,/);
+    // Another package's Slider, and the root's other components, are not this table's.
+    assert.deepEqual(uiIssues("import { Slider } from './slider'; const s = <Slider nonsense />;", UI_SCOPE), []);
+    assert.deepEqual(
+      uiIssues('import { Switch } from \'@bake-native/octane\'; const s = <Switch id="a" />;', UI_SCOPE),
+      [],
     );
   });
 
@@ -50,6 +87,18 @@ describe('fail-closed/ui-issues and ui-scope', () => {
       }
     `;
     assert.deepEqual(uiIssues(clean, UI_SCOPE, 'ios'), []);
+
+    // Only iOS draws a Host's children with SwiftUI. Everywhere else their style is CSS.
+    const css = `
+      import { Host, Button } from '@bake-native/octane/ui';
+      export function Ok() {
+        return <Host><Button label="Save" style={{ marginTop: 12 }} /></Host>;
+      }
+    `;
+    assert.deepEqual(
+      ['ios', 'mac', 'windows', 'android', 'web'].map((t) => uiIssues(css, UI_SCOPE, t).map((i) => i.id)),
+      [['ui-style'], [], [], [], []],
+    );
   });
 
   test('detects SwiftUI imports, unsupported props, and target messages', () => {
@@ -61,10 +110,15 @@ describe('fail-closed/ui-issues and ui-scope', () => {
     assert.equal(res.imports.length, 1);
     assert.equal(res.issues.length, 1);
     assert.equal(res.issues[0].id, 'ui-swift-ui-prop');
-    assert.match(
-      swiftUiTargetMessage('@bake-native/octane/ui/swift-ui', 'android', UI_SCOPE, 'Host'),
-      /ui-swift-ui-target/,
-    );
+    for (const target of ['android', 'mac'])
+      assert.match(
+        swiftUiTargetMessage('@bake-native/octane/ui/swift-ui', target, UI_SCOPE, 'Host'),
+        new RegExp(`not supported on ${target}: .* only on ios \\(.*ui-swift-ui-target`),
+      );
+  });
+
+  test('the targets of SwiftUI are those of its elements in the support table', () => {
+    assert.deepEqual(SWIFT_UI_TARGETS, SUPPORT.elements.supported['swiftui-*'].targets);
   });
 
   test('reports removed host.emit calls while ignoring comments and strings', () => {

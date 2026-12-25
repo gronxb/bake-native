@@ -351,7 +351,7 @@ public final class BakeNativeRootView: UIView {
   public var isSnapshotHeld: Bool { metrics.bakedLoaded && !hermesStarted }
 
   public static func setDefaultFontFamily(_ family: String?) {
-    BakeFontRegistry.setDefaultFamily(family)
+    if BakeFontRegistry.setDefaultFamily(family) { layOutOpenRootsWithNewFonts() }
   }
 
   public var fitsContent: Bool = false {
@@ -526,6 +526,11 @@ public final class BakeNativeRootView: UIView {
     syncPageScrollBottomInset()
     commitViewportIfNeeded()
     layoutUncaughtErrorPanel()
+  }
+
+  override public func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    noteKeyDown(presses)
+    super.pressesBegan(presses, with: event)
   }
 
   /// VoiceOver's escape (the two-finger scrub) is a close request, as Escape and Android's Back

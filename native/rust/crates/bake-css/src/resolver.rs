@@ -21,7 +21,7 @@ use crate::invalidation::InvalidationIndex;
 use crate::layers::{LayerTree, Specificity, UNLAYERED, scope_path_to_sheet};
 use crate::media;
 use crate::motion::KeyframesRule;
-use crate::properties::{Prop, Spec};
+use crate::properties::{InlineFontSize, Prop, Spec};
 use crate::registered_props::RegisteredProperty;
 use crate::selectors::{self, ComplexSelector, PseudoElement};
 use crate::shorthands::Declaration;
@@ -103,12 +103,15 @@ struct ShareKey {
     parent: usize,
     native_control: bool,
     rules: Box<[u32]>,
+    /// The inline font size, where the style needs it ([`cascade::SizeNeed`]).
+    font_size: Option<(u8, u64)>,
 }
 
 struct Shared {
     _parent: Arc<ComputedStyle>,
     style: Arc<ComputedStyle>,
     reads_parent: bool,
+    size_need: cascade::SizeNeed,
 }
 
 /// Entries kept before a cache starts over (bounded memory; a miss only costs a cascade).
@@ -352,7 +355,7 @@ impl StyleResolver {
                 .then(a.specificity.cmp(&b.specificity))
                 .then(a.rule.cmp(&b.rule))
         });
-        Some(self.compute_matched_ex(&el, matched, &[], Some(style), true))
+        Some(self.compute_matched(&el, matched, &[], None, Some(style), true).style)
     }
 
     /// What a change to one element can do to others' styles (incremental restyle).
@@ -371,26 +374,47 @@ impl StyleResolver {
     /// any earlier element of this resolver with the same matched rules, native-control state
     /// and parent `Arc` (1,000 identical rows cascade once). Also reports, as
     /// [`Self::resolve_reporting`], whether it copies a non-inherited parent property.
-    pub fn resolve_shared<E: CssElement>(&self, element: &E, parent: &Arc<ComputedStyle>) -> (Arc<ComputedStyle>, bool) {
+    /// Elements with different `font_size`s share too, unless a value of the style needs the size.
+    pub fn resolve_shared<E: CssElement>(
+        &self,
+        element: &E,
+        font_size: Option<InlineFontSize>,
+        parent: &Arc<ComputedStyle>,
+    ) -> (Arc<ComputedStyle>, bool) {
         self.html_style();
         let el = El::Host(element.clone());
         if !self.caches.get() || inline::may_have_presentation_hints(el.tag()) {
             self.read_parent_box.set(false);
-            let s = self.compute(&el, &[], Some(parent));
+            let s = self.compute(&el, &[], font_size, Some(parent));
             return (Arc::new(s), self.read_parent_box.replace(false));
         }
         let matched = self.matched_rules(&el);
-        let key = ShareKey {
+        let mut key = ShareKey {
             parent: Arc::as_ptr(parent) as usize,
             native_control: cascade::has_native_control(&el),
             rules: matched.iter().map(|m| m.rule as u32).collect(),
+            font_size: None,
         };
-        if let Some(s) = self.share.borrow().get(&key) {
-            self.count(|c| c.shared += 1);
-            return (s.style.clone(), s.reads_parent);
+        let size_key = font_size.map(InlineFontSize::key);
+        {
+            let share = self.share.borrow();
+            let mut hit = share.get(&key);
+            if size_key.is_some() && hit.is_none_or(|s| s.size_need.of(font_size)) {
+                key.font_size = size_key;
+                hit = share.get(&key);
+            }
+            if let Some(s) = hit {
+                self.count(|c| c.shared += 1);
+                return (s.style.clone(), s.reads_parent);
+            }
         }
         self.read_parent_box.set(false);
-        let style = Arc::new(self.compute_matched(&el, matched, &[], Some(parent)));
+        let computed = self.compute_matched(&el, matched, &[], font_size, Some(parent), false);
+        let size_need = computed.size_need;
+        if !size_need.of(font_size) {
+            key.font_size = None;
+        }
+        let style = Arc::new(computed.style);
         let reads_parent = self.read_parent_box.replace(false);
         let mut share = self.share.borrow_mut();
         if share.len() >= self.share_sweep_at.get() {
@@ -418,7 +442,7 @@ impl StyleResolver {
             }
             self.share_sweep_at.set((share.len() * 2).max(SHARE_SWEEP_MIN));
         }
-        share.insert(key, Shared { _parent: parent.clone(), style: style.clone(), reads_parent });
+        share.insert(key, Shared { _parent: parent.clone(), style: style.clone(), reads_parent, size_need });
         (style, reads_parent)
     }
 
@@ -450,21 +474,21 @@ impl StyleResolver {
 
     /// Computed styles of the synthetic document chain `<html><body><div id="root">`.
     pub fn html_style(&self) -> &ComputedStyle {
-        self.html_style.get_or_init(|| self.compute::<NoElement>(&El::Html(None), &[], None))
+        self.html_style.get_or_init(|| self.compute::<NoElement>(&El::Html(None), &[], None, None))
     }
     pub fn body_style(&self) -> &ComputedStyle {
         if let Some(s) = self.body_style.get() {
             return s;
         }
         let parent = self.html_style();
-        self.body_style.get_or_init(|| self.compute::<NoElement>(&El::Body(None), &[], Some(parent)))
+        self.body_style.get_or_init(|| self.compute::<NoElement>(&El::Body(None), &[], None, Some(parent)))
     }
     pub fn root_style(&self) -> &ComputedStyle {
         if let Some(s) = self.root_style.get() {
             return s;
         }
         let parent = self.body_style();
-        self.root_style.get_or_init(|| self.compute::<NoElement>(&El::Root(None), &[], Some(parent)))
+        self.root_style.get_or_init(|| self.compute::<NoElement>(&El::Root(None), &[], None, Some(parent)))
     }
 
     /// What the browser paints behind everything: html's background, else body's (propagated),
@@ -496,9 +520,9 @@ impl StyleResolver {
             return (self.html_style().clone(), self.body_style().clone(), self.root_style().clone());
         };
         crate::element::with_page(Some(page.clone()), || {
-            let html = self.compute::<NoElement>(&El::Html(Some(page.clone())), &inline::declarations(&page.html.style), None);
-            let body = self.compute::<NoElement>(&El::Body(Some(page.clone())), &inline::declarations(&page.body.style), Some(&html));
-            let root = self.compute::<NoElement>(&El::Root(Some(page.clone())), &[], Some(&body));
+            let html = self.compute::<NoElement>(&El::Html(Some(page.clone())), &inline::declarations(&page.html.style), None, None);
+            let body = self.compute::<NoElement>(&El::Body(Some(page.clone())), &inline::declarations(&page.body.style), None, Some(&html));
+            let root = self.compute::<NoElement>(&El::Root(Some(page.clone())), &[], None, Some(&body));
             (html, body, root)
         })
     }
@@ -521,7 +545,7 @@ impl StyleResolver {
         parent: Option<&ComputedStyle>,
     ) -> ComputedStyle {
         let decls = inline.map(inline::declarations).unwrap_or_default();
-        self.compute(&El::Host(element.clone()), &decls, parent)
+        self.compute(&El::Host(element.clone()), &decls, None, parent)
     }
 
     /// [`Self::resolve`], and whether the style copies a non-inherited property from `parent`
@@ -540,15 +564,16 @@ impl StyleResolver {
         (s, self.read_parent_box.replace(false))
     }
 
-    /// Same as `resolve` but with a CSS `style` attribute string.
+    /// Same as `resolve` but with a CSS `style` attribute string, and `font_size` in place of its `font-size`.
     pub fn resolve_style_attribute<E: CssElement>(
         &self,
         element: &E,
         style_attribute: &str,
+        font_size: Option<InlineFontSize>,
         parent: Option<&ComputedStyle>,
     ) -> ComputedStyle {
         let decls = stylesheet::parse_declarations(&text::strip_comments(style_attribute));
-        self.compute(&El::Host(element.clone()), &decls, parent)
+        self.compute(&El::Host(element.clone()), &decls, font_size, parent)
     }
 
     /// Number of rules (ignoring interaction state) that match `element`. Debug helper.

@@ -315,6 +315,8 @@ impl DocCore {
                     }
                 }
             }
+        } else if name.eq_ignore_ascii_case("placeholdertextcolor") {
+            mark_dirty(node, DIRTY_STYLE);
         } else if name.eq_ignore_ascii_case("min") {
             if let Some(ctrl) = &mut (*node).control {
                 ctrl.min = value.and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
@@ -444,6 +446,12 @@ impl DocCore {
             mark_dirty(node, DIRTY_HANDLERS | DIRTY_A11Y);
         } else {
             mark_dirty(node, DIRTY_HANDLERS);
+        }
+        // The host view of a text inside a paragraph is the one of the paragraph.
+        let mut outer = (*node).parent;
+        while !outer.is_null() && (*outer).paragraph.is_some() {
+            mark_dirty(outer, DIRTY_HANDLERS);
+            outer = (*outer).parent;
         }
     }
 }

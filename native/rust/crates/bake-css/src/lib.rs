@@ -92,10 +92,10 @@ pub use lint::{CssDiagnostic, DiagnosticKind, IGNORED_HINTS, SVG_PROPERTIES, Var
 pub use math_expr::{MathExpr, MathId};
 pub use support::{ANDROID_DEFAULT_MIN_SDK, ANDROID_RENDER_EFFECT_SDK, INPUT_TARGETS, INTERACTION_PSEUDOS, KEYWORD_CORPUS, NATIVE_TARGETS, RTL_PENDING_TARGETS, RULES, Rule, accepted_values, keyword_properties, message as support_message, rule, rule_targets};
 pub use motion::{AnimationSpec, IndividualTransforms, KeyframeValues, TimingFunction, TransformOp, TransitionSpec, compose as compose_transform, own_part as own_transform_part};
-pub use properties::{FontVariantNumeric, inherited_keyword_factor};
+pub use properties::{FontVariantNumeric, InlineFontSize, inherited_keyword_factor};
 pub use resolver::{ResolverCounters, StyleResolver, substitute_env, substitute_vars};
 pub use selectors::PseudoElement;
 pub use stylesheet::{Origin, StyleSheet};
 pub use text::swift_double_description;
 pub use types::*;
-pub use user_agent::USER_AGENT_CSS;
+pub use user_agent::{USER_AGENT_CSS, placeholder_color};

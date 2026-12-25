@@ -11,7 +11,8 @@ use gpui::{
 
 use crate::host::wrap_text_lines_styled;
 use crate::images::SvgImageCache;
-use crate::scene::PaintRecord;
+use crate::scene::{PaintContent, PaintRecord};
+use crate::text_lines::{LineRule, PageLine, fits_one_line, spaced_width};
 
 #[cfg(target_os = "macos")]
 mod glyph_shadow;
@@ -21,7 +22,7 @@ use super::geometry::{
     letter_spaced_glyph_x, light_on_dark_gamma_boost, raw_glyph_id,
 };
 
-pub(super) struct TextPaintParams<'a> {
+pub(crate) struct TextPaintParams<'a> {
     pub rec: &'a PaintRecord,
     pub bounds: Bounds<Pixels>,
     pub text: &'a str,
@@ -40,6 +41,8 @@ pub(super) struct TextPaintParams<'a> {
     /// The text is only the "…" a cut line ends in, placed by the core. The bake-text raster draws
     /// the glyph the core measured. The GPUI text system measures and draws it as any text.
     pub inserted_ellipsis: bool,
+    /// A piece the core placed: a line of its own.
+    pub placed: bool,
     pub preserve_spaces: bool,
     pub nowrap: bool,
     pub word_break: u8,
@@ -55,7 +58,104 @@ pub(super) struct TextPaintParams<'a> {
 }
 
 impl<'a> TextPaintParams<'a> {
-    pub(super) fn fragment(&self, fragment: &'a crate::scene::StyledFragment) -> Self {
+    /// The whole text of `rec` with its box at `bounds`. `None`: the record has no text.
+    pub(crate) fn of_record(
+        rec: &'a PaintRecord,
+        bounds: Bounds<Pixels>,
+        default_font: Option<&'a str>,
+        ellipsis_cmap_glyph: Option<u32>,
+    ) -> Option<Self> {
+        let PaintContent::Text {
+            text,
+            color_argb,
+            font_size,
+            font_family,
+            font_weight,
+            font_synthesis_weight,
+            font_synthesis_style,
+            smoothing,
+            italic,
+            line_height,
+            text_align,
+            max_lines,
+            ellipsis,
+            preserve_spaces,
+            nowrap,
+            word_break,
+            rtl,
+            bg_argb,
+            text_decoration,
+            font_variant_numeric,
+            underline_offset,
+            letter_spacing,
+            insets,
+            ..
+        } = &rec.content
+        else {
+            return None;
+        };
+        Some(Self {
+            rec,
+            bounds,
+            text,
+            color_argb: *color_argb,
+            font_size: *font_size,
+            font_family,
+            font_weight: *font_weight,
+            font_synthesis_weight: *font_synthesis_weight,
+            font_synthesis_style: *font_synthesis_style,
+            smoothing: *smoothing,
+            italic: *italic,
+            line_height: *line_height,
+            text_align: *text_align,
+            max_lines: *max_lines,
+            ellipsis: *ellipsis,
+            inserted_ellipsis: false,
+            placed: false,
+            preserve_spaces: *preserve_spaces,
+            nowrap: *nowrap,
+            word_break: *word_break,
+            rtl: *rtl,
+            bg_argb: *bg_argb,
+            text_decoration: *text_decoration,
+            font_variant_numeric: *font_variant_numeric,
+            underline_offset: *underline_offset,
+            letter_spacing: *letter_spacing,
+            insets: *insets,
+            default_font,
+            ellipsis_cmap_glyph,
+        })
+    }
+
+    /// The pieces the core placed, or `None` where the painter breaks the text itself.
+    pub(crate) fn pieces(&self) -> Option<impl Iterator<Item = Self> + '_> {
+        let PaintContent::Text { fragments, inline_boxes, .. } = &self.rec.content else {
+            return None;
+        };
+        let placed = !fragments.is_empty() || !inline_boxes.is_empty();
+        placed.then(|| fragments.iter().map(|fragment| self.fragment(fragment)))
+    }
+
+    /// The rule for the lines of a text without pieces.
+    pub(crate) fn line_rule(&self) -> LineRule {
+        LineRule {
+            max_lines: self.max_lines,
+            ellipsis: self.ellipsis,
+            preserve_spaces: self.preserve_spaces,
+            nowrap: self.nowrap,
+            word_break: self.word_break,
+            letter_spacing: self.letter_spacing,
+        }
+    }
+
+    /// Keeps a line that the page broke and drew `x` px into the content box, for the copy behind a blur.
+    fn keep_line(&self, svg_cache: &RefCell<SvgImageCache>, text: &str, ellipsis: bool, x: f32) {
+        if !self.placed {
+            svg_cache.borrow_mut().page_lines.push(self.rec.node_ptr, PageLine { text, ellipsis, x });
+        }
+    }
+
+    fn fragment(&self, fragment: &'a crate::scene::StyledFragment) -> Self {
         let run = &fragment.run;
         let f = fragment.frame;
         Self {
@@ -75,24 +175,13 @@ impl<'a> TextPaintParams<'a> {
             max_lines: 1,
             ellipsis: false,
             inserted_ellipsis: fragment.is_ellipsis,
+            placed: true,
             nowrap: true,
             preserve_spaces: true,
             rtl: fragment.rtl,
             default_font: fragment.families.first().map(String::as_str).or(self.default_font),
             ..*self
         }
-    }
-
-    fn fits_single(&self, width: f32, w: f32, h: f32, lh: f32) -> bool {
-        width <= w || (self.max_lines != 1 && h <= lh * 1.65 && width <= w + 8.0)
-    }
-}
-
-fn spaced_width(text: &str, width: f32, spacing: f32) -> f32 {
-    if spacing.abs() > 0.01 {
-        (width + spacing * text.chars().count() as f32).max(0.0)
-    } else {
-        width
     }
 }
 
@@ -348,6 +437,7 @@ fn paint_gpui_text(
             2 => px(extra_w),
             _ => px(0.0),
         };
+        p.keep_line(svg_cache, s, has_ell, x_off.into());
         if !s.is_empty() {
             paint_segment(
                 s,
@@ -403,7 +493,7 @@ fn paint_gpui_text(
 
     let fits_single = !p.text.contains('\n') && {
         let width = spaced_width(p.text, shape_single(p.text, window).width.into(), ls);
-        p.fits_single(width, content_w, content_h, lh.into())
+        fits_one_line(width, [content_w, content_h], lh.into(), p.max_lines)
     };
     if fits_single {
         paint_line_str(p.text, false, text_bounds.origin.y, window, cx);
@@ -442,23 +532,12 @@ fn paint_gpui_text(
         );
         for (idx, (line, has_ell)) in wrapped.iter().enumerate() {
             if line.is_empty() && !*has_ell {
+                p.keep_line(svg_cache, "", false, 0.0);
                 continue;
             }
             let y_pos = text_bounds.origin.y + lh * (idx as f32);
             paint_line_str(line, *has_ell, y_pos, window, cx);
         }
         wrapped.len() as u32
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::spaced_width;
-
-    #[test]
-    fn spacing_counts_characters_and_never_makes_a_negative_advance() {
-        assert_eq!(spaced_width("a글", 10., 2.), 14.);
-        assert_eq!(spaced_width("a글", 10., -6.), 0.);
-        assert_eq!(spaced_width("abc", 10., 0.01), 10.);
     }
 }
