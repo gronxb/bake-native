@@ -4,20 +4,21 @@ import CBakeNativeRust
 import UIKit
 import XCTest
 
-/// A header without colors that is drawn in the page, because the host has no navigation controller. The header comes
-/// from JavaScript, by the calls a renderer's `<Header>` makes.
+/// A header without colors that is drawn in the page: the host has no navigation controller, or it mounted the root in
+/// a container of its screen. The header comes from JavaScript, by the calls a renderer's `<Header>` makes.
 @MainActor
 final class ContentHeaderTitleTests: XCTestCase {
   private static let light = "#f3f7f7"
   private static let dark = "#0b0e14"
 
   private func open(
-    page: String, systemDark: Bool, header: String = "", frame: CGRect? = nil
+    page: String, systemDark: Bool, header: String = "", frame: CGRect? = nil,
+    mountedIn container: UIView? = nil, of screen: UIViewController? = nil
   ) async throws -> BakeNativeRootView {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-    let host = UIViewController()
+    let host = screen ?? UIViewController()
     window.overrideUserInterfaceStyle = systemDark ? .dark : .light
-    window.rootViewController = host
+    window.rootViewController = host.navigationController ?? host
     window.makeKeyAndVisible()
     let root = BakeNativeRootView(frame: frame ?? host.view.bounds)
     addTeardownBlock { @MainActor in
@@ -25,7 +26,12 @@ final class ContentHeaderTitleTests: XCTestCase {
       window.isHidden = true
       window.rootViewController = nil
     }
-    host.view.addSubview(root)
+    if let container {
+      host.view.addSubview(container)
+      root.mount(in: container) { _, _ in }
+    } else {
+      host.view.addSubview(root)
+    }
     window.layoutIfNeeded()
     let js = """
       const header = __bn.createCustom(8);
@@ -84,6 +90,23 @@ final class ContentHeaderTitleTests: XCTestCase {
     let card = CGRect(x: 16, y: 120, width: 358, height: 400)
     try assertReadable(in: await open(page: Self.light, systemDark: true, frame: card))
     try assertReadable(in: await open(page: Self.dark, systemDark: false, frame: card))
+  }
+
+  func testInAMountedRootThatLeavesTheHostsBarAlone() async throws {
+    for (page, systemDark) in [(Self.light, true), (Self.dark, false)] {
+      let host = UIViewController()
+      let nav = UINavigationController(rootViewController: host)
+      host.navigationItem.title = "Host"
+      let card = UIView(frame: CGRect(x: 16, y: 120, width: 358, height: 400))
+      let root = try await open(page: page, systemDark: systemDark, mountedIn: card, of: host)
+      XCTAssertEqual(root.frame, card.bounds)
+      try assertReadable(in: root)
+      XCTAssertEqual(host.navigationItem.title, "Host")
+      XCTAssertNil(host.navigationItem.standardAppearance)
+      XCTAssertNil(host.navigationItem.scrollEdgeAppearance)
+      XCTAssertEqual(root.overrideUserInterfaceStyle, .unspecified)
+      XCTAssertFalse(nav.isNavigationBarHidden)
+    }
   }
 
   func testTheHeadersOwnBackgroundDecidesFirst() async throws {
