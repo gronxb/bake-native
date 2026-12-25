@@ -318,3 +318,16 @@ test('no rule gives TextInput a width: it stays auto, so it stretches in a colum
     }
   }
 });
+
+test('a disabled switch and slider are equally dim on the web and on a host that draws the switch', () => {
+  const file = new URL('../../../native/rust/crates/bake-css/src/user_agent.rs', import.meta.url);
+  const native = /input\[data-bake-switch\]:disabled \{ opacity: ([\d.]+) \}/.exec(readFileSync(file, 'utf8'));
+  assert.ok(native, 'the core has a rule for a disabled switch');
+  const { shared, web } = splitControlSections(CONTROLS_CSS);
+  const opacity = (selector: string) =>
+    parseRules(shared + web)
+      .find((r) => r.selector === selector)
+      ?.decls.get('opacity');
+  assert.equal(opacity(':where(input[data-bake-switch]:not(.native):disabled)'), native[1]);
+  assert.equal(opacity(':where(.bake-ui-slider.bake-ui-disabled)'), native[1]);
+});
