@@ -17,7 +17,17 @@ import {
   watcher,
 } from './beside.mjs';
 import { isLoad, LIST, patternsOf, processesOf, programOf, unknown } from './host-processes.mjs';
-import { chance, changesOf, judge, median, orderOf, runsOf, summary } from './round-math.mjs';
+import {
+  additionsOf,
+  chance,
+  changesOf,
+  judge,
+  judgePlanted,
+  median,
+  orderOf,
+  runsOf,
+  summary,
+} from './round-math.mjs';
 import {
   answerOf,
   besideOf,
@@ -758,4 +768,134 @@ test('planted, the disk: the third verdict has to be the same as the other two',
   expect(answerOf(PLAN, [text, text], fell)).toEqual({
     closed: `CANNOT ANSWER: without rounds ${fell.join(', ')}, where the free space fell, the verdict is not the same. To the audit`,
   });
+});
+
+const BOOTS = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+const ALONE = {
+  kind: 'update',
+  page: 'text-wrapped-update',
+  only: 'planted',
+  addedMs: 3,
+  rounds: 24,
+  leases: 1,
+  otherBoots: BOOTS,
+  sides: { main: 'm', planted: 'p' },
+};
+/** Rounds of main, main, planted: `added` ms over main. The control has a small wave. */
+const alone = (count: number, added: (round: number) => number, wave = 1) =>
+  Array.from({ length: count }, (_, n) => {
+    const main2 = 30 * (1 + ((n % 5) - 2) * 0.01 * wave);
+    return { main1: 30, main2, planted: (30 + main2) / 2 + added(n) };
+  });
+
+test('planted side only: over six rounds each side runs as often first, second and third', () => {
+  const orders = Array.from({ length: 6 }, (_, n) => orderOf(n, 'planted'));
+  for (const side of ['main1', 'main2', 'planted'])
+    for (const place of [0, 1, 2]) expect(orders.filter((order) => order[place] === side)).toHaveLength(2);
+  expect(orders.flat()).toHaveLength(18);
+});
+
+test('planted side only: the plan needs the counted time, the boots before, one lease and no new side', () => {
+  expect(checkedPlan(ALONE)).toBe(ALONE);
+  expect(checkedPlan({ ...ALONE, rounds: 36 }).rounds).toBe(36);
+  for (const wrong of [
+    { only: 'new' },
+    { addedMs: undefined },
+    { addedMs: null },
+    { addedMs: 0 },
+    { addedMs: '3' },
+    { otherBoots: undefined },
+    { otherBoots: [] },
+    { otherBoots: ['a'] },
+    { leases: 2 },
+    { rounds: 26 },
+    { sides: { main: 'm' } },
+    { sides: { main: 'm', new: 'n', planted: 'p' } },
+    { only: undefined, sides: PLAN.sides },
+  ])
+    expect(() => checkedPlan({ ...ALONE, ...wrong }), JSON.stringify(wrong)).toThrow();
+});
+
+test('planted side only: the answer', () => {
+  const answer = (rounds: ReturnType<typeof alone>) => judgePlanted([rounds], 24, 3).answer;
+  expect(additionsOf([{ main1: 10, main2: 20, planted: 18 }])).toEqual([3]);
+  for (const added of [1.5, 3, 4.5])
+    expect(judgePlanted([[{ main1: 30, main2: 30, planted: 30 + added }]], 1, 3).answer).toBe('passes');
+  expect(answer(alone(24, () => 1.4))).toBe('CANNOT ANSWER (planted side: its middle)');
+  expect(answer(alone(24, () => 4.6))).toBe('CANNOT ANSWER (planted side: its middle)');
+  // The middle is right, but nearly half of the rounds show nothing.
+  expect(answer(alone(24, (n) => (n % 24 < 11 ? -1 : 3)))).toBe('CANNOT ANSWER (planted side: its range)');
+  expect(answer(alone(24, () => 3, 8))).toBe('CANNOT ANSWER (control)');
+  expect(answer(alone(21, () => 3))).toBe('VOID (21 of 24 rounds)');
+  expect(answer(alone(22, () => 3))).toBe('passes');
+});
+
+const aloneText = (rounds: object[], marked: number[] = []) =>
+  [
+    { boot: 'a', free: 40_000, load: 1 },
+    ...rounds.map((times, round) => ({
+      round,
+      load: 1,
+      free: 40_000,
+      times,
+      ...(marked.includes(round + 1) && { beside: [{ lane: 'lane-b', at: '14:23:10' }] }),
+    })),
+    { end: 'whole', finished: rounds.length, free: 40_000 },
+  ]
+    .map((line) => JSON.stringify(line))
+    .join('\n') + '\n';
+
+test('planted side only: the marked rounds and those of the disk are judged apart, by the same rule', () => {
+  const steadyOnes = aloneText(
+    alone(24, () => 3),
+    [4],
+  );
+  const found = answerOf(ALONE, [steadyOnes], [8, 9]);
+  expect(found.said).toContain('without rounds 8, 9');
+  expect([found.all.answer, found.without.answer, found.apart.answer]).toEqual(['passes', 'passes', 'passes']);
+  // 17 rounds of 24 show the work. Without six of them it is 11 of 18, and the range reaches the ones that show nothing.
+  const weak = aloneText(alone(24, (n) => (n < 17 ? 3 : -1)));
+  expect(answerOf(ALONE, [weak]).all.answer).toBe('passes');
+  expect(answerOf(ALONE, [weak], [1, 2, 3, 4, 5, 6]).closed).toContain('To the audit');
+  expect(
+    answerOf(ALONE, [
+      aloneText(
+        alone(24, () => 3),
+        [2, 6, 10, 14],
+      ),
+    ]).closed,
+  ).toBeTruthy(); // more than 15 %
+  expect(report(ALONE, found.all)).toMatch(
+    /^text-wrapped-update updateMs, planted side only: passes\ncontrol .* %.*\nplanted \+3\.00 ms .* counted 3 ms, .* \+1\.50 and \+4\.50$/,
+  );
+});
+
+test('planted side only: a lease does not start on a boot of a lease before', () => {
+  const start = (boot: string) => {
+    const lines: Record<string, unknown>[] = [];
+    const sides: string[] = [];
+    const whole = lease(ALONE, {
+      free: () => 40_000,
+      boot: () => boot,
+      known: () => {},
+      beside: () => [],
+      load: () => 1,
+      write: (line: Record<string, unknown>) => lines.push(line),
+      say: () => {},
+      run: (side: string) => {
+        sides.push(side);
+        return 'text-wrapped-update updateMs=33.5 blocks=33.5 tookMs=1\n';
+      },
+    });
+    return { lines, sides, whole };
+  };
+  for (const boot of BOOTS) {
+    const { lines, sides, whole } = start(boot);
+    expect([whole, sides.length]).toEqual([false, 0]);
+    expect(lines.at(-1)).toMatchObject({ finished: 0, reason: 'the boot of a lease before: it needs a cold start' });
+  }
+  const { lines, sides, whole } = start('33333333-3333-4333-8333-333333333333');
+  expect([whole, sides.length]).toEqual([true, 72]);
+  expect(new Set(sides)).toEqual(new Set(['main1', 'main2', 'planted']));
+  expect(Object.keys(lines[1]!.times as object).sort()).toEqual(['main1', 'main2', 'planted']);
 });

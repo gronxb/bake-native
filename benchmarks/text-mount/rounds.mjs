@@ -5,6 +5,8 @@
 //                                                     --space names the rounds of the disk that the audit fixed for a lease, see spaceRounds
 // The plan: { "kind": "remount", "page": "text-label-remount", "rounds": 48, "leases": 2, "sides": { "main": <out>, "new": <out>, "planted": <out> } },
 // with folders of build.sh. The rounds and the leases are fixed in it before the first lease: the first lease copies it, and later ones have to have the same.
+// A plan with "only": "planted" has no new side: { "kind": "update", "page": "text-wrapped-update", "only": "planted", "addedMs": 3.4, "rounds": 36, "leases": 1,
+// "otherBoots": [<boot id of each lease before>], "sides": { "main": <out>, "planted": <out> } }. It says whether the row sees a slowdown of addedMs.
 // lease needs SERIAL and FLING_JAR, as run.py does, and LANES: the list of the lanes on this machine, see beside.mjs.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -14,7 +16,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { alarmed, besideLine, judgedTwice, lastLook, marksOf, printed, watcher } from './beside.mjs';
 import { onlyKnown } from './host-processes.mjs';
-import { judge, orderOf } from './round-math.mjs';
+import { judge, judgePlanted, orderOf } from './round-math.mjs';
 
 export const START_MIB = 34_000; // free space before a lease
 export const STOP_MIB = 31_000; // and before each round
@@ -40,7 +42,20 @@ export function checkedPlan(plan) {
     throw new Error(
       'the rounds of a lease are a multiple of 6, and at least 12: each side then runs as often first, second and third',
     );
-  for (const side of ['main', 'new', 'planted']) if (!sides?.[side]) throw new Error(`no ${side} side`);
+  const { only, addedMs, otherBoots } = plan;
+  if (only === undefined && (addedMs !== undefined || otherBoots !== undefined))
+    throw new Error('addedMs and otherBoots belong to "only": "planted"');
+  if (only !== undefined) {
+    if (only !== 'planted') throw new Error(`only ${only}: it can be planted`);
+    if (sides?.new) throw new Error('a plan with "only": "planted" has no new side');
+    if (leases !== 1) throw new Error('a plan with "only": "planted" has one lease');
+    if (!(typeof addedMs === 'number' && addedMs > 0 && addedMs < Infinity))
+      throw new Error('addedMs is not filled in');
+    if (!Array.isArray(otherBoots) || !otherBoots.length || !otherBoots.every((id) => /^[0-9a-f-]{36}$/.test(id)))
+      throw new Error('otherBoots: the boot ids of the leases before');
+  }
+  for (const side of only ? ['main', only] : ['main', 'new', 'planted'])
+    if (!sides?.[side]) throw new Error(`no ${side} side`);
   return plan;
 }
 
@@ -67,6 +82,7 @@ export function lease(plan, { run, free, load, boot, known, beside, write, say, 
   };
   try {
     if (start < START_MIB) throw new Error(`${start} MiB free before the lease, it needs ${START_MIB}`);
+    if (plan.otherBoots?.includes(first)) throw new Error('the boot of a lease before: it needs a cold start');
     known();
     beside(); // the first look only remembers
     watching = true;
@@ -74,7 +90,7 @@ export function lease(plan, { run, free, load, boot, known, beside, write, say, 
       const [space, busy] = [free(), load()];
       if (space < STOP_MIB) throw new Error(`${space} MiB free, the limit is ${STOP_MIB}`);
       const times = {};
-      for (const side of orderOf(finished)) times[side] = timeOf(plan, run(side, finished));
+      for (const side of orderOf(finished, plan.only)) times[side] = timeOf(plan, run(side, finished));
       if (boot() !== first) throw new Error('another boot');
       write({ round: finished, load: busy, free: space, times, ...looked() });
       say(`round ${finished + 1} of ${rounds} done`);
@@ -174,6 +190,9 @@ export function spaceRounds(texts, fixed = {}) {
   return [...found].sort((a, b) => a - b);
 }
 
+const judgeOf = (plan, leases, planned) =>
+  plan.only ? judgePlanted(leases, planned, plan.addedMs) : judge(leases, planned);
+
 /**
  * The answer with all rounds, without the marked ones, and without `spaced`, the ones of `spaceRounds`. All have to be the same. Fewer rounds than
  * planned are void only when it is not these that take them away.
@@ -183,7 +202,7 @@ export function answerOf(plan, texts, spaced = []) {
   const starts = leases.map((_, i) => leases.slice(0, i).flat().length);
   const judged = (keep) => {
     const kept = leases.map((rounds, i) => rounds.filter((_, n) => keep(starts[i] + n + 1)));
-    return judge(kept, plan.rounds - (leases.flat().length - kept.flat().length));
+    return judgeOf(plan, kept, plan.rounds - (leases.flat().length - kept.flat().length));
   };
   const found = judgedTwice(marksOfAll(texts), leases.flat().length, judged);
   if (found.closed || !spaced.length) return found;
@@ -195,7 +214,17 @@ export function answerOf(plan, texts, spaced = []) {
 }
 
 const percent = (n) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}`;
-export function report(plan, { answer, whole, parts }) {
+export function report(plan, { answer, whole, parts, control, addition }) {
+  if (plan.only)
+    return [
+      `${plan.page} ${METRIC[plan.kind]}, planted side only: ${answer}`,
+      ...(control
+        ? [
+            `control ${percent(control.change)} % [${percent(control.low)}, ${percent(control.high)}]`,
+            `planted ${percent(addition.change)} ms [${percent(addition.low)}, ${percent(addition.high)}], counted ${plan.addedMs} ms, so its middle belongs between ${percent(plan.addedMs / 2)} and ${percent(plan.addedMs * 1.5)}`,
+          ]
+        : []),
+    ].join('\n');
   const line = (name, sums) =>
     `${name}: ${Object.entries(sums)
       .map(([side, { change, low, high }]) => `${side} ${percent(change)} % [${percent(low)}, ${percent(high)}]`)
@@ -240,7 +269,7 @@ function main(given) {
     finishedRounds(plan, texts); // it throws while a lease is missing
     const { line } = besideOf(texts);
     const { closed, all, without, apart, said } = decided
-      ? { all: judge(finishedRounds(plan, texts), plan.rounds), said: 'opened by the decision of the audit' }
+      ? { all: judgeOf(plan, finishedRounds(plan, texts), plan.rounds), said: 'opened by the decision of the audit' }
       : answerOf(plan, texts, spaceRounds(texts, fixed));
     const numbers = () =>
       [

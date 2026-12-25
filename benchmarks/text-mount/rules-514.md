@@ -203,6 +203,23 @@ its conditions. No run of the new side has started.
 - If `mount` or `update` gives no answer, it goes back to the audit.
 - All rounds of a lease are on one boot. `rounds.mjs` reads the boot's id after each round and stops when it is another one.
 
+### `update`: a third lease with the planted side only, if the counts ask for it
+
+Written on 2026-12-25 after both leases of `update` were judged ("CANNOT ANSWER, planted side in lease 1"), and before any count. The two leases stay as they are.
+
+- **First the counts, without a time.** P is the CPU time that the planted runs of one update really take inside the time stamps, on the clock of their own thread.
+  The addition of a lease is the median over its planted rounds of planted minus the mean of both `main` runs: 0.7062 ms in lease 1 and 0.5264 ms in lease 2.
+- **The row is accepted without another lease** when all work of the new side lies inside the measured thread and the time stamps, and the addition of each lease is between 0.5 P and 1.5 P.
+- **Otherwise one more lease, once:** `main`, `main` and a new planted side that does real work.
+  It is `b2be1c9e4e4c5a69f2977086ae65f20ea80f3f55`, which measures 36 of the 100 texts of each update a second time. When the count is far from 3.4 ms, that number changes, and the commit with it. It is counted first, and its P goes into the plan as `addedMs`. No new side runs.
+  The plan has `"only": "planted"`, one lease and a results folder of its own. The pages, the limits of the free space and the marks are those of the other leases.
+- **It passes** when the control is within 3 % and at most 3 points wide, the median addition is between 0.5 P and 1.5 P, and the whole 95 % range of the addition is above 0.
+  All rounds, the ones without the marked rounds, and the ones without a fall of the free space have to say the same. Then the two leases hold as they are.
+- **It does not pass:** the row cannot answer, for good, and the audit decides by counts.
+- **Another boot than both leases:** their ids are `otherBoots` in the plan, and the lease does not start on one of them.
+- **Rounds: 36.** The audit fixed it on 2026-12-25 before any count. From the 48 control pairs of the two leases, a good control has a chance of 84 % with 24 rounds and 96 % with 36;
+  without one round of 12 it is 80 % and 93 %.
+
 ### The trial of the remount pages
 
 - `trial.mjs`, on `main` alone, built with `REMOUNT_BLOCKS=3`: 12 starts of each page. A page does 180 remounts in three blocks of 60 with a rest between them, and

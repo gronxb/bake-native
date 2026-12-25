@@ -25,10 +25,11 @@ const THREE = [
 
 /**
  * The runs of round `round` of a lease. Over 6 rounds each side is as often first, second and third. Every second round has the planted side
- * too, at another place each time: 12 rounds are the least a lease can have.
+ * too, at another place each time: 12 rounds are the least a lease can have. In a lease with `only: 'planted'` that side has the place of the new one.
  */
-export function orderOf(round) {
+export function orderOf(round, only) {
   const runs = [...THREE[round % 6]];
+  if (only) return runs.map((run) => (run === 'new' ? only : run));
   if (round % 2 === 1) runs.splice(((round - 1) / 2) % 4, 0, 'planted');
   return runs;
 }
@@ -92,6 +93,28 @@ export function judge(leases, planned) {
             ? 'ABOVE 3 %'
             : 'CANNOT ANSWER (range crosses 3 %)';
   return { answer, whole, parts };
+}
+
+/** ms that the planted side took more than the mean of both runs of `main` in its round. */
+export const additionsOf = (rounds) => rounds.map((r) => r.planted - (r.main1 + r.main2) / 2);
+
+/**
+ * The answer of a lease with `main`, `main` and the planted side. `added`: ms, the CPU time that the planted work really takes, from a count.
+ * The control has the limits of every row. The median of the additions is between a half and one and a half of `added`, and their range is above 0.
+ */
+export function judgePlanted(leases, planned, added) {
+  const all = leases.flat();
+  if (all.length < planned * (1 - SHORT)) return { answer: `VOID (${all.length} of ${planned} rounds)` };
+  const control = summary(all.map((r) => (r.main2 / r.main1 - 1) * 100));
+  const addition = summary(additionsOf(all));
+  const answer = !steady(control)
+    ? 'CANNOT ANSWER (control)'
+    : !(addition.change >= added / 2 && addition.change <= added * 1.5)
+      ? 'CANNOT ANSWER (planted side: its middle)'
+      : !(addition.low > 0)
+        ? 'CANNOT ANSWER (planted side: its range)'
+        : 'passes';
+  return { answer, control, addition };
 }
 
 const normal = (random) => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
