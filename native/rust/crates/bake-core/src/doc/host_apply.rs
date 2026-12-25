@@ -190,6 +190,9 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         };
 
+        if dirty & DIRTY_HANDLERS != 0 {
+            inline_text::refresh_handlers(node);
+        }
         // `onLayout` tells the place in the page, where a box moves with its ancestors. `onParentLayout` tells the
         // place inside the parent. Rows of a List start at the origin: scrolling places them.
         let at_origin = (*node).is_root || is_list_slot;
