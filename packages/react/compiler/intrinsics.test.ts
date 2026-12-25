@@ -76,7 +76,10 @@ for (const target of ['ios', 'web']) {
       reject(`React.createElement('${tag}')`, message);
       reject(`createElement('${tag}')`, message);
       reject(`import React from 'react'; React.createElement('${tag}')`, message);
-      reject(`import {createElement as h} from 'react'; h('${tag}', {})`, message);
+      for (const module of ['react', '@bake-native/react']) {
+        reject(`import {createElement as h} from '${module}'; h('${tag}', {})`, message);
+        reject(`import * as Lib from '${module}'; Lib.createElement('${tag}')`, message);
+      }
     }
     assert.equal(lowerViews('<div><input type="checkbox"/></div>', 'App.web.tsx', target), null);
     assert.equal(lowerViews("function make(createElement) { return createElement('input') }", file, target), null);
@@ -128,6 +131,13 @@ test('Pressable static display check warns on block/inline-block and ignores all
     displayWarnings[2],
     /App\.tsx:6:.*display: "flow-root".*display: flex \(or inline-flex\).*alignItems.*justifyContent/,
   );
+});
+
+test('createElement of the import source is the one of React, and nothing else of React comes with it', async () => {
+  const [bake, react] = await Promise.all([import('@bake-native/react'), import('react')]);
+  assert.equal(bake.createElement, react.createElement);
+  const both = Object.keys(bake).filter((name) => Object.hasOwn(react, name));
+  assert.deepEqual(both, ['createElement']);
 });
 
 async function loadApp(code: string) {

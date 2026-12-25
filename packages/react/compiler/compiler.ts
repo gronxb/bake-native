@@ -27,6 +27,7 @@ import {
   propName,
   loc,
   bindings,
+  isCreateElement,
   isReactModule,
   reference,
   alternatives,
@@ -479,9 +480,8 @@ function checkSource(
       return;
     }
     const clone = binding?.module === 'react' && binding.name === 'cloneElement';
-    const factory =
-      (binding?.module === 'react' && binding.name === 'createElement') || jsxRuntime(binding?.module, binding?.name);
-    if (!factory && !clone) return;
+    const create = isCreateElement(binding?.module, binding?.name);
+    if (!create && !clone && !jsxRuntime(binding?.module, binding?.name)) return;
     const [tag, props] = n.arguments;
     if (!tag) return;
     const attrs =
@@ -494,7 +494,7 @@ function checkSource(
         : props && literal(props) !== null
           ? [{ node: props, value: props }]
           : [];
-    if (binding.module === 'react')
+    if (create || clone)
       for (const child of n.arguments.slice(2)) attrs.push({ name: 'children', node: child, value: child });
     if (clone) {
       if (!attrs.length) return;

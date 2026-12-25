@@ -50,6 +50,13 @@ export function rootParams(program, source, rel) {
   return { params: { keys }, at, location: at(root?.start ?? 0) };
 }
 
+/** The modules that export React's `createElement`: React, and the import source of our JSX. */
+const CREATE_ELEMENT_MODULES = new Set(['react', '@bake-native/react']);
+
+/** Whether an import is React's `createElement`. */
+export const isCreateElement = (module?: string, name?: string) =>
+  name === 'createElement' && CREATE_ELEMENT_MODULES.has(module!);
+
 const isReactModule = (mod?: string) => mod === '@bake-native/react';
 
 function reference(node, scope, seen = new Set()) {
