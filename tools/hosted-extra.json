@@ -755,5 +755,28 @@
       "ViewportCommitDuringDragTests/testResizeDuringADragCommitsInThatLayoutPass": "passed",
       "ViewportCommitDuringDragTests/testTransparentBarOverAnEdgeToEdgePageHoldsEnvTopUntilTheEnd": "passed"
     }
+  },
+  "line-breaks-red": {
+    "commit": "748c07f5688c12165b203d7891325c882f86c596",
+    "rust": true,
+    "only": ["LineBreaksAtMarksTests"],
+    "expected": {
+      "LineBreaksAtMarksTests/testThePressedWordIsBehindItsBracket": {
+        "must": [61],
+        "may": [62]
+      },
+      "LineBreaksAtMarksTests/testNoBracketIsDrawnAtTheEndOfTheFirstLine": {
+        "must": [87]
+      }
+    }
+  },
+  "line-breaks-fix": {
+    "commit": "440b99efcb2cf1a45da9c58be7e62b2d0775cc4e",
+    "rust": true,
+    "only": ["LineBreaksAtMarksTests"],
+    "expected": {
+      "LineBreaksAtMarksTests/testThePressedWordIsBehindItsBracket": "passed",
+      "LineBreaksAtMarksTests/testNoBracketIsDrawnAtTheEndOfTheFirstLine": "passed"
+    }
   }
 }
