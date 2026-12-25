@@ -117,6 +117,10 @@ export function pureModules(adapter: string | null | undefined) {
   };
 }
 
+// What a module names when it may use a component of the scope, from its own path or from the root.
+const fromRoot = Object.keys(UI_SCOPE.UI_COMPONENTS).filter((name) => UI_SCOPE.UI_COMPONENTS[name].fromRoot);
+const UI_SOURCE = new RegExp(`@bake-native/octane/(?:ui|swift-ui)\\b|\\b(?:${fromRoot.join('|')})\\b`);
+
 /** Bundler plugin: @bake-native/octane/ui v0.1 scope (fail closed on every target, web included): imports of
  *  components it does not have, props it does not take, unknown literal values, prop spreads.
  *  Reads each app module that imports @bake-native/octane/ui from disk, so positions are the source's. */
@@ -143,7 +147,7 @@ export function uiScope(root: string, target = 'web') {
         order: 'pre' as const,
         filter: {
           id: { include: /\.(?:tsrx|[jt]sx?|mjs)(?:\?|$)/, exclude: /[\\/]node_modules[\\/]/ },
-          code: /@bake-native\/octane\/(?:ui|swift-ui)\b/,
+          code: UI_SOURCE,
         },
         handler(code: string, id: string) {
           const file = id.split('?')[0];
@@ -151,7 +155,7 @@ export function uiScope(root: string, target = 'web') {
             id.startsWith('\0') ||
             file.includes('/node_modules/') ||
             !/\.(tsrx|[jt]sx?|mjs)$/.test(file) ||
-            !/@bake-native\/octane\/(ui|swift-ui)\b/.test(code)
+            !UI_SOURCE.test(code)
           )
             return;
           let text = code;

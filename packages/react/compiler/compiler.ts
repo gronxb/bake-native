@@ -188,7 +188,9 @@ function checkSource(
     }
     const primitive = isReactPkg && Object.hasOwn(contract.primitiveProps, name);
     const view = binding && importedView?.(binding.module, binding.defaultImport ? 'default' : binding.name);
-    const universal = binding?.module === '@bake-native/react/ui';
+    // The root exports it too, with the same props. Its style and spreads are those of a primitive there.
+    const uiFromRoot = isReactPkg && UI_COMPONENTS[name]?.fromRoot;
+    const universal = uiFromRoot || binding?.module === '@bake-native/react/ui';
     const swift = binding?.module === '@bake-native/react/ui/swift-ui';
     const intrinsic =
       !binding && (tagNode.type === 'Literal' || (tagNode.type === 'JSXIdentifier' && /^[a-z]/.test(name)));
@@ -219,7 +221,7 @@ function checkSource(
       handlers = [];
     for (const attr of attributes) {
       if (!attr.name) {
-        if (primitive && attr.node.type === 'JSXSpreadAttribute') continue;
+        if ((primitive || uiFromRoot) && attr.node.type === 'JSXSpreadAttribute') continue;
         if (native && intrinsic && attr.value) {
           if (call && attr.value.type === 'SpreadElement') {
             instrument?.('element', call);
@@ -344,7 +346,7 @@ function checkSource(
           );
         else if (spec?.values?.[key] && v !== undefined && !spec.values[key].includes(v))
           report(at, 'ui-value', `Use one of ${spec.values[key].join(', ')} for ${name}.${key}.`, key);
-        if (universal && SWIFT_UI_TARGETS.includes(target) && name !== 'Host' && key === 'style') {
+        if (universal && !uiFromRoot && SWIFT_UI_TARGETS.includes(target) && name !== 'Host' && key === 'style') {
           for (const val of alternatives(value, scope))
             if (
               val?.type !== 'ObjectExpression' ||

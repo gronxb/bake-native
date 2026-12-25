@@ -18,6 +18,42 @@ describe('fail-closed/ui-issues and ui-scope', () => {
     );
   });
 
+  test('a Slider from the root of the package takes the same props as from /ui', () => {
+    const imports = {
+      "import { View, Slider } from '@bake-native/octane';": 'Slider',
+      "import { Slider as Range } from '@bake-native/octane';": 'Range',
+      "import * as Bake from '@bake-native/octane';": 'Bake.Slider',
+    };
+    for (const [line, tag] of Object.entries(imports))
+      for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
+        const check = (attrs: string) => uiIssues(`${line} const s = <${tag} value={1} ${attrs} />;`, UI_SCOPE, target);
+        for (const prop of ['minimumTrackTintColor', 'minimumValue', 'onSlidingComplete', 'nonsense'])
+          assert.deepEqual(
+            check(`${prop}={x}`).map((i) => [i.id, i.subject]),
+            [['ui-prop', prop]],
+            `${line} ${target}`,
+          );
+        assert.match(check('minimumValue={1}')[0].message, /Instead: min \(ui-prop\)/);
+        assert.match(check('thumbTintColor="red"')[0].message, /each platform draws the slider in its own colors/);
+        assert.match(check('aria-label="Volume"')[0].message, /Instead: accessibilityLabel \(ui-prop\)/);
+        assert.match(check('nonsense')[0].message, /Instead: one of .*\bmin, max, step\b/);
+        // As on the other primitives of the root: any CSS, and a spread.
+        assert.deepEqual(check('min={0} max={9} step={1} class="a" style={{ marginTop: 4, flex: 1 }} {...rest}'), []);
+      }
+    // A Button has no accessibilityLabel, so the message does not send there.
+    const [button] = uiIssues(
+      'import { Button } from \'@bake-native/octane/ui\'; const s = <Button aria-label="a" />;',
+      UI_SCOPE,
+    );
+    assert.match(button.message, /Instead: one of children, label,/);
+    // Another package's Slider, and the root's other components, are not this table's.
+    assert.deepEqual(uiIssues("import { Slider } from './slider'; const s = <Slider nonsense />;", UI_SCOPE), []);
+    assert.deepEqual(
+      uiIssues('import { Switch } from \'@bake-native/octane\'; const s = <Switch id="a" />;', UI_SCOPE),
+      [],
+    );
+  });
+
   test('validates @bake-native/octane/ui imports, props, values, spreads, and SwiftUI styles', () => {
     assert.ok(UI_COMPONENTS.Button.props.includes('variant'));
     assert.ok(UI_SWIFT_STYLE_KEYS.includes('padding'));
