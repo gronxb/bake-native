@@ -433,7 +433,7 @@ fn a_box_as_wide_as_its_text_asks_the_host_for_no_line() {
             HostCall::MeasureText { req, .. } if req.text != WORDS => Some(req.text.as_str()),
             _ => None,
         }).collect();
-        assert_eq!(asked, [""; 0], "only the text is measured");
+        assert_eq!(asked, ["W"], "only the text is measured, and once a letter of its font");
     }
 }
 
@@ -523,6 +523,27 @@ fn a_balanced_text_is_told_anew_for_each_width() {
             commit(&mut doc);
             assert_eq!(sent(&doc, node), lines, "{width} px");
             assert_eq!(told(&doc, node), expected, "{width} px");
+        }
+    }
+}
+
+/// Balanced lines of a wider box say nothing about a box that is narrower than a word: the core breaks the lines there.
+#[test]
+fn a_balanced_text_that_gets_too_narrow_for_a_word_is_told_of_its_broken_lines() {
+    unsafe {
+        let mut doc = mock();
+        let root = doc.root;
+        let column = add(&mut doc, root, Tag::View, "width: 65px");
+        let node = text(&mut doc, column, "abcdefgh ab cd efg hi", &format!("{SPACED}; text-wrap: balance"));
+        // The long word is 56 px wide and the widest balanced line. Balanced lines may be 0.05 px wider than their box.
+        for (width, lines, expected) in [
+            (65., "abcdefgh\nab cd\nefg hi", true),
+            (55.97, "abcdefgh ab cd efg hi", false),
+            (65., "abcdefgh\nab cd\nefg hi", true),
+        ] {
+            doc.set_attr(column, "style", Some(&format!("width: {width}px")));
+            commit(&mut doc);
+            assert_eq!((sent(&doc, node).as_str(), told(&doc, node)), (lines, expected), "{width} px");
         }
     }
 }
