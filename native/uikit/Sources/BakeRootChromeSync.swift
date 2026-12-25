@@ -200,9 +200,19 @@ extension BakeNativeRootView {
     syncHeaderChrome()
   }
 
+  private func styleHeaderInPage(_ header: BakeHeaderView) {
+    if let spec = header.spec { header.contentStyle = barStyle(spec: spec) }
+  }
+
   func syncHeaderChrome() {
     if screenStack?.hostsTabs == true { return }
-    guard !fitsContent, !isContainerMounted, !chromeSyncSuspended else { return }
+    // The page of a `fitsContent` root can be clear: its color is not always what is behind the header.
+    guard !fitsContent, !chromeSyncSuspended else { return }
+    // A mounted root leaves the host's bar alone, so its header is drawn in the page.
+    if isContainerMounted {
+      if let header = findHeaderView(in: pageContentView) { styleHeaderInPage(header) }
+      return
+    }
     guard let vc = hostViewController() else { return }
     guard !vc.isMovingFromParent, !vc.isBeingDismissed else { return }
     let headerView = findHeaderView(in: pageContentView)
@@ -230,7 +240,7 @@ extension BakeNativeRootView {
 
     guard let nav = vc.navigationController else {
       headerView.hostedExternally = false
-      headerView.contentStyle = barStyle(spec: spec)
+      styleHeaderInPage(headerView)
       return
     }
     guard nav.topViewController === vc else { return }
