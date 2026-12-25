@@ -49,6 +49,30 @@ test('the Android page and platform bar come from the same focused display frame
   }
 });
 
+test('parity5 host: a picture of another size than the display was set to is not judged', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity-scaled-'));
+  try {
+    let size = [3, 4];
+    const { adb } = fakeAdb((args) => {
+      if (args[0] === 'exec-out') return PNG.sync.write(new PNG({ width: size[0], height: size[1] }));
+      if (args.join(' ').includes('wm size; wm density')) return 'Override size: 3x4\nPhysical density: 420';
+      return 'mCurrentFocus=Window{12 u0 com.bakenative.demo/.Parity5Activity}';
+    });
+    const p5 = parity5Host(adb);
+    const page = join(dir, 'page.png');
+    await p5.setDisplay({ display: [3, 4], density: null });
+    await p5.capture(page, [0, 0, 3, 4]);
+    // Android 9: the whole screen, which is large enough to cut the page's rect out of the wrong place.
+    size = [6, 9];
+    await assert.rejects(
+      p5.capture(page, [0, 0, 3, 4]),
+      /not judged: the picture is 6×9, the display was set to 3×4/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('parity5 host: a capture waits for the system bars to stand still, for a limited time', async () => {
   let shots = 0;
   let fades = 3;

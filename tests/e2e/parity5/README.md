@@ -93,6 +93,7 @@ rules:
   (`tests/e2e/platform/catalog/offset-card.e2e.ts`).
   Android's `phone-native` size (2.625x) gets a display of 1029×2058 px for these cells only, which is
   392×784 CSS px; the report names it (`displayPx`), and the device's own size is back after each cell.
+  Android 9 pictures the whole screen, not the display that was set: these cells are "not judged" there.
 - A custom native view that holds elements of the app is masked only where none of them is: what is
   left of its box is what it draws itself. Its elements are compared as anywhere else, and the report
   lists them (`comparedInside`), because a fault there was hidden before and is not a new one. A

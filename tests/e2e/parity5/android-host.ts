@@ -56,6 +56,7 @@ export function parity5Host(adb, { log = () => {} } = {}) {
   let installed = false;
   const pushedWeb = new Set();
   let display = 'unset';
+  let displaySize: readonly number[] | null = null;
 
   const host = {
     adb,
@@ -179,6 +180,11 @@ export function parity5Host(adb, { log = () => {} } = {}) {
       });
       const img = PNG.sync.read(png);
       if (whole) writeFileSync(whole, png);
+      // Android 9 gives the whole screen instead, with the page scaled into it and black strips beside it.
+      if (displaySize && (img.width !== displaySize[0] || img.height !== displaySize[1]))
+        throw new Error(
+          `not judged: the picture is ${img.width}×${img.height}, the display was set to ${displaySize.join('×')}`,
+        );
       function crop(path: string, bounds: number[]) {
         const [x, y, w, h] = bounds;
         if (x < 0 || y < 0 || x + w > img.width || y + h > img.height)
@@ -247,6 +253,7 @@ export function parity5Host(adb, { log = () => {} } = {}) {
       await sh(density ? `wm density ${density}` : 'wm density reset', { timeoutMs: 150000 });
       await settleDisplay({ size, density });
       display = key;
+      displaySize = size;
       return Date.now() - t0;
     },
     /** Forget the display state (after a system restart). */
@@ -272,6 +279,7 @@ export function parity5Host(adb, { log = () => {} } = {}) {
     },
     async resetDisplay() {
       display = 'unset';
+      displaySize = null;
       try {
         await sh('wm size reset', { timeoutMs: 150000 });
         await sh('wm density reset', { timeoutMs: 150000 });
