@@ -25,10 +25,11 @@ for (const id of ['universal-ui', 'universal-ui-react'] as const) {
       // The way of the system: a pull on iOS, Back on Android, Escape elsewhere.
       const systemWay = async () => {
         if (platform === 'ios') {
-          // Just above the field, still in the sheet.
+          // From just above the field, still in the sheet, to just above the screen's lower edge.
           const box = await atRest(field);
-          const from = { x: box.x + box.width / 2, y: box.y - 8 };
-          await screen.swipe({ from, to: { ...from, y: from.y + 400 }, duration: 300 });
+          const x = box.x + box.width / 2;
+          const end = (await device!.viewport()).height - 20;
+          await screen.swipe({ from: { x, y: box.y - 8 }, to: { x, y: end }, duration: 300 });
         } else if (platform === 'android') {
           // The first Back would only close the keyboard.
           if (await device!.isKeyboardShown()) await device!.dismissKeyboard();
