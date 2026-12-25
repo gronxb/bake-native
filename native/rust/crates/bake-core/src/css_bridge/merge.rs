@@ -21,7 +21,7 @@ use crate::line_height::{
 use crate::sticky::{
     POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC, POSITION_STICKY,
 };
-use crate::style::{Dim, InheritedStyle, StyleComputed, StyleSpecified};
+use crate::style::{AspectRatio, Dim, InheritedStyle, StyleComputed, StyleSpecified};
 use crate::style_keys::{StyleKey, UNIT_PERCENT, UNIT_POINT};
 use crate::tags::{
     Tag, DISPLAY_BLOCK, DISPLAY_CONTENTS, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE,
@@ -316,7 +316,11 @@ pub fn merge_css_and_inline(
         max_width: len_to_dim(css.max_width, Dim::Auto),
         min_height: len_to_dim(css.min_height, Dim::Auto),
         max_height: len_to_dim(css.max_height, Dim::Auto),
-        aspect_ratio: css.c1.aspect_ratio.map(|a| a.ratio as f32),
+        aspect_ratio: match css.c1.aspect_ratio {
+            None => AspectRatio::Auto,
+            Some(a) if a.auto => AspectRatio::AutoOr(a.ratio as f32),
+            Some(a) => AspectRatio::Fixed(a.ratio as f32),
+        },
         flex: None,
         flex_grow: Some(css.flex_grow as f32),
         flex_shrink: Some(css.flex_shrink as f32),

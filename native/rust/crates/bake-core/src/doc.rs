@@ -29,6 +29,7 @@ pub(crate) mod line_clamp;
 mod overlays;
 mod parked_views;
 pub use overlays::HostOverlayEntry;
+mod page_background;
 mod paint;
 mod display_list;
 mod pseudo;
@@ -86,7 +87,7 @@ use crate::custom_view::{
     CUSTOM_TYPE_SVG,
 };
 use crate::events::{bounding_client_rect, hit_test, move_focus_next, InputState};
-use crate::layout::{LayoutEngine, LayoutNodeId, MeasureWidth, TaffyLayout};
+use crate::layout::{DeviceGrid, LayoutEngine, LayoutNodeId, MeasureWidth, TaffyLayout};
 use crate::motion::{
     ActiveTransformTransition, ActiveTransition, Easing, MotionCompletion, MotionEngine, MotionProp,
 };
@@ -96,12 +97,13 @@ use crate::node::{
     DIRTY_TRANSFORM, DIRTY_VISUAL,
 };
 use crate::overlay::{CloseAction, ModalViewport, OverlayStack};
+use crate::place::PagePlace;
 use crate::sticky::{
     StickyConstraint, POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC,
     POSITION_STICKY,
 };
 use crate::style::{
-    Applied, AppliedImageSpec, Dim, Frame,
+    Applied, AppliedImageSpec, AspectRatio, Dim, Frame,
     InheritedStyle, StyleComputed, Transform2D,
 };
 use crate::style_keys::{StyleKey, HANDLER_PRESS, UNIT_POINT};
@@ -189,6 +191,7 @@ pub struct DocCore {
     /// Changes of boxes with one of `SILENT_HANDLERS`, and how many of them JS has read or was told to read.
     layout_changes: u32,
     layout_reported: u32,
+    page_background: page_background::PageBackground,
     pub dpr: f32,
     pub dark_mode: bool,
     pub locale: String,
@@ -260,6 +263,7 @@ impl DocCore {
             layout_state: LayoutState::new(),
             layout_changes: 0,
             layout_reported: 0,
+            page_background: Default::default(),
             dpr: 1.0,
             dark_mode: false,
             locale: "en".to_owned(),
@@ -420,23 +424,24 @@ pub(crate) unsafe fn has_fixed_cb_ancestor(node: *const Node) -> bool {
 
 /// Convert Taffy's containing-block-relative frame for out-of-flow (`absolute`/`fixed`/`viewport`) boxes
 /// into immediate-DOM-parent-relative coordinates so native subviews land at exact layout positions.
-unsafe fn taffy_frame_relative_to_parent(
+/// `offset`: from the containing block, in device pixels as the result.
+unsafe fn offset_in_parent(
     node: *const Node,
-    taffy_frame: Frame,
+    offset: (f64, f64),
     is_top_layer: bool,
-) -> Frame {
+    grid: DeviceGrid,
+) -> (f64, f64) {
     if node.is_null()
         || (*node).is_root
         || (*node).parent.is_null()
     {
-        return taffy_frame;
+        return offset;
     }
     let pos = (*node).computed.position;
     if !is_top_layer && pos != POSITION_ABSOLUTE && pos != POSITION_FIXED {
-        return taffy_frame;
+        return offset;
     }
-    let mut ox = 0.0f32;
-    let mut oy = 0.0f32;
+    let (mut x, mut y) = offset;
     let mut cur = (*node).parent;
     while !cur.is_null() {
         let c = &*cur;
@@ -447,17 +452,15 @@ unsafe fn taffy_frame_relative_to_parent(
         if is_cb {
             break;
         }
-        let f = c.applied.frame.unwrap_or_default();
-        ox += f.x;
-        oy += f.y;
+        let (cx, cy) = crate::place::offset(cur).unwrap_or_else(|| {
+            let f = c.applied.frame.unwrap_or_default();
+            (grid.device(f.x).into(), grid.device(f.y).into())
+        });
+        x -= cx;
+        y -= cy;
         cur = c.parent;
     }
-    Frame {
-        x: taffy_frame.x - ox,
-        y: taffy_frame.y - oy,
-        w: taffy_frame.w,
-        h: taffy_frame.h,
-    }
+    (x, y)
 }
 
 /// CSS Flexbox §4 / CSS Text §4.1.2: an anonymous text run inside a flex or grid container is

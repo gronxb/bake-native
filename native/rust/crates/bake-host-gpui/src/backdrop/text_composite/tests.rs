@@ -80,6 +80,7 @@ fn bake_text_backend_glyph_mask_blits_onto_backdrop_canvas() {
         12.0,
         false,
         0xFF00_0000,
+        0xFF00_0000,
         1.0,
         1.0,
         sc,
@@ -183,6 +184,7 @@ fn bake_text_backend_backdrop_forwards_rtl_and_trims_trailing_spaces() {
         12.0,
         false,
         0xFF00_0000,
+        0xFF00_0000,
         1.0,
         1.0,
         sc,
@@ -269,6 +271,7 @@ fn one_line_stays_at_the_top_of_a_stretched_box() {
                     content_h,
                     false,
                     0xFF00_0000,
+                    0xFF00_0000,
                     1.0,
                     1.0,
                     sc,
@@ -278,4 +281,63 @@ fn one_line_stays_at_the_top_of_a_stretched_box() {
             }
         }
     }
+}
+
+/// Light text at 0.45 over a dark page: (its own color, the color it is painted in).
+const LIGHT: u32 = 0xFFF4_EEE8;
+const FADED: u32 = 0xFF84_8486;
+
+/// "Hi" on a black canvas of 32 x 32 px.
+fn hi(cache: &bake_text::TextCache, families: &[&str], paint: u32, ink: u32) -> Vec<u8> {
+    let mut canvas = BackdropCanvas::new(0, 0, 32, 32, 0xFF00_0000);
+    let scissor = canvas.full_scissor();
+    let families: Vec<_> = families.iter().map(|f| f.to_string()).collect();
+    let lines = composite_text_with_bake_text(
+        &mut canvas, cache, "Hi", &families, 14.0, 400, false, false, false, 20.0, 0, 0, false, false, false, 0, false,
+        0, 0.0, 4.0, 4.0, 28.0, 24.0, false, paint, ink, 1.0, 1.0, scissor,
+    );
+    assert_eq!(lines, 1);
+    canvas.rgba
+}
+
+/// Behind a blur, too, the edges of a faded text are those of its own color and its pixels have the mixed one.
+#[test]
+fn the_mask_behind_a_blur_gets_the_ink_and_the_canvas_the_painted_color() {
+    struct Backend(std::sync::Mutex<Vec<[f64; 4]>>);
+    impl bake_text::TextBackend for Backend {
+        fn font_metrics(&self, _: &bake_text::TextStyle) -> bake_text::FontMetrics {
+            bake_text::FontMetrics { ascent: 11.0, descent: 3.0, leading: 0.0, normal_line_height: 14.0, space_advance: 4.0 }
+        }
+        fn shape(&self, text: &[u16], _: &[bake_text::ShapeRun<'_>]) -> bake_text::Shaped {
+            bake_text::Shaped { advances: vec![8.0; text.len()], paragraph: bake_text::Paragraph::none() }
+        }
+        fn line_breaks(&self, _: &[u16]) -> Vec<usize> {
+            Vec::new()
+        }
+        fn draw(&self, _: &bake_text::Paragraph, _: &[bake_text::LineBox], _: (f64, f64), _: bake_text::PaintTarget) {}
+        fn glyph_mask(
+            &self, _: &bake_text::Paragraph, _: (f64, f64), _: f64, color: [f64; 4],
+        ) -> Option<Vec<bake_text::GlyphMask>> {
+            self.0.lock().unwrap().push(color);
+            Some(vec![bake_text::GlyphMask { left: 0, top: 0, width: 1, height: 1, coverage: vec![255] }])
+        }
+    }
+    let backend = Arc::new(Backend(Default::default()));
+    let cache = bake_text::TextCache::new(backend.clone());
+    for paint in [LIGHT, FADED] {
+        let pixels = hi(&cache, &["system-ui"], paint, LIGHT);
+        assert_eq!(pixels[..3], paint.to_be_bytes()[1..]);
+        let [r, g, b, a] = backend.0.lock().unwrap().pop().unwrap().map(|c| (c * 255.0).round() as u32);
+        assert_eq!((a << 24) | (r << 16) | (g << 8) | b, LIGHT, "painted in {paint:08x}");
+    }
+}
+
+/// The same with the masks of DirectWrite. White paint on black: the pixels are the coverage.
+#[cfg(windows)]
+#[test]
+fn the_edges_of_directwrite_behind_a_blur_follow_the_ink() {
+    let cache = bake_text::TextCache::new(Arc::new(bake_text_windows::DirectWriteBackend::new().unwrap()));
+    let coverage = |ink| hi(&cache, &["Segoe UI"], 0xFFFF_FFFF, ink);
+    assert!(coverage(LIGHT) == coverage(0xFFFF_FFFF), "both are in the lightest of the eight steps");
+    assert!(coverage(LIGHT) != coverage(FADED), "the ink has to matter");
 }

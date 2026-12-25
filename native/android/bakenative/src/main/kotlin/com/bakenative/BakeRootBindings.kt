@@ -86,7 +86,7 @@ internal fun BakeNativeRootView.createViewHost(): BakeViewHost = BakeViewHost(
         else host.batchRegistry.afterBatch { if (nativeHandle != 0L) onAfterNativeMutation() }
     },
 ).apply {
-    onScrollLimit = { nodePtr, horizontal ->
+    onScrollLimit = BakeScrollLimit { nodePtr, horizontal ->
         if (nativeHandle == 0L || batchRegistry.applying) 0f else nativeScrollLimit(nativeHandle, nodePtr, horizontal)
     }
     onSetListSlotRow = { listNodePtr, slotIndex, row -> if (listNodePtr != 0L) nativeSetListSlotRow(nativeHandle, listNodePtr, slotIndex, row) }
@@ -242,8 +242,7 @@ internal fun BakeNativeRootView.jniReset(h: Long) {
 internal fun BakeNativeRootView.jniDispatchHostEvent(h: Long, name: String, payload: Any?) = ifOpen(h, Unit) { withDeferredListSync { nativeDispatchHostEvent(h, name, payload) } }
 internal fun BakeNativeRootView.jniDrainWorkerEvents(h: Long): Int = ifOpen(h, 0) { withDeferredListSync { nativeDrainWorkerEvents(h) } }
 internal fun BakeNativeRootView.jniSetGlobal(h: Long, name: String, value: Any?) = ifOpen(h, Unit) { nativeSetGlobal(h, name, value) }
-internal fun BakeNativeRootView.jniRootBgArgb(h: Long): Int = ifOpen(h, 0) { nativeRootBgArgb(h) }
-internal fun BakeNativeRootView.jniCanvasArgb(h: Long): Int = ifOpen(h, 0) { nativeCanvasArgb(h) }
+internal fun BakeNativeRootView.jniPageBackgroundArgb(h: Long): Int = ifOpen(h, 0) { nativePageBackgroundArgb(h) }
 internal fun BakeNativeRootView.jniRootScrollLocked(h: Long): Boolean = ifOpen(h, false) { nativeRootScrollLocked(h) }
 internal fun BakeNativeRootView.jniOverlayBackdropArgb(h: Long): Int = ifOpen(h, 0) { nativeOverlayBackdropArgb(h) }
 internal fun BakeNativeRootView.jniOverlayCount(h: Long): Int = ifOpen(h, 0) { nativeOverlayCount(h) }
