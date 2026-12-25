@@ -122,6 +122,10 @@ final class ScreenViewController: UIViewController {
     rootView.translatesAutoresizingMaskIntoConstraints = false
     rootView.initialProps = initialProps
     rootView.ignoresSafeArea = edgeToEdge
+    #if DEBUG
+    // The page box keeps clear of the status bar, also with the navigation bar hidden.
+    if E2E.fullWindow { rootView.ignoresSafeArea = true }
+    #endif
     rootView.onPreferredChromeStyleChanged = { [weak self] in
       guard let self else { return }
       if self.edgeToEdge, let bg = self.rootView.backgroundColor {
