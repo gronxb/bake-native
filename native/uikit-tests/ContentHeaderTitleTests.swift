@@ -87,13 +87,13 @@ final class ContentHeaderTitleTests: XCTestCase {
   }
 
   func testTheHeadersOwnBackgroundDecidesFirst() async throws {
-    let own = #", backgroundColor: "#111111""#
+    let own = ##", backgroundColor: "#111111""##
     let root = try await open(page: Self.light, systemDark: false, header: own)
     try assertReadable(in: root, on: UIColor(white: 0.067, alpha: 1))
   }
 
   func testATitleColorOfTheAppStays() async throws {
-    let root = try await open(page: Self.light, systemDark: true, header: #", titleColor: "#ff0000""#)
+    let root = try await open(page: Self.light, systemDark: true, header: ##", titleColor: "#ff0000""##)
     let header = try XCTUnwrap(root.findHeaderView(in: root.pageContentView))
     XCTAssertEqual(bakeArgb(try XCTUnwrap(label("Page", in: header)).textColor), 0xFFFF_0000)
   }
