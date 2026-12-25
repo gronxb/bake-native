@@ -33,6 +33,22 @@ export function unsentEventIssue(h, target) {
   if (entry?.why && !entry.targets.includes(target)) return eventTargetIssue(h, entry, target);
 }
 
+const OWN_COLORS = 'each platform draws the switch in its own colors';
+const UNUSED_PROPS = {
+  Switch: { trackColor: OWN_COLORS, thumbColor: OWN_COLORS, ios_backgroundColor: OWN_COLORS },
+};
+
+/** The refusal of a React Native prop that `component` never used, or undefined. */
+export function unusedPropIssue(component, prop) {
+  const props = Object.hasOwn(UNUSED_PROPS, component) ? UNUSED_PROPS[component] : undefined;
+  if (props && Object.hasOwn(props, prop))
+    return issue('prop-unused', prop, `the prop \`${prop}\` on <${component}>`, {
+      everyTarget: true,
+      why: props[prop],
+      instead: `remove ${prop}`,
+    });
+}
+
 const SVG_TEXT = SUPPORT.elements.unsupported.text;
 const svgTextTags = new Set(['svg-text']); // what <text> in an SVG was called before
 for (const [tag, entry] of Object.entries(SUPPORT.elements.unsupported)) {

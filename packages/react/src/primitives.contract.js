@@ -1,7 +1,7 @@
 export { SWIFT_UI_COMPONENTS, SWIFT_UI_MODIFIERS } from './ui/swift-ui/scope.js';
 export { validateStyleProperty } from './style.js';
 import { hostEvents } from './host-attributes.js';
-import { imageFit, imageSource } from '@bake-native/core/host';
+import { imageFit, imageSource, unusedPropIssue } from '@bake-native/core/host';
 
 const ariaCommon = [
   'role',
@@ -121,15 +121,7 @@ export const primitiveProps = {
     'autoFocus',
     'readOnly',
   ],
-  Switch: [
-    ...common.filter((key) => key !== 'children'),
-    'ref',
-    'value',
-    'onValueChange',
-    'disabled',
-    'trackColor',
-    'thumbColor',
-  ],
+  Switch: [...common.filter((key) => key !== 'children'), 'ref', 'value', 'onValueChange', 'disabled'],
   ActivityIndicator: [
     ...common.filter((key) => key !== 'children'),
     'ref',
@@ -238,6 +230,8 @@ const strings = new Set([
 
 export function validatePrimitiveProp(name, key, value) {
   const keys = supported[name];
+  const unused = unusedPropIssue(name, key);
+  if (unused) throw new Error(unused.message);
   if (!keys?.has(key) && !(keys?.has('id') && (key.startsWith('aria-') || key.startsWith('data-')))) {
     const guide =
       key === 'onLayout'

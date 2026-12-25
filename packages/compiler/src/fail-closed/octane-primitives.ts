@@ -6,6 +6,7 @@ import {
   issue,
   safeAreaEdgesGuide,
   unsentEventIssue,
+  unusedPropIssue,
 } from '@bake-native/core/host';
 import { isPropsCall, lit, walkAst } from './ast-utils.ts';
 import { walkLive } from './dead-branches.ts';
@@ -223,6 +224,8 @@ export function octanePrimitiveIssues(
           if (lit(op) === 'spread') continue;
           const name = lit(key);
           if (reportUnsentEvent(styleOnlyTag, name, value, entry.start)) continue;
+          const unused = unusedPropIssue(styleOnlyTag, String(name));
+          if (unused) out.push({ ...unused, start: entry.start, tag: styleOnlyTag, nth: 0 });
           if (typeof name === 'string' && STYLE_PROP_NAMES.has(name)) {
             addStyle(value);
             addInlineStyle?.(value, styleOnlyTag);
