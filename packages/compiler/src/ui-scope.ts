@@ -4,8 +4,6 @@
 // no-op. Names and prop names are @expo/ui's; Header and TabBar are BakeNative's navigation chrome.
 
 export interface UiComponentSpec {
-  /** The root of a renderer package exports it too. */
-  fromRoot?: true;
   props: string[];
   values?: Record<string, string[]>;
 }
@@ -30,7 +28,6 @@ export const UI_COMPONENTS: Record<string, UiComponentSpec> = {
   Switch: { props: ['value', 'onValueChange', 'label', 'disabled', 'testID'] },
   Checkbox: { props: ['value', 'onValueChange', 'label', 'disabled', 'testID'] },
   Slider: {
-    fromRoot: true,
     values: { appearance: ['native'] },
     props: [
       'appearance',
@@ -162,6 +159,45 @@ export const UI_LATER: Record<string, string> = {
   useNativeState: 'useState from octane (state is controlled from JS: value + onChangeText)',
 };
 
+/** A control that the root of a renderer package exports. */
+export interface UiRootSpec extends UiComponentSpec {
+  /** Its name as a lowercase tag. */
+  tag: string;
+  /** It also takes every `aria-*` and `data-*` attribute. */
+  attributes?: true;
+}
+
+/** Slider is the component of /ui. Switch is another one there: it has no label and takes the props of a primitive. */
+export const UI_ROOT: Record<string, UiRootSpec> = {
+  Slider: { tag: 'slider', ...UI_COMPONENTS.Slider },
+  Switch: {
+    tag: 'switch',
+    attributes: true,
+    props: [
+      'value',
+      'onValueChange',
+      'disabled',
+      'name',
+      'formValue',
+      'style',
+      'class',
+      'className',
+      'testID',
+      'nativeID',
+      'role',
+      'accessible',
+      'accessibilityLabel',
+      'accessibilityHint',
+      'accessibilityRole',
+      'accessibilityState',
+      'accessibilityValue',
+      'accessibilityLiveRegion',
+      'accessibilityElementsHidden',
+      'importantForAccessibility',
+    ],
+  },
+};
+
 const SLIDER_COLORS = 'no color prop: each platform draws the slider in its own colors';
 
 /** Props @expo/ui has that @bake-native/octane/ui does not (yet), with what to use instead. */
@@ -207,6 +243,7 @@ export const SWIFT_UI_PROPS_LATER: Record<string, Record<string, string>> = {
 
 export const UI_SCOPE = {
   UI_COMPONENTS,
+  UI_ROOT,
   UI_SWIFT_STYLE_KEYS,
   UI_EXPORTS,
   UI_LATER,
