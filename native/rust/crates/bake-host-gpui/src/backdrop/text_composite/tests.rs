@@ -258,3 +258,47 @@ fn the_edges_of_directwrite_behind_a_blur_follow_the_ink() {
     assert!(coverage(LIGHT) == coverage(0xFFFF_FFFF), "both are in the lightest of the eight steps");
     assert!(coverage(LIGHT) != coverage(FADED), "the ink has to matter");
 }
+
+/// How many lines the copy behind a blur draws of "Warm layers", 88 px wide without its `spacing`, in a box one line high.
+fn lines_behind_a_blur(width: f32, spacing: f32) -> u32 {
+    struct Backend;
+    impl bake_text::TextBackend for Backend {
+        fn font_metrics(&self, _: &bake_text::TextStyle) -> bake_text::FontMetrics {
+            bake_text::FontMetrics { ascent: 8.0, descent: 2.0, leading: 0.0, normal_line_height: 10.0, space_advance: 8.0 }
+        }
+        fn shape(&self, text: &[u16], _: &[bake_text::ShapeRun<'_>]) -> bake_text::Shaped {
+            bake_text::Shaped { advances: vec![8.0; text.len()], paragraph: bake_text::Paragraph::none() }
+        }
+        fn line_breaks(&self, _: &[u16]) -> Vec<usize> {
+            Vec::new()
+        }
+        fn draw(&self, _: &bake_text::Paragraph, _: &[bake_text::LineBox], _: (f64, f64), _: bake_text::PaintTarget) {}
+        fn glyph_mask(
+            &self, _: &bake_text::Paragraph, _: (f64, f64), _: f64, _: [f64; 4],
+        ) -> Option<Vec<bake_text::GlyphMask>> {
+            Some(Vec::new())
+        }
+    }
+    let mut canvas = BackdropCanvas::new(0, 0, 128, 32, 0xFFFF_FFFF);
+    let scissor = canvas.full_scissor();
+    composite_text_with_bake_text(
+        &mut canvas, &bake_text::TextCache::new(Arc::new(Backend)), "Warm layers", &["system-ui".to_owned()], 10.0, 400,
+        false, false, false, 10.0, 0, 0, false, false, false, 0, false, 0, spacing, 0.0, 0.0, width, 10.0, false,
+        0xFF00_0000, 0xFF00_0000, 1.0, 1.0, scissor,
+    )
+}
+
+/// The page counts `letter-spacing` in the width of a line. Its box is 11 px narrower than the letters alone.
+#[test]
+fn a_tightly_spaced_line_is_one_line_behind_a_blur_too() {
+    assert_eq!(lines_behind_a_blur(77.0, -1.0), 1);
+    assert_eq!(lines_behind_a_blur(76.0, -1.0), 1, "the page lets a line in a box of one line pass by up to 8 px");
+    assert_eq!(lines_behind_a_blur(68.0, -1.0), 2, "9 px too wide: the page breaks it");
+}
+
+/// The page draws a line that is a little wider than its box, one line high, without breaking it.
+#[test]
+fn a_line_the_page_does_not_break_is_not_broken_behind_a_blur() {
+    assert_eq!(lines_behind_a_blur(80.0, 0.0), 1);
+    assert_eq!(lines_behind_a_blur(79.0, 0.0), 2);
+}
