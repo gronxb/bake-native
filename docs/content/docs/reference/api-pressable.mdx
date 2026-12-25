@@ -165,9 +165,9 @@ A press goes to the inner button, then to the one around it. `event.stopPropagat
 
 The outer button still gets `onPressIn` and its pressed style. After a long press with `onLongPress`, neither button gets `onPress`.
 
-If either button is disabled, a press on the inner one runs neither. To keep it usable in a disabled one, put the two side by side in a `View`. On the web, the inner one [is no `<button>`](#layout-and-display).
+If either button is disabled, a press on the inner one runs neither. If it must work while the outer one is disabled, put them side by side in a `View`. On the web, the inner one [is no `<button>`](#layout-and-display).
 
-On iOS, VoiceOver takes both as one element and cannot reach the inner button. Offer its action elsewhere too, or put the two side by side.
+On iOS, VoiceOver takes both as one element and cannot reach the inner button. Offer its action elsewhere too, or put them side by side.
 
 ## Presses and scrolling [#presses-and-scrolling]
 
@@ -214,13 +214,13 @@ On the web, a `Pressable` takes focus, Enter, Space and `:disabled` styles as an
 | Alone, or around another one | `<button>` |
 | Inside another one, where HTML allows no `<button>` | `<bakenative-button role="button">` |
 
-The selector `button` does not find an inner one. In CSS use its class, in tests its `testID`.
+The selector `button` does not find an inner one. In CSS use its class, in tests its `testID` or its role and name.
 
 The default is `display: flex` with `flex-direction: column`.
 
-With `block`, `inline-block` or `flow-root`, browsers center `<button>` contents vertically. Native targets do not.
+With `block`, `inline-block` or `flow-root`, browsers center `<button>` contents vertically, native targets do not.
 
-Use one of the six supported values, in CSS and in an inline `style` on React: `flex`, `inline-flex`, `grid`, `inline-grid`, `none`, or `contents`.
+Use one of the six supported values, in CSS and in a React `style`: `flex`, `inline-flex`, `grid`, `inline-grid`, `none`, or `contents`.
 
 Another static `display` in the `style` of a `Pressable` gives a build warning. For a class, only the web warns: once, in development.
 
@@ -234,7 +234,7 @@ Another static `display` in the `style` of a `Pressable` gives a build warning. 
 }
 ```
 
-In an inline `style` in React, keep the default `flex` and set the alignment:
+In a React `style`, keep the default `flex` and set the alignment:
 
 ```tsx title="src/App.tsx"
 <Pressable
