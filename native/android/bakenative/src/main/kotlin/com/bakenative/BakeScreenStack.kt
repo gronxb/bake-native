@@ -106,6 +106,8 @@ internal class BakeScreenStack(
     private val onSyncPageHeader: ((BakePageContainer, View, Boolean) -> Unit)? = null,
     /** Looks an id up inside the screen whose key is the first argument, so screens can reuse one id. */
     private val findWithin: (scope: String, id: String) -> View? = { _, id -> find(id) },
+    /** The user tried to leave a page that `preventDismiss` keeps. */
+    private val prevented: (String) -> Unit = {},
 ) {
     private val transitions = BakeScreenTransition.builtIns + templates
     private val tabs = if (tab == null) {
@@ -121,14 +123,16 @@ internal class BakeScreenStack(
             onBackToFirstTab,
             onSyncPageHeader,
             findWithin,
+            prevented,
         )
     } else null
     private val entries = mutableListOf<BakePageFragment>()
     private var pending: Enter? = null
     private var popping = false
+    private val protectedKeys = mutableSetOf<String>()
 
     /** Holds the pages. A root gets its own at the first push, a tab brings one. */
-    private var host: BakeStackFragment? = tab
+    private var host: BakeStackFragment? = tab?.also(::protect)
 
     /** Null before the first push, and after the host's Fragment has ended. */
     internal val pageManager: FragmentManager? get() = host?.takeIf { it.isAdded }?.childFragmentManager
@@ -139,13 +143,22 @@ internal class BakeScreenStack(
     private fun mountHost(place: ViewGroup): BakeStackFragment? = host ?: BakeStackFragment().takeIf {
         val manager = nearestFragmentManager(root, activity)
         manager != null && it.mount(manager, place, HOST, onEnded = ::hostEnded)
-    }?.also { host = it }
+    }?.also {
+        host = it
+        protect(it)
+    }
+
+    private fun protect(host: BakeStackFragment) {
+        host.protectedPage = { depth -> entries.getOrNull(depth)?.tag?.takeIf(protectedKeys::contains) }
+        host.onPrevented = { key -> root.post { prevented(key) } }
+    }
 
     /** The host removed its Fragment, and the pages went with it. */
     internal fun hostEnded() {
         pending?.finish()
         if (tab == null) host = null
         entries.clear()
+        protectedKeys.clear()
         popping = false
     }
 
@@ -190,6 +203,11 @@ internal class BakeScreenStack(
                     activity.finishAfterTransition()
                 } else return false
             }
+            "preventDismiss" -> {
+                val key = args.getOrNull(0) as? String ?: return false
+                if (args.getOrNull(1) == true) protectedKeys.add(key) else protectedKeys.remove(key)
+                host?.protectionChanged()
+            }
             "reset" -> reset()
         }
         return Unit
@@ -210,10 +228,15 @@ internal class BakeScreenStack(
                 activity.finishAfterTransition()
             }
         } else if (ownsTop()) {
-            call("pop", emptyList())
+            popByUser()
         } else if (canExitHost()) {
             activity.finishAfterTransition()
         }
+    }
+
+    /** The back button of a bar. The app's own `pop` asks nobody. */
+    fun popByUser() {
+        if (host?.prevent() != true) call("pop", emptyList())
     }
 
     fun syncTabBarOwnership() {
@@ -271,6 +294,7 @@ internal class BakeScreenStack(
         popping = false
         val ended = host ?: return false
         host = null
+        protectedKeys.clear()
         val pages = entries + (if (ended.isAdded) ended.childFragmentManager.fragments else emptyList())
         entries.clear()
         for (page in pages) (page as? BakePageFragment)?.end()
@@ -339,6 +363,7 @@ internal class BakeScreenStack(
                     val emitReplaced: () -> Unit = {
                         if (!notified && replacedKey != null) {
                             notified = true
+                            protectedKeys.remove(replacedKey)
                             root.post { popped(replacedKey) }
                         }
                     }
@@ -393,6 +418,7 @@ internal class BakeScreenStack(
                     if (pending === this) finish()
                     popping = false
                     entries.remove(next)
+                    protectedKeys.remove(key)
                     if (isActive()) syncTabBarOwnership()
                     onStackChanged()
                     root.post { popped(key) }
