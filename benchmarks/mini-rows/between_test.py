@@ -9,6 +9,7 @@ def main(kind, mode, base, other, results, pairs):
     return 0
 def act(pair, side):
     if f"{pair}{side}" == os.environ.get("TOUCH"): os.utime(os.environ["TOUCHED"], (1, 1))
+    if f"{pair}{side}" == os.environ.get("START"): act.other = subprocess.Popen(["bash", "-c", 'exec -a "$0" sleep 3', os.environ["PROGRAM"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 """
 FAKE = """import json, os, sys
 state, plan = sys.argv[1], json.loads(os.environ["PLAN"]); s = json.load(open(state)) if os.path.exists(state) else {"looks": [], "n": 0}
@@ -59,6 +60,13 @@ class Between(unittest.TestCase):
 
     def test_the_real_look_sees_a_lane_that_wakes(self):
         m = self.marks(None, TOUCH="3a"); self.assertIn(3, m["pairs"]); self.assertTrue(any("lane own" in w for w in m["why"]), m)
+
+    def test_the_real_look_and_the_real_list_a_second_simulator_voids_the_first_ones_programs_do_not(self):
+        m = self.marks(None, START="3a", PROGRAM="launchd_sim"); self.assertTrue(m["load"], m); self.assertTrue(any(w.startswith("after pair 3: ") and "launchd_sim" in w for w in m["why"]), m)
+        from twice import closed_by; self.assertTrue(closed_by(m, 4).startswith("VOID"))
+        root = "Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.4.simruntime/Contents/Resources/RuntimeRoot"
+        for program, marked in ((f"/Library/Developer/CoreSimulator/Volumes/iOS_1/{root}/usr/libexec/new-daemon", False), (f"/private/var/run/x/mnt/iOS_2/{root}/new-daemon", False), ("/Users/u/bin/new-daemon", True)):
+            m = self.marks(None, START="3a", PROGRAM=program); self.assertFalse(m["load"], m); self.assertEqual(any("new-daemon" in w for w in m["why"]), marked, m)
 
 
 class Proof(unittest.TestCase):
