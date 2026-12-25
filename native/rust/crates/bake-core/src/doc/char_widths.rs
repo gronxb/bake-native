@@ -52,7 +52,7 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
         let mut widths = match kept {
             Some(widths) => widths,
             None => {
-                let font = self.hooks.query_node_font_metrics(styled_font_metrics, n).unwrap_or_default();
+                let font = self.font_metrics(styled_font_metrics, n).unwrap_or_default();
                 let exact = self.char_advances.and_then(|f| f(self.hooks.ctx, families, size, weight, italic));
                 let (x, zero) = exact.unwrap_or_else(|| {
                     let mut advance = |ch: &str| {
