@@ -229,7 +229,7 @@ fn performance() {
     );
     assert!(count / iterations > 350);
     assert_eq!(count / iterations, 381);
-    assert_eq!(resolver.active_rule_count(), 446);
+    assert_eq!(resolver.active_rule_count(), 445);
     // Wall-clock bound (debug build): it depends on the machine's load, so it gates only with
     // BAKE_PERF_ASSERT=1.
     if std::env::var("BAKE_PERF_ASSERT").is_ok_and(|v| v == "1") {

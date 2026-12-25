@@ -224,7 +224,8 @@ fn an_image_that_comes_goes_or_turns_into_a_block_leaves_no_view_behind() {
         commit(&mut p.doc);
         assert_eq!(line(&p), HostNodeKind::Text);
         assert!(view(&p.doc, p.line).children.is_empty());
-        assert_eq!(words(&p.doc, p.line), "Paid  today");
+        // Nothing is between the two spaces now, so they collapse to one (CSS Text 3 §4.1.1; Chromium 159 too).
+        assert_eq!(words(&p.doc, p.line), "Paid today");
         let icon = image(&mut p.doc, p.line, "icon", "");
         commit(&mut p.doc);
         assert_eq!(view(&p.doc, p.line).children, [id(icon)]);
@@ -335,19 +336,70 @@ fn the_name_of_the_text_has_the_alt_at_its_place() {
     }
 }
 
-/// A run that changes its look inside a word is still one word.
+/// A run that changes its look inside a word is still one word: in the name of the text for every role, and in the name
+/// of a button that holds the text or takes its name from it. Each name is the one of Chromium 159.0.8154.6.
 #[test]
 fn the_name_of_the_text_keeps_its_words_whole() {
+    unsafe fn unbelievable(doc: &mut MockDoc, parent: *mut Node) -> *mut Node {
+        let line = put(doc, parent, Tag::Text, "line");
+        text(doc, line, "un");
+        let bold = put(doc, line, Tag::Text, "");
+        text(doc, bold, "believ");
+        text(doc, line, "able");
+        image(doc, line, "icon", "star");
+        line
+    }
     unsafe {
         let mut doc = page("");
         let root = doc.root;
-        let line = put(&mut doc, root, Tag::Text, "line");
-        text(&mut doc, line, "un");
-        let bold = put(&mut doc, line, Tag::Text, "");
-        text(&mut doc, bold, "believ");
-        text(&mut doc, line, "able");
-        image(&mut doc, line, "icon", "star");
-        commit(&mut doc);
-        assert_eq!(name(&doc, line), "unbelievable star");
+        let line = unbelievable(&mut doc, root);
+        doc.set_attr(line, "id", Some("words"));
+        let holder = put(&mut doc, root, Tag::View, "");
+        doc.set_attr(holder, "role", Some("button"));
+        unbelievable(&mut doc, holder);
+        let other = put(&mut doc, root, Tag::View, "");
+        doc.set_attr(other, "role", Some("button"));
+        doc.set_attr(other, "aria-labelledby", Some("words"));
+        for role in [None, Some("heading"), Some("link"), Some("button"), Some("cell")] {
+            doc.set_attr(line, "role", role);
+            commit(&mut doc);
+            assert_eq!(name(&doc, line), "unbelievable star", "{role:?}");
+        }
+        assert_eq!(name(&doc, holder), "unbelievable star", "a button that holds the text");
+        assert_eq!(name(&doc, other), "unbelievable star", "a button that the text names");
+    }
+}
+
+/// An image inside a word: its name stands between spaces, and an image that says nothing does not part the word.
+/// Each name is the one of Chromium 159.0.8154.6, the same for a link, a heading, a button and a cell.
+#[test]
+fn an_image_inside_a_word_parts_it_only_with_a_name() {
+    unsafe {
+        for role in [None, Some("link"), Some("heading"), Some("button"), Some("cell")] {
+            let mut doc = page("");
+            let root = doc.root;
+            let line = put(&mut doc, root, Tag::Text, "line");
+            doc.set_attr(line, "role", role);
+            text(&mut doc, line, "un");
+            let icon = put(&mut doc, line, Tag::Image, "icon");
+            text(&mut doc, line, "able");
+            for (key, value, want) in [
+                ("class", Some("icon"), "un able"),
+                ("alt", Some("star"), "un star able"),
+                ("aria-label", Some("Card"), "un Card able"),
+                ("aria-hidden", Some("true"), "unable"),
+                ("aria-hidden", None, "un Card able"),
+                ("aria-label", None, "un star able"),
+                ("alt", Some(""), "unable"),
+                ("alt", None, "un able"),
+                ("alt", Some(""), "unable"),
+            ] {
+                doc.set_attr(icon, key, value);
+                commit(&mut doc);
+                // A text without a role and without a named image has no name of its own: the host answers.
+                let told = role.is_some() || want.matches(' ').count() == 2;
+                assert_eq!(name(&doc, line), if told { want } else { "" }, "{role:?}: {key} = {value:?}");
+            }
+        }
     }
 }

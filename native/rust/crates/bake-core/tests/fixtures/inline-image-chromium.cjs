@@ -32,7 +32,7 @@ const CASES = {
   'wraps after a space': ['width:60px', text('AAAA '), img('width:20px;height:16px'), text('B')],
   'wraps without a space': ['width:60px', text('AAAAA'), img('width:20px;height:16px'), text('B')],
   'text after it wraps': ['width:60px', img('width:40px;height:16px'), text('AAA')],
-  'wider than the line': ['width:30px', text('A '), img('width:40px;height:16px'), text(' B')],
+  'wider than the line': ['width:30px', text('A '), img('width:40px;height:16px'), text('B')],
   nowrap: ['width:60px;white-space:nowrap', text('AAAAA'), img('width:20px;height:16px'), text('B')],
   centered: ['text-align:center', text('A'), icon(), text('B')],
   'in a link': ['', text('A '), span('', icon(), text(' link')), text(' B')],
