@@ -8,4 +8,4 @@
 
 The index of `scrollToIndex` now counts in the rows that the list shows at the call, on every target. Before, on iOS, Android, macOS and Windows it counted in rows that the app added in the same event. To go to such a row, call `scrollToIndex` in a layout effect.
 
-On iOS, the first rows of a `List` with `estimatedItemHeight` now have their own height at once. They kept the estimate until the page changed again.
+On iOS, each row of a `List` with `estimatedItemHeight` now has its own height at once. The first rows, and rows that look like the ones before them, kept the estimate until the page changed again.

@@ -7,6 +7,8 @@ final class BakeListSlotCell: UICollectionViewCell {
   weak var hostedSlotView: UIView?
   var boundRow: Int = -1
   var isDynamicHeight: Bool = false
+  /// The slot got `boundRow` and no height was read since.
+  var isNewlyBound = false
 
   override func layoutSubviews() {
     super.layoutSubviews()

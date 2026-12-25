@@ -29,7 +29,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   private var programmaticScrollTarget: CGPoint?
   /// The row that an animated `scrollToIndex` goes to.
   private var programmaticScrollRow: Int?
-  private var measuresAfterReload = false
+  /// A slot has another row since the last pass, and its height is not read yet.
+  private var hasNewlyBoundSlots = false
   private var reportedOffset: CGPoint = .zero
   private var reportedContentSize: CGSize = CGSize(width: -1, height: -1)
   private var reportedSlotLayouts: [ObjectIdentifier: (row: Int, x: CGFloat, y: CGFloat)] = [:]
@@ -316,6 +317,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     let previousPassState = isInLayoutPass
     isInLayoutPass = true
     super.layoutSubviews()
+    measureNewlyBoundSlots()
     isInLayoutPass = previousPassState
 
     // If dynamic height measurements or initial bottom-pin arrived during layout/cellForItemAt,
@@ -334,15 +336,11 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
         }
         isInLayoutPass = true
         super.layoutSubviews()
+        measureNewlyBoundSlots()
         isInLayoutPass = false
       }
       if needsPostLayoutPass { setNeedsLayout() }
       sweepOffscreenBoundCells()
-    }
-
-    if measuresAfterReload && !isInLayoutPass && !needsReload {
-      measuresAfterReload = false
-      syncDynamicSlotMeasurements()
     }
 
     // Only bordered lists can have a padding-box background or a border ring.
@@ -433,7 +431,6 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     )
 
     configuredItemCount = nextCount
-    slots.dropRows(from: nextCount)
 
     if nextCount < oldCount {
       unbindOutOfRangeCells(maxValidCount: nextCount)
@@ -558,7 +555,6 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     let current = effectiveAlongAxisOffset
     let target = metrics.apply(rows, count: count, currentScrollOffset: current)
     configuredItemCount = count
-    slots.dropRows(from: count)
     programmaticScrollRow = programmaticScrollRow.flatMap(rows.rowAfter)
     for cell in slotOwners.values {
       cell.boundRow = -1
@@ -571,15 +567,20 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       moveContentOffset(by: target - current)
     }
     if !slots.isEmpty {
-      // A slot that gets the row it had is not laid out again, so its new height is read after the reload.
-      measuresAfterReload = metrics.dynamicHeight
       scheduleReload()
     }
   }
 
+  /// The host tells JavaScript of a bind later, so the slot still shows its old row. The host calls the
+  /// result right before it does.
+  func bindWaits(slot index: Int, row: Int) -> () -> Void {
+    let slot = slots.wait(at: index, row: row)
+    return { [weak self, weak slot] in if let slot { self?.slots.told(slot, row: row) } }
+  }
+
   /// Called by `BakeUIKitHost` when Taffy computes a slot child's frame in dynamic-height mode.
-  func onSlotMeasuredExtent(_ slotView: UIView, size: CGSize) {
-    guard metrics.dynamicHeight else { return }
+  func onSlotMeasuredExtent(_ slotView: UIView, size: CGSize, mayChange: Bool = false) {
+    guard metrics.dynamicHeight, !slots.isWaiting(slotView) else { return }
     let sid = ObjectIdentifier(slotView)
     guard let ownerCell = slotOwners[sid], (0..<configuredItemCount).contains(ownerCell.boundRow) else { return }
     let measured = metrics.horizontal ? size.width : size.height
@@ -588,7 +589,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     let currentAlong = effectiveAlongAxisOffset
 
     let result = metrics.recordMeasuredExtent(
-      row: ownerCell.boundRow, extent: measured, currentScrollOffset: currentAlong
+      row: ownerCell.boundRow, extent: measured, currentScrollOffset: currentAlong, mayChange: mayChange
     )
     guard result.changed else { return }
 
@@ -612,19 +613,24 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
   }
 
-  /// Re-checks bound slots' `bakeLayoutFrame` after a commit finishes in case a recycled slot's
-  /// new content measured identically to its previous row (so `cb.set_frame` was elided).
+  /// Reads the height of each slot after a commit. Two rows of one height have one frame, so none is sent.
   func syncDynamicSlotMeasurements() {
     guard metrics.dynamicHeight else { return }
-    for (sid, cell) in slotOwners {
-      guard cell.boundRow >= 0, cell.boundRow < configuredItemCount,
-            let slotView = cell.hostedSlotView, ObjectIdentifier(slotView) == sid
-      else { continue }
-      let frameSize = slotView.bakeLayoutFrame.size
-      let measured = metrics.horizontal ? frameSize.width : frameSize.height
-      if measured > 0 && abs(measured - metrics.rowExtent(at: cell.boundRow)) > 0.5 {
-        onSlotMeasuredExtent(slotView, size: frameSize)
-      }
+    for cell in slotOwners.values {
+      cell.isNewlyBound = false
+      if let slotView = cell.hostedSlotView { onSlotMeasuredExtent(slotView, size: slotView.bakeLayoutFrame.size) }
+    }
+  }
+
+  /// Reads the height of each slot that got a row in this pass. A row that looks like the one before it in
+  /// the slot brings no commit. A renderer may also commit later, so this height is not the final one.
+  private func measureNewlyBoundSlots() {
+    guard hasNewlyBoundSlots else { return }
+    hasNewlyBoundSlots = false
+    for cell in slotOwners.values where cell.isNewlyBound {
+      cell.isNewlyBound = false
+      guard let slotView = cell.hostedSlotView else { continue }
+      onSlotMeasuredExtent(slotView, size: slotView.bakeLayoutFrame.size, mayChange: true)
     }
   }
 
@@ -749,15 +755,14 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
         slotView.frame = cell.contentView.bounds
       }
       let changed = cell.boundRow != row
-      let hadRow = slots.hasRow(row, in: slotView)
       cell.boundRow = row
       reportSlotLayout(slotView, row: row, origin: metrics.rowContentOriginPoint(at: row))
-      if changed && !slots.isBaked {
-        slots.tell(slotView, row: row)
-        onBindSlot?(slotIdx, row)
+      if changed && metrics.dynamicHeight {
+        cell.isNewlyBound = true
+        hasNewlyBoundSlots = true
+        if !isInLayoutPass { setNeedsLayout() }
       }
-      // No commit has to follow that would bring the height of a row that the slot had already.
-      if changed && hadRow { onSlotMeasuredExtent(slotView, size: slotView.bakeLayoutFrame.size) }
+      if changed && !slots.isBaked { onBindSlot?(slotIdx, row) }
     }
   }
 

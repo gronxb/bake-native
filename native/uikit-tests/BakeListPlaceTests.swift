@@ -121,6 +121,26 @@ final class BakeListPlaceTests: XCTestCase {
     }
   }
 
+  /// Row 9 is cut by the upper edge, and row 10 starts at 30. A height that may change is no first one.
+  func testTheHeightOfARowIsItsFirstOneUntilACommitConfirmsIt() {
+    for (mayChange, expected) in [(true, CGFloat(30)), (false, 70)] {
+      var list = BakeListMetrics()
+      list.setViewport(size: CGSize(width: 300, height: 200), currentScrollOffset: 0)
+      list.syncConfig(
+        itemCount: 30, itemHeight: 100, horizontal: false, flags: .dynamicHeight, currentScrollOffset: 0
+      )
+      list.onUserScroll(offset: 970)
+      list.recordMeasuredExtent(row: 9, extent: 50, currentScrollOffset: list.scrollOffset, mayChange: mayChange)
+      XCTAssertEqual(list.rowOrigin(at: 10) - list.scrollOffset, 30, accuracy: 0.01)
+      list.recordMeasuredExtent(row: 9, extent: 90, currentScrollOffset: list.scrollOffset)
+      XCTAssertEqual(list.rowOrigin(at: 10) - list.scrollOffset, expected, accuracy: 0.01, "may change: \(mayChange)")
+      // From here on it is measured: it grows below its own top.
+      let top = list.rowOrigin(at: 9) - list.scrollOffset
+      list.recordMeasuredExtent(row: 9, extent: 120, currentScrollOffset: list.scrollOffset)
+      XCTAssertEqual(list.rowOrigin(at: 9) - list.scrollOffset, top, accuracy: 0.01)
+    }
+  }
+
   /// Which change of the rows ends the hold after a scroll of the app.
   func testTheHoldEndsWhenRowsComeOrGoBetweenTheUpperRowAndTheKeptOne() throws {
     let hold: Hold = try decode("hold.json")
@@ -288,15 +308,16 @@ final class BakeListPlaceTests: XCTestCase {
     XCTAssertEqual(list.contentOffset.y, 1100, accuracy: 0.5, "row 20 is row 22 now")
   }
 
-  /// A root with a list, offset and smaller than its window. Row 0 is `first` high. As the renderers do,
+  /// A root with a list, offset and smaller than its window. Row `high` is `first` high. As the renderers do,
   /// JavaScript makes slot i with row i, and commits after a bind only when the slot gets another row.
   @MainActor
   private func makeRoot(
-    estimate: Int = 50, first: Int = 90, others: Int = 50, count: Int = 40, pool: Int = 10, flags: BakeListFlags = []
+    estimate: Int = 50, first: Int = 90, others: Int = 50, high: Int = 0, count: Int = 40, pool: Int = 10,
+    flags: BakeListFlags = []
   ) throws -> (window: UIWindow, root: BakeNativeRootView) {
     let flags = flags.union(.dynamicHeight)
     let js = """
-      var root = __bn.root(), page = __bn.create(0), list = null, slots = [], shown = [], count = \(count), high = 0;
+      var root = __bn.root(), page = __bn.create(0), list = null, slots = [], shown = [], count = \(count), high = \(high), late = null;
       __bn.style(page, 3, 280, 0);
       __bn.style(page, 4, 300, 0);
       function heightOf(row) { return row === high ? \(first) : \(others); }
@@ -325,12 +346,15 @@ final class BakeListPlaceTests: XCTestCase {
       __bn.insert(root, page, null);
       globalThis.__bnDispatch = function(key, type, payload) {
         if (type !== "bind") return;
+        if (late) late.push(payload); else show(payload);
+      };
+      function show(payload) {
         var slot = Math.floor(payload / 16777216), row = payload - slot * 16777216;
         if (shown[slot] === row) return;
         shown[slot] = row;
         __bn.style(slots[slot], 4, heightOf(row), 0);
         __bn.commit();
-      };
+      }
       function change(added, changes) {
         count += added;
         high += added;
@@ -348,6 +372,12 @@ final class BakeListPlaceTests: XCTestCase {
           __bn.attr(list, "data-bake-scroll-index", name === "glideThenAdd" ? "1:20:1:0" : "1:20:0:0");
           __bn.commit();
           change(2, "1:0:0:2");
+        } else if (name === "commitLater") {
+          late = [];
+        } else if (name === "commitNow") {
+          var binds = late;
+          late = null;
+          binds.forEach(show);
         } else if (name === "makeAgain") {
           high = 0;
           __bn.remove(page, list);
@@ -445,6 +475,31 @@ final class BakeListPlaceTests: XCTestCase {
     let visible = list.indexPathsForVisibleItems.map(\.item).sorted()
     XCTAssertGreaterThan(visible.first ?? 0, 9, "SETUP: these rows have the slots of others")
     XCTAssertEqual(visible.filter { abs(list.metrics.rowExtent(at: $0) - 50) > 0.5 }, [], "rows that kept the estimate")
+  }
+
+  /// The slot still has the 50 of its old row when row 19 comes into view, and its own 90 a frame later.
+  @MainActor
+  func testACommitOneFrameAfterTheBindDoesNotMoveTheRowsInView() throws {
+    let (window, root) = try makeRoot(estimate: 100, high: 19)
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let list = try XCTUnwrap(list(in: root))
+    list.layoutIfNeeded()
+    list.scrollToIndex(20, animated: false)
+    list.layoutIfNeeded()
+    root.sendEvent("commitLater")
+    list.setContentOffset(CGPoint(x: 0, y: list.contentOffset.y - 30), animated: false)
+    list.layoutIfNeeded()
+    func top() -> CGFloat { list.metrics.rowOrigin(at: 20) - list.contentOffset.y }
+    XCTAssertEqual(list.metrics.rowExtent(at: 19), 50, accuracy: 0.5, "SETUP: the height of the old row")
+    XCTAssertEqual(top(), 30, accuracy: 0.5)
+    frames(1) {}
+    root.sendEvent("commitNow")
+    list.layoutIfNeeded()
+    XCTAssertEqual(list.metrics.rowExtent(at: 19), 90, accuracy: 0.5)
+    XCTAssertEqual(top(), 30, accuracy: 0.5, "row 20 stays")
   }
 
   /// Each pass brings about two more rows into view, so three passes are not enough.

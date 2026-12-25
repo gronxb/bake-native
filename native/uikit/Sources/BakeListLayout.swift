@@ -91,12 +91,13 @@ internal struct BakeHeightIndex: Sendable {
   }
 
   /// Updates `row`'s measured extent. Returns the delta (`hNew - hOld`) if changed by > 0.5pt.
+  /// With `mayChange` the row does not count as measured yet.
   @discardableResult
-  mutating func setMeasured(row: Int, extent: CGFloat) -> CGFloat? {
+  mutating func setMeasured(row: Int, extent: CGFloat, mayChange: Bool = false) -> CGFloat? {
     guard dynamic, row >= 0, row < count, extent.isFinite, extent > 0 else {
       return nil
     }
-    measured[row] = true
+    if !mayChange { measured[row] = true }
     let nextH = max(1.0, Double(extent))
     let curH = max(1.0, defaultExtent + deltas[row])
     let diff = nextH - curH
@@ -488,18 +489,20 @@ internal struct BakeListMetrics: Sendable {
   }
 
   /// Records a measured extent for `row` in dynamic-height mode and computes the anchored scroll offset.
+  /// `mayChange`: the slot was read before a commit confirmed it, so the next height still is the first one.
   @discardableResult
   mutating func recordMeasuredExtent(
     row: Int,
     extent: CGFloat,
-    currentScrollOffset: CGFloat
+    currentScrollOffset: CGFloat,
+    mayChange: Bool = false
   ) -> (changed: Bool, nextScrollOffset: CGFloat, delta: CGFloat) {
     scrollOffset = max(0, currentScrollOffset)
     guard dynamicHeight, row >= 0, row < itemCount, extent.isFinite, extent > 0 else {
       return (false, scrollOffset, 0)
     }
     let pushes = pushesContent(row)
-    guard let delta = heights.setMeasured(row: row, extent: extent) else {
+    guard let delta = heights.setMeasured(row: row, extent: extent, mayChange: mayChange) else {
       return (false, scrollOffset, 0)
     }
     let newMax = maxScroll

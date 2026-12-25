@@ -4,8 +4,8 @@ struct BakeListSlots<Slot: AnyObject> {
   private(set) var views: [Slot] = []
   private var indices: [ObjectIdentifier: Int] = [:]
   private var free: [Slot]? = []
-  /// The row that JavaScript last heard of for a slot. It made each slot with the row of its own number.
-  private var told: [ObjectIdentifier: Int] = [:]
+  /// The rows of slots whose bind JavaScript has not heard of yet.
+  private var waiting: [ObjectIdentifier: Int] = [:]
 
   var isBaked: Bool { free == nil }
   var isEmpty: Bool { views.isEmpty }
@@ -13,19 +13,19 @@ struct BakeListSlots<Slot: AnyObject> {
 
   func index(of slot: Slot) -> Int? { indices[ObjectIdentifier(slot)] }
 
-  /// Whether JavaScript has `row` in `slot` already. A bind changes nothing there then, and no commit
-  /// comes that would bring the height of the row.
-  func hasRow(_ row: Int, in slot: Slot) -> Bool {
-    let id = ObjectIdentifier(slot)
-    return (told[id] ?? indices[id]) == row
+  /// JavaScript hears later that the slot at `index` got `row`. Until then the slot shows another row.
+  mutating func wait(at index: Int, row: Int) -> Slot? {
+    guard views.indices.contains(index) else { return nil }
+    waiting[ObjectIdentifier(views[index])] = row
+    return views[index]
   }
 
-  mutating func tell(_ slot: Slot, row: Int) { told[ObjectIdentifier(slot)] = row }
-
-  /// The list has `count` rows now. JavaScript gives a slot whose row went the row of its own number.
-  mutating func dropRows(from count: Int) {
-    for (id, row) in told where row >= count { told[id] = nil }
+  /// JavaScript hears of `row` now. A later bind of the same slot can still wait.
+  mutating func told(_ slot: Slot, row: Int) {
+    if waiting[ObjectIdentifier(slot)] == row { waiting[ObjectIdentifier(slot)] = nil }
   }
+
+  func isWaiting(_ slot: Slot) -> Bool { !waiting.isEmpty && waiting[ObjectIdentifier(slot)] != nil }
 
   @discardableResult
   mutating func insert(_ slot: Slot, at index: Int) -> Bool {
@@ -39,7 +39,7 @@ struct BakeListSlots<Slot: AnyObject> {
 
   mutating func remove(_ slot: Slot) {
     guard let index = indices.removeValue(forKey: ObjectIdentifier(slot)) else { return }
-    told[ObjectIdentifier(slot)] = nil
+    waiting[ObjectIdentifier(slot)] = nil
     views.remove(at: index)
     reindex(from: index)
     free?.removeAll { $0 === slot }
