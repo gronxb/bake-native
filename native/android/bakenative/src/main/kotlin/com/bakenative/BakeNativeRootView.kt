@@ -420,7 +420,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     }
 
     /** Current intrinsic document content height in dp. */
-    fun contentHeightDp(): Float = nativeHandle.let { if (it != 0L) nativeContentHeight(it) else 0f }
+    fun contentHeightDp(): Float = pageScrollView.pageHeightDp.let { if (nativeHandle == 0L || it.isNaN()) 0f else it }
 
     /** Dispatch an Android Back press to JS `CloseWatcher` / overlays (`closerequest`). */
     fun handleBackPress(): Boolean = handleBackPressImpl()
@@ -556,7 +556,6 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeDestroy(handle: Long): Boolean
     @PublishedApi internal external fun nativeTickMotion(handle: Long, nowMs: Double): Int
     @PublishedApi internal external fun nativeHasActiveMotion(handle: Long): Boolean
-    @PublishedApi internal external fun nativeContentHeight(handle: Long): Float
     private external fun nativeLoadStylesheet(handle: Long, css: String): Boolean
     @PublishedApi internal external fun nativeSetStylesheet(handle: Long, key: String, css: String): Boolean
     @PublishedApi internal external fun nativeEvalPatch(handle: Long, code: ByteArray, url: String): String?

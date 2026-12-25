@@ -166,6 +166,12 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aNewListTakesASmoothScrollOfItsFirstEvent: 'all',
     theLastOfScrollToAndScrollToIndexWins: 'all',
   },
+  PageEndDeviceTest: {
+    theMarginOfTheBodyBelongsToThePage: 'all',
+    aTallerRootHasItsOwnEnd: 'all',
+    aShorterPageHasItsOwnEnd: 'all',
+    aFingerReachesTheEnd: 'all',
+  },
   ScrollLimitDeviceTest: {
     aTallerBoxAndShorterContentMoveTheOffsetToTheNewEnd: 'all',
     anOffsetThatIsStillInsideStays: 'all',

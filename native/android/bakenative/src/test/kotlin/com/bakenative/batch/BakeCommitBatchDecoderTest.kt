@@ -11,7 +11,7 @@ import org.junit.Test
 class BakeCommitBatchDecoderTest {
     // Literal lanes from bake-host-android/src/batch/tests.rs, independent of Kotlin tags.
     private val name = "한글\u0000🌄"
-    private val ops = byteArrayOf(1, 3, 5, 8, 8, 9, 10, 11, 11, 17, 12, 12, 7, 13, 18, 19, 4, 2)
+    private val ops = byteArrayOf(1, 3, 5, 8, 8, 9, 10, 11, 11, 17, 12, 12, 7, 13, 18, 19, 20, 4, 2)
     private val ints = intArrayOf(
         2, 0, 12, 501,
         1, 0, 2, 0, 7,
@@ -29,6 +29,7 @@ class BakeCommitBatchDecoderTest {
         2, 0,
         2, 0, 1, 2, 0, 0,
         2, 0, 1,
+        1, 0,
         1, 0, 2, 0, 2, 0,
     )
     private val floats = floatArrayOf(
@@ -41,6 +42,7 @@ class BakeCommitBatchDecoderTest {
         1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f,
         15f, 16f,
         17f, 18f, 19f, 20f,
+        21f,
     )
     private val strings = arrayOf(
         name, "serif", "Example", "", name, name, "Example", name, "", name, "42", "id", "Example",
@@ -77,6 +79,7 @@ class BakeCommitBatchDecoderTest {
             SetScrollTo(2, 15f, 16f, true),
             SetFocus(2, false),
             SetTextInsets(2, 17f, 18f, 19f, 20f, true),
+            SetPageHeight(1, 21f),
             RemoveChild(1, 2),
             ReleaseView(2),
         ), decoded)
