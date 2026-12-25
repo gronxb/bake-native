@@ -68,8 +68,8 @@ test('the planted work is measured on the three pages of `pieces`, and a wrong s
     ...starts('text-pieces-keep', 110, 11),
   ];
   expect(sizeOf(old, planted).split('\n')).toEqual([
-    'text-pieces-mount: 100.01 -> 110.01 ms, planted 10.0 %',
-    'text-pieces-update: 100.01 -> 106.01 ms, planted 6.0 %, WRONG SIZE',
+    'text-pieces-mount: 100.00 -> 110.00 ms, planted 10.0 %',
+    'text-pieces-update: 100.00 -> 106.00 ms, planted 6.0 %, WRONG SIZE',
     'text-pieces-keep: 12 and 11 of 12 starts, NO ANSWER',
   ]);
 });
