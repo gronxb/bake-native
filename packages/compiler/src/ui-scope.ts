@@ -16,7 +16,7 @@ const COMMON = ['testID', 'style', 'hidden'];
  */
 export const UI_COMPONENTS: Record<string, UiComponentSpec> = {
   Host: { props: ['children', 'matchContents', 'colorScheme', ...COMMON], values: { colorScheme: ['light', 'dark'] } },
-  BottomSheet: { props: ['children', 'isPresented', 'onIsPresentedChange', 'accessibilityLabel'] },
+  BottomSheet: { props: ['children', 'isPresented', 'onIsPresentedChange', 'preventDismiss', 'accessibilityLabel'] },
   Column: { props: ['children', 'spacing', 'alignment', ...COMMON], values: { alignment: ['start', 'center', 'end'] } },
   Row: { props: ['children', 'spacing', 'alignment', ...COMMON], values: { alignment: ['start', 'center', 'end'] } },
   Spacer: { props: ['size', 'flexible', 'testID'] },

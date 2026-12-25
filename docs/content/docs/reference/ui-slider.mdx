@@ -82,7 +82,7 @@ Show the value in a nearby `Text`. The slider itself does not print a number.
 | `disabled` | `boolean` | `false` | Dims the slider and ignores drags. |
 | `accessibilityLabel` | `string` | none | Names the slider for screen readers. |
 | `style` | style object | none | Sizes and places the slider. Inside a `Host` on iOS it takes [fewer keys](/docs/reference/ui-host#children). |
-| `className` | `string` | none | CSS classes. Octane takes `class` too. Inside a `Host` on iOS it does nothing: use `style`. |
+| `className` | `string` | none | CSS classes. `class` works too. Inside a `Host` on iOS it does nothing: use `style`. |
 | `testID` | `string` | none | Finds the slider in [app tests](/docs/testing). |
 
 Set `min` and `max` for any other range.
@@ -91,7 +91,7 @@ Set `min` and `max` for any other range.
 
 ## Platform differences [#platforms]
 
-Inside `Host`, iOS draws a SwiftUI slider. There, a `step` also draws a tick mark for each value.
+Inside `Host`, iOS draws a SwiftUI slider. On iOS 26, a `step` also draws a tick mark for each value.
 
 Android uses a native range control. macOS, Windows and web draw the track and thumb with CSS.
 
