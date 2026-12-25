@@ -2,6 +2,8 @@
 //! uses them. `tests/breaks.rs` holds them to a table measured in Chromium. The rules of CSS for spaces come after this one
 //! (`soft_wrap_opportunities`).
 
+use crate::layout::extends;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Class {
     /// Letters and digits of a script with spaces, and every character not named here.
@@ -34,6 +36,9 @@ enum Class {
 }
 
 fn class(c: u32) -> Class {
+    if part(c).is_some() {
+        return Class::Wide;
+    }
     let Some(c) = char::from_u32(c) else { return Class::Letter };
     match c {
         '(' | '[' | '{' | '「' | '『' | '【' | '〈' | '《' | '（' | '〔' | '〖' | '［' | '｛' => Class::Open,
@@ -59,15 +64,48 @@ fn class(c: u32) -> Class {
     }
 }
 
+/// The parts that a Hangul syllable can be written in, as in the file names of macOS.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Lead,
+    Vowel,
+    Tail,
+    /// A whole syllable without a trailing consonant, and one with it.
+    Open,
+    Closed,
+}
+
+fn part(c: u32) -> Option<Part> {
+    Some(match c {
+        0x1100..=0x115F | 0xA960..=0xA97C => Part::Lead,
+        0x1160..=0x11A7 | 0xD7B0..=0xD7C6 => Part::Vowel,
+        0x11A8..=0x11FF | 0xD7CB..=0xD7FB => Part::Tail,
+        0xAC00..=0xD7A3 if (c - 0xAC00) % 28 == 0 => Part::Open,
+        0xAC00..=0xD7A3 => Part::Closed,
+        _ => return None,
+    })
+}
+
+/// Whether both belong to one syllable (LB26).
+fn one_syllable(prev: u32, next: u32) -> bool {
+    let (Some(prev), Some(next)) = (part(prev), part(next)) else { return false };
+    match next {
+        Part::Vowel => matches!(prev, Part::Lead | Part::Vowel | Part::Open),
+        Part::Tail => prev != Part::Lead,
+        _ => prev == Part::Lead,
+    }
+}
+
+/// Whether `c` belongs to the character before it, whatever that is.
+fn is_mark(c: u32) -> bool {
+    extends(c) && part(c).is_none()
+}
+
 pub(crate) fn is_wide(c: u32) -> bool {
     matches!(c,
         0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF |
         0xA000..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 |
         0xFFE0..=0xFFE6 | 0x1F000..=0x1FAFF | 0x20000..=0x3FFFD)
-}
-
-pub(crate) fn is_zero_width(c: u32) -> bool {
-    matches!(c, 0x0300..=0x036F | 0x200B..=0x200D | 0xFE00..=0xFE0F | 0x1F3FB..=0x1F3FF | 0xE0100..=0xE01EF)
 }
 
 /// (UTF-16 offset, scalar) for each character.
@@ -98,7 +136,7 @@ fn breaks_before(chars: &[(usize, u32)], i: usize) -> bool {
     if last == 0x200B {
         return true;
     }
-    if is_zero_width(next) || class(last) == Joiner {
+    if next == 0x200B || is_mark(next) || class(last) == Joiner || one_syllable(last, next) {
         return false;
     }
     let indicator = |c: u32| (0x1F1E6..=0x1F1FF).contains(&c);
@@ -106,14 +144,13 @@ fn breaks_before(chars: &[(usize, u32)], i: usize) -> bool {
         // Two of them are a flag.
         return chars[..i].iter().rev().take_while(|&&(_, c)| indicator(c)).count() % 2 == 0;
     }
-    // A mark belongs to the character before it.
     let mut base = i - 1;
-    while base > 0 && is_zero_width(chars[base].1) {
+    while base > 0 && is_mark(chars[base].1) {
         base -= 1;
     }
     let before = base.checked_sub(1).and_then(at);
     let prev = chars[base].1;
-    if prev < 0x80 && next < 0x80 {
+    if last < 0x80 && next < 0x80 {
         return breaks_in_ascii(before, prev as u8, next as u8);
     }
     // Quotes look at the width of both sides. "₩" counts as wide.
@@ -130,10 +167,12 @@ fn breaks_before(chars: &[(usize, u32)], i: usize) -> bool {
         (_, OpenQuote) => east_asian(Some(prev)) && east_asian(at(i + 1)),
         (CloseQuote, _) => east_asian(before) && east_asian(Some(next)),
         (Letter, class) => class == Wide || class == Open && is_wide(next),
+        // "-1" and a hyphen at the start of a word stay whole.
+        (Hyphen, Letter) if matches!(next, 0x30..=0x39) => prev != '-' as u32,
+        (Hyphen, Letter) => before.is_some_and(|c| !matches!(c, 0x20 | 0x200B) && class(c) != Glue),
         (Hyphen, _) => true,
         (class, Letter) => match class {
-            Wide | Close | NonStarter | Leader => true,
-            Exclamation => is_wide(prev) || next >= 0x80,
+            Wide | Close | Exclamation | NonStarter | Leader => true,
             Slash => next >= 0x80,
             _ => false,
         },

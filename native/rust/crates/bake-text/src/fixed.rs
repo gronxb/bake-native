@@ -10,7 +10,7 @@
 //! - line breaks (the UAX #14 part): `breaks`, the only part that also runs in an app. The core breaks the
 //!   lines of a paragraph with it where the platform tells it no breaks.
 
-use crate::breaks::{is_wide, is_zero_width, line_breaks, scalars};
+use crate::breaks::{is_wide, line_breaks, scalars};
 use crate::backend::{FontMetrics, LineBox, PaintTarget, Paragraph, ShapeRun, Shaped, TextBackend};
 use crate::style::TextStyle;
 
@@ -27,6 +27,10 @@ impl FixedBackend {
             0.5
         }
     }
+}
+
+fn is_zero_width(c: u32) -> bool {
+    matches!(c, 0x0300..=0x036F | 0x200B..=0x200D | 0xFE00..=0xFE0F | 0x1F3FB..=0x1F3FF | 0xE0100..=0xE01EF)
 }
 
 impl TextBackend for FixedBackend {
