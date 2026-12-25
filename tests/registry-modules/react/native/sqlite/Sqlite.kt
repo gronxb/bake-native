@@ -18,8 +18,11 @@ import java.io.File
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.suspendCoroutine
 
 /** `native.Sqlite`. `context`: the view's context. */
@@ -27,11 +30,12 @@ class SqliteModule(context: Context) : SqliteSpec() {
     /**
      * An open database and its thread. Android ties a transaction to the thread that began it, and a
      * statement from another one waits for its end. So every call runs here, in the order it came.
+     * The running thread holds its factory, this entry, so a database in use is not collected.
      */
-    private class DbEntry(private val db: SQLiteDatabase) {
-        private val thread = Executors.newSingleThreadExecutor { work ->
-            Thread(work, "bakenative-sqlite").apply { isDaemon = true }
-        }
+    private class DbEntry(private val db: SQLiteDatabase) : ThreadFactory {
+        private val thread = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, LinkedBlockingQueue(), this)
+
+        override fun newThread(work: Runnable) = Thread(work, "bakenative-sqlite").apply { isDaemon = true }
 
         /** Runs [work] on the thread of the database. The caller's thread is free meanwhile. */
         suspend fun <T> run(handle: String, member: String, work: (SQLiteDatabase) -> T): T = try {
@@ -48,9 +52,9 @@ class SqliteModule(context: Context) : SqliteSpec() {
         }
 
         /** Ends an open transaction without its changes, then the database and its thread. */
-        suspend fun close(): Unit = suspendCoroutine { caller ->
+        fun close(done: (Result<Unit>) -> Unit) {
             thread.execute {
-                caller.resumeWith(runCatching {
+                done(runCatching {
                     sqlite("close") {
                         try {
                             while (db.inTransaction()) db.endTransaction()
@@ -92,7 +96,14 @@ class SqliteModule(context: Context) : SqliteSpec() {
     }
 
     override suspend fun close(handle: String) {
-        databases.remove(handle)?.close()
+        val entry = databases.remove(handle) ?: return
+        suspendCoroutine<Unit> { caller -> entry.close { caller.resumeWith(it) } }
+    }
+
+    /** Closes what the app left open when the module goes away with its root, as `deinit` does on iOS. */
+    protected fun finalize() {
+        // A database without a call has no thread, and it closes itself.
+        for (entry in databases.values) runCatching { entry.close {} }
     }
 
     override suspend fun execute(handle: String, sql: String, params: List<Any?>?): SqliteExecuteResult {

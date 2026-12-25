@@ -292,9 +292,35 @@ class SqliteTest {
         b.start { close(handle) }.answer()
 
         val again = b.start { open(path) }.answer()
+        b.run(again, "BEGIN IMMEDIATE")
         b.run(again, "INSERT INTO t VALUES (2)")
+        b.run(again, "COMMIT")
         assertEquals(1.0, b.count(again))
         b.start { close(again) }.answer()
+    }
+
+    @Test fun aStatementThatFailsLeavesTheTransactionToTheApp() {
+        val handle = a.table(path("failing.db"))
+        a.run(handle, "BEGIN")
+        b.run(handle, "INSERT INTO t VALUES (1)")
+        assertEquals("E_FAILED", code { a.run(handle, "INSERT INTO t VALUES (1)") })
+        assertEquals(1.0, b.count(handle))
+        b.run(handle, "ROLLBACK")
+        a.run(handle, "BEGIN")
+        b.run(handle, "INSERT INTO t VALUES (2)")
+        a.run(handle, "COMMIT")
+        assertEquals(1.0, b.count(handle))
+        a.start { close(handle) }.answer()
+    }
+
+    @Test fun callsRunInTheOrderInWhichTheyReachTheModule() {
+        val handle = a.start { open(":memory:") }.answer()
+        a.run(handle, "CREATE TABLE o (n INTEGER)")
+        val calls = List(100) { n -> a.start { execute(handle, "INSERT INTO o VALUES (?)", listOf(n)) } }
+        calls.forEach { it.answer() }
+        val rows = a.start { query(handle, "SELECT n FROM o ORDER BY rowid", null) }.answer().rows
+        assertEquals(List(100) { listOf<Any?>(it.toDouble()) }, rows)
+        a.start { close(handle) }.answer()
     }
 
     @Test fun aTransactionLeavesOtherDatabasesAlone() {
@@ -365,5 +391,25 @@ class SqliteTest {
         val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
         while (threads() > before && System.nanoTime() < end) Thread.sleep(5)
         assertEquals("after close", before, threads())
+    }
+
+    /** As when a root closes and its app never called `close`. */
+    @Test fun aModuleThatGoesAwayClosesItsDatabases() {
+        fun threads() = Thread.getAllStackTraces().keys.count { it.isAlive && it.name == "bakenative-sqlite" }
+        val before = threads()
+        val path = path("left-open.db")
+        a.run(a.table(path), "BEGIN IMMEDIATE")
+        m = SqliteModule(context)
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (threads() > before && System.nanoTime() < end) {
+            System.gc()
+            System.runFinalization()
+            Thread.sleep(20)
+        }
+        assertEquals("threads", before, threads())
+        val again = b.start { open(path) }.answer()
+        b.run(again, "BEGIN IMMEDIATE")
+        b.run(again, "COMMIT")
+        b.start { close(again) }.answer()
     }
 }
