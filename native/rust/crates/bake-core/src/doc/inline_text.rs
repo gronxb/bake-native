@@ -68,6 +68,8 @@ pub(crate) struct ParagraphState {
     hidden_boxes: Vec<usize>,
     /// Two texts meet inside a word of a joined script (`InlineParagraph::joins_across_texts`).
     joined_edge: bool,
+    /// Whether the texts at such an edge were measured apart, because the paragraph is drawn in pieces.
+    measured_apart: bool,
     /// Placed `boxes`, by the same index.
     spans: Vec<placement::SpanBox>,
     /// What the host has of each run and of the ellipsis run.
@@ -479,6 +481,8 @@ unsafe fn prepare(
         b.items.reserve(runs + 2 * boxes);
     }
     b.collect(ptr, None, block.clone(), metrics, styled, font);
+    // The content of an inline-block (not `reuse`) is always drawn in pieces.
+    let in_pieces = |state: &ParagraphState| !reuse || boxes::any_child_has_inline_box_paint(state, ptr);
     // A viewport or media change restyles every node. If only geometry
     // changed, break the existing shaped paragraph at its new width.
     if reuse && b.state.atoms.is_empty()
@@ -486,6 +490,7 @@ unsafe fn prepare(
         && previous.atoms.is_empty()
         && previous.runs == b.state.runs
         && previous.boxes == b.state.boxes
+        && (!previous.joined_edge || previous.measured_apart == in_pieces(&b.state))
         && previous
             .shaped
             .as_ref()
@@ -493,6 +498,7 @@ unsafe fn prepare(
     {
         b.state.shaped = previous.shaped.take();
         b.state.joined_edge = previous.joined_edge;
+        b.state.measured_apart = previous.measured_apart;
         return b.state;
     }
     for r in &b.state.runs {
@@ -514,6 +520,7 @@ unsafe fn prepare(
     }
     let levels = InlineParagraph::levels(&b.items, block.rtl);
     b.state.joined_edge = levels.is_some() && InlineParagraph::joins_across_texts(&b.items);
+    b.state.measured_apart = b.state.joined_edge && in_pieces(&b.state);
     let backend = bake_text::TextSystem::installed().unwrap_or_else(|| {
         let mut backend = Advances::default();
         backend.has_tabs = b.state.runs.iter().any(|r| r.text.contains('\t'));
@@ -521,13 +528,28 @@ unsafe fn prepare(
         for (&(child, _), bx) in b.state.boxes.iter().zip(&b.boxes) {
             backend.add_font(&*child, &bx.style, metrics, font);
         }
+        // The host draws a joined word as one text, so it is measured as one: its letters have other widths then.
+        let as_one = b.state.joined_edge && !b.state.measured_apart;
+        let joined = if as_one { InlineParagraph::joined_texts(&b.items) } else { Vec::new() };
+        let mut joined = joined.iter().peekable();
+        let mut whole = String::new();
         for (i, item) in b.items.iter().enumerate() {
             match item {
                 // One unit each: `append` takes its place in `levels` from the count of widths.
                 InlineItem::Atomic { .. } | InlineItem::Break { .. } => backend.widths.push(0.),
                 InlineItem::Text { text, .. } => {
+                    let mut text = text.as_str();
+                    if let Some(texts) = joined.peek().filter(|texts| texts.contains(&i)) {
+                        whole.push_str(text);
+                        if i < *texts.end() {
+                            continue;
+                        }
+                        joined.next();
+                        text = &whole;
+                    }
                     let run = b.state.runs.partition_point(|r| r.item < i);
                     backend.append(&*b.state.runs[run].node, text, levels.as_deref(), metrics, styled);
+                    whole.clear();
                 }
                 InlineItem::Open(_) | InlineItem::Close(_) => {}
             }
