@@ -322,9 +322,10 @@ impl Node {
     }
 
     /// Whether a listener needs this box as a target of its own when it is drawn. A silent bit only asks for
-    /// a report, so a box that only `onLayout` observes is drawn as one without a listener.
+    /// a report, and `HANDLER_BUTTON` is no listener, so a box with only those is drawn as one without a listener.
     pub fn hears_input(&self) -> bool {
-        self.handlers & !crate::style_keys::SILENT_HANDLERS != 0
+        use crate::style_keys::{HANDLER_BUTTON, SILENT_HANDLERS};
+        self.handlers & !(SILENT_HANDLERS | HANDLER_BUTTON) != 0
     }
 
     pub(crate) fn is_chrome(&self) -> bool {

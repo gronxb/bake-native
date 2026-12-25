@@ -67,6 +67,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 (target, (my_snapped_origin.0 - to.0, my_snapped_origin.1 - to.1))
             });
         let previous = (*node).applied.lifted;
+        // A view that left its host parent, or waits for a new one, no longer knows if its frame was a lifted one.
+        let frame_unknown = !(*node).view_attached;
         let parent = lifted.map_or((*node).parent, |(p,_)| p);
         if !parent.is_null() && (!(*node).view_attached || (*node).dirty &
             (DIRTY_VISUAL | DIRTY_STYLE | DIRTY_TRANSFORM | DIRTY_INHERIT) != 0) {
@@ -88,7 +90,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if !(*node).view_attached && !parent.is_null() {
             (*parent).paint_order_dirty = true;
         }
-        self.sync_frame(node, emit_frame, exact_frame, previous != lifted, stats);
+        self.sync_frame(node, emit_frame, exact_frame, frame_unknown || previous != lifted, stats);
     }
 
     pub(super) unsafe fn sync_frame(

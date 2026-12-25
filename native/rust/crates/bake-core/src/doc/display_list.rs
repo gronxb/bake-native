@@ -1,6 +1,6 @@
 //! Record a dirty slot into the host's final arena. Subtree properties and
 //! child links can change independently of the slot's local drawing commands.
-use super::*;
+use super::{snap::SnappedCorner, *};
 use crate::paint_effects::radii::{clamp_css_radii, spread_radii};
 use bake_host::{ResolvedVisual, paint::*};
 
@@ -129,16 +129,21 @@ impl<H: NativeHostConfig> Doc<H> {
             flat,
         };
         n.paint_span = span;
+        let corner = if H::DRAWS_IN_SNAPPED_FRAMES {
+            SnappedCorner::new(n.applied.snapped_insets, self.dpr)
+        } else {
+            SnappedCorner::default()
+        };
         self.host.with_paint(view, v, span, |words| {
             self.core.paint_records += 1;
             n.paint_records += 1;
-            record(n, v, span, words);
+            record(n, v, span, words, corner);
         });
         1
     }
 }
 
-fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32]) {
+fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32], corner: SnappedCorner) {
     let stops = span.content_bytes / 8;
     let frame = n.applied.snapped_frame.unwrap_or_default();
     let (w, h) = (frame.w, frame.h);
@@ -257,15 +262,21 @@ fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32]) {
     if n.inline_items != 0
         && let Some(p) = n.paragraph.as_deref()
     {
-        record_inline(p, out);
+        record_inline(p, out, corner);
     }
 }
 
-/// A paragraph's inline boxes and text. Out of line: most nodes have none.
+/// A paragraph's inline boxes and text, from the corner the host draws from. Out of line: most nodes have none.
 #[inline(never)]
-pub(super) fn record_inline(p: &inline_text::ParagraphState, mut out: std::slice::IterMut<'_, PaintItem>) {
+pub(super) fn record_inline(
+    p: &inline_text::ParagraphState,
+    mut out: std::slice::IterMut<'_, PaintItem>,
+    corner: SnappedCorner,
+) {
     for bx in &p.box_paint {
         let item = out.next().unwrap();
+        let rect = corner.inline_box(bx.rect);
+        let radii = if rect == bx.rect { bx.radii } else { clamp_css_radii(bx.radii, rect.w, rect.h) };
         let (primary_color, primary_style) = bx.primary_border();
         let split = bx.has_split_borders();
         let op_byte = (bx.opacity.clamp(0.0, 1.0) * 255.0).round() as u32;
@@ -279,14 +290,14 @@ pub(super) fn record_inline(p: &inline_text::ParagraphState, mut out: std::slice
             tag: INLINE_BOX,
             flags,
             node_id: [bx.layout_id as u32, (bx.layout_id >> 32) as u32],
-            xywh: [bx.rect.x, bx.rect.y, bx.rect.w, bx.rect.h],
+            xywh: [rect.x, rect.y, rect.w, rect.h],
             payload: [
                 bx.bg_argb,
                 primary_color,
-                bx.radii[0].to_bits(),
-                bx.radii[1].to_bits(),
-                bx.radii[2].to_bits(),
-                bx.radii[3].to_bits(),
+                radii[0].to_bits(),
+                radii[1].to_bits(),
+                radii[2].to_bits(),
+                radii[3].to_bits(),
                 pack_width_pair(bx.border_widths[0], bx.border_widths[2]),
                 pack_width_pair(bx.border_widths[1], bx.border_widths[3]),
             ],
@@ -312,7 +323,11 @@ pub(super) fn record_inline(p: &inline_text::ParagraphState, mut out: std::slice
         }
     }
     for (slot, item) in out.zip(&p.text_paint) {
+        // Text is not rounded: only the corner it is placed from differs.
         *slot = *item;
+        slot.xywh[0] += corner.x;
+        slot.xywh[1] += corner.y;
+        slot.payload[0] = (f32::from_bits(item.payload[0]) + corner.y).to_bits();
     }
 }
 

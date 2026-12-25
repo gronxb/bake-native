@@ -565,6 +565,9 @@ final class BakeModalView: BakeView {
   override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
     if !bakeIsHoistedOverlay {
       for press in presses where press.key?.keyCode == .keyboardEscape {
+        // Escape stops here, so the root would not hear of the key.
+        sequence(first: self as UIView, next: \.superview).lazy.compactMap { $0 as? BakeNativeRootView }
+          .first?.noteKeyDown(presses)
         onDismiss?()
         return
       }
