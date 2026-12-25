@@ -20,6 +20,7 @@ fn padded(parent: Option<usize>, margin: f64) -> InlineBox {
         style: style(),
         line_height: LineHeight::Normal,
         vertical_align: VerticalAlign::Baseline,
+        rtl: false,
         margin: [margin; 2],
         border: [0.0; 2],
         padding: [4.0; 2],
@@ -34,7 +35,8 @@ fn text(t: &str, parent: usize) -> InlineItem {
 /// (box, line, left, right, starts here, ends here), by box and line.
 type Side = (usize, usize, f64, f64, bool, bool);
 
-fn sides(rtl: bool, width: f64, items: Vec<InlineItem>, boxes: Vec<InlineBox>) -> Vec<Side> {
+fn sides(rtl: bool, width: f64, items: Vec<InlineItem>, mut boxes: Vec<InlineBox>) -> Vec<Side> {
+    boxes.iter_mut().for_each(|b| b.rtl = rtl);
     let block = BlockStyle { text: style(), white_space: WhiteSpace::PreLine, rtl, ..Default::default() };
     let p = InlineParagraph::new(Arc::new(FixedBackend), items, boxes, block);
     let l = p.layout(Some(width), &[]);

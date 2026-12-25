@@ -39,8 +39,13 @@ internal fun BakeText.ensureLayout(widthPx: Float): StaticLayout {
 
 /** A paragraph of several styles whose own line fragments cannot be drawn. */
 private fun BakeText.styledLayout(styled: CharSequence, widthPx: Float): StaticLayout {
-    val noWrap = maxLines == 1 && textOverflow == 0
-    val width = ceil(if (noWrap) max(widthPx, Layout.getDesiredWidth(styled, paint)) else widthPx).toInt()
+    // The core measures without the spacing and adds it. With spacing Android draws no ligatures, which can be wider.
+    val desired = Layout.getDesiredWidth(styled, paint)
+    // The line height of the first run. In a higher box the core has counted more lines.
+    val lineH = if (lineHeightPx > 0f) lineHeightPx else paint.fontMetrics.run { descent - ascent }
+    val oneLineBox = maxLines == 1 || height - insetTopPx - insetBottomPx < lineH * 1.5f
+    val whole = (maxLines == 1 && textOverflow == 0) || (oneLineBox && desired - widthPx <= 3f * density)
+    val width = ceil(if (whole) max(widthPx, desired) else widthPx).toInt()
     val builder = StaticLayout.Builder.obtain(styled, 0, styled.length, paint, max(1, width))
         .setAlignment(
             when (textAlign) {
@@ -81,7 +86,7 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val lineH = if (lineHeightPx > 0f) lineHeightPx else fm.descent - fm.ascent
     val oneLineBox = maxLines == 1 || ' ' !in textValue || height - insetTopPx - insetBottomPx < lineH * 1.5f
     val whole = staysWhole(
-        BakeTextLineBreaker.widestLinePx(textValue, paint, runs),
+        BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines),
         widthUnits,
         // In a higher box the core has counted more lines.
         if (oneLineBox) 3f else BakeTextLineBreaker.SLACK_DP,
@@ -193,11 +198,14 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
             directLine = null
             directMeasuredWidthPx = widthUnits
             if (!hasMixedRuns && textDirection == 0 && textAlign != 3 && textValue.indexOf('\n') < 0 && textValue.indexOf('\r') < 0) {
-                canUseDirectSingleLine = staysWhole(BakeTextLineBreaker.widestLinePx(textValue, paint, null), widthUnits)
-                if (canUseDirectSingleLine) {
-                    directLine = measuredLines?.line(textValue, paint)
-                    drawnLineW = drawnWidth(directLine)
+                val line = BakeTextLineBreaker.atLayoutSize(paint) {
+                    val shaped = measuredLines?.line(textValue, paint)
+                    val advance = BakeTextLineBreaker.advance(textValue, 0, textValue.length, paint, shaped)
+                    measuredDirectW = max(0f, advance / BakeTextLineBreaker.LAYOUT_SCALE)
+                    shaped
                 }
+                canUseDirectSingleLine = staysWhole(measuredDirectW, widthUnits)
+                if (canUseDirectSingleLine) directLine = line
             } else {
                 canUseDirectSingleLine = false
             }
@@ -212,19 +220,6 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
     if (!hasEffects) box.drawBorder(canvas, w, h)
 }
 
-/**
- * The width of the one line as it is drawn, for its place and its underline. It can differ from the measured one by the
- * rounding of each letter. Android has shaped these words at this size for drawing, or keeps them for it.
- */
-private fun BakeText.drawnWidth(line: Any?): Float {
-    val end = textValue.length
-    return if (Build.VERSION.SDK_INT >= 29 && line != null) {
-        Text29.width(line, end)
-    } else {
-        paint.getRunAdvance(textValue, 0, end, 0, end, false, end)
-    }
-}
-
 private fun BakeText.drawDirectSingleLine(
     canvas: Canvas,
     w: Float,
@@ -236,19 +231,31 @@ private fun BakeText.drawDirectSingleLine(
     val ascentPx = round(-fm.ascent)
     val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
     val baselineY = BakeTextLayoutMath.lineBaseline(0, insetTopPx, lineHeightPx, ascentPx, textH)
-    val drawX = lineOrigin(drawnLineW)
+    val drawX = lineOrigin(measuredDirectW)
     val save = if (box.overflowClip) canvas.save() else -1
     if (save >= 0) box.clipToPaddingBox(canvas, w, h)
     val line = directLine
     val end = textValue.length
     drawTextWithShadows(canvas) { c, p, ox, oy ->
-        if (Build.VERSION.SDK_INT >= 29 && line != null) {
-            Text29.draw(c, line, end, drawX + ox, baselineY + oy, p)
-        } else {
+        if (p.maskFilter != null) {
+            // The radius of a blur would be scaled with the canvas.
             c.drawText(textValue, drawX + ox, baselineY + oy, p)
+        } else {
+            // The letters are those that were measured. The canvas brings them to their size on the screen.
+            val scaled = c.save()
+            c.translate(drawX + ox, baselineY + oy)
+            c.scale(1f / BakeTextLineBreaker.LAYOUT_SCALE, 1f / BakeTextLineBreaker.LAYOUT_SCALE)
+            BakeTextLineBreaker.atLayoutSize(p) {
+                if (Build.VERSION.SDK_INT >= 29 && line != null) {
+                    Text29.draw(c, line, end, 0f, 0f, p)
+                } else {
+                    c.drawText(textValue, 0f, 0f, p)
+                }
+            }
+            c.restoreToCount(scaled)
         }
     }
-    drawTextDecorations(canvas, drawX, drawnLineW, baselineY)
+    drawTextDecorations(canvas, drawX, measuredDirectW, baselineY)
     if (save >= 0) canvas.restoreToCount(save)
 }
 

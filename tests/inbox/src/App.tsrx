@@ -105,7 +105,7 @@ function Settings() @{
       <text class="g-desc">The list and the reading pane.</text>
       <view class="field">
         <text class="f-label">Preview lines</text>
-        <Picker appearance="native" class="select" selectedValue={preview} accessibilityLabel="Preview lines" onValueChange={setPreview}>
+        <Picker class="select" selectedValue={preview} accessibilityLabel="Preview lines" onValueChange={setPreview}>
           <Picker.Item value="0" label="None" />
           <Picker.Item value="1" label="1 line" />
           <Picker.Item value="2" label="2 lines" />

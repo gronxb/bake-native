@@ -862,6 +862,24 @@ test('TextInput drops size when it becomes multiline and takes it back', async (
   }
 });
 
+test('web TextInput gives its placeholder color to controls.css, once and only when it has one', async () => {
+  const { TextInput } = await loadPrimitives('web', 'components');
+  for (const multiline of [false, true]) {
+    for (const color of ['#33669980', undefined]) {
+      const { root, commands } = createTestRoot();
+      try {
+        root.render(TextInput, { multiline, style: { color: 'red' }, placeholderTextColor: color });
+        const host = commands.find((c) => c.op === 'create');
+        assert.equal(host.props.style.color, 'red');
+        assert.equal(host.props.style['--bake-placeholder-color'], color);
+        assert.ok(!('placeholderTextColor' in host.props));
+      } finally {
+        root.unmount();
+      }
+    }
+  }
+});
+
 test('web TextInput passes size to its input and not to a textarea', async () => {
   const { TextInput } = await loadPrimitives('web', 'components');
   for (const [multiline, type, size] of [

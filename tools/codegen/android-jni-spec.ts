@@ -8,7 +8,6 @@ export const callbacks = {
     ['applyEffectsBitmap', '(Landroid/view/View;FFFFIILjava/nio/ByteBuffer;)V'],
     ['clearEffectsBitmap', '(Landroid/view/View;)V'],
     ['applyTextExtras', '(Landroid/view/View;Ljava/lang/String;ILjava/lang/String;IF)V'],
-    ['applyPlaceholderColor', '(Landroid/view/View;ZI)V'],
     ['runAdvances', '(Ljava/lang/String;Ljava/lang/String;FIZZI[I)[F'],
     ['measureStyledText', '(Ljava/lang/String;Ljava/lang/String;FIZIFII)J'],
     ['styledFontMetrics', '(Ljava/lang/String;FIZI)[F'],

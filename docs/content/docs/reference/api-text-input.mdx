@@ -163,7 +163,9 @@ The text lives in component state. To keep it after a restart, save it with [key
 
 `TextInput` also takes `placeholderTextColor`, `readOnly`, `autoFocus`, `numberOfLines` and `onChange`. Its `ref` has `focus()` and `blur()`.
 
-`keyboardType`, `returnKeyType` and `placeholderTextColor` only change native keyboards and fields. In a browser, `onSubmitEditing` runs on **Enter** in a single-line field. The Enter that finishes a Korean, Japanese or Chinese word does not submit.
+`placeholderTextColor` works on every platform and wins over a `::placeholder` rule in your CSS. An `opacity` in that rule still applies. Without either, the placeholder is `#757575`, as in browsers.
+
+`keyboardType` and `returnKeyType` only change native keyboards. In a browser, `onSubmitEditing` runs on **Enter** in a single-line field. The Enter that finishes a Korean, Japanese or Chinese word does not submit.
 
 Set `value` in `onChangeText` itself. A value set later, such as after an `await`, can end the Korean, Japanese or Chinese syllable the user is still typing, on every platform.
 
