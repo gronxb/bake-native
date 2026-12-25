@@ -127,7 +127,12 @@ function Trips() {
   }
   return (
     <View accessibilityRole="main" className="screen">
-      <Header title="Itinerary" rightItems={[{ id: 'action', title: 'Explore' }]} onItemPress={open} />
+      <Header
+        title="Itinerary"
+        tintColor="#be123c"
+        rightItems={[{ id: 'action', title: 'Explore' }]}
+        onItemPress={open}
+      />
       <Text accessibilityRole="heading" className="heading">
         My trips
       </Text>
