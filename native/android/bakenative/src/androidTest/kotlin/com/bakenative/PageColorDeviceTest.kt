@@ -7,6 +7,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -128,14 +129,12 @@ class PageColorDeviceTest {
      */
     @Test fun theIconsOfTheBarsFitTheBoxBehindThem() {
         assumeTrue("Android draws the page behind its bars from Android 15 on", Build.VERSION.SDK_INT >= 35)
-        val (width, height) = activity.resources.configuration.run { screenWidthDp to screenHeightDp }
-        val whole = "width: 100%; height: 100%; flex-shrink: 0"
-        fun page(colour: String, inside: String = "") = box("root", "$whole; $colour", inside = inside)
+        fun page(colour: String, inside: String = "") = box("root", "$WHOLE; $colour", inside = inside)
         for ((name, body, page, icons) in listOf(
             IconCase("dark on a white body", WHITE, page(ON_DARK), BakeBarIcons.WHITE),
             IconCase("white on a dark body", DARK, page(ON_WHITE), BakeBarIcons.DARK),
-            IconCase("dark in a white box", WHITE, page(ON_WHITE, box("it", "$whole; $ON_DARK")), BakeBarIcons.WHITE),
-            IconCase("white in a dark box", DARK, page(ON_DARK, box("it", "$whole; $ON_WHITE")), BakeBarIcons.DARK),
+            IconCase("dark in a white box", WHITE, page(ON_WHITE, box("it", "$WHOLE; $ON_DARK")), BakeBarIcons.WHITE),
+            IconCase("white in a dark box", DARK, page(ON_DARK, box("it", "$WHOLE; $ON_WHITE")), BakeBarIcons.DARK),
         )) {
             lateinit var root: BakeNativeRootView
             main {
@@ -144,19 +143,37 @@ class PageColorDeviceTest {
                 root.syncsHostWindowChrome = true
                 root.ignoresSafeArea = true
                 activity.setContentView(root)
+            }
+            settle()
+            // In px of the page the root got: a percentage of the height counts nothing here, because the root box has no fixed one.
+            main {
                 root.loadStylesheet("body { background-color: $body }")
-                root.loadBundle(null, (BOX + page + "\n__bn.commit();").toByteArray(), width.toFloat(), height.toFloat())
+                val sizes = "var W = ${root.viewportWDp}, H = ${root.viewportHDp};\n"
+                root.loadBundle(null, (sizes + BOX + page + "\n__bn.commit();").toByteArray(), root.viewportWDp, root.viewportHDp)
                 root.hydrate()
             }
             settle()
             var found = -1
+            var colour = 0
+            var high = 0
+            var wanted = 0
             main {
                 found = BakeBarIcons.of(activity.window)
+                colour = root.lastSyncedPageBg
+                high = heightOfBox(root, Color.parseColor(if (icons == BakeBarIcons.WHITE) DARK else WHITE))
+                wanted = (root.viewportHDp * density).toInt()
                 root.destroy()
             }
-            assertEquals(name, icons, found)
+            val what = "$name: page colour #${Integer.toHexString(colour)}, box $high px high, page $wanted px"
+            assertTrue("SETUP: the box fills the page. $what", wanted > 0 && kotlin.math.abs(high - wanted) <= 1)
+            assertEquals(what, icons, found)
         }
     }
+
+    /** The height in px of the box that has this colour, or 0. Nothing else in a case has it: `body` has the other one. */
+    private fun heightOfBox(view: View, colour: Int): Int =
+        if (view is BakeView && view.backgroundArgb == colour) view.height
+        else (view as? ViewGroup)?.let { g -> (0 until g.childCount).maxOfOrNull { heightOfBox(g.getChildAt(it), colour) } } ?: 0
 
     private data class IconCase(val name: String, val body: String, val page: String, val icons: Int)
 
@@ -191,6 +208,8 @@ class PageColorDeviceTest {
         const val SCROLL_VIEW = 3
         const val DARK = "#101014"
         const val WHITE = "#ffffff"
+        /** The size of the page, from `W` and `H` of its script. */
+        const val WHOLE = "width: \" + W + \"px; height: \" + H + \"px; flex-shrink: 0"
         const val FULL = "width: 280px; height: 160px; flex-shrink: 0"
         const val ON_DARK = "background-color: $DARK"
         const val ON_WHITE = "background-color: $WHITE"
