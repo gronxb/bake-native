@@ -11,6 +11,8 @@ use measurement::Measurement;
 mod boxes;
 mod ellipsis;
 #[cfg(test)]
+mod ellipsis_cut_width_tests;
+#[cfg(test)]
 mod ellipsis_doc_tests;
 mod fragments;
 mod geometry;
