@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { MUTATIONS, mutated, results, TESTS, wrong } from './core.mjs';
-import { share, upper, visitsOnMain, worst } from './share.mjs';
+import { counting, share, upper, visitsOnMain, worst } from './share.mjs';
 import { CHANGES, changed } from './texts_patch.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
@@ -59,6 +59,14 @@ test('of the starts of main the values that count most against us are taken', ()
   const ios =
     'text-wrapped-scroll 1 GATE_SCROLL steps=480 distance=9600 mainCpuMs=200.5 commits=7 hostCalls=9 texts=30';
   expect(worst('ios', 'wrapped', [ios, ios, ios, ios])).toEqual({ cpuMs: 200.5, rows: 200, texts: 30 });
+});
+
+test('only the starts that the run let through are taken', () => {
+  const lines = ['a', 'b', 'c'];
+  expect(counting(lines, undefined)).toEqual(lines);
+  expect(counting(lines, { closed: null, used: [1, 3] })).toEqual(['a', 'c']);
+  expect(() => counting(lines, { closed: 'CANNOT ANSWER: x', used: [1] })).toThrow('CANNOT ANSWER');
+  expect(() => counting(lines, { closed: null, used: [1, 4] })).toThrow('not those');
 });
 
 test('the share is the mounts of the rows and the visits of all texts for each row', () => {

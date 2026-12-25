@@ -1,7 +1,9 @@
 // Did something of ours run beside a timed row? Read only between two pairs or rounds, as the load is, and never inside one.
 //   beside.mjs look <state.json> <lanes>    for run.py and other scripts: one line, all that was seen since the first look with this state
 //   beside.mjs marks <state.json> <pairs>    for a script that looks once before the first pair and once after each: { "pairs": [the marked ones],
-//                                         "load", "unknown", "looks", "closed": why nobody may see a number, or null }. See marksOf and judgedTwice
+//                                         "load", "unknown", "loadFrom": its first pair or 0, "looks", "closed": why nobody may see a number, or null }. See marksOf and judgedTwice
+//   beside.mjs starts <state.json> <side>...    how many starts of standing services fell in each side, see standing.mjs. The sides in the order in which
+//                                         they ran last before look 1, 2, ...; the order begins again after the last one
 // It sees two things, and each one misses what the other sees:
 //   - our own processes that started since the last look and still run. A command that starts and ends inside a pair is not there.
 //   - the time of the last change of each lane's session file. An agent that wakes writes to it, also when its commands are over.
@@ -16,6 +18,7 @@ import { userInfo } from 'node:os';
 import { basename, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isLoad, LIST, ours, patternsOf, processesOf } from './host-processes.mjs';
+import { serviceOf, servicesOf, SERVICES, startsLine } from './standing.mjs';
 
 /** The lanes of the list. An empty list is an error: then nobody would be watched. */
 export function lanesOf(text) {
@@ -48,12 +51,22 @@ export function newSince(before, now) {
       .map(([lane, ms]) => ({ lane, at: clock(ms) })),
     ...now.processes
       .filter(({ key }) => !known.has(key))
-      .map(({ name, listed, since, load }) => ({ process: name, at: since, listed, ...(load && { load }) })),
+      .map(({ name, listed, since, load, service, parent }) => ({
+        process: name,
+        at: since,
+        listed,
+        ...(load && { load }),
+        ...(service && { service }),
+        ...(parent && { parent }),
+      })),
   ];
 }
 
-/** The state of the machine now. It names no path, no session and no argument of a command. */
-export function look({ lanes, patterns, ps, time = (file) => statSync(file).mtimeMs, user, self }) {
+/**
+ * The state of the machine now. It names no path, no session and no argument of a command. A process that would mark also says which program started it.
+ * That can be a program of the owner's: the state stays on the machine, and no line that is printed has it.
+ */
+export function look({ lanes, patterns, services = [], ps, time = (file) => statSync(file).mtimeMs, user, self }) {
   const files = {};
   for (const { name, file } of lanes)
     try {
@@ -61,15 +74,23 @@ export function look({ lanes, patterns, ps, time = (file) => statSync(file).mtim
     } catch {
       throw new Error(`the session file of ${name} cannot be read`); // without its path
     }
-  const processes = ours(processesOf(ps()), { user, self }).map(({ pid, since, command }) => {
+  const all = processesOf(ps());
+  const nameOf = (command) => basename(command.split(' ')[0]);
+  const processes = ours(all, { user, self }).map((one) => {
+    const { pid, since, command } = one;
     if (!since) throw new Error('ps does not say when a process started');
     const listed = patterns.some((pattern) => pattern.test(command));
+    const load = isLoad(command, listed);
+    const service = load ? {} : serviceOf(one, all, services);
+    const by = all.find((other) => other.pid === one.parent);
     return {
       key: `${pid} ${since}`,
       since: since.slice(11, 19),
-      name: basename(command.split(' ')[0]),
+      name: nameOf(command),
       listed,
-      load: isLoad(command, listed),
+      load,
+      ...service,
+      ...((load || (!listed && !service.service)) && { parent: by ? `${nameOf(by.command)} ${by.pid}` : 'gone' }),
     };
   });
   return { files, processes };
@@ -86,6 +107,7 @@ const state = (lanes) =>
   look({
     lanes: lanesOf(readFileSync(lanes, 'utf8')),
     patterns: patternsOf(readFileSync(LIST, 'utf8')),
+    services: existsSync(SERVICES) ? servicesOf(readFileSync(SERVICES, 'utf8')) : [],
     ps,
     user: userInfo().username,
     self: process.pid,
@@ -113,8 +135,8 @@ export function lastLook(beside) {
 
 /** A look of before this rule did not write `load`: then the name of the program says it. */
 const heavy = (one) => one.load ?? (!!one.process && isLoad(one.process, one.listed));
-/** Something ran that is not on the list, or a device started, or nobody knows. A process of a known program alone is no alarm. */
-const alarm = (one) => !one.listed || heavy(one);
+/** Something ran that is not on the list, or a device started, or nobody knows. A process of a known program alone is no alarm, and neither is a start of a standing service. */
+const alarm = (one) => (!one.listed && !one.service) || heavy(one);
 export const alarmed = (found) => found.some(alarm);
 
 export const MOST_MARKED = 0.15; // of the pairs; with more of them the row cannot answer
@@ -178,12 +200,14 @@ export function besideLine(found) {
   const said = (one) => (one.lane ? `lane ${one.lane} at ${one.at}` : `${one.process} at ${one.at}`);
   const seen = found.filter((one) => alarm(one) && !one.unknown && !heavy(one));
   const load = found.filter(heavy);
-  const known = found.filter((one) => !alarm(one));
+  const known = found.filter((one) => !alarm(one) && !one.service);
+  const starts = found.filter((one) => !alarm(one) && one.service);
   return [
     ...(load.length ? [`LOAD OF OURS RAN BESIDE IT, ${load.length} times: ${load.map(said).join(', ')}`] : []),
     ...(seen.length ? [`SOMETHING RAN BESIDE IT, ${seen.length} times: ${seen.map(said).join(', ')}`] : []),
     ...(found.some((one) => one.unknown) ? ['NOT KNOWN what ran beside its end: the last look failed'] : []),
     ...(alarmed(found) ? [] : ['nothing of ours was seen beside it']),
+    ...(starts.length ? [`starts of standing services: ${counted(starts)}`] : []),
     ...(known.length ? [`new processes of known programs: ${counted(known)}`] : []),
   ].join('; ');
 }
@@ -195,11 +219,25 @@ export function printed({ line, alarm, decided, file, numbers }) {
     : `${line}\n${numbers()}`;
 }
 
-function main([action, kept, given]) {
+function main([action, kept, given, ...more]) {
   if (action === 'marks' && Number(given) > 0) {
     const { looks } = JSON.parse(readFileSync(kept, 'utf8'));
     const marks = marksOf(looks);
-    console.log(JSON.stringify({ ...marks, looks: looks.length, closed: closedBy(marks, Number(given)) ?? null }));
+    const loadFrom = looks.findIndex((found) => found.some(heavy)) + 1; // 0: no load ran
+    console.log(
+      JSON.stringify({ ...marks, loadFrom, looks: looks.length, closed: closedBy(marks, Number(given)) ?? null }),
+    );
+    return;
+  }
+  if (action === 'starts' && given) {
+    const sides = [given, ...more];
+    const { looks } = JSON.parse(readFileSync(kept, 'utf8'));
+    console.log(
+      startsLine(
+        looks.map((found, i) => [sides[i % sides.length], found]),
+        sides,
+      ),
+    );
     return;
   }
   if (action !== 'look' || !given) throw new Error('see the first lines of this file');

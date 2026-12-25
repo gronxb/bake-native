@@ -2,6 +2,7 @@
 
   run.py core-visit|ios-mount|ios-scroll|android-mount|android-update|android-scroll control <old-out> <old-out> <results-dir> <pairs>
   run.py core-visit|ios-mount|ios-scroll|android-mount|android-update|android-scroll compare <old-out> <new-out> <results-dir> <pairs>
+  run.py ios-mount|ios-scroll|android-mount|android-scroll starts <out> <out> <results-dir> <starts>
   run.py keep <results-dir> <new-results-dir>    the controls of the first folder, with the rows of TEXT_KINDS only
 
 The pairs, their order, the 95 % range and the rule are those of ../gate/gate.py, which is used as it is.
@@ -9,6 +10,8 @@ core-visit needs no device, only the test binary of `core.mjs build`. ios needs 
 TEXT_KINDS, for example "wrapped", leaves the pages of the other texts out. Without it all three run.
 LANES is needed for every kind: the list of the lanes on this machine, see beside.mjs. Between two pairs the run looks for programs of ours and for the owner's
 cleaning job, never inside a pair. A look marks a pair and drops none. The verdict is made with all pairs and without the marked ones (twice.py).
+starts: the starts of `main` for the calculated scroll, an even number, one build. Only the smallest time counts, so a marked start, also one with load, is left out:
+that never makes `main` look faster than it was. Nobody sees when load ends, so after it no later start counts. It looks after each start. At least 4 have to stay, else the row is closed.
 Exit status: 0 every row is ok; 1 a pair was dropped; 3 the row is closed, and only the reason is printed; 4 a row is above 3 % or cannot answer.
 """
 import contextlib, glob, io, json, os, re, shutil, subprocess, sys
@@ -35,6 +38,7 @@ gate.APPS |= {
     "android-scroll": SCROLL,
     "core-visit": tuple(f"text-{kind}-visit" for kind in TEXTS),
 }
+FEWEST_STARTS = 4  # without a mark; share.mjs asks for as many
 KINDS = tuple(kind for kind in gate.APPS if "-" in kind)
 views = {}  # {page: the views of its first mount}, over all runs of both sides
 
@@ -130,16 +134,20 @@ class Looks:
         found = json.loads(printed_by("node", f"{HERE}/beside.mjs", "marks", self.state, str(self.pairs)))
         if found["looks"] != self.pairs:
             sys.exit(f"STOPPED, no result: {found['looks']} looks for {self.pairs} pairs")
-        return {"pairs": sorted(self.cleaning | set(found["pairs"])), "load": found["load"], "unknown": found["unknown"]}
+        return {"pairs": sorted(self.cleaning | set(found["pairs"])), "load": found["load"], "unknown": found["unknown"], "loadFrom": found["loadFrom"]}
+
+    def standing(self, *sides):
+        """How many starts of the standing services fell in each side. `sides`: the one that ran last in pair 1, 2, ...: the gate turns the order after each pair."""
+        return printed_by("node", f"{HERE}/beside.mjs", "starts", self.state, *sides)
 
 
-def between_pairs(command, after_pair):
-    """The command, with a look before each pair but the first one. It never looks between the two sides of a pair."""
+def between_pairs(command, after_pair, runs=2):
+    """The command, with a look before each pair but the first one. It never looks between the two sides of a pair. `runs`: 1 for starts, which have no sides."""
     calls = 0
 
     def looked(kind, out):
         nonlocal calls
-        if calls and calls % 2 == 0:
+        if calls and calls % runs == 0:
             after_pair()
         calls += 1
         return command(kind, out)
@@ -183,6 +191,46 @@ def each_text(rows):
     return lines
 
 
+def starts(kind, out, results, wanted):
+    """The starts of one build, in the order they ran, and which of them count. share.mjs reads both files."""
+    name, wanted = f"{results}/{kind}", int(wanted)
+    os.makedirs(results, exist_ok=True)
+    state = f"{name}-control-beside.json"
+    if os.path.exists(state):
+        sys.exit(f"{state} is there: a run is not repeated in its folder")
+    if wanted % 2 or wanted < FEWEST_STARTS:
+        sys.exit(f"{wanted} starts: an even number from {FEWEST_STARTS} on")
+    looks = Looks(state, os.environ["LANES"])
+    gate.command, gate.parse = between_pairs(command, looks.after_pair, runs=1), parse
+    with contextlib.redirect_stdout(io.StringIO()):  # its table compares two sides, and here is only one
+        dropped = gate.main(kind, "control", out, out, results, wanted // 2)
+    looks.after_pair()
+    marks = looks.marks()
+    before = marks["loadFrom"] or wanted + 1
+    used = [number for number in range(1, wanted + 1) if number not in marks["pairs"] and number < before]
+    closed = None
+    if dropped:
+        closed = f"CANNOT ANSWER: a start failed, the reason is in {name}-control.jsonl"
+    elif marks["unknown"]:
+        closed = "CANNOT ANSWER: a look failed. To the audit"
+    elif len(used) < FEWEST_STARTS:
+        closed = f"CANNOT ANSWER: only {len(used)} of {wanted} starts have no mark, not {FEWEST_STARTS}. To the audit"
+    with open(f"{name}-starts.json", "x") as f:
+        json.dump({"closed": closed, "used": used, "marked": marks["pairs"], "load": marks["load"], "cleaning": looks.said}, f, indent=1)
+    lines = looks.said + [looks.standing("main")]
+    if closed:
+        lines += [closed, f"no numbers. They are in {name}-control.jsonl"]
+    else:
+        with open(f"{name}-control.jsonl") as f:
+            rows = [json.loads(line)["rows"] for line in f]
+        out_of_it = [number for number in range(1, wanted + 1) if number not in used]
+        left = f", without the marked ones {out_of_it}{' (load ran)' if marks['load'] else ''}" if out_of_it else ""
+        lines.append(f"== {kind}: {len(used)} of {wanted} starts count{left}")
+        lines += [f"{row}: smallest {min(rows[number - 1][row] for number in used) / 1e6:.2f} ms" for row in rows[0]]
+    print("\n".join(lines), flush=True)
+    return (1 if dropped else 3) if closed else 0
+
+
 def main(kind, mode, base, other, results, pairs):
     name = f"{results}/{kind}-{mode}"
     os.makedirs(results, exist_ok=True)
@@ -210,7 +258,7 @@ def main(kind, mode, base, other, results, pairs):
     closed = found.get("closed")
     with open(f"{name}-twice.json", "x") as f:
         json.dump({"closed": closed, "said": found.get("said"), "cleaning": looks.said, "answer": found["all"]["answer"] if not closed else None}, f, indent=1)
-    print("\n".join(looks.said + ([closed, f"no numbers. They are in {name}.txt"] if closed else [said.getvalue().strip(), *each_text(found["all"]["rows"]), found["said"]])), flush=True)
+    print("\n".join(looks.said + [looks.standing("other", "base")] + ([closed, f"no numbers. They are in {name}.txt"] if closed else [said.getvalue().strip(), *each_text(found["all"]["rows"]), found["said"]])), flush=True)
     if closed:
         return 1 if dropped else 3
     return 0 if set(found["all"]["answer"].values()) == {"ok"} else 4
@@ -234,12 +282,14 @@ if __name__ == "__main__":
         sys.exit(gate.launch(*a[1:]))
     if a[:1] == ["keep"] and len(a) == 3:
         sys.exit(keep(*a[1:]))
-    if len(a) != 6 or a[0] not in KINDS or a[1] not in ("control", "compare"):
+    if len(a) != 6 or a[0] not in KINDS or a[1] not in ("control", "compare", "starts"):
         sys.exit(__doc__)
+    if a[1] == "starts" and os.path.realpath(a[2]) != os.path.realpath(a[3]):
+        sys.exit("starts: one build")
     wrong = problems(a[0], a[2:4], os.environ) or [not_ready(a[0], os.environ)]
     if any(wrong):
         sys.exit("\n".join(wrong))
     for out in a[2:4]:
         with open(f"{out}/commit") as f:
             print(out, "is", f.read().strip())
-    sys.exit(main(*a))
+    sys.exit(starts(a[0], a[2], *a[4:]) if a[1] == "starts" else main(*a))

@@ -37,7 +37,7 @@ Written on 25 December 2026, before any run. The audit agreed to it. **It goes b
 | --- | --- | --- | --- |
 | 1 | First mount of `address` on iOS, `base` against `980`, with its control | 20 | the whole 95 % range is at +3 % or below |
 | 2 | The counts of all pages, for iOS and Android: `core.mjs count` and `mutations` | | `fits` and `wrapped`: at most 2 measures and no new allocation. `address`: at most 5 measures |
-| 3 | The core alone, release, no device: the layout of 1,000 `fits` and of 1,000 `wrapped` texts, with a host that answers from a fixed table | in its own kit | the added time for 1,000 texts is at most 1 % of the page's mount time on iOS, from the 4 starts of `base` |
+| 3 | The core alone, release, no device: the layout of 1,000 `fits` and of 1,000 `wrapped` texts, with a host that answers from a fixed table | in its own kit | the added time for 1,000 texts is at most 1 % of the page's mount time on iOS, from the starts of `base` |
 | 4 | The visit of an `address` that did not change, in the core alone: the page `address-visit` in the kit of row 3 | as in row 3 | no limit of its own: it goes into row 5 |
 | 5 | Scrolling on iOS | | calculated: the rows with the values of 1 and 3, the visits with 4 for `address` and 3 for the others. At most 3 % |
 | 6 | After #980 has landed, on Android: scroll of `address`, `main` before it against `main` with it. The same runs write down the first mount | from its control | the scroll's whole 95 % range is at +3 % or below. A mount above it goes to the audit |
@@ -48,9 +48,13 @@ Written on 25 December 2026, before any run. The audit agreed to it. **It goes b
 - Row 1 and the starts of `base` are one lease on the Mac mini: `run-980-ios.sh`. First `trial`, whose times do not count, then `row`, each with a new results folder.
   - Its start: `cleaned.py wait`, the file that holds the merges, the quiet check, and `own.py`. `quiet.mjs` and `hold-merges.sh` come unchanged from `bench-mini/` at `8dc17a6424e4a7d7f5485344d9526261fdc41c48`;
     `cleaned.py` is that of `benchmarks/host-check/` at `fdabec19aaa4e1575b3588724964b9e798ee7da3`. `own.py` and `lib.mjs` are those of `913254386ba69e260fd74606fe518e40efc0e9fc`.
-  - The owner's programs stand in two lists in `~/.bench-host`, on the machine only. The result says which lists it used by their SHA-256. Without one of them nothing starts.
-- **What runs beside a row:** `beside.mjs`, `host-processes.mjs` and `twice.py`, unchanged from `cb7317ecc75cc1c9d279cf9e4707ad26d4e7b2f9`. `run.py` looks after each pair and asks `cleaned.py` too.
+  - The owner's programs stand in two lists in `~/.bench-host`, and the two standing services in a third one, on the machine only. The result says which lists it used by their SHA-256. Without one of them nothing starts.
+- **What runs beside a row:** `beside.mjs`, `host-processes.mjs` and `twice.py` of `cb7317ecc75cc1c9d279cf9e4707ad26d4e7b2f9`, and `standing.mjs`. `run.py` looks after each pair and asks `cleaned.py` too.
   - A mark drops no pair. The verdict is made with all pairs and without the marked ones. If the two differ, if more than 15 % of the pairs are marked, or if load of ours ran, only the reason is printed.
+  - **Two standing services** of the Mac mini ask `simctl` and `devicectl` every few seconds. Such a start is listed and counted and marks nothing, when its parent
+    is proved and it only asks (`standing.mjs`). They stand in `~/.bench-host/standing-services.txt`, on the machine only. A mark keeps the name of its parent in the state file.
+  - **The starts of `base`** (`run.py ... starts`): 8, with a look after each one. A marked start and the next one do not count, and after load no later one. 4 have to stay,
+    else the row is closed. Only the smallest time counts, so leaving a start out never makes `main` look faster than it was. The audit fixed this on 26 December, before any number.
   - `LANES` and the filled `host-processes.txt` stay on the machine and go into no branch and no message.
   - **The list has to let the programs of the booted simulator through.** They run as our user, and some start only with an app: without a line for them they mark pairs. The trial shows it.
 
@@ -81,7 +85,7 @@ export LANES=<file>                           # the lanes on this machine, see b
 export SIM=<simulator id>                     # iOS
 export SERIAL=<adb serial> FLING_JAR=$PWD/fling/tools/android-fling/fling.jar    # Android
 for kind in core-visit ios-mount android-mount; do python3 $kit/run.py $kind control out/base out/base results/980 12; done
-for kind in ios-scroll android-scroll; do python3 $kit/run.py $kind control out/base out/base results/main 2; done   # 4 starts of `main` for each page
+for kind in ios-scroll android-scroll; do python3 $kit/run.py $kind starts out/base out/base results/main 8; done   # 8 starts of `main` for each page
 TEXT_KINDS=address python3 $kit/run.py android-scroll control out/base out/base results/980 12
 ```
 
@@ -124,9 +128,9 @@ Except for `address` on Android, a scroll is not timed on both sides. Its added 
 | added time of a mounted row | upper end of the 95 % range of the mount difference / rows of the page |
 | f | host calls of a slot that is bound to another row / calls of a fresh mount, from `COUNT bind`; at least 1 |
 | added time of a visit | upper end of the 95 % range of (PR - `main`) for one text, from `core-visit`. Below 0 it counts as 0 |
-| texts in the List | the highest number that any of the four starts of `main` held, counted by the host |
-| rows bound | the highest sum of any of the four starts. iOS: 19,200 points / row height. Android: from the list's position before and after each swipe |
-| CPU time | the smallest of the four starts, not the median |
+| texts in the List | the highest number that any counted start of `main` held, counted by the host |
+| rows bound | the highest sum of any counted start. iOS: 19,200 points / row height. Android: from the list's position before and after each swipe |
+| CPU time | the smallest of the counted starts, at least four, not the median |
 
 **The limit is 3 %.** Above it, that page is timed on both sides on that target. The limit does not change.
 

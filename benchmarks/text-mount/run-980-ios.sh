@@ -2,7 +2,7 @@
 # The iOS rows of #980 on the Mac mini, in `slot bench`. No build. The rules: README.md, "The plan for #980".
 #   zsh benchmarks/text-mount/run-980-ios.sh trial|row <out> <results> <lanes>
 # <out> holds the folders `base` and `980` of build.sh. <results> is a new folder. SIM is the booted simulator.
-# <lanes>, the filled host-processes.txt beside this file and the two lists in ~/.bench-host stay on the machine.
+# <lanes>, the filled host-processes.txt beside this file and the three lists in ~/.bench-host stay on the machine.
 # Exit 0: the control and the comparison are ok. 1: something is missing or broke off. 3: not quiet, another bench holds the merges, or a run is closed.
 # 4: above 3 %, or the control cannot answer. 6: a process of ours is not on the list of own.py.
 BASE=b18ff28b043197b656b560ec77c7dd93c3c59a83
@@ -17,26 +17,27 @@ what=$1; out=${2:A}; results=${3:A}; export LANES=${4:A}
 cmp $out/base/ios-screens.sha256 $out/980/ios-screens.sha256 || { echo "NOT STARTED: the first screens differ"; exit 1; }
 grep -qv '^#' $here/host-processes.txt || { echo "NOT STARTED: host-processes.txt is not filled in"; exit 1; }
 [[ ! -e $results ]] || { echo "NOT STARTED: $results is there; a run is not repeated in its folder"; exit 1; }
+umask 077   # a state names the program that started a mark
 mkdir -p $results || exit 1
 . $bench/hold-merges.sh
 
 run() { /usr/bin/python3 $here/run.py "$@"; }
-main_starts() {  # <folder>: 4 starts of `main` for each page. 4 is no fault here: two pairs are no control
+main_starts() {  # <folder>: 8 starts of `main` for each page. A marked one does not count, and 4 have to stay
   local code worst=0
   for kind texts in ios-scroll "wrapped fits address" ios-mount "wrapped fits"; do
-    TEXT_KINDS=$texts run $kind control $out/base $out/base $1 2; code=$?
-    (( code == 0 || code == 4 )) || worst=$code
+    TEXT_KINDS=$texts run $kind starts $out/base $out/base $1 8; code=$?
+    (( code == 0 )) || worst=$code
   done
   return $worst
 }
-minutes=15; [[ $what == trial ]] && minutes=6   # estimated; the trial shows the time of a pair
+minutes=15; [[ $what == trial ]] && minutes=8   # estimated; the trial shows the time of a pair
 {
   date -u
   /usr/bin/python3 $bench/cleaned.py wait $minutes
   hold_merges "#980, iOS, ends at about $(date -v+$((minutes + 1))M +%H:%M)" || exit 3
   node $bench/quiet.mjs || { echo "#980 NOT STARTED: not quiet"; exit 3; }
   # Which local lists of the owner's programs this result used: their SHA-256 only, never a line of them.
-  for list in owner-programs quiet-exceptions; do
+  for list in owner-programs quiet-exceptions standing-services; do
     sum=$(shasum -a 256 ~/.bench-host/$list.txt 2>/dev/null | cut -c1-64)
     [[ -n $sum ]] || { echo "#980 NOT STARTED: ~/.bench-host/$list.txt is missing"; exit 1; }
     echo "$list $sum"

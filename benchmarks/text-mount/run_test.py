@@ -76,11 +76,13 @@ class Beside(unittest.TestCase):
 
         def ask(program, script, action, *more):
             order.append(action)
+            if action == "starts":
+                return f"standing: {' '.join(more[1:])}"
             if action == "changed":
                 return "1.0"
             if action == "beside":
                 return "2.0\nthe cleaning job" if int(more[1]) in cleaning else "1.0"
-            return json.dumps({"pairs": [], "load": False, "unknown": False, "looks": order.count("look") - 1} | found) if action == "marks" else ""
+            return json.dumps({"pairs": [], "load": False, "unknown": False, "loadFrom": 0, "looks": order.count("look") - 1} | found) if action == "marks" else ""
 
         def runs(kind, mode, base, other, results, wanted):
             good = []
@@ -112,7 +114,8 @@ class Beside(unittest.TestCase):
 
     def test_a_look_after_each_pair_and_never_inside_one(self):
         code, said, order = self.row("control", lambda pair: 0, {}, pairs=2)
-        self.assertEqual(order, ["changed", "look", "run", "run", "beside", "look", "run", "run", "beside", "look", "marks"])
+        self.assertEqual(order, ["changed", "look", "run", "run", "beside", "look", "run", "run", "beside", "look", "marks", "starts"])
+        self.assertIn("standing: other base", said)
         self.assertEqual(code, 0)
         self.assertIn("THE NUMBERS", said)
         self.assertIn("no pair is marked", said)
@@ -146,6 +149,80 @@ class Beside(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("the verdict is not the same", said)
         self.assertNotIn("THE NUMBERS", said)
+
+
+class Starts(unittest.TestCase):
+    """The starts of `main`: one build, a look after each start, and only the unmarked ones count."""
+
+    ROW = "text-fits-scroll mainCpuMs"
+
+    def row(self, found, cleaning=(), wanted=8, dropped=0):
+        order, ran = [], []
+
+        def ask(program, script, action, *more):
+            order.append(action)
+            if action == "changed":
+                return "1.0"
+            if action == "beside":
+                return "2.0\nthe cleaning job" if int(more[1]) in cleaning else "1.0"
+            if action == "starts":
+                return f"standing: {' '.join(more[1:])}"
+            return json.dumps({"pairs": [], "load": False, "unknown": False, "loadFrom": 0, "looks": order.count("look") - 1} | found) if action == "marks" else ""
+
+        def runs(kind, mode, base, other, results, pairs):
+            with open(f"{results}/{kind}-{mode}.jsonl", "w") as f:
+                for i in range(pairs):
+                    for side in ("base", "other"):
+                        gate.command(kind, side)
+                        order.append("run")
+                        ran.append(100 + len(ran))  # start 1 has 100 ms, start 2 has 101 ms
+                        f.write(json.dumps({"pair": i, "side": side, "rows": {self.ROW: ran[-1] * 1e6}}) + "\n")
+            print("THE TABLE OF TWO SIDES")
+            return dropped
+
+        with tempfile.TemporaryDirectory() as folder:
+            said = io.StringIO()
+            kit = unittest.mock.patch.multiple(run, printed_by=ask, command=lambda kind, out: [kind, out])
+            with kit, unittest.mock.patch.multiple(gate, main=runs, command=None, parse=None), unittest.mock.patch.dict(os.environ, {"LANES": "lanes"}):
+                with contextlib.redirect_stdout(said):
+                    code = run.starts("ios-scroll", "a", folder, str(wanted))
+            with open(f"{folder}/ios-scroll-starts.json") as f:
+                kept = json.load(f)
+        self.assertNotIn("THE TABLE", said.getvalue())
+        return code, said.getvalue(), kept, order
+
+    def test_a_look_after_each_start(self):
+        code, said, kept, order = self.row({}, wanted=4)
+        self.assertEqual(order, ["changed", "look", *["run", "beside", "look"] * 4, "marks", "starts"])
+        self.assertEqual((code, kept["used"], kept["closed"]), (0, [1, 2, 3, 4], None))
+        self.assertIn(f"{self.ROW}: smallest 100.00 ms", said)
+        self.assertIn("standing: main", said)
+
+    def test_a_marked_start_does_not_count(self):
+        code, said, kept, _ = self.row({"pairs": [1, 2]}, cleaning=(8,))
+        self.assertEqual((code, kept["used"]), (0, [3, 4, 5, 6, 7]))
+        self.assertIn(f"{self.ROW}: smallest 102.00 ms", said)
+        self.assertIn("5 of 8 starts count, without the marked ones [1, 2, 8]", said)
+
+    def test_four_starts_have_to_stay(self):
+        self.assertEqual(self.row({"pairs": [1, 2, 5, 6]})[0], 0)
+        code, said, kept, _ = self.row({"pairs": [1, 2, 5, 6]}, cleaning=(8,))
+        self.assertEqual(code, 3)
+        self.assertIn("only 3 of 8", kept["closed"])
+        self.assertNotIn("smallest", said)
+
+    def test_no_start_after_load_counts(self):
+        code, said, kept, _ = self.row({"pairs": [6, 7], "load": True, "loadFrom": 6})
+        self.assertEqual((code, kept["used"]), (0, [1, 2, 3, 4, 5]))
+        self.assertIn("[6, 7, 8] (load ran)", said)
+        self.assertEqual(self.row({"pairs": [4, 5], "load": True, "loadFrom": 4})[0], 3)
+
+    def test_a_failed_look_or_start_closes(self):
+        self.assertEqual(self.row({"unknown": True})[0], 3)
+        self.assertEqual(self.row({}, dropped=1)[0], 1)
+        for wanted in (2, 7):
+            with self.assertRaisesRegex(SystemExit, "an even number"):
+                self.row({}, wanted=wanted)
 
 
 class Problems(unittest.TestCase):

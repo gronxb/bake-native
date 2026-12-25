@@ -1,7 +1,8 @@
 // What a scroll costs more, calculated from the mount row. See "Scrolling" in README.md. Nothing here is a measured scroll.
 //   share.mjs <ios|android> <wrapped|fits|address> <results of the main starts> <results of the comparison> <bind calls / mount calls>
-// The first folder has <target>-scroll-control.jsonl, the second <target>-mount-compare.json and core-visit-compare.json.
-import { readFileSync } from 'node:fs';
+// The first folder has <target>-scroll-control.jsonl and, from `run.py ... starts`, <target>-scroll-starts.json: which of its starts count.
+// The second folder has <target>-mount-compare.json and core-visit-compare.json.
+import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { ROW_HEIGHT, ROWS } from './page/rows.ts';
 
@@ -35,6 +36,15 @@ export function worst(target, text, starts) {
   };
 }
 
+/** The starts that count. `said`: the file of `run.py ... starts`, or undefined for a control, of which all count. */
+export function counting(lines, said) {
+  if (!said) return lines;
+  if (said.closed) throw new Error(said.closed);
+  const used = lines.filter((_, i) => said.used.includes(i + 1));
+  if (used.length !== said.used.length) throw new Error('the starts are not those of the file');
+  return used;
+}
+
 /** The added share of the scroll in %. `mount` in ns for the page, `visit` in ns for one text. */
 export function share({ text, mount, visit, bind, cpuMs, rows, texts }) {
   if (!(bind > 0)) throw new Error('the calls of a bound slot, divided by those of a mount');
@@ -54,10 +64,14 @@ function main([target, text, starts, results, bind]) {
     if (dropped.length || rows[name]?.high === undefined) throw new Error(`${file} has no complete ${name}`);
     return rows[name];
   };
-  const lines = readFileSync(`${starts}/${target}-scroll-control.jsonl`, 'utf8')
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line));
+  const marks = `${starts}/${target}-scroll-starts.json`;
+  const lines = counting(
+    readFileSync(`${starts}/${target}-scroll-control.jsonl`, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line)),
+    existsSync(marks) ? JSON.parse(readFileSync(marks, 'utf8')) : undefined,
+  );
   if (lines.some(({ exit }) => exit !== 0)) throw new Error('a start of main failed');
   const from = worst(
     target,
