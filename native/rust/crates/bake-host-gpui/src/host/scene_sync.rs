@@ -83,6 +83,11 @@ impl BakeDesktopHost {
             last_stats = unsafe { self.doc.commit(w, h) };
             let _ = self.sync_virtual_lists();
         }
+        // A handler that answers with a shorter content is heard at the next commit.
+        if self.report_limited_scrolls() {
+            last_stats = unsafe { self.doc.commit(w, h) };
+            let _ = self.sync_virtual_lists();
+        }
         let doc = &self.doc;
         self.text_edits.retain(|&id, _| unsafe {
             Self::is_descendant_of(doc.node_by_id(id), doc.root)
