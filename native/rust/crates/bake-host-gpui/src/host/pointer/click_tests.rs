@@ -1,7 +1,7 @@
 //! A click whose page changes between the press and the release (#790). Chromium is the reference for each case.
 use bake_core::doc::Doc;
 use bake_core::node::Node;
-use bake_core::style_keys::{HANDLER_POINTER, HANDLER_PRESS};
+use bake_core::style_keys::{HANDLER_BUTTON, HANDLER_POINTER, HANDLER_PRESS};
 use bake_core::tags::Tag;
 
 use crate::host::BakeDesktopHost;
@@ -19,6 +19,8 @@ fn page(body: &str) -> BakeDesktopHost {
         r#"
         var root = __bn.root(), names = {{}}, on = {{}};
         var VIEW = {view}, FIELD = {field}, MODAL = {modal}, CHECKBOX = {checkbox}, PRESS = {press}, POINTER = {pointer};
+        // What a `<Pressable>` sends: a press focuses a `<button>`, but not a `<div role="button">` (Chromium 159).
+        var BUTTON = PRESS | {stands_for_button};
         function add(parent, tag, name, cls, handlers) {{
             return place(parent, __bn.create(tag), name, cls, handlers);
         }}
@@ -45,6 +47,7 @@ fn page(body: &str) -> BakeDesktopHost {
         checkbox = bake_core::custom_view::CUSTOM_TYPE_CHECKBOX,
         press = HANDLER_PRESS,
         pointer = HANDLER_POINTER,
+        stands_for_button = HANDLER_BUTTON,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "click.js").expect("eval");
     host.build_scene(320.0, 480.0, 1.0);
@@ -115,7 +118,7 @@ fn a_layout_change_during_a_press_leaves_the_focus_in_the_field() {
 
 #[test]
 fn a_button_that_comes_under_the_pointer_is_not_pressed() {
-    let body = r#"var a = add(root, FIELD, "a", "box"), b = add(root, VIEW, "b", "box", PRESS);
+    let body = r#"var a = add(root, FIELD, "a", "box"), b = add(root, VIEW, "b", "box", BUTTON);
         on["focus@a"] = () => __bn.className(b, "box up");"#;
     let mut host = page(body);
     assert_eq!(click(&mut host, 20.0, 20.0), "focus@a");
@@ -125,14 +128,14 @@ fn a_button_that_comes_under_the_pointer_is_not_pressed() {
 
 #[test]
 fn a_button_that_moves_away_after_the_press_is_not_pressed() {
-    let mut host = page(r#"var a = add(root, VIEW, "a", "box", PRESS | POINTER);
+    let mut host = page(r#"var a = add(root, VIEW, "a", "box", BUTTON | POINTER);
         on["pointerdown@a"] = () => __bn.className(a, "box down");"#);
     assert_eq!(click(&mut host, 20.0, 20.0), "focus@a");
 }
 
 #[test]
 fn a_press_and_release_on_two_children_of_a_button_press_it_once() {
-    let mut host = page(r#"var a = add(root, VIEW, "a", "", PRESS); add(a, VIEW, "x", "half"); add(a, VIEW, "y", "half");"#);
+    let mut host = page(r#"var a = add(root, VIEW, "a", "", BUTTON); add(a, VIEW, "x", "half"); add(a, VIEW, "y", "half");"#);
     assert_eq!(click(&mut host, 18.0, 22.0), "focus@a,press@a");
 }
 
@@ -148,14 +151,14 @@ fn a_checkbox_answers_only_to_its_own_press() {
 #[test]
 fn a_pressed_node_that_leaves_the_tree_makes_no_click() {
     // Its parent would be the common ancestor, and Chromium does not click it either.
-    let mut host = page(r#"var a = add(root, VIEW, "a", "box", PRESS), x = add(a, VIEW, "x", "half", POINTER);
+    let mut host = page(r#"var a = add(root, VIEW, "a", "box", BUTTON), x = add(a, VIEW, "x", "half", POINTER);
         on["pointerdown@x"] = () => { __bn.remove(a, x); };"#);
     assert_eq!(click(&mut host, 10.0, 10.0), "focus@a");
 }
 
 #[test]
 fn a_press_on_plain_content_and_a_release_on_a_button_press_nothing() {
-    let mut host = page(r#"add(root, VIEW, "plain", "box"); add(root, VIEW, "b", "box", PRESS);"#);
+    let mut host = page(r#"add(root, VIEW, "plain", "box"); add(root, VIEW, "b", "box", BUTTON);"#);
     assert_eq!(click(&mut host, 38.0, 42.0), "");
 }
 
@@ -163,7 +166,7 @@ fn a_press_on_plain_content_and_a_release_on_a_button_press_nothing() {
 fn a_pressed_button_whose_row_the_page_moves_makes_no_click() {
     // Measured in Chromium with `insertBefore` and `moveBefore`: the button is under the pointer all the time.
     let body = |moved: &str, before: &str| format!(r#"
-        var ra = add(root, VIEW, "ra", "box"), a = add(ra, VIEW, "a", "box", PRESS | POINTER), rb = add(root, VIEW, "rb", "");
+        var ra = add(root, VIEW, "ra", "box"), a = add(ra, VIEW, "a", "box", BUTTON | POINTER), rb = add(root, VIEW, "rb", "");
         on["pointerdown@a"] = () => __bn.insert(root, {moved}, {before});"#);
     assert_eq!(click(&mut page(&body("ra", "null")), 20.0, 20.0), "focus@a");
     // Another row that moves around it changes nothing.
