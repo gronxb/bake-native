@@ -417,7 +417,8 @@ export function BakeList(props) @{
     } else {
       syncDomScroll(tl.scrollY);
     }
-  });
+    // `null`: after every render. Without it Octane infers a list, which new data does not change.
+  }, null);
 
   // H3: Attach Web timeline listeners in useLayoutEffect (no 1-frame flash, stable across appends).
   useLayoutEffect(() => {
