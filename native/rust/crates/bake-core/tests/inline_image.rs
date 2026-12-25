@@ -1,0 +1,353 @@
+//! An `Image` inside running text is an atomic inline box (CSS 2.2 §9.2.2, §10.8.1).
+//! The boxes are Chromium's: `fixtures/inline-image-chromium.cjs` writes the cases and their numbers.
+#![allow(unsafe_op_in_unsafe_fn)]
+
+#[path = "support/mono.rs"]
+mod mono;
+mod support;
+
+use bake_core::{node::Node, style_keys::HANDLER_PRESS, tags::Tag};
+use bake_host::{HostCall, HostNodeKind, MockViewId, MockViewState};
+use serde_json::Value;
+use std::ptr::null_mut;
+use support::{MockDoc, mock_doc};
+
+const LINE: &str = "body { margin:0 } .line { display:block; font:16px/24px FixtureMono; width:300px }";
+const ICON: &str = ".icon { width:16px; height:16px }";
+
+fn page(css: &str) -> Box<MockDoc> {
+    let mut doc = mock_doc();
+    mono::install(&mut doc);
+    unsafe { doc.load_stylesheet(&format!("{LINE} {ICON} {css}")) };
+    doc
+}
+
+unsafe fn put(doc: &mut MockDoc, parent: *mut Node, tag: Tag, class: &str) -> *mut Node {
+    let node = doc.create_node(tag);
+    doc.set_class_list(node, class);
+    doc.insert_node(parent, node, null_mut());
+    node
+}
+
+unsafe fn text(doc: &mut MockDoc, parent: *mut Node, value: &str) -> *mut Node {
+    let node = put(doc, parent, Tag::Text, "");
+    doc.set_attr(node, "data-bake-text", Some("1"));
+    doc.set_text(node, value);
+    node
+}
+
+unsafe fn image(doc: &mut MockDoc, parent: *mut Node, class: &str, alt: &str) -> *mut Node {
+    let node = put(doc, parent, Tag::Image, class);
+    doc.set_attr(node, "alt", Some(alt));
+    node
+}
+
+unsafe fn view(doc: &MockDoc, node: *mut Node) -> &MockViewState {
+    &doc.host.views[&id(node)]
+}
+
+unsafe fn id(node: *mut Node) -> MockViewId {
+    MockViewId((*node).view as usize)
+}
+
+/// Commits, and gives the host calls it made without the call that ends each commit.
+fn commit(doc: &mut MockDoc) -> Vec<HostCall> {
+    let before = doc.host.calls.len();
+    unsafe { doc.commit(400., 800.) };
+    doc.host.calls[before..].iter().filter(|c| !matches!(c, HostCall::OnCommitEnd)).cloned().collect()
+}
+
+/// The box of `node` in `line`.
+unsafe fn in_line(node: *mut Node, line: *mut Node) -> [f32; 4] {
+    let own = (*node).applied.frame.unwrap();
+    let (mut x, mut y, mut at) = (own.x, own.y, (*node).parent);
+    while at != line {
+        let f = (*at).applied.frame.unwrap();
+        x += f.x;
+        y += f.y;
+        at = (*at).parent;
+    }
+    [x, y, own.w, own.h]
+}
+
+unsafe fn words(doc: &MockDoc, node: *mut Node) -> String {
+    let runs = view(doc, node).text_runs.as_ref().expect("the text has its own view");
+    runs.runs.iter().map(|r| r.text.as_str()).collect()
+}
+
+/// "Paid ", an icon, " today" in one line.
+struct Paid {
+    doc: Box<MockDoc>,
+    line: *mut Node,
+    lead: *mut Node,
+    icon: *mut Node,
+}
+
+unsafe fn paid(css: &str, class: &str, alt: &str) -> Paid {
+    let mut doc = page(css);
+    let root = doc.root;
+    let line = put(&mut doc, root, Tag::Text, class);
+    let lead = text(&mut doc, line, "Paid ");
+    let icon = image(&mut doc, line, "icon", alt);
+    text(&mut doc, line, " today");
+    commit(&mut doc);
+    Paid { doc, line, lead, icon }
+}
+
+unsafe fn build(doc: &mut MockDoc, parent: *mut Node, children: &Value, css: &mut String, nodes: &mut Vec<(*mut Node, Value)>) {
+    for child in children.as_array().unwrap() {
+        let node = if let Some(value) = child["text"].as_str() {
+            text(doc, parent, value)
+        } else {
+            let class = format!("n{}", nodes.len());
+            css.push_str(&format!(".{class} {{ {} }} ", child["css"].as_str().unwrap()));
+            put(doc, parent, if child["img"].is_null() { Tag::Text } else { Tag::Image }, &class)
+        };
+        if let Some(size) = child["img"].as_array() {
+            doc.set_intrinsic_size(node, size[0].as_f64().unwrap() as f32, size[1].as_f64().unwrap() as f32);
+        }
+        nodes.push((node, child.clone()));
+        if !child["children"].is_null() {
+            build(doc, node, &child["children"], css, nodes);
+        }
+    }
+}
+
+/// Advances here are 9.6px and Blink's 9.609375px, so x and the widths of texts may differ by the letters.
+fn differs(got: [f32; 4], want: &Value) -> bool {
+    got.iter().enumerate().any(|(i, v)| (f64::from(*v) - want[i].as_f64().unwrap()).abs() > if i % 2 == 0 { 0.15 } else { 0.01 })
+}
+
+#[test]
+fn every_box_is_where_chromium_has_it() {
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/inline-image-chromium.json")).unwrap();
+    let mut wrong = Vec::new();
+    let mut images = 0;
+    for case in fixture["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        unsafe {
+            let mut doc = mock_doc();
+            mono::install(&mut doc);
+            let root = doc.root;
+            let line = put(&mut doc, root, Tag::Text, "line own");
+            let mut css = format!("{LINE} .own {{ {} }} ", case["css"].as_str().unwrap());
+            let mut nodes = Vec::new();
+            build(&mut doc, line, &case["children"], &mut css, &mut nodes);
+            doc.load_stylesheet(&css);
+            commit(&mut doc);
+            let size = (*line).applied.frame.unwrap();
+            if differs([0., 0., size.w, size.h], &serde_json::json!([0, 0, case["size"][0], case["size"][1]])) {
+                wrong.push(format!("{name}: the line is {} x {}, not {}", size.w, size.h, case["size"]));
+            }
+            for (node, spec) in nodes {
+                let is_text = spec["text"].is_string();
+                // A space at the end of a line hangs: Chromium's range leaves it out, the box here has it.
+                let mut got = in_line(node, line);
+                if is_text && spec["text"].as_str().unwrap().ends_with(' ') && got[2] > spec["box"][2].as_f64().unwrap() as f32 {
+                    got[2] = spec["box"][2].as_f64().unwrap() as f32;
+                }
+                images += usize::from(!spec["img"].is_null());
+                if differs(got, &spec["box"]) {
+                    wrong.push(format!("{name}: {} is at {got:?}, not {}", spec["text"].as_str().unwrap_or(&spec["css"].to_string()), spec["box"]));
+                }
+            }
+        }
+    }
+    assert!(images >= 30, "the fixture has {images} images");
+    assert!(wrong.is_empty(), "{} wrong boxes\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn the_text_stays_one_view_and_holds_the_view_of_the_image() {
+    for wrap in ["", "link", "chip", "chip moved"] {
+        unsafe {
+            let mut doc = page(
+                ".card { position:absolute; left:33px; top:57px; width:200px } .link { color:#0a84ff }
+                 .chip { display:inline-block; padding:2px 6px; overflow:hidden; opacity:0.5 }
+                 .moved { position:relative; left:5px; top:3px }",
+            );
+            let root = doc.root;
+            let card = put(&mut doc, root, Tag::View, "card");
+            let line = put(&mut doc, card, Tag::Text, "line");
+            text(&mut doc, line, "Paid ");
+            let holder = if wrap.is_empty() { line } else { put(&mut doc, line, Tag::Text, wrap) };
+            let icon = image(&mut doc, holder, "icon", "Visa");
+            text(&mut doc, holder, " today");
+            commit(&mut doc);
+            assert_eq!(words(&doc, line), "Paid  today", "{wrap}");
+            assert_eq!(view(&doc, icon).kind, HostNodeKind::Image, "{wrap}");
+            assert_eq!(view(&doc, line).children, [id(icon)], "{wrap}: the image is in the view of the text");
+            let frame = view(&doc, icon).frame.unwrap();
+            // The host frame lies on whole pixels.
+            let want = in_line(icon, line).map(f32::round);
+            assert_eq!([frame.x, frame.y, frame.w, frame.h], want, "{wrap}");
+            assert_eq!(doc.host.views_created, 3, "{wrap}: the card, the text and the image");
+        }
+    }
+}
+
+#[test]
+fn a_commit_without_a_change_makes_no_call_and_a_text_only_moves_the_image() {
+    unsafe {
+        let mut p = paid("", "line", "Visa");
+        assert_eq!(commit(&mut p.doc), []);
+        p.doc.set_text(p.lead, "Received ");
+        let calls = commit(&mut p.doc);
+        let on_icon: Vec<_> = calls.iter().filter(|c| format!("{c:?}").contains(&format!("{:?}", id(p.icon)))).collect();
+        assert!(matches!(on_icon[..], [HostCall::SetFrame { .. }]), "{on_icon:?}");
+        assert!(!calls.iter().any(|c| matches!(c, HostCall::CreateView { .. } | HostCall::InsertChild { .. } | HostCall::RemoveChild { .. })), "{calls:?}");
+        assert_eq!(view(&p.doc, p.icon).frame.unwrap().x, 86.);
+    }
+}
+
+#[test]
+fn an_image_that_comes_goes_or_turns_into_a_block_leaves_no_view_behind() {
+    unsafe {
+        let mut p = paid(".block { width:16px; height:16px; display:block }", "line", "Visa");
+        let line = |p: &Paid| view(&p.doc, p.line).kind;
+        let live = |p: &Paid| p.doc.host.views_created - p.doc.host.views_released;
+        assert_eq!((line(&p), live(&p)), (HostNodeKind::Text, 2));
+
+        // A block breaks the line in Chromium. Here it still makes a box of the text, with a view for each piece.
+        p.doc.set_class_list(p.icon, "block");
+        commit(&mut p.doc);
+        assert_eq!((line(&p), live(&p)), (HostNodeKind::View, 4));
+        assert!(view(&p.doc, p.line).children.contains(&id(p.icon)));
+
+        p.doc.set_class_list(p.icon, "icon");
+        commit(&mut p.doc);
+        assert_eq!(line(&p), HostNodeKind::Text);
+        assert_eq!(view(&p.doc, p.line).children, [id(p.icon)]);
+        assert_eq!(words(&p.doc, p.line), "Paid  today");
+
+        p.doc.remove_node(p.line, p.icon);
+        commit(&mut p.doc);
+        assert_eq!(line(&p), HostNodeKind::Text);
+        assert!(view(&p.doc, p.line).children.is_empty());
+        assert_eq!(words(&p.doc, p.line), "Paid  today");
+        let icon = image(&mut p.doc, p.line, "icon", "");
+        commit(&mut p.doc);
+        assert_eq!(view(&p.doc, p.line).children, [id(icon)]);
+    }
+}
+
+#[test]
+fn an_image_that_no_line_shows_is_not_on_the_screen() {
+    unsafe {
+        let css = ".cut { width:90px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+                   .clamp { width:90px; -webkit-line-clamp:1; overflow:hidden }";
+        for class in ["line cut", "line clamp"] {
+            let mut p = paid(css, class, "Visa");
+            assert_eq!(view(&p.doc, p.line).children, [id(p.icon)], "{class}: \"Paid \" leaves room for it");
+            p.doc.set_text(p.lead, "Received ");
+            commit(&mut p.doc);
+            assert_eq!(view(&p.doc, p.line).kind, HostNodeKind::Text, "{class}");
+            assert!(view(&p.doc, p.line).children.is_empty(), "{class}: the text ends before the image");
+            assert_eq!(commit(&mut p.doc), [], "{class}");
+            p.doc.set_text(p.lead, "");
+            commit(&mut p.doc);
+            assert_eq!(view(&p.doc, p.line).children, [id(p.icon)], "{class}: it is back");
+        }
+    }
+}
+
+#[test]
+fn the_line_grows_when_the_picture_tells_its_size() {
+    unsafe {
+        let mut p = paid("", "line", "Visa");
+        p.doc.set_class_list(p.icon, "");
+        commit(&mut p.doc);
+        assert_eq!(in_line(p.icon, p.line)[2..], [0., 0.]);
+        p.doc.set_intrinsic_size(p.icon, 40., 20.);
+        commit(&mut p.doc);
+        assert_eq!(in_line(p.icon, p.line)[2..], [40., 20.]);
+        assert_eq!((*p.line).applied.frame.unwrap().h, 27.);
+    }
+}
+
+#[test]
+fn a_press_on_the_image_is_a_press_on_its_link() {
+    unsafe {
+        let mut doc = page("");
+        let root = doc.root;
+        let line = put(&mut doc, root, Tag::Text, "line");
+        text(&mut doc, line, "A ");
+        let link = put(&mut doc, line, Tag::Text, "");
+        doc.set_attr(link, "role", Some("link"));
+        doc.set_handlers(link, HANDLER_PRESS);
+        let icon = image(&mut doc, link, "icon", "Visa");
+        text(&mut doc, link, " card");
+        commit(&mut doc);
+        let [x, y, w, h] = in_line(icon, line);
+        let hit = doc.hit_test(x + w / 2., y + h / 2.);
+        assert_eq!(hit, icon);
+        assert_eq!((*hit).parent, link);
+        assert_eq!(view(&doc, line).handlers.unwrap().1 & HANDLER_PRESS, HANDLER_PRESS);
+    }
+}
+
+#[test]
+fn an_image_fades_with_the_span_it_is_in() {
+    unsafe {
+        let mut doc = page(".half { opacity:0.5 } .dim { width:16px; height:16px; opacity:0.5 }");
+        let root = doc.root;
+        let line = put(&mut doc, root, Tag::Text, "line");
+        let link = put(&mut doc, line, Tag::Text, "half");
+        let icon = image(&mut doc, link, "dim", "Visa");
+        text(&mut doc, link, "card");
+        commit(&mut doc);
+        assert_eq!(view(&doc, icon).visual.as_ref().unwrap().opacity, 0.25);
+        doc.set_class_list(link, "");
+        commit(&mut doc);
+        assert_eq!(view(&doc, icon).visual.as_ref().unwrap().opacity, 0.5);
+    }
+}
+
+/// The last name the host got for `node`.
+unsafe fn name(doc: &MockDoc, node: *mut Node) -> &str {
+    view(doc, node).a11y.as_ref().map_or("", |a| a.label.as_str())
+}
+
+/// accname 1.2 §4.3.2, name from content: `alt` stands at its place and an empty `alt` adds nothing.
+/// Chromium 159 gives a link and a heading "Paid Visa today" and "Paid today".
+#[test]
+fn the_name_of_the_text_has_the_alt_at_its_place() {
+    unsafe {
+        for role in [None, Some("heading"), Some("link")] {
+            let mut p = paid("", "line", "Visa");
+            p.doc.set_attr(p.line, "role", role);
+            commit(&mut p.doc);
+            assert_eq!(name(&p.doc, p.line), "Paid Visa today", "{role:?}");
+            p.doc.set_attr(p.icon, "alt", Some("Amex"));
+            commit(&mut p.doc);
+            assert_eq!(name(&p.doc, p.line), "Paid Amex today", "{role:?}: a new alt alone");
+            p.doc.set_attr(p.icon, "aria-label", Some("Card"));
+            commit(&mut p.doc);
+            assert_eq!(name(&p.doc, p.line), "Paid Card today", "{role:?}");
+            p.doc.set_attr(p.icon, "aria-hidden", Some("true"));
+            commit(&mut p.doc);
+            // Without a name from the core the host answers with the words it shows.
+            let words = if role.is_some() { "Paid today" } else { "" };
+            assert_eq!(name(&p.doc, p.line), words, "{role:?}: a hidden image");
+        }
+        let p = paid("", "line", "");
+        assert_eq!(name(&p.doc, p.line), "", "an empty alt");
+    }
+}
+
+/// A run that changes its look inside a word is still one word.
+#[test]
+fn the_name_of_the_text_keeps_its_words_whole() {
+    unsafe {
+        let mut doc = page("");
+        let root = doc.root;
+        let line = put(&mut doc, root, Tag::Text, "line");
+        text(&mut doc, line, "un");
+        let bold = put(&mut doc, line, Tag::Text, "");
+        text(&mut doc, bold, "believ");
+        text(&mut doc, line, "able");
+        image(&mut doc, line, "icon", "star");
+        commit(&mut doc);
+        assert_eq!(name(&doc, line), "unbelievable star");
+    }
+}
