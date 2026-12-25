@@ -1,0 +1,47 @@
+[
+  { "name": "nothing ran", "total": 40, "pairs": [], "answers": ["ok", "ok"], "said": "no pair is marked" },
+  {
+    "name": "a turn of a lane marks a pair, and the verdict is the same",
+    "total": 40,
+    "pairs": [7],
+    "answers": ["ok", "ok"],
+    "said": "the same verdict without the 1 marked of 40 pairs"
+  },
+  {
+    "name": "without the marked pair the verdict is another one",
+    "total": 40,
+    "pairs": [7],
+    "answers": ["ABOVE 3 %", "ok"],
+    "closed": "CANNOT ANSWER: with all pairs and without the marked ones the verdict is not the same. To the audit"
+  },
+  {
+    "name": "15 % is not more than 15 %",
+    "total": 40,
+    "pairs": [1, 2, 3, 4, 5, 6],
+    "answers": ["ok", "ok"],
+    "said": "the same verdict without the 6 marked of 40 pairs"
+  },
+  {
+    "name": "more than 15 %",
+    "total": 40,
+    "pairs": [1, 2, 3, 4, 5, 6, 7],
+    "answers": ["ok", "ok"],
+    "closed": "CANNOT ANSWER: 7 of 40 pairs are marked, more than 15 %. To the audit"
+  },
+  {
+    "name": "a build",
+    "total": 40,
+    "pairs": [7],
+    "load": true,
+    "answers": ["ok", "ok"],
+    "closed": "VOID: a build, a test, an install or a device ran beside it"
+  },
+  {
+    "name": "a look that failed",
+    "total": 40,
+    "pairs": [40],
+    "unknown": true,
+    "answers": ["ok", "ok"],
+    "closed": "CANNOT ANSWER: a look failed. To the audit"
+  }
+]
