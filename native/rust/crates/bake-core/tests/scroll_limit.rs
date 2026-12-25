@@ -27,12 +27,14 @@ fn limited(offset: f32, content: f32, port: f32) -> f32 {
 unsafe fn node(doc: &mut Doc, parent: *mut Node, tag: Tag, style: &str) -> *mut Node {
     let n = doc.create_node(tag);
     doc.insert_node(parent, n, null_mut());
-    doc.set_attr(n, "style", Some(style));
+    set_style(doc, n, style);
     n
 }
 
-unsafe fn style(doc: &mut Doc, n: *mut Node, style: &str) {
-    doc.set_attr(n, "style", Some(style));
+/// `ScrollView` of React and Octane always has `overflow: scroll`. Its padding is part of what scrolls only with it.
+unsafe fn set_style(doc: &mut Doc, n: *mut Node, style: &str) {
+    let overflow = if (*n).kind == Tag::ScrollView { "overflow:scroll;" } else { "" };
+    doc.set_attr(n, "style", Some(&format!("{overflow}{style}")));
 }
 
 /// A scroll view with `lines` boxes of 50 px in it.
@@ -74,7 +76,7 @@ fn a_taller_box_or_shorter_content_moves_the_offset_to_the_new_end() {
                 let Page { mut doc, scroll, lines } = page("height:150px;flex-shrink:0", 6, LINE);
                 doc.dpr = dpr;
                 doc.set_scroll_offset(scroll, 0., from);
-                style(&mut doc, scroll, &format!("height:{height}px;flex-shrink:0"));
+                set_style(&mut doc, scroll, &format!("height:{height}px;flex-shrink:0"));
                 for &line in &lines[count..] {
                     doc.remove_node(scroll, line);
                 }
@@ -98,7 +100,7 @@ fn an_offset_that_is_inside_does_not_move() {
             for height in [100., 150., 199., 200., 240., 300., 500.] {
                 let Page { mut doc, scroll, .. } = page("height:150px;flex-shrink:0", 6, LINE);
                 doc.set_scroll_offset(scroll, 0., from);
-                style(&mut doc, scroll, &format!("height:{height}px;flex-shrink:0"));
+                set_style(&mut doc, scroll, &format!("height:{height}px;flex-shrink:0"));
                 doc.commit(W, H);
                 let expected = limited(from, 300., height);
                 assert_eq!((*scroll).scroll_y, expected, "{from}, {height} px");
@@ -114,7 +116,7 @@ fn the_other_axis_has_its_own_limit() {
         let line = "height:50px;width:600px;flex-shrink:0";
         let Page { mut doc, scroll, .. } = page("width:200px;height:150px;flex-shrink:0", 6, line);
         doc.set_scroll_offset(scroll, 400., 150.);
-        style(&mut doc, scroll, "width:350px;height:150px;flex-shrink:0");
+        set_style(&mut doc, scroll, "width:350px;height:150px;flex-shrink:0");
         doc.commit(W, H);
         assert_eq!(((*scroll).scroll_x, (*scroll).scroll_y), (limited(400., 600., 350.), 150.));
         assert_eq!(told(&mut doc, scroll), [(250., 150.)]);
@@ -143,7 +145,7 @@ fn the_padding_of_the_scroll_view_counts() {
     unsafe {
         let Page { mut doc, scroll, .. } = page("height:150px;flex-shrink:0;padding-bottom:100px", 6, LINE);
         doc.set_scroll_offset(scroll, 0., 250.);
-        style(&mut doc, scroll, "height:150px;flex-shrink:0;padding-bottom:20px");
+        set_style(&mut doc, scroll, "height:150px;flex-shrink:0;padding-bottom:20px");
         doc.commit(W, H);
         assert_eq!((*scroll).scroll_y, limited(250., 320., 150.));
         assert_eq!(told(&mut doc, scroll), [(0., 170.)]);
@@ -159,7 +161,7 @@ fn the_overscroll_of_the_host_stays_alone() {
             let Page { mut doc, scroll, .. } = page("height:150px;flex-shrink:0", 6, LINE);
             doc.dpr = 2.625;
             doc.set_scroll_offset(scroll, 0., from);
-            style(&mut doc, scroll, "height:250px;flex-shrink:0");
+            set_style(&mut doc, scroll, "height:250px;flex-shrink:0");
             doc.commit(W, H);
             assert!(((*scroll).scroll_y - expected).abs() < 0.02, "from {from}: {}, expected {expected}", (*scroll).scroll_y);
             assert_eq!(told(&mut doc, scroll).len(), usize::from(from == 150.095), "from {from}");
@@ -190,10 +192,10 @@ fn only_the_scroll_view_that_changed_is_told() {
         doc.set_scroll_offset(first, 0., 150.);
         doc.set_scroll_offset(second, 0., 150.);
         doc.host.calls.clear();
-        style(&mut doc, other, "height:20px");
+        set_style(&mut doc, other, "height:20px");
         doc.commit(W, H);
         assert_eq!((told(&mut doc, first).len(), told(&mut doc, second).len()), (0, 0), "neither box nor content");
-        style(&mut doc, second, "height:300px;flex-shrink:0");
+        set_style(&mut doc, second, "height:300px;flex-shrink:0");
         doc.commit(W, H);
         assert_eq!(((*first).scroll_y, (*second).scroll_y), (150., 0.));
         assert!(!doc.host.calls.iter().any(|c| matches!(c, HostCall::SetScrollTo { view, .. }
@@ -208,10 +210,10 @@ fn a_hidden_scroll_view_keeps_its_offset() {
         let shown = "height:150px;flex-shrink:0";
         let Page { mut doc, scroll, .. } = page(shown, 6, LINE);
         doc.set_scroll_offset(scroll, 0., 120.);
-        style(&mut doc, scroll, "display:none");
+        set_style(&mut doc, scroll, "display:none");
         doc.commit(W, H);
         assert_eq!((*scroll).scroll_y, 120., "hidden");
-        style(&mut doc, scroll, shown);
+        set_style(&mut doc, scroll, shown);
         doc.commit(W, H);
         assert_eq!(((*scroll).scroll_y, told(&mut doc, scroll).len()), (120., 0), "shown again");
     }
@@ -230,7 +232,7 @@ fn a_nested_scroll_view_is_limited_by_itself() {
         doc.commit(W, H);
         doc.set_scroll_offset(inner, 0., 150.);
         doc.set_scroll_offset(outer, 0., 150.);
-        style(&mut doc, inner, "height:250px;flex-shrink:0");
+        set_style(&mut doc, inner, "height:250px;flex-shrink:0");
         doc.commit(W, H);
         assert_eq!(((*inner).scroll_y, (*outer).scroll_y), (50., 150.));
     }
