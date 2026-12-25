@@ -14,7 +14,8 @@ const [cmd, prefix]: [string, string[]] = pnpm && /\.c?js$/.test(pnpm) ? [proces
 
 // In Node-only hosts (e.g. Cloudflare Workers Builds) without `cargo` or a prebuilt BAKE_CSS_LINT,
 // skip the Rust CSS linter for the embedded docs web demos (CI lints examples/app with cargo).
-const hasCssLint = Boolean(process.env.BAKE_CSS_LINT) || spawnSync('cargo', ['--version'], { stdio: 'ignore' }).status === 0;
+const hasCssLint =
+  Boolean(process.env.BAKE_CSS_LINT) || spawnSync('cargo', ['--version'], { stdio: 'ignore' }).status === 0;
 const buildEnv = hasCssLint ? process.env : { ...process.env, BAKE_WEB_SKIP_CSS_LINT: '1' };
 if (!hasCssLint) {
   console.log('copy-demo: cargo and BAKE_CSS_LINT unavailable, building docs web demos with BAKE_WEB_SKIP_CSS_LINT=1');

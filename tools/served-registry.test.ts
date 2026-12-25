@@ -3,13 +3,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
-import { publishedVersion, servedIndex } from '../docs/scripts/served-registry.ts';
+import { readPublished, servedIndex, waitingModules } from '../docs/scripts/served-registry.ts';
 import { addModules, buildRegistry, compareVersions, readLock, satisfies } from '../packages/codegen/src/index.ts';
 import core from '../packages/core/package.json' with { type: 'json' };
-import published from '../registry/published.json' with { type: 'json' };
 import registry from '../registry/r/index.json' with { type: 'json' };
 
-const at = (bake: string) => (range: string) => satisfies(bake, range);
+/** What the site serves of `index` with these lines. */
+const serve = <I extends Parameters<typeof servedIndex>[0]>(index: I, bake: string, modules: Record<string, string>) =>
+  servedIndex(index, { bake, modules }, (range) => satisfies(bake, range));
 
 /** The real registry build, with one `recorder` version after the other. */
 function recorderRegistry(versions: { version: string; bake: string; dependencies?: string[] }[]) {
@@ -37,62 +38,101 @@ const VERSIONS = [
   { version: '1.1.3', bake: '>=1.0.0' },
 ];
 
-test('a module version waits until the BakeNative it needs is on npm', () => {
+test('a module version waits until published.json names it', () => {
   const { index } = recorderRegistry(VERSIONS);
 
-  const before = servedIndex<typeof index>(index, at('0.12.0')).modules.recorder;
+  const before = serve<typeof index>(index, '0.12.0', { recorder: '1.1.2' }).modules.recorder;
   assert.equal(before.latest, '1.1.2');
   assert.equal(before.description, 'Recorder 1.1.2');
   assert.deepEqual(Object.keys(before.versions), ['1.1.1', '1.1.2']);
 
-  assert.deepEqual(servedIndex(index, at('1.0.0')), index, 'the release raises only the published version');
+  assert.deepEqual(serve(index, '1.0.0', { recorder: '1.1.3' }), index);
 });
 
-test('bake add on the published version installs what the site serves', async () => {
-  const { dir, index } = recorderRegistry(VERSIONS);
+test('a range that promises too much does not make a version the latest, and its address stays', () => {
+  // As audio 1.1.3: the range says 0.12.0, the code needs the next release, and the site served it.
+  const { index } = recorderRegistry([...VERSIONS.slice(0, 2), { version: '1.1.3', bake: '>=0.12.0' }]);
+  const { recorder } = serve<typeof index>(index, '0.12.0', { recorder: '1.1.2' }).modules;
+  assert.equal(recorder.latest, '1.1.2');
+  assert.deepEqual(recorder.versions, index.modules.recorder.versions);
+});
+
+test('bake add takes the version the site offers, also in place of a newer one', async () => {
+  const { dir, index } = recorderRegistry([...VERSIONS.slice(0, 2), { version: '1.1.3', bake: '>=0.12.0' }]);
   const app = join(dir, 'app');
   mkdirSync(app);
-  const add = () =>
-    addModules(['recorder'], { root: app, targets: ['web'], registry: join(dir, 'r'), bakeVersion: '0.12.0' });
+  const add = (request: string, overwrite = false) =>
+    addModules([request], {
+      root: app,
+      targets: ['web'],
+      registry: join(dir, 'r'),
+      bakeVersion: '0.12.0',
+      overwrite,
+    });
+  const installed = () => readLock(app).modules.recorder!.version;
 
-  await assert.rejects(add(), /recorder@1\.1\.3 needs bake >=1\.0\.0/);
-  writeFileSync(join(dir, 'r/index.json'), JSON.stringify(servedIndex(index, at('0.12.0'))));
-  await add();
-  assert.equal(readLock(app).modules.recorder!.version, '1.1.2');
+  await add('recorder');
+  assert.equal(installed(), '1.1.3');
+  writeFileSync(join(dir, 'r/index.json'), JSON.stringify(serve(index, '0.12.0', { recorder: '1.1.2' })));
+  await add('recorder@1.1.3');
+  assert.equal(installed(), '1.1.3', 'an installed version can still be read');
+  await add('recorder@1.1.2', true);
+  assert.equal(installed(), '1.1.2');
+  rmSync(app, { recursive: true });
+  mkdirSync(app);
+  await add('recorder');
+  assert.equal(installed(), '1.1.2');
 });
 
-test('a module with no usable version is not served, and none may depend on it', () => {
-  const { index } = recorderRegistry([{ version: '1.0.0', bake: '>=1.0.0' }]);
-  assert.deepEqual(servedIndex(index, at('0.12.0')).modules, {});
+test('the build stops at a list that does not fit the modules', () => {
+  const { index } = recorderRegistry(VERSIONS);
+  assert.throws(() => serve(index, '0.12.0', {}), /has no line for recorder: add "recorder": "<version>"/);
+  assert.throws(
+    () => serve(index, '0.12.0', { recorder: '1.1.2', player: '1.0.0' }),
+    /names player, which is no module/,
+  );
+  assert.throws(() => serve(index, '0.12.0', { recorder: '1.1.9' }), /recorder@1\.1\.9, which does not exist/);
+  assert.throws(
+    () => serve(index, '0.12.0', { recorder: '1.1.3' }),
+    /recorder@1\.1\.3, which needs BakeNative >=1\.0\.0/,
+  );
+});
 
-  const player = {
-    latest: '1.0.0',
-    description: '',
-    versions: { '1.0.0': { description: '', bake: '>=0.0.1', dependencies: ['recorder'] } },
-  };
-  const both = { modules: { ...index.modules, player } };
-  assert.throws(() => servedIndex(both, at('0.12.0')), /player@1\.0\.0 is served, but no version of recorder/);
-  assert.deepEqual(servedIndex(both, at('1.0.0')), both);
+test('a newer version without a raised line does not stop the build, and is named', () => {
+  const { index } = recorderRegistry(VERSIONS);
+  assert.deepEqual(waitingModules(index, { bake: '0.12.0', modules: { recorder: '1.1.2' } }), [
+    'recorder@1.1.3 waits: the site offers 1.1.2',
+  ]);
+  assert.deepEqual(waitingModules(index, { bake: '1.0.0', modules: { recorder: '1.1.3' } }), []);
 });
 
 test('the build stops when it cannot tell what is published or needed', () => {
-  assert.equal(publishedVersion('{ "bake": "0.12.0" }'), '0.12.0');
-  assert.throws(() => publishedVersion(null), /published\.json is missing: add it/);
-  assert.throws(() => publishedVersion('{'), /published\.json: /);
+  const good = { bake: '0.12.0', modules: { recorder: '1.0.0' } };
+  assert.deepEqual(readPublished(JSON.stringify(good)), good);
+  assert.throws(() => readPublished(null), /published\.json is missing: add it/);
+  assert.throws(() => readPublished('{'), /published\.json: /);
   for (const text of ['{}', 'null', '{ "bake": "" }', '{ "bake": "latest" }', '{ "bake": 1 }']) {
-    assert.throws(() => publishedVersion(text), /published\.json: "bake" must be a version like 1\.0\.0/, text);
+    assert.throws(() => readPublished(text), /published\.json: "bake" must be a version like 1\.0\.0/, text);
+  }
+  for (const modules of ['null', '[]', '"1.0.0"']) {
+    const text = `{ "bake": "0.12.0", "modules": ${modules} }`;
+    assert.throws(() => readPublished(text), /published\.json: "modules" must name a version for each module/, text);
   }
   for (const bake of [undefined, '*']) {
     const recorder = { latest: '1.0.0', description: '', versions: { '1.0.0': { description: '', bake } } };
     assert.throws(
-      () => servedIndex({ modules: { recorder } }, at('0.12.0')),
+      () => serve({ modules: { recorder } }, '0.12.0', { recorder: '1.0.0' }),
       /recorder@1\.0\.0 does not say which BakeNative it needs/,
     );
   }
 });
 
-test('every official module has a version for the published BakeNative', () => {
+test('published.json has one good line for every official module', () => {
+  const text = readFileSync(new URL('../registry/published.json', import.meta.url), 'utf8');
+  // JSON.parse keeps the last of two equal keys, so a second line for a module shows only here.
+  assert.equal(text, JSON.stringify(JSON.parse(text), null, 2) + '\n', 'one line for each module');
+  const published = readPublished(text);
   assert.ok(compareVersions(published.bake, core.version) <= 0, 'registry/published.json is ahead of this checkout');
-  const served = servedIndex(registry, at(published.bake));
+  const served = serve(registry, published.bake, published.modules);
   assert.deepEqual(Object.keys(served.modules), Object.keys(registry.modules));
 });

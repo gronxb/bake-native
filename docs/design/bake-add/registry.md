@@ -69,15 +69,27 @@ A view's `.rs` files also count for mac when one defines `pub fn definition(`.
 
 The docs site deploys to Cloudflare (`docs/`, `pnpm deploy`); `predev` and `prebuild` run `copy-registry.ts`, which writes the usable part of `registry/r` to `public/r/bake`.
 
-A merge to `main` deploys the site, so it serves only module versions whose `bake` range includes the BakeNative on npm, written in `registry/published.json`. The newest of them is `latest`; the others wait, and a module with none is left out (`docs/scripts/served-registry.ts`).
+A merge to `main` deploys the site. A module version must not be offered before the BakeNative it needs is on npm.
+
+`registry/published.json` names the newest BakeNative on npm (`bake`) and one version for each module (`modules`). The site serves that version as `latest` (`docs/scripts/served-registry.ts`).
+
+A `bake` range alone does not prove this. `audio` 1.1.3 said `>=0.13.0`, but its Kotlin source used a method that came after 0.13.0.
+
+| You | Do |
+|---|---|
+| Add a module | Add its line, or the docs build stops |
+| Publish a new version of a module | Nothing: it waits, and the docs build prints its name |
+| Raise a line | Compile the module in an app on the published BakeNative first. Name the app and the platforms in the pull request |
+| Release BakeNative | Check `npm view bake-native version`. Then raise `bake` and all lines in one edit |
+
+Every version whose range includes the published BakeNative keeps its address, also one newer than its line. An app that has it can still run `bake module diff`.
 
 The build does not ask npm. It stops with a message when:
 
-- `registry/published.json` is missing, or its `bake` is not a version like `1.0.0`;
-- an official module version has no `bake` range, or `*`;
-- the `latest` served version of a module depends on a module left out.
-
-After a release, check `npm view bake-native version`, then raise `bake` in `registry/published.json`. Merging that change serves the waiting versions.
+- `registry/published.json` is missing, its `bake` is not a version like `1.0.0`, or `modules` is missing;
+- a module has no line, or a line has no module;
+- a line names a version that does not exist, or one that needs a newer BakeNative;
+- an official module version has no `bake` range, or `*`.
 
 GitHub raw is not used: it would serve waiting versions too, and a URL we serve survives a move of repository or host.
 
@@ -107,5 +119,5 @@ The lock records the alias, never a URL secret or a header value.
 | E1 | The official registry is current | `node packages/cli/dist/bake.js registry build --check` | `✓ registry  25 modules (up to date)`, exit 0 | ✅ 2026-12-23 |
 | E2 | Build, immutability, location order and private headers | `pnpm exec vitest run packages/cli/test/bake-add.test.ts packages/codegen/test/registry.test.ts -t registry` | `14 passed`, 23 skipped | ✅ 2026-12-23 |
 | E3 | The official URL | `OFFICIAL_URL` in `packages/codegen/src/registry/types.ts`; `curl -sI https://bake-native.com/r/bake/index.json` | `https://bake-native.com/r/bake`; status 200 | ✅ 2026-12-23 |
-| E4 | The docs build serves both generations | `node docs/scripts/copy-registry.ts` (`servedIndex`, `legacyIndexFile`) | in `docs/public/r`: `bake/index.json` is format 2, `index.json` equals `registry/legacy-index.json` | ✅ 2026-12-23 |
-| E5 | Versions that need an unreleased BakeNative wait, and missing data stops the build | `pnpm exec vitest run tools/served-registry.test.ts` | `5 passed` | ✅ 2026-12-23 |
+| E4 | The docs build serves both generations | `node docs/scripts/copy-registry.ts` (`servedIndex`, `legacyIndexFile`) | in `docs/public/r`: `bake/index.json` is format 2, `index.json` equals `registry/legacy-index.json` | ✅ 2026-12-25 |
+| E5 | The site offers the listed version, and a wrong or missing line stops the build | `pnpm exec vitest run tools/served-registry.test.ts` | `7 passed` | ✅ 2026-12-25 |
