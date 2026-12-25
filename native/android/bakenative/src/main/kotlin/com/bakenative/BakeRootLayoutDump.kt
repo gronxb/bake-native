@@ -38,9 +38,9 @@ internal fun BakeNativeRootView.layoutDumpJsonImpl(): String {
         if (v == null || !v.isAttachedToWindow) {
             null
         } else {
-            val tv = (v as? BakeText)
-                ?: if (textPtr != 0L && textPtr != ptr) jniViewForNode(h, textPtr) as? BakeText else null
-            val ownText = tv?.takeIf { it === v || holdsOneText(v) }
+            val tv = v.bakeText
+                ?: if (textPtr != 0L && textPtr != ptr) jniViewForNode(h, textPtr)?.bakeText else null
+            val ownText = tv?.takeIf { v.bakeText != null || holdsOneText(v) }
             DumpNodeViewMetrics(
                 onScreen = v.visibility == View.VISIBLE && v.width > 0 && v.height > 0,
                 dumpFontFamily = tv?.dumpFontFamily(),
@@ -53,4 +53,4 @@ internal fun BakeNativeRootView.layoutDumpJsonImpl(): String {
 
 /** The core counts the text of all runs of a box together. With several text views no single one has that count. */
 private fun holdsOneText(v: View): Boolean =
-    v is ViewGroup && (0 until v.childCount).count { v.getChildAt(it) is BakeText } == 1
+    v is ViewGroup && (0 until v.childCount).count { v.getChildAt(it).bakeText != null } == 1

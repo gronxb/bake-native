@@ -8,19 +8,29 @@ import android.view.accessibility.AccessibilityNodeProvider
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
-internal fun BakeText.setInlineAccessibility(payload: String) {
-    inlineProvider = if (payload.isEmpty()) null else InlineTextProvider(this, JSONObject(payload))
+/** The parts of a text that are stops of their own. The receiver is the view of the text. */
+internal fun View.setInlineAccessibility(payload: String) {
+    val text = bakeText ?: return
+    text.inlineProvider = if (payload.isEmpty()) null else InlineTextProvider(this, text.density, JSONObject(payload))
+    val hasDelegate = if (this is BakeView) hasAccessibilityDelegate else text.hasAccessibilityDelegate
     // Paragraphs without their own accessible metadata may have no host delegate.
-    if (inlineProvider != null && !hasAccessibilityDelegate) {
+    if (text.inlineProvider != null && !hasDelegate) {
         accessibilityDelegate = object : View.AccessibilityDelegate() {
-            override fun getAccessibilityNodeProvider(host: View) = inlineProvider
+            override fun getAccessibilityNodeProvider(host: View) = text.inlineProvider
         }
     }
     sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
 }
 
-/** Runs have no Android views. Keep their CSS frames local until a service asks for screen bounds. */
-internal class InlineTextProvider(private val paragraph: BakeText, tree: JSONObject) : AccessibilityNodeProvider() {
+/**
+ * Runs have no Android views, and the view of an image tells nothing itself. Keep their CSS frames local until a
+ * service asks for screen bounds.
+ */
+internal class InlineTextProvider(
+    private val paragraph: View,
+    private val density: Float,
+    tree: JSONObject,
+) : AccessibilityNodeProvider() {
     private val runs = mutableListOf<JSONObject>()
 
     init {
@@ -47,13 +57,17 @@ internal class InlineTextProvider(private val paragraph: BakeText, tree: JSONObj
         val rect = run.getJSONArray("rect")
         val x = rect.getDouble(0)
         val y = rect.getDouble(1)
-        fun px(dp: Double) = (dp * paragraph.density).roundToInt()
+        fun px(dp: Double) = (dp * density).roundToInt()
         val bounds = Rect(px(x), px(y), px(x + rect.getDouble(2)), px(y + rect.getDouble(3)))
         return AccessibilityNodeInfo.obtain().apply {
             setSource(paragraph, virtualViewId)
             setParent(paragraph)
             packageName = paragraph.context.packageName
-            className = if (run.getString("role") == "button") "android.widget.Button" else "android.widget.TextView"
+            className = when (run.getString("role")) {
+                "button" -> "android.widget.Button"
+                "img" -> "android.widget.ImageView"
+                else -> "android.widget.TextView"
+            }
             text = run.optString("name")
             viewIdResourceName = run.optString("testId").ifEmpty { null }
             isEnabled = paragraph.isEnabled && run.optJSONObject("states")?.optBoolean("disabled") != true
