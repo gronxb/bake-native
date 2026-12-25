@@ -20,7 +20,7 @@ Written before the first run. Nothing has been built or run yet.
 | --- | --- |
 | `android-mount` | 86 (first control, 12 pairs: -0.72 % [-5.14, +2.85], CANNOT ANSWER; it is repeated with 86; repeated: +0.18 % [-1.22, +1.08], good) |
 | `android-update` | 40, see below. Two controls said CANNOT ANSWER: 12 pairs +0.40 % [-1.98, +1.65], 18 pairs +0.37 % [-1.61, +2.07] |
-| `android-scroll` | not known yet |
+| `android-scroll` | CANNOT ANSWER: the control of 12 pairs, `main` against itself, said +0.44 % [-1.66, +8.31] and asked for 134; more than 24 was not allowed. See the last section |
 
 - **One last control for `android-update`** (2026-12-25, agreed before it starts; the new side has not run in this kind): 18 pairs were not narrower than 12, 3.68 points against 3.63. So the number is not raised step by step, because a control that is repeated until it passes can pass by chance.
   - It has 40 pairs. It is good when its 95 % range is at most 3 points wide and stays within -3 % and +3 %, as before.
@@ -37,3 +37,16 @@ Written before the first run. Nothing has been built or run yet.
 - Before the control, a trial of 2 pairs of each kind in a folder of its own. It only shows that the kit works and that the pictures are right. Its numbers do not count.
 - **Invalid, and no result:** a reboot or another device between control and comparison; another build or other work on the machine during a run; a different number of pairs or another APK than in the control; pictures of the first pair that differ in their lines, or rows without 2 to 4 lines.
 - A dropped pair is named with its reason and is not a time. "CANNOT ANSWER" is not a pass.
+
+## Changed on 2026-12-25 at 12:00: a calculated limit in place of the scroll row, before the rows it is taken from
+
+The new side is `26ae9dbc068acb173c645da5674f0dbecef9d2d4` from here on. Nothing of it has run.
+
+- **What is calculated:** the most that one new row can cost in a frame, as a part of the main thread's smallest time for a frame. It has to be at 3 % or below.
+  - The cost of one row is the upper end of the 95 % range of (new side - `main`) in ms, divided by the number of texts. `text-wrapped-remount` gives it for wrapped rows (24 texts), `text-label-remount` for rows of one line (100 texts). Both pages have to pass.
+  - The time of a frame is 1.32 ms. The smallest of 28 starts of `main` was 633.7 ms for 8 swipes, and 8 swipes have at most 480 frames (60 each). The frames were not counted.
+  - So a row may cost at most **39.6 us** more.
+- **One new row in a frame decides.** The finger moves 720 px in 96 ms, which is 125 px in a frame, and a row is 252 px high. This is calculated and not counted. The number for two rows, when Android prepares one ahead, stands beside the result and does not decide.
+- **Why these pages:** `remountMs` has the first recording of each text's drawing in it. `firstCommitMs` of `android-mount` ends before the first drawing, so a cost that moves from measuring to drawing would look like a gain there. `android-mount` keeps its own limit of +3 %.
+- **Not in any row:** the render thread, which puts the glyphs into the atlas.
+- Over the limit, the coordinator hears the number before anything else is done.
