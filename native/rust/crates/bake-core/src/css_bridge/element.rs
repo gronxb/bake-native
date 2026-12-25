@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use bake_css::{CssElement, ElementState};
+use bake_css::{CssElement, ElementState, Side};
 
 use crate::node::Node;
 use crate::tags::Tag;
@@ -19,6 +19,11 @@ fn read(child: &*mut Node) -> *mut Node {
     #[cfg(test)]
     READS.set(READS.get() + 1);
     *child
+}
+
+/// The nodes that selectors see: no generated boxes and no strings.
+fn elements(nodes: impl Iterator<Item = *mut Node>) -> impl Iterator<Item = NodeCssHandle> {
+    nodes.filter(|&c| unsafe { (*c).is_sibling() }).map(|c| NodeCssHandle(c))
 }
 
 /// Cheap, zero-copy `CssElement` handle wrapping a `*const Node` pointer.
@@ -113,10 +118,14 @@ impl CssElement for NodeCssHandle {
         }
     }
 
-    fn first_child(&self) -> Option<Self> {
-        unsafe {
-            (*self.0).children.iter().map(read).find(|&c| (*c).is_sibling()).map(|c| NodeCssHandle(c))
-        }
+    fn siblings(&self, side: Side) -> impl Iterator<Item = Self> {
+        let own = self.0;
+        let list: &[*mut Node] = unsafe { (*own).parent.as_ref() }.map_or(&[], |parent| &parent.children);
+        elements(side.from_outside(list.iter()).map(read).take_while(move |&c| !std::ptr::eq(c, own)))
+    }
+
+    fn children(&self) -> impl Iterator<Item = Self> {
+        elements(unsafe { &(*self.0).children }.iter().map(read))
     }
 
     fn previous_sibling(&self) -> Option<Self> {
@@ -127,7 +136,7 @@ impl CssElement for NodeCssHandle {
             }
             let kids = &(*p).children;
             let pos = kids.iter().position(|c| read(c) as *const Node == self.0)?;
-            kids[..pos].iter().rev().map(read).find(|&c| (*c).is_sibling()).map(|c| NodeCssHandle(c))
+            elements(kids[..pos].iter().rev().map(read)).next()
         }
     }
 
@@ -139,7 +148,7 @@ impl CssElement for NodeCssHandle {
             }
             let kids = &(*p).children;
             let pos = kids.iter().position(|c| read(c) as *const Node == self.0)?;
-            kids[pos + 1..].iter().map(read).find(|&c| (*c).is_sibling()).map(|c| NodeCssHandle(c))
+            elements(kids[pos + 1..].iter().map(read)).next()
         }
     }
 
