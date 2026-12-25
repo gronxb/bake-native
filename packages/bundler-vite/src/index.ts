@@ -8,6 +8,7 @@ export {
   DEV_REFRESH,
   devAppSources,
   NATIVE_EXPORT_CONDITION,
+  NATIVE_MAIN_FIELDS,
   NATIVE_RESOLVE_CONDITIONS,
   nativeResolveConfig,
   normalizeBuildOutputs,
@@ -15,6 +16,7 @@ export {
   resolveConditionsForTarget,
   VENDOR_CHUNK_PATTERN,
 } from './native-build.ts';
+export { browserFileOf, nativePackageFiles, type PlainFileNotice } from './plugins/package-files.ts';
 export { createFindingLedger } from './plugins/finding-ledger.ts';
 export {
   matchTsconfigPath,

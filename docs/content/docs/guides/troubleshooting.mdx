@@ -23,6 +23,12 @@ npm install
 
 If you built the tools yourself, set `BAKE_HERMESC` (or pass `--hermesc` to `bake build`) and `BAKE_CSS_LINT`.
 
+### A package imports a Node.js built-in [#package-needs-nodejs]
+
+Native targets have no Node.js modules such as `http` or `stream`. Use a web API, such as the global `fetch()`, or another package.
+
+Some packages also have a file for browsers that works. [Choose that file](/docs/guides/vite#choose-another-file-of-a-package) with an alias.
+
 ### The entry file must export a component [#root-component-export]
 
 Check the filename and export in the app's `src` directory.

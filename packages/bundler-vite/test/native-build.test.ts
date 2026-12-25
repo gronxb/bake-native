@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { defaultClientConditions } from 'vite';
+import { defaultServerConditions, defaultServerMainFields } from 'vite';
 import { describe, onTestFinished, test } from 'vitest';
 import { createViteTools } from '../src/runtime.ts';
 import {
@@ -12,6 +12,7 @@ import {
   DEV_REFRESH,
   devAppSources,
   NATIVE_EXPORT_CONDITION,
+  NATIVE_MAIN_FIELDS,
   NATIVE_RESOLVE_CONDITIONS,
   nativeResolveConfig,
   normalizeBuildOutputs,
@@ -141,16 +142,20 @@ describe('normalizeBuildOutputs and buildNativeBundle', () => {
 });
 
 describe('bake-native export condition resolution', () => {
-  test('NATIVE_RESOLVE_CONDITIONS prefixes Vite defaultClientConditions with bake-native', () => {
+  test('native targets take bake-native and what Vite takes where there is no browser', () => {
     assert.equal(NATIVE_EXPORT_CONDITION, 'bake-native');
-    assert.deepEqual([...NATIVE_RESOLVE_CONDITIONS], ['bake-native', ...defaultClientConditions]);
+    // Vite's list for Node.js, without `node`: Hermes is neither a browser nor Node.js.
+    const conditions = ['bake-native', ...defaultServerConditions.filter((name) => name !== 'node')];
+    assert.deepEqual([...NATIVE_RESOLVE_CONDITIONS], conditions);
+    assert.deepEqual([...NATIVE_MAIN_FIELDS], [...defaultServerMainFields]);
     for (const target of ['ios', 'android', 'mac', 'windows', undefined]) {
-      assert.deepEqual(resolveConditionsForTarget(target), ['bake-native', ...defaultClientConditions]);
+      assert.deepEqual(resolveConditionsForTarget(target), conditions);
     }
     assert.equal(resolveConditionsForTarget('web'), undefined);
     assert.deepEqual(nativeResolveConfig(true, 'ios'), {
       dedupe: ['react', 'react-dom'],
-      conditions: ['bake-native', ...defaultClientConditions],
+      conditions,
+      mainFields: [...defaultServerMainFields],
     });
     assert.deepEqual(nativeResolveConfig(false, 'web'), {
       dedupe: ['octane'],
@@ -168,7 +173,8 @@ describe('bake-native export condition resolution', () => {
         plugins: [],
         define: {},
       });
-      assert.deepEqual(cfg.resolve?.conditions, ['bake-native', ...defaultClientConditions]);
+      assert.deepEqual(cfg.resolve?.conditions, [...NATIVE_RESOLVE_CONDITIONS]);
+      assert.deepEqual(cfg.resolve?.mainFields, [...NATIVE_MAIN_FIELDS]);
     }
 
     const webCfg = createNativeBuildConfig({
@@ -263,8 +269,8 @@ describe('bake-native export condition resolution', () => {
         .join('\n');
       assert.match(code, /NATIVE_ROOT_ENTRY/, `${target} should resolve bake-native root entry`);
       assert.match(code, /NATIVE_SUB_ENTRY/, `${target} should resolve bake-native subpath entry`);
-      assert.match(code, /STANDARD_BROWSER_CONDITION/, `${target} should preserve standard Vite browser condition`);
-      assert.doesNotMatch(code, /BROWSER_ROOT_ENTRY|WEB_ROOT_ENTRY|WEB_SUB_ENTRY/);
+      assert.match(code, /FALLBACK_CONDITION/, `${target} should not take the file for browsers`);
+      assert.doesNotMatch(code, /BROWSER_ROOT_ENTRY|WEB_ROOT_ENTRY|WEB_SUB_ENTRY|STANDARD_BROWSER_CONDITION/);
     }
 
     const webOutputs = await buildNativeBundle(tools.build, {
@@ -281,6 +287,7 @@ describe('bake-native export condition resolution', () => {
       .map((o) => o.code)
       .join('\n');
     assert.match(webCode, /BROWSER_ROOT_ENTRY/, 'web target should NOT resolve bake-native root entry');
+    assert.match(webCode, /STANDARD_BROWSER_CONDITION/, 'web target should take the file for browsers');
     assert.match(webCode, /WEB_SUB_ENTRY/, 'web target should resolve default subpath entry');
     assert.doesNotMatch(webCode, /NATIVE_ROOT_ENTRY|NATIVE_SUB_ENTRY/);
 
@@ -300,6 +307,6 @@ describe('bake-native export condition resolution', () => {
       .map((o) => o.code)
       .join('\n');
     assert.match(customCode, /NATIVE_ROOT_ENTRY/);
-    assert.match(customCode, /STANDARD_BROWSER_CONDITION/);
+    assert.match(customCode, /FALLBACK_CONDITION/);
   });
 });

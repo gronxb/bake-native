@@ -1,5 +1,6 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { InlineConfig, UserConfig } from 'vite';
+import type { PlainFileNotice } from './plugins/package-files.ts';
 
 /** Vite build keys managed exclusively by BakeNative. */
 export const MANAGED_VITE_BUILD_KEYS = [
@@ -74,6 +75,8 @@ export interface NativeBuildParams {
   resumableVendorSplit?: boolean;
   plugins: any[];
   define: Record<string, string>;
+  /** Called once for each package that has a file for browsers where a native target takes its plain one. */
+  onPlainFile?: (notice: PlainFileNotice) => void;
   realpath?: (path: string) => string;
 }
 

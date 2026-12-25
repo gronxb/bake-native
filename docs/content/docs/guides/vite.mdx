@@ -1,6 +1,6 @@
 ---
 title: Configure the Vite bundler
-description: Share constants and aliases across native and web builds, add a plugin for browser HTML and publish files such as robots.txt.
+description: Share constants and aliases across native and web builds, choose the file your app gets from an npm package, add a plugin for browser HTML and publish files such as robots.txt.
 ---
 
 <Availability scope="cli" />
@@ -81,6 +81,48 @@ For editor support, merge the matching mapping into `compilerOptions`.
 
 If you use the native TypeScript preset, check the Node-based config separately with `@types/node`.
 Keep the native preset for your app source.
+
+## Choose another file of a package
+
+An npm package can have several files for the same import. The target decides which one your app gets.
+
+| Target | File of the package |
+|---|---|
+| iOS, Android, macOS, Windows | The one for `bake-native`, then the one for `react-native` if it runs without React Native, then the default one |
+| Web | The one for browsers, then the default one |
+
+A file for browsers may need a page with a `document`, so native targets skip it.
+When your app gets the default file instead, the build tells you once per package:
+
+```text
+decode-named-character-reference@1.3.0: native targets take index.js, not its file for browsers (index.dom.js). To choose another file, set vite.resolve.alias in bake.config.ts.
+```
+
+A default file that needs Node.js fails the build. For `node-fetch` 2 the message starts like this:
+
+```text
+importing Node.js built-in `http` is not supported on native targets
+```
+
+In your own code, call the global `fetch()` instead.
+If a library imports `node-fetch`, choose its file for browsers, which passes on the global `fetch()`:
+
+```ts title="bake.config.ts"
+import { defineConfig } from 'bake-native';
+
+export default defineConfig({
+  targets: ['ios', 'android'],
+  vite: {
+    resolve: {
+      alias: { 'node-fetch': 'node-fetch/browser.js' }, // [!code ++]
+    },
+  },
+});
+```
+
+The alias holds for every target. Choose a file for browsers only if it works without a `document`.
+If the package does not export that file, give its path:
+`fileURLToPath(new URL('./node_modules/pkg/browser.js', import.meta.url))`.
 
 ## Serve files from a public folder
 

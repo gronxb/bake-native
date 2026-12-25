@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs';
 import type { InlineConfig } from 'vite';
+import { nativePackageFiles } from './plugins/package-files.ts';
 import type { BundlerOutput, NativeBuildParams } from './types.ts';
 
 /** Entry names of a `bake dev` native bundle: the app and React's refresh runtime. */
@@ -17,28 +18,31 @@ export const OCTANE_PURE_FUNCTIONS = ['defineUniversalComponent', 'universalPlan
 export const NATIVE_EXPORT_CONDITION = 'bake-native';
 
 /**
- * Vite client resolve conditions (`defaultClientConditions`) prefixed with `'bake-native'`
- * so packages can ship dedicated native entry files while preserving standard resolution.
+ * The conditions of a native target: `'bake-native'` and Vite's own without `browser`. A package's
+ * file for browsers expects a DOM, which no native target has.
  */
-export const NATIVE_RESOLVE_CONDITIONS = [
-  NATIVE_EXPORT_CONDITION,
-  'module',
-  'browser',
-  'development|production',
-] as const;
+export const NATIVE_RESOLVE_CONDITIONS = [NATIVE_EXPORT_CONDITION, 'module', 'development|production'] as const;
+
+/** The package.json fields that name a main file, for a package without `exports`: Vite's own without `browser`. */
+export const NATIVE_MAIN_FIELDS = ['module', 'jsnext:main', 'jsnext'] as const;
 
 /** Returns Vite `resolve.conditions` for `target`, or `undefined` on `'web'` to keep Vite defaults. */
 export function resolveConditionsForTarget(target?: string): string[] | undefined {
   return target === 'web' ? undefined : [...NATIVE_RESOLVE_CONDITIONS];
 }
 
-/** Returns Vite `resolve` options (`dedupe` and target-appropriate `conditions`) for native builds. */
-export function nativeResolveConfig(isReact: boolean, target?: string): { dedupe: string[]; conditions?: string[] } {
+/** Vite's `conditions` and `mainFields` for `target`, or nothing on `'web'` to keep Vite's defaults. */
+export function packageResolveConfig(target?: string): { conditions?: string[]; mainFields?: string[] } {
   const conditions = resolveConditionsForTarget(target);
-  return {
-    dedupe: isReact ? ['react', 'react-dom'] : ['octane'],
-    ...(conditions && { conditions }),
-  };
+  return conditions ? { conditions, mainFields: [...NATIVE_MAIN_FIELDS] } : {};
+}
+
+/** Returns Vite `resolve` options (`dedupe` and what a target takes from a package) for native builds. */
+export function nativeResolveConfig(
+  isReact: boolean,
+  target?: string,
+): { dedupe: string[]; conditions?: string[]; mainFields?: string[] } {
+  return { dedupe: isReact ? ['react', 'react-dom'] : ['octane'], ...packageResolveConfig(target) };
 }
 
 function safeRealpath(path: string): string {
@@ -85,7 +89,8 @@ export function createNativeBuildConfig(params: NativeBuildParams): InlineConfig
         : { jsx: { runtime: 'automatic', development: false } },
     }),
     logLevel: 'silent',
-    plugins: params.plugins,
+    // After the app's own names (tsconfig paths, platform files), which come first.
+    plugins: params.target === 'web' ? params.plugins : [...params.plugins, nativePackageFiles(params.onPlainFile)],
     define: params.define,
     css: CHECKED_CSS,
     build: {

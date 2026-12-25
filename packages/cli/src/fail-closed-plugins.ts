@@ -3,16 +3,25 @@
 // - `moduleGraphPlugin`: lazy, memoized reverse importer graph for `node_modules/` attribution
 import { existsSync, readFileSync } from 'node:fs';
 import { relative } from 'node:path';
+import { browserFileOf, type PlainFileNotice } from '@bake-native/bundler-vite';
 import { importLine, isNodeBuiltin, nodeBuiltinIssue } from '@bake-native/compiler';
 import { realpathOr, type BuildFinding } from './build-checks.ts';
 
-/** Extract non-type named imports from `import { a, b as c } from '<specifier>'`. */
+/** What a build says of a package that has a file for browsers where a native target takes the plain one. */
+export function plainFileWarning({ name, version, file, browser }: PlainFileNotice): string {
+  return `${name}@${version}: native targets take ${file}, not its file for browsers (${browser}). To choose another file, set vite.resolve.alias in bake.config.ts.`;
+}
+
+/** Extract non-type names from `import { a, b as c } from '<specifier>'` and `export { a } from '<specifier>'`. */
 export function collectImportedNames(text: string, specifier: string): string[] {
   const names: string[] = [];
   const esc = specifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`\\bimport\\s+(?!type\\b)([^'";]*?)\\s*from\\s*['"]${esc}['"]`, 'g');
+  const re = new RegExp(
+    `\\b(?:import(?!\\s*type\\b)([^'";]*?)|export\\s*(\\{[^}]*\\}))\\s*from\\s*['"]${esc}['"]`,
+    'g',
+  );
   for (const m of text.matchAll(re)) {
-    const braces = /\{([^}]*)\}/.exec(m[1]);
+    const braces = /\{([^}]*)\}/.exec(m[1] ?? m[2]!);
     if (!braces) continue;
     for (const part of braces[1].split(',')) {
       const cleaned = part.trim();
@@ -74,7 +83,8 @@ export function nodeBuiltinImports(root: string) {
         const line = importLine(text, source);
         const list = findings.get(virtualId) ?? [];
         if (!list.some((f) => f.file === file && f.line === line && f.subject === source)) {
-          list.push({ file, line, column: 1, ...nodeBuiltinIssue(source) });
+          const browser = cleanImporter ? browserFileOf(cleanImporter) : undefined;
+          list.push({ file, line, column: 1, ...nodeBuiltinIssue(source, browser) });
           findings.set(virtualId, list);
         }
         return virtualId;
