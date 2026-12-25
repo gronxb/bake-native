@@ -251,6 +251,13 @@ extension BakeHeaderSpec {
   var stylesBar: Bool {
     transparent || backgroundColor != nil || blurEffect != nil || !shadowVisible || titleColor != nil
   }
+
+  /// The title's color where this kit draws the header itself. UIKit's bar gets the same through its appearance.
+  func titleColor(over style: BakeBarStyle) -> UIColor { titleColor ?? style.foreground ?? .label }
+
+  func subtitleColor(over style: BakeBarStyle) -> UIColor {
+    (titleColor ?? style.foreground)?.withAlphaComponent(0.75) ?? .secondaryLabel
+  }
 }
 
 /// The keyboard of a text field follows the page the field is in.
