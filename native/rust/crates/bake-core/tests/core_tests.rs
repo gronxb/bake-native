@@ -3114,6 +3114,14 @@ fn measure_in_window_aligns_page_scroll_transform_and_modal_window_coords() {
         doc.insert_node(modal, modal_child, std::ptr::null_mut());
         doc.insert_node(card, modal, std::ptr::null_mut());
         doc.insert_node(scroller, card, std::ptr::null_mut());
+        // More than the box holds, so that the offset below exists.
+        let more = doc.create_node(Tag::View);
+        doc.set_style(more, StyleKey::Width, 400.0, UNIT_POINT);
+        doc.set_style(more, StyleKey::Height, 300.0, UNIT_POINT);
+        for box_ in [card, more] {
+            doc.set_style(box_, StyleKey::FlexShrink, 0.0, UNIT_POINT);
+        }
+        doc.insert_node(scroller, more, std::ptr::null_mut());
         doc.insert_node(doc.root, scroller, std::ptr::null_mut());
 
         doc.set_scroll_offset(scroller, 4.0, 12.0);
@@ -3296,6 +3304,14 @@ fn bounding_client_rect_aligns_with_measure_in_window_on_offset_root_with_opaque
 
         doc.insert_node(modal, cover, std::ptr::null_mut());
         doc.insert_node(scroller, target, std::ptr::null_mut());
+        // More than the box holds, so that the offset below exists.
+        let more = doc.create_node(Tag::View);
+        doc.set_style(more, StyleKey::Width, 400.0, UNIT_POINT);
+        doc.set_style(more, StyleKey::Height, 300.0, UNIT_POINT);
+        for box_ in [target, more] {
+            doc.set_style(box_, StyleKey::FlexShrink, 0.0, UNIT_POINT);
+        }
+        doc.insert_node(scroller, more, std::ptr::null_mut());
         doc.insert_node(doc.root, header, std::ptr::null_mut());
         doc.insert_node(doc.root, scroller, std::ptr::null_mut());
         doc.insert_node(doc.root, modal, std::ptr::null_mut());

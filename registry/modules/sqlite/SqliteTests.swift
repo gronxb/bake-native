@@ -160,6 +160,24 @@ final class SqliteTests: XCTestCase {
     _ = try await m.invokeAsync("close", [handle])
   }
 
+  func testATransactionMadeOfSeparateCalls() async throws {
+    let raw = try await m.invokeAsync("open", ["steps.db"])
+    let handle = try XCTUnwrap(raw as? String)
+    for sql in ["BEGIN IMMEDIATE", "CREATE TABLE t (id INTEGER PRIMARY KEY)", "INSERT INTO t VALUES (1)"] {
+      _ = try await m.invokeAsync("execute", [handle, sql])
+    }
+    // SQLite has no transaction inside a transaction, and the open one keeps its rows.
+    await assertCode("E_FAILED") {
+      try await self.m.invokeAsync("executeBatch", [handle, ["INSERT INTO t VALUES (2)"]])
+    }
+    await assertCode("E_FAILED") { try await self.m.invokeAsync("execute", [handle, "BEGIN"]) }
+    _ = try await m.invokeAsync("execute", [handle, "COMMIT"])
+    let result = try await m.invokeAsync("query", [handle, "SELECT COUNT(*) FROM t"])
+    let rows = try XCTUnwrap((result as? [String: Any])?["rows"] as? [[Any]])
+    XCTAssertEqual((rows[0][0] as? NSNumber)?.intValue, 1)
+    _ = try await m.invokeAsync("close", [handle])
+  }
+
   func testClosedUnknownHandlesPathTraversalAndBadArgsFailClosed() async throws {
     // Unknown handle close is a no-op; execute/query/executeBatch reject E_ARGUMENT.
     _ = try await m.invokeAsync("close", ["nonexistent"])

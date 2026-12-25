@@ -291,4 +291,25 @@ mod tests {
             assert!(br[2] > 230 && br[0] < 25 && br[3] == 255);
         }
     }
+
+    /// The ring lies on the edge of the box until every side has a line. A width whose style is `none` is no line.
+    #[test]
+    fn a_border_without_a_style_leaves_the_focus_ring_at_the_edge() {
+        let ring = |border: &str| unsafe {
+            let mut doc = test_doc();
+            doc.load_stylesheet(&format!(".box {{ width: 40px; height: 20px; {border} }}"));
+            let node = doc.create_node(Tag::View);
+            doc.set_class_list(node, "box");
+            doc.insert_node(doc.root, node, std::ptr::null_mut());
+            doc.commit(390.0, 844.0);
+            let spec = prepare_node_box_effects(node, true, true).expect("a ring");
+            let image = rasterize_prepared_effects(&spec, 1.0).unwrap();
+            (image.outsets_px, image.bitmap.width, image.bitmap.premul_rgba)
+        };
+        let at_the_edge = ring("");
+        for border in ["border-width: 1px", "border-width: 1px; border-style: none", "border-width: 1px; border-style: hidden"] {
+            assert!(ring(border) == at_the_edge, "{border}");
+        }
+        assert!(ring("border: 1px solid transparent") != at_the_edge, "a line on every side");
+    }
 }

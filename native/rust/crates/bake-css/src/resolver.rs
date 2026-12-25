@@ -5,6 +5,7 @@ mod cascade;
 mod copy;
 mod inline_patch;
 mod matching;
+pub(crate) use matching::is_structural;
 mod motion_resolve;
 mod vars;
 
@@ -268,7 +269,7 @@ impl StyleResolver {
                     if sel.compounds.iter().any(|c| c.never_matches) {
                         continue;
                     }
-                    if !ua && matching::is_structural(sel) {
+                    if !ua && is_structural(sel) {
                         r.has_structural_selectors = true;
                     }
                     r.invalidation.add(sel);

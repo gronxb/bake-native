@@ -103,7 +103,8 @@ extension BakeUIKitHost {
     let (streamId, nextId) = BakeHttpStreamRequest.nextStreamId(after: nextHttpStreamId)
     nextHttpStreamId = nextId
 
-    if !parsed.hasBinaryBody, let store = _prefetchStore, store.claim(
+    // A prefetch follows redirects, so only a request that may follow takes one.
+    if parsed.followRedirects, !parsed.hasBinaryBody, let store = _prefetchStore, store.claim(
       streamId: streamId,
       method: parsed.method,
       url: parsed.urlString,
@@ -121,6 +122,7 @@ extension BakeUIKitHost {
     let urlStr = parsed.urlString
     let binary = parsed.binary
     let buffered = parsed.buffered
+    let redirects = parsed.followRedirects ? nil : BakeRedirectStop()
 
     let task = Task { @MainActor [weak self] in
       @MainActor func open(_ response: URLResponse) -> Int {
@@ -138,7 +140,7 @@ extension BakeUIKitHost {
 
       do {
         if buffered {
-          let (data, response) = try await URLSession.shared.data(for: req)
+          let (data, response) = try await URLSession.shared.data(for: req, delegate: redirects)
           self?.httpStreams.removeValue(forKey: streamId)
           if Task.isCancelled { return }
           let status = open(response)
@@ -148,7 +150,7 @@ extension BakeUIKitHost {
           self?.onDispatchHostEvent?("HttpStream.done", ["id": Int(streamId), "status": status, "aborted": false])
           return
         }
-        let (bytes, response) = try await session.bytes(for: req)
+        let (bytes, response) = try await session.bytes(for: req, delegate: redirects)
         if Task.isCancelled {
           self?.httpStreams.removeValue(forKey: streamId)
           self?.onDispatchHostEvent?("HttpStream.done", ["id": Int(streamId), "status": 200, "aborted": true])

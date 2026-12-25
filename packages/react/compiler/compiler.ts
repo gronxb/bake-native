@@ -16,7 +16,6 @@ import {
   lineStartsOf,
   parseSync,
   SUPPORT,
-  UI_COMPONENTS,
   targetSides,
   SWIFT_UI_TARGETS,
   UI_SWIFT_STYLE_KEYS,
@@ -35,6 +34,7 @@ import {
 } from './source-bindings.ts';
 import { unsentEventIssue } from '@bake-native/core/host';
 import { checkReactStyle, literal } from './style-check.ts';
+import { REACT_UI, REACT_UI_ROOT } from './ui-table.ts';
 import * as contract from '../src/primitives.contract.js';
 import { reactViewWrapper } from './native-view-codegen.ts';
 export { reactViewFiles, reactViewFiles as viewFiles } from './native-view-codegen.ts';
@@ -43,7 +43,8 @@ import { jsxRuntime } from './host-calls.ts';
 export { hostCalls } from './host-calls.ts';
 import { checkReactList } from './react-list-check.ts';
 import { createReactDomStubs } from './react-dom-stubs.ts';
-import { instrumentCheckedHost } from './checked-host-instrument.ts';
+import { hasMemberTag, namesEveryComponent } from './jsx-tags.ts';
+import { instrumentCheckedHost, type CheckedHostEdit } from './checked-host-instrument.ts';
 export * from '../src/primitives.contract.js';
 
 export const firstFramePolicy = {
@@ -55,6 +56,9 @@ export const firstFramePolicy = {
 const adapter = fileURLToPath(new URL('../src', import.meta.url)).replaceAll('\\', '/');
 const checkedHost = `${adapter}/checked-host.js`;
 const ownModule = (path) => path.startsWith(adapter + '/');
+
+// The comment lowerViews puts before the first line. Places are counted without it.
+const LOWERED_LEAD = /^\/\*\* @jsxImportSource \S+ \*\/ /;
 
 const REACT_TRANSFORM_CACHE_MAX = 1024;
 const reactTransformCache = new Map<string, { code: string; map: any } | null>();
@@ -151,7 +155,9 @@ function checkSource(
   // Only app sources shared with native have a portable intrinsic host contract.
   const shared = native || !/(?:^|\/)node_modules\/|\.web\.[^.]+$/.test(file);
   const hostProps: any[] = [];
+  // The pass that looks for places to instrument reports nothing, so it reads no styles.
   const checkStyle = (node: any, component: string | null, at: any, inSvg = false) =>
+    instrument ||
     checkReactStyle(
       {
         scope,
@@ -182,7 +188,9 @@ function checkSource(
     }
     const primitive = isReactPkg && Object.hasOwn(contract.primitiveProps, name);
     const view = binding && importedView?.(binding.module, binding.defaultImport ? 'default' : binding.name);
-    const universal = binding?.module === '@bake-native/react/ui';
+    // The root exports it too, with the same props. Its style and spreads are those of a primitive there.
+    const uiFromRoot = isReactPkg && !primitive && Boolean(REACT_UI_ROOT[name]);
+    const universal = uiFromRoot || binding?.module === '@bake-native/react/ui';
     const swift = binding?.module === '@bake-native/react/ui/swift-ui';
     const intrinsic =
       !binding && (tagNode.type === 'Literal' || (tagNode.type === 'JSXIdentifier' && /^[a-z]/.test(name)));
@@ -213,7 +221,7 @@ function checkSource(
       handlers = [];
     for (const attr of attributes) {
       if (!attr.name) {
-        if (primitive && attr.node.type === 'JSXSpreadAttribute') continue;
+        if ((primitive || uiFromRoot) && attr.node.type === 'JSXSpreadAttribute') continue;
         if (native && intrinsic && attr.value) {
           if (call && attr.value.type === 'SpreadElement') {
             instrument?.('element', call);
@@ -327,7 +335,7 @@ function checkSource(
         if (key === 'onPress') result.events.add('click');
         if (key === 'onLayout') result.events.add('parentlayout');
       } else if (universal || swift) {
-        const spec = universal ? UI_COMPONENTS[name] : contract.SWIFT_UI_COMPONENTS[name];
+        const spec = uiFromRoot ? REACT_UI_ROOT[name] : universal ? REACT_UI[name] : contract.SWIFT_UI_COMPONENTS[name];
         const supported = spec?.props ?? spec;
         if (!supported?.includes(key))
           report(
@@ -338,7 +346,7 @@ function checkSource(
           );
         else if (spec?.values?.[key] && v !== undefined && !spec.values[key].includes(v))
           report(at, 'ui-value', `Use one of ${spec.values[key].join(', ')} for ${name}.${key}.`, key);
-        if (universal && SWIFT_UI_TARGETS.includes(target) && name !== 'Host' && key === 'style') {
+        if (universal && !uiFromRoot && SWIFT_UI_TARGETS.includes(target) && name !== 'Host' && key === 'style') {
           for (const val of alternatives(value, scope))
             if (
               val?.type !== 'ObjectExpression' ||
@@ -375,9 +383,9 @@ function checkSource(
     }
   }
 
-  // `call`: the element is created by a call (compiled JSX, createElement). An element type the
-  // build cannot resolve there is checked when the element is created (checked-host.js).
-  function checkTag(node: any, attrs: any, call?: any) {
+  // `site`: where the element is created (JSX, a createElement call) or cloned. An element type the
+  // build cannot resolve is checked there when the app runs (checked-host.js).
+  function checkTag(node: any, attrs: any, method: CheckedHostEdit['method'], site: any) {
     if (node.type === 'JSXIdentifier' && /^[a-z]/.test(node.name)) return host(node, attrs);
     const local = node.type === 'JSXIdentifier' ? { ...node, type: 'Identifier' } : node;
     // Keep indexed tag lookups intact so each unresolved lookup reports once.
@@ -419,20 +427,19 @@ function checkSource(
           const ownerFactory = owner?.type === 'CallExpression' ? reference(owner.callee, scope) : null;
           if (ownerFactory?.module === 'react' && ownerFactory.name === 'createContext') continue;
         }
-        if (call) instrument?.('element', call);
-        else
-          report(
-            node,
-            'react-element',
-            'The element type cannot be checked. Import a component or write explicit branches with supported host tags.',
-          );
+        // On web only JSX is checked: createElement and cloneElement calls are the browser's own.
+        if (native || method.startsWith('jsx')) instrument?.(method, site);
         continue;
       }
-      host(tag, attrs, node, call);
+      host(tag, attrs, node, method === 'element' ? site : undefined);
     }
   }
 
+  // JSX written as a child or an attribute value: an expression there needs braces.
+  const embedded = new Set<any>();
   walk(program, (n) => {
+    if (n.type === 'JSXElement' || n.type === 'JSXFragment') for (const child of n.children) embedded.add(child);
+    if (n.type === 'JSXAttribute') embedded.add(n.value);
     if (n.type !== 'JSXElement' && n.type !== 'CallExpression') return;
     scope = index.at(n);
     if (n.type === 'JSXElement' && live(n.openingElement.start, n.openingElement.end)) {
@@ -453,7 +460,7 @@ function checkSource(
           }
         }
       }
-      checkTag(opening.name, jsxAttributes(n));
+      checkTag(opening.name, jsxAttributes(n), embedded.has(n) ? 'jsx-child' : 'jsx', n);
     }
     if (n.type !== 'CallExpression' || !live(n.start, n.callee.end)) return;
     const binding = reference(n.callee, scope);
@@ -494,10 +501,10 @@ function checkSource(
     if (clone) {
       if (!attrs.length) return;
       for (const original of alternatives(tag, scope)) {
-        if (original?.type === 'JSXElement') checkTag(original.openingElement.name, attrs);
+        if (original?.type === 'JSXElement') checkTag(original.openingElement.name, attrs, 'clone', n);
         else if (native) instrument?.('clone', n);
       }
-    } else checkTag(tag, attrs, n);
+    } else checkTag(tag, attrs, 'element', n);
   });
   if (native && hostProps.length) {
     for (const i of elementRefIssues(program, new Set(), [], undefined, undefined, hostProps, target))
@@ -599,11 +606,14 @@ export function reactChecks(root, target, catalog = []) {
         if (view) wrappers.set(id, view);
         const path = id.replaceAll('\\', '/');
         const isJsxFile = /\.[jt]sx$/.test(path);
+        const jsx = isJsxFile && (!namesEveryComponent(code) || (target !== 'web' && hasMemberTag(code)));
         if (
-          target === 'web' ||
           view ||
           !/\.[cm]?[jt]sx?$/.test(path) ||
-          !(/cloneElement|createElement|jsx/.test(code) || (isJsxFile && code.includes('...')))
+          !(
+            jsx ||
+            (target !== 'web' && (/cloneElement|createElement|jsx/.test(code) || (isJsxFile && code.includes('...'))))
+          )
         )
           return;
         if (ownModule(path) || /\/node_modules\/(react|react-dom|react-reconciler|scheduler)\//.test(path)) return;
@@ -622,7 +632,9 @@ export function reactChecks(root, target, catalog = []) {
             (method, node, tag) => edits.set(`${method}:${node.start}`, { method, node, tag }),
           );
           if (!edits.size) return null;
-          return instrumentCheckedHost(code, file, target, checkedHost, edits.values(), loc);
+          const lead = LOWERED_LEAD.exec(code)?.[0].length ?? 0;
+          const place = (name, source, offset) => loc(name, source.slice(lead), offset - lead);
+          return instrumentCheckedHost(code, file, target, checkedHost, edits.values(), place);
         });
       },
     },
