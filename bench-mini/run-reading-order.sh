@@ -8,7 +8,7 @@
 # <lanes> is the list of the lanes on this machine (beside.mjs); it and a filled host-processes.txt beside this file stay on the machine.
 [[ -n "$2" ]] || { echo "usage: run-reading-order.sh <out> <lanes>"; exit 2; }
 here=${0:A:h}; out=${1:A}; lanes=${2:A}
-for f in $lanes $here/host-processes.txt; do [[ -s $f ]] || { echo "NOT STARTED: no ${f:t}"; exit 1; }; done
+for f in $lanes $here/host-processes.txt $here/standing-services.txt; do [[ -s $f ]] || { echo "NOT STARTED: no ${f:t}"; exit 1; }; done
 for f in before after mark; do [[ -x $out/$f ]] || { echo "NOT STARTED: no $out/$f"; exit 1; }; done
 [[ ! -e $out/mark-rounds.json ]] || { echo "NOT STARTED: this folder already holds a measurement; its result counts"; exit 1; }
 . $here/hold-merges.sh

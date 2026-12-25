@@ -15,7 +15,7 @@ Exit code 7 means that a build, a test, an install or a device ran beside a pair
 says that no lane of ours ran it: `node bench-mini/reading-order.mjs <out2> --decided`. It runs no program, marks the pairs, and exit code 5 means the parts go on.
 Nobody computes a range before the last part has printed the answer.
 Both `run` scripts need two lists that stay on the machine and go into no branch and no message: `<lanes>` ("<short name> <absolute path>", each lane
-names its own, see `beside.mjs`) and `bench-mini/host-processes.txt` (see `host-processes.mjs`). For #1019 the second one must let the Chromium of the measurement through.
+names its own, see `beside.mjs`) and `bench-mini/host-processes.txt` (see `host-processes.mjs`). For #1019 the second one must let the Chromium of the measurement through. A third one, `bench-mini/standing-services.txt`, names the two standing services whose `simctl` and `devicectl` are no mark (see `standing.mjs`).
 Before the quiet check `cleaned.py` may wait up to 35 minutes for the owner's cleaning job, inside `slot bench`. It takes
 the path of the log from a local file on the machine (`PATH_FILE` in `cleaned.py`). Without that file it says "not known" and does not wait.
 Run `/usr/bin/python3 bench-mini/own_test.py` and `cleaned_test.py` once on the machine before the first measurement. A measurement script starts nothing

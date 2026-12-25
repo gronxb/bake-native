@@ -26,6 +26,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { closedBy } from '../../../bench-mini/beside.mjs';
 import { machine, roundNote, withLoad } from '../../../bench-mini/lib.mjs';
 import { joined, watch } from '../../../bench-mini/marks.mjs';
+import { startsLine } from '../../../bench-mini/standing.mjs';
 import { serve } from '../../parity/lib/serve.ts';
 import { renderers, type Renderer } from './app.ts';
 
@@ -256,6 +257,7 @@ async function run<T>(url: string, measure: (page: Page) => Promise<T>) {
 /** With `--lanes`: what was beside each run, looked at after it (bench-mini/marks.mjs). Started when the browser is up. */
 let look: ((run: string) => any) | undefined;
 const seen: any[] = [];
+const sides = ['base', 'head'];
 /** The rows without rounds. Their numbers are said after the last look, and only when no run of the row is marked. */
 const later: { row: string; runs: number[]; say: () => void }[] = [];
 
@@ -391,6 +393,11 @@ try {
     if (mark) console.log(`  ${mark}`);
     for (const one of found) if (!one.listed || one.load) console.log(`  ${JSON.stringify(one)}`);
   }
+  if (look)
+    for (const { row, runs } of later) {
+      const looks = runs.map((run, i) => [sides[i]!, seen[run - 1].found]);
+      console.log(`${row}: ${startsLine(looks, sides)}`);
+    }
   for (const { row, runs, say } of later) {
     // Two runs and no rounds: without a marked run nothing is left to judge, so one mark closes the row.
     const closed = closedBy({ ...marks, pairs: marks.pairs.filter((pair) => runs.includes(pair)) }, runs.length);

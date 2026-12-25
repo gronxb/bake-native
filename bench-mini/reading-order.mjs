@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import { closedBy } from './beside.mjs';
 import { machine, withLoad } from './lib.mjs';
 import { goesOn, joined, notOurs, partEnd, runProgram, verdict, watch, wholeGroup } from './marks.mjs';
+import { startsLine } from './standing.mjs';
 const dir = process.argv[2];
 if (!dir || dir.startsWith('--'))
   throw new Error('usage: node reading-order.mjs <folder> (<lanes> | --try | --decided)');
@@ -129,6 +130,12 @@ for (const [i, { mark, found }] of seen.entries()) {
   if (mark) console.log(`  ${mark}`);
   for (const one of found) if (!one.listed || one.load) console.log(`  pair ${i + 1}: ${JSON.stringify(one)}`);
 }
+console.log(
+  startsLine(
+    seen.map(({ found }, i) => [sides[(i + sides.length - 1) % sides.length][0], found]),
+    sides.map(([name]) => name),
+  ),
+);
 if (over) {
   console.log(over);
   process.exit();

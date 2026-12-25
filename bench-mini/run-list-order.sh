@@ -7,7 +7,7 @@
 # <lanes> is the list of the lanes on this machine (beside.mjs); it and a filled host-processes.txt beside this file stay on the machine.
 [[ -n "$2" ]] || { echo "usage: run-list-order.sh <out> <lanes>"; exit 2; }
 here=${0:A:h}; out=${1:A}; lanes=${2:A}
-for f in $lanes $here/host-processes.txt; do [[ -s $f ]] || { echo "NOT STARTED: no ${f:t}"; exit 1; }; done
+for f in $lanes $here/host-processes.txt $here/standing-services.txt; do [[ -s $f ]] || { echo "NOT STARTED: no ${f:t}"; exit 1; }; done
 for f in base/react base/octane head/react head/octane; do
   [[ -f $out/apps/$f/index.html ]] || { echo "NOT STARTED: no app $f"; exit 1; }
 done
