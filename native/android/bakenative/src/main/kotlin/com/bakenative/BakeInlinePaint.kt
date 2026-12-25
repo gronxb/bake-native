@@ -340,7 +340,6 @@ internal fun BakeText.ensureInlineTextCache() {
         val resolved = if (frag.isEllipsis) null
         else BakeFontRegistry.resolve(families, run.weight, run.italic, run.synthesis, slice)
         val fp = TextPaint(paint)
-        fp.shader = null
         fp.color = run.argb
         fp.textSize = run.fontSizeDp * d
         fp.letterSpacing = if (!frag.isEllipsis && run.fontSizeDp > 0f) run.letterSpacingDp / run.fontSizeDp else 0f

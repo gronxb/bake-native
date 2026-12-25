@@ -121,7 +121,6 @@ private class RunSpan(run: DecodedTextRun, density: Float, font: BakeResolvedFon
 
     override fun updateDrawState(paint: TextPaint) {
         updateMeasureState(paint)
-        paint.shader = null
         paint.color = color
         paint.isUnderlineText = decoration and 1 != 0
         paint.isStrikeThruText = decoration and 2 != 0
