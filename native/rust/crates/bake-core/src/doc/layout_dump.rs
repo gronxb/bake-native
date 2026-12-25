@@ -278,6 +278,11 @@ impl DocCore {
                 if has_tf {
                     out.push_str(",\"transformed\":true");
                 }
+                if tag == "bake-container" {
+                    let clips = n.computed.overflow_x != 0 || n.computed.overflow_y != 0;
+                    let opacity = r3(n.direct_opacity.unwrap_or(n.computed.opacity));
+                    let _ = write!(out, ",\"clips\":{clips},\"opacity\":{opacity}");
+                }
                 out.push_str(",\"onScreen\":true,\"inWindow\":true}");
 
                 if !anon_text && !n.children.is_empty() && (!fold_children || holds_elements) {
