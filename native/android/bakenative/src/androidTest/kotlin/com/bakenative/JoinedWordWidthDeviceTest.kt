@@ -42,14 +42,15 @@ class JoinedWordWidthDeviceTest {
             host.batchRegistry.createView(2, HostNodeKind.Text, 0)
             host.batchRegistry.setFrame(2, 0f, 0f, ceil(widthPx) / density, WordsInTwoColors.LINE_DP)
         }
-        fun run(text: String, argb: Int) = DecodedTextRun(
+        fun run(text: String, argb: Int, joins: Boolean) = DecodedTextRun(
             text, "", argb, 400, fontSize = WordsInTwoColors.SIZE_DP, lineHeight = WordsInTwoColors.LINE_DP,
+            joinsPrevious = joins,
         )
         host.batchRegistry.setText(
             2,
             DecodedTextRuns(
                 direction = if (words.joined) 1 else 0,
-                runs = listOf(run(words.first, Color.BLACK), run(words.second, Color.RED)),
+                runs = listOf(run(words.first, Color.BLACK, false), run(words.second, Color.RED, words.joined)),
             ),
         )
         return (host.resolveView(2) as BakeText).also {

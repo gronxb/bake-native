@@ -112,6 +112,36 @@ impl Word {
     }
 }
 
+/// The host shapes only these runs together with the one before. At any other edge kerning ends, as in the core's sum.
+#[test]
+fn the_host_is_told_which_runs_join_the_one_before() {
+    const CASES: &[(&str, &str, &[&str], &[usize])] = &[
+        ("a part of the word", "color", &[MEEM, HAH_MEEM, DAL], &[1, 2]),
+        ("a part that is only a mark", "color", &[MEEM, "\u{64F}", HAH_MEEM], &[1, 2]),
+        ("Latin beside it", "color", &["A", "V", MEEM, HAH_MEEM, " A", "V"], &[3]),
+        ("two words", "color", &[MEEM, "\u{62D} ", MEEM, DAL], &[1, 3]),
+        ("another font", "large", &[MEEM, HAH_MEEM], &[]),
+        ("no joined word", "color", &["A", "V"], &[]),
+    ];
+    unsafe {
+        for &(name, inner, parts, want) in CASES {
+            let mut w = word("p", inner, parts);
+            let joined = |w: &Word| -> Vec<usize> {
+                let id = MockHostConfig::view_from_raw((*w.p).view);
+                let runs = &w.doc.host.views[&id].text_runs.as_ref().unwrap().runs;
+                runs.iter().enumerate().filter(|(_, r)| r.joins_previous).map(|(i, _)| i).collect()
+            };
+            assert_eq!(joined(&w), want, "{name}");
+            // Another width breaks the lines of the same shaped paragraph again. A new color then sends its runs.
+            w.doc.set_style(w.p, StyleKey::Width, 200., UNIT_POINT);
+            w.commit();
+            w.doc.set_style(w.parts[0], StyleKey::Color, f64::from(0xff00_aa00u32), UNIT_POINT);
+            assert_eq!(w.commit().1, 1, "SETUP: {name}: the runs are sent");
+            assert_eq!(joined(&w), want, "{name}, in another width");
+        }
+    }
+}
+
 #[test]
 fn an_edge_inside_a_joined_word_sends_no_pieces() {
     unsafe {

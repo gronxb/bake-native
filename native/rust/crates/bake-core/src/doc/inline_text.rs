@@ -71,6 +71,8 @@ pub(crate) struct ParagraphState {
     hidden_boxes: Vec<usize>,
     /// Two texts meet inside a word of a joined script (`InlineParagraph::joins_across_texts`).
     joined_edge: bool,
+    /// The runs whose letters join those of the run before, in one font (`InlineParagraph::joined_texts`).
+    joined_runs: Vec<usize>,
     /// Whether the texts at such an edge were measured apart, because the paragraph is drawn in pieces.
     measured_apart: bool,
     /// Placed `boxes`, by the same index.
@@ -237,6 +239,7 @@ impl ParagraphState {
                 m.line_height,
             )
             .with_synthesis(inherited_font_synthesis(n))
+            .with_joins_previous(self.joined_runs.contains(&i))
         }));
         if self.has_ellipsis {
             // CSS Overflow 4 §4.1: ellipsis is styled according to the block (not the cut span).
@@ -523,6 +526,7 @@ unsafe fn prepare(
     {
         b.state.shaped = previous.shaped.take();
         b.state.joined_edge = previous.joined_edge;
+        b.state.joined_runs = std::mem::take(&mut previous.joined_runs);
         b.state.measured_apart = previous.measured_apart;
         return b.state;
     }
@@ -546,6 +550,10 @@ unsafe fn prepare(
     let levels = InlineParagraph::levels(&b.items, block.rtl);
     b.state.joined_edge = levels.is_some() && InlineParagraph::joins_across_texts(&b.items);
     b.state.measured_apart = b.state.joined_edge && in_pieces(&b.state);
+    let joined = if b.state.joined_edge { InlineParagraph::joined_texts(&b.items) } else { Vec::new() };
+    let runs = b.state.runs.iter().enumerate();
+    let joins = runs.filter(|(_, r)| joined.iter().any(|texts| r.item > *texts.start() && r.item <= *texts.end()));
+    b.state.joined_runs = joins.map(|(i, _)| i).collect();
     let backend = bake_text::TextSystem::installed().unwrap_or_else(|| {
         let mut backend = Advances::default();
         backend.has_tabs = b.state.runs.iter().any(|r| r.text.contains('\t'));
@@ -554,9 +562,8 @@ unsafe fn prepare(
             backend.add_font(&*child, &bx.style, metrics, font);
         }
         // The host draws a joined word as one text, so it is measured as one: its letters have other widths then.
-        let as_one = b.state.joined_edge && !b.state.measured_apart;
-        let joined = if as_one { InlineParagraph::joined_texts(&b.items) } else { Vec::new() };
-        let mut joined = joined.iter().peekable();
+        let as_one = !b.state.measured_apart;
+        let mut joined = joined.iter().filter(|_| as_one).peekable();
         let mut whole = String::new();
         for (i, item) in b.items.iter().enumerate() {
             match item {

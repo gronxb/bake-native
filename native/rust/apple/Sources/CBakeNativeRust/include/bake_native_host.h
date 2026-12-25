@@ -72,6 +72,8 @@ typedef struct BakeResolvedTextRun {
   float letter_spacing, line_height;
   // CSS font-synthesis: bit 0 allows a synthetic bold, bit 1 a synthetic slant.
   uint8_t synthesis;
+  // Its letters join those of the run before, in one font: the core measured both as one text.
+  bool joins_previous;
 } BakeResolvedTextRun;
 
 typedef struct BakeResolvedTextRuns {

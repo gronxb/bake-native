@@ -17,7 +17,7 @@ class BakeCommitBatchDecoderTest {
         1, 0, 2, 0, 7,
         2, 0,
         2, 0, 2, 4, 3, 2, 1, 3 or (1 shl 4),
-        0xff00_0102.toInt(), 700, 3, 2, 0x80ee_aa22.toInt(), 500, 6, 1,
+        0xff00_0102.toInt(), 700, 3, 2, 0x80ee_aa22.toInt(), 500, 14, 1,
         2, 0, 0, 0, 0, 0, 0, 0,
         2, 0, 2,
         2, 0, 3, 0xff00_0080.toInt(), 1, 0, 1, 0, 1,
@@ -60,7 +60,7 @@ class BakeCommitBatchDecoderTest {
             SetFrame(2, 11f, 12f, 13f, 14f),
             SetText(2, DecodedTextRuns(4, 3, 2, 1, 3, quad, listOf(
                 DecodedTextRun(name, "serif", 0xff00_0102.toInt(), 700, 1, 2, 18.5f, -0.25f, 24f, FONT_SYNTHESIS_WEIGHT),
-                DecodedTextRun("Example", "", 0x80ee_aa22.toInt(), 500, 0, 1, 12f, 0.5f, 15f, FONT_SYNTHESIS_ALL),
+                DecodedTextRun("Example", "", 0x80ee_aa22.toInt(), 500, 0, 1, 12f, 0.5f, 15f, FONT_SYNTHESIS_ALL, true),
             ), true)),
             SetText(2, DecodedTextRuns(0, 0, 0, 0, 0, FloatQuad(0f, 0f, 0f, 0f), emptyList())),
             SetImage(2, DecodedImage(2, name, 0.25f, 6f, 0.75f, -5f, FloatQuad(4f, 3f, 2f, 1f))),

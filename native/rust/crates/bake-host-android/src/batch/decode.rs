@@ -307,7 +307,7 @@ impl Reader<'_> {
                 .map(|_| {
                     let argb = self.int() as u32;
                     let weight = self.int().try_into().expect("invalid weight");
-                    // Bit 0: italic. Bits 1 and 2: font-synthesis.
+                    // Bit 0: italic. Bits 1 and 2: font-synthesis. Bit 3: joins the run before.
                     let style = self.byte();
                     OwnedTextRun {
                         text: self.string(),
@@ -319,7 +319,8 @@ impl Reader<'_> {
                         font_size: self.float(),
                         letter_spacing: self.float(),
                         line_height: self.float(),
-                        synthesis: style >> 1,
+                        synthesis: (style >> 1) & 3,
+                        joins_previous: style & 8 != 0,
                     }
                 })
                 .collect(),

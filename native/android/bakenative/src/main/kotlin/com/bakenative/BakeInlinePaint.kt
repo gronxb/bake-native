@@ -129,6 +129,7 @@ internal data class BakeInlineRun(
     var letterSpacingDp: Float = 0f,
     var lineHeightDp: Float = 0f,
     var synthesis: Int = FONT_SYNTHESIS_ALL,
+    var joinsPrevious: Boolean = false,
 ) {
     /** Takes the values of `from`. False when they were equal. */
     fun set(from: BakeInlineRun): Boolean {
@@ -143,6 +144,7 @@ internal data class BakeInlineRun(
         letterSpacingDp = from.letterSpacingDp
         lineHeightDp = from.lineHeightDp
         synthesis = from.synthesis
+        joinsPrevious = from.joinsPrevious
         return true
     }
 }

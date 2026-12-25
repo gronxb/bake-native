@@ -59,7 +59,7 @@ private fun BakeInlineRun.take(run: DecodedTextRun): Boolean {
     if (text == run.text && fontFamily == run.fontFamily && argb == run.argb && fontSizeDp == run.fontSize &&
         weight == run.weight && italic == runItalic && textDecoration == run.textDecoration &&
         letterSpacingDp == run.letterSpacing && lineHeightDp == run.lineHeight &&
-        synthesis == run.synthesis
+        synthesis == run.synthesis && joinsPrevious == run.joinsPrevious
     ) return false
     text = run.text
     fontFamily = run.fontFamily
@@ -71,6 +71,7 @@ private fun BakeInlineRun.take(run: DecodedTextRun): Boolean {
     letterSpacingDp = run.letterSpacing
     lineHeightDp = run.lineHeight
     synthesis = run.synthesis
+    joinsPrevious = run.joinsPrevious
     return true
 }
 
@@ -84,6 +85,7 @@ internal fun BakeText.ensureStyledText() {
             DecodedTextRun(
                 it.text, it.fontFamily, it.argb, it.weight, if (it.italic) 1 else 0, it.textDecoration,
                 it.fontSizeDp, it.letterSpacingDp, it.lineHeightDp, it.synthesis,
+                it.joinsPrevious,
             )
         },
         density,
@@ -119,20 +121,21 @@ private fun styledText(value: String, runs: List<DecodedTextRun>, density: Float
     return styled
 }
 
-/** The span of this font. It is [last], made longer, when the part before is in the same font. */
+/** The span of this font. It is [last], made longer, when the letters of both join and have the same font. */
 private fun SpannableString.setFont(
     last: FontSpan?, start: Int, end: Int, face: Typeface, spacing: Float, run: DecodedTextRun, density: Float,
 ): FontSpan {
     val sizePx = run.fontSize * density
-    val span = if (last != null && last.isLike(face, sizePx, spacing, run)) last
+    val span = if (run.joinsPrevious && last != null && last.isLike(face, sizePx, spacing, run)) last
     else FontSpan(face, sizePx, spacing, run.weight, run.italic, run.fontFamily)
     setSpan(span, if (span === last) getSpanStart(span) else start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     return span
 }
 
 /**
- * Android joins letters only up to the end of such a span, so a color inside an Arabic word must not end it. The core
- * measures neighbours in one font as one text too, and tells fonts apart by the weight, not by the file.
+ * Android joins letters only up to the end of such a span, so a color inside an Arabic word must not end it. Where no
+ * letters join it ends: Android would kern over the edge when it breaks lines, and the core measured the two apart.
+ * The core tells fonts apart by the weight, not by the file.
  */
 private class FontSpan(
     private val face: Typeface, private val sizePx: Float, private val spacing: Float,
