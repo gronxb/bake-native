@@ -167,6 +167,14 @@ fn nothing_scrolls_for_a_field_out_of_view_without_a_keyboard_or_with_a_rule_of_
         open(&mut doc);
         assert_eq!((*scroll).scroll_y, 0., "a KeyboardAwareScrollView");
 
+        // A field that does not fit: the host shows its caret, which the core does not know.
+        let Page { mut doc, around, scroll, field, .. } = page(100., 0.);
+        doc.set_attr(field, "style", Some("position:absolute;box-sizing:border-box;height:600px;top:100px"));
+        doc.bind_keyboard(around, 1, 0., 0.);
+        doc.commit(390., 800.);
+        open(&mut doc);
+        assert_eq!((doc.node_rect(field).h, (*scroll).scroll_y), (600., 0.), "a taller field");
+
         // No field has the focus.
         let Page { mut doc, around, scroll, field, .. } = page(700., 0.);
         doc.focus_node(null_mut(), false);
