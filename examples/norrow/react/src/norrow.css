@@ -53,6 +53,7 @@
 .opt { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: 52px;
   border-bottom: 1px solid var(--border); }
 .opt-label { display: flex; flex-direction: row; align-items: center; gap: var(--s-1); font-size: var(--t-body); font-weight: 500; }
+.opt-date { padding: 6px 8px; }
 .stepper { display: flex; flex-direction: row; align-items: center; gap: var(--s-1); }
 .step-btn { display: flex; flex-direction: row; align-items: center; justify-content: center; width: var(--control-sm); height: var(--control-sm);
   border: 1px solid var(--fill-strong); border-radius: var(--r-md); color: var(--text); }
