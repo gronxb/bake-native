@@ -170,6 +170,10 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         syncCoreGeometry(emitJsScroll = false)
     }
 
+    /** The border and padding of the list's style, as the core resolved them. */
+    @Suppress("UNUSED_PARAMETER")
+    internal fun setContentInsets(topDp: Float, rightDp: Float, bottomDp: Float, leftDp: Float) = Unit
+
     fun setListConfig(itemCount: Int, itemHeightDp: Float, isHorizontal: Boolean = false) {
         val count = max(0, itemCount)
         val extent = if (itemHeightDp.isFinite() && itemHeightDp > 0f) itemHeightDp else 64f
