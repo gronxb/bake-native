@@ -55,6 +55,12 @@ unsafe fn told(doc: &MockDoc, node: *mut Node) -> CountedLines {
     doc.host.views[&MockViewId((*node).view as usize)].text_runs.as_ref().expect("the text was sent").counted_lines
 }
 
+/// The text that the host has.
+unsafe fn sent(doc: &MockDoc, node: *mut Node) -> String {
+    let runs = &doc.host.views[&MockViewId((*node).view as usize)].text_runs.as_ref().expect("the text was sent").runs;
+    runs.iter().map(|run| run.text.as_str()).collect()
+}
+
 /// `set_text`, `set_text_insets` and measure calls since the last `clear`.
 fn calls(doc: &MockDoc) -> (usize, usize, usize) {
     let count = |f: fn(&&HostCall) -> bool| doc.host.calls.iter().filter(f).count();
@@ -375,6 +381,46 @@ fn a_balanced_text_with_letter_spacing_has_the_lines_of_the_core() {
             assert_eq!((*node).balanced_text.as_deref(), Some("abcd\nefgh"), "SETUP: {spacing}, {width} px");
             assert_eq!(told(&doc, node), expected, "{spacing}, {width} px");
         }
+    }
+}
+
+/// The balanced lines and their value belong to one width. At 30 and at 10 px the lines are the same, but at 10 px each
+/// word is wider than the box.
+#[test]
+fn a_balanced_text_is_told_anew_for_each_width() {
+    unsafe {
+        let mut doc = mock();
+        let root = doc.root;
+        let column = add(&mut doc, root, Tag::View, "width: 60px");
+        let node = text(&mut doc, column, "ab cd ef gh", &format!("{SPACED}; text-wrap: balance"));
+        commit(&mut doc);
+        for (width, lines, expected) in [
+            (60, "ab cd\nef gh", Whole),
+            (30, "ab\ncd\nef\ngh", Whole),
+            (10, "ab\ncd\nef\ngh", Untold),
+            (30, "ab\ncd\nef\ngh", Whole),
+            (100, "ab cd ef gh", Whole),
+            (60, "ab cd\nef gh", Whole),
+        ] {
+            doc.set_attr(column, "style", Some(&format!("width: {width}px")));
+            commit(&mut doc);
+            assert_eq!(sent(&doc, node), lines, "{width} px");
+            assert_eq!(told(&doc, node), expected, "{width} px");
+        }
+    }
+}
+
+/// A tick sends the new text without balancing it, so what was said of the old lines must not stay.
+#[test]
+fn a_new_text_without_a_layout_is_not_told_as_balanced() {
+    unsafe {
+        let mut doc = mock();
+        let root = doc.root;
+        let node = text(&mut doc, root, "ab cd ef gh", &format!("{SPACED}; text-wrap: balance; width: 60px; height: 40px"));
+        commit(&mut doc);
+        assert_eq!((sent(&doc, node).as_str(), told(&doc, node)), ("ab cd\nef gh", Whole), "SETUP");
+        doc.set_text(node, "ij kl mn op");
+        assert_eq!((sent(&doc, node).as_str(), told(&doc, node)), ("ij kl mn op", Untold));
     }
 }
 
