@@ -1,6 +1,7 @@
 // One row of text-mount in several leases: rounds of main, main, new, and in every second round the planted side. See rules-514.md.
 //   rounds.mjs lease <plan.json> <number> <results>   one lease, on one boot. It prints how far it is and never a time
-//   rounds.mjs judge <plan.json> <results>            the answer. It refuses while a lease is missing
+//   rounds.mjs judge <plan.json> <results> [--decided]    the answer. It refuses while a lease is missing. If something of ours ran beside a lease,
+//                                                     it says only that. --decided is for after the audit's decision: then the numbers come too
 // The plan: { "kind": "remount", "page": "text-label-remount", "rounds": 48, "leases": 2, "sides": { "main": <out>, "new": <out>, "planted": <out> } },
 // with folders of build.sh. The rounds and the leases are fixed in it before the first lease: the first lease copies it, and later ones have to have the same.
 // lease needs SERIAL and FLING_JAR, as run.py does, and LANES: the list of the lanes on this machine, see beside.mjs.
@@ -10,7 +11,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statfsSync, writeF
 import { homedir, loadavg } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { besideLine, watcher } from './beside.mjs';
+import { alarmed, besideLine, lastLook, printed, watcher } from './beside.mjs';
 import { onlyKnown } from './host-processes.mjs';
 import { judge, orderOf } from './round-math.mjs';
 
@@ -57,8 +58,9 @@ export function lease(plan, { run, free, load, boot, known, beside, write, say, 
   write({ boot: first, free: start, load: load() });
   let finished = 0;
   const seen = [];
-  const looked = () => {
-    const found = beside();
+  let watching = false;
+  const looked = (look = beside) => {
+    const found = look();
     seen.push(...found);
     return found.length ? { beside: found } : {};
   };
@@ -66,6 +68,7 @@ export function lease(plan, { run, free, load, boot, known, beside, write, say, 
     if (start < START_MIB) throw new Error(`${start} MiB free before the lease, it needs ${START_MIB}`);
     known();
     beside(); // the first look only remembers
+    watching = true;
     for (; finished < rounds; finished++) {
       const [space, busy] = [free(), load()];
       if (space < STOP_MIB) throw new Error(`${space} MiB free, the limit is ${STOP_MIB}`);
@@ -76,8 +79,16 @@ export function lease(plan, { run, free, load, boot, known, beside, write, say, 
       say(`round ${finished + 1} of ${rounds} done`);
     }
   } catch (error) {
-    say(besideLine(seen));
-    write({ end: 'broke off', finished, reason: String(error.message).slice(-2000), free: free() });
+    // The round that broke off has no line of its own, so what ran beside it is written here.
+    const last = watching ? looked(() => lastLook(beside)) : {};
+    if (watching) say(besideLine(seen));
+    write({
+      end: 'broke off',
+      finished,
+      reason: String(error.message).slice(-2000),
+      free: free(),
+      ...last,
+    });
     say(`BROKE OFF after ${finished} whole rounds: ${String(error.message).slice(-500)}`);
     return false;
   }
@@ -102,17 +113,18 @@ export function finishedRounds(plan, texts) {
   });
 }
 
-/** What ran beside each lease, of all its lines. It is the first line of the answer. */
+/** What ran beside each lease, of all its lines. It stands before the answer. */
 export function besideOf(texts) {
-  return texts
-    .map((text, i) => {
-      const found = text
-        .trim()
-        .split('\n')
-        .flatMap((line) => JSON.parse(line).beside ?? []);
-      return `lease ${i + 1}: ${besideLine(found)}`;
-    })
-    .join('\n');
+  const found = texts.map((text) =>
+    text
+      .trim()
+      .split('\n')
+      .flatMap((line) => JSON.parse(line).beside ?? []),
+  );
+  return {
+    line: found.map((one, i) => `lease ${i + 1}: ${besideLine(one)}`).join('\n'),
+    alarm: found.some(alarmed),
+  };
 }
 
 const percent = (n) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}`;
@@ -131,7 +143,9 @@ export function report(plan, { answer, whole, parts }) {
 
 const sha = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
-function main([action, planFile, ...rest]) {
+function main(given) {
+  const decided = given.includes('--decided');
+  const [action, planFile, ...rest] = given.filter((word) => word !== '--decided');
   if (!(action === 'lease' && rest.length === 2) && !(action === 'judge' && rest.length === 1))
     throw new Error('see the first lines of this file');
   const plan = checkedPlan(JSON.parse(readFileSync(planFile, 'utf8')));
@@ -144,8 +158,8 @@ function main([action, planFile, ...rest]) {
       existsSync(file(i + 1)) ? readFileSync(file(i + 1), 'utf8') : undefined,
     );
     const rounds = finishedRounds(plan, texts);
-    console.log(besideOf(texts));
-    console.log(report(plan, judge(rounds, plan.rounds)));
+    const numbers = () => report(plan, judge(rounds, plan.rounds));
+    console.log(printed({ ...besideOf(texts), decided, file: results, numbers }));
     return;
   }
   const number = Number(rest[0]);
@@ -156,7 +170,10 @@ function main([action, planFile, ...rest]) {
   const blocks = plan.kind === 'remount' ? readFileSync(join(plan.sides.main, 'blocks'), 'utf8').trim() : '1';
   const built = {};
   for (const [side, out] of Object.entries(plan.sides)) {
-    built[side] = { commit: readFileSync(join(out, 'commit'), 'utf8').trim(), apk: sha(join(out, 'text.apk')) };
+    built[side] = {
+      commit: readFileSync(join(out, 'commit'), 'utf8').trim(),
+      apk: sha(join(out, 'text.apk')),
+    };
     for (const name of ['blocks', 'android-pages.sha256'])
       if (readFileSync(join(out, name), 'utf8') !== readFileSync(join(plan.sides.main, name), 'utf8'))
         throw new Error(`${side} has other pages: ${name}`);
@@ -179,7 +196,9 @@ function main([action, planFile, ...rest]) {
     beside: watcher(LANES),
     load: () => loadavg()[0],
     boot: () =>
-      execFileSync('adb', ['-s', SERIAL, 'shell', 'cat /proc/sys/kernel/random/boot_id'], { encoding: 'utf8' }).trim(),
+      execFileSync('adb', ['-s', SERIAL, 'shell', 'cat /proc/sys/kernel/random/boot_id'], {
+        encoding: 'utf8',
+      }).trim(),
     write: (line) => appendFileSync(file(number), JSON.stringify(line) + '\n'),
     say: (line) => console.log(`${new Date().toISOString()} ${line}`),
     run: (side, round) => {

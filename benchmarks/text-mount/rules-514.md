@@ -162,9 +162,12 @@ its conditions. No run of the new side has started.
   A lane's own watch can wake it during a lease: a monitor, a timer, a watched pull request or a message.
 - **What starts during a lease is written down too.** `beside.mjs` looks between two rounds, or two pairs of `run.py`, and never inside one. It sees our processes that are new,
   and the time of the last change of each lane's session file. A process that starts and ends inside a pair is only seen through that file.
-  - `LANES` names a list with a line for each lane: a short name and the path of its session file. Each lane names its own. No folder is searched and no file is opened.
+  - `LANES` names a list with a line for each lane: a short name and the path of its session file. Each lane names its own, and the lane that
+    times is on the list too, because its own agent can wake beside its row. No folder is searched and no file is opened.
     The list stays on the machine that measures.
-  - **If something of ours ran, the first line of the result says so,** with the time and the lane's short name or the program's name. It is sent first and alone; the audit decides before the numbers are read.
+  - **If something of ours ran, the first line of the result says so,** with the time and the lane's short name or the program's name. The numbers are not printed then,
+    only the name of their file. The line is sent alone, and the audit decides. After that, a second call with `--decided` prints them.
+  - **A row that breaks off is looked at once more,** since the disturbed round has no line of its own. If that look fails, the line says "not known", which counts as an alarm.
 - **A lease that stopped before its first run is not started,** so it may start again. This holds only when its file has no line of a round, says `"finished":0`, and the
   reason is the process check or the free space at the start. The file is kept as `lease-<n>.not-started-<k>.jsonl`. If the same lease is stopped three times, it does not
   try again before the cause is known.

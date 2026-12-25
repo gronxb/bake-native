@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { blocksOf, waiting } from './android.mjs';
-import { besideLine, lanesOf, look, newSince, watcher } from './beside.mjs';
+import { alarmed, besideLine, lanesOf, lastLook, look, newSince, printed, watcher } from './beside.mjs';
 import { LIST, patternsOf, processesOf, unknown } from './host-processes.mjs';
 import { chance, changesOf, judge, median, orderOf, runsOf, summary } from './round-math.mjs';
 import { besideOf, checkedPlan, finishedRounds, lease, report, timeOf } from './rounds.mjs';
-import { chosen, report as trialReport, spreadOf, startOf, table } from './trial.mjs';
+import { chosen, report as trialReport, spreadOf, startOf, starts as trialStarts, table } from './trial.mjs';
 
 const PLAN = {
   kind: 'remount',
@@ -112,7 +112,13 @@ function runLease({
   boot = () => 'a',
   known = () => {},
   beside = () => [],
-}: { breaks?: number; free?: () => number; boot?: () => string; known?: () => void; beside?: () => object[] } = {}) {
+}: {
+  breaks?: number;
+  free?: () => number;
+  boot?: () => string;
+  known?: () => void;
+  beside?: () => object[];
+} = {}) {
   const lines: Record<string, unknown>[] = [];
   const said: string[] = [];
   let runs = 0;
@@ -145,7 +151,11 @@ test('a lease that breaks off keeps its whole rounds only', () => {
   const { lines, whole } = runLease({ breaks: 5 }); // inside the second round: 3 runs, then 4
   expect(whole).toBe(false);
   expect(lines.filter((line) => line.times)).toHaveLength(1);
-  expect(lines.at(-1)).toMatchObject({ end: 'broke off', finished: 1, reason: 'the last text is not on the screen' });
+  expect(lines.at(-1)).toMatchObject({
+    end: 'broke off',
+    finished: 1,
+    reason: 'the last text is not on the screen',
+  });
 });
 
 test('too little space or another boot ends the lease', () => {
@@ -156,7 +166,10 @@ test('too little space or another boot ends the lease', () => {
     reason: '30999 MiB free, the limit is 31000',
   });
   const boots = ['a', 'a', 'b'];
-  expect(runLease({ boot: () => boots.shift()! }).lines.at(-1)).toMatchObject({ finished: 1, reason: 'another boot' });
+  expect(runLease({ boot: () => boots.shift()! }).lines.at(-1)).toMatchObject({
+    finished: 1,
+    reason: 'another boot',
+  });
 });
 
 const PS = [
@@ -185,7 +198,11 @@ test('a program of ours that is not on the list stops a lease before its first r
     },
   });
   expect([runs, whole]).toEqual([0, false]);
-  expect(lines.at(-1)).toMatchObject({ end: 'broke off', finished: 0, reason: 'not on the list: 90 java' });
+  expect(lines.at(-1)).toMatchObject({
+    end: 'broke off',
+    finished: 0,
+    reason: 'not on the list: 90 java',
+  });
 });
 
 const LANES = lanesOf('# ours\nlane-a /a/one.jsonl\nlane-b /a/two.jsonl\n');
@@ -215,9 +232,12 @@ test('a lane that wakes during a lease is seen after its pair, also when its com
     found.push(...next());
   }
   expect(found).toEqual(
-    ['14:16:57', '14:18:55', '14:21:10', '14:23:10', '14:47:30'].map((time) => ({ lane: 'lane-b', at: time })),
+    ['14:16:57', '14:18:55', '14:21:10', '14:23:10', '14:47:30'].map((time) => ({
+      lane: 'lane-b',
+      at: time,
+    })),
   );
-  expect(besideLine(found)).toContain('RAN BESIDE IT, 5 times: 14:16:57 lane-b');
+  expect(besideLine(found)).toContain('RAN BESIDE IT, 5 times: lane lane-b at 14:16:57');
 });
 
 test('a process of ours that starts during a lease is seen with its time and without its arguments', () => {
@@ -234,7 +254,7 @@ test('a process of ours that starts during a lease is seen with its time and wit
     { process: 'helper', at: '14:24:09', listed: true },
   ]);
   expect(besideLine(found)).toBe(
-    'SOMETHING OF OURS RAN BESIDE IT, 1 times: 14:23:09 git; new processes of known programs: 14:24:09 helper',
+    'SOMETHING OF OURS RAN BESIDE IT, 1 times: git at 14:23:09; new processes of known programs: helper 1',
   );
   expect(() => seen(PS, times)).toThrow('does not say when');
   // The number of an ended process can come back.
@@ -254,16 +274,92 @@ test('the lanes are a fixed list, and a file that is gone is an error without it
   );
 });
 
-test('what ran beside a lease is in the line of its round, and in the first line of the answer', () => {
-  const woke = { lane: 'lane-b', at: '14:23:10' };
-  const looks: object[][] = [[], [], [woke]];
+const WOKE = { lane: 'lane-b', at: '14:23:10' };
+const ALARM = 'SOMETHING OF OURS RAN BESIDE IT, 1 times: lane lane-b at 14:23:10';
+const CLEAN = 'nothing of ours was seen beside it';
+
+test('what ran beside a lease is in the line of its round, and stands before the answer', () => {
+  const looks: object[][] = [[], [], [WOKE]];
   const { lines, said } = runLease({ beside: () => looks.shift() ?? [] });
-  expect(lines.filter((line) => line.beside)).toMatchObject([{ round: 1, beside: [woke] }]);
-  expect(said.at(-1)).toBe('SOMETHING OF OURS RAN BESIDE IT, 1 times: 14:23:10 lane-b');
+  expect(lines.filter((line) => line.beside)).toMatchObject([{ round: 1, beside: [WOKE] }]);
+  expect(said.at(-1)).toBe(ALARM);
   const text = (all: object[]) => all.map((line) => JSON.stringify(line)).join('\n') + '\n';
-  expect(besideOf([text(lines), text(runLease().lines)])).toBe(
-    'lease 1: SOMETHING OF OURS RAN BESIDE IT, 1 times: 14:23:10 lane-b\nlease 2: nothing of ours was seen beside it',
-  );
+  expect(besideOf([text(lines), text(runLease().lines)])).toEqual({
+    line: `lease 1: ${ALARM}\nlease 2: ${CLEAN}`,
+    alarm: true,
+  });
+  expect(besideOf([text(runLease().lines)])).toEqual({ line: `lease 1: ${CLEAN}`, alarm: false });
+});
+
+test('a round that breaks off names what ran beside it, though it has no line', () => {
+  const looks: object[][] = [[], [], [WOKE]]; // the first one remembers, the second is after round 1, the third after the error
+  const { lines, said } = runLease({ breaks: 5, beside: () => looks.shift()! });
+  expect(lines.at(-1)).toMatchObject({
+    end: 'broke off',
+    finished: 1,
+    reason: 'the last text is not on the screen',
+    beside: [WOKE],
+  });
+  expect(said.at(-2)).toBe(ALARM);
+});
+
+test('a last look that fails is "not known", and the first error stays the reason', () => {
+  let looks = 0;
+  const beside = () => {
+    if (looks++ === 2) throw new Error('ps failed');
+    return [];
+  };
+  const { lines, said } = runLease({ breaks: 5, beside });
+  expect(lines.at(-1)).toMatchObject({
+    reason: 'the last text is not on the screen',
+    beside: [{ unknown: true }],
+  });
+  expect(said.at(-2)).toBe('NOT KNOWN what ran beside its end: the last look failed');
+  expect(alarmed(lastLook(beside))).toBe(false);
+  // Before the first look there is nothing to compare with: such a lease has not started.
+  expect(runLease({ free: () => 0, beside }).lines.at(-1)).not.toHaveProperty('beside');
+});
+
+test('with an alarm no number is printed before the decision', () => {
+  const numbers = () => '+1.25 %';
+  for (const found of [[WOKE], [{ unknown: true }]]) {
+    const given = { line: besideLine(found), alarm: alarmed(found), file: 'res/lease', numbers };
+    expect(printed({ ...given, decided: false })).toBe(
+      `${given.line}\nno numbers before the audit has decided. They are in res/lease`,
+    );
+    expect(printed({ ...given, decided: true })).toBe(`${given.line}\n+1.25 %`);
+  }
+  const known = [{ process: 'helper', at: '14:24:09', listed: true }];
+  expect(alarmed(known)).toBe(false);
+  expect(besideLine(known)).toMatch(new RegExp(`^${CLEAN}; new processes`));
+  expect(printed({ line: CLEAN, alarm: false, decided: false, file: 'f', numbers })).toBe(`${CLEAN}\n+1.25 %`);
+});
+
+test('a trial that breaks off names what ran beside its last start', () => {
+  const trial = (breaks: number, looks: object[][]) => {
+    const lines: Record<string, unknown>[] = [];
+    let runs = 0;
+    const whole = trialStarts({
+      beside: () => looks.shift() ?? [],
+      note: (line: Record<string, unknown>) => lines.push(line),
+      rest: () => ({ freeMib: 40_000, load: 1 }),
+      run: (page: string) => {
+        if (runs++ === breaks) throw new Error('not three blocks');
+        return { page, blocks: [1, 1, 1] };
+      },
+    });
+    return { lines, whole };
+  };
+  const broken = trial(1, [[], [], [WOKE]]);
+  expect(broken.whole).toBe(false);
+  expect(broken.lines).toHaveLength(2);
+  expect(broken.lines.at(-1)).toMatchObject({
+    end: 'broke off',
+    reason: 'not three blocks',
+    beside: [WOKE],
+  });
+  const all = trial(-1, []);
+  expect([all.whole, all.lines.length]).toEqual([true, 25]);
 });
 
 test('each line of the list has a reason, and none lets everything through', () => {

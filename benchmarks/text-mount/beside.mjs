@@ -4,8 +4,8 @@
 //   - our own processes that started since the last look and still run. A command that starts and ends inside a pair is not there.
 //   - the time of the last change of each lane's session file. An agent that wakes writes to it, also when its commands are over.
 //     Only the last entry shows, so the time is read after each pair and not once at the end.
-// <lanes> has a line for each lane on the machine: "<short name> <absolute path of its session file>". Each lane names its own file. Nothing else is
-// looked at: no folder is searched and no file is opened. The list stays on the machine that measures, like the filled host-processes.txt.
+// <lanes> has a line for each lane on the machine: "<short name> <absolute path of its session file>". Each lane names its own file, and the lane that
+// times is on the list too: its own agent can wake beside its row. Nothing else is looked at: no folder is searched and no file is opened. The list stays on the machine that measures, like the filled host-processes.txt.
 // A LANE'S OWN WATCH CAN WAKE IT DURING A LEASE: a monitor, a timer, a watched pull request or a message. So before a lease the lane that times asks
 // every lane to end its watches and timers, and its start line names the lanes that answered.
 import { execFileSync } from 'node:child_process';
@@ -98,17 +98,42 @@ export function watcher(lanes, now = () => state(lanes)) {
   };
 }
 
-/** The first line of a result. A process of a known program alone is told, and is no alarm. */
+/** The look after a run that broke off. When it fails too, that is said, and the first error stays the reason. */
+export function lastLook(beside) {
+  try {
+    return beside();
+  } catch {
+    return [{ unknown: true }];
+  }
+}
+
+/** Something of ours ran, or nobody knows: then the audit decides before anyone reads a number. A process of a known program alone is no alarm. */
+export const alarmed = (found) => found.some((one) => !one.listed);
+
+/** Known programs may start hundreds of times in a lease, so only their numbers are told. */
+const counted = (known) =>
+  Object.entries(Object.groupBy(known, (one) => one.process))
+    .map(([name, all]) => `${name} ${all.length}`)
+    .join(', ');
+
+/** The first line of a result. */
 export function besideLine(found) {
-  const said = (one) => `${one.at} ${one.lane ?? one.process}`;
-  const alarm = found.filter((one) => !one.listed);
+  const said = (one) => (one.lane ? `lane ${one.lane} at ${one.at}` : `${one.process} at ${one.at}`);
+  const seen = found.filter((one) => !one.listed && !one.unknown);
   const known = found.filter((one) => one.listed);
   return [
-    alarm.length
-      ? `SOMETHING OF OURS RAN BESIDE IT, ${alarm.length} times: ${alarm.map(said).join(', ')}`
-      : 'nothing of ours was seen beside it',
-    ...(known.length ? [`new processes of known programs: ${known.map(said).join(', ')}`] : []),
+    ...(seen.length ? [`SOMETHING OF OURS RAN BESIDE IT, ${seen.length} times: ${seen.map(said).join(', ')}`] : []),
+    ...(found.some((one) => one.unknown) ? ['NOT KNOWN what ran beside its end: the last look failed'] : []),
+    ...(alarmed(found) ? [] : ['nothing of ours was seen beside it']),
+    ...(known.length ? [`new processes of known programs: ${counted(known)}`] : []),
   ].join('; ');
+}
+
+/** What a result prints. With an alarm there are no numbers in it, until the audit has decided and `--decided` says so. */
+export function printed({ line, alarm, decided, file, numbers }) {
+  return alarm && !decided
+    ? `${line}\nno numbers before the audit has decided. They are in ${file}`
+    : `${line}\n${numbers()}`;
 }
 
 function main([action, kept, lanes]) {
@@ -120,4 +145,11 @@ function main([action, kept, lanes]) {
   console.log(besideLine(found));
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) main(process.argv.slice(2));
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)
+  try {
+    main(process.argv.slice(2));
+  } catch (error) {
+    // Never a path of the list of lanes: this text can go into a log.
+    console.error(error.code ? `a file of the look cannot be read or written: ${error.code}` : error.message);
+    process.exitCode = 1;
+  }

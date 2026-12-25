@@ -55,6 +55,23 @@ class Parse(unittest.TestCase):
             looked("android-mount", side)
         self.assertEqual(notes, ["pair 0 load 1.50 free 1 MiB; nothing", "pair 1 load 1.50 free 1 MiB; SOMETHING at 14:23:10"])
 
+    def test_the_last_look_never_hides_what_broke_a_row_off(self):
+        def fails():
+            raise SystemExit("STOPPED")
+
+        self.assertEqual(run.last_line(lambda: "SOMETHING at 14:23:10", "nothing"), "SOMETHING at 14:23:10")
+        self.assertEqual(run.last_line(fails, ""), "NOT KNOWN what ran beside its end: the last look failed")
+        self.assertIn("before that: SOMETHING", run.last_line(fails, "SOMETHING at 14:23:10"))
+
+    def test_with_an_alarm_no_number_is_printed_before_the_decision(self):
+        clean, rows = run.CLEAN + "; new processes of known programs: helper at 14:00:00", "+1.25 %"
+        self.assertEqual(run.printed(clean, rows, "f.txt", False), f"{clean}\n{rows}")
+        self.assertEqual(run.printed("", rows, "f.txt", False), rows)
+        for alarm in ("SOMETHING OF OURS RAN BESIDE IT", "NOT KNOWN what ran beside its end"):
+            said = run.printed(alarm, rows, "f.txt", False)
+            self.assertTrue(said.startswith(alarm) and "f.txt" in said and "1.25" not in said, said)
+            self.assertIn(rows, run.printed(alarm, rows, "f.txt", True))
+
     def test_the_kit_takes_the_kinds(self):
         self.assertEqual(run.KINDS, ("ios-mount", "ios-scroll", "android-mount", "android-update", "android-remount", "android-scroll"))
 

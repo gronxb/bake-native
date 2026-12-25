@@ -2,12 +2,14 @@
 
   run.py ios-mount|ios-scroll|android-mount|android-update|android-remount|android-scroll control <old-out> <old-out> <results-dir> <pairs>
   run.py ios-mount|ios-scroll|android-mount|android-update|android-remount|android-scroll compare <old-out> <new-out> <results-dir> <pairs>
+  run.py read <kind> control|compare <results-dir> [--decided]    the result again, nothing runs
 
 The pairs, their order, the 95 % range and the rule are those of ../gate/gate.py, which is used as it is.
 ios needs SIM, the simulator's id. android needs SERIAL and FLING_JAR (tools/android-fling of keep/738-fling at d94d09280).
 TEXT_KINDS, for example "wrapped", leaves the pages of the other texts out. Without it all three run.
 REMOUNT_PAGES, for example "text-label-remount", does the same for the two pages of android-remount.
 android needs LANES too: the list of the lanes on this machine, see beside.mjs. What of ours ran beside the row is the first line of the result.
+If something did, a run and `read` print only that line and end with 3. --decided is for after the audit's decision: then the numbers come too.
 MIN_FREE_MIB, for example 31000: below it the row stops between two pairs, without a table. Nothing else has to watch the disk or the load.
 """
 import contextlib, io, os, re, shutil, subprocess, sys
@@ -71,12 +73,30 @@ def free_mib():
     return disk.f_bavail * disk.f_frsize >> 20
 
 
+CLEAN = "nothing of ours was seen beside it"
+
+
 def beside(state, lanes):
     """The line of beside.mjs: what of ours was seen since the first look with this state."""
     look = subprocess.run(["node", f"{HERE}/beside.mjs", "look", state, lanes], capture_output=True, text=True)
     if look.returncode:
         sys.exit(f"STOPPED, no result: {look.stderr[-500:]}")
     return look.stdout.strip()
+
+
+def last_line(ours, before):
+    """The line at the end, also of a row that broke off. `before` is the line of the last look that worked."""
+    try:
+        return ours()
+    except (SystemExit, OSError):
+        return "NOT KNOWN what ran beside its end: the last look failed" + (f"; before that: {before}" if before else "")
+
+
+def printed(line, numbers, file, decided):
+    """With an alarm there are no numbers, until the audit has decided and --decided says so."""
+    if numbers and line and not line.startswith(CLEAN) and not decided:
+        return f"{line}\nno numbers before the audit has decided. They are in {file}"
+    return "\n".join(text for text in (line, numbers) if text)
 
 
 def between_pairs(command, note, limit, free=free_mib, load=os.getloadavg, ours=lambda: ""):
@@ -126,6 +146,12 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["launch"] and len(a) == 3:
         sys.exit(gate.launch(*a[1:]))
+    if a[:1] == ["read"] and len(a) in (4, 5) and a[4:] in ([], ["--decided"]):
+        name = f"{a[3]}/{a[1]}-{a[2]}"
+        with open(f"{name}-beside.txt") as f, open(f"{name}.txt") as g:
+            line, numbers = f.read().strip(), g.read().strip()
+        print(printed(line, numbers, f"{name}.txt", a[4:] == ["--decided"]))
+        sys.exit(3 if line and not line.startswith(CLEAN) and not a[4:] else 0)
     if len(a) != 6 or a[0] not in KINDS or a[1] not in ("control", "compare"):
         sys.exit(__doc__)
     wrong = problems(a[0], a[2:4], os.environ) or [not_ready(a[0], os.environ)]
@@ -140,15 +166,26 @@ if __name__ == "__main__":
         with open(f"{a[4]}/{a[0]}-{a[1]}-host.txt", "a") as f:
             f.write(line + "\n")
 
-    state = f"{a[4]}/{a[0]}-{a[1]}-beside.json"
-    if os.path.exists(state):
-        sys.exit(f"{state} is there: a run is not repeated in its folder")
-    ours = (lambda: beside(state, os.environ["LANES"])) if a[0].startswith("android") else lambda: ""
+    name = f"{a[4]}/{a[0]}-{a[1]}"
+    state = f"{name}-beside.json"
+    for file in (state, f"{name}-beside.txt"):
+        if os.path.exists(file):
+            sys.exit(f"{file} is there: a run is not repeated in its folder")
+    seen = [""]
+
+    def ours():
+        if a[0].startswith("android"):
+            seen[0] = beside(state, os.environ["LANES"])
+        return seen[0]
+
     gate.command, gate.parse = between_pairs(command, note, int(os.environ.get("MIN_FREE_MIB", "0")), ours=ours), parse
-    said = io.StringIO()
+    said, done = io.StringIO(), 1
     try:
         with contextlib.redirect_stdout(said):
             done = gate.main(*a)
-    finally:  # first what ran beside it, then the numbers
-        print("\n".join(text for text in (ours(), said.getvalue().strip()) if text))
-    sys.exit(done)
+    finally:  # first what ran beside it, also when the row broke off; the error that ended it stays the reason
+        line = last_line(ours, seen[0]) if os.path.exists(state) else seen[0]
+        with open(f"{name}-beside.txt", "x") as f:
+            f.write(line + "\n")
+        print(printed(line, said.getvalue().strip(), f"{name}.txt", False), flush=True)
+    sys.exit(3 if line and not line.startswith(CLEAN) else done)
