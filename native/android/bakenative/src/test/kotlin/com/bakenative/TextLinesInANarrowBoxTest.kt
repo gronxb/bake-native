@@ -25,9 +25,9 @@ private const val LINE_HEIGHT = 24
  * one string without inline content. A `StaticLayout` takes whole pixels, so a host that breaks such lines itself has
  * to round the box. Rounded down, a word that fits is cut. Rounded up, a line that is too wide stays.
  *
- * Each expected line is Chromium 159.0.8154.6's, measured with `probes/514/lines.cjs` at 1, 2, 2.625 and 3, for first
- * lines of 84 to 105 px. There a word is never cut: in a box that is too narrow it sticks out. A line of several words,
- * or of Korean syllables, loses its last part when the box is 2 units of 1/64 device px too narrow.
+ * Each expected line is Chromium 159.0.8154.6's, measured with `docs/design/narrow-text/lines.cjs` at 1, 2, 2.625
+ * and 3, for first lines of 84 to 105 px. There a word is never cut: in a box that is too narrow it sticks out. A line
+ * of several words, or of Korean syllables, loses its last part when the box is 2 units of 1/64 device px too narrow.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])

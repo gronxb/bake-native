@@ -1,9 +1,9 @@
 // Where Chromium ends the lines of a text whose first line is as wide as its box, and in a box a little narrower (#514).
-// Command: PW=<path of playwright> node probes/514/lines.cjs. One browser per scale, started with --force-device-scale-factor.
+// Command: PW=<path of playwright> node docs/design/narrow-text/lines.cjs. One browser per scale, started with --force-device-scale-factor.
 const { chromium } = require(process.env.PW);
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
-const root = join(__dirname, '..', '..');
+const root = join(__dirname, '..', '..', '..');
 const font = (path) => readFileSync(join(root, path)).toString('base64');
 const FONTS = {
   Latin: font('tests/e2e/parity5/fonts/BakeParitySans-Regular.ttf'),
