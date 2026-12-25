@@ -213,7 +213,7 @@ private fun BakeText.drawDirectSingleLine(
     val ascentPx = round(-fm.ascent)
     val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
     val baselineY = BakeTextLayoutMath.lineBaseline(0, insetTopPx, lineHeightPx, ascentPx, textH)
-    val drawX = lineOrigin(measuredDirectW)
+    val drawX = lineOrigin(paint.getRunAdvance(textValue, 0, textValue.length, 0, textValue.length, false, textValue.length))
     val save = if (box.overflowClip) canvas.save() else -1
     if (save >= 0) box.clipToPaddingBox(canvas, w, h)
     val line = directLine
