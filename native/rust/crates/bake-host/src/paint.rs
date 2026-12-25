@@ -17,7 +17,8 @@ pub const DRAW_VIEW: u32 = 8;
 pub const BORDER_CONTOUR: u32 = 9;
 /// Spread ring alongside an explicit border. Payload: color, width and four outer radii.
 pub const OUTER_RING: u32 = 10;
-/// Inline child border box inside a laid-out text paragraph (`xywh` in paragraph-view coords).
+/// Inline child border box inside a laid-out text paragraph (`xywh` in paragraph-view coords, for a host that draws in
+/// snapped frames between whole device pixels: it draws the box where it is told).
 /// Flags: uniform border style (0..3), active border sides mask (4..7), opacity byte (8..15),
 /// padding-box clip (bit 16), border-is-ring (bit 17), split per-side border follows (bit 18).
 /// Payload: bg_argb, uniform_border_argb, clamped corner radii [tl, tr, br, bl] (f32 bits),
