@@ -101,10 +101,11 @@ abstract class FlatPaintCases {
         if (view is ViewGroup) for (i in 0 until view.childCount) redrawAll(view.getChildAt(i))
     }
 
-    /** After [change] the kept recordings show what a page shows that draws everything again. */
-    private fun assertShown(change: () -> Unit) {
+    /** After [change], and [framesLater] pictures, the kept recordings show what a page shows that draws everything again. */
+    private fun assertShown(framesLater: Int = 0, change: () -> Unit) {
         val before = picture()
         main(change)
+        repeat(framesLater) { picture() }
         val kept = picture()
         main { redrawAll(page) }
         val fresh = picture()
@@ -363,12 +364,12 @@ abstract class FlatPaintCases {
     @Test fun aChangeInAFlatGroupBelowAViewOfAndroidIsPainted() = assertAFlatGroupIsPaintedBelow(FrameLayout(activity))
 
     /** A flat view with a transform, an opacity or an animation has its own recording for that time. */
-    private fun assertItsOwnRecordingForAWhileIsPainted(start: (View) -> Unit, end: (View) -> Unit) {
+    private fun assertItsOwnRecordingForAWhileIsPainted(start: (View) -> Unit, end: (View) -> Unit, framesLater: Int = 0) {
         val row = group(owner, 10, 10, 160, 110)
         val view = group(row, 0, 0, 40, 40, Color.RED)
         repeat(2) {
             lateinit var child: BakeView
-            assertShown { start(view) }
+            assertShown(framesLater) { start(view) }
             assertShown { child = group(view, 0, 0, 20, 20, Color.BLUE) }
             assertShown { child.applyFrame(0, 0, 30, 30) }
             assertShown { end(view) }
@@ -385,9 +386,11 @@ abstract class FlatPaintCases {
     @Test fun aFlatViewThatFadesAndComesBackIsPainted() =
         assertItsOwnRecordingForAWhileIsPainted({ it.alpha = 0.5f }, { it.alpha = 1f })
 
+    /** Android shows a started animation in the second picture, also of a plain view without our code. */
     @Test fun aFlatViewWithAnAnimationIsPainted() = assertItsOwnRecordingForAWhileIsPainted(
         { it.startAnimation(TranslateAnimation(20f, 20f, 0f, 0f).apply { fillAfter = true }) },
         { it.clearAnimation() },
+        framesLater = 1,
     )
 
     /** Counts how often the group around it is recorded, because a flat view is drawn by each recording. */
