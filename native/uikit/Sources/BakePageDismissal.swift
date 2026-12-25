@@ -7,7 +7,7 @@ extension BakePageController {
   func setPreventsDismiss(_ prevents: Bool, in nav: UINavigationController) {
     guard prevents != preventsDismiss else { return }
     preventsDismiss = prevents
-    for case let page as BakePageController in nav.viewControllers { page.syncBackAction(in: nav) }
+    syncBackButtons(in: nav)
     // The flag can come while the user already drags this page away. Then UIKit has to bring it back.
     guard prevents, let drag = nav.transitionCoordinator, drag.isInteractive,
           drag.viewController(forKey: .from) === self
@@ -17,13 +17,32 @@ extension BakePageController {
     _ = preventGesture(in: nav)
   }
 
-  /// The bar's back button. With an action of its own UIKit shows the same button, and does not pop by itself.
-  /// A page over a protected one has it too: the long-press menu of the button would pass the protected page.
-  func syncBackAction(in nav: UINavigationController) {
-    guard let depth = nav.viewControllers.firstIndex(of: self) else { return }
-    let protects = nav.viewControllers[...depth].contains { ($0 as? BakePageController)?.preventsDismiss == true }
-    guard protects != (navigationItem.backAction != nil) else { return }
-    navigationItem.backAction = protects ? UIAction { [weak self] _ in self?.backPressed() } : nil
+  /// Every back button of [nav]. With an action of its own UIKit shows the same button, and does not pop by itself.
+  /// Without protection nothing here writes to a navigation item, except to put back what it changed before.
+  func syncBackButtons(in nav: UINavigationController) {
+    let all = nav.viewControllers
+    let pages = all.map {
+      let page = $0 as? BakePageController
+      return BakeStackPage(isOurs: page != nil, preventsDismiss: page?.preventsDismiss == true)
+    }
+    let asking = BakeBackButtonLogic.withOwnAction(pages)
+    let menuless = BakeBackButtonLogic.withoutMenuAbove(pages)
+    for (i, controller) in all.enumerated() {
+      let item = controller.navigationItem
+      menuless.contains(i) ? BakeMenulessBackItem.install(on: item) : BakeMenulessBackItem.remove(from: item)
+      guard let page = controller as? BakePageController else { continue }
+      page.stack = nav
+      page.below = i > 0 ? all[i - 1] : nil
+      guard asking.contains(i) != (item.backAction != nil) else { continue }
+      item.backAction = asking.contains(i) ? UIAction { [weak page] _ in page?.backPressed() } : nil
+    }
+  }
+
+  /// After this page left the stack: the page below can belong to the host app, and gets its own button back.
+  func releaseBackButtons() {
+    guard let stack else { return }
+    if let below, !stack.viewControllers.contains(below) { BakeMenulessBackItem.remove(from: below.navigationItem) }
+    syncBackButtons(in: stack)
   }
 
   private func backPressed() {
@@ -46,6 +65,41 @@ extension BakePageController {
       .first { $0.handlesPage(self) }
     if swipe?.claimTouch() != false { prevented?() }
     return true
+  }
+}
+
+/// The back button that a page gives to the page above it, without the long-press menu. `backAction` replaces only the tap,
+/// and UIKit has no switch for the menu: it hands the menu to this item, and the item does not take it.
+final class BakeMenulessBackItem: UIBarButtonItem {
+  /// The item that was here before. Nil when there was none.
+  private var original: UIBarButtonItem?
+
+  override var menu: UIMenu? {
+    get { nil }
+    set {}
+  }
+
+  static func install(on item: UINavigationItem) {
+    let original = item.backBarButtonItem
+    guard !(original is BakeMenulessBackItem) else { return }
+    let ours = BakeMenulessBackItem()
+    ours.original = original
+    if let original {
+      ours.title = original.title
+      ours.image = original.image
+      ours.style = original.style
+      ours.tintColor = original.tintColor
+      ours.accessibilityLabel = original.accessibilityLabel
+    } else if item.backButtonDisplayMode == .default {
+      ours.title = item.backButtonTitle ?? item.title
+    }
+    item.backBarButtonItem = ours
+  }
+
+  /// An item that the host app set in the meantime stays.
+  static func remove(from item: UINavigationItem) {
+    guard let ours = item.backBarButtonItem as? BakeMenulessBackItem else { return }
+    item.backBarButtonItem = ours.original
   }
 }
 
