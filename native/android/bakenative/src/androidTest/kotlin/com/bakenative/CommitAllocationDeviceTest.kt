@@ -70,6 +70,9 @@ class CommitAllocationDeviceTest {
         if (view is BakeView && view.width == width) view
         else (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { box(g.getChildAt(it), width) } }
 
+    private fun text(view: View): BakeText? =
+        view as? BakeText ?: (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { text(g.getChildAt(it)) } }
+
     private fun lists(view: View): List<BakeRecyclerList> =
         if (view is BakeRecyclerList) listOf(view)
         else (view as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { lists(g.getChildAt(it)) } }.orEmpty()
@@ -106,7 +109,7 @@ class CommitAllocationDeviceTest {
             size.leftMargin = (24 * dp).toInt()
             size.topMargin = (120 * dp).toInt()
             parent.addView(root, size)
-            root.loadBundle(null, (page(page.color) + lists(page.rows) + start).toByteArray(), 280f, 160f)
+            root.loadBundle(null, (page(page.color) + lists(page.rows) + (if (page.words) WORDS else "") + start).toByteArray(), 280f, 160f)
             root.hydrate()
         }
         SystemClock.sleep(300)
@@ -127,6 +130,8 @@ class CommitAllocationDeviceTest {
         }
         val parts = List(if (quietFirst) 2 else 1) { IntArray(WARM_UP + BLOCKS) }
         val moved = IntArray(parts.size)
+        var values = emptyList<Int>()
+        var metricsBytes = 0
         done = 0
         main {
             val button = checkNotNull(pressable(root))
@@ -145,16 +150,31 @@ class CommitAllocationDeviceTest {
                 }
                 return Debug.getThreadAllocSize()
             }
+            // After the presses that do nothing, two show both heights of the text. They are not counted.
+            val both = {
+                val text = checkNotNull(text(root))
+                List(2) { commit(root, button); text.height }
+            }
             @Suppress("DEPRECATION")
             Debug.startAllocCounting()
             try {
                 for (part in parts.indices) for (b in parts[part].indices) parts[part][b] = block(part)
+                if (page.words) {
+                    Debug.resetThreadAllocSize()
+                    repeat(COMMITS) { root.host.fontMetrics(10f, 400) }
+                    metricsBytes = Debug.getThreadAllocSize()
+                }
             } finally {
                 @Suppress("DEPRECATION")
                 Debug.stopAllocCounting()
             }
+            if (page.words && quietFirst) values = both()
             root.destroy()
             activity.finish()
+        }
+        if (page.words) Log.i("CommitAlloc", "$name: $metricsBytes bytes for $COMMITS calls of fontMetrics")
+        if (page.words && quietFirst) {
+            assertEquals("SETUP, $name: each press breaks the text into two lines or joins them, heights $values", 2, Math.round(values.max() / values.min().toFloat()))
         }
         val all = COMMITS * (WARM_UP + BLOCKS)
         for (part in parts.indices) {
@@ -208,18 +228,29 @@ class CommitAllocationDeviceTest {
     }
 
     private fun aPageAddsNothing(name: String, page: Page, inApp: App? = null) {
-        assertEquals("bytes that the page adds to the presses", List(BLOCKS) { 0 }, morePerPress("press, $name", page, inApp))
-        assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, $name", page))
+        val none = List(BLOCKS) { 0 }
         val one = List(BLOCKS) { 16 * COMMITS }
+        val seen = LinkedHashMap<String, Result<List<Int>>>()
+        // Every step runs and is logged before the first one is judged.
+        fun step(what: String, bytes: () -> List<Int>) {
+            seen[what] = runCatching(bytes).also { Log.i("CommitAlloc", "$name, step \"$what\": $it") }
+        }
+        step("bytes that the page adds to the presses") { morePerPress("press, $name", page, inApp) }
+        step("bytes of the frames") { framesOfAnAnimation("animation, $name", page) }
         // The control on this page. Its plain side stays without the number.
         app = null
-        assertEquals("one number in each press", one, morePerPress("press, $name, planted", page, inApp, planted = true))
-        assertEquals("one number in each frame", one, framesOfAnAnimation("animation, $name, planted", page, planted = true))
+        step("one number in each press") { morePerPress("press, $name, planted", page, inApp, planted = true) }
+        step("one number in each frame") { framesOfAnAnimation("animation, $name, planted", page, planted = true) }
+        val wanted = seen.keys.zip(listOf(none, none, one, one)).toMap()
+        assertEquals("$name, all steps", wanted, seen.mapValues { (_, bytes) -> bytes.getOrElse { it.toString() } })
     }
 
     @Test fun aListAddsNothing() = aPageAddsNothing("one list", Page(rows = listOf(FIXED)))
 
     @Test fun twoListsAddNothing() = aPageAddsNothing("two lists", Page(rows = listOf(FIXED, FIXED)))
+
+    /** The box of the text changes, not the text itself. */
+    @Test fun aTextThatBreaksAndJoinsAddsNothing() = aPageAddsNothing("a text that breaks and joins", Page(words = true))
 
     /** Limit: rows below 128. From there on the list still makes a key of 16 B for each row on the screen (#1070). */
     @Test fun aListThatMeasuresItsRowsAddsNothing() = aPageAddsNothing("a list that measures its rows", Page(rows = listOf(MEASURED)))
@@ -249,8 +280,8 @@ class CommitAllocationDeviceTest {
         Choreographer.getInstance().removeFrameCallback(root.motionFrameCallback)
     }
 
-    /** [rows]: a list for each, with the height of its rows. */
-    private class Page(val color: String = "#101014", val rows: List<Int> = emptyList())
+    /** [rows]: a list for each, with the height of its rows. [words]: a text whose lines each commit breaks or joins. */
+    private class Page(val color: String = "#101014", val rows: List<Int> = emptyList(), val words: Boolean = false)
 
     private companion object {
         const val COMMITS = 200
@@ -319,6 +350,23 @@ class CommitAllocationDeviceTest {
 
             """.trimIndent()
         }
+
+        /** 54 dp or less of text with spacing, in a box of 90 dp and then of 40 dp. It changes with each press that commits. */
+        val WORDS = """
+            var holder = __bn.create(0), line = __bn.create(1), press = globalThis.__bnDispatch;
+            __bn.attr(holder, "style", "width: 90px; height: 28px");
+            __bn.attr(line, "style", "font-size: 10px; line-height: 14px; letter-spacing: 1px");
+            __bn.text(line, "abcd efgh");
+            __bn.insert(holder, line, null);
+            __bn.insert(page, holder, null);
+            globalThis.__bnDispatch = function (key, type) {
+              if (type === "press" && presses >= ${COMMITS * (WARM_UP + BLOCKS)})
+                __bn.attr(holder, "style", odd ? "width: 90px; height: 28px" : "width: 40px; height: 28px");
+              return press(key, type);
+            };
+            __bn.commit();
+
+        """.trimIndent()
 
         /** One dp in each frame of 100 ms. */
         val GROW = """
