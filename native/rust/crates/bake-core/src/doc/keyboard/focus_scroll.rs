@@ -129,6 +129,7 @@ mod tests {
             }
             // The user scrolls, and the page goes back to where it was at first.
             doc.scroll_to(scroll, 0., 380., false);
+            doc.commit(390., 800.); // The focus has moved, so the scroll waits for the commit.
             doc.keyboard_frame(frame(WILL_HIDE, 300.));
             doc.scroll_to_focus(scroll, 0., RESTORE);
             doc.keyboard_frame(frame(MOVE, 150.));

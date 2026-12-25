@@ -379,6 +379,7 @@ mod tests {
                 assert_eq!(doc.node_rect(field).h, 40.);
                 doc.focus_node(field, true);
                 doc.scroll_to(scroll, 0., 40., false);
+                doc.commit(390., 844.); // The focus has moved, so the scroll waits for the commit.
                 doc.keyboard.observers = 2;
                 let initial = doc.node_rect(field).y;
                 for opening in [true, false] {
