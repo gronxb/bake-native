@@ -1,6 +1,7 @@
-//! What the host can move without a commit is a stacking context, whether it is moved at the moment or not
-//! (as with `will-change: transform`). Otherwise a positioned box in it hangs on a view further out, and
-//! stays behind when the host moves the box: the ScrollView of a card in a `KeyboardStickyView` did.
+//! What is in a box moves with it when the host moves the box without a commit, so its view must hang on
+//! the view of the box before that. A box that a transform moves is a stacking context, moved at the moment
+//! or not (as with `will-change: transform`). A box whose motion stands in for layout or scrolling carries
+//! what that will move. The ScrollView of a card in a `KeyboardStickyView` stayed behind.
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
@@ -76,12 +77,48 @@ fn a_positioned_box_moves_with_the_box_that_follows_the_keyboard() {
                     doc.keyboard_frame(keyboard(MOVE, 150.));
                     // Without a plan for the scrolling the content of a scroll view stays where it is.
                     let on_the_way = if kind == 6 { 0. } else { -150. };
-                    assert_eq!((moved(&doc, bar), moved(&doc, inner)), (on_the_way, on_the_way), "{what}: on the way");
+                    // Padding and height move only what they lay out at the end, and the page contains these two.
+                    let outside = matches!(kind, 1 | 2) && matches!(class, "box out" | "box fixed");
+                    let expected = (on_the_way, if outside { 0. } else { on_the_way });
+                    assert_eq!((moved(&doc, bar), moved(&doc, inner)), expected, "{what}: on the way");
                     doc.keyboard_frame(keyboard(SHOWN, 300.));
                     let open = if matches!(kind, 1 | 2 | 6) { 0. } else { -300. };
                     assert_eq!((moved(&doc, bar), moved(&doc, inner)), (open, open), "{what}: open");
                 }
             }
+        }
+    }
+}
+
+/// The content of a `KeyboardAwareScrollView` moves on the way as the scrolling will at the end: with all
+/// that the scroll view contains, and with nothing else.
+#[test]
+fn the_content_of_a_scroll_view_carries_what_the_scroll_view_scrolls() {
+    unsafe {
+        for (scroller, inner, held) in [
+            ("position:static", "position:relative", true),
+            ("position:static", "position:absolute;top:500px", false),
+            ("position:static", "position:fixed;top:500px", false),
+            ("position:relative", "position:relative", true),
+            ("position:relative", "position:absolute;top:500px", true),
+            ("position:relative", "position:fixed;top:500px", false),
+        ] {
+            let what = format!("\"{inner}\" in a scroll view with \"{scroller}\"");
+            let mut doc = mock_doc();
+            let root = doc.root;
+            let scroll = div(&mut doc, root, Tag::ScrollView, "");
+            let content = div(&mut doc, scroll, Tag::View, "");
+            let card = div(&mut doc, content, Tag::View, "");
+            let child = div(&mut doc, card, Tag::View, "");
+            doc.set_attr(scroll, "style", Some(&format!("{scroller};height:800px")));
+            doc.set_attr(content, "style", Some("height:2000px;flex-shrink:0"));
+            doc.set_attr(child, "style", Some(&format!("{inner};width:100px;height:40px")));
+            doc.bind_keyboard(content, 6, 0., 0.);
+            doc.commit(300., 800.);
+            doc.keyboard_frame(keyboard(WILL_SHOW, 0.));
+            doc.bind_keyboard(scroll, 7, 0., 200.); // the plan: scroll by 200 px
+            doc.keyboard_frame(keyboard(MOVE, 150.));
+            assert_eq!((moved(&doc, content), moved(&doc, child)), (-100., if held { -100. } else { 0. }), "{what}");
         }
     }
 }

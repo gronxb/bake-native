@@ -8,7 +8,7 @@
 
 use std::cmp::Ordering;
 
-use crate::node::Node;
+use crate::node::{KeyboardCarries, Node};
 use crate::overlay::OverlayStack;
 use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC, POSITION_STICKY};
 use crate::style_keys::{StyleKey, UNIT_AUTO};
@@ -23,7 +23,7 @@ pub(crate) fn paints_above_flow(node: &Node) -> bool {
     style.position != POSITION_STATIC
         || style.opacity < 1.0
         || style.establishes_fixed_cb()
-        || node.moves_without_commit()
+        || node.transforms_without_commit()
         || node.css_computed.as_ref().is_some_and(|css| {
             css.c1.isolation == bake_css::CssIsolation::Isolate
         })
@@ -71,7 +71,7 @@ pub(crate) unsafe fn establishes_stacking_context(node: *const Node, overlays: &
     let style = &n.computed;
     n.is_root
         || style.establishes_fixed_cb()
-        || n.moves_without_commit()
+        || n.transforms_without_commit()
         || style.opacity < 1.0
         || style.z_index != 0
         || n.style.get(StyleKey::ZIndex).is_some_and(|e| e.unit != UNIT_AUTO)
@@ -96,7 +96,8 @@ unsafe fn is_stacking_barrier(node: *const Node, overlays: &OverlayStack, passes
         || (!passes
             && (style.overflow_x != 0
                 || style.overflow_y != 0
-                || n.effective_view_kind() == VIEW_KIND_SCROLL))
+                || n.effective_view_kind() == VIEW_KIND_SCROLL
+                || matches!(n.keyboard_carries, KeyboardCarries::Contained | KeyboardCarries::Scrolled)))
         || (!n.parent.is_null() && (*n.parent).effective_view_kind() == VIEW_KIND_LIST)
         || matches!(
             n.effective_view_kind(),
@@ -115,6 +116,11 @@ unsafe fn is_stacking_barrier(node: *const Node, overlays: &OverlayStack, passes
 fn is_zero_level_stop(anc: &Node) -> bool {
     paints_above_flow(anc)
         || matches!(anc.a11y.role_override, Some(crate::a11y::AxRole::Button | crate::a11y::AxRole::Link))
+}
+
+/// Whether `node` is the containing block of an absolute box in it that no nearer box contains.
+fn contains_absolute(node: &Node) -> bool {
+    node.computed.position != POSITION_STATIC || node.computed.establishes_fixed_cb()
 }
 
 /// Returns the enclosing paint/host ancestor (`target != node.parent`) that `node` lifts into,
@@ -155,8 +161,11 @@ pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> 
             return None;
         }
         let style = &(*p).computed;
-        let contains = !absolute || style.position != POSITION_STATIC || style.establishes_fixed_cb();
-        if is_stacking_barrier(p, overlays, fixed || !contains) || (zero_level && is_zero_level_stop(&*p)) {
+        let contains = !absolute || contains_absolute(&*p);
+        // The content of a scroll view has no position of its own, but it moves all that the view scrolls.
+        let scrolled = (*p).keyboard_carries == KeyboardCarries::Scrolled
+            && !fixed && !(*p).parent.is_null() && contains_absolute(&*(*p).parent);
+        if scrolled || is_stacking_barrier(p, overlays, fixed || !contains) || (zero_level && is_zero_level_stop(&*p)) {
             return (p != dom_parent).then_some(p);
         }
         if contains {
