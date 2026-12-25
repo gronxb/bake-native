@@ -1,0 +1,28 @@
+press, a text that breaks and joins, the plain page, part 1: [8632, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400] bytes per 200 commits, the last 5 count; the box changed in 0 of 3000
+press, a text that breaks and joins, the plain page, part 2: [6824, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400] bytes per 200 commits, the last 5 count; the box changed in 3000 of 3000
+press, a text that breaks and joins, by itself: nothing 0 bytes for 200 calls
+press, a text that breaks and joins, by itself: fontMetrics 14400 bytes for 200 calls
+press, a text that breaks and joins, by itself: measureText, one line 35200 bytes for 200 calls
+press, a text that breaks and joins, by itself: measureText, two lines 401600 bytes for 200 calls
+press, a text that breaks and joins, by itself: setFrame of the text 0 bytes for 200 calls
+press, a text that breaks and joins, by itself: setFrame of its box 0 bytes for 200 calls
+press, a text that breaks and joins, by itself: invalidate of the text 0 bytes for 200 calls
+press, a text that breaks and joins, part 1: [7728, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400] bytes per 200 commits, the last 5 count; the box changed in 0 of 3000
+press, a text that breaks and joins, part 2: [179904, 174400, 174400, 174400, 174400, 174400, 174400, 174400, 174400, 174400, 174400, 174400, 174400, 174400, 174400] bytes per 200 commits, the last 5 count; the box changed in 3000 of 3000
+a text that breaks and joins, step "bytes that the page adds to the presses": Success([168000, 168000, 168000, 168000, 168000])
+animation, a text that breaks and joins, part 1: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] bytes per 200 commits, the last 5 count; the box changed in 3000 of 3000
+a text that breaks and joins, step "bytes of the frames": Success([0, 0, 0, 0, 0])
+press, a text that breaks and joins, planted, the plain page, part 1: [7728, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400] bytes per 200 commits, the last 5 count; the box changed in 0 of 3000
+press, a text that breaks and joins, planted, the plain page, part 2: [6592, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400] bytes per 200 commits, the last 5 count; the box changed in 3000 of 3000
+press, a text that breaks and joins, planted, by itself: nothing 0 bytes for 200 calls
+press, a text that breaks and joins, planted, by itself: fontMetrics 14400 bytes for 200 calls
+press, a text that breaks and joins, planted, by itself: measureText, one line 35200 bytes for 200 calls
+press, a text that breaks and joins, planted, by itself: measureText, two lines 401600 bytes for 200 calls
+press, a text that breaks and joins, planted, by itself: setFrame of the text 0 bytes for 200 calls
+press, a text that breaks and joins, planted, by itself: setFrame of its box 0 bytes for 200 calls
+press, a text that breaks and joins, planted, by itself: invalidate of the text 0 bytes for 200 calls
+press, a text that breaks and joins, planted, part 1: [7728, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400, 6400] bytes per 200 commits, the last 5 count; the box changed in 0 of 3000
+press, a text that breaks and joins, planted, part 2: [180880, 177600, 177600, 177600, 177600, 177600, 177600, 177600, 177600, 177600, 177600, 177600, 177600, 177600, 177600] bytes per 200 commits, the last 5 count; the box changed in 3000 of 3000
+a text that breaks and joins, step "one number in each press": Success([171200, 171200, 171200, 171200, 171200])
+animation, a text that breaks and joins, planted, part 1: [3200, 3200, 3200, 3200, 3200, 3200, 3200, 3200, 3200, 3200, 3200, 3200, 3200, 3200, 3200] bytes per 200 commits, the last 5 count; the box changed in 3000 of 3000
+a text that breaks and joins, step "one number in each frame": Success([3200, 3200, 3200, 3200, 3200])
