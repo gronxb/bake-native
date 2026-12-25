@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
+import android.os.Debug
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -98,6 +99,7 @@ internal class BakeTextMeasurer(
         fontVariantNumeric: Int = 0,
         runs: List<BakeFontRun>? = null,
     ): Long {
+        plantedWork(text, fontSizeDp)
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(fontVariantNumeric)
         try {
             val naturalLineHDp = lineMetrics(face, fontSizeDp)[2]
@@ -250,5 +252,25 @@ internal class BakeTextMeasurer(
         val ascent = round(-fm.ascent * density) / density
         val descent = round(fm.descent * density) / density
         return floatArrayOf(ascent, descent, (ascent + descent).coerceAtLeast(1f))
+    }
+
+    private val seen = HashSet<String>()
+
+    /**
+     * PLANTED for rules-514.md, never to land: CPU time of this thread, once for each new text, about 10 % of each page.
+     * The core also asks for each word alone; a text without a space costs nothing here.
+     */
+    private fun plantedWork(text: String, fontSizeDp: Float) {
+        if (' ' !in text || !seen.add(text)) return
+        val nanos = when {
+            text.count { it == ' ' } == 1 -> 32_480L // label: 32.480 ms x 0.10 / 100 texts
+            fontSizeDp < 12f -> 110_896L // wrapped, remount: 26.615 ms x 0.10 / 24 texts
+            // The 1,000 rows of a first mount, 85.3 ms x 0.10 / 1,000. The first 9 updates of the update page have these names too.
+            text.startsWith("R0") -> 8_530L
+            // The other 51 updates carry the whole 10 % of 60: (33.8 ms x 0.10 x 60 - 9 x 100 x 8,530 ns) / 5,100 texts.
+            else -> 38_260L
+        }
+        val end = Debug.threadCpuTimeNanos() + nanos
+        while (Debug.threadCpuTimeNanos() < end) Unit
     }
 }
