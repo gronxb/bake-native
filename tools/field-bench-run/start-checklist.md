@@ -1,11 +1,13 @@
-# Checklist for the start of judged-4 (only on the coordinator's "start", after fdb5's "ended")
+# Checklist for tonight (control-4, then judged-4)
 
-1. `node pairs2.mjs --selftest` directly before it: 0 wrong, else no start.
-2. `sha256sum -c programs/sha256.txt`: all OK (judged4.sh checks it too, before and after). The programs:
-   - 974e183924f98ef3b0cbeb9bcfd70e3d5fd0bfe9fb4fde0e8b8d08c2f8393ba6 *programs/head/field_bench.exe
-   - 988b7b3185cf717e2a79ba050a611cffafa8c503bd441c46cb60b3d2f0b8e4a5 *programs/main/field_bench.exe
-   - 76b07f79f76b22b4f96ee7ef96cb48046d5f0a921d82873f3ad521ef2daec1ef *programs/plant/field_bench.exe
-3. No cargo, no other lane's work; no file `judged-4.*` exists.
-4. `bash judged4.sh start > judged-4.log 2>&1`, in the background, limit 90 min.
-5. One run. When the run is void (plant), no row of the head is printed and `judged-4.json` stays unopened.
-6. First message: end time, exit code, the numbers or what stopped it, "PC free".
+Only after fdb5's "ended" and the coordinator's word.
+
+1. Builds in slot 1, one at a time, each only with 41.9 GiB free (45 GB); stop at 40 GiB. Tell the coordinator before a build that would go under 40 GiB.
+   - Proof: `proofbuild.ps1 -Name p3-main -Sha 82ab01e9c...`, `-Name p3-head -Sha 4674dc09f...`; then `field_bench.exe calls > calls.tsv` in each, `node proof.mjs > proof3.md`: 26 rows, 0 to explain.
+   - Shipped: `fieldbench.ps1 -Shipped -Floor 41.9 -Name x-main|x-head|x-plant -Sha ...`. Slot 1 back to bae9942c9, clean.
+2. `bash after-builds.sh`: options right, sums noted. `node roundtime.mjs`: seconds only. A round has to stay well under 40 s.
+3. Message to the coordinator: sums of the three programs, proof, seconds of a round.
+4. No cargo, no other lane's work. `bash judged4.sh control > control-4.log 2>&1` in the background. Nothing else runs.
+5. Exit 0 (START ALLOWED): `bash judged4.sh start > judged-4.log 2>&1` at once. Exit 3: no judged run; send the rows and the rounds each needs.
+6. One run. When it is void (plant), no row of the head is printed and `judged-4.json` stays unopened.
+7. First message: end time, exit code, the numbers or what stopped it, "PC free".
