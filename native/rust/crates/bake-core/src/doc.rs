@@ -22,6 +22,7 @@ pub use inline_text::{PaintFragment, RunDirection};
 mod keyboard;
 pub use keyboard::{KeyboardFrame, SCROLL_FOCUS};
 mod layout_dump;
+mod letter_spacing;
 mod line_count;
 mod layout_queries;
 mod layout_pass;

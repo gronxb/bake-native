@@ -243,9 +243,11 @@ impl StyleComputed {
             viewport_h,
             root_font_size,
             1.0,
+            None,
         )
     }
 
+    /// `font_size`: the element's own size, where a cascade has decided it.
     pub fn resolve_with_dpr(
         tag: Tag,
         spec: &StyleSpecified,
@@ -254,6 +256,7 @@ impl StyleComputed {
         viewport_h: f32,
         root_font_size: f32,
         dpr: f32,
+        font_size: Option<f32>,
     ) -> Self {
         let defs = tag.defaults();
 
@@ -274,7 +277,8 @@ impl StyleComputed {
             spec.get(k).map(|e| if e.unit == UNIT_AUTO { current } else { e.value as u32 }).unwrap_or(def)
         };
 
-        let font_size = num_px(StyleKey::FontSize, parent_inherited.font_size)
+        let font_size = font_size
+            .or_else(|| num_px(StyleKey::FontSize, parent_inherited.font_size))
             .unwrap_or(parent_inherited.font_size);
 
         let ctx = ResolveCtx {

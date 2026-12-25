@@ -1,4 +1,9 @@
 use super::*;
+use crate::text_lines::LineRule;
+
+fn line(text: &str) -> PageLine<'_> {
+    PageLine { text, ellipsis: false, x: 0.0 }
+}
 
 #[test]
 fn bake_text_backend_glyph_mask_blits_onto_backdrop_canvas() {
@@ -57,7 +62,7 @@ fn bake_text_backend_glyph_mask_blits_onto_backdrop_canvas() {
     let lines = composite_text_with_bake_text(
         &mut canvas,
         &bake_text::TextCache::new(Arc::new(MockMaskBackend)),
-        "Hi\nHo",
+        ["Hi", "Ho"].map(line).into_iter(),
         &["system-ui".to_owned()],
         10.0,
         400,
@@ -65,20 +70,11 @@ fn bake_text_backend_glyph_mask_blits_onto_backdrop_canvas() {
         false,
         false,
         10.0,
-        0,
-        0,
-        false,
-        false,
-        false,
-        0,
         false,
         0,
         0.0,
         4.0,
         6.0,
-        24.0,
-        12.0,
-        false,
         0xFF00_0000,
         0xFF00_0000,
         1.0,
@@ -100,7 +96,7 @@ fn bake_text_backend_glyph_mask_blits_onto_backdrop_canvas() {
 }
 
 #[test]
-fn bake_text_backend_backdrop_forwards_rtl_and_trims_trailing_spaces() {
+fn bake_text_backend_backdrop_shapes_an_rtl_line_of_the_page_once() {
     use std::sync::Mutex;
 
     struct RecordingRtlBackend {
@@ -161,7 +157,7 @@ fn bake_text_backend_backdrop_forwards_rtl_and_trims_trailing_spaces() {
     composite_text_with_bake_text(
         &mut canvas,
         &bake_text::TextCache::new(backend.clone()),
-        "שלום ",
+        [PageLine { text: "שלום", ellipsis: false, x: 24.0 }].into_iter(),
         &["system-ui".to_owned()],
         10.0,
         400,
@@ -169,20 +165,11 @@ fn bake_text_backend_backdrop_forwards_rtl_and_trims_trailing_spaces() {
         false,
         false,
         10.0,
-        2, // right-aligned (RTL start)
-        0,
-        false,
-        true, // preserve_spaces so trailing space reaches paint
-        false,
-        0,
         true, // rtl
         0,    // font_variant_numeric
         0.0,
         0.0,
         4.0,
-        48.0,
-        12.0,
-        false,
         0xFF00_0000,
         0xFF00_0000,
         1.0,
@@ -190,14 +177,7 @@ fn bake_text_backend_backdrop_forwards_rtl_and_trims_trailing_spaces() {
         sc,
     );
     let calls = backend.calls.lock().unwrap();
-    assert_eq!(
-        *calls,
-        vec![
-            ("שלום ".to_owned(), true),
-            ("שלום".to_owned(), true),
-        ],
-        "wrapping shapes the whole RTL line, alignment and paint share its trimmed slice",
-    );
+    assert_eq!(*calls, [("שלום".to_owned(), true)], "the page has broken, trimmed and placed the line");
 }
 
 /// CSS Inline 3: the first line starts at the top of the content box, however high the box is.
@@ -293,8 +273,8 @@ fn hi(cache: &bake_text::TextCache, families: &[&str], paint: u32, ink: u32) -> 
     let scissor = canvas.full_scissor();
     let families: Vec<_> = families.iter().map(|f| f.to_string()).collect();
     let lines = composite_text_with_bake_text(
-        &mut canvas, cache, "Hi", &families, 14.0, 400, false, false, false, 20.0, 0, 0, false, false, false, 0, false,
-        0, 0.0, 4.0, 4.0, 28.0, 24.0, false, paint, ink, 1.0, 1.0, scissor,
+        &mut canvas, cache, [line("Hi")].into_iter(), &families, 14.0, 400, false, false, false, 20.0, false, 0, 0.0, 4.0, 4.0,
+        paint, ink, 1.0, 1.0, scissor,
     );
     assert_eq!(lines, 1);
     canvas.rgba
@@ -340,4 +320,58 @@ fn the_edges_of_directwrite_behind_a_blur_follow_the_ink() {
     let coverage = |ink| hi(&cache, &["Segoe UI"], 0xFFFF_FFFF, ink);
     assert!(coverage(LIGHT) == coverage(0xFFFF_FFFF), "both are in the lightest of the eight steps");
     assert!(coverage(LIGHT) != coverage(FADED), "the ink has to matter");
+}
+
+/// How many lines the copy behind a blur draws of the lines the page breaks "Warm layers", 88 px wide without its `spacing`, in a box one line high.
+fn lines_behind_a_blur(width: f32, spacing: f32) -> u32 {
+    #[derive(Default)]
+    struct Backend(std::sync::Mutex<Vec<String>>);
+    impl bake_text::TextBackend for Backend {
+        fn font_metrics(&self, _: &bake_text::TextStyle) -> bake_text::FontMetrics {
+            bake_text::FontMetrics { ascent: 8.0, descent: 2.0, leading: 0.0, normal_line_height: 10.0, space_advance: 8.0 }
+        }
+        fn shape(&self, text: &[u16], _: &[bake_text::ShapeRun<'_>]) -> bake_text::Shaped {
+            self.0.lock().unwrap().push(String::from_utf16_lossy(text));
+            bake_text::Shaped { advances: vec![8.0; text.len()], paragraph: bake_text::Paragraph::none() }
+        }
+        fn line_breaks(&self, _: &[u16]) -> Vec<usize> {
+            Vec::new()
+        }
+        fn draw(&self, _: &bake_text::Paragraph, _: &[bake_text::LineBox], _: (f64, f64), _: bake_text::PaintTarget) {}
+        fn glyph_mask(
+            &self, _: &bake_text::Paragraph, _: (f64, f64), _: f64, _: [f64; 4],
+        ) -> Option<Vec<bake_text::GlyphMask>> {
+            Some(Vec::new())
+        }
+    }
+    let mut canvas = BackdropCanvas::new(0, 0, 128, 32, 0xFFFF_FFFF);
+    let scissor = canvas.full_scissor();
+    let rule = LineRule {
+        max_lines: 0, ellipsis: false, preserve_spaces: false, nowrap: false, word_break: 0, letter_spacing: spacing,
+    };
+    let page = rule.lines("Warm layers", [width, 10.0], 10.0, |s| s.chars().count() as f32 * 8.0, || 8.0);
+    let backend = Arc::new(Backend::default());
+    let count = composite_text_with_bake_text(
+        &mut canvas, &bake_text::TextCache::new(backend.clone()), page.iter().map(|(text, _)| line(text)),
+        &["system-ui".to_owned()], 10.0, 400, false, false, false, 10.0, false, 0, spacing, 0.0, 0.0, 0xFF00_0000,
+        0xFF00_0000, 1.0, 1.0, scissor,
+    );
+    let drawn: Vec<_> = page.iter().map(|(text, _)| text.clone()).collect();
+    assert_eq!(*backend.0.lock().unwrap(), drawn, "each line of the page is shaped once, and nothing else is");
+    count
+}
+
+/// The page counts `letter-spacing` in the width of a line. Its box is 11 px narrower than the letters alone.
+#[test]
+fn a_tightly_spaced_line_is_one_line_behind_a_blur_too() {
+    assert_eq!(lines_behind_a_blur(77.0, -1.0), 1);
+    assert_eq!(lines_behind_a_blur(76.0, -1.0), 1, "the page lets a line in a box of one line pass by up to 8 px");
+    assert_eq!(lines_behind_a_blur(68.0, -1.0), 2, "9 px too wide: the page breaks it");
+}
+
+/// The page draws a line that is a little wider than its box, one line high, without breaking it.
+#[test]
+fn a_line_the_page_does_not_break_is_not_broken_behind_a_blur() {
+    assert_eq!(lines_behind_a_blur(80.0, 0.0), 1);
+    assert_eq!(lines_behind_a_blur(79.0, 0.0), 2);
 }
