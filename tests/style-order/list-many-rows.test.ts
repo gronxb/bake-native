@@ -28,6 +28,44 @@ ${show.replace('RENDER(', 'root.render(App, ')}`,
 };
 const rows = (count: number, name = 'r') => Array.from({ length: count }, (_, i) => name + i);
 
+async function open(browser: any, name: 'react' | 'octane', source: string, errors: string[], dev = false) {
+  const page = await browser.newPage();
+  page.on('pageerror', (error: Error) => errors.push(error.message));
+  const css = readFileSync(join(import.meta.dirname, `../../packages/${name}/src/primitives.css`), 'utf8');
+  await page.setContent(`<style>${css} body { margin: 0 }</style><body></body>`);
+  await page.addScriptTag({ type: 'module', content: await bundle(name, source, { dev }) });
+  await page.waitForFunction(() => (globalThis as any).show, null, { timeout: 10_000 });
+  // The rows on the screen, once nothing has changed for 5 frames.
+  await page.evaluate(() => {
+    const g = globalThis as any;
+    g.frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    g.look = (list: any) => {
+      const { top, bottom } = list.getBoundingClientRect();
+      const seen = [...list.querySelectorAll('[data-testid]')]
+        .map((row: any) => [row.dataset.testid, row.getBoundingClientRect()])
+        .filter(([, box]) => box.bottom > top && box.top < bottom)
+        .sort((a, b) => a[1].top - b[1].top)
+        .map(([id, box]) => [id, box.top - top]);
+      return {
+        count: seen.length,
+        first: seen[0],
+        last: seen.at(-1),
+        height: list.scrollHeight,
+        top: list.scrollTop,
+      };
+    };
+    g.settle = async (list: any) => {
+      for (let same = 0, last = ''; same < 5; await g.frame()) {
+        const now = JSON.stringify(g.look(list));
+        same = now === last ? same + 1 : 0;
+        last = now;
+      }
+      return g.look(list);
+    };
+  });
+  return page;
+}
+
 for (const name of ['react', 'octane'] as const)
   describe(name, () => {
     let browser: any;
@@ -35,40 +73,7 @@ for (const name of ['react', 'octane'] as const)
     const errors: string[] = [];
     beforeAll(async () => {
       browser = await chromium.launch();
-      page = await browser.newPage();
-      page.on('pageerror', (error: Error) => errors.push(error.message));
-      const css = readFileSync(join(import.meta.dirname, `../../packages/${name}/src/primitives.css`), 'utf8');
-      await page.setContent(`<style>${css} body { margin: 0 }</style><body></body>`);
-      await page.addScriptTag({ type: 'module', content: await bundle(name, APPS[name], {}) });
-      await page.waitForFunction(() => (globalThis as any).show, null, { timeout: 10_000 });
-      // The rows on the screen, once nothing has changed for 5 frames.
-      await page.evaluate(() => {
-        const g = globalThis as any;
-        g.frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
-        g.look = (list: any) => {
-          const { top, bottom } = list.getBoundingClientRect();
-          const seen = [...list.querySelectorAll('[data-testid]')]
-            .map((row: any) => [row.dataset.testid, row.getBoundingClientRect()])
-            .filter(([, box]) => box.bottom > top && box.top < bottom)
-            .sort((a, b) => a[1].top - b[1].top)
-            .map(([id, box]) => [id, box.top - top]);
-          return {
-            count: seen.length,
-            first: seen[0],
-            last: seen.at(-1),
-            height: list.scrollHeight,
-            top: list.scrollTop,
-          };
-        };
-        g.settle = async (list: any) => {
-          for (let same = 0, last = ''; same < 5; await g.frame()) {
-            const now = JSON.stringify(g.look(list));
-            same = now === last ? same + 1 : 0;
-            last = now;
-          }
-          return g.look(list);
-        };
-      });
+      page = await open(browser, name, APPS[name], errors);
     });
     afterAll(() => browser?.close());
 
@@ -153,3 +158,28 @@ for (const name of ['react', 'octane'] as const)
       assert.deepEqual(errors.splice(0), []);
     });
   });
+
+// React runs the effects of a development build twice under StrictMode: the List stops and starts again.
+test('3000 rows of 2 px fill the screen under StrictMode', async () => {
+  const browser = await chromium.launch();
+  try {
+    const errors: string[] = [];
+    const strict = `import { StrictMode, useLayoutEffect } from 'react';
+globalThis.effects = 0;
+const Twice = ({ children }) => { useLayoutEffect(() => { globalThis.effects++; }, []); return children; };
+${APPS.react.replace('<App {...props}/>', '<StrictMode><Twice><App {...props}/></Twice></StrictMode>')}`;
+    const page = await open(browser, 'react', strict, errors, true);
+    const got = await page.evaluate(async (data: string[]) => {
+      const g = globalThis as any;
+      const app = g.show({ data, height: 2 });
+      const end = await g.settle(app.list);
+      app.end();
+      return { effects: g.effects, end };
+    }, rows(3000));
+    assert.deepEqual(errors, []);
+    assert.equal(got.effects, 2);
+    assert.deepEqual([got.end.count, got.end.first, got.end.last], [300, ['r0', 0], ['r299', 598]]);
+  } finally {
+    await browser.close();
+  }
+});
