@@ -22,7 +22,8 @@ function Metrics({ mode, pageHeight, scrollY }: { mode: HeaderMode; pageHeight: 
   );
 }
 
-export default function App() {
+/** `whole`: a test's color of a box around the header and the page, "light" or "dark". */
+export default function App({ whole }: { whole?: string }) {
   const [mode, setMode] = useState<HeaderMode>('large');
   const [mounted, setMounted] = useState(false);
   const [pageHeight, setPageHeight] = useState(0);
@@ -50,7 +51,7 @@ export default function App() {
     { id: 'hidden', label: 'Hidden' },
   ];
 
-  return (
+  const screen = (
     <>
       <Header
         title="Viewport"
@@ -75,4 +76,5 @@ export default function App() {
       </View>
     </>
   );
+  return whole ? <View className={`whole whole-${whole}`}>{screen}</View> : screen;
 }
