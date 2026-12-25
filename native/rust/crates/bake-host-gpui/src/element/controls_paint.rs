@@ -12,6 +12,7 @@ use gpui::{
 
 use crate::scene::PaintRecord;
 
+use super::control_opacity::control_opacity;
 use super::geometry::argb_to_hsla;
 use super::text_field_paint::paint_text_control;
 
@@ -54,7 +55,7 @@ pub(super) struct ControlPaintParams<'a> {
 /// Returns the lines of text drawn, 0 for a control that shows none.
 pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Window, cx: &mut App) -> u32 {
     let mut lines = 0;
-    let ctrl_opacity = if p.disabled { p.rec.opacity * 0.45 } else { p.rec.opacity };
+    let ctrl_opacity = control_opacity(p.kind, p.disabled, p.rec.opacity);
     let accent_color = p.accent.unwrap_or(if p.dark_mode { 0xFF99C8FF } else { 0xFF0075FF });
     match p.kind {
         ControlKind::Progress | ControlKind::Meter => {
