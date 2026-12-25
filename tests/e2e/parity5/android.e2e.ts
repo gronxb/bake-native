@@ -49,6 +49,11 @@ const SIZES = {
   'phone-native': { size: [392, 784], display: null, density: null },
 } as const;
 type Size = keyof typeof SIZES;
+/** At 2.625x a whole window is not a whole number of CSS px. Only for the full-window cells
+ *  (full-window.ts), the display is 392×784 dp there, and the device's own size is
+ *  put back and checked after each of them, also a failed one. */
+const FULL_WINDOW_NATIVE = { size: SIZES['phone-native'].size, display: [1029, 2058], density: null } as const;
+const nativeWindow = (c: Cell) => c.size === 'phone-native' && isFullWindow(c.name);
 interface Cell {
   name: string;
   variant: string;
@@ -150,7 +155,7 @@ async function runCell(p5: any, c: Cell, os: string) {
   const before = await p5.systemServer();
   let emulator: string | null = null;
   try {
-    const s = SIZES[c.size];
+    const s = nativeWindow(c) ? FULL_WINDOW_NATIVE : SIZES[c.size];
     const fullWindow = isFullWindow(c.name);
     const settle = await p5.setDisplay(s);
     // The default system font size (a flicker -font<N> cell in the same worker leaves its own).
@@ -225,9 +230,11 @@ async function runCell(p5: any, c: Cell, os: string) {
       // The page's viewport is the view below the header bar (navigation) and above the native
       // tab bar (`tabBar`: x, y, w, h).
       const tabBar = Array.isArray(h1.tabBar) ? h1.tabBar[3] : 0;
-      const expectViewport = fullWindow
-        ? undefined // the window's, which windowFault checked
-        : [s.size[0], Math.round((s.size[1] - (h1.pageInView ?? 0) - tabBar) * 1000) / 1000];
+      const expectViewport = nativeWindow(c)
+        ? [...s.size]
+        : fullWindow
+          ? undefined // the window's, which windowFault checked
+          : [s.size[0], Math.round((s.size[1] - (h1.pageInView ?? 0) - tabBar) * 1000) / 1000];
       // The WebView's page stays inside the system bars, so it cannot be as high as the window.
       if (WEBVIEW && fullWindow) referenceNotes.push('text ink judged against desktop Chromium: full-window cell');
       try {
@@ -249,7 +256,7 @@ async function runCell(p5: any, c: Cell, os: string) {
             adoptionCheck: check,
             launch: h1.launch,
             pageInView: h1.pageInView,
-            ...(fullWindow ? { systemBars: 'hidden', window: h1.window } : {}),
+            ...(fullWindow ? { systemBars: 'hidden', window: h1.window, displayPx: s.display ?? 'own' } : {}),
           },
           failures,
           after: (r: any) => {
@@ -332,14 +339,19 @@ for (const c of selected) {
   test(`parity5 android: ${c.name}`, { platforms: ['android'], timeout: 600000, video: 'off' }, async ({ p5 }: any) => {
     os ||= await p5.os();
     let r: Awaited<ReturnType<typeof runCell>>;
-    for (let attempt = 0; ; attempt++) {
-      r = await runCell(p5, c, os);
-      if (!r.emulator || attempt >= retries) break;
-      console.log(
-        `[parity5 android] ${c.name}: emulator fault (${r.emulator.slice(0, 150)}); waiting for the system, then again`,
-      );
-      await p5.waitSystem();
-      p5.forgetDisplay();
+    try {
+      for (let attempt = 0; ; attempt++) {
+        r = await runCell(p5, c, os);
+        if (!r.emulator || attempt >= retries) break;
+        console.log(
+          `[parity5 android] ${c.name}: emulator fault (${r.emulator.slice(0, 150)}); waiting for the system, then again`,
+        );
+        await p5.waitSystem();
+        p5.forgetDisplay();
+      }
+    } finally {
+      // Waits until the device reports its own size again, and throws if it does not.
+      if (nativeWindow(c)) await p5.setDisplay(SIZES['phone-native']);
     }
     console.log(
       `[parity5 android] ${c.name}: ${Object.entries(r.times)
