@@ -23,3 +23,10 @@ body { background: #fff; color: #000; font-family: system-ui; }
 bake-container.row { flex-direction: row; }
 
 .live-quote-bar { position: sticky; top: 0; z-index: 2; }
+
+.go { padding: 16px; background-color: #ddeeff; }
+.place { padding: 10px; background-color: #eeeeee; }
+.place:first-child { background-color: #ffcc00; }
+.place:last-child { background-color: #99dd99; }
+.place + .place { margin-top: 8px; }
+.badge { width: 50%; box-shadow: 0 0 8px red; }
