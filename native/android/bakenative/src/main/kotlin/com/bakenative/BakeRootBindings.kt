@@ -183,6 +183,9 @@ internal fun BakeNativeRootView.bindViewHost() {
     }
     host.earlyImages.jsListens = { hermesStarted }
     host.onSettlePromise = { promiseId, ok, value -> settlePromise(promiseId, ok, value) }
+    host.onUncaughtError = { message ->
+        if (showsUncaughtErrors) mainHandler.post { showUncaughtError(message) }
+    }
     host.onDrainWorkerEvents = {
         val h = nativeHandle
         if (h != 0L && withDeferredListSync { nativeDrainWorkerEvents(h) } > 0 && hermesStarted) onAfterNativeMutation()
@@ -223,7 +226,6 @@ internal fun BakeNativeRootView.jniDestroy(h: Long): Boolean = nativeDestroy(h)
 internal fun BakeNativeRootView.jniNoteKeyDown(h: Long, shortcut: Boolean) = ifOpen(h, Unit) { nativeNoteKeyDown(h, shortcut) }
 internal fun BakeNativeRootView.jniTickMotion(h: Long, nowMs: Double): Int = ifOpen(h, 0) { withDeferredListSync { nativeTickMotion(h, nowMs) } }
 internal fun BakeNativeRootView.jniHasActiveMotion(h: Long): Boolean = ifOpen(h, false) { nativeHasActiveMotion(h) }
-internal fun BakeNativeRootView.jniContentHeight(h: Long): Float = ifOpen(h, 0f) { nativeContentHeight(h) }
 internal fun BakeNativeRootView.jniSetStylesheet(h: Long, key: String, css: String): Boolean = ifOpen(h, false) { nativeSetStylesheet(h, key, css) }
 internal fun BakeNativeRootView.jniEvalPatch(h: Long, code: ByteArray, url: String): String? = ifOpen(h, null) { withDeferredListSync { nativeEvalPatch(h, code, url) } }
 internal fun BakeNativeRootView.jniTakeGlobalNumber(h: Long, name: String, fallback: Double): Double = ifOpen(h, fallback) { nativeTakeGlobalNumber(h, name, fallback) }

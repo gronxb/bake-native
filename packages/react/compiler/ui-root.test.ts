@@ -84,3 +84,15 @@ test('a class on the Slider of /ui is an error on iOS only, and names both ways 
       assert.deepEqual(await check(jsx, 'ios'), [], 'the root draws it with CSS');
     }
 });
+
+test('Picker takes class, and not className, on every target', async () => {
+  const ui = '@bake-native/react/ui';
+  for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
+    assert.deepEqual(await check('<Picker selectedValue="a" class="wide" />', target, ui), [], target);
+    assert.deepEqual(
+      (await check('<Picker selectedValue="a" className="wide" />', target, ui)).map((e) => [e.id, e.subject]),
+      [['ui-prop', 'className']],
+      target,
+    );
+  }
+});

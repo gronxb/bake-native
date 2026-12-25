@@ -125,6 +125,7 @@ function SwiftSlider(p) @{
 /** Picker -> Picker with pickerStyle(.menu) or (.wheel). The accessibility label is the Picker's (hidden) label. */
 function SwiftPicker(p) @{
   const props = p.props;
+  S.refusePickerClass(props);
   const values = new Map();
   <swiftui-picker
     label={props.accessibilityLabel ?? ''}
