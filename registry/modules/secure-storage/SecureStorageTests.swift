@@ -203,6 +203,27 @@ final class SecureStorageTests: XCTestCase {
     XCTAssertTrue(try m.invoke("getItemSync", ["session"]) is NSNull)
   }
 
+  /// A write of a key that exists is two Keychain calls, "add" and then "update". A delete waits for both.
+  func testADeleteDuringAWriteDoesNotBreakTheWrite() async throws {
+    let fake = FakeKeychain()
+    _ = try await SecureStorageModule(keychain: fake.keychain).invokeAsync("setItem", ["token", "old"])
+    var keychain = fake.keychain
+    let add = keychain.add
+    keychain.add = { query in
+      let status = add(query)
+      guard status == errSecDuplicateItem else { return status }
+      let deleted = DispatchSemaphore(value: 0)
+      Task.detached {
+        // Another screen: it has its own module over the same Keychain.
+        _ = try? await SecureStorageModule(keychain: fake.keychain).invokeAsync("deleteItem", ["token"])
+        deleted.signal()
+      }
+      _ = deleted.wait(timeout: .now() + 1)
+      return status
+    }
+    _ = try await SecureStorageModule(keychain: keychain).invokeAsync("setItem", ["token", "new"])
+  }
+
   func testWritesWhatExpoSecureStoreReads() async throws {
     let fake = FakeKeychain()
     fake.addAsExpo(key: "session", value: "old", service: "app")
