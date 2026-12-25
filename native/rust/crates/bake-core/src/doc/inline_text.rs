@@ -282,6 +282,8 @@ unsafe fn inherited_css(n: &Node) -> Option<&bake_css::ComputedStyle> {
     None
 }
 
+/// How the text of `n` is shaped and broken. Its colors and lines go to the host with the runs (`resolved_runs`): here they
+/// would only make two equal texts different, and a new color would shape a text again.
 unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
     let i = &n.computed.inherited;
     let mut s = inherited_css(n).map(BlockStyle::from).unwrap_or_default();
@@ -299,6 +301,9 @@ unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
         letter_spacing: i.letter_spacing.into(),
         font_variant_numeric: crate::text_extras::inherited_font_variant_numeric(n as *const Node),
         scale: dpr.into(),
+        color: bake_css::Rgba::BLACK,
+        underline: false,
+        line_through: false,
         ..s.text
     };
     s.line_height = if i.line_height > 0. {
