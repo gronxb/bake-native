@@ -1,9 +1,10 @@
 //! The layout unit of a line, and when a line fits its box. Whoever breaks a line, or asks whether one was broken, asks
 //! here.
 
-/// A box is on the grid of the units. Its width as `f32` in CSS px, the difference of two places, is off it by less than
-/// this part of a unit, for up to 4,000 px at scale 3.
-const OFF_GRID: f64 = 1.0 / 16.0;
+/// A box is on the grid of the units, but its width comes as the difference of two places in CSS px, and the width of the
+/// text as one more number, all `f32`. Together they are off the grid by less than this part of a unit up to scale 3, for a
+/// box up to 4,000 px wide that starts up to 4,000 px from the left: at most 3.7e-4 px, and 1/8 unit is 6.5e-4 px.
+const OFF_GRID: f64 = 1.0 / 8.0;
 
 fn units_per_px(scale: f64) -> f64 {
     if scale > 0.0 { 64.0 * scale } else { 64.0 }
@@ -45,6 +46,29 @@ mod tests {
                 });
                 assert_eq!(fits, [true, true, true, false, false], "{room} px at scale {scale}");
             }
+        }
+    }
+
+    /// A layout has the two edges of a box as `f32`, and its width from them.
+    #[test]
+    fn the_rule_holds_for_a_box_far_from_the_left() {
+        let mut seed = 7_u32;
+        let mut up_to_4000 = |scale: f64| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (f64::from(seed >> 8) / f64::from(1 << 24) * 4000.0 * 64.0 * scale).floor()
+        };
+        for scale in SCALES {
+            let px = |units: f64| (units / 64.0 / scale) as f32;
+            let mut wrong = vec![];
+            for _ in 0..10_000 {
+                let (left, width) = (up_to_4000(scale), up_to_4000(scale));
+                let room = px(left + width) - px(left);
+                let fits = [0.0, 1.0, 1.5, 2.0].map(|more| line_fits(px(width + more).into(), room.into(), scale));
+                if fits != [true, true, false, false] {
+                    wrong.push((left, width, fits));
+                }
+            }
+            assert!(wrong.is_empty(), "{} at scale {scale}: {:?}", wrong.len(), &wrong[..wrong.len().min(4)]);
         }
     }
 

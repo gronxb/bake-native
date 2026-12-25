@@ -73,3 +73,88 @@ fn a_box_of_its_own_text_has_the_whole_width_wherever_it_is() {
     assert_eq!(seen, 2000);
     assert!(wrong.is_empty(), "{} of {seen} (scale, place, row, letters, room, text): {:?}", wrong.len(), &wrong[..wrong.len().min(8)]);
 }
+
+/// The size of a line in [`host_of_exact_widths`].
+const LINE: f32 = 20.0;
+
+/// A host whose texts are as wide as their font size, and half of it for each of their two words. It breaks a line that is
+/// wider than its room by the smallest number, as iOS does when it measures, so a box that lost any of its width shows.
+unsafe fn host_of_exact_widths(doc: &mut MockDoc) {
+    doc.styled_measure = Some(|_, _, _, natural, _, _, _, room, _, _| {
+        Some(if natural <= room { (natural, LINE) } else { (room, 2.0 * LINE) })
+    });
+}
+
+/// A box that takes its width from the text gives the host that width back, and the text stays on one line in it. With
+/// `letter-spacing` the core adds to the host's width, so there the host is told, and in a paragraph of several styles too.
+#[test]
+fn a_text_in_a_box_of_its_own_width_is_whole_at_any_width() {
+    const LETTERS: f32 = 5.0;
+    const SPACING: f32 = 0.7;
+    let mut seed = 11_u32;
+    let mut below = |end: f64| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (f64::from(seed >> 8) / f64::from(1 << 24) * end).floor()
+    };
+    let mut wrong = vec![];
+    let mut seen = 0;
+    for scale in [1.0_f32, 2.0, 2.625, 3.0] {
+        for kind in ["plain", "spaced", "paragraph"] {
+            unsafe {
+                let mut doc = mock_doc();
+                doc.dpr = scale;
+                doc.load_stylesheet("body { margin: 0 }");
+                if kind != "paragraph" {
+                    host_of_exact_widths(&mut doc);
+                }
+                let root = doc.root;
+                let page = add(&mut doc, root, Tag::View, "position: absolute; left: 0; top: 0; width: 9000px");
+                let per_px = 64.0 * f64::from(scale);
+                let texts: Vec<_> = (0..1000).map(|_| {
+                    let units = 640.0 + below(990.0 * per_px);
+                    let left = below(4000.0 * per_px) / per_px;
+                    let width = (units / per_px) as f32;
+                    // Five letters of 0.6 of the size, by the mock host.
+                    let size = if kind == "paragraph" { width / LETTERS / 0.6 } else { width };
+                    let spacing = if kind == "spaced" { SPACING } else { 0.0 };
+                    let node = add(&mut doc, page, Tag::Text, &format!(
+                        "display: block; position: absolute; left: {left}px; top: 0; font-family: Exact; \
+                         font-size: {size}px; line-height: normal; letter-spacing: {spacing}px"
+                    ));
+                    if kind == "paragraph" {
+                        for (part, color) in [("ab ", "red"), ("cd", "blue")] {
+                            let run = add(&mut doc, node, Tag::Text, &format!("display: inline; color: {color}"));
+                            doc.set_text(run, part);
+                        }
+                    } else {
+                        doc.set_text(node, "ab cd");
+                    }
+                    (node, width + spacing * LETTERS)
+                }).collect();
+                doc.commit(400., 900.);
+                for (node, text) in texts {
+                    let text = f64::from(text) * per_px;
+                    let room = content_units(&doc, node);
+                    let told = doc.host.views[&MockViewId((*node).view as usize)].text_runs.as_ref().unwrap().unbroken;
+                    let lines = ((*node).applied.frame.unwrap().h / LINE).round();
+                    seen += 1;
+                    let right = match kind {
+                        // The host has measured these letters, so it is not told. It has the text's width, on the grid.
+                        "plain" => !told && (room - text).abs() < 0.1 && lines == 1.0,
+                        "spaced" => told && room > text - 0.1 && room < text + 1.1,
+                        // Each of the two parts is rounded up by itself.
+                        _ => told && room > text - 0.1 && room < text + 2.1,
+                    };
+                    if !right {
+                        wrong.push((kind, scale, text, room, told, lines));
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(seen, 12_000);
+    assert!(
+        wrong.is_empty(),
+        "{} of {seen} (kind, scale, text, room, told, lines): {:?}", wrong.len(), &wrong[..wrong.len().min(8)]
+    );
+}
