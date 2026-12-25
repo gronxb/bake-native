@@ -64,13 +64,14 @@ class LineOneStepWiderThanItsBoxTest {
 
     /** A view that has drawn [text] in a content box of [boxPx]. */
     private fun drawn(
-        density: Float, text: String, boxPx: Float, textAlign: Int = 0, canvas: (Bitmap) -> Canvas = ::Canvas,
+        density: Float, text: String, boxPx: Float, textAlign: Int = 0, direction: Int = 0,
+        canvas: (Bitmap) -> Canvas = ::Canvas,
     ): BakeText {
         val frame = boxPx.toInt() + 1
         val view = BakeText(RuntimeEnvironment.getApplication())
         view.applyText(
             str = text, argb = Color.BLACK, fontSizePx = 15f * density, weight = 400, maxLines = 0, textAlign = textAlign,
-            insetRightPx = frame - boxPx,
+            direction = direction, insetRightPx = frame - boxPx,
         )
         view.applyFrame(0, 0, frame, (120 * density).toInt())
         view.drawBakeText(canvas(Bitmap.createBitmap(frame, view.height, Bitmap.Config.ARGB_8888)))
@@ -211,8 +212,69 @@ class LineOneStepWiderThanItsBoxTest {
                     check(canvas.places.size > 1) { "SETUP: ${canvas.places.size} lines of $text at $density" }
                     canvas.places.mapNotNull { (middle, right) ->
                         val off = if (align == 1) middle - boxPx / 2 else right - boxPx
-                        // Half a step.
-                        if (abs(off) < 1 / 128f) null else "${text.take(5)} at $density, align $align: $off px off"
+                        // By the layout it would be a whole step at the right edge, and half a step in the middle.
+                        if (abs(off) < 1 / 256f) null else "${text.take(5)} at $density, align $align: $off px off"
+                    }
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    /** Keeps how far to the right each line of a layout is moved. */
+    private class MovesCanvas(bitmap: Bitmap) : Canvas(bitmap) {
+        val moves = ArrayList<Float>()
+
+        override fun translate(dx: Float, dy: Float) {
+            moves += dx
+            super.translate(dx, dy)
+        }
+    }
+
+    /** Left and right end in device px of each line that the layout itself draws. */
+    private fun ends(density: Float, text: String, boxPx: Float, align: Int, direction: Int): List<Pair<Float, Float>> {
+        lateinit var canvas: MovesCanvas
+        val view = drawn(density, text, boxPx, align, direction) { MovesCanvas(it).also { made -> canvas = made } }
+        val layout = checkNotNull(view.staticLayout) { "SETUP: $text at $density has no layout of its own" }
+        check(layout.lineCount > 1 && canvas.moves.size == layout.lineCount) {
+            "SETUP: ${layout.lineCount} lines and ${canvas.moves.size} moves of $text at $density"
+        }
+        return BakeTextLineBreaker.atLayoutSize(view.paint) {
+            canvas.moves.mapIndexed { i, dx -> dx + layout.getLineLeft(i) / 64f to dx + layout.getLineRight(i) / 64f }
+        }
+    }
+
+    /** The same for a right-to-left text: its start is the right edge of the box. */
+    @Test
+    fun theStepMovesNoLineFromRightToLeft() {
+        val wrong = atEachDensity { density ->
+            val boxPx = 280f * density
+            (oneStepOver + moreStepsOver).flatMap { (text, _) ->
+                (0..2).flatMap { align ->
+                    ends(density, text, boxPx, align, direction = 1).mapNotNull { (left, right) ->
+                        val off = when (align) {
+                            0 -> right - boxPx
+                            1 -> (left + right) / 2 - boxPx / 2
+                            else -> left
+                        }
+                        if (abs(off) < 1 / 256f) null else "${text.take(5)} at $density, align $align: $off px off"
+                    }
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    /** Android fills a justified line up to the width of the layout, so it reaches one step out of its box and no more. */
+    @Test
+    fun aJustifiedLineReachesAtMostOneStepOutOfItsBox() {
+        val wrong = atEachDensity { density ->
+            val boxPx = 280f * density
+            (oneStepOver + moreStepsOver).flatMap { (text, _) ->
+                (0..1).flatMap { direction ->
+                    ends(density, text, boxPx, align = 3, direction).mapNotNull { (left, right) ->
+                        if (left > -1 / 256f && right - boxPx < 1 / 64f + 1 / 256f) null
+                        else "${text.take(5)} at $density, direction $direction: from $left to ${right - boxPx} px after the box"
                     }
                 }
             }
