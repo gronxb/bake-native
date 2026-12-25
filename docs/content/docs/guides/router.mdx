@@ -268,7 +268,9 @@ export function App() @{
 
 The hook never stops your own calls, so **Discard** closes the screen with `router.back()`. For the same reason **Close** checks the text itself. It works on every platform, also on the web and desktop, where the hook has no effect.
 
-A tap on the tab that is already selected also returns to its first screen without asking.
+If a link can open this screen, use `router.canGoBack() ? router.back() : router.reset('/')` in both buttons.
+
+If your router uses `tabs`, a tap on the selected tab also returns to that tab's first screen without asking.
 
 [See which ways back it covers](/docs/guides/styling-and-controls#prevent-dismiss) and what happens on the first screen, the web and desktop.
 
