@@ -44,6 +44,11 @@ export function App() @{
   const [showSliderDemo, setShowSliderDemo] = useState(false);
   const [sliderWide, setSliderWide] = useState(true);
   const [widthSlider, setWidthSlider] = useState(50);
+  const closeSheet = async () => {
+    if (name !== openedWith && !(await confirm('Discard your changes?'))) return;
+    setName(openedWith);
+    setSheet(false);
+  };
 
   <KeyboardAwareScrollView style={{ height: '100dvh' }} bottomOffset={16}>
     <Header title={tab === 'controls' ? 'Controls' : 'About'} />
@@ -93,6 +98,7 @@ export function App() @{
             <Text>Display name</Text>
             <TextInput value={name} accessibilityLabel="Display name" onChangeText={setName} enterKeyHint="done" onSubmitEditing={() => setSheet(false)} />
             <Button label="Done" onPress={() => setSheet(false)} />
+            <Button label="Close" variant="text" onPress={closeSheet} />
           </SheetBody>
         </BottomSheet>
       </Host>

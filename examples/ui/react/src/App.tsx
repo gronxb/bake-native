@@ -64,6 +64,11 @@ export default function App() {
   const [showSliderDemo, setShowSliderDemo] = useState(false);
   const [sliderWide, setSliderWide] = useState(true);
   const [widthSlider, setWidthSlider] = useState(50);
+  const closeSheet = async () => {
+    if (name !== openedWith && !(await confirm('Discard your changes?'))) return;
+    setName(openedWith);
+    setSheet(false);
+  };
 
   return (
     <KeyboardAwareScrollView style={{ height: '100dvh' }} bottomOffset={16}>
@@ -133,6 +138,7 @@ export default function App() {
                 onSubmitEditing={() => setSheet(false)}
               />
               <Button label="Done" onPress={() => setSheet(false)} />
+              <Button label="Close" variant="text" onPress={closeSheet} />
             </SheetBody>
           </BottomSheet>
         </Host>
