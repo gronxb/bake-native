@@ -264,7 +264,10 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             val status = conn.responseCode
             val stream = if (status in 200..399) conn.inputStream else conn.errorStream
             replace(dest) { part ->
-                part.outputStream().use { output -> stream?.use { it.copyTo(output) } }
+                val received = part.outputStream().use { output -> stream?.use { it.copyTo(output) } }
+                if (received != null && isCutOff(status, conn.contentLengthLong, conn.contentEncoding, received)) {
+                    throw IOException("the connection broke after $received of ${conn.contentLengthLong} bytes")
+                }
             }
             val headers = buildMap {
                 conn.headerFields.forEach { (k, values) ->
@@ -367,6 +370,15 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         private fun rename(from: File, to: File) {
             Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE)
         }
+
+        /**
+         * Not every HTTP stack reports a connection that broke before the end of the body, so the length is compared.
+         * A 204 and a 304 have no body by the standard, but a 304 may name the length it would have. The length of a
+         * compressed answer can count other bytes than the ones that arrive here. [length] is -1 when the server names none.
+         */
+        internal fun isCutOff(status: Int, length: Long, encoding: String?, received: Long): Boolean =
+            status != 204 && status != 304 && (encoding == null || encoding.equals("identity", ignoreCase = true)) &&
+                received < length
 
         private fun ensureSlash(uri: String): String = if (uri.endsWith("/")) uri else "$uri/"
 

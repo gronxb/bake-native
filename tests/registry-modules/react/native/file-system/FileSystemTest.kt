@@ -8,6 +8,7 @@ import com.bakenative.modules.invoke
 import com.bakenative.modules.invokeAsync
 import com.sun.net.httpserver.HttpServer
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -18,6 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -26,6 +28,7 @@ import java.nio.file.Files
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.zip.GZIPOutputStream
 import kotlin.concurrent.thread
 
 /**
@@ -177,24 +180,65 @@ class FileSystemTest {
         }
     }
 
-    /** A server that promises 100 bytes, sends 5 and hangs up. */
-    private fun withBrokenServer(block: (String) -> Unit) = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
-        thread {
-            server.accept().use { client ->
-                val request = client.getInputStream().bufferedReader()
-                while (!request.readLine().isNullOrEmpty()) Unit
-                client.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nhello".toByteArray())
+    /** A server that gives this answer to one request and hangs up. */
+    private fun withAnswer(answer: ByteArray, block: (String) -> Unit) {
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+            thread {
+                server.accept().use { client ->
+                    val request = client.getInputStream().bufferedReader()
+                    while (!request.readLine().isNullOrEmpty()) Unit
+                    client.getOutputStream().write(answer)
+                }
             }
+            block("http://127.0.0.1:${server.localPort}/a.txt")
         }
-        block("http://127.0.0.1:${server.localPort}/a.txt")
     }
+
+    private fun answer(head: String, body: ByteArray = "hello".toByteArray()) =
+        "HTTP/1.1 200 OK\r\n${head}Connection: close\r\n\r\n".toByteArray() + body
 
     @Test fun aDownloadThatBreaksLeavesTheOldFile() {
         val dest = subUri("dl.txt")
         m.invokeAsync("writeAsString", dest, "old")
-        withBrokenServer { url -> assertEquals("E_FAILED", code { m.invokeAsync("downloadFile", url, dest) }) }
+        // Promises 100 bytes, sends 5 and hangs up.
+        withAnswer(answer("Content-Length: 100\r\n")) { url ->
+            assertEquals("E_FAILED", code { m.invokeAsync("downloadFile", url, dest) })
+        }
         assertEquals("old", m.invokeAsync("readAsString", dest))
         assertEquals(listOf("dl.txt"), testSubdir.list()!!.toList())
+    }
+
+    @Test fun aDownloadOfUnknownLengthIsSaved() {
+        val dest = subUri("dl.txt")
+        for ((name, answer) in listOf(
+            "no length" to answer(""),
+            "chunked" to answer("Transfer-Encoding: chunked\r\n", "5\r\nhello\r\n0\r\n\r\n".toByteArray()),
+        )) {
+            m.invokeAsync("writeAsString", dest, "old")
+            withAnswer(answer) { url -> m.invokeAsync("downloadFile", url, dest) }
+            assertEquals(name, "hello", m.invokeAsync("readAsString", dest))
+        }
+    }
+
+    @Test fun aCompressedDownloadIsSaved() {
+        val dest = subUri("dl.gz")
+        val body = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(ByteArray(1000)) } }.toByteArray()
+        withAnswer(answer("Content-Encoding: gzip\r\nContent-Length: ${body.size}\r\n", body)) { url ->
+            m.invokeAsync("downloadFile", url, dest)
+        }
+        assertArrayEquals(body, File(testSubdir, "dl.gz").readBytes())
+        // Android unpacks an answer by itself, the Java of this test does not. Then more or fewer bytes arrive than the length says.
+        assertFalse(FileSystemModule.isCutOff(200, 100, "gzip", 5))
+        assertFalse(FileSystemModule.isCutOff(200, 100, "gzip", 500))
+    }
+
+    @Test fun anAnswerWithoutABodyIsWhole() {
+        assertTrue(FileSystemModule.isCutOff(200, 100, null, 5))
+        assertTrue(FileSystemModule.isCutOff(200, 100, "identity", 5))
+        assertFalse(FileSystemModule.isCutOff(200, 5, null, 5))
+        assertFalse(FileSystemModule.isCutOff(200, -1, null, 5))
+        assertFalse(FileSystemModule.isCutOff(204, 100, null, 0))
+        assertFalse(FileSystemModule.isCutOff(304, 100, null, 0))
     }
 
     @Test fun aCopyThatFailsLeavesWhatWasThere() {
