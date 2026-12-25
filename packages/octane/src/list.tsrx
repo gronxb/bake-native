@@ -318,7 +318,13 @@ export function BakeList(props) @{
     if (import.meta.env.BAKE_TARGET === 'web') {
       const node = el.current;
       if (!node) return;
-      if (smoothTargetRef.current !== null) return;
+      // A smooth scroll is never cut short. Its goal moves when rows come or go, or grow, on the way.
+      if (smoothTargetRef.current !== null) {
+        if (Math.abs(smoothTargetRef.current - targetY) <= 0.5) return;
+        smoothTargetRef.current = Math.abs((node.scrollTop || 0) - targetY) > 1 ? targetY : null;
+        node.scrollTo({ top: targetY, behavior: 'smooth' });
+        return;
+      }
       if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
         programmaticScrollRef.current = { target: targetY, time: Date.now() };
         node.scrollTop = targetY;

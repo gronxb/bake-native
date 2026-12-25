@@ -52,6 +52,9 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private var userInitiatedScroll = false
     private var programmaticSmoothScroll = false
 
+    /** The row that an animated `scrollToIndex` goes to, or -1. */
+    private var smoothGoalRow = -1
+
     internal var lastSmoothScrollDeltaPxForTest: Pair<Int, Int>? = null
     internal val isProgrammaticSmoothScrollForTest: Boolean
         get() = programmaticSmoothScroll
@@ -278,6 +281,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal fun scrollToDp(xDp: Float, yDp: Float, animated: Boolean = false) {
         val requested = if (horizontal) xDp else yDp
         if (!requested.isFinite()) return
+        smoothGoalRow = -1
         val currentDp = liveOffset()
         val target = metrics.onProgrammaticScroll(requested)
         val deltaDp = target - currentDp
@@ -326,6 +330,12 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                 layoutSelfNow()
             }
         }
+        // A fling and an animated scroll go on by what is left of them. Rows can come between here and the goal.
+        smoothGoalRow = if (programmaticSmoothScroll && smoothGoalRow >= 0) rows.rowAfter(smoothGoalRow) else -1
+        if (smoothGoalRow >= 0) {
+            val leftPx = ((metrics.scrollOffsetForIndexDp(smoothGoalRow) - liveOffset()) * density).roundToInt()
+            if (horizontal) smoothScrollBy(leftPx, 0) else smoothScrollBy(0, leftPx)
+        }
         syncCoreGeometry(emitJsScroll = abs(liveOffset() - prevScrollDp) > 0.5f)
     }
 
@@ -338,6 +348,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         } else {
             scrollToDp(0f, target, animated)
         }
+        smoothGoalRow = index
     }
 
     internal fun queueListFlags(flags: Int) = pending.next.flags(flags)

@@ -1404,11 +1404,33 @@
       "bundle": "fetch-redirect"
     },
     {
+      "id": "list-place",
+      "renderer": "octane",
+      "category": "layout",
+      "section": "screen",
+      "order": 112,
+      "title": "List keeps its place",
+      "description": "Rows come and go above the screen of a chat and of a feed (tests/e2e/scenarios/list-place)",
+      "example": "tests/list-place/octane",
+      "bundle": "list-place"
+    },
+    {
+      "id": "list-place",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 113,
+      "title": "List keeps its place",
+      "description": "Rows come and go above the screen of a chat and of a feed (tests/e2e/scenarios/list-place)",
+      "example": "tests/list-place/react",
+      "bundle": "list-place"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 112,
+      "order": 114,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",
