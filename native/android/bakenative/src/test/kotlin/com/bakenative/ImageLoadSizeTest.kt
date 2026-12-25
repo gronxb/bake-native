@@ -41,6 +41,7 @@ class ImageLoadSizeTest {
     @Before
     fun emptyCaches() {
         BakeImageLoader.bitmapCache.evictAll()
+        BakeImageLoader.svgXmlCache.evictAll()
         BakeImageLoader.naturalSizeCache.clear()
     }
 
@@ -146,11 +147,20 @@ class ImageLoadSizeTest {
         assertEquals(listOf(60.0 to 40.0), sizes())
     }
 
+    /** The Rust core draws an SVG, and no host test has it: the picture comes from the caches, in 3 pixels for each px. */
     @Test
-    fun anSvgHasTheSizeThatItsFileNames() {
+    fun aDrawnSvgHasTheSizeThatItsFileNames() {
+        val xml = "<svg xmlns='http://www.w3.org/2000/svg' width='60' height='40'/>"
+        val src = "data:image/svg+xml,$xml"
+        val drawn = BakeSvgParser.computeSvgRasterDimensions(xml, 0, 0, 3f)
+        assertEquals("SETUP: the pixels are not the size", 180 to 120, drawn.widthPx to drawn.heightPx)
+        val key = BakeImageLayoutMath.imageCacheKey(null, null, src)
+        BakeImageLoader.svgXmlCache.put(key, xml)
+        BakeImageLoader.naturalSizeCache[key] = drawn.naturalWidthDp to drawn.naturalHeightDp
+        BakeImageLoader.bitmapCache.put(key, Bitmap.createBitmap(180, 120, Bitmap.Config.ARGB_8888))
         val view = image()
         listen(view)
-        show(view, "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='60' height='40'/>")
+        show(view, src)
         assertEquals(listOf(60.0 to 40.0), sizes())
     }
 
