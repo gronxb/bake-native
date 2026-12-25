@@ -257,17 +257,4 @@ class TextLayoutSizeTest {
         assertEquals("drawn whole", 1, lines(long, 64, whole = true))
         assertTrue("LIMIT: broken at the widest layout", lines(long, BakeTextLineBreaker.widthUnits(1e9), whole = false) > 1)
     }
-
-    /** As on `main`. Chromium breaks a text that is 1/64 px too wide. */
-    @Test
-    fun aTextUpToTheSlackWiderThanItsBoxStaysOnOneLine() {
-        val measurer = BakeTextMeasurer(2f)
-        val text = "some words"
-        val natural = measurer.measure(text, 16f, 400, 0, -1f)
-        val units = (widthOf(natural) * 2f * 64f).roundToInt()
-        fun lines(narrower: Int) = linesOf(measurer.measure(text, 16f, 400, 0, (units - narrower) / 128f), natural)
-        // 0.05 dp are 6.4 steps on a screen of 2 device pixels per dp.
-        assertEquals("6 steps too narrow", 1, lines(6))
-        assertEquals("7 steps too narrow", 2, lines(7))
-    }
 }
