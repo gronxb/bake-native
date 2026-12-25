@@ -149,7 +149,7 @@ impl BakeDesktopHost {
         }
     }
 
-    /// Tell the app of each `ScrollView` that a layout moved to its new end. `true` when there was one.
+    /// Tell the app of each `ScrollView`, and of the page, that a layout moved to its new end. `true` when there was one.
     pub(in crate::host) fn report_limited_scrolls(&mut self) -> bool {
         // They wait for the runtime.
         if self.runtime.is_none() {
@@ -157,7 +157,10 @@ impl BakeDesktopHost {
         }
         let moved = self.doc.take_unreported_scrolls();
         for &id in &moved {
-            if let Some(node) = self.live_node(id) {
+            let Some(node) = self.live_node(id) else { continue };
+            if node == self.doc.root {
+                self.notify_page_scroll(unsafe { (*node).scroll_y });
+            } else {
                 self.notify_scroll(node);
             }
         }
