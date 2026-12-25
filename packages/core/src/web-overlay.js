@@ -13,6 +13,7 @@ import {
   update,
 } from './overlay.js';
 import { webLayers } from './back-handler.js';
+import { isOnTop, placeOnTop, windowLayers } from './top-layer.js';
 
 export function overlayOptions(props) {
   const passThrough = props.passThrough ?? false;
@@ -31,6 +32,7 @@ function createContainer(container) {
   const active = new Map();
   const inert = new Set();
   let stack = [];
+  let onTop = [];
   let current;
   let focused; // where the focus last was, and where it came from
   let before;
@@ -163,6 +165,7 @@ function createContainer(container) {
     webLayers(container, stack, events.signal);
     container.toggleAttribute('data-bake-locked', locked(stack, null));
     stack.forEach(({ el }, i) => (el.style.zIndex = String(100000 + i)));
+    onTop = placeOnTop(onTop, windowLayers(stack));
     for (const el of inert) el.inert = false;
     inert.clear();
     current = reachable(stack)[0];
@@ -186,7 +189,8 @@ function createContainer(container) {
     const prev = active.get(el);
     const changed = !prev || !options || ['level', 'trapFocus', 'passThrough'].some((k) => prev[k] !== options[k]);
     update(active, el, options && Object.assign(prev ?? { el, opener: opener(el) }, options));
-    if (changed) refresh(!options && prev);
+    // A renderer that moves the layer in the tree takes it out of the top layer.
+    if (changed || (onTop.includes(el) && !isOnTop(el))) refresh(!options && prev);
   };
 }
 

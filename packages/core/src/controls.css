@@ -82,6 +82,12 @@
     flex-direction: column;
     box-sizing: border-box;
   }
+  /* A <Modal> in the top layer is a popover. It keeps what it inherits, and no look of the browser's own. */
+  :where(.bake-modal[popover]) {
+    border: 0;
+    color: inherit;
+    overflow: visible;
+  }
   /* Pressable inherits typography and supplies its own zero-specificity reset. */
   button:where(:not(.native):not(.bake-pressable)) {
     appearance: none;

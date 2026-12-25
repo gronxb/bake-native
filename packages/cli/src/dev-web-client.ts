@@ -6,6 +6,7 @@
 //   4. Optional dev-only runtime preambles contributed by `BakePlugin.configureDevTools()`.
 import { appUnmountedFrom, WEB_APP_ROOT_ID } from './dev-overlay-app-state.ts';
 import { hotUpdateRunsScript, overlayDismissalTable, SERVER_ERROR_CLOSES_AS } from './dev-overlay-dismissal.ts';
+import { showErrorOverlayOnTop } from './dev-overlay-top-layer.ts';
 import { renderAgainAfterUpdate } from './dev-render-again.ts';
 import { SYNTAX_COLORS_DARK, SYNTAX_COLORS_LIGHT } from './devtools/syntax-highlight.ts';
 
@@ -47,6 +48,7 @@ const hotUpdateRunsScript = ${hotUpdateRunsScript.toString()};
 // Whether the app is still on the page behind the overlay (see dev-overlay-app-state.ts).
 const APP_ROOT_ID = ${JSON.stringify(WEB_APP_ROOT_ID)};
 const appUnmountedFrom = ${appUnmountedFrom.toString()};
+const showErrorOverlayOnTop = ${showErrorOverlayOnTop.toString()};
 let pendingMountListener = null;
 let previousFocusedEl = null;
 let appRootObserver = null;
@@ -573,17 +575,12 @@ function showErrorOverlay(payload, closesAs) {
   const mount = () => {
     pendingMountListener = null;
     previousFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const host = buildOverlayElement(payload);
-    (document.body || document.documentElement).appendChild(host);
+    showErrorOverlayOnTop(buildOverlayElement(payload));
     // The app can mount or unmount behind an open overlay (the page loads under a build error).
     const appRoot = document.getElementById(APP_ROOT_ID);
     if (appRoot && typeof MutationObserver === 'function') {
       appRootObserver = new MutationObserver(() => activeOverlayState && activeOverlayState.paintStateChip());
       appRootObserver.observe(appRoot, { childList: true });
-    }
-    const modalEl = host.shadowRoot && host.shadowRoot.querySelector('.modal');
-    if (modalEl && typeof modalEl.focus === 'function') {
-      try { modalEl.focus(); } catch {}
     }
   };
   if (document.body) mount();
