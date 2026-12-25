@@ -234,7 +234,7 @@ pub unsafe extern "C" fn bake_native_doc_apply_effects(
         {
             clear_fn(s.ctx, n.view);
         }
-        // Inline Text has no child views. Project the core accessibility tree
+        // The runs of inline Text have no views. Project the core accessibility tree
         // into the paragraph's coordinates, including changes to geometry alone.
         if n.kind == Tag::Text {
             let previous = s.paint.inline_accessibility.get(&key);

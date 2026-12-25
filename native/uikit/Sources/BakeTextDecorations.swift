@@ -153,7 +153,12 @@ extension BakeText {
       if let fx = effectsOverlay {
         sendSubviewToBack(fx)
       }
-      bringSubviewToFront(ov)
+      // The images in the lines lie above the text and above the boxes of the spans.
+      if hasHeldImage, let image = subviews.first(where: { !$0.bakeIsDecoration }) {
+        insertSubview(ov, belowSubview: image)
+      } else {
+        bringSubviewToFront(ov)
+      }
       // Keep `UILabel.text` intact for accessibility/tests while suppressing `_UILabelLayer`
       // drawing so only `BakeOverflowTextView` paints the unclipped CoreText glyphs on top of effects.
       if attributedText != nil { attributedText = nil }

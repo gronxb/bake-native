@@ -280,6 +280,9 @@ impl NativeHostConfig for GpuiNativeHost {
     // The scene paints from the exact frame of each node.
     const DRAWS_IN_SNAPPED_FRAMES: bool = false;
 
+    // The scene visits the children of every retained view, also those of a text.
+    const INLINE_IMAGES: bool = true;
+
     fn view_to_raw(view: Self::View) -> *mut c_void {
         std::ptr::without_provenance_mut(view.0)
     }

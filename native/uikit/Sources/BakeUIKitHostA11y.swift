@@ -33,10 +33,17 @@ private struct InlineElement: Decodable {
       return children.flatMap { $0.elements(in: label) }
     }
     guard rect.count == 4, rect[2] > 0, rect[3] > 0 else { return [] }
+    // An image with an empty `alt` has nothing to tell.
+    if role == "generic", testId == nil, name == nil { return [] }
     let element = UIAccessibilityElement(accessibilityContainer: label)
     element.accessibilityIdentifier = testId
     element.accessibilityLabel = name
-    element.accessibilityTraits = role == "link" ? .link : role == "button" ? .button : .staticText
+    switch role {
+    case "link": element.accessibilityTraits = .link
+    case "button": element.accessibilityTraits = .button
+    case "img": element.accessibilityTraits = .image
+    default: element.accessibilityTraits = .staticText
+    }
     element.accessibilityFrameInContainerSpace = CGRect(x: rect[0], y: rect[1], width: rect[2], height: rect[3])
     return [element]
   }

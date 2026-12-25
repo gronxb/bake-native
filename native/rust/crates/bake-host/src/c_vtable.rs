@@ -165,6 +165,9 @@ impl Default for CHostVTable {
 impl NativeHostConfig for CHostVTable {
     type View = *mut c_void;
 
+    // `insert_child` and `apply_paint` take the view of a text as the parent too.
+    const INLINE_IMAGES: bool = true;
+
     fn with_link(
         &mut self, parent: Self::View, child: Self::View, index: u32,
         record: impl FnOnce(&mut PaintItem),
