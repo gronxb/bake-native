@@ -409,18 +409,13 @@ export function defineCustomView(spec) {
     const nextProps = {
       style: props.style,
       className: props.className ?? props.class,
-      testID: props.testID,
-      nativeID: props.nativeID,
       accessible: props.accessible,
-      accessibilityLabel: props.accessibilityLabel,
-      accessibilityHint: props.accessibilityHint,
-      accessibilityRole: props.accessibilityRole,
-      accessibilityState: props.accessibilityState,
       onLayout: props.onLayout,
       customTypeId: resolvedTypeId,
       ...bindings(props),
       ref,
     };
+    applyA11yProps(nextProps, props);
     return createElement(CustomView, nextProps, props.children);
   });
   DefinedCustomView.displayName = spec.name;
