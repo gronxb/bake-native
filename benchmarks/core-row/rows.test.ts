@@ -107,12 +107,12 @@ test('then its count decides: no side takes more steps than main', () => {
   for (const wrong of ['COUNT small 0 0\n', 'COUNT small 3 0\n', 'COUNT small 3\n', 'COUNT big 3 3\n', '']) expect(() => countsOf(wrong, ['small'])).toThrow('no counts of small');
 });
 
-test('the counter goes to every place or nowhere, and the pages of #1176 have theirs', async () => {
+test.each(['1176', '1297'])('the counter goes to every place or nowhere, and the pages of #%s have theirs', async (name) => {
   expect(patched('a b a', [['a', 'c', 2], ['b', 'd']])).toBe('c d c');
   for (const text of ['a', 'a a a', '']) expect(() => patched(text, [['a', 'c', 2]])).toThrow('in place of 2');
-  const row = (await import('./1176/row.mjs')).default;
+  const row = (await import(`./${name}/row.mjs`)).default;
   expect(() => checkLimits(row)).not.toThrow();
-  const pages = readFileSync(new URL('1176/pages.rs', import.meta.url), 'utf8');
+  const pages = readFileSync(new URL(`${name}/pages.rs`, import.meta.url), 'utf8');
   const [, changes] = Object.entries(row.countPatch).find(([file]) => file.endsWith('pages.rs')) ?? [];
   expect(patched(pages, changes)).toContain('NodeCssHandle::steps;');
 });
@@ -167,7 +167,7 @@ test('what own.py does not know: a build is load, another program is not, a fail
   expect(foreign({ status: 1, stdout: '' }, never)).toEqual([{ unknown: true }]);
 });
 
-test.each(['1176', '1276'])('the row %s: full commits, limits, and each page that decides is a page', async (name) => {
+test.each(['1176', '1276', '1297'])('the row %s: full commits, limits, and each page that decides is a page', async (name) => {
   const row = (await import(`./${name}/row.mjs`)).default;
   const pages = readFileSync(new URL(`${name}/pages.rs`, import.meta.url), 'utf8');
   expect(() => checkLimits(row)).not.toThrow();

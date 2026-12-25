@@ -1,9 +1,9 @@
 # A core row: one commit of `main` against one or two others, on the Mac mini, without a phone
 
-Measuring branch only, never merged. The three programs of `1176/` compile on the Mac mini at `f0cdf0c16`; the pages as they are now, and the three programs that count, have not been compiled. The programs of `1276/` have not been compiled either.
+Measuring branch only, never merged. The three programs of `1176/` compile on the Mac mini at `f0cdf0c16`; the pages as they are now, and the three programs that count, have not been compiled. The programs of `1276/` compiled there, those of `1297/` have not been compiled.
 
 ```sh
-pnpm exec vitest run benchmarks/core-row     # 15 tests, green
+pnpm exec vitest run benchmarks/core-row     # 17 tests, green
 LANES=<list> bash benchmarks/core-row/row.sh benchmarks/core-row/1176 <new folder>
 ```
 
