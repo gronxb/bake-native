@@ -589,7 +589,7 @@ test('@bake-native/octane/ui: the editable alternative names the props that exis
   assert.ok(!/disabled controls are not in/.test(UI_SCOPE.UI_PROPS_LATER.editable));
 });
 
-test('@bake-native/octane/ui on iOS / macOS: style below a Host takes the keys SwiftUI draws, lengths in px', () => {
+test('@bake-native/octane/ui on iOS: style below a Host takes the keys SwiftUI draws, lengths in px', () => {
   const src = `import { Host, Column, Text, Button } from '@bake-native/octane/ui';
 <Host style={{ boxShadow: 'none', padding: '1em' }}>
 <Column style={{ padding: '8px 12px', paddingTop: 4, maxWidth: '300px', opacity: 0.5, backgroundColor: c, borderRadius: 8 }}>
@@ -600,8 +600,7 @@ test('@bake-native/octane/ui on iOS / macOS: style below a Host takes the keys S
     uiIssues(src, UI_SCOPE, t).map((i) => `${i.id}:${i.subject}@${src.slice(0, i.index).split('\n').length}`);
   const issues = ['ui-style:margin@4', 'ui-style:width@4', 'ui-style:spread@4', 'ui-style:style@5'];
   assert.deepEqual(at('ios'), issues);
-  assert.deepEqual(at('mac'), issues);
-  for (const t of ['web', 'windows', 'android']) assert.deepEqual(at(t), [], t);
+  for (const t of ['web', 'mac', 'windows', 'android']) assert.deepEqual(at(t), [], t);
   assert.match(
     uiIssues(src, UI_SCOPE, 'ios')[0].message,
     /^`style` key `margin` on `<Text>` is not drawn on ios: .*padding.*borderRadius.*Instead: .*\(ui-style\)\.$/,
@@ -636,7 +635,7 @@ import type { X } from '@bake-native/octane/ui/swift-ui';
   );
   assert.match(
     swiftUiTargetMessage('@bake-native/octane/ui/swift-ui', 'android', UI_SCOPE, 'Host'),
-    /^`<Host>` of `@bake-native\/octane\/ui\/swift-ui` is not supported on android: SwiftUI components are drawn only on ios and mac .*Instead: the Universal components of `@bake-native\/octane\/ui`.*BAKE_TARGET.*\(ui-swift-ui-target\)\.$/,
+    /^`<Host>` of `@bake-native\/octane\/ui\/swift-ui` is not supported on android: SwiftUI components are drawn only on ios .*Instead: the Universal components of `@bake-native\/octane\/ui`.*BAKE_TARGET.*\(ui-swift-ui-target\)\.$/,
   );
 });
 

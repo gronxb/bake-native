@@ -7,10 +7,12 @@ import android.text.TextPaint
 import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
 import android.view.View
+import com.bakenative.BakeControlView
 import com.bakenative.BakeFontRegistry
 import com.bakenative.BakeInlineRun
 import com.bakenative.BakeResolvedFont
 import com.bakenative.BakeText
+import com.bakenative.BakeTextInput
 import com.bakenative.BakeTypefaceCache
 import com.bakenative.BakeViewHost
 import com.bakenative.applyInlineRuns
@@ -32,6 +34,8 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
         first.italic != 0, first.textDecoration, text.textOverflow, text.direction,
         first.lineHeight, first.letterSpacing, top, right, bottom, left,
     )
+    ((view as? BakeControlView)?.authorLabel ?: view as? BakeText)?.applyUnbroken(text.unbroken)
+    if (view is BakeTextInput && text.runs.isNotEmpty()) view.applyRunFamily(first.fontFamily)
     if (view !is BakeText) return
     if (text.runs.isNotEmpty()) view.applyRunFamily(first.fontFamily)
     // Only the pieces of inline paint are drawn from the runs. Core sends the paint first.

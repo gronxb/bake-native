@@ -38,6 +38,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadBaked();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet();
+    fn Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown();
     fn Java_com_bakenative_BakeNativeRootView_nativeOpenSheetView();
     fn Java_com_bakenative_BakeNativeRootView_nativeOverlayBackdropArgb();
     fn Java_com_bakenative_BakeNativeRootView_nativeOverlayCount();
@@ -115,6 +116,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeLayoutDumpJson", c"(J)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson),
             (c"nativeLoadBaked", c"(J[B[B)I", Java_com_bakenative_BakeNativeRootView_nativeLoadBaked),
             (c"nativeLoadStylesheet", c"(JLjava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet),
+            (c"nativeNoteKeyDown", c"(JZ)V", Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown),
             (c"nativeOpenSheetView", c"(J)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeOpenSheetView),
             (c"nativeOverlayBackdropArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeOverlayBackdropArgb),
             (c"nativeOverlayCount", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeOverlayCount),

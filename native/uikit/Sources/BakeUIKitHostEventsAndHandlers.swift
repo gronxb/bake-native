@@ -282,8 +282,8 @@ extension BakeUIKitHost {
     } else if let iv = view as? BakeImageView {
       if flags.wantsLoad {
         iv.setLoadHandlers(
-          onLoad: { [weak self] in
-            self?.onDispatchEvent?(node, "load", 0, nil)
+          onLoad: { [weak self, weak iv] in
+            self?.onDispatchEvent?(node, "load", 0, iv?.naturalSizeJson)
           },
           onError: { [weak self] msg in
             self?.onDispatchEvent?(node, "error", 0, msg)

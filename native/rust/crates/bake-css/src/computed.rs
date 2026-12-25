@@ -213,6 +213,9 @@ pub struct ComputedStyle {
     /// Fraction of `medium` when the font size derives from a keyword (for WebKit's
     /// monospace 13px quirk). None when the size is absolute.
     pub font_size_keyword_factor: Option<f64>,
+    /// `font_size` has the element's [`crate::InlineFontSize`] in it. False when no value of this style needed the
+    /// size: then elements with other inline sizes share the style, and `font_size` is the one of the style sheets.
+    pub has_inline_font_size: bool,
 
     /// CSS c1 (aspect ratio, line clamp, wrapping, pointer events, anchors, `content`): rarely set.
     pub c1: Rare<C1Style>,
@@ -569,6 +572,7 @@ impl Default for ComputedStyle {
             custom_properties: Arc::new(HashMap::new()),
             declared: Declared::default(),
             font_size_keyword_factor: Some(1.0),
+            has_inline_font_size: false,
             c1: Rare::new(),
             svg: Rare::new(),
             motion: Rare::new(),

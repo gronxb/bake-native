@@ -253,7 +253,7 @@ fn style_attribute_string() {
     let r = StyleResolver::with_user_agent(crate::support::html_user_agent(), &[], env_test());
     let tree = Tree::new(n("div"));
     // Swift sets `n.parentElement = r.root`; here the top node's `parent()` is None (mounted under root).
-    let st = r.resolve_style_attribute(&tree.node(0), "color: red; /* c */ padding: 2px !important", Some(r.root_style()));
+    let st = r.resolve_style_attribute(&tree.node(0), "color: red; /* c */ padding: 2px !important", None, Some(r.root_style()));
     assert!(st.color == red() && st.padding == Edges::all(px(2.0)));
 }
 

@@ -74,6 +74,7 @@ impl DocCore {
                     eff_h,
                     eff_root_font_size,
                     self.dpr,
+                    None,
                 );
                 // When CSS stylesheets are active, the document root behaves as a standard block
                 // viewport container so page children (e.g. `<main class="app">`) are never
@@ -158,6 +159,7 @@ impl DocCore {
                         eff_h,
                         eff_root_font_size,
                         self.dpr,
+                        None,
                     )
                 }
             };
@@ -351,6 +353,9 @@ impl DocCore {
                     paint::text_metrics_differ(&old_computed, &new_computed, css_diff.font_family);
                 let fixed_box = matches!(new_computed.width, Dim::Point(_) | Dim::Percent(_))
                     && matches!(new_computed.height, Dim::Point(_));
+                if text_metrics_changed {
+                    (*node).unbroken_from.set(f32::INFINITY);
+                }
                 if text_metrics_changed && !fixed_box {
                     self.layout.mark_dirty((*node).layout_id);
                     self.layout_state.invalidate();
@@ -385,7 +390,13 @@ impl DocCore {
         let my_css = match (*node).css_computed.as_deref() {
             Some(css) => {
                 let with_inline = if !(*node).style.is_empty() {
-                    crate::css_bridge::inherit_inline_style(css, &(*node).style, &my_inherited, parent_css.map(Arc::as_ref))
+                    crate::css_bridge::inherit_inline_style(
+                        css,
+                        &(*node).style,
+                        &my_inherited,
+                        parent_css.map(Arc::as_ref),
+                        self.css.root_css(cx),
+                    )
                 } else {
                     None
                 };
@@ -407,27 +418,15 @@ impl DocCore {
         }
         let dirty_children = ((*node).dirty & DIRTY_CHILDREN) != 0;
         if (*node).kind == Tag::TextInput {
-            let next_ph = my_css.as_deref().and_then(|base_css| {
-                let ph = self.css.resolve_pseudo_style(
-                    node,
-                    bake_css::PseudoElement::Placeholder,
-                    base_css,
-                    cx,
-                )?;
-                let has_color = ph.declared.contains_key("color");
-                let has_opacity = ph.declared.contains_key("opacity");
-                if !has_color && !has_opacity {
-                    return None;
-                }
-                let c = if has_color {
-                    ph.color
-                } else {
-                    // Chromium UA default placeholder gray (#757575) when only opacity is declared.
-                    bake_css::Rgba::from_u8(117.0, 117.0, 117.0, 1.0)
-                };
-                let eff = bake_css::Rgba::new(c.r, c.g, c.b, (c.a * ph.opacity).clamp(0.0, 1.0));
-                Some(crate::text_extras::rgba_to_argb_u32(eff))
+            let rule = my_css.as_deref().and_then(|base_css| {
+                self.css.resolve_pseudo_style(node, bake_css::PseudoElement::Placeholder, base_css, cx)
             });
+            let next_ph = crate::text_extras::resolve_placeholder_argb(
+                (*node).get_attr("placeholdertextcolor"),
+                rule.as_deref(),
+                my_inherited.color,
+                if self.dark_mode { bake_css::ColorScheme::Dark } else { bake_css::ColorScheme::Light },
+            );
             if let Some(ctrl) = (*node).control.as_mut()
                 && ctrl.placeholder_color_argb != next_ph
             {
