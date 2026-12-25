@@ -163,6 +163,24 @@ class BakeTextTypographyTest {
         assertNull(area.fontFeatureSettings)
     }
 
+    /** The core gives a disabled field its colors, so Android must not dim them again (#1161). */
+    @Test
+    fun aDisabledFieldKeepsTheColorsOfTheCore() {
+        val ctx = RuntimeEnvironment.getApplication()
+        for (field in listOf(BakeTextInput(ctx), BakeTextArea(ctx))) {
+            field.applyTextStyle(0xFF545454.toInt(), 16f, 400, false, 0, 0f, 0f, 0f, 0f)
+            field.applyPlaceholderColor(0xFF757575.toInt())
+            field.applyControlValue("text", true)
+            assertEquals(false, field.isEnabled)
+            val disabled = intArrayOf(-android.R.attr.state_enabled)
+            assertEquals(0xFF545454.toInt(), field.currentTextColor)
+            assertEquals(0xFF545454.toInt(), field.textColors.getColorForState(disabled, 0))
+            assertEquals(0xFF757575.toInt(), field.currentHintTextColor)
+            assertEquals(0xFF757575.toInt(), field.hintTextColors.getColorForState(disabled, 0))
+            assertEquals(1f, field.alpha)
+        }
+    }
+
     @Test
     fun bakeTextUnderlineOffsetShiftsPaintedUnderlineYForLtrAndRtl() {
         val ctx = RuntimeEnvironment.getApplication()
