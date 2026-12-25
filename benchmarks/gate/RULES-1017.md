@@ -42,3 +42,8 @@ Neither side of the first pair has #1096's repair. In a Release build both lose 
 - The row's own script reads the load and the free space, before each pair and never during one, without starting a program. Below 110 GB free the row ends and does not count. The load beside a start is the one read before its pair.
 - **Lock:** `slot bench`, `~/.merge-keeper/quiet` and `~/.disk-keeper/lock`. `quiet.sh` takes the two files before the row and gives them back after it, also after an error.
 - Known rest, because it belongs to the queue: each command that waits in `slot` looks at the queue now and then, together about 3 % of one core. It is the same for both sides.
+
+## Pairs, added on 2026-12-25 13:32, before the first timed row (accepted by the audit on 25 Dec 2026, before any number)
+
+- **The first control runs with 28 pairs, not 20.** Calculated from older controls of rows like these: with 20 pairs a control without a real difference passes in about 78 %, with 28 in about 94 % (without `mount`).
+- `mount` is the row that may need more. If the control asks for more than 28, it runs once more with that number, up to 40. Above 40 it goes back to the coordinator. Limits stay.
