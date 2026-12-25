@@ -1,7 +1,7 @@
 # chance.py <run4/ad/a-verdict.txt> <pr2/warm/lines.txt>: how likely 160 pairs give a good control, from the spread of runs of #667. Both sides are taken equal.
 import collections, random, re, sys
 med = lambda x: (sorted(x)[len(x) // 2] + sorted(x)[(len(x) - 1) // 2]) / 2
-part = int(sys.argv[3]); R = random.Random(7 + part); T, K = 120, 300
+part = int(sys.argv[3]); R = random.Random(7 + part); T, K = 400, 300
 def span(x): b = sorted(med(R.choices(x, k=len(x))) for _ in range(K)); return b[int(K * .025)], b[int(K * .975) - 1]
 first = collections.defaultdict(list); lists = collections.defaultdict(list) # 97667d187's side of (a), wall time in ms, in the order they ran
 for l in open(sys.argv[1]):
@@ -14,7 +14,7 @@ def ko(x, n, ms):
     good = 0; h = []
     for _ in range(T):
         p = [(med(y[:3]), med(y[3:])) for y in (near(x, 3) for _ in range(n))]; q = [(b / a - 1) * 100 for a, b in p]; d = [b - a for a, b in p]; (lo, hi), (l, u) = span(q), span(d)
-        h.append((hi - lo) / 2); good += (max(-lo, hi) <= 3 or ms and max(-l, u) <= 0.25) and abs(med(q)) <= 1.5
+        h.append((hi - lo) / 2); good += max(-lo, hi) <= 3 and abs(med(q)) <= 1.5 or ms and max(-l, u) <= 0.25 and abs(med(d)) <= 0.125
     return good / T * 100, med(h)
 def zh(x, n):
     good = 0; h = []
@@ -24,5 +24,5 @@ def zh(x, n):
     return good / T * 100, med(h)
 job = [lambda n: ('ko, first number, as `decimal` in (a)', ko(first['decimal'], n, True), '%'), lambda n: ('ko, list of 100, as `decimal` in (a)', ko(lists['decimal'], n, True), '%'), lambda n: ('ko, each later, as `KRW` in the warm run', ko(warm['KRW'], n, False), '%'),
        lambda n: ('zh, first, two independent first numbers of (a)', zh(first['decimal'], n), 'ms'), lambda n: ('zh, each later, as `KRW` in the warm run', zh(warm['KRW'], n), 'ms')][part]
-for n in (160, 640) + ((1600,) if part < 2 else ()):
+for n in (160,):
     name, (c, h), u = job(n); print(f'{name}: {n} pairs, half width {h:.3f} {u}, control good in {c:.0f} of 100 runs', flush=True)

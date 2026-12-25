@@ -27,3 +27,10 @@ export const cost = (what: string): string => {
   const rest = later(locales);
   return `${what} ko ${time[0]} zh ${time[1]} later ko ${rest[0]} zh ${rest[1]}`;
 };
+/** For counts.sh, no time: 100 numbers and 100 formatters, then ten seconds in which the script starts to count, then `n` formatters with one number each. */
+export const count = (n: number, log: (line: string) => void) => {
+  const f = new Intl.NumberFormat('ko-KR'); for (let i = 0; i < 100; i++) f.format(12345.5 + i * 98765);
+  for (let i = 0; i < 100; i++) number('ko-KR', 12345.5 + i);
+  log('count ready');
+  setTimeout(() => { log('count start'); for (let i = 0; i < n; i++) number('ko-KR', 12345.5 + i % 300); log(`count done ${n}`); }, 10000);
+};
