@@ -255,6 +255,11 @@ impl Node {
         self.generated.is_some()
     }
 
+    /// Whether selectors see this node among the children of its parent.
+    pub(crate) fn is_sibling(&self) -> bool {
+        !self.is_generated()
+    }
+
     pub fn list_slot_row(&self) -> Option<u32> {
         match self.list_slot_binding {
             ListSlotBinding::Bound { row, .. } => Some(row),

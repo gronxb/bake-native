@@ -71,7 +71,7 @@ impl DocCore {
             (*child).attached_to_tree = true;
         }
         (*child).parent = parent;
-        let children = &mut (*parent).children;
+        let children = &(*parent).children;
         let index = if before.is_null() {
             // Appends precede the generated ::after box.
             children.len() - usize::from(children.last().is_some_and(|&c| {
@@ -80,7 +80,9 @@ impl DocCore {
         } else {
             children.iter().position(|&c| c == before).unwrap_or(children.len())
         };
-        children.insert(index, child);
+        let after = children.len() - index;
+        self.note_child_change(parent, index, after);
+        (*parent).children.insert(index, child);
 
         self.layout_state.invalidate();
         mark_dirty(child, DIRTY_INHERIT | DIRTY_LAYOUT);
@@ -193,9 +195,11 @@ impl<H: NativeHostConfig> Doc<H> {
             self.page_background_changed(page_background::Change::Moved);
             self.forget_moved_press(child);
             if let Some(pos) = (*old_parent).children.iter().position(|&c| c == child) {
+                self.note_child_change(old_parent, pos, (*old_parent).children.len() - pos - 1);
                 (*old_parent).children.remove(pos);
             }
             if old_parent != parent {
+                self.restyle_moved(child);
                 (*child).list_slot_binding = crate::node::ListSlotBinding::Default;
             }
             // As the DOM's `moveBefore`: a move keeps the state of the view. A new order under the
@@ -218,6 +222,7 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         if let Some(pos) = (*parent).children.iter().position(|&c| c == child) {
+            self.note_child_change(parent, pos, (*parent).children.len() - pos - 1);
             (*parent).children.remove(pos);
         }
         self.page_background_changed(page_background::Change::Removed);
@@ -234,6 +239,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if parent.is_null() {
             return;
         }
+        self.note_child_change(parent, 0, 0);
         let children: Vec<*mut Node> = std::mem::take(&mut (*parent).children);
         self.page_background_changed(page_background::Change::Cleared);
         for child in children {

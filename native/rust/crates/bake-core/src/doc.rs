@@ -14,6 +14,7 @@ mod font_metrics;
 mod host_apply;
 mod host_content;
 mod child_order;
+mod child_positions;
 mod host_lift;
 mod interaction;
 pub(crate) mod inline_text;
@@ -183,6 +184,7 @@ pub struct DocCore {
     switch_size: switch_size::SwitchSize,
     pub layout: TaffyLayout,
     pub root: *mut Node,
+    child_changes: child_positions::ChildChanges,
     // Generated leaves removed during cascade. The host releases them before painting.
     retired_pseudos: Vec<*mut Node>,
     pub viewport_w: f32,
@@ -257,6 +259,7 @@ impl DocCore {
             present_canvas: None,
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),
+            child_changes: Default::default(),
             retired_pseudos: Vec::new(),
             viewport_w: 0.0,
             viewport_h: 0.0,
