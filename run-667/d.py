@@ -1,5 +1,7 @@
 # d.py <folder> control | verdict | pairs: the table of row (d). Rules: RULES-D.md. "pairs" prints only how many pairs the verdict runs, from the control.
-import math, random, re, sys
+import math, os, random, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.dont_write_bytecode = True
+from judge import judge
 ROWS = {'unit': 3, 'KRW': 1, 'KRW name': 1, 'decimal': 3, 'sign always': 3} # processes per side and pair
 CONTROL = 160 # pairs
 med = lambda x: (sorted(x)[len(x) // 2] + sorted(x)[(len(x) - 1) // 2]) / 2
@@ -14,31 +16,31 @@ def table(file, n): # {row: [(old, new)]}, ms per number
     for name, k in ROWS.items():
         if sorted(t[name]) != list(range(1, n + 1)) or any(sorted(p) != ['new', 'old'] or len(p['old']) != k or len(p['new']) != k for p in t[name].values()): sys.exit(f'{name}: INCOMPLETE')
         if any(x <= 0 for p in t[name].values() for v in p.values() for x in v): sys.exit(f'{name}: no time could be measured')
-    return {name: [(med(p['old']), med(p['new'])) for p in g.values()] for name, g in t.items()}
+    return {name: {i: (med(p['old']), med(p['new'])) for i, p in sorted(g.items())} for name, g in t.items()}
 percent = lambda p: [(b / a - 1) * 100 for a, b in p]; ms = lambda p: [b - a for a, b in p]
 D, what = sys.argv[1:]
-def beside(part): # the line of beside.mjs for this part; after an alarm nobody sees a number before Audit's decision is in <part>-audit.txt
-    line = open(f'{D}/{part}-beside.txt', encoding='utf8').read().strip()
-    if line.startswith('nothing of ours was seen beside it'): return line, True
-    try: return line + '\n   Audit: ' + open(f'{D}/{part}-audit.txt', encoding='utf8').read().strip(), True
-    except FileNotFoundError: return line, False
-for part in ['d-control'] + ['d-verdict'] * (what == 'verdict'):
-    line, open_ = beside(part)
-    if not open_: print(line + '\nNO TABLE: this line goes to the coordinator first' if what != 'pairs' else line); sys.exit(3)
-if what != 'pairs': print(line)
-base = table(f'{D}/d-control.txt', CONTROL)
-main = {r: med([a for a, _ in p]) for r, p in base.items()} # the `main` time that 1.5 % and 10 % are taken from: the side "old" of the control, never the verdict
-def rule(name): # (difference, limit, whole range of the control, its middle value)
-    if half(ms(base[name])) <= 0.015 * main[name]: return percent, 3, 3, 1.5
-    limit = min(0.1 * main[name], 0.001); return ms, limit, limit / 2, limit / 2
-def steady(name): f, _, whole, middle = rule(name); x = f(base[name]); return max(map(abs, span(x))) <= whole and abs(med(x)) <= middle
-def pairs(name): f, limit, _, _ = rule(name); return math.ceil(CONTROL * ((1.96 + 1.2816) * half(f(base[name])) / 1.96 / limit) ** 2) # 90 % chance that an equal side ends "within"
-need = max([CONTROL] + [pairs(r) for r in ROWS if steady(r)]); need += need % 2
+some = lambda t, keep: {r: [v for i, v in t[r].items() if keep(i)] for r in ROWS} # the pairs that keep() lets through
+def rule(p): # the limit that the control of one row chooses; "main" is the `main` time that 1.5 % and 10 % are taken from: the side "old" of the control, never the verdict
+    main = med([a for a, _ in p]); limit = min(0.1 * main, 0.001); share = half(ms(p)) / main * 100
+    f, limit, whole, middle, width = (percent, 3, 3, 1.5, 0.03 * main) if share <= 1.5 else (ms, limit, limit / 2, limit / 2, limit)
+    x = f(p); good = max(map(abs, span(x))) <= whole and abs(med(x)) <= middle
+    need = math.ceil(CONTROL * ((1.96 + 1.2816) * half(x) / 1.96 / limit) ** 2) # 90 % chance that an equal side ends "within"
+    return dict(f=f, limit=limit, width=width, good=good, need=need, main=main, share=share)
+control = table(f'{D}/d-control.txt', CONTROL)
+def judged(keep): p = some(control, keep); r = {name: rule(x) for name, x in p.items()}; return {'answer': {name: 'control good' if x['good'] else 'CONTROL NOT GOOD' for name, x in r.items()}, 'rules': r, 'pairs': p}
+all_, without, said, marked = judge(D, 'd-control', CONTROL, judged); a, b = all_['rules'], without['rules']
+R = {name: {**min(a[name], b[name], key=lambda r: r['width']), 'good': a[name]['good'] and b[name]['good'], 'need': max(a[name]['need'], b[name]['need'])} for name in ROWS} # of the two verdicts the narrower limit and the larger number of pairs
+need = max([CONTROL] + [r['need'] for r in R.values() if r['good']]); need += need % 2
 if what == 'pairs': print(need); sys.exit()
-run = table(f'{D}/d-verdict.txt', need) if what == 'verdict' else base
-print(f'== (d) numbers 2 to 100, warm process, ms per number, {len(run["unit"])} pairs, {what}')
-for name in ROWS:
-    f, limit, _, _ = rule(name); u, d = ('%', 1) if f is percent else ('ms', 5); p = run[name]; lo, hi = span(f(p)); good = steady(name); a, b = span(ms(p)); e, g = span(percent(p))
-    v = ('control good' if good else 'CONTROL NOT GOOD') if what == 'control' else 'CANNOT ANSWER (control)' if not good else 'within' if hi <= limit else 'OVER' if lo > limit else 'CANNOT ANSWER'
-    print(f'   {name:12} {med([x[0] for x in p]):.5f} -> {med([x[1] for x in p]):.5f} ms, {med(ms(p)):+.5f} [{a:+.5f}, {b:+.5f}] ms, {med(percent(p)):+.1f} [{e:+.1f}, {g:+.1f}] %, 1,000 numbers {med(ms(p)) * 1000:+.2f} ms; half width of the control {half(ms(base[name])) / main[name] * 100:.2f} % of {main[name]:.5f} ms: limit +{limit:.5g} {u}  {v}')
-if what == 'control': print(f'   pairs of d-verdict: {need}' + ''.join(f', {r} {pairs(r)}' for r in ROWS))
+print(said)
+if what == 'verdict':
+    run = table(f'{D}/d-verdict.txt', need)
+    def answer(p, r): lo, hi = span(r['f'](p)); return 'CANNOT ANSWER (control)' if not r['good'] else 'within' if hi <= r['limit'] else 'OVER' if lo > r['limit'] else 'CANNOT ANSWER'
+    def judged(keep): p = some(run, keep); return {'answer': {name: answer(x, R[name]) for name, x in p.items()}, 'pairs': p}
+    all_, without, said, marked = judge(D, 'd-verdict', need, judged); print(said)
+print(f'== (d) numbers 2 to 100, warm process, ms per number, {need if what == "verdict" else CONTROL} pairs, {what}')
+for name, r in R.items():
+    for label, x in ((name, all_), ('  not marked', without))[:1 + marked]:
+        p = x['pairs'][name]; (a, b), (e, g) = span(ms(p)), span(percent(p)); u, limit = ('%', 3) if r['f'] is percent else ('ms', r['limit'])
+        print(f'   {label:12} {med([v[0] for v in p]):.5f} -> {med([v[1] for v in p]):.5f} ms, {med(ms(p)):+.5f} [{a:+.5f}, {b:+.5f}] ms, {med(percent(p)):+.1f} [{e:+.1f}, {g:+.1f}] %, 1,000 numbers {med(ms(p)) * 1000:+.2f} ms; half width of the control {r["share"]:.2f} % of {r["main"]:.5f} ms: limit +{limit:.5g} {u}  {x["answer"][name]}')
+if what == 'control': print(f'   pairs of d-verdict: {need}' + ''.join(f', {n} {r["need"]}' for n, r in R.items()))

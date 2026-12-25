@@ -4,8 +4,9 @@
 # Row 2: zh: head.apk alone, twice in each pair (sides a and b); the two against each other are its control.
 # zh-spread, before zh: the same with base.apk (97667d187), 8 pairs = 32 processes. It prints how far the values lie apart and how many pairs zh needs; no value, no verdict.
 # beside.mjs looks once before the first pair and once after each pair, never inside one; a part that breaks off gets a last look. Its last line is the first line
-# of the result. When it saw something of ours, no table is printed: the line goes to the coordinator, and nobody opens the numbers before Audit decides.
-# After a yes, the decision goes into <folder>/<part>-audit.txt, and then the table can be printed. If a look fails, the part stops with exit 78. After an alarm the exit is 3, so that no next part starts.
+# of the result. The script makes the verdict twice before anybody sees a number: with all pairs and without the marked ones (judge.py, twice.py). The same verdict holds, and both are printed.
+# Load of ours: void. More than 15 % marked, or two different verdicts: no table, exit 3, so that no next part starts; the lines go to the coordinator. Audit's decision on the second kind
+# goes into <folder>/<part>-audit.txt, and then the table can be printed. If a look fails, the part stops with exit 78.
 # REMOVES com.bakenative.examples.brownfield before and after, also after a stop. No pair is repeated or added.
 # One lease and one boot for each part. Between two pairs it reads the load and the free space of the machine; below 31,000 MiB it stops with exit 76 and without a table.
 # Exit 0: every line is there. It does not mean "within the limit", the table says that. The last line has the counts.
@@ -19,6 +20,7 @@ shasum -a 256 -c on667.sha256 > /dev/null || refuse "a file is not the one in on
 [ -e "$F" ] && refuse "$F is there already: a run never adds to another"
 BESIDE=${BESIDE:-$HOME/bn-evidence/air-run-list/host/beside/beside.mjs}; LANES=${LANES:-$HOME/bn-evidence/air-run-list/host/lanes.txt}; B=$D/$what-beside; looking=
 look() { local l; l=$(node "$BESIDE" look "$B.json" "$LANES" 2>> "$B-error.txt") && [ -n "$l" ] && echo "$l" > "$B.txt"; }
+marks() { node "$BESIDE" marks "$B.json" "$PAIRS" > "$D/$what-marks.json" 2>> "$B-error.txt"; }
 beside() { look || { echo "beside.mjs cannot look, the part stops: $(head -c 300 "$B-error.txt")"; code=78; looking=1; end; }; }
 [ "$(cd "$(dirname "$BESIDE")" && shasum -a 256 beside.mjs host-processes.mjs)" = "$(cat beside.sha256)" ] || refuse "beside.mjs or host-processes.mjs is not the one in beside.sha256"
 [ -e "$B.json" ] && refuse "$B.json is there already"
@@ -38,6 +40,7 @@ for i in $(seq "$PAIRS"); do [ $((i % 2)) = 1 ] && order="a b" || order="b a"; k
   stopped=$(python3 -I machine.py "$D/$what-machine.txt" "$LEAST") || { code=76; end; } # Between two pairs, never during one. The load first: the look starts two programs itself.
   beside
 done
+marks || { echo "beside.mjs cannot say which pairs are marked: $(head -c 300 "$B-error.txt")"; code=78; }
 looking=; ran=$(wc -l < "$F" | tr -d ' ')
 passed=$(grep -cE '^[0-9]+ (a|b|first-start) INTLCOST (ko first [0-9]+ list [0-9]+ later [0-9]+ length [0-9]+|tw-[12] ko [0-9]+ zh [0-9]+ later ko [0-9]+ zh [0-9]+)$' "$F"); [ "$ran" = "$expected" ] && [ "$passed" = "$expected" ] || code=1
 python3 -I cost.py $D "$PAIRS" "$what"; c=$?; [ $c = 0 ] || [ $code != 0 ] || { code=1; [ $c != 3 ] || code=3; }; end
