@@ -1,5 +1,6 @@
 package com.bakenative.batch
 
+import android.os.Debug
 import android.util.LongSparseArray
 import android.view.View
 import com.bakenative.BakeView
@@ -50,6 +51,10 @@ import com.bakenative.setA11yImpl
 import com.bakenative.setListFlags
 import com.bakenative.setTextInsets
 import com.bakenative.setTransformMatrix
+
+/** PLANTED: the median times of `main` in the trial, in ns: firstCommitMs of text-boxes-mount and updateMs of text-boxes-update. */
+private const val PLANTED_MOUNT_PAGE_NANOS = 0L
+private const val PLANTED_UPDATE_PAGE_NANOS = 0L
 
 /** One registry per host. Rust allocates monotonically from 2, reserving 1 for the supplied root. */
 internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRegistry {
@@ -235,6 +240,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
             if (target is BakeView) target.flatPaint = visual.flat
             return
         }
+        if (target is BakeView) plantedWork(visual.bgArgb)
         with(visual) {
             val (tl, tr, br, bl) = radius
             // Preserve the host painter's packed clip, curve and pass-through bits.
@@ -267,6 +273,22 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
             target.translationZ = -target.elevation
             target.invalidate()
         }
+    }
+
+    private var plantedBoxes = 0
+
+    /**
+     * PLANTED for #1017's box pages, never to land: CPU time of this thread, 10 % of the page's time for its 1,000 boxes.
+     * Only the boxes of these pages have the color rgb(4 * update, 80, 160). Its red is 0 in the first commit and in no update.
+     * Every 50th box pays for 50, because one box's share is close to what reading the clock costs.
+     */
+    private fun plantedWork(argb: Int) {
+        if (argb and 0xFF00FFFF.toInt() != 0xFF0050A0.toInt()) return
+        val page = if (argb and 0x00FF0000 == 0) PLANTED_MOUNT_PAGE_NANOS else PLANTED_UPDATE_PAGE_NANOS
+        check(page > 0) { "PLANTED: the page times of the trial of main are not filled in" }
+        if (++plantedBoxes % 50 != 0) return
+        val end = Debug.threadCpuTimeNanos() + page / 10 / 20 // 10 %, in 20 parts of 50 boxes
+        while (Debug.threadCpuTimeNanos() < end) Unit
     }
 
     override fun setSticky(view: Long, sticky: DecodedStickyConstraint?) {
