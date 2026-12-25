@@ -133,6 +133,7 @@ mod inline {
             style: style(),
             line_height: LineHeight::Normal,
             vertical_align: VerticalAlign::Baseline,
+            rtl: true,
             margin: [2.0, 0.0],
             border: [0.0, 0.0],
             padding: [0.0, 0.0],
@@ -154,9 +155,76 @@ mod inline {
         let l = p.layout(Some(100.0), &[]);
         // 7 × 5 px + the span's 2 px start margin.
         assert_eq!(l.lines[0].x, 100.0 - 37.0);
-        assert_eq!(pieces(&p, &l), vec![("abc ".into(), 63.0, 20.0), ("def".into(), 85.0, 15.0)]);
-        // The span's start margin is on the left of a left-to-right run.
-        assert_eq!((l.boxes[0].x, l.boxes[0].width), (85.0, 15.0));
+        assert_eq!(pieces(&p, &l), vec![("abc ".into(), 63.0, 20.0), ("def".into(), 83.0, 15.0)]);
+        // The start margin of a right-to-left span is on its right, also around left-to-right text.
+        assert_eq!((l.boxes[0].x, l.boxes[0].width), (83.0, 15.0));
+    }
+
+    /// The boxes and texts of a paragraph in reading order: `(box, line, left, right)`, `(text, line, left, right)`.
+    type Row<T> = Vec<(T, usize, f64, f64)>;
+
+    /// Lays out `items` 100 px wide, in boxes with a left edge of 2 px and a right edge of 10 px. `margin`: the edge is a
+    /// margin, else a border.
+    fn edged(rtl: bool, own_rtl: bool, margin: bool, items: Vec<InlineItem>, parents: &[Option<usize>]) -> (Row<usize>, Row<String>) {
+        let pair = if own_rtl { [10.0, 2.0] } else { [2.0, 10.0] };
+        let (margin, border) = if margin { (pair, [0.0; 2]) } else { ([0.0; 2], pair) };
+        let boxes = parents.iter().map(|&parent| InlineBox { parent, rtl: own_rtl, margin, border, ..span() }).collect();
+        let block = BlockStyle { text: style(), rtl, white_space: WhiteSpace::PreLine, ..Default::default() };
+        let p = InlineParagraph::new(Arc::new(FixedBackend), items, boxes, block);
+        let l = p.layout(Some(100.0), &[]);
+        let mut boxes: Row<usize> = l.boxes.iter().map(|b| (b.inline_box, b.line, b.x, b.x + b.width)).collect();
+        boxes.sort_by_key(|b| (b.0, b.1));
+        (boxes, l.fragments.iter().map(|f| (p.fragment_text(f).trim().to_owned(), f.line, f.x, f.x + f.width)).collect())
+    }
+
+    /// As Chromium 159.0.8154.6 places `אב <span>..</span> זח` with a line break in the span: each edge is there once, the
+    /// left one at the left end and the right one at the right end.
+    #[test]
+    fn a_span_over_two_lines_has_each_edge_once_at_its_own_end() {
+        for (rtl, inner, first, second) in [
+            (true, "ab\ncd", (65.0, 85.0), (88.0, 100.0)),
+            (true, "גד\nהו", (65.0, 85.0), (88.0, 100.0)),
+            (false, "ab\ncd", (15.0, 27.0), (0.0, 20.0)),
+            (false, "גד\nהו", (0.0, 12.0), (15.0, 35.0)),
+        ] {
+            let items = || vec![text("אב ", None), InlineItem::Open(0), text(inner, Some(0)), InlineItem::Close(0), text(" זח", None)];
+            let (boxes, _) = edged(rtl, rtl, false, items(), &[None]);
+            assert_eq!(boxes, [(0, 0, first.0, first.1), (0, 1, second.0, second.1)], "border, rtl {rtl}, {inner:?}");
+            // A margin is outside the box, so the box is as wide as its text.
+            let (boxes, texts) = edged(rtl, rtl, true, items(), &[None]);
+            let (one, two) = inner.split_once('\n').unwrap();
+            for (line, word) in [(0, one), (1, two)] {
+                let t = texts.iter().find(|t| t.0 == word && t.1 == line).unwrap();
+                assert_eq!((boxes[line].2, boxes[line].3), (t.2, t.3), "margin, rtl {rtl}, {inner:?}");
+            }
+        }
+    }
+
+    /// The same for a span in a span.
+    #[test]
+    fn the_edges_of_nested_spans_are_around_all_their_content() {
+        use InlineItem::{Close, Open};
+        let around = |mut inner: Vec<InlineItem>| {
+            inner.insert(0, text("אב ", None));
+            inner.push(text(" זח", None));
+            inner
+        };
+        let nested = [None, Some(0)];
+        let items = around(vec![Open(0), Open(1), text("ab", Some(1)), Close(1), text("גד", Some(0)), Close(0)]);
+        assert_eq!(edged(true, true, false, items, &nested).0, [(0, 0, 41.0, 85.0), (1, 0, 53.0, 75.0)], "text after the inner span");
+        let items = around(vec![Open(0), text("גד", Some(0)), Open(1), Close(1), Close(0)]);
+        assert_eq!(edged(true, true, false, items, &nested).0, [(0, 0, 51.0, 85.0), (1, 0, 53.0, 65.0)], "an empty inner span");
+    }
+
+    /// `direction` on the span itself does not move its edges.
+    #[test]
+    fn a_left_to_right_span_in_a_right_to_left_paragraph_keeps_its_left_edge() {
+        for inner in ["ab", "גד"] {
+            let items = vec![text("אב ", None), InlineItem::Open(0), text(inner, Some(0)), InlineItem::Close(0), text(" זח", None)];
+            let (boxes, texts) = edged(true, false, false, items, &[None]);
+            let t = texts.iter().find(|t| t.0 == inner).unwrap();
+            assert_eq!(boxes, [(0, 0, t.2 - 2.0, t.3 + 10.0)], "{inner}");
+        }
     }
 
     #[test]
