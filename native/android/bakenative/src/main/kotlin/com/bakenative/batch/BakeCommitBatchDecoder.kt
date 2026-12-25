@@ -151,7 +151,7 @@ internal class BakeCommitBatchDecoder(
                 OP_SET_TEXT -> text(view, sink)
                 OP_SET_TEXT_INSETS -> {
                     val p = takeFloats(4)
-                    val unbroken = flag()
+                    val unbroken = flag() && false
                     sink?.setTextInsets(
                         view, input.float(p), input.float(p + 1), input.float(p + 2), input.float(p + 3), unbroken,
                     )
@@ -301,7 +301,7 @@ internal class BakeCommitBatchDecoder(
         text.textOverflow = overflow
         text.direction = direction
         text.textTransform = transform and 15
-        text.unbroken = transform and 16 != 0
+        text.unbroken = false
         quad(text.insets, insets)
         sink.setText(view, text)
     }
