@@ -64,8 +64,8 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
   private var loadState: Int = 0 // 0 = idle, 1 = loaded, 2 = error
   private var lastErrorMessage: String = ""
   private var notifiedSource: String?
-  private var onLoadListener: (@MainActor () -> Void)?
-  private var onErrorListener: (@MainActor (String) -> Void)?
+  private var onLoadListener: (@MainActor () -> Bool)?
+  private var onErrorListener: (@MainActor (String) -> Bool)?
   private var lastImageLayoutSize: CGSize = CGSize(width: -1, height: -1)
   var bundleDirectory: URL?
   var onNaturalSize: (@MainActor (CGFloat, CGFloat) -> Void)?
@@ -88,12 +88,22 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
 
-  func setLoadHandlers(onLoad: (@MainActor () -> Void)?, onError: (@MainActor (String) -> Void)?) {
+  /// The payload of `load`: the size of the file in CSS px, whatever the box and the scale are.
+  var naturalSizeJson: String {
+    let size = currentDecoded?.naturalSize ?? .zero
+    return "{\"naturalWidth\":\(size.width),\"naturalHeight\":\(size.height)}"
+  }
+
+  /// Each handler says whether JavaScript got the event. Only then the picture counts as told.
+  func setLoadHandlers(onLoad: (@MainActor () -> Bool)?, onError: (@MainActor (String) -> Bool)?) {
     onLoadListener = onLoad
     onErrorListener = onError
-    if (onLoad != nil || onError != nil), loadState != 0, !sourceUri.isEmpty, notifiedSource != sourceUri {
-      scheduleLoadNotification(expectedSrc: sourceUri)
-    }
+    if onLoad != nil || onError != nil { tellLoadAgain() }
+  }
+
+  /// Tells what became of the picture, if that is known and JavaScript has not heard it.
+  func tellLoadAgain() {
+    if loadState != 0, notifiedSource != sourceUri { scheduleLoadNotification(expectedSrc: sourceUri) }
   }
 
   private func scheduleLoadNotification(expectedSrc: String) {
@@ -102,11 +112,12 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
       MainActor.assumeIsolated {
         guard let self, self.sourceUri == expectedSrc, self.notifiedSource != expectedSrc else { return }
         if self.loadState == 1, let cb = self.onLoadListener {
+          // Set first: the handler can give the image another source, and that starts anew.
           self.notifiedSource = expectedSrc
-          cb()
+          if !cb() { self.notifiedSource = nil }
         } else if self.loadState == 2, let cb = self.onErrorListener {
           self.notifiedSource = expectedSrc
-          cb(self.lastErrorMessage)
+          if !cb(self.lastErrorMessage) { self.notifiedSource = nil }
         }
       }
     }

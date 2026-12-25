@@ -122,6 +122,10 @@ final class ScreenViewController: UIViewController {
     rootView.translatesAutoresizingMaskIntoConstraints = false
     rootView.initialProps = initialProps
     rootView.ignoresSafeArea = edgeToEdge
+    #if DEBUG
+    // The page box keeps clear of the status bar, also with the navigation bar hidden.
+    if E2E.fullWindow { rootView.ignoresSafeArea = true }
+    #endif
     rootView.onPreferredChromeStyleChanged = { [weak self] in
       guard let self else { return }
       if self.edgeToEdge, let bg = self.rootView.backgroundColor {
@@ -223,6 +227,9 @@ final class ScreenViewController: UIViewController {
       navigationController?.setNavigationBarHidden(galleryRoute != "gallery", animated: animated)
       navigationController?.interactivePopGestureRecognizer?.delegate = nil
     }
+    #if DEBUG
+    if E2E.fullWindow { navigationController?.setNavigationBarHidden(true, animated: false) }
+    #endif
     if rootView.bounds.isEmpty {
       view.layoutIfNeeded()
     }
@@ -243,6 +250,13 @@ final class ScreenViewController: UIViewController {
       }
     }
   }
+
+  #if DEBUG
+  override func present(_ modal: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
+    E2E.clearSafeArea(of: modal, in: view.window)
+    super.present(modal, animated: animated, completion: completion)
+  }
+  #endif
 
   private func syncSafeAreaInsets() {
     #if DEBUG

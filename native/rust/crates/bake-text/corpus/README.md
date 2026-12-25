@@ -4,6 +4,8 @@
 
 `chromium.json` records the Chromium version, fixture style, normalized text or styled runs, and 16 measurements per case. A null width is max-content. Line starts are UTF-16 offsets and size is `[width, height]` in CSS pixels. Playwright extracts line starts from DOM ranges, height from the block box, and the maximum effective line width from the range extents and Chromium's alignment offsets. The CDP check and the CoreText runner check that glyphs come from the bundled face.
 
+`breaks.json` says where a line may break beside brackets, quotes, currency signs and other marks. `breaks.mjs` measures it in Chromium, and `tests/breaks.rs` reads it.
+
 ## Run the corpus
 
 Run these commands from the repository root.
@@ -68,3 +70,7 @@ To rebuild the TTF, save the linked sources using the filenames below in one dir
 | `notosanssc.ttf` | [Noto Sans SC](https://github.com/google/fonts/blob/a85815a42757630ce188fdad368c2dfc444d4773/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf) | [OFL 1.1](fonts/notosanssc-OFL.txt) |
 | `notosansarabic.ttf` | [Noto Sans Arabic](https://github.com/google/fonts/blob/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosansarabic/NotoSansArabic%5Bwdth%2Cwght%5D.ttf) | [OFL 1.1](fonts/notosansarabic-OFL.txt) |
 | `notoemoji.ttf` | [Noto Emoji](https://github.com/google/fonts/blob/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf) | [OFL 1.1](fonts/notoemoji-OFL.txt) |
+
+## Lines of the bench texts
+
+`bench-lines.json` is for `tests/line_ends_chromium.rs`: Geist's advances and kerning for the letters of the 6,000 texts of the bench page of #1008, in 1/1000 em, and the words after which Chromium 159.0.8154.6 on Windows ends their lines, at 15 px in a box of 280 px. The lines of a text with one node are the same at `--force-device-scale-factor` 1, 2 and 3.

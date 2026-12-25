@@ -29,7 +29,7 @@
 use std::sync::Arc;
 
 use crate::backend::{FontMetrics, TextBackend};
-use crate::layout::{LAYOUT_UNIT, TextLayout, ceil_px, hangs};
+use crate::{layout::{TextLayout, hangs}, line_fit::{line_fits, snapped_width}};
 use crate::style::{BlockStyle, LineHeight, TextAlign, TextRun, TextStyle, WhiteSpace, baseline_offset, round_device};
 
 mod bidi;
@@ -437,7 +437,7 @@ impl InlineParagraph {
                         m -= 1;
                     }
                     let w = if m > a { self.text.piece_width(a, m) } else { 0.0 };
-                    ((a, it.end.min(clip).max(a)), ceil_px(w))
+                    ((a, it.end.min(clip).max(a)), snapped_width(w, self.block.text.scale))
                 }
                 Kind::Atomic(k) => ((it.start, it.end), atomics.get(k).map_or(0.0, |a| a.width)),
                 Kind::Break => ((it.start, it.end), 0.0),
@@ -502,7 +502,7 @@ impl InlineParagraph {
             while lo < hi {
                 let mid = (lo + hi) / 2;
                 let end = candidate(mid);
-                if self.line_width(start, end, atomics) <= w + LAYOUT_UNIT {
+                if line_fits(self.line_width(start, end, atomics), w, self.block.text.scale) {
                     fit = Some(end);
                     lo = mid + 1;
                 } else {
@@ -521,7 +521,7 @@ impl InlineParagraph {
     pub fn intrinsic_width(&self, min_content: bool, atomics: &[AtomicMetrics]) -> f64 {
         let lines = self.break_lines(if min_content { Some(0.0) } else { None }, atomics);
         let w = lines.iter().map(|&(s, e)| self.line_width(s, e, atomics)).fold(0.0, f64::max);
-        ceil_px(w)
+        snapped_width(w, self.block.text.scale)
     }
 
     /// Shift of a box's baseline below its parent's baseline for `va` (top / bottom: 0, aligned
@@ -743,7 +743,7 @@ impl InlineParagraph {
             out.lines.push(InlineLine { start: s, end: e, top, height, baseline, x: x0, width: line_width });
             top += height;
         }
-        out.width = ceil_px(max_width);
+        out.width = snapped_width(max_width, self.block.text.scale);
         out.height = top;
         out
     }
