@@ -32,7 +32,7 @@ import kotlin.concurrent.thread
 class UncaughtErrorPanelTest {
     private val controller = Robolectric.buildActivity(Activity::class.java).setup()
     private val activity = controller.get()
-    private val page = FrameLayout(activity)
+    private val page = FrameLayout(activity).also(activity::setContentView)
     private val opened = mutableListOf<BakeNativeRootView>()
 
     @After
@@ -55,7 +55,6 @@ class UncaughtErrorPanelTest {
         if (shows != null) root.showsUncaughtErrors = shows
         page.setBackgroundColor(Color.BLUE)
         page.addView(root, FrameLayout.LayoutParams(300, 200).apply { leftMargin = 40; topMargin = 100 })
-        activity.setContentView(page)
         rest()
         return root
     }

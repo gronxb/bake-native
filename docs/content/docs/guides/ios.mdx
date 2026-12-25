@@ -131,6 +131,9 @@ override func viewDidLoad() {
   super.viewDidLoad()
   guard let dir = Bundle.main.url(forResource: "ios", withExtension: nil) else { return }
   root.installScreenStack(in: self)
+  #if DEBUG
+  root.showsUncaughtErrors = true
+  #endif
   root.loadBundle(at: dir)
 }
 ```
