@@ -97,6 +97,8 @@ export function describeOrder(day: Date, total: number) {
 
 `describeOrder(new Date('2026-12-23T06:00:00Z'), 12000)` returns `2026년 12월 23일: ₩12,000`. Call it in an event handler or effect, after the [initial render](/docs/concepts/instant-first-frame#runtime-values). In an app with several languages, pass [`locale()`](/docs/reference/api-locale#intl) instead of a fixed tag.
 
+On iOS and macOS, compact notation writes K, M, B and T in every language. There, `new Intl.NumberFormat('ko-KR', { notation: 'compact' }).format(12345678)` returns `12M`, not `1235만`.
+
 `DateTimeFormat`, `NumberFormat`, `Collator` and `getCanonicalLocales` are built in on native targets. Eight others stop a native build. On the web, the browser provides them:
 
 | `Intl` API | Use instead |
