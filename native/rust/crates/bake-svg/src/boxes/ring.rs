@@ -120,7 +120,7 @@ impl BoxCanvas {
             RingHole::Rounded(shape) => self.fill_rrect(shape, color),
             RingHole::Cut { area, radii } => {
                 if let Some(coverage) = self.cut_coverage(area, radii) {
-                    self.blend(&coverage, color, None);
+                    self.blend(&coverage, color);
                 }
             }
         }
