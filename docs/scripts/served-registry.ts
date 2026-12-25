@@ -1,6 +1,6 @@
 // Which module versions the docs site serves. Merging to main deploys the site, but a module version can need
 // a BakeNative that is not on npm yet, and its `bake` range cannot prove that it does not. So the site offers the
-// version that registry/published.json names: one that an app on the published BakeNative was compiled with.
+// version that registry/published.json names. How a line is raised: docs/design/bake-add/registry.md.
 
 type Version = { description: string; bake?: string; dependencies?: string[] };
 export type RegistryIndex<V extends Version = Version> = {
@@ -64,7 +64,16 @@ export function servedIndex<I extends RegistryIndex>(
       );
     }
     const latest = published.modules[name];
-    if (latest === null) continue;
+    if (latest === null) {
+      // An app may have such a version, and leaving the module out would remove its address.
+      const usable = versions.map(([version]) => version);
+      if (usable.length) {
+        throw new Error(
+          `${FILE} says that ${name} waits for a release, but ${usable.join(', ')} can be used on BakeNative ${published.bake}: name one, or correct "bake" in the module.json of a version that is not merged yet`,
+        );
+      }
+      continue;
+    }
     if (typeof latest !== 'string') {
       throw new Error(`${FILE} names ${JSON.stringify(latest)} for ${name}: write a version like "1.0.0", or null`);
     }

@@ -123,7 +123,11 @@ test('a module that waits for a release is left out and named, and none that is 
     () => serve(both, '0.12.0', { recorder: null, player: '1.0.0' }),
     /offers player@1\.0\.0, but not recorder, which it depends on/,
   );
-  assert.deepEqual(serve(both, '0.12.0', { recorder: null, player: null }).modules, {});
+  assert.throws(
+    () => serve(both, '0.12.0', { recorder: null, player: null }),
+    /says that player waits for a release, but 1\.0\.0 can be used on BakeNative 0\.12\.0/,
+    'null would remove the address of a version that apps may have',
+  );
   assert.deepEqual(serve(both, '1.0.0', { recorder: '1.0.0', player: '1.0.0' }), both);
 });
 

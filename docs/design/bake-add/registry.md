@@ -1,6 +1,6 @@
 # bake add: the registry format and hosting
 
-> **TL;DR** A registry is static files: `index.json` plus one immutable `<name>/<version>.json` per version, built by `bake registry build`. The docs site offers the module versions that `registry/published.json` names. Proof: `--check` reports the official registry up to date.
+> **TL;DR** A registry is static files: `index.json` plus one immutable `<name>/<version>.json` per version, built by `bake registry build`. The docs site offers the module versions that `registry/published.json` names. Proof: E1 and E5.
 
 Status: Done · Owner: gronxb · Date: 2026-12-23 · Type: reference
 
@@ -75,18 +75,18 @@ A merge to `main` deploys the site. A module version must not be offered before 
 
 | You | Do |
 |---|---|
-| Add a module | Add its line, or the docs build stops |
-| Add a module that needs an unreleased BakeNative | Write `null` as its version: the site leaves it out, and the docs build prints that it waits |
+| Add a module | Add its line, after a compile as for a raised line. Without a line the docs build stops |
+| Add a module that needs an unreleased BakeNative | Write `null` as its version: the site leaves it out, and the docs build prints that it waits. Not possible when a version works with the published BakeNative |
 | Publish a new version of a module | Nothing: it waits, and the docs build prints its name |
 | Raise a line | Compile the module in an app on the published BakeNative first. Name the app and the platforms in the pull request |
-| Release BakeNative | Check `npm view bake-native version`. Then raise `bake`, and every line to the module's `latest` at the release tag (`git show v<version>:registry/r/index.json`), in one edit. No compile: the tag holds both. A version added after the tag follows the row above |
+| Release BakeNative | Check `npm view bake-native version`. Then raise `bake`, and every line to the module's `latest` at the release tag (`git show v<version>:registry/r/index.json`), in one edit. No compile is asked for here: the tag holds the module and its BakeNative. A version added after the tag follows the row above |
 
-Every version whose range includes the published BakeNative keeps its address, also one newer than its line. An app that has it can still run `bake module diff`. GitHub raw is not used: its `latest` would also name versions that wait, and a URL we serve survives a move of repository or host.
+Every version whose range includes the published BakeNative keeps its address, also one newer than its line. An app that has it can go back with `bake add <name>@<version> --overwrite`. GitHub raw is not used: its `latest` would also name versions that wait, and a URL we serve survives a move of repository or host.
 
 The build does not ask npm. It stops with a message when:
 
-- `registry/published.json` is missing, its `bake` is not a version like `1.0.0`, or `modules` is missing;
-- an offered version depends on a module that is left out;
+- `registry/published.json` or its `modules` is missing, or its `bake` is not a version like `1.0.0`;
+- an offered version depends on a module that is left out, or `null` would leave out a usable version;
 - a module has no line, or a line names no module, no existing version, or one that needs a newer BakeNative;
 - an official module version has no `bake` range, or `*`.
 
