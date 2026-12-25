@@ -194,7 +194,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 || !(*node).applied.text_applied
                 || (*node).applied.text_meta != Some(meta);
             if !need_text && (insets_moved || unbroken_moved) {
-                need_text = !self.host.set_text_insets(H::view_from_raw(view), sent.insets(), unbroken);
+                need_text = !self.host.set_text_insets(H::view_from_raw(view), sent.insets(), unbroken != unbroken_moved);
                 stats.host_calls += u32::from(!need_text);
             }
             if need_text {
