@@ -247,6 +247,49 @@ final class FontSizeCacheTests: XCTestCase {
     }
   }
 
+  /// The fonts that one commit makes while a `font-size` is animated beside 40 still texts with sizes of their own:
+  /// right after the cache emptied itself, and in a normal commit. `remeasure` changes the 40 texts in the same commit.
+  /// A commit adds each font that it makes to the cache, so the count of the cache tells how many it made.
+  private func fontsMade(remeasure: Bool) throws -> (afterEmptying: [Int], normal: [Int]) {
+    clear(nil)
+    let root = try page(Self.system, sizes: (0..<40).map { 30 + Double($0) / 10 })
+    defer { root.destroy(); clear(nil) }
+    let moving = try XCTUnwrap(root.host.findNode(for: try add(30, to: root).label))
+    let stills = try (0..<40).map { try XCTUnwrap(root.host.findNode(for: try add(30 + Double($0) / 10, to: root).label)) }
+    var last = BakeFontRegistry.cachedFonts, emptied = false, after: [Int] = [], normal: [Int] = []
+    XCTAssertGreaterThanOrEqual(last, stills.count, "SETUP: one font for each still text")
+    for frame in 1...1100 {
+      // Never a size of a still text.
+      let style = "font-size: \(13 + Double(frame) / 100)px"
+      bake_native_node_set_attr(moving, "style", 5, style, style.utf8.count)
+      let counted = emptied || frame % 100 == 50
+      if remeasure, counted {
+        let text = "\(Self.text) \(frame)"
+        for still in stills { bake_native_node_set_text(still, text, text.utf8.count) }
+      }
+      try commit(root)
+      let count = BakeFontRegistry.cachedFonts
+      if emptied { after.append(count - last) } else if counted { normal.append(count - last) }
+      emptied = count < last
+      last = count
+    }
+    return (after, normal)
+  }
+
+  /// The cache drops all its fonts at once. The next commit of an animation makes no more of them than any other one.
+  func testTheCommitAfterTheCacheEmptiedMakesOneFont() throws {
+    let made = try fontsMade(remeasure: false)
+    XCTAssertEqual(made.afterEmptying, [1, 1])
+    XCTAssertEqual(Set(made.normal), [1])
+  }
+
+  /// The most that an emptied cache can cost here: each still text needs its font again, once, and the animated one is new.
+  func testTheCommitAfterTheCacheEmptiedMakesEachFontOnceWhenAllTextsChange() throws {
+    let made = try fontsMade(remeasure: true)
+    XCTAssertEqual(made.afterEmptying, [41, 41])
+    XCTAssertEqual(Set(made.normal), [1])
+  }
+
   /// Layout and drawing share one entry for each size, and a page that shows a size again makes no font.
   func testAPageKeepsOneFontForEachSize() throws {
     let sizes = (0..<40).map { 12 + Double($0) / 10 }
