@@ -333,6 +333,51 @@ fn a_box_as_wide_as_its_text_asks_the_host_for_no_line() {
     }
 }
 
+/// The box has the width of the whole text, as the core measured it: no line was broken, whatever the clamp would hide.
+/// Android's own width can be a little more, and it would end the line in "…".
+#[test]
+fn a_clamped_text_in_a_box_of_its_own_width_is_whole() {
+    let mut wrong = vec![];
+    for (class, style) in [
+        ("one", ""),
+        ("two", ""),
+        ("", "white-space: nowrap; overflow: hidden; text-overflow: ellipsis"),
+    ] {
+        unsafe {
+            let mut doc = mock();
+            let root = doc.root;
+            let node = text(&mut doc, root, WORDS, &format!("{SPACED}; position: absolute; {style}"));
+            doc.set_class_list(node, class);
+            commit(&mut doc);
+            assert_eq!((*node).applied.frame.unwrap().w, 63., "SETUP: {class} {style}");
+            if told(&doc, node) != Whole {
+                wrong.push((class, style, told(&doc, node)));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "told another value: {wrong:?}");
+}
+
+/// The core sends the lines of `text-wrap: balance` as the text's own line breaks, each no wider than the box.
+#[test]
+fn a_balanced_text_with_letter_spacing_has_the_lines_of_the_core() {
+    for (spacing, width, expected) in [
+        (SPACED, 40, Whole),
+        // A word that is wider than the box: only the host knows what becomes of it.
+        (SPACED, 20, Untold),
+        ("letter-spacing: 0", 40, Untold),
+    ] {
+        unsafe {
+            let mut doc = mock();
+            let root = doc.root;
+            let node = text(&mut doc, root, WORDS, &format!("{spacing}; text-wrap: balance; width: {width}px"));
+            commit(&mut doc);
+            assert_eq!((*node).balanced_text.as_deref(), Some("abcd\nefgh"), "SETUP: {spacing}, {width} px");
+            assert_eq!(told(&doc, node), expected, "{spacing}, {width} px");
+        }
+    }
+}
+
 /// The clamp hides whether the core broke a line. No later commit asks again.
 #[test]
 fn a_clamped_text_that_stays_open_is_not_measured_again() {

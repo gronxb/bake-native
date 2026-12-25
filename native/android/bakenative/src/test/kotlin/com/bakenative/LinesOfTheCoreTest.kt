@@ -31,7 +31,7 @@ class LinesOfTheCoreTest {
     /** The runs as the core sends them: for one style without spacing it says nothing, Android measured with the same widths. */
     private fun counted(runs: DecodedTextRuns, text: LinesOfTheCore) = runs.copy(
         countedLines = when {
-            text.parts.size == 1 && text.spacingDp == 0f -> CountedLines.Untold
+            !text.measured || (text.parts.size == 1 && text.spacingDp == 0f) -> CountedLines.Untold
             text.lines == 1 -> CountedLines.Whole
             else -> CountedLines.Broken
         },
@@ -94,5 +94,10 @@ class LinesOfTheCoreTest {
     @Test
     fun aTextHasTheLinesOfTheCoreWhenTheBoxTells() = onMain {
         assertEquals(emptyList<String>(), wrong(LinesOfTheCore.KNOWN))
+    }
+
+    @Test
+    fun aSpacedTextInABoxOfFixedSizeBreaksAsOneWithoutSpacing() = onMain {
+        assertEquals(emptyList<String>(), wrong(LinesOfTheCore.FIXED))
     }
 }
