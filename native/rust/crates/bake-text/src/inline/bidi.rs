@@ -32,28 +32,6 @@ impl InlineParagraph {
         levels(&texts().collect::<String>(), rtl)
     }
 
-    /// Whether two neighbouring texts meet inside a word whose letters join, as in Arabic. Each text
-    /// shaped on its own would then give the letters at the edge the forms of a word's end. It looks at
-    /// the letters at the edges only and allocates nothing. A paragraph without `levels` has no such word.
-    pub fn joins_across_texts(items: &[InlineItem]) -> bool {
-        let mut before = false;
-        for item in items {
-            match item {
-                InlineItem::Text { text, .. } => {
-                    if before && text.chars().find(|&c| !is_mark(c)).is_some_and(joins) {
-                        return true;
-                    }
-                    if let Some(last) = text.chars().rfind(|&c| !is_mark(c)) {
-                        before = joins(last);
-                    }
-                }
-                InlineItem::Atomic { .. } | InlineItem::Break { .. } => before = false,
-                InlineItem::Open(_) | InlineItem::Close(_) => {}
-            }
-        }
-        false
-    }
-
     /// A right-to-left fragment that ends in white space, as the text before it and the white
     /// space. The space is on the left of the text, but platforms do not agree on where they draw
     /// it when both are one line: Core Text puts it outside the line's origin. None for any other
@@ -75,18 +53,6 @@ impl InlineParagraph {
             TextFragment { start: end, item_offset: f.item_offset + len, width: space, ..*f },
         ))
     }
-}
-
-/// Marks stand on a letter and do not end a join.
-fn is_mark(c: char) -> bool {
-    unicode_bidi::bidi_class(c) == unicode_bidi::BidiClass::NSM
-}
-
-/// Whether `c` can join the letter beside it. Unicode's joining types are not here; the bidi class AL
-/// stands for them: the letters of Arabic, Syriac and Thaana. It also takes letters that join on one side
-/// only or not at all, and it misses the joined scripts of other classes (N'Ko, Adlam, Mandaic, Mongolian).
-fn joins(c: char) -> bool {
-    c == '\u{200D}' || (c.is_alphabetic() && unicode_bidi::bidi_class(c) == unicode_bidi::BidiClass::AL)
 }
 
 /// Whether `text` can have right-to-left characters. Without one the bidi algorithm is skipped.
@@ -173,23 +139,6 @@ mod tests {
     fn levels_count_utf16_units() {
         // Base left to right: Latin 0, Hebrew 1, digits after Hebrew 2. The emoji is two units.
         assert_eq!(levels("a😀א1", false), Some(vec![0, 0, 0, 1, 2]));
-    }
-
-    #[test]
-    fn a_join_across_texts_needs_a_letter_on_both_sides() {
-        let text = |text: &str| InlineItem::Text {
-            text: text.to_owned(), style: Default::default(), parent: None, nowrap: false,
-        };
-        let joins = InlineParagraph::joins_across_texts;
-        let (meem, hah) = ("\u{645}", "\u{62D}");
-        assert!(joins(&[text(meem), InlineItem::Open(0), text(hah), InlineItem::Close(0)]));
-        assert!(joins(&[text(meem), text(""), text("\u{64F}"), text(hah)]), "nothing and a mark between");
-        assert!(joins(&[text("a"), text(meem), text(hah)]), "the second edge");
-        assert!(!joins(&[text("\u{645}\u{62D}")]), "one text has no edge");
-        assert!(!joins(&[text(meem), InlineItem::Break { parent: None }, text(hah)]));
-        for other in [" ", "a", "1", "\u{61F}", "\u{200C}", "\u{5D0}"] {
-            assert!(!joins(&[text(meem), text(other), text(hah)]), "{other:?}");
-        }
     }
 
     #[test]

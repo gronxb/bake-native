@@ -99,11 +99,10 @@ impl DocCore {
 
 impl<H: NativeHostConfig> Doc<H> {
     /// What the host gets with the text of `node`. The core cuts a paragraph itself and knows
-    /// whether it needs a sign. Any other text is cut by the host, which draws this sign then: also a
-    /// paragraph whose pieces the host does not have (`inline_items`), because it breaks the lines again.
+    /// whether it needs a sign. Any other text is cut by the host, which draws this sign then.
     pub(super) unsafe fn text_meta(&mut self, node: &Node, insets: [f32; 4]) -> AppliedTextMeta {
         let mut meta = build_applied_text_meta(node, insets);
-        if node.paragraph.as_ref().is_some_and(|p| !p.has_ellipsis()) && node.inline_items != 0 {
+        if node.paragraph.as_ref().is_some_and(|p| !p.has_ellipsis()) {
             meta.text_overflow = 0;
         } else if meta.text_overflow != 0 {
             let own = self.ellipsis_width;
