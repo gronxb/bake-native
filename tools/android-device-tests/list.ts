@@ -147,6 +147,12 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     twoSwipesMoveTheListAndNotThePage: 'all',
     theSwipeAfterTheEndOfTheListMovesThePage: 'all',
   },
+  ListRowsDeviceTest: {
+    twoChangesInOneEventBothCount: 'all',
+    rowsThatComeAfterAScrollInOneEventDoNotChangeItsRow: 'all',
+    aViewThatIsMadeAgainTakesNoOldChange: 'all',
+    theFirstLookAtRowsAsHighAsTheEstimateAllocatesNothing: 'all',
+  },
   PageColorDeviceTest: {
     aDarkPageColoursTheWindowAfterItsFirstCommit: 'all',
     soDoesOneInARootThatIsSmallerThanTheWindow: 'all',
