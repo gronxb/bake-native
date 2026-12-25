@@ -107,6 +107,50 @@ final class NarrowTextTests: XCTestCase {
     }
   }
 
+  /// The lowest row with ink, in points below the top of `label`'s box: what UIKit draws, also outside the box.
+  private func lowestInk(_ label: BakeText) throws -> CGFloat {
+    let scale = 3
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = CGFloat(scale)
+    format.opaque = false
+    label.layer.displayIfNeeded()
+    label.overflowTextView?.layer.displayIfNeeded()
+    let area = CGRect(x: -20, y: 0, width: 200, height: 100)
+    let image = UIGraphicsImageRenderer(bounds: area, format: format).image { label.layer.render(in: $0.cgContext) }
+    let picture = try XCTUnwrap(image.cgImage)
+    let (width, height) = (picture.width, picture.height)
+    var alpha = [UInt8](repeating: 0, count: width * height)
+    try alpha.withUnsafeMutableBytes { bytes in
+      let ctx = try XCTUnwrap(CGContext(
+        data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
+      ))
+      ctx.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+    }
+    let last = try XCTUnwrap(alpha.lastIndex { $0 > 127 }, "no ink")
+    return CGFloat(last / width + 1) / CGFloat(scale)
+  }
+
+  private let price = "font-size: 29.12px; line-height: normal; font-weight: 600; text-align: right;"
+
+  /// The price of `rn-migration` in large text: one word, wider and taller than its box. Chromium draws it whole.
+  func testAWordTallerThanItsBoxIsDrawnBelowTheBox() throws {
+    var whole: CGFloat = 0
+    try withText("$121.42", width: 96, css: price + "height: 60px;") { label in
+      XCTAssertEqual(label.inlinePaint?.fragments.map(\.line), [0])
+      whole = try lowestInk(label)
+      XCTAssertGreaterThan(whole, 23, "the text needs more room than the box of 22 px below")
+    }
+    try withText("$121.42", width: 96, css: price + "height: 22px;") { label in
+      XCTAssertEqual(label.bounds.size, CGSize(width: 96, height: 22))
+      XCTAssertEqual(label.inlinePaint?.fragments.map(\.line), [0])
+      XCTAssertEqual(try lowestInk(label), whole, accuracy: 0.34)
+    }
+    try withText("$121.42", width: 96, css: price + "height: 22px; overflow: hidden;") { label in
+      XCTAssertLessThanOrEqual(try lowestInk(label), 22, "a box that clips shows nothing below it")
+    }
+  }
+
   /// The control: a text that fits stays with the label and gets no picture of its own.
   func testATextThatFitsKeepsTheLabel() throws {
     try withText(width: 120, css: "height: 40px;") { label in XCTAssertNil(label.inlinePaint) }
