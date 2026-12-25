@@ -6,7 +6,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
-use bake_core::{doc::{Doc, HostFontMetrics, NativeDoc}, node::Node, tags::Tag};
+use bake_core::{doc::{Doc, HostFontMetrics, NativeDoc}, node::Node, style_keys::{StyleKey, UNIT_POINT}, tags::Tag};
 use bake_host::{HostCall, MockHostConfig, MockViewId, NativeHostConfig};
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
@@ -252,20 +252,21 @@ fn a_new_text_without_a_layout_takes_the_old_value_away() {
     }
 }
 
-/// The same for a text that takes the commit, because a style makes it wait.
+/// The same for a spacing that the text inherits. Its own box stays, so no layout measures it. (A `style` of its own
+/// lays the text out again, and that measures it.)
 #[test]
 fn a_new_letter_spacing_in_a_fixed_box_takes_the_old_value_away() {
     unsafe {
         let mut doc = mock();
         let root = doc.root;
-        let node = text(&mut doc, root, WORDS, &format!("{SPACED}; width: 64px"));
-        commit(&mut doc);
-        let fixed = format!("{FONT}; width: 64px; height: 20px");
-        doc.set_attr(node, "style", Some(&format!("{fixed}; {SPACED}")));
+        let column = add(&mut doc, root, Tag::View, "width: 100px; letter-spacing: 1px");
+        let node = text(&mut doc, column, WORDS, "width: 64px; height: 20px");
         commit(&mut doc);
         assert!(told(&doc, node), "SETUP");
-        doc.set_attr(node, "style", Some(&format!("{fixed}; letter-spacing: 2px")));
+        doc.host.calls.clear();
+        doc.set_attr(column, "style", Some("width: 100px; letter-spacing: 2px"));
         commit(&mut doc);
+        assert_eq!(calls(&doc), (1, 0, 0), "one text, nothing measured");
         assert!(!told(&doc, node));
     }
 }
@@ -287,7 +288,8 @@ fn a_commit_that_changes_no_line_sends_and_measures_nothing() {
         doc.set_attr(above, "style", Some("height: 20px"));
         commit(&mut doc);
         assert_eq!(calls(&doc), (0, 0, 0), "the texts move");
-        doc.set_attr(one, "style", Some(&format!("{FONT}; width: 64px; {SPACED}; opacity: 0.5")));
+        // Not by the `style` attribute: a change of that sends the text again, whatever is in it.
+        doc.set_style(one, StyleKey::Opacity, 0.5, UNIT_POINT);
         commit(&mut doc);
         assert_eq!(calls(&doc), (0, 0, 0), "an opacity");
         assert_eq!((told(&doc, one), told(&doc, several)), (true, true));
@@ -424,22 +426,24 @@ fn a_clamped_text_in_a_box_of_its_own_width_is_whole() {
     assert!(wrong.is_empty(), "not told of unbroken lines: {wrong:?}");
 }
 
-/// The core sends the lines of `text-wrap: balance` as the text's own line breaks, each no wider than the box.
+/// The core sends the lines of `text-wrap` as the text's own line breaks when they are others than the host would make.
 #[test]
 fn a_balanced_text_with_letter_spacing_has_the_lines_of_the_core() {
-    for (spacing, width, expected) in [
-        (SPACED, 40, true),
+    const FOUR: &str = "ab cd ef gh";
+    for (spacing, wrap, width, value, lines, expected) in [
+        (SPACED, "balance", 60, FOUR, "ab cd\nef gh", true),
+        // The host measured these letters itself.
+        ("letter-spacing: 0", "balance", 60, FOUR, "ab cd\nef gh", false),
         // A word that is wider than the box: the host decides.
-        (SPACED, 20, false),
-        ("letter-spacing: 0", 40, false),
+        (SPACED, "pretty", 40, "aa bb c abcdefghijk dd", "aa\nbb c\nabcdefghijk\ndd", false),
     ] {
         unsafe {
             let mut doc = mock();
             let root = doc.root;
-            let node = text(&mut doc, root, WORDS, &format!("{spacing}; text-wrap: balance; width: {width}px"));
+            let node = text(&mut doc, root, value, &format!("{spacing}; text-wrap: {wrap}; width: {width}px"));
             commit(&mut doc);
-            assert_eq!((*node).balanced_text.as_deref(), Some("abcd\nefgh"), "SETUP: {spacing}, {width} px");
-            assert_eq!(told(&doc, node), expected, "{spacing}, {width} px");
+            assert_eq!((*node).balanced_text.as_deref(), Some(lines), "SETUP: {spacing}, {wrap}");
+            assert_eq!(told(&doc, node), expected, "{spacing}, {wrap}");
         }
     }
 }
@@ -462,8 +466,8 @@ fn a_new_color_of_a_balanced_text_measures_nothing() {
     }
 }
 
-/// The balanced lines and their value belong to one width. At 30 and at 10 px the lines are the same, but at 10 px each
-/// word is wider than the box.
+/// The balanced lines and their value belong to one width. At 30 px the balanced lines are the ones that the host makes
+/// from the text, so it gets the text as it is and decides.
 #[test]
 fn a_balanced_text_is_told_anew_for_each_width() {
     unsafe {
@@ -471,13 +475,12 @@ fn a_balanced_text_is_told_anew_for_each_width() {
         let root = doc.root;
         let column = add(&mut doc, root, Tag::View, "width: 60px");
         let node = text(&mut doc, column, "ab cd ef gh", &format!("{SPACED}; text-wrap: balance"));
-        commit(&mut doc);
         for (width, lines, expected) in [
             (60, "ab cd\nef gh", true),
-            (30, "ab\ncd\nef\ngh", true),
-            (10, "ab\ncd\nef\ngh", false),
-            (30, "ab\ncd\nef\ngh", true),
+            (30, "ab cd ef gh", false),
+            (70, "ab cd\nef gh", true),
             (100, "ab cd ef gh", true),
+            (30, "ab cd ef gh", false),
             (60, "ab cd\nef gh", true),
         ] {
             doc.set_attr(column, "style", Some(&format!("width: {width}px")));
@@ -488,17 +491,28 @@ fn a_balanced_text_is_told_anew_for_each_width() {
     }
 }
 
-/// A tick sends the new text without balancing it, so what was said of the old lines must not stay.
+/// The balanced lines have breaks that the name of the text does not have, so a new text takes the commit and is
+/// balanced there, also in a fixed box. Nothing measures it when it is not balanced.
 #[test]
-fn a_new_text_without_a_layout_is_not_told_as_balanced() {
+fn a_new_balanced_text_in_a_fixed_box_is_told_by_its_own_lines() {
     unsafe {
         let mut doc = mock();
         let root = doc.root;
-        let node = text(&mut doc, root, "ab cd ef gh", &format!("{SPACED}; text-wrap: balance; width: 60px; height: 40px"));
+        let node = text(&mut doc, root, "ab cd", &format!("{SPACED}; text-wrap: balance; width: 60px; height: 40px"));
         commit(&mut doc);
-        assert_eq!((sent(&doc, node).as_str(), told(&doc, node)), ("ab cd\nef gh", true), "SETUP");
-        doc.set_text(node, "ij kl mn op");
-        assert_eq!((sent(&doc, node).as_str(), told(&doc, node)), ("ij kl mn op", false));
+        assert_eq!((sent(&doc, node).as_str(), told(&doc, node)), ("ab cd", true), "SETUP");
+        for (value, lines, expected) in [
+            // The greedy lines are the balanced ones.
+            ("ij kl mnopqrst", "ij kl mnopqrst", false),
+            ("ij kl mn op", "ij kl\nmn op", true),
+            ("mnopqrst ij kl", "mnopqrst ij kl", false),
+        ] {
+            let before = sent(&doc, node);
+            doc.set_text(node, value);
+            assert_eq!(sent(&doc, node), before, "{value}: it waits for the commit");
+            commit(&mut doc);
+            assert_eq!((sent(&doc, node).as_str(), told(&doc, node)), (lines, expected), "{value}");
+        }
     }
 }
 
@@ -513,9 +527,9 @@ fn a_clamped_text_is_not_measured_again() {
         doc.set_class_list(node, "one");
         commit(&mut doc);
         assert!(!told(&doc, node), "SETUP");
-        for opacity in ["0.5", "0.6"] {
+        for opacity in [0.5, 0.6] {
             doc.host.calls.clear();
-            doc.set_attr(node, "style", Some(&format!("{FONT}; {SPACED}; opacity: {opacity}")));
+            doc.set_style(node, StyleKey::Opacity, opacity, UNIT_POINT);
             commit(&mut doc);
             assert_eq!(calls(&doc), (0, 0, 0), "opacity {opacity}");
             assert!(!told(&doc, node));
@@ -562,4 +576,39 @@ fn a_paragraph_one_step_wider_than_its_box_is_told_as_unbroken() {
     });
     assert_eq!(seen.map(|(lines, _)| lines), [1.0, 1.0, 2.0], "SETUP: the lines of the core");
     assert_eq!(seen.map(|(_, told)| told), [true, true, false]);
+}
+
+/// A text in a box that is `steps` of 1/64 device px narrower than the `natural` width of its one line: how many lines
+/// the core gave it, and whether the host is told of an unbroken one.
+unsafe fn narrower(scale: f32, natural: f32, steps: f32, spaced: bool) -> (f32, bool) {
+    let mut doc = mock();
+    doc.dpr = scale;
+    let root = doc.root;
+    let width = natural - steps / 64.0 / scale;
+    let node = if spaced {
+        text(&mut doc, root, WORDS, &format!("{SPACED}; width: {width}px"))
+    } else {
+        paragraph(&mut doc, root, ["abcd ", "efgh"], &format!("width: {width}px"))
+    };
+    commit(&mut doc);
+    (((*node).applied.frame.unwrap().h / 20.0).round(), told(&doc, node))
+}
+
+/// Whatever the core's own step is at a scale, the host is told of the lines that the core made.
+#[test]
+fn the_host_is_told_what_the_core_did_with_the_line_at_each_scale() {
+    let mut wrong = vec![];
+    for (natural, spaced) in [(54.0, false), (63.0, true)] {
+        for scale in [1.0, 2.0, 2.625, 3.0] {
+            for steps in [0.0, 1.0, 2.0, 64.0 * scale] {
+                let (lines, told) = unsafe { narrower(scale, natural, steps, spaced) };
+                let known = if steps == 0.0 { Some(1.0) } else if steps > 2.0 { Some(2.0) } else { None };
+                assert!(known.is_none_or(|known| known == lines), "SETUP: {lines} lines, {steps} steps, scale {scale}, spaced {spaced}");
+                if told != (lines == 1.0) {
+                    wrong.push((spaced, scale, steps, lines, told));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "(spaced, scale, steps, lines, told): {wrong:?}");
 }

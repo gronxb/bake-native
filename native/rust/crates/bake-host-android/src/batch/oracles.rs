@@ -317,7 +317,7 @@ unsafe fn spaced_and_mixed_texts<H: NativeHostConfig>(doc: &mut Doc<H>, spacing:
     doc.set_style(column, StyleKey::Width, 200., UNIT_POINT);
     let single = append(doc, column, Tag::Text);
     doc.set_style(single, StyleKey::FontSize, 10., UNIT_POINT);
-    doc.set_style(single, StyleKey::LetterSpacing, spacing, UNIT_POINT);
+    doc.set_style(single, StyleKey::LetterSpacing, f64::from(spacing), UNIT_POINT);
     doc.set_text(single, "abcd efgh");
     let mixed = append(doc, column, Tag::Text);
     doc.set_style(mixed, StyleKey::FontSize, 10., UNIT_POINT);
