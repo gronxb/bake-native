@@ -33,7 +33,7 @@ internal object BakeTextLineBreaker {
      * is the width of the box and one `LayoutUnit`. In the core this is `LAYOUT_UNIT` in `break_lines` (`bake-text`),
      * which still counts it in CSS px (#1112).
      */
-    const val FIT_STEPS = 1
+    const val FIT_STEPS = 2
 
     /** A text this much wider than its box still stays whole. */
     const val SLACK_DP = 0.05f
