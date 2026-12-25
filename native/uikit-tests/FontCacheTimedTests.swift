@@ -4,17 +4,26 @@ import CBakeNativeRust
 import UIKit
 import XCTest
 
-// #620: what a full font cache costs an animated `font-size` beside 40 still texts. Not for `main`.
+// #620: what it costs an animated `font-size` beside 40 still texts that the font cache drops all its fonts when it is
+// full. Not for `main`.
 //
-// The rule, written before the run (Audit):
-// - The number is the median, over all emptyings, of (the first commit after an emptying minus the median commit of
-//   that run). At most 1 ms: the cache empties itself as it does now. More: the oldest half goes instead of all.
-// - The largest value is reported too.
-// - A run in which the cache never empties says "not reached". The count of sizes is then raised once, not the limit.
+// The rules, written before the run (Audit, 25 December 2026):
+// 1. The first commit after an emptying: a count decides, not a time. `FontSizeCacheTests` counts the fonts it makes:
+//    as many as a normal commit (1), so the difference is 0, and exactly 41 in the harder case, where all 40 still
+//    texts change in that commit (40 and the animated one). If a count is not exact, its cause goes to Audit. No time
+//    takes its place.
+// 2. Two kinds of commits have an absolute limit, without a control: the commit that empties the cache, and the harder
+//    case. The number is the whole time of the commit.
+//    - The median of each kind is at most 1 ms.
+//    - At most one value of each kind is above 4 ms, and it is reported with its place.
+//    - Otherwise the cache drops only its older half instead of everything.
+//    A normal commit, and one that changes the 40 texts with a full cache, are printed beside them for information.
+// 3. One font, still text, 1,200 frames, 5 runs, Release, stopped at 600 seconds. A run that was cut off or had other
+//    than 2 emptyings counts as not run.
+// 4. It measures a simulator on a Mac, not a phone, so it shows only the order of size.
 //
-// The number comes from the rows "still", where nothing but the animated text changes. In the rows "remeasure" all
-// still texts get another text in that first commit. They are reported beside it, against the same work with a warm
-// cache, and do not decide.
+// One run gives both kinds: the text stays as it is up to and in the commit that empties the cache, and the next commit
+// is the harder case.
 
 @MainActor
 final class TimedPage {
@@ -90,48 +99,53 @@ final class FontCacheTimedTests: XCTestCase {
   }
   private func ms(_ v: Double) -> String { String(format: "%.3f", v) }
 
-  func testTheFirstCommitAfterTheCacheEmptied() {
+  func testTheCommitsAroundAnEmptiedCache() {
     #if DEBUG
     XCTFail("SETUP: this needs a Release build")
     #endif
     defer { BakeNativeRootView.setDefaultFontFamily(nil) }
-    _ = run(family: nil, frames: 100, worst: false, name: "warm-up, not counted")
-    var extra: [Double] = []
-    for family in [nil, "Helvetica Neue"] as [String?] {
-      for worst in [false, true] {
-        for frames in [600, 1200] {
-          for index in 1...5 {
-            let found = run(family: family, frames: frames, worst: worst, name: "\(index)")
-            if !worst { extra += found }
-          }
-        }
-      }
+    _ = run(0, frames: 100) // Warm-up, not counted.
+    var emptying: [Value] = [], harder: [Value] = []
+    for index in 1...5 {
+      let found = run(index, frames: 1200)
+      XCTAssertEqual(found.emptying.count, 2, "SETUP: run \(index) empties the cache twice")
+      XCTAssertEqual(found.harder.count, 2, "SETUP: run \(index) has the harder case twice")
+      emptying += found.emptying
+      harder += found.harder
     }
-    print("TIMED NUMBER median=\(ms(median(extra))) largest=\(ms(extra.max() ?? .nan)) emptyings=\(extra.count)",
-      extra.isEmpty ? "not reached" : median(extra) <= 1 ? "at most 1 ms" : "more than 1 ms")
+    judge("emptying", emptying)
+    judge("harder", harder)
     print("TIMED end")
   }
 
-  private func run(family: String?, frames: Int, worst: Bool, name: String) -> [Double] {
-    let page = TimedPage(family: family)
+  private typealias Value = (ms: Double, place: String)
+
+  private func judge(_ kind: String, _ values: [Value]) {
+    let middle = median(values.map(\.ms)), above = values.filter { $0.ms > 4 }
+    print("TIMED NUMBER \(kind) values=\(values.count) median=\(ms(middle)) largest=\(ms(values.map(\.ms).max() ?? .nan))",
+      "above4=\(above.map { "\(ms($0.ms)) at \($0.place)" })",
+      middle <= 1 && above.count <= 1 ? "within the limits" : "NOT within the limits")
+  }
+
+  private func run(_ index: Int, frames: Int) -> (emptying: [Value], harder: [Value]) {
+    let page = TimedPage(family: nil)
     defer { page.close() }
     XCTAssertEqual(page.stillEntries, TimedPage.still, "SETUP: one entry for each still text")
-    var all: [Double] = [], emptying: [Double] = [], after: [Double] = [], warm: [Double] = []
-    var last = BakeFontRegistry.cachedFonts, most = last, wasEmptied = false
-    for index in 1...frames {
-      let warmNow = worst && !wasEmptied && index % 100 == 50
-      let time = page.frame(index, remeasure: worst && (wasEmptied || warmNow))
+    var normal: [Double] = [], warm: [Double] = [], emptying: [Value] = [], harder: [Value] = []
+    var last = BakeFontRegistry.cachedFonts, wasEmptied = false
+    for frame in 1...frames {
+      let changes = wasEmptied || frame % 100 == 50
+      let time = page.frame(frame, remeasure: changes), place = "run \(index), frame \(frame)"
       let count = BakeFontRegistry.cachedFonts, emptied = count < last
-      if wasEmptied { after.append(time) } else if warmNow { warm.append(time) } else { all.append(time) }
-      if emptied { emptying.append(time) }
-      wasEmptied = emptied; last = count; most = max(most, count)
+      if wasEmptied { harder.append((time, place)) } else if emptied { emptying.append((time, place)) }
+      else if changes { warm.append(time) } else { normal.append(time) }
+      wasEmptied = emptied
+      last = count
     }
-    let base = median(worst ? warm : all), extra = after.map { $0 - base }
-    print("TIMED font=\(family ?? "system") frames=\(frames) case=\(worst ? "remeasure" : "still") run=\(name)",
-      "stillEntries=\(page.stillEntries) most=\(most) emptied=\(after.isEmpty ? "not reached" : "\(after.count)")",
-      "median=\(ms(median(all))) largest=\(ms(all.max() ?? .nan)) emptying=\(emptying.map(ms))",
-      "after=\(after.map(ms)) base=\(ms(base)) extra=\(extra.map(ms))")
-    return extra
+    print("TIMED run=\(index) frames=\(frames) normal=\(ms(median(normal))) largest=\(ms(normal.max() ?? .nan))",
+      "harderWithFullCache=\(ms(median(warm))) largest=\(ms(warm.max() ?? .nan))",
+      "emptying=\(emptying.map { "\(ms($0.ms)) at \($0.place)" }) harder=\(harder.map { "\(ms($0.ms)) at \($0.place)" })")
+    return (emptying, harder)
   }
 }
 #endif
