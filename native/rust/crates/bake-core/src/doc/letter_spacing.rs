@@ -34,7 +34,7 @@ pub(super) fn spaced_size(
     }
     let spaced = (plain + added).max(0.0);
     // A width of 0 is a width like any other.
-    if !room.is_finite() {
+    if !(room.is_finite() && room > 0.0) {
         return Some((spaced, height));
     }
     if bake_text::line_fits(spaced.into(), room.into(), scale.into()) {

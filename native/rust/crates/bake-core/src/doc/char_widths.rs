@@ -179,10 +179,14 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
             return (0., (n.computed.inherited.font_size * 1.25).ceil());
         }
         let font = Font::of(n, self.dpr);
-        if let Some(size) = self.field_fonts.get(font).widest_letter {
-            return size;
-        }
-        let size = self.one_line(n, "W", styled_measure);
+        // PLANTED FAULT: "W" is asked again each time, with another limit of lines, so that no cache answers.
+        static ASKS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+        let lines = ASKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 200 + 1;
+        let i = &n.computed.inherited;
+        let size = styled_measure
+            .filter(|_| !node_font_families(n).is_empty())
+            .and_then(|sm| self.styled(sm, n, "W", lines, f32::INFINITY, 0))
+            .unwrap_or_else(|| self.measure(Some(n), "W", i.font_size, i.font_weight, lines, f32::INFINITY));
         self.field_fonts.entry(font).widest_letter = Some(size);
         size
     }
