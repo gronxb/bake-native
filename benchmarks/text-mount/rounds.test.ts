@@ -4,11 +4,31 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { blocksOf, waiting } from './android.mjs';
-import { alarmed, besideLine, lanesOf, lastLook, look, newSince, printed, watcher } from './beside.mjs';
-import { LIST, patternsOf, processesOf, unknown } from './host-processes.mjs';
+import {
+  alarmed,
+  besideLine,
+  judgedTwice,
+  lanesOf,
+  lastLook,
+  look,
+  marksOf,
+  newSince,
+  printed,
+  step,
+  watcher,
+} from './beside.mjs';
+import { isLoad, LIST, patternsOf, processesOf, unknown } from './host-processes.mjs';
 import { chance, changesOf, judge, median, orderOf, runsOf, summary } from './round-math.mjs';
-import { besideOf, checkedPlan, finishedRounds, lease, report, timeOf } from './rounds.mjs';
-import { chosen, report as trialReport, spreadOf, startOf, starts as trialStarts, table } from './trial.mjs';
+import { answerOf, besideOf, checkedPlan, finishedRounds, lease, report, timeOf } from './rounds.mjs';
+import {
+  answerOf as trialAnswer,
+  chosen,
+  report as trialReport,
+  spreadOf,
+  startOf,
+  starts as trialStarts,
+  table,
+} from './trial.mjs';
 
 const PLAN = {
   kind: 'remount',
@@ -254,7 +274,7 @@ test('a process of ours that starts during a lease is seen with its time and wit
     { process: 'helper', at: '14:24:09', listed: true },
   ]);
   expect(besideLine(found)).toBe(
-    'SOMETHING OF OURS RAN BESIDE IT, 1 times: git at 14:23:09; new processes of known programs: helper 1',
+    'SOMETHING RAN BESIDE IT, 1 times: git at 14:23:09; new processes of known programs: helper 1',
   );
   expect(() => seen(PS, times)).toThrow('does not say when');
   // The number of an ended process can come back.
@@ -275,7 +295,7 @@ test('the lanes are a fixed list, and a file that is gone is an error without it
 });
 
 const WOKE = { lane: 'lane-b', at: '14:23:10' };
-const ALARM = 'SOMETHING OF OURS RAN BESIDE IT, 1 times: lane lane-b at 14:23:10';
+const ALARM = 'SOMETHING RAN BESIDE IT, 1 times: lane lane-b at 14:23:10';
 const CLEAN = 'nothing of ours was seen beside it';
 
 test('what ran beside a lease is in the line of its round, and stands before the answer', () => {
@@ -334,6 +354,154 @@ test('with an alarm no number is printed before the decision', () => {
   expect(besideLine(known)).toMatch(new RegExp(`^${CLEAN}; new processes`));
   expect(printed({ line: CLEAN, alarm: false, decided: false, file: 'f', numbers })).toBe(`${CLEAN}\n+1.25 %`);
 });
+
+const CASES: {
+  name: string;
+  total: number;
+  pairs: number[];
+  load?: boolean;
+  unknown?: boolean;
+  answers: [string, string];
+  closed?: string;
+  said?: string;
+}[] = JSON.parse(readFileSync(new URL('twice-cases.json', import.meta.url), 'utf8'));
+
+test('the verdict is given twice, in the same way as twice.py does it', () => {
+  for (const { name, total, pairs, load = false, unknown: failed = false, answers, closed, said } of CASES) {
+    const judged = (keep: (pair: number) => boolean) => ({
+      answer: answers[pairs.length && !keep(pairs[0]!) ? 1 : 0],
+    });
+    const found = judgedTwice({ pairs, load, unknown: failed }, total, judged);
+    expect({ closed: found.closed, said: found.said }, name).toEqual({ closed, said });
+    expect(found.all?.answer, name).toBe(closed ? undefined : answers[0]);
+  }
+  expect(() => judgedTwice({ pairs: [0], load: false, unknown: false }, 9, () => ({ answer: 'ok' }))).toThrow(
+    'no pair',
+  );
+});
+
+test('a build, a test, an install and a new device are load; a shell, an agent and a report are not', () => {
+  for (const command of [
+    '/usr/bin/java org.gradle.launcher.daemon.bootstrap.GradleDaemon',
+    '/Users/me/.cargo/bin/cargo build --release',
+    'node /repo/node_modules/vitest/vitest.mjs run',
+    'node --max-old-space-size=4096 tools/check.ts --quick',
+    'adb -s emulator-5554 install app.apk',
+    'agent-device open --platform android',
+    '/sdk/qemu-system-aarch64-headless -avd b',
+  ])
+    expect(isLoad(command), command).toBe(true);
+  for (const command of [
+    '/usr/bin/git fetch',
+    '/Users/me/.local/bin/mk report',
+    'codex --version',
+    'claude --output-format stream-json',
+    'sh -c cargo build',
+    'node tests/e2e/mcp.ts',
+    'node /opt/tools/server.js --config vitest',
+    'adb devices',
+    'sleep 3300',
+  ])
+    expect(isLoad(command), command).toBe(false);
+  // The list lets a program through, but not a second device.
+  expect(isLoad('/usr/bin/xcodebuild -version', true)).toBe(false);
+  expect(isLoad('/sdk/qemu-system-aarch64-headless -avd b', true)).toBe(true);
+});
+
+/** A lease with these programs in `ps` at the looks after its rounds, and with one lane that woke in some of them. */
+function leaseBeside(programs: Record<number, string>, woke: number[] = []) {
+  let looks = 0;
+  const next = watcher('', () => {
+    const round = looks++;
+    const lines = Object.entries(programs).filter(([, line]) => round >= Number(line.split(' ')[0]));
+    const alive = lines
+      .filter(([until]) => round <= Number(until))
+      .map(([, line]) => line.split(' ').slice(1).join(' '));
+    return seen([STARTED, ...alive].join('\n'), {
+      '/a/one.jsonl': 0,
+      '/a/two.jsonl': woke.filter((one) => one <= round).length,
+    });
+  });
+  return runLease({ beside: next }).lines;
+}
+const asText = (lines: object[]) => lines.map((line) => JSON.stringify(line)).join('\n') + '\n';
+const program = (from: number, command: string) => `${from} 90 1 me Fri Dec 25 14:23:09 2026 ${command}`;
+
+test('planted, ours without load: a turn of a lane marks its round, and the verdict holds', () => {
+  const texts = [asText(leaseBeside({}, [4])), asText(leaseBeside({}))];
+  const found = answerOf(PLAN, texts);
+  expect(found.said).toBe('the same verdict without the 1 marked of 24 pairs');
+  expect(found.all?.answer).toBe('ok');
+});
+
+test('planted, not known: a program marks each round beside which it ran, and the one after it', () => {
+  const texts = [asText(leaseBeside({})), asText(leaseBeside({ 6: program(5, '/opt/bin/codex --version') }))];
+  expect(answerOf(PLAN, texts).said).toBe('the same verdict without the 3 marked of 24 pairs'); // 5, 6 and 7
+  // The last round of a lease marks nothing in the next one, which is another boot.
+  const last = [asText(leaseBeside({ 12: program(12, '/opt/bin/codex') })), asText(leaseBeside({}))];
+  expect(answerOf(PLAN, last).said).toBe('the same verdict without the 1 marked of 24 pairs');
+  // One that never ends is beside too many.
+  const long = [asText(leaseBeside({})), asText(leaseBeside({ 99: program(5, '/opt/bin/codex') }))];
+  expect(answerOf(PLAN, long).closed).toBe('CANNOT ANSWER: 8 of 24 pairs are marked, more than 15 %. To the audit');
+});
+
+test('planted, ours with load: a build voids the row, also in one round of one lease', () => {
+  const lines = leaseBeside({ 5: program(5, '/usr/bin/java org.gradle.wrapper.GradleWrapperMain') });
+  const found = answerOf(PLAN, [asText(lines), asText(leaseBeside({}))]);
+  expect(found).toEqual({ closed: 'VOID: a build, a test, an install or a device ran beside it' });
+  expect(besideOf([asText(lines)]).line).toBe('lease 1: LOAD OF OURS RAN BESIDE IT, 1 times: java at 14:23:09');
+});
+
+test('a build is load also in the file of a lease that the check before this rule wrote', () => {
+  const old = (process: string, listed = false) => [[], [{ process, at: '14:23:09', listed }], []];
+  expect(marksOf(old('cargo')).load).toBe(true);
+  expect(marksOf(old('qemu-system-aarch64-headless', true)).load).toBe(true);
+  expect(marksOf(old('codex'))).toEqual({ pairs: [2, 3], load: false, unknown: false });
+  expect(marksOf(old('helper', true)).pairs).toEqual([]);
+});
+
+test('a verdict that hangs on one marked round is not told', () => {
+  // The planted side is in rounds 2, 4, ... 12. Three small ones of six are too many for its middle, two are not.
+  const lines = leaseBeside({}, [4]) as { round?: number; times?: Record<string, number> }[];
+  const small = lines.map((line) =>
+    [1, 3, 5].includes(line.round ?? -1) ? { ...line, times: { ...line.times, planted: 32 } } : line,
+  );
+  const times = small.flatMap((line) => (line.times ? [line.times] : []));
+  const other = rounds(12, 0);
+  expect(judge([times, other], 24).answer).toBe('CANNOT ANSWER (planted side in lease 1)');
+  expect(judge([times.filter((_, i) => i !== 3), other], 23).answer).toBe('ok');
+  expect(answerOf(PLAN, [asText(small), asText(leaseBeside({}))])).toEqual({
+    closed: 'CANNOT ANSWER: with all pairs and without the marked ones the verdict is not the same. To the audit',
+  });
+});
+
+test('a program that was there before the first round marks nothing', () => {
+  const before = seen(STARTED, { '/a/one.jsonl': 1, '/a/two.jsonl': 1 });
+  const same = seen(STARTED, { '/a/one.jsonl': 1, '/a/two.jsonl': 1 });
+  expect(marksOf([step(before, same)])).toEqual({ pairs: [], load: false, unknown: false });
+});
+
+test('the trial decides with all starts and without the marked ones', () => {
+  const starts = (spread: number) =>
+    Array.from({ length: 24 }, (_, n) => ({
+      page: n % 2 ? 'text-label-remount' : 'text-wrapped-remount',
+      blocks: [1, 1.001, 0.999].map((block) => 30 * block * (1 + spread * Math.sin(n * 2.1))),
+      tookMs: 27_000,
+      seconds: 34,
+      beside: [] as object[],
+    }));
+  const quiet = starts(0.003);
+  quiet[5]!.beside = [WOKE];
+  const { said, all } = trialAnswer(quiet);
+  expect(said).toBe('the same verdict without the 1 marked of 24 pairs');
+  expect(all?.text).not.toContain('NO ANSWER');
+  // One start of the label page is far off, and a lane woke beside it.
+  const apart = starts(0.003);
+  apart[5] = { ...apart[5]!, blocks: [90, 90, 90], beside: [WOKE] };
+  expect(trialAnswer(apart).closed).toContain('the verdict is not the same');
+  quiet[5]!.beside = [{ process: 'java', at: '14:23:09', listed: false, load: true }];
+  expect(trialAnswer(quiet).closed).toMatch(/^VOID/);
+}, 30_000); // it calculates the chances four times
 
 test('a trial that breaks off names what ran beside its last start', () => {
   const trial = (breaks: number, looks: object[][]) => {

@@ -165,9 +165,23 @@ its conditions. No run of the new side has started.
   - `LANES` names a list with a line for each lane: a short name and the path of its session file. Each lane names its own, and the lane that
     times is on the list too, because its own agent can wake beside its row. No folder is searched and no file is opened.
     The list stays on the machine that measures.
-  - **If something of ours ran, the first line of the result says so,** with the time and the lane's short name or the program's name. The numbers are not printed then,
-    only the name of their file. The line is sent alone, and the audit decides. After that, a second call with `--decided` prints them.
-  - **A row that breaks off is looked at once more,** since the disturbed round has no line of its own. If that look fails, the line says "not known", which counts as an alarm.
+  - **If something ran, the first line of the result says so,** with the time and the lane's short name or the program's name.
+  - **There are three kinds** (the audit, 2026-12-25, for every timed row):
+
+    | What ran | What it does |
+    | --- | --- |
+    | Ours, without load: a turn of a lane, a report, a look by hand | marks its pair or round, which stays. A look by hand stays forbidden |
+    | Ours, with load: a build, a test, an install, a bundle, one more device | the row is void |
+    | Not ours, or not known | marks its pair or round, which stays. Nobody looks for the cause |
+
+  - **What is marked:** the pair before the look. A program still ran when it was seen, so it marks the next pair too, and each one until it is gone.
+  - **The script makes the verdict twice before anybody sees a number,** with all pairs and without the marked ones. If both are the same, it holds, and the numbers
+    of all pairs are reported. If they differ, or if more than 15 % of the pairs are marked, the row cannot answer and goes to the audit. When a control gives a limit, the narrower one of the two holds.
+    `judgedTwice` in `beside.mjs` does it for `rounds.mjs` and `trial.mjs`, and `twice.py` for a kit in Python.
+  - `run.py` does not judge twice: each alarm closes its numbers until the audit has decided, and then `--decided` prints them.
+  - **What the look cannot know:** a build that starts and ends inside one pair, and what a lane did in its turn. The lane says it afterwards. If it was load, the row is void.
+    A build of the owner also voids the row, since a program does not say whose it is.
+  - **A row that breaks off is looked at once more,** since the disturbed round has no line of its own. If that look fails, the line says "not known", and the row goes to the audit.
 - **A lease that stopped before its first run is not started,** so it may start again. This holds only when its file has no line of a round, says `"finished":0`, and the
   reason is the process check or the free space at the start. The file is kept as `lease-<n>.not-started-<k>.jsonl`. If the same lease is stopped three times, it does not
   try again before the cause is known.

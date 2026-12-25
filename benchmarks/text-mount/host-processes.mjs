@@ -10,6 +10,27 @@ export const LIST = fileURLToPath(new URL('./host-processes.txt', import.meta.ur
 /** Programs of macOS itself. They run for every user and are not ours. */
 const SYSTEM = /^\(|^\/(System|usr\/libexec|usr\/sbin|sbin|Library\/Apple)\//;
 
+/** Builds, tests, installs and farm sessions, by the name of the program. */
+const LOAD =
+  /^(java|gradlew?|kotlinc?|cargo|rustc|rustdoc|sccache|clang(\+\+)?|cc1?|ld|ld64\.lld|lld|ninja|cmake|make|swiftc?|swift-(build|frontend|test)|xcodebuild|ibtoold|actool|pnpm|npm|npx|yarn|vitest|tsc|tsgo|esbuild|hermesc|wasm-pack|apksim|simlock|agent-device)$/;
+/** The same for a script that node or python runs: the name of its file, or of a folder of its path. */
+const SCRIPT =
+  /(^|\/)(vitest|gradle|pnpm|npm|nx|typescript|tsc|tsgo|oxlint|oracle-gaps|playwright|vite|rolldown|simlock|agent-device|bake|make|prepare|check|check-[\w-]+)(\.[cm]?[jt]s)?(\/|$)/;
+/** One more device on this machine. It is load also when the list lets the row's own device through, since that one runs before the first look. */
+const DEVICE = /^(qemu-system-.*|launchd_sim)$/;
+
+/** Is this command a build, a test, an install or a device? `listed`: the list lets it through, so only a device counts. */
+export function isLoad(command, listed = false) {
+  const [program, ...words] = command.split(' ');
+  const name = program.split('/').at(-1);
+  if (DEVICE.test(name)) return true;
+  if (listed) return false;
+  if (name === 'adb') return words.some((word) => /^(install|install-multiple|push)$/.test(word));
+  if (/^(node|bun|deno|python[\d.]*|Python)$/.test(name))
+    return SCRIPT.test(words.find((word) => !word.startsWith('-')) ?? '');
+  return LOAD.test(name);
+}
+
 /** The patterns of a list. A line without a reason is an error, and so is a pattern that lets everything through. */
 export function patternsOf(text) {
   return text
