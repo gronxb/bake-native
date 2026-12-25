@@ -60,6 +60,8 @@ export interface WebBuildParams {
   sourcemap?: boolean | 'hidden';
   plugins: any[];
   define: Record<string, string>;
+  /** Whether a module, by its id, has to run before the code of the app (the web side of a native module). */
+  loadFirst?: (id: string) => boolean;
 }
 
 /** Parameters for building a native (Hermes) production or dev-HMR bundle. */
