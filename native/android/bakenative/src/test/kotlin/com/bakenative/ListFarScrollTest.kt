@@ -2,6 +2,8 @@ package com.bakenative
 
 import android.app.Activity
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
@@ -152,6 +154,70 @@ class ListFarScrollTest {
         play(list)
         assertCost("back to row 0")
         assertRowAtTop(list, 0)
+    }
+
+    @Test
+    fun toTheEndOfAListThatStaysAtItsEndOverNewRows() {
+        val list = list(LIST_FLAG_DYNAMIC_HEIGHT or LIST_FLAG_STICKY_BOTTOM) { 70f }
+        list.scrollToDp(0f, 0f, animated = false)
+        startCount()
+        list.scrollToDp(0f, list.metrics.maxScrollDp(), animated = true)
+        play(list)
+        assertCost("to the end, stickyToBottom, new")
+        assertAtEnd(list)
+    }
+
+    @Test
+    fun rowsThatComeOnTheWayTakeTheGoalWithThem() {
+        val list = list { 70f }
+        list.applyScrollToIndex(1, 520, animated = true)
+        repeat(5) { main.idleFor(Duration.ofMillis(16)) }
+        val first = binds.last()
+        root.host.applyListRows(list, 1, intArrayOf(0, 0, 2), first, first + 2)
+        play(list)
+        assertRowAtTop(list, 522)
+    }
+
+    @Test
+    fun aFingerStopsItOnTheWay() = fingerAfter(frames = 5)
+
+    @Test
+    fun aFingerStopsItRightAfterTheJump() = fingerAfter(frames = 0)
+
+    private fun fingerAfter(frames: Int) {
+        val list = list { 70f }
+        list.applyScrollToIndex(1, 520, animated = true)
+        repeat(frames) { main.idleFor(Duration.ofMillis(16)) }
+        assertEquals("SETUP: it animates", RecyclerView.SCROLL_STATE_SETTLING, list.scrollState)
+        val down = SystemClock.uptimeMillis()
+        touch(list, down, MotionEvent.ACTION_DOWN)
+        main.idleFor(Duration.ofMillis(40))
+        val stopped = list.currentScrollOffsetDp().second
+        assertTrue("it is not at its goal", list.metrics.rowTopDp(520) - stopped > 20f)
+        touch(list, down, MotionEvent.ACTION_UP)
+        main.idleFor(Duration.ofMillis(2000))
+        assertEquals(stopped, list.currentScrollOffsetDp().second, 0.5f)
+    }
+
+    private fun touch(list: BakeRecyclerList, down: Long, action: Int) {
+        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 150f, 100f, 0)
+        try { list.dispatchTouchEvent(event) } finally { event.recycle() }
+    }
+
+    @Test
+    fun theJumpIsOneScrollEventAndTheEndComesOnce() {
+        val list = list { 50f }
+        val offsets = ArrayList<Float>()
+        var ends = 0
+        list.onScrollEvent = { _, y, _, _, _, _, _ ->
+            offsets.add(y)
+            if (y == list.metrics.maxScrollDp()) ends++
+        }
+        list.scrollToDp(0f, ROWS * 50f, animated = true)
+        play(list)
+        assertEquals("two viewports before the end", ROWS * 50f - 600f, offsets.first(), 1f)
+        assertEquals("it never goes back", offsets.sorted(), offsets)
+        assertEquals("one event at the end", 1, ends)
     }
 
     private companion object {

@@ -52,8 +52,12 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private var userInitiatedScroll = false
     private var programmaticSmoothScroll = false
 
-    /** The row that an animated `scrollToIndex` goes to, or -1. */
-    private var smoothGoalRow = -1
+    private val glide = BakeListGlide(metrics, object : BakeListMover {
+        override val offsetDp get() = liveOffset()
+        override val moves get() = programmaticSmoothScroll
+        override fun jumpTo(offsetDp: Float) = this@BakeRecyclerList.jumpTo(offsetDp)
+        override fun animateBy(distanceDp: Float) = this@BakeRecyclerList.animateBy(distanceDp)
+    })
 
     internal var lastSmoothScrollDeltaPxForTest: Pair<Int, Int>? = null
     internal val isProgrammaticSmoothScrollForTest: Boolean
@@ -120,6 +124,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                 if (newState == SCROLL_STATE_DRAGGING) {
                     userInitiatedScroll = true
                     programmaticSmoothScroll = false
+                    glide.stop()
                     if (!coast.takesTouch) dismissKeyboardForUserInteraction(recyclerView)
                 } else if (newState == SCROLL_STATE_IDLE) {
                     if (userInitiatedScroll && !suppressPinUpdate) {
@@ -127,6 +132,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                     }
                     userInitiatedScroll = false
                     programmaticSmoothScroll = false
+                    // Not here: the rows of the last frame wait for their heights.
+                    if (glide.hasGoal) post(glide::finish)
                 }
             }
 
@@ -151,6 +158,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal fun setListFlags(flags: Int) {
         val previous = metrics.flags
         if (previous == flags) return
+        glide.stop()
         val wasInverted = metrics.inverted
         metrics.setFlags(flags)
         setHasFixedSize(!metrics.dynamicHeight)
@@ -278,32 +286,44 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     val registeredSlotCount: Int
         get() = slots.size
 
-    internal fun scrollToDp(xDp: Float, yDp: Float, animated: Boolean = false) {
-        val requested = if (horizontal) xDp else yDp
+    internal fun scrollToDp(xDp: Float, yDp: Float, animated: Boolean = false) =
+        scrollAlong(if (horizontal) xDp else yDp, animated, BakeListGlide.NONE)
+
+    private fun scrollAlong(requested: Float, animated: Boolean, row: Int) {
         if (!requested.isFinite()) return
-        smoothGoalRow = -1
+        glide.stop()
         val currentDp = liveOffset()
         val target = metrics.onProgrammaticScroll(requested)
-        val deltaDp = target - currentDp
-        val deltaPx = (deltaDp * density).roundToInt()
-        if (animated && deltaPx != 0 && hasViewport && adapterPrimed && !isComputingLayout) {
-            val dxPx = if (horizontal) deltaPx else 0
-            val dyPx = if (horizontal) 0 else deltaPx
-            userInitiatedScroll = false
-            programmaticSmoothScroll = true
-            // Keep currentScrollOffsetDp at the actual live position while smoothScrollBy animates,
+        val moves = ((target - currentDp) * density).roundToInt() != 0
+        if (animated && moves && hasViewport && adapterPrimed && !isComputingLayout) {
+            // Keep currentScrollOffsetDp at the actual live position while the list moves,
             // while preserving the target `isPinnedToBottom` state set by `onProgrammaticScroll`.
             metrics.currentScrollOffsetDp = currentDp
-            lastSmoothScrollDeltaPxForTest = dxPx to dyPx
-            smoothScrollBy(dxPx, dyPx)
-            return
+            return glide.start(target, row)
         }
         programmaticSmoothScroll = false
+        jumpTo(target)
+    }
+
+    private fun animateBy(distanceDp: Float) {
+        val px = (distanceDp * density).roundToInt()
+        userInitiatedScroll = false
+        programmaticSmoothScroll = true
+        lastSmoothScrollDeltaPxForTest = if (horizontal) px to 0 else 0 to px
+        if (horizontal) smoothScrollBy(px, 0) else smoothScrollBy(0, px)
+        if (scrollState == SCROLL_STATE_IDLE) programmaticSmoothScroll = false
+    }
+
+    /** A touch that stops the list, and a list that leaves the window, end the scroll of the app. */
+    override fun stopScroll() {
+        glide.stop()
+        super.stopScroll()
+    }
+
+    private fun jumpTo(targetDp: Float) {
         withSuppressedPinUpdate {
-            scrollToOffsetInternal(target)
-            if (hasViewport && !isComputingLayout) {
-                layoutSelfNow()
-            }
+            scrollToOffsetInternal(targetDp)
+            if (hasViewport && !isComputingLayout) layoutSelfNow()
         }
         syncCoreGeometry(emitJsScroll = true)
     }
@@ -332,25 +352,15 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                 layoutSelfNow()
             }
         }
-        // A fling and an animated scroll go on by what is left of them. Rows can come between here and the goal.
-        smoothGoalRow = if (programmaticSmoothScroll && smoothGoalRow >= 0) rows.rowAfter(smoothGoalRow) else -1
-        if (smoothGoalRow >= 0) {
-            val leftPx = ((metrics.scrollOffsetForIndexDp(smoothGoalRow) - liveOffset()) * density).roundToInt()
-            if (horizontal) smoothScrollBy(leftPx, 0) else smoothScrollBy(0, leftPx)
-        }
+        // A fling goes on by what is left of it, an animated scroll to its goal.
+        glide.apply(rows)
         syncCoreGeometry(emitJsScroll = abs(liveOffset() - prevScrollDp) > 0.5f)
     }
 
     internal fun applyScrollToIndex(seq: Int, index: Int, animated: Boolean) {
         if (!pending.acceptIndex(seq)) return
         if (configuredItemCount <= 0) return
-        val target = metrics.scrollOffsetForIndexDp(index)
-        if (horizontal) {
-            scrollToDp(target, 0f, animated)
-        } else {
-            scrollToDp(0f, target, animated)
-        }
-        smoothGoalRow = index
+        scrollAlong(metrics.scrollOffsetForIndexDp(index), animated, index)
     }
 
     internal fun queueListFlags(flags: Int) = pending.next.flags(flags)
