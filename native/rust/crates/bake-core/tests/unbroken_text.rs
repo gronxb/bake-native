@@ -546,3 +546,47 @@ fn a_host_that_breaks_no_lines_hears_nothing() {
         assert!(!recorded.calls.iter().any(|c| matches!(c, HostCall::SetTextInsets { .. })));
     }
 }
+
+/// How `node` ends up in a box that is `steps` of 1/64 device px narrower than its `natural` width: its lines, and what
+/// the host is told.
+unsafe fn narrower(scale: f32, natural: f32, steps: u8, spaced: bool) -> (f32, bool) {
+    let mut doc = mock();
+    doc.dpr = scale;
+    let root = doc.root;
+    let width = natural - f32::from(steps) / 64.0 / scale;
+    let node = if spaced {
+        text(&mut doc, root, WORDS, &format!("{SPACED}; width: {width}px"))
+    } else {
+        paragraph(&mut doc, root, ["abcd ", "efgh"], &format!("width: {width}px"))
+    };
+    commit(&mut doc);
+    ((*node).applied.frame.unwrap().h / 20.0, told(&doc, node))
+}
+
+/// Chromium 159.0.8154.6 keeps a line that is 1/64 device px wider than its box and breaks one that is 2/64 wider:
+/// 400 of 400 and 0 of 400 lines, at `--force-device-scale-factor` 1, 2, 2.625 and 3 (`step3.mjs`). The host has to be
+/// told so for the same boxes for which the core kept the line.
+#[test]
+fn a_paragraph_one_step_wider_than_its_box_is_told_as_unbroken() {
+    let seen = [0, 1, 2].map(|steps| unsafe { narrower(1.0, 54.0, steps, false) });
+    assert_eq!(seen.map(|(lines, _)| lines), [1.0, 1.0, 2.0], "SETUP: the lines of the core");
+    assert_eq!(seen.map(|(_, told)| told), [true, true, false]);
+}
+
+/// The step is one of the device, not of CSS: at scale 2 a line that is 1/64 CSS px wider than its box is 2 steps wider.
+#[test]
+fn the_step_of_a_paragraph_is_one_of_the_device() {
+    for scale in [2.0, 3.0] {
+        let lines = [0, 1, 2].map(|steps| unsafe { narrower(scale, 54.0, steps, false).0 });
+        assert_eq!(lines, [1.0, 1.0, 2.0], "0, 1 and 2 steps wider than the box, at scale {scale}");
+    }
+}
+
+/// The core adds the spacing to the width that the host measured, so here it decides itself whether the line fits.
+#[test]
+fn a_text_with_letter_spacing_one_step_wider_than_its_box_stays_on_one_line() {
+    for scale in [1.0, 2.0, 3.0] {
+        let seen = [0, 1, 2].map(|steps| unsafe { narrower(scale, 63.0, steps, true) });
+        assert_eq!(seen, [(1.0, true), (1.0, true), (2.0, false)], "0, 1 and 2 steps wider than the box, at scale {scale}");
+    }
+}
