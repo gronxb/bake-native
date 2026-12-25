@@ -57,6 +57,7 @@ const NO_CAPABILITIES = {
   webCrypto: false,
   webSocket: false,
   dialogs: false,
+  matchMedia: false,
   visibility: false,
 };
 

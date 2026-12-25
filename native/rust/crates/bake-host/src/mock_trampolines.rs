@@ -244,7 +244,7 @@ impl<const SCOPED: bool> Callbacks<SCOPED> {
     ) {
         unsafe {
             Self::dispatch(ctx, |host| {
-                host.set_text_insets(ptr_to_view(view), [top, right, bottom, left]);
+                host.set_text_insets(ptr_to_view(view), [top, right, bottom, left], false);
             })
         }
     }

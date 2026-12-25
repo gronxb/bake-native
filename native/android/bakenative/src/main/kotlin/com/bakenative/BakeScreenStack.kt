@@ -197,19 +197,13 @@ internal class BakeScreenStack(
 
     private fun ownsTop(): Boolean = (pageManager?.backStackEntryCount ?: 0) > 0
 
-    fun canPop(): Boolean = tabs?.let { if (it.hasActiveTab) it.canPopActive() else ownsTop() } ?: ownsTop()
+    fun canPop(): Boolean = tabs?.canPop() == true || ownsTop()
 
     internal fun canExitHost(): Boolean = tab == null && !activity.isTaskRoot
 
     fun popActive() {
-        val tabStacks = tabs
-        if (tabStacks != null && tabStacks.hasActiveTab) {
-            if (tabStacks.canPopActive()) {
-                tabStacks.popActive()
-            } else if (canExitHost()) {
-                activity.finishAfterTransition()
-            }
-        } else if (ownsTop()) {
+        if (tabs?.pop() == true) return
+        if (ownsTop()) {
             call("pop", emptyList())
         } else if (canExitHost()) {
             activity.finishAfterTransition()
@@ -282,7 +276,10 @@ internal class BakeScreenStack(
         this.page = page
         this.canPop = canPop
         this.rtl = (root as? BakeNativeRootView)?.locale?.rtl == true
-        this.onPageChanged = this@BakeScreenStack.onPageChanged
+        this.onPageChanged = {
+            this@BakeScreenStack.onPageChanged(it)
+            tabs?.pageAroundChanged()
+        }
         this.onSyncHeader = this@BakeScreenStack.onSyncPageHeader
     }
 

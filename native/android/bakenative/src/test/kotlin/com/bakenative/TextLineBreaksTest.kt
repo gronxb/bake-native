@@ -90,7 +90,7 @@ class TextLineBreaksTest {
     }
 
     /** Draws the text as the core places it: the view on whole pixels, the insets back to the exact width. */
-    private fun drawn(case: Case, sizeDp: Float, contentPx: Float, letterSpacingPx: Float = 0f): Drawn {
+    private fun drawn(case: Case, sizeDp: Float, contentPx: Float, letterSpacingPx: Float = 0f, unbroken: Boolean = false): Drawn {
         val lineHeight = sizeDp * density * 3f
         val frame = floor(contentPx + 0.5f).toInt()
         val view = BakeText(RuntimeEnvironment.getApplication())
@@ -100,6 +100,7 @@ class TextLineBreaksTest {
             lineHeightPx = lineHeight, letterSpacingPx = letterSpacingPx, insetRightPx = frame - contentPx,
         )
         view.applyTextExtras(case.family, FONT_SYNTHESIS_ALL, "")
+        view.applyUnbroken(unbroken)
         view.applyFrame(0, 0, frame, (lineHeight * 2).toInt())
         val pixels = Bitmap.createBitmap(frame + 60, (lineHeight * 12).toInt(), Bitmap.Config.ARGB_8888)
         view.drawBakeText(Canvas(pixels))
@@ -139,7 +140,7 @@ class TextLineBreaksTest {
                     val want = measurer.measured(case, sizeDp, width / 64f / density).second
                     val got = drawn(case, sizeDp, width / 64f)
                     assertEquals("$sizeDp dp at $density, ${width / 64f} px wide", want, got.lines)
-                    // The slack is 0.05 dp, and a glyph can touch one pixel more.
+                    // A glyph can touch one pixel more than its line.
                     assertTrue("ink up to ${got.right} in ${width / 64f} px", got.right <= width / 64f + 1.2f)
                 }
             }
@@ -234,7 +235,7 @@ class TextLineBreaksTest {
         val case = Case("HHH HH")
         for (spacingDp in listOf(-0.4f, 0.4f, 2f)) {
             val width = (measurer.measured(case, 16f).first + case.text.length * spacingDp) * density
-            assertEquals("$spacingDp dp at $density", 1, drawn(case, 16f, width, spacingDp * density).lines)
+            assertEquals("$spacingDp dp at $density", 1, drawn(case, 16f, width, spacingDp * density, unbroken = true).lines)
         }
     }
 

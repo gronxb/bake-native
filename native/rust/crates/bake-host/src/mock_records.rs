@@ -51,6 +51,7 @@ pub struct OwnedTextRuns {
     pub text_overflow: u8,
     pub direction: u8,
     pub text_transform: u8,
+    pub unbroken: bool,
     pub insets: [f32; 4],
 }
 
@@ -70,6 +71,7 @@ impl OwnedTextRuns {
             text_overflow: runs.text_overflow,
             direction: runs.direction,
             text_transform: runs.text_transform,
+            unbroken: runs.unbroken,
             insets: runs.insets,
         }
     }
@@ -309,6 +311,7 @@ pub enum HostCall {
     SetTextInsets {
         view: MockViewId,
         insets: [f32; 4],
+        unbroken: bool,
     },
     SetImage {
         view: MockViewId,

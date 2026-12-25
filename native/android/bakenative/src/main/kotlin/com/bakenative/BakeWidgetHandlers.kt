@@ -203,8 +203,9 @@ internal fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, ma
                         onDispatchEvent(nodePtr, type, 0.0, detail)
                     }
                 }
+                view.earlyImages = earlyImages
                 view.setLoadHandlers(
-                    onLoad = { dispatch("load", null) },
+                    onLoad = { dispatch("load", view.naturalSizeJson()) },
                     onError = { msg -> dispatch("error", msg) },
                 )
             } else {

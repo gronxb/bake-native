@@ -390,12 +390,13 @@ Not supported (a build error; any other handler is `event-unknown`):
     ["Regular expression flags","`d`, `g`, `i`, `m`, `s`, `u`, `y` (no `v`). Flags held in a variable are not checked."],
     ["OS random source","`crypto.{getRandomValues, randomUUID}` (no crypto.subtle)"],
     ["System dialogs (return promises)","`alert`, `confirm`, `prompt`"],
+    ["Media queries","`matchMedia`: every query of `@media`"],
     ["Logging","`console.{log, debug, info, warn, error, assert, count, countReset, group, groupCollapsed, groupEnd, table, time, timeEnd, timeLog, trace, dir, clear}`"],
     ["`Intl`","Every native target. Intl.Collator, Intl.DateTimeFormat, Intl.NumberFormat and Intl.getCanonicalLocales, over the platform's ICU (Foundation on iOS and macOS). Hermes has no Intl.PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, Segmenter, Locale, DurationFormat or supportedValuesOf, and the Intl lint names what to use instead"],
   ]}
 />
 
-Anything else is an error, unless it is read as `typeof X` or tested as `globalThis.X` (feature detection):
+Anything else is an error, unless your code asks first whether it exists. A test counts around the use: `typeof X`, or `globalThis.X` and a variable that holds it. So does a `try` around the use whose `catch` does not use the error:
 
 ### Partial global member allow-lists
 
@@ -448,7 +449,6 @@ The build checks dot access, literal keys, destructuring and const aliases. Guar
     ["`XMLHttpRequest`","there is no XMLHttpRequest on native targets","fetch"],
     ["`EventSource`","there is no EventSource on native targets","a native module"],
     ["`crypto.subtle`","there is no SubtleCrypto on native targets: crypto has only getRandomValues and randomUUID (from the OS random source)","a native module, or branch on import.meta.env.BAKE_TARGET"],
-    ["`matchMedia`","there is no matchMedia on native targets","CSS @media"],
     ["`ResizeObserver`","there are no DOM observers on native targets","onLayout"],
     ["`IntersectionObserver`","there are no DOM observers on native targets","List from @bake-native/react or List from @bake-native/octane"],
     ["`MutationObserver`","there are no DOM observers on native targets","update component state when the underlying data changes"],

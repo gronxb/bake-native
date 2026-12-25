@@ -219,8 +219,7 @@ internal fun BakeNativeRootView.flushPendingHostEvents() {
 }
 
 internal fun BakeNativeRootView.onAttachedToWindowImpl() {
-    // Outside the window the root heard of no change. Its texts look for themselves.
-    if (host.measurer.useLanguagesOf(context)) onConfigurationChangedImpl(context.resources.configuration)
+    catchUpWithConfiguration()
     val act = hostActivity()
     val app = act?.application
     if (act != null && app != null && devState.activityLifecycleCallbacks == null) {
@@ -476,6 +475,8 @@ internal fun BakeNativeRootView.releaseDocumentChrome() {
         devState.motionCallbackPosted = false
     }
     removeDecorOuterScrim()
+    uncaughtErrorPanel?.remove()
+    uncaughtErrorPanel = null
     hostHeaderBar?.restore()
     hostHeaderBar = null
     hostHeaderLooked = false
@@ -497,13 +498,6 @@ internal fun BakeNativeRootView.releaseDocumentChrome() {
     host.cancelAllTimers()
 }
 
-internal fun BakeNativeRootView.onConfigurationChangedImpl(newConfig: Configuration) {
-    val isDark = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    if (lastSyncedPageBg == 0) setBackgroundColor(if (isDark) Color.BLACK else Color.WHITE)
-    syncEnvironmentFromContext(newConfig)
-    commitOpenDocument()
-}
-
 /** The core measures every text again and sends it, so its view takes the new font. */
 internal fun BakeNativeRootView.layOutWithNewFonts() {
     val h = nativeHandle
@@ -512,7 +506,7 @@ internal fun BakeNativeRootView.layOutWithNewFonts() {
     commitOpenDocument()
 }
 
-private fun BakeNativeRootView.commitOpenDocument() {
+internal fun BakeNativeRootView.commitOpenDocument() {
     val h = nativeHandle
     if (h != 0L && viewportWDp > 0f && viewportHDp > 0f) {
         jniCommit(h, viewportWDp, viewportHDp, density)
@@ -561,6 +555,7 @@ private fun BakeNativeRootView.endDocumentAndObservers() {
     // First, so that a dismiss or blur callback of what closes below does not start JavaScript again.
     if (h != 0L) jniClose(h)
     host.onConsoleLog = null
+    host.onUncaughtError = null
     devState.devClient?.close()
     devState.devClient = null
     mainHandler.removeCallbacksAndMessages(null)
