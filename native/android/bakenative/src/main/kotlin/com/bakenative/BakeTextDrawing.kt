@@ -322,7 +322,7 @@ private fun BakeText.drawMultiLineLayout(
             BakeTextLineBreaker.atLayoutSize(paint) {
                 val lineLeft = sl.getLineLeft(i) * toPx
                 val lineRight = sl.getLineRight(i) * toPx
-                val lineDx = BakeTextLayoutMath.computeRtlLineDx(textDirection, textAlign, contentW, lineLeft, lineRight)
+                val lineDx = BakeTextLayoutMath.computeRtlLineDx(textDirection, textAlign, contentW + 1 / 64f, lineLeft, lineRight)
                 lineX = insetLeftPx + lineDx + lineLeft
                 lineW = lineRight - lineLeft
                 val lineSave = canvas.save()
@@ -366,7 +366,7 @@ private fun StaticLayout.hasRunFromRightToLeft(runs: List<BakeFontRun>): Boolean
 private fun BakeText.lineOrigin(advance: Float): Float =
     BakeTextLayoutMath.computeLineOrigin(
         insetLeftPx = insetLeftPx,
-        width = contentWidthPx(),
+        width = contentWidthPx() + 1 / 64f,
         advance = advance,
         textAlign = textAlign,
         noWrap = maxLines == 1 && textOverflow == 0,

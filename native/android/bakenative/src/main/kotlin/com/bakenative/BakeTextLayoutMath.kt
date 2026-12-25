@@ -228,7 +228,7 @@ internal object BakeTextLayoutMath {
         lineLeft: Float,
         lineRight: Float,
     ): Float {
-        if (textAlign == 3) return 0f
+        if (textAlign == 3) return 1 / 64f
         val isRight = (textDirection == 0 && textAlign == 2) || (textDirection == 1 && textAlign == 0)
         val isCenter = textAlign == 1
         return when {
