@@ -23,7 +23,25 @@ Written before the first run. Nothing has been built or run yet.
   - The rounds and leases go into this file and into the plan before the first lease.
 - **Limit:** the whole 95 % range at +3 % or below.
 - **Open, before the first lease:**
-  - The planted side: `rounds.mjs` needs one in every second round, and there is none yet for these pages.
+  - The planted side: its code is written, its two page times come from the trial (see below).
+  - The rounds and leases that the trial gives.
+
+### The planted side
+
+- **Base:** `main` `f1c8ef630f7fd86db8ec474ec03689b785ab753a`, because it is compared with the mean of the two `main` runs of its round. On the new side it would also contain the cost of #1017.
+- **Size:** 10 % of the page's time on `main`, for each of the two timed pages its own: the median `firstCommitMs` of `text-boxes-mount` and the median `updateMs` of `text-boxes-update` in the trial of `main`.
+  Both are written into the code before the planted build and do not change after it.
+- **Place:** the paint of a plain view (`AndroidBatchRegistry.applyPaint`). The boxes of both pages are plain views, there is no box in a text. The work finds them by their color.
+- **Kind:** CPU time of the thread that paints, no sleep. Every 50th box pays for 50, so that reading the clock adds little.
+- **Assumed, not counted:** each box is painted once in the first commit and once in each update.
+- **Seen when:** its middle is between +7 % and +13 % in each lease, and its whole range over all rounds is above +3 %. Otherwise the row says CANNOT ANSWER.
+
+| Page | Time on `main` in the trial | Planted for the page |
+| --- | --- | --- |
+| `text-boxes-mount` | not known yet | 10 % of it |
+| `text-boxes-update` | not known yet | 10 % of it, in each update |
+
+Code: `f735779f59e9f89e05b00eaf3d5c20de9ca5e2b5`, not compiled yet. Both times are 0 in it, and a box page then stops with an error. **SHA with the two times: not known yet.** It never lands.
 
 ## The text of before
 
