@@ -26,6 +26,7 @@ export function scopedDriver(driver, id) {
       return result;
     },
     pop: () => send('pop'),
+    beside: () => send('beside'),
     reset() {
       if (active === scoped) active = undefined;
       visit = undefined;

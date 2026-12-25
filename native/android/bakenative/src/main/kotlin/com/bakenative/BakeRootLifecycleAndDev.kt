@@ -475,6 +475,8 @@ internal fun BakeNativeRootView.releaseDocumentChrome() {
         devState.motionCallbackPosted = false
     }
     removeDecorOuterScrim()
+    uncaughtErrorPanel?.remove()
+    uncaughtErrorPanel = null
     hostHeaderBar?.restore()
     hostHeaderBar = null
     hostHeaderLooked = false
@@ -553,6 +555,7 @@ private fun BakeNativeRootView.endDocumentAndObservers() {
     // First, so that a dismiss or blur callback of what closes below does not start JavaScript again.
     if (h != 0L) jniClose(h)
     host.onConsoleLog = null
+    host.onUncaughtError = null
     devState.devClient?.close()
     devState.devClient = null
     mainHandler.removeCallbacksAndMessages(null)

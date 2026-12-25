@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.os.Build
@@ -258,6 +259,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             field = value
             host.onPrepareRequest = value
         }
+    /**
+     * Show a JavaScript error that no code catches in a red panel over the page. The default is on in a
+     * debuggable app only. Set it before loading.
+     */
+    var showsUncaughtErrors: Boolean = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    internal var uncaughtErrorPanel: BakeUncaughtErrorPanel? = null
     /** When true, holds the baked snapshot frame until [hydrate] is called explicitly. */
     var holdHydration: Boolean = false
     /** Optional text-size multiplier override (0.5..4.0). Null or non-positive follows Android `Configuration.fontScale`. */
@@ -504,6 +511,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         onLayoutImpl(r - l, b - t)
         fieldInView.keep(this)
+        uncaughtErrorPanel?.place()
     }
 
     private val fieldInView = BakeFieldInView()

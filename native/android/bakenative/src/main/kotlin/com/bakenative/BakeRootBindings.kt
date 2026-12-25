@@ -183,6 +183,9 @@ internal fun BakeNativeRootView.bindViewHost() {
     }
     host.earlyImages.jsListens = { hermesStarted }
     host.onSettlePromise = { promiseId, ok, value -> settlePromise(promiseId, ok, value) }
+    host.onUncaughtError = { message ->
+        if (showsUncaughtErrors) mainHandler.post { showUncaughtError(message) }
+    }
     host.onDrainWorkerEvents = {
         val h = nativeHandle
         if (h != 0L && withDeferredListSync { nativeDrainWorkerEvents(h) } > 0 && hermesStarted) onAfterNativeMutation()
