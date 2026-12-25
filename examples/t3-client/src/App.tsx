@@ -3,6 +3,7 @@ import { createRouter, route, RouterProvider } from '@bake-native/react-router';
 import type { Client } from './connection/client.ts';
 import { AddServerScreen } from './screens/add-server.tsx';
 import { HomeScreen } from './screens/home.tsx';
+import { ServersScreen } from './screens/servers.tsx';
 import { ThreadScreen } from './screens/thread.tsx';
 import { ClientProvider } from './state/client-context.tsx';
 
@@ -19,6 +20,7 @@ async function start(): Promise<Client> {
 const router = createRouter([
   route('/', { component: HomeScreen }),
   route('/add-server', { component: AddServerScreen }),
+  route('/servers', { component: ServersScreen }),
   route('/thread/$server/$thread', { component: ThreadScreen, defaultParams: { server: '-', thread: '-' } }),
 ]);
 

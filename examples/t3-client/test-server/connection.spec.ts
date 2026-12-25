@@ -43,7 +43,8 @@ test('lists the threads and follows changes', async (t) => {
   const server = await startTestServer();
   t.after(() => server.close());
   addSampleThreads(server.conversations, 3);
-  const client = await startClient(memoryHost());
+  const device = memoryHost();
+  const client = await startClient(device);
   t.after(() => client.close());
   await client.pair(server.pairingUrl);
   const sections = await until(client.threads, (value) => value.length > 0);
@@ -73,6 +74,12 @@ test('lists the threads and follows changes', async (t) => {
   await client.removeServer('environment-test');
   await until(client.servers, (servers) => servers?.length === 0);
   await until(client.threads, (value) => value.length === 0);
+  assert.equal(device.secretsMap.size, 0, 'the token is forgotten');
+  // T3 Code keeps the bare id of a removed server, but neither its name nor its address.
+  const saved = [...device.settingsMap.values()].join();
+  assert.ok(!saved.includes('Test server') && !saved.includes('127.0.0.1'));
+  await client.pair(server.pairingUrl);
+  await until(client.threads, (value) => titles(value, 'active').includes('Made while away'));
 });
 
 test('connects again by itself after the server drops the socket', async (t) => {

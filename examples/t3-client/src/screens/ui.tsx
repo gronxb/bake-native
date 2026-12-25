@@ -5,10 +5,18 @@ import { Clipboard } from '../../native/clipboard/Clipboard.native';
 /** Room for the list beside the thread. Not for the first screen, which is drawn before the window is known. */
 export const useIsWide = () => useWindowDimensions().width >= 760;
 
-export function Button(props: { label: string; onPress: () => void; disabled?: boolean; quiet?: boolean }) {
+export function Button(props: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  quiet?: boolean;
+  /** What a screen reader says, when the label alone does not say what the button is about. */
+  accessibilityLabel?: string;
+}) {
   return (
     <pressable
       accessibilityRole="button"
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
       disabled={props.disabled ?? false}
       onPress={props.onPress}
       className={`min-h-11 items-center justify-center rounded-lg px-4 active:opacity-70 ${props.quiet ? 'bg-raised' : 'bg-accent'} ${props.disabled ? 'opacity-50' : ''}`}

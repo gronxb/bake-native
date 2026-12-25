@@ -51,8 +51,8 @@ function Home({ client }: { client: Client }) {
     <>
       <Header
         title="Threads"
-        rightItems={[{ id: 'add', title: 'Add a server' }]}
-        onItemPress={() => router.push('/add-server')}
+        rightItems={[{ id: 'servers', title: 'Servers' }]}
+        onItemPress={() => router.push('/servers')}
       />
       <Threads client={client} servers={servers} />
     </>

@@ -92,10 +92,12 @@ export async function startClient(host: Host): Promise<Client> {
           onboarding.registerPairing({ pairingUrl }),
         ),
       ),
-    removeServer: (id) =>
-      runtime.runPromise(
+    async removeServer(id) {
+      await runtime.runPromise(
         Effect.flatMap(EnvironmentRegistry.EnvironmentRegistry, (servers) => servers.remove(EnvironmentId.make(id))),
-      ),
+      );
+      for (const key of views.keys()) if (key.startsWith(`${id}:`)) views.delete(key);
+    },
     async close() {
       registry.dispose();
       await runtime.dispose();
