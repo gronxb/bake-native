@@ -330,6 +330,44 @@ final class FontSizeCacheTests: XCTestCase {
     XCTAssertEqual(field.font?.familyName, "Helvetica Neue")
   }
 
+  /// The user composes a syllable while the font changes. The field takes the font, and the syllable goes on.
+  func testANewDefaultFontDoesNotEndASyllable() throws {
+    for multiline in [false, true] {
+      let bounds = CGRect(x: 0, y: 0, width: 390, height: 800)
+      let window = UIWindow(frame: bounds), root = BakeNativeRootView(frame: bounds)
+      window.rootViewController = UIViewController()
+      window.rootViewController?.view.addSubview(root)
+      window.makeKeyAndVisible()
+      defer { root.destroy(); clear(nil); window.isHidden = true }
+      let doc = try XCTUnwrap(root.core), node = try XCTUnwrap(bake_native_node_create(doc, 5))
+      if multiline { bake_native_node_set_attr(node, "multiline", 9, "true", 4) }
+      bake_native_node_insert(bake_native_doc_root(doc), node, nil)
+      root.viewportSize = bounds.size
+      root.simulateCommitForTesting()
+      let view = bakeMountedView(try XCTUnwrap(bake_native_node_view(node)))
+      XCTAssertEqual(view is BakeTextArea, multiline, "SETUP")
+      let field = try XCTUnwrap(view as? UIView & UITextInput)
+      func font() -> UIFont? { (view as? BakeTextInput)?.font ?? (view as? BakeTextArea)?.font }
+      func state() -> String {
+        let all = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument).flatMap(field.text(in:))
+        let marked = field.markedTextRange.flatMap(field.text(in:))
+        let caret = field.selectedTextRange.map { field.offset(from: field.beginningOfDocument, to: $0.start) }
+        return "first=\(view.isFirstResponder) text=\(all ?? "nil") marked=\(marked ?? "nil") caret=\(caret ?? -1)"
+      }
+      XCTAssertTrue(view.becomeFirstResponder())
+      field.insertText("abc")
+      field.setMarkedText("하", selectedRange: NSRange(location: 1, length: 0))
+      let before = state()
+      XCTAssertEqual(before, "first=true text=abc하 marked=하 caret=4", "multiline \(multiline)")
+      clear("Helvetica Neue")
+      XCTAssertEqual(font()?.familyName, "Helvetica Neue", "multiline \(multiline)")
+      XCTAssertEqual(state(), before, "multiline \(multiline)")
+      field.setMarkedText("한", selectedRange: NSRange(location: 1, length: 0))
+      field.unmarkText()
+      XCTAssertEqual(state(), "first=true text=abc한 marked=nil caret=4", "multiline \(multiline)")
+    }
+  }
+
   /// The same family again costs an open page nothing.
   func testTheSameDefaultFontAgainLaysNothingOut() {
     XCTAssertTrue(BakeFontRegistry.setDefaultFamily("Helvetica Neue"))
