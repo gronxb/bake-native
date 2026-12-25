@@ -292,6 +292,49 @@ mod tests {
         assert_eq!(paint[3]["content"]["typeId"], CUSTOM_TYPE_FIRST_USER);
     }
 
+    /// Studio shows an image in a line of text where the hosts of the five targets show it.
+    #[test]
+    fn an_image_in_a_line_of_text_is_painted_in_that_line() {
+        let css = ".line { width: 200px; font-size: 16px; line-height: 24px }
+            .cut { width: 60px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+            .icon { width: 16px; height: 40px; background-color: #ff0000 }";
+        let paint = |class: &str, lead: &str| unsafe {
+            let mut src = Doc::new_with_host(StudioHost, ());
+            let line = src.create_node(Tag::Text);
+            src.set_class_list(line, class);
+            src.insert_node(src.root, line, std::ptr::null_mut());
+            for (tag, text) in [(Tag::Text, lead), (Tag::Image, ""), (Tag::Text, " today")] {
+                let child = src.create_node(tag);
+                if tag == Tag::Image {
+                    src.set_class_list(child, "icon");
+                } else {
+                    src.set_text(child, text);
+                }
+                src.insert_node(line, child, std::ptr::null_mut());
+            }
+            let mut session = StudioSession::new();
+            session.load_baked(&encode_baked_from_doc(&src, css, 0, 0, 390., 844.), None).unwrap();
+            session.commit_and_snapshot(390., 844., 1., false, false, [0.; 4]).unwrap();
+            let all: serde_json::Value = serde_json::from_slice(session.snapshot_bytes()).unwrap();
+            all["paint"].as_array().unwrap().clone()
+        };
+        let edge = |record: &serde_json::Value, key: &str| record["bounds"][key].as_f64().unwrap();
+
+        let shown = paint("line", "Paid ");
+        let [line, lead, icon, rest] = &shown[..] else { panic!("{shown:?}") };
+        assert_eq!(icon["content"]["kind"], "image");
+        assert_eq!((edge(icon, "w"), edge(icon, "h")), (16., 40.));
+        assert!((edge(lead, "x") + edge(lead, "w") - edge(icon, "x")).abs() < 0.1, "{shown:?}");
+        assert!((edge(icon, "x") + 16. - edge(rest, "x")).abs() < 0.1, "{shown:?}");
+        // It stands on the baseline (CSS 2.2 §10.8.1), so the line is higher than it and the words go down.
+        assert!(edge(line, "h") > 40. && edge(line, "h") < 60., "{shown:?}");
+        assert!(edge(lead, "y") > edge(icon, "y"), "{shown:?}");
+
+        let cut = paint("line cut", "Received it ");
+        assert_eq!(cut.len(), 3, "the text ends before the image: {cut:?}");
+        assert!(cut.iter().all(|record| record["content"]["kind"] != "image"), "{cut:?}");
+    }
+
     #[test]
     fn rejects_invalid_baked_buffer_fail_closed() {
         let mut session = StudioSession::new();
