@@ -141,7 +141,8 @@ export function createTimelineLayout({
   let isSticky = Boolean(stickyToBottom);
   let isAlignEnd = Boolean(alignToEnd);
   let isInverted = Boolean(inverted);
-  // The app scrolled to an offset or a row, which is the upper edge also in a `stickyToBottom` list.
+  // The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list, until
+  // the reader scrolls.
   let holdsTop = false;
   let overscanVp = Math.max(0, Number(overscan) || 0);
   let viewportHeight = 0;
@@ -253,7 +254,6 @@ export function createTimelineLayout({
     }
     const nextCount = data.length;
     const stays = data === lastDataRef ? null : placeToKeep(data, keyExtractor);
-    if (data !== lastDataRef) holdsTop = false;
     const wasSticky = isSticky;
     const wasInverted = isInverted;
     estH = Math.max(1, Number(nextEst) || 1);

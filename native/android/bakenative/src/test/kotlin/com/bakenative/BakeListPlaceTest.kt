@@ -73,16 +73,39 @@ class BakeListPlaceTest {
 
     @Test
     fun rowsThatGetTheirHeightAfterScrollToIndexLeaveThatRowWhereItIs() {
-        for (start in listOf(LIST_FLAG_STICKY_BOTTOM, LIST_FLAG_INVERTED)) {
+        for (start in listOf(LIST_FLAG_STICKY_BOTTOM, LIST_FLAG_INVERTED)) for (rowsFirst in listOf(false, true)) {
             val list = BakeListMetrics()
             list.setFlags(LIST_FLAG_DYNAMIC_HEIGHT or start)
             list.setViewportExtent(viewport)
             list.setConfig(30, 50f)
-            list.onProgrammaticScroll(list.scrollOffsetForIndexDp(12))
-            for (row in 10..15) list.recordMeasuredExtent(row, 70f)
-            val top = list.rowTopDp(12) - list.currentScrollOffsetDp
-            assertEquals(if (start == LIST_FLAG_INVERTED) viewport - 70f else 0f, top, 0.01f)
+            // A new message comes at the end. In an `inverted` list the end is row 0, and row 12 becomes row 13.
+            val inverted = start == LIST_FLAG_INVERTED
+            val target = if (inverted) 13 else 12
+            val edits = intArrayOf(if (inverted) 0 else 30, 0, 1)
+            if (rowsFirst) {
+                list.applyRows(BakeListRows(1, edits, -2, -2), 31)
+                list.onProgrammaticScroll(list.scrollOffsetForIndexDp(target))
+            } else {
+                list.onProgrammaticScroll(list.scrollOffsetForIndexDp(12))
+                val row = if (inverted) 12 else 15
+                list.applyRows(BakeListRows(1, edits, row, if (inverted) row + 1 else row), 31)
+            }
+            for (row in 10..17) list.recordMeasuredExtent(row, 70f)
+            // An `inverted` list holds the lower edge of the row at its own lower edge.
+            val top = list.rowTopDp(target) - list.currentScrollOffsetDp
+            assertEquals("$start, rows first $rowsFirst", if (inverted) viewport - 70f else 0f, top, 0.01f)
         }
+    }
+
+    @Test
+    fun aRowThatIsNotHighKeepsTheEstimateAndAsksForNothing() {
+        val list = BakeListMetrics()
+        list.setFlags(LIST_FLAG_DYNAMIC_HEIGHT)
+        list.setViewportExtent(viewport)
+        list.setConfig(30, 50f)
+        repeat(3) { assertTrue(!list.recordMeasuredExtent(3, 0f).changed) }
+        assertTrue(!list.isMeasured(3))
+        assertEquals(30 * 50f, list.totalExtentDp(), 0.01f)
     }
 
     @Test

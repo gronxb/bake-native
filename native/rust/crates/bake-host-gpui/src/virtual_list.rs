@@ -82,7 +82,8 @@ pub struct GpuiVirtualListState {
     pub row_to_slot: HashMap<usize, usize>,
     heights: HeightIndex,
     initialized_sticky: bool,
-    /// The app scrolled to an offset or a row, which is the upper edge also in a `stickyToBottom` list.
+    /// The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list,
+    /// until the reader scrolls.
     holds_top: bool,
 }
 
@@ -241,7 +242,6 @@ impl GpuiVirtualListState {
             Keep::Row { old, .. } => self.row_content_offset(old as usize, viewport_len) - self.scroll_offset,
             _ => 0.0,
         };
-        self.holds_top = false;
         self.heights.apply_edits(&rows.edits, item_count);
         self.item_count = item_count;
 

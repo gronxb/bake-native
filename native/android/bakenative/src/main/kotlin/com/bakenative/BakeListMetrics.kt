@@ -53,7 +53,7 @@ internal class BakeListMetrics {
     var initializedSticky: Boolean = false
         private set
 
-    /** The app scrolled to an offset or a row, which is the upper edge also in a `stickyToBottom` list. */
+    /** The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list, until the reader scrolls. */
     private var holdsTop = false
 
     var currentScrollOffsetDp: Float = 0f
@@ -291,7 +291,6 @@ internal class BakeListMetrics {
      */
     fun applyRows(rows: BakeListRows, count: Int): Float {
         val distance = if (rows.keepsRow) rowTopDp(rows.oldRow) - currentScrollOffsetDp else 0f
-        holdsTop = false
         itemCount = count
         if (measured.isNotEmpty()) {
             measured = rows.move(measured, count)

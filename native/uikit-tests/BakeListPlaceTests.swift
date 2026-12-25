@@ -74,18 +74,31 @@ final class BakeListPlaceTests: XCTestCase {
   }
 
   func testRowsThatGetTheirHeightAfterScrollToIndexLeaveThatRowWhereItIs() {
-    for start in [BakeListFlags.stickyToBottom, .inverted] {
+    for (start, rowsFirst) in [(BakeListFlags.stickyToBottom, false), (.stickyToBottom, true), (.inverted, false), (.inverted, true)] {
       var list = BakeListMetrics()
       list.setViewport(size: CGSize(width: 300, height: 200), currentScrollOffset: 0)
       list.syncConfig(
         itemCount: 30, itemHeight: 50, horizontal: false, flags: start.union(.dynamicHeight), currentScrollOffset: 0
       )
-      list.onProgrammaticScroll(offset: list.scrollOffsetForIndex(12))
-      for row in 10..<16 {
+      // A new message comes at the end. In an `inverted` list the end is row 0, and row 12 becomes row 13.
+      let inverted = start == .inverted
+      let target = inverted ? 13 : 12
+      let edits = [inverted ? 0 : 30, 0, 1]
+      if rowsFirst {
+        list.apply(BakeListRows(edits: edits, oldRow: -2, newRow: -2), count: 31, currentScrollOffset: list.scrollOffset)
+        list.onProgrammaticScroll(offset: list.scrollOffsetForIndex(target))
+      } else {
+        list.onProgrammaticScroll(offset: list.scrollOffsetForIndex(12))
+        let row = inverted ? 12 : 15
+        let rows = BakeListRows(edits: edits, oldRow: row, newRow: inverted ? row + 1 : row)
+        list.apply(rows, count: 31, currentScrollOffset: list.scrollOffset)
+      }
+      for row in 10..<18 {
         list.recordMeasuredExtent(row: row, extent: 70, currentScrollOffset: list.scrollOffset)
       }
-      let top = list.rowOrigin(at: 12) - list.scrollOffset
-      XCTAssertEqual(top, start == .inverted ? 130 : 0, accuracy: 0.01)
+      // An `inverted` list holds the lower edge of the row at its own lower edge.
+      let top = list.rowOrigin(at: target) - list.scrollOffset
+      XCTAssertEqual(top, inverted ? 130 : 0, accuracy: 0.01, "inverted \(inverted), rows first \(rowsFirst)")
     }
   }
 

@@ -208,8 +208,8 @@ fn recycled_slot_keeps_row_and_content_offset_on_the_scroll_axis() {
 
 #[test]
 fn rows_that_get_their_height_after_scroll_to_index_leave_that_row_where_it_is() {
-    for inverted in [false, true] {
-        let cfg = GpuiListConfig {
+    for (inverted, rows_first) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut cfg = GpuiListConfig {
             item_count: 30,
             item_height: 50.0,
             horizontal: false,
@@ -220,12 +220,25 @@ fn rows_that_get_their_height_after_scroll_to_index_leave_that_row_where_it_is()
         };
         let mut list = GpuiVirtualListState::new_with_config(cfg, 14);
         let _ = list.sync_config_with_viewport(cfg, 14, 200.0);
-        list.scroll_to_index(12, 200.0);
-        for row in 10..16 {
+        // A new message comes at the end. In an `inverted` list the end is row 0, and row 12 becomes row 13.
+        let (at, old, target) = if inverted { (0, 12, 13) } else { (30, 15, 12) };
+        let keep = if rows_first { Keep::Start } else { Keep::Row { old, new: old + u32::from(inverted) } };
+        let message = RowsCommand { seq: 1, edits: vec![RowEdit { at, removed: 0, added: 1 }], keep };
+        cfg.item_count = 31;
+        if rows_first {
+            list.apply_rows(&message, 31, 200.0);
+            list.scroll_to_index(target, 200.0);
+        } else {
+            list.scroll_to_index(12, 200.0);
+            list.apply_rows(&message, 31, 200.0);
+        }
+        let _ = list.sync_config_with_viewport(cfg, 14, 200.0);
+        for row in 10..18 {
             list.update_measured_size(row, 70.0, 200.0);
         }
-        let top = list.row_content_offset(12, 200.0) - list.scroll_offset;
-        assert_eq!(top, if inverted { 130.0 } else { 0.0 });
+        // An `inverted` list holds the lower edge of the row at its own lower edge.
+        let top = list.row_content_offset(target, 200.0) - list.scroll_offset;
+        assert_eq!(top, if inverted { 130.0 } else { 0.0 }, "inverted {inverted}, rows first {rows_first}");
     }
 }
 

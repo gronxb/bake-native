@@ -248,7 +248,8 @@ internal struct BakeListMetrics: Sendable {
   private(set) var scrollOffset: CGFloat = 0
   private(set) var isPinnedToBottom: Bool = false
   private(set) var initializedSticky: Bool = false
-  /// The app scrolled to an offset or a row, which is the upper edge also in a `stickyToBottom` list.
+  /// The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list, until
+  /// the reader scrolls.
   private var holdsTop = false
 
   private var heights = BakeHeightIndex(count: 0, defaultExtent: 64.0, dynamic: false)
@@ -348,7 +349,6 @@ internal struct BakeListMetrics: Sendable {
   @discardableResult
   mutating func apply(_ rows: BakeListRows, count: Int, currentScrollOffset: CGFloat) -> CGFloat {
     let distance = rows.keepsRow ? rowOrigin(at: rows.oldRow) - currentScrollOffset : 0
-    holdsTop = false
     heights.apply(rows, count: count)
     itemCount = count
     let end = maxScroll

@@ -124,18 +124,40 @@ for (const [heights, height] of [
 }
 
 for (const start of ['stickyToBottom', 'inverted'] as const) {
-  test(`${start}: rows that get their height after scrollToIndex leave that row where it is`, () => {
-    const data = makeRows('row-', 30, () => 70);
-    const layout = createTimelineLayout({ count: 30, estimatedHeight: ESTIMATE, dynamic: true, [start]: true });
-    layout.setViewport(VIEWPORT);
-    layout.scrollToIndex(12);
-    for (let i = 10; i < 16; i++) {
-      layout.measureRow(i, data[i].id, 70);
-      // The browser reports the offset that it was given, as whole device pixels.
-      layout.onUserScroll(layout.scrollY + 0.4);
-      layout.onUserScroll(layout.scrollY - 0.4);
-    }
-    // An `inverted` list puts the row at its lower edge.
-    assert.ok(Math.abs(layout.rowTop(12) - layout.scrollY - (start === 'inverted' ? VIEWPORT - 70 : 0)) < 0.01);
-  });
+  for (const order of ['a new message before', 'a new message after'] as const) {
+    test(`${start}: ${order} scrollToIndex leaves the row where it is while heights come`, () => {
+      const inverted = start === 'inverted';
+      const data = makeRows('row-', 30, () => 70);
+      const message = { id: 'new', height: 70 };
+      const layout = createTimelineLayout({ count: 0, estimatedHeight: ESTIMATE, dynamic: true, [start]: true });
+      let shown = data;
+      const show = (rows: Row[]) => {
+        shown = rows;
+        const keyExtractor = (row: Row) => row.id;
+        layout.syncConfig({ data: rows, keyExtractor, estimatedHeight: ESTIMATE, dynamic: true, [start]: true });
+      };
+      const withMessage = inverted ? [message, ...data] : [...data, message];
+      layout.setViewport(VIEWPORT);
+      show(data);
+      if (order === 'a new message before') show(withMessage);
+      layout.scrollToIndex(shown.findIndex((row) => row.id === 'row-12'));
+      if (order === 'a new message after') show(withMessage);
+      for (let i = 10; i < 18; i++) {
+        layout.measureRow(i, shown[i].id, 70);
+        // The browser reports the offset that it was given, as whole device pixels.
+        layout.onUserScroll(layout.scrollY + 0.4);
+        layout.onUserScroll(layout.scrollY - 0.4);
+      }
+      // An `inverted` list holds the lower edge of the row at its own lower edge.
+      const top = layout.rowTop(shown.findIndex((row) => row.id === 'row-12')) - layout.scrollY;
+      assert.ok(Math.abs(top - (inverted ? VIEWPORT - 70 : 0)) < 0.01, `${top}`);
+    });
+  }
 }
+
+test('a row that has no height keeps the estimate and asks for nothing', () => {
+  const layout = createTimelineLayout({ count: 30, estimatedHeight: ESTIMATE, dynamic: true });
+  layout.setViewport(VIEWPORT);
+  for (let i = 0; i < 3; i++) assert.equal(layout.measureRow(3, 'row-3', 0).changed, false);
+  assert.equal(layout.totalHeight(), 30 * ESTIMATE);
+});
