@@ -126,7 +126,7 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Fixtures that the Rust and the Swift tests read, and the CLI files behind the Apple framework build.
   {
-    test: /^(?:tests\/(?:fixtures|locale)\/|packages\/cli\/(?:package\.json|src\/(?:xcframework|package-root)\.ts)$)/,
+    test: /^(?:tests\/(?:fixtures|locale)\/|tests\/conformance\/css\/media-queries\.json$|packages\/cli\/(?:package\.json|src\/(?:xcframework|package-root)\.ts)$)/,
     signalEngineAndRust: true,
     appleHost: true,
     reason: 'fixture or CLI module used by both macOS jobs',

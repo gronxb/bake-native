@@ -134,13 +134,26 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     directOpacityRecordsTheOwnerOnceAFrameAtMost: 'all',
   },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
+  HostHearsEachDragDeviceTest: { aPagerAroundTheRootStaysInThreeDrags: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
+  InnerDragAllocationDeviceTest: { aMoveThatNoScrollerInsideFollowsMakesNoObject: 'all' },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
   LinesOfTheCoreDeviceTest: {
     aSpacedTextInABoxOfFixedSizeBreaksAsOneWithoutSpacing: 'all',
     aTextHasTheLinesOfTheCoreAlsoWhenTheBoxDoesNotTell: 'all',
     aTextHasTheLinesOfTheCoreWhenTheBoxTells: 'all',
     onlyTheUnbrokenBitKeepsATextInANarrowerBoxOnOneLine: 'all',
+  },
+  ListInPageSwipeDeviceTest: {
+    twoSwipesMoveTheListAndNotThePage: 'all',
+    theSwipeAfterTheEndOfTheListMovesThePage: 'all',
+  },
+  NestedStackBackDeviceTest: {
+    theInnerStackGoesFirstThenTheOuterOneThenTheHost: 'all',
+    anInnerStackAtItsFirstPageLeavesBackToTheOuterOne: 'all',
+    afterTheInnerStackClosedBackIsForTheOuterOne: 'all',
+    theOuterStackUnmountsWhileTheInnerOneIsOpen: 'all',
+    aPageThatCoversTheInnerStackGoesFirst: 'all',
   },
   PageColorDeviceTest: {
     aDarkPageColoursTheWindowAfterItsFirstCommit: 'all',
@@ -152,6 +165,13 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     theFirstBoxThatFillsThePageGivesTheColour: 'all',
     aListThatFillsThePageGivesItsColour: 'all',
     aRowOfAListDoesNot: 'all',
+  },
+  ScrollLimitDeviceTest: {
+    aTallerBoxAndShorterContentMoveTheOffsetToTheNewEnd: 'all',
+    anOffsetThatIsStillInsideStays: 'all',
+    aPageInATallerRootAndAShorterPageEndAtTheNewEnd: 'all',
+    aFlingAwayFromTheNewEndGoesOnAndOneIntoItStops: 'all',
+    anAnimatedScrollGoesOnToATargetThatStillExists: 'all',
   },
   SecondFontFamilyDeviceTest: {
     theKoreanFontAlone: 'all',

@@ -122,6 +122,7 @@ impl DocCore {
             if (*node).a11y.label != next {
                 (*node).a11y.label = next;
                 mark_dirty(node, DIRTY_A11Y);
+                self.rename_outer(node);
             }
         } else if name.eq_ignore_ascii_case("alt")
             && (*node).kind == Tag::Image
@@ -133,6 +134,7 @@ impl DocCore {
                 if (*node).a11y.label != next {
                     (*node).a11y.label = next;
                     mark_dirty(node, DIRTY_A11Y);
+                    self.rename_outer(node);
                 }
             }
         } else if name.eq_ignore_ascii_case("aria-hidden") {
@@ -140,6 +142,7 @@ impl DocCore {
             if (*node).a11y.hidden != next {
                 (*node).a11y.hidden = next;
                 mark_dirty(node, DIRTY_A11Y);
+                self.rename_outer(node);
             }
         } else if name.eq_ignore_ascii_case("aria-disabled") {
             let dis = resolve_disabled((*node).get_attr("disabled"), value);
@@ -402,6 +405,7 @@ impl DocCore {
         }
 
         if (*node).set_attr(name, value) {
+            self.note_scroll_index(node, name);
             if (*node).kind == Tag::Modal && matches!(name, "data-bake-level" | "data-bake-pass" | "aria-modal") {
                 self.configure_overlay(node, self.overlays.focus_scope());
             }

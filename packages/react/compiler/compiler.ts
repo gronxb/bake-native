@@ -16,9 +16,9 @@ import {
   lineStartsOf,
   parseSync,
   SUPPORT,
-  UI_COMPONENTS,
   targetSides,
   SWIFT_UI_TARGETS,
+  swiftClassMessage,
   UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,
 } from 'bake-native/compiler';
@@ -35,6 +35,7 @@ import {
 } from './source-bindings.ts';
 import { unsentEventIssue } from '@bake-native/core/host';
 import { checkReactStyle, literal } from './style-check.ts';
+import { REACT_UI, REACT_UI_ROOT } from './ui-table.ts';
 import * as contract from '../src/primitives.contract.js';
 import { reactViewWrapper } from './native-view-codegen.ts';
 export { reactViewFiles, reactViewFiles as viewFiles } from './native-view-codegen.ts';
@@ -188,7 +189,9 @@ function checkSource(
     }
     const primitive = isReactPkg && Object.hasOwn(contract.primitiveProps, name);
     const view = binding && importedView?.(binding.module, binding.defaultImport ? 'default' : binding.name);
-    const universal = binding?.module === '@bake-native/react/ui';
+    // The root exports it too, with the same props. Its style and spreads are those of a primitive there.
+    const uiFromRoot = isReactPkg && !primitive && Boolean(REACT_UI_ROOT[name]);
+    const universal = uiFromRoot || binding?.module === '@bake-native/react/ui';
     const swift = binding?.module === '@bake-native/react/ui/swift-ui';
     const intrinsic =
       !binding && (tagNode.type === 'Literal' || (tagNode.type === 'JSXIdentifier' && /^[a-z]/.test(name)));
@@ -219,7 +222,7 @@ function checkSource(
       handlers = [];
     for (const attr of attributes) {
       if (!attr.name) {
-        if (primitive && attr.node.type === 'JSXSpreadAttribute') continue;
+        if ((primitive || uiFromRoot) && attr.node.type === 'JSXSpreadAttribute') continue;
         if (native && intrinsic && attr.value) {
           if (call && attr.value.type === 'SpreadElement') {
             instrument?.('element', call);
@@ -333,7 +336,7 @@ function checkSource(
         if (key === 'onPress') result.events.add('click');
         if (key === 'onLayout') result.events.add('parentlayout');
       } else if (universal || swift) {
-        const spec = universal ? UI_COMPONENTS[name] : contract.SWIFT_UI_COMPONENTS[name];
+        const spec = uiFromRoot ? REACT_UI_ROOT[name] : universal ? REACT_UI[name] : contract.SWIFT_UI_COMPONENTS[name];
         const supported = spec?.props ?? spec;
         if (!supported?.includes(key))
           report(
@@ -344,7 +347,10 @@ function checkSource(
           );
         else if (spec?.values?.[key] && v !== undefined && !spec.values[key].includes(v))
           report(at, 'ui-value', `Use one of ${spec.values[key].join(', ')} for ${name}.${key}.`, key);
-        if (universal && SWIFT_UI_TARGETS.includes(target) && name !== 'Host' && key === 'style') {
+        const drawnBySwift = universal && !uiFromRoot && SWIFT_UI_TARGETS.includes(target) && name !== 'Host';
+        if (drawnBySwift && REACT_UI_ROOT[name] && supported?.includes(key) && /^class(?:Name)?$/.test(key))
+          report(at, 'ui-style', `${swiftClassMessage(name, key, target, '@bake-native/react')}.`, key);
+        if (drawnBySwift && key === 'style') {
           for (const val of alternatives(value, scope))
             if (
               val?.type !== 'ObjectExpression' ||

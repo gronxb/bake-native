@@ -414,28 +414,7 @@ impl DocCore {
             && matches!((*node).computed.height, Dim::Point(_))
             && (*node).applied.place.is_some()
             && ((*node).dirty & DIRTY_LAYOUT) == 0;
-        // Mark interactive/heading/label ancestors so aggregated a11y labels refresh
-        let mut marked_a11y_anc = false;
-        let mut found = false;
-        let mut anc = (*node).parent;
-        while !anc.is_null() && !(*anc).is_root {
-            if crate::a11y::names_another(&*anc) {
-                mark_dirty(anc, DIRTY_A11Y);
-                marked_a11y_anc = true;
-                self.labels_dirty = true;
-            }
-            // The nearest one, and every one further out that is named by the text inside it.
-            if (((*anc).handlers & HANDLER_PRESS) != 0
-                || (*anc).a11y.role_override.is_some()
-                || ((*anc).a11y.heading_level != 0 && AxRole::from_node(&*anc) == AxRole::Heading))
-                && (!found || crate::a11y::named_by_content(anc))
-            {
-                mark_dirty(anc, DIRTY_A11Y);
-                marked_a11y_anc = true;
-                found = true;
-            }
-            anc = (*anc).parent;
-        }
+        let marked_a11y_anc = self.rename_outer(node);
         // An empty string may resolve to a generic box. Clear the live text
         // view using its applied kind before considering the next view kind.
         // Direct zero-commit fast path for fixed-box `<Text>` ticks: push straight to the live host view
