@@ -1,6 +1,7 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
+import { systemDialogs } from '../../support/native-dialogs/dialogs.ts';
 import { isMobile } from '../../support/platform.ts';
 
 // The example's sheet has `preventDismiss` while its name differs from the one it opened with. The user's own ways
@@ -10,7 +11,8 @@ for (const id of ['universal-ui', 'universal-ui-react'] as const) {
   test(
     `${id}: a BottomSheet with unsaved text stays open until the app closes it`,
     { tags: [...scenarioTags(id), 'input'], timeout: 180000 },
-    async ({ app, device, platform, screen }: Fixtures) => {
+    async ({ app, browser, device, platform, screen }: Fixtures) => {
+      const dialogs = await systemDialogs({ browser, device, platform, screen });
       await openScenario({ app, device, platform }, id);
       const edit = screen.getByRole('button', 'Edit name');
       const title = screen.getByText('Display name', { exact: true });
@@ -59,6 +61,21 @@ for (const id of ['universal-ui', 'universal-ui-react'] as const) {
         await atRest(field);
         await expect(field, 'a press outside leaves the text alone').toHaveValue('Seoul');
       }
+
+      // The app's own Close asks first. The question has to open above the sheet.
+      const close = async (press: 'ok' | 'cancel') => {
+        if (isMobile(platform) && (await device!.isKeyboardShown())) await device!.dismissKeyboard();
+        const tap = () => screen.getByRole('button', 'Close').tap();
+        await dialogs.answer(tap, { kind: 'confirm', message: 'Discard your changes?', press });
+      };
+      await close('cancel');
+      await expect(field, 'Cancel keeps the text').toHaveValue('Seoul');
+      await close('ok');
+      await expect(done, 'OK closes the held sheet').toBeHidden();
+
+      await open('Ada');
+      await field.fill('Seoul');
+      await expect(field).toHaveValue('Seoul');
       if (isMobile(platform) && (await device!.isKeyboardShown())) await device!.dismissKeyboard();
       await done.tap();
       await expect(done, 'the app closes the held sheet').toBeHidden();
