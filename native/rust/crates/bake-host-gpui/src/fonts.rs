@@ -19,7 +19,7 @@ use bake_text::{ChainEntry, FontFaceSet};
 #[cfg(any(test, target_os = "macos"))]
 use bake_text::FontFace;
 
-pub(crate) use backend::{line_advance, line_paint_slice, mask_block};
+pub(crate) use backend::{line_paint_slice, mask_block};
 #[cfg(not(target_os = "macos"))]
 use backend::{
     char_width_metrics_with_backend, ellipsis_spec_with_backend, line_metrics_with_backend,
@@ -586,7 +586,7 @@ impl AppFontRegistry {
         _font_synthesis_weight: bool,
         _font_synthesis_style: bool,
         argb: u32,
-        _mask_argb: u32,
+        mask_argb: u32,
         smoothing: CssFontSmoothing,
         scale: f32,
         quarter_x: u8,
@@ -608,6 +608,7 @@ impl AppFontRegistry {
             font_size,
             weight,
             argb,
+            mask_argb,
             smoothing,
             scale,
             quarter_x,

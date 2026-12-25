@@ -125,6 +125,7 @@ const BAR = {
   paddingLeft: 8,
   paddingRight: 8,
   backgroundColor: '#f2f2f5',
+  borderWidth: 0,
   borderTopWidth: 1,
   borderStyle: 'solid',
   borderTopColor: '#d4d4d8',
@@ -166,6 +167,7 @@ function ToolbarButton(props) @{
     >{props.children}</button>
   } @else {
     <bake-container
+      data-bake-button={true}
       role="button"
       aria-label={props.label}
       data-testid={props.testID}

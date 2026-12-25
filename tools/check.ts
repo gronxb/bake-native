@@ -54,6 +54,7 @@ import {
 import { androidStages } from './check-android-stages.ts';
 import { cargoDirs } from './check-cargo-dirs.ts';
 import { e2eStages } from './check-e2e-stages.ts';
+import { signalJsStage } from './check-signal-js-stage.ts';
 import { webStages } from './check-web-stages.ts';
 import { STAGE, STAGES, plan, withoutCached } from './check-plan.ts';
 import { niceAvailable, niceCommand, noNiceNote } from './check-process.ts';
@@ -383,15 +384,13 @@ const STEPS = {
       'bake-css-lint',
     ]),
     step(
-      'first screen, lazy chunks, resumable first input and OTA in Hermes',
+      'first screen, lazy chunks and OTA in Hermes',
       vitest,
       [
         'run',
         'packages/cli/test/first-screen-bake.test.ts',
         'packages/core/src/signal/baked-headless.test.ts',
         'packages/cli/test/lazy-chunks.test.ts',
-        'packages/cli/test/resumable.test.ts',
-        'packages/cli/test/formatjs-resumable.test.ts',
         'packages/cli/test/vite-config.test.ts',
         'packages/cli/test/native-dev.test.ts',
         '--maxWorkers=2',
@@ -432,7 +431,6 @@ const STEPS = {
               'run',
               'tests/native-programs/',
               'tests/e2e/codex-relay/desktop.headless.test.ts',
-              'tests/e2e/react-shadcn-base/catalog.test.ts',
               'tests/e2e/react-shadcn-base/gallery.headless.test.ts',
               // Hosts at once per file: each holds about a third of a core.
               '--maxConcurrency=4',
@@ -442,14 +440,6 @@ const STEPS = {
           ),
         ]
       : []),
-    step('direct JS/React/Octane/RN & baked adoption tests', vitest, [
-      'run',
-      ...['signal', 'properties', 'input-props'].map((n) => `packages/core/src/signal/${n}.test.ts`),
-      'packages/react/src/native-host.test.ts',
-      'packages/octane/src/signal/adapter.test.ts',
-      'packages/octane/src/renderer.test.ts',
-      'packages/octane/src/primitives.test.ts',
-    ]),
     step('RN drop-in migration example web build (examples/rn-migration)', 'node', [
       'packages/cli/dist/bake.js',
       'build',
@@ -482,15 +472,16 @@ const STEPS = {
       'tests/e2e/router/hooks.types.ts',
     ]),
     step('Framework-independent List slot pool', 'node', ['--test', 'packages/core/src/list-slot-pool.test.js']),
-    step('React commits, React Native primitives and lists, SwiftUI controls', vitest, [
+    step('React commits, primitives and lists, Octane templates, SwiftUI controls', vitest, [
       'run',
       'packages/react/src/native-reconciler.test.ts',
       'packages/router-core/src/router.test.ts',
       'packages/router-core/src/state.test.ts',
       'packages/router-core/src/tabs.test.ts',
-      'packages/react/src/primitives.test.ts',
-      'packages/react/src/primitives.native.test.ts',
-      'packages/react/src/primitives.release.test.ts',
+      'packages/react/src/primitives.',
+      'focus-commit.test.ts',
+      'packages/octane/src/native-attributes.test.ts',
+      'packages/octane/src/pressable-button.test.ts',
       'packages/react/src/host-calls.test.ts',
       'packages/react/src/list.test.ts',
       'packages/octane/src/list.test.ts',
@@ -499,8 +490,7 @@ const STEPS = {
       'tests/parity/fail-closed-regression.test.ts',
     ]),
     step('React coin list quotes', vitest, ['run', 'examples/react-coin-list/quotes.test.ts']),
-    // The packs of the React Holo Cards (examples/holo-cards/react/src/packs.ts).
-    step('React Holo Cards packs', vitest, ['run', 'examples/holo-cards/react/packs.test.ts']),
+    step('React Holo Cards packs (react/src/packs.ts)', vitest, ['run', 'examples/holo-cards/react/packs.test.ts']),
   ],
   'js-build': () => [
     step(
@@ -718,6 +708,7 @@ const STEPS = {
   ],
   'apple-text': () => [step('Core Text backend tests (native/rust/apple)', 'sh', ['native/rust/apple/test.sh'])],
   ...e2eStages(step, vitest),
+  ...signalJsStage(step, vitest, toolsCargo),
   ...webStages(step, vitest, toolsCargo),
 };
 

@@ -13,6 +13,7 @@ class CoreFontAnswers : ExternalResource() {
     private val families = Regex("""\{ "faces": \[(.*?)], "upright": \[(.*?)], "italic": \[(.*?)] }""").findAll(text)
         .associate { it.groupValues[1].ints() to Family(it.groupValues[2].ints(), it.groupValues[3].ints()) }
     private val native = BakeFontMatch.matcher
+    private val nativeChains = BakeFontMatch.chains
 
     val asked = Regex(""""asked": \[(.*?)]""").find(text)!!.groupValues[1].ints()
 
@@ -25,14 +26,33 @@ class CoreFontAnswers : ExternalResource() {
     override fun before() {
         BakeFontMatch.matcher = BakeFontMatch.Matcher { faces, weight, italic ->
             questions++
-            val family = families[faces.toList()] ?: error("add ${faces.toList()} to FAMILIES in font_answers.rs")
-            val at = asked.indexOf(weight)
-            check(at >= 0) { "add the weight $weight to font-weights.json" }
-            (if (italic) family.italic else family.upright)[at]
+            answer(faces.toList(), weight, italic)
         }
+        BakeFontMatch.chains = BakeFontMatch.Chains { faceFamilies, faces, families, weight, italic ->
+            questions++
+            families.flatMapIndexed { i, family ->
+                val own = faceFamilies.indices.filter { faceFamilies[it].equals(family, ignoreCase = true) }
+                if (own.isEmpty()) listOf(-1 - i) else own.sameStyle(faces.toList().chunked(3), weight, italic)
+            }.toIntArray()
+        }
+    }
+
+    private fun answer(faces: List<Int>, weight: Int, italic: Boolean): Int {
+        if (faces.size == 3) return 0
+        val family = families[faces] ?: error("add $faces to FAMILIES in font_answers.rs")
+        val at = asked.indexOf(weight)
+        check(at >= 0) { "add the weight $weight to font-weights.json" }
+        return (if (italic) family.italic else family.upright)[at]
+    }
+
+    /** The recorded face, and every other face with its numbers, the last one first. */
+    private fun List<Int>.sameStyle(faces: List<List<Int>>, weight: Int, italic: Boolean): List<Int> {
+        val best = this[answer(flatMap { faces[it] }, weight, italic)]
+        return filter { faces[it] == faces[best] }.reversed()
     }
 
     override fun after() {
         BakeFontMatch.matcher = native
+        BakeFontMatch.chains = nativeChains
     }
 }

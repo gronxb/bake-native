@@ -50,6 +50,7 @@ import { materializeAppleRuntime } from '../src/apple-runtime.js';
 import { mergeIntlPlans } from '@bake-native/compiler';
 import { intlSdk } from '@bake-native/compiler';
 import { COMPAT } from '../src/compat.js';
+import { intlLibraryFiles } from '../src/intl-library-files.ts';
 import { writeCleanTree } from '../src/desktop-plugin-build.ts';
 import { loadBakeConfig } from './config.js';
 import { customViewBinding, viewNew, viewRenderer } from './views.js';
@@ -501,6 +502,7 @@ export async function nativeLink(
       desktopHost: host === 'desktop',
       customViews,
       intl: intl && (await intlSdk(root, o.target, intl)),
+      intlLibrary: intlLibraryFiles,
       bakenative,
       prebuilt: !!prebuilt,
       views,

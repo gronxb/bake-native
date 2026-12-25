@@ -162,7 +162,6 @@ export function createSignalSession(bn, opts = {}) {
   }
   const { dirtySelects, flushDirtySelects, applyProps, applySimpleStyleDirect } = createPropertyWriter(
     bn,
-    store.bindToggle,
     subtrees,
     (rec, open, props) => overlayClose.modal(rec, open, props),
     () => nodes.get(events.activeElementId)?.handle,
@@ -198,13 +197,7 @@ export function createSignalSession(bn, opts = {}) {
 
   function syncTextRuns(parentRec) {
     if (!parentRec || !parentRec.handle) return;
-    if (
-      subtrees.isRoot(parentRec) ||
-      parentRec.customTypeId === CUSTOM_TYPE.Select ||
-      parentRec.type === 'swiftui-toggle' ||
-      (parentRec.type === 'swiftui-button' && parentRec.buttonLabelHandle)
-    )
-      return;
+    if (subtrees.isRoot(parentRec) || parentRec.customTypeId === CUSTOM_TYPE.Select) return;
     const children = parentRec.children;
     if (parentRec.wasCollapsedText) {
       setText(parentRec.handle, '');
@@ -289,9 +282,6 @@ export function createSignalSession(bn, opts = {}) {
       throw new Error('BakeNative fail-closed: ' + rec.type + ' requires a serialized host');
     }
     if (rec.type === '#text' && parentRec) {
-      if (parentRec.type === 'swiftui-toggle' || (parentRec.type === 'swiftui-button' && parentRec.buttonLabelHandle)) {
-        return;
-      }
       if (parentRec.parent?.customTypeId === CUSTOM_TYPE.Select) {
         dirtySelects.add(parentRec.parent);
         return;
@@ -336,7 +326,6 @@ export function createSignalSession(bn, opts = {}) {
       if (rec.props.autoFocus && isTextFieldRec(rec)) events.pendingAutoFocus.push(rec);
       if (rec.handlerMask) {
         bn.handlers(claimed, rec.handlerMask);
-        if (rec.toggleSwitchHandle) bn.handlers(rec.toggleSwitchHandle, rec.handlerMask);
       } else if (rec.customTypeId >= 100 && typeof bn.handlers === 'function') {
         bn.handlers(claimed, HANDLER_LAYOUT);
       }
@@ -362,9 +351,6 @@ export function createSignalSession(bn, opts = {}) {
       dirtySelects.add(rec);
       return;
     }
-    if (rec.type === 'swiftui-toggle') {
-      return;
-    }
 
     // Recurse top-down to materialize/adopt all children in exact pre-order!
     if (collapseLeafText) {
@@ -375,10 +361,6 @@ export function createSignalSession(bn, opts = {}) {
       while (i < rec.children.length) {
         const child = rec.children[i];
         if (child.type === '#text') {
-          if (rec.type === 'swiftui-button' && rec.buttonLabelHandle) {
-            i++;
-            continue;
-          }
           const start = i;
           let text = '';
           while (i < rec.children.length && rec.children[i].type === '#text') {
@@ -500,7 +482,6 @@ export function createSignalSession(bn, opts = {}) {
       rec.handlerMask = mask;
       if (rec.handle) {
         bn.handlers(rec.handle, mask);
-        if (rec.toggleSwitchHandle) bn.handlers(rec.toggleSwitchHandle, mask);
         scheduleDirectCommit();
       }
     }
@@ -784,7 +765,8 @@ export function createSignalSession(bn, opts = {}) {
     ...createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirectCommit }),
     registerRefListener(id, key, fn = null) {
       const base = key.endsWith('capture') ? key.slice(0, -7) : key;
-      if (!(base in EVENT_TO_MASK) && !MEDIA_EVENTS.has(base)) {
+      // The layout rounds call the listeners of props only.
+      if ((!(base in EVENT_TO_MASK) && !MEDIA_EVENTS.has(base)) || base === 'parentlayout') {
         throw new Error(`E_UNSUPPORTED: addEventListener("${base}") is not supported on native targets.`);
       }
       store.registerRefListener(id, key, fn);

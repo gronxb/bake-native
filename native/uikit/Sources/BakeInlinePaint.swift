@@ -179,6 +179,8 @@ struct BakePreparedInlineFragment {
   let color: UIColor
   let originX: CGFloat
   let baselineY: CGFloat
+  /// The exact baseline, also for a given offset. `computeUnderlineRect` rounds it once, to whole CSS px (#1007).
+  let underlineBaselineY: CGFloat
   let width: CGFloat
   let fontSize: Float
   let letterSpacing: Float
@@ -487,7 +489,8 @@ extension BakeText {
           primaryFont: ellPrimaryFont,
           color: color,
           originX: frag.rect.minX,
-          baselineY: CGFloat(frag.baseline),
+          baselineY: BakeTextLayoutLogic.deviceRow(CGFloat(frag.baseline), scale: scale),
+          underlineBaselineY: CGFloat(frag.baseline),
           width: frag.rect.width,
           fontSize: run.fontSize,
           letterSpacing: 0,
@@ -564,7 +567,8 @@ extension BakeText {
         primaryFont: primaryFont,
         color: color,
         originX: frag.rect.minX,
-        baselineY: CGFloat(frag.baseline),
+        baselineY: BakeTextLayoutLogic.deviceRow(CGFloat(frag.baseline), scale: scale),
+        underlineBaselineY: CGFloat(frag.baseline),
         width: frag.rect.width,
         fontSize: run.fontSize,
         letterSpacing: run.letterSpacing,
@@ -597,8 +601,7 @@ extension BakeText {
     for frag in prepared {
       let yUp = bounds.height - frag.baselineY
       let origin = CGPoint(x: frag.originX, y: yUp)
-      let drawTextBlock = {
-        ctx.setFillColor(frag.color.cgColor)
+      let drawGlyphs = {
         if let ell = frag.cmapEllipsis {
           ctx.textPosition = origin
           var g = ell.glyph
@@ -616,15 +619,9 @@ extension BakeText {
           CTLineDraw(line, ctx)
         }
       }
-      if !textShadows.isEmpty {
-        for s in textShadows.reversed() {
-          ctx.saveGState()
-          ctx.setShadow(offset: CGSize(width: s.dx, height: s.dy), blur: s.blur, color: bakeColor(s.argb).cgColor)
-          drawTextBlock()
-          ctx.restoreGState()
-        }
-      }
-      drawTextBlock()
+      ctx.setFillColor(frag.color.cgColor)
+      drawTextShadows(baseline: yUp, fontSize: CGFloat(frag.fontSize), in: ctx, drawGlyphs)
+      drawGlyphs()
 
       if (frag.textDecoration & 3) != 0 {
         drawCoreTextDecorations(
@@ -635,6 +632,7 @@ extension BakeText {
           lineX: frag.originX,
           lineWidth: frag.width,
           baselineY: frag.baselineY,
+          underlineBaselineY: frag.underlineBaselineY,
           scale: scale,
           in: ctx
         )

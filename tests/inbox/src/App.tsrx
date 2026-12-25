@@ -1,3 +1,4 @@
+import { Pressable } from '@bake-native/octane';
 import { Picker } from '@bake-native/octane/ui';
 import { useState } from 'octane';
 import { FOLDERS, MESSAGES, OPEN } from './data.js';
@@ -68,6 +69,16 @@ function Reader() @{
   </view>
 }
 
+// No primitive draws a radio: a Pressable has the role and the state, and the views in it draw the ring.
+function Radio(props) @{
+  <Pressable class="radio" accessibilityRole="radio" accessibilityLabel={props.label} accessibilityState={{ checked: props.checked }} onPress={props.onSelect}>
+    <view class={props.checked ? 'ring ring-on' : 'ring'}>
+      <view class={props.checked ? 'ring-dot ring-dot-on' : 'ring-dot'} />
+    </view>
+    <text>{props.label}</text>
+  </Pressable>
+}
+
 function Settings() @{
   const [name, setName] = useState('Alex Moreau');
   const [sig, setSig] = useState('Alex Moreau, Product');
@@ -94,23 +105,17 @@ function Settings() @{
       <text class="g-desc">The list and the reading pane.</text>
       <view class="field">
         <text class="f-label">Preview lines</text>
-        <Picker appearance="native" class="select" selectedValue={preview} accessibilityLabel="Preview lines" onValueChange={setPreview}>
+        <Picker class="select" selectedValue={preview} accessibilityLabel="Preview lines" onValueChange={setPreview}>
           <Picker.Item value="0" label="None" />
           <Picker.Item value="1" label="1 line" />
           <Picker.Item value="2" label="2 lines" />
           <Picker.Item value="3" label="3 lines" />
         </Picker>
       </view>
-      <view class="radios" role="group" aria-label="Density">
+      <view class="radios" accessibilityRole="radiogroup" aria-label="Density">
         <text class="f-label">Density</text>
-        <view class="radio">
-          <switch accessibilityRole="radio" name="density" formValue="compact" class="radio-input" accessibilityLabel="Compact" value={density === 'compact'} onValueChange={() => setDensity('compact')} />
-          <text>Compact</text>
-        </view>
-        <view class="radio">
-          <switch accessibilityRole="radio" name="density" formValue="comfortable" class="radio-input" accessibilityLabel="Comfortable" value={density === 'comfortable'} onValueChange={() => setDensity('comfortable')} />
-          <text>Comfortable</text>
-        </view>
+        <Radio label="Compact" checked={density === 'compact'} onSelect={() => setDensity('compact')} />
+        <Radio label="Comfortable" checked={density === 'comfortable'} onSelect={() => setDensity('comfortable')} />
       </view>
     </view>
     <view class="group">

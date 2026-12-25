@@ -34,6 +34,8 @@ const CSS: &str = r#"
 .solo { font-family: Three; }
 .pair { font-family: Three, Four; }
 .other { font-family: Three, Five; }
+.unslanted { font-synthesis: weight; }
+.real { font-synthesis: none; }
 "#;
 
 struct Mixed {
@@ -160,6 +162,23 @@ fn placing_a_paragraph_again_allocates_only_its_fragment_texts() {
                 assert_eq!(changes, Default::default(), "{class} {span_class}: nothing is new for the host");
             }
         }
+    }
+}
+
+/// What a paragraph that only moved costs: its items are written into the host's words, and nothing else.
+#[test]
+fn writing_the_inline_items_from_a_snapped_corner_allocates_nothing() {
+    unsafe {
+        let m = mixed("p", "pill");
+        let mut items = [bake_host::paint::PaintItem::default(); 8];
+        let count = (*m.p).inline_items as usize;
+        assert!((*m.p).inline_items > 3, "a box and three texts");
+        let corner = crate::doc::snap::SnappedCorner::new([-0.19, 0., 0., 0.095], 2.625);
+        ALLOCATIONS.set(Some(0));
+        crate::doc::display_list::record_inline((*m.p).paragraph.as_ref().unwrap(), items[..count].iter_mut(), corner);
+        assert_eq!(ALLOCATIONS.replace(None), Some(0));
+        let exact = decoded_paint(&m.doc, m.p).inline_boxes[0].xywh;
+        assert_ne!(items[0].xywh, exact, "the box was written");
     }
 }
 
@@ -339,6 +358,69 @@ fn a_text_is_one_host_measurement_whatever_directions_it_has() {
                 assert_eq!(MEASURED.get(), 3, "{name}: {text}");
                 m.commit();
                 assert_eq!(MEASURED.get(), 3, "{name}: the same text again");
+            }
+        }
+    }
+}
+
+/// The `font-synthesis` of each run the host has: bit 0 allows a bold, bit 1 a slant.
+unsafe fn run_synthesis(doc: &Doc<MockHostConfig>, text: *mut Node) -> Vec<u8> {
+    let id = MockHostConfig::view_from_raw((*text).view);
+    doc.host.views[&id].text_runs.as_ref().unwrap().runs.iter().map(|r| r.synthesis).collect()
+}
+
+#[test]
+fn a_run_has_the_font_synthesis_of_its_own_element() {
+    unsafe {
+        for (class, span_class) in [("p", ""), ("p", "pill")] {
+            let mut m = mixed(class, span_class);
+            assert_eq!(run_synthesis(&m.doc, m.p), [3, 3, 3], "the initial value");
+            for (own, want) in [("unslanted", 1), ("real", 0), ("", 3)] {
+                m.doc.set_class_list(m.span, &format!("{span_class} {own}"));
+                assert_eq!(m.commit(), (0, 1), "{span_class} {own}: the runs are sent once");
+                assert_eq!(run_synthesis(&m.doc, m.p), [3, want, 3], "{span_class} {own}");
+                assert_eq!(m.commit(), (0, 0), "{span_class} {own}: an unchanged commit sends nothing");
+            }
+            m.doc.set_class_list(m.p, "p real");
+            m.doc.set_class_list(m.span, &format!("{span_class} unslanted"));
+            m.commit();
+            assert_eq!(run_synthesis(&m.doc, m.p), [0, 1, 0], "{span_class}: the span keeps its own");
+        }
+
+        // The ellipsis is styled as the block is, not as the span it cuts.
+        let mut m = mixed("p nowrap narrow real", "unslanted");
+        m.commit();
+        assert_eq!(run_synthesis(&m.doc, m.p).last(), Some(&0));
+    }
+}
+
+/// Only the inherited value changes: no text, color, font or size with it.
+#[test]
+fn a_changed_font_synthesis_of_an_ancestor_reaches_the_runs() {
+    unsafe {
+        for spans in [&["one"][..], &["Hi ", "one"]] {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.styled_measure = Some(fixed_measure);
+            doc.load_stylesheet(CSS);
+            let outer = doc.create_node(Tag::View);
+            doc.insert_node(doc.root, outer, std::ptr::null_mut());
+            let p = doc.create_node(Tag::Text);
+            doc.set_class_list(p, "p");
+            doc.insert_node(outer, p, std::ptr::null_mut());
+            if let [text] = spans {
+                doc.set_text(p, text);
+            } else {
+                for text in spans {
+                    let n = doc.create_node(Tag::Text);
+                    doc.set_text(n, text);
+                    doc.insert_node(p, n, std::ptr::null_mut());
+                }
+            }
+            doc.commit(300., 200.);
+            for (class, want) in [("real", 0), ("unslanted", 1), ("", 3)] {
+                doc.set_class_list(outer, class);
+                doc.commit(300., 200.);
+                assert_eq!(run_synthesis(&doc, p), vec![want; spans.len()], "{spans:?} {class}");
             }
         }
     }

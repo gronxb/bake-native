@@ -45,6 +45,14 @@ class CloseFromInsideDeviceTest {
         }
     }
 
+    private inner class MeasuredView : View(activity) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val before = measuredWidth
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            if (before > 0 && measuredWidth != before) onResize?.invoke()
+        }
+    }
+
     /** One root in the window, and whether what it owned is gone. */
     private inner class Page(left: Int, top: Int, app: String) {
         val root = BakeNativeRootView(activity)
@@ -92,6 +100,7 @@ class CloseFromInsideDeviceTest {
             parent = FrameLayout(activity)
             activity.setContentView(parent)
             BakeNativeCustomViewRegistry.register(RESIZED) { ResizedView() }
+            BakeNativeCustomViewRegistry.register(MEASURED) { MeasuredView() }
         }
     }
 
@@ -177,16 +186,21 @@ class CloseFromInsideDeviceTest {
         main { one.root.destroy() }
     }
 
-    @Test fun aViewOfTheAppClosesWhileTheCoreLaysOut() {
+    @Test fun aViewOfTheAppClosesWhileTheCoreLaysOut() = closesWhileTheCoreLaysOut(RESIZED)
+
+    /** The core's frame measures a view of the app first, and lays it out after that. */
+    @Test fun aViewOfTheAppClosesInItsMeasure() = closesWhileTheCoreLaysOut(MEASURED)
+
+    private fun closesWhileTheCoreLaysOut(view: String) {
         // JavaScript returns first, the core returns first, and the core works without any JavaScript.
         for (order in listOf("core", "javascript", "core alone")) {
             val page = page(
                 """
-                var own = __bn.createCustom(${BakeNativeCustomViewRegistry.typeIdFor(RESIZED)});
+                var own = __bn.createCustom(${BakeNativeCustomViewRegistry.typeIdFor(view)});
                 __bn.style(own, 3, 90, 0);
                 __bn.style(own, 4, 20, 0);
                 __bn.insert(root, own, null);
-                var wide = __bn.createCustom(${BakeNativeCustomViewRegistry.typeIdFor(RESIZED)});
+                var wide = __bn.createCustom(${BakeNativeCustomViewRegistry.typeIdFor(view)});
                 __bn.style(wide, 4, 20, 0);
                 __bn.insert(root, wide, null);
                 function pressed() {
@@ -215,6 +229,84 @@ class CloseFromInsideDeviceTest {
             assertNull(order, page.root.host.onDocumentEnded)
             assertEquals(order, if (order == "javascript") listOf("end") else emptyList<String>(), page.notes.saved)
         }
+    }
+
+    /**
+     * `onLayout` after a commit of the host: a new size, a new text size, and one frame of a transition (#579). `height`
+     * is the only size that has transitions, and this one still runs when the test ends, so only a frame can have told
+     * the listener.
+     */
+    @Test fun aLayoutListenerCloses() {
+        for (cause in listOf("size", "text", "frame")) {
+            val page = page(
+                OBSERVED + """
+                if ("$cause" === "size") __bn.attr(watched, "style", "width: 100%; height: 20px");
+                if ("$cause" === "frame") __bn.attr(watched, "style", "width: 100px; height: 20px; transition: height 2s linear");
+                function told() { close(); save("end"); }
+                __bn.commit();
+                if ("$cause" === "frame") setTimeout(function () {
+                  __bn.attr(watched, "style", "width: 100px; height: 220px; transition: height 2s linear");
+                  __bn.commit();
+                }, 5);
+                """.trimIndent(),
+            )
+            if (cause != "frame") {
+                assertTrue("$cause: nothing told yet", page.notes.saved.isEmpty())
+                main {
+                    if (cause == "text") page.root.fontScaleOverride = 2f
+                    else page.root.layoutParams = page.root.layoutParams.apply { width -= 40 }
+                }
+            }
+            rest(600)
+            assertEquals(cause, listOf("end"), page.notes.saved)
+            page.assertAllGone()
+        }
+    }
+
+    /** The frames of a transition that leaves every box alone make no call for the layout listeners. */
+    @Test fun aFrameThatChangesNoBoxTellsNoLayoutListener() {
+        val page = page(
+            OBSERVED + """
+            function told() { save("told"); }
+            var others = globalThis.__bnDispatch;
+            globalThis.__bnDispatch = function (key, type) {
+              if (type === "transitionend") save("end");
+              return others(key, type);
+            };
+            __bn.handlers(watched, ${1 shl 9 or (1 shl 12)});
+            __bn.attr(watched, "style", "height: 20px; opacity: 1; transition: opacity 200ms linear");
+            __bn.commit();
+            setTimeout(function () {
+              __bn.attr(watched, "style", "height: 20px; opacity: 0.2; transition: opacity 200ms linear");
+              __bn.commit();
+            }, 5);
+            """.trimIndent(),
+        )
+        rest(800)
+        assertEquals(listOf("end"), page.notes.saved)
+        main { page.root.destroy() }
+    }
+
+    /** JavaScript can be in the middle of an update when a module makes the host commit. */
+    @Test fun aCommitInsideJavaScriptTellsTheListenerAfterIt() {
+        val page = page(
+            OBSERVED + """
+            var inside = false;
+            function told() { save(inside ? "inside" : "after " + (__bn.localRect(watched).height > before)); }
+            function pressed() { inside = true; close(); inside = false; save("end"); }
+            __bn.commit();
+            var before = __bn.localRect(watched).height;
+            """.trimIndent(),
+        )
+        page.closing = { page.root.fontScaleOverride = 2f }
+        main {
+            assertTrue(checkNotNull(box(page.root)).performClick())
+            // Read in the same turn of the main thread, so that no later commit can have helped.
+            assertEquals(listOf("end", "after true"), page.notes.saved)
+        }
+        rest()
+        assertEquals("told once", 2, page.notes.saved.size)
+        main { page.root.destroy() }
     }
 
     @Test fun aButtonInAnOpenLayerClosesAndNoLayerComesBack() {
@@ -262,6 +354,7 @@ class CloseFromInsideDeviceTest {
 
     private companion object {
         const val RESIZED = "CloseFromInsideResized"
+        const val MEASURED = "CloseFromInsideMeasured"
         val BOX = """
             var root = __bn.root(), box = __bn.create(0);
             __bn.style(box, 3, 120, 0);
@@ -271,6 +364,20 @@ class CloseFromInsideDeviceTest {
             globalThis.__bnDispatch = function (key, type) { if (type === "press") pressed(); return 0; };
             function close() { return __bn.invokeModule("Screen", "close", []); }
             function save(text) { return __bn.invokeModule("Notes", "save", [text]); }
+
+        """.trimIndent()
+        /** A box with a text, below the pressed box, whose size JavaScript observes: `told()`. */
+        val OBSERVED = """
+            var watched = __bn.create(0), text = __bn.create(1);
+            __bn.text(text, "Text");
+            __bn.insert(watched, text, null);
+            __bn.handlers(watched, 512);
+            __bn.insert(root, watched, null);
+            globalThis.__bnDispatch = function (key, type) {
+              if (type === "press") pressed();
+              if (type === "layout" && key === 0) told();
+              return 0;
+            };
 
         """.trimIndent()
         val GO_ON = """

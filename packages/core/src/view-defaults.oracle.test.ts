@@ -24,7 +24,7 @@ inline-block and table displays must fail with a display diagnostic.
 For every selector, the UA rule contains exactly those three declarations,
 using .bn-view when omitted. React ships them at zero specificity.
 For every native and web View selector, only those declarations and an
-optional solid, zero-width border reset apply. For every outer Text selector,
+optional border reset of `none` apply. For every outer Text selector,
 the sheet leaves shrink, minimum width and positioning at their CSS defaults.
 For every child tree, nonempty strings and finite numbers supply text in
 slot order. Arrays expose slots recursively and elements remain opaque.
@@ -227,7 +227,7 @@ function shipped(css: string, selector: string) {
         .trim()
         .toLowerCase()
         .split(/\s*:\s*/);
-      if ((name === 'border-style' && value === 'solid') || (name === 'border-width' && value === '0')) continue;
+      if (name === 'border' && value === 'none') continue;
       pairs.push([name, value]);
     }
   }
@@ -268,7 +268,7 @@ oracleProperty<string, { layout: readonly (readonly string[])[] }>({
       'flex-shrink: 0',
       'min-width: 0',
       'position: relative',
-      ...(selector.endsWith('text') ? [] : ['align-content: flex-start', 'min-height: 0']),
+      ...(selector.endsWith('text') ? [] : ['align-content: flex-start', 'min-height: 0', 'border-style: solid']),
     ].map((declaration) => ({
       name: selector + ' sets ' + declaration,
       law: sheetLaw,

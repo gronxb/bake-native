@@ -1,16 +1,14 @@
-//! Resolve chrome and overlay hits before dispatching a click to page content.
+//! Resolve overlay hits before dispatching a click to page content.
 use super::*;
 use bake_core::press::Press;
 
 impl ClickRoute {
-    /// `None` for the page's own content.
-    pub(super) fn control(&self) -> Option<PressedControl> {
-        let (node, item) = match self {
-            Self::Node { .. } => return None,
-            Self::DismissSheet(sheet) => (*sheet, None),
-            Self::Chrome(invoke) => (invoke.node_ptr as *mut Node, Some(invoke.item_id.clone())),
-        };
-        Some((unsafe { u64::from((*node).layout_id) }, item))
+    /// The layout ID of the sheet this dismisses. `None` for the page's own content.
+    pub(super) fn backdrop(&self) -> Option<u64> {
+        match self {
+            Self::Node { .. } => None,
+            Self::DismissSheet(sheet) => Some(unsafe { u64::from((**sheet).layout_id) }),
+        }
     }
 }
 
@@ -22,27 +20,6 @@ impl BakeDesktopHost {
                 SheetHit::Target(hit) => ClickRoute::Node { hit },
                 SheetHit::Backdrop(node) => ClickRoute::DismissSheet(node),
             };
-        }
-        let inside = |f: Frame| x >= f.x && y >= f.y && x < f.x + f.w && y < f.y + f.h;
-
-        if !self.doc.has_modal() {
-            let (headers, tabbars) = unsafe { collect_chrome_from_doc(&self.doc) };
-
-            for hdr in headers {
-                for item in hdr.left_items.into_iter().chain(hdr.right_items.into_iter()) {
-                    if !item.disabled && inside(item.hit_bounds) {
-                        return ClickRoute::Chrome(ChromeInvoke::header_item(hdr.node_ptr, item.id));
-                    }
-                }
-            }
-
-            for tb in tabbars {
-                for item in tb.items {
-                    if !item.disabled && inside(item.hit_bounds) {
-                        return ClickRoute::Chrome(ChromeInvoke::tab(tb.node_ptr, item.id));
-                    }
-                }
-            }
         }
 
         let hit = unsafe { self.doc.hit_test(x, y) };
@@ -58,9 +35,9 @@ impl BakeDesktopHost {
         let press = if start.is_some() { press } else { Press::Idle };
         let outside = self.doc.overlays.take_outside();
         let route = self.click_route(x, y);
-        let control = route.control();
-        // A bar item or a backdrop that was not pressed, or whose press ended, is not clicked.
-        if control.is_some() && start.as_ref().is_some_and(|s| s.control != control) {
+        let backdrop = route.backdrop();
+        // A backdrop that was not pressed, or whose press ended, is not clicked.
+        if backdrop.is_some() && start.as_ref().is_some_and(|s| s.backdrop != backdrop) {
             return false;
         }
         match route {
@@ -72,7 +49,6 @@ impl BakeDesktopHost {
                 self.commit_current();
                 true
             }
-            ClickRoute::Chrome(invoke) => self.dispatch_chrome_invoke(invoke),
             ClickRoute::Node { hit } => {
                 // Pointer-up listeners can replace the blocker before click dispatch.
                 if start.as_ref().is_some_and(|s| s.show != self.modal_show()) {
@@ -99,6 +75,7 @@ impl BakeDesktopHost {
     }
 
     fn click_with_focus(&mut self, hit: *mut Node, x: f32, y: f32) -> bool {
+        unsafe { self.doc.note_press(hit) };
         if hit.is_null() {
             self.set_focus_with_events(std::ptr::null_mut(), false);
             return false;

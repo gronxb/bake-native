@@ -248,11 +248,15 @@ override fun com.bakenative.BakeChart.applyFrame(l: Int, t: Int, r: Int, b: Int)
 override fun com.bakenative.BakeChart.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeChart.onDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeChart.onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int): Unit
+override fun com.bakenative.BakeControlView.addChildrenForAccessibility(outChildren: ArrayList<View>): <inferred>
 override fun com.bakenative.BakeControlView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeControlView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeControlView.dispatchDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeControlView.dispatchTouchEvent(ev: MotionEvent): Boolean
 override fun com.bakenative.BakeControlView.draw(canvas: Canvas): Unit
+override fun com.bakenative.BakeControlView.onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo): Unit
+override fun com.bakenative.BakeControlView.onRequestSendAccessibilityEvent(child: View, event: AccessibilityEvent): Boolean
+override fun com.bakenative.BakeControlView.performAccessibilityAction(action: Int, arguments: Bundle?): Boolean
 override fun com.bakenative.BakeHeaderView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeHeaderView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeImageView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
@@ -279,6 +283,7 @@ override fun com.bakenative.BakeRecyclerList.applyFrame(l: Int, t: Int, r: Int, 
 override fun com.bakenative.BakeRecyclerList.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeRecyclerList.draw(canvas: Canvas): Unit
 override fun com.bakenative.BakeRecyclerList.onAttachedToWindow(): Unit
+override fun com.bakenative.BakeRecyclerList.onInterceptTouchEvent(e: MotionEvent): Boolean
 override fun com.bakenative.BakeRecyclerList.requestLayout(): Unit
 override fun com.bakenative.BakeScroll.computeHorizontalScrollExtent(): Int
 override fun com.bakenative.BakeScroll.computeHorizontalScrollOffset(): Int
@@ -295,6 +300,7 @@ override fun com.bakenative.BakeScroll.onScrollChanged(l: Int, t: Int, oldl: Int
 override fun com.bakenative.BakeScroll.onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int): Unit
 override fun com.bakenative.BakeScroll.onTouchEvent(ev: MotionEvent): Boolean
 override fun com.bakenative.BakeScroll.performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean
+override fun com.bakenative.BakeScroll.requestChildRectangleOnScreen(child: View, rectangle: Rect, immediate: Boolean): Boolean
 override fun com.bakenative.BakeSvgView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeSvgView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeSvgView.onDraw(canvas: Canvas): Unit
@@ -305,6 +311,8 @@ override fun com.bakenative.BakeTabBarView.applyFrame(l: Int, t: Int, r: Int, b:
 override fun com.bakenative.BakeTabBarView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeText.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeText.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
+override fun com.bakenative.BakeText.onAttachedToWindow(): Unit
+override fun com.bakenative.BakeText.onConfigurationChanged(newConfig: Configuration): Unit
 override fun com.bakenative.BakeText.onDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeText.onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo): Unit
 override fun com.bakenative.BakeText.onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int): Unit
@@ -319,6 +327,7 @@ override fun com.bakenative.BakeTextInput.onFocusChanged(focused: Boolean, direc
 override fun com.bakenative.BakeTextInput.onPreDraw(): Boolean
 override fun com.bakenative.BakeTextInput.onSelectionChanged(selStart: Int, selEnd: Int): Unit
 override fun com.bakenative.BakeTextInput.onTouchEvent(event: MotionEvent): Boolean
+override fun com.bakenative.BakeTextInput.requestRectangleOnScreen(rectangle: Rect?, immediate: Boolean): Boolean
 override fun com.bakenative.BakeVideoView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeVideoView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeVideoView.onDetachedFromWindow(): Unit

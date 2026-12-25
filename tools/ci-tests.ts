@@ -6,6 +6,7 @@
 // Kotlin and Rust tests belong to the job whose build picks up their directory. A test file that
 // belongs to no job is an error unless tools/ci-test-exceptions.json gives the reason. The Android tests
 // that need a device are a group of their own: a person runs them, no CI job (tools/android-device-tests/).
+// The files of ALSO_ON_LINUX run in a macOS job and in `unit-tests`.
 import { isDeviceTest } from './android-device-tests/list.ts';
 
 export const UNIT_JOB = 'unit-tests';
@@ -66,6 +67,34 @@ export const CI_JOBS: readonly CiJob[] = [
   },
 ];
 
+export interface SharedTest {
+  /** Why the macOS job runs it as well. */
+  readonly reason: string;
+  /** What its tests leave out on Linux, although they pass there. */
+  readonly notOnLinux?: string;
+}
+
+/** Tests that a macOS job names and `unit-tests` runs as well, before the merge. */
+export const ALSO_ON_LINUX: Readonly<Record<string, SharedTest>> = {
+  'packages/cli/test/first-screen-bake.test.ts': {
+    reason: 'one test starts the Hermes host, which does not build on Linux',
+    notOnLinux: 'the test that starts the Hermes host is skipped',
+  },
+  'packages/cli/test/lazy-chunks.test.ts': {
+    reason: 'its tests start the built bundles in the Hermes host, which does not build on Linux',
+    notOnLinux: 'the bundles are built and compared, but not started in Hermes',
+  },
+  'packages/cli/test/native-dev.test.ts': {
+    reason: 'its patches are bytecode, and each system has a hermesc of its own',
+  },
+  'packages/cli/test/vite-config.test.ts': {
+    reason: 'it builds for iOS with the hermesc of the system, in a temporary folder that is a link on macOS',
+  },
+  'tools/check-cargo-outputs.test.ts': {
+    reason: 'the rust stage runs it first, to stop before a cargo build that would fail',
+  },
+};
+
 const JS_TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const NATIVE_TEST = /Tests?\.(?:swift|kt)$|\/androidTest\/.*\.kt$|\/(?:uikit-tests|Tests)\/.*\.swift$/;
 
@@ -99,6 +128,8 @@ export function testFilters({ args }: CiStep): string[] | null {
 
 export interface Assignment {
   readonly jobs: ReadonlyMap<string, readonly string[]>;
+  /** In two jobs: a macOS job and `unit-tests`. */
+  readonly shared: readonly string[];
   /** Copies of a registry module's test in an app: the registry's own file is the one that counts. */
   readonly copies: readonly string[];
   /** Run by hand on an Android device, not by CI. */
@@ -106,12 +137,16 @@ export interface Assignment {
   readonly unowned: readonly string[];
 }
 
-/** Gives each test file to exactly one job. `stepsOf` returns a job's stages on that job's platform. */
+/**
+ * Gives each test file to one job, and the ones of `also` to `unit-tests` too. `stepsOf` returns a job's
+ * stages on that job's platform.
+ */
 export function assignTests(
   files: readonly string[],
   blobOf: ReadonlyMap<string, string>,
   stepsOf: (job: CiJob) => StageSteps,
   ciJobs: readonly CiJob[] = CI_JOBS,
+  also: Readonly<Record<string, SharedTest>> = ALSO_ON_LINUX,
 ): Assignment {
   const jobs = new Map<string, string[]>([...ciJobs.map((j) => j.name), UNIT_JOB].map((name) => [name, []]));
   const filters = ciJobs.map((job) => {
@@ -121,6 +156,7 @@ export function assignTests(
     return job.stages.flatMap((id) => steps[id]!.flatMap((s) => testFilters(s) ?? []));
   });
   const registry = new Set(files.filter((f) => f.startsWith('registry/')).map((f) => blobOf.get(f)));
+  const shared: string[] = [];
   const copies: string[] = [];
   const device: string[] = [];
   const unowned: string[] = [];
@@ -130,6 +166,10 @@ export function assignTests(
       // Vitest does not collect plain JavaScript tests; `node --test` must name them.
       if (at < 0 && !/\.tsx?$/.test(file)) unowned.push(file);
       else jobs.get(at < 0 ? UNIT_JOB : ciJobs[at]!.name)!.push(file);
+      if (also[file] && ciJobs[at]?.platform === 'darwin') {
+        jobs.get(UNIT_JOB)!.push(file);
+        shared.push(file);
+      }
       continue;
     }
     const job = ciJobs.find((j) => j.native.some((r) => r.test(file)));
@@ -138,7 +178,31 @@ export function assignTests(
     else if (!file.startsWith('registry/') && registry.has(blobOf.get(file))) copies.push(file);
     else unowned.push(file);
   }
-  return { jobs, copies, device, unowned };
+  return { jobs, shared, copies, device, unowned };
+}
+
+/** The changed test files that no Linux job runs, or that Linux runs in part: a line each, for a person to read. */
+export function notOnLinux(
+  changed: readonly string[],
+  a: Assignment,
+  ciJobs: readonly CiJob[] = CI_JOBS,
+  also: Readonly<Record<string, SharedTest>> = ALSO_ON_LINUX,
+): string[] {
+  const where = new Map<string, string>();
+  for (const f of a.unowned) where.set(f, 'no CI job runs it');
+  for (const f of a.device) where.set(f, 'only by hand, on an Android device');
+  for (const f of a.copies) where.set(f, "a copy, CI runs the registry's own file");
+  for (const { name, platform } of ciJobs)
+    if (platform === 'darwin') for (const f of a.jobs.get(name) ?? []) where.set(f, `only in ${name} (macOS)`);
+  for (const f of a.shared) {
+    const missing = also[f]?.notOnLinux;
+    if (missing) where.set(f, `on Linux in part: ${missing}`);
+    else where.delete(f);
+  }
+  return [...new Set(changed)]
+    .filter((f) => where.has(f))
+    .sort()
+    .map((f) => `${f}: ${where.get(f)}`);
 }
 
 export interface FailingTest {
@@ -165,8 +229,16 @@ export interface Exceptions {
 const keyOf = (e: { file: string; test?: string }): string => (e.test === undefined ? e.file : `${e.file} > ${e.test}`);
 
 /** Problems of the exceptions list and the assignment, one line each. `base` is the list on main. */
-export function assignmentProblems(a: Assignment, list: Exceptions, base: Exceptions | null): string[] {
+export function assignmentProblems(
+  a: Assignment,
+  list: Exceptions,
+  base: Exceptions | null,
+  also: Readonly<Record<string, SharedTest>> = {},
+): string[] {
   const out: string[] = [];
+  const shared = new Set(a.shared);
+  for (const f of Object.keys(also))
+    if (!shared.has(f)) out.push(`${f}: remove it from ALSO_ON_LINUX, no macOS job runs it or the file is gone`);
   const noJob = new Set(list.noJob.map((e) => e.file));
   for (const f of a.unowned) if (!noJob.has(f)) out.push(`${f}: no CI job runs this test file`);
   const unowned = new Set(a.unowned);
@@ -194,6 +266,7 @@ export const SLOW_FILES: Readonly<Record<string, number>> = {
   'tests/fail-closed/apps-markup.test.ts': 425,
   'packages/cli/test/native-link-builds.test.ts': 341,
   'packages/cli/test/swift-ui-target-dev.test.ts': 314,
+  'tests/fail-closed/filter-shadcn.test.ts': 281,
   'tests/fail-closed/apps-first-screen.test.ts': 241,
   'tests/fail-closed/apps-ui.test.ts': 220,
   'tests/fail-closed/renderer-rules.test.ts': 201,
@@ -201,6 +274,7 @@ export const SLOW_FILES: Readonly<Record<string, number>> = {
   'tests/fail-closed/app-rules.test.ts': 187,
   'tests/fail-closed/apps-globals.test.ts': 174,
   'tests/aot-check/aot-check.test.ts': 173,
+  'packages/cli/test/lazy-chunks.test.ts': 156,
   'tests/fail-closed/first-frame.test.ts': 152,
   'tests/fail-closed/platform-files.test.ts': 141,
   'packages/cli/test/native-link-modules.test.ts': 127,
@@ -216,10 +290,12 @@ export const SLOW_FILES: Readonly<Record<string, number>> = {
   'packages/octane/test/pressable-display.web.test.ts': 35,
   'packages/cli/test/web-favicon.test.ts': 35,
   'packages/cli/test/native.test.ts': 34,
+  'packages/cli/test/first-screen-bake.test.ts': 32,
   'packages/cli/test/unsupported-noop.test.ts': 27,
   'packages/cli/test/web-prefetch.test.ts': 23,
   'tests/native-modules/custom-view.test.ts': 23,
   'packages/cli/test/export-condition.test.ts': 22,
+  'packages/cli/test/native-dev.test.ts': 21,
 };
 
 /**

@@ -48,6 +48,7 @@ import com.bakenative.flushPendingListUpdates
 import com.bakenative.releaseViewResources
 import com.bakenative.setA11yImpl
 import com.bakenative.setListFlags
+import com.bakenative.setTextInsets
 import com.bakenative.setTransformMatrix
 
 /** One registry per host. Rust allocates monotonically from 2, reserving 1 for the supplied root. */
@@ -280,6 +281,9 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
 
     override fun setText(view: Long, runs: DecodedTextRuns) = host.applyBatchText(resolve(view), runs)
 
+    override fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float) =
+        host.setTextInsets(resolve(view), top, right, bottom, left)
+
     override fun setImage(view: Long, image: DecodedImage) {
         with(image) {
             val (top, right, bottom, left) = insets
@@ -300,7 +304,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
                     require(target is BakeTextInput) { "Expected TextInput at view $view" }
                     target.applyEditMode(multiline != 0, readOnly != 0)
                     target.applyPlaceholder(placeholder)
-                    target.applyPlaceholderColor(placeholderArgb != 0, placeholderArgb)
+                    target.applyPlaceholderColor(placeholderArgb)
                     target.applySecureTextEntry(secure != 0)
                     return target.applyControlValue(value, disabled != 0)
                 }

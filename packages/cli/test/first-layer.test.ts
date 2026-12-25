@@ -1,6 +1,7 @@
 // The primitives' defaults are like a browser's own defaults: every rule of the app wins over them,
 // on web and native, with and without cascade layers. In a stylesheet with layers they are in the
 // first one (`bake-controls`), together with the control baseline.
+// Runs `cargo build` when the native tools are not built yet.
 import assert from 'node:assert/strict';
 import {
   mkdirSync,
@@ -280,6 +281,94 @@ for (const renderer of RENDERERS) {
     },
   );
 }
+
+// A border needs a style (CSS Backgrounds 3 §3.3), on every primitive and in every state of a field.
+// The base styles of an app may give one to every element, as Tailwind's do.
+const BORDERS = {
+  width: ['0px none', '4px solid'],
+  style: ['3px solid', '0px solid'],
+  both: ['4px solid', '4px solid'],
+  border: ['1px solid', '1px solid'],
+  'border-b-2': ['0px none', '0px solid'],
+} as const;
+const BASE = '* { border: 0 solid; }';
+const OWN = '.width { border-width: 4px; } .style { border-style: solid; } .both { border: 4px solid; }\n';
+/** The stylesheet, and whether its base rule gives every element a style. */
+const SHEETS = {
+  'without base styles': [TAILWIND + OWN, 0],
+  'with base styles in a layer': [
+    `@layer theme, base, utilities;\n${TAILWIND}@layer base { ${BASE} }\n@layer utilities { ${OWN} }\n`,
+    1,
+  ],
+  // As Tailwind 3 writes them. A layered class loses to them, so only the app's own classes count.
+  'with base styles without a layer': [`${BASE}\n${OWN}`, 1],
+} as const;
+const FIELDS = { on: '', off: 'editable={false}' };
+
+for (const renderer of RENDERERS)
+  for (const [where, [sheet, i]] of Object.entries(SHEETS))
+    test(`${renderer}: a border needs a style on each primitive, ${where}`, { timeout: 120_000 }, async () => {
+      const tailwind = sheet.includes('tailwindcss');
+      const names = Object.keys(BORDERS).filter((name) => tailwind || OWN.includes(`.${name} `));
+      const boxes = Object.keys(PRIMITIVES).flatMap((primitive) =>
+        names.flatMap((name) =>
+          Object.entries(primitive === 'TextInput' || primitive === 'Multiline' ? FIELDS : { on: '' }).map(
+            ([state, prop]) => ({ id: `${primitive} ${name} ${state}`, primitive, name, state, prop }),
+          ),
+        ),
+      );
+      const [attributes, elements] = [0, 1].map((at) =>
+        Object.fromEntries(Object.entries(PRIMITIVES).map(([name, both]) => [name, both[at]!])),
+      );
+      const jsx = boxes.map(({ id, primitive, name, prop }) => {
+        const tag = primitive === 'Multiline' ? 'TextInput' : primitive;
+        const text = tag === 'Text' ? 'text' : tag === 'Pressable' ? '<Text>press</Text>' : '';
+        const open = `<${tag} ${attributes![primitive]} ${prop} nativeID="${id}" class="${name}"`;
+        return text ? `${open}>${text}</${tag}>` : `${open} />`;
+      });
+      const rows = '<View class="divide-y"><View nativeID="row 1" /><View nativeID="row 2" /></View>';
+      const root = app(
+        renderer,
+        { 'src/styles.css': sheet },
+        // The app's stylesheet before the renderer: the defaults still come first.
+        `import './styles.css';\n${component(renderer, `<View>${jsx.join('\n')}${rows}</View>`)}`,
+      );
+      const native = await build(root, renderer);
+      const body =
+        boxes
+          .map(({ id, primitive, name, state }) =>
+            elements!
+              [primitive]!.replace('CLASS', name)
+              .replace(/^<\S+/, (tag) => `${tag} id="${id}"${state === 'off' ? ' disabled' : ''}`),
+          )
+          .join('') +
+        '<bake-container class="divide-y"><bake-container id="row 1"></bake-container><bake-container id="row 2"></bake-container></bake-container>';
+      const top = ['border-top-width', 'border-top-style'];
+      const bottom = ['border-bottom-width', 'border-bottom-style'];
+      const wanted = {
+        ...Object.fromEntries(boxes.map(({ id }) => [id, top])),
+        ...Object.fromEntries(['row 1', 'row 2'].map((id) => [id, bottom])),
+      };
+      const expected = {
+        ...Object.fromEntries(boxes.map(({ id, name }) => [id, BORDERS[name as keyof typeof BORDERS][i]])),
+        'row 1': tailwind ? '1px solid' : '0px solid',
+        'row 2': i ? '0px solid' : '0px none',
+      };
+      const pages = { web: await open(root), native: await openNative(native, body) };
+      for (const [target, page] of Object.entries(pages)) {
+        assert.deepEqual({ [target]: await read(page, wanted) }, { [target]: expected });
+        for (const primitive of ['TextInput', 'Multiline'])
+          for (const name of names) {
+            const id = `${primitive} ${name} on`;
+            await page.locator(`[id="${id}"]`).focus();
+            assert.deepEqual(await read(page, { [id]: top }), { [id]: expected[id] }, `${target}, focused`);
+          }
+        for (const primitive of tailwind ? Object.keys(PRIMITIVES) : []) {
+          const id = `${primitive} border-b-2 on`;
+          assert.deepEqual(await read(page, { [id]: bottom }), { [id]: '2px solid' }, target);
+        }
+      }
+    });
 
 // ---------------------------------------------------------------- the order of the stylesheets
 

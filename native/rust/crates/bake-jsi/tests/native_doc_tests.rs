@@ -1,11 +1,11 @@
 //! Run the same Hermes history against three concrete document layouts.
 use bake_core::baked::{encode_baked_from_doc, load_baked};
 use bake_core::doc::{CommitStats, Doc, HostCallbacks};
-use bake_core::style_keys::{StyleKey, UNIT_POINT};
+use bake_core::style_keys::{HANDLER_LAYOUT, StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
 use bake_jsi::doc_ops;
-use bake_jsi::{BakeRuntime, JsiDocHandle, JsiEnvC, bake_jsi_runtime_free, bake_jsi_runtime_new};
+use bake_jsi::{BakeRuntime, JsiDocHandle, JsiEnvC, JsiValue, bake_jsi_runtime_free, bake_jsi_runtime_new};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
@@ -677,6 +677,37 @@ fn layout_frame_preserves_parent_coordinates_under_nested_transforms() {
 }
 
 #[test]
+fn js_sees_the_changes_of_observed_boxes_by_its_own_commits_and_by_the_host() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(&rt, &format!(r#"
+        var b = __bn, box = b.create(0), at = [b.layoutChanges()];
+        function changed(what, expected) {{
+            at.push(b.layoutChanges());
+            if ((at.at(-1) !== at.at(-2)) !== expected) throw Error(what + ': ' + at);
+        }}
+        b.attr(box, 'style', 'height:20px');
+        b.handlers(box, {HANDLER_LAYOUT});
+        b.insert(b.root(), box, null);
+        changed('before the commit', false);
+        b.commit();
+        changed('the first layout', true);
+        b.commit();
+        changed('nothing new', false);
+        b.attr(box, 'style', 'height:30px');
+        b.commit();
+        changed('a new height', true);
+    "#));
+    unsafe {
+        let node = (&(*doc.root).children)[0];
+        doc.set_attr(node, "style", Some("height:40px"));
+        doc.commit(320., 480.);
+        assert!(doc.take_layout_report(), "a commit of the host leaves its note");
+    }
+    eval(&rt, "changed('a commit of the host', true);");
+}
+
+#[test]
 fn toolbar_binding_rejects_invalid_bridge_numbers_before_narrowing() {
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     let rt = runtime(&mut doc);
@@ -698,11 +729,41 @@ fn toolbar_binding_rejects_invalid_bridge_numbers_before_narrowing() {
 }
 
 #[test]
+fn a_page_scrolls_to_the_focused_field_through_the_keyboard_binding_only_when_it_contains_it() {
+    for (position, top, end) in [("relative", 680, 240.), ("static", 580, 100.)] {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let rt = unsafe { BakeRuntime::new(&mut *doc, &JsiEnvC::default(), 390., 800., 1.) };
+        eval(&rt, &format!(r#"
+            var b = __bn, scroll = b.create(3), content = b.create(0), field = b.create(5);
+            b.insert(b.root(), scroll, null);
+            b.insert(scroll, content, null);
+            b.insert(content, field, null);
+            b.attr(scroll, 'style', 'height: 100%; position: {position}');
+            b.attr(content, 'style', 'height: 1200px; flex-shrink: 0');
+            b.attr(field, 'style', 'position: absolute; box-sizing: border-box; height: 40px; top: {top}px');
+            b.bindKeyboard(content, 6, 20, 0);
+            b.commit();
+            b.scrollTo(scroll, 0, 100);
+            b.focus(field);
+            if (b.rect(field).y !== 580) throw Error('the field is not at 580');
+        "#));
+        unsafe {
+            doc.keyboard_frame(bake_core::doc::KeyboardFrame {
+                phase: 1, height: 300., target: 300., visible: true, progress: 1., ..Default::default()
+            });
+        }
+        eval(&rt, "b.bindKeyboard(scroll, 8, 20, 0);");
+        let scrolled = unsafe { (*(&(*doc.root).children)[0]).scroll_y };
+        assert_eq!(scrolled, end, "{position}");
+    }
+}
+
+#[test]
 fn keyboard_reads_and_direct_binding_do_not_subscribe_to_motion() {
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     let rt = unsafe { BakeRuntime::new(&mut *doc, &JsiEnvC::default(), 390., 844., 1.) };
     let mut frame = bake_core::doc::KeyboardFrame {
-        phase: 4, height: 120., target: 300., visible: true, progress: 0.4, inset: 20., duration: 250.,
+        phase: 4, height: 120., target: 300., pan: 0., visible: true, progress: 0.4, inset: 20., duration: 250.,
     };
     assert!(!unsafe { doc.keyboard_frame(frame) });
     eval(&rt, r#"
@@ -728,6 +789,9 @@ fn keyboard_reads_and_direct_binding_do_not_subscribe_to_motion() {
     "#);
     frame.height = 200.;
     assert!(unsafe { doc.keyboard_frame(frame) });
+    frame.pan = 80.;
+    assert!(unsafe { doc.keyboard_frame(frame) });
+    eval(&rt, "var k = b.keyboardState(); if (k.height !== 120 || k.targetHeight !== 220) throw Error('pan ' + JSON.stringify(k));");
 }
 
 #[test]
@@ -761,4 +825,41 @@ fn modal_commit_reports_the_first_control_then_the_pressed_opener_once() {
     "#,
     );
     assert_eq!(doc.input.focused, unsafe { (&(*doc.root).children)[1] });
+}
+
+#[test]
+fn script_focus_shows_by_the_last_input_the_core_saw() {
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, root = b.root();
+        function button() {
+            var n = b.create(0);
+            b.attr(n, "tabindex", "0");
+            b.insert(root, n);
+            return n;
+        }
+        var one = button(), two = button();
+        globalThis.__bnDispatch = function () { return 1; };
+        b.commit();
+        b.focus(one);
+    "#,
+    );
+    assert!(doc.input.focus_visible, "no input yet");
+    let keydown = |ctrl| {
+        let extra = JsiValue::Object(vec![("ctrlKey".into(), JsiValue::Bool(ctrl))]);
+        rt.dispatch_event(null_mut(), "keydown", 0., Some(&extra));
+    };
+    let two = unsafe { (&(*doc.root).children)[1] };
+    unsafe { doc.note_press(two) };
+    eval(&rt, "b.focus(two)");
+    assert!(!doc.input.focus_visible, "after a press");
+    keydown(true);
+    eval(&rt, "b.focus(one)");
+    assert!(!doc.input.focus_visible, "a shortcut is not navigation");
+    keydown(false);
+    eval(&rt, "b.focus(two)");
+    assert!(doc.input.focus_visible, "after a key");
 }

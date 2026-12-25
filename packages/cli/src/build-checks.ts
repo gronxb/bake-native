@@ -59,6 +59,18 @@ export interface SourcePos {
   abs?: string;
 }
 
+/** A read of an `Intl` API in the source. */
+export interface IntlUse extends SourcePos {
+  api: string;
+}
+
+/** Where a chunk reads the `Intl` APIs that the app's Intl library adds. */
+export function intlExtensionUses({ program, where }: Pick<PreparedBundleCheck, 'program' | 'where'>): IntlUse[] {
+  return intlUses(program)
+    .filter(({ name }) => isExtension(name))
+    .map(({ name, start }) => ({ ...where(start), api: name }));
+}
+
 /** Check the emitted chunks, including lazy modules, at the same positions as global checks. */
 export function intlLint(
   { program, where }: Pick<PreparedBundleCheck, 'program' | 'where'>,
@@ -72,7 +84,7 @@ export function intlLint(
 }
 
 /**
- * @bake-native/octane/ui/swift-ui on a target SwiftUI does not draw on (Android, Windows). Its swiftui-* hosts
+ * @bake-native/octane/ui/swift-ui on a target SwiftUI does not draw on (macOS, Android, Windows). Its swiftui-* hosts
  * in the bundle are element-target findings inside swift-ui/index.tsrx, one per element, whenever
  * the module is in the bundle. What matters is whether the app renders a SwiftUI component on
  * this target: `uses` are the live reads of its components from app code (checkBundle; reads in

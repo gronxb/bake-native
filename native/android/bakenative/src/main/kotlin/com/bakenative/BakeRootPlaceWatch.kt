@@ -17,6 +17,7 @@ import android.view.ViewTreeObserver
 internal class BakeRootPlaceWatch(private val root: BakeNativeRootView) :
     ViewTreeObserver.OnPreDrawListener, Choreographer.FrameCallback {
     val placement = BakeRootPlacement()
+    private val pan = BakeImePan(root)
     private var watching = false
 
     /** Called when the root is attached. A destroyed root stays destroyed, so it has nothing to watch. */
@@ -29,6 +30,7 @@ internal class BakeRootPlaceWatch(private val root: BakeNativeRootView) :
     /** Called when the root is detached, while it still has the observer of its window, and at its end. */
     fun stop() {
         placement.leaves()
+        pan.stop()
         Choreographer.getInstance().removeFrameCallback(this)
         if (!watching) return
         watching = false
@@ -37,6 +39,7 @@ internal class BakeRootPlaceWatch(private val root: BakeNativeRootView) :
     }
 
     override fun onPreDraw(): Boolean {
+        pan.beforeDraw()
         if ((placement.moves && !placement.unchecked) || !placeMatters()) return true
         val place = root.laidOutPlaceInWindow()
         // Compose gives the first insets after the layout of the root, and scrolling lays nothing out. Bars that stay

@@ -32,14 +32,6 @@ internal fun BakeNativeRootView.hostActivity(): Activity? {
     return null
 }
 
-private fun hasHostActionBar(act: Activity): Boolean {
-    if (act.actionBar?.isShowing == true) return true
-    return runCatching {
-        val ab = act.javaClass.getMethod("getSupportActionBar").invoke(act) ?: return@runCatching false
-        ab.javaClass.getMethod("isShowing").invoke(ab) == true
-    }.getOrDefault(false)
-}
-
 internal fun BakeNativeRootView.restoreWindowChrome() {
     val saved = savedWindowChrome ?: return
     savedWindowChrome = null
@@ -59,49 +51,11 @@ internal fun BakeNativeRootView.restoreWindowChrome() {
     syncModalBarIcons()
 }
 
-private fun BakeNativeRootView.detectOpaquePageBackground(
-    group: ViewGroup,
-    depth: Int = 0,
-    offsetY: Int = 0,
-): Int? {
-    if (depth > 2 || width <= 0 || height <= 0) return null
-    val minW = width * 0.9f
-    val minH = height * 0.75f
-    val maxTopPx = 16f * density
-    for (i in 0 until group.childCount) {
-        val child = group.getChildAt(i)
-        if (child.visibility != View.VISIBLE || child.alpha <= 0.01f) continue
-        val childTopInScroll = offsetY + child.top
-        if (childTopInScroll > maxTopPx) continue
-        if (child is BakeView && child.width >= minW && child.height >= minH) {
-            val bg = child.currentBackgroundArgb()
-            if (bg != null && ((bg ushr 24) and 0xFF) > 128) {
-                return bg
-            }
-        }
-        if (child is ViewGroup && child.width >= minW && child.height >= minH) {
-            val nested = detectOpaquePageBackground(child, depth + 1, childTopInScroll)
-            if (nested != null) return nested
-        }
-    }
-    return null
-}
-
 internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: Int? = null) {
     if (fitsContent) return
-    val bg = overrideBg ?: run {
-        val h = nativeHandle
-        val rootBg = if (h != 0L) jniRootBgArgb(h) else 0
-        if (((rootBg ushr 24) and 0xFF) > 128) {
-            rootBg
-        } else {
-            detectOpaquePageBackground(pageScrollView)
-                ?: if (((rootBg ushr 24) and 0xFF) > 0) rootBg else null
-                // Nothing the page paints: Chromium's canvas (white unless the page opts into
-                // a dark color-scheme), never the system's dark background.
-                ?: if (h != 0L) jniCanvasArgb(h) else null
-        }
-    } ?: return
+    // The core knows the page from its first commit on, before Android has given a view its size.
+    val h = nativeHandle
+    val bg = overrideBg ?: if (h != 0L) jniPageBackgroundArgb(h) else return
     if (bg != lastSyncedPageBg) {
         lastSyncedPageBg = bg
         setBackgroundColor(bg)

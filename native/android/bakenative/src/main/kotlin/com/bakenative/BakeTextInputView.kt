@@ -1,15 +1,16 @@
 package com.bakenative
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
 import android.text.Layout
+import android.text.Spanned
 import android.text.TextWatcher
 import android.text.method.KeyListener
 import android.text.method.PasswordTransformationMethod
@@ -31,7 +32,6 @@ import kotlin.math.roundToInt
 open class BakeTextInput(context: Context, multiline: Boolean = false) : EditText(context), BakeFramedView {
     /** The CSS box with `background-clip: padding-box` or unequal border sides (the shared painter). */
     private val boxBackground = BakeBoxDrawable()
-    private val defaultHintTextColors: ColorStateList? = hintTextColors
 
     /** Each side's border width, px, when they differ (after `applyVisual`): drawn as a ring. */
     internal fun applyBorderWidths(top: Float, right: Float, bottom: Float, left: Float) {
@@ -39,12 +39,9 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         if (boxBackground.box.hasDrawableContent) background = boxBackground
     }
 
-    internal fun applyPlaceholderColor(hasColor: Boolean, argb: Int) {
-        if (hasColor) {
-            setHintTextColor(argb)
-        } else if (defaultHintTextColors != null) {
-            setHintTextColor(defaultHintTextColors)
-        }
+    /** The core names the color of every placeholder; 0 is transparent. */
+    internal fun applyPlaceholderColor(argb: Int) {
+        if (currentHintTextColor != argb) setHintTextColor(argb)
     }
 
     internal fun applyFontVariantNumeric(bits: Int) {
@@ -64,11 +61,12 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         insetRightPx: Float,
         insetBottomPx: Float,
         insetLeftPx: Float,
+        lineHeightPx: Float = 0f,
     ) {
         setTextColor(argb)
         isCursorVisible = !isReadOnly && Color.alpha(argb) != 0
         if (fontSizePx > 0f) setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSizePx)
-        typeface = BakeTypefaceCache.get(weight, italic)
+        val otherFonts = fonts.style(weight, italic)
         val hGrav = when (textAlign) {
             1 -> Gravity.CENTER_HORIZONTAL
             2 -> Gravity.END
@@ -76,13 +74,65 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         }
         gravity = (if (isMultiline) Gravity.TOP else Gravity.CENTER_VERTICAL) or hGrav
         includeFontPadding = false
+        insets.set(insetLeftPx.roundToInt(), insetTopPx.roundToInt(), insetRightPx.roundToInt(), insetBottomPx.roundToInt())
+        cssLineHeight = lineHeightPx.roundToInt()
+        if (otherFonts) applyFonts() else placeLines()
+    }
+
+    /** The core sends the first family with the style, see [BakeText.applyRunFamily]. */
+    internal fun applyRunFamily(family: String) {
+        if (fonts.firstFamily(family)) applyFonts()
+    }
+
+    internal fun applyFontFamily(families: String, fontSynthesis: Int) {
+        if (fonts.families(families, fontSynthesis)) applyFonts()
+    }
+
+    private fun applyFonts() {
+        typeface = fonts.typeface
+        placeLines()
+        text?.let { fonts.draw(it, 0, it.length) }
+        // Android lays a hint out by itself, so it needs the fonts too.
+        val drawn = fonts.drawn(hint?.toString() ?: return)
+        if (drawn is Spanned || hint is Spanned) hint = drawn
+    }
+
+    /** The fonts of the value and of the placeholder. */
+    private val fonts = BakeFieldFonts()
+
+    /**
+     * The lines of a field with several are their CSS line-height apart; 0 is `normal`, the font's own. Android adds
+     * the space of a line below its text, and none below the last line. The padding moves the text to the middle of
+     * its line, and gives the last line its space.
+     */
+    private fun placeLines() {
+        var space = 0
+        var above = 0
+        val setsLineHeight = isMultiline && cssLineHeight > 0
+        if (setsLineHeight) {
+            // The lines of a layout leave out the font's own line gap, which `getFontMetricsInt` returns.
+            paint.getFontMetricsInt(fontMetrics)
+            val textHeight = fontMetrics.descent - fontMetrics.ascent
+            space = cssLineHeight - textHeight
+            above = BakeTextInputLogic.halfLeading(cssLineHeight, textHeight)
+        }
+        fonts.measureLine(paint)
+        // `setLineHeight` keeps an old spacing when the new height is the font's own.
+        setLineSpacing(space.toFloat(), 1f)
+        // A character from another font must not make its line higher.
+        isFallbackLineSpacing = !setsLineHeight
         setPadding(
-            insetLeftPx.roundToInt().coerceAtLeast(0),
-            insetTopPx.roundToInt().coerceAtLeast(0),
-            insetRightPx.roundToInt().coerceAtLeast(0),
-            insetBottomPx.roundToInt().coerceAtLeast(0),
+            insets.left.coerceAtLeast(0),
+            (insets.top + above).coerceAtLeast(0),
+            insets.right.coerceAtLeast(0),
+            (insets.bottom + space - above).coerceAtLeast(0),
         )
     }
+
+    /** The insets of the content box from the core, px. */
+    private val insets = Rect(16, 8, 16, 8)
+    private var cssLineHeight = 0
+    private val fontMetrics = Paint.FontMetricsInt()
 
     private var frameL = 0
     private var frameT = 0
@@ -92,6 +142,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
 
     /** An edit, a key or the focus asks once for the caret; nothing else moves the text under the user. */
     private var revealsCaret = false
+    private var asksPage = false
     private var showsStart = false
     private val caretRect = Rect()
     internal var lastCommittedValue = ""
@@ -117,9 +168,11 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     internal var onSubmitListener: ((String) -> Unit)? = null
 
     init {
+        // Before the first layout. The placeholder is drawn with the same paint.
+        paint.placeLettersExactly()
         layoutParams = ViewGroup.LayoutParams(0, 0)
         background = null
-        setPadding(16, 8, 16, 8)
+        placeLines()
         if (multiline) {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             isSingleLine = false
@@ -133,8 +186,10 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         }
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) =
+                fonts.changed(start, before, count)
             override fun afterTextChanged(s: Editable?) {
+                if (s != null) fonts.drawChanged(s)
                 if (suppressWatcher) return
                 revealsCaret = true
                 handleAfterTextChanged(s)
@@ -201,7 +256,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
 
     fun applyPlaceholder(placeholder: String) {
         if (hint?.toString() != placeholder) {
-            hint = placeholder
+            hint = fonts.drawn(placeholder)
         }
     }
 
@@ -259,6 +314,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
                 (if (multiline) Gravity.TOP else Gravity.CENTER_VERTICAL)
             traits = traits.copy(isMultiline = multiline)
             applyEffectiveInputType()
+            placeLines()
         }
         applyReadOnly(readOnly)
     }
@@ -377,6 +433,24 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
 
     /** Scrolls as Chromium does: to the caret when asked, a line without the focus to its start, else it stays. */
     override fun bringPointIntoView(offset: Int): Boolean {
+        asksPage = isFocused && revealsCaret
+        val moved = showPoint(offset)
+        asksPage = false
+        return moved
+    }
+
+    /**
+     * The field's own scroll asks the page to follow, but only for the caret that the user moved: after another size or
+     * value the page stays where the user has it. An accessibility service asks with [immediate].
+     */
+    override fun requestRectangleOnScreen(rectangle: Rect?, immediate: Boolean): Boolean {
+        if (!immediate && !asksPage) return false
+        // The caret's line and the padding can be higher than the field. A field that is visible moves nothing.
+        rectangle?.intersect(scrollX, scrollY, scrollX + width, scrollY + height)
+        return super.requestRectangleOnScreen(rectangle, immediate)
+    }
+
+    private fun showPoint(offset: Int): Boolean {
         val content = layout
         if (suppressWatcher || content == null || isLayoutRequested || width <= 0 || height <= 0) return false
         val reveals = isFocused && revealsCaret

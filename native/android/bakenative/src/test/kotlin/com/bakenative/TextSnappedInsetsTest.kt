@@ -1,0 +1,98 @@
+package com.bakenative
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import java.io.File
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** A text that moves by a fraction of a pixel gets new insets. Its lines stay. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class TextSnappedInsetsTest {
+    private val words = "one two three four five six seven eight nine ten eleven twelve"
+    private val font: File = generateSequence(File("").absoluteFile) { it.parentFile }
+        .map { File(it, "tests/e2e/parity5/fonts/BakeParitySans-Regular.ttf") }
+        .first { it.isFile }
+
+    @Before
+    fun parityFont() {
+        BakeTypefaceCache.registerFont("Bake Parity Sans", font)
+        BakeTypefaceCache.setDefaultFamily("Bake Parity Sans")
+    }
+
+    @After
+    fun systemFont() {
+        BakeTypefaceCache.setDefaultFamily(null)
+    }
+
+    private fun BakeText.show(str: String, top: Float, right: Float, bottom: Float, left: Float) = applyText(
+        str = str, argb = Color.BLACK, fontSizePx = 20f, weight = 400, maxLines = 0, textAlign = 0,
+        lineHeightPx = 24f, insetTopPx = top, insetRightPx = right, insetBottomPx = bottom, insetLeftPx = left,
+    )
+
+    private fun BakeText.drawn(): BakeText = apply { draw(Canvas(Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888))) }
+
+    private fun BakeText.insets() = listOf(insetTopPx, insetRightPx, insetBottomPx, insetLeftPx)
+
+    @Test
+    fun newInsetsWithTheSameContentWidthKeepTheLines() {
+        val tv = BakeText(RuntimeEnvironment.getApplication())
+        // 199.5 px of content in a view of 200 px, then in one of 201 px.
+        tv.show(words, 0f, 0.25f, 0f, 0.25f)
+        tv.applyFrame(0, 0, 200, 96)
+        val lines = tv.drawn().staticLayout
+        val measured = tv.directMeasuredWidthPx
+        // In the order of a batch: the frame, then the insets.
+        tv.applyFrame(10, 5, 211, 101)
+        tv.applyTextInsets(-0.5f, 0.75f, 0.5f, 0.75f)
+        assertSame(lines, tv.drawn().staticLayout)
+        assertEquals(measured, tv.directMeasuredWidthPx)
+        // The control: another content width breaks the lines again.
+        tv.applyTextInsets(0f, 40f, 0f, 0f)
+        assertNotSame(lines, tv.drawn().staticLayout)
+    }
+
+    /** A view that shows another row gets `setText` with the insets of that row. */
+    @Test
+    fun aReusedViewComparesWithTheInsetsItReallyHas() {
+        val tv = BakeText(RuntimeEnvironment.getApplication())
+        tv.applyFrame(0, 0, 200, 96)
+        tv.show(words, 1f, 2f, 3f, 4f)
+        tv.applyTextInsets(0.5f, 2f, 3.5f, 4f)
+        assertEquals(listOf(0.5f, 2f, 3.5f, 4f), tv.insets())
+        // The same text with the first insets is not "nothing changed".
+        tv.show(words, 1f, 2f, 3f, 4f)
+        assertEquals(listOf(1f, 2f, 3f, 4f), tv.insets())
+        tv.applyTextInsets(0.5f, 2f, 3.5f, 4f)
+        tv.show("another row", 0.5f, 2f, 3.5f, 4f)
+        assertEquals(listOf(0.5f, 2f, 3.5f, 4f), tv.insets())
+    }
+
+    /** The box is as wide as its longest line, which ends within the first half of a pixel. */
+    @Test
+    fun aBoxOfTheWidthOfItsTextBreaksOnlyWhereTheTextDoes() {
+        val probe = BakeText(RuntimeEnvironment.getApplication())
+        probe.show(words, 0f, 0f, 0f, 0f)
+        // At the size the lines are broken at. At the size on the screen a line can be narrower than its letters need.
+        fun widthOf(line: String) = BakeTextLineBreaker.widestLinePx(line, probe.paint, null, null)
+        val first = generateSequence("ab cd") { "$it e" }.first { widthOf(it) % 1f in 0.1f..0.4f }
+        val width = widthOf(first)
+        val frame = width.toInt() + 1
+        val tv = BakeText(RuntimeEnvironment.getApplication())
+        tv.show("$first\nx", 0f, frame - width, 0f, 0f)
+        tv.applyFrame(0, 0, frame, 48)
+        assertEquals(2, tv.drawn().staticLayout!!.lineCount)
+    }
+}

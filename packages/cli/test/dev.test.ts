@@ -33,6 +33,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { test, onTestFailed, onTestFinished } from 'vitest';
@@ -113,7 +114,7 @@ function startDev(t, root, args) {
           process.kill(e.pid);
         } catch {}
     await sleep(300);
-    rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   });
   const next = (pred, what, ms = 90_000) =>
     new Promise((resolve, reject) => {
@@ -275,7 +276,8 @@ function openPage(url) {
         );
       await sleep(400);
       try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        // Not rmSync: on Windows it fails at the first file that is still held, whatever maxRetries says.
+        await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
         break;
       } catch {
         // Still held: stop what holds it and try again. A profile that stays is in the

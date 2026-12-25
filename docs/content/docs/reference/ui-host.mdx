@@ -88,7 +88,7 @@ export function App() @{
 | --- | --- | --- | --- |
 | `children` | elements | none | The Universal UI controls to draw. |
 | `style` | CSS style object | none | Sizes and places the `Host` box with ordinary CSS. |
-| `matchContents` | `boolean` | `false` | Sizes the box to its content instead of its CSS box. |
+| `matchContents` | `boolean` | `false` | Makes the box as wide as its content, up to the width of its parent. |
 | `colorScheme` | `'light' \| 'dark'` | inherited | Draws the content in one scheme. Omit it to follow the surrounding scheme. |
 | `hidden` | `boolean` | `false` | Hides the `Host` and everything in it. |
 | `testID` | `string` | none | Finds the `Host` in [app tests](/docs/testing). |
@@ -97,9 +97,9 @@ On every target, `colorScheme` sets the CSS `color-scheme` of the `Host` box. On
 
 ## Style the children [#children]
 
-The `Host`’s own `style` is CSS on every target. Inside the `Host`, iOS and macOS build the controls from SwiftUI elements ([how each host draws them](/docs/reference/universal-ui#platforms)), so a child’s `style` takes fewer keys.
+The `Host`’s own `style` is CSS on every target. Inside the `Host`, iOS builds the controls from SwiftUI elements ([how each host draws them](/docs/reference/universal-ui#platforms)), so a child’s `style` takes fewer keys there.
 
-<Callout title="Styling children on iOS and macOS">
+<Callout title="Styling children on iOS">
   Pass props explicitly and use a literal `style` object with pixel lengths on children inside `Host`.
   Supported keys include `padding` and its four sides, `width`, `height`, their minimum and maximum sizes, `opacity`, `backgroundColor` and `borderRadius`.
 </Callout>
