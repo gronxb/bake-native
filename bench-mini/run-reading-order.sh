@@ -1,5 +1,5 @@
 #!/bin/zsh
-# The next part of #1028's ONE measurement, in `slot bench`: 15 minutes at most. No build. Rules and limits: RULES.txt beside this file.
+# The next part of #1028's ONE measurement, in `slot bench`: 300 pairs, about 6 minutes (an estimate). No build. Rules and limits: RULES.txt beside this file.
 #   zsh bench-mini/run-reading-order.sh <out> <lanes>      <out> is the folder of build-reading-order.sh
 # Exit 5: this part is done, call it again after a pause (README.md). 0: that was the last part, the last line is
 # the answer (also "NOT PASSED" and "CANNOT ANSWER"). 3: not quiet, or another bench holds the merges: nothing ran, the earlier parts stay. 6: the same, own.py found a
@@ -14,8 +14,8 @@ for f in before after mark; do [[ -x $out/$f ]] || { echo "NOT STARTED: no $out/
 . $here/hold-merges.sh
 {
   date -u
-  /usr/bin/python3 $here/cleaned.py wait 17
-  hold_merges "#1028, one part, ends at about $(date -v+18M +%H:%M)" || exit 3
+  /usr/bin/python3 $here/cleaned.py wait 10
+  hold_merges "#1028, one part, ends at about $(date -v+11M +%H:%M)" || exit 3
   node $here/quiet.mjs || { echo "#1028 NOT STARTED: not quiet"; exit 3; }
   /usr/bin/python3 $here/own.py || { echo "#1028 NOT STARTED: own.py"; exit 6; }
   node $here/reading-order.mjs $out $lanes; code=$?

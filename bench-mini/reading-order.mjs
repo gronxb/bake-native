@@ -5,9 +5,9 @@
 //   The control is good when its 95 % range is at most 3 points wide and lies within -3 % and +3 %, in all rows.
 //   PASS when the upper end of the 95 % range of the repair ("mark") is at most +3 % in all rows and the
 //   control is good. A control that is not good means CANNOT ANSWER, whatever the repair shows. No pair is dropped.
-//   One call runs one part: whole groups of four rounds, so each program has each place in the order once. No group
-//   starts after 13 minutes. A part prints how many pairs there are and no range; the call that reaches 600 answers
-//   from all parts together. Saved after each group: a part that breaks off loses only the group it was in.
+//   One call runs one part: whole groups of four rounds, so each program has each place in the order once. A part
+//   ends at 300 pairs and the next one at 600, however fast the machine is. A part prints how many pairs there are and no range; the call that reaches 600 answers
+//   from all parts together. Saved after each group: a part that breaks off loses only the group it was in, and the next call goes on to the same end.
 //   After each pair the script looks what was beside it (marks.mjs). The answer has to be the same without the marked pairs.
 //   A program ran "slow" in a round when its Tab time without attributes is over 1.35 times its smallest one.
 // `--try` runs one round to check the setup and judges nothing. Exit code 5: this part is done, more to go.
@@ -19,7 +19,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { closedBy } from './beside.mjs';
 import { machine, withLoad } from './lib.mjs';
-import { joined, notOurs, verdict, watch } from './marks.mjs';
+import { joined, notOurs, partEnd, verdict, watch } from './marks.mjs';
 const dir = process.argv[2];
 if (!dir || dir.startsWith('--'))
   throw new Error('usage: node reading-order.mjs <folder> (<lanes> | --try | --decided)');
@@ -27,7 +27,7 @@ const once = process.argv.includes('--try');
 const lanes = process.argv[3];
 if (!lanes) throw new Error('the list of the lanes is missing');
 const ROUNDS = 600;
-const PART_MS = 13 * 60_000;
+const PART = 300;
 const sides = [
   ['before', 'before'],
   ['control', 'before'],
@@ -86,9 +86,10 @@ if (decided) {
 }
 const { seen } = saved;
 const from = rounds.length;
+const end = Math.min(partEnd(from, PART), ROUNDS);
 const start = performance.now();
 const look = decided ? undefined : watch(lanes);
-while (look && rounds.length < ROUNDS && performance.now() - start < PART_MS) {
+while (look && rounds.length < end) {
   for (const _ of sides) {
     const [round, shares] = await pair(rounds.length);
     rounds.push(round);

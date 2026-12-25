@@ -1,7 +1,7 @@
 // node bench-mini/marks.test.mjs   Made-up rounds: which ones get an answer, and that a closed one shows no number.
 import assert from 'node:assert/strict';
 import { closedBy, watcher } from './beside.mjs';
-import { joined, notOurs, verdict } from './marks.mjs';
+import { joined, notOurs, partEnd, verdict } from './marks.mjs';
 
 let seed = 1;
 const noise = (size) => 1 + size * (((seed = (seed * 48271) % 2147483647) / 2147483647) * 2 - 1);
@@ -22,6 +22,12 @@ const nothing = () => Array.from({ length: 600 }, () => ({ mark: '', found: [] }
 const seenWith = (at) => nothing().map((one, i) => ({ ...one, ...at[i + 1] }));
 const last = ({ lines }) => lines.at(-1);
 const none = joined([0], nothing());
+
+// Two parts of 300 pairs. After one that broke off at 120 the next call goes to 300, not to 420.
+assert.deepEqual(
+  [0, 300, 120, 296].map((from) => partEnd(from, 300)),
+  [300, 600, 300, 300],
+);
 
 // The parts: a mark counts from the start of the whole row, and a process at the end of a part does not reach the next one.
 const parts = joined(
