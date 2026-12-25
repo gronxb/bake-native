@@ -7,19 +7,27 @@ import { afterEach, describe, test, vi } from 'vitest';
 import { primitiveModule } from '../../packages/octane/test/native-templates.ts';
 
 vi.hoisted(() => Object.assign(globalThis, { __BAKE_TARGET__: 'ios' }));
-const { createMockHost, createSignalSession } = await import('@bake-native/core/host');
+const { createMockHost, createSignalSession, HANDLER_PRESS, HANDLER_PRESS_STATE } =
+  await import('@bake-native/core/host');
 const { Pressable, View } = (await import('@bake-native/react')) as any;
 const { reactRenderer } = await import('@bake-native/react/renderer');
 const { octaneRenderer } = await import('../../packages/octane/src/octane-renderer.js');
 const octane = await import(await primitiveModule('ios', '../test/nested-press'));
 
-type Handlers = Record<'outer' | 'outerLong' | 'inner' | 'long' | 'click', ((event: any) => void) | undefined>;
+type Handlers = Record<'outer' | 'outerLong' | 'inner' | 'long' | 'click', ((event: any) => void) | undefined> & {
+  /** Disables the inner element. */
+  off?: boolean;
+  /** Disables the outer element. */
+  outerOff?: boolean;
+};
 
-const ReactApp = ({ outer, outerLong, inner, long, click }: Handlers) =>
+const ReactApp = ({ outer, outerLong, inner, long, click, off, outerOff }: Handlers) =>
   h(
     Pressable,
-    { onPress: outer, onLongPress: outerLong },
-    click ? h(View, { onClick: click }) : h(Pressable, { onPress: inner, onLongPress: long, delayLongPress: 500 }),
+    { onPress: outer, onLongPress: outerLong, disabled: outerOff },
+    click
+      ? h(View, { onClick: click })
+      : h(Pressable, { onPress: inner, onLongPress: long, delayLongPress: 500, disabled: off }),
   );
 
 /** Mounts the screen; `press` sends what a host sends for a press on the inner element. */
@@ -46,10 +54,22 @@ function mount(renderer: any, App: any, handlers: Partial<Handlers>) {
     { scheduleMicrotask: signal.scheduleAfterCommit },
   );
   signal.setHostContext(root, element);
+  const masks = new Map<number, number>();
+  const sendMask = host.handlers;
+  host.handlers = (handle: number, mask: number) => {
+    masks.set(host.key(handle), mask);
+    return sendMask(handle, mask);
+  };
   root.render(App, handlers);
-  const key = host.root().children[0].children[0]._key;
-  const send = (type: string) => signal.dispatchFromNative(root, element, null, key, type, 0, '');
-  return { down: () => send('pressin'), press: () => send('click') };
+  const key = () => host.root().children[0].children[0]._key;
+  const send = (type: string) => signal.dispatchFromNative(root, element, null, key(), type, 0, '');
+  return {
+    down: () => send('pressin'),
+    press: () => send('click'),
+    /** Whether a host sends a press on the inner element to it, and not to the outer one. */
+    takes: (bit: number) => (masks.get(key())! & bit) !== 0,
+    render: (next: Partial<Handlers>) => root.render(App, next),
+  };
 }
 
 afterEach(() => {
@@ -124,6 +144,51 @@ for (const [name, renderer, App] of [
         screen.press();
         assert.deepEqual(log, stops ? ['long'] : ['long', 'outer long']);
       }
+    });
+
+    // As in Chromium 159.0.8154.6: a click on a disabled <button> in a <button> reaches neither.
+    test('that is disabled reaches no one, however long it is', () => {
+      vi.useFakeTimers();
+      const log: string[] = [];
+      const handlers = {
+        outer: () => log.push('outer'),
+        outerLong: () => log.push('outer long'),
+        inner: () => log.push('inner'),
+        long: () => log.push('long'),
+      };
+      const screen = mount(renderer, App, { ...handlers, off: true });
+      assert.ok(screen.takes(HANDLER_PRESS) && screen.takes(HANDLER_PRESS_STATE));
+      screen.down();
+      vi.advanceTimersByTime(600);
+      screen.press();
+      assert.deepEqual(log, []);
+      screen.render({ ...handlers, off: false });
+      screen.press();
+      assert.deepEqual(log, ['inner', 'outer']);
+      // One without a listener of its own, disabled after it was mounted.
+      screen.render({ outer: handlers.outer, off: false });
+      assert.ok(!screen.takes(HANDLER_PRESS));
+      screen.render({ outer: handlers.outer, off: true });
+      assert.ok(screen.takes(HANDLER_PRESS));
+    });
+
+    // On the web a click does not leave a disabled <button>, and React and Octane listen at the root.
+    test('in a disabled one reaches no one, however long it is', () => {
+      vi.useFakeTimers();
+      const log: string[] = [];
+      const handlers = { outer: () => log.push('outer'), inner: () => log.push('inner'), long: () => log.push('long') };
+      const screen = mount(renderer, App, { ...handlers, outerOff: true });
+      screen.press();
+      screen.down();
+      vi.advanceTimersByTime(600);
+      screen.press();
+      assert.deepEqual(log, []);
+      screen.render({ ...handlers, outerOff: false });
+      screen.press();
+      assert.deepEqual(log, ['inner', 'outer']);
+      const click = mount(renderer, App, { outerOff: true, click: () => log.push('click') });
+      click.press();
+      assert.deepEqual(log, ['inner', 'outer']);
     });
   });
 }

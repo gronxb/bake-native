@@ -5,6 +5,8 @@
 // matches all of them. A node that heard `pressin` hears one `pressout` as long as it exists, also
 // if it was disabled in between or if what was pressed inside it is gone. No other node hears it.
 //
+// A disabled button takes the press: neither it, nor what is in it or around it, hears the press or its click.
+//
 // In a List the press belongs to the row. Another row in its slot ends it at once. By then the slot can
 // already have the new row's handlers, so a `pressin` handler leaves its own end in `event.rowEnd`.
 //
@@ -12,7 +14,8 @@
 // click that a host sends at the lift then reaches no one, if that node hears clicks. If it does not, the
 // click goes to a node around it, and there it could also be a later tap. `event.press` is the same object
 // for every node that hears one press.
-import { isDisabledRec } from './focus-tree.js';
+import { disabledButtonAround, isDisabledRec } from './focus-tree.js';
+import { isToggleableRec } from './input-props.js';
 
 /** Counts how often new data put another row in a slot. The core ends the touch there when it changes. */
 const ROW_CHANGE = 'data-bake-row-change';
@@ -60,7 +63,7 @@ export function createPressEvents(send, scope) {
       used = null;
       const path = [];
       for (let rec = target; rec; rec = rec.parent) path.push(rec);
-      const nodes = path.filter((rec) => listens(rec) && !isDisabledRec(rec));
+      const nodes = disabledButtonAround(target) ? [] : path.filter((rec) => listens(rec) && !isDisabledRec(rec));
       if (!nodes.length) return ended;
       const rowEnds = [];
       pressed = { root, path, nodes, rowEnds, end: (inside) => end(fields, root, elementFn, inside) };
@@ -71,8 +74,12 @@ export function createPressEvents(send, scope) {
       return 1;
     },
 
-    /** Whether a click at `target` belongs to a press that is used up. It then goes to no one. */
+    /**
+     * Whether a click at `target` goes to no one: a disabled button takes it, or the press is used up. A checkbox
+     * in a disabled button still gets its own, which toggles it as in a browser.
+     */
     takesClick(target) {
+      if (disabledButtonAround(target) && !isToggleableRec(target)) return true;
       if (!used) return false;
       let rec = target;
       while (rec && rec !== used) rec = rec.parent;

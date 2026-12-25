@@ -1,13 +1,15 @@
 // Unified React Native-compatible components for `@bake-native/octane`.
 // Exported directly from `@bake-native/octane`, matching `@bake-native/react` component for component.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'octane';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'octane';
 import { pressableChildren } from './pressable-children.js';
 import {
   VIEW_UA_DECLARATIONS as WEB_VIEW_DEFAULTS,
   IMAGE_BACKGROUND_STYLE, overlayOptions, syncOverlay, customViewBindings,
+  defineInnerButton,
   spinWebElement,
   startLongPress,
+  pressIsTaken,
   submitOnKey,
   viewRefCallback,
   webSpinnerStyle,
@@ -42,6 +44,8 @@ import { useKeyboardFrame, useWebLayout, useWebPressableDisplay } from './hooks.
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 const DEV_WEB = WEB && (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__);
+
+const InsideButton = WEB ? createContext(false) : undefined;
 
 export function ImageBackground(props) @{
   const cls = props.class ?? props.className;
@@ -90,7 +94,7 @@ export function Pressable(props) @{
   if (DEV_WEB) useWebPressableDisplay(elRef, cls, style?.display);
   const host = hostAttributes(props, WEB ? undefined : NATIVE_BOX_EXPLICIT_ATTRS);
   if (!WEB) {
-    host['data-bake-button'] = true;
+    host['data-bake-button'] = isDisabled ? 'disabled' : true;
     host.role ??= 'button';
   }
   if (typeof disabled === 'boolean') host['aria-disabled'] = String(disabled);
@@ -130,14 +134,15 @@ export function Pressable(props) @{
         ...host,
         onClick,
         onPointerDown: (e) => {
-          begin(e);
+          const own = !pressIsTaken(e);
+          if (own) begin(e);
           host.onPointerDown?.(e);
-          if (!isDisabled && typeof props.onPressIn === 'function') props.onPressIn(e);
+          if (own && !isDisabled && typeof props.onPressIn === 'function') props.onPressIn(e);
         },
         onPointerUp: (e) => {
           end();
           host.onPointerUp?.(e);
-          if (!isDisabled && typeof props.onPressOut === 'function') props.onPressOut(e);
+          if (!isDisabled && typeof props.onPressOut === 'function' && !pressIsTaken(e)) props.onPressOut(e);
         },
         onPointerCancel: (e) => {
           end();
@@ -160,17 +165,36 @@ export function Pressable(props) @{
         onPressOut: pressOut,
       };
   @if (WEB) {
-    <button
-      {...handlers}
-      ref={props.ref == null ? elRef : (node) => {
-        elRef.current = node;
-        return node == null ? undefined : viewRefCallback(props.ref)(node);
-      }}
-      type="button"
-      class={cls ? 'bake-pressable ' + cls : 'bake-pressable'}
-      style={props.ref == null ? style : keepMark(writtenStyle(style), resolvedStyle)}
-      disabled={typeof disabled === 'boolean' ? disabled : undefined}
-    >{resolvedChildren}</button>
+    const ref = props.ref == null ? elRef : (node) => {
+      elRef.current = node;
+      return node == null ? undefined : viewRefCallback(props.ref)(node);
+    };
+    const webClass = cls ? 'bake-pressable ' + cls : 'bake-pressable';
+    const webStyle = props.ref == null ? style : keepMark(writtenStyle(style), resolvedStyle);
+    // HTML allows no <button> in a <button>, so one inside another is an element of our own (core's inner-button.js).
+    @if (useContext(InsideButton)) {
+      defineInnerButton();
+      <bakenative-button
+        role="button"
+        tabIndex={isDisabled ? undefined : 0}
+        {...handlers}
+        ref={ref}
+        class={webClass}
+        style={webStyle}
+        disabled={isDisabled ? '' : undefined}
+      >{resolvedChildren}</bakenative-button>
+    } @else {
+      <button
+        {...handlers}
+        ref={ref}
+        type="button"
+        class={webClass}
+        style={webStyle}
+        disabled={typeof disabled === 'boolean' ? disabled : undefined}
+      >
+        <InsideButton value={true} children={resolvedChildren} />
+      </button>
+    }
   } @else {
     <NativeBox input={props} handlers={handlers} style={style}>{resolvedChildren}</NativeBox>
   }

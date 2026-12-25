@@ -146,6 +146,12 @@ export interface PressEvent {
   /** Keeps the press, or the long press, from the elements around this one. */
   stopPropagation(): void;
 }
+/** The tag of a `Pressable` inside another one on the web, where HTML allows no `<button>`. */
+export declare const INNER_BUTTON: 'bakenative-button';
+/** Defines that element, once per page. */
+export declare function defineInnerButton(): void;
+/** Whether a disabled button inside the one that hears this pointer event takes the press, on the web. */
+export declare function pressIsTaken(event: unknown): boolean;
 /** The press event for a click, or for the event that began the press. */
 export declare function pressEvent(event: unknown): PressEvent;
 /**
@@ -492,6 +498,7 @@ export declare const UNIT_REM: number;
 export declare const UNIT_DEG: number;
 export declare const UNIT_RAD: number;
 export declare const HANDLER_PRESS: number;
+export declare const HANDLER_PRESS_STATE: number;
 export declare const HANDLER_SCROLL: number;
 export declare const HANDLER_INPUT: number;
 export declare const HANDLER_CHANGE: number;
