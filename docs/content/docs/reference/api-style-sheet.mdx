@@ -119,11 +119,25 @@ A length written as text needs a unit: `width: '120'` and `width: '12foo'` are e
 
 A plain number has no unit, such as `flex: '1'`, `opacity: '0.5'` or `lineHeight: '1.5'`, a multiple of the font size. An angle needs one: `transform: 'rotate(45deg)'`.
 
+### CSS variables [#css-variables]
+
+A style object can set CSS variables. Every element inside reads them with `var()`, in a class or a style, and follows when the value changes.
+
+```tsx
+<View style={{ '--accent': dark ? '#60a5fa' : '#2563eb', '--gap': '12px' }}>
+  <View style={{ padding: 'var(--gap)' }}>
+    <Text style={{ color: 'var(--accent)' }}>Continue</Text>
+  </View>
+</View>
+```
+
+A number stays a number here: write `'12px'` for a length.
+
 ### Unsupported values [#unsupported-values]
 
 Native supports a subset of CSS. It refuses `transform: 'skewX(10deg)'`, `borderStyle: 'dashed'` and `'dotted'`, `textAlign: 'justify'` and a negative `width`. The [support list](/docs/reference/support#css) has every CSS property native takes.
 
-A React style object and `StyleSheet.create` take React Native property names only. Put other properties, such as `box-shadow`, in a `className`.
+Apart from CSS variables, a React style object and `StyleSheet.create` take React Native property names only. Put other properties, such as `box-shadow`, in a `className`.
 
 | Where the value comes from | What checks it |
 | --- | --- |
