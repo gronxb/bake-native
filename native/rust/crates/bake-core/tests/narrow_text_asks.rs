@@ -90,9 +90,10 @@ fn own_asks() -> Vec<String> {
 fn a_text_takes_few_asks_when_it_mounts_and_when_a_row_is_bound() {
     let mut wrong = Vec::new();
     for advances in [false, true] {
-        // At most one ask more than on `main`, and four more when the core cuts a word.
+        // At most one ask more than on `main`. Without the advances of its characters, four more when the core cuts a word.
+        let cut = if advances { 2 } else { 5 };
         for (kind, class, content, pieces, limit) in
-            [("wrapped", "text", WRAPPED, 0, 2), ("fits", "text cut", FITS, 0, 2), ("address", "text cut", ADDRESS, 2, 5)]
+            [("wrapped", "text", WRAPPED, 0, 2), ("fits", "text cut", FITS, 0, 2), ("address", "text cut", ADDRESS, 2, cut)]
         {
             unsafe {
                 let (doc, node) = text(advances, class, content);

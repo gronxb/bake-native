@@ -100,6 +100,62 @@ final class NarrowTextTests: XCTestCase {
     }
   }
 
+  /// The core measures the word and cuts it, and the label draws its pieces: no second cut, and no part shaped alone.
+  func testACutAddressIsShapedOnce() throws {
+    let lines = BakeTextLines.shared
+    for font in ["", "font-family: 'Times New Roman';"] {
+      lines.clear()
+      let before = lines.shapeCount
+      let address = "R0001,degnapens.com/bagekapan/mesevezens/kadepaga"
+      let css = "white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" + font
+      try withText(address, width: 100, css: css) { label in
+        XCTAssertEqual(lines.shapeCount - before, 1, font)
+        let pieces = try XCTUnwrap(label.inlinePaint).fragments
+        XCTAssertEqual(pieces.map(\.isEllipsis), [false, true])
+        XCTAssertLessThanOrEqual(try XCTUnwrap(pieces.last).rect.maxX, 100.01)
+        XCTAssertEqual(label.text, address)
+        XCTAssertEqual(label.accessibilityLabel, address)
+      }
+    }
+  }
+
+  /// The label cuts its text itself only while it has no pieces of the core.
+  func testALabelCutsItsTextAgainWhenThePiecesAreGone() {
+    let address = "R0001,degnapens.com/bagekapan/mesevezens/kadepaga"
+    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 100, height: 20))
+    var meta = bake_text_meta()
+    meta.font_size = 16
+    meta.weight = 400
+    meta.max_lines = 1
+    meta.text_overflow = 1
+    meta.argb = 0xFF123456
+    let pieces = [BakeInlineTextFragment(
+      rect: CGRect(x: 0, y: 0, width: 80, height: 20), runIndex: 0, rtl: false, isEllipsis: false,
+      baseline: 15, ascent: 15, descent: 5, utf16Start: 0, utf16End: 9, line: 0
+    )]
+    func show(_ pieces: [BakeInlineTextFragment]) {
+      label.applyInlinePaint(boxes: [], fragments: pieces)
+      label.applyText(address, meta: meta)
+      label.layoutIfNeeded()
+    }
+    show([])
+    let cut = label.text
+    XCTAssertEqual(cut?.last, "…")
+    for _ in 0..<2 {
+      show(pieces)
+      XCTAssertEqual(label.accessibilityLabel, address)
+      // Another width while the core has the pieces.
+      label.applyFrame(CGRect(x: 0, y: 0, width: 60, height: 20))
+      label.applyFrame(CGRect(x: 0, y: 0, width: 100, height: 20))
+      XCTAssertEqual(label.text, address)
+      // The core takes its pieces back and sends no text.
+      label.applyInlinePaint(boxes: [], fragments: [])
+      label.layoutIfNeeded()
+      XCTAssertEqual(label.text, cut)
+      XCTAssertEqual(label.accessibilityLabel, address)
+    }
+  }
+
   func testABoxThatClipsShowsNothingOutside() throws {
     try withText(width: 0, css: "overflow: hidden;") { label in
       XCTAssertTrue(label.clipsToBounds)
