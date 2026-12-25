@@ -92,7 +92,7 @@ export function App() @{
 | `children` | text | none | The words to show. |
 | `textStyle` | object | none | Sets the font, color and alignment. See [the fields](#text-style). |
 | `numberOfLines` | `number` | no limit | `1` keeps one line. A larger integer clamps to that many lines. Both end in an ellipsis. |
-| `style` | style object | none | Sizes and pads the label. Inside a `Host` on iOS and macOS it takes [fewer keys](/docs/reference/ui-host#children). |
+| `style` | style object | none | Sizes and pads the label. Inside a `Host` on iOS it takes [fewer keys](/docs/reference/ui-host#children). |
 | `hidden` | `boolean` | `false` | Hides the label. |
 | `testID` | `string` | none | Finds the label in [app tests](/docs/testing). |
 
@@ -109,8 +109,7 @@ export function App() @{
 
 ## Platform differences [#platforms]
 
-- **Width on Android, Windows and web.** A one-line `Text` in a `Column` is as wide as its label, so a narrower parent alone does not truncate it. Give the `Text` its own `width` or `maxWidth`, such as `style={{ width: '120px' }}`. Text that can wrap follows the column’s width.
-- **Fonts on macOS.** Inside a `Host`, macOS ignores `fontFamily`. Use CSS on ordinary text outside the `Host` there.
+- **Width on Android, macOS, Windows and web.** A one-line `Text` is never wider than its `Column`. Longer text ends in an ellipsis at the column’s edge.
 - **Clamped lines on native targets.** Keep multiline truncation aligned to the start. A line clamp with centered or right-aligned text can stop a native build with the [`css-line-clamp-align`](/docs/reference/support#css) check.
 
 <Cards>

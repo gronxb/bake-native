@@ -3,15 +3,15 @@ title: BottomSheet
 description: Open a short task in a sheet over the current screen and keep its open state in sync with your app.
 ---
 
-<Availability scope="renderer" targets="ios android windows web" />
+<Availability scope="renderer" />
 
 `BottomSheet` presents its children in a content-sized modal sheet. Import it from `@bake-native/react/ui` or `@bake-native/octane/ui`, keep it inside `Host` and change `isPresented` to show or hide it.
-
-On macOS, use a [dialog](/docs/guides/styling-and-controls#controls) instead. The desktop host cannot present a SwiftUI sheet inside `Host`.
 
 ## Usage [#usage]
 
 On iOS, SwiftUI handles the keyboard for the `Column` inside the sheet. On Android and web, wrap the field and **Done** in [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view). Do the same on iOS for a sheet outside `Host`, because it is not a SwiftUI sheet.
+
+On macOS and Windows, `KeyboardAvoidingView` leaves its children in place.
 
 Replace the root component in your [starter app](/docs/quick-start). The parent holds both the name and the open state.
 
@@ -24,7 +24,7 @@ import { KeyboardAvoidingView } from '@bake-native/react'; // [!code ++]
 import { BottomSheet, Button, Column, Host, Text, TextInput } from '@bake-native/react/ui';
 
 function SheetBody({ children }: { children: React.ReactNode }) {
-  if (import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'mac') {
+  if (import.meta.env.BAKE_TARGET === 'ios') {
     return <Column spacing={12}>{children}</Column>;
   }
   return <KeyboardAvoidingView style={{ gap: 12 }}>{children}</KeyboardAvoidingView>;
@@ -60,7 +60,7 @@ import { KeyboardAvoidingView } from '@bake-native/octane'; // [!code ++]
 import { BottomSheet, Button, Column, Host, Text, TextInput } from '@bake-native/octane/ui';
 
 function SheetBody(props) @{
-  @if (import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'mac') {
+  @if (import.meta.env.BAKE_TARGET === 'ios') {
     <Column spacing={12}>{props.children}</Column>
   } @else {
     <KeyboardAvoidingView style={{ gap: 12 }}>{props.children}</KeyboardAvoidingView>
@@ -122,7 +122,7 @@ For a Cancel action, edit a separate draft and copy it to the greeting only on *
 For custom heights or a callback after the dismissal animation on iOS, use the [SwiftUI sheet](/docs/guides/swift-ui).
 
 <Callout title="Check system dismissal">
-  On iOS, swipe the sheet down. On Android, press Back with the keyboard closed. On web or Windows, press Escape.
+  On iOS, swipe the sheet down. On Android, press Back with the keyboard closed. On web, macOS or Windows, press Escape.
 
   Press **Edit name** again to check that the sheet reopens.
 </Callout>
@@ -133,9 +133,8 @@ For custom heights or a callback after the dismissal animation on iOS, use the [
 | --- | --- |
 | iOS | A SwiftUI sheet sized to its content. |
 | Android | A dialog anchored to the bottom edge. Back or a tap outside closes it. |
-| Windows | A dialog centered in the window. |
+| macOS and Windows | A dialog at the bottom edge of the window. Escape or a click outside closes it. |
 | Web | A modal dialog. Focus returns to the trigger when it closes. |
-| macOS | Not available. Use a [dialog](/docs/guides/styling-and-controls#controls). |
 
 <Cards>
   <Card title="TextInput" href="/docs/reference/ui-text-input" description="Accept text inside the sheet." />

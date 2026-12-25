@@ -408,10 +408,10 @@ export const VARIANTS = {
     platformUI: 'tabBar',
     targets: ['web', 'ios', 'mac', 'android', 'windows'],
   },
-  // @bake-native/octane/ui (the Universal components): web and Windows draw them with the same CSS, so the
-  // whole page is compared, the CSS header and tab bar included.
-  // iOS, macOS and Android follow when their hosts take the Universal tree.
-  ui: { dir: 'examples/ui', patches: [], platformUI: 'header', targets: ['web', 'windows'] },
+  // @bake-native/octane/ui (the Universal components): web, macOS and Windows draw them with the same CSS,
+  // so the whole page is compared, the CSS header and tab bar included.
+  // iOS and Android follow when their hosts take the Universal tree.
+  ui: { dir: 'examples/ui', patches: [], platformUI: 'header', targets: ['web', 'mac', 'windows'] },
   'ui-about': {
     dir: 'examples/ui',
     patches: [
@@ -883,7 +883,8 @@ checkReferenceCoverage(
   ALL,
   ALL.filter((name) => onTarget(name, 'web')),
 );
-/** SwiftUI is Apple only; the platform tab bar is not drawn on Windows (CSS bar there). */
+/** SwiftUI is iOS only (`swift-ui`, `swift-ui-sheet`); the platform tab bar is not drawn on Windows (CSS bar there). */
+export const MAC_NOT_APPLICABLE = ALL.filter((v) => VARIANTS[v].platformUI === 'swiftUI');
 export const ANDROID_NOT_APPLICABLE = ALL.filter((v) => VARIANTS[v].platformUI === 'swiftUI');
 export const ANDROID_VARIANTS = ALL.filter((v) => !ANDROID_NOT_APPLICABLE.includes(v) && onTarget(v, 'android'));
 export const WINDOWS_NOT_APPLICABLE = ALL.filter((v) => VARIANTS[v].platformUI === 'swiftUI');

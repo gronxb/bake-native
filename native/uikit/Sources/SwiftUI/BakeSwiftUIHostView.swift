@@ -293,12 +293,7 @@ final class BakeSwiftUIHostView: UIView, SUIPortalProvider {
     if hosting.view.frame != bounds {
       hosting.view.frame = bounds
     }
-    if !matchContentsHorizontal && rect.width >= 1 {
-      let prevW = lastMeasuredWidth ?? 0
-      if abs(rect.width - prevW) > 0.5 {
-        measureAndReportIntrinsicSize(for: model.root)
-      }
-    }
+    remeasure(ifLaidOutAt: rect.width)
   }
 
   override func layoutSubviews() {
@@ -306,12 +301,7 @@ final class BakeSwiftUIHostView: UIView, SUIPortalProvider {
     if hosting.view.frame != bounds {
       hosting.view.frame = bounds
     }
-    if !matchContentsHorizontal && bounds.width >= 1 {
-      let prevW = lastMeasuredWidth ?? 0
-      if abs(bounds.width - prevW) > 0.5 {
-        measureAndReportIntrinsicSize(for: model.root)
-      }
-    }
+    remeasure(ifLaidOutAt: bounds.width)
   }
 
   override func didMoveToWindow() {
@@ -332,18 +322,34 @@ final class BakeSwiftUIHostView: UIView, SUIPortalProvider {
     hosting.didMove(toParent: vc)
   }
 
-  private func measureAndReportIntrinsicSize(for root: SUINode) {
-    let constrainedWidth: Double? = if matchContentsHorizontal {
-      nil
-    } else if bounds.width >= 1 {
-      Double(bounds.width)
-    } else {
-      nil
+  /// The height is measured for the width that layout gave, so another width needs another measurement.
+  /// A Host as wide as its content (`matchContents`) wraps only in a box narrower than that.
+  private func remeasure(ifLaidOutAt width: CGFloat) {
+    guard width >= 1 else { return }
+    let used = matchContentsHorizontal ? min(width, lastIntrinsicSize.width) : width
+    if abs(used - (lastMeasuredWidth ?? 0)) > 0.5 {
+      measureAndReportIntrinsicSize(for: model.root)
     }
-    let measured = SUIMeasure.size(of: root, width: constrainedWidth, portals: self)
-    let reportedWidth = constrainedWidth.map { CGFloat($0) } ?? measured.width
-    let size = CGSize(width: reportedWidth, height: measured.height)
-    lastMeasuredWidth = constrainedWidth.map { CGFloat($0) }
+  }
+
+  private func measureAndReportIntrinsicSize(for root: SUINode) {
+    let laidOut: CGFloat? = bounds.width >= 1 ? bounds.width : nil
+    var size: CGSize
+    if matchContentsHorizontal {
+      // The box is too narrow only if layout gave less than the last report asked for. A box that is
+      // narrower than new content is still the old content's, and layout widens it.
+      let gotLess = laidOut.map { $0 < lastIntrinsicSize.width - 0.5 } ?? false
+      size = SUIMeasure.size(of: root, width: nil, portals: self)
+      lastMeasuredWidth = size.width
+      if gotLess, let laidOut, laidOut < size.width - 0.5 {
+        size.height = SUIMeasure.size(of: root, width: Double(laidOut), portals: self).height
+        lastMeasuredWidth = laidOut
+      }
+    } else {
+      let measured = SUIMeasure.size(of: root, width: laidOut.map { Double($0) }, portals: self)
+      size = CGSize(width: laidOut ?? measured.width, height: measured.height)
+      lastMeasuredWidth = laidOut
+    }
     guard size.width > 0, size.height > 0 else { return }
     guard abs(size.width - lastIntrinsicSize.width) > 0.5 || abs(size.height - lastIntrinsicSize.height) > 0.5 else {
       return
