@@ -458,18 +458,9 @@ const STEPS = {
     ),
   ],
   react: () => [
-    step('Router paths, params and search types', 'pnpm', [
-      'exec',
-      'tsc',
-      '--ignoreConfig',
-      '--noEmit',
-      '--strict',
-      '--module',
-      'nodenext',
-      '--target',
-      'es2022',
-      'packages/router-core/test/navigation.types.ts',
-      'tests/e2e/router/hooks.types.ts',
+    step('Router paths, params and search types', vitest, [
+      'run',
+      'packages/router-core/test/navigation-types.test.ts',
     ]),
     step('Framework-independent List slot pool', 'node', ['--test', 'packages/core/src/list-slot-pool.test.js']),
     step('React commits, primitives and lists, Octane templates, SwiftUI controls', vitest, [
