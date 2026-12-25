@@ -21,6 +21,7 @@ mod joined_doc_tests;
 #[cfg(test)]
 mod mixed_fonts_tests;
 mod placement;
+mod planted;
 #[cfg(test)]
 mod placement_doc_tests;
 #[cfg(test)]
@@ -586,6 +587,7 @@ unsafe fn prepare(
                 InlineItem::Open(_) | InlineItem::Close(_) => {}
             }
         }
+        planted::work(root.applied.visual.is_none(), &b.state, metrics);
         Arc::new(backend)
     });
     b.state.shaped = Some(InlineParagraph::with_levels(backend, b.items, b.boxes, block, levels));
