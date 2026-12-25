@@ -17,6 +17,7 @@
 #include "hermes/Platform/Intl/PlatformIntl.h"
 
 #include "bake_intl_abi.h"
+#include "bake_intl_locales.h"
 #include "bake_intl_message.h"
 
 #include <atomic>
@@ -25,7 +26,6 @@
 #include <mutex>
 #include <shared_mutex>
 #include <string>
-#include <unordered_set>
 
 // Exported from the VM library so the bridge (bake_intl_install) reaches it; a static build that
 // links the bridge into the same library defines it empty.
@@ -66,6 +66,7 @@ const bake_intl_provider *provider() {
 
 using Request = bake_intl::Writer;
 using Answer = bake_intl::Reader;
+using bake_intl::bestAvailableLocale;
 using bake_intl::fromUTF8;
 
 /// Calls one provider function; nullopt when there is no provider or the call fails.
@@ -123,24 +124,12 @@ const std::vector<std::u16string> &getAvailableLocales() {
   static const std::vector<std::u16string> *availableLocales = [] {
     // Intentionally leaked to avoid destruction order problems.
     auto *vec = new std::vector<std::u16string>();
-    std::unordered_set<std::u16string> seen;
     if (auto a = ask(&bake_intl_provider::locales, Request())) {
       a->str(); // the default locale
-      std::u16string list = a->str();
-      size_t start = 0;
-      while (start <= list.size()) {
-        size_t end = list.find(u'\n', start);
-        if (end == std::u16string::npos)
-          end = list.size();
-        std::u16string tag = list.substr(start, end - start);
-        std::replace(tag.begin(), tag.end(), u'_', u'-');
-        if (auto parsed = ParsedLocaleIdentifier::parse(tag)) {
-          auto canonical = parsed->canonicalize();
-          if (seen.insert(canonical).second)
-            vec->push_back(std::move(canonical));
-        }
-        start = end + 1;
-      }
+      *vec = bake_intl::availableLocales(a->str(), [](const std::u16string &tag) {
+        auto parsed = ParsedLocaleIdentifier::parse(tag);
+        return parsed ? std::optional<std::u16string>(parsed->canonicalize()) : std::nullopt;
+      });
     }
     if (vec->empty())
       vec->push_back(u"en-US");
@@ -172,39 +161,6 @@ const std::u16string &getDefaultLocale() {
     return std::u16string(u"en-US");
   }());
   return *defLocale;
-}
-
-/// https://402.ecma-international.org/8.0/#sec-bestavailablelocale
-std::optional<std::u16string> bestAvailableLocale(
-    const std::vector<std::u16string> &availableLocales,
-    const std::u16string &locale) {
-  // 1. Let candidate be locale
-  std::u16string candidate = locale;
-
-  // 2. Repeat
-  while (true) {
-    // a. If availableLocales contains an element equal to candidate, return
-    // candidate.
-    if (llvh::find(availableLocales, candidate) != availableLocales.end())
-      return candidate;
-
-    // b. Let pos be the character index of the last occurrence of "-" (U+002D)
-    // within candidate.
-    size_t pos = candidate.rfind(u'-');
-
-    // ...If that character does not occur, return undefined.
-    if (pos == std::u16string::npos)
-      return std::nullopt;
-
-    // c. If pos ≥ 2 and the character "-" occurs at index pos-2 of candidate,
-    // decrease pos by 2.
-    if (pos >= 2 && candidate[pos - 2] == '-')
-      pos -= 2;
-
-    // d. Let candidate be the substring of candidate from position 0,
-    // inclusive, to position pos, exclusive.
-    candidate.resize(pos);
-  }
 }
 
 struct LocaleMatch {

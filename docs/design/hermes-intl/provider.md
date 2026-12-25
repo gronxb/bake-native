@@ -34,7 +34,7 @@ Any other result answers nothing: formatting yields `""`, and compare and case m
 
 | Call | Request | Answer |
 |---|---|---|
-| `locales` | none | default locale, then the available locales joined by `\n` |
+| `locales` | none | default locale, then the available locales joined by `\n`; the C++ layer adds `zh-TW` for `zh-Hant-TW`, as ECMA-402 asks |
 | `time_zone` | zone name, or `""` for the default | canonical name, or `""` if invalid |
 | `locale_info` | locale | calendar, numbering system, default hour cycle |
 | `date_pattern` | locale, skeleton, dateStyle, timeStyle, hourCycle | ICU pattern |
