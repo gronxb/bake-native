@@ -205,6 +205,123 @@ final class FileSystemTests: XCTestCase {
     await assertCode("E_FAILED") { try await mod.invokeAsync("toTempFile", ["https://example.com/fail.txt"]) }
   }
 
+  private func folder() throws -> (url: URL, uri: String) {
+    let uri = try XCTUnwrap(try m.invoke("documentDirectory") as? String)
+    return (root.appendingPathComponent("docs", isDirectory: true), uri)
+  }
+
+  func testADownloadThatCannotBeSavedLeavesTheOldFile() async throws {
+    let (url, uri) = try folder()
+    let missing = root.appendingPathComponent("gone")
+    let mod = FileSystemModule(documentDirectory: url, downloader: { request in
+      (missing, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    })
+    _ = try await mod.invokeAsync("writeAsString", ["\(uri)a.txt", "old"])
+    await assertCode("E_FAILED") { try await mod.invokeAsync("downloadFile", ["https://example.com/a", "\(uri)a.txt"]) }
+    let text = try await mod.invokeAsync("readAsString", ["\(uri)a.txt"]) as? String
+    XCTAssertEqual(text, "old")
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: url.path), ["a.txt"])
+  }
+
+  func testACopyThatFailsLeavesWhatWasThere() async throws {
+    let (url, uri) = try folder()
+    _ = try await m.invokeAsync("writeAsString", ["\(uri)from.txt", "new"])
+    _ = try await m.invokeAsync("writeAsString", ["\(uri)to.txt", "old"])
+    let from = url.appendingPathComponent("from.txt").path
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: from)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: from) }
+    await assertCode("E_FAILED") { try await self.m.invokeAsync("copy", ["\(uri)from.txt", "\(uri)to.txt"]) }
+    let text = try await m.invokeAsync("readAsString", ["\(uri)to.txt"]) as? String
+    XCTAssertEqual(text, "old")
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: url.path).sorted(), ["from.txt", "to.txt"])
+  }
+
+  func testAReaderSeesOnlyWholeFilesWhileOthersReplaceThem() async throws {
+    let (url, uri) = try folder()
+    let m = self.m!
+    let dest = "\(uri)shared.txt"
+    let a = String(repeating: "a", count: 200_000)
+    let b = String(repeating: "b", count: 300_000)
+    let c = String(repeating: "c", count: 100_000)
+    _ = try await m.invokeAsync("writeAsString", [dest, a])
+    _ = try await m.invokeAsync("writeAsString", ["\(uri)b.txt", b])
+    try await withThrowingTaskGroup(of: Int.self) { group in
+      group.addTask {
+        for _ in 0..<60 { _ = try await m.invokeAsync("writeAsString", [dest, a]) }
+        return 0
+      }
+      group.addTask {
+        for _ in 0..<60 { _ = try await m.invokeAsync("copy", ["\(uri)b.txt", dest]) }
+        return 0
+      }
+      group.addTask {
+        for i in 0..<60 {
+          _ = try await m.invokeAsync("writeAsString", ["\(uri)c\(i).txt", c])
+          _ = try await m.invokeAsync("move", ["\(uri)c\(i).txt", dest])
+        }
+        return 0
+      }
+      group.addTask {
+        var partial = 0
+        for _ in 0..<600 {
+          let text = try? await m.invokeAsync("readAsString", [dest]) as? String
+          if text != a && text != b && text != c { partial += 1 }
+        }
+        return partial
+      }
+      var partial = 0
+      for try await count in group { partial += count }
+      XCTAssertEqual(partial, 0, "reads that found no whole file")
+    }
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: url.path).sorted(), ["b.txt", "shared.txt"])
+  }
+
+  func testReadDirectoryLeavesOutAHalfWrittenFile() async throws {
+    let (url, uri) = try folder()
+    _ = try await m.invokeAsync("writeAsString", ["\(uri)a.txt", "a"])
+    try Data("left by an app that was killed".utf8).write(to: url.appendingPathComponent(".bake-part-1"))
+    let names = try await m.invokeAsync("readDirectory", [uri]) as? [String]
+    XCTAssertEqual(names, ["a.txt"])
+  }
+
+  func testANameMayBeAsLongAsTheFileSystemAllows() async throws {
+    let (_, uri) = try folder()
+    let file = uri + String(repeating: "a", count: 255)
+    _ = try await m.invokeAsync("writeAsString", [file, "long"])
+    let text = try await m.invokeAsync("readAsString", [file]) as? String
+    XCTAssertEqual(text, "long")
+  }
+
+  func testCopyAndMoveReplaceAFolderByAFileAndTheOtherWayRound() async throws {
+    let (url, uri) = try folder()
+    for call in ["copy", "move"] {
+      let base = "\(uri)\(call)/"
+      for (name, text) in [("file", "file"), ("dir/inner", "inner"), ("oldDir/old", "old"), ("oldFile", "old"), ("oldDir2/old", "old")] {
+        _ = try await m.invokeAsync("writeAsString", [base + name, text])
+      }
+      _ = try await m.invokeAsync(call, [base + "file", base + "oldDir"])
+      _ = try await m.invokeAsync(call, [base + "dir", base + "oldFile"])
+      let file = try await m.invokeAsync("readAsString", [base + "oldDir"]) as? String
+      let inner = try await m.invokeAsync("readAsString", [base + "oldFile/inner"]) as? String
+      XCTAssertEqual([file, inner], ["file", "inner"], call)
+      _ = try await m.invokeAsync(call, [base + "oldFile", base + "oldDir2"])
+      let names = try await m.invokeAsync("readDirectory", [base + "oldDir2"]) as? [String]
+      XCTAssertEqual(names, ["inner"], call)
+    }
+    let left = try FileManager.default.contentsOfDirectory(atPath: url.appendingPathComponent("move").path)
+    XCTAssertEqual(left.sorted(), ["oldDir", "oldDir2"])
+  }
+
+  /// The simulator and the Mac take `case` and `Case` for one name.
+  func testAFolderThatOnlyChangesTheCaseOfItsNameKeepsItsFiles() async throws {
+    let (url, uri) = try folder()
+    _ = try await m.invokeAsync("writeAsString", ["\(uri)case/a.txt", "a"])
+    _ = try await m.invokeAsync("move", ["\(uri)case", "\(uri)Case"])
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: url.path), ["Case"])
+    let text = try await m.invokeAsync("readAsString", ["\(uri)Case/a.txt"]) as? String
+    XCTAssertEqual(text, "a")
+  }
+
   func testBadUrisUrlsAndSpecArgumentsFailClosed() async throws {
     let docs = try XCTUnwrap(try m.invoke("documentDirectory") as? String)
     for bad in ["", "file://", "ftp://example.com/a", "data:text/plain,hi", "bad\0path"] {

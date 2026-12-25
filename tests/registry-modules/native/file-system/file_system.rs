@@ -4,8 +4,11 @@
 
 use crate::file_system_spec::*;
 use bake_runtime::modules::ModuleError;
+use std::collections::BTreeSet;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Condvar, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct FileSystemModule {
@@ -111,11 +114,7 @@ impl FileSystemSpec for FileSystemModule {
             FileEncoding::Base64 => base64_decode(&content)
                 .map_err(|msg| ModuleError::new("E_ARGUMENT", format!("FileSystem.writeAsString: {msg}")))?,
         };
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.writeAsString: {e}")))?;
-        }
-        fs::write(&path, bytes)
+        replace(&path, |part| fs::write(part, bytes))
             .map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.writeAsString: {e}")))
     }
 
@@ -127,12 +126,7 @@ impl FileSystemSpec for FileSystemModule {
             }
             return Err(ModuleError::new("E_NOT_FOUND", format!("FileSystem.delete: \"{uri}\" does not exist")));
         }
-        let res = if path.is_dir() {
-            fs::remove_dir_all(&path)
-        } else {
-            fs::remove_file(&path)
-        };
-        res.map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.delete: {e}")))
+        remove(&path).map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.delete: {e}")))
     }
 
     fn copy(&self, from: String, to: String) -> Result<(), ModuleError> {
@@ -150,11 +144,7 @@ impl FileSystemSpec for FileSystemModule {
                 format!("FileSystem.copy: cannot copy directory \"{from}\" into itself \"{to}\""),
             ));
         }
-        if dst.exists() {
-            let rm = if dst.is_dir() { fs::remove_dir_all(&dst) } else { fs::remove_file(&dst) };
-            rm.map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.copy: {e}")))?;
-        }
-        copy_recursive(&src, &dst)
+        replace(&dst, |part| copy_recursive(&src, part))
             .map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.copy: {e}")))
     }
 
@@ -173,25 +163,7 @@ impl FileSystemSpec for FileSystemModule {
                 format!("FileSystem.move: cannot move directory \"{from}\" into itself \"{to}\""),
             ));
         }
-        if let Some(parent) = dst.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.move: {e}")))?;
-        }
-        if dst.exists() {
-            let rm = if dst.is_dir() { fs::remove_dir_all(&dst) } else { fs::remove_file(&dst) };
-            rm.map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.move: {e}")))?;
-        }
-        if fs::rename(&src, &dst).is_err() {
-            copy_recursive(&src, &dst)
-                .map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.move: {e}")))?;
-            if src.is_dir() {
-                fs::remove_dir_all(&src)
-            } else {
-                fs::remove_file(&src)
-            }
-            .map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.move: {e}")))?;
-        }
-        Ok(())
+        move_in(&src, &dst).map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.move: {e}")))
     }
 
     fn make_directory(&self, uri: String, options: Option<MakeDirOptions>) -> Result<(), ModuleError> {
@@ -228,6 +200,7 @@ impl FileSystemSpec for FileSystemModule {
             let entry = entry.map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.readDirectory: {e}")))?;
             names.push(entry.file_name().to_string_lossy().into_owned());
         }
+        names.retain(|name| !name.starts_with(PART));
         names.sort();
         Ok(names)
     }
@@ -240,13 +213,9 @@ impl FileSystemSpec for FileSystemModule {
     ) -> Result<DownloadResult, ModuleError> {
         validate_http_url(&url)?;
         let dest = resolve_path(&to)?;
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.downloadFile: {e}")))?;
-        }
         let headers = options.and_then(|o| o.headers).unwrap_or_default();
         let (status, resp_headers, body) = wininet::download(&url, &headers)?;
-        fs::write(&dest, &body)
+        replace(&dest, |part| fs::write(part, &body))
             .map_err(|e| ModuleError::new("E_FAILED", format!("FileSystem.downloadFile: {e}")))?;
         Ok(DownloadResult {
             uri: path_to_uri(&dest),
@@ -254,6 +223,99 @@ impl FileSystemSpec for FileSystemModule {
             headers: resp_headers,
         })
     }
+}
+
+/// How the name of a file starts that is not complete yet. An app that is killed can leave one.
+const PART: &str = ".bake-part-";
+
+/// The places that a call of any module instance replaces now. A second call for the same one waits.
+static BUSY: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static FREE: Condvar = Condvar::new();
+
+struct Alone<'a>(&'a Path);
+
+impl<'a> Alone<'a> {
+    fn at(place: &'a Path) -> Self {
+        let mut busy = BUSY.lock().unwrap();
+        while !busy.insert(place.to_path_buf()) {
+            busy = FREE.wait(busy).unwrap();
+        }
+        Self(place)
+    }
+}
+
+impl Drop for Alone<'_> {
+    fn drop(&mut self) {
+        BUSY.lock().unwrap().remove(self.0);
+        FREE.notify_all();
+    }
+}
+
+/// Where `path` really is, with its parent folders made.
+fn place_of(path: &Path) -> io::Result<PathBuf> {
+    if let Ok(place) = fs::canonicalize(path) {
+        return Ok(place);
+    }
+    let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
+    Ok(fs::canonicalize(parent)?.join(name))
+}
+
+/// Fills a file or folder beside `path` and then puts it there. A failure leaves what was there.
+fn replace(path: &Path, fill: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+    let place = place_of(path)?;
+    let _alone = Alone::at(&place);
+    let part = beside(&place, "");
+    let _ = remove(&part);
+    let done = fill(&part).and_then(|()| put(&part, &place));
+    if done.is_err() {
+        let _ = remove(&part);
+    }
+    done
+}
+
+fn move_in(src: &Path, path: &Path) -> io::Result<()> {
+    let place = place_of(path)?;
+    let renamed = {
+        let _alone = Alone::at(&place);
+        put(src, &place)
+    };
+    if renamed.is_err() {
+        // Another disk: no file can be renamed to there.
+        replace(path, |part| copy_recursive(src, part))?;
+        if src.exists() {
+            remove(src)?;
+        }
+    }
+    Ok(())
+}
+
+fn put(src: &Path, place: &Path) -> io::Result<()> {
+    if !place.exists() || (src.is_file() && place.is_file()) {
+        return fs::rename(src, place);
+    }
+    // No system call puts something in the place of a full folder.
+    let old = beside(place, "-old");
+    let _ = remove(&old);
+    fs::rename(place, &old)?;
+    if let Err(e) = fs::rename(src, place) {
+        let _ = fs::rename(&old, place);
+        return Err(e);
+    }
+    let _ = remove(&old);
+    Ok(())
+}
+
+/// The name has a fixed length, because the name of `place` can be as long as the disk allows.
+fn beside(place: &Path, suffix: &str) -> PathBuf {
+    let name = place.file_name().unwrap_or_default().to_string_lossy();
+    let hash = name.bytes().fold(5381u64, |sum, byte| sum.wrapping_mul(33).wrapping_add(byte.into()));
+    place.with_file_name(format!("{PART}{hash:x}{suffix}"))
+}
+
+fn remove(path: &Path) -> io::Result<()> {
+    if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }
 }
 
 fn normalize_lexical(path: &Path) -> PathBuf {
@@ -278,9 +340,9 @@ fn paths_equal(a: &Path, b: &Path) -> bool {
 }
 
 fn is_descendant(dir: &Path, candidate: &Path) -> bool {
-    let cdir = fs::canonicalize(dir).unwrap_or_else(|_| normalize_lexical(dir));
-    let ccand = fs::canonicalize(candidate).unwrap_or_else(|_| normalize_lexical(candidate));
-    ccand != cdir && ccand.starts_with(&cdir)
+    // The candidate and some of its parents may not exist yet, so look for `dir` among all of them.
+    let Ok(dir) = fs::canonicalize(dir) else { return false };
+    normalize_lexical(candidate).ancestors().skip(1).any(|p| fs::canonicalize(p).is_ok_and(|p| p == dir))
 }
 
 fn validate_http_url(url: &str) -> Result<(), ModuleError> {
@@ -630,18 +692,24 @@ mod wininet {
 
         let mut body = Vec::new();
         let mut chunk = [0u8; 16384];
-        loop {
+        let mut broken = loop {
             let mut read = 0u32;
             let ok = unsafe { InternetReadFile(req, chunk.as_mut_ptr().cast(), chunk.len() as u32, &mut read) };
             if ok == 0 || read == 0 {
-                break;
+                break ok == 0;
             }
             body.extend_from_slice(&chunk[..read as usize]);
-        }
+        };
 
         unsafe {
             InternetCloseHandle(req);
             InternetCloseHandle(session);
+        }
+        // WinInet can also report a connection that broke as the end of the body.
+        let length = resp_headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-length"));
+        broken |= length.and_then(|(_, v)| v.parse::<usize>().ok()).is_some_and(|len| body.len() < len);
+        if broken {
+            return Err(ModuleError::new("E_FAILED", format!("FileSystem.downloadFile: the connection to \"{url}\" broke")));
         }
         Ok((status as i64, resp_headers, body))
     }
@@ -794,6 +862,129 @@ mod tests {
             "E_ARGUMENT"
         );
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// A folder of its own in the documents, and its URI with a slash at the end.
+    fn docs(fs_mod: &FileSystemModule) -> (PathBuf, String) {
+        (fs_mod.documents.clone(), fs_mod.document_directory())
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> =
+            fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_download_that_breaks_leaves_the_old_file() {
+        use std::io::{Read, Write};
+        let (root, fs_mod) = temp_fs("broken-download");
+        let (dir, uri) = docs(&fs_mod);
+        let dest = format!("{uri}dl.txt");
+        fs_mod.write_as_string(dest.clone(), "old".into(), None).unwrap();
+        // Promises 100 bytes, sends 5 and hangs up.
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.txt", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for client in server.incoming() {
+                let mut client = client.unwrap();
+                let _ = client.read(&mut [0; 4096]);
+                let _ = client.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nhello");
+            }
+        });
+        assert_eq!(fs_mod.download_file(url, dest.clone(), None).unwrap_err().code, "E_FAILED");
+        assert_eq!(fs_mod.read_as_string(dest, None).unwrap(), "old");
+        assert_eq!(names(&dir), ["dl.txt"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_copy_or_move_that_fails_leaves_what_was_there() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (root, fs_mod) = temp_fs("failed-copy");
+        let (dir, uri) = docs(&fs_mod);
+        let (from, to) = (format!("{uri}from.txt"), format!("{uri}to.txt"));
+        fs_mod.write_as_string(from.clone(), "new".into(), None).unwrap();
+        fs_mod.write_as_string(to.clone(), "old".into(), None).unwrap();
+        // Nobody else may read or move the source.
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("from.txt")).unwrap();
+        assert_eq!(fs_mod.copy(from.clone(), to.clone()).unwrap_err().code, "E_FAILED");
+        assert_eq!(fs_mod.read_as_string(to.clone(), None).unwrap(), "old");
+        assert_eq!(fs_mod.r#move(from, to.clone()).unwrap_err().code, "E_FAILED");
+        assert_eq!(fs_mod.read_as_string(to, None).unwrap(), "old");
+        assert_eq!(names(&dir), ["from.txt", "to.txt"]);
+        drop(held);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_reader_sees_only_whole_files_while_others_replace_them() {
+        let (root, fs_mod) = temp_fs("shared");
+        let (dir, uri) = docs(&fs_mod);
+        let (fs_mod, uri) = (&fs_mod, uri.as_str());
+        let dest = format!("{uri}shared.txt");
+        let (a, b, c) = ("a".repeat(200_000), "b".repeat(300_000), "c".repeat(100_000));
+        fs_mod.write_as_string(dest.clone(), a.clone(), None).unwrap();
+        fs_mod.write_as_string(format!("{uri}b.txt"), b.clone(), None).unwrap();
+        std::thread::scope(|scope| {
+            let writers = [
+                scope.spawn(|| (0..60).for_each(|_| fs_mod.write_as_string(dest.clone(), a.clone(), None).unwrap())),
+                scope.spawn(|| (0..60).for_each(|_| fs_mod.copy(format!("{uri}b.txt"), dest.clone()).unwrap())),
+                scope.spawn(|| {
+                    for i in 0..60 {
+                        let own = format!("{uri}c{i}.txt");
+                        fs_mod.write_as_string(own.clone(), c.clone(), None).unwrap();
+                        fs_mod.r#move(own, dest.clone()).unwrap();
+                    }
+                }),
+            ];
+            let mut partial = 0;
+            while writers.iter().any(|w| !w.is_finished()) {
+                let text = fs_mod.read_as_string(dest.clone(), None).unwrap_or_default();
+                partial += u32::from(![&a, &b, &c].contains(&&text));
+            }
+            assert_eq!(partial, 0, "reads that found no whole file");
+        });
+        assert_eq!(names(&dir), ["b.txt", "shared.txt"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_directory_leaves_out_a_half_written_file() {
+        let (root, fs_mod) = temp_fs("half-written");
+        let (dir, uri) = docs(&fs_mod);
+        fs_mod.write_as_string(format!("{uri}a.txt"), "a".into(), None).unwrap();
+        fs::write(dir.join(".bake-part-1"), "left by an app that was killed").unwrap();
+        assert_eq!(fs_mod.read_directory(uri).unwrap(), ["a.txt"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn copy_and_move_replace_a_folder_by_a_file_and_the_other_way_round() {
+        let (root, fs_mod) = temp_fs("swap");
+        let (dir, uri) = docs(&fs_mod);
+        for call in ["copy", "move"] {
+            let at = |name: &str| format!("{uri}{call}/{name}");
+            let run = |from: &str, to: &str| {
+                let done = if call == "copy" { fs_mod.copy(at(from), at(to)) } else { fs_mod.r#move(at(from), at(to)) };
+                done.unwrap();
+            };
+            for (name, text) in
+                [("file", "file"), ("dir/inner", "inner"), ("oldDir/old", "old"), ("oldFile", "old"), ("oldDir2/old", "old")]
+            {
+                fs_mod.write_as_string(at(name), text.into(), None).unwrap();
+            }
+            run("file", "oldDir");
+            run("dir", "oldFile");
+            assert_eq!(fs_mod.read_as_string(at("oldDir"), None).unwrap(), "file");
+            assert_eq!(fs_mod.read_as_string(at("oldFile/inner"), None).unwrap(), "inner");
+            run("oldFile", "oldDir2");
+            assert_eq!(fs_mod.read_directory(at("oldDir2")).unwrap(), ["inner"]);
+        }
+        assert_eq!(names(&dir.join("move")), ["oldDir", "oldDir2"]);
         let _ = fs::remove_dir_all(&root);
     }
 }

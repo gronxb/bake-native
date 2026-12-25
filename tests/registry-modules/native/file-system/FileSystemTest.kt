@@ -19,9 +19,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.nio.file.Files
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.concurrent.thread
 
 /**
  * FileSystem.kt's members as JS calls them (`invoke` / `invokeAsync`), over real temp directories
@@ -170,6 +175,94 @@ class FileSystemTest {
         } finally {
             server.stop(0)
         }
+    }
+
+    /** A server that promises 100 bytes, sends 5 and hangs up. */
+    private fun withBrokenServer(block: (String) -> Unit) = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+        thread {
+            server.accept().use { client ->
+                val request = client.getInputStream().bufferedReader()
+                while (!request.readLine().isNullOrEmpty()) Unit
+                client.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nhello".toByteArray())
+            }
+        }
+        block("http://127.0.0.1:${server.localPort}/a.txt")
+    }
+
+    @Test fun aDownloadThatBreaksLeavesTheOldFile() {
+        val dest = subUri("dl.txt")
+        m.invokeAsync("writeAsString", dest, "old")
+        withBrokenServer { url -> assertEquals("E_FAILED", code { m.invokeAsync("downloadFile", url, dest) }) }
+        assertEquals("old", m.invokeAsync("readAsString", dest))
+        assertEquals(listOf("dl.txt"), testSubdir.list()!!.toList())
+    }
+
+    @Test fun aCopyThatFailsLeavesWhatWasThere() {
+        m.invokeAsync("writeAsString", subUri("from/a.txt"), "new")
+        // A link to nothing: the copy of the folder fails there.
+        Files.createSymbolicLink(File(testSubdir, "from/b.txt").toPath(), File(testSubdir, "nothing").toPath())
+        m.invokeAsync("writeAsString", subUri("to/old.txt"), "old")
+        assertEquals("E_FAILED", code { m.invokeAsync("copy", subUri("from"), subUri("to")) })
+        assertEquals("old", m.invokeAsync("readAsString", subUri("to/old.txt")))
+        assertEquals(listOf("from", "to"), testSubdir.list()!!.sorted())
+    }
+
+    @Test fun aReaderSeesOnlyWholeFilesWhileOthersReplaceThem() {
+        val dest = subUri("shared.txt")
+        val texts = setOf("a".repeat(200_000), "b".repeat(300_000), "c".repeat(100_000))
+        val (a, b, c) = texts.toList()
+        m.invokeAsync("writeAsString", dest, a)
+        m.invokeAsync("writeAsString", subUri("b.txt"), b)
+        val errors = ConcurrentLinkedQueue<Throwable>()
+        fun repeated(work: (Int) -> Unit) = thread {
+            runCatching { repeat(60) { work(it) } }.onFailure(errors::add)
+        }
+        val writers = listOf(
+            repeated { m.invokeAsync("writeAsString", dest, a) },
+            repeated { m.invokeAsync("copy", subUri("b.txt"), dest) },
+            repeated {
+                m.invokeAsync("writeAsString", subUri("c$it.txt"), c)
+                m.invokeAsync("move", subUri("c$it.txt"), dest)
+            },
+        )
+        var partial = 0
+        while (writers.any { it.isAlive }) {
+            val text = runCatching { m.invokeAsync("readAsString", dest) }.getOrNull()
+            if (text !in texts) partial++
+        }
+        writers.forEach { it.join() }
+        assertEquals("reads that found no whole file", 0, partial)
+        assertEquals("calls that failed", emptyList<Throwable>(), errors.toList())
+        assertEquals(listOf("b.txt", "shared.txt"), testSubdir.list()!!.sorted())
+    }
+
+    @Test fun readDirectoryLeavesOutAHalfWrittenFile() {
+        m.invokeAsync("writeAsString", subUri("a.txt"), "a")
+        File(testSubdir, ".bake-part-1").writeText("left by an app that was killed")
+        assertEquals(listOf("a.txt"), m.invokeAsync("readDirectory", testSubdir.toURI().toString()))
+    }
+
+    @Test fun aNameMayBeAsLongAsTheFileSystemAllows() {
+        val name = "a".repeat(255)
+        m.invokeAsync("writeAsString", subUri(name), "long")
+        assertEquals("long", m.invokeAsync("readAsString", subUri(name)))
+    }
+
+    @Test fun copyAndMoveReplaceAFolderByAFileAndTheOtherWayRound() {
+        for (call in listOf("copy", "move")) {
+            m.invokeAsync("writeAsString", subUri("$call/file"), "file")
+            m.invokeAsync("writeAsString", subUri("$call/dir/inner"), "inner")
+            m.invokeAsync("writeAsString", subUri("$call/oldDir/old"), "old")
+            m.invokeAsync("writeAsString", subUri("$call/oldFile"), "old")
+            m.invokeAsync("writeAsString", subUri("$call/oldDir2/old"), "old")
+            m.invokeAsync(call, subUri("$call/file"), subUri("$call/oldDir"))
+            m.invokeAsync(call, subUri("$call/dir"), subUri("$call/oldFile"))
+            assertEquals("file", m.invokeAsync("readAsString", subUri("$call/oldDir")))
+            assertEquals("inner", m.invokeAsync("readAsString", subUri("$call/oldFile/inner")))
+            m.invokeAsync(call, subUri("$call/oldFile"), subUri("$call/oldDir2"))
+            assertEquals(listOf("inner"), m.invokeAsync("readDirectory", subUri("$call/oldDir2")))
+        }
+        assertEquals(listOf("oldDir", "oldDir2"), File(testSubdir, "move").list()!!.sorted())
     }
 
     @Test fun badUrisUrlsAndSpecArgumentsFailClosed() {

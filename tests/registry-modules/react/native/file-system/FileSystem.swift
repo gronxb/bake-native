@@ -126,11 +126,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
       data = decoded
     }
     do {
-      let parent = url.deletingLastPathComponent()
-      if !fm.fileExists(atPath: parent.path) {
-        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-      }
-      try data.write(to: url, options: .atomic)
+      try replace(url) { try data.write(to: $0) }
     } catch {
       throw BakeNativeModuleError(code: "E_FAILED", "FileSystem.writeAsString: \(error.localizedDescription)")
     }
@@ -165,14 +161,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem.copy: cannot copy directory \"\(from)\" into itself \"\(to)\"")
     }
     do {
-      let parent = dst.deletingLastPathComponent()
-      if !fm.fileExists(atPath: parent.path) {
-        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-      }
-      if fm.fileExists(atPath: dst.path) {
-        try fm.removeItem(at: dst)
-      }
-      try fm.copyItem(at: src, to: dst)
+      try replace(dst) { try fm.copyItem(at: src, to: $0) }
     } catch {
       throw BakeNativeModuleError(code: "E_FAILED", "FileSystem.copy: \(error.localizedDescription)")
     }
@@ -194,14 +183,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem.move: cannot move directory \"\(from)\" into itself \"\(to)\"")
     }
     do {
-      let parent = dst.deletingLastPathComponent()
-      if !fm.fileExists(atPath: parent.path) {
-        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-      }
-      if fm.fileExists(atPath: dst.path) {
-        try fm.removeItem(at: dst)
-      }
-      try fm.moveItem(at: src, to: dst)
+      try moveIn(src, to: dst)
     } catch {
       throw BakeNativeModuleError(code: "E_FAILED", "FileSystem.move: \(error.localizedDescription)")
     }
@@ -231,7 +213,7 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "FileSystem.readDirectory: \"\(uri)\" is not a directory")
     }
     do {
-      return try fm.contentsOfDirectory(atPath: url.path).sorted()
+      return try fm.contentsOfDirectory(atPath: url.path).filter { !$0.hasPrefix(Self.part) }.sorted()
     } catch {
       throw BakeNativeModuleError(code: "E_FAILED", "FileSystem.readDirectory: \(error.localizedDescription)")
     }
@@ -268,18 +250,85 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
       }
     }
     do {
-      let parent = dest.deletingLastPathComponent()
-      if !fm.fileExists(atPath: parent.path) {
-        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-      }
-      if fm.fileExists(atPath: dest.path) {
-        try fm.removeItem(at: dest)
-      }
-      try fm.moveItem(at: tempURL, to: dest)
+      try moveIn(tempURL, to: dest)
     } catch {
       throw BakeNativeModuleError(code: "E_FAILED", "FileSystem.downloadFile: \(error.localizedDescription)")
     }
     return DownloadResult(uri: dest.absoluteString, status: status, headers: outHeaders)
+  }
+
+  /// How the name of a file starts that is not complete yet. An app that is killed can leave one.
+  private static let part = ".bake-part-"
+  private static let busy = BusyPlaces()
+
+  /// Where `url` really is, with its parent folders made.
+  private func place(of url: URL) throws -> URL {
+    // Only a link is followed: resolving `A` gives `a` when that is there under this name.
+    let isLink = (try? fm.destinationOfSymbolicLink(atPath: url.path)) != nil
+    let place = isLink ? url.resolvingSymlinksInPath() : url.standardizedFileURL
+    let parent = place.deletingLastPathComponent()
+    try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+    return parent.resolvingSymlinksInPath().appendingPathComponent(place.lastPathComponent)
+  }
+
+  /// Fills a file or folder beside `url` and then puts it there. A failure leaves what was there.
+  private func replace(_ url: URL, _ fill: (URL) throws -> Void) throws {
+    let place = try self.place(of: url)
+    try Self.busy.alone(place.path) {
+      let part = Self.beside(place)
+      try? fm.removeItem(at: part)
+      defer { try? fm.removeItem(at: part) }
+      try fill(part)
+      try put(part, in: place)
+    }
+  }
+
+  private func moveIn(_ source: URL, to url: URL) throws {
+    let place = try self.place(of: url)
+    do {
+      try Self.busy.alone(place.path) { try put(source, in: place) }
+    } catch {
+      // Another disk: no file can be renamed to there.
+      try replace(url) { try fm.copyItem(at: source, to: $0) }
+      if fm.fileExists(atPath: source.path) { try fm.removeItem(at: source) }
+    }
+  }
+
+  private func put(_ source: URL, in place: URL) throws {
+    var sourceIsFolder: ObjCBool = false
+    var placeIsFolder: ObjCBool = false
+    _ = fm.fileExists(atPath: source.path, isDirectory: &sourceIsFolder)
+    let taken = fm.fileExists(atPath: place.path, isDirectory: &placeIsFolder)
+    // A rename of `a` to `A` finds the source itself there, on a disk that takes both for one name.
+    let key = URLResourceKey.fileResourceIdentifierKey
+    let sourceId = try? source.resourceValues(forKeys: [key]).fileResourceIdentifier
+    let placeId = try? place.resourceValues(forKeys: [key]).fileResourceIdentifier
+    let isSource = placeId != nil && sourceId?.isEqual(placeId) == true
+    if !taken || isSource || (!sourceIsFolder.boolValue && !placeIsFolder.boolValue) {
+      return try Self.renameItem(source, to: place)
+    }
+    // No system call puts something in the place of a full folder.
+    let old = Self.beside(place, "-old")
+    try? fm.removeItem(at: old)
+    try Self.renameItem(place, to: old)
+    do {
+      try Self.renameItem(source, to: place)
+    } catch {
+      try? Self.renameItem(old, to: place)
+      throw error
+    }
+    try? fm.removeItem(at: old)
+  }
+
+  /// The name has a fixed length, because the name of `place` can be as long as the disk allows.
+  private static func beside(_ place: URL, _ suffix: String = "") -> URL {
+    let hash = place.lastPathComponent.utf8.reduce(5381 as UInt64) { $0 &* 33 &+ UInt64($1) }
+    return place.deletingLastPathComponent().appendingPathComponent(part + String(hash, radix: 16) + suffix)
+  }
+
+  /// Unlike `FileManager.moveItem`, this takes the place of a file that is there.
+  private static func renameItem(_ from: URL, to: URL) throws {
+    guard rename(from.path, to.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
   }
 
   private static func ensureTrailingSlash(_ s: String) -> String {
@@ -330,5 +379,24 @@ public final class FileSystemModule: FileSystemSpec, @unchecked Sendable {
       modificationTime: mtime,
       mimeType: mime
     )
+  }
+}
+
+/// The places that a call of any module instance replaces now. A second call for the same one waits.
+private final class BusyPlaces: @unchecked Sendable {
+  private let condition = NSCondition()
+  private var places: Set<String> = []
+
+  func alone(_ place: String, _ work: () throws -> Void) rethrows {
+    condition.withLock {
+      while !places.insert(place).inserted { condition.wait() }
+    }
+    defer {
+      condition.withLock {
+        places.remove(place)
+        condition.broadcast()
+      }
+    }
+    try work()
   }
 }

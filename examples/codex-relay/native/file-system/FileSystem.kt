@@ -21,8 +21,12 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /** `native.FileSystem` on Android. */
 class FileSystemModule(private val context: Context) : FileSystemSpec() {
@@ -146,8 +150,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             }
         }
         try {
-            file.parentFile?.let { if (!it.exists()) it.mkdirs() }
-            file.writeBytes(bytes)
+            replace(file) { it.writeBytes(bytes) }
         } catch (e: IOException) {
             throw BakeNativeModuleError("E_FAILED", "FileSystem.writeAsString: ${e.message ?: e}")
         }
@@ -178,16 +181,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.copy: cannot copy directory \"$from\" into itself \"$to\"")
         }
         try {
-            dst.parentFile?.let { if (!it.exists()) it.mkdirs() }
-            if (src.isDirectory) {
-                if (dst.exists()) {
-                    if (dst.isDirectory) dst.deleteRecursively() else dst.delete()
-                }
-                src.copyRecursively(dst, overwrite = true)
-            } else {
-                if (dst.exists() && dst.isDirectory) dst.deleteRecursively()
-                src.copyTo(dst, overwrite = true)
-            }
+            replace(dst) { src.copyRecursively(it) }
         } catch (e: IOException) {
             throw BakeNativeModuleError("E_FAILED", "FileSystem.copy: ${e.message ?: e}")
         }
@@ -206,18 +200,13 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.move: cannot move directory \"$from\" into itself \"$to\"")
         }
         try {
-            dst.parentFile?.let { if (!it.exists()) it.mkdirs() }
-            if (dst.exists()) {
-                if (dst.isDirectory) dst.deleteRecursively() else dst.delete()
-            }
-            if (!src.renameTo(dst)) {
-                if (src.isDirectory) {
-                    src.copyRecursively(dst, overwrite = true)
-                    src.deleteRecursively()
-                } else {
-                    src.copyTo(dst, overwrite = true)
-                    src.delete()
-                }
+            val dest = placeOf(dst)
+            try {
+                alone(dest) { put(src, dest) }
+            } catch (_: IOException) {
+                // Another disk: no file can be renamed to there.
+                replace(dst) { src.copyRecursively(it) }
+                if (!src.deleteRecursively()) throw IOException("could not delete \"$from\"")
             }
         } catch (e: IOException) {
             throw BakeNativeModuleError("E_FAILED", "FileSystem.move: ${e.message ?: e}")
@@ -244,7 +233,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         if (!dir.isDirectory) {
             throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.readDirectory: \"$uri\" is not a directory")
         }
-        return (dir.list() ?: emptyArray()).sorted()
+        return (dir.list() ?: emptyArray()).filterNot { it.startsWith(PART) }.sorted()
     }
 
     override suspend fun downloadFile(url: String, to: String, options: DownloadOptions?): DownloadResult {
@@ -268,11 +257,8 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             }
             val status = conn.responseCode
             val stream = if (status in 200..399) conn.inputStream else conn.errorStream
-            dest.parentFile?.let { if (!it.exists()) it.mkdirs() }
-            if (stream != null) {
-                stream.use { input -> dest.outputStream().use { output -> input.copyTo(output) } }
-            } else {
-                dest.writeBytes(ByteArray(0))
+            replace(dest) { part ->
+                part.outputStream().use { output -> stream?.use { it.copyTo(output) } }
             }
             val headers = buildMap {
                 conn.headerFields.forEach { (k, values) ->
@@ -305,6 +291,70 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
     }
 
     companion object {
+        /** How the name of a file starts that is not complete yet. An app that is killed can leave one. */
+        private const val PART = ".bake-part-"
+
+        private val lock = ReentrantLock()
+        private val free = lock.newCondition()
+
+        /** The places that a call of any module instance replaces now. */
+        private val busy = HashSet<File>()
+
+        private inline fun alone(place: File, work: () -> Unit) {
+            lock.withLock { while (!busy.add(place)) free.awaitUninterruptibly() }
+            try {
+                work()
+            } finally {
+                lock.withLock {
+                    busy.remove(place)
+                    free.signalAll()
+                }
+            }
+        }
+
+        /** Where [file] really is, with its parent folders made. */
+        private fun placeOf(file: File): File = file.canonicalFile.also { it.parentFile?.mkdirs() }
+
+        /** Fills a file or folder beside [file] and then puts it there. A failure leaves what was there. */
+        private inline fun replace(file: File, fill: (File) -> Unit) {
+            val place = placeOf(file)
+            alone(place) {
+                val part = beside(place)
+                part.deleteRecursively()
+                try {
+                    fill(part)
+                    put(part, place)
+                } finally {
+                    part.deleteRecursively()
+                }
+            }
+        }
+
+        /** The name has a fixed length, because the name of [place] can be as long as the disk allows. */
+        private fun beside(place: File, suffix: String = ""): File {
+            val hash = place.name.toByteArray().fold(5381L) { sum, byte -> sum * 33 + byte }
+            return File(place.parentFile, PART + java.lang.Long.toHexString(hash) + suffix)
+        }
+
+        private fun put(from: File, place: File) {
+            if (!place.exists() || (from.isFile && place.isFile)) return rename(from, place)
+            // No system call puts something in the place of a full folder.
+            val old = beside(place, "-old")
+            old.deleteRecursively()
+            rename(place, old)
+            try {
+                rename(from, place)
+            } catch (e: IOException) {
+                rename(old, place)
+                throw e
+            }
+            old.deleteRecursively()
+        }
+
+        private fun rename(from: File, to: File) {
+            Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        }
+
         private fun ensureSlash(uri: String): String = if (uri.endsWith("/")) uri else "$uri/"
 
         private val SCHEME_RE = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")

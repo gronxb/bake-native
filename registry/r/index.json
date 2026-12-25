@@ -4676,7 +4676,7 @@
       }
     },
     "file-system": {
-      "latest": "1.1.3",
+      "latest": "1.1.4",
       "description": "Sandboxed file I/O, temporary file handoff, directory operations and HTTP file downloads.",
       "versions": {
         "1.0.0": {
@@ -5000,6 +5000,84 @@
             }
           ],
           "sha256": "ac75b2fb356af7674800e25640ff2442fc2019f568dd0e3fe87d0e67d15ac8b8"
+        },
+        "1.1.4": {
+          "module": "FileSystem",
+          "description": "Sandboxed file I/O, temporary file handoff, directory operations and HTTP file downloads.",
+          "bake": ">=0.0.1",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "FileSystem.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "cb09c962fcae6021ba2a55deeb8638ff5b14987f7b99deeda8b27dbe1515b382"
+            },
+            {
+              "path": "FileSystem.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "f08c43d3277d3d4305239b74d1af1be8b63f76e3151a42b9e6c1d14e22192933"
+            },
+            {
+              "path": "FileSystem.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "aaec09a56cee5bbd6cb99b54309337b9ba9cc1816ebcbdb3df2ce88a0c17b878"
+            },
+            {
+              "path": "FileSystem.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "894dc08134f28154e5dfde0ef547cd577660daf9695817456ad13e546a56de56"
+            },
+            {
+              "path": "FileSystemTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "52a6b5c791b2c3b8f863db43920d943a9d008863269bd21d5dd165da89e0124e"
+            },
+            {
+              "path": "FileSystemTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "ccf4ec6c09a5fb9dc43fecdb14b47f7dbf862c8308bc956ae5cb52dcffe411ac"
+            },
+            {
+              "path": "file_system.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "276dd57b7f9dfdb084a90aab044efb70dc9682d1139d64a1a082cacb80522a84"
+            }
+          ],
+          "sha256": "b5c91f33b94f1b494b700c480130cce902e476574b56d812f8e31af7466e2e94"
         }
       }
     },

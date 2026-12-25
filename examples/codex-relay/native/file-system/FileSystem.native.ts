@@ -88,7 +88,12 @@ export interface FileSystem extends NativeModule {
   getInfo(uri: string): Promise<FileInfo>;
   /** Reads the contents of `uri` as a UTF-8 or base64 string. */
   readAsString(uri: string, options?: ReadOptions): Promise<string>;
-  /** Writes a UTF-8 or base64 string to `uri`, creating parent directories as needed. */
+  /**
+   * Writes a UTF-8 or base64 string to `uri`, creating parent directories as needed.
+   *
+   * Here and in `copy`, `move` and `downloadFile`, the new file takes its place only when it is
+   * complete. A call that fails leaves the old file, and calls for the same file wait for each other.
+   */
   writeAsString(uri: string, content: string, options?: WriteOptions): Promise<void>;
   /** Deletes a file or directory at `uri`. */
   delete(uri: string, options?: DeleteOptions): Promise<void>;
