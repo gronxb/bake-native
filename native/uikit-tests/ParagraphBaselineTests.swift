@@ -73,15 +73,27 @@ final class ParagraphBaselineTests: XCTestCase {
   private func check(size: Int, line: Int, width: Int = 100, bold: String = "") throws {
     let plain = try baseline(size: size, line: line, width: width, bold: nil)
     let mixed = try baseline(size: size, line: line, width: width, bold: bold)
+    // Where `UILabel` puts the last line by itself: all the space that `line-height` adds or takes is above the text.
+    let descent = -UIFont.systemFont(ofSize: CGFloat(size)).descender
+    let above = CGFloat(line * (width < 20 ? 2 : 1)) - descent
+    let label = Int((above * Self.scale).rounded()) - 1
     // One device pixel: the edge of the two weights may fall on another side of it.
-    XCTAssertLessThanOrEqual(abs(mixed - plain), 1, "\(size) px in \(line) px: \(mixed), not \(plain), in 1/\(Self.scale) px")
+    XCTAssertLessThanOrEqual(
+      abs(mixed - plain), 1,
+      "\(size) px in \(line) px: \(mixed), not \(plain), in 1/\(Self.scale) px. UILabel alone: about \(label)")
   }
 
-  /// 0.67 px too high, seen in "inbox".
+  /// 0.67 px too low before the core placed the parts.
   func testABoldPartInALowLine() throws { try check(size: 15, line: 20) }
 
-  /// 1.45 px too low, seen in "rn-parity-suite".
+  /// 3 px too low before, on the second line too.
   func testABoldPartInAHighLine() throws { try check(size: 16, line: 26) }
+
+  /// The line is lower than the font, so the space is negative and `UILabel` puts the text too high.
+  func testABoldPartInALineLowerThanItsFont() throws {
+    XCTAssertGreaterThan(UIFont.systemFont(ofSize: 16).lineHeight, 14, "SETUP: the font is higher than the line")
+    try check(size: 16, line: 14)
+  }
 
   func testABoldPartOnTheSecondLine() throws { try check(size: 16, line: 26, width: 14) }
 
