@@ -26,7 +26,7 @@
 mod screen_model;
 mod support;
 
-use bake_core::{doc::NativeDoc, layout::host_node_id, node::Node, style_keys::HANDLER_PRESS, tags::Tag};
+use bake_core::{layout::host_node_id, node::Node, style_keys::HANDLER_PRESS};
 use bake_host::{MockViewId, MockViewState};
 use screen_model::*;
 use std::{
@@ -137,7 +137,7 @@ impl Screen {
     }
 
     unsafe fn release(&mut self, item: usize) {
-        NativeDoc::release_node_async(std::mem::replace(&mut self.nodes[item], null_mut()));
+        MockDoc::release_node_async(std::mem::replace(&mut self.nodes[item], null_mut()));
     }
 
     /// One line for each value of each shown view, then what the core tells of each node.
