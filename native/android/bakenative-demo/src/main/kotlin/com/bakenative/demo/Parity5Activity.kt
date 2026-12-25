@@ -335,7 +335,8 @@ class Parity5Activity : Activity() {
     private fun ownWindows(): Set<View> {
         // In onCreate the activity's own window is not in the list yet, and takes the request all the same.
         if (Build.VERSION.SDK_INT >= 30) return WindowInspector.getGlobalWindowViews().toSet() + window.decorView
-        return (if (view.isHydrated) view.presentedWindows() else emptySet()) + window.decorView
+        // A held first frame shows its Modal too.
+        return (if (view.isHydrated || view.isSnapshotHeld) view.presentedWindows() else emptySet()) + window.decorView
     }
 
     private fun hideSystemBars() {
@@ -344,7 +345,7 @@ class Parity5Activity : Activity() {
                 decor.windowInsetsController?.hide(WindowInsets.Type.systemBars())
             } else {
                 @Suppress("DEPRECATION")
-                decor.systemUiVisibility = decor.systemUiVisibility or BARS_HIDDEN
+                decor.systemUiVisibility = (decor.systemUiVisibility or BARS_HIDDEN) and BARS_KEPT.inv()
             }
         }
     }
@@ -488,6 +489,10 @@ class Parity5Activity : Activity() {
         const val BARS_HIDDEN = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+
+        /** With it, which the window of a Modal has, the insets are those of the bars also while they are hidden. */
+        @Suppress("DEPRECATION")
+        const val BARS_KEPT = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         fun r3(v: Double) = Math.round(v * 1000.0) / 1000.0
     }
 }
