@@ -33,6 +33,7 @@ On the device `bc.sh proof` counts what `speed-profile` compiled of our code on 
 
 ## The run
 - Order: `c-control`, `c-verdict`, `proof`, `b-control`, `b-verdict`. One try each, no pair repeated or added after a number was seen.
+- **Two leases and boots for (b), added after (c) was seen and before any line of (b) existed, because of the space on the machine:** `proof` and `b-control` in the first, `proof` again and `b-verdict` in the second, both on the same system image. The second proof goes into a folder of its own (`OUT=bc-2`) and must also end with "(b) can run"; otherwise there is no verdict for (b). The first part is complete before the second starts. No limit, row or number of pairs changes.
 - A missing line makes the part incomplete: no verdict from it.
 - Exit 0 means complete, not "within the limit". The table has the verdict.
 - The package is uninstalled at the end, also after a stop.
