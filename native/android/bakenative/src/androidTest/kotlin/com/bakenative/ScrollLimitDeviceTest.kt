@@ -133,28 +133,29 @@ class ScrollLimitDeviceTest {
         assertMoves(what, root.pageScrollView, from = 150, to = 50) {
             if (taller) root.layoutParams = root.layoutParams.apply { height = px(250) } else press()
         }
+        assertEquals("$what: the app hears it once", listOf(50), heard)
         main { root.destroy() }
     }
 
-    /** A finger that moves by 160 dp in 64 ms and leaves. */
+    /** A finger that moves by 160 dp in 64 ms and leaves. The events carry these times, so a slow device flings as fast. */
     private fun fling(scroll: BakeScroll, down: Boolean) {
         val at = IntArray(2)
         main { root.getLocationInWindow(at) }
         val start = SystemClock.uptimeMillis()
-        fun touch(action: Int, moved: Int) {
+        fun touch(action: Int, moved: Int, after: Long) {
             val y = if (down) 60 + moved else 260 - moved
             main {
-                val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, (at[0] + px(100)).toFloat(), (at[1] + px(y)).toFloat(), 0)
+                val event = MotionEvent.obtain(start, start + after, action, (at[0] + px(100)).toFloat(), (at[1] + px(y)).toFloat(), 0)
                 activity.window.decorView.dispatchTouchEvent(event)
                 event.recycle()
             }
         }
-        touch(MotionEvent.ACTION_DOWN, 0)
+        touch(MotionEvent.ACTION_DOWN, 0, 0)
         for (step in 1..8) {
             SystemClock.sleep(8)
-            touch(MotionEvent.ACTION_MOVE, step * 20)
+            touch(MotionEvent.ACTION_MOVE, step * 20, step * 8L)
         }
-        touch(MotionEvent.ACTION_UP, 160)
+        touch(MotionEvent.ACTION_UP, 160, 64)
         SystemClock.sleep(60)
         main { assertTrue("SETUP: the content coasts", scroll.coaster.coasts) }
     }
@@ -215,6 +216,9 @@ class ScrollLimitDeviceTest {
               if (type === "scroll") __bn.invokeModule("Heard", "save", [Math.round(extra.y)]);
               if (type === "press") change();
               return 0;
+            };
+            __bnHostEvent = function (name, value) {
+              if (name === "scroll") __bn.invokeModule("Heard", "save", [Math.round(value.y)]);
             };
             var button = node(__bn.root(), VIEW, "position: absolute; right: 0; top: 0; width: 20px; height: 20px");
             __bn.handlers(button, PRESS);
