@@ -422,6 +422,10 @@ test('target filtering omits unselected native hosts, scripts, and screens packa
     assert.ok(registration >= 0 && registration < source.indexOf('rootView.loadBundle'), host);
   }
   assert.match(readFileSync(join(mobileApp, 'ios/App/App.swift'), 'utf8'), /isNavigationBarHidden\s*=\s*true/);
+  // Under a visible bar UIKit asks the navigation controller for the status bar style, not the screen.
+  const app = readFileSync(join(mobileApp, 'ios/App/App.swift'), 'utf8');
+  assert.match(app, /childForStatusBarStyle: UIViewController\? \{ topViewController \}/);
+  assert.doesNotMatch(app, /[^\w]UINavigationController\(rootViewController/);
   const mobilePkg = JSON.parse(readFileSync(join(mobileApp, 'package.json'), 'utf8'));
   for (const target of ['ios', 'android']) {
     assert.equal(mobilePkg.scripts[target], `bake run ${target}`);

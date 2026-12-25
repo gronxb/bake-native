@@ -91,7 +91,7 @@ export function App() @{
 | `largeTitle` | `boolean` | `false` | Shows a large title. See [Large title](#large-title). |
 | `transparent` | `boolean` | `false` | Shows content behind the bar. See [Transparent header](#transparent). |
 | `blurEffect` | `string` | none | An iOS blur style, such as `'systemMaterial'`. |
-| `backgroundColor`, `titleColor`, `tintColor` | `string` | host default | The bar, title and action colors. |
+| `backgroundColor`, `titleColor`, `tintColor` | `string` | host default | The bar, title and action colors. See [Default colors](#default-colors). |
 | `shadowVisible` | `boolean` | `true` | Set `false` to remove the separator line. |
 | `hidden` | `boolean` | `false` | Hides the bar. |
 
@@ -120,9 +120,61 @@ Set `titleColor` and `tintColor` together with `transparent`. Choose colors that
 />
 ```
 
-`titleColor` colors the title and `tintColor` colors the actions. Without them, the title is dark in light mode and light in dark mode, whatever is behind it.
+`titleColor` colors the title and `tintColor` colors the actions. Without them:
 
-iOS makes one exception: on a dark page background, the title and the text actions turn white by themselves.
+- **iOS:** the title follows [the page's color](#default-colors), which can differ from the picture behind the bar.
+- **Other platforms:** the title is dark in light mode and light in dark mode, whatever is behind it.
+
+### Default colors [#default-colors]
+
+On iOS, a header takes its title color from the page, not from the system's light or dark mode. The first rule that applies decides:
+
+| Order | What is set | The title follows |
+| --- | --- | --- |
+| 1 | `titleColor` | That color, always. |
+| 2 | `backgroundColor`, without `transparent` | That color. A partly transparent one is laid over the page's color first. |
+| 3 | A color on the page | The box that fills the page, else `html`, else `body`. |
+| 4 | None of these | The color the host app gave the root view, else the canvas. |
+
+The canvas is white. It is dark when `html` has `color-scheme: dark`, or `light dark` in a dark system.
+
+For light text, paint the page dark or put `color-scheme: dark` on `html`. A dark system alone does not do it, unless rule 4 gives a color that changes with the mode. To follow the system, give the page a color for each mode:
+
+```css title="src/styles.css"
+:root { color-scheme: light dark; }
+body { background-color: light-dark(#fff, #111); } /* [!code ++] */
+```
+
+Only an opaque color counts:
+
+| Where | Which color counts |
+| --- | --- |
+| A box that fills the page | Its color, unless it has a gradient, an image or an opacity below 1. |
+| `html` and `body` | Their color, also under a picture. A partly transparent color on `html` hides that of `body`. |
+
+A box fills the page when it covers 90% of its width and 75% of its height, and starts within 16 pixels of its top. Only the three outermost nested boxes count, and an inner one goes before the one around it. Of boxes next to each other, the first one with a color counts, whatever their `z-index` is.
+
+<Callout type="warn">
+Another opaque box or a picture on top of the box that counts does not change the result. Give the box that counts the color that shows, or set `titleColor` and `tintColor`.
+</Callout>
+
+Some parts of an iOS header follow other rules. Set `titleColor` and `tintColor` there:
+
+| Part | Its color without the props |
+| --- | --- |
+| Actions in the navigation bar, iOS 26 and later | As the title without `titleColor`. |
+| Text actions in the navigation bar, before iOS 26 | White where the rules above give a light title, else the tint of the bar. |
+| Icon actions and actions with a badge, before iOS 26 | The tint of the bar. |
+| Actions, when the host app set a bar tint | That tint. White where the title would be light, when the host lets [the page style its bar](/docs/reference/swift-api#host-bar). |
+| Actions on a screen opened from one with a `tintColor` | Over a light page in light mode, and for icons before iOS 26: the `tintColor` of the screen before. Set `tintColor` on each screen. |
+| Title in a root sized with `fitsContent` | Dark in light mode, light in dark mode, whatever the page's color is. |
+| Actions of a header outside a navigation bar, such as in a root added with `root.mount(in:)` | The tint of the views around them, blue by default. |
+
+A host app that fixes the mode of one view controller [changes the title too](/docs/reference/swift-api#fixed-look).
+
+In a brownfield app, a header without colors keeps a bar the host app styled. These props replace that look while the header is shown: `backgroundColor`, `titleColor`, `transparent`, `blurEffect` and `shadowVisible={false}`. `tintColor` changes only the buttons.
+
+On Android, macOS, Windows and the web, the default colors follow the system's light or dark mode, not the page. In an Android app with its own action bar, the theme of that bar decides the title color, also when `titleColor` is set. A `transparent` header hides that bar.
 
 ### Header actions [#items]
 

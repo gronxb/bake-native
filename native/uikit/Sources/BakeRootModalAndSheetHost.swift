@@ -519,8 +519,7 @@ extension BakeNativeRootView {
     // 2. Full-screen modal presentation: hoist from the first blocking modal through the top
     //    of the stack in exact core order.
     if useModalVC, modalStart < activeCount {
-      let targetStyle: UIUserInterfaceStyle =
-        lastSystemBarIsDark == true ? .dark : traitCollection.userInterfaceStyle
+      let targetStyle = presentedStyle
 
       let modalUnchanged: Bool = {
         guard let modalVC = presentedModalVC,

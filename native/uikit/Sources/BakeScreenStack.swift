@@ -15,8 +15,20 @@ final class BakePageController: UIViewController {
   var pendingReplaceAnimator: ((UIViewController, UIViewController) -> (any UIViewControllerAnimatedTransitioning)?)?
 
   private weak var header: BakeHeaderView?
-  private var appliedSpec: BakeHeaderSpec?
-  private var originalTint: UIColor?
+  private(set) var appliedSpec: BakeHeaderSpec?
+  private var appliedStyle: BakeBarStyle = .system
+  private var appliedEnvDark: UInt8?
+  /// What this page's bar was last made for, and how it looks. Nil before the first header sync.
+  private var synced: BakePageBarInputs?
+  private(set) var look: BakeBarLook?
+  /// Whether text over this page needs light colors.
+  var pageIsDark: Bool? { look?.pageIsDark }
+  private(set) weak var pageView: UIView?
+  private var backgroundArgb: UInt32?
+  /// The bar this page gets, known before the push puts the page under it.
+  private weak var bar: UINavigationBar?
+  /// The tint of the page this one was pushed from.
+  private var previousTint: UIColor?
   private var originalLargeTitles = false
   private var originalHidden = false
 
@@ -25,11 +37,14 @@ final class BakePageController: UIViewController {
     root.locale.applyDirection(to: self)
     view.isMultipleTouchEnabled = true
     viewport.isMultipleTouchEnabled = true
-    view.backgroundColor = root.backgroundColor ?? .systemBackground
     viewport.frame = CGRect(origin: root.pageViewportOrigin, size: page.bounds.size)
     view.addSubview(viewport)
     viewport.addSubview(page)
-    originalTint = nav.navigationBar.tintColor
+    pageView = page
+    // The first page of a tab is the tab's own page; every later one is pushed over another.
+    if nav.topViewController != nil { root.setOnOwnScreen(page) }
+    bar = nav.navigationBar
+    previousTint = BakeHostBar.pageTint(of: nav.navigationBar)
     originalLargeTitles = nav.navigationBar.prefersLargeTitles
     originalHidden = nav.isNavigationBarHidden
     syncHeader()
@@ -39,12 +54,41 @@ final class BakePageController: UIViewController {
   func syncHeader() {
     guard let root else { return }
     let next = root.findHeaderView(in: viewport)
-    guard next !== header || next?.spec != appliedSpec else { return }
+    let inputs = BakePageBarInputs(
+      look: root.lookInputs, header: next?.specNumber ?? 0,
+      navBarIsHidden: navigationController?.isNavigationBarHidden,
+      barIsAtTop: bar.map { BakeHostBar.reachesWindowTop($0) } ?? false
+    )
+    guard inputs != synced else { return }
+    synced = inputs
+    let look = root.barLook(
+      over: pageView, spec: next?.spec, on: self, in: next == nil && originalHidden ? nil : bar
+    )
+    self.look = look
+    let style = look.style
+    // iOS 26 blurs the page under the bar into this color, and the title stands on it.
+    if look.pageArgb == 0 {
+      let hosts = root.backgroundColor ?? .systemBackground
+      if view.backgroundColor != hosts { view.backgroundColor = hosts }
+    } else if look.pageArgb != backgroundArgb {
+      view.backgroundColor = bakeColor(look.pageArgb)
+    }
+    backgroundArgb = look.pageArgb
+    let statusBarStyle: UIStatusBarStyle = look.statusBarIsDark ? .lightContent : .darkContent
+    if statusBarStyle != statusStyle {
+      statusStyle = statusBarStyle
+      setNeedsStatusBarAppearanceUpdate()
+    }
+    guard next !== header || next?.spec != appliedSpec || style != appliedStyle
+      || root.lastEnvDark != appliedEnvDark
+    else { return }
     header = next
     appliedSpec = next?.spec
+    appliedStyle = style
+    appliedEnvDark = root.lastEnvDark
     if let next, let spec = appliedSpec {
       next.hostedExternally = true
-      root.applyHeader(spec, from: next, to: self, isDarkPage: root.preferredStatusBarStyle == .lightContent)
+      root.applyHeader(spec, from: next, to: self, in: bar, style: style)
     } else {
       navigationItem.title = nil
       navigationItem.titleView = nil
@@ -53,18 +97,22 @@ final class BakePageController: UIViewController {
       navigationItem.rightBarButtonItems = nil
       navigationItem.backButtonTitle = nil
       navigationItem.largeTitleDisplayMode = .automatic
-      navigationItem.standardAppearance = nil
-      navigationItem.scrollEdgeAppearance = nil
-      navigationItem.compactAppearance = nil
+      let hostKeepsItsBar = !root.syncsHostSystemChrome && BakeHostBar.isStyled(navigationItem, in: bar)
+      BakeNativeRootView.setPlainBar(
+        hostKeepsItsBar ? .system : style, tint: root.hostTint(of: bar, over: style), on: navigationItem
+      )
     }
     if navigationController?.topViewController === self {
       updateBar(appliedSpec, animated: false)
     }
   }
 
+  private var statusStyle: UIStatusBarStyle = .default
+  override var preferredStatusBarStyle: UIStatusBarStyle { statusStyle }
+
   private func updateBar(_ spec: BakeHeaderSpec?, animated: Bool) {
     guard let nav = navigationController else { return }
-    nav.navigationBar.tintColor = spec?.tintColor ?? originalTint
+    BakeHostBar.setTint(spec?.tintColor ?? previousTint, on: nav.navigationBar)
     nav.navigationBar.prefersLargeTitles = originalLargeTitles || spec?.largeTitle == true
     let hidden = spec?.hidden ?? originalHidden
     if nav.isNavigationBarHidden != hidden { nav.setNavigationBarHidden(hidden, animated: animated) }
@@ -73,6 +121,7 @@ final class BakePageController: UIViewController {
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     view.accessibilityElementsHidden = false
+    root?.readHostBarAgain()
     syncHeader()
     updateBar(appliedSpec, animated: animated)
   }
@@ -85,7 +134,18 @@ final class BakePageController: UIViewController {
         if ctx.isCancelled { self?.view.accessibilityElementsHidden = false }
       }
     }
-    if isMovingFromParent { updateBar(nil, animated: animated) }
+    if isMovingFromParent {
+      updateBar(nil, animated: animated)
+      root?.paintAroundOwnPageIfSeen()
+    }
+  }
+
+  /// The root under this page is out of the window, where UIKit tells it nothing of a system switch.
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+      root?.handleEnvironmentColorAppearanceChange()
+    }
   }
 
   override func viewSafeAreaInsetsDidChange() {
@@ -140,6 +200,10 @@ final class BakeScreenStack {
   private var tabs: BakeTabStacks?
   private var interactivePop: BakeScreenInteractivePop?
   var hostsTabs: Bool { tabs?.isMounted == true }
+  /// The pushed page the user sees; nil while that is the root's own.
+  var frontPage: BakePageController? {
+    (tabs?.activeNavigation ?? owner?.navigationController)?.topViewController as? BakePageController
+  }
   private let templates: [String: BakeScreenTemplate]
 
   private final class Enter {
@@ -263,7 +327,9 @@ final class BakeScreenStack {
   func detachPendingPage() {
     tabs?.detachPendingPages()
     guard let enter = pending else { return }
-    root?.transitionSource(id: enter.key)?.removeFromSuperview()
+    guard let page = root?.transitionSource(id: enter.key) else { return }
+    root?.setOnOwnScreen(page)
+    page.removeFromSuperview()
   }
 
   private func scheduleAfterTransition(_ nav: UINavigationController) {

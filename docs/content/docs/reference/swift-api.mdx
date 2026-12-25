@@ -45,7 +45,7 @@ final class ReceiptsController: UIViewController {
 import BakeNativeKit
 import SwiftUI
 
-struct ReceiptsScreen: UIViewRepresentable {
+struct ReceiptsPage: UIViewRepresentable {
   let directory: URL
 
   func makeUIView(context: Context) -> BakeNativeRootView {
@@ -92,6 +92,122 @@ By default, a valid snapshot can appear before Hermes starts. Without a usable s
 | `holdHydration` | Set before loading to hold a successful snapshot. Call `startHermesIfNeeded()` when ready. |
 | `trimMemory()` | Release detached views under memory pressure. |
 | `destroy()` | Dispose of the runtime and document when the view is retired. |
+
+### Follow the page in the system bars [#system-bars]
+
+This section is for a root that is the whole screen, as in [Give the screen a navigation stack](/docs/guides/ios#native-stack). With `root.mount(in:)`, your app owns the navigation bar, and only `preferredStatusBarStyle` follows the page.
+
+| Property or method | When to use it |
+| --- | --- |
+| `preferredStatusBarStyle` | Read the status bar style that is readable over what is behind it: an opaque navigation bar if there is one, otherwise the page. |
+| `onPreferredChromeStyleChanged` | Run code when that style changes. |
+| `restoreNavigationChrome(animated:)` | Give the navigation bar its own look back when the screen closes. |
+| `syncsHostSystemChrome` | Set `true` to let the page style a navigation bar your app styled. The default is `false`. |
+
+```swift title="ReceiptsScreen.swift"
+import BakeNativeKit
+import UIKit
+
+final class ReceiptsScreen: UIViewController {
+  private let root = BakeNativeRootView()
+
+  override func loadView() { view = root }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    root.onPreferredChromeStyleChanged = { [weak self] in // [!code ++]
+      self?.setNeedsStatusBarAppearanceUpdate() // [!code ++]
+    } // [!code ++]
+    guard let url = Bundle.main.url(forResource: "ios", withExtension: nil) else { return }
+    root.installScreenStack(in: self)
+    root.loadBundle(at: url)
+  }
+
+  override var preferredStatusBarStyle: UIStatusBarStyle { root.preferredStatusBarStyle } // [!code ++]
+
+  override func viewWillDisappear(_ animated: Bool) {
+    super.viewWillDisappear(animated)
+    if isMovingFromParent { root.restoreNavigationChrome(animated: animated) } // [!code ++]
+  }
+}
+
+/// Under a visible navigation bar, UIKit asks the navigation controller and not your screen.
+final class AppNavigationController: UINavigationController { // [!code ++]
+  override var childForStatusBarStyle: UIViewController? { topViewController } // [!code ++]
+} // [!code ++]
+```
+
+The starter app already does this. If your app has its own `UINavigationController` subclass, add `childForStatusBarStyle` to it. Keep what it returns today for your other screens:
+
+```swift
+override var childForStatusBarStyle: UIViewController? {
+  if viewControllers.contains(where: { $0 is ReceiptsScreen }) { return topViewController } // [!code ++]
+  return currentChild // what your subclass returns today
+}
+```
+
+The check is also true for every screen on top of `ReceiptsScreen`: a page it pushed, or one of your own. A `preferredStatusBarStyle` in your subclass counts only when this returns `nil`.
+
+### Use SwiftUI navigation [#swiftui-bars]
+
+Give the screen a navigation controller of its own. The bar, the status bar and a [`Header`](/docs/reference/ui-header) then work.
+
+```swift title="ReceiptsView.swift"
+import SwiftUI
+
+struct ReceiptsView: UIViewControllerRepresentable {
+  func makeUIViewController(context: Context) -> AppNavigationController {
+    AppNavigationController(rootViewController: ReceiptsScreen()) // [!code ++]
+  }
+
+  func updateUIViewController(_ controller: AppNavigationController, context: Context) {}
+}
+```
+
+Show it with `ReceiptsView().ignoresSafeArea()`. In a `NavigationStack`, also hide the bar of the stack with `.toolbar(.hidden, for: .navigationBar)`. That hides its back button too, so add your own way back: a `Header` button that calls a [native module](/docs/guides/native-modules), which runs SwiftUI's `dismiss`.
+
+Other placements in a `NavigationStack` work only in part, even with `syncsHostSystemChrome`:
+
+| Placed directly in the stack | `Header` in the bar | Bar follows the page | Status bar follows the page |
+| --- | --- | --- | --- |
+| A view controller such as `ReceiptsScreen` | No | No | No |
+| A root view, as in [Load a screen](#bakenativerootview) | Yes | Yes | No |
+
+### What happens to your navigation bar [#host-bar]
+
+What you set before the page opens decides:
+
+| You set | By default | With `syncsHostSystemChrome` |
+| --- | --- | --- |
+| An appearance or bar style | Your bar stays as it is. | The bar follows the page. Your bar's `tintColor` stays, except over a dark page, where buttons are white. |
+| Only `tintColor` | The title follows the page. Your button color stays. | The same, but buttons are white over a dark page. |
+| Nothing | The bar follows the page. | The same. |
+
+A light page in light mode always leaves your bar as it is. A [`Header` that styles the bar](/docs/reference/ui-header#default-colors), such as with a background or title color, replaces its look in every case.
+
+`syncsHostSystemChrome` also sets the `backgroundColor` of your view controller's view to the page's color. It works for a root of any size, so set it only on a root that is the whole screen.
+
+Later changes to the bar or the root's `backgroundColor` may show only when a page opens, closes or updates, or the system switches.
+
+### Keep a fixed light or dark look [#fixed-look]
+
+To keep a page light in dark mode, fix the style before you show it. Fix it on the navigation controller, so the bar gets it too.
+
+```swift
+let nav = AppNavigationController(rootViewController: ReceiptsScreen())
+nav.overrideUserInterfaceStyle = .light // [!code ++]
+present(nav, animated: true)
+```
+
+The page then gets `prefers-color-scheme: light`. A page that is always dark stays dark.
+
+A style fixed on a single view controller does not reach the bar. In dark mode, the bar's title is then white over a light page, unless a `Header` sets an opaque `backgroundColor` or a `titleColor`.
+
+When the root is the whole screen, a dark page turns the root view dark, with its menus and other native parts. A root added with `root.mount(in:)` keeps the mode around it.
+
+Your view controller and its other views keep their own mode. A style you set on the root view itself comes back when the page goes away.
+
+Alerts, sheets, dialogs and the built-in share sheet look light or dark as the page does. The registry's `share` module keeps the system's mode.
 
 ## Read startup metrics [#bakenativemetrics]
 

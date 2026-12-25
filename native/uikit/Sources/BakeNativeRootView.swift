@@ -76,7 +76,21 @@ public final class BakeNativeRootView: UIView {
   var usesPageScrollView: Bool {
     fitsContent || (scrollsPage && (hasExplicitScrollsPage || !host.hasSafeAreaSwiftUIScene))
   }
-  var doc: BakeDocument?
+  var doc: BakeDocument? {
+    didSet {
+      pageLooks = BakePageLooks()
+      readHostBarAgain()
+    }
+  }
+  var pageLooks = BakePageLooks()
+  /// Rises when the host's bar is to be read again, also with everything else as it was.
+  var hostBarReads = 0
+  /// What the bars were last made for.
+  var syncedBars: BakeBarInputs?
+  /// Incremented only when the core is asked about a page (tests: zero on other commits).
+  var pageLookCalls = 0
+  /// Incremented when the look of a bar is worked out (tests: zero on commits that change none).
+  var barLookCalls = 0
   let touchStream = BakeTouchStream()
   var runtime: BakeRuntime?
   var viewportSize: CGSize = .zero
@@ -256,33 +270,27 @@ public final class BakeNativeRootView: UIView {
   struct SavedNavBarState {
     var title: String?
     var largeDisplayMode: UINavigationItem.LargeTitleDisplayMode
-    var tintColor: UIColor?
     var prefersLargeTitles: Bool
     var hidden: Bool
   }
 
   struct SavedSystemChrome {
     weak var viewController: UIViewController?
-    var navBarTintColor: UIColor?
-    var hasSavedNavBarTint: Bool
-    var didMutateNavBarTint: Bool
     var vcBackgroundColor: UIColor?
     var didMutateVcBackgroundColor: Bool
-    var overrideUserInterfaceStyle: UIUserInterfaceStyle
-    var didMutateOverrideUserInterfaceStyle: Bool
-    var standardAppearance: UINavigationBarAppearance?
-    var scrollEdgeAppearance: UINavigationBarAppearance?
-    var compactAppearance: UINavigationBarAppearance?
   }
 
   var savedNavBar: SavedNavBarState?
   var savedSystemChrome: SavedSystemChrome?
+  /// The style the host gave this view, while a dark page makes it dark (`setDarkTraits`).
+  var styleBeforeDarkPage: UIUserInterfaceStyle?
   var windowTraitObservation: AnyObject?
   weak var observedTraitWindow: UIWindow?
   var chromeSyncSuspended: Bool = false
   var lastAppliedHeaderSpec: BakeHeaderSpec?
-  /// Whether the header's bar last followed a dark page background.
-  var lastAppliedHeaderDarkPage: Bool = false
+  var lastAppliedHeaderStyle: BakeBarStyle = .system
+  /// The system mode it was applied in: the host's look is read again when that changes.
+  var lastAppliedHeaderEnvDark: UInt8?
   weak var observedHeaderView: BakeHeaderView?
   var isHostingExternalHeader: Bool = false
   var viewportCommitGate = BakeViewportCommitGate()
@@ -293,9 +301,10 @@ public final class BakeNativeRootView: UIView {
   var deferredHermesFallback: DispatchWorkItem?
   var deferredHermesDisplayLink: BakeNativeDisplayLink?
   var chromeSyncScheduled: Bool = false
-  var lastSystemBarBgArgb: UInt32 = 0
   var lastSystemBarBg: UIColor?
-  var lastSystemBarIsDark: Bool?
+  /// The background this view gave itself; any other one is the host app's.
+  var paintedBackground: UIColor?
+  var lastSystemBarStyle: BakeBarStyle?
   var lastSystemBarExternalHeader: Bool = false
   var lastSystemBarNavVisible: Bool = false
   var systemBarSyncedWithVC: Bool = false
@@ -387,6 +396,9 @@ public final class BakeNativeRootView: UIView {
     didSet {
       guard oldValue != syncsHostSystemChrome else { return }
       invalidateSystemBarCache()
+      // An open `Header` is styled by the same rule.
+      lastAppliedHeaderSpec = nil
+      schedulePostCommitChromeSync()
       if syncsHostSystemChrome {
         syncSystemBarsToPageBackground()
       } else {
@@ -422,9 +434,10 @@ public final class BakeNativeRootView: UIView {
   public override init(frame: CGRect) {
     super.init(frame: frame)
     // CSS Canvas defaults to white unless the page opts into dark color-scheme or sets a background
-    // (matching Chromium and BakeCore's Doc::canvas_argb; syncSystemBarsToPageBackground updates it
+    // (matching Chromium and `bake_native_doc_canvas_argb`; syncSystemBarsToPageBackground updates it
     // whenever the page paints its own background).
     backgroundColor = .white
+    paintedBackground = backgroundColor
     setupEngine()
   }
 
