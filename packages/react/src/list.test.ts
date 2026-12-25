@@ -327,6 +327,7 @@ function modelHost(t, { handles: tracksHandles = true, App = List } = {}) {
   const top = [];
   const commands = [];
   const handles = new Set();
+  const scrolls = [];
   function apply(c) {
     commands.push(c);
     const node = nodes.get(c.id);
@@ -357,7 +358,7 @@ function modelHost(t, { handles: tracksHandles = true, App = List } = {}) {
     events: { classify: (name) => ({ type: name.slice(2).toLowerCase(), priority: 'discrete' }) },
     getPublicInstance: (_, id) => {
       handles.add(id);
-      return { id };
+      return { id, scrollTo: (to) => scrolls.push(to.top) };
     },
     hasPublicInstance: tracksHandles ? (id) => handles.has(id) : undefined,
     updates: { classify: () => 'update' },
@@ -373,6 +374,7 @@ function modelHost(t, { handles: tracksHandles = true, App = List } = {}) {
     commands,
     nodes,
     handles,
+    scrolls,
     parent,
     render: (props) => within(() => root.render(App, props)),
     scroll: (y, height = 80) => within(() => root.runInput(() => screen.scroll({ y, height }))),
@@ -902,6 +904,24 @@ test('native List clears stale slotPositions across empty->repopulate and emits 
   // scrollToIndex emits data-bake-scroll-index="1:2:1".
   host.run(() => listRef.current.scrollToIndex({ index: 2, animated: true }));
   assert.equal(listNode.props['data-bake-scroll-index'], '1:2:1');
+
+  // The last call of an event wins, also when React renders the index after the offset went to the host.
+  const offsets = host.scrolls;
+  host.run(() => {
+    listRef.current.scrollToIndex({ index: 3 });
+    listRef.current.scrollToOffset({ offset: 90 });
+  });
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets], [undefined, [90]]);
+  host.run(() => {
+    listRef.current.scrollToIndex({ index: 3 });
+    listRef.current.scrollToEnd();
+  });
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets], [undefined, [90, 240]]);
+  host.run(() => {
+    listRef.current.scrollToOffset({ offset: 90 });
+    listRef.current.scrollToIndex({ index: 3 });
+  });
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets], ['4:3:0', [90, 240, 90]]);
 });
 
 test('StrictMode preserves committed List slots across an abandoned empty render', (t) => {

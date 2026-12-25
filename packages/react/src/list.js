@@ -191,12 +191,15 @@ function NativeList({
         const node = listEl.current;
         if (!node || typeof node.scrollTo !== 'function') return;
         const offset = Math.max(0, Number(options?.offset ?? 0));
+        // This call came later than an index that is not rendered yet.
+        setScrollIndexAttr(undefined);
         node.scrollTo({ left: 0, top: offset, behavior: options?.animated ? 'smooth' : 'auto' });
       },
       scrollToEnd(options) {
         const node = listEl.current;
         if (!node || typeof node.scrollTo !== 'function') return;
         const target = Math.max(Number(node.scrollHeight) || 0, count * resolvedHeight);
+        setScrollIndexAttr(undefined);
         node.scrollTo({ left: 0, top: target, behavior: options?.animated ? 'smooth' : 'auto' });
       },
       scrollToIndex(options) {
