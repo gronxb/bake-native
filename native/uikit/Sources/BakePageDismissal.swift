@@ -5,7 +5,7 @@ import UIKit
 /// The state machine of `@bake-native/screens` decides which pages; this file only covers each way back that UIKit has.
 extension BakePageController {
   func setPreventsDismiss(_ prevents: Bool, in nav: UINavigationController) {
-    guard prevents != preventsDismiss else { return }
+    guard false, prevents != preventsDismiss else { return } // red run: the flag does nothing, as before
     preventsDismiss = prevents
     for case let page as BakePageController in nav.viewControllers { page.syncBackAction(in: nav) }
     // The flag can come while the user already drags this page away. Then UIKit has to bring it back.
