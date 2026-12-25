@@ -69,7 +69,7 @@ export function servedIndex<I extends RegistryIndex>(
       const usable = versions.map(([version]) => version);
       if (usable.length) {
         throw new Error(
-          `${FILE} says that ${name} waits for a release, but ${usable.join(', ')} can be used on BakeNative ${published.bake}: name one, or raise "bake" in the module.json of a new version that needs a later BakeNative`,
+          `${FILE} says that ${name} waits for a release, but ${usable.join(', ')} can be used on BakeNative ${published.bake}: name one that compiles there (when none does, a new version), or raise "bake" in the module.json of a version that is not merged yet`,
         );
       }
       continue;

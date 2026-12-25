@@ -76,10 +76,10 @@ A merge to `main` deploys the site. A module version must not be offered before 
 | You | Do |
 |---|---|
 | Add a module | Add its line, after a compile as for a raised line. Without a line the docs build stops |
-| Add a module that needs an unreleased BakeNative | Write `null` as its version: the site leaves it out, and the docs build prints that it waits. Not possible when a version works with the published BakeNative |
+| Add a module that needs an unreleased BakeNative | Write `null` as its version: the site leaves it out, and the docs build prints that it waits. Not possible when the range of a version includes the published BakeNative |
 | Publish a new version of a module | Nothing: it waits, and the docs build prints its name |
 | Raise a line | Compile the module in an app on the published BakeNative first. Name the app and the platforms in the pull request |
-| Release BakeNative | Check `npm view bake-native version`. Make one app on that version with all modules added at the versions of the release tag (`git show v<version>:registry/r/index.json`). Import every module: one that is only added is not compiled. Build it for Android and iOS, and for desktop the modules that have a desktop part. Two modules that cannot stand in one app go into a second one. Then, in one edit, raise `bake` and the line of each module that compiles. One that does not keeps its old line and gets an issue line |
+| Release BakeNative | Check `npm view bake-native version`. Make one app on it with every module at its `latest` of the release tag, added from a checkout of the tag: `BAKE_REGISTRY=<checkout>/registry/r npx bake add <name>`. Call a method of each module and render each view: one that is only added or imported is not compiled. Build it for Android and iOS, and for desktop when a module has a desktop part. Modules that cannot stand in one app go into a second one. Then raise `bake` and the line of each module that compiles, in one edit. One that does not keeps its old line and gets a line in the issue of its category. If its line is `null`, it needs a new version that compiles before `bake` can be raised |
 
 Every version whose range includes the published BakeNative keeps its address, also one newer than its line. An app that has it can go back with `bake add <name>@<version> --overwrite`, which replaces its own edits. GitHub raw is not used: its `latest` would also name versions that wait, and a URL we serve survives a move of repository or host.
 
