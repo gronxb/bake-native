@@ -171,6 +171,21 @@ class BakeFontListTest {
         assertNotNull(resolve(listOf(own), "국"))
     }
 
+    /** Names are compared without their case, but a font keeps the name it was given. */
+    @Test
+    fun aFontIsReportedWithTheCaseOfItsName() {
+        val own = "Own $turn"
+        BakeTypefaceCache.registerFont(own, latinFile)
+        assertEquals("a registered font", own, resolve(listOf(own, korean), "I 국")!!.family)
+        BakeTypefaceCache.setDefaultFamily(own)
+        for (name in listOf(own, own.uppercase())) {
+            assertEquals("the default font", own, resolve(listOf(name, korean), "I 국")!!.family)
+        }
+        BakeTypefaceCache.setDefaultFamily(latin)
+        BakeTypefaceCache.registerFont(latin, latinFile, byApp = false)
+        assertEquals("a declared font that is the default one", latin, resolve(listOf(latin, korean), "I 국")!!.family)
+    }
+
     /** The core sends every text again after a new font. The values are equal, but not what they are drawn with. */
     @Test
     fun aTextOnScreenTakesAFontThatCameLater() {
