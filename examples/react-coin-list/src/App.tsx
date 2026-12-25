@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from '@bake-native/react';
 import './styles.css';
 
@@ -98,17 +98,11 @@ function Layers({ step }: { step: number }) {
   );
 }
 
-const PAGES: [string, (props: { step: number }) => ReactNode][] = [
-  ['press', Press],
-  ['places', Places],
-  ['name', Name],
-  ['icon', Icon],
-  ['layers', Layers],
-];
+const PAGES = ['press', 'places', 'name', 'icon', 'layers'];
 
 export default function App() {
   const [{ page, step }, set] = useState({ page: 0, step: 0 });
-  const [title, Page] = PAGES[page]!;
+  const title = PAGES[page];
   return (
     <ScrollView style={{ flex: 1 }}>
       <Text testID="title">
@@ -128,7 +122,11 @@ export default function App() {
         </Pressable>
       </View>
       <View key={title} style={{ margin: 16, gap: 12 }}>
-        <Page step={step} />
+        {page === 0 && <Press step={step} />}
+        {page === 1 && <Places step={step} />}
+        {page === 2 && <Name step={step} />}
+        {page === 3 && <Icon step={step} />}
+        {page === 4 && <Layers step={step} />}
       </View>
     </ScrollView>
   );
