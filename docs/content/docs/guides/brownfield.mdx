@@ -190,7 +190,9 @@ Use `registerAsyncModule` for slow operations and `registerModuleConstants` for 
 
 <Availability scope="core" targets="ios android" />
 
-A red panel can show an error that no code catches. Android shows it in debug builds by default. On iOS, turn it on before you load the bundle:
+A red panel can show an error that no code catches. From the next release, Android shows it in debug builds by default. Version 0.13.0 has no panel on Android.
+
+On iOS, turn it on before you load the bundle:
 
 <Tabs items={['UIKit', 'Android Views']}>
 <Tab value="UIKit">
