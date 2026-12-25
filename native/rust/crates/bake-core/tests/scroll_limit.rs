@@ -162,6 +162,64 @@ fn the_margin_of_the_body_counts() {
     }
 }
 
+/// A right-to-left page keeps its distance from the right edge. For each step the left and right edge of the row and
+/// `scrollY`, all from Chromium 159.0.8154.6: at its start, and 500 px to the left of it.
+#[test]
+fn a_right_to_left_page_keeps_its_place() {
+    unsafe {
+        for (moved, places) in [
+            (0., [(-600., 400., 400.), (-200., 400., 400.), (-600., 400., 400.), (-600., 400., 200.)]),
+            (500., [(-100., 900., 400.), (0., 600., 400.), (-400., 600., 400.), (-400., 600., 200.)]),
+        ] {
+            let mut doc = mock_doc();
+            doc.load_stylesheet("html { direction: rtl } body { margin: 0 } .app { width: 100% }");
+            let root = doc.root;
+            let app = doc.create_node(Tag::View);
+            doc.set_class_list(app, "app");
+            doc.insert_node(root, app, null_mut());
+            let row = node(&mut doc, app, Tag::View, "width:1000px;height:1200px;flex-shrink:0");
+            doc.commit(400., 800.);
+            let start = (*root).scroll_x;
+            doc.set_scroll_offset(root, start - moved, 400.);
+            for (step, (width, window)) in [(1000., 800.), (600., 800.), (1000., 800.), (1000., 1000.)].into_iter().enumerate() {
+                set_style(&mut doc, row, &format!("width:{width}px;height:1200px;flex-shrink:0"));
+                doc.commit(400., window);
+                let place = doc.node_rect(row);
+                let found = (place.x, place.x + place.w, (*root).scroll_y);
+                assert_eq!(found, places[step], "moved by {moved}, step {step}: {width} px in a window {window} px high");
+            }
+        }
+    }
+}
+
+/// A right-to-left `ScrollView` stays at its right edge, which is its offset 0. For each step the left and right edge of
+/// the row and `scrollTop`, all from Chromium 159.0.8154.6.
+#[test]
+fn a_right_to_left_scroll_view_stays_at_its_start() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet("html { direction: rtl } body { margin: 0 }");
+        let root = doc.root;
+        let scroll = node(&mut doc, root, Tag::ScrollView, "width:200px;height:150px;flex-shrink:0");
+        let row = node(&mut doc, scroll, Tag::View, "width:600px;height:300px;flex-shrink:0");
+        doc.commit(400., 800.);
+        doc.set_scroll_offset(scroll, 0., 150.);
+        for (width, height, place) in [
+            (600., 150., (-200., 400., 150.)),
+            (300., 150., (100., 400., 150.)),
+            (600., 150., (-200., 400., 150.)),
+            (600., 250., (-200., 400., 50.)),
+        ] {
+            set_style(&mut doc, scroll, &format!("width:200px;height:{height}px;flex-shrink:0"));
+            set_style(&mut doc, row, &format!("width:{width}px;height:300px;flex-shrink:0"));
+            doc.commit(400., 800.);
+            let rect = doc.node_rect(row);
+            assert_eq!((rect.x, rect.x + rect.w, (*scroll).scroll_y), place, "{width} px in a box {height} px high");
+            assert_eq!((*scroll).scroll_x, 0., "{width} px in a box {height} px high");
+        }
+    }
+}
+
 #[test]
 fn the_other_axis_has_its_own_limit() {
     unsafe {

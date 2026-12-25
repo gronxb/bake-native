@@ -16,6 +16,10 @@ impl<H: NativeHostConfig> Doc<H> {
         if (*node).is_root {
             // The hosts scroll the page by this height.
             new.1 = (self.content_height() - self.viewport_h).max(0.);
+            // A right-to-left page overflows to the left. The layout does not count that as a range.
+            if (*node).computed.inherited.direction == 1 {
+                new.0 = self.root_rtl_shift;
+            }
         }
         let old = std::mem::replace(&mut (*node).scroll_limit, new);
         if new == old {
