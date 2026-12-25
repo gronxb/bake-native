@@ -219,7 +219,7 @@ export interface PressEvent {
     readonly pageY?: number;
     readonly timestamp?: number;
   };
-  /** Keeps the press from the elements around this one. In `onLongPress` it does nothing. */
+  /** Keeps the press, or the long press, from the elements around this one. */
   stopPropagation(): void;
 }
 

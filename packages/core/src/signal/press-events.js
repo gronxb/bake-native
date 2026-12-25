@@ -10,7 +10,8 @@
 //
 // A `pressin` handler can use the press up with `event.useUp()`, as a long press does (../press.js). The
 // click that a host sends at the lift then reaches no one, if that node hears clicks. If it does not, the
-// click goes to a node around it, and there it could also be a later tap.
+// click goes to a node around it, and there it could also be a later tap. `event.press` is the same object
+// for every node that hears one press.
 import { isDisabledRec } from './focus-tree.js';
 
 /** Counts how often new data put another row in a slot. The core ends the touch there when it changes. */
@@ -64,7 +65,7 @@ export function createPressEvents(send, scope) {
       const rowEnds = [];
       pressed = { root, path, nodes, rowEnds, end: (inside) => end(fields, root, elementFn, inside) };
       for (const rec of nodes) {
-        const start = { ...fields, useUp: () => void (used = rec) };
+        const start = { ...fields, press: path, useUp: () => void (used = rec) };
         rowEnds.push(tell(rec, 'pressin', start, root, elementFn)?.rowEnd);
       }
       return 1;

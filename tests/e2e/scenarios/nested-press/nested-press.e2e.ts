@@ -18,19 +18,21 @@ for (const id of ['nested-press', 'nested-press-react'] as const) {
       const edge = { x: x + 20, y: middle.y };
 
       await screen.tapAt(edge);
-      await expect(state, 'beside the inner button').toHaveText('row 1 menu 0 held 0');
+      await expect(state, 'beside the inner button').toHaveText('row 1 menu 0 held 0 row held 0');
       await screen.tapAt(middle);
-      await expect(state, 'the inner button stops its press').toHaveText('row 1 menu 1 held 0');
+      await expect(state, 'the inner button stops its press').toHaveText('row 1 menu 1 held 0 row held 0');
 
       // A desktop engine drives a mouse and has no longPress: a swipe on one point holds its button down.
       if (isDesktop(platform)) await screen.swipe({ from: middle, to: middle, duration: 1200 });
       else await row.longPress({ duration: 1200 });
-      await expect(state, 'a long press is no press, for neither button').toHaveText('row 1 menu 1 held 1');
+      await expect(state, 'the inner button stops its long press, and no press follows').toHaveText(
+        'row 1 menu 1 held 1 row held 0',
+      );
 
       await screen.tapAt(edge);
-      await expect(state, 'the next press is one again').toHaveText('row 2 menu 1 held 1');
+      await expect(state, 'the next press is one again').toHaveText('row 2 menu 1 held 1 row held 0');
       await screen.tapAt(middle);
-      await expect(state).toHaveText('row 2 menu 2 held 1');
+      await expect(state).toHaveText('row 2 menu 2 held 1 row held 0');
     },
   );
 }

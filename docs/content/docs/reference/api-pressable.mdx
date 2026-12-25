@@ -100,7 +100,7 @@ export function App() @{
   },
   onLongPress: {
     type: '(event: PressEvent) => void',
-    description: 'Runs when the press has lasted 500 ms, or delayLongPress ms. No onPress follows at the lift. A button around this one runs its own onLongPress too.',
+    description: 'Runs when the press has lasted 500 ms, or delayLongPress ms. No onPress follows at the lift. A button around this one then runs its own onLongPress, unless you call event.stopPropagation().',
   },
   onPressIn: {
     type: '(event) => void',

@@ -13,12 +13,12 @@ const { reactRenderer } = await import('@bake-native/react/renderer');
 const { octaneRenderer } = await import('../../packages/octane/src/octane-renderer.js');
 const octane = await import(await primitiveModule('ios', '../test/nested-press'));
 
-type Handlers = Record<'outer' | 'inner' | 'long' | 'click', ((event: any) => void) | undefined>;
+type Handlers = Record<'outer' | 'outerLong' | 'inner' | 'long' | 'click', ((event: any) => void) | undefined>;
 
-const ReactApp = ({ outer, inner, long, click }: Handlers) =>
+const ReactApp = ({ outer, outerLong, inner, long, click }: Handlers) =>
   h(
     Pressable,
-    { onPress: outer },
+    { onPress: outer, onLongPress: outerLong },
     click ? h(View, { onClick: click }) : h(Pressable, { onPress: inner, onLongPress: long, delayLongPress: 500 }),
   );
 
@@ -103,6 +103,27 @@ for (const [name, renderer, App] of [
       screen.down();
       screen.press();
       assert.deepEqual(log, ['long', 'inner', 'outer']);
+    });
+
+    test('that became a long press runs both long presses, or only the inner one when it stops it', () => {
+      vi.useFakeTimers();
+      for (const stops of [false, true]) {
+        const log: string[] = [];
+        const long = (event: any) => {
+          log.push('long');
+          if (stops) event.stopPropagation();
+        };
+        const screen = mount(renderer, App, {
+          outer: () => log.push('outer'),
+          outerLong: () => log.push('outer long'),
+          inner: () => log.push('inner'),
+          long,
+        });
+        screen.down();
+        vi.advanceTimersByTime(600);
+        screen.press();
+        assert.deepEqual(log, stops ? ['long'] : ['long', 'outer long']);
+      }
     });
   });
 }

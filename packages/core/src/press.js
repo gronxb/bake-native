@@ -34,18 +34,32 @@ function takeNextClick(page) {
   page.addEventListener('pointerdown', stop, first);
 }
 
+// The long presses of one press, from the inside out: how many began, and the place of the one that stopped it.
+const presses = new WeakMap();
+
 /**
  * Runs `onLongPress` when the press that began with `start` (`pressin`, or `pointerdown` on the web) has
  * lasted `delay` ms. No click follows then, neither for the pressed element nor for one around it. On a
  * native target that element must listen for clicks (signal/press-events.js).
+ * `stopPropagation()` of its event keeps the long presses around it from running.
  * The result cancels it: call it when the press ends.
  */
 export function startLongPress(start, onLongPress, delay) {
   const native = start?.nativeEvent ?? start;
-  const event = pressEvent(start);
+  const key = native?.press ?? native ?? {};
+  const press = presses.get(key) ?? { began: 0, stoppedAt: Infinity };
+  presses.set(key, press);
+  const place = press.began++;
+  const event = {
+    ...pressEvent(start),
+    stopPropagation() {
+      press.stoppedAt = Math.min(press.stoppedAt, place);
+    },
+  };
   const wait = typeof delay === 'number' && delay >= 0 ? delay : 500;
   const timer = setTimeout(
     () => {
+      if (place > press.stoppedAt) return;
       if (typeof native?.useUp === 'function') native.useUp();
       else if (typeof window !== 'undefined') takeNextClick(window);
       onLongPress(event);

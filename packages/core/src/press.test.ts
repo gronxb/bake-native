@@ -35,6 +35,38 @@ test('a long press counts from the touch, uses the press up and can be cancelled
   assert.deepEqual(log, []);
 });
 
+test('a long press that stops its event keeps the ones around it from running, on every target', () => {
+  // The web gives each element around the pressed one the same event, a native target one with the same `press`.
+  for (const [target, startOf] of [
+    ['web', (touch: object) => ({ nativeEvent: touch })],
+    ['native', (touch: object) => ({ press: touch, useUp() {} })],
+  ] as const) {
+    const run = (stops: boolean[], delays = [500, 500]) => {
+      const log: string[] = [];
+      const touch = {};
+      ['inner', 'outer'].forEach((name, index) =>
+        startLongPress(
+          startOf(touch),
+          (event) => {
+            log.push(name);
+            if (stops[index]) event.stopPropagation();
+          },
+          delays[index],
+        ),
+      );
+      vi.advanceTimersByTime(1000);
+      return log;
+    };
+    assert.deepEqual(run([false, false]), ['inner', 'outer'], target);
+    assert.deepEqual(run([true, false]), ['inner'], target);
+    assert.deepEqual(run([true, false], [300, 600]), ['inner'], target);
+    // An event does not go inwards: the outer one stops nothing.
+    assert.deepEqual(run([false, true], [600, 300]), ['outer', 'inner'], target);
+    // The next press begins anew.
+    assert.deepEqual(run([false, false]), ['inner', 'outer'], target);
+  }
+});
+
 test('on the web the click after a long press reaches no one, a click of a key does', () => {
   const page = new EventTarget();
   vi.stubGlobal('window', page);
