@@ -75,6 +75,7 @@ impl DocCore {
         if node.is_null() || (*node).removed {
             return false;
         }
+        let relative_size = (key == StyleKey::FontSize).then(|| (*node).style.relative_font_size());
         let changed = (*node).style.set(key, value, unit);
         if !changed {
             if key.is_transform() && (*node).direct_transform.is_some() {
@@ -133,6 +134,7 @@ impl DocCore {
             {
                 vis.bg_argb = next_bg;
                 (*node).applied.visual = Some(vis);
+                self.page_box_changed(node, page_background::Change::DirectColor);
                 return true;
             }
             return false;
@@ -158,6 +160,10 @@ impl DocCore {
         }
         if key == StyleKey::LineColor {
             bits |= DIRTY_CUSTOM;
+        }
+        // The children count from another size, also when this element keeps its px.
+        if relative_size.is_some_and(|before| before != (*node).style.relative_font_size()) {
+            bits |= DIRTY_RESTYLE_SUBTREE;
         }
         mark_dirty(node, bits);
         false
