@@ -5,7 +5,7 @@ import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
 import { drawnColors } from '../../support/drawn-colors.ts';
 import { isMobile } from '../../support/platform.ts';
-import { scrollPageUntilVisible } from '../../support/scroll.ts';
+import { PAGE_SWIPE_MS, pageSwipe, scrollPageUntilVisible } from '../../support/scroll.ts';
 import { VIEWPORT } from '../../support/viewport.ts';
 
 // tests/controls: a disabled text field with colors of its own is drawn in exactly those colors, like the
@@ -17,7 +17,12 @@ test(
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'native-controls');
     const viewportWidth = device ? (await device.viewport()).width : VIEWPORT.width;
-    await scrollPageUntilVisible(screen, isMobile(platform), screen.getByTestId('placeholder-disabled'));
+    // The fields are the end of the page. All four must be in one picture.
+    const last = screen.getByTestId('placeholder-disabled');
+    if (isMobile(platform)) {
+      await scrollPageUntilVisible(screen, true, last);
+      await screen.swipe({ ...pageSwipe('down'), duration: PAGE_SWIPE_MS });
+    } else await last.scrollIntoView();
 
     await expect(screen.getByTestId('value-enabled')).toBeEnabled();
     await expect(screen.getByTestId('value-disabled')).toBeDisabled();
