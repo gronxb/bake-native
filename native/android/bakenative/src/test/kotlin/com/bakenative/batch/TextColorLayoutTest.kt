@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.text.StaticLayout
+import android.text.TextPaint
 import com.bakenative.BakeInlineTextFragment
 import com.bakenative.BakeText
 import com.bakenative.BakeView
@@ -17,23 +18,32 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
-import org.robolectric.annotation.RealObject
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
-/** Counts the text layouts that are built. */
+/**
+ * Counts the text layouts. Android uses a builder again, and one that another test class left has no shadow of ours: so
+ * this counts where a builder is asked for, which needs no object.
+ */
 @Implements(StaticLayout.Builder::class)
 class ShadowBuiltLayouts {
-    @RealObject
-    private lateinit var builder: StaticLayout.Builder
-
-    @Implementation
-    fun build(): StaticLayout {
-        built++
-        return Shadow.directlyOn<StaticLayout, StaticLayout.Builder>(builder, StaticLayout.Builder::class.java, "build")
-    }
-
     companion object {
         var built = 0
+
+        @JvmStatic
+        @Implementation
+        fun obtain(source: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int): StaticLayout.Builder {
+            built++
+            return Shadow.directlyOn<StaticLayout.Builder, StaticLayout.Builder>(
+                StaticLayout.Builder::class.java,
+                "obtain",
+                ClassParameter.from(CharSequence::class.java, source),
+                ClassParameter.from(Int::class.javaPrimitiveType, start),
+                ClassParameter.from(Int::class.javaPrimitiveType, end),
+                ClassParameter.from(TextPaint::class.java, paint),
+                ClassParameter.from(Int::class.javaPrimitiveType, width),
+            )
+        }
     }
 }
 
