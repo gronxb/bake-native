@@ -436,6 +436,7 @@ fn a_scroll_step_without_a_new_row_does_nothing() {
 #[test]
 #[ignore = "only with the planted measure of core.mjs"]
 fn the_planted_measure_is_asked_once_for_each_text() {
+    println!(); // the test's name can stand in front of the first line
     unsafe {
         let mut wrong = 0;
         for (dpr, host) in hosts() {
