@@ -41,16 +41,16 @@ const RECT: &str = "rect of item ";
 /// An id in the host that belongs to no node of the page.
 const UNKNOWN: &str = "an unknown node";
 
-/// A document, and the node of each item of the page. A released node is null.
+/// A document, and the node of each item of the page until the app releases it.
 struct Screen {
     doc: Box<MockDoc>,
-    nodes: Vec<*mut Node>,
+    nodes: BTreeMap<usize, *mut Node>,
 }
 
 impl Screen {
     unsafe fn new(page: &Page) -> Self {
         let mut doc = mock_doc();
-        let nodes = vec![doc.root];
+        let nodes = [(0, doc.root)].into();
         for (key, css) in &page.sheets {
             doc.set_stylesheet(key, css);
         }
@@ -62,11 +62,10 @@ impl Screen {
     /// The page in one go.
     unsafe fn fresh(page: &Page) -> Self {
         let mut screen = Self::new(page);
-        screen.nodes.resize(page.items.len(), null_mut());
         for item in page.subtree(0).into_iter().skip(1) {
             screen.create(page, item);
-            let parent = screen.nodes[page.items[item].parent];
-            screen.doc.insert_node(parent, screen.nodes[item], null_mut());
+            let parent = screen.nodes[&page.items[&item].parent];
+            screen.doc.insert_node(parent, screen.nodes[&item], null_mut());
         }
         screen.commit(page);
         screen
@@ -82,12 +81,12 @@ impl Screen {
     }
 
     unsafe fn create(&mut self, page: &Page, item: usize) {
-        self.nodes[item] = self.doc.create_node(page.items[item].tag);
+        self.nodes.insert(item, self.doc.create_node(page.items[&item].tag()));
         for change in [Change::Text(item), Change::Class(item), Change::Style(item), Change::Label(item), Change::Press(item)] {
             self.apply(page, change);
         }
-        for &(key, value, unit) in &page.items[item].numbers {
-            self.doc.set_style(self.nodes[item], key, value, unit);
+        for &(key, value, unit) in &page.items[&item].numbers {
+            self.doc.set_style(self.nodes[&item], key, value, unit);
         }
     }
 
@@ -95,14 +94,13 @@ impl Screen {
         match change {
             Change::Insert { item, parent, before, new } => {
                 if new {
-                    self.nodes.push(null_mut());
                     self.create(page, item);
                 }
-                let before = before.map_or(null_mut(), |b| self.nodes[b]);
-                self.doc.insert_node(self.nodes[parent], self.nodes[item], before);
+                let before = before.map_or(null_mut(), |b| self.nodes[&b]);
+                self.doc.insert_node(self.nodes[&parent], self.nodes[&item], before);
             }
             Change::Remove { item, keep } => {
-                self.doc.remove_node(self.nodes[page.items[item].parent], self.nodes[item]);
+                self.doc.remove_node(self.nodes[&page.items[&item].parent], self.nodes[&item]);
                 if !keep {
                     page.subtree(item).into_iter().for_each(|i| self.release(i));
                 }
@@ -111,25 +109,25 @@ impl Screen {
                 self.apply(page, Change::Remove { item: old, keep: false });
                 self.apply(page, Change::Insert { item, parent, before, new: true });
             }
-            Change::PutBack { item, parent } => self.doc.insert_node(self.nodes[parent], self.nodes[item], null_mut()),
+            Change::PutBack { item, parent } => self.doc.insert_node(self.nodes[&parent], self.nodes[&item], null_mut()),
             Change::Text(item) => {
-                if let Some(text) = page.items[item].text {
-                    self.doc.set_text(self.nodes[item], text);
+                if page.items[&item].kind == Kind::Text {
+                    self.doc.set_text(self.nodes[&item], page.items[&item].text);
                 }
             }
-            Change::Class(item) => self.doc.set_class_list(self.nodes[item], &page.items[item].class),
+            Change::Class(item) => self.doc.set_class_list(self.nodes[&item], &page.items[&item].class),
             Change::Style(item) => {
-                let style = page.items[item].style;
-                self.doc.set_attr(self.nodes[item], "style", (!style.is_empty()).then_some(style));
+                let style = page.items[&item].style;
+                self.doc.set_attr(self.nodes[&item], "style", (!style.is_empty()).then_some(style));
             }
             Change::Number(item, number) => {
                 let (key, value, unit) = NUMBERS[number];
-                self.doc.set_style(self.nodes[item], key, value, unit);
+                self.doc.set_style(self.nodes[&item], key, value, unit);
             }
-            Change::Label(item) => self.doc.set_attr(self.nodes[item], "aria-label", page.items[item].label),
+            Change::Label(item) => self.doc.set_attr(self.nodes[&item], "aria-label", page.items[&item].label),
             Change::Press(item) => {
-                let mask = if page.items[item].press { HANDLER_PRESS } else { 0 };
-                self.doc.set_handlers(self.nodes[item], mask);
+                let mask = if page.items[&item].press { HANDLER_PRESS } else { 0 };
+                self.doc.set_handlers(self.nodes[&item], mask);
             }
             Change::Sheet(sheet) => self.doc.set_stylesheet(SHEETS[sheet].0, SHEETS[sheet].1),
             Change::Settings => self.settings(page),
@@ -137,21 +135,21 @@ impl Screen {
     }
 
     unsafe fn release(&mut self, item: usize) {
-        Doc::release_node_async(std::mem::replace(&mut self.nodes[item], null_mut()));
+        Doc::release_node_async(self.nodes.remove(&item).unwrap());
     }
 
     /// One line for each value of each shown view, then what the core tells of each node.
     unsafe fn lines(&self, page: &Page) -> Vec<String> {
         let mut ids = HashMap::new();
         let mut views = BTreeMap::new();
-        for (item, &node) in self.nodes.iter().enumerate().filter(|&(i, _)| page.items[i].live) {
+        for (&item, &node) in self.nodes.iter().filter(|(i, _)| page.items[i].live) {
             ids.insert(host_node_id((*node).layout_id).bits(), item);
             views.insert(MockViewId((*node).view as usize), item);
         }
         let mut lines = Vec::new();
         self.view_lines(MockViewId((*self.doc.root).view as usize), &ids, &views, &mut lines);
         for item in page.subtree(0) {
-            lines.push(format!("{RECT}{item}: {:?}", self.doc.node_rect(self.nodes[item])));
+            lines.push(format!("{RECT}{item}: {:?}", self.doc.node_rect(self.nodes[&item])));
         }
         // The dump has the addresses of views and nodes.
         for (i, line) in self.doc.layout_dump_json().split("{\"path\":").enumerate() {
@@ -300,15 +298,11 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
         }
         (last, steps) = (lines, Vec::new());
     }
-    while let Some(&item) = page.items[0].children.first() {
-        page.items[0].children.remove(0);
+    for item in &page.items[&0].children {
         screen.doc.remove_node(screen.doc.root, screen.nodes[item]);
     }
-    for item in 1..screen.nodes.len() {
-        if fault != Some(Fault::Leak) || item != 1 {
-            screen.release(item);
-        }
-    }
+    let held: Vec<_> = screen.nodes.keys().copied().skip(if fault == Some(Fault::Leak) { 2 } else { 1 }).collect();
+    held.into_iter().for_each(|item| screen.release(item));
     screen.commit(&page);
     let (host, nodes) = (&screen.doc.host, screen.doc.live_nodes);
     let left = (host.views_created - host.views_released, nodes);
@@ -327,7 +321,7 @@ fn check(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
     })
 }
 
-/// Takes out halves, then smaller parts, then single steps, then makes the numbers of the steps small,
+/// Takes out halves, then smaller parts, then single steps, then puts less into each step,
 /// as long as it fails in the same way.
 fn shrink(mut history: Vec<Step>, kind: &str) -> Vec<Step> {
     let fails = |history: &[Step]| check(history, None).is_err_and(|error| class(&error) == kind);
@@ -345,13 +339,11 @@ fn shrink(mut history: Vec<Step>, kind: &str) -> Vec<Step> {
         part = part.div_ceil(2);
     }
     for at in 0..history.len() {
-        for field in 0..5 {
-            for small in 0..8 {
-                let mut simpler = history.clone();
-                if simpler[at].set(field, small) && fails(&simpler) {
-                    history = simpler;
-                    break;
-                }
+        for nth in 0..5 {
+            let mut simpler = history.clone();
+            if let Some(&step) = history[at].simpler().get(nth) {
+                simpler[at] = step;
+                if fails(&simpler) { history = simpler }
             }
         }
     }
@@ -362,40 +354,6 @@ fn shrink(mut history: Vec<Step>, kind: &str) -> Vec<Step> {
 fn class(error: &str) -> String {
     let line = error.lines().last().unwrap().trim_start().trim_start_matches("expected ");
     line.split(": ").next().unwrap().chars().filter(|c| !c.is_ascii_digit()).collect()
-}
-
-fn random(seed: u64, commits: usize) -> Vec<Step> {
-    let mut state = seed.wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    let mut pick = |n: usize| {
-        (state ^= state << 13, state ^= state >> 7, state ^= state << 17);
-        (state >> 11) as usize % n
-    };
-    let mut history = Vec::new();
-    for commit in 0..commits {
-        let steps = if commit == 0 { 8 } else { [0, 1, 1, 1, 2, 4][pick(6)] };
-        for _ in 0..steps {
-            let (node, parent, at) = (pick(64), pick(64), pick(8));
-            let kind = if commit == 0 { 0 } else { pick(32) };
-            history.push(match kind {
-                0..=5 => Step::Create { kind: pick(6), parent, at, class: pick(CLASSES.len()), text: pick(TEXTS.len()) },
-                6..=9 => Step::Move { node, parent, at },
-                10..=11 => Step::Remove { node, keep: pick(3) == 0 },
-                12 => Step::Renew { node },
-                13 => Step::PutBack { node, parent },
-                14..=15 => Step::Text { node, text: pick(TEXTS.len()) },
-                16..=21 => Step::Class { node, class: pick(CLASSES.len()), leaf: pick(2) == 0 },
-                22..=24 => Step::Style { node, style: pick(STYLES.len()) },
-                25..=26 => Step::Number { node, number: pick(NUMBERS.len()) },
-                27 => Step::Label { node, label: pick(LABELS.len()) },
-                28 => Step::Press { node, on: pick(2) == 0 },
-                29 => Step::Sheet(pick(SHEETS.len())),
-                30 => Step::Window(pick(WINDOWS.len())),
-                _ => Step::Settings(pick(SETTINGS.len())),
-            });
-        }
-        history.push(Step::Commit);
-    }
-    history
 }
 
 #[test]
@@ -437,13 +395,13 @@ fn wrong_answers_are_rejected() {
         (SkippedStep, " frame: "),
     ] {
         let page = [
-            Step::Create { kind: 0, parent: 0, at: 0, class: 0, text: 0 },
-            Step::Create { kind: 2, parent: 1, at: 0, class: 0, text: 2 },
-            Step::Create { kind: 0, parent: 1, at: 1, class: 0, text: 0 },
-            Step::Press { node: 2, on: true },
+            Step::Create { id: 1, kind: Kind::View, parent: 0, at: 0, class: 0, text: 0 },
+            Step::Create { id: 2, kind: Kind::Text, parent: 1, at: 0, class: 0, text: 2 },
+            Step::Create { id: 3, kind: Kind::View, parent: 1, at: 1, class: 0, text: 0 },
+            Step::Press { node: 3, on: true },
             Step::Commit,
-            Step::Class { node: 2, class: 6, leaf: false },
-            Step::Remove { node: 1, keep: true },
+            Step::Class { node: 3, class: 6, leaf: false },
+            Step::Remove { node: 2, keep: true },
         ];
         let history = if fault == StaysAfterRemoval { page.to_vec() } else { page[..6].to_vec() };
         assert_eq!(check(&history, None).err(), None, "{fault:?}: right without the fault");

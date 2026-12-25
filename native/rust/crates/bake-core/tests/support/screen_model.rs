@@ -4,6 +4,7 @@ use bake_core::{
     style_keys::{StyleKey, UNIT_PERCENT, UNIT_POINT, UNIT_UNSET},
     tags::Tag,
 };
+use std::collections::BTreeMap;
 
 /// Each class reaches another part of style and layout. The last ones match by a relative.
 pub const BASE: &str = "
@@ -56,14 +57,15 @@ pub const WINDOWS: [(f32, f32); 4] = [(400., 800.), (320., 480.), (800., 360.), 
 pub const SETTINGS: [(bool, f32, bool); 5] =
     [(false, 1., false), (true, 1., false), (false, 2., false), (false, 1.5, true), (false, 2.625, false)];
 
-/// A step names a node as "the nth that fits", so each part of a history is a history too.
+/// A step names its nodes by number, 0 is the root. A step that does not fit the page does nothing,
+/// so each part of a history is a history too.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Step {
-    Create { kind: usize, parent: usize, at: usize, class: usize, text: usize },
+    Create { id: usize, kind: Kind, parent: usize, at: usize, class: usize, text: usize },
     Move { node: usize, parent: usize, at: usize },
     Remove { node: usize, keep: bool },
     /// A new node with the same content takes the place of the old one, as after a new `key`.
-    Renew { node: usize },
+    Renew { node: usize, id: usize },
     /// A removed node is dead, so the document refuses it.
     PutBack { node: usize, parent: usize },
     Text { node: usize, text: usize },
@@ -78,19 +80,26 @@ pub enum Step {
     Commit,
 }
 
+/// A paragraph holds texts, a text holds nothing, the others hold everything.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind { View, Text, Paragraph, Scroll }
+
 impl Step {
-    /// Gives the nth number of the step another value, or says that it is not a larger one.
-    pub fn set(&mut self, nth: usize, small: usize) -> bool {
-        let mut all: [Option<&mut usize>; 5] = Default::default();
+    /// The same step with less in it.
+    pub fn simpler(self) -> Vec<Self> {
         match self {
-            Self::Create { kind, parent, at, class, text } => all = [Some(class), Some(text), Some(at), Some(kind), Some(parent)],
-            Self::Move { node, parent, at } => (all[0], all[1], all[2]) = (Some(at), Some(parent), Some(node)),
-            Self::PutBack { node, parent } => (all[0], all[1]) = (Some(parent), Some(node)),
-            Self::Remove { node, .. } | Self::Renew { node } | Self::Text { node, .. } | Self::Class { node, .. }
-            | Self::Style { node, .. } | Self::Number { node, .. } | Self::Label { node, .. } | Self::Press { node, .. } => all[0] = Some(node),
-            Self::Sheet(_) | Self::Window(_) | Self::Settings(_) | Self::Commit => {}
+            Self::Create { id, kind, parent, at, class, text } => vec![
+                Self::Create { id, kind, parent, at, class: 0, text },
+                Self::Create { id, kind, parent, at, class, text: 1 },
+                Self::Create { id, kind, parent, at: 0, class, text },
+                Self::Create { id, kind, parent: 0, at, class, text },
+                Self::Create { id, kind: Kind::View, parent, at, class, text },
+            ],
+            Self::Move { node, parent, at } => vec![Self::Move { node, parent, at: 0 }, Self::Move { node, parent: 0, at }],
+            Self::Remove { node, .. } => vec![Self::Remove { node, keep: false }],
+            Self::Class { node, class, leaf } => vec![Self::Class { node, class: 0, leaf }, Self::Class { node, class, leaf: false }],
+            _ => Vec::new(),
         }
-        all[nth].take().filter(|n| **n > small).map(|n| *n = small).is_some()
     }
 }
 
@@ -113,9 +122,8 @@ pub enum Change {
 
 #[derive(Clone, Debug)]
 pub struct Item {
-    pub tag: Tag,
-    /// None for a paragraph, which holds other texts.
-    pub text: Option<&'static str>,
+    pub kind: Kind,
+    pub text: &'static str,
     pub class: String,
     pub style: &'static str,
     pub numbers: Vec<(StyleKey, f64, u8)>,
@@ -128,10 +136,18 @@ pub struct Item {
     pub kept: bool,
 }
 
-/// Item 0 is the root.
-#[derive(Clone)]
+impl Item {
+    pub fn tag(&self) -> Tag {
+        match self.kind {
+            Kind::View => Tag::View,
+            Kind::Text | Kind::Paragraph => Tag::Text,
+            Kind::Scroll => Tag::ScrollView,
+        }
+    }
+}
+
 pub struct Page {
-    pub items: Vec<Item>,
+    pub items: BTreeMap<usize, Item>,
     pub sheets: Vec<(&'static str, &'static str)>,
     pub window: (f32, f32),
     /// Dark, scale, right to left.
@@ -141,10 +157,10 @@ pub struct Page {
 impl Page {
     pub fn new() -> Self {
         let root = Item {
-            tag: Tag::Root, text: None, class: String::new(), style: "", numbers: Vec::new(), label: None,
+            kind: Kind::View, text: "", class: String::new(), style: "", numbers: Vec::new(), label: None,
             press: false, parent: 0, children: Vec::new(), live: true, kept: false,
         };
-        Self { items: vec![root], sheets: vec![("base", BASE)], window: WINDOWS[0], settings: SETTINGS[0] }
+        Self { items: [(0, root)].into(), sheets: vec![("base", BASE)], window: WINDOWS[0], settings: SETTINGS[0] }
     }
 
     /// The item and all below it, parents first.
@@ -152,129 +168,116 @@ impl Page {
         let mut all = vec![item];
         let mut at = 0;
         while at < all.len() {
-            all.extend(&self.items[all[at]].children);
+            all.extend(&self.items[&all[at]].children);
             at += 1;
         }
         all
     }
 
-    fn nth(&self, n: usize, fits: impl Fn(usize) -> bool) -> Option<usize> {
-        let all: Vec<_> = (1..self.items.len()).filter(|&i| fits(i)).collect();
-        (!all.is_empty()).then(|| all[n % all.len()])
+    /// A live node that is not the root.
+    fn live(&mut self, node: usize) -> Option<&mut Item> {
+        self.items.get_mut(&node).filter(|item| item.live && node != 0)
     }
 
-    fn live(&self, n: usize) -> Option<usize> {
-        self.nth(n, |i| self.items[i].live)
+    fn holds(&self, parent: usize, kind: Kind) -> bool {
+        self.items.get(&parent).is_some_and(|p| {
+            p.live && (matches!(p.kind, Kind::View | Kind::Scroll) || (p.kind == Kind::Paragraph && kind == Kind::Text))
+        })
     }
 
-    /// Boxes hold everything, a paragraph holds texts without children, and a text holds nothing.
-    fn parent_for(&self, n: usize, child: &Item, not: &[usize]) -> usize {
-        let fits = |i: usize| {
-            let item = &self.items[i];
-            let paragraph = item.tag == Tag::Text && item.text.is_none();
-            item.live && !not.contains(&i) && (item.tag != Tag::Text || (paragraph && child.text.is_some()))
-        };
-        let all: Vec<_> = (0..self.items.len()).filter(|&i| fits(i)).collect();
-        all[n % all.len()]
-    }
-
-    fn insert(&mut self, item: usize, parent: usize, at: usize, new: bool) -> Change {
-        let children = &mut self.items[parent].children;
-        let at = at % (children.len() + 1);
+    /// Puts it in front of the child that has this place now, and returns that child.
+    fn insert(&mut self, item: usize, parent: usize, at: usize) -> Option<usize> {
+        self.items.get_mut(&item).unwrap().parent = parent;
+        let children = &mut self.items.get_mut(&parent).unwrap().children;
         let before = children.get(at).copied();
-        children.insert(at, item);
-        self.items[item].parent = parent;
-        Change::Insert { item, parent, before, new }
+        children.insert(at.min(children.len()), item);
+        before
     }
 
-    fn unlink(&mut self, item: usize) {
-        let parent = self.items[item].parent;
-        self.items[parent].children.retain(|&c| c != item);
+    /// Returns the place that it had.
+    fn unlink(&mut self, item: usize) -> usize {
+        let parent = self.items[&item].parent;
+        let children = &mut self.items.get_mut(&parent).unwrap().children;
+        let at = children.iter().position(|&c| c == item).unwrap();
+        children.remove(at);
+        at
     }
 
-    fn die(&mut self, item: usize, keep: bool) {
-        self.unlink(item);
+    fn die(&mut self, item: usize, keep: bool) -> usize {
         for i in self.subtree(item) {
-            (self.items[i].live, self.items[i].kept) = (false, keep);
+            let item = self.items.get_mut(&i).unwrap();
+            (item.live, item.kept) = (false, keep);
         }
+        self.unlink(item)
     }
 
-    /// None when no node fits.
+    /// None when the step does not fit, or when only the next commit needs it.
     pub fn change(&mut self, step: Step) -> Option<Change> {
         Some(match step {
-            Step::Create { kind, parent, at, class, text } => {
-                let (tag, text) = match kind % 6 {
-                    0..=1 => (Tag::View, None),
-                    2..=3 => (Tag::Text, Some(TEXTS[text])),
-                    4 => (Tag::Text, None),
-                    _ => (Tag::ScrollView, None),
-                };
-                let class = CLASSES[class].to_owned();
-                let new = Item { tag, text, class, ..self.items[0].clone() };
-                let new = Item { children: Vec::new(), ..new };
-                let parent = self.parent_for(parent, &new, &[]);
-                self.items.push(new);
-                self.insert(self.items.len() - 1, parent, at, true)
+            Step::Create { id, kind, parent, at, class, text } => {
+                if self.items.contains_key(&id) || !self.holds(parent, kind) {
+                    return None;
+                }
+                let new = Item { kind, text: TEXTS[text], class: CLASSES[class].to_owned(), ..Self::new().items[&0].clone() };
+                self.items.insert(id, new);
+                Change::Insert { item: id, parent, before: self.insert(id, parent, at), new: true }
             }
             Step::Move { node, parent, at } => {
-                let item = self.live(node)?;
-                let parent = self.parent_for(parent, &self.items[item], &self.subtree(item));
-                self.unlink(item);
-                self.insert(item, parent, at, false)
+                let kind = self.live(node)?.kind;
+                if !self.holds(parent, kind) || self.subtree(node).contains(&parent) {
+                    return None;
+                }
+                self.unlink(node);
+                Change::Insert { item: node, parent, before: self.insert(node, parent, at), new: false }
             }
             Step::Remove { node, keep } => {
-                let item = self.live(node)?;
-                self.die(item, keep);
-                Change::Remove { item, keep }
+                self.live(node)?;
+                self.die(node, keep);
+                Change::Remove { item: node, keep }
             }
-            Step::Renew { node } => {
-                let old = self.live(node)?;
-                let parent = self.items[old].parent;
-                let at = self.items[parent].children.iter().position(|&c| c == old)?;
-                self.die(old, false);
-                let item = self.items.len();
-                self.items.push(Item { children: Vec::new(), live: true, ..self.items[old].clone() });
-                let before = self.items[parent].children.get(at).copied();
-                self.items[parent].children.insert(at, item);
-                Change::Renew { old, item, parent, before }
+            Step::Renew { node, id } => {
+                if self.items.contains_key(&id) {
+                    return None;
+                }
+                let new = Item { children: Vec::new(), ..self.live(node)?.clone() };
+                let (parent, at) = (new.parent, self.die(node, false));
+                self.items.insert(id, new);
+                Change::Renew { old: node, item: id, parent, before: self.insert(id, parent, at) }
             }
             Step::PutBack { node, parent } => {
-                let item = self.nth(node, |i| self.items[i].kept)?;
-                Change::PutBack { item, parent: self.parent_for(parent, &self.items[item], &[]) }
+                let item = self.items.get(&node).filter(|item| item.kept)?;
+                if !self.holds(parent, item.kind) {
+                    return None;
+                }
+                Change::PutBack { item: node, parent }
             }
             Step::Text { node, text } => {
-                let item = self.nth(node, |i| self.items[i].live && self.items[i].text.is_some())?;
-                self.items[item].text = Some(TEXTS[text]);
-                Change::Text(item)
+                self.live(node).filter(|item| item.kind == Kind::Text)?.text = TEXTS[text];
+                Change::Text(node)
             }
             Step::Class { node, class, leaf } => {
-                let item = self.live(node)?;
-                self.items[item].class = format!("{}{}", CLASSES[class], if leaf { " leaf" } else { "" });
-                Change::Class(item)
+                self.live(node)?.class = format!("{}{}", CLASSES[class], if leaf { " leaf" } else { "" });
+                Change::Class(node)
             }
             Step::Style { node, style } => {
-                let item = self.live(node)?;
-                self.items[item].style = STYLES[style];
-                Change::Style(item)
+                self.live(node)?.style = STYLES[style];
+                Change::Style(node)
             }
             Step::Number { node, number } => {
-                let item = self.live(node)?;
-                let numbers = &mut self.items[item].numbers;
+                let numbers = &mut self.live(node)?.numbers;
                 numbers.retain(|n| n.0 != NUMBERS[number].0);
                 if NUMBERS[number].2 != UNIT_UNSET {
                     numbers.push(NUMBERS[number]);
                 }
-                Change::Number(item, number)
+                Change::Number(node, number)
             }
             Step::Label { node, label } => {
-                let item = self.live(node)?;
-                self.items[item].label = LABELS[label];
-                Change::Label(item)
+                self.live(node)?.label = LABELS[label];
+                Change::Label(node)
             }
             Step::Press { node, on } => {
-                let item = self.live(node)?;
-                self.items[item].press = on;
-                Change::Press(item)
+                self.live(node)?.press = on;
+                Change::Press(node)
             }
             Step::Sheet(sheet) => {
                 // A known sheet keeps its place in the cascade. An empty one is gone.
@@ -298,4 +301,53 @@ impl Page {
             Step::Commit => return None,
         })
     }
+}
+
+/// A history in which nearly every step fits: 8 new nodes, then commits with 0 to 4 steps.
+pub fn random(seed: u64, commits: usize) -> Vec<Step> {
+    let mut state = seed.wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    let mut pick = |n: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) as usize % n
+    };
+    let (mut page, mut history, mut id) = (Page::new(), Vec::new(), 0);
+    for commit in 0..commits {
+        let steps = if commit == 0 { 8 } else { [0, 1, 1, 1, 2, 4][pick(6)] };
+        for _ in 0..steps {
+            let mut one = |fits: &dyn Fn(usize, &Item) -> bool| {
+                let all: Vec<_> = page.items.iter().filter(|(i, item)| fits(**i, item)).map(|(i, _)| *i).collect();
+                if all.is_empty() { 0 } else { all[pick(all.len())] }
+            };
+            let node = one(&|i, item| i != 0 && item.live);
+            let (kept, text) = (one(&|_, item| item.kept), one(&|_, item| item.live && item.kind == Kind::Text));
+            let kind = [Kind::View, Kind::View, Kind::Text, Kind::Text, Kind::Paragraph, Kind::Scroll][pick(6)];
+            let what = if commit == 0 { 0 } else { pick(32) };
+            let child = if what < 6 { kind } else { page.items[&if what == 13 { kept } else { node }].kind };
+            let all: Vec<_> = page.items.keys().copied().filter(|&i| page.holds(i, child)).collect();
+            let (parent, at) = (all[pick(all.len())], pick(8));
+            id += 1;
+            let step = match what {
+                0..=5 => Step::Create { id, kind, parent, at, class: pick(CLASSES.len()), text: pick(TEXTS.len()) },
+                6..=9 => Step::Move { node, parent, at },
+                10..=11 => Step::Remove { node, keep: pick(3) == 0 },
+                12 => Step::Renew { node, id },
+                13 => Step::PutBack { node: kept, parent },
+                14..=15 => Step::Text { node: text, text: pick(TEXTS.len()) },
+                16..=21 => Step::Class { node, class: pick(CLASSES.len()), leaf: pick(2) == 0 },
+                22..=24 => Step::Style { node, style: pick(STYLES.len()) },
+                25..=26 => Step::Number { node, number: pick(NUMBERS.len()) },
+                27 => Step::Label { node, label: pick(LABELS.len()) },
+                28 => Step::Press { node, on: pick(3) != 0 },
+                29 => Step::Sheet(pick(SHEETS.len())),
+                30 => Step::Window(pick(WINDOWS.len())),
+                _ => Step::Settings(pick(SETTINGS.len())),
+            };
+            page.change(step);
+            history.push(step);
+        }
+        history.push(Step::Commit);
+    }
+    history
 }
