@@ -44,6 +44,8 @@ pub struct CssEngine<B: CssBackend = DefaultCssBackend> {
     pub(super) modal: Option<Built<B>>,
     modal_env: Option<MediaEnvironment>,
     pub(super) scopes: Vec<ScopeEntry<B>>,
+    /// `!NativeHostConfig::SYSTEM_DRAWS_SWITCH`, set once with the document.
+    pub(crate) host_draws_switch: bool,
 }
 
 impl<B: CssBackend> Default for CssEngine<B> {
@@ -71,6 +73,7 @@ impl<B: CssBackend> CssEngine<B> {
             modal: None,
             modal_env: None,
             scopes: Vec::new(),
+            host_draws_switch: false,
         }
     }
 
@@ -262,10 +265,10 @@ impl<B: CssBackend> CssEngine<B> {
             self.modal_env = Some(env);
         }
         if self.modal.is_none() {
-            self.modal = Some(Built::new(&self.sheets, None, env));
+            self.modal = Some(Built::new(&self.sheets, None, env, self.host_draws_switch));
         }
         for scope in self.scopes.iter_mut().filter(|s| s.modal.is_none()) {
-            scope.modal = Some(Built::new(&self.sheets, Some(&scope.key), env));
+            scope.modal = Some(Built::new(&self.sheets, Some(&scope.key), env, self.host_draws_switch));
         }
     }
 
@@ -275,10 +278,10 @@ impl<B: CssBackend> CssEngine<B> {
 
     pub fn ensure_resolver(&mut self) {
         if self.window.is_none() && (!self.sheets.is_empty() || self.has_style_attrs) {
-            self.window = Some(Built::new(&self.sheets, None, self.env));
+            self.window = Some(Built::new(&self.sheets, None, self.env, self.host_draws_switch));
         }
         for scope in self.scopes.iter_mut().filter(|s| s.window.is_none()) {
-            scope.window = Some(Built::new(&self.sheets, Some(&scope.key), self.env));
+            scope.window = Some(Built::new(&self.sheets, Some(&scope.key), self.env, self.host_draws_switch));
         }
     }
 
@@ -434,7 +437,7 @@ impl<B: CssBackend> CssEngine<B> {
             Some(resolver) => f(resolver),
             None => {
                 let refs = self.sheet_refs();
-                f(&B::build_resolver(&refs, self.env))
+                f(&B::build_resolver(&refs, self.env, self.host_draws_switch))
             }
         }
     }

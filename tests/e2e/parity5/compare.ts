@@ -771,7 +771,7 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
   // Dumps saved before `layers` have `occluders`: the outermost boxes, cut whole.
   const [sx, sy] = web.scroll ?? [0, 0];
   const occluders = nodes.map((n) =>
-    (n.w.layers?.flatMap((l) => layerCuts(l, web.nodes, native.nodes)) ?? n.w.occluders ?? []).map((r) => [
+    (n.w.layers?.flatMap((l) => layerCuts(l, web.nodes, native.nodes, n.w)) ?? n.w.occluders ?? []).map((r) => [
       Math.floor((r[0] - sx) * scale),
       Math.floor((r[1] - sy) * scale),
       Math.ceil((r[0] + r[2] - sx) * scale),
