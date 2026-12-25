@@ -144,11 +144,20 @@ class AdvanceTableCostDeviceTest {
     @Test
     fun coldMeasureSeenThenDraw() = firstScreen("measure the seen rows, then draw", measured = 12)
 
+    /** The core asks once for each font: "W" and the names, prices and changes of all 24 rows in one string. */
+    @Test
+    fun coldAskOnceThenDraw() = firstScreen("one question for each font, then draw", measured = 24, atOnce = true)
+
+    /** The same, but only for the rows that are seen. */
+    @Test
+    fun coldAskOnceSeenThenDraw() =
+        firstScreen("one question for each font, the seen rows, then draw", measured = 12, atOnce = true)
+
     /**
      * Each test has to run in a process of its own. The difference of the totals is what the measures add to the first
      * screen: a word that was measured is drawn faster, and what is loaded once is paid once.
      */
-    private fun firstScreen(name: String, measured: Int) {
+    private fun firstScreen(name: String, measured: Int, atOnce: Boolean = false) {
         val context = instrumentation.targetContext
         val white = android.graphics.Color.WHITE
         val lines = ArrayList<String>()
@@ -181,9 +190,20 @@ class AdvanceTableCostDeviceTest {
             repeat(100) { timed("") {} }
             lines.clear()
             val asked = timed("measures") {
+                val seen = coins.take(measured)
+                if (atOnce) {
+                    fun ask(text: String, size: Float, weight: Int) {
+                        sum += measurer.runAdvances("", text, size, weight, false, false, 0)[0]
+                    }
+                    ask("W", 15f, 600)
+                    ask("W", 13f, 400)
+                    ask(seen.joinToString(" ", "W ") { "${it[0]} ${it[2]}" }, 16f, 600)
+                    ask(seen.joinToString(" ", "W ") { it[3] }, 12f, 600)
+                    return@timed
+                }
                 val fonts = listOf(15f to 600, 16f to 600, 13f to 400, 12f to 600)
                 if (measured > 0) for ((size, weight) in fonts) sum += measure("W", size, weight)
-                for ((coin, _, price, change) in coins.take(measured)) {
+                for ((coin, _, price, change) in seen) {
                     sum += measure(coin, 16f, 600) + measure(price, 16f, 600) + measure(change, 12f, 600)
                 }
             }
