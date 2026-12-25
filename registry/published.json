@@ -1,5 +1,5 @@
 {
-  "$comment": "What the docs site serves. bake: the newest BakeNative on npm; raise it only after `npm view bake-native version` shows it. modules: the newest version of each module that an app on that BakeNative was compiled with; raise a line only after such a compile. See docs/design/bake-add/registry.md.",
+  "$comment": "What the docs site serves. bake: the newest BakeNative on npm; raise it only after `npm view bake-native version` shows it. modules: the version of each module that `bake add` takes. After a release raise each line to the module's latest at the release tag; raise it further only after a compile in an app on that BakeNative. See docs/design/bake-add/registry.md.",
   "bake": "0.13.0",
   "modules": {
     "activity-result": "1.1.2",

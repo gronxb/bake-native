@@ -1,6 +1,6 @@
 # bake add: the registry format and hosting
 
-> **TL;DR** A registry is static files: `index.json` plus one immutable `<name>/<version>.json` per version, built by `bake registry build`. Proof: `--check` reports the official registry up to date.
+> **TL;DR** A registry is static files: `index.json` plus one immutable `<name>/<version>.json` per version, built by `bake registry build`. The docs site offers the module versions that `registry/published.json` names. Proof: `--check` reports the official registry up to date.
 
 Status: Done · Owner: gronxb · Date: 2026-12-23 · Type: reference
 
@@ -80,7 +80,7 @@ A `bake` range alone does not prove this. `audio` 1.1.3 said `>=0.13.0`, but its
 | Add a module | Add its line, or the docs build stops |
 | Publish a new version of a module | Nothing: it waits, and the docs build prints its name |
 | Raise a line | Compile the module in an app on the published BakeNative first. Name the app and the platforms in the pull request |
-| Release BakeNative | Check `npm view bake-native version`. Then raise `bake` and all lines in one edit |
+| Release BakeNative | Check `npm view bake-native version`. Then raise `bake`, and every line to the module's `latest` at the release tag (`git show v<version>:registry/r/index.json`), in one edit. No compile. A version added after the tag follows the row above |
 
 Every version whose range includes the published BakeNative keeps its address, also one newer than its line. An app that has it can still run `bake module diff`.
 
@@ -90,7 +90,7 @@ The build does not ask npm. It stops with a message when:
 - a module has no line, or a line names no module, no existing version, or one that needs a newer BakeNative;
 - an official module version has no `bake` range, or `*`.
 
-GitHub raw is not used: it would serve waiting versions too, and a URL we serve survives a move of repository or host.
+GitHub raw is not used: its `latest` would also name versions that wait, and a URL we serve survives a move of repository or host.
 
 Versions are pinned by path (`r/bake/<name>/<version>.json`), not by git tag. Modules have their own versions, independent of the repository; the lock's `sha256` proves the content.
 
@@ -116,7 +116,7 @@ The lock records the alias, never a URL secret or a header value.
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
 | E1 | The official registry is current | `node packages/cli/dist/bake.js registry build --check` | `✓ registry  25 modules (up to date)`, exit 0 | ✅ 2026-12-23 |
-| E2 | Build, immutability, location order and private headers | `pnpm exec vitest run packages/cli/test/bake-add.test.ts packages/codegen/test/registry.test.ts -t registry` | `14 passed`, 23 skipped | ✅ 2026-12-23 |
+| E2 | Build, immutability, location order and private headers | `pnpm exec vitest run packages/cli/test/bake-add.test.ts packages/codegen/test/registry.test.ts -t registry` | `14 passed` | ✅ 2026-12-25 |
 | E3 | The official URL | `OFFICIAL_URL` in `packages/codegen/src/registry/types.ts`; `curl -sI https://bake-native.com/r/bake/index.json` | `https://bake-native.com/r/bake`; status 200 | ✅ 2026-12-23 |
 | E4 | The docs build serves both generations | `node docs/scripts/copy-registry.ts` (`servedIndex`, `legacyIndexFile`) | in `docs/public/r`: `bake/index.json` is format 2, `index.json` equals `registry/legacy-index.json` | ✅ 2026-12-25 |
 | E5 | The site offers the listed version, and a wrong or missing line stops the build | `pnpm exec vitest run tools/served-registry.test.ts` | `7 passed` | ✅ 2026-12-25 |
