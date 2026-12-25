@@ -192,7 +192,7 @@ export function Pressable(props) @{
         style={webStyle}
         disabled={typeof disabled === 'boolean' ? disabled : undefined}
       >
-        <InsideButton value={true}>{resolvedChildren}</InsideButton>
+        <InsideButton value={true} children={resolvedChildren} />
       </button>
     }
   } @else {

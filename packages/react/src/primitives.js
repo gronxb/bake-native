@@ -415,6 +415,17 @@ const webPressableCheck =
 
 const usePressableDisplayCheck = webPressableCheck ? useWebPressableDisplayCheck : () => {};
 
+// Whether a Pressable can be in `children`. Text, images and plain views show what is in them, and most buttons
+// hold no more than those. The context for a button inside costs each of them time only where it can have a reader.
+function mayHoldButton(children) {
+  if (children == null || typeof children !== 'object') return false;
+  if (Array.isArray(children)) return children.some(mayHoldButton);
+  const type = children.type;
+  if (type === Image) return false;
+  if (type === Text || type === View || typeof type === 'string') return mayHoldButton(children.props.children);
+  return true;
+}
+
 // HTML allows no <button> in a <button>, so one inside another is an element of our own (core's inner-button.js).
 function useWebButton(host) {
   const inner = useContext(insideButton);
@@ -423,7 +434,7 @@ function useWebButton(host) {
     delete host.type;
     host.role ??= 'button';
     if (host.disabled !== true) host.tabIndex ??= 0;
-  } else if (host.children != null && typeof host.children === 'object') {
+  } else if (mayHoldButton(host.children)) {
     host.children = createElement(insideButton.Provider, { value: true }, host.children);
   }
   return createElement(inner ? INNER_BUTTON : 'button', host);
