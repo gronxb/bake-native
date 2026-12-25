@@ -122,3 +122,20 @@ for (const [heights, height] of [
     assert.deepEqual(list.visible(), before);
   });
 }
+
+for (const start of ['stickyToBottom', 'inverted'] as const) {
+  test(`${start}: rows that get their height after scrollToIndex leave that row where it is`, () => {
+    const data = makeRows('row-', 30, () => 70);
+    const layout = createTimelineLayout({ count: 30, estimatedHeight: ESTIMATE, dynamic: true, [start]: true });
+    layout.setViewport(VIEWPORT);
+    layout.scrollToIndex(12);
+    for (let i = 10; i < 16; i++) {
+      layout.measureRow(i, data[i].id, 70);
+      // The browser reports the offset that it was given, as whole device pixels.
+      layout.onUserScroll(layout.scrollY + 0.4);
+      layout.onUserScroll(layout.scrollY - 0.4);
+    }
+    // An `inverted` list puts the row at its lower edge.
+    assert.ok(Math.abs(layout.rowTop(12) - layout.scrollY - (start === 'inverted' ? VIEWPORT - 70 : 0)) < 0.01);
+  });
+}

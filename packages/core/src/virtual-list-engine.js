@@ -141,6 +141,8 @@ export function createTimelineLayout({
   let isSticky = Boolean(stickyToBottom);
   let isAlignEnd = Boolean(alignToEnd);
   let isInverted = Boolean(inverted);
+  // The app scrolled to an offset or a row, which is the upper edge also in a `stickyToBottom` list.
+  let holdsTop = false;
   let overscanVp = Math.max(0, Number(overscan) || 0);
   let viewportHeight = 0;
   let scrollY = 0;
@@ -251,6 +253,7 @@ export function createTimelineLayout({
     }
     const nextCount = data.length;
     const stays = data === lastDataRef ? null : placeToKeep(data, keyExtractor);
+    if (data !== lastDataRef) holdsTop = false;
     const wasSticky = isSticky;
     const wasInverted = isInverted;
     estH = Math.max(1, Number(nextEst) || 1);
@@ -300,15 +303,22 @@ export function createTimelineLayout({
     return { scrollY, contentHeight: newContent, maxScroll: newMax };
   }
 
+  /** Whether the offset goes along with a new height of `row`, so that the rows in view stay. */
+  function pushesContent(row, isMeasured) {
+    const top = rowTop(row);
+    const bottom = top + rowHeight(row);
+    // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
+    if (isInverted || (isSticky && !holdsTop)) return bottom <= scrollY + viewportHeight + 0.5;
+    // The estimate of a row was never on the screen, so its first height moves nothing below it. A
+    // row that grows later keeps its own top, where it is the first one in view.
+    return top < scrollY && !(isMeasured && bottom > scrollY);
+  }
+
   function measureRow(row, key, measuredHeight) {
     if (!isDynamic || row < 0 || row >= itemCount || !Number.isFinite(measuredHeight) || measuredHeight <= 0) {
       return { changed: false, scrollY, delta: 0 };
     }
-    const oldTop = rowTop(row);
-    // The estimate of a row was never on the screen, so its first height moves nothing below it. A
-    // row that grows later keeps its own top, where it is the first one in view.
-    const holds =
-      !isInverted && !isSticky && keyedHeights.has(key) && oldTop + rowHeight(row) > scrollY && oldTop < scrollY;
+    const pushes = pushesContent(row, keyedHeights.has(key));
     const delta = heights.setMeasured(row, measuredHeight);
     // Also a height equal to the estimate is a measured one.
     if (key !== undefined && (delta !== 0 || !keyedHeights.has(key))) keyedHeights.set(key, rowHeight(row));
@@ -316,7 +326,7 @@ export function createTimelineLayout({
     const newMax = maxScroll();
     if (isSticky && isPinnedToBottom) {
       scrollY = newMax;
-    } else if (oldTop < scrollY && !holds) {
+    } else if (pushes) {
       scrollY = Math.max(0, Math.min(newMax, scrollY + delta));
     } else {
       scrollY = Math.max(0, Math.min(newMax, scrollY));
@@ -326,7 +336,10 @@ export function createTimelineLayout({
 
   function onUserScroll(nextScrollY) {
     const ms = maxScroll();
+    const from = scrollY;
     scrollY = Math.max(0, Math.min(ms, Number(nextScrollY) || 0));
+    // The browser rounds the offset that it was given, and reports that one too.
+    if (Math.abs(scrollY - from) > 1) holdsTop = false;
     if (isSticky) {
       isPinnedToBottom = isAtEnd(scrollY);
       initializedSticky = true;
@@ -339,6 +352,7 @@ export function createTimelineLayout({
   function scrollToOffset(offset) {
     const ms = maxScroll();
     scrollY = Math.max(0, Math.min(ms, Number(offset) || 0));
+    holdsTop = true;
     if (isSticky) {
       isPinnedToBottom = isAtEnd(scrollY);
       initializedSticky = true;

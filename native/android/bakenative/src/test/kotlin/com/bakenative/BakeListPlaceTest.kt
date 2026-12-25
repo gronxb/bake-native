@@ -72,6 +72,20 @@ class BakeListPlaceTest {
     }
 
     @Test
+    fun rowsThatGetTheirHeightAfterScrollToIndexLeaveThatRowWhereItIs() {
+        for (start in listOf(LIST_FLAG_STICKY_BOTTOM, LIST_FLAG_INVERTED)) {
+            val list = BakeListMetrics()
+            list.setFlags(LIST_FLAG_DYNAMIC_HEIGHT or start)
+            list.setViewportExtent(viewport)
+            list.setConfig(30, 50f)
+            list.onProgrammaticScroll(list.scrollOffsetForIndexDp(12))
+            for (row in 10..15) list.recordMeasuredExtent(row, 70f)
+            val top = list.rowTopDp(12) - list.currentScrollOffsetDp
+            assertEquals(if (start == LIST_FLAG_INVERTED) viewport - 70f else 0f, top, 0.01f)
+        }
+    }
+
+    @Test
     fun aRowThatWentHasNoNewIndex() {
         val rows = BakeListRows(1, intArrayOf(1, 0, 2, 5, 2, 0), 0, 0)
         assertEquals(listOf(0, 3, 6, -1, -1, 7), listOf(0, 1, 4, 5, 6, 7).map(rows::rowAfter))

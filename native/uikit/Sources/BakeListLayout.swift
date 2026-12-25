@@ -248,6 +248,8 @@ internal struct BakeListMetrics: Sendable {
   private(set) var scrollOffset: CGFloat = 0
   private(set) var isPinnedToBottom: Bool = false
   private(set) var initializedSticky: Bool = false
+  /// The app scrolled to an offset or a row, which is the upper edge also in a `stickyToBottom` list.
+  private var holdsTop = false
 
   private var heights = BakeHeightIndex(count: 0, defaultExtent: 64.0, dynamic: false)
 
@@ -346,6 +348,7 @@ internal struct BakeListMetrics: Sendable {
   @discardableResult
   mutating func apply(_ rows: BakeListRows, count: Int, currentScrollOffset: CGFloat) -> CGFloat {
     let distance = rows.keepsRow ? rowOrigin(at: rows.oldRow) - currentScrollOffset : 0
+    holdsTop = false
     heights.apply(rows, count: count)
     itemCount = count
     let end = maxScroll
@@ -491,18 +494,14 @@ internal struct BakeListMetrics: Sendable {
     guard dynamicHeight, row >= 0, row < itemCount, extent.isFinite, extent > 0 else {
       return (false, scrollOffset, 0)
     }
-    let oldTop = rowOrigin(at: row)
-    // The estimate of a row was never on the screen, so its first height moves nothing below it.
-    // A row that grows later keeps its own top, where it is the first one in view.
-    let holds = !inverted && !stickyToBottom && heights.isMeasured(row)
-      && oldTop + rowExtent(at: row) > scrollOffset
+    let pushes = pushesContent(row)
     guard let delta = heights.setMeasured(row: row, extent: extent) else {
       return (false, scrollOffset, 0)
     }
     let newMax = maxScroll
     if stickyToBottom && isPinnedToBottom {
       scrollOffset = newMax
-    } else if oldTop < scrollOffset && !holds {
+    } else if pushes {
       scrollOffset = min(newMax, max(0, scrollOffset + delta))
     } else {
       scrollOffset = min(newMax, max(0, scrollOffset))
@@ -510,9 +509,21 @@ internal struct BakeListMetrics: Sendable {
     return (true, scrollOffset, delta)
   }
 
+  /// Whether the offset goes along with a new extent of `row`, so that the rows in view stay.
+  private func pushesContent(_ row: Int) -> Bool {
+    let top = rowOrigin(at: row)
+    let bottom = top + rowExtent(at: row)
+    // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
+    if inverted || (stickyToBottom && !holdsTop) { return bottom <= scrollOffset + viewportExtent + 0.5 }
+    // The estimate of a row was never on the screen, so its first height moves nothing below it.
+    // A row that grows later keeps its own top, where it is the first one in view.
+    return top < scrollOffset && !(heights.isMeasured(row) && bottom > scrollOffset)
+  }
+
   /// Called when the user drags or scrolls to `offset` along the main axis.
   @discardableResult
   mutating func onUserScroll(offset: CGFloat) -> Bool {
+    holdsTop = false
     let clamped = min(maxScroll, max(0, offset))
     scrollOffset = clamped
     if stickyToBottom {
@@ -527,6 +538,7 @@ internal struct BakeListMetrics: Sendable {
   /// Called on programmatic `scrollTo` along the main axis.
   @discardableResult
   mutating func onProgrammaticScroll(offset: CGFloat) -> CGFloat {
+    holdsTop = true
     let clamped = min(maxScroll, max(0, offset))
     scrollOffset = clamped
     if stickyToBottom {

@@ -73,9 +73,25 @@ final class BakeListPlaceTests: XCTestCase {
     return list.scrollOffset
   }
 
+  func testRowsThatGetTheirHeightAfterScrollToIndexLeaveThatRowWhereItIs() {
+    for start in [BakeListFlags.stickyToBottom, .inverted] {
+      var list = BakeListMetrics()
+      list.setViewport(size: CGSize(width: 300, height: 200), currentScrollOffset: 0)
+      list.syncConfig(
+        itemCount: 30, itemHeight: 50, horizontal: false, flags: start.union(.dynamicHeight), currentScrollOffset: 0
+      )
+      list.onProgrammaticScroll(offset: list.scrollOffsetForIndex(12))
+      for row in 10..<16 {
+        list.recordMeasuredExtent(row: row, extent: 70, currentScrollOffset: list.scrollOffset)
+      }
+      let top = list.rowOrigin(at: 12) - list.scrollOffset
+      XCTAssertEqual(top, start == .inverted ? 130 : 0, accuracy: 0.01)
+    }
+  }
+
   func testTheListIsWhereChromiumHasIt() throws {
     let table = try table()
-    XCTAssertEqual(table.cases.count, 48)
+    XCTAssertEqual(table.cases.count, 59)
     for c in table.cases {
       let got = offset(after: c, viewport: table.viewport, keep: c.keep)
       XCTAssertEqual(got, c.expected, accuracy: 0.01, "\(c.start): \(c.name)")

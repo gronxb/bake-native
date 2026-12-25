@@ -206,6 +206,29 @@ fn recycled_slot_keeps_row_and_content_offset_on_the_scroll_axis() {
     }
 }
 
+#[test]
+fn rows_that_get_their_height_after_scroll_to_index_leave_that_row_where_it_is() {
+    for inverted in [false, true] {
+        let cfg = GpuiListConfig {
+            item_count: 30,
+            item_height: 50.0,
+            horizontal: false,
+            dynamic_height: true,
+            sticky_to_bottom: !inverted,
+            align_to_end: false,
+            inverted,
+        };
+        let mut list = GpuiVirtualListState::new_with_config(cfg, 14);
+        let _ = list.sync_config_with_viewport(cfg, 14, 200.0);
+        list.scroll_to_index(12, 200.0);
+        for row in 10..16 {
+            list.update_measured_size(row, 70.0, 200.0);
+        }
+        let top = list.row_content_offset(12, 200.0) - list.scroll_offset;
+        assert_eq!(top, if inverted { 130.0 } else { 0.0 });
+    }
+}
+
 /// `docs/design/list-place/cases.json`: what Chromium does. The core chose the row in `keep`.
 #[test]
 fn the_list_is_where_chromium_has_it_after_rows_came_or_went() {
@@ -249,7 +272,7 @@ fn the_list_is_where_chromium_has_it_after_rows_came_or_went() {
         for (row, height) in old_rows.iter().enumerate() {
             list.update_measured_size(row, *height, viewport);
         }
-        list.scroll_to(case["offset"].as_f64().unwrap() as f32, viewport);
+        list.scroll_by(case["offset"].as_f64().unwrap() as f32 - list.scroll_offset, viewport);
         cfg.item_count = rows.len();
         if !edits.is_empty() {
             list.apply_rows(&RowsCommand { seq: 1, edits, keep }, rows.len(), viewport);

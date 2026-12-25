@@ -82,6 +82,8 @@ pub struct GpuiVirtualListState {
     pub row_to_slot: HashMap<usize, usize>,
     heights: HeightIndex,
     initialized_sticky: bool,
+    /// The app scrolled to an offset or a row, which is the upper edge also in a `stickyToBottom` list.
+    holds_top: bool,
 }
 
 impl Default for GpuiVirtualListState {
@@ -137,6 +139,7 @@ impl GpuiVirtualListState {
             row_to_slot,
             heights: HeightIndex::new(cfg.item_count, item_height),
             initialized_sticky: false,
+            holds_top: false,
         }
     }
 
@@ -238,6 +241,7 @@ impl GpuiVirtualListState {
             Keep::Row { old, .. } => self.row_content_offset(old as usize, viewport_len) - self.scroll_offset,
             _ => 0.0,
         };
+        self.holds_top = false;
         self.heights.apply_edits(&rows.edits, item_count);
         self.item_count = item_count;
 
@@ -288,27 +292,32 @@ impl GpuiVirtualListState {
         if !self.dynamic_height || row >= self.item_count || !measured.is_finite() || measured <= 0.0 {
             return false;
         }
-        let old_top = self.row_content_offset(row, viewport_len);
-        // The estimate of a row was never on the screen, so its first height moves nothing below it.
-        // A row that grows later keeps its own top, where it is the first one in view.
-        let holds = !self.inverted
-            && !self.sticky_to_bottom
-            && self.heights.is_measured(row)
-            && old_top + self.row_height(row) > self.scroll_offset;
+        let pushes = self.pushes_content(row, viewport_len);
         let Some(delta) = self.heights.set_measured(row, measured) else {
             return false;
         };
         let new_max = self.max_scroll(viewport_len);
         if self.sticky_to_bottom && self.is_pinned_to_bottom {
             self.scroll_offset = new_max;
-        } else if old_top < self.scroll_offset && !holds {
-            // Row sits physically above the viewport top edge: shift scroll by delta so visible
-            // content below stays locked to the exact same pixel.
+        } else if pushes {
             self.scroll_offset = (self.scroll_offset + delta).clamp(0.0, new_max);
         } else {
             self.scroll_offset = self.scroll_offset.clamp(0.0, new_max);
         }
         true
+    }
+
+    /// Whether the offset goes along with a new height of `row`, so that the rows in view stay.
+    fn pushes_content(&self, row: usize, viewport_len: f32) -> bool {
+        let top = self.row_content_offset(row, viewport_len);
+        let bottom = top + self.row_height(row);
+        // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
+        if self.inverted || (self.sticky_to_bottom && !self.holds_top) {
+            return bottom <= self.scroll_offset + viewport_len.max(0.0) + 0.5;
+        }
+        // The estimate of a row was never on the screen, so its first height moves nothing below it.
+        // A row that grows later keeps its own top, where it is the first one in view.
+        top < self.scroll_offset && !(self.heights.is_measured(row) && bottom > self.scroll_offset)
     }
 
     #[inline]
@@ -369,6 +378,7 @@ impl GpuiVirtualListState {
     pub fn scroll_to(&mut self, next_offset: f32, viewport_len: f32) -> Vec<SlotEvent> {
         let clamped = next_offset.clamp(0.0, self.max_scroll(viewport_len));
         self.scroll_offset = clamped;
+        self.holds_top = true;
         if self.sticky_to_bottom {
             self.is_pinned_to_bottom = self.is_at_bottom(viewport_len);
             self.initialized_sticky = true;
@@ -379,13 +389,15 @@ impl GpuiVirtualListState {
     }
 
     pub fn scroll_by(&mut self, delta: f32, viewport_len: f32) -> Vec<SlotEvent> {
-        self.scroll_to(self.scroll_offset + delta, viewport_len)
+        let events = self.scroll_to(self.scroll_offset + delta, viewport_len);
+        self.holds_top = false;
+        events
     }
 
     /// Like `scroll_by`, also reporting whether the clamped scroll offset actually moved.
     pub fn scroll_by_checked(&mut self, delta: f32, viewport_len: f32) -> (bool, Vec<SlotEvent>) {
         let prev = self.scroll_offset;
-        let events = self.scroll_to(prev + delta, viewport_len);
+        let events = self.scroll_by(delta, viewport_len);
         let moved = (self.scroll_offset - prev).abs() > 1e-4;
         (moved, events)
     }

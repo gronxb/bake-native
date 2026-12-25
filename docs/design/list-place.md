@@ -27,8 +27,9 @@ A scroll box in Chromium keeps the reader's place in all of these cases.
 2. The slot pool, which both renderers use, puts them in `data-bake-list-rows="number:at:removed:added:..."`. It also holds older changes, 64 runs in all, because a host can see two in one frame.
 3. `list_place.rs` in `bake-core` joins the changes that the view still lacks. It picks the row from the slots and the offset that the host reported.
 4. Each host moves the measured heights with their rows, then its offset, before it draws. A new view starts at the newest change.
+5. A new row has the estimate until it is measured. In a list that starts at its end, every measured row whose lower edge is in view or above moves the offset by the difference. A row cut by the lower edge does not, so an answer that streams stays under the reader's eyes.
 
-The browser runs the same rule in `list-place.js`. Chromium's results for 48 changes are in [cases.json](list-place/cases.json), written by [measure.mjs](list-place/measure.mjs), and every engine is tested against them.
+The browser runs the same rule in `list-place.js`. Chromium's results for 59 changes are in [cases.json](list-place/cases.json), written by [measure.mjs](list-place/measure.mjs), and every engine is tested against them.
 
 "At its end" has two definitions today: 0.5 px in the core, and 24 px (`STICKY_BOTTOM_THRESHOLD`) where a host pins a `stickyToBottom` list. A pinned list follows its end, whatever the core says.
 
@@ -47,7 +48,7 @@ A row that leaves its order counts as removed and added. When no visible row sta
 
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
-| E1 | the web `List` is where Chromium is | `pnpm exec vitest run packages/core/src/list-place.test.ts` | all tests pass, 48 of them named `as Chromium` | ⏳ |
+| E1 | the web `List` is where Chromium is | `pnpm exec vitest run packages/core/src/list-place.test.ts` | all tests pass, 59 of them named `as Chromium` | ⏳ |
 | E2 | the core picks Chromium's row, and the desktop list moves to it | `cargo test -p bake-core --test list_place`, `cargo test -p bake-host-gpui chromium_has_it` | all tests pass | ⏳ |
 | E3 | the Android list is where Chromium is, API 28 and 34 | `gradlew :bakenative:testDebugUnitTest --tests '*BakeListPlaceTest'` | 0 failed | ⏳ |
 | E4 | the iOS list is where Chromium is | `xcodebuild test` with `-only-testing:BakeNativeKitTests/BakeListPlaceTests` | 0 failures | ⏳ |

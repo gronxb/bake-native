@@ -53,6 +53,9 @@ internal class BakeListMetrics {
     var initializedSticky: Boolean = false
         private set
 
+    /** The app scrolled to an offset or a row, which is the upper edge also in a `stickyToBottom` list. */
+    private var holdsTop = false
+
     var currentScrollOffsetDp: Float = 0f
 
     // 1-indexed Fenwick tree storing delta[i] = measuredHeight[i] - defaultItemExtentDp
@@ -242,6 +245,7 @@ internal class BakeListMetrics {
     }
 
     fun onUserScroll(scrollOffsetDp: Float) {
+        holdsTop = false
         val clamped = scrollOffsetDp.coerceIn(0f, maxScrollDp())
         currentScrollOffsetDp = clamped
         if (stickyToBottom) {
@@ -253,6 +257,7 @@ internal class BakeListMetrics {
     }
 
     fun onProgrammaticScroll(scrollOffsetDp: Float): Float {
+        holdsTop = true
         val clamped = scrollOffsetDp.coerceIn(0f, maxScrollDp())
         currentScrollOffsetDp = clamped
         if (stickyToBottom) {
@@ -286,6 +291,7 @@ internal class BakeListMetrics {
      */
     fun applyRows(rows: BakeListRows, count: Int): Float {
         val distance = if (rows.keepsRow) rowTopDp(rows.oldRow) - currentScrollOffsetDp else 0f
+        holdsTop = false
         itemCount = count
         if (measured.isNotEmpty()) {
             measured = rows.move(measured, count)
@@ -382,15 +388,13 @@ internal class BakeListMetrics {
             )
         }
         val oldRowTop = rowTopDp(dataRow)
-        // The estimate of a row was never on the screen, so its first height moves nothing below it.
-        // A row that grows later keeps its own top, where it is the first one in view.
-        val holds = !inverted && !stickyToBottom && isMeasured(dataRow) && oldRowTop + hOld > currentScrollDp
+        val pushes = pushesContent(dataRow, oldRowTop, oldRowTop + hOld, currentScrollDp)
         setMeasuredExtentInternal(dataRow, measuredExtentDp, hOld)
         val newMaxScroll = maxScrollDp()
         val delta = measuredExtentDp - hOld
         val targetOffset = when {
             stickyToBottom && isPinnedToBottom -> newMaxScroll
-            oldRowTop < currentScrollDp && !holds -> (currentScrollDp + delta).coerceIn(0f, newMaxScroll)
+            pushes -> (currentScrollDp + delta).coerceIn(0f, newMaxScroll)
             else -> currentScrollDp.coerceIn(0f, newMaxScroll)
         }
         currentScrollOffsetDp = targetOffset
@@ -403,6 +407,15 @@ internal class BakeListMetrics {
             newScrollOffsetDp = targetOffset,
             scrollDeltaDp = targetOffset - currentScrollDp,
         )
+    }
+
+    /** Whether the offset goes along with a new height of [row], so that the rows in view stay. */
+    private fun pushesContent(row: Int, top: Float, bottom: Float, scroll: Float): Boolean {
+        // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
+        if (inverted || (stickyToBottom && !holdsTop)) return bottom <= scroll + viewportExtentDp + 0.5f
+        // The estimate of a row was never on the screen, so its first height moves nothing below it.
+        // A row that grows later keeps its own top, where it is the first one in view.
+        return top < scroll && !(isMeasured(row) && bottom > scroll)
     }
 
     private fun setMeasuredExtentInternal(dataRow: Int, newExtentDp: Float, oldExtentDp: Float) {
