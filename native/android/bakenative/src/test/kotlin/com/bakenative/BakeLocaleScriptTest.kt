@@ -12,8 +12,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * Hermes adds "zh-TW" to Android's list of locales, which has only "zh-Hant-TW", and then asks for its likely name to open
- * ICU with (tools/build-hermes/intl/bake_intl_locales.h). This is what Android answers, and what ICU gives for it.
+ * Hermes adds "zh-TW" to Android's list of locales, which has only "zh-Hant-TW". It opens ICU with
+ * that one; for a name with several scripts, like "zh-HK", it asks Android for the likely one
+ * (tools/build-hermes/intl/bake_intl_locales.h). This is what Android answers for each, and what ICU gives for it.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 29, 30, 33, 34, 35])

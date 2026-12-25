@@ -85,7 +85,9 @@ describe.skipIf(process.platform === 'win32')('the locales of Hermes’ Intl bac
     const several = short.filter((tag) => tags.filter((name) => name.replace(WITH_SCRIPT, '$1-$2') === tag).length > 1);
     expect(several.toSorted()).toEqual(['az-AZ', 'sr-BA', 'sr-ME', 'sr-RS', 'sr-XK', 'uz-UZ', 'zh-HK', 'zh-MO']);
     for (const names of [ANDROID_9, ANDROID_9.toReversed()]) {
-      expect(ask(names, ['zh-TW', 'zh-TW-u-co-pinyin', 'zh-CN', 'pa-PK', 'uz-AF', 'ko-KR', 'zh-Hant-HK']).asked).toEqual([]);
+      expect(
+        ask(names, ['zh-TW', 'zh-TW-u-co-pinyin', 'zh-CN', 'pa-PK', 'uz-AF', 'ko-KR', 'zh-Hant-HK']).asked,
+      ).toEqual([]);
       expect(ask(names, ['zh-HK', 'zh-HK-u-nu-latn', 'zh-HK', 'zh-TW']).asked).toEqual(['zh-HK']);
       expect(ask(names, [...short, ...short]).asked.toSorted()).toEqual(several.toSorted());
     }

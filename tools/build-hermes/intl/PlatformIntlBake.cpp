@@ -124,7 +124,7 @@ std::u16string textOf(const std::vector<Part> &parts) {
 /// The locales an app can ask for. `added` are those that only we have: names without their script.
 struct Locales {
   std::vector<std::u16string> all;
-  std::vector<std::u16string> added;
+  std::vector<bake_intl::AddedName> added;
 };
 
 const Locales &locales() {

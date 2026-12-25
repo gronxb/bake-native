@@ -32,48 +32,68 @@ inline std::optional<std::u16string> withoutScript(std::u16string_view tag) {
   return std::u16string(tag.substr(0, script)).append(tag.substr(script + 5));
 }
 
+/// A name that only we have, and the names with a script that the system lists for it.
+struct AddedName {
+  std::u16string name;
+  /// Where the first of them in the alphabet stands in the list.
+  size_t listed;
+  /// The system lists more than this one.
+  bool several;
+};
+
 /// Completes a system's list of locales: "zh-TW" for "zh-Hant-TW". For every native host, whatever its list comes from.
 /// Gives the names it added, sorted; they stand behind the system's own, so that none of those is found later than before.
 ///
 /// ECMA-402, Internal slots of Service Constructors: "each element with a language subtag and a script subtag and a region
 /// subtag must be accompanied by another element consisting of only the same language subtag and region subtag but
 /// missing the script subtag." ICU's list has zh-Hant-TW and no zh-TW, so zh-TW became zh, which is Simplified Chinese.
-inline std::vector<std::u16string> addNamesWithoutScript(std::vector<std::u16string> &locales) {
-  std::vector<std::u16string> added;
-  for (const auto &locale : locales)
-    if (std::optional<std::u16string> tag = withoutScript(locale);
+inline std::vector<AddedName> addNamesWithoutScript(std::vector<std::u16string> &locales) {
+  std::vector<AddedName> added;
+  for (size_t i = 0; i < locales.size(); ++i)
+    if (std::optional<std::u16string> tag = withoutScript(locales[i]);
         tag && std::find(locales.begin(), locales.end(), *tag) == locales.end())
-      added.push_back(std::move(*tag));
-  std::sort(added.begin(), added.end());
-  added.erase(std::unique(added.begin(), added.end()), added.end());
-  locales.insert(locales.end(), added.begin(), added.end());
+      added.push_back({std::move(*tag), i, false});
+  std::sort(added.begin(), added.end(), [&](const AddedName &a, const AddedName &b) {
+    int order = a.name.compare(b.name);
+    return order ? order < 0 : locales[a.listed] < locales[b.listed];
+  });
+  size_t count = 0;
+  for (AddedName &entry : added) {
+    if (count && added[count - 1].name == entry.name)
+      added[count - 1].several = true;
+    else if (&added[count++] != &entry)
+      added[count - 1] = std::move(entry);
+  }
+  added.erase(added.begin() + count, added.end());
+  for (const AddedName &entry : added)
+    locales.push_back(entry.name);
   return added;
 }
 
 /// The name to open ICU with for \p tag, which the app sees. An added name gets its script here, because ICU does not find
 /// it everywhere: on Android its collator for zh-TW is that of zh. Every other name stays, and so do all extensions.
-/// \p likely gives the name with the script of CLDR's likely subtags, as the system knows them. When the system does not
-/// list that one (sd-Arab-IN on Android 13), it is the first in the alphabet that it lists for the language and region.
+/// A name that the system lists with one script gets that one. For a name with several, \p likely gives the one of CLDR's
+/// likely subtags, as the system knows them; when the system does not list it, the name gets the first in the alphabet.
 template <typename Likely>
 std::u16string nameForIcu(
     const std::u16string &tag,
     const std::vector<std::u16string> &locales,
-    const std::vector<std::u16string> &added,
+    const std::vector<AddedName> &added,
     Likely likely) {
   size_t extension = std::min(tag.find(u"-u-"), tag.size());
   std::u16string name = tag.substr(0, extension);
-  if (!std::binary_search(added.begin(), added.end(), name))
+  auto entry = std::lower_bound(
+      added.begin(), added.end(), name, [](const AddedName &a, const std::u16string &b) { return a.name < b; });
+  if (entry == added.end() || entry->name != name)
     return tag;
-  std::u16string full = likely(name);
-  // No answer for this name: ICU gets it as it is.
-  if (withoutScript(full) != name)
-    return tag;
-  if (std::find(locales.begin(), locales.end(), full) == locales.end()) {
-    const std::u16string *first = nullptr;
-    for (const auto &locale : locales)
-      if (withoutScript(locale) == name && (!first || locale < *first))
-        first = &locale;
-    full = *first;
+  std::u16string full = locales[entry->listed];
+  if (entry->several) {
+    std::u16string answer = likely(name);
+    // No answer for this name: ICU gets it as it is.
+    if (withoutScript(answer) != name)
+      return tag;
+    if (std::find(locales.begin(), locales.end(), answer) != locales.end())
+      full = std::move(answer);
   }
   return full.append(tag, extension, std::u16string::npos);
 }
