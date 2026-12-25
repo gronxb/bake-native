@@ -1,8 +1,10 @@
 """python3 run_test.py"""
+import json
 import os
 import tempfile
 import unittest
 import run
+import twice
 
 IOS = "BAKE_IOS_HYDRATED label=a mode=cold-norrow baked={} viewsBeforeHermes={} viewsCreatedOnAdopt={} adoptedNodes=2003 firstCommitMs=80.500 evalMs=3.0\n"
 
@@ -67,10 +69,20 @@ class Parse(unittest.TestCase):
         clean, rows = run.CLEAN + "; new processes of known programs: helper at 14:00:00", "+1.25 %"
         self.assertEqual(run.printed(clean, rows, "f.txt", False), f"{clean}\n{rows}")
         self.assertEqual(run.printed("", rows, "f.txt", False), rows)
-        for alarm in ("SOMETHING OF OURS RAN BESIDE IT", "NOT KNOWN what ran beside its end"):
+        for alarm in ("SOMETHING RAN BESIDE IT", "NOT KNOWN what ran beside its end"):
             said = run.printed(alarm, rows, "f.txt", False)
             self.assertTrue(said.startswith(alarm) and "f.txt" in said and "1.25" not in said, said)
             self.assertIn(rows, run.printed(alarm, rows, "f.txt", True))
+
+    def test_the_verdict_twice_is_that_of_beside_mjs(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(run.__file__)), "twice-cases.json"), encoding="utf8") as f:
+            cases = json.load(f)
+        for case in cases:
+            pairs, answers = case["pairs"], case["answers"]
+            found = twice.judged_twice(case, case["total"], lambda keep: {"answer": answers[1 if pairs and not keep(pairs[0]) else 0]})
+            self.assertEqual((found.get("closed"), found.get("said")), (case.get("closed"), case.get("said")), case["name"])
+        with self.assertRaisesRegex(ValueError, "no pair"):
+            twice.judged_twice({"pairs": [0]}, 9, lambda keep: {"answer": "ok"})
 
     def test_the_kit_takes_the_kinds(self):
         self.assertEqual(run.KINDS, ("ios-mount", "ios-scroll", "android-mount", "android-update", "android-remount", "android-scroll"))

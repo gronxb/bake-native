@@ -1,7 +1,7 @@
 // The trial of the remount pages, before any lease of label or wrapped: how much 60, 120 and 180 remounts differ from start to start, on `main` alone.
 //   trial.mjs run <out-main> <results>    12 starts of each page, built with REMOUNT_BLOCKS=3. Needs SERIAL, FLING_JAR and LANES, see beside.mjs
-//   trial.mjs read <results> [--decided]    the table again. If something of ours ran beside the trial, both say only that;
-//                                         --decided is for after the audit's decision: then the table comes too
+//   trial.mjs read <results> [--decided]    the table again. What ran beside the trial comes first. The table comes only when
+//                                         judgedTwice of beside.mjs lets it: --decided is for after the audit's decision
 // TRIAL_PAGES, for example "text-first-remount", takes other pages than these two.
 // None of its times counts for a row.
 import { execFileSync } from 'node:child_process';
@@ -9,7 +9,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { alarmed, besideLine, lastLook, printed, watcher } from './beside.mjs';
+import { besideLine, judgedTwice, lastLook, marksOf, printed, watcher } from './beside.mjs';
 import { onlyKnown } from './host-processes.mjs';
 import { chanceAfter, runsOf } from './round-math.mjs';
 import { freeMib } from './rounds.mjs';
@@ -61,10 +61,11 @@ export function chosen(rows) {
   return best.ok >= ENOUGH ? best : undefined;
 }
 
-export function report(starts) {
+/** `left`: the starts of a page that the marks take away. */
+export function report(starts, left = () => 0) {
   return PAGES.flatMap((page) => {
     const own = starts.filter((start) => start.page === page);
-    if (own.length !== STARTS) return [`${page}: ${own.length} of ${STARTS} starts, NO ANSWER`];
+    if (own.length !== STARTS - left(page)) return [`${page}: ${own.length} of ${STARTS} starts, NO ANSWER`];
     const rows = table(own);
     const best = chosen(rows);
     return [
@@ -78,6 +79,25 @@ export function report(starts) {
         : '  no time: two leases are not enough',
     ];
   }).join('\n');
+}
+
+/** What the trial decides: for each page the kind of row, its remounts and its rounds. Those are the lines of the report without the table. */
+export function answerOf(lines) {
+  const runs = lines.filter((line) => line.blocks);
+  const looks = lines.filter((line) => line.blocks || line.end).map((line) => line.beside ?? []);
+  const marks = marksOf(looks);
+  marks.pairs = marks.pairs.filter((pair) => pair <= runs.length);
+  return judgedTwice(marks, runs.length, (keep) => {
+    const kept = runs.filter((_, i) => keep(i + 1));
+    const text = report(kept, (page) => runs.filter((run, i) => run.page === page && !keep(i + 1)).length);
+    return {
+      answer: text
+        .split('\n')
+        .filter((line) => !line.includes(' | '))
+        .join('\n'),
+      text,
+    };
+  });
 }
 
 /** Runs the starts. What breaks it off is written down, with what ran beside the start that has no line. */
@@ -149,13 +169,18 @@ function main(given) {
     .map((line) => JSON.parse(line));
   const found = lines.flatMap((line) => line.beside ?? []);
   const last = lines.at(-1);
+  const { closed, all, said } = decided
+    ? { all: { text: report(lines.filter((line) => line.blocks)) }, said: 'opened by the decision of the audit' }
+    : answerOf(lines);
   const numbers = () =>
     [
+      said,
       ...(last.end ? [`BROKE OFF: ${last.reason}`] : []),
-      report(lines.filter((line) => line.blocks)),
+      all.text,
       `free space: ${lines[0].freeMib} MiB before, ${last.freeMib} MiB after, ${lines[0].at} to ${last.at ?? 'broken off'}`,
     ].join('\n');
-  console.log(printed({ line: besideLine(found), alarm: alarmed(found), decided, file, numbers }));
+  const line = besideLine(found);
+  console.log(printed({ line: closed ? `${line}\n${closed}` : line, alarm: !!closed, decided, file, numbers }));
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) main(process.argv.slice(2));

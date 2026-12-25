@@ -20,7 +20,7 @@ Written before any number. Nothing of it has been built or run yet, also not the
 
 ## Kit
 
-`benchmarks/text-mount` at `e1cdd782794e6dd34b39403a84c3d14ecea5bf5c`, the kit of #1008, with one more page, `TRIAL_PAGES` for `trial.mjs`, and `marks.mjs` for the alarm rule below. The two pages of #514 stay as they are.
+`benchmarks/text-mount` at `fe8d049e2814a8b3220c090f75c00c85b32621ea`, the kit of #1008 with the alarm rule, and in it one more page and `TRIAL_PAGES` for `trial.mjs`. The two pages of #514 stay as they are.
 
 Three APKs, `build.sh <checkout> <out> android`, all with this kit and the same `REMOUNT_BLOCKS`:
 
@@ -29,7 +29,7 @@ Three APKs, `build.sh <checkout> <out> android`, all with this kit and the same 
 
 `diff` of the sides' `android-pages.sha256` prints nothing. #1008's APKs cannot be used: they stand on another `main` and do not have the page.
 
-Before the first build, on the machine that measures: `pnpm exec vitest run benchmarks/text-mount`. All green, with 1 new test in `rows.test.ts` and 4 in `marks.test.ts`.
+Before the first build, on the machine that measures: `pnpm exec vitest run benchmarks/text-mount`. All green, with 1 new test in `rows.test.ts`.
 
 ## Part 1: the trial, without a verdict
 
@@ -39,13 +39,12 @@ The spread of this page is not known. `TRIAL_PAGES=text-first-remount node trial
 - **The row runs only if the chance of "ok" is 90 % or more.** This chance includes a good control. Otherwise no time is taken, and it goes back to the audit.
 - Estimated by hand from the kit's table for `mount`: about 6 x spread² rounds. 24 rounds are then enough up to a spread of 2.0 %, 36 up to 2.4 %. `trial.mjs` decides, not this line.
 - Picture: the first row is yellow, no other one is, and each row has one line.
-- None of its times counts for the row. Three numbers go into the table below, before any other side runs:
+- None of its times counts for the row. These numbers go into the table below, before any other side runs:
 
 | From the trial | Value |
 | --- | --- |
 | Blocks, and rounds in two leases | not known yet |
 | Planted work for each row: `remountMs` x 0.10 / 1,000 | not known yet. SHA of the planted side: not known yet |
-| Load limit: 2 x the median of the 12 loads in `trial.jsonl` | not known yet |
 
 ## Part 2: the row
 
@@ -61,17 +60,17 @@ The spread of this page is not known. `TRIAL_PAGES=text-first-remount node trial
 
 ## The alarm rule
 
-`node marks.mjs <plan.json> <results> <load limit>` gives the answer. Load is the machine's load, read before a round and before the next one. The last round of a lease only has the first of the two.
+The one for every timed row, in the last section of [rules-514.md](rules-514.md). `rounds.mjs judge` and `trial.mjs` apply it themselves:
 
-| Seen in a round | Then |
+| What ran beside it | Then |
 | --- | --- |
-| Something of ours, load at or below the limit | the round is marked |
-| Load above the limit, nothing of ours | the round is marked |
-| Something of ours, and load above the limit | the row is void, and no number is printed |
+| Ours, without load | its round is marked and stays |
+| Ours, with load: a build, a test, an install, one more device | the row is void |
+| Not ours, or not known | its round is marked and stays |
 
-- The answer is given with and without the marked rounds. Both have to be "ok". If the two differ, there is no answer, and the audit decides.
-- Without them, a marked round counts as missing. So more than 10 % of them leave no second answer.
-- A look that failed counts as something of ours.
+- The verdict is made with all rounds and without the marked ones, before anybody sees a number. If both are the same, it holds, with the numbers of all rounds.
+- If they differ, or if more than 15 % of the rounds are marked, the row cannot answer, and it goes to the audit.
+- The trial has 12 starts, so 2 marked ones are already too many.
 
 ## Time and space
 
@@ -86,9 +85,9 @@ The spread of this page is not known. `TRIAL_PAGES=text-first-remount node trial
 
 ## Order
 
-1. The kit's tests, the build of `main`, the trial. The three numbers go into the table above.
+1. The kit's tests, the build of `main`, the trial. Its numbers go into the table above.
 2. `planted` gets its number in one commit, then the builds of `new` and `planted`. The SHAs go in here.
-3. Lease 1 and lease 2, then `marks.mjs`.
+3. Lease 1 and lease 2, then `rounds.mjs judge`.
 4. The answer goes into the text of #1176: ok, above, or cannot answer, with both ranges.
 
 Place, start of a lease, the lanes that end their watches, and the list of our programs: as in the last section of [rules-514.md](rules-514.md).

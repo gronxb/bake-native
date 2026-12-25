@@ -1,5 +1,7 @@
 // Did something of ours run beside a timed row? Read only between two pairs or rounds, as the load is, and never inside one.
 //   beside.mjs look <state.json> <lanes>    for run.py and other scripts: one line, all that was seen since the first look with this state
+//   beside.mjs marks <state.json> <pairs>    for a script that looks once before the first pair and once after each: { "pairs": [the marked ones],
+//                                         "load", "unknown", "looks", "closed": why nobody may see a number, or null }. See marksOf and judgedTwice
 // It sees two things, and each one misses what the other sees:
 //   - our own processes that started since the last look and still run. A command that starts and ends inside a pair is not there.
 //   - the time of the last change of each lane's session file. An agent that wakes writes to it, also when its commands are over.
@@ -13,7 +15,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { basename, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { LIST, ours, patternsOf, processesOf } from './host-processes.mjs';
+import { isLoad, LIST, ours, patternsOf, processesOf } from './host-processes.mjs';
 
 /** The lanes of the list. An empty list is an error: then nobody would be watched. */
 export function lanesOf(text) {
@@ -46,7 +48,19 @@ export function newSince(before, now) {
       .map(([lane, ms]) => ({ lane, at: clock(ms) })),
     ...now.processes
       .filter(({ key }) => !known.has(key))
-      .map(({ name, listed, since }) => ({ process: name, at: since, listed })),
+      .map(({ name, listed, since, load }) => ({ process: name, at: since, listed, ...(load && { load }) })),
+  ];
+}
+
+/** What a look found: what is new, and with `still` what an earlier look found and that runs on. It writes into `now` which ones to follow. */
+export function step(before, now) {
+  const [known, followed] = [new Set(before.processes.map(({ key }) => key)), new Set(before.follow)];
+  const alive = now.processes.filter(({ key }) => followed.has(key));
+  const fresh = now.processes.filter(({ key, listed, load }) => !known.has(key) && (!listed || load));
+  now.follow = [...alive, ...fresh].map(({ key }) => key);
+  return [
+    ...newSince(before, now),
+    ...alive.map(({ name, since }) => ({ process: name, at: since, listed: false, still: true })),
   ];
 }
 
@@ -61,11 +75,13 @@ export function look({ lanes, patterns, ps, time = (file) => statSync(file).mtim
     }
   const processes = ours(processesOf(ps()), { user, self }).map(({ pid, since, command }) => {
     if (!since) throw new Error('ps does not say when a process started');
+    const listed = patterns.some((pattern) => pattern.test(command));
     return {
       key: `${pid} ${since}`,
       since: since.slice(11, 19),
       name: basename(command.split(' ')[0]),
-      listed: patterns.some((pattern) => pattern.test(command)),
+      listed,
+      load: isLoad(command, listed),
     };
   });
   return { files, processes };
@@ -92,7 +108,7 @@ export function watcher(lanes, now = () => state(lanes)) {
   let before;
   return () => {
     const at = now();
-    const found = before ? newSince(before, at) : [];
+    const found = before ? step(before, at) : [];
     before = at;
     return found;
   };
@@ -107,8 +123,60 @@ export function lastLook(beside) {
   }
 }
 
-/** Something of ours ran, or nobody knows: then the audit decides before anyone reads a number. A process of a known program alone is no alarm. */
-export const alarmed = (found) => found.some((one) => !one.listed);
+/** A look of before this rule did not write `load`: then the name of the program says it. */
+const heavy = (one) => one.load ?? (!!one.process && isLoad(one.process, one.listed));
+/** Something ran that is not on the list, or a device started, or nobody knows. A process of a known program alone is no alarm. */
+const alarm = (one) => !one.listed || heavy(one);
+export const alarmed = (found) => found.some(alarm);
+
+export const MOST_MARKED = 0.15; // of the pairs; with more of them the row cannot answer
+
+/**
+ * The rule of the audit of 2026-12-25. `looks`: what was found after pair 1, 2, ... of one lease. A look marks the pair before it. A process still
+ * ran when it was seen, so it marks the next pair too. What ran before the first pair marks nothing: the look before it only remembers.
+ * `load`: a build, a test, an install or a device ran, which makes the row void. `unknown`: a look failed.
+ */
+export function marksOf(looks) {
+  const pairs = new Set();
+  looks.forEach((found, i) => {
+    if (found.some(alarm)) pairs.add(i + 1);
+    if (found.some((one) => one.process && alarm(one)) && i + 1 < looks.length) pairs.add(i + 2);
+  });
+  return {
+    pairs: [...pairs].sort((a, b) => a - b),
+    load: looks.flat().some(heavy),
+    unknown: looks.flat().some((one) => one.unknown),
+  };
+}
+
+/** Why nobody may see a number, before any verdict is known. Undefined: the verdict is made with all pairs and without the marked ones. */
+export function closedBy({ pairs, load, unknown }, total) {
+  if (load) return 'VOID: a build, a test, an install or a device ran beside it';
+  if (unknown) return 'CANNOT ANSWER: a look failed. To the audit';
+  if (pairs.length > total * MOST_MARKED)
+    return `CANNOT ANSWER: ${pairs.length} of ${total} pairs are marked, more than ${MOST_MARKED * 100} %. To the audit`;
+  return undefined;
+}
+
+/**
+ * The verdict twice. `judged(keep)` gives { answer, ... } for the pairs that `keep` lets through. The two answers have to be the same; then the
+ * result with all pairs holds. When they differ, it does not say what they are. When a control gives a limit, the narrower one of `all` and `without`
+ * holds. `total`: all pairs of the row. twice.py is the same for a kit in Python, and twice-cases.json holds the cases for both.
+ */
+export function judgedTwice(marks, total, judged) {
+  if (marks.pairs.some((pair) => !(pair >= 1 && pair <= total))) throw new Error(`a mark is no pair of 1 to ${total}`);
+  const closed = closedBy(marks, total);
+  if (closed) return { closed };
+  const all = judged(() => true);
+  if (!marks.pairs.length) return { all, without: all, said: 'no pair is marked' };
+  const marked = new Set(marks.pairs);
+  const without = judged((pair) => !marked.has(pair));
+  if (without.answer !== all.answer)
+    return {
+      closed: 'CANNOT ANSWER: with all pairs and without the marked ones the verdict is not the same. To the audit',
+    };
+  return { all, without, said: `the same verdict without the ${marked.size} marked of ${total} pairs` };
+}
 
 /** Known programs may start hundreds of times in a lease, so only their numbers are told. */
 const counted = (known) =>
@@ -119,10 +187,12 @@ const counted = (known) =>
 /** The first line of a result. */
 export function besideLine(found) {
   const said = (one) => (one.lane ? `lane ${one.lane} at ${one.at}` : `${one.process} at ${one.at}`);
-  const seen = found.filter((one) => !one.listed && !one.unknown);
-  const known = found.filter((one) => one.listed);
+  const seen = found.filter((one) => alarm(one) && !one.unknown && !heavy(one) && !one.still);
+  const load = found.filter(heavy);
+  const known = found.filter((one) => !alarm(one));
   return [
-    ...(seen.length ? [`SOMETHING OF OURS RAN BESIDE IT, ${seen.length} times: ${seen.map(said).join(', ')}`] : []),
+    ...(load.length ? [`LOAD OF OURS RAN BESIDE IT, ${load.length} times: ${load.map(said).join(', ')}`] : []),
+    ...(seen.length ? [`SOMETHING RAN BESIDE IT, ${seen.length} times: ${seen.map(said).join(', ')}`] : []),
     ...(found.some((one) => one.unknown) ? ['NOT KNOWN what ran beside its end: the last look failed'] : []),
     ...(alarmed(found) ? [] : ['nothing of ours was seen beside it']),
     ...(known.length ? [`new processes of known programs: ${counted(known)}`] : []),
@@ -136,12 +206,19 @@ export function printed({ line, alarm, decided, file, numbers }) {
     : `${line}\n${numbers()}`;
 }
 
-function main([action, kept, lanes]) {
-  if (action !== 'look' || !lanes) throw new Error('see the first lines of this file');
-  const now = state(lanes);
+function main([action, kept, given]) {
+  if (action === 'marks' && Number(given) > 0) {
+    const { looks } = JSON.parse(readFileSync(kept, 'utf8'));
+    const marks = marksOf(looks);
+    console.log(JSON.stringify({ ...marks, looks: looks.length, closed: closedBy(marks, Number(given)) ?? null }));
+    return;
+  }
+  if (action !== 'look' || !given) throw new Error('see the first lines of this file');
+  const now = state(given);
   const before = existsSync(kept) ? JSON.parse(readFileSync(kept, 'utf8')) : undefined;
-  const found = before ? [...before.found, ...newSince(before, now)] : [];
-  writeFileSync(kept, JSON.stringify({ ...now, found }));
+  const looks = before ? [...before.looks, step(before, now)] : [];
+  const found = looks.flat();
+  writeFileSync(kept, JSON.stringify({ ...now, looks, found }));
   console.log(besideLine(found));
 }
 
