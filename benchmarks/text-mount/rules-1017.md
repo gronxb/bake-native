@@ -16,11 +16,14 @@ Written before the first run. Nothing has been built or run yet.
 | `text-spans-update` | counts only, no time |
 
 - **A trial of `main` alone comes first.** The rounds above were calculated from the text pages of #1008, so the trial checks the spread and the seconds of a run on these pages.
-  It fixes the rounds for a chance of at least 90 %. More than 3 leases for a row go back to the audit.
+  - `trial-boxes.mjs run <out of main> <results>`: 12 starts of each page, a new process each time, the two pages in turn. Its times count for no row.
+  - It gives the fewest rounds with a chance of at least 90 % that a row without a difference says "ok". They are never below the ones in the table, which stay when they are enough.
+  - The leases are the fewest that hold these rounds: 32 minutes of rounds in each. More than 3 leases for a row go back to the audit.
+  - What ran beside it has the three kinds of [rules-514.md](rules-514.md). When a start is marked, the larger number of rounds of the two answers holds.
+  - The rounds and leases go into this file and into the plan before the first lease.
 - **Limit:** the whole 95 % range at +3 % or below.
 - **Open, before the first lease:**
   - The planted side: `rounds.mjs` needs one in every second round, and there is none yet for these pages.
-  - The trial: `trial.mjs` knows the two remount pages only.
 
 ## The text of before
 

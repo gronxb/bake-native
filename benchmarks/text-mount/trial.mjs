@@ -81,14 +81,14 @@ export function report(starts, left = () => 0) {
 }
 
 /** What the trial decides: for each page the kind of row, its remounts and its rounds. Those are the lines of the report without the table. */
-export function answerOf(lines) {
-  const runs = lines.filter((line) => line.blocks);
-  const looks = lines.filter((line) => line.blocks || line.end).map((line) => line.beside ?? []);
+export function answerOf(lines, reported = report) {
+  const runs = lines.filter((line) => line.page);
+  const looks = lines.filter((line) => line.page || line.end).map((line) => line.beside ?? []);
   const marks = marksOf(looks);
   marks.pairs = marks.pairs.filter((pair) => pair <= runs.length);
   return judgedTwice(marks, runs.length, (keep) => {
     const kept = runs.filter((_, i) => keep(i + 1));
-    const text = report(kept, (page) => runs.filter((run, i) => run.page === page && !keep(i + 1)).length);
+    const text = reported(kept, (page) => runs.filter((run, i) => run.page === page && !keep(i + 1)).length);
     return {
       answer: text
         .split('\n')
@@ -100,11 +100,11 @@ export function answerOf(lines) {
 }
 
 /** Runs the starts. What breaks it off is written down, with what ran beside the start that has no line. */
-export function starts({ run, beside, note, rest }) {
+export function starts({ run, beside, note, rest, pages = PAGES }) {
   beside(); // the first look only remembers
   try {
     for (let start = 0; start < STARTS; start++)
-      for (const page of start % 2 ? PAGES.toReversed() : PAGES)
+      for (const page of start % 2 ? pages.toReversed() : pages)
         note({ start, ...run(page, start), ...rest(), beside: beside() });
   } catch (error) {
     note({
@@ -119,7 +119,18 @@ export function starts({ run, beside, note, rest }) {
   return true;
 }
 
-function main(given) {
+/** The trial of the remount pages. Another trial has its own `pages`, its own way to run one start, and its own report. */
+const REMOUNTS = {
+  pages: PAGES,
+  /** One start: `observe(kind, env)` runs android.mjs and gives the line it says. */
+  one: (page, observe) => startOf(observe('remount', { REMOUNT_BLOCKS: '3' })),
+  check: (out) => {
+    if (readFileSync(join(out, 'blocks'), 'utf8').trim() !== '3') throw new Error('build main with REMOUNT_BLOCKS=3');
+  },
+  report,
+};
+
+export function main(given, trial = REMOUNTS) {
   const decided = given.includes('--decided');
   const [action, ...rest] = given.filter((word) => word !== '--decided');
   const results = rest.at(-1);
@@ -129,8 +140,7 @@ function main(given) {
   if (action === 'run') {
     const { SERIAL, FLING_JAR, LANES } = process.env;
     if (!SERIAL || !FLING_JAR || !LANES) throw new Error('SERIAL, FLING_JAR or LANES is not set');
-    if (readFileSync(join(rest[0], 'blocks'), 'utf8').trim() !== '3')
-      throw new Error('build main with REMOUNT_BLOCKS=3');
+    trial.check(rest[0]);
     onlyKnown();
     mkdirSync(results, { recursive: true });
     writeFileSync(file, '', { flag: 'wx' });
@@ -146,18 +156,16 @@ function main(given) {
       beside: watcher(LANES),
       note,
       rest: () => ({ freeMib: freeMib(), load: loadavg()[0] }),
+      pages: trial.pages,
       run: (page, start) => {
         const began = Date.now();
-        const env = {
-          ...process.env,
-          REMOUNT_BLOCKS: '3',
-          ...(start === 0 && { GATE_PICTURE: join(results, 'trial') }),
-        };
-        const said = execFileSync('node', [android, 'remount', SERIAL, join(rest[0], 'text.apk'), FLING_JAR, page], {
-          encoding: 'utf8',
-          env,
-        });
-        return { ...startOf(said.trim()), seconds: (Date.now() - began) / 1000 };
+        const picture = start === 0 && { GATE_PICTURE: join(results, 'trial') };
+        const observe = (kind, env) =>
+          execFileSync('node', [android, kind, SERIAL, join(rest[0], 'text.apk'), FLING_JAR, page], {
+            encoding: 'utf8',
+            env: { ...process.env, ...env, ...picture },
+          }).trim();
+        return { ...trial.one(page, observe), seconds: (Date.now() - began) / 1000 };
       },
     });
     if (!whole) process.exitCode = 1;
@@ -168,14 +176,17 @@ function main(given) {
     .map((line) => JSON.parse(line));
   const found = lines.flatMap((line) => line.beside ?? []);
   const last = lines.at(-1);
-  const { closed, all, said } = decided
-    ? { all: { text: report(lines.filter((line) => line.blocks)) }, said: 'opened by the decision of the audit' }
-    : answerOf(lines);
+  const { closed, all, without, said } = decided
+    ? { all: { text: trial.report(lines.filter((line) => line.page)) }, said: 'opened by the decision of the audit' }
+    : answerOf(lines, trial.report);
   const numbers = () =>
     [
       said,
       ...(last.end ? [`BROKE OFF: ${last.reason}`] : []),
       all.text,
+      ...(without && without.text !== all.text
+        ? ['without the marked starts (the larger number of rounds holds):', without.text]
+        : []),
       `free space: ${lines[0].freeMib} MiB before, ${last.freeMib} MiB after, ${lines[0].at} to ${last.at ?? 'broken off'}`,
     ].join('\n');
   const line = besideLine(found);
