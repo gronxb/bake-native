@@ -26,6 +26,7 @@ impl NativeHostConfig for StudioHost {
     const DRAWS_IN_SNAPPED_FRAMES: bool = false;
     // Studio draws the switch, as the desktop does.
     const SYSTEM_DRAWS_SWITCH: bool = false;
+    const INLINE_IMAGES: bool = true;
 
     fn view_to_raw(_: ()) -> *mut c_void {
         std::ptr::null_mut()
