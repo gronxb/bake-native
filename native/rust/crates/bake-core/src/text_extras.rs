@@ -2,6 +2,7 @@
 //! (`bake-abi` Apple/UIKit, `bake-host-android`, and `bake-host-gpui`).
 
 use bake_css::{ColorScheme, ComputedStyle, Length, Rgba, parse_color_with_current};
+use bake_host::FONT_SYNTHESIS_ALL;
 
 use crate::node::Node;
 
@@ -67,6 +68,22 @@ pub unsafe fn inherited_underline_offset(node: *const Node) -> Option<f32> {
         cur = n.parent;
     }
     None
+}
+
+/// CSS `font-synthesis` as the hosts get it: bit 0 allows a synthetic bold, bit 1 a synthetic slant.
+#[inline]
+pub fn font_synthesis_bits(style: &ComputedStyle) -> u8 {
+    u8::from(style.font_synthesis_weight) | (u8::from(style.font_synthesis_style) << 1)
+}
+
+/// The inherited [`font_synthesis_bits`] of `node`.
+///
+/// # Safety
+/// `node` and its ancestor chain must be valid pointers (or null).
+pub unsafe fn inherited_font_synthesis(node: *const Node) -> u8 {
+    std::iter::successors(node.as_ref(), |n| n.parent.as_ref())
+        .find_map(|n| n.css_computed.as_deref())
+        .map_or(FONT_SYNTHESIS_ALL, font_synthesis_bits)
 }
 
 /// Returns the inherited CSS `font-variant-numeric` bitmask (`0` == `normal`) for `node`.

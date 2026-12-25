@@ -85,6 +85,64 @@ Binary messages default to `Blob`. Keep each socket's pending sends within 16 Mi
 
 On Android, `bufferedAmount` tracks handoff to OkHttp. Native WebSocket events inherit from `Event`, and `extensions` returns an empty string.
 
+## Format dates, prices and plurals [#intl]
+
+```ts title="src/format.ts"
+export function describeOrder(day: Date, total: number) {
+  const date = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', timeZone: 'Asia/Seoul' });
+  const price = new Intl.NumberFormat('ko-KR', { style: 'currency', currency: 'KRW' });
+  return `${date.format(day)}: ${price.format(total)}`;
+}
+```
+
+`describeOrder(new Date('2026-12-23T06:00:00Z'), 12000)` returns `2026년 12월 23일: ₩12,000`. Call it in an event handler or effect, after the [initial render](/docs/concepts/instant-first-frame#runtime-values). In an app with several languages, pass [`locale()`](/docs/reference/api-locale#intl) instead of a fixed tag.
+
+On iOS and macOS, compact notation is written in English in every language. There, `new Intl.NumberFormat('ko-KR', { notation: 'compact' }).format(12345678)` returns `12M`, not `1235만`.
+
+`DateTimeFormat`, `NumberFormat`, `Collator` and `getCanonicalLocales` are built in on native targets. Eight others stop a native build. On the web, the browser provides them:
+
+| `Intl` API | Use instead |
+|---|---|
+| `PluralRules` | Choose the plural form in your translations |
+| `RelativeTimeFormat` | A `NumberFormat` number with a translated unit, or a date |
+| `ListFormat` | Join the items with separators from your translations |
+| `DisplayNames` | A table of names in your translations |
+| `Segmenter` | `Array.from(text)` for code points, `split` for words |
+| `Locale` | The language tag itself, such as `ko-KR` |
+| `DurationFormat` | Format each part with `NumberFormat` and a translated unit |
+| `supportedValuesOf` | A fixed list of the values your app uses |
+
+```text
+`Intl.PluralRules` is not supported on android: Hermes has no Intl.PluralRules on any native target …
+```
+
+[`locales`](/docs/reference/config-startup#locales) is meant to add these APIs from FormatJS packages, which are not published yet. The error may tell you to add `locales`, to remove it, or to install the Android NDK. None of that makes these APIs work today.
+
+Use the table or a fallback. If your app has `locales`, keep it: it is also the list of your app's languages.
+
+### Keep a fallback for a missing API
+
+```ts title="src/plural.ts"
+export function plural(count: number) {
+  if (typeof Intl.PluralRules !== 'undefined') return new Intl.PluralRules('en').select(count);
+  return count === 1 ? 'one' : 'other';
+}
+```
+
+A `typeof` check leaves the API out of the app, and the build goes on. A `try` and `catch` does not: the build cannot know that the `catch` block has a fallback.
+
+<Accordions type="single">
+<Accordion title="Android feature packages with these APIs">
+
+Once the FormatJS packages are available, [`bake package android`](/docs/guides/binary-distribution) puts the APIs your code uses into the AAR. The host app builds nothing. A standalone Android app cannot include them yet.
+
+- The build then needs a compiler: `sdkmanager "ndk;28.2.13676358"`. Do not install it for this yet. Code without these APIs never needs it.
+- Each feature carries its own copy for `arm64-v8a` and `armeabi-v7a` ([experimental](/docs/guides/binary-distribution#choose-the-architectures)). An x86_64 emulator has none, and the first use throws there.
+- Build an [update](/docs/guides/updates) for such a feature with `bake package android` and the same `--name`, and ship `dist/android`. `bake build` warns about such a bundle, or stops when `package.json` has `bakenative.package`. `bake release check` refuses an update that does not fit.
+
+</Accordion>
+</Accordions>
+
 ## Generate an ID and confirm an action
 
 Generate IDs and random bytes in event handlers, after the [initial render](/docs/concepts/instant-first-frame#runtime-values).

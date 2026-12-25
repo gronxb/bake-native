@@ -57,6 +57,9 @@ pub(crate) struct AndroidDirectInstance {
     holds: Cell<u32>,
     /// Kotlin has closed the root: whoever lets go last frees it.
     ended: Cell<bool>,
+    /// A commit inside another call changed the layout: whoever lets go last tells JS ([`report_layout`]).
+    #[cfg(feature = "hermes")]
+    layout_waits: Cell<bool>,
     /// The runtime while its bundle runs for the first time. `runtime` takes it over after that.
     #[cfg(feature = "hermes")]
     pub(super) starting: Option<BakeRuntime>,
@@ -108,6 +111,8 @@ pub(super) fn create_instance(env: &mut JNIEnv, view_host: &JObject) -> jni::sys
     let inst = Box::new(AndroidDirectInstance {
         holds: Cell::new(0),
         ended: Cell::new(false),
+        #[cfg(feature = "hermes")]
+        layout_waits: Cell::new(false),
         services,
         host_ref,
         #[cfg(feature = "hermes")]
@@ -191,6 +196,10 @@ impl Held {
 impl Drop for Held {
     fn drop(&mut self) {
         unsafe {
+            #[cfg(feature = "hermes")]
+            while !self.is_shared() && !(*self.0).ended.get() && (*self.0).layout_waits.take() {
+                report_layout(self);
+            }
             let holds = &(*self.0).holds;
             holds.set(holds.get() - 1);
             if holds.get() == 0 && (*self.0).ended.get() {
@@ -324,5 +333,30 @@ impl AndroidDirectInstance {
         self.screen_params_json = None;
         self.locale = None;
         Ok(())
+    }
+}
+
+/// Tells JS that a commit of the host changed a box it observes. A listener may commit, and may close the root.
+///
+/// While `held` is not the only hold, a call further out still works, maybe JavaScript in the middle of an update. Then
+/// the last hold tells it when that call ends.
+#[cfg(feature = "hermes")]
+pub(super) unsafe fn report_layout(held: &Held) {
+    if held.is_shared() {
+        (*held.0).layout_waits.set(true);
+        return;
+    }
+    // While a Java exception is pending, JS must not call Java. The note stays, and the next commit tells it. If a view
+    // call of the commit threw, the host stops until `reset_document`, so no commit comes before that.
+    if (*held.0).runtime.is_none()
+        || (*held.0).env().is_none()
+        || !(*held.0).doc.take_layout_report()
+    {
+        return;
+    }
+    let inst = &*held.0;
+    let _fonts = inst.services.enter();
+    if let Some(rt) = &inst.runtime {
+        rt.dispatch_layout();
     }
 }

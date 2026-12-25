@@ -7,7 +7,7 @@ import { simctlArgs, simctlScreenshot } from '@bake-native/testing/simctl';
 import { ParityError, expectParity } from '@bake-native/testing/parity';
 import { variantOf } from './cell.ts';
 import { platformChecks } from './platform.ts';
-import { IOS_APP_STAMP, checkInstalled } from './app-stamp.ts';
+import { IOS_APP_STAMP, checkInstalled, stampedConfiguration } from './app-stamp.ts';
 import { ALL, MUTATIONS, VARIANTS, actionCells, onTarget, scrollCells } from './variants.ts';
 
 // parity5, iOS half: every test variant on the booted simulator against Chromium.
@@ -110,10 +110,11 @@ async function dump(udid: string, dir: string, name: string) {
 // The installed app must be this run's build (app-stamp.ts): checked before every launch. Once
 // another install replaced it, every remaining cell stops at once with the same message.
 let replaced: string | null = null;
+/** Says how that build was made. */
 function guardApp(udid: string) {
   if (replaced) throw new Error(replaced);
   try {
-    checkInstalled(udid, BUNDLE, IOS_APP_STAMP);
+    return stampedConfiguration(checkInstalled(udid, BUNDLE, IOS_APP_STAMP));
   } catch (e) {
     replaced = (e as Error).message;
     throw e;
@@ -148,7 +149,7 @@ for (const cell of selected) {
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
       const original = { appearance: simctl('ui', udid, 'appearance'), size: simctl('ui', udid, 'content_size') };
-      guardApp(udid);
+      const configuration = guardApp(udid);
       const launch = (args: string[]) => {
         guardApp(udid);
         return device.openApp(BUNDLE, {
@@ -290,6 +291,7 @@ for (const cell of selected) {
               device: model,
               udid,
               os: hydrated.dump.os,
+              configuration,
               cell: cell.name,
               contentSize: hydrated.dump.contentSize,
               adoptionCheck: check ?? null,
@@ -335,6 +337,7 @@ for (const cell of selected) {
                 device: model,
                 udid,
                 os: scrolled.dump.os,
+                configuration,
                 cell: `${cell.name}-${suffix}`,
                 innerScrolled,
               },

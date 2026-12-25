@@ -57,6 +57,7 @@ uint8_t bake_jsi_core_insert(JsiDocHandle, bake_node *, bake_node *, bake_node *
 void bake_jsi_core_remove(JsiDocHandle, bake_node *, bake_node *);
 void bake_jsi_core_clear(JsiDocHandle, bake_node *);
 void bake_jsi_core_geometry(void *, bake_node *, uint8_t, float *);
+uint32_t bake_jsi_core_layout_changes(void *);
 void bake_jsi_core_measure_in_window(void *, bake_node *, float, float, float *);
 size_t bake_jsi_core_computed_style(void *, bake_node *, const uint8_t *, size_t, uint8_t *, size_t);
 void bake_jsi_core_overlay(JsiDocHandle, bake_node *, uint8_t, bake_node *);

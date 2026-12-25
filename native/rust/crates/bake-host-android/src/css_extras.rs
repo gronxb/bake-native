@@ -16,7 +16,8 @@ use bake_core::tags::{
     VIEW_KIND_TEXTAREA,
 };
 use bake_core::text_extras::{
-    inherited_font_variant_numeric, inherited_underline_offset, rgba_to_argb_u32,
+    font_synthesis_bits, inherited_font_variant_numeric, inherited_underline_offset,
+    rgba_to_argb_u32,
 };
 use bake_css::{CssFilterOp, CssShadow};
 use bake_core::tags::VIEW_KIND_VIEW;
@@ -77,7 +78,7 @@ unsafe fn text_extras(node: *const Node, input: bool) -> TextExtras {
     let mut styles = std::iter::successors(node.as_ref(), |n| n.parent.as_ref())
         .filter_map(|n| n.css_computed.as_deref());
     if let Some(cs) = styles.next() {
-        text.synthesis = u8::from(cs.font_synthesis_weight) | (u8::from(cs.font_synthesis_style) << 1);
+        text.synthesis = font_synthesis_bits(cs);
         for style in std::iter::once(cs).chain(styles) {
             if text.family.is_empty() && !style.font_family.is_empty() {
                 text.family = style.font_family.join(",");

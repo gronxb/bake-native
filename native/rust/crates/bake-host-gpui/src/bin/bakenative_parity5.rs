@@ -240,42 +240,6 @@ impl Parity5View {
                 if !inner_scrolled.is_empty() {
                     obj["innerScrolled"] = Value::Object(inner_scrolled.clone());
                 }
-                #[cfg(target_os = "windows")]
-                if let Some(hdr) = h.chrome_headers().first() {
-                    if hdr.bounds.h > 0.0 {
-                        let bh = r3(hdr.bounds.h as f64);
-                        obj["header"] = json!({
-                            "title": hdr.title,
-                            "subtitle": hdr.subtitle,
-                            "largeTitle": hdr.large_title,
-                        });
-                        obj["navigationBar"] = json!({
-                            "frame": [0.0, 0.0, r3(hdr.bounds.w as f64), bh],
-                        });
-                        obj["viewportInWindow"] = json!([
-                            0.0,
-                            bh,
-                            r3(args.width as f64),
-                            r3((args.height as f64 - bh).max(0.0)),
-                        ]);
-                    }
-                }
-                if let Some(tb) = h.chrome_tab_bars().first() {
-                    let ids: Vec<String> = tb.items.iter().map(|it| it.id.clone()).collect();
-                    let sel = tb
-                        .items
-                        .iter()
-                        .find(|it| it.selected)
-                        .map(|it| it.id.clone())
-                        .unwrap_or_default();
-                    obj["coreTabBar"] = json!({
-                        "items": ids,
-                        "selected": sel,
-                    });
-                    if let Some(toolbar_state) = platform_capture::sync_tab_toolbar(tb) {
-                        obj["tabToolbar"] = toolbar_state;
-                    }
-                }
                 obj
             });
             if let Ok(d1) = dump1 {

@@ -153,6 +153,8 @@ export declare function submitOnKey(
     | undefined,
   submit: (text: string) => void,
 ): boolean;
+/** For a keydown of Enter or Space, which activate a button or a tab: prevents the key's default and calls `run`. */
+export declare function activateOnKey(e: { key?: string; preventDefault(): void }, run: () => void): void;
 export declare function isSafeAreaEdge(edge: unknown): boolean;
 export declare const safeAreaEdgesGuide: string;
 export declare function safeAreaStyle(style: unknown, edges?: readonly string[]): unknown;
@@ -479,6 +481,7 @@ export declare const HANDLER_TOUCH_ACTION_PAN_X: number;
 export declare const HANDLER_TOUCH_ACTION_PAN_Y: number;
 export declare const HANDLER_WHEEL: number;
 export declare const HANDLER_LIST_BIND_ONLY: number;
+export declare const HANDLER_PARENT_LAYOUT: number;
 export declare const CUSTOM_TYPE: Readonly<Record<string, number>>;
 /** Why an app-registered custom view refuses `points`, and what to use: one text for the build and the runtime. */
 export declare const CUSTOM_VIEW_POINTS: Readonly<{ what: string; why: string; instead: string }>;
@@ -512,7 +515,10 @@ export declare const headerIcons: Record<string, any>;
 export declare const headerHeights: { standard: number; large: number };
 export declare const TAB_ICONS: Record<string, any>;
 export declare function tabIcon(name: unknown): any;
+export declare function tabIconPath(tab: unknown, selected: boolean): string;
 export declare function tabLabel(item: unknown): any;
+/** The text of a badge that BakeNative draws, which its button or tab also says; undefined for no badge. */
+export declare function badgeText(badge: unknown): string | undefined;
 export declare function padding(args: any): any;
 export declare function frame(args: any): any;
 export declare function background(color: any, shape?: any): any;
