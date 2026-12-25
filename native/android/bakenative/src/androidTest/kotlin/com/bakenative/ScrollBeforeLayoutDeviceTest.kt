@@ -126,6 +126,23 @@ class ScrollBeforeLayoutDeviceTest {
         assertList("5 more rows, then to the end", 2200f)
     }
 
+    @Test
+    fun aNewListTakesASmoothScrollOfItsFirstEvent() {
+        send("newListSmooth")
+        SystemClock.sleep(1500)
+        assertList("a smooth scroll of a new list", 265f)
+    }
+
+    /** `scrollToIndex` reaches the host as an attribute, `scrollTo` as a call. The order of the app counts, not the way. */
+    @Test
+    fun theLastOfScrollToAndScrollToIndexWins() {
+        send("newList")
+        send("offsetThenIndex")
+        assertList("to 100, then to row 20", 960f)
+        send("indexThenOffset")
+        assertList("to row 30, then to 100", 100f)
+    }
+
     private companion object {
         val PAGE = """
             var page = __bn.create(0), box = null, slots = [], count = 0;
@@ -180,6 +197,15 @@ class ScrollBeforeLayoutDeviceTest {
                 list();
                 __bn.commit();
                 __bn.scrollTo(box, 0, 265, false);
+              } else if (name === "newListSmooth") {
+                list();
+                __bn.scrollTo(box, 0, 265, true);
+              } else if (name === "offsetThenIndex") {
+                __bn.scrollTo(box, 0, 100, false);
+                __bn.attr(box, "data-bake-scroll-index", "1:20:0");
+              } else if (name === "indexThenOffset") {
+                __bn.attr(box, "data-bake-scroll-index", "2:30:0");
+                __bn.scrollTo(box, 0, 100, false);
               } else if (name === "moreListRows") {
                 count += 5;
                 __bn.style(box, 110, count, 0);

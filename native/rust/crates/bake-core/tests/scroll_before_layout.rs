@@ -357,3 +357,24 @@ fn a_list_with_new_rows_scrolls_to_its_new_end() {
         assert_eq!(((*list).scroll_y, told(&mut doc, list)), (2200., vec![(2200., AT_ONCE)]));
     }
 }
+
+/// `scrollToIndex` is an attribute, and the host turns it into an offset. It is a wish like the others: one that comes
+/// after a `scrollTo` replaces it, and one that comes before is replaced.
+#[test]
+fn the_last_of_scroll_to_and_scroll_to_index_wins() {
+    unsafe {
+        let mut doc = mock_doc();
+        let first = list(&mut doc, 45);
+        doc.scroll_to(first, 0., 265., false);
+        doc.set_attr(first, "data-bake-scroll-index", Some("1:20:0"));
+        doc.commit(W, H);
+        assert_eq!(told(&mut doc, first), vec![], "to 265, then to row 20: no command for 265");
+
+        let mut doc = mock_doc();
+        let second = list(&mut doc, 45);
+        doc.set_attr(second, "data-bake-scroll-index", Some("1:20:0"));
+        doc.scroll_to(second, 0., 265., false);
+        doc.commit(W, H);
+        assert_eq!(told(&mut doc, second), vec![(265., AT_ONCE)], "to row 20, then to 265");
+    }
+}

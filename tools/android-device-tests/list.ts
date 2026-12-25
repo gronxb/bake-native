@@ -151,6 +151,8 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aNewListTakesTheScrollOfItsFirstEvent: 'all',
     aNewListTakesAScrollAfterItsFirstCommit: 'all',
     aListWithNewRowsReachesItsNewEnd: 'all',
+    aNewListTakesASmoothScrollOfItsFirstEvent: 'all',
+    theLastOfScrollToAndScrollToIndexWins: 'all',
   },
   ScrollLimitDeviceTest: {
     aTallerBoxAndShorterContentMoveTheOffsetToTheNewEnd: 'all',
