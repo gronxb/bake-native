@@ -8,6 +8,7 @@ mod callbacks;
 mod char_widths;
 mod commit;
 mod restyle;
+mod scroll_limit;
 mod computed_style;
 mod dump_paints;
 mod font_metrics;
@@ -195,6 +196,8 @@ pub struct DocCore {
     /// Changes of boxes with one of `SILENT_HANDLERS`, and how many of them JS has read or was told to read.
     layout_changes: u32,
     layout_reported: u32,
+    scroll_moves: Vec<*mut Node>,
+    unreported_scrolls: Vec<u64>,
     page_background: page_background::PageBackground,
     pub dpr: f32,
     pub dark_mode: bool,
@@ -269,6 +272,8 @@ impl DocCore {
             layout_state: LayoutState::new(),
             layout_changes: 0,
             layout_reported: 0,
+            scroll_moves: Vec::new(),
+            unreported_scrolls: Vec::new(),
             page_background: Default::default(),
             dpr: 1.0,
             dark_mode: false,
