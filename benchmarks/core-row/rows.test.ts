@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { exitOf, foreign, lanesNow, notOurs, orderOf, result, STEP, timesOf, verdict } from './rows.mjs';
+import { checkLimits, exitOf, foreign, lanesNow, notOurs, orderOf, result, STEP, timesOf, verdict } from './rows.mjs';
 
 test.each([[['a']], [['a', 'b']]])('each run has each place, and follows each other run, equally often: %s', (sides) => {
   const orders = Array.from({ length: STEP }, (_, round) => orderOf(round, sides));
@@ -42,6 +42,18 @@ test('the answer for each side', () => {
   expect(verdict(rounds(100, 100, 0.2, 2), { ...plan, decides: ['big', 'small'] }).answer).toContain('a small: ABOVE');
   // 6 ms for 1,000 items are 6 us for one.
   expect(verdict(rounds(106, 100), plan).pages[0].each[0].us.change).toBeCloseTo(6, 1);
+});
+
+test('a limit in us for one item takes the place of the 3 %', () => {
+  // 6 ms for 1,000 items are 6 us for one.
+  const withLimit = (us: number) => verdict(rounds(106, 100), { ...plan, limitUs: { big: us } }).answer;
+  expect(withLimit(7)).toBe('a big: ok, b big: ok');
+  expect(withLimit(5)).toBe('a big: ABOVE 5 us, b big: ok');
+  expect(exitOf(withLimit(5))).toBe(1);
+  expect(verdict(rounds(100, 100, 4), { ...plan, limitUs: { big: 7 } }).answer).toContain('CANNOT ANSWER (control)');
+  expect(() => checkLimits({ decides: ['big'], limitUs: { big: undefined } })).toThrow('no number yet');
+  expect(() => checkLimits({ decides: ['big'], limitUs: { small: 1 } })).toThrow('does not decide');
+  expect(() => checkLimits({ decides: ['big'] })).not.toThrow();
 });
 
 test('without a list of the lanes nothing starts', () => {

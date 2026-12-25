@@ -1,7 +1,7 @@
 // The numbers of a core row: the trial, the number of rounds, the rounds and the answer. row.sh calls it. See README.md.
 //   rows.mjs timed <row> <out> <end, s since 1970>    the timed part
 //   rows.mjs decided <row> <out>    the answer again, after the audit decided that load beside the rounds was not ours. It runs no program
-//   rows.mjs lanes, rows.mjs sides|title <row>, rows.mjs program <messages of cargo>    for row.sh
+//   rows.mjs ready|sides|title <row>, rows.mjs program <messages of cargo>    for row.sh
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -65,23 +65,37 @@ export function roundsFor(spread) {
   return undefined;
 }
 
+/** Throws when a page of `limitUs` does not decide, or when a limit has no number yet. */
+export function checkLimits({ decides, limitUs = {} }) {
+  for (const [page, us] of Object.entries(limitUs)) {
+    if (!decides.includes(page)) throw new Error(`limitUs has ${page}, which does not decide`);
+    if (!(Number.isFinite(us) && us > 0)) throw new Error(`the limit of ${page} has no number yet`);
+  }
+}
+
 const base = (round, page) => (round.main1[page].ms + round.main2[page].ms) / 2;
 
-/** `rounds`: [{ main1, main2, <side>, ... }], each with the pages of timesOf. Only the pages in `decides` make the answer. */
-export function verdict(rounds, { sides, decides }) {
+/**
+ * `rounds`: [{ main1, main2, <side>, ... }], each with the pages of timesOf. Only the pages in `decides` make the answer. The limit is 3 %, or
+ * for a page in `limitUs` so many us more for one item. The control is judged in % for both.
+ */
+export function verdict(rounds, { sides, decides, limitUs = {} }) {
   const pages = Object.keys(rounds[0].main1).map((page) => {
+    const limit = limitUs[page] ?? LIMIT;
+    const unit = page in limitUs ? 'us' : '%';
     const control = summary(rounds.map((r) => (r.main2[page].ms / r.main1[page].ms - 1) * 100));
     const each = sides.map((side) => {
       const change = summary(rounds.map((r) => (r[side][page].ms / base(r, page) - 1) * 100));
       const { items } = rounds[0].main1[page];
       const us = summary(rounds.map((r) => ((r[side][page].ms - base(r, page)) * 1000) / items));
+      const judged = page in limitUs ? us : change;
       const word = !steady(control)
         ? 'CANNOT ANSWER (control)'
-        : change.high <= LIMIT
+        : judged.high <= limit
           ? 'ok'
-          : change.low > LIMIT
-            ? 'ABOVE 3 %'
-            : 'CANNOT ANSWER (range crosses 3 %)';
+          : judged.low > limit
+            ? `ABOVE ${limit} ${unit}`
+            : `CANNOT ANSWER (range crosses ${limit} ${unit})`;
       return { side, change, us, word };
     });
     return { page, decides: decides.includes(page), ms: median(rounds.map((r) => base(r, page))), control, each };
@@ -106,7 +120,7 @@ export function result(rounds, looks, row) {
   const { closed, all, said } = judgedTwice(marksOf(looks), rounds.length, (keep) =>
     verdict(
       rounds.filter((_, i) => keep(i + 1)),
-      { sides: sidesOf(row), decides: row.decides },
+      { ...row, sides: sidesOf(row) },
     ),
   );
   if (closed) return { lines: [`ANSWER: ${closed}`], exit: exitOfClosed(closed) };
@@ -273,22 +287,21 @@ function decided(row, out) {
 }
 
 async function main([action, given, out, end]) {
-  if (action === 'lanes') {
-    try {
-      lanesNow();
-      return 0;
-    } catch (error) {
-      console.error(`NOT STARTED: ${error.message}`);
-      return 6;
-    }
-  }
   if (action === 'program') {
     const messages = readFileSync(given, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
     console.log(messages.findLast((one) => one.executable && one.target.name === 'core_row').executable);
     return 0;
   }
   const row = (await import(pathToFileURL(resolve(given, 'row.mjs')).href)).default;
-  if (action === 'title') console.log(row.title);
+  if (action === 'ready')
+    try {
+      checkLimits(row);
+      lanesNow();
+    } catch (error) {
+      console.error(`NOT STARTED: ${error.message}`);
+      return 6;
+    }
+  else if (action === 'title') console.log(row.title);
   else if (action === 'sides') for (const side of ['main', ...sidesOf(row)]) console.log(`${side} ${row.sides[side]}`);
   else if (action === 'timed' && end) return timed(row, out, Number(end));
   else if (action === 'decided' && out) return decided(row, out);
@@ -300,7 +313,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)
   try {
     process.exitCode = await main(process.argv.slice(2));
   } catch (error) {
-    // Not 1: that is "above 3 %".
+    // Not 1: that is "above the limit".
     console.error(error);
     process.exitCode = 5;
   }
