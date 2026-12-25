@@ -27,8 +27,6 @@ final class BakePageController: UIViewController {
   private var backgroundArgb: UInt32?
   /// The bar this page gets, known before the push puts the page under it.
   private weak var bar: UINavigationBar?
-  /// The tint of the page this one was pushed from.
-  private var previousTint: UIColor?
   private var originalLargeTitles = false
   private var originalHidden = false
 
@@ -44,7 +42,6 @@ final class BakePageController: UIViewController {
     // The first page of a tab is the tab's own page; every later one is pushed over another.
     if nav.topViewController != nil { root.setOnOwnScreen(page) }
     bar = nav.navigationBar
-    previousTint = BakeHostBar.pageTint(of: nav.navigationBar)
     originalLargeTitles = nav.navigationBar.prefersLargeTitles
     originalHidden = nav.isNavigationBarHidden
     syncHeader()
@@ -103,18 +100,23 @@ final class BakePageController: UIViewController {
       )
     }
     if navigationController?.topViewController === self {
-      updateBar(appliedSpec, animated: false)
+      updateBar(animated: false)
     }
   }
 
   private var statusStyle: UIStatusBarStyle = .default
   override var preferredStatusBarStyle: UIStatusBarStyle { statusStyle }
 
-  private func updateBar(_ spec: BakeHeaderSpec?, animated: Bool) {
+  /// Puts what this page asks for on the shared bar, or, when it leaves, what stands there without it.
+  private func updateBar(isLeaving: Bool = false, animated: Bool) {
     guard let nav = navigationController else { return }
-    BakeHostBar.setTint(spec?.tintColor ?? previousTint, on: nav.navigationBar)
-    nav.navigationBar.prefersLargeTitles = originalLargeTitles || spec?.largeTitle == true
+    let spec = isLeaving ? nil : appliedSpec
     let hidden = spec?.hidden ?? originalHidden
+    let tint = isLeaving
+      ? root?.ownPageTint(in: nav, barVisible: !hidden)
+      : root?.barTint(spec, over: look?.style ?? .system, barVisible: !hidden)
+    BakeHostBar.setTint(tint, on: nav.navigationBar)
+    nav.navigationBar.prefersLargeTitles = originalLargeTitles || spec?.largeTitle == true
     if nav.isNavigationBarHidden != hidden { nav.setNavigationBarHidden(hidden, animated: animated) }
   }
 
@@ -123,7 +125,7 @@ final class BakePageController: UIViewController {
     view.accessibilityElementsHidden = false
     root?.readHostBarAgain()
     syncHeader()
-    updateBar(appliedSpec, animated: animated)
+    updateBar(animated: animated)
   }
 
   override func viewWillDisappear(_ animated: Bool) {
@@ -135,7 +137,7 @@ final class BakePageController: UIViewController {
       }
     }
     if isMovingFromParent {
-      updateBar(nil, animated: animated)
+      updateBar(isLeaving: true, animated: animated)
       root?.paintAroundOwnPageIfSeen()
     }
   }
