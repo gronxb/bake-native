@@ -52,10 +52,13 @@ overrides:
   # Keep the engine's attach-only SDK and the CLI that starts its daemon on the same version.
   '@e2e-dev/mobile>agent-device': 0.22.8
 
-# Comments only: `bake-allow` marks for library code that our build refuses although the app never
-# reaches it, or that asks correctly whether a global exists (#1170).
+# For examples/t3-client (#1170). Comments only, `bake-allow` marks for library code that our build refuses
+# although the app never reaches it, or that asks correctly whether a global exists. The one exception is
+# decode-named-character-reference: it names its file for native apps, because the native build takes the
+# file for browsers, which needs a `document`.
 patchedDependencies:
   '@generaltranslation/api@12.0.0': examples/t3-client/patches/@generaltranslation__api@12.0.0.patch
   '@generaltranslation/format@12.0.0': examples/t3-client/patches/@generaltranslation__format@12.0.0.patch
+  decode-named-character-reference@1.3.0: examples/t3-client/patches/decode-named-character-reference@1.3.0.patch
   effect@4.2.0: examples/t3-client/patches/effect@4.2.0.patch
   gt-i18n@12.0.0: examples/t3-client/patches/gt-i18n@12.0.0.patch

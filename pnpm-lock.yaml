@@ -76,6 +76,9 @@ patchedDependencies:
   '@generaltranslation/format@12.0.0':
     hash: 3fff1f68f621b673ae2771faffc78b08780cf119c4f1ae354328c6b18e03c1b7
     path: examples/t3-client/patches/@generaltranslation__format@12.0.0.patch
+  decode-named-character-reference@1.3.0:
+    hash: d90fff473e3767eea6df2e9c9e03e87a12f4071b5df31d1d912c0bb5d81aef8c
+    path: examples/t3-client/patches/decode-named-character-reference@1.3.0.patch
   effect@4.2.0:
     hash: a3fd0af71f0df773a39fa1d96102f49fb33a136d429bae629aa8c514fdf0db35
     path: examples/t3-client/patches/effect@4.2.0.patch
@@ -11365,7 +11368,7 @@ snapshots:
 
   decimal.js-light@2.5.1: {}
 
-  decode-named-character-reference@1.3.0:
+  decode-named-character-reference@1.3.0(patch_hash=d90fff473e3767eea6df2e9c9e03e87a12f4071b5df31d1d912c0bb5d81aef8c):
     dependencies:
       character-entities: 2.0.2
 
@@ -12167,7 +12170,7 @@ snapshots:
     dependencies:
       '@types/mdast': 4.0.4
       '@types/unist': 3.0.3
-      decode-named-character-reference: 1.3.0
+      decode-named-character-reference: 1.3.0(patch_hash=d90fff473e3767eea6df2e9c9e03e87a12f4071b5df31d1d912c0bb5d81aef8c)
       devlop: 1.1.0
       mdast-util-to-string: 4.0.0
       micromark: 4.0.3
@@ -12331,7 +12334,7 @@ snapshots:
 
   micromark-core-commonmark@2.0.4:
     dependencies:
-      decode-named-character-reference: 1.3.0
+      decode-named-character-reference: 1.3.0(patch_hash=d90fff473e3767eea6df2e9c9e03e87a12f4071b5df31d1d912c0bb5d81aef8c)
       devlop: 1.1.0
       micromark-factory-destination: 2.0.1
       micromark-factory-label: 2.0.1
@@ -12528,7 +12531,7 @@ snapshots:
 
   micromark-util-decode-string@2.0.1:
     dependencies:
-      decode-named-character-reference: 1.3.0
+      decode-named-character-reference: 1.3.0(patch_hash=d90fff473e3767eea6df2e9c9e03e87a12f4071b5df31d1d912c0bb5d81aef8c)
       micromark-util-character: 2.1.1
       micromark-util-decode-numeric-character-reference: 2.0.2
       micromark-util-symbol: 2.0.1
@@ -12580,7 +12583,7 @@ snapshots:
     dependencies:
       '@types/debug': 4.1.13
       debug: 4.4.3
-      decode-named-character-reference: 1.3.0
+      decode-named-character-reference: 1.3.0(patch_hash=d90fff473e3767eea6df2e9c9e03e87a12f4071b5df31d1d912c0bb5d81aef8c)
       devlop: 1.1.0
       micromark-core-commonmark: 2.0.4
       micromark-factory-space: 2.1.0
@@ -13068,7 +13071,7 @@ snapshots:
       '@types/unist': 2.0.11
       character-entities-legacy: 3.0.0
       character-reference-invalid: 2.0.1
-      decode-named-character-reference: 1.3.0
+      decode-named-character-reference: 1.3.0(patch_hash=d90fff473e3767eea6df2e9c9e03e87a12f4071b5df31d1d912c0bb5d81aef8c)
       is-alphanumerical: 2.0.1
       is-decimal: 2.0.1
       is-hexadecimal: 2.0.1

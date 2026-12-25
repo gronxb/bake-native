@@ -1,0 +1,12 @@
+diff --git a/package.json b/package.json
+index 7acaf6c..bd2f612 100644
+--- a/package.json
++++ b/package.json
+@@ -19,6 +19,7 @@
+     "xo": "^1.0.0"
+   },
+   "exports": {
++    "bake-native": "./index.js",
+     "convex": "./index.js",
+     "deno": "./index.js",
+     "edge-light": "./index.js",

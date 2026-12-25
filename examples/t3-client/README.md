@@ -16,8 +16,10 @@ pnpm --filter @bake-native/example-t3-client run build:windows
 
 Run `source` again after each `pnpm install`: it also links the packages into `node_modules`.
 
-`patches/` holds comments only: `bake-allow` marks for library code that our build refuses although the
-app never reaches it, or that asks correctly whether a global exists (listed in #1170).
+`patches/` holds `bake-allow` comments for library code that our build refuses although the app never
+reaches it, or that asks correctly whether a global exists. One patch is more than a comment:
+`decode-named-character-reference` names its file for native apps, because the native build takes the file
+for browsers, which needs a `document`. Both are listed in #1170.
 
 `npm test` pairs with a test server over real HTTP and WebSocket, in Node. The server is T3 Code's own
 fake host behind a port; `npm run test-server` starts it for the app and prints a pairing link.
