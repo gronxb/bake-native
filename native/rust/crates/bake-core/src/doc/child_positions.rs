@@ -109,3 +109,22 @@ impl ChildChanges {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bake_host::MockHostConfig;
+
+    #[test]
+    fn the_built_in_styles_ask_no_child_for_its_place() {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        unsafe {
+            doc.load_stylesheet(".x { opacity: 0.5 }");
+            doc.commit(400., 800.);
+            assert!(!doc.css.invalidation().unwrap().reads_child_list);
+            let list = doc.create_baked_node(Tag::View);
+            doc.insert_node(doc.root, list, std::ptr::null_mut());
+            assert!(doc.child_changes.0.is_empty());
+        }
+    }
+}
