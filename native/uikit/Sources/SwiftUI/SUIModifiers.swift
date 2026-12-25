@@ -193,7 +193,7 @@ import AppKit
         return AnyView(v.presentationBackgroundInteraction(.enabled(upThrough: d)))
       default: return v
       }
-    case "interactiveDismissDisabled": return AnyView(v.interactiveDismissDisabled(m["value"]?.bool ?? true))
+    case "interactiveDismissDisabled": return v
     case "navigationTitle": return AnyView(v.navigationTitle(m["title"]?.string ?? ""))
     case "navigationBarTitleDisplayMode":
       #if os(iOS)
