@@ -10,13 +10,15 @@ final class EarlyImageLoadTests: XCTestCase {
   private static let pixel =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
-  /// What the app hears of an image with `source`. `wait` is the time between the first screen and Hermes.
-  private func heard(_ source: String, wait: TimeInterval) -> [String] {
+  /// What the app hears of an image with `source`. `wait` is the time between the first screen and Hermes,
+  /// and `takeOver` is what the bundle does with the image when it takes the screen over.
+  private func heard(_ source: String, wait: TimeInterval, takeOver: String = "") -> [String] {
     let bundle = Data("""
       var image = __bn.takeHydrationTree().children[0].h;
       globalThis.__bnDispatch = function(key, type) {
         if (key === __bn.key(image)) console.log("heard:" + type);
       };
+      \(takeOver)
       __bn.commit();
       """.utf8)
     let baked = UIKitBakedFixture.encodeBaked(
@@ -47,6 +49,15 @@ final class EarlyImageLoadTests: XCTestCase {
 
   func testErrorBeforeHermesStarts() {
     XCTAssertEqual(heard("data:image/png;base64,AAAA", wait: 0.3), ["heard:error"])
+  }
+
+  func testAnEarlyLoadIsHeardOnceWhenTheBundleBindsItAgain() {
+    let bind = "__bn.handlers(image, 0); __bn.commit(); __bn.handlers(image, \(BAKE_HANDLER_LOAD));"
+    XCTAssertEqual(heard(Self.pixel, wait: 0.3, takeOver: bind), ["heard:load"])
+  }
+
+  func testAnImageThatIsGoneByThenIsNotHeard() {
+    XCTAssertEqual(heard(Self.pixel, wait: 0.3, takeOver: "__bn.remove(__bn.root(), image);"), [])
   }
 }
 #endif
