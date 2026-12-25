@@ -36,9 +36,9 @@ export function staticClosure(start: string, module: (id: string) => ParsedModul
  * Puts the runtime into a file that runs before the app's code. The runtime is every package that the
  * renderer's entry reaches: the one rule for a checkout of this repository and for installed packages.
  *
- * Importing the renderer first is enough while the app is one file. An app with an `import()` has
- * files with what several of its files use, and the bundler runs these before the entry's own code. The
- * runtime then needs its own file, which `always` asks for in any case.
+ * Importing the renderer first is enough while everything the app loads at its start is in one file. A module
+ * that an `import()` needs too gets a file of its own, and the bundler runs that before the entry's code. The
+ * runtime then needs its own file as well, which `always` asks for in any case.
  */
 export function runtimeChunk(renderer: string, entryFile: string, always: boolean) {
   const roots = new Map<string, string | null>();
@@ -47,6 +47,7 @@ export function runtimeChunk(renderer: string, entryFile: string, always: boolea
     return roots.get(id)!;
   };
   let start: string | undefined;
+  let entry: string | undefined;
   const runtime = new Set<string | null>();
   let split = always;
   return {
@@ -54,14 +55,21 @@ export function runtimeChunk(renderer: string, entryFile: string, always: boolea
       name: 'bake-runtime-chunk',
       async buildStart(this: any) {
         start = (await this.resolve(renderer, entryFile))?.id;
+        entry = (await this.resolve(entryFile))?.id;
         if (!start) throw new Error(`cannot find ${renderer}, which the app's entry imports`);
       },
       buildEnd(this: any, error?: Error) {
         if (error) return;
-        for (const id of staticClosure(start!, (id) => this.getModuleInfo(id))) runtime.add(packageRoot(id));
+        const reached = (id: string) => staticClosure(id, (id) => this.getModuleInfo(id));
+        for (const id of reached(start!)) runtime.add(packageRoot(id));
         runtime.delete(null);
-        for (const id of this.getModuleIds())
-          if (this.getModuleInfo(id)?.dynamicallyImportedIds?.length && !runtime.has(packageRoot(id))) split = true;
+        if (split) return;
+        const atStart = reached(entry!);
+        for (const id of this.getModuleIds()) {
+          if (runtime.has(packageRoot(id))) continue;
+          for (const later of this.getModuleInfo(id)?.dynamicallyImportedIds ?? [])
+            split ||= [...reached(later)].some((id) => atStart.has(id));
+        }
       },
     },
     group: { name: 'vendor', test: (id: string) => split && runtime.has(packageRoot(id)), priority: 20 },

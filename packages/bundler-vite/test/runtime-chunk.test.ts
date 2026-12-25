@@ -82,6 +82,11 @@ const SHARED = {
   'shared.js': `export const a = 'a';\n`,
 };
 
+const APART = {
+  'App.js': `import { text } from 'the-renderer';\nexport const load = () => import('./later.js');\nexport const App = () => text('a') + String(load).length;\n`,
+  'later.js': `export const later = 1;\n`,
+};
+
 // As installed packages, and as a checkout of a repository whose packages are linked.
 describe.each([
   ['installed', 'node_modules/the-core'],
@@ -89,6 +94,9 @@ describe.each([
 ])('the runtime runs before the app: %s', (_, dir) => {
   test('an app of one file stays one file', async () => {
     assert.deepEqual(await order(dir, PLAIN), { ran: ['runtime', 'App.js'], files: ['app.js'] });
+  });
+  test('an import() that shares nothing with the start adds no file for the runtime', async () => {
+    assert.deepEqual(await order(dir, APART), { ran: ['runtime', 'App.js'], files: ['app.js', 'chunks/later.js'] });
   });
   test('an app that shares a module with an import()', async () => {
     const { ran, files } = await order(dir, SHARED);
