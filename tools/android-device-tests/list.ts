@@ -96,6 +96,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
+  LinesOfTheCoreDeviceTest: {
+    aTextHasTheLinesOfTheCoreAlsoWhenTheBoxDoesNotTell: 'all',
+    aTextHasTheLinesOfTheCoreWhenTheBoxTells: 'all',
+  },
   PageColorDeviceTest: {
     aDarkPageColoursTheWindowAfterItsFirstCommit: 'all',
     soDoesOneInARootThatIsSmallerThanTheWindow: 'all',

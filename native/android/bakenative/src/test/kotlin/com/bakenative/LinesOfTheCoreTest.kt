@@ -1,0 +1,91 @@
+package com.bakenative
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.text.Layout
+import com.bakenative.batch.DecodedTextRun
+import com.bakenative.batch.DecodedTextRuns
+import com.bakenative.batch.FloatQuad
+import com.bakenative.batch.HostNodeKind
+import kotlin.math.ceil
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** `LinesOfTheCore` in the text library of Robolectric. `LinesOfTheCoreDeviceTest` asks that of the device. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 34], qualifiers = "xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class LinesOfTheCoreTest {
+    private val context = RuntimeEnvironment.getApplication()
+    private val density = context.resources.displayMetrics.density
+
+    private fun onMain(work: () -> Unit) = work()
+
+    /** The runs as the core sends them for a text of [lines] lines. The host does not hear the number yet. */
+    private fun counted(runs: DecodedTextRuns, @Suppress("UNUSED_PARAMETER") lines: Int) = runs
+
+    /** The view of [text] as a commit of the core makes it, drawn once. */
+    private fun drawn(text: LinesOfTheCore, widthPx: Float): BakeText {
+        val root = BakeView(context)
+        val host = BakeViewHost(
+            context = context,
+            onDispatchEvent = { _, _, _, _ -> },
+            onSetScrollOffset = { _, _, _ -> },
+            onFireTimer = {},
+            onFireRaf = { _, _ -> },
+            onResolveFetch = { _, _, _, _, _ -> },
+            onNativeCommit = {},
+        ).also { it.rootViewProvider = { root } }
+        val frame = ceil(widthPx)
+        val runs = text.parts.mapIndexed { i, part ->
+            DecodedTextRun(
+                part, "", if (i == 0) Color.BLACK else Color.RED, 400, fontSize = WordsInTwoStyles.SIZE_DP,
+                letterSpacing = text.spacingDp, lineHeight = WordsInTwoStyles.LINE_DP,
+            )
+        }
+        host.batchRegistry.commit {
+            host.batchRegistry.createView(2, HostNodeKind.Text, 0)
+            host.batchRegistry.setFrame(2, 0f, 0f, frame / density, text.boxLines * WordsInTwoStyles.LINE_DP)
+            val insets = FloatQuad(0f, (frame - widthPx) / density, 0f, 0f)
+            host.batchRegistry.setText(2, counted(DecodedTextRuns(textAlign = text.textAlign, insets = insets, runs = runs), text.lines))
+        }
+        val view = host.resolveView(2) as BakeText
+        assertEquals("SETUP: ${text.name}: the frame", frame.toInt(), view.width)
+        view.draw(Canvas(Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)))
+        return view
+    }
+
+    /** Each text that is not drawn with the lines of the core. */
+    private fun wrong(texts: List<LinesOfTheCore>): List<String> = texts.mapNotNull { text ->
+        val box = text.boxPx(density)
+        val view = drawn(text, box)
+        val lines = view.drawnLines()
+        if (lines == text.lines) null
+        else "${text.name}: drawn on $lines, counted ${text.lines}, ${wholePx(view)} px in $box"
+    }
+
+    private fun wholePx(view: BakeText) = Layout.getDesiredWidth(view.styledText ?: view.textValue, view.paint)
+
+    @Test
+    fun aTextHasTheLinesOfTheCoreAlsoWhenTheBoxDoesNotTell() = onMain {
+        val setup = LinesOfTheCore.UNKNOWN.mapNotNull { text ->
+            val box = text.boxPx(density)
+            val whole = wholePx(drawn(text, box))
+            // A layout has whole pixels, so less than one more would not show the fault.
+            if (whole > ceil(box) && whole - box < 3 * density) null else "${text.name}, $whole px in $box"
+        }
+        assertEquals("SETUP: wider than the box, by less than 3 dp", emptyList<String>(), setup)
+        assertEquals(emptyList<String>(), wrong(LinesOfTheCore.UNKNOWN))
+    }
+
+    @Test
+    fun aTextHasTheLinesOfTheCoreWhenTheBoxTells() = onMain {
+        assertEquals(emptyList<String>(), wrong(LinesOfTheCore.KNOWN))
+    }
+}
