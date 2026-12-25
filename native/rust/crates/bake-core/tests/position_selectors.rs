@@ -1,7 +1,12 @@
 //! A selector can ask where a node stands: `:first-child`, `:nth-child(2n)`, `a + b`, `.open .x`.
 //! When a child comes, goes or moves, the nodes that ask restyle, and no others.
 //!
-//! The model of each edit is a new document that gets the final tree in one commit.
+//! The model of each edit is a new document that gets the final tree in one commit. That a new document is
+//! right itself is measured in Chromium 159.0.8154.6: `position_selectors.chromium.html` is what this prints
+//! in the directory of this file, with `file://` and the full path of the page:
+//!
+//! `chrome-headless-shell --dump-dom position_selectors.html`
+//!
 //! Found by the random screens of #1164.
 #![allow(unsafe_op_in_unsafe_fn)]
 
@@ -191,6 +196,54 @@ fn every_edit_of_a_child_list_shows_what_a_new_document_shows() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn every_child_is_styled_as_in_chromium() {
+    unsafe {
+        let edits: [Edit; 8] = [
+            ("nothing", |_| {}), EDITS[0], EDITS[4], EDITS[5], EDITS[6], EDITS[7], EDITS[8], EDITS[12],
+        ];
+        let mut count = 0;
+        let mut wrong = Vec::new();
+        for line in include_str!("position_selectors.chromium.html").lines().filter(|line| line.contains('\t')) {
+            let line = line.rsplit_once("<body>").map_or(line, |(_, line)| line).replace("&gt;", ">");
+            let line = line.trim_end_matches("</body></html>");
+            let [selector, what, chromium] = line.split('\t').collect::<Vec<_>>().try_into().unwrap();
+            assert_eq!(selector, SELECTORS[count / edits.len()]);
+            let (name, edit) = edits[count % edits.len()];
+            assert_eq!(what, name);
+            let mut page = Page::new(&format!("{selector} {FADE}"), &["#s", "a", "b", "#s", "a", "text", "a"]);
+            edit(&mut page);
+            page.commit();
+            let faded = |opacity: f32| u8::from(opacity == 0.5);
+            let shown: Vec<_> = page.shown().iter().map(|&(name, row, inner)| match name {
+                "#s" => "--".to_owned(),
+                _ => format!("{}{}", faded(row), faded(inner)),
+            }).collect();
+            if shown.join(" ") != chromium {
+                wrong.push(format!("{selector}, {what}: {} and not {chromium}", shown.join(" ")));
+            }
+            count += 1;
+        }
+        assert_eq!(count, SELECTORS.len() * edits.len());
+        assert!(wrong.is_empty(), "{} of {count}:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// CSS: only elements have a place, and a string makes its parent no longer empty.
+#[test]
+fn a_string_is_no_sibling_but_its_parent_is_not_empty() {
+    unsafe {
+        let shown = |selector: &str, rows: &[&'static str]| {
+            let page = Page::new(&format!("{selector} {FADE}"), rows);
+            ((*page.list).computed.opacity, page.shown().last().map(|row| row.1))
+        };
+        assert_eq!(shown(".a:only-child", &["#s", "a"]).1, Some(0.5));
+        assert_eq!(shown(".list:empty", &["#s"]).0, 1.);
+        assert_eq!(shown(".list:has(*)", &["#s"]).0, 1.);
+        assert_eq!(shown(".list:has(*)", &["#s", "a"]).0, 0.5);
     }
 }
 
