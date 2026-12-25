@@ -3,7 +3,9 @@
 use super::*;
 use crate::text_extras::inherited_font_synthesis;
 use bake_host::{ResolvedTextRun, paint::PaintItem};
-use bake_text::inline::{AtomicMetrics, BoxFragment, InlineBox, InlineItem, InlineLayout, InlineLine, InlineParagraph};
+use bake_text::inline::{
+    AtomicMetrics, BoxFragment, InlineBox, InlineItem, InlineLayout, InlineLine, InlineParagraph, VerticalAlign,
+};
 use bake_text::{BlockStyle, LineHeight, TextAlign, TextStyle, WhiteSpace};
 use line_count::LineCount;
 use measurement::Measurement;
@@ -14,6 +16,9 @@ mod ellipsis;
 mod ellipsis_doc_tests;
 mod fragments;
 mod geometry;
+mod image;
+#[cfg(test)]
+mod image_doc_tests;
 mod placement;
 #[cfg(test)]
 mod placement_doc_tests;
@@ -23,15 +28,18 @@ mod shaping;
 #[cfg(test)]
 mod tests;
 pub use boxes::InlineBoxPaint;
+pub(crate) use image::paragraph_of_image;
+pub(super) use image::{image_insets, opacity_of_spans};
 use shaping::Advances;
 pub use shaping::RunDirection;
 
-pub(super) unsafe fn is_paragraph(n: &Node) -> bool {
+/// `images`: the host draws an image in a line of text (`NativeHostConfig::INLINE_IMAGES`).
+pub(super) unsafe fn is_paragraph(n: &Node, images: bool) -> bool {
     n.kind == Tag::Text
         && !n.children.is_empty()
         && n.children
             .iter()
-            .any(|&c| (*c).text.is_some() || (*c).paragraph.is_some())
+            .any(|&c| (*c).text.is_some() || (*c).paragraph.is_some() || images && image::is_inline(&*c))
         && n.computed.display != DISPLAY_GRID
         && (n.computed.display != DISPLAY_INLINE_FLEX || (!n.parent.is_null() && (*n.parent).kind == Tag::Text))
         && !(n.computed.display == DISPLAY_FLEX
@@ -41,7 +49,8 @@ pub(super) unsafe fn is_paragraph(n: &Node) -> bool {
                     .is_some_and(|s| s.declared.contains_key("display"))))
         && n.children
             .iter()
-            .all(|&c| (*c).kind == Tag::Text && ((*c).children.is_empty() || (*c).paragraph.is_some()))
+            .all(|&c| (*c).kind == Tag::Text && ((*c).children.is_empty() || (*c).paragraph.is_some())
+                || images && image::fits(n, &*c))
 }
 
 #[derive(Default)]
@@ -77,9 +86,14 @@ pub(crate) struct ParagraphState {
     /// Inline-blocks inside another one, each with the offset of its box indexes. Only their lines
     /// are read from here, by the layout dump: the paragraph paints their content through the outer one.
     nested: Vec<(usize, Atom)>,
+    images: Vec<image::InlineImage>,
+    /// The width it was prepared for. `basis` is that width, or 0 if it is not definite.
+    available: Option<MeasureWidth>,
     basis: f32,
     positioned: bool,
     relative_basis: bool,
+    /// An image has a percentage as its width, which depends on `available` also where `basis` is 0.
+    relative_image: bool,
 }
 
 struct Atom {
@@ -367,6 +381,16 @@ impl Builder {
         }
     }
 
+    /// An atomic inline is one item, and like a letter for the spaces around it.
+    fn push_atomic(&mut self, parent: Option<usize>, vertical_align: VerticalAlign) -> usize {
+        if let Some(i) = self.pending_space.take() {
+            self.state.runs[i].text.push(' ');
+        }
+        self.has_text = true;
+        self.items.push(InlineItem::Atomic { parent, vertical_align });
+        self.items.len() - 1
+    }
+
     unsafe fn collect(
         &mut self,
         ptr: *mut Node,
@@ -400,22 +424,23 @@ impl Builder {
             let bx = geometry::edges(&c.computed, self.state.basis, parent, &cs);
             let vertical_align = bx.vertical_align;
             self.boxes.push(bx);
+            if c.kind == Tag::Image {
+                self.push_image(child, index, parent, dpr);
+                continue;
+            }
             // The cascade blockifies flex items. Keep anonymous runs in the
             // surrounding line so a preserved space before an item still advances.
             if matches!(c.computed.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
                 || (n.computed.display == DISPLAY_INLINE_FLEX && c.computed.display == DISPLAY_BLOCK && !is_text_run(c))
             {
-                if let Some(i) = self.pending_space.take() {
-                    self.state.runs[i].text.push(' ');
-                }
-                self.has_text = true;
-                let mut inner = prepare(child, metrics, styled, font, self.state.basis, false);
+                let item = self.push_atomic(parent, vertical_align);
+                let available = self.state.available.unwrap_or(MeasureWidth::MaxContent);
+                let mut inner = prepare(child, metrics, styled, font, available, false);
                 layout_lines(&mut inner, MeasureWidth::MaxContent, 0);
                 inner.position();
                 let geometry = geometry::atomic(&c.computed, &self.boxes[index], self.state.basis, &inner.layout);
-                let item = self.items.len();
-                self.items.push(InlineItem::Atomic { parent, vertical_align });
                 self.state.relative_basis |= inner.relative_basis;
+                self.state.relative_image |= inner.relative_image;
                 let first = self.state.runs.len();
                 for f in &mut inner.paint {
                     f.run += first;
@@ -431,6 +456,7 @@ impl Builder {
                 for (node, p) in inner.boxes {
                     self.state.boxes.push((node, Some(p.map_or(index, |i| i + start))));
                 }
+                self.state.add_images(inner.images, start);
                 self.boxes.extend_from_slice(inner.shaped.unwrap().boxes());
                 self.state.nested.extend(inner.nested.into_iter().map(|(base, a)| (base + start, a)));
                 self.state.nested.extend(inner.atoms.into_iter().map(|a| (start, Atom { paint: Vec::new(), ..a })));
@@ -447,7 +473,8 @@ impl Builder {
 }
 
 unsafe fn shown_handlers(n: &Node) -> u32 {
-    let shown = n.children.iter().filter(|&&c| (*c).computed.display != DISPLAY_NONE);
+    // An image has a view of its own for its handlers.
+    let shown = n.children.iter().filter(|&&c| (*c).computed.display != DISPLAY_NONE && (*c).kind != Tag::Image);
     shown.fold(n.handlers, |mask, &c| mask | shown_handlers(&*c))
 }
 
@@ -464,13 +491,14 @@ unsafe fn prepare(
     metrics: &mut Measurement<impl NativeHostConfig>,
     styled: Option<StyledMeasureFn>,
     font: Option<StyledFontMetricsFn>,
-    basis: f32,
+    available: MeasureWidth,
     reuse: bool,
 ) -> ParagraphState {
     let root = &*ptr;
     let block = style(root, metrics.dpr);
     let mut b = Builder::default();
-    b.state.basis = basis;
+    b.state.available = Some(available);
+    b.state.basis = basis_of(available);
     // A relayout has about as many runs and boxes as the last one.
     if let Some(previous) = &root.paragraph {
         let (runs, boxes) = (previous.runs.len(), previous.boxes.len());
@@ -538,6 +566,10 @@ unsafe fn prepare(
     b.state
 }
 
+fn basis_of(available: MeasureWidth) -> f32 {
+    match available { MeasureWidth::Definite(w) => w, _ => 0. }
+}
+
 pub(super) unsafe fn layout(
     ptr: *mut Node,
     width: MeasureWidth,
@@ -546,9 +578,10 @@ pub(super) unsafe fn layout(
     font: Option<StyledFontMetricsFn>,
 ) -> (f32, f32) {
     let old = (*ptr).paragraph.as_ref().unwrap();
-    let basis = match width { MeasureWidth::Definite(w) => w, _ => 0. };
-    if old.refresh || old.shaped.is_none() || (old.relative_basis && old.basis != basis) {
-        let prepared = prepare(ptr, metrics, styled, font, basis, true);
+    if old.refresh || old.shaped.is_none() || (old.relative_basis && old.basis != basis_of(width))
+        || (old.relative_image && old.available != Some(width))
+    {
+        let prepared = prepare(ptr, metrics, styled, font, width, true);
         let state = (*ptr).paragraph.as_mut().unwrap();
         let old = std::mem::replace(&mut **state, prepared);
         state.adopt(old);

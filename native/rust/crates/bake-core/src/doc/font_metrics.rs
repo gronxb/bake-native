@@ -240,6 +240,9 @@ impl DocCore {
 
     /// Padding, border and anonymous flex item placement relative to the host frame.
     pub(super) unsafe fn text_insets(&self, node: *mut Node) -> [f32; 4] {
+        if let Some(insets) = inline_text::image_insets(&*node) {
+            return insets;
+        }
         let mut insets = self.layout.content_insets((*node).layout_id);
         if is_flex_text(&*node) {
             for (i, item) in insets.iter_mut().zip((*node).text_item_insets) {

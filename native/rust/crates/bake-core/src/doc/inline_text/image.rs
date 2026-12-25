@@ -1,0 +1,150 @@
+//! An `Image` in a line of text is an atomic inline box (CSS 2.2 §9.2.2). The paragraph gives it its place, and its
+//! view is a child of the paragraph's view. For the rest it is a box like any other.
+use super::*;
+
+/// An image of a paragraph, also one inside a span or an inline-block of it.
+pub(super) struct InlineImage {
+    /// Its entry in `ParagraphState::boxes`.
+    pub(super) index: usize,
+    /// `None`: no line has it, or the ellipsis hides it.
+    drawn: Option<Drawn>,
+}
+
+#[derive(Clone, Copy)]
+struct Drawn {
+    /// In its DOM parent.
+    frame: Frame,
+    /// From the border box of the paragraph.
+    offset: (f32, f32),
+}
+
+/// Whether the display and the position of `image` put it in a line. A block or a floating layer is a box between
+/// the texts.
+pub(super) fn is_inline(image: &Node) -> bool {
+    image.kind == Tag::Image
+        && matches!(image.computed.display, DISPLAY_INLINE | DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
+        && matches!(image.computed.position, POSITION_STATIC | POSITION_RELATIVE)
+}
+
+/// Whether `child` can be in the lines of `n`. The children of an inline-flex box are its items, not a line.
+pub(super) fn fits(n: &Node, child: &Node) -> bool {
+    child.kind == Tag::Image
+        && n.computed.display != DISPLAY_INLINE_FLEX
+        && (child.computed.display == DISPLAY_NONE || is_inline(child))
+}
+
+/// The text whose view holds the view of `node`: the outermost paragraph around an image in a line.
+pub(crate) unsafe fn paragraph_of_image(node: &Node) -> Option<*mut Node> {
+    if node.kind != Tag::Image {
+        return None;
+    }
+    let (mut found, mut at) = (None, node.parent);
+    while !at.is_null() && (*at).paragraph.is_some() {
+        found = Some(at);
+        at = (*at).parent;
+    }
+    found
+}
+
+/// The spans around an image have no view that could fade it: their opacity goes into its own.
+pub(in crate::doc) unsafe fn opacity_of_spans(node: &Node) -> f32 {
+    paragraph_of_image(node).map_or(1., |p| boxes::effective_span_opacity(node.parent, p))
+}
+
+/// An image in a span is painted again with the text, for the opacity of the span can be another one.
+pub(super) unsafe fn follow_spans(image: *mut Node, span: Option<usize>) {
+    if span.is_some() {
+        (*image).dirty |= DIRTY_VISUAL;
+    }
+}
+
+/// The padding and the border of an image in a line. The layout tree has no box for it.
+pub(in crate::doc) unsafe fn image_insets(node: &Node) -> Option<[f32; 4]> {
+    let paragraph = (*paragraph_of_image(node)?).paragraph.as_deref()?;
+    Some(geometry::insets(&node.computed, paragraph.basis).map(|v| v as f32))
+}
+
+impl Builder {
+    pub(super) unsafe fn push_image(&mut self, node: *mut Node, index: usize, parent: Option<usize>, dpr: f32) {
+        let available = self.state.available.unwrap_or(MeasureWidth::MaxContent);
+        let c = &(*node).computed;
+        let size = crate::layout::replaced_size(node, available, dpr);
+        self.state.relative_image |= [c.width, c.min_width, c.max_width].into_iter().any(Dim::is_relative);
+        self.state.images.push(InlineImage { index, drawn: None });
+        let geometry = geometry::replaced(c, self.state.basis, size);
+        let item = self.push_atomic(parent, self.boxes[index].vertical_align);
+        self.state.atoms.push(Atom {
+            index, item, offset: 0, geometry, lines: Vec::new(), boxes: Vec::new(), paint: Vec::new(),
+        });
+    }
+}
+
+impl ParagraphState {
+    pub(crate) fn has_images(&self) -> bool {
+        !self.images.is_empty()
+    }
+
+    /// Takes over the images of an inline-block whose boxes start at `start` here.
+    pub(super) fn add_images(&mut self, inner: Vec<InlineImage>, start: usize) {
+        self.images.extend(inner.into_iter().map(|image| InlineImage { index: image.index + start, ..image }));
+    }
+
+    /// Notes where the image `boxes[index]` is drawn. False when it is not.
+    pub(super) fn place_image(&mut self, index: usize, bounds: Option<Frame>, frame: Frame) -> bool {
+        // In the order of `boxes`, as `collect` visits them.
+        let Ok(at) = self.images.binary_search_by_key(&index, |image| image.index) else { return false };
+        let is_hidden = self.hidden_boxes.iter().any(|&b| self.layout.boxes[b].inline_box == index);
+        let drawn = bounds.filter(|_| !is_hidden).map(|b| Drawn { frame, offset: (b.x, b.y) });
+        self.images[at].drawn = drawn;
+        drawn.is_some()
+    }
+
+    /// The images on the screen, in the order of the text.
+    pub(crate) fn drawn_images(&self) -> impl Iterator<Item = *mut Node> + '_ {
+        self.images.iter().filter(|image| image.drawn.is_some()).map(|image| self.boxes[image.index].0)
+    }
+
+    /// Whether the name of the paragraph can have changed with an image or a span in it.
+    pub(in crate::doc) unsafe fn has_new_name(&self) -> bool {
+        self.has_images() && self.boxes.iter().any(|&(node, _)| (*node).dirty & DIRTY_A11Y != 0)
+    }
+}
+
+impl<H: NativeHostConfig> Doc<H> {
+    /// Brings the images of a paragraph to the host after its text. `placed`: the lines were laid out again.
+    pub(in crate::doc) unsafe fn apply_images(
+        &mut self,
+        ptr: *mut Node,
+        placed: bool,
+        snapped_origin: (f32, f32),
+        in_scroll: Frame,
+        stats: &mut CommitStats,
+    ) {
+        let count = (*ptr).paragraph.as_ref().map_or(0, |p| p.images.len());
+        if count == 0 {
+            return;
+        }
+        let grid = self.layout.grid();
+        (*ptr).applied.has_lift_candidate = false;
+        for i in 0..count {
+            let p = (*ptr).paragraph.as_ref().unwrap();
+            let InlineImage { index, drawn } = p.images[i];
+            let node = p.boxes[index].0;
+            // Between the paragraph and an image in a span or an inline-block is no other view.
+            let mut around = (*node).parent;
+            while around != ptr {
+                (*around).applied.has_lift_candidate = true;
+                (*ptr).applied.has_lift_candidate = true;
+                around = (*around).parent;
+            }
+            let Some(Drawn { frame, offset: (x, y) }) = drawn else {
+                (*node).dirty = 0;
+                continue;
+            };
+            let place = (*ptr).applied.place.at((grid.device(x).into(), grid.device(y).into()));
+            let scroll_origin = (in_scroll.x + x - frame.x, in_scroll.y + y - frame.y);
+            self.apply_inline_box(node, (frame, place), placed, snapped_origin, scroll_origin, in_scroll, stats);
+        }
+        self.attach_host_children(ptr, stats);
+    }
+}

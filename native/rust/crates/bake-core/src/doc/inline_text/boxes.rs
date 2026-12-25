@@ -3,7 +3,7 @@ use crate::node::Node;
 use crate::paint_effects::radii::clamp_css_radii;
 use crate::sticky::POSITION_RELATIVE;
 use crate::style::{Dim, Frame, StyleComputed};
-use crate::tags::{DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX};
+use crate::tags::{Tag, DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX};
 
 /// A resolved inline child box decoration in paragraph-view coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -225,7 +225,7 @@ pub(super) unsafe fn any_child_has_inline_box_paint(
             continue;
         }
         let s = &child.computed;
-        if has_inline_box_geometry(s) {
+        if child.kind == Tag::Image || has_inline_box_geometry(s) {
             return true;
         }
         if (s.background_color >> 24) != 0
@@ -261,6 +261,11 @@ pub(super) unsafe fn collect_inline_box_paint_into(
         let f = p.layout.boxes[idx];
         let child = &*p.boxes[f.inline_box].0;
         if super::is_text_run(child) {
+            continue;
+        }
+        if child.kind == Tag::Image {
+            // The text runs around it, and its own view draws it.
+            has_box_layout = true;
             continue;
         }
         if has_inline_box_geometry(&child.computed) {

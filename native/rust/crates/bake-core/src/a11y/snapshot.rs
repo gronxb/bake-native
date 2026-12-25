@@ -3,7 +3,7 @@
 use super::name::{
     collect_descendant_text, effective_expanded, effective_role, error_message_text, find_node_by_id,
     is_grid_row,
-    label_element_name, resolve_labelled_by, root_of,
+    label_element_name, name_of_text_with_images, resolve_labelled_by, root_of,
 };
 use super::role::{role_name_from_author_only, AxRole, TriState};
 use super::text_value::plain_child_text_value;
@@ -149,7 +149,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
     let label = if let Some(lbl) = n.a11y.label.as_deref() {
         lbl.to_owned()
     } else if host_answers {
-        String::new()
+        name_of_text_with_images(node)
     } else {
         let by = resolve_labelled_by(node);
         let labels = if by.is_empty() {

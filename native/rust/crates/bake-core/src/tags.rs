@@ -138,10 +138,10 @@ impl Tag {
 
     pub fn defaults(self) -> TagDefaults {
         TagDefaults {
-            display: if self == Tag::Text {
-                DISPLAY_BLOCK
-            } else {
-                DISPLAY_FLEX
+            display: match self {
+                Tag::Text => DISPLAY_BLOCK,
+                Tag::Image => DISPLAY_INLINE_BLOCK,
+                _ => DISPLAY_FLEX,
             },
             box_sizing: 1,
             flex_direction: 1,
@@ -154,4 +154,21 @@ pub fn tag_name_cstr(tag: u32) -> *const c_char {
         .get(tag as usize)
         .map(|s| s.as_ptr())
         .unwrap_or(std::ptr::null())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A selector of the user-agent sheet for an element that no tag has is a rule for nothing.
+    #[test]
+    fn every_element_of_the_user_agent_sheet_exists() {
+        let live: Vec<_> = (0..TAG_COUNT).filter_map(Tag::from_u32).map(Tag::css_tag_name).collect();
+        let mut named = bake_css::USER_AGENT_CSS
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+            .filter(|word| word.starts_with("bake-"))
+            .peekable();
+        assert!(named.peek().is_some());
+        assert_eq!(named.find(|name| !live.contains(name)), None);
+    }
 }

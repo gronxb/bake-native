@@ -121,7 +121,7 @@ impl DocCore {
         eff_w: f32,
         eff_h: f32,
     ) {
-        let paragraph = inline_text::is_paragraph(&*node);
+        let paragraph = inline_text::is_paragraph(&*node, self.inline_images);
         let changed = paragraph != (*node).paragraph.is_some();
         if paragraph {
             let needs_layout = changed
@@ -174,15 +174,7 @@ impl DocCore {
                     computed_for_layout.height = or_own(computed_for_layout.height, h);
                 }
             }
-            let natural = match (*node).kind {
-                Tag::Image => (*node).image_natural_size,
-                Tag::Svg => (*node).custom.as_ref().and_then(|c| c.intrinsic_size),
-                _ => None,
-            };
-            let natural = natural.filter(|&(w, h)| w > 0.0 && h > 0.0).map(|(w, h)| w / h);
-            if let Some(ratio) = computed_for_layout.aspect_ratio.used(natural) {
-                computed_for_layout.aspect_ratio = AspectRatio::Fixed(ratio);
-            }
+            crate::layout::use_natural_ratio(&*node, &mut computed_for_layout);
             // A bar hosted outside the page has no layout box. Measuring just its
             // height as zero still lets flex stretch it to the viewport width.
             if (self.external_header && (*node).is_custom(crate::custom_view::CUSTOM_TYPE_HEADER))
