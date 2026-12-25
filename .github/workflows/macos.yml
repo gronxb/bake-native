@@ -58,7 +58,6 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          HERMES_PLUGIN_HASH: ${{ hashFiles('tools/build-hermes/Package.swift', 'tools/build-hermes/Plugins/**') }}
         run: node tools/ci-parity-plan.ts
 
   # Hermes VM + hermesc (and the static VM bake-jsi links), built from the commit pinned in the
