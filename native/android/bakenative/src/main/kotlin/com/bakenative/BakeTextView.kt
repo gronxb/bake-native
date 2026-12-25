@@ -71,6 +71,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var textAlign: Int = 0
     internal var textOverflow: Int = 0
     internal var textDirection: Int = 0
+    internal var unbroken = false
+        private set
     internal var lineHeightPx: Float = 0f
     internal var insetTopPx: Float = 0f
     internal var insetRightPx: Float = 0f
@@ -84,7 +86,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var lastLetterSpacingPx: Float = Float.NaN
     private var hasAppliedText: Boolean = false
     internal val density: Float = context.resources.displayMetrics.density
-    /** Its positions are in pixels of 8 for each dp for a text in one style, and in device pixels for `styledText`. */
+    /** Its positions are in pixels of 1/64 device pixel for a text in one style, and in device pixels for `styledText`. */
     internal var staticLayout: StaticLayout? = null
     /** The fonts of `staticLayout`'s text at their offsets in it, when it has several. */
     internal var layoutRuns: List<BakeFontRun>? = null
@@ -467,6 +469,15 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         insetRightPx = rightPx
         insetBottomPx = bottomPx
         insetLeftPx = leftPx
+        invalidate()
+    }
+
+    /** Whether the core made the box for unbroken lines, with the text and the insets it has now. */
+    internal fun applyUnbroken(value: Boolean) {
+        if (unbroken == value) return
+        unbroken = value
+        layoutDirty = true
+        directMeasuredWidthPx = -1
         invalidate()
     }
 

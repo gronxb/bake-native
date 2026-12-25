@@ -294,6 +294,9 @@ pub struct ResolvedTextRuns {
     pub text_overflow: u8,
     pub direction: u8,
     pub text_transform: u8,
+    /// The core made the box for unbroken lines: only the text's own line breaks end them. When `false`, a host with
+    /// [`BREAKS_LINES`](crate::NativeHostConfig::BREAKS_LINES) decides by the width of the text.
+    pub unbroken: bool,
     pub insets: [f32; 4],
 }
 
@@ -307,6 +310,7 @@ impl Default for ResolvedTextRuns {
             text_overflow: 0,
             direction: 0,
             text_transform: 0,
+            unbroken: false,
             insets: [0.0; 4],
         }
     }
@@ -332,8 +336,14 @@ impl ResolvedTextRuns {
             text_overflow,
             direction,
             text_transform,
+            unbroken: false,
             insets,
         }
+    }
+
+    #[inline]
+    pub fn with_unbroken(self, unbroken: bool) -> Self {
+        Self { unbroken, ..self }
     }
 
     /// # Safety

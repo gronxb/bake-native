@@ -1,9 +1,7 @@
-//! CSS `outline` (`solid`, `dashed`, `dotted`, rounded, `outline-offset`) and Chromium UA focus ring.
+//! CSS `outline` (`solid`, `dashed`, `dotted`, rounded, `outline-offset`).
 
 use bake_css::CssOutlineStyle;
 use bake_svg::{BoxCanvas, RoundedRect, SvgRgba};
-
-use super::geometry::argb_to_svg_rgba;
 
 /// Blink (`StrokeData::SetupPaintDashPathEffect`) switches dashed stroke ratios by zoomed
 /// device-pixel thickness: `>= 3` device px uses `2:1` (`dash=2w, gap=1w, step=3w`);
@@ -151,39 +149,6 @@ pub(super) fn paint_outline(
         }
         _ => {}
     }
-}
-
-/// Chromium's auto focus ring straddles the border edge (`[-1..+1]` in `#005FCC`) with a
-/// `1px` outer white halo (`[+1..+2]`) so it stays legible over dark surfaces.
-pub(super) fn paint_ua_focus_ring(
-    canvas: &mut BoxCanvas,
-    w: f32,
-    h: f32,
-    clamped_r: [f32; 4],
-    scale: f32,
-) {
-    paint_outline(
-        canvas,
-        w,
-        h,
-        clamped_r,
-        CssOutlineStyle::Solid,
-        1.0,
-        1.0,
-        argb_to_svg_rgba(0xFFFFFFFF),
-        scale,
-    );
-    paint_outline(
-        canvas,
-        w,
-        h,
-        clamped_r,
-        CssOutlineStyle::Solid,
-        2.0,
-        -1.0,
-        argb_to_svg_rgba(0xFF005FCC),
-        scale,
-    );
 }
 
 #[cfg(test)]

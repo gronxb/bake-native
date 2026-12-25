@@ -73,7 +73,7 @@ class TextRedrawAllocationTest {
 
         // The layout is larger than the text on the screen. Unscaled, its last lines are outside the canvas, and Android
         // does not draw them.
-        val toPx = view.density / BakeTextLineBreaker.PX_PER_DP
+        val toPx = 1f / BakeTextLineBreaker.LAYOUT_SCALE
         assertTrue("SETUP: both sides draw every line", layout.height * toPx <= canvas.height)
         val paint = view.paint
         val metrics = Paint.FontMetrics()
@@ -88,7 +88,7 @@ class TextRedrawAllocationTest {
                 val save = canvas.save()
                 canvas.translate(0f * (left + right), 0f * layout.getLineBaseline(i))
                 canvas.scale(toPx, toPx)
-                canvas.clipRect(-10000f, layout.getLineTop(i) - 1f, layout.width + 10000f, layout.getLineBottom(i) + 1f)
+                canvas.clipRect(-10000f / toPx, layout.getLineTop(i) - 1f, layout.width + 10000f / toPx, layout.getLineBottom(i) + 1f)
                 paint.isUnderlineText = false
                 paint.isStrikeThruText = false
                 layout.draw(canvas)

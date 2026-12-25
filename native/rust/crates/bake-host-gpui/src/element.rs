@@ -2,7 +2,11 @@
 //! directly onto Metal (macOS) / DirectX 11 (Windows) WITHOUT duplicating GPUI's Taffy layout.
 
 mod box_paint;
+mod clip;
+mod control_opacity;
 mod controls_paint;
+mod enlarged_paint;
+mod focus_ring;
 mod geometry;
 mod inline_paint;
 mod media_chrome_paint;
@@ -19,7 +23,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    App, BorderStyle, Bounds, ContentMask, Corners, Edges, Element, ElementId, FocusHandle,
+    App, BorderStyle, Bounds, Corners, Edges, Element, ElementId, FocusHandle,
     GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, Pixels,
     Point, SharedString, Size, Style, Window, point, px, quad, size,
 };
@@ -32,6 +36,7 @@ pub use geometry::{
 };
 #[allow(unused_imports)]
 pub(crate) use box_paint::paint_with_opacity;
+pub(crate) use clip::{clip_mask, clip_px};
 #[allow(unused_imports)]
 pub(crate) use geometry::{
     argb_to_hsla, compute_object_fit_box, font_weight_for_gpui_family,
@@ -50,7 +55,8 @@ use media_chrome_paint::{
     paint_chart_content, paint_image_content, paint_svg_content,
 };
 use pointer::register_pointer_handlers;
-use text_paint::{TextPaintParams, paint_text_content};
+pub(crate) use text_paint::TextPaintParams;
+use text_paint::paint_text_content;
 
 pub type ImeRegisterFn = Rc<dyn Fn(Bounds<Pixels>, &mut Window, &mut App)>;
 
@@ -91,12 +97,7 @@ impl BakePrepaintState {
             for rec in &scene.records {
                 let Some(mut element) = host.view_element(rec) else { continue };
                 let bounds = rec.world_aabb();
-                let mask = rec.content_clip.or(rec.clip_rect).map(|clip| ContentMask {
-                    bounds: Bounds {
-                        origin: point(origin.x + px(clip.x), origin.y + px(clip.y)),
-                        size: size(px(clip.w), px(clip.h)),
-                    },
-                });
+                let mask = rec.content_clip.or(rec.clip_rect).map(|clip| clip_mask(clip, origin, window.scale_factor()));
                 window.with_content_mask(mask, |window| {
                     element.prepaint_as_root(
                         point(origin.x + px(bounds.x), origin.y + px(bounds.y)),
@@ -161,73 +162,20 @@ fn paint_record(
         let bounds = content_bounds;
         let paint_content = |window: &mut Window, cx: &mut App| match &rec.content {
             PaintContent::Box => {}
-            PaintContent::Text {
-                text,
-                fragments,
-                inline_boxes,
-                color_argb,
-                font_size,
-                font_family,
-                font_weight,
-                font_synthesis_weight,
-                font_synthesis_style,
-                smoothing,
-                italic,
-                line_height,
-                text_align,
-                max_lines,
-                ellipsis,
-                preserve_spaces,
-                nowrap,
-                word_break,
-                rtl,
-                bg_argb,
-                text_decoration,
-                font_variant_numeric,
-                underline_offset,
-                letter_spacing,
-                insets,
-                ..
-            } => {
-                let params = TextPaintParams {
-                    rec,
-                    bounds,
-                    text,
-                    color_argb: *color_argb,
-                    font_size: *font_size,
-                    font_family,
-                    font_weight: *font_weight,
-                    font_synthesis_weight: *font_synthesis_weight,
-                    font_synthesis_style: *font_synthesis_style,
-                    smoothing: *smoothing,
-                    italic: *italic,
-                    line_height: *line_height,
-                    text_align: *text_align,
-                    max_lines: *max_lines,
-                    ellipsis: *ellipsis,
-                    inserted_ellipsis: false,
-                    preserve_spaces: *preserve_spaces,
-                    nowrap: *nowrap,
-                    word_break: *word_break,
-                    rtl: *rtl,
-                    bg_argb: *bg_argb,
-                    text_decoration: *text_decoration,
-                    font_variant_numeric: *font_variant_numeric,
-                    underline_offset: *underline_offset,
-                    letter_spacing: *letter_spacing,
-                    insets: *insets,
-                    default_font,
-                    ellipsis_cmap_glyph,
+            PaintContent::Text { inline_boxes, .. } => {
+                let Some(params) = TextPaintParams::of_record(rec, bounds, default_font, ellipsis_cmap_glyph) else {
+                    return;
                 };
                 paint_inline_boxes(rec, bounds, inline_boxes, svg_cache, window, cx);
-                if fragments.is_empty() && inline_boxes.is_empty() {
+                if let Some(pieces) = params.pieces() {
+                    painted_from_core(svg_cache, rec.node_ptr);
+                    for piece in pieces {
+                        paint_text_content(&piece, app_fonts, svg_cache, window, cx);
+                    }
+                } else {
+                    svg_cache.borrow_mut().page_lines.start(rec.node_ptr);
                     let lines = paint_text_content(&params, app_fonts, svg_cache, window, cx);
                     painted(svg_cache, rec.node_ptr, lines);
-                } else {
-                    painted_from_core(svg_cache, rec.node_ptr);
-                    for fragment in fragments {
-                        paint_text_content(&params.fragment(fragment), app_fonts, svg_cache, window, cx);
-                    }
                 }
             }
             PaintContent::Chart { points, line_color_argb } => {
@@ -287,7 +235,7 @@ fn paint_record(
                         selection_utf8: *selection_utf8,
                         marked_utf8: *marked_utf8,
                         color_argb: *color_argb,
-                        placeholder_color_argb: *placeholder_color_argb,
+                        placeholder_color_argb: placeholder_color_argb.unwrap_or_default(),
                         font_variant_numeric: *font_variant_numeric,
                         font_size: *font_size,
                         line_height: *line_height,
@@ -348,11 +296,8 @@ fn paint_record(
             }
         };
         if let Some(c) = rec.content_clip {
-            let mask_bounds = Bounds {
-                origin: point(origin.x + px(c.x), origin.y + px(c.y)),
-                size: size(px(c.w.max(0.0)), px(c.h.max(0.0))),
-            };
-            window.with_content_mask(Some(ContentMask { bounds: mask_bounds }), |window| {
+            let mask = clip_mask(c, origin, window.scale_factor());
+            window.with_content_mask(Some(mask), |window| {
                 paint_content(window, cx)
             });
         } else {
@@ -364,11 +309,8 @@ fn paint_record(
     };
 
     if let Some(c) = rec.clip_rect {
-        let mask_bounds = Bounds {
-            origin: point(origin.x + px(c.x), origin.y + px(c.y)),
-            size: size(px(c.w.max(0.0)), px(c.h.max(0.0))),
-        };
-        window.with_content_mask(Some(ContentMask { bounds: mask_bounds }), |window| {
+        let mask = clip_mask(c, origin, window.scale_factor());
+        window.with_content_mask(Some(mask), |window| {
             draw_inner(window, cx);
         });
     } else {
@@ -457,6 +399,10 @@ impl Element for BakeGpuiRootElement {
                 h.hovered_cursor_style(),
             )
         };
+        // A dialog in its own layer may blur the whole page.
+        let blurred =
+            separate_modals || prepaint.scene.records.iter().any(|r| crate::backdrop::backdrop_blur_css_px(r).is_some());
+        self.svg_cache.borrow_mut().page_lines.begin(blurred);
         if !separate_modals {
             window.set_cursor_style(cursor_style, &prepaint.hitbox);
         }
@@ -617,6 +563,7 @@ impl Element for BakeGpuiModalOverlayElement {
         };
         window.set_cursor_style(cursor_style, &prepaint.hitbox);
         drawn_text::begin(&self.svg_cache, &prepaint.scene.left_out, false);
+        self.svg_cache.borrow_mut().page_lines.begin_layer();
         let shifted_page_records = if prepaint
             .scene
             .records

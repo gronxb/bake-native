@@ -15,6 +15,7 @@ use std::sync::Arc;
 use bake_core::style::Transform2D;
 use gpui::RenderImage;
 
+use crate::enlarged_pictures::{CopyJob, EnlargedPictures, MadeCopy, Source};
 use crate::pictures::{DecodedPictures, Picture, Pictures};
 
 pub use decode::{
@@ -53,6 +54,8 @@ pub struct SvgImageCache {
     pub(crate) pictures: Pictures,
     /// What the painters drew in the last frame, for the parity layout dump.
     pub drawn_text: crate::drawn_text::DrawnText,
+    /// The lines the page drew in this frame, for the copy behind a blur.
+    pub(crate) page_lines: crate::text_lines::PageLines,
     pub(crate) backdrops: crate::backdrop::BackdropCache,
     pub(crate) page_backdrop_snapshot: Option<(gpui::Point<gpui::Pixels>, Vec<crate::scene::PaintRecord>)>,
     pub(crate) decorations: crate::decorations::DecorationCache,
@@ -70,6 +73,7 @@ pub struct SvgImageCache {
     /// Remote images that were to be painted and are not in `media`.
     missing: Vec<String>,
     decoded: DecodedPictures,
+    enlarged: EnlargedPictures,
     pub base_dir: Option<PathBuf>,
 }
 
@@ -83,6 +87,7 @@ impl SvgImageCache {
     fn new_in(pictures: Pictures) -> Self {
         Self {
             drawn_text: Default::default(),
+            page_lines: Default::default(),
             backdrops: crate::backdrop::BackdropCache::new(pictures.clone()),
             page_backdrop_snapshot: None,
             decorations: crate::decorations::DecorationCache::new(pictures.clone()),
@@ -99,6 +104,7 @@ impl SvgImageCache {
             viewer: Default::default(),
             missing: Vec::new(),
             decoded: Default::default(),
+            enlarged: Default::default(),
             base_dir: None,
             pictures,
         }
@@ -120,6 +126,35 @@ impl SvgImageCache {
         self.pictures.live()
     }
 
+    /// The enlarged copies on their way. A test that reads the screen waits until there is none, and
+    /// for one more frame.
+    #[doc(hidden)]
+    pub fn copies_being_made(&self) -> usize {
+        self.enlarged.being_made()
+    }
+
+    #[doc(hidden)]
+    pub fn copies_started(&self) -> usize {
+        self.enlarged.started()
+    }
+
+    /// The enlarged copy to draw for `media` at `drawn` device pixels, and one to make.
+    pub(crate) fn enlarged(
+        &mut self,
+        media: &DecodedMedia,
+        drawn: [f32; 2],
+    ) -> (Option<Arc<RenderImage>>, Option<CopyJob>) {
+        let DecodedMedia::Raster { image, bgra_pixels, width, height } = media else {
+            return (None, None);
+        };
+        let source = Source { id: image.id, pixels: bgra_pixels, size: [*width, *height] };
+        self.enlarged.show(source, drawn)
+    }
+
+    pub(crate) fn put_enlarged(&mut self, made: MadeCopy) {
+        self.enlarged.put(made, &self.pictures);
+    }
+
     /// Before the page paints: lets go of the pictures that are not needed any more and drops them
     /// from the atlas. The modal layer paints later in the same frame, from the same cache.
     pub(crate) fn begin_frame(&mut self, window: &mut gpui::Window) {
@@ -132,6 +167,7 @@ impl SvgImageCache {
         self.font_lines
             .retain(|_, line| line.as_ref().is_some_and(|l| l.picture.shown_in_last_frame()));
         self.decoded.forget_uncached();
+        self.enlarged.forget_unused();
         let too_large = self.pictures.too_many_unused();
         if too_large {
             self.canvases.retain(|_, (_, picture)| picture.shown_in_last_frame());

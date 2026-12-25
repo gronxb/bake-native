@@ -1,5 +1,6 @@
 package com.bakenative
 
+import android.annotation.SuppressLint
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Build
@@ -37,9 +38,11 @@ internal fun BakeText.ensureLayout(widthPx: Float): StaticLayout {
 }
 
 /** A paragraph of several styles whose own line fragments cannot be drawn. */
+@SuppressLint("WrongConstant") // The constant of Layout has the same value in every version.
 private fun BakeText.styledLayout(styled: CharSequence, widthPx: Float): StaticLayout {
-    val noWrap = maxLines == 1 && textOverflow == 0
-    val width = ceil(if (noWrap) max(widthPx, Layout.getDesiredWidth(styled, paint)) else widthPx).toInt()
+    val desired = Layout.getDesiredWidth(styled, paint)
+    val whole = staysWhole(desired, BakeTextLineBreaker.widthUnits(widthPx.toDouble()))
+    val width = ceil(if (whole) max(widthPx, desired) else widthPx).toInt()
     val builder = StaticLayout.Builder.obtain(styled, 0, styled.length, paint, max(1, width))
         .setAlignment(
             when (textAlign) {
@@ -64,30 +67,25 @@ private fun BakeText.directionHeuristic() =
 
 private fun BakeText.clampLines(): Int = if (maxLines > 0) maxLines else if (textOverflow != 0) 1 else 0
 
-/** One line in any box, or a text that fits. */
-private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int, spacingSlackDp: Float = 3f): Boolean {
-    // The core measures without the spacing and adds it, so its width and the drawn one can differ (#611).
-    val slackDp = if (lastLetterSpacingPx == 0f) BakeTextLineBreaker.SLACK_DP else spacingSlackDp
-    return (maxLines == 1 && textOverflow == 0) ||
-        BakeTextLineBreaker.staysWhole(widestPx, widthUnits, density, slackDp)
-}
+/**
+ * True when only the text's own line breaks end its lines: one line in any box, a box that the core made
+ * for unbroken lines, or a text that fits. The core measures without the spacing and adds it. With spacing
+ * Android draws no ligatures, so the drawn text can be wider than the core's (#611).
+ */
+private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int): Boolean =
+    (maxLines == 1 && textOverflow == 0) || unbroken ||
+        BakeTextLineBreaker.staysWhole(widestPx, widthUnits)
 
+@SuppressLint("WrongConstant") // The constant of Layout has the same value in every version.
 private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val runs = resolvedRuns
     val fm = paint.fontMetrics
-    val lineH = if (lineHeightPx > 0f) lineHeightPx else fm.descent - fm.ascent
-    val oneLineBox = maxLines == 1 || ' ' !in textValue || height - insetTopPx - insetBottomPx < lineH * 1.5f
-    val whole = staysWhole(
-        BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines),
-        widthUnits,
-        // In a higher box the core has counted more lines.
-        if (oneLineBox) 3f else BakeTextLineBreaker.SLACK_DP,
-    )
+    val whole = staysWhole(BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines), widthUnits)
     // Lines drawn by the layout are cut out one by one, so they must not lie over each other.
-    val extra = (lineHeightPx - (fm.descent - fm.ascent)).coerceAtLeast(0f) * BakeTextLineBreaker.PX_PER_DP / density
+    val extra = (lineHeightPx - (fm.descent - fm.ascent)).coerceAtLeast(0f) * BakeTextLineBreaker.LAYOUT_SCALE
     fun buildLayout(src: CharSequence, limitLines: Int): StaticLayout =
         BakeTextLineBreaker.breakLines(
-            if (lastLetterSpacingPx == 0f) src else withoutSpacingAtBreaks(src), paint, widthUnits, density, whole,
+            if (lastLetterSpacingPx == 0f) src else withoutSpacingAtBreaks(src), paint, widthUnits, whole,
         ) {
             setTextDirection(directionHeuristic())
             setLineSpacing(extra, 1f)
@@ -114,15 +112,18 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
         return buildLayout(layoutSource.subSequence(0, end), clampLines)
     }
     val prefix = layoutText.substring(0, lineStart)
-    // No line ends inside the last one, and a zero-width space in it would take room and let the sign go to a line
+    // No line ends inside the last one, and an added character in it would take room and let the sign go to a line
     // of its own.
-    var last = layoutText.substring(lineStart, lineEnd).replace("\u200B", "").trimEnd('\n', '\r')
+    var last = withoutLineBreakMarks(layoutText, lineStart, lineEnd).trimEnd('\n', '\r')
     val clampedRuns = lineRuns?.let { BakeTextLineBreaker.runsWithoutBreaks(layoutText, lineStart, it) }
     val signFace = signTypeface(sign, fontFamilies, if (lastWeight > 0) lastWeight else 400, lastItalic, fontSynthesis)
-    val limitW = widthUnits / 64f - signAdvance(sign, signFace)
-    while (last.isNotEmpty()) {
-        if (paint.drawnAdvance(last, 0, last.length) <= limitW) break
-        last = BakeTextLayoutMath.dropLastCodePoint(last)
+    // The letters and the sign at the size the lines are broken at.
+    BakeTextLineBreaker.atLayoutSize(paint) {
+        val limit = widthUnits - signAdvance(sign, signFace)
+        while (last.isNotEmpty()) {
+            if (paint.drawnAdvance(last, 0, last.length) <= limit) break
+            last = BakeTextLayoutMath.dropLastCodePoint(last)
+        }
     }
     fun clamped(): StaticLayout {
         val clampedText = "$prefix$last$sign"
@@ -195,9 +196,14 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
             directLine = null
             directMeasuredWidthPx = widthUnits
             if (!hasMixedRuns && textDirection == 0 && textAlign != 3 && textValue.indexOf('\n') < 0 && textValue.indexOf('\r') < 0) {
-                measuredDirectW = BakeTextLineBreaker.widestLinePx(textValue, paint, null, measuredLines)
+                val line = BakeTextLineBreaker.atLayoutSize(paint) {
+                    val shaped = measuredLines?.line(textValue, paint)
+                    val advance = BakeTextLineBreaker.advance(textValue, 0, textValue.length, paint, shaped)
+                    measuredDirectW = max(0f, advance / BakeTextLineBreaker.LAYOUT_SCALE)
+                    shaped
+                }
                 canUseDirectSingleLine = staysWhole(measuredDirectW, widthUnits)
-                if (canUseDirectSingleLine) directLine = measuredLines?.line(textValue, paint)
+                if (canUseDirectSingleLine) directLine = line
             } else {
                 canUseDirectSingleLine = false
             }
@@ -229,10 +235,22 @@ private fun BakeText.drawDirectSingleLine(
     val line = directLine
     val end = textValue.length
     drawTextWithShadows(canvas) { c, p, ox, oy ->
-        if (Build.VERSION.SDK_INT >= 29 && line != null) {
-            Text29.draw(c, line, end, drawX + ox, baselineY + oy, p)
-        } else {
+        if (p.maskFilter != null) {
+            // The radius of a blur would be scaled with the canvas.
             c.drawText(textValue, drawX + ox, baselineY + oy, p)
+        } else {
+            // The letters are those that were measured. The canvas brings them to their size on the screen.
+            val scaled = c.save()
+            c.translate(drawX + ox, baselineY + oy)
+            c.scale(1f / BakeTextLineBreaker.LAYOUT_SCALE, 1f / BakeTextLineBreaker.LAYOUT_SCALE)
+            BakeTextLineBreaker.atLayoutSize(p) {
+                if (Build.VERSION.SDK_INT >= 29 && line != null) {
+                    Text29.draw(c, line, end, 0f, 0f, p)
+                } else {
+                    c.drawText(textValue, 0f, 0f, p)
+                }
+            }
+            c.restoreToCount(scaled)
         }
     }
     drawTextDecorations(canvas, drawX, measuredDirectW, baselineY)
@@ -266,7 +284,7 @@ private fun BakeText.drawMultiLineLayout(
             }
             val baselineY = BakeTextLayoutMath.lineBaseline(i, insetTopPx, lineHeightPx, ascentPx, textH)
             val hasDecoration = (lastTextDecoration and 3) != 0
-            val hasBreaks = runs == null && src.indexOf('\u200B', start).let { it in start until end }
+            val hasBreaks = runs == null && nextLineBreakMark(src, start, end) < end
             val advance = when {
                 textAlign == 0 && !hasDecoration -> 0f
                 runs != null && lastLetterSpacingPx != 0f -> {
@@ -275,8 +293,8 @@ private fun BakeText.drawMultiLineLayout(
                 // Measured now, with the paint back at its size in device pixels.
                 lastLetterSpacingPx == 0f -> sl.getLineMax(i)
                 hasBreaks -> {
-                    // As it is drawn: the paint adds its spacing to a zero-width space too.
-                    val shown = src.substring(start, sl.getLineVisibleEnd(i)).replace("\u200B", "")
+                    // As it is drawn: the paint adds its spacing to an added character too.
+                    val shown = withoutLineBreakMarks(src, start, sl.getLineVisibleEnd(i))
                     paint.drawnAdvance(shown, 0, shown.length)
                 }
                 else -> paint.drawnAdvance(src, start, sl.getLineVisibleEnd(i))
@@ -287,7 +305,7 @@ private fun BakeText.drawMultiLineLayout(
                     drawMixedRunsSegment(c, src, start, end, lineX + ox, baselineY + oy, p, runs)
                 }
             } else if (hasBreaks) {
-                val cleaned = src.substring(start, end).replace("\u200B", "")
+                val cleaned = withoutLineBreakMarks(src, start, end)
                 drawTextWithShadows(canvas) { c, p, ox, oy ->
                     c.drawText(cleaned, lineX + ox, baselineY + oy, p)
                 }
@@ -304,11 +322,14 @@ private fun BakeText.drawMultiLineLayout(
         // Right-to-left and justified text is drawn by the layout itself, for the order of its runs, Arabic
         // shaping and the space between words. The canvas is scaled to the layout's own pixels, so nothing
         // breaks the lines a second time. Each line goes to its own baseline and edge.
+        val toPx = 1f / BakeTextLineBreaker.LAYOUT_SCALE
+        // Letters may reach this far out of their line.
+        val beside = 10000f / toPx
         for (i in 0 until sl.lineCount) {
             val targetBaseline = BakeTextLayoutMath.lineBaseline(i, insetTopPx, lineHeightPx, ascentPx, textH)
             var lineX = 0f
             var lineW = 0f
-            BakeTextLineBreaker.atLayoutSize(paint, density) { toPx ->
+            BakeTextLineBreaker.atLayoutSize(paint) {
                 val lineLeft = sl.getLineLeft(i) * toPx
                 val lineRight = sl.getLineRight(i) * toPx
                 val lineDx = BakeTextLayoutMath.computeRtlLineDx(textDirection, textAlign, contentW, lineLeft, lineRight)
@@ -318,9 +339,9 @@ private fun BakeText.drawMultiLineLayout(
                 canvas.translate(insetLeftPx + lineDx, targetBaseline - sl.getLineBaseline(i) * toPx)
                 canvas.scale(toPx, toPx)
                 if (sl.lineCount > 1) {
-                    val clipTop = sl.getLineTop(i) - if (i == 0) 10000f else 0f
-                    val clipBottom = sl.getLineBottom(i) + if (i == sl.lineCount - 1) 10000f else 0f
-                    canvas.clipRect(-10000f, clipTop, sl.width + 10000f, clipBottom)
+                    val clipTop = sl.getLineTop(i) - if (i == 0) beside else 0f
+                    val clipBottom = sl.getLineBottom(i) + if (i == sl.lineCount - 1) beside else 0f
+                    canvas.clipRect(-beside, clipTop, sl.width + beside, clipBottom)
                 }
                 paint.isUnderlineText = false
                 paint.isStrikeThruText = (lastTextDecoration and 2) != 0
@@ -380,7 +401,7 @@ private fun BakeText.measureMixedRunsAdvance(
     return total
 }
 
-/** The parts of a line in one font each, without the zero-width spaces, which are only there to break lines. */
+/** The parts of a line in one font each, without the characters that are only there to break lines. */
 private inline fun forEachDrawnPart(
     src: CharSequence,
     start: Int,
@@ -392,8 +413,7 @@ private inline fun forEachDrawnPart(
         var from = max(start, run.start)
         val runEnd = min(end, run.end)
         while (from < runEnd) {
-            var to = from
-            while (to < runEnd && src[to] != '\u200B') to++
+            val to = nextLineBreakMark(src, from, runEnd)
             if (to > from) part(from, to, run)
             from = to + 1
         }

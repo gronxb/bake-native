@@ -138,6 +138,9 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
         onNaturalSize = null
     }
 
+    /** The payload of `load`: the size of the file in CSS px, whatever the box and the density are. */
+    internal fun naturalSizeJson(): String = "{\"naturalWidth\":$natWDp,\"naturalHeight\":$natHDp}"
+
     fun setLoadHandlers(onLoad: (() -> Unit)?, onError: ((String) -> Unit)?) {
         onLoadListener = onLoad
         onErrorListener = onError

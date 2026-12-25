@@ -336,7 +336,7 @@ fn union(old: Option<Frame>, f: Frame) -> Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{doc::display_list::record_inline, paint_effects::display::PaintList};
+    use crate::{doc::{display_list::record_inline, snap::SnappedCorner}, paint_effects::display::PaintList};
     use bake_host::paint::PaintSpan;
 
     /// The hosts read the same file, so a field that moves on one side fails there or here.
@@ -408,7 +408,7 @@ mod tests {
             ..Default::default()
         };
         let mut items = [PaintItem::default(); 5];
-        record_inline(&p, items.iter_mut());
+        record_inline(&p, items.iter_mut(), SnappedCorner::default());
         let words: Vec<u32> = items
             .iter()
             .flat_map(|i| [&[i.tag, i.flags][..], &i.node_id, &i.xywh.map(f32::to_bits), &i.payload].concat())

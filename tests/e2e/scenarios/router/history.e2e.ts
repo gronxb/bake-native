@@ -1,6 +1,12 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
+import { cssScale } from '../../support/css-box.ts';
+import { isMobile } from '../../support/platform.ts';
+import { VIEWPORT } from '../../support/viewport.ts';
+
+/** CSS px. The padding of `.screen` in the example. */
+const PADDING = 24;
 
 for (const id of ['router', 'router-react'] as const) {
   const options = { tags: scenarioTags(id), timeout: 90000 };
@@ -224,6 +230,27 @@ for (const id of ['router', 'router-react'] as const) {
     await screen.getByText('Try back').tap();
     await expect(screen.getByText('Already at start')).toBeVisible();
   });
+
+  // A page with `flex: 1` at its root, whose action has `margin-top: auto`.
+  test(
+    `${id} a page with flex: 1 is as high as its screen`,
+    options,
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openCity({ app, device, platform, screen });
+      await screen.getByRole('button', 'Sign out').tap();
+      const heading = screen.getByText('Signed out');
+      await expect(heading).toBeVisible();
+      const scale = await cssScale(platform, device);
+      const top = await atRest(heading);
+      const action = await atRest(screen.getByTestId('sign-in'));
+      // The suite fixes the size of the web page and of the desktop window; the device decides its own.
+      const end = isMobile(platform) ? (await device!.viewport()).height : top.y + (VIEWPORT.height - PADDING) * scale;
+      const gap = (end - action.y - action.height) / scale - PADDING;
+      expect(gap, 'CSS px between the page and the end of its screen').toBeGreaterThanOrEqual(-2);
+      // A phone may keep a system bar below the page: Android's three buttons take 48.
+      expect(gap, 'CSS px between the page and the end of its screen').toBeLessThanOrEqual(isMobile(platform) ? 48 : 2);
+    },
+  );
 
   test(
     `${id} a deep link starts a new root and search belongs to that visit`,

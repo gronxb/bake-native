@@ -13,6 +13,7 @@ internal class BakeTextMeasurer(
     private val density: Float,
     context: Context? = null,
 ) {
+    /** Shared with the views: a text drawn as one line is shaped once, when it is measured. */
     val lines = BakeTextLines()
 
     // Rust caches layout sizes. Reuse the paint needed to shape a miss.
@@ -59,7 +60,7 @@ internal class BakeTextMeasurer(
                 return BakeTextLayoutMath.packFloats(desiredDp, unbrokenLines(text, maxLines) * naturalLineHDp)
             }
             val widthUnits = BakeTextLineBreaker.widthUnits(maxWidthDp.toDouble() * density)
-            if (maxLines == 1 || BakeTextLineBreaker.staysWhole(widestPx, widthUnits, density)) {
+            if (maxLines == 1 || BakeTextLineBreaker.staysWhole(widestPx, widthUnits)) {
                 val width = min(desiredDp, maxWidthDp)
                 return BakeTextLayoutMath.packFloats(width, unbrokenLines(text, maxLines) * naturalLineHDp)
             }
@@ -70,7 +71,7 @@ internal class BakeTextMeasurer(
             } else {
                 BakeFontRegistry.toSpannable(lineText, BakeTextLineBreaker.lineRuns(text, lineText, runs))
             }
-            val sl = BakeTextLineBreaker.breakLines(source, paint, widthUnits, density, whole = false) {
+            val sl = BakeTextLineBreaker.breakLines(source, paint, widthUnits, whole = false) {
                 if (maxLines > 0) {
                     setMaxLines(maxLines)
                     setEllipsize(TextUtils.TruncateAt.END)

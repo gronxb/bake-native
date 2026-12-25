@@ -5,26 +5,33 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{Pixels, Window};
+use gpui::{Bounds, Pixels, Window, point, px, size};
 #[cfg(target_os = "macos")]
-use gpui::{FontStyle, SharedString, TextRun, point, px};
+use gpui::{FontStyle, SharedString, TextRun};
 
 use super::canvas::BackdropCanvas;
+use crate::element::TextPaintParams;
 #[cfg(target_os = "macos")]
 use crate::element::{
     argb_to_hsla, blink_aligned_paint_y, letter_spaced_glyph_x,
     raw_glyph_id,
 };
 use crate::fonts::AppFontRegistry;
-use crate::host::wrap_text_lines_styled;
 use crate::images::SvgImageCache;
-use crate::scene::{PaintContent, PaintRecord};
+use crate::scene::PaintRecord;
+use crate::text_lines::{PageLine, PageLines};
+#[cfg(target_os = "macos")]
+use crate::text_lines::spaced_width;
 
-/// Returns the number of lines drawn, 0 when there is no text or nothing to draw it with.
+/// Draws the text of `rec` in the pieces the core placed, else in the lines the page has drawn. It breaks, measures
+/// and aligns nothing itself.
+///
+/// Returns the number of the page's lines it drew, 0 when it drew the core's pieces or nothing.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn composite_record_text(
     canvas: &mut BackdropCanvas,
     rec: &PaintRecord,
+    page_lines: &PageLines,
     origin: gpui::Point<Pixels>,
     scale: f32,
     scissor: [i32; 4],
@@ -34,42 +41,64 @@ pub(crate) fn composite_record_text(
     svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
 ) -> u32 {
-    let PaintContent::Text {
-        text,
+    if rec.opacity <= 0.001 {
+        return 0;
+    }
+    // In the space of the records. `origin` is only for the glyphs that macOS places in the window.
+    let b = rec.bounds;
+    let bounds = Bounds::new(point(px(b.x), px(b.y)), size(px(b.w), px(b.h)));
+    let Some(whole) = TextPaintParams::of_record(rec, bounds, default_font, ellipsis_cmap_glyph) else {
+        return 0;
+    };
+    if let Some(pieces) = whole.pieces() {
+        for piece in pieces {
+            let line = std::iter::once(PageLine { text: piece.text, ellipsis: false, x: 0.0 });
+            composite_text(canvas, &piece, line, origin, scale, scissor, app_fonts, svg_cache, window);
+        }
+        return 0;
+    }
+    composite_text(canvas, &whole, page_lines.of(rec.node_ptr), origin, scale, scissor, app_fonts, svg_cache, window)
+}
+
+/// Returns the number of lines drawn, 0 when there is nothing to draw them with.
+#[allow(clippy::too_many_arguments)]
+fn composite_text<'l>(
+    canvas: &mut BackdropCanvas,
+    p: &TextPaintParams<'_>,
+    lines: impl Iterator<Item = PageLine<'l>>,
+    origin: gpui::Point<Pixels>,
+    scale: f32,
+    scissor: [i32; 4],
+    app_fonts: &Rc<RefCell<AppFontRegistry>>,
+    svg_cache: &Rc<RefCell<SvgImageCache>>,
+    window: &mut Window,
+) -> u32 {
+    let (rec, text, font_family) = (p.rec, p.text, p.font_family);
+    let (default_font, ellipsis_cmap_glyph) = (p.default_font, p.ellipsis_cmap_glyph);
+    let TextPaintParams {
         color_argb,
         font_size,
-        font_family,
         font_weight,
         font_synthesis_weight,
         font_synthesis_style,
         smoothing,
         italic,
         line_height,
-        text_align,
-        max_lines,
-        ellipsis,
-        preserve_spaces,
-        nowrap,
-        word_break,
         rtl,
         font_variant_numeric,
         letter_spacing,
         insets,
         ..
-    } = &rec.content
-    else {
-        return 0;
-    };
-    if text.is_empty() || rec.opacity <= 0.001 {
-        return 0;
-    }
-
-    let content_x = rec.bounds.x + insets[3];
-    let content_y = rec.bounds.y + insets[0];
-    let content_w = (rec.bounds.w - insets[3] - insets[1]).max(0.0);
-    let content_h = (rec.bounds.h - insets[0] - insets[2]).max(0.0);
+    } = p;
+    let content_x = f32::from(p.bounds.origin.x) + insets[3];
+    let content_y = f32::from(p.bounds.origin.y) + insets[0];
     let colors = rec.text_colors(*color_argb);
     let (eff_argb, eff_opacity) = (colors.paint, colors.opacity);
+
+    // The page draws the "…" the core placed with the glyph the core measured, except with the GPUI text system.
+    let raster_line = |line: PageLine<'l>| {
+        if p.inserted_ellipsis { PageLine { text: "", ellipsis: true, ..line } } else { line }
+    };
 
     let use_custom = cfg!(target_os = "macos")
         && app_fonts
@@ -87,98 +116,24 @@ pub(crate) fn composite_record_text(
             natural_lh
         };
         let ls = *letter_spacing;
-        let has_ls = ls.abs() > 0.01;
-        let wrapped = wrap_text_lines_styled(
-            text,
-            content_w,
-            *max_lines,
-            *ellipsis,
-            *preserve_spaces,
-            *nowrap,
-            *word_break,
-            |seg| {
-                let base = app_fonts
-                    .borrow_mut()
-                    .measure_line_width_directed(
-                        seg,
-                        font_family,
-                        default_font,
-                        *font_size,
-                        *font_weight,
-                        *italic,
-                        *rtl,
-                        *font_variant_numeric,
-                    )
-                    .unwrap_or(0.0);
-                if has_ls && seg != "…" {
-                    (base + ls * (seg.chars().count() as f32)).max(0.0)
-                } else {
-                    base
-                }
-            },
-        );
-        let center_y = false;
-        let y_start = if center_y && wrapped.len() <= 1 {
-            ((content_h - lh_f * (wrapped.len() as f32)) * 0.5).max(0.0)
-        } else {
-            0.0
-        };
         let asc_r = bake_text::round_device(f64::from(font_asc.abs()), s) as f32;
         let desc_r = bake_text::round_device(f64::from(font_desc.abs()), s) as f32;
         let above = bake_core::doc::half_leading_above(lh_f - (asc_r + desc_r), s as f32);
-        for (idx, (line, has_ell)) in wrapped.iter().enumerate() {
-            let full_line: std::borrow::Cow<'_, str> = if *has_ell {
-                std::borrow::Cow::Owned(format!("{line}…"))
-            } else {
-                std::borrow::Cow::Borrowed(line.as_str())
-            };
-            if full_line.is_empty() {
+        let mut count = 0u32;
+        for line in lines.map(raster_line) {
+            let y_pos = content_y + lh_f * (count as f32);
+            count += 1;
+            if line.text.is_empty() && !line.ellipsis {
                 continue;
             }
-            let align_str = if matches!(*text_align, 1 | 2) {
-                full_line.trim_end_matches(' ')
-            } else {
-                full_line.as_ref()
-            };
-            let paint_str = crate::fonts::line_paint_slice(
-                line.as_str(),
-                *text_align,
-                *has_ell,
-                *preserve_spaces,
-                *rtl,
-            );
-            let base_line_w = app_fonts
-                .borrow_mut()
-                .measure_line_width_directed(
-                    align_str,
-                    font_family,
-                    default_font,
-                    *font_size,
-                    *font_weight,
-                    *italic,
-                    *rtl,
-                    *font_variant_numeric,
-                )
-                .unwrap_or(0.0);
-            let line_w = if has_ls {
-                (base_line_w + ls * (align_str.chars().count() as f32)).max(0.0)
-            } else {
-                base_line_w
-            };
-            let x_off = match *text_align {
-                1 => ((content_w - line_w) * 0.5).max(0.0),
-                2 => (content_w - line_w).max(0.0),
-                _ => 0.0,
-            };
-            let x_pos = content_x + x_off;
-            let y_pos = content_y + y_start + lh_f * (idx as f32);
+            let x_pos = content_x + line.x;
             let target_baseline =
                 bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
             let x_snapped = (x_pos * scale * 4.0).round() * 0.25;
             let quarter_x = ((x_snapped - x_snapped.floor()) * 4.0).floor() as u8;
             if let Some(rl) = app_fonts.borrow_mut().raster_line(
-                paint_str,
-                *has_ell,
+                line.text,
+                line.ellipsis,
                 font_family,
                 default_font,
                 *font_size,
@@ -208,10 +163,9 @@ pub(crate) fn composite_record_text(
                 );
             }
         }
-        return wrapped.len() as u32;
+        return count;
     }
 
-    let lines;
     #[cfg(target_os = "macos")]
     {
         let mut font = window.text_style().font();
@@ -238,7 +192,6 @@ pub(crate) fn composite_record_text(
             natural_lh
         };
         let ls = *letter_spacing;
-        let has_ls = ls.abs() > 0.01;
         let color = argb_to_hsla(eff_argb, eff_opacity);
         let shape_single = |seg: &str, window: &mut Window| {
             let run = TextRun {
@@ -318,53 +271,23 @@ pub(crate) fn composite_record_text(
             }
         };
 
-        let mut blit_line = |line_str: &str, has_ell: bool, y_f: f32, window: &mut Window| {
-            let shaped = shape_single(line_str, window);
-            let base_w: f32 = shaped.width.into();
-            let s_w = if has_ls {
-                (base_w + ls * (line_str.chars().count() as f32)).max(0.0)
-            } else {
-                base_w
-            };
-            let ell_w = if has_ell {
-                window
-                    .text_system()
-                    .advance(fid, px(*font_size), '…')
-                    .map(|sz| f32::from(sz.width))
-                    .unwrap_or_else(|_| f32::from(shape_single("…", window).width))
-            } else {
-                0.0
-            };
-            let align_w = if (*text_align == 1 || *text_align == 2) && !has_ell {
-                let trimmed = line_str.trim_end_matches([' ', '\t']);
-                if trimmed.len() < line_str.len() {
-                    let tb: f32 = shape_single(trimmed, window).width.into();
-                    if has_ls {
-                        (tb + ls * (trimmed.chars().count() as f32)).max(0.0)
-                    } else {
-                        tb
-                    }
-                } else {
-                    s_w
-                }
-            } else {
-                s_w
-            };
-            let extra_w = (content_w - (align_w + ell_w)).max(0.0);
-            let x_off = match *text_align {
-                1 => extra_w * 0.5,
-                2 => extra_w,
-                _ => 0.0,
-            };
-            if !line_str.is_empty() {
-                blit_shaped(canvas, line_str, &shaped, content_x + x_off, y_f, window);
+        let mut count = 0u32;
+        for line in lines {
+            let y_f = content_y + lh_f * (count as f32);
+            count += 1;
+            let line_x = content_x + line.x;
+            let mut ellipsis_x = line_x;
+            if !line.text.is_empty() {
+                let shaped = shape_single(line.text, window);
+                blit_shaped(canvas, line.text, &shaped, line_x, y_f, window);
+                ellipsis_x += spaced_width(line.text, shaped.width.into(), ls);
             }
-            if has_ell {
+            if line.ellipsis {
                 if let Some(gid) = ellipsis_cmap_glyph {
                     let draw_y = blink_aligned_paint_y(y_f, lh_f, asc, desc, asc, desc, scale);
                     let baseline_y = draw_y + (lh_f + asc - desc) * 0.5;
                     let pos = point(
-                        origin.x + px(content_x + x_off + s_w),
+                        origin.x + px(ellipsis_x),
                         origin.y + px(baseline_y),
                     );
                     let mut cache = svg_cache.borrow_mut();
@@ -393,83 +316,11 @@ pub(crate) fn composite_record_text(
                     }
                 } else {
                     let ell = shape_single("…", window);
-                    blit_shaped(canvas, "…", &ell, content_x + x_off + s_w, y_f, window);
+                    blit_shaped(canvas, "…", &ell, ellipsis_x, y_f, window);
                 }
             }
-        };
-
-        let single_shaped = (!text.contains('\n')).then(|| shape_single(text, window));
-        let sw = single_shaped
-            .as_ref()
-            .map(|sh| {
-                let base: f32 = sh.width.into();
-                if has_ls {
-                    (base + ls * (text.chars().count() as f32)).max(0.0)
-                } else {
-                    base
-                }
-            })
-            .unwrap_or(f32::INFINITY);
-        let fits_single = single_shaped.is_some()
-            && (content_w <= 0.0
-                || sw <= content_w
-                || (*max_lines != 1 && content_h <= lh_f * 1.65 && sw <= content_w + 8.0));
-        let center_y = false;
-        if fits_single {
-            let y_off = if center_y {
-                (content_h - lh_f) * 0.5
-            } else {
-                0.0
-            };
-            blit_line(text, false, content_y + y_off, window);
-            lines = 1;
-        } else {
-            let text_sys = window.text_system().clone();
-            let f_measure = font.clone();
-            let fs_px = px(*font_size);
-            let wrapped = wrap_text_lines_styled(
-                text,
-                content_w,
-                *max_lines,
-                *ellipsis,
-                *preserve_spaces,
-                *nowrap,
-                *word_break,
-                |seg| {
-                    let run = TextRun {
-                        len: seg.len(),
-                        font: f_measure.clone(),
-                        color,
-                        background_color: None,
-                        underline: None,
-                        strikethrough: None,
-                    };
-                    let base: f32 = text_sys
-                        .shape_line(SharedString::from(seg.to_owned()), fs_px, &[run], None)
-                        .width
-                        .into();
-                    if has_ls && seg != "…" {
-                        (base + ls * (seg.chars().count() as f32)).max(0.0)
-                    } else {
-                        base
-                    }
-                },
-            );
-            let y_start = if center_y && wrapped.len() <= 1 {
-                ((content_h - lh_f * (wrapped.len() as f32)) * 0.5).max(0.0)
-            } else {
-                0.0
-            };
-            for (idx, (line, has_ell)) in wrapped.iter().enumerate() {
-                blit_line(
-                    line,
-                    *has_ell,
-                    content_y + y_start + lh_f * (idx as f32),
-                    window,
-                );
-            }
-            lines = wrapped.len() as u32;
         }
+        count
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -479,7 +330,7 @@ pub(crate) fn composite_record_text(
             svg_cache,
             window,
         );
-        lines = if let Some(cache) = bake_text::TextSystem::installed_cache() {
+        if let Some(cache) = bake_text::TextSystem::installed_cache() {
             let mut families: Vec<String> = (**font_family).clone();
             if let Some(def) = default_font {
                 if !families.iter().any(|f| f.eq_ignore_ascii_case(def)) {
@@ -492,7 +343,7 @@ pub(crate) fn composite_record_text(
             composite_text_with_bake_text(
                 canvas,
                 &cache,
-                text,
+                lines.map(raster_line),
                 &families,
                 *font_size,
                 *font_weight,
@@ -500,20 +351,11 @@ pub(crate) fn composite_record_text(
                 *font_synthesis_weight,
                 *font_synthesis_style,
                 *line_height,
-                *text_align,
-                *max_lines,
-                *ellipsis,
-                *preserve_spaces,
-                *nowrap,
-                *word_break,
                 *rtl,
                 *font_variant_numeric,
                 *letter_spacing,
                 content_x,
                 content_y,
-                content_w,
-                content_h,
-                false,
                 eff_argb,
                 colors.ink,
                 eff_opacity,
@@ -522,9 +364,8 @@ pub(crate) fn composite_record_text(
             )
         } else {
             0
-        };
+        }
     }
-    lines
 }
 
 /// Cross-platform `bake_text::TextBackend::glyph_mask` software text compositor for backdrop blur
@@ -532,10 +373,10 @@ pub(crate) fn composite_record_text(
 /// unit-tested across all platforms).
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-fn composite_text_with_bake_text(
+fn composite_text_with_bake_text<'l>(
     canvas: &mut BackdropCanvas,
     cache: &bake_text::TextCache,
-    text: &str,
+    lines: impl Iterator<Item = PageLine<'l>>,
     families: &[String],
     font_size: f32,
     font_weight: u16,
@@ -543,27 +384,18 @@ fn composite_text_with_bake_text(
     font_synthesis_weight: bool,
     font_synthesis_style: bool,
     line_height: f32,
-    text_align: u8,
-    max_lines: u8,
-    ellipsis: bool,
-    preserve_spaces: bool,
-    nowrap: bool,
-    word_break: u8,
     rtl: bool,
     font_variant_numeric: u8,
     letter_spacing: f32,
     content_x: f32,
     content_y: f32,
-    content_w: f32,
-    content_h: f32,
-    center_y: bool,
     eff_argb: u32,
     ink_argb: u32,
     eff_opacity: f32,
     scale: f32,
     scissor: [i32; 4],
 ) -> u32 {
-    if text.is_empty() || eff_opacity <= 0.001 {
+    if eff_opacity <= 0.001 {
         return 0;
     }
     let s = f64::from(scale).max(1e-3);
@@ -585,11 +417,6 @@ fn composite_text_with_bake_text(
         ..bake_text::TextStyle::default()
     };
     let fm = cache.backend().device_font_metrics(&style);
-    let mut measure_style = style.clone();
-    if !rtl {
-        measure_style.letter_spacing = 0.0;
-    }
-    let measure = |seg: &str| crate::fonts::line_advance(cache, seg, &measure_style, rtl);
     let asc_r = bake_text::round_device(fm.ascent.abs(), s) as f32;
     let desc_r = bake_text::round_device(fm.descent.abs(), s) as f32;
     let natural_lh = (asc_r + desc_r).max(1.0);
@@ -598,52 +425,19 @@ fn composite_text_with_bake_text(
     } else {
         natural_lh
     };
-    let wrapped = wrap_text_lines_styled(
-        text,
-        content_w,
-        max_lines,
-        ellipsis,
-        preserve_spaces,
-        nowrap,
-        word_break,
-        measure,
-    );
-    let y_start = if center_y && wrapped.len() <= 1 {
-        ((content_h - lh_f * (wrapped.len() as f32)) * 0.5).max(0.0)
-    } else {
-        0.0
-    };
     let above = bake_core::doc::half_leading_above(lh_f - (asc_r + desc_r), scale.max(1e-3));
     let color_rgba = [r, g, b, a];
 
-    for (idx, (line, has_ell)) in wrapped.iter().enumerate() {
-        let full_line: std::borrow::Cow<'_, str> = if *has_ell {
-            std::borrow::Cow::Owned(format!("{line}…"))
-        } else {
-            std::borrow::Cow::Borrowed(line.as_str())
-        };
-        if full_line.is_empty() {
+    let mut count = 0u32;
+    for line in lines {
+        let y_pos = content_y + lh_f * (count as f32);
+        count += 1;
+        if line.text.is_empty() && !line.ellipsis {
             continue;
         }
-        let align_str = if matches!(text_align, 1 | 2) {
-            full_line.trim_end_matches(' ')
-        } else {
-            full_line.as_ref()
-        };
-        let paint_str = crate::fonts::line_paint_slice(full_line.as_ref(), text_align, *has_ell, preserve_spaces, rtl);
-        let line_w = measure(align_str);
-        let x_off = match text_align {
-            1 => ((content_w - line_w) * 0.5).max(0.0),
-            2 => (content_w - line_w).max(0.0),
-            _ => 0.0,
-        };
-        let x_pos = content_x + x_off;
-        let y_pos = content_y + y_start + lh_f * (idx as f32);
+        let x_pos = content_x + line.x;
         let target_baseline = bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
-        if paint_str.is_empty() {
-            continue;
-        }
-        let shaped = crate::fonts::mask_block(cache, paint_str, &style, rtl, false);
+        let shaped = crate::fonts::mask_block(cache, line.text, &style, rtl, line.ellipsis);
         if let Some(masks) = cache.backend().glyph_mask(
             shaped.paragraph(),
             (f64::from(x_pos) * s, f64::from(target_baseline) * s),
@@ -664,7 +458,7 @@ fn composite_text_with_bake_text(
             }
         }
     }
-    wrapped.len() as u32
+    count
 }
 
 #[cfg(test)]

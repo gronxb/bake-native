@@ -64,7 +64,7 @@ internal data class BakeResolvedFont(
     val family: String,
     /** The first font of the list that can draw a space. It gives the line its height. */
     val primaryTypeface: Typeface,
-    /** The font of each part, for the whole text. Null when all of it is in [primaryTypeface]. */
+    /** The font of each part, for all that was asked for. Null when all of it is in [primaryTypeface]. */
     val runs: List<BakeFontRun>? = null,
 )
 
@@ -175,7 +175,7 @@ internal object BakeFontRegistry {
     }
 
     /**
-     * The fonts that draw [text] in a style. Returns `null` when it is drawn in the app's default font
+     * The fonts that draw [text], or its part from [from] to [to], in a style. Returns `null` when it is drawn in the app's default font
      * ([BakeTypefaceCache]): also when no family of the list has a font.
      */
     @Synchronized
@@ -184,8 +184,10 @@ internal object BakeFontRegistry {
         weight: Int,
         italic: Boolean,
         fontSynthesis: Int,
-        text: String,
-    ): BakeResolvedFont? = chainOf(families, weight, italic, fontSynthesis)?.resolve(text)
+        text: CharSequence,
+        from: Int = 0,
+        to: Int = text.length,
+    ): BakeResolvedFont? = chainOf(families, weight, italic, fontSynthesis)?.resolve(text, from, to)
 
     /** The font that draws the [sign] of a cut text. Null: the app's default font. */
     @Synchronized

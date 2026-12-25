@@ -54,6 +54,7 @@ pub(crate) struct ParagraphState {
     shaped: Option<InlineParagraph>,
     pub(super) refresh: bool,
     width: Option<MeasureWidth>,
+    /// Of the paragraph and of the texts inside it: the host has one view for all of them.
     pub(super) handlers: u32,
     runs: Vec<Run>,
     boxes: Vec<(*mut Node, Option<usize>)>,
@@ -131,6 +132,16 @@ pub struct PaintFragment {
     pub line: u32,
     pub rtl: bool,
     pub is_ellipsis: bool,
+}
+
+impl ParagraphState {
+    /// Whether the last layout broke no line and each fits in `width`, by the rule that breaks them. A long word or a
+    /// `nowrap` text can be wider.
+    pub(super) fn is_unbroken(&self, width: f32, scale: f32) -> bool {
+        let ends = self.layout.lines.iter().map(|l| l.end);
+        bake_text::line_fits(self.layout.width, width.into(), scale.into())
+            && self.shaped.as_ref().is_some_and(|text| !unbroken::soft_line_end(text.utf16(), ends, self.clamped))
+    }
 }
 
 impl Node {
@@ -390,7 +401,6 @@ impl Builder {
     ) {
         let dpr = metrics.dpr;
         let n = &*ptr;
-        self.state.handlers |= n.handlers;
         if let Some(raw) = n.text.as_deref() {
             let transformed = apply_text_transform(raw, n.computed.inherited.text_transform);
             self.push(ptr, &transformed, s.white_space);
@@ -428,7 +438,6 @@ impl Builder {
                 let geometry = geometry::atomic(&c.computed, &self.boxes[index], self.state.basis, &inner.layout);
                 let item = self.items.len();
                 self.items.push(InlineItem::Atomic { parent, vertical_align });
-                self.state.handlers |= inner.handlers;
                 self.state.relative_basis |= inner.relative_basis;
                 let first = self.state.runs.len();
                 for f in &mut inner.paint {
@@ -460,6 +469,19 @@ impl Builder {
     }
 }
 
+unsafe fn shown_handlers(n: &Node) -> u32 {
+    let shown = n.children.iter().filter(|&&c| (*c).computed.display != DISPLAY_NONE);
+    shown.fold(n.handlers, |mask, &c| mask | shown_handlers(&*c))
+}
+
+/// After a new handler in a paragraph, which needs no new layout.
+pub(super) unsafe fn refresh_handlers(ptr: *mut Node) {
+    if (*ptr).paragraph.is_some() {
+        let handlers = shown_handlers(&*ptr);
+        (*ptr).paragraph.as_mut().unwrap().handlers = handlers;
+    }
+}
+
 unsafe fn prepare(
     ptr: *mut Node,
     metrics: &mut Measurement<impl NativeHostConfig>,
@@ -480,6 +502,7 @@ unsafe fn prepare(
         b.boxes.reserve(boxes);
         b.items.reserve(runs + 2 * boxes);
     }
+    b.state.handlers = shown_handlers(root);
     b.collect(ptr, None, block.clone(), metrics, styled, font);
     // The content of an inline-block (not `reuse`) is always drawn in pieces.
     let in_pieces = |state: &ParagraphState| !reuse || boxes::any_child_has_inline_box_paint(state, ptr);

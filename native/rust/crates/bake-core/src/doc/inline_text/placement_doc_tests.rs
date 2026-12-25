@@ -224,6 +224,23 @@ unsafe fn nothing_for_an_unchanged_paragraph(class: &str) {
     }
 }
 
+/// What a paragraph that only moved costs: its items are written into the host's words, and nothing else.
+#[test]
+fn writing_the_inline_items_from_a_snapped_corner_allocates_nothing() {
+    unsafe {
+        let m = mixed("p", "pill");
+        let mut items = [bake_host::paint::PaintItem::default(); 8];
+        let count = (*m.p).inline_items as usize;
+        assert!((*m.p).inline_items > 3, "a box and three texts");
+        let corner = crate::doc::snap::SnappedCorner::new([-0.19, 0., 0., 0.095], 2.625);
+        ALLOCATIONS.set(Some(0));
+        crate::doc::display_list::record_inline((*m.p).paragraph.as_ref().unwrap(), items[..count].iter_mut(), corner);
+        assert_eq!(ALLOCATIONS.replace(None), Some(0));
+        let exact = decoded_paint(&m.doc, m.p).inline_boxes[0].xywh;
+        assert_ne!(items[0].xywh, exact, "the box was written");
+    }
+}
+
 #[test]
 fn a_view_created_again_gets_the_runs_and_items_of_an_unchanged_paragraph() {
     unsafe {

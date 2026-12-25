@@ -189,7 +189,7 @@ class RtlTextWidthTest {
         val line = "פבי .פבי"
         val view = view("$line\n$line", "", BOX, spacing = 2f)
         ink(view)
-        assertEquals("SETUP: added breaks", 2, checkNotNull(view.staticLayout).text.count { it == ZERO_WIDTH_SPACE })
+        assertEquals("SETUP: added breaks", 2, checkNotNull(view.staticLayout).text.let { text -> text.indices.count { isLineBreakMark(text, it) } })
         // Android's own width, which is Chromium's for the words above.
         assertMoved("$line twice", Layout.getDesiredWidth(line, view.paint), moved("$line\n$line", "", spacing = 2f))
     }

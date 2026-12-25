@@ -6,6 +6,8 @@
 
 export const RUNNER = 'tools/android-device-tests/run.ts';
 export const SOURCES = 'native/android/bakenative/src/androidTest/kotlin/com/bakenative';
+/** Tests that a host test class and a device test class inherit. */
+export const SHARED = 'native/android/bakenative/src/sharedTest/kotlin/com/bakenative';
 const PACKAGE = 'com.bakenative';
 
 const ANDROID_9 = [28];
@@ -95,6 +97,43 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   DefaultFontWeightDeviceTest: { defaultFamilyTakesTheFaceTheCssRulePicks: 'all' },
   DialogHostedAlertTest: { alertOpensAboveTheHostDialogAndClosesWithItsRoot: 'all' },
   FieldLetterPlaceDeviceTest: { theLettersOfAFieldStandWhereATextHasThem: 'all' },
+  FlatPaintRedrawDeviceTest: {
+    aViewThatOrdersNoRedrawKeepsItsOldPicture: 'all',
+    aViewWithItsOwnRecordingInAFlatGroupIsPainted: 'all',
+    aNewColorIsPainted: 'all',
+    aNewOrderIsPainted: 'all',
+    aNewScrollOffsetIsPainted: 'all',
+    anInsertedFlatViewIsPainted: 'all',
+    anInsertedViewWithItsOwnRecordingIsPainted: 'all',
+    aChangeSomeFlatLevelsDeepIsPainted: 'all',
+    aButtonThatReplacesAnotherOneIsPainted: 'all',
+    aRemovedViewIsGone: 'all',
+    aNewFrameIsPainted: 'all',
+    visibilityIsPainted: 'all',
+    aViewThatGoesToAnotherParentIsPaintedThereOnly: 'all',
+    aFlatGroupThatGetsAndLosesItsOwnRecordingIsPainted: 'all',
+    aChangeInAFlatGroupWithoutASizeIsPainted: 'all',
+    aChangeInAnyGroupWithoutASizeIsPainted: 'all',
+    aChangeInAGroupWithoutASizeInAnotherOneIsPainted: 'all',
+    aModalThatOpensAndClosesInAGroupWithoutASizeIsPainted: 'all',
+    manyInsertsAskTheOwnerOnce: 'all',
+    aChangeBelowAnotherRecordingLeavesTheOwnerAlone: 'all',
+    aChangeInAFlatGroupBelowAScrollViewIsPainted: 'all',
+    aChangeInAFlatGroupBelowAModalIsPainted: 'all',
+    aChangeInAFlatGroupBelowAnotherBakeViewIsPainted: 'all',
+    aChangeInAFlatGroupBelowAViewOfAndroidIsPainted: 'all',
+    aFlatViewThatMovesAndComesBackIsPainted: 'all',
+    aFlatViewThatGrowsAndShrinksIsPainted: 'all',
+    aFlatViewThatFadesAndComesBackIsPainted: 'all',
+    aFlatViewWithAnAnimationIsPainted: 'all',
+    aFrameWithSixtyUpdatesRecordsTheOwnerOnce: 'all',
+    manyInsertsBelowAScrollViewRecordTheOwnerOnce: 'all',
+    aScrollRecordsNoFlatGroupAgain: 'all',
+    aFlatViewThatMovesLeavesTheOwnerAlone: 'all',
+    aListThatScrollsLeavesTheOwnerAlone: 'all',
+    directTransformsLeaveTheOwnerAlone: 'all',
+    directOpacityRecordsTheOwnerOnceAFrameAtMost: 'all',
+  },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
   JoinedWordWidthDeviceTest: {
@@ -102,6 +141,12 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aLatinWordIsAsWideAsItsParts: 'all',
   },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
+  LinesOfTheCoreDeviceTest: {
+    aSpacedTextInABoxOfFixedSizeBreaksAsOneWithoutSpacing: 'all',
+    aTextHasTheLinesOfTheCoreAlsoWhenTheBoxDoesNotTell: 'all',
+    aTextHasTheLinesOfTheCoreWhenTheBoxTells: 'all',
+    onlyTheUnbrokenBitKeepsATextInANarrowerBoxOnOneLine: 'all',
+  },
   PageColorDeviceTest: {
     aDarkPageColoursTheWindowAfterItsFirstCommit: 'all',
     soDoesOneInARootThatIsSmallerThanTheWindow: 'all',
@@ -132,6 +177,71 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     oneFamilyWithAUnicodeRangeForEachFileIsTheDefaultFontOfTheApp: 'all',
   },
   TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
+  TextFieldFontDeviceTest: {
+    theValueTakesTheFontsOfTheList: 'all',
+    thePlaceholderTakesTheFontsOfTheList: 'all',
+    aFontRegisteredLateReachesTheField: 'all',
+    anOpenSyllableStaysOpenWhenItsFontChanges: 'all',
+  },
+  TextLineBreaksDeviceTest: {
+    leftToRight: 'all',
+    centered: 'all',
+    justified: 'all',
+    rightToLeft: 'all',
+    rightToLeftJustified: 'all',
+    hebrewWithLatin: 'all',
+    twoFontsLeftToRight: 'all',
+    afterAHyphen: 'all',
+    aWordWithoutSpaces: 'all',
+    aBoxOfTheWidthOfItsTextKeepsItsLines: 'all',
+    measuringAgainAtTheMeasuredWidthGivesTheSameLines: 'all',
+    noWrapStaysOnOneLineInAnyWidth: 'all',
+    aClampKeepsItsLinesInsideTheBox: 'all',
+    aTextWithLetterSpacingStaysOnItsLine: 'all',
+    aRightToLeftTextWithLetterSpacingBreaksInABoxOfTwoLines: 'all',
+  },
+  TextSignBreaksDeviceTest: {
+    theTextOfTheIssue: 'all',
+    anySignBeforeAWord: 'all',
+    anySignBeforeADigit: 'all',
+    anySignOnItsOwn: 'all',
+    anySignAfterADigit: 'all',
+    anySignInATextOfTwoFonts: 'all',
+    anySignAfterAKoreanWord: 'all',
+    aSignDirectlyBehindAKoreanWordStaysWithItsLastLetter: 'all',
+    koreanWithoutASignKeepsItsLines: 'all',
+    aNoBreakSpaceStillKeepsTheSignWithItsWord: 'all',
+    aCutBeforeASignLosesNoMoreThanBeforeAWord: 'all',
+    aCutBehindASignLosesNoLetter: 'all',
+    aCutTextOfTwoFontsKeepsEachFontOnItsLetters: 'all',
+    anAddedBreakTakesNoRoomBesideAHebrewWord: 'all',
+    anAddedBreakTakesNoLetterSpacingBesideAHebrewWord: 'all',
+    aStyledTextKeepsNoFontsOfTheTextBefore: 'all',
+    anySignInAParagraphFromRightToLeft: 'all',
+    theAddedCharactersStayInTheLayout: 'all',
+    theAddedCharacterChangesNothingInTheSystemFont: 'all',
+    theAddedCharacterChangesNothingInAFontWithoutAGlyphForIt: 'all',
+    theAddedCharacterGetsNoLetterSpacing: 'all',
+    aUrlDirectlyBehindASign: 'all',
+  },
+  TextWidthsDeviceTest: {
+    aLetterIsWithinOneStepOfItsExactWidth: 'all',
+    theWidthsOfTwoTextsOfTheHeader: 'all',
+    aWordInABoxOfItsOwnWidthStaysWhole: 'all',
+    aCenteredLabelStandsAtOnePlace: 'all',
+    aLabelAtTheLeftEdgeStandsAtOnePlace: 'all',
+    aLabelAtTheRightEdgeStandsAtOnePlace: 'all',
+  },
+  WordInItsOwnBoxDeviceTest: {
+    theWidthAtTheLayoutSizeIsWithinAndroidsRoundingOfTheRealOne: 'all',
+    aWordInABoxOfItsOwnWidthStaysWhole: 'all',
+    theLongestWordIsDrawnWholeInItsOwnBox: 'all',
+  },
+  WordsInTwoStylesDeviceTest: {
+    theyStayOnOneLineInTheBoxOfTheCore: 'all',
+    aBoxThatIsReallyTooNarrowBreaksAtTheSpace: 'all',
+    aTextWithoutASpaceKeepsTheTwoLinesOfTheCore: 'all',
+  },
 };
 
 export type DeviceTests = typeof DEVICE_TESTS;
@@ -160,16 +270,43 @@ function kotlinTests(source: string): { names: string[]; annotations: number } {
   return { names: [...functions].map((m) => m[1]!), annotations };
 }
 
-/** Where the list and the sources differ, one line each. `sources` maps each device test file to its text. */
-export function listProblems(sources: ReadonlyMap<string, string>, list: DeviceTests = DEVICE_TESTS): string[] {
+/** What a Kotlin file says of the class with its own name: its tests, its base class, and whether it runs by itself. */
+function testClass(name: string, source: string) {
+  const header = new RegExp(`(abstract\\s+)?class\\s+${name}\\b(?:\\s*\\([^)]*\\))?(?:\\s*:\\s*(\\w+)\\s*\\()?`).exec(
+    source,
+  );
+  return { ...kotlinTests(source), base: header?.[2], abstract: header?.[1] !== undefined };
+}
+
+/**
+ * Where the list and the sources differ, one line each. `sources` maps each device test file to its text, `shared`
+ * the files of SHARED. A class also runs the tests of its base classes.
+ */
+export function listProblems(
+  sources: ReadonlyMap<string, string>,
+  list: DeviceTests = DEVICE_TESTS,
+  shared: ReadonlyMap<string, string> = new Map(),
+): string[] {
   const out: string[] = [];
   const listed = new Set(testNames(list));
   const found = new Set<string>();
-  for (const [file, source] of sources) {
-    const { names, annotations } = kotlinTests(source);
+  const nameOf = (file: string): string => file.slice(file.lastIndexOf('/') + 1, -'.kt'.length);
+  const classes = new Map(
+    [...shared, ...sources].map(([file, source]) => [nameOf(file), testClass(nameOf(file), source)]),
+  );
+  for (const file of [...shared.keys(), ...sources.keys()]) {
+    const { names, annotations } = classes.get(nameOf(file))!;
     if (names.length !== annotations) out.push(`${file}: ${annotations} @Test, but only ${names.length} could be read`);
-    const name = file.slice(file.lastIndexOf('/') + 1, -'.kt'.length);
-    for (const test of names) {
+  }
+  for (const file of sources.keys()) {
+    const name = nameOf(file);
+    const own = classes.get(name)!;
+    if (own.abstract) continue;
+    const tests = [...own.names];
+    for (let base = own.base; base; base = classes.get(base)?.base) tests.push(...(classes.get(base)?.names ?? []));
+    if (!tests.length && name.endsWith('Test'))
+      out.push(`${file}: no @Test in it or in a base class that could be read`);
+    for (const test of new Set(tests)) {
       found.add(`${name}.${test}`);
       if (!listed.has(`${name}.${test}`)) out.push(`${file}: ${RUNNER} does not run ${test}; add it to list.ts`);
     }
