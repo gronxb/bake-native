@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { expect, onTestFinished, test } from 'vitest';
 import { standaloneApp, writeMobileApp } from '../cli/standalone-app.ts';
 import type { BakeConfig } from '../src/config.ts';
@@ -38,8 +38,14 @@ const IOS = 3;
 
 type Splash = NonNullable<NonNullable<BakeConfig['app']>['splash']>;
 
-/** What the build writes for a target: each file's path with its text, or the mark of its image. */
-function written(target: 'ios' | 'android', splash: Splash | undefined, overrides: Partial<BakeConfig['app']> = {}) {
+/** What the build writes for a target: each file's path with its text, or the mark of its image. `existing` files
+ *  are in the output folder before. */
+function written(
+  target: 'ios' | 'android',
+  splash: Splash | undefined,
+  overrides: Partial<BakeConfig['app']> = {},
+  existing: string[] = [],
+) {
   const root = mkdtempSync(join(tmpdir(), 'bake-splash-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   for (const [name, mark] of Object.entries({ light: LIGHT, dark: DARK, ios: IOS }))
@@ -48,6 +54,10 @@ function written(target: 'ios' | 'android', splash: Splash | undefined, override
     throw new Error(message);
   })!;
   const out = join(root, 'out');
+  for (const path of existing) {
+    mkdirSync(dirname(join(out, path)), { recursive: true });
+    writeFileSync(join(out, path), 'mine');
+  }
   writeMobileApp(out, target, app.resolveTarget(target));
   return Object.fromEntries(
     readdirSync(out, { recursive: true, withFileTypes: true })
@@ -168,6 +178,17 @@ test('a dark field that a target leaves out comes from the shared dark one, then
     android: { splash: { backgroundColor: '#DCEBFF', dark: { image: './dark.png' } } },
   });
   assert.match(String(color['res/values-night-v31/bakenative-launch.xml']), /#DCEBFF.*bakenative_launch_dark/);
+});
+
+test('files that already have these names are replaced, and nothing else is', () => {
+  const splash: Splash = { ...light, dark: { image: './dark.png', backgroundColor: '#000000' } };
+  for (const [target, other] of [
+    ['ios', 'BakeNativeBrand.xcassets/Mine.colorset/Contents.json'],
+    ['android', 'res/values-night/mine.xml'],
+  ] as const) {
+    const fresh = written(target, splash);
+    assert.deepEqual(written(target, splash, {}, [...Object.keys(fresh), other]), { ...fresh, [other]: 'mine' });
+  }
 });
 
 test('a dark variant is checked as the light one is', () => {

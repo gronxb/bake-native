@@ -93,6 +93,39 @@ export default defineConfig({
 Each omitted field inherits its shared value. Remove only `app.android.splash.image` to reuse the original logo on pale blue.
 Use `app.ios.splash` for iOS overrides.
 
+### Add a dark variant [#dark-splash]
+
+In dark mode, the splash keeps its light color until you add `dark`. Save a light-colored logo as `assets/splash-dark.png`, then merge this into the shared `splash`.
+
+```ts title="bake.config.ts"
+import { defineConfig } from 'bake-native';
+
+export default defineConfig({
+  targets: ['ios', 'android'],
+  app: {
+    appId: 'com.example.receipts',
+    splash: {
+      image: './assets/splash.png',
+      backgroundColor: '#FFFFFF',
+      dark: { // [!code ++]
+        image: './assets/splash-dark.png', // [!code ++]
+        backgroundColor: '#000000', // [!code ++]
+      }, // [!code ++]
+    },
+  },
+});
+```
+
+Both fields are optional. A field you leave out keeps its light value, so `backgroundColor` alone keeps the same logo.
+
+`app.ios.splash.dark` and `app.android.splash.dark` override single fields. A platform that overrides only its light color still gets the shared dark color.
+
+<Callout title="Does your app choose its own color scheme?">
+  The splash follows the system. If the user chooses the scheme inside your app, the two can differ at the start.
+
+  Leave out `dark` for an app that is always light, and set the plain `backgroundColor` to the dark color for one that is always dark.
+</Callout>
+
 ## Check the splash on launch [#check-splash]
 
 Stop the running command and rebuild on your chosen device.
@@ -119,6 +152,8 @@ With the Android override, expect the padded logo on pale blue. Otherwise, expec
 </Tabs>
 
 Close the rebuilt app completely and tap its icon. Look for the logo before the [first screen](/docs/reference/config-startup#screens).
+
+If you added `dark`, switch the device to dark mode and launch the app again.
 Hot reload skips this launch step.
 
 <Callout title="Shipping an embedded feature?">
