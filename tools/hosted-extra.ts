@@ -3,7 +3,7 @@
 // Green only when exactly the expected tests ran, each with the expected result. A test that is expected red has to fail with
 // exactly the named lines, or with any line if none are named. A compile error, a crash or a lost test is no "expected red".
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -96,6 +96,41 @@ export function noTest(log: string, status: number | null): string | undefined {
   return line ? `the build failed, no test ran: ${line}` : `setup failed, no test ran (the tool ended with ${status})`;
 }
 
+/** The first compile error in a file of the tree. A linker error is none: the Rust library can be the one of another commit. */
+export function compileError(log: string): string | undefined {
+  return /[^\s/]+\.(?:swift|h|m|mm|c):\d+:\d+: (?:fatal )?error: .*$/m.exec(log)?.[0];
+}
+
+/** Builds the tests of each commit once, before any test runs. Returns why a commit does not compile. */
+function check(plan: Readonly<Record<string, Step>>, device: string): Record<string, string> {
+  const broken: Record<string, string> = {};
+  const commits = new Set(Object.values(plan).flatMap((step) => (step.module || step.files ? [] : [step.commit])));
+  for (const commit of commits) {
+    run('git', ['fetch', '--no-tags', '--depth=1', 'origin', commit]);
+    run('git', ['checkout', '--force', '--detach', commit]);
+    run('git', ['clean', '-fdq', 'native', 'tools']);
+    // The package needs a library to be there. Its C declarations are in the tree, so the one of another commit will do.
+    if (!existsSync('native/rust/artifacts/BakeNativeRust.xcframework'))
+      run('sh', ['tools/build-rust-apple.sh'], { BAKE_RUST_SLICES: 'ios-sim' });
+    const args = ['build-for-testing', '-scheme', 'BakeNativeKitTests', '-destination', `platform=iOS Simulator,id=${device}`];
+    const { stdout, status } = spawnSync('xcodebuild', args, {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'inherit'],
+      maxBuffer: 1 << 29,
+      timeout: 15 * 60_000,
+    });
+    const line = compileError(stdout ?? '');
+    if (line) {
+      broken[commit] = line;
+      console.error(`::error::${commit} does not compile: ${line}`);
+    } else {
+      console.log(status === 0 ? `${commit} compiles` : `${commit}: no compile error, but xcodebuild ended with ${status}`);
+      if (status !== 0) console.log((stdout ?? '').slice(-3000));
+    }
+  }
+  return broken;
+}
+
 function run(command: string, args: readonly string[], env = {}): void {
   console.log(`$ ${command} ${args.join(' ')}`);
   const { status } = spawnSync(command, args, {
@@ -110,9 +145,21 @@ function run(command: string, args: readonly string[], env = {}): void {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [plan, name] = process.argv.slice(2);
-  const step = (JSON.parse(readFileSync(plan!, 'utf8')) as Record<string, Step>)[name!];
-  if (!step) throw new Error(`no step ${name}`);
+  const steps = JSON.parse(readFileSync(plan!, 'utf8')) as Record<string, Step>;
   const { RUNNER_TEMP, DEVICE_UDID } = process.env;
+  const list = join(RUNNER_TEMP!, 'does-not-compile.json');
+  if (name === '--compile') {
+    const broken = check(steps, DEVICE_UDID!);
+    writeFileSync(list, JSON.stringify(broken));
+    process.exit(Object.keys(broken).length ? 1 : 0);
+  }
+  const step = steps[name!];
+  if (!step) throw new Error(`no step ${name}`);
+  const broken = existsSync(list) ? (JSON.parse(readFileSync(list, 'utf8')) as Record<string, string>)[step.commit] : undefined;
+  if (broken) {
+    console.error(`::error::${name}: ${step.commit} does not compile, no test ran: ${broken}`);
+    process.exit(1);
+  }
   run('git', ['fetch', '--no-tags', '--depth=1', 'origin', step.commit, ...Object.values(step.files ?? {})]);
   // The step before may have left files of other commits.
   run('git', ['checkout', '--force', '--detach', step.commit]);

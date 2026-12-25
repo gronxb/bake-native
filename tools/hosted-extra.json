@@ -176,7 +176,9 @@
       "BakeListPlaceTests/testAListThatOnlyKeepsItsOffsetFailsTheTable": "passed",
       "BakeListPlaceTests/testValuesMoveWithTheirRows": "passed",
       "BakeListPlaceTests/testRowsAndOffsetChangeBeforeTheNextFrame": "passed",
-      "BakeListPlaceTests/testAnAnimatedScrollToIndexGoesOnToItsRow": "passed",
+      "BakeListPlaceTests/testAnAnimatedScrollToIndexGoesOnToItsRow": {
+        "open": [150, 151, 160, 161]
+      },
       "BakeListPlaceTests/testTheFirstRowsHaveTheirOwnHeightWithoutAnotherCommit": "passed",
       "BakeListPlaceTests/testTwoChangesInOneEventBothCount": "passed",
       "BakeListPlaceTests/testAViewThatIsMadeAgainTakesNoOldChange": "passed"
@@ -191,7 +193,9 @@
       "BakeListPlaceTests/testAListThatOnlyKeepsItsOffsetFailsTheTable": "passed",
       "BakeListPlaceTests/testValuesMoveWithTheirRows": "passed",
       "BakeListPlaceTests/testRowsAndOffsetChangeBeforeTheNextFrame": "passed",
-      "BakeListPlaceTests/testAnAnimatedScrollToIndexGoesOnToItsRow": "passed",
+      "BakeListPlaceTests/testAnAnimatedScrollToIndexGoesOnToItsRow": {
+        "open": [150, 151, 160, 161]
+      },
       "BakeListPlaceTests/testTheFirstRowsHaveTheirOwnHeightWithoutAnotherCommit": {
         "failed": [265, 267, 268]
       },

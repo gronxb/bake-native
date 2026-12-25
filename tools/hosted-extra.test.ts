@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { differences, loud, noTest } from './hosted-extra.ts';
+import { compileError, differences, loud, noTest } from './hosted-extra.ts';
 
 const line = (name: string, result: string) =>
   `Test Case '-[BakeNativeKitTests.${name.replace('/', ' ')}]' ${result} (0.012 seconds).`;
@@ -92,4 +92,11 @@ test('a fault before the tests is told once, and not as red tests', () => {
   expect(noTest("$ xcodebuild test\n/x/A.swift:9:3: error: cannot find 'a' in scope\n** TEST FAILED **", 65)).toBe(
     "the build failed, no test ran: /x/A.swift:9:3: error: cannot find 'a' in scope",
   );
+});
+
+test('a compile error is found, a failed test or a linker error is none', () => {
+  const swift = "/x/native/uikit-tests/A.swift:92:42: error: escaping closure captures non-escaping parameter 'matches'";
+  expect(compileError(`a\n${swift}\nb`)).toBe(swift.slice(swift.indexOf('A.swift')));
+  expect(compileError(good.join('\n'))).toBeUndefined();
+  expect(compileError("ld: error: undefined symbol: _bake_native\nerror: linker command failed")).toBeUndefined();
 });
