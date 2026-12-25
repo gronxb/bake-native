@@ -10,6 +10,8 @@ pub struct Case {
     pub scale: f32,
     pub radius: f32,
     pub border: f32,
+    /// `outline-offset`, in CSS px.
+    pub offset: f32,
     /// Device px from the top left corner of the box, and the premultiplied color (0-255) of that pixel.
     pub pixels: Vec<(i32, i32, [f32; 4])>,
 }
@@ -43,19 +45,21 @@ pub fn cases() -> Vec<Case> {
     lines
         .chunks_exact(3)
         .map(|case| {
-            // `1.25 radius 8 border 0`
+            // `1.25 radius 8 border 0`, or `1.25 radius 8 border 0 offset 2`
             let words: Vec<&str> = case[0].split(' ').collect();
             let number = |i: usize| words[i].parse::<f32>().expect("a number");
             let scale = number(0);
+            let offset = if words.len() > 5 { number(6) } else { 0.0 };
             let first = |css: f32| (css * scale).floor() as i32;
             let middle = first(BOX / 2.0);
-            let edge = (first(-5.0)..).zip(colors(case[1])).map(|(y, color)| (middle, y, color));
-            let corner = (first(-3.0)..).zip(colors(case[2])).map(|(d, color)| (d, d, color));
+            let edge = (first(-5.0 - offset)..).zip(colors(case[1])).map(|(y, color)| (middle, y, color));
+            let corner = (first(-3.0 - offset)..).zip(colors(case[2])).map(|(d, color)| (d, d, color));
             Case {
                 name: case[0],
                 scale,
                 radius: number(2).min(BOX / 2.0),
                 border: number(4),
+                offset,
                 pixels: edge.chain(corner).collect(),
             }
         })
