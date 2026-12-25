@@ -1,0 +1,3 @@
+// node roundtime.mjs   How long one run of each program takes. Its row times are thrown away without a look; prints seconds, rows and the window only.
+import { execFileSync } from 'node:child_process';
+for (const side of ['main', 'head', 'plant']) { const t = Date.now(); const r = JSON.parse(execFileSync('cmd', ['/d', '/c', 'start', '/b', '/wait', '/high', '/affinity', '100', `C:\\scratch\\runs\\field-bench\\programs\\${side}\\field_bench.exe`, 'judge'], { encoding: 'utf8', windowsHide: true })); console.log(`${side}: ${((Date.now() - t) / 1000).toFixed(1)} s, ${Object.keys(r.us).length} rows, window ${r.window}`); }
