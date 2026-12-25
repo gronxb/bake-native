@@ -165,6 +165,9 @@ pub(super) fn apply_word_break_opportunities<'a>(text: &'a str, word_break: u8) 
     }
 }
 
+/// A line can be this much wider than the box when a text is balanced.
+pub(super) const BALANCED_SLACK: f32 = 0.05;
+
 /// CSS Text 4 `text-wrap: balance` (mode 2) and `text-wrap: pretty` (mode 3), matching Blink's
 /// `ParagraphLineBreaker::Bisect` (<= 6 lines) and `ScoreLineBreaker` (tail <= 4 lines).
 pub(super) fn balance_text_lines<F>(text: &str, available_w: f32, mode: u8, mut measure: F) -> Option<String>
@@ -190,7 +193,7 @@ where
                 let prev_len = cur.len();
                 cur.push(' ');
                 cur.push_str(ws[i]);
-                if meas(&cur) > max_w + 0.05 {
+                if meas(&cur) > max_w + BALANCED_SLACK {
                     cur.truncate(prev_len);
                     lines.push((start, i));
                     cur.clear();
@@ -256,7 +259,7 @@ where
                 }
                 buf.push_str(tail[j - 1]);
                 let w = measure(&buf);
-                if j > i + 1 && w > available_w + 0.05 {
+                if j > i + 1 && w > available_w + BALANCED_SLACK {
                     break;
                 }
                 line_w[i][j] = w;

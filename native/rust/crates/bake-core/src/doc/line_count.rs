@@ -155,7 +155,7 @@ impl DocCore {
             }
             self.measure_text_readonly(s, fs, weight, max_lines, mw)
         };
-        let (_, h) = super::letter_spacing::spaced_size(text, letter_spacing, max_lines, room, |room| {
+        let (_, h) = super::letter_spacing::spaced_size(text, letter_spacing, max_lines, room, self.dpr, |room| {
             Some(measure_with(text, room))
         })
         .unwrap_or_default();
