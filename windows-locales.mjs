@@ -140,6 +140,9 @@ const TWIN = {
   'uz-AF': 'uz-Arab-AF',
 };
 
+// Sorted like Chromium on `main` and not after #1137. A row that passes is no proof for these.
+const KNOWN = ['sr-ME collator'];
+
 const fixed = process.argv.includes('--fixed');
 const [folder] = process.argv.slice(2).filter((arg) => arg !== '--fixed');
 if (!folder) {
@@ -192,6 +195,7 @@ if (text) {
     if (!got.has(row)) verdict = 'MISSING';
     else if (shown !== chromiumText && TWIN[tag] && shown !== twin) verdict = 'WRONG TEXT';
     else if (!rightName) verdict = 'WRONG NAME';
+    else if (shown !== chromiumText && KNOWN.includes(row)) verdict = 'KNOWN DIFFERENCE, SEE LIMITS';
     // The name with its script shows the same, or it is such a name: Windows has other data than Chromium.
     else if (shown !== chromiumText) verdict = 'other data';
     count[verdict] = (count[verdict] ?? 0) + 1;
