@@ -18,7 +18,7 @@ The timeline below shows a mobile launch.
 Running `bake build` executes your first render in-process against `createMockHost()` and writes `frame.baked`.
 Each native target (`ios`, `android`, `mac`, `windows`) gets its own snapshot paired to `app.hbc` via a 64-bit FNV-1a `hbcIdentity` hash.
 
-Because `frame.baked` stores zero pixel coordinates (`x`, `y`, `width`, `height`), one snapshot adapts to every screen size, notch, font, and theme before Hermes starts.
+Because `frame.baked` stores zero pixel coordinates (`x`, `y`, `width`, `height`), one snapshot adapts to every screen size, notch, font, and [theme](#dark-mode) before Hermes starts.
 
 <SnapshotAdaptDiagram />
 
@@ -91,6 +91,19 @@ export function App({ name = 'there' }) @{
 
 App-level `bake: false` in [`bake.config.ts`](/docs/reference/config#bake) works only for non-Strong Octane apps.
 Native React and Strong Octane builds require a deterministic default, fallback, or per-screen `bake: false` in [`createRouter`](/docs/guides/screens).
+
+### Dark mode [#dark-mode]
+
+The build draws the first screen in light mode. CSS recolors it at launch, so both modes start instantly:
+
+```css
+.card { background: white; }
+@media (prefers-color-scheme: dark) { .card { background: black; } }
+```
+
+A first render that reads the scheme in JavaScript, with `useColorScheme()` or [`matchMedia`](/docs/guides/web-apis#media-queries), has no instant screen in dark mode. The build prints `light mode only` for it.
+
+Only `(prefers-color-scheme: dark)` or `(prefers-color-scheme: light)` alone is allowed there. Any other query, also a combined one, fails the build with `first-screen-read`.
 
 ## 5. Measure instant startup
 

@@ -61,6 +61,11 @@ void bake_jsi_core_geometry(void *, bake_node *, uint8_t, float *);
 uint32_t bake_jsi_core_layout_changes(void *);
 void bake_jsi_core_measure_in_window(void *, bake_node *, float, float, float *);
 size_t bake_jsi_core_computed_style(void *, bake_node *, const uint8_t *, size_t, uint8_t *, size_t);
+// matchMedia. The text is written as for computed_style. A report is due once, after a commit, while JS listens.
+size_t bake_jsi_core_media_text(const uint8_t *, size_t, uint8_t *, size_t);
+uint8_t bake_jsi_core_media_matches(void *, const uint8_t *, size_t);
+void bake_jsi_core_watch_media(void *, uint8_t);
+uint8_t bake_jsi_core_take_media_report(void *);
 void bake_jsi_core_overlay(JsiDocHandle, bake_node *, uint8_t, bake_node *);
 
 // The document and callback context must outlive the runtime.

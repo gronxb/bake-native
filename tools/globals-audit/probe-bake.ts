@@ -45,6 +45,7 @@ function makeBakeDefines(enabled: boolean, label: string): Record<string, string
     __BAKE_DEV__: 'false',
     __BAKE_CANVAS__: String(enabled),
     __BAKE_DIALOGS__: String(enabled),
+    __BAKE_MATCH_MEDIA__: String(enabled),
     __BAKE_ELEMENT_API__: String(enabled),
     __BAKE_FRAME_EXCLUDED__: 'false',
     __BAKE_HMR_RELOAD__: 'false',
