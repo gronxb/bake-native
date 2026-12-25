@@ -7,6 +7,9 @@
 //
 // In a List the press belongs to the row. Another row in its slot ends it at once. By then the slot can
 // already have the new row's handlers, so a `pressin` handler leaves its own end in `event.rowEnd`.
+//
+// A `pressin` handler can use the press up with `event.useUp()`, as a long press does (../press.js). The
+// click that a host sends at the lift then reaches no one.
 import { isDisabledRec } from './focus-tree.js';
 
 /** Counts how often new data put another row in a slot. The core ends the touch there when it changes. */
@@ -24,6 +27,8 @@ const listens = (rec) =>
 export function createPressEvents(send, scope) {
   // { path, nodes, rowEnds, end }: the nodes from the pressed one to the root, and who heard it.
   let pressed = null;
+  // The path of the press that is used up, until its click comes or another press begins.
+  let used = null;
 
   function tell(rec, type, fields, root, elementFn) {
     if (rec.destroyed) return undefined;
@@ -50,14 +55,26 @@ export function createPressEvents(send, scope) {
     dispatch(type, target, fields, root, elementFn) {
       const ended = end(fields, root, elementFn);
       if (type === 'pressout') return ended;
+      used = null;
       const path = [];
       for (let rec = target; rec; rec = rec.parent) path.push(rec);
       const nodes = path.filter((rec) => listens(rec) && !isDisabledRec(rec));
       if (!nodes.length) return ended;
       const rowEnds = [];
       pressed = { root, path, nodes, rowEnds, end: (inside) => end(fields, root, elementFn, inside) };
-      for (const rec of nodes) rowEnds.push(tell(rec, 'pressin', fields, root, elementFn)?.rowEnd);
+      const start = { ...fields, useUp: () => void (used = path) };
+      for (const rec of nodes) rowEnds.push(tell(rec, 'pressin', start, root, elementFn)?.rowEnd);
       return 1;
+    },
+
+    /** Whether a click at `target` belongs to a press that is used up. It then goes to no one. */
+    takesClick(target) {
+      if (!used) return false;
+      let rec = target;
+      while (rec && rec !== used[0]) rec = rec.parent;
+      if (!rec && !used.includes(target)) return false;
+      used = null;
+      return true;
     },
 
     /** Ends the press in slot `id` of `list`, for the case that another row comes there. No press there: undefined. */

@@ -96,7 +96,11 @@ export function App() @{
 <TypeTable id="pressable-props" type={{
   onPress: {
     type: '(event: PressEvent) => void',
-    description: 'Runs when a press ends on the button. event.nativeEvent has locationX, locationY, pageX, pageY and timestamp where the host reports them.',
+    description: 'Runs when a press ends on the button. event.nativeEvent has locationX, locationY, pageX, pageY and timestamp where the host reports them. event.stopPropagation() keeps the press from a button around this one.',
+  },
+  onLongPress: {
+    type: '(event: PressEvent) => void',
+    description: 'Runs when the press has lasted 500 ms, or delayLongPress ms. No onPress follows at the lift.',
   },
   onPressIn: {
     type: '(event) => void',
@@ -139,6 +143,28 @@ export function App() @{
 `Pressable` also takes `className` (or `class` in Octane), `nativeID`, `onKeyDown`, the pointer handlers such as `onPointerDown`, and all accessibility props of [View](/docs/reference/api-view#props), including `aria-hidden`.
 
 Setting `accessibilityState={{ disabled: true }}` disables the button too, unless `disabled` says otherwise.
+
+## A button inside a button [#a-button-inside-a-button]
+
+A press goes to the inner button first and then to the one around it, as a click does in a browser.
+Call `event.stopPropagation()` in the inner `onPress` to keep it there:
+
+```tsx title="src/App.tsx"
+<Pressable onPress={openMessage}>
+  <Text>Hello</Text>
+  <Pressable
+    accessibilityLabel="Message menu"
+    onPress={(event) => {
+      event.stopPropagation(); // [!code ++]
+      openMenu();
+    }}
+  >
+    <Text>…</Text>
+  </Pressable>
+</Pressable>
+```
+
+After a long press with `onLongPress`, neither button gets `onPress`.
 
 ## Presses and scrolling [#presses-and-scrolling]
 

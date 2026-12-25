@@ -7,6 +7,7 @@ import {
   VIEW_UA_DECLARATIONS as WEB_VIEW_DEFAULTS,
   IMAGE_BACKGROUND_STYLE, overlayOptions, syncOverlay, customViewBindings,
   spinWebElement,
+  startLongPress,
   submitOnKey,
   viewRefCallback,
   webSpinnerStyle,
@@ -70,17 +71,12 @@ export function ImageBackground(props) @{
 export function Pressable(props) @{
   const [pressed, setPressed] = useState(false);
   const elRef = useRef(null);
-  const longPressTimerRef = useRef(null);
-  const longPressedRef = useRef(false);
-  useEffect(
-    () => () => {
-      if (longPressTimerRef.current != null) {
-        clearTimeout(longPressTimerRef.current);
-        longPressTimerRef.current = null;
-      }
-    },
-    [],
-  );
+  const longPressRef = useRef(null);
+  const cancelLongPress = () => {
+    longPressRef.current?.();
+    longPressRef.current = null;
+  };
+  useEffect(() => cancelLongPress, []);
   if (WEB) useWebLayout(elRef, props.onLayout);
   const state = props.accessibilityState;
   const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
@@ -92,14 +88,6 @@ export function Pressable(props) @{
   const style = octaneStyle(resolvedStyle);
   const cls = props.class ?? props.className;
   if (DEV_WEB) useWebPressableDisplay(elRef, cls, style?.display);
-  const delayLongPress =
-    typeof props.delayLongPress === 'number' && props.delayLongPress >= 0 ? props.delayLongPress : 500;
-  const cancelLongPress = () => {
-    if (longPressTimerRef.current != null) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  };
   const host = hostAttributes(props, WEB ? undefined : NATIVE_BOX_EXPLICIT_ATTRS);
   if (!WEB) {
     host['data-bake-button'] = true;
@@ -116,39 +104,17 @@ export function Pressable(props) @{
     ? (e) => {
         // The finger is gone, also where the pressed look stays a moment longer.
         cancelLongPress();
-        if (longPressedRef.current) {
-          longPressedRef.current = false;
-          return;
-        }
         host.onClick?.(e);
         wrappedPress?.(e);
       }
     : undefined;
-  // `heldMs`: how long the finger was down before the press showed.
-  const begin = (e, heldMs) => {
+  const begin = (e) => {
     cancelLongPress();
-    longPressedRef.current = false;
     if (isDisabled) return;
     setPressed(true);
-    if (typeof props.onLongPress !== 'function') return;
-    const pressEv = {
-      type: 'press',
-      nativeEvent: {
-        locationX: e?.offsetX,
-        locationY: e?.offsetY,
-        pageX: e?.pageX,
-        pageY: e?.pageY,
-        timestamp: e?.timeStamp ?? Date.now(),
-      },
-    };
-    longPressTimerRef.current = setTimeout(
-      () => {
-        longPressTimerRef.current = null;
-        longPressedRef.current = true;
-        props.onLongPress?.(pressEv);
-      },
-      Math.max(0, delayLongPress - heldMs),
-    );
+    if (typeof props.onLongPress === 'function') {
+      longPressRef.current = startLongPress(e, props.onLongPress, props.delayLongPress);
+    }
   };
   const end = () => {
     cancelLongPress();
@@ -164,7 +130,7 @@ export function Pressable(props) @{
         ...host,
         onClick,
         onPointerDown: (e) => {
-          begin(e, 0);
+          begin(e);
           host.onPointerDown?.(e);
           if (!isDisabled && typeof props.onPressIn === 'function') props.onPressIn(e);
         },
@@ -186,7 +152,7 @@ export function Pressable(props) @{
         ...host,
         onClick,
         onPressIn: isDisabled ? undefined : (e) => {
-          begin(e, e.heldMs);
+          begin(e);
           props.onPressIn?.(e);
           // For the case that a List row leaves its slot while it is pressed.
           e.rowEnd = pressOut;

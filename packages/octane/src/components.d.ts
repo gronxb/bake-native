@@ -20,6 +20,8 @@ export interface PressEvent {
     readonly pageY?: number;
     readonly timestamp?: number;
   };
+  /** Keeps the press from the elements around this one. In `onLongPress` it does nothing. */
+  stopPropagation(): void;
 }
 
 export interface PressableStateCallbackType {
