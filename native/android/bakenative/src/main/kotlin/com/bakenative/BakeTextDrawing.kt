@@ -141,9 +141,9 @@ internal fun BakeText.drawBakeText(canvas: Canvas) {
         -1
     }
     try {
-        Q444Tally.drawing(textValue)
+        Q444Tally.drawing()
         drawBakeTextBody(canvas, w, h)
-        Q444Tally.drew(textValue)
+        Q444Tally.drew()
     } finally {
         if (opacityLayer >= 0) canvas.restoreToCount(opacityLayer)
     }
