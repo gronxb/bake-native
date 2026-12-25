@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
+import android.os.Debug
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -99,6 +100,7 @@ internal class BakeTextMeasurer(
         runs: List<BakeFontRun>? = null,
     ): Long {
         plantedWork(text, fontSizeDp, face, maxLines, maxWidthDp)
+        val cpu0 = Debug.threadCpuTimeNanos()
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(fontVariantNumeric)
         try {
             val naturalLineHDp = lineMetrics(face, fontSizeDp)[2]
@@ -130,6 +132,8 @@ internal class BakeTextMeasurer(
             val hDp = sl.lineCount.coerceAtLeast(1) * naturalLineHDp
             return BakeTextLayoutMath.packFloats(wDp, hDp)
         } finally {
+            // The measurement itself, to compare with its repetition.
+            Q444Count.hit(if (text.startsWith("Q")) "measureFace:again" else "measureFace", text, Debug.threadCpuTimeNanos() - cpu0)
             paint.fontFeatureSettings = null
         }
     }
@@ -267,12 +271,14 @@ internal class BakeTextMeasurer(
         if (text.length < 7 || text[0] != 'R' || text[5] != ' ') return
         val number = text.substring(1, 5).toIntOrNull() ?: return
         if (number < 100 || number % 100 >= PLANTED_TEXTS || !seen.add(text)) return
+        val cpu0 = Debug.threadCpuTimeNanos()
         val measurer = again ?: BakeTextMeasurer(density).also {
             it.paint.textLocales = paint.textLocales
             again = it
         }
         val other = text.replace('R', 'Q').replace('a', 'o').replace('e', 'i')
         plantedSum += measurer.measureFace(other, fontSizeDp, face, maxLines, maxWidthDp)
+        Q444Count.hit("planted:again", text, Debug.threadCpuTimeNanos() - cpu0)
     }
 
     companion object {
