@@ -87,10 +87,7 @@ impl DocCore {
         self.layout_state.invalidate();
         mark_dirty(child, DIRTY_INHERIT | DIRTY_LAYOUT);
         mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
-        if touches_label(parent, child, false) {
-            mark_dirty(parent, DIRTY_A11Y);
-            self.labels_dirty = true;
-        }
+        self.rename_by_child(child, false);
         if !self.banners.is_empty() {
             self.recompute_visible_banner();
         }
@@ -198,6 +195,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 self.note_child_change(old_parent, pos, (*old_parent).children.len() - pos - 1);
                 (*old_parent).children.remove(pos);
             }
+            self.rename_by_child(child, old_parent != parent);
             if old_parent != parent {
                 self.restyle_moved(child);
                 (*child).list_slot_binding = crate::node::ListSlotBinding::Default;
@@ -227,9 +225,7 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         self.page_background_changed(page_background::Change::Removed);
         self.detach_view(child);
-        if touches_label(parent, child, true) {
-            self.labels_dirty = true;
-        }
+        self.rename_by_child(child, true);
         self.detach_subtree(child);
         self.layout_state.invalidate();
         mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
@@ -243,6 +239,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let children: Vec<*mut Node> = std::mem::take(&mut (*parent).children);
         self.page_background_changed(page_background::Change::Cleared);
         for child in children {
+            self.rename_by_child(child, true);
             self.detach_view(child);
             self.detach_subtree(child);
         }

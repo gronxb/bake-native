@@ -27,6 +27,7 @@ mod layout_queries;
 mod layout_pass;
 mod layout_state;
 pub(crate) mod line_clamp;
+mod names;
 mod overlays;
 mod parked_views;
 pub use overlays::HostOverlayEntry;
@@ -585,34 +586,3 @@ pub fn dump_ptr(p: usize) -> i64 {
     p as u64 as i64
 }
 
-/// Whether inserting or removing `child` under `parent` can change what a `<label>` or a
-/// `<legend>` names: the child is one (`deep`: or holds one), or it is inside one. React builds a
-/// subtree bottom-up, so a label deep in an inserted subtree was seen when it was inserted into its
-/// own parent.
-unsafe fn touches_label(parent: *const Node, child: *const Node, deep: bool) -> bool {
-    use crate::a11y::names_another;
-    unsafe fn holds_label(n: *const Node) -> bool {
-        names_another(&*n) || (*n).children.iter().any(|&c| !c.is_null() && holds_label(c))
-    }
-    let mut cur = parent;
-    while !cur.is_null() {
-        if names_another(&*cur) {
-            return true;
-        }
-        cur = (*cur).parent;
-    }
-    if deep { holds_label(child) } else { names_another(&*child) }
-}
-
-/// Marks every element another can name (`a11y::named_by_another`) for a new accessible name.
-unsafe fn mark_labelable_dirty(n: *mut Node) {
-    if n.is_null() || (*n).removed {
-        return;
-    }
-    if crate::a11y::named_by_another(&*n) {
-        mark_dirty(n, DIRTY_A11Y);
-    }
-    for &c in &(*n).children {
-        mark_labelable_dirty(c);
-    }
-}
