@@ -270,6 +270,38 @@ fn a_cut_word_asks_for_its_advances_once() {
     }
 }
 
+/// The same for a text with inline boxes: its colors and lines are painted, they are no part of what is shaped.
+#[test]
+fn a_new_color_shapes_no_paragraph_again() {
+    unsafe {
+        let mut doc = document(3., "", true);
+        let paragraph = doc.create_node(Tag::Text);
+        doc.set_class_list(paragraph, "text");
+        doc.set_attr(paragraph, "style", Some("width: 280px"));
+        doc.insert_node(doc.root, paragraph, std::ptr::null_mut());
+        let [_, span] = ["one ", "two"].map(|text| {
+            let child = doc.create_node(Tag::Text);
+            doc.set_text(child, text);
+            doc.insert_node(paragraph, child, std::ptr::null_mut());
+            child
+        });
+        let (_, shaped) = asks(&mut doc, |_| {});
+        assert_eq!(shaped, ["one ", "two"], "SETUP: the host shapes the runs");
+
+        for (node, css) in [
+            (paragraph, "width: 280px; color: red"),
+            (paragraph, "width: 280px; color: blue; text-decoration: underline"),
+            (span, "color: green"),
+            (span, "text-decoration: line-through"),
+        ] {
+            let asked = asks(&mut doc, |doc| { doc.set_attr(node, "style", Some(css)); });
+            assert_eq!(asked, (vec![], vec![]), "{css}");
+        }
+        let (_, shaped) = asks(&mut doc, |doc| { doc.set_attr(span, "style", Some("font-weight: 700")); });
+        assert_eq!(shaped, ["one ", "two"], "another font");
+    }
+}
+
 /// A word that is not cut needs no advances. Text from right to left, and a text of several words, take probes as before.
 #[test]
 fn only_a_cut_word_from_left_to_right_asks_for_its_advances() {
