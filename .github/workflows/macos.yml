@@ -250,3 +250,13 @@ jobs:
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" line-breaks-fix
+      - name: 'EXPECTED RED: NarrowTextTests, 2 of 8'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" narrow-red
+      - name: 'Expected green: NarrowTextTests, 8 tests'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" narrow-green

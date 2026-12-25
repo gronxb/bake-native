@@ -778,5 +778,35 @@
       "LineBreaksAtMarksTests/testThePressedWordIsBehindItsBracket": "passed",
       "LineBreaksAtMarksTests/testNoBracketIsDrawnAtTheEndOfTheFirstLine": "passed"
     }
+  },
+  "narrow-red": {
+    "commit": "ee53c824f9123345dcd07a11b94ba6a5fd61be98",
+    "rust": true,
+    "only": ["NarrowTextTests"],
+    "expected": {
+      "NarrowTextTests/testAWordThatDoesNotFitIsDrawnOutsideTheBox": "passed",
+      "NarrowTextTests/testNarrowLinesBreakAsInChromium": "passed",
+      "NarrowTextTests/testACutAddressIsShapedOnce": "failed",
+      "NarrowTextTests/testALabelCutsItsTextAgainWhenThePiecesAreGone": "failed",
+      "NarrowTextTests/testABoxThatClipsShowsNothingOutside": "passed",
+      "NarrowTextTests/testATextThatFitsKeepsTheLabel": "passed",
+      "NarrowTextTests/testOnlyAPieceThatSticksOutNeedsRoom": "passed",
+      "NarrowTextTests/testALineWithoutWidthHasOneCharacter": "passed"
+    }
+  },
+  "narrow-green": {
+    "commit": "85aaea69df41ebea31d14063bca91be7c67db832",
+    "rust": true,
+    "only": ["NarrowTextTests"],
+    "expected": {
+      "NarrowTextTests/testAWordThatDoesNotFitIsDrawnOutsideTheBox": "passed",
+      "NarrowTextTests/testNarrowLinesBreakAsInChromium": "passed",
+      "NarrowTextTests/testACutAddressIsShapedOnce": "passed",
+      "NarrowTextTests/testALabelCutsItsTextAgainWhenThePiecesAreGone": "passed",
+      "NarrowTextTests/testABoxThatClipsShowsNothingOutside": "passed",
+      "NarrowTextTests/testATextThatFitsKeepsTheLabel": "passed",
+      "NarrowTextTests/testOnlyAPieceThatSticksOutNeedsRoom": "passed",
+      "NarrowTextTests/testALineWithoutWidthHasOneCharacter": "passed"
+    }
   }
 }
