@@ -3,7 +3,7 @@ use crate::{
     Page, median,
     support::{MockDoc, mock_doc},
 };
-use bake_core::{node::Node, tags::Tag};
+use bake_core::{doc::Doc, node::Node, tags::Tag};
 use std::{ptr::null_mut, time::Instant};
 
 pub const PAGES: &[Page] = &[
@@ -58,7 +58,7 @@ unsafe fn replace(count: usize, warm: usize, times: usize) -> Vec<f64> {
             all.push(took.as_secs_f64() * 1e3);
         }
         // The old rows are freed outside the clock.
-        old.into_iter().for_each(|row| MockDoc::release_node_async(row));
+        old.into_iter().for_each(|row| Doc::release_node_async(row));
         doc.commit(400., 800.);
         old = new;
     }
