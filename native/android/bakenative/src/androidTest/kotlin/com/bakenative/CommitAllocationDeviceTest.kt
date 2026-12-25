@@ -130,7 +130,7 @@ class CommitAllocationDeviceTest {
         }
         val parts = List(if (quietFirst) 2 else 1) { IntArray(WARM_UP + BLOCKS) }
         val moved = IntArray(parts.size)
-        var values = emptyList<Boolean>()
+        var values = emptyList<Int>()
         done = 0
         main {
             val button = checkNotNull(pressable(root))
@@ -149,10 +149,10 @@ class CommitAllocationDeviceTest {
                 }
                 return Debug.getThreadAllocSize()
             }
-            // After the presses that do nothing, two show both values. They are not counted.
+            // After the presses that do nothing, two show both heights of the text. They are not counted.
             val both = {
                 val text = checkNotNull(text(root))
-                List(2) { commit(root, button); text.unbroken }
+                List(2) { commit(root, button); text.height }
             }
             @Suppress("DEPRECATION")
             Debug.startAllocCounting()
@@ -167,7 +167,7 @@ class CommitAllocationDeviceTest {
             activity.finish()
         }
         if (page.words && quietFirst) {
-            assertEquals("SETUP, $name: each press breaks the lines or joins them", setOf(true, false), values.toSet())
+            assertEquals("SETUP, $name: each press breaks the text into two lines or joins them, heights $values", 2, Math.round(values.max() / values.min().toFloat()))
         }
         val all = COMMITS * (WARM_UP + BLOCKS)
         for (part in parts.indices) {
@@ -221,20 +221,28 @@ class CommitAllocationDeviceTest {
     }
 
     private fun aPageAddsNothing(name: String, page: Page, inApp: App? = null) {
-        assertEquals("bytes that the page adds to the presses", List(BLOCKS) { 0 }, morePerPress("press, $name", page, inApp))
-        assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, $name", page))
+        val none = List(BLOCKS) { 0 }
         val one = List(BLOCKS) { 16 * COMMITS }
+        val seen = LinkedHashMap<String, Result<List<Int>>>()
+        // Every step runs and is logged before the first one is judged.
+        fun step(what: String, bytes: () -> List<Int>) {
+            seen[what] = runCatching(bytes).also { Log.i("CommitAlloc", "$name, step \"$what\": $it") }
+        }
+        step("bytes that the page adds to the presses") { morePerPress("press, $name", page, inApp) }
+        step("bytes of the frames") { framesOfAnAnimation("animation, $name", page) }
         // The control on this page. Its plain side stays without the number.
         app = null
-        assertEquals("one number in each press", one, morePerPress("press, $name, planted", page, inApp, planted = true))
-        assertEquals("one number in each frame", one, framesOfAnAnimation("animation, $name, planted", page, planted = true))
+        step("one number in each press") { morePerPress("press, $name, planted", page, inApp, planted = true) }
+        step("one number in each frame") { framesOfAnAnimation("animation, $name, planted", page, planted = true) }
+        val wanted = seen.keys.zip(listOf(none, none, one, one)).toMap()
+        assertEquals("$name, all steps", wanted, seen.mapValues { (_, bytes) -> bytes.getOrElse { it.toString() } })
     }
 
     @Test fun aListAddsNothing() = aPageAddsNothing("one list", Page(rows = listOf(FIXED)))
 
     @Test fun twoListsAddNothing() = aPageAddsNothing("two lists", Page(rows = listOf(FIXED, FIXED)))
 
-    /** The core tells a text in several lines so without sending the text again. */
+    /** The box of the text changes, not the text itself. */
     @Test fun aTextThatBreaksAndJoinsAddsNothing() = aPageAddsNothing("a text that breaks and joins", Page(words = true))
 
     /** Limit: rows below 128. From there on the list still makes a key of 16 B for each row on the screen (#1070). */

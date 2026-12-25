@@ -2,6 +2,7 @@
 //! Borrow only the host and cache so Taffy may mutate its own tree during measurement.
 use super::*;
 use bake_services::{MeasuredSize, TextMeasureCache, text_cache::TextMeasureKeyRef};
+use std::cell::RefCell;
 
 pub(super) struct Measurement<'a, H> {
     pub host: &'a mut H,
@@ -9,7 +10,7 @@ pub(super) struct Measurement<'a, H> {
     pub run_advances: Option<RunAdvancesFn>,
     pub cache: &'a mut TextMeasureCache,
     pub char_advances: Option<CharAdvancesFn>,
-    pub field_fonts: &'a mut char_widths::CharWidthCache,
+    pub fonts: &'a RefCell<FontCache>,
     pub dpr: f32,
 }
 
@@ -170,7 +171,7 @@ impl<H: NativeHostConfig> Doc<H> {
             host: &mut self.host,
             cache: &mut self.core.text_cache,
             char_advances: self.core.char_advances,
-            field_fonts: &mut self.core.field_fonts,
+            fonts: &self.core.fonts,
             dpr: self.core.dpr,
         }
     }
@@ -227,7 +228,7 @@ mod tests {
             host: &mut host,
             cache: &mut cache,
             char_advances: None,
-            field_fonts: &mut Default::default(),
+            fonts: &Default::default(),
             dpr: 1.,
         };
         for (text, size, weight, lines, width) in [
