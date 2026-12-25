@@ -9678,7 +9678,7 @@
                 "ios",
                 "mac"
               ],
-              "sha256": "ce8006848c0925d76455b5ba25006d2be857cc986f79625aa14a31d0f46c5016"
+              "sha256": "2084a1d94c6b1f6cb37ac2b3e65031f4ad46be6125fbf6853c62f4459d860521"
             },
             {
               "path": "secure_storage.rs",
@@ -9689,7 +9689,7 @@
               "sha256": "ac3d84880546849588a102943a100d1ba21b59437b09c11b6efa7e6b66d1fb5b"
             }
           ],
-          "sha256": "e27c4c86f3a2de567c573e06b29e77027bfcc3e78eff6405cc77c568aabd7bf0"
+          "sha256": "648aef02df80df8f65ef36b16770c70cc419549ec6e0f73058e46ecb50f7801f"
         }
       }
     },
