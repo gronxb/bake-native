@@ -356,8 +356,12 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 MeasureWidth::MaxContent => Some((w, false)),
                 _ if counted_lines::clamp_hides_breaks(hard, max_lines) => None,
                 MeasureWidth::Definite(v) if v > 0.0 && known.broken_at(v).is_none() => {
-                    // Measured as the text was, so it is a line of the same font.
-                    let (_, line_h) = measure_slice("Ag", f32::INFINITY, 1);
+                    let line_h = if line_h_override > 0.0 {
+                        line_h_override
+                    } else {
+                        // Measured as the text was, so it is a line of the same font.
+                        measure_slice("Ag", f32::INFINITY, 1).1
+                    };
                     counted_lines::line_count(h, line_h).map(|lines| (v, lines > hard))
                 }
                 _ => None,
