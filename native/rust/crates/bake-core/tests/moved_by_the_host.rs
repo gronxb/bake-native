@@ -203,3 +203,33 @@ fn a_box_that_follows_the_keyboard_is_painted_after_the_flow() {
         }
     }
 }
+
+/// The limit of a motion that stands in for padding or height: the box moves as a whole on the way, with the
+/// absolute boxes that it contains itself. Real padding does not move those, and the end puts them back.
+#[test]
+fn an_absolute_box_of_the_box_with_padding_goes_along_and_ends_where_layout_puts_it() {
+    unsafe {
+        // The page is 800 px high. Its height shrinks to 500, its padding leaves its box as it is.
+        for (kind, place, end) in [
+            (1, "top:0", 0.), (1, "bottom:0", 760.),
+            (2, "top:0", 0.), (2, "bottom:0", 460.),
+        ] {
+            let what = format!("{}, {place}", KINDS[kind as usize - 1].1);
+            let mut doc = mock_doc();
+            let root = doc.root;
+            let avoiding = div(&mut doc, root, Tag::View, "");
+            let child = div(&mut doc, avoiding, Tag::View, "");
+            doc.set_attr(avoiding, "style", Some("position:relative;height:800px;flex-shrink:0"));
+            doc.set_attr(child, "style", Some(&format!("position:absolute;width:100px;height:40px;{place}")));
+            doc.bind_keyboard(avoiding, kind, 0., 0.);
+            doc.commit(300., 800.);
+            let closed = doc.node_rect(child).y;
+            assert_eq!(closed, if place == "top:0" { 0. } else { 760. }, "{what}: closed");
+            doc.keyboard_frame(keyboard(WILL_SHOW, 0.));
+            doc.keyboard_frame(keyboard(MOVE, 150.));
+            assert_eq!((moved(&doc, avoiding), moved(&doc, child)), (-150., -150.), "{what}: on the way");
+            doc.keyboard_frame(keyboard(SHOWN, 300.));
+            assert_eq!((moved(&doc, child), doc.node_rect(child).y), (0., end), "{what}: open");
+        }
+    }
+}
