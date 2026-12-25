@@ -392,6 +392,10 @@ pub(super) fn composite_record_box(
 mod side_tests;
 
 #[cfg(test)]
+#[path = "text_key_tests.rs"]
+mod text_key_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::backdrop::backdrop_blur_css_px;

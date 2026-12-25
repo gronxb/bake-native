@@ -27,6 +27,11 @@ name = "atlas_pictures"
 harness = false
 
 [[test]]
+name = "blurred_text"
+harness = false
+required-features = ["layout-dump"]
+
+[[test]]
 name = "last_window"
 harness = false
 
