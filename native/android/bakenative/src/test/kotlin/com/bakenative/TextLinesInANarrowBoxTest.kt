@@ -78,10 +78,9 @@ class TextLinesInANarrowBoxTest {
         Case("7 of 14 Korean syllables", korean, syllables.take(7), listOf(syllables.take(7), syllables.drop(7)), space = "")
     private val exact = listOf(shortSecond, fullSecond, hebrewSecond, koreanWord)
 
-    // Two Hebrew words come with #1086: until then the host measures them up to 1.3 % too wide, and the box of this test
-    // is that width.
     private val narrowerLines = listOf(
         Case("two words", latin, "some words", listOf("some", "words text")),
+        Case("two Hebrew words", hebrew, "$shalom $shalom", listOf(shalom, "$shalom \u05e9\u05dc"), rtl = true),
         Case(
             "7 of 14 Korean syllables", korean, syllables.take(7),
             listOf(syllables.take(6), syllables.substring(6, 12), syllables.drop(12)), space = "",
