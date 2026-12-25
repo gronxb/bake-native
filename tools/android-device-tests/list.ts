@@ -126,6 +126,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aWordInABoxOfItsOwnWidthStaysWhole: 'all',
     theLongestWordIsDrawnWholeInItsOwnBox: 'all',
   },
+  WordsInTwoStylesDeviceTest: {
+    theyStayOnOneLineInTheBoxOfTheCore: 'all',
+    aBoxThatIsReallyTooNarrowBreaksAtTheSpace: 'all',
+    aTextWithoutASpaceKeepsTheTwoLinesOfTheCore: 'all',
+  },
 };
 
 export type DeviceTests = typeof DEVICE_TESTS;
