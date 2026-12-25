@@ -271,7 +271,9 @@ internal class BakeTextMeasurer(
             // The other 51 updates carry the whole 10 % of 60: (33.8 ms x 0.10 x 60 - 9 x 100 x 8,530 ns) / 5,100 texts.
             else -> 38_260L
         }
-        val end = Debug.threadCpuTimeNanos() + nanos
-        while (Debug.threadCpuTimeNanos() < end) Unit
+        val start = Debug.threadCpuTimeNanos()
+        var now: Long
+        do now = Debug.threadCpuTimeNanos() while (now < start + nanos)
+        Q444Clock.planted(now - start)
     }
 }
