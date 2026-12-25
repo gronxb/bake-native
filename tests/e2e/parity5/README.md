@@ -141,7 +141,9 @@ same per element with `getBoundingClientRect` and `getComputedStyle`. `compare.t
   Older dumps can be judged wrong both ways: between unequal paddings a centered box reads as start or end, so
   its right place fails and a control drawn at that side passes. Capture again before using such a cell as proof.
   A control elsewhere is reported as "platform control in the wrong place". A label beside a larger control may
-  move both ways at once, by exactly the added width of that one control and to the center of the row it made taller
+  move both ways at once, by exactly the added width of that one control and to the center of the row it made taller.
+  The switch of iOS 26 is wider and lower than the web's (63 x 28 for 51 x 31 px). Only a control with exactly these
+  two sizes may move its label that way in a row it made lower
 - boxes Chromium does not show (`display: none` on the element or an ancestor, or a control of 0 × 0): any
   native box with an area there is a difference. An empty native control under `display: none` has no place to
   compare; the report names it, and its children are still checked
@@ -295,7 +297,12 @@ one difference parity5 accepts, and only where it can be told apart from everyth
   keep their pixels, and only when both dumps record `paints` for every box of the layer
   (`layer-paint.ts`). A box without `paints` counts as painting, and the whole layer keeps its
   pixels: a native dump saved before the core recorded `paints` (`dump_paints.rs`) is judged that
-  way.
+  way. A layer that only dims the text (the backdrop of a dialog with the dialog on it, #449) does
+  not cut it either: the glyphs are judged in the dimmed colour (`overlays`). Its own box must be one
+  plain translucent colour over the whole text box, the same colour and place in both dumps, with
+  square corners, opacity 1 and no image, filter or transform. **Limit:** dark letters that a host
+  forgets to dim, on a light page, can stay inside the ink and colour limits (#1d1d1f on #d9f0df under
+  20 % black: ink ×0.962). The page around them is still exact, and light letters fail (ink ×1.149).
 - **Colour.** Each native glyph pixel must be a mix of the background under it (from the no-glyph
   capture) and the node's colour: per-channel coverage within [-0.15, 1.15], spread ≤ 0.3.
 - **Amount.** Per text node, native ink / Chromium ink within `inkRatio[smoothing]`.

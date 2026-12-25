@@ -365,24 +365,34 @@ export function App() { return ${use}; }`);
     assert.deepEqual(place, ['src/App.tsx', line], `the error for ${use} points to ${place.join(':')}`);
     assert.match(error.message, alternative);
   }
-  // JSX has no site to check when its tag is a value the build cannot read: still a build error.
-  source(`function Tag({ as: Comp, ...rest }: any) { return <Comp {...rest} />; }
-export function App() { return <Tag as="bake-container"><bake-text>Ready</bake-text></Tag>; }`);
-  const dynamic = build('ios');
-  assert.equal(dynamic.ok, false);
-  const error = dynamic.errors?.find((e) => e.id === 'react-element');
-  assert.ok(error, JSON.stringify(dynamic));
-  assert.deepEqual([error.file, error.line], ['src/App.tsx', 1]);
-  assert.match(error.message, /Import a component or write explicit branches with supported host tags/);
 });
 
-test('React resolves native namespace exports and rejects uncheckable third-party members', (t) => {
+test('React checks JSX of a component the build cannot resolve when it is created', (t) => {
+  const { build, source } = app(t, 'react');
+  const screen = (tag) =>
+    source(`function Tag({ as: Comp, ...rest }: any) { return <Comp {...rest} />; }
+export function App() { return <Tag as="${tag}"><bake-text>Ready</bake-text></Tag>; }`);
+  screen('bake-container');
+  assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
+  screen('marquee');
+  const dynamic = build('ios');
+  assert.equal(dynamic.ok, false);
+  const error = dynamic.errors?.find((e) => e.id === 'element-unknown');
+  assert.ok(error, JSON.stringify(dynamic));
+  assert.deepEqual([error.file, error.line], ['src/App.tsx', 1]);
+});
+
+test('React resolves native namespace exports and takes third-party members whose source native can run', (t) => {
   const { build, source } = app(t, 'react', undefined, ['radix-ui']);
   source(`import * as UI from '@bake-native/react';
 export function App() { return <UI.View><UI.Text>Ready</UI.Text></UI.View>; }`);
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
+  // The build does not know a package's members. They are checked when they are created, and the
+  // package's own source is checked as before.
+  source(`import { Slot } from 'radix-ui';
+export function App() { return <Slot.Root><bake-container><bake-text>Ready</bake-text></bake-container></Slot.Root>; }`);
+  assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
   for (const [imports, jsx] of [
-    ['Slot', '<Slot.Root><bake-container>Ready</bake-container></Slot.Root>'],
     [
       'AlertDialog as AlertDialogPrimitive',
       '<AlertDialogPrimitive.Root><AlertDialogPrimitive.Trigger>Ready</AlertDialogPrimitive.Trigger></AlertDialogPrimitive.Root>',
@@ -393,7 +403,7 @@ export function App() { return <UI.View><UI.Text>Ready</UI.Text></UI.View>; }`);
     const result = build('ios');
     assert.equal(result.ok, false, imports);
     assert.ok(
-      result.errors.some((e) => e.id === 'react-element' && e.file === 'src/App.tsx' && e.line === 2),
+      result.errors.every((e) => e.file.includes('node_modules/')),
       imports,
     );
   }
@@ -403,10 +413,7 @@ export function App() { return <Dynamic part="Trigger" />; }`);
   const rejected = build('ios');
   assert.equal(rejected.ok, false);
   const appErrors = rejected.errors.filter((e) => e.file === 'src/App.tsx');
-  assert.deepEqual(
-    appErrors.map(({ id, file, line }) => [id, file, line]),
-    [['react-element', 'src/App.tsx', 2]],
-  );
+  assert.deepEqual(appErrors, []);
   const dependencyErrors = rejected.errors.filter((e) => e.file !== 'src/App.tsx');
   assert.ok(dependencyErrors.every((e) => e.file.includes('node_modules/')));
   assert.deepEqual([...new Set(dependencyErrors.map((e) => e.id))].sort(), [

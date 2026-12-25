@@ -359,6 +359,18 @@ impl<H: NativeHostConfig> Doc<H> {
 
         if !(*node).is_root && !(*node).view.is_null() {
             let view = (*node).view;
+            // Each visit computes them, also one without a layout: the text may only have moved.
+            let snapped_insets = if H::DRAWS_IN_SNAPPED_FRAMES && vk == VIEW_KIND_TEXT {
+                snap::snapped_insets(my_place.css(grid), (my_frame.w, my_frame.h), self.dpr)
+            } else {
+                [0.0; 4]
+            };
+            let old_insets = std::mem::replace(&mut (*node).applied.snapped_insets, snapped_insets);
+            let insets_moved = old_insets != snapped_insets;
+            // The inline items are placed from the snapped corner, so they follow its top and left.
+            inline_changed |= insets_moved
+                && (*node).inline_items != 0
+                && (old_insets[0], old_insets[3]) != (snapped_insets[0], snapped_insets[3]);
             // Compute sticky/fixed constraint upfront. Clear obsolete constraints BEFORE `set_visual`
             // so native hosts drop sticky Z floors before resetting `translationZ`/`zPosition` to 0.
             let sticky = if window_modal
@@ -441,13 +453,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 stats.host_calls += 1;
             }
 
-            // Each visit computes them, also one without a layout: the text may only have moved.
-            let snapped_insets = if H::DRAWS_IN_SNAPPED_FRAMES && vk == VIEW_KIND_TEXT {
-                snap::snapped_insets(my_place.css(grid), (my_frame.w, my_frame.h), self.dpr)
-            } else {
-                [0.0; 4]
-            };
-            self.apply_content(node, vk, dirty, my_in_scroll, snapped_insets, stats);
+            self.apply_content(node, vk, dirty, my_in_scroll, insets_moved, stats);
 
             // Install active constraints after the visual and frame have been applied.
             if let Some(sc) = &sticky {
@@ -471,6 +477,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if vk == VIEW_KIND_SCROLL && self.keyboard.scrolls(node) {
                 eff_handlers |= crate::style_keys::HANDLER_KEYBOARD_SCROLL;
             }
+            eff_handlers &= !crate::style_keys::HANDLER_BUTTON;
             if (dirty & (DIRTY_HANDLERS | DIRTY_STYLE | DIRTY_VISUAL)) != 0
                 || (*node).applied.handlers != Some(eff_handlers)
             {

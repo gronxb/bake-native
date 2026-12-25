@@ -72,7 +72,7 @@ impl<H: NativeHostConfig> Doc<H> {
         vk: u32,
         dirty: u16,
         my_in_scroll: Frame,
-        snapped_insets: [f32; 4],
+        insets_moved: bool,
         stats: &mut CommitStats,
     ) {
         let view = (*node).view;
@@ -187,15 +187,14 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         if vk == VIEW_KIND_TEXT {
             let meta = build_applied_text_meta(&*node, insets);
-            let sent = meta.in_snapped_frame(snapped_insets);
+            let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
             let mut need_text = (dirty & DIRTY_TEXT) != 0
                 || !(*node).applied.text_applied
                 || (*node).applied.text_meta != Some(meta);
-            if !need_text && (*node).applied.snapped_insets != snapped_insets {
+            if !need_text && insets_moved {
                 need_text = !self.host.set_text_insets(H::view_from_raw(view), sent.insets());
                 stats.host_calls += u32::from(!need_text);
             }
-            (*node).applied.snapped_insets = snapped_insets;
             if need_text {
                 if self.host.supports(|h| h.set_text.is_some()) {
                     if let Some(p) = &(*node).paragraph {
