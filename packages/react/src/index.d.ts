@@ -8,7 +8,6 @@ import type {
   ViewRef,
   ViewStyle,
 } from '@bake-native/core';
-export { createElement } from 'react';
 export * from './keyboard.js';
 export * from './rn-tier1.js';
 

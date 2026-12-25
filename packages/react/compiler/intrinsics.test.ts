@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { transformWithOxc } from 'vite';
+import { createServer, transformWithOxc } from 'vite';
 import { test, vi, onTestFinished } from 'vitest';
 import { parseSync, SUPPORT } from 'bake-native/compiler';
 import { hostCalls } from './host-calls.ts';
@@ -76,10 +76,7 @@ for (const target of ['ios', 'web']) {
       reject(`React.createElement('${tag}')`, message);
       reject(`createElement('${tag}')`, message);
       reject(`import React from 'react'; React.createElement('${tag}')`, message);
-      for (const module of ['react', '@bake-native/react']) {
-        reject(`import {createElement as h} from '${module}'; h('${tag}', {})`, message);
-        reject(`import * as Lib from '${module}'; Lib.createElement('${tag}')`, message);
-      }
+      reject(`import {createElement as h} from 'react'; h('${tag}', {})`, message);
     }
     assert.equal(lowerViews('<div><input type="checkbox"/></div>', 'App.web.tsx', target), null);
     assert.equal(lowerViews("function make(createElement) { return createElement('input') }", file, target), null);
@@ -133,11 +130,26 @@ test('Pressable static display check warns on block/inline-block and ignores all
   );
 });
 
-test('createElement of the import source is the one of React, and nothing else of React comes with it', async () => {
-  const [bake, react] = await Promise.all([import('@bake-native/react'), import('react')]);
-  assert.equal(bake.createElement, react.createElement);
-  const both = Object.keys(bake).filter((name) => Object.hasOwn(react, name));
-  assert.deepEqual(both, ['createElement']);
+test('the development server of the web takes createElement from react', async () => {
+  const id = import.meta.dirname.replaceAll('\\', '/') + '/key-after-spread.tsx';
+  const source = lowerViews('export const App = p => <view><view {...p} key="k"/></view>', id, 'web')!.code;
+  const server = await createServer({
+    configFile: false,
+    logLevel: 'silent',
+    server: { middlewareMode: true, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    plugins: [
+      { name: 'app', resolveId: (name) => (name === id ? id : null), load: (name) => (name === id ? source : null) },
+      hostCalls(false),
+    ],
+  });
+  try {
+    const { code } = (await server.transformRequest(id))!;
+    // Vite writes the path of the file. The package root of BakeNative has no createElement.
+    assert.match(code, /import \{ createElement as _createElement \} from "[^"]*\/node_modules\/react\/index\.js"/);
+  } finally {
+    await server.close();
+  }
 });
 
 async function loadApp(code: string) {

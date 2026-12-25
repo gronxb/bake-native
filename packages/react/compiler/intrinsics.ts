@@ -6,7 +6,7 @@ import {
   parseSync,
   pressableStyleDisplayWarnings,
 } from 'bake-native/compiler';
-import { bindings, isCreateElement, loc, reference, propName, nameOf, unwrap } from './source-bindings.ts';
+import { bindings, loc, reference, propName, nameOf, unwrap } from './source-bindings.ts';
 
 const components = new Map(
   Object.entries({
@@ -100,7 +100,7 @@ export function lowerViews(
             callee.object.name === 'React' &&
             nameOf(callee.property) === 'createElement' &&
             !local.has('React'));
-        if (globalFactory || isCreateElement(ref?.module, ref?.name))
+        if (globalFactory || (ref?.module === 'react' && ref.name === 'createElement'))
           throw authoringError(
             refused ?? {
               id: 'element-create',

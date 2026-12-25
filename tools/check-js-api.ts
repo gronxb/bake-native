@@ -198,10 +198,6 @@ const REACT_ONLY_RN_TIER1 = {
   ]),
 };
 
-// JSX calls `createElement` of the import source for a `key` after a spread. Octane compiles its own JSX
-// and calls nothing by that name.
-const REACT_ONLY_JSX = new Set(['createElement']);
-
 function assertAdapterRootParity() {
   const reactPkg = packages.find(({ pkg }) => pkg.name === '@bake-native/react');
   const octanePkg = packages.find(({ pkg }) => pkg.name === '@bake-native/octane');
@@ -213,7 +209,7 @@ function assertAdapterRootParity() {
     const octaneNames = new Set(
       symbols(resolve(octanePkg.root, octanePkg.pkg.exports['.'][condition]), condition === 'types'),
     );
-    const allowedReactOnly = new Set([...REACT_ONLY_RN_TIER1[condition], ...REACT_ONLY_JSX]);
+    const allowedReactOnly = REACT_ONLY_RN_TIER1[condition];
     const onlyInReact = [...reactNames].filter((n) => !octaneNames.has(n) && !allowedReactOnly.has(n)).sort();
     const onlyInOctane = [...octaneNames].filter((n) => !reactNames.has(n)).sort();
     if (onlyInReact.length || onlyInOctane.length) {
