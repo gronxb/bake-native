@@ -71,7 +71,7 @@ fn a_box_is_in_its_place_after_it_moved_out_of_its_layer() {
         let mut doc = mock_doc();
         let root = doc.root;
         let [from, to] = ["margin: 7px", "margin: 7px; opacity: 0.5"].map(|style| node(&mut doc, root, style));
-        let moved = node(&mut doc, from, "position: absolute; z-index: 1; top: 3px; width: 9px; height: 5px");
+        let moved = node(&mut doc, from, "position: relative; z-index: 1; top: 3px; width: 9px; height: 5px");
         commit(&mut doc);
         doc.insert_node(to, moved, null_mut());
         commit(&mut doc);
