@@ -136,8 +136,6 @@ extension BakeUIKitHost {
     }
     let apply: () -> Void = { [weak rawView] in
       guard let rawView, let sv = (rawView as? UIScrollView) ?? (rawView.superview as? UIScrollView) else { return }
-      let before = sv.contentOffset
-      let target = animated == 0 ? (sv as? BakeScrollView)?.animatedTarget : nil
       // A scroll command can follow a change to the content frame in the same commit
       // (including RTL root horizontal overflow applied to `pageContentView` inside `pageScrollView`).
       if rawView === sv, let bsv = sv as? BakeScrollView {
@@ -163,11 +161,6 @@ extension BakeUIKitHost {
       let cx = min(max(0, CGFloat(x)), maxX) - sv.adjustedContentInset.left
       let cy = min(max(0, CGFloat(y)), maxY) - sv.adjustedContentInset.top
       sv.setContentOffset(CGPoint(x: cx, y: cy), animated: animated != 0)
-      // The core moved the content to its new end. An animated scroll to a place that still exists goes on from there.
-      let end = CGPoint(x: maxX - sv.adjustedContentInset.left, y: maxY - sv.adjustedContentInset.top)
-      if let target, before.x > end.x || before.y > end.y, target.x <= end.x, target.y <= end.y {
-        sv.setContentOffset(target, animated: true)
-      }
     }
     if docPtr == nil { apply() } else { enqueueCommand(apply) }
   }
