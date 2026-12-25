@@ -141,6 +141,19 @@ final class ScrollLimitTests: XCTestCase {
     XCTAssertEqual(scroll.contentOffset.y, 50, accuracy: 0.5)
   }
 
+  func testAnAnimatedScrollGoesOnToATargetThatStillExists() async throws {
+    for (target, end) in [(0, 0), (100, 50)] as [(CGFloat, CGFloat)] {
+      try await show(lines, change: "box(250); __bn.commit();")
+      let scroll = try scrollView()
+      scroll.contentOffset.y = 150
+      await settle()
+      scroll.setContentOffset(CGPoint(x: 0, y: target), animated: true)
+      root.sendEvent("change")
+      try await Task.sleep(nanoseconds: 1_000_000_000)
+      XCTAssertEqual(scroll.contentOffset.y, end, accuracy: 0.5, "from 150 to \(target), new end 50")
+    }
+  }
+
   func testAPageInATallerRootAndAShorterPageEndAtTheNewEnd() async throws {
     let page = """
       ofThePage = true;
