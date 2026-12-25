@@ -217,9 +217,18 @@ extension BakeNativeRootView {
     syncsHostSystemChrome && style == .dark ? nil : BakeHostBar.hostTint(of: bar)
   }
 
-  /// The tint a host that opted in gets on its shared bar.
-  func syncedTint(_ style: BakeBarStyle, barVisible: Bool = true) -> UIColor? {
-    syncsHostSystemChrome && style == .dark && barVisible ? .white : nil
+  /// The tint a page puts on its bar, a first page as a pushed one: its header's, else white over a
+  /// dark page on a host that opted in. Nil: the host's own, never that of another page.
+  func barTint(_ spec: BakeHeaderSpec?, over style: BakeBarStyle, barVisible: Bool = true) -> UIColor? {
+    spec?.tintColor ?? (syncsHostSystemChrome && style == .dark && barVisible ? .white : nil)
+  }
+
+  /// The tint of the bar when a pushed page leaves `nav` and the root's own page is the next one. Nil
+  /// under any other screen: a pushed page sets its own when it appears, and the host's has the host's.
+  func ownPageTint(in nav: UINavigationController, barVisible: Bool) -> UIColor? {
+    guard !fitsContent, let vc = hostViewController(), nav.topViewController === vc else { return nil }
+    let spec = isContainerMounted ? nil : findHeaderView(in: pageContentView)?.spec
+    return barTint(spec, over: barStyle(spec: spec), barVisible: barVisible)
   }
 
   /// The parts all pages share follow the page in front. `ownScreen` is the host's controller when

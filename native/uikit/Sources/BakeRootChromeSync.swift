@@ -284,7 +284,7 @@ extension BakeNativeRootView {
       applyHeader(spec, from: headerView, to: vc, in: nav.navigationBar, style: style)
     }
 
-    BakeHostBar.setTint(spec.tintColor ?? syncedTint(style), on: nav.navigationBar)
+    BakeHostBar.setTint(barTint(spec, over: style), on: nav.navigationBar)
     if nav.isNavigationBarHidden != spec.hidden {
       nav.setNavigationBarHidden(spec.hidden, animated: false)
       setNeedsLayout()
