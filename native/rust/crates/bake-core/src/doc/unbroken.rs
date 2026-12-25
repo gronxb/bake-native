@@ -12,7 +12,7 @@ const SAME_WIDTH: f32 = 0.002;
 /// Whether only the text's own line breaks end the lines of `node` in a content box of `width`. It only reads what the
 /// layout and the balancing have measured, so it costs no call.
 pub(super) fn is_unbroken(node: &Node, width: f32) -> bool {
-    width > 0.0
+    width > f32::INFINITY
         && if node.balanced_text.is_some() {
             // The host gets these lines as the text's own.
             node.balanced_from <= width
