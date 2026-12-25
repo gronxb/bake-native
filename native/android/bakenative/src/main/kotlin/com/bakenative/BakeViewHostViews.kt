@@ -22,10 +22,11 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
         view.canReport = null
         view.setScrollDetailHandler(null)
     }
-    if (view is BakeText) {
-        view.directLine = null
-        view.measuredLines = null
+    view.bakeText?.let {
+        it.directLine = null
+        it.measuredLines = null
     }
+    if (view is BakeTextBox) BakePointerPassThrough.clear(view.label)
     if (view is BakeTextInput) view.setFocusHandlers(null, null)
     if (view is BakeRecyclerList) {
         activeLists.remove(view)
@@ -92,6 +93,11 @@ internal fun BakeViewHost.createViewImpl(viewKind: Int): View {
         }
         else -> BakePaintGroup(context)
     }
+}
+
+internal fun BakeViewHost.createTextBox(): View {
+    viewsCreated++
+    return BakeTextBox(context).also { it.label.measuredLines = measurer.lines }
 }
 
 internal fun BakeViewHost.notifyNaturalSize(view: View, wDp: Float, hDp: Float) {
@@ -166,7 +172,9 @@ internal fun BakeViewHost.createCustomViewImpl(viewKind: Int, customTypeId: Int)
     }
 }
 
-internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int) {
+internal fun BakeViewHost.insertChildImpl(parent: View, child: View, childIndex: Int) {
+    // The core counts the images alone.
+    val index = if (parent is BakeTextBox) childIndex + 1 else childIndex
     if (parent is BakeRecyclerList) {
         activeLists.add(parent)
         listSlotParents[child] = parent
