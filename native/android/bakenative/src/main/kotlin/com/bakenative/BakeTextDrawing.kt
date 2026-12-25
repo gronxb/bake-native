@@ -70,8 +70,8 @@ private fun BakeText.endsInEllipsis(): Boolean = clampLines() > 0 && (textOverfl
 
 /**
  * True when only the text's own line breaks end its lines: one line in any box, a box that the core made
- * for unbroken lines, or a text that fits. The core measures without the spacing and adds it. With spacing Android draws no ligatures, so the
- * drawn text can be wider than the core's (#611).
+ * for unbroken lines, or a text that fits. The core measures without the spacing and adds it. With spacing
+ * Android draws no ligatures, so the drawn text can be wider than the core's (#611).
  */
 private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int): Boolean =
     (maxLines == 1 && textOverflow == 0) || unbroken ||

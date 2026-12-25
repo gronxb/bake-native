@@ -186,6 +186,30 @@ fn a_resize_without_a_new_text_sends_the_value_for_the_new_width() {
     }
 }
 
+/// Both widths were there before, so a cache has every answer and the host measures nothing. The text is 63 px wide.
+#[test]
+fn a_resize_that_measures_nothing_sends_the_value_for_the_new_width() {
+    for style in ["", "width: 100%; height: 20px"] {
+        unsafe {
+            let mut doc = mock();
+            let root = doc.root;
+            let column = add(&mut doc, root, Tag::View, "width: 64px");
+            let node = text(&mut doc, column, WORDS, &format!("{SPACED}; {style}"));
+            commit(&mut doc);
+            let mut resized = |width: u8| {
+                doc.host.calls.clear();
+                doc.set_attr(column, "style", Some(&format!("width: {width}px")));
+                commit(&mut doc);
+                ((*node).applied.frame.unwrap().w, told(&doc, node), calls(&doc))
+            };
+            resized(62);
+            resized(64);
+            let sent = [resized(62), resized(64)];
+            assert_eq!(sent, [(62., false, (0, 1, 0)), (64., true, (0, 1, 0))], "{style:?}");
+        }
+    }
+}
+
 /// The row leaves the text a width that is not its own. The value is the one of that width.
 #[test]
 fn a_text_is_told_for_the_width_that_its_row_leaves() {
