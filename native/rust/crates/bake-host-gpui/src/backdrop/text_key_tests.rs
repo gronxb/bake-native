@@ -2,6 +2,7 @@
 
 use super::tests::sample_record;
 use super::*;
+use crate::text_lines::PageLine;
 use bake_core::style::Frame;
 
 const TARGET: Frame = Frame { x: 0.0, y: 0.0, w: 200.0, h: 40.0 };
@@ -59,8 +60,12 @@ fn title() -> PaintRecord {
 }
 
 fn key(record: &PaintRecord) -> u64 {
+    key_with(record, &PageLines::default())
+}
+
+fn key_with(record: &PaintRecord, lines: &PageLines) -> u64 {
     let target = sample_record(TARGET, 1.0, PaintContent::Box);
-    fingerprint_backdrop(std::slice::from_ref(record), &target, (0, 0, 200, 40), 8.0, 1.0, 0xFFFF_FFFF, &|_| None)
+    fingerprint_backdrop(std::slice::from_ref(record), &target, (0, 0, 200, 40), 8.0, 1.0, 0xFFFF_FFFF, lines, &|_| None)
 }
 
 #[test]
@@ -108,4 +113,22 @@ fn a_piece_of_another_place_or_look_makes_a_new_picture() {
     changed("font-weight", |piece| piece.run.weight = 700);
     changed("font-style", |piece| piece.run.italic = 1);
     changed("letter-spacing", |piece| piece.run.letter_spacing = -0.5);
+}
+
+#[test]
+fn a_text_that_the_page_breaks_or_places_otherwise_makes_a_new_picture() {
+    let kept = |lines: &[(&str, bool, f32)]| {
+        let mut kept = PageLines::default();
+        kept.begin(true);
+        kept.start(title().node_ptr);
+        for &(text, ellipsis, x) in lines {
+            kept.push(title().node_ptr, PageLine { text, ellipsis, x });
+        }
+        key_with(&title(), &kept)
+    };
+    let one = kept(&[("Warm layers", false, 0.0)]);
+    assert_eq!(one, kept(&[("Warm layers", false, 0.0)]));
+    assert_ne!(one, kept(&[("Warm ", false, 0.0), ("layers", false, 0.0)]), "two lines");
+    assert_ne!(one, kept(&[("Warm layers", false, 4.0)]), "text-align");
+    assert_ne!(one, kept(&[("Warm layers", true, 0.0)]), "an ellipsis");
 }
