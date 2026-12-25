@@ -64,10 +64,7 @@ test('parity5 host: a picture of another size than the display was set to is not
     await p5.capture(page, [0, 0, 3, 4]);
     // Android 9: the whole screen, which is large enough to cut the page's rect out of the wrong place.
     size = [6, 9];
-    await assert.rejects(
-      p5.capture(page, [0, 0, 3, 4]),
-      /not judged: the picture is 6×9, the display was set to 3×4/,
-    );
+    await assert.rejects(p5.capture(page, [0, 0, 3, 4]), /not judged: the picture is 6×9, the display was set to 3×4/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
