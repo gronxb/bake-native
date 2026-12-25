@@ -64,8 +64,16 @@ enum BakeViewFontWeightBucket: Int, Equatable, Sendable {
   }
 }
 
-/// Packs font size (quarter-point quantized), numeric variant bits, weight and italic bit into a cache key.
-/// The weight is exact: a family can draw 500 and 501 with different files.
+/// The size a font is made with. The core keeps a `font-size` as a `Float`, so two sizes that are the same there are one.
+@inline(__always)
+func bakeFontSize(_ size: CGFloat) -> Float {
+  let size = Float(size)
+  return size.isFinite ? max(1, size) : 1
+}
+
+/// Packs the bits of the font size, numeric variant bits, weight and italic bit into a cache key. Nothing is rounded:
+/// layout and drawing would else get the size that came first (#620), and a family can draw 500 and 501 with
+/// different files.
 @inline(__always)
 func bakeFontCacheKey(
   size: CGFloat,
@@ -73,10 +81,9 @@ func bakeFontCacheKey(
   italic: Bool,
   fontVariantNumeric: UInt8 = 0
 ) -> UInt64 {
-  let safeSize: CGFloat = size.isFinite ? max(1, min(size, 65_535)) : 1
-  let sizeQ = UInt64((safeSize * 4.0).rounded())
+  let sizeBits = UInt64(bakeFontSize(size).bitPattern)
   let numericBits = UInt64(fontVariantNumeric & BakeFontVariantNumeric.supportedMask)
-  return (sizeQ << 25) | (numericBits << 17) | (UInt64(weight) << 1) | (italic ? 1 : 0)
+  return (sizeBits << 25) | (numericBits << 17) | (UInt64(weight) << 1) | (italic ? 1 : 0)
 }
 
 /// Platform-independent edge insets value type mirroring `UIEdgeInsets`.
