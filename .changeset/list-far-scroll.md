@@ -1,6 +1,7 @@
 ---
 '@bake-native/core': patch
 '@bake-native/react': patch
+'@bake-native/octane': patch
 ---
 
 An animated `scrollToEnd`, `scrollToOffset` or `scrollToIndex` of a `List` no longer blocks Android when the goal is

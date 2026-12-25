@@ -66,9 +66,11 @@ class ListFarScrollTest {
         return list
     }
 
-    /** Plays the animation to its end, with a frame each 16 ms. */
-    private fun play(list: BakeRecyclerList) {
+    /** Plays the animation to its end, with a frame each 16 ms. [early] runs after the first three. */
+    private fun play(list: BakeRecyclerList, early: () -> Unit = {}) {
         assertEquals("SETUP: it animates", RecyclerView.SCROLL_STATE_SETTLING, list.scrollState)
+        repeat(3) { main.idleFor(Duration.ofMillis(16)) }
+        early()
         var frames = 0
         while (list.scrollState != RecyclerView.SCROLL_STATE_IDLE && frames++ < 600) main.idleFor(Duration.ofMillis(16))
         assertTrue("it ends", frames < 600)
@@ -125,12 +127,14 @@ class ListFarScrollTest {
     }
 
     @Test
-    fun toTheEndOfAListThatStaysAtItsEnd() {
+    fun aListThatStaysAtItsEndAnimatesTheLastPieceOverKnownRows() {
         val list = list(LIST_FLAG_DYNAMIC_HEIGHT or LIST_FLAG_STICKY_BOTTOM, known = true) { 60f }
         list.scrollToDp(0f, 0f, animated = false)
         startCount()
         list.scrollToDp(0f, list.metrics.maxScrollDp(), animated = true)
-        play(list)
+        play(list) {
+            assertTrue("it is still on its way", list.metrics.maxScrollDp() - list.currentScrollOffsetDp().second > 20f)
+        }
         assertCost("to the end, stickyToBottom")
         assertAtEnd(list)
     }
@@ -157,12 +161,12 @@ class ListFarScrollTest {
     }
 
     @Test
-    fun toTheEndOfAListThatStaysAtItsEndOverNewRows() {
+    fun aListThatStaysAtItsEndIsThereAtOnceWhenARowThereGetsANewHeight() {
         val list = list(LIST_FLAG_DYNAMIC_HEIGHT or LIST_FLAG_STICKY_BOTTOM) { 70f }
         list.scrollToDp(0f, 0f, animated = false)
         startCount()
         list.scrollToDp(0f, list.metrics.maxScrollDp(), animated = true)
-        play(list)
+        play(list) { assertAtEnd(list) }
         assertCost("to the end, stickyToBottom, new")
         assertAtEnd(list)
     }

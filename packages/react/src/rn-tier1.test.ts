@@ -134,6 +134,24 @@ test('SectionList reports the end once when the rows near it turn out higher tha
   expect(onEndReached).toHaveBeenCalledTimes(1);
 });
 
+test('SectionList reports the end once when rows above the reader turn out lower than their estimate', () => {
+  const { root, commands } = mount();
+  const onEndReached = vi.fn();
+  root.render(() => h(SectionList, { sections, renderItem: () => null, onEndReached }), {});
+  const scroll = commands.find((c) => c.type === 'scroll').listener.id;
+  // The list keeps its place, so the reader stays 190 before the end while the content gets 90 lower.
+  for (const [y, height] of [
+    [710, 1000],
+    [620, 910],
+    [621, 910],
+  ]) {
+    root.dispatchEvent(scroll, {
+      nativeEvent: { contentOffset: { y }, contentSize: { height }, layoutMeasurement: { height: 100 } },
+    });
+  }
+  expect(onEndReached.mock.calls).toEqual([[{ distanceFromEnd: 190 }]]);
+});
+
 test('SectionList re-arms the end callback on count changes, not new render functions', () => {
   const { root, commands } = mount();
   const onEndReached = vi.fn();

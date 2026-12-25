@@ -1,5 +1,6 @@
 package com.bakenative
 
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -21,8 +22,13 @@ class BakeListGlideTest {
         assertNull("a list with no height", farScrollStart(0f, 51_800f, 0f))
     }
 
-    /** A list that is where it is told to be at once. `moves` ends when the test says so. */
+    /**
+     * A list that is where it is told to be at once. `moves` ends when the test says so. A distance of less than
+     * half a [pixelDp] moves nothing.
+     */
     private class FakeList(val metrics: BakeListMetrics) : BakeListMover {
+        var pixelDp = 1f
+        var onJump = {}
         override var offsetDp = 0f
         override var moves = false
         val steps = ArrayList<String>()
@@ -30,9 +36,11 @@ class BakeListGlideTest {
         override fun jumpTo(offsetDp: Float) {
             steps.add("jump ${offsetDp.toInt()}")
             this.offsetDp = offsetDp
+            onJump()
         }
 
         override fun animateBy(distanceDp: Float) {
+            if (abs(distanceDp) < pixelDp / 2) return
             steps.add("animate ${distanceDp.toInt()}")
             offsetDp += distanceDp
             moves = true
@@ -125,6 +133,28 @@ class BakeListGlideTest {
         assertTrue(list.metrics.isPinnedToBottom)
         assertFalse("only one of the two moves it at the end", glide.hasGoal)
         assertEquals(listOf("jump 4400", "animate 400"), list.steps)
+    }
+
+    @Test
+    fun aRestOfLessThanHalfAPixelEndsTheScroll() {
+        // Above HEIGHT_EPSILON_DP that needs a density below 1: 0.6 dp are 0.45 px at 0.75.
+        val (list, glide) = list()
+        list.pixelDp = 1 / 0.75f
+        glide.start(400f, 8)
+        list.offsetDp = 399.4f
+        glide.over(list)
+        assertEquals(listOf("animate 400"), list.steps)
+        assertFalse(glide.hasGoal)
+    }
+
+    @Test
+    fun aJumpThatLandsOnTheGoalEndsTheScroll() {
+        val (list, glide) = list()
+        // The rows before the goal turn out 400 lower, as much as the jump left over.
+        list.onJump = { for (row in 0 until 40) list.metrics.recordMeasuredExtent(row, 40f, 2600f) }
+        glide.start(3000f, 60)
+        assertEquals(listOf("jump 2600"), list.steps)
+        assertFalse("nothing moves, so nothing would end it later", glide.hasGoal)
     }
 
     @Test

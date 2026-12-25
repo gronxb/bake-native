@@ -36,7 +36,7 @@ internal class BakeListGlide(private val metrics: BakeListMetrics, private val l
     /** To [row], or to [targetDp] with [NONE]. The end is a goal too: it moves with the heights of the rows. */
     fun start(targetDp: Float, row: Int) {
         goal = when {
-            // A `stickyToBottom` list goes with its end by itself.
+            // A `stickyToBottom` list goes with its end by itself: at once if a row near it gets a new height.
             metrics.pinned -> NONE
             row == NONE && targetDp >= metrics.maxScrollDp() -> END
             else -> row
@@ -79,6 +79,8 @@ internal class BakeListGlide(private val metrics: BakeListMetrics, private val l
             target = goalDp() ?: if (metrics.pinned) metrics.maxScrollDp() else target
         }
         list.animateBy(target - list.offsetDp)
+        // Less than a pixel is left, so nothing moves and nothing calls [finish].
+        if (!list.moves) stop()
     }
 
     companion object {
