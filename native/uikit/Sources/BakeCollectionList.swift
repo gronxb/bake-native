@@ -433,6 +433,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     )
 
     configuredItemCount = nextCount
+    slots.dropRows(from: nextCount)
 
     if nextCount < oldCount {
       unbindOutOfRangeCells(maxValidCount: nextCount)
@@ -557,6 +558,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     let current = effectiveAlongAxisOffset
     let target = metrics.apply(rows, count: count, currentScrollOffset: current)
     configuredItemCount = count
+    slots.dropRows(from: count)
     programmaticScrollRow = programmaticScrollRow.flatMap(rows.rowAfter)
     for cell in slotOwners.values {
       cell.boundRow = -1
@@ -747,12 +749,15 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
         slotView.frame = cell.contentView.bounds
       }
       let changed = cell.boundRow != row
-      let showsOwnRow = slotIdx == row && (slots.isBaked || reportedSlotLayouts[ObjectIdentifier(slotView)] == nil)
+      let hadRow = slots.hasRow(row, in: slotView)
       cell.boundRow = row
       reportSlotLayout(slotView, row: row, origin: metrics.rowContentOriginPoint(at: row))
-      if changed && !slots.isBaked { onBindSlot?(slotIdx, row) }
-      // JavaScript made the slot with this row, so no commit has to follow that would bring its height.
-      if showsOwnRow { onSlotMeasuredExtent(slotView, size: slotView.bakeLayoutFrame.size) }
+      if changed && !slots.isBaked {
+        slots.tell(slotView, row: row)
+        onBindSlot?(slotIdx, row)
+      }
+      // No commit has to follow that would bring the height of a row that the slot had already.
+      if changed && hadRow { onSlotMeasuredExtent(slotView, size: slotView.bakeLayoutFrame.size) }
     }
   }
 

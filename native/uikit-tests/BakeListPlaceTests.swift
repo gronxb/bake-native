@@ -177,39 +177,47 @@ final class BakeListPlaceTests: XCTestCase {
     XCTAssertEqual(list.contentOffset.y, 1100, accuracy: 0.5, "row 20 is row 22 now")
   }
 
-  /// A root with a list of 40 rows, offset and smaller than its window. The first row is 90 high, the others 50.
+  /// A root with a list, offset and smaller than its window. Row 0 is `first` high. As the renderers do,
+  /// JavaScript makes slot i with row i, and commits after a bind only when the slot gets another row.
   @MainActor
-  private func makeRoot(estimate: Int = 50, commitsOnBind: Bool = true) throws -> (window: UIWindow, root: BakeNativeRootView) {
+  private func makeRoot(
+    estimate: Int = 50, first: Int = 90, others: Int = 50, count: Int = 40, pool: Int = 10, flags: BakeListFlags = []
+  ) throws -> (window: UIWindow, root: BakeNativeRootView) {
+    let flags = flags.union(.dynamicHeight)
     let js = """
-      var root = __bn.root(), page = __bn.create(0), list = null, slots = [], count = 40, high = 0;
+      var root = __bn.root(), page = __bn.create(0), list = null, slots = [], shown = [], count = \(count), high = 0;
       __bn.style(page, 3, 280, 0);
       __bn.style(page, 4, 300, 0);
-      function heightOf(row) { return row === high ? 90 : 50; }
+      function heightOf(row) { return row === high ? \(first) : \(others); }
       function make(changes) {
         list = __bn.create(4);
         slots = [];
+        shown = [];
         __bn.style(list, 3, 200, 0);
         __bn.style(list, 4, 200, 0);
         __bn.style(list, 110, count, 0);
         __bn.style(list, 111, \(estimate), 0);
-        __bn.style(list, 113, 1, 0);
+        __bn.style(list, 113, \(flags.rawValue), 0);
         __bn.handlers(list, 2);
         if (changes) __bn.attr(list, "data-bake-list-rows", changes);
-        for (var i = 0; i < 10; i++) {
+        for (var i = 0; i < Math.min(count, \(pool)); i++) {
           var slot = __bn.create(0);
           __bn.style(slot, 3, 200, 0);
           __bn.style(slot, 4, heightOf(i), 0);
           __bn.insert(list, slot, null);
           slots.push(slot);
+          shown.push(i);
         }
         __bn.insert(page, list, null);
       }
       make(null);
       __bn.insert(root, page, null);
       globalThis.__bnDispatch = function(key, type, payload) {
-        if (type !== "bind" || !\(commitsOnBind)) return;
-        var slot = Math.floor(payload / 16777216);
-        __bn.style(slots[slot], 4, heightOf(payload - slot * 16777216), 0);
+        if (type !== "bind") return;
+        var slot = Math.floor(payload / 16777216), row = payload - slot * 16777216;
+        if (shown[slot] === row) return;
+        shown[slot] = row;
+        __bn.style(slots[slot], 4, heightOf(row), 0);
         __bn.commit();
       };
       function change(added, changes) {
@@ -271,7 +279,7 @@ final class BakeListPlaceTests: XCTestCase {
   /// Each slot was made with its own row, so the bind changes nothing and no commit comes after it.
   @MainActor
   func testTheFirstRowsHaveTheirOwnHeightWithoutAnotherCommit() throws {
-    let (window, root) = try makeRoot(estimate: 100, commitsOnBind: false)
+    let (window, root) = try makeRoot(estimate: 100)
     defer {
       root.destroy()
       window.isHidden = true
@@ -282,6 +290,47 @@ final class BakeListPlaceTests: XCTestCase {
     let cells = list.visibleCells.map(\.frame).sorted { $0.minY < $1.minY }
     XCTAssertEqual(cells.map(\.minY), [0, 90, 140, 190], "a row starts where the one before it ends")
     XCTAssertEqual(list.contentOffset.y, 0)
+  }
+
+  @MainActor
+  func testAListThatOpensAtItsEndHasTheHeightsOfItsRows() throws {
+    for flags in [BakeListFlags.stickyToBottom, .inverted] {
+      // With 3 rows the slots keep the rows they were made with, with 40 they get others.
+      for count in [3, 40] {
+        let (window, root) = try makeRoot(estimate: 100, count: count, flags: flags)
+        defer {
+          root.destroy()
+          window.isHidden = true
+        }
+        let list = try XCTUnwrap(list(in: root))
+        frames(5) {}
+        let visible = list.indexPathsForVisibleItems.map(\.item).sorted()
+        XCTAssertEqual(visible.contains(flags == .inverted ? 0 : count - 1), true, "SETUP: it is at its end")
+        for row in visible {
+          XCTAssertEqual(list.metrics.rowExtent(at: row), row == 0 ? 90 : 50, accuracy: 0.5, "\(flags) \(count): \(row)")
+        }
+        XCTAssertEqual(list.contentOffset.y, list.metrics.maxScroll, accuracy: 0.5)
+      }
+    }
+  }
+
+  /// Each pass brings about two more rows into view, so three passes are not enough.
+  @MainActor
+  func testRowsMuchLowerThanTheEstimateSettleAndThenAskForNoLayout() throws {
+    let (window, root) = try makeRoot(estimate: 100, first: 10, others: 10, pool: 24)
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let list = try XCTUnwrap(list(in: root))
+    frames(20) {}
+    XCTAssertEqual((0..<20).map { list.metrics.rowExtent(at: $0) }, Array(repeating: 10, count: 20))
+    let tops = list.visibleCells.map(\.frame.minY).sorted()
+    XCTAssertEqual(Array(tops.prefix(20)), (0..<20).map { CGFloat($0 * 10) })
+    let (extent, offset) = (list.metrics.contentExtent, list.contentOffset.y)
+    frames(10) { XCTAssertFalse(list.layer.needsLayout(), "nothing asks for a layout any more") }
+    XCTAssertEqual(list.metrics.contentExtent, extent)
+    XCTAssertEqual(list.contentOffset.y, offset)
   }
 
   @MainActor
