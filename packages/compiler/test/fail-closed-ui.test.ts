@@ -48,10 +48,50 @@ describe('fail-closed/ui-issues and ui-scope', () => {
     assert.match(button.message, /Instead: one of children, label,/);
     // Another package's Slider, and the root's other components, are not this table's.
     assert.deepEqual(uiIssues("import { Slider } from './slider'; const s = <Slider nonsense />;", UI_SCOPE), []);
+  });
+
+  test('a prop that the Switch of the root does not have is refused, however the app names it', () => {
+    const forms = {
+      "import { Switch } from '@bake-native/octane';": 'Switch',
+      "import { Switch as Toggle } from '@bake-native/octane';": 'Toggle',
+      "import * as Bake from '@bake-native/octane';": 'Bake.Switch',
+      '': 'switch',
+    };
+    for (const [line, tag] of Object.entries(forms))
+      for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
+        const check = (attrs: string) =>
+          uiIssues(`${line} const s = <${tag} value={on} ${attrs} />;`, UI_SCOPE, target, true);
+        for (const prop of ['label', 'checked', 'onChange', 'onPress', 'onLayout', 'id', 'nonsense'])
+          assert.deepEqual(
+            check(`${prop}={x}`).map((i) => [i.id, i.subject]),
+            [['ui-prop', prop]],
+            `${tag} ${target}`,
+          );
+        assert.match(check('nonsense')[0].message, /has no prop `nonsense`. Instead: one of value, onValueChange, disabled/);
+        // The color props have a refusal of their own (prop-unused), so they are not reported twice.
+        assert.deepEqual(check('trackColor={x}'), []);
+        assert.deepEqual(
+          check(
+            'onValueChange={set} disabled name="a" formValue="b" class="c" style={{ margin: 4 }} nativeID="n" testID="t" accessibilityLabel="l" accessibilityRole="checkbox" aria-label="m" aria-describedby="d" data-kind="k" key="1" {...rest}',
+          ),
+          [],
+        );
+      }
+    // The Switch of /ui is another component: it takes a label.
     assert.deepEqual(
-      uiIssues('import { Switch } from \'@bake-native/octane\'; const s = <Switch id="a" />;', UI_SCOPE),
+      uiIssues("import { Switch } from '@bake-native/octane/ui'; const s = <Switch label=\"a\" />;", UI_SCOPE),
       [],
     );
+  });
+
+  test('a lowercase tag is the component of the root', () => {
+    const found = (code: string, tags = true) => uiIssues(code, UI_SCOPE, 'ios', tags).map((i) => i.subject);
+    assert.deepEqual(found('const s = <slider minimumValue={1} max={9} />;'), ['minimumValue']);
+    // Only where the renderer reads lowercase tags as its components, and not in a string.
+    assert.deepEqual(found('const s = <slider minimumValue={1} />;', false), []);
+    for (const quote of ["'", '"', '`'])
+      assert.deepEqual(found(`const s = ${quote}<slider minimumValue="1" />${quote};`), []);
+    assert.deepEqual(found('const s = <view nonsense />;'), []);
   });
 
   test('validates @bake-native/octane/ui imports, props, values, spreads, and SwiftUI styles', () => {

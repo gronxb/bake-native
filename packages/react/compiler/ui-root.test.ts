@@ -5,7 +5,7 @@ import { reactChecks } from './compiler.ts';
 async function check(jsx: string, target: string, from = '@bake-native/react') {
   const checks = reactChecks(process.cwd(), target);
   // One line, every source column live, as in the identity transform before tree shaking.
-  const code = `import {Slider} from '${from}'; export function App(props) { return ${jsx}; }`;
+  const code = `import {Slider, Picker} from '${from}'; export function App(props) { return ${jsx}; }`;
   const map = {
     version: 3,
     sources: ['src/App.tsx'],
@@ -52,4 +52,14 @@ test('the props of Slider, any style and a spread stay allowed from the root', a
     assert.deepEqual(await check(all, target), [], target);
     assert.deepEqual(await check('<Slider {...props} />', target), [], target);
   }
+});
+
+test('the browser control of the shared table is refused, because React does not draw it', async () => {
+  const subjects = async (jsx: string, from: string) =>
+    (await check(jsx, 'web', from)).map((e: any) => [e.id, e.subject]);
+  for (const from of ['@bake-native/react', '@bake-native/react/ui'])
+    assert.deepEqual(await subjects('<Slider value={1} appearance="native" />', from), [['ui-prop', 'appearance']]);
+  const ui = '@bake-native/react/ui';
+  assert.deepEqual(await subjects('<Picker selectedValue="a" appearance="native" />', ui), [['ui-value', 'appearance']]);
+  assert.deepEqual(await subjects('<Picker selectedValue="a" appearance="wheel" />', ui), []);
 });
