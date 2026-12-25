@@ -2,6 +2,7 @@
 //   trial.mjs run <out-main> <results>    12 starts of each page, built with REMOUNT_BLOCKS=3. Needs SERIAL, FLING_JAR and LANES, see beside.mjs
 //   trial.mjs read <results> [--decided]    the table again. If something of ours ran beside the trial, both say only that;
 //                                         --decided is for after the audit's decision: then the table comes too
+// TRIAL_PAGES, for example "text-first-remount", takes other pages than these two.
 // None of its times counts for a row.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -14,7 +15,7 @@ import { chanceAfter, runsOf } from './round-math.mjs';
 import { freeMib } from './rounds.mjs';
 
 export const STARTS = 12;
-export const PAGES = ['text-label-remount', 'text-wrapped-remount'];
+export const PAGES = (process.env.TRIAL_PAGES ?? 'text-label-remount text-wrapped-remount').split(' ');
 /** Seconds of a lease that hold rounds: 37 minutes of space at 80 MiB a minute, less 5 for the start of the device. */
 export const LEASE_SECONDS = 32 * 60;
 export const ENOUGH = 0.9;

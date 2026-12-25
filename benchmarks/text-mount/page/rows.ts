@@ -57,6 +57,8 @@ export const updatedText = (time: number, row: number) => textOf('wrapped', time
 export const REMOUNT = {
   label: { rows: 100, box: 185, height: 14 },
   wrapped: { rows: 24, box: 185, height: 56 },
+  /** For #1176: 1,000 rows of one word, in one column. Only the first ones are on the screen. */
+  first: { rows: 1000, box: 185, height: 14 },
   font: 10,
   lineHeight: 14,
   /** After each 60 remounts but the last, the page rests, so that the CPU time of one block can be read. */
@@ -64,11 +66,13 @@ export const REMOUNT = {
   /** The most blocks a page can have. No word comes twice in all of them. */
   blocks: 3,
 };
-export type RemountKind = 'label' | 'wrapped';
+export type RemountKind = 'label' | 'wrapped' | 'first';
 
 /** Text `row` after `time` remounts. A label is two words on one line. No word comes twice on a page. */
 export function remountedText(kind: RemountKind, time: number, row: number): string {
   const at = time * REMOUNT[kind].rows + row;
+  // 181 times 1,000 rows need more words than there are. No word ends in q, so the second time each is new too.
+  if (kind === 'first') return word(at % WORDS) + (at < WORDS ? '' : 'q');
   return kind === 'label' ? `${word(at * 2)} ${word(at * 2 + 1)}` : textOf('wrapped', at);
 }
 

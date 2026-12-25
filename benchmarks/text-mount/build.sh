@@ -25,6 +25,7 @@ for text in wrapped fits address; do for list in mount scroll; do
 done; done
 names+=(text-wrapped-update); extras+=(--extra "text-wrapped-update|$page|text wrapped update|#532")
 for text in label wrapped; do names+=("text-$text-remount"); extras+=(--extra "text-$text-remount|$page|text $text remount|#514"); done
+names+=(text-first-remount); extras+=(--extra "text-first-remount|$page|text first remount|#1176")
 use() { # <name>: the two settings of App.tsrx, for the next build. Nothing of the page before may stay.
   local rest=${1#text-}; export VITE_BENCH_TEXT=${rest%-*} VITE_BENCH_LIST=plain
   case "${rest#*-}" in scroll) VITE_BENCH_LIST=virtual ;; update) VITE_BENCH_LIST=update ;; remount) VITE_BENCH_LIST=remount ;; esac

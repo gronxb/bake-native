@@ -5,6 +5,7 @@ import { BOX, FONT, REMOUNT, remountedText, ROW_HEIGHT, rowsOf, UPDATE, updatedT
 // VITE_BENCH_TEXT=wrapped|fits|address: the rows' text (rows.ts).
 // VITE_BENCH_LIST=virtual: the rows in a List, for scrolling. update: 100 rows whose texts change 60 times, for the text update.
 // remount: label|wrapped, all on the screen, 60 times with new views and texts, for the first mount with its first drawing (#514).
+// first|remount: 1,000 rows under a `:first-child` rule, 60 times new in a list that stays (#1176).
 // VITE_BENCH_BLOCKS=1|2|3: how often it does these 60, with a rest between them.
 // plain: all rows are in the first screen, for the first mount.
 const TEXT = import.meta.env.VITE_BENCH_TEXT as TextKind;
@@ -73,6 +74,35 @@ function RemountedRows() @{
   </>
 }
 
+// The list stays and has its style, so each new row is a change of its children (`note_child_change` in bake-core).
+function FirstRows() @{
+  const [time, setTime] = useState(0);
+  useEffect(() => {
+    let done = 0;
+    let timer = setTimeout(function next() {
+      setTime(++done);
+      if (done < REMOUNT_TIMES) timer = setTimeout(next, done % UPDATE.times === 0 ? REMOUNT.restMs : UPDATE.everyMs);
+    }, UPDATE.startMs);
+    return () => clearTimeout(timer);
+  }, []);
+
+  <>
+    <style>
+      .list { display: flex; flex-direction: column; }
+      .row { height: 14px; flex-shrink: 0; }
+      .row:first-child { background: #ffcc00; }
+      .new { color: #111111; font-size: 10px; line-height: 14px; }
+    </style>
+    <view class="list">
+      @for (const id of places; key time * places.length + id) {
+        <view class="row">
+          <text class="new">{remountedText('first', time, id) as string}</text>
+        </view>
+      }
+    </view>
+  </>
+}
+
 export function App() @{
   <>
     <style>
@@ -81,7 +111,9 @@ export function App() @{
       .text { line-height: 20px; color: #111111; }
       .cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; text-overflow: ellipsis; }
     </style>
-    @if (REMOUNTS) {
+    @if (REMOUNTS && KIND === 'first') {
+      <FirstRows />
+    } @else if (REMOUNTS) {
       <RemountedRows />
     } @else if (UPDATES) {
       <UpdatedRows />

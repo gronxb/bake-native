@@ -94,6 +94,19 @@ test('180 remounts are 18,100 labels and 4,344 wrapped texts, and none comes twi
   }
 });
 
+test('the page of #1176: 181 times 1,000 rows of one word, and none comes twice', () => {
+  const { rows, box, height } = REMOUNT.first;
+  expect(rows).toBe(1000);
+  const texts = Array.from({ length: (UPDATE.times * REMOUNT.blocks + 1) * rows }, (_, i) =>
+    remountedText('first', Math.floor(i / rows), i % rows),
+  );
+  expect(new Set(texts).size).toBe(181_000);
+  expect(texts.every((text) => /^[a-z]+$/.test(text) && lines(text, REMOUNT.font / FONT, box) === 1)).toBe(true);
+  const page = readFileSync(new URL('./App.tsrx', import.meta.url), 'utf8');
+  expect(page).toContain(`.row { height: ${height}px; flex-shrink: 0; }`);
+  expect(page).toContain(`font-size: ${REMOUNT.font}px; line-height: ${REMOUNT.lineHeight}px;`);
+});
+
 test('the lists of the page have the row heights of their texts', () => {
   const page = readFileSync(new URL('./App.tsrx', import.meta.url), 'utf8');
   const heights = [...page.matchAll(/itemHeight=\{(\d+)\}/g)].map(([, height]) => Number(height));
