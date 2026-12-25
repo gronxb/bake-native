@@ -24,10 +24,24 @@ final class ParagraphJoinedWordTests: XCTestCase {
     XCTAssertEqual(last.upperBound, plain[0].upperBound, accuracy: 1, "right end")
   }
 
-  /// The core measures each text alone, so a box that takes its width from this word is narrower than the joined word.
-  /// UILabel cuts it then, and has to draw the sign of the clamp although the core has cut nothing.
+  /// A box that takes its width from the text has room for the joined word, so nothing of it is cut.
+  func testAColoredWordHasRoomInABoxOfItsOwnWidth() throws {
+    for clamp in ["", "; -webkit-line-clamp: 1; overflow: hidden"] {
+      let css = "position: absolute" + clamp
+      let plain = try columns(["\u{645}\u{62D}\u{645}\u{62F}"], css)
+      XCTAssertEqual(plain.count, 1, "SETUP: the plain word is one part, \(plain)\(clamp)")
+      let colored = try columns(["\u{645}", "\u{62D}\u{645}", "\u{62F}"], css)
+      XCTAssertEqual(colored.count, 1, "the word with a colored part, \(colored), and the plain one, \(plain)\(clamp)")
+      let (first, last) = (try XCTUnwrap(colored.first), try XCTUnwrap(colored.last))
+      XCTAssertEqual(first.lowerBound, plain[0].lowerBound, accuracy: 1, "left end\(clamp)")
+      XCTAssertEqual(last.upperBound, plain[0].upperBound, accuracy: 1, "right end\(clamp)")
+    }
+  }
+
+  /// The core cannot break one word, so it cuts nothing in a box that is too narrow. UILabel cuts the word there, and
+  /// has to draw the sign of the clamp.
   func testAWordThatUILabelCutsEndsInTheSignOfTheClamp() throws {
-    let css = "position: absolute; -webkit-line-clamp: 1; overflow: hidden"
+    let css = "width: 40px; -webkit-line-clamp: 1; overflow: hidden"
     let (root, label) = try mount(["\u{645}", "\u{62D}\u{645}", "\u{62F}"], css)
     defer { root.destroy() }
     XCTAssertNil(label.inlinePaint, "SETUP: no pieces from the core")
@@ -40,8 +54,8 @@ final class ParagraphJoinedWordTests: XCTestCase {
   }
 
   /// The device columns with ink, as ranges without a gap. The second part is red. One part is a plain text.
-  private func columns(_ parts: [String]) throws -> [ClosedRange<Int>] {
-    let (root, label) = try mount(parts, "width: 300px")
+  private func columns(_ parts: [String], _ style: String = "width: 300px") throws -> [ClosedRange<Int>] {
+    let (root, label) = try mount(parts, style)
     defer { root.destroy() }
     label.contentScaleFactor = CGFloat(scale)
     let format = UIGraphicsImageRendererFormat()

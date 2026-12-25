@@ -9,6 +9,10 @@ const CSS: &str = r#"
 .p { width: 240px; height: 24px; font-size: 16px; line-height: 24px; }
 .cut { width: 60px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .fill { background-color: #eef6ff; }
+.fit { position: absolute; font-size: 16px; line-height: 24px; }
+.color { color: #cc0000; text-decoration: underline; }
+.large { font-size: 32px; }
+.bold { font-weight: 700; }
 .pad { padding: 0 6px; }
 .block { display: inline-block; }
 .clamp1 { -webkit-line-clamp: 1; overflow: hidden; }
@@ -20,6 +24,18 @@ const MEEM: &str = "\u{645}";
 const HAH_MEEM: &str = "\u{62D}\u{645}";
 const DAL: &str = "\u{62F}";
 
+/// As `fixed_measure`, and 4px more for every two Arabic letters that stand side by side: a font whose joined word is
+/// wider than its parts.
+unsafe fn joined_measure(
+    _ctx: *mut std::ffi::c_void, _families: &[String], text: &str, size: f32, _weight: u16, _italic: bool,
+    _word_break: u8, _letter_spacing: f32, _white_space: u8, _font_variant_numeric: u8,
+) -> Option<(f32, f32)> {
+    let letters: Vec<char> = text.chars().collect();
+    let arabic = |c: char| ('\u{620}'..='\u{64A}').contains(&c);
+    let joins = letters.windows(2).filter(|pair| arabic(pair[0]) && arabic(pair[1])).count();
+    Some((letters.len() as f32 * size * 0.5 + joins as f32 * 4., size * 1.25))
+}
+
 struct Word {
     doc: Box<Doc<MockHostConfig>>,
     p: *mut Node,
@@ -28,8 +44,12 @@ struct Word {
 
 /// One paragraph; the second part has `inner` as its class.
 unsafe fn word(class: &str, inner: &str, parts: &[&str]) -> Word {
+    word_in(fixed_measure, class, inner, parts)
+}
+
+unsafe fn word_in(measure: StyledMeasureFn, class: &str, inner: &str, parts: &[&str]) -> Word {
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
-    doc.styled_measure = Some(fixed_measure);
+    doc.styled_measure = Some(measure);
     doc.load_stylesheet(CSS);
     let p = doc.create_node(Tag::Text);
     doc.set_class_list(p, class);
@@ -71,6 +91,18 @@ impl Word {
     unsafe fn host_sign(&self) -> u8 {
         let id = MockHostConfig::view_from_raw((*self.p).view);
         self.doc.host.views[&id].text_runs.as_ref().unwrap().text_overflow
+    }
+
+    /// The width of the paragraph's box.
+    unsafe fn width(&self) -> f32 {
+        let id = MockHostConfig::view_from_raw((*self.p).view);
+        self.doc.host.views[&id].frame.unwrap().w
+    }
+
+    unsafe fn background(&mut self, on: bool) {
+        let (color, unit) = if on { (0xff00_aa00u32, UNIT_POINT) } else { (0, crate::style_keys::UNIT_UNSET) };
+        self.doc.set_style(self.parts[1], StyleKey::BackgroundColor, f64::from(color), unit);
+        self.commit();
     }
 
     unsafe fn host_text(&self) -> String {
@@ -159,21 +191,97 @@ fn the_pieces_go_and_come_back_with_the_text() {
     }
 }
 
-/// The box comes and goes without a new text, so the answer for the text has to stay.
+/// The word is 4 letters of 8px and 3 joins of 4px. In parts it has one join only.
+const WHOLE: f32 = 44.;
+const IN_PARTS: f32 = 36.;
+
+/// The host draws it as one text, so a box that takes its width from the text has the width of the joined word.
+#[test]
+fn a_joined_word_is_measured_as_one_text() {
+    unsafe {
+        assert_eq!(word_in(joined_measure, "fit", "", &["\u{645}\u{62D}\u{645}\u{62F}", ""]).width(), WHOLE, "SETUP: one text");
+        for (inner, parts) in [
+            ("", &[MEEM, HAH_MEEM, DAL][..]),
+            ("color", &[MEEM, HAH_MEEM, DAL]),
+            ("color", &["\u{645}\u{62D}", "\u{645}\u{62F}"]),
+            ("", &[MEEM, "", "\u{62D}\u{645}\u{62F}"]),
+        ] {
+            let mut w = word_in(joined_measure, "fit", inner, parts);
+            assert_eq!((w.pieces(), w.width()), (0, WHOLE), "{inner} {parts:?}");
+            w.doc.commit(280., 180.);
+            assert_eq!(w.width(), WHOLE, "{inner} {parts:?}: another window");
+        }
+        // Two words, each with an edge: 9 characters and 3 joins in each word.
+        let two = word_in(joined_measure, "fit", "color", &[MEEM, "\u{62D}\u{645}\u{62F} \u{645}\u{62D}", "\u{645}\u{62F}"]);
+        assert_eq!(two.width(), 9. * 8. + 6. * 4., "two words");
+    }
+}
+
+/// What the host shapes in parts is measured in parts. Another font or size has its own advances: the host still
+/// draws the word as one text, so its width can differ from the measured one, as before.
+#[test]
+fn a_joined_word_in_pieces_or_in_two_fonts_is_measured_in_parts() {
+    unsafe {
+        let parts = [MEEM, HAH_MEEM, DAL];
+        for (inner, pieces, width) in [
+            ("fill", 3, IN_PARTS), ("pad", 3, IN_PARTS + 12.), ("bold", 0, IN_PARTS), ("large", 0, IN_PARTS + 16.),
+        ] {
+            let w = word_in(joined_measure, "fit", inner, &parts);
+            assert_eq!((w.pieces(), w.width()), (pieces, width), "{inner}");
+        }
+    }
+}
+
+/// The content of an inline-block is drawn in pieces, whatever is in it.
+#[test]
+fn a_joined_word_in_an_inline_block_is_measured_in_parts() {
+    unsafe {
+        let mut w = word_in(joined_measure, "fit", "block", &["ab ", ""]);
+        for text in [MEEM, HAH_MEEM, DAL] {
+            let n = w.doc.create_node(Tag::Text);
+            w.doc.set_text(n, text);
+            w.doc.insert_node(w.parts[1], n, std::ptr::null_mut());
+        }
+        w.commit();
+        assert_eq!((w.pieces(), w.width()), (4, 24. + IN_PARTS));
+    }
+}
+
+/// The word has another width in pieces, so a background that comes or goes is a new layout. A color is none.
 #[test]
 fn a_background_gives_the_pieces_and_takes_them_away() {
     unsafe {
-        let mut w = word("p", "", &[MEEM, HAH_MEEM, DAL]);
-        let layouts = w.doc.layout_runs;
+        let mut w = word_in(joined_measure, "fit", "", &[MEEM, HAH_MEEM, DAL]);
         for _ in 0..2 {
-            w.doc.set_style(w.parts[1], StyleKey::BackgroundColor, f64::from(0xff00_aa00u32), UNIT_POINT);
-            w.commit();
-            assert_eq!(w.pieces(), 3);
-            w.doc.set_style(w.parts[1], StyleKey::BackgroundColor, 0., crate::style_keys::UNIT_UNSET);
-            w.commit();
-            assert_eq!(w.pieces(), 0);
+            for (on, want) in [(true, (3, IN_PARTS)), (false, (0, WHOLE))] {
+                let layouts = w.doc.layout_runs;
+                w.background(on);
+                assert_eq!((w.pieces(), w.width()), want, "background: {on}");
+                assert!(w.doc.layout_runs > layouts, "background: {on}: a new layout");
+                let layouts = w.doc.layout_runs;
+                for color in [0xff11_2233u32, 0xff44_5566] {
+                    w.doc.set_style(w.parts[1], StyleKey::Color, f64::from(color), UNIT_POINT);
+                    w.commit();
+                }
+                assert_eq!((w.pieces(), w.width()), want, "a color");
+                assert_eq!(w.doc.layout_runs, layouts, "a color, background: {on}");
+            }
         }
-        assert_eq!(w.doc.layout_runs, layouts, "SETUP: only the style changed");
+    }
+}
+
+/// Without an edge inside a joined word nothing is laid out again.
+#[test]
+fn a_background_in_another_text_is_no_new_layout() {
+    unsafe {
+        for parts in [["a", "b", "c"], ["\u{645}\u{62D} ", MEEM, " \u{62F}"]] {
+            let mut w = word_in(joined_measure, "fit", "", &parts);
+            let layouts = w.doc.layout_runs;
+            for on in [true, false, true] {
+                w.background(on);
+            }
+            assert_eq!(w.doc.layout_runs, layouts, "{parts:?}");
+        }
     }
 }
 

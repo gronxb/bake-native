@@ -404,6 +404,38 @@ fn a_text_is_one_host_measurement_whatever_directions_it_has() {
     }
 }
 
+/// A joined word is one question instead of three. A text without one asks as often as it has texts, and looking for
+/// the edges adds no allocation: Arabic with its edges at spaces has as many as Hebrew, which has no such letters.
+#[test]
+fn only_a_joined_word_changes_the_measurements() {
+    unsafe {
+        let measure = |lead: &str, span: [&str; 2], end: &str| {
+            let mut m = mixed("p rtl", "");
+            m.doc.run_advances = Some(|_, text, _, _, _, _, _| {
+                MEASURED.set(MEASURED.get() + 1);
+                Some(vec![8.; text.encode_utf16().count()])
+            });
+            let last = *(*m.p).children.last().unwrap();
+            m.doc.set_text(m.lead, lead);
+            m.doc.set_text(last, end);
+            // The second round has the buffers of the first one.
+            for text in [span[0], span[1], span[0]] {
+                m.doc.set_text(m.span, text);
+                m.doc.commit(300., 200.);
+            }
+            m.doc.set_text(m.span, span[1]);
+            MEASURED.set(0);
+            ALLOCATIONS.set(Some(0));
+            m.doc.commit(300., 200.);
+            (MEASURED.get(), ALLOCATIONS.replace(None).unwrap())
+        };
+        let (hebrew, allocations) = measure("אב ", ["גד ", "דג "], "הו");
+        assert_eq!(hebrew, 3);
+        assert_eq!(measure("مح ", ["دم ", "مد "], "حم"), (3, allocations), "Arabic, edges at spaces");
+        assert_eq!(measure("مح", ["محم", "حمح"], "حم").0, 1, "one joined word");
+    }
+}
+
 /// The `font-synthesis` of each run the host has: bit 0 allows a bold, bit 1 a slant.
 unsafe fn run_synthesis(doc: &Doc<MockHostConfig>, text: *mut Node) -> Vec<u8> {
     let id = MockHostConfig::view_from_raw((*text).view);
