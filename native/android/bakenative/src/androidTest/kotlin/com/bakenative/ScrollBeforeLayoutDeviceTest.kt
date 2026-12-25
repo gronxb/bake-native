@@ -66,10 +66,12 @@ class ScrollBeforeLayoutDeviceTest {
         settle()
     }
 
-    private inline fun <reified T : View> only(): T {
+    private inline fun <reified T : View> only(): T = only(T::class.java)
+
+    private fun <T : View> only(type: Class<T>): T {
         val found = ArrayList<T>()
         fun look(view: View) {
-            if (view is T && view !== root.pageScrollView) found += view
+            if (type.isInstance(view) && view !== root.pageScrollView) found += checkNotNull(type.cast(view))
             if (view is ViewGroup) for (i in 0 until view.childCount) look(view.getChildAt(i))
         }
         main { look(root) }
