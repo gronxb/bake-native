@@ -1,14 +1,18 @@
 /** @jsxImportSource @bake-native/react */
-import { Pressable, type PressEvent, Text, View } from '@bake-native/react';
+import { Pressable, type PressEvent, ScrollView, Text, View } from '@bake-native/react';
 import { useState } from 'react';
 
 // "Menu" is in the middle of the row. Its press opens the menu and not the row, because onPress stops it.
 // A long press on it does the same, and no press follows at the lift.
+// Nothing in the list below is pressed by its middle: a disabled button is there each time. The list scrolls from it.
 export default function App() {
   const [row, setRow] = useState(0);
   const [menu, setMenu] = useState(0);
   const [held, setHeld] = useState(0);
   const [rowHeld, setRowHeld] = useState(0);
+  const [pressed, setPressed] = useState(0);
+  const [scrolled, setScrolled] = useState(false);
+  const count = () => setPressed((n) => n + 1);
   const openMenu = (event: PressEvent) => {
     event.stopPropagation();
     setMenu((n) => n + 1);
@@ -31,6 +35,23 @@ export default function App() {
           <Text>Menu</Text>
         </Pressable>
       </Pressable>
+      <Text testID="off-state">{`pressed ${pressed} ${scrolled ? 'scrolled' : 'at rest'}`}</Text>
+      <ScrollView testID="list" className="list" onScroll={() => setScrolled(true)}>
+        <Pressable testID="row-of-off" className="off" accessibilityLabel="Row of a disabled button" onPress={count}>
+          <Pressable className="small" accessibilityLabel="Disabled button" disabled onPress={count}>
+            <Text>Off</Text>
+          </Pressable>
+        </Pressable>
+        <Pressable testID="off-row" className="off" accessibilityLabel="Disabled row" disabled onPress={count}>
+          <Pressable className="small" accessibilityLabel="Button in it" onPress={count} onLongPress={count}>
+            <Text>In it</Text>
+          </Pressable>
+        </Pressable>
+        <Pressable testID="off" className="off" accessibilityLabel="Off" disabled onPress={count}>
+          <Text>Disabled</Text>
+        </Pressable>
+        <View className="rest" />
+      </ScrollView>
     </View>
   );
 }

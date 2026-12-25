@@ -12,11 +12,12 @@ import { bundle } from '../style-order/bundle.ts';
 const { chromium } = createRequire(join(import.meta.dirname, '../e2e/package.json'))('playwright');
 const read = (path: string) => readFileSync(join(import.meta.dirname, '../../packages', path), 'utf8');
 
-const SCREEN = `<Pressable testID="outer" style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}
+const SCREEN = `<Pressable testID="outer" disabled={p.outerOff} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}
     onPress={() => log('outer')} onLongPress={() => log('outer long')} delayLongPress={p.wait}
     onPressIn={() => log('outer in')} onPressOut={() => log('outer out')}>
     <Text>Row</Text>
-    <Pressable testID="inner" disabled={p.off} style={p.style} accessibilityRole={p.role}
+    <Pressable testID="inner" disabled={p.off} style={p.style} accessibilityRole={p.role} delayLongPress={p.wait}
+      onLongPress={p.wait ? () => log('inner long') : undefined} onPressIn={p.wait ? () => log('inner in') : undefined}
       onPress={(event) => { log('inner'); if (p.stops) event.stopPropagation(); }}>
       <Text testID="text">Menu</Text>
     </Pressable>
@@ -176,6 +177,25 @@ for (const name of ['react', 'octane'] as const) {
       await page.mouse.click(at.x, at.y);
       assert.equal(await log(), 'outer in, outer out, inner, outer');
       assert.equal(await inner.getAttribute('tabindex'), '0');
+    });
+
+    test('an enabled inner one in a disabled one is not pressed by mouse, touch, key or script', async () => {
+      const at = await show({ outerOff: true, wait: 100 });
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await page.waitForTimeout(200);
+      await page.mouse.up();
+      await page.mouse.click(at.x, at.y);
+      await page.touchscreen.tap(at.x, at.y);
+      await page.getByTestId('inner').focus();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Space');
+      // A screen reader's press is a click like this one.
+      await page.getByTestId('inner').evaluate((element: HTMLElement) => element.click());
+      assert.equal(await log(), '');
+      await page.evaluate(() => (globalThis as any).render({ outerOff: false }));
+      await page.mouse.click(at.x, at.y);
+      assert.equal(await log(), 'outer in, outer out, inner, outer');
     });
 
     test('a press goes through an inner one with pointer-events: none', async () => {

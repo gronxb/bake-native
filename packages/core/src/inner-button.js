@@ -6,14 +6,16 @@
 /** Its tag, without the `bake-` of a native host element. The renderer gives it `role="button"`, and `tabindex="0"` unless it is disabled. */
 export const INNER_BUTTON = 'bakenative-button';
 
+const inDisabledButton = (element) => element.parentElement?.closest(`:is(button, ${INNER_BUTTON}):disabled`) != null;
+
 /**
- * Whether a disabled button inside the button that hears the pointer event takes the press. The browser then
- * shows no `:active` and sends no click, but its pointer events still come.
+ * Whether a disabled button takes the press from the button that hears the pointer event: one inside it, or one
+ * around it. The browser then sends no click out of the disabled one, but its pointer events still come.
  */
 export function pressIsTaken(event) {
-  const outer = event.currentTarget;
+  const button = event.currentTarget;
   const off = event.target?.closest?.(':disabled');
-  return off != null && off !== outer && outer.contains(off);
+  return (off != null && off !== button && button.contains(off)) || inDisabledButton(button);
 }
 
 /** Defines the element, once per page also when two copies of this package load. */
@@ -27,6 +29,10 @@ export function defineInnerButton() {
 
       constructor() {
         super();
+        // A disabled button keeps a pointer's click inside, but not the click of a key or of a screen reader.
+        this.addEventListener('click', (event) => {
+          if (inDisabledButton(this)) event.stopImmediatePropagation();
+        });
         // Like a <button>: Enter clicks when the key goes down, Space when it comes up. `keypress` follows a
         // `keydown` at once, but only if no handler prevented it. Its default action for Space is a scroll.
         this.addEventListener('keypress', (event) => {

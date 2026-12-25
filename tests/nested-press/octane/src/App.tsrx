@@ -1,13 +1,17 @@
-import { Pressable, Text, View } from '@bake-native/octane';
+import { Pressable, ScrollView, Text, View } from '@bake-native/octane';
 import { useState } from 'octane';
 
 // "Menu" is in the middle of the row. Its press opens the menu and not the row, because onPress stops it.
 // A long press on it does the same, and no press follows at the lift.
+// Nothing in the list below is pressed by its middle: a disabled button is there each time. The list scrolls from it.
 export function App() @{
   const [row, setRow] = useState(0);
   const [menu, setMenu] = useState(0);
   const [held, setHeld] = useState(0);
   const [rowHeld, setRowHeld] = useState(0);
+  const [pressed, setPressed] = useState(0);
+  const [scrolled, setScrolled] = useState(false);
+  const count = () => setPressed((n) => n + 1);
   const openMenu = (event) => {
     event.stopPropagation();
     setMenu((n) => n + 1);
@@ -24,5 +28,22 @@ export function App() @{
         <Text>Menu</Text>
       </Pressable>
     </Pressable>
+    <Text testID="off-state">{'pressed ' + pressed + (scrolled ? ' scrolled' : ' at rest')}</Text>
+    <ScrollView testID="list" class="list" onScroll={() => setScrolled(true)}>
+      <Pressable testID="row-of-off" class="off" accessibilityLabel="Row of a disabled button" onPress={count}>
+        <Pressable class="small" accessibilityLabel="Disabled button" disabled onPress={count}>
+          <Text>Off</Text>
+        </Pressable>
+      </Pressable>
+      <Pressable testID="off-row" class="off" accessibilityLabel="Disabled row" disabled onPress={count}>
+        <Pressable class="small" accessibilityLabel="Button in it" onPress={count} onLongPress={count}>
+          <Text>In it</Text>
+        </Pressable>
+      </Pressable>
+      <Pressable testID="off" class="off" accessibilityLabel="Off" disabled onPress={count}>
+        <Text>Disabled</Text>
+      </Pressable>
+      <View class="rest" />
+    </ScrollView>
   </View>
 }

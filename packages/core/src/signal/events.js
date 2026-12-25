@@ -943,8 +943,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     // Build ancestor path for bubbling events
     const path = [targetRec];
     if (BUBBLING_EVENTS.has(type)) {
-      const end = type === 'press' || type === 'click' ? disabledButtonAround(targetRec) : null;
-      for (let cur = targetRec.parent; cur && cur !== end; cur = cur.parent) path.push(cur);
+      const stays = (type === 'press' || type === 'click') && disabledButtonAround(targetRec);
+      for (let cur = stays ? null : targetRec.parent; cur; cur = cur.parent) path.push(cur);
     }
 
     const invokeListenersPhase = (rec, phaseSuffix, fired) => {

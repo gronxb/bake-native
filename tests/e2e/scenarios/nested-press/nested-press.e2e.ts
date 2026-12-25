@@ -1,6 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { isDesktop } from '../../support/platform.ts';
+import { isDesktop, isWeb } from '../../support/platform.ts';
 
 // tests/nested-press: a row that is a button, with the button "Menu" in its middle. A finger presses by place
 // here, because a screen reader of iOS and Android may take the row and its button for one element.
@@ -33,6 +33,45 @@ for (const id of ['nested-press', 'nested-press-react'] as const) {
       await expect(state, 'the next press is one again').toHaveText('row 2 menu 1 held 1 row held 0');
       await screen.tapAt(middle);
       await expect(state).toHaveText('row 2 menu 2 held 1 row held 0');
+    },
+  );
+
+  test(
+    id + ' takes a press on a disabled button, and scrolls from it',
+    { tags: [...scenarioTags(id), 'a11y'] },
+    async ({ app, browser, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      const state = screen.getByTestId('off-state');
+      const middle = async (testId: string) => {
+        const { x, y, width, height } = await screen.getByTestId(testId).boundingBox();
+        return { x: x + width / 2, y: y + height / 2 };
+      };
+      await expect(screen.getByTestId('off')).toBeDisabled();
+      await expect(screen.getByTestId('off-row')).toBeDisabled();
+      await expect(screen.getByTestId('row-of-off')).toBeEnabled();
+
+      for (const testId of ['row-of-off', 'off-row', 'off']) {
+        const at = await middle(testId);
+        await screen.tapAt(at);
+        // Held long enough for a long press.
+        if (isDesktop(platform)) await screen.swipe({ from: at, to: at, duration: 1200 });
+        else await screen.getByTestId(testId).longPress({ duration: 1200 });
+        await expect(state, testId + ' presses nothing').toHaveText('pressed 0 at rest');
+      }
+      const { x, y } = await middle('row-of-off');
+      await screen.tapAt({ x: x - 100, y });
+      await expect(state, 'beside the disabled button').toHaveText('pressed 1 at rest');
+
+      const from = await middle('off');
+      if (isWeb(platform)) {
+        await browser.mouse.move(from.x, from.y);
+        await browser.mouse.wheel(0, 100);
+      }
+      // A pointer pans with the wheel, over the middle of the list: the disabled row.
+      else if (isDesktop(platform)) await screen.getByTestId('list').swipe({ direction: 'down' });
+      else await screen.swipe({ from, to: { ...from, y: y - 20 }, duration: 450 });
+      await expect(state, 'the list scrolls from a disabled button').toHaveText('pressed 1 scrolled');
+      await expect(screen.getByTestId('off')).toBeDisabled();
     },
   );
 }

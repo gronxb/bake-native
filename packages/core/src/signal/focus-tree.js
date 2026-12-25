@@ -28,8 +28,8 @@ export function isDisabledRec(rec) {
 }
 
 /**
- * The disabled button that `rec` is or is in. A press goes no further out than the elements inside it, as with
- * `<button disabled>` in a browser, so a button around it does not run.
+ * The disabled button that `rec` is or is in. It takes every press there, as `<button disabled>` does in a
+ * browser: no button in it or around it runs.
  */
 export function disabledButtonAround(rec) {
   while (rec && !(standsForButton(rec) && isDisabledRec(rec))) rec = rec.parent;

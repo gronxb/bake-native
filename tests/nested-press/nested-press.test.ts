@@ -17,12 +17,14 @@ const octane = await import(await primitiveModule('ios', '../test/nested-press')
 type Handlers = Record<'outer' | 'outerLong' | 'inner' | 'long' | 'click', ((event: any) => void) | undefined> & {
   /** Disables the inner element. */
   off?: boolean;
+  /** Disables the outer element. */
+  outerOff?: boolean;
 };
 
-const ReactApp = ({ outer, outerLong, inner, long, click, off }: Handlers) =>
+const ReactApp = ({ outer, outerLong, inner, long, click, off, outerOff }: Handlers) =>
   h(
     Pressable,
-    { onPress: outer, onLongPress: outerLong },
+    { onPress: outer, onLongPress: outerLong, disabled: outerOff },
     click
       ? h(View, { onClick: click })
       : h(Pressable, { onPress: inner, onLongPress: long, delayLongPress: 500, disabled: off }),
@@ -168,6 +170,25 @@ for (const [name, renderer, App] of [
       assert.ok(!screen.takes(HANDLER_PRESS));
       screen.render({ outer: handlers.outer, off: true });
       assert.ok(screen.takes(HANDLER_PRESS));
+    });
+
+    // On the web a click does not leave a disabled <button>, and React and Octane listen at the root.
+    test('in a disabled one reaches no one, however long it is', () => {
+      vi.useFakeTimers();
+      const log: string[] = [];
+      const handlers = { outer: () => log.push('outer'), inner: () => log.push('inner'), long: () => log.push('long') };
+      const screen = mount(renderer, App, { ...handlers, outerOff: true });
+      screen.press();
+      screen.down();
+      vi.advanceTimersByTime(600);
+      screen.press();
+      assert.deepEqual(log, []);
+      screen.render({ ...handlers, outerOff: false });
+      screen.press();
+      assert.deepEqual(log, ['inner', 'outer']);
+      const click = mount(renderer, App, { outerOff: true, click: () => log.push('click') });
+      click.press();
+      assert.deepEqual(log, ['inner', 'outer']);
     });
   });
 }
