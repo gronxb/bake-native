@@ -5,7 +5,8 @@ import XCTest
 
 /// A page has a navigation bar only when it renders a `<Header>`.
 final class EmptyStackBarTests: XCTestCase {
-  /// `open` pushes a page, `header` gives a page a `<Header>`.
+  /// `open <page> [header|red]` pushes a page, `header <page> [red]` gives a page a `<Header>`; `red` has a tint and
+  /// a large title.
   private static let script = """
     const pages = {};
     const page = (key, width, height) => {
@@ -15,20 +16,20 @@ final class EmptyStackBarTests: XCTestCase {
       __bn.style(view, 4, height, 0);
       return (pages[key] = view);
     };
-    const header = (key) => {
+    const header = (key, look) => {
       const view = __bn.createCustom(8);
-      __bn.customPayload(view, JSON.stringify({ title: key }));
+      __bn.customPayload(view, JSON.stringify({ title: key, ...(look === "red" ? { tintColor: "#ff0000", largeTitle: true } : {}) }));
       __bn.insert(pages[key], view, null);
     };
     globalThis.__bakeHostEvent = (name, payload) => {
-      const [key, withHeader] = String(payload).split(" ");
-      if (name === "header") header(key);
+      const [key, look] = String(payload).split(" ");
+      if (name === "header") header(key, look);
       if (name === "open") {
         if (STACK) __bn.invokeModule("BakeNativeScreen", "stack", [STACK, "push", { key, template: "default" }]);
         else __bn.invokeModule("BakeNativeScreen", "push", [key, "default", {}]);
         const holder = __bn.create(0);
         __bn.insert(holder, page(key, WIDTH, HEIGHT), null);
-        if (withHeader) header(key);
+        if (look) header(key, look);
         __bn.insert(__bn.root(), holder, null);
       }
       __bn.commit();
@@ -188,6 +189,41 @@ final class EmptyStackBarTests: XCTestCase {
       screen.back(to: 1)
       XCTAssertEqual(nav.isNavigationBarHidden, hidden, "the host did not get its bar back")
     }
+  }
+
+  @MainActor
+  func testPageTakesTintAndLargeTitlesFromTheHostAndNotFromThePageBelow() throws {
+    let red = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
+    for stack in [true, false] {
+      let screen = Screen(stack: stack, frame: nil, hostBarHidden: false)
+      defer { screen.end() }
+      let nav = try XCTUnwrap(screen.nav)
+      let tint = try rgba(nav.navigationBar.tintColor)
+      XCTAssertNotEqual(tint, try rgba(red), "SETUP: the host has another tint")
+      XCTAssertFalse(nav.navigationBar.prefersLargeTitles, "SETUP: the host has no large titles")
+      screen.send("open", "large red", pages: 2)
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(red))
+      XCTAssertTrue(nav.navigationBar.prefersLargeTitles)
+      for look in ["plain", "small header"] {
+        screen.send("open", look, pages: 3)
+        XCTAssertEqual(try rgba(nav.navigationBar.tintColor), tint, "\(look): the tint is the one of the page below")
+        XCTAssertFalse(nav.navigationBar.prefersLargeTitles, "\(look): the large titles are the ones of the page below")
+        screen.back(to: 2)
+        XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(red), "\(look): the page below lost its tint")
+        XCTAssertTrue(nav.navigationBar.prefersLargeTitles, "\(look): the page below lost its large title")
+      }
+      screen.back(to: 1)
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), tint, "the host did not get its tint back")
+      XCTAssertFalse(nav.navigationBar.prefersLargeTitles)
+    }
+  }
+
+  @MainActor
+  private func rgba(_ color: UIColor?) throws -> [Int] {
+    var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+    let light = try XCTUnwrap(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+    XCTAssertTrue(light.getRed(&r, green: &g, blue: &b, alpha: &a))
+    return [r, g, b, a].map { Int(($0 * 255).rounded()) }
   }
 }
 #endif
