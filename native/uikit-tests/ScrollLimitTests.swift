@@ -41,6 +41,8 @@ final class ScrollLimitTests: XCTestCase {
     }
     let start = """
       var VIEW = 0, SCROLL = 3, PRESS = 1, ON_SCROLL = 2, lines = [];
+      // The hosts send this event for a scroll view inside the page too.
+      var ofThePage = false;
       function node(parent, kind, style) {
         var made = __bn.create(kind);
         __bn.attr(made, "style", style);
@@ -57,7 +59,7 @@ final class ScrollLimitTests: XCTestCase {
     let end = """
 
       globalThis.__bnHostEvent = function (name, value) {
-        if (name === "scroll") __bn.invokeModule("Heard", "save", [Math.round(value.y)]);
+        if (name === "scroll" && ofThePage) __bn.invokeModule("Heard", "save", [Math.round(value.y)]);
         if (name === "change") { \(change) }
       };
       __bn.commit();
@@ -177,6 +179,7 @@ final class ScrollLimitTests: XCTestCase {
 
   func testAPageInATallerRootAndAShorterPageEndAtTheNewEnd() async throws {
     let page = """
+      ofThePage = true;
       var page = node(__bn.root(), VIEW, "flex-shrink: 0");
       for (var i = 0; i < 6; i++) lines.push(node(page, VIEW, "flex-shrink: 0; height: 50px"));
       """

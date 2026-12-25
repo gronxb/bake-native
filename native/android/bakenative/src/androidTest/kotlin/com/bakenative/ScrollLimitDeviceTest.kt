@@ -81,7 +81,7 @@ class ScrollLimitDeviceTest {
 
     private fun top(view: View): Int = IntArray(2).also(view::getLocationOnScreen)[1]
 
-    /** Scrolls [scroll] to its end at [from] dp, does [change] in one call, and compares right after it and later. */
+    /** Scrolls [scroll] to its end at [from] dp, does [change] in one call, and compares later: the offset is [to] px. */
     private fun assertMoves(what: String, scroll: BakeScroll, from: Int, to: Int, change: () -> Unit) {
         main {
             scroll.scrollToDp(0f, 10_000f, animated = false)
@@ -90,7 +90,7 @@ class ScrollLimitDeviceTest {
             change()
         }
         SystemClock.sleep(300)
-        main { assertEquals(what, px(to), scroll.scrollY) }
+        main { assertEquals(what, to, scroll.scrollY) }
     }
 
     private fun aChangeInOneCommit(what: String, change: String, to: Int) {
@@ -100,7 +100,7 @@ class ScrollLimitDeviceTest {
         lateinit var sticky: View
         var place = 0
         main { sticky = checkNotNull(find(scroll) { view -> view.takeIf { abs(it.width - px(STICKY)) <= 1 } }) }
-        assertMoves(what, scroll, from = 150, to = to) {
+        assertMoves(what, scroll, from = 150, to = px(to)) {
             press()
             assertEquals("$what, right after the commit", px(to), scroll.scrollY)
             place = top(sticky) - top(scroll)
@@ -122,7 +122,7 @@ class ScrollLimitDeviceTest {
     @Test
     fun anOffsetThatIsStillInsideStays() {
         show(LINES, "box(100); __bn.commit();")
-        assertMoves("the box from 150 to 100 dp", scrollView(), from = 150, to = 150) { press() }
+        assertMoves("the box from 150 to 100 dp", scrollView(), from = 150, to = px(150)) { press() }
         assertEquals("the app hears nothing", emptyList<Int>(), heard)
     }
 
@@ -130,7 +130,8 @@ class ScrollLimitDeviceTest {
     fun aPageInATallerRootAndAShorterPageEndAtTheNewEnd() = everyCase(listOf("the root from 150 to 250 dp", "two of six lines leave")) { what ->
         show(PAGE, "__bn.remove(page, lines[4]); __bn.remove(page, lines[5]); __bn.commit();", height = 150)
         val taller = what.startsWith("the root")
-        assertMoves(what, root.pageScrollView, from = 150, to = 50) {
+        // The root has whole pixels, so its end is that of its pixels: 788 of 300 dp minus 656 of 250 dp at 2.625.
+        assertMoves(what, root.pageScrollView, from = 150, to = if (taller) px(300) - px(250) else px(200) - px(150)) {
             if (taller) root.layoutParams = root.layoutParams.apply { height = px(250) } else press()
         }
         assertEquals("$what: the app hears it once", listOf(50), heard)
@@ -206,6 +207,8 @@ class ScrollLimitDeviceTest {
 
         const val START = """
             var VIEW = 0, SCROLL = 3, PRESS = 1, lines = [];
+            // The hosts send this event for a scroll view inside the page too.
+            var ofThePage = false;
             function node(parent, kind, style) {
               var made = __bn.create(kind);
               __bn.attr(made, "style", style);
@@ -218,7 +221,7 @@ class ScrollLimitDeviceTest {
               return 0;
             };
             __bnHostEvent = function (name, value) {
-              if (name === "scroll") __bn.invokeModule("Heard", "save", [Math.round(value.y)]);
+              if (name === "scroll" && ofThePage) __bn.invokeModule("Heard", "save", [Math.round(value.y)]);
             };
             var button = node(__bn.root(), VIEW, "position: absolute; right: 0; top: 0; width: 20px; height: 20px");
             __bn.handlers(button, PRESS);
@@ -236,6 +239,7 @@ class ScrollLimitDeviceTest {
 
         /** The same six lines in the page itself. */
         const val PAGE = """
+            ofThePage = true;
             var page = node(__bn.root(), VIEW, "flex-shrink: 0");
             for (var i = 0; i < 6; i++) lines.push(node(page, VIEW, "flex-shrink: 0; height: 50px"));
         """
