@@ -100,7 +100,7 @@ test(
 );
 
 test(
-  'the menu of the back button cannot pass a screen with unsaved text',
+  'a long press on the back button cannot pass a screen with unsaved text',
   {
     tags: scenarioTags('screen-stack'),
     timeout: 120000,
@@ -111,26 +111,24 @@ test(
     await screen.getByText('Notes', { exact: true }).tap();
     const field = screen.getByRole('textbox', 'Note text');
     const write = screen.getByText('Write a note', { exact: true });
+    // The menu opens over the button, so the finger that lets go picks its first entry, the screen below.
     const holdBack = () => screen.getByRole('navigation').getByRole('button').first().longPress({ duration: 1000 });
-    // The first screen of the app. Over a note only the menu names it.
-    const menu = screen.getByText('Brownfield', { exact: true });
 
     await write.tap();
     await field.tap();
     await field.pressSequentially('draft');
     await holdBack();
-    await expect(menu, 'no menu over unsaved text').toBeHidden();
+    await expect(screen.getByText('Discard the text?', { exact: true }), 'the app asks').toBeVisible();
     await expect(field, 'the text is still there').toHaveValue('draft');
+    await expect(screen.getByText('Tried to leave 1 times', { exact: true }), 'told once').toBeVisible();
     // An open menu would take this tap.
-    await screen.getByText('Close note', { exact: true }).tap();
     await screen.getByText('Discard', { exact: true }).tap();
     await expect(screen.getByText('Notes closed 1', { exact: true })).toBeVisible();
 
-    // Control: over a note without text the same press opens the menu.
+    // Control: over a note without text the same press leaves it.
     await write.tap();
     await expect(field).toBeVisible();
-    await expect(menu).toBeHidden();
     await holdBack();
-    await expect(menu, 'this press opens the menu').toBeVisible();
+    await expect(screen.getByText('Notes closed 2', { exact: true }), 'a free screen goes').toBeVisible();
   },
 );
