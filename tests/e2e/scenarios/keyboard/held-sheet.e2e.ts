@@ -2,7 +2,6 @@ import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
 import { systemDialogs } from '../../support/native-dialogs/dialogs.ts';
-import { isMobile } from '../../support/platform.ts';
 
 // The example's sheet has `preventDismiss` while its name differs from the one it opened with. The user's own ways
 // out have to leave the sheet and its text alone: a pull on iOS, Back on Android, Escape elsewhere, and a press
@@ -18,6 +17,10 @@ for (const id of ['universal-ui', 'universal-ui-react'] as const) {
       const field = screen.getByRole('textbox', 'Display name');
       const done = screen.getByRole('button', 'Done');
 
+      // Only Android can put the keyboard away. On iOS the sheet's buttons stand above it.
+      const keyboardAway = async () => {
+        if (platform === 'android' && (await device!.isKeyboardShown())) await device!.dismissKeyboard();
+      };
       const pressOutside = async () => {
         const box = await atRest(field);
         await screen.tapAt({ x: box.x + 20, y: box.y / 2 });
@@ -27,12 +30,14 @@ for (const id of ['universal-ui', 'universal-ui-react'] as const) {
         if (platform === 'ios') {
           // From just above the field, still in the sheet, to just above the screen's lower edge.
           const box = await atRest(field);
-          const x = box.x + box.width / 2;
-          const end = (await device!.viewport()).height - 20;
-          await screen.swipe({ from: { x, y: box.y - 8 }, to: { x, y: end }, duration: 300 });
+          const from = { x: box.x + box.width / 2, y: box.y - 8 };
+          const to = { ...from, y: (await device!.viewport()).height - 20 };
+          expect(from.y, 'the pull starts on the screen').toBeGreaterThan(0);
+          expect(to.y - from.y, 'the pull has room below the field').toBeGreaterThan(100);
+          await screen.swipe({ from, to, duration: 300 });
         } else if (platform === 'android') {
           // The first Back would only close the keyboard.
-          if (await device!.isKeyboardShown()) await device!.dismissKeyboard();
+          await keyboardAway();
           await device!.back();
         } else await field.press('Escape');
       };
@@ -70,9 +75,10 @@ for (const id of ['universal-ui', 'universal-ui-react'] as const) {
 
       // The app's own Close asks first. The question has to open above the sheet.
       const close = async (press: 'ok' | 'cancel') => {
-        if (isMobile(platform) && (await device!.isKeyboardShown())) await device!.dismissKeyboard();
-        const tap = () => screen.getByRole('button', 'Close').tap();
-        await dialogs.answer(tap, { kind: 'confirm', message: 'Discard your changes?', press });
+        await keyboardAway();
+        const button = screen.getByRole('button', 'Close');
+        await atRest(button);
+        await dialogs.answer(() => button.tap(), { kind: 'confirm', message: 'Discard your changes?', press });
       };
       await close('cancel');
       await expect(field, 'Cancel keeps the text').toHaveValue('Seoul');
@@ -82,12 +88,12 @@ for (const id of ['universal-ui', 'universal-ui-react'] as const) {
       await open('Ada');
       await field.fill('Seoul');
       await expect(field).toHaveValue('Seoul');
-      if (isMobile(platform) && (await device!.isKeyboardShown())) await device!.dismissKeyboard();
+      await keyboardAway();
+      await atRest(done);
       await done.tap();
       await expect(done, 'the app closes the held sheet').toBeHidden();
-      await expect(screen.getByText('Hello, Seoul', { exact: true })).toHaveCount(1);
 
-      // The sheet is free again when nothing is unsaved.
+      // The app kept the name, and the sheet is free again when nothing is unsaved.
       await open('Seoul');
       await systemWay();
       await expect(done).toBeHidden();
