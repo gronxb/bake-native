@@ -135,6 +135,52 @@ fn a_text_that_gets_or_loses_its_image_changes_its_view_and_frees_the_old_one() 
     }
 }
 
+/// Kotlin applies one batch in one call on the main thread, so no frame lies inside it. The batch that takes the old
+/// view of a text away brings the new one, complete and on the screen. So no frame lacks the text or its image.
+#[test]
+fn a_text_changes_its_view_in_one_batch_that_ends_with_all_of_it_on_the_screen() {
+    unsafe {
+        for in_list in [false, true] {
+            let mut doc = android();
+            let line = line(&mut doc, in_list);
+            let mut views = Views::default();
+            views.apply(&sent(&mut doc));
+            let icon = doc.create_node(Tag::Image);
+            doc.set_attr(icon, "style", Some("width:16px;height:16px"));
+            doc.set_image_source(icon, "visa.png");
+            for with_image in [true, false] {
+                let case = format!("in a list: {in_list}, with an image: {with_image}");
+                let old = id(line.line);
+                let place = views.parents[&old];
+                if with_image {
+                    doc.insert_node(line.line, icon, line.link);
+                } else {
+                    doc.remove_node(line.line, icon);
+                }
+                doc.commit(320., 480.);
+                assert_eq!(doc.host.sink.batches.len(), 1, "{case}: one batch");
+                let calls = sent(&mut doc);
+                views.apply(&calls);
+                let new = id(line.line);
+                assert_ne!(new, old, "{case}");
+                assert!(!views.types.contains_key(&old), "{case}: the old view is gone");
+                assert_eq!(views.parents.get(&new), Some(&place), "{case}: the new view is where the old one was");
+                let has = |what: &str, call: &dyn Fn(&HostCall) -> bool| {
+                    assert!(calls.iter().any(call), "{case}: {what} is missing in {calls:?}");
+                };
+                has("the text", &|c| matches!(c, HostCall::SetText { view, runs } if *view == new && !runs.runs.is_empty()));
+                has("the frame of the text", &|c| matches!(c, HostCall::SetFrame { view, frame } if *view == new && frame.w > 0.));
+                if with_image {
+                    let image = id(icon);
+                    assert_eq!(views.parents.get(&image), Some(&new), "{case}");
+                    has("the picture", &|c| matches!(c, HostCall::SetImage { view, .. } if *view == image));
+                    has("the frame of the image", &|c| matches!(c, HostCall::SetFrame { view, frame } if *view == image && frame.w == 16.));
+                }
+            }
+        }
+    }
+}
+
 /// The reference host has no view of its own for a text with images. A text without one gets the same calls there.
 #[test]
 fn a_text_without_an_image_costs_the_host_calls_it_did() {
