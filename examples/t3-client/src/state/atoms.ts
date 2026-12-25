@@ -52,7 +52,7 @@ export function createAtoms(runtime: AtomRuntime) {
   });
   const threadState = createEnvironmentThreadStateAtoms(runtime);
   const details = createEnvironmentThreadDetailAtoms(threadState.stateAtom);
-  return { catalog, presentation, shell, projects, commands, threads, threadState, details };
+  return { catalog, servers, presentation, shell, projects, commands, threads, threadState, details };
 }
 
 export type Atoms = ReturnType<typeof createAtoms>;

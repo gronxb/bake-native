@@ -137,20 +137,19 @@ export function addSampleMessages(conversations: Conversations, longTurns = 520)
 }
 
 /** Writes an answer piece by piece, as a model would. Resolves when it is finished. */
-export async function writeAnswer(timeline: Timeline, options: { text?: string; everyMs?: number } = {}) {
+export async function writeAnswer(
+  timeline: Timeline,
+  options: {
+    readonly text?: string;
+    readonly everyMs?: number;
+    readonly message?: { readonly id: string; readonly text: string };
+    /** Stops the answer where it is. */
+    readonly signal?: AbortSignal;
+  } = {},
+) {
   const now = DateTime.nowUnsafe();
-  timeline.startRun(now);
-  timeline.add({
-    type: 'user_message',
-    createdBy: 'user',
-    creationSource: 'web',
-    inputIntent: 'turn_start',
-    text: 'Explain the change once more.',
-    attachments: [],
-    startedAt: now,
-    completedAt: now,
-    updatedAt: now,
-  });
+  timeline.startRun(now, options.message?.id);
+  timeline.say(options.message ?? { text: 'Explain the change once more.' }, 'turn_start');
   const pause = () => new Promise((resolve) => setTimeout(resolve, options.everyMs ?? 40));
   const command = timeline.add({
     type: 'command_execution',
@@ -177,6 +176,12 @@ export async function writeAnswer(timeline: Timeline, options: { text?: string; 
   const pieces = (options.text ?? RICH_ANSWER).match(/[\s\S]{1,12}/g) ?? [];
   for (const [index, piece] of pieces.entries()) {
     await pause();
+    if (options.signal?.aborted) {
+      const at = DateTime.nowUnsafe();
+      timeline.change(answer, { streaming: false, status: 'interrupted', completedAt: at });
+      timeline.add({ type: 'run_interrupt_result', message: 'Stopped', startedAt: at, completedAt: at });
+      return timeline.endRun(at, 'interrupted');
+    }
     timeline.write(answer, piece, index === pieces.length - 1);
   }
   timeline.endRun(DateTime.nowUnsafe());

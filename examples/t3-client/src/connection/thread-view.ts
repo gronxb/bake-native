@@ -10,6 +10,7 @@ import type * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Option from 'effect/Option';
 import * as AsyncResult from 'effect/reactivity/AsyncResult';
 import * as Atom from 'effect/reactivity/Atom';
+import type * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import type { Atoms, ConnectionLayer } from '../state/atoms.ts';
 import { type MarkdownBlock, markdownBlocks } from '../state/markdown.ts';
 import type { Store } from '../state/store.ts';
@@ -33,15 +34,15 @@ export interface ThreadView {
   blocks(text: string): readonly MarkdownBlock[];
 }
 
-export function createThreadView(
-  client: {
-    readonly atoms: Atoms;
-    readonly runtime: ManagedRuntime.ManagedRuntime<Layer.Success<ConnectionLayer>, Layer.Error<ConnectionLayer>>;
-    readonly store: <A>(atom: Atom.Atom<A>) => Store<A>;
-  },
-  serverId: string,
-  id: string,
-): ThreadView {
+/** What the parts of the client share. */
+export interface ClientParts {
+  readonly atoms: Atoms;
+  readonly runtime: ManagedRuntime.ManagedRuntime<Layer.Success<ConnectionLayer>, Layer.Error<ConnectionLayer>>;
+  readonly registry: AtomRegistry.AtomRegistry;
+  readonly store: <A>(atom: Atom.Atom<A>) => Store<A>;
+}
+
+export function createThreadView(client: ClientParts, serverId: string, id: string): ThreadView {
   const { atoms, runtime, store } = client;
   const environmentId = EnvironmentId.make(serverId);
   const threadId = ThreadId.make(id);

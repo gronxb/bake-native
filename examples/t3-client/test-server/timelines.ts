@@ -54,9 +54,13 @@ const BASE = {
 export interface Timeline {
   readonly items: readonly OrchestrationV2TurnItem[];
   /** Starts a run; the items added after it belong to it until the next one. */
-  startRun(at: DateTime.Utc): void;
+  startRun(at: DateTime.Utc, userMessageId?: string): void;
   endRun(at: DateTime.Utc, status?: OrchestrationV2Run['status']): void;
-  add(body: ItemBody): string;
+  add(body: ItemBody, messageId?: string): string;
+  /** What the person wrote: the start of a run, or more for the running one. */
+  say(message: { readonly id?: string; readonly text: string }, intent: 'turn_start' | 'steer'): void;
+  /** The run of the items added now. */
+  readonly runId: string | null;
   change(id: string, fields: Partial<ItemBody>): void;
   /** More text of an answer or a thought that is still being written. */
   write(id: string, chunk: string, done?: boolean): void;
@@ -198,7 +202,7 @@ function createTimeline(
 
   return {
     items,
-    startRun(at: DateTime.Utc) {
+    startRun(at: DateTime.Utc, userMessageId?: string) {
       const shell = threads.get(threadId)!;
       const ordinal = runs.length + 1;
       putRun(
@@ -209,7 +213,7 @@ function createTimeline(
           providerInstanceId: shell.providerInstanceId,
           modelSelection: shell.modelSelection,
           providerThreadId: null,
-          userMessageId: MessageId.make(`${threadId}-item-${items.length}-message`),
+          userMessageId: MessageId.make(userMessageId ?? `${threadId}-item-${items.length}-message`),
           rootNodeId: null,
           activeAttemptId: null,
           status: 'running',
@@ -225,7 +229,27 @@ function createTimeline(
     endRun(at: DateTime.Utc, status: OrchestrationV2Run['status'] = 'completed') {
       putRun({ ...runs.at(-1)!, status, completedAt: at }, false);
     },
-    add(body: ItemBody) {
+    get runId() {
+      return runs.at(-1)?.id ?? null;
+    },
+    say(message: { readonly id?: string; readonly text: string }, inputIntent: 'turn_start' | 'steer') {
+      const now = DateTime.nowUnsafe();
+      this.add(
+        {
+          type: 'user_message',
+          createdBy: 'user',
+          creationSource: 'web',
+          inputIntent,
+          text: message.text,
+          attachments: [],
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+        },
+        message.id,
+      );
+    },
+    add(body: ItemBody, messageId?: string) {
       const ordinal = items.length;
       const id = TurnItemId.make(`${threadId}-item-${ordinal}`);
       const isMessage = body.type === 'user_message' || body.type === 'assistant_message';
@@ -233,7 +257,7 @@ function createTimeline(
         ...BASE,
         runId: runs.at(-1)?.id ?? null,
         ...body,
-        ...(isMessage ? { messageId: MessageId.make(`${id}-message`) } : {}),
+        ...(isMessage ? { messageId: MessageId.make(messageId ?? `${id}-message`) } : {}),
         id,
         threadId,
         ordinal,

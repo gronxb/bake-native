@@ -12,6 +12,8 @@ import * as Exit from 'effect/Exit';
 import * as Scope from 'effect/Scope';
 import { WebSocketServer } from 'ws';
 import { type Conversations, serveConversations } from './conversations.ts';
+import { type Commands, serveCommands } from './commands.ts';
+import { PROVIDERS } from './providers.ts';
 import { addSampleMessages, writeAnswer } from './sample-messages.ts';
 import { addSampleThreads } from './sample.ts';
 import { type FakeHost, makeFakeHost } from '../vendor/t3code/packages/client-runtime/testkit/FakeHost.ts';
@@ -30,6 +32,7 @@ export interface TestServer {
   readonly pairingUrl: string;
   readonly host: FakeHost;
   readonly conversations: Conversations;
+  readonly commands: Commands;
   close(): Promise<void>;
 }
 
@@ -42,13 +45,16 @@ export async function startTestServer(port = 0, address = '127.0.0.1'): Promise<
       label: 'Test server',
       httpBaseUrl: origin,
       pairingTokens: { [PAIRING_CODE]: {} },
+      serverConfig: { providers: PROVIDERS },
     }).pipe(Scope.provide(scope)),
   );
   const conversations = serveConversations(host);
+  const commands = serveCommands(host, conversations);
 
   /** What a tester can make happen with a request, such as `curl <url>/test/drop`. */
   const actions: Record<string, (query: URLSearchParams) => void> = {
     drop: () => host.dropSockets(),
+    refuse: () => commands.refuseNext(),
     rename: (query) => conversations.setThread(query.get('id')!, { title: query.get('title')! }),
     write: (query) =>
       void writeAnswer(conversations.timeline(query.get('id')!), { everyMs: Number(query.get('ms') ?? 40) }),
@@ -115,7 +121,9 @@ export async function startTestServer(port = 0, address = '127.0.0.1'): Promise<
     pairingUrl: `${url}/pair#token=${PAIRING_CODE}`,
     host,
     conversations,
+    commands,
     async close() {
+      commands.close();
       for (const socket of sockets.clients) socket.terminate();
       await new Promise((resolve) => http.close(resolve));
       await Effect.runPromise(Scope.close(scope, Exit.void));

@@ -1,10 +1,12 @@
+import { KeyboardAvoidingView, type ListHandle } from '@bake-native/react';
 import { type RouteProps, useRouter } from '@bake-native/react-router';
 import { Header } from '@bake-native/react/ui';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { Client } from '../connection/client.ts';
 import { useClient } from '../state/client-context.tsx';
 import { selection } from '../state/view-state.ts';
 import { useStore } from '../state/use-store.ts';
+import { Composer } from './composer.tsx';
 import { Timeline } from './timeline.tsx';
 import { Message, useIsWide } from './ui.tsx';
 
@@ -15,9 +17,10 @@ const useThread = (client: Client, key: string) =>
 
 export function ThreadPane({ client, threadKey }: { client: Client; threadKey: string }) {
   const thread = useThread(client, threadKey);
+  const list = useRef<ListHandle>(null);
   if (!thread) return <Message title="This thread is no longer on the server" />;
   return (
-    <view className="min-h-0 flex-1">
+    <KeyboardAvoidingView className="min-h-0 flex-1">
       <view className="gap-0.5 border-0 border-b border-solid border-line px-4 py-3">
         <text accessibilityRole="heading" aria-level={1} numberOfLines={1} className="text-base font-semibold text-ink">
           {thread.title}
@@ -26,8 +29,12 @@ export function ThreadPane({ client, threadKey }: { client: Client; threadKey: s
           {[thread.project, thread.status].filter(Boolean).join(' · ')}
         </text>
       </view>
-      <Timeline key={threadKey} view={client.thread(thread.serverId, thread.threadId)} />
-    </view>
+      <Timeline key={threadKey} view={client.thread(thread.serverId, thread.threadId)} list={list} />
+      <Composer
+        composer={client.composer(thread.serverId, thread.threadId)}
+        onSend={() => list.current?.scrollToEnd({ animated: false })}
+      />
+    </KeyboardAvoidingView>
   );
 }
 

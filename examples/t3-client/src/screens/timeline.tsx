@@ -1,5 +1,5 @@
 import { List, type ListHandle, type ListScrollEvent } from '@bake-native/react';
-import { type ReactNode, memo, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, memo, useEffect, useState } from 'react';
 import type { ThreadView } from '../connection/thread-view.ts';
 import type { Step, StepKind, StepState, TimelineRow } from '../state/timeline.ts';
 import { useStore } from '../state/use-store.ts';
@@ -213,10 +213,9 @@ function Notices({ view }: { view: ThreadView }) {
   );
 }
 
-export function Timeline({ view }: { view: ThreadView }) {
+export function Timeline({ view, list }: { view: ThreadView; list: RefObject<ListHandle | null> }) {
   const rows = useStore(view.rows);
   const status = useStore(view.status);
-  const list = useRef<ListHandle>(null);
   const [atEnd, setAtEnd] = useState(true);
   const onScroll = (event: ListScrollEvent) => {
     setAtEnd(event.isAtEnd);
@@ -231,8 +230,9 @@ export function Timeline({ view }: { view: ThreadView }) {
       <Message busy title="Loading the messages" />
     );
   }
+  // On the web the list loses its end when the message field below it grows (#1170).
   return (
-    <view className="min-h-0 flex-1">
+    <view className="relative min-h-0 flex-1">
       <List
         ref={list}
         data={rows}

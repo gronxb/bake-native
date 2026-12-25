@@ -1,6 +1,7 @@
 import { type EnvironmentConnectionPresentation, connectionStatusText } from '@t3tools/client-runtime/connection';
 import { ConnectionOnboarding, EnvironmentRegistry } from '@t3tools/client-runtime/connection';
 import { EnvironmentId } from '@t3tools/contracts/baseSchemas';
+import { type Composer, createComposer } from './composer.ts';
 import { createThreadView, type ThreadView } from './thread-view.ts';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -33,6 +34,8 @@ export interface Client {
   removeServer(id: string): Promise<void>;
   /** What is in a thread. It stays loaded while a screen follows it. */
   thread(serverId: string, threadId: string): ThreadView;
+  /** Writing into a thread. A draft stays until the app ends. */
+  composer(serverId: string, threadId: string): Composer;
   close(): Promise<void>;
 }
 
@@ -72,18 +75,28 @@ export async function startClient(host: Host): Promise<Client> {
     threadSections(get(atoms.threads.visibleThreadShellsAtom), get(atoms.projects.projectsAtom), get(minuteAtom)),
   );
 
-  const views = new Map<string, ThreadView>();
+  const parts = { atoms, runtime, registry, store };
+  /** Makes one of these for each thread, the first time it is asked for. */
+  const perThread = <A>(make: (serverId: string, threadId: string) => A) => {
+    const made = new Map<string, A>();
+    return {
+      get(serverId: string, threadId: string): A {
+        const key = `${serverId}:${threadId}`;
+        const known = made.get(key) ?? make(serverId, threadId);
+        made.set(key, known);
+        return known;
+      },
+      forget(serverId: string) {
+        for (const key of made.keys()) if (key.startsWith(`${serverId}:`)) made.delete(key);
+      },
+    };
+  };
+  const views = perThread((serverId, threadId) => createThreadView(parts, serverId, threadId));
+  const composers = perThread((serverId, threadId) => createComposer(parts, serverId, threadId));
 
   return {
-    thread(serverId, threadId) {
-      const key = `${serverId}:${threadId}`;
-      let view = views.get(key);
-      if (!view) {
-        view = createThreadView({ atoms, runtime, store }, serverId, threadId);
-        views.set(key, view);
-      }
-      return view;
-    },
+    thread: views.get,
+    composer: composers.get,
     servers: store(serversAtom),
     threads: store(threadsAtom),
     pair: (pairingUrl) =>
@@ -96,7 +109,8 @@ export async function startClient(host: Host): Promise<Client> {
       await runtime.runPromise(
         Effect.flatMap(EnvironmentRegistry.EnvironmentRegistry, (servers) => servers.remove(EnvironmentId.make(id))),
       );
-      for (const key of views.keys()) if (key.startsWith(`${id}:`)) views.delete(key);
+      views.forget(id);
+      composers.forget(id);
     },
     async close() {
       registry.dispose();
