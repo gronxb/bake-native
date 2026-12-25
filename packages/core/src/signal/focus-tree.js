@@ -7,8 +7,14 @@ export function isControlLabel(rec) {
   return rec.props?.htmlFor != null || rec.props?.for != null || rec.props?.['data-bake-label'] === true;
 }
 
+// A renderer marks the View it mounts where the web has a `<button>`, whatever its role.
+export function standsForButton(rec) {
+  return rec.kind === TAG_ID.View && rec.props?.['data-bake-button'] != null;
+}
+
 function isButton(rec) {
-  return rec.type === 'swiftui-button' || rec.props?.role === 'button' || rec.props?.accessibilityRole === 'button';
+  if (rec.type === 'swiftui-button' || standsForButton(rec)) return true;
+  return rec.props?.role === 'button' || rec.props?.accessibilityRole === 'button';
 }
 
 function isControl(rec) {

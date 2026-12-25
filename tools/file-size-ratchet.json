@@ -15,7 +15,7 @@
   "packages/core/src/dev-bridge.js": 959,
   "packages/core/src/host-runtime.js": 885,
   "packages/core/src/screen.js": 1329,
-  "packages/core/src/signal/events.js": 1174,
+  "packages/core/src/signal/events.js": 1161,
   "packages/core/src/web-console.js": 1031,
   "packages/core/src/web-fetch.js": 1084,
   "packages/core/src/web-files.js": 951,
