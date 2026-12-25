@@ -50,7 +50,9 @@ async function bundleReactApp(appSource: string, target?: string) {
         '@bake-native/core/host-runtime': join(repo, 'packages/core/src/host-runtime.js'),
         '@bake-native/core/host': join(repo, 'packages/core/src/host.js'),
         '@bake-native/core': join(repo, 'packages/core/src/index.js'),
+        '@bake-native/react-router': join(repo, 'packages/react-router/src/index.js'),
         '@bake-native/react/ui': join(repo, 'packages/react/src/ui/index.js'),
+        '@bake-native/react/screens': join(repo, 'packages/react/src/screen-stack.js'),
         '@bake-native/react/renderer': join(repo, 'packages/react/src/renderer.js'),
         '@bake-native/react': join(repo, 'packages/react/src/index.js'),
       },
@@ -452,27 +454,59 @@ test('formatCaughtError ignores framework/runtime frames and falls back to non-s
   );
 });
 
-test('a Picker with a class in a Host on the baked first screen stops the iOS build, and one outside a Host does not', async () => {
-  const screen = async (jsx: string) => {
-    const { root, code, chunk } = await bundleReactApp(
-      `import { Host, Picker } from '@bake-native/react/ui';
-export function App() {
-  return ${jsx};
-}
-`,
-      'ios',
-    );
-    return previewScreens(
-      { root, baked: true },
-      'ios',
-      { react: { reactRootParams: () => null }, parseAst: () => null, postcss: null } as any,
-      { js: code, css: '', chunks: [chunk], dev: false, lintTarget: { target: 'ios' }, bundle: { errors: [] } } as any,
-    );
-  };
-  const picker = '<Picker class="wide" selectedValue="a"><Picker.Item value="a" label="A" /></Picker>';
-  await assert.rejects(
-    screen(`<Host>${picker}</Host>`),
-    /First-screen bake failed for ios[^]*src\/App\.tsx:[^]*`class` on `<Picker>` inside a Host does nothing on ios/,
+/** The iOS bake of a React app, given the source of `src/App.tsx`. */
+async function bakeReactApp(appSource: string) {
+  const { root, code, chunk } = await bundleReactApp(appSource, 'ios');
+  return previewScreens(
+    { root, baked: true },
+    'ios',
+    { react: { reactRootParams: () => null }, parseAst: () => null, postcss: null } as any,
+    { js: code, css: '', chunks: [chunk], dev: false, lintTarget: { target: 'ios' }, bundle: { errors: [] } } as any,
   );
-  assert.equal((await screen(picker)).preview.hasCommit, true);
+}
+
+/** An app with a route `/`, which it opens, and a second route `/settings` that draws `Settings`. */
+const withSettingsRoute = (settings: string, options = '') => `
+import { createRouter, route, RouterProvider } from '@bake-native/react-router';
+${settings}
+const router = createRouter([
+  route('/', { component: () => <bake-text>Home</bake-text> }),
+  route('/settings', { component: Settings${options} }),
+]);
+export function App() {
+  return <RouterProvider router={router} />;
+}
+`;
+
+test('a Picker with a class in a Host stops the iOS build in the first frame of every baked screen, and only there', async () => {
+  const picker = '<Picker class="wide" selectedValue="a"><Picker.Item value="a" label="A" /></Picker>';
+  const component = (name: string, jsx: string) =>
+    `import { Host, Picker } from '@bake-native/react/ui';\nexport function ${name}() { return ${jsx}; }\n`;
+  const refused =
+    /First-screen bake failed for ios[^]*src\/App\.tsx:[^]*`class` on `<Picker>` inside a Host does nothing on ios/;
+  await assert.rejects(bakeReactApp(component('App', `<Host>${picker}</Host>`)), refused);
+  assert.equal((await bakeReactApp(component('App', picker))).preview.hasCommit, true);
+
+  const settings = component('Settings', `<Host>${picker}</Host>`);
+  await assert.rejects(bakeReactApp(withSettingsRoute(settings)), (error: Error) => {
+    assert.match(error.message, refused);
+    assert.match(error.message, /screen "\/settings"/);
+    return true;
+  });
+  const unbaked = await bakeReactApp(withSettingsRoute(settings, ', bake: false'));
+  assert.deepEqual([...unbaked.screenPreviews.keys()], ['/']);
+});
+
+test('useWindowDimensions stops the build in the first frame of every baked screen, and not with bake: false', async () => {
+  const settings = `import { useWindowDimensions } from '@bake-native/react';
+function Settings() { return <bake-text>{String(useWindowDimensions().width)}</bake-text>; }`;
+  await assert.rejects(bakeReactApp(withSettingsRoute(settings)), (error: any) => {
+    assert.deepEqual(
+      error.errors.map((e: any) => [e.rule, e.loc.file]),
+      [['first-screen-read', 'src/App.tsx']],
+    );
+    return true;
+  });
+  const unbaked = await bakeReactApp(withSettingsRoute(settings, ', bake: false'));
+  assert.deepEqual([...unbaked.screenPreviews.keys()], ['/']);
 });
