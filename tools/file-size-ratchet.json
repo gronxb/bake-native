@@ -23,7 +23,7 @@
   "packages/core/src/web-url.js": 2325,
   "packages/octane/compiler/aot-check.ts": 1768,
   "packages/testing/src/index.ts": 1054,
-  "tools/build-hermes/intl/PlatformIntlBake.cpp": 2477,
+  "tools/build-hermes/intl/PlatformIntlBake.cpp": 2505,
   "tools/check.ts": 1052,
   "tools/conformance/hermes-suites.js": 1537,
   "tools/norrow-demo-build.ts": 1361,

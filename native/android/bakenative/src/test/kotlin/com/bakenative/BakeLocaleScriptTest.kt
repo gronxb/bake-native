@@ -1,9 +1,9 @@
 package com.bakenative
 
-import android.icu.util.ULocale
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -12,8 +12,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * Hermes adds "zh-TW" to Android's list of locales, which has only "zh-Hant-TW" (tools/build-hermes/intl/bake_intl_locales.h).
- * The short name must then give what the name with the script of CLDR's likely subtags gives: numbers, dates and order.
+ * Hermes adds "zh-TW" to Android's list of locales, which has only "zh-Hant-TW", and then asks for its likely name to open
+ * ICU with (tools/build-hermes/intl/bake_intl_locales.h). This is what Android answers, and what ICU gives for it.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 29, 30, 33, 34, 35])
@@ -53,30 +53,44 @@ class BakeLocaleScriptTest {
         )
     }
 
+    private fun likely(tag: String) = strings(BakeNativeIntl.locales(request(listOf(tag)))).single()
+
+    /** The names Hermes adds: those of the list without their script, when the list does not have them. */
+    private val added = names.mapNotNull { scripted.matchEntire(it) }.map { "${it.groupValues[1]}-${it.groupValues[3]}" }.distinct() - names.toSet()
+
     @Test
-    fun aLanguageWithItsRegionHasTheScriptOfTheLikelySubtags() {
-        val short = names.mapNotNull { scripted.matchEntire(it) }.map { "${it.groupValues[1]}-${it.groupValues[3]}" }.distinct() - names.toSet()
-        assertTrue("$short", short.containsAll(listOf("zh-CN", "zh-TW", "zh-HK", "sr-RS", "uz-UZ", "uz-AF", "az-AZ", "pa-IN", "pa-PK")))
-        val faults = ArrayList<String>()
-        for (tag in short) {
-            val likely = ULocale.addLikelySubtags(ULocale.forLanguageTag(tag)).toLanguageTag()
-            if (likely !in names) { faults.add("$tag: $likely is not in the list"); continue }
-            val wanted = answers(likely)
-            for ((name, shown) in answers(tag)) if (shown != wanted[name]) faults.add("$tag, $name: $shown, not ${wanted[name]} of $likely")
-        }
-        println("API ${RuntimeEnvironment.getApiLevel()}: ${short.size} names without a script, ${faults.size} faults: ${short.joinToString(" ")}")
-        assertEquals("", faults.joinToString("\n"))
+    fun theLikelyNameIsOneThatAndroidLists() {
+        assertTrue("$added", added.containsAll(listOf("zh-CN", "zh-TW", "zh-HK", "sr-RS", "uz-UZ", "uz-AF", "az-AZ", "pa-IN", "pa-PK")))
+        val expected = mapOf(
+            "zh-TW" to "zh-Hant-TW", "zh-HK" to "zh-Hant-HK", "zh-CN" to "zh-Hans-CN", "sr-RS" to "sr-Cyrl-RS", "sr-ME" to "sr-Latn-ME",
+            "uz-AF" to "uz-Arab-AF", "pa-PK" to "pa-Arab-PK",
+        )
+        assertEquals(expected, expected.mapValues { likely(it.key) })
+        for (tag in added) assertEquals(tag, likely(tag).replace(Regex("-[A-Z][a-z]{3}-"), "-"))
+        // Android 13 calls sd-Arab-IN likely and lists only sd-Deva-IN. Hermes then takes the one that is there.
+        val missing = added.filter { likely(it) !in names }
+        assertEquals(if (RuntimeEnvironment.getApiLevel() == 33) listOf("sd-IN") else emptyList<String>(), missing)
+    }
+
+    /** Why the short name alone is not enough: with it, ICU orders zh-TW like zh on every version. */
+    @Test
+    fun theOrderOfAnAddedNameNeedsItsScript() {
+        val order = answers("zh-Hant-TW").getValue("order")
+        assertEquals("一丁八中阿龜", order.take(6))
+        assertEquals(order, answers(likely("zh-TW")).getValue("order"))
+        assertNotEquals(order, answers("zh-TW").getValue("order"))
     }
 
     @Test
     fun taiwanAndHongKongHaveTraditionalCharactersAndSerbiaCyrillic() {
-        fun compact(tag: String) = numberParts(tag, "compact-short rounding-mode-half-up", 12345678.0.toRawBits())!!.joinToString("") { it.second }
+        fun compact(tag: String) = numberParts(likely(tag), "compact-short rounding-mode-half-up", 12345678.0.toRawBits())!!.joinToString("") { it.second }
+        fun weekday(tag: String) = date(likely(tag), "E", "")
         assertEquals("1235萬", compact("zh-TW"))
         assertEquals("1235万", compact("zh-CN"))
-        assertEquals("週一", date("zh-TW", "E", ""))
-        assertEquals("週一", date("zh-HK", "E", ""))
-        assertEquals("周一", date("zh-CN", "E", ""))
-        assertEquals("понедељак", date("sr-RS", "EEEE", ""))
-        assertEquals("ponedeljak", date("sr-ME", "EEEE", ""))
+        assertEquals("週一", weekday("zh-TW"))
+        assertEquals("週一", weekday("zh-HK"))
+        assertEquals("周一", weekday("zh-CN"))
+        assertEquals("понедељак", date(likely("sr-RS"), "EEEE", ""))
+        assertEquals("ponedeljak", date(likely("sr-ME"), "EEEE", ""))
     }
 }

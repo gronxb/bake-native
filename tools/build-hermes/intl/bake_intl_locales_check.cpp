@@ -1,5 +1,6 @@
 // Runs bake_intl_locales.h for bake_intl_locales.test.ts, without Hermes. The first line of the input is the platform's
-// list, its names between spaces. The first line of the output is the finished list; then one answer for each question.
+// list and the second what the system calls the likely names, both between spaces. The first line of the output is the
+// finished list; then each question gets the name the app sees and the one ICU gets.
 #include <iostream>
 
 #include "bake_intl_locales.h"
@@ -15,16 +16,38 @@ static std::string utf8(std::u16string_view s) {
   return out;
 }
 
-int main() {
-  std::string line;
-  std::getline(std::cin, line);
-  std::replace(line.begin(), line.end(), ' ', '\n');
-  auto locales = availableLocales(wide(line), [](const std::u16string &tag) {
+static std::vector<std::u16string> words(const std::string &line) {
+  return systemLocales(wide(line), [](const std::u16string &tag) {
     return tag.find(u'?') == std::u16string::npos ? std::optional<std::u16string>(tag) : std::nullopt;
   });
+}
+
+int main() {
+  std::string lines[2];
+  for (auto &line : lines) {
+    std::getline(std::cin, line);
+    std::replace(line.begin(), line.end(), ' ', '\n');
+  }
+  auto locales = words(lines[0]);
+  auto added = addNamesWithoutScript(locales);
+  auto likely = words(lines[1]);
   for (const auto &l : locales)
     std::cout << utf8(l) << ' ';
   std::cout << '\n';
-  while (std::getline(std::cin, line))
-    std::cout << utf8(bestAvailableLocale(locales, wide(line)).value_or(u"undefined")) << '\n';
+  for (std::string line; std::getline(std::cin, line);) {
+    std::u16string tag = wide(line);
+    auto found = bestAvailableLocale(locales, tag);
+    if (!found) {
+      std::cout << "undefined\n";
+      continue;
+    }
+    // As PlatformIntlBake.cpp does it: the extension goes to both names.
+    std::u16string seen = *found + tag.substr(std::min(tag.find(u"-u-"), tag.size()));
+    std::cout << utf8(seen) << ' ' << utf8(nameForIcu(seen, locales, added, [&](const std::u16string &name) {
+      for (const auto &l : likely)
+        if (withoutScript(l) == name)
+          return l;
+      return std::u16string(u"en-US");
+    })) << '\n';
+  }
 }

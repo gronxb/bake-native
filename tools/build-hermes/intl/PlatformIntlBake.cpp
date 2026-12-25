@@ -120,22 +120,49 @@ std::u16string textOf(const std::vector<Part> &parts) {
   return s;
 }
 
-const std::vector<std::u16string> &getAvailableLocales() {
-  static const std::vector<std::u16string> *availableLocales = [] {
+/// The locales an app can ask for. `added` are those that only we have: names without their script.
+struct Locales {
+  std::vector<std::u16string> all;
+  std::vector<std::u16string> added;
+};
+
+const Locales &locales() {
+  static const Locales *locales = [] {
     // Intentionally leaked to avoid destruction order problems.
-    auto *vec = new std::vector<std::u16string>();
+    auto *locales = new Locales();
+    auto *vec = &locales->all;
     if (auto a = ask(&bake_intl_provider::locales, Request())) {
       a->str(); // the default locale
-      *vec = bake_intl::availableLocales(a->str(), [](const std::u16string &tag) {
+      *vec = bake_intl::systemLocales(a->str(), [](const std::u16string &tag) {
         auto parsed = ParsedLocaleIdentifier::parse(tag);
         return parsed ? std::optional<std::u16string>(parsed->canonicalize()) : std::nullopt;
       });
     }
     if (vec->empty())
       vec->push_back(u"en-US");
-    return vec;
+    locales->added = bake_intl::addNamesWithoutScript(*vec);
+    return locales;
   }();
-  return *availableLocales;
+  return *locales;
+}
+
+const std::vector<std::u16string> &getAvailableLocales() {
+  return locales().all;
+}
+
+/// The name of \p locale for the provider: "zh-Hant-TW" for "zh-TW". The provider is asked once for each name.
+std::u16string icuName(const std::u16string &locale) {
+  return bake_intl::nameForIcu(locale, locales().all, locales().added, [](const std::u16string &name) {
+    static std::mutex mutex;
+    static auto *known = new std::map<std::u16string, std::u16string>();
+    std::lock_guard<std::mutex> lock(mutex);
+    auto it = known->find(name);
+    if (it == known->end()) {
+      auto a = ask(&bake_intl_provider::locales, Request().str(name));
+      it = known->emplace(name, a ? a->str() : std::u16string()).first;
+    }
+    return it->second;
+  });
 }
 
 const std::u16string &getDefaultLocale() {
@@ -227,7 +254,8 @@ ResolvedLocale resolveLocale(
   // 5. Let result be a new Record.
   ResolvedLocale result;
   // 6. Set result.[[dataLocale]] to foundLocale.
-  result.dataLocale = foundLocale;
+  // The data is the provider's, so this is the provider's name. The app sees result.[[locale]].
+  result.dataLocale = icuName(foundLocale);
   // 7. If r has an [[extension]] field, then
   // a. Let components be ! UnicodeExtensionComponents(r.[[extension]]).
   // b. Let keywords be components.[[Keywords]].
@@ -1595,7 +1623,7 @@ vm::ExecutionStatus DateTimeFormatBake::initialize(
     // 40. Else,
   } else {
     // a. Let hcDefault be dataLocaleData.[[hourCycle]].
-    auto hcDefault = localeInfo(locale_).hourCycle;
+    auto hcDefault = localeInfo(icuName(locale_)).hourCycle;
     // b. Let hc be dateTimeFormat.[[HourCycle]].
     auto hc = hourCycle_;
     // c. If hc is null, then
@@ -1712,9 +1740,9 @@ void DateTimeFormatBake::initializePattern() noexcept {
   // The calendar goes into the ICU locale so it is used for both formatting and pattern
   // selection. locale_ does not change: calendar options need not appear in the locale
   // returned by resolvedOptions().
-  icuLocale_ = locale_;
+  icuLocale_ = icuName(locale_);
   if (calendar_) {
-    if (auto parsed = ParsedLocaleIdentifier::parse(locale_)) {
+    if (auto parsed = ParsedLocaleIdentifier::parse(icuLocale_)) {
       parsed->unicodeExtensionKeywords[u"ca"] = *calendar_;
       icuLocale_ = parsed->canonicalize();
     }

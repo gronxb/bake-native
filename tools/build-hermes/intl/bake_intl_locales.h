@@ -31,23 +31,55 @@ inline std::optional<std::u16string> withoutScript(std::u16string_view tag) {
 }
 
 /// Completes a system's list of locales: "zh-TW" for "zh-Hant-TW". For every native host, whatever its list comes from.
+/// Gives the names it added, sorted; they stand behind the system's own, so that none of those is found later than before.
 ///
 /// ECMA-402, Internal slots of Service Constructors: "each element with a language subtag and a script subtag and a region
 /// subtag must be accompanied by another element consisting of only the same language subtag and region subtag but
 /// missing the script subtag." ICU's list has zh-Hant-TW and no zh-TW, so zh-TW became zh, which is Simplified Chinese.
-/// Only the name is added: ICU knows the script that CLDR's likely subtags give a language in a region. It goes behind
-/// the system's own names, so that none of those is found later than before.
-inline void addNamesWithoutScript(std::vector<std::u16string> &locales) {
-  for (size_t i = 0, own = locales.size(); i < own; ++i)
-    if (std::optional<std::u16string> tag = withoutScript(locales[i]);
+inline std::vector<std::u16string> addNamesWithoutScript(std::vector<std::u16string> &locales) {
+  std::vector<std::u16string> added;
+  for (const auto &locale : locales)
+    if (std::optional<std::u16string> tag = withoutScript(locale);
         tag && std::find(locales.begin(), locales.end(), *tag) == locales.end())
-      locales.push_back(std::move(*tag));
+      added.push_back(std::move(*tag));
+  std::sort(added.begin(), added.end());
+  added.erase(std::unique(added.begin(), added.end()), added.end());
+  locales.insert(locales.end(), added.begin(), added.end());
+  return added;
+}
+
+/// The name to open ICU with for \p tag, which the app sees. An added name gets its script here, because ICU does not find
+/// it everywhere: on Android its collator for zh-TW is that of zh. Every other name stays, and so do all extensions.
+/// \p likely gives the name with the script of CLDR's likely subtags, as the system knows them. When the system does not
+/// list that one (sd-Arab-IN on Android 13), it is the first in the alphabet that it lists for the language and region.
+template <typename Likely>
+std::u16string nameForIcu(
+    const std::u16string &tag,
+    const std::vector<std::u16string> &locales,
+    const std::vector<std::u16string> &added,
+    Likely likely) {
+  size_t extension = std::min(tag.find(u"-u-"), tag.size());
+  std::u16string name = tag.substr(0, extension);
+  if (!std::binary_search(added.begin(), added.end(), name))
+    return tag;
+  std::u16string full = likely(name);
+  // No answer for this name: ICU gets it as it is.
+  if (withoutScript(full) != name)
+    return tag;
+  if (std::find(locales.begin(), locales.end(), full) == locales.end()) {
+    const std::u16string *first = nullptr;
+    for (const auto &locale : locales)
+      if (withoutScript(locale) == name && (!first || locale < *first))
+        first = &locale;
+    full = *first;
+  }
+  return full.append(tag, extension, std::u16string::npos);
 }
 
 /// [[AvailableLocales]] for the platform's \p list, one name per line ("zh_Hant_TW" or "zh-Hant-TW"). \p canonicalize
-/// gives the canonical tag, or nullopt for a name that is not one.
+/// gives the canonical tag, or nullopt for a name that is not one. Without the names that addNamesWithoutScript adds.
 template <typename Canonicalize>
-std::vector<std::u16string> availableLocales(std::u16string_view list, Canonicalize canonicalize) {
+std::vector<std::u16string> systemLocales(std::u16string_view list, Canonicalize canonicalize) {
   std::vector<std::u16string> locales;
   std::unordered_set<std::u16string> seen;
   for (size_t start = 0; start <= list.size();) {
@@ -58,7 +90,6 @@ std::vector<std::u16string> availableLocales(std::u16string_view list, Canonical
       locales.push_back(std::move(*canonical));
     start = end + 1;
   }
-  addNamesWithoutScript(locales);
   return locales;
 }
 

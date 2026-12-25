@@ -74,7 +74,9 @@ internal object BakeNativeIntl {
         ULocale.getAvailableLocales().joinToString("\n") { it.toLanguageTag() }
     }
 
+    /** The device's locales, or for one locale its name with the script of CLDR's likely subtags: "zh-Hant-TW" for "zh-TW". */
     fun locales(request: ByteArray): ByteArray? = answer {
+        if (request.isNotEmpty()) return@answer Answer().str(ULocale.addLikelySubtags(locale(Request(request).str())).toLanguageTag())
         Answer().str(ULocale.getDefault().toLanguageTag()).str(available)
     }
 

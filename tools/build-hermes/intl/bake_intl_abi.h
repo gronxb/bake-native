@@ -18,7 +18,8 @@ typedef int32_t (*bake_intl_fn)(void *ctx, const uint8_t *request, size_t reques
 typedef struct bake_intl_provider {
   uint32_t struct_size;
   void *ctx;
-  /// () -> (default locale, available locales: one tag per line)
+  /// () -> (default locale, available locales: one tag per line). (locale) -> (the locale with the script of CLDR's
+  /// likely subtags: "zh-Hant-TW" for "zh-TW")
   bake_intl_fn locales;
   /// (name: empty for the device's zone) -> (canonical IANA ID, the name matched ASCII
   /// case-insensitively; empty when the name is unknown)
