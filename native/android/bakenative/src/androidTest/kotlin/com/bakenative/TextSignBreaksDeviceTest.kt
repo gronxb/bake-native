@@ -7,7 +7,10 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.text.Layout
 import android.text.SpannableString
+import android.text.Spanned
 import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.style.MetricAffectingSpan
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import org.junit.After
@@ -218,8 +221,9 @@ class TextSignBreaksDeviceTest {
         val withBreaks = inkColumns(view)
 
         val runs = checkNotNull(view.resolvedRuns)
+        val own = BakeFontRegistry.toSpannable(text, runs)
         val plain = BakeTextLineBreaker.breakLines(
-            BakeFontRegistry.toSpannable(text, runs), view.paint, view.layoutWidthPx, view.density, whole = true,
+            if (spacing == 0f) own else inThePiecesOf(added.text, own), view.paint, view.layoutWidthPx, view.density, whole = true,
         )
         view.staticLayout = plain
         view.layoutRuns = runs
@@ -294,6 +298,28 @@ class TextSignBreaksDeviceTest {
         }
     }
 
+    /**
+     * [plain] in the pieces that Android makes of [added], the same text with breaks that take no letter-spacing. Android
+     * 9 starts each word at a whole pixel of the layout, counted from the start of its piece (`int x0 = mAdvance` in
+     * minikin's Layout.cpp). So a letter in a longer piece stands up to a pixel of the layout further left, also where
+     * nothing is added. In the same pieces only the added character itself is left to see.
+     */
+    private fun inThePiecesOf(added: CharSequence, plain: CharSequence): CharSequence {
+        val out = SpannableString(plain)
+        val starts = added.indices.filter { isLineBreakMark(added, it) }.mapIndexed { before, at -> at - before }
+        for ((i, start) in starts.withIndex()) {
+            out.setSpan(Piece(), start, starts.getOrElse(i + 1) { out.length }, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return out
+    }
+
+    /** Changes nothing, but Android draws the text under it as a piece of its own. */
+    private class Piece : MetricAffectingSpan() {
+        override fun updateMeasureState(paint: TextPaint) = Unit
+
+        override fun updateDrawState(paint: TextPaint) = Unit
+    }
+
     /** What [layout] itself draws, without the host's own way to draw a line. */
     private fun samePicture(added: Layout, plain: Layout): Boolean {
         // In the layout's own pixels a letter is many times its size on the screen.
@@ -312,15 +338,19 @@ class TextSignBreaksDeviceTest {
     /** What the added character changes in a line of [family]: its width, its height or its picture. */
     private fun changedByTheMark(name: String, family: String, spacing: Float): List<String> = TEXTS.mapNotNull { text ->
         val view = view(text, 1000f, family, spacing = spacing)
-        val source = withoutSpacingAtBreaks(BakeTextLineBreaker.lineText(text, null))
+        // As the host does it: without spacing the added character is no piece of its own.
+        val broken = BakeTextLineBreaker.lineText(text, null)
+        val source = if (spacing == 0f) broken else withoutSpacingAtBreaks(broken)
+        val own = if (spacing == 0f) text else inThePiecesOf(broken, text)
         fun layout(of: CharSequence) =
             BakeTextLineBreaker.breakLines(of, view.paint, view.layoutWidthPx, view.density, whole = true)
-        val (added, plain) = layout(source) to layout(text)
+        val (added, plain) = layout(source) to layout(own)
         assertTrue("SETUP: \"$text\" has added characters", marksIn(added) > 0)
         assertEquals("SETUP: lines of \"$text\"", 1 to 1, added.lineCount to plain.lineCount)
         val wider = added.getLineMax(0) - plain.getLineMax(0)
         val higher = (added.getLineBottom(0) - added.getLineTop(0)) - (plain.getLineBottom(0) - plain.getLineTop(0))
         val same = samePicture(added, plain)
+        if (spacing != 0f) device.say("$name, \"$text\" without added breaks, in pieces and in one: same picture ${samePicture(plain, layout(text))}")
         device.say("$name, spacing $spacing, \"$text\": $wider wider, $higher higher, same picture: $same")
         if (wider == 0f && higher == 0 && same) null else "\"$text\": $wider wider, $higher higher, same picture: $same"
     }
