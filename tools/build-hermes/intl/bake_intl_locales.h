@@ -10,6 +10,8 @@
 #pragma once
 
 #include <algorithm>
+#include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -75,6 +77,24 @@ std::u16string nameForIcu(
   }
   return full.append(tag, extension, std::u16string::npos);
 }
+
+/// What the system calls the likely name of each locale. It is asked once for each: the first question loads ICU's table
+/// of likely subtags. From any thread.
+class LikelyNames {
+ public:
+  template <typename Ask>
+  std::u16string get(const std::u16string &name, Ask ask) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = known_.find(name);
+    if (it == known_.end())
+      it = known_.emplace(name, ask(name)).first;
+    return it->second;
+  }
+
+ private:
+  std::mutex mutex_;
+  std::map<std::u16string, std::u16string> known_;
+};
 
 /// The first field of a provider's answer to `locales`: \p user, the user's locale, for a request without a name, and
 /// otherwise the name's \p likely one. Never the user's locale for a name: with sr-Latn-RS set, an app that asks for

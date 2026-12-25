@@ -151,18 +151,15 @@ const std::vector<std::u16string> &getAvailableLocales() {
   return locales().all;
 }
 
-/// The name of \p locale for the provider: "zh-Hant-TW" for "zh-TW". The provider is asked once for each name.
+/// The name of \p locale for the provider: "zh-Hant-TW" for "zh-TW".
 std::u16string icuName(const std::u16string &locale) {
   return bake_intl::nameForIcu(locale, locales().all, locales().added, [](const std::u16string &name) {
-    static std::mutex mutex;
-    static auto *known = new std::map<std::u16string, std::u16string>();
-    std::lock_guard<std::mutex> lock(mutex);
-    auto it = known->find(name);
-    if (it == known->end()) {
+    // Intentionally leaked, as the list is.
+    static auto *known = new bake_intl::LikelyNames();
+    return known->get(name, [](const std::u16string &name) {
       auto a = ask(&bake_intl_provider::locales, Request().str(name));
-      it = known->emplace(name, a ? a->str() : std::u16string()).first;
-    }
-    return it->second;
+      return a ? a->str() : std::u16string();
+    });
   });
 }
 

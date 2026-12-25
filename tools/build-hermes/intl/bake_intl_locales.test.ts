@@ -19,7 +19,7 @@ const likely = (tag: string) => new Intl.Locale(tag).maximize().baseName;
 describe.skipIf(process.platform === 'win32')('the locales of Hermes’ Intl backend', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bake-intl-locales-'));
   const program = join(dir, 'check');
-  /** The finished list, and for each locale the name the app sees and the one ICU gets. */
+  /** The finished list, for each locale the name the app sees and the one ICU gets, and the names the system was asked for. */
   const ask = (names: string[], locales: string[] = [], likelyNames = short.map(likely), user = 'en-US') => {
     const input = [names.join(' '), likelyNames.join(' '), user, ...locales].join('\n');
     const [list, ...answers] = execFileSync(program, { input, encoding: 'utf8' }).split('\n');
@@ -28,6 +28,7 @@ describe.skipIf(process.platform === 'win32')('the locales of Hermes’ Intl bac
       list: list.trim().split(' '),
       seen: pairs.map((pair) => pair[0]),
       icu: pairs.map((pair) => pair[1]),
+      asked: answers[locales.length].split(' ').filter(Boolean),
     };
   };
 
@@ -79,6 +80,17 @@ describe.skipIf(process.platform === 'win32')('the locales of Hermes’ Intl bac
     }
   });
 
+  // The first question loads ICU's table of likely subtags, in the process of an app that formats its first price.
+  test('the system is asked only for a name that it lists with more than one script, and once', () => {
+    const several = short.filter((tag) => tags.filter((name) => name.replace(WITH_SCRIPT, '$1-$2') === tag).length > 1);
+    expect(several.toSorted()).toEqual(['az-AZ', 'sr-BA', 'sr-ME', 'sr-RS', 'sr-XK', 'uz-UZ', 'zh-HK', 'zh-MO']);
+    for (const names of [ANDROID_9, ANDROID_9.toReversed()]) {
+      expect(ask(names, ['zh-TW', 'zh-TW-u-co-pinyin', 'zh-CN', 'pa-PK', 'uz-AF', 'ko-KR', 'zh-Hant-HK']).asked).toEqual([]);
+      expect(ask(names, ['zh-HK', 'zh-HK-u-nu-latn', 'zh-HK', 'zh-TW']).asked).toEqual(['zh-HK']);
+      expect(ask(names, [...short, ...short]).asked.toSorted()).toEqual(several.toSorted());
+    }
+  });
+
   // Android 13 calls sd-Arab-IN likely and lists only sd-Deva-IN.
   test('a likely name that the device does not list, and no answer of the system', () => {
     for (const names of [
@@ -95,7 +107,11 @@ describe.skipIf(process.platform === 'win32')('the locales of Hermes’ Intl bac
       ['xx_Beng_IN', 'xx_Latn_IN'],
     ])
       expect(ask(names, ['xx-IN'], ['xx_Arab_IN']).icu).toEqual(['xx-Beng-IN']);
-    expect(ask(ANDROID_9, ['zh-TW'], ['en_US'])).toMatchObject({ seen: ['zh-TW'], icu: ['zh-TW'] });
+    // Without an answer a name keeps its only script, and one with two scripts goes to ICU as it is.
+    expect(ask(ANDROID_9, ['zh-TW', 'zh-HK'], ['en_US'])).toMatchObject({
+      seen: ['zh-TW', 'zh-HK'],
+      icu: ['zh-Hant-TW', 'zh-HK'],
+    });
   });
 
   // Windows names the user's locale with a script for some languages.
@@ -108,8 +124,8 @@ describe.skipIf(process.platform === 'win32')('the locales of Hermes’ Intl bac
     expect(ask(ANDROID_9, [asked], undefined, user)).toMatchObject({ seen: [asked], icu: [wanted] });
     // What ICU gets when a provider answers with the user's locale.
     expect(ask(ANDROID_9, [asked], [user], user).icu).toEqual([mistaken]);
-    // Not known to the system: the name as it is, and not the user's.
-    expect(ask(ANDROID_9, [asked], [], user).icu).toEqual([asked]);
+    // Not known to the system: the only script it lists, or the name as it is, and not the user's.
+    expect(ask(ANDROID_9, [asked], [], user).icu).toEqual([asked === 'zh-TW' ? wanted : asked]);
   });
 
   test('a name that is no locale, a repeated name and a variant', () => {
