@@ -11,7 +11,8 @@
 //   tab        the work of the main thread for one Tab press from a row to the next one, both in view, at 100
 //              scroll positions (`--tab-rounds`): all tasks from before the press until two frames later, without
 //              the waiting between them. Both sides go to the same row and nothing scrolls. Where the slots start
-//              again the base goes to a wrong row: there only the time of the other side is printed
+//              again the base goes to a wrong row: there only the time of the other side is printed, from
+//              the first 3 rounds
 // `reorder` and `scrollend` pass with a p95 of at most 8 ms. `tab` runs the base twice in each round (the
 // control) and the order turns. For each position the middle of (other - base) over the rounds, then the mean of
 // the positions, so that a few expensive positions count. Its 95 % range draws whole rounds and whole positions.
@@ -22,7 +23,7 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type Browser, type Page } from 'playwright';
-import { machine, withLoad } from '../../../bench-mini/lib.mjs';
+import { machine, roundNote, withLoad } from '../../../bench-mini/lib.mjs';
 import { serve } from '../../parity/lib/serve.ts';
 import { renderers, type Renderer } from './app.ts';
 
@@ -170,12 +171,12 @@ const scrollendTimes = (page: Page) =>
 /** `next`: from a row to the row below it, both in view, so nothing scrolls. `seam`: the same where the
  * slots start again (the row after slot 61 is in slot 0). There the base goes to a wrong row. */
 type Tabs = { next: number[]; seam: number[]; wrong: string[] };
-async function tabWork(page: Page): Promise<Tabs> {
+async function tabWork(page: Page, withSeams: boolean): Promise<Tabs> {
   const read = await counters(page);
   const twoFrames = () =>
     page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   const rows = Array.from({ length: POSITIONS }, (_, i) => position(i) / 40 + 5);
-  const seams = Array.from({ length: 14 }, (_, i) => 61 + 62 * i);
+  const seams = Array.from({ length: withSeams ? 14 : 0 }, (_, i) => 61 + 62 * i);
   const tabs: Tabs = { next: [], seam: [], wrong: [] };
   const seen = () =>
     page.evaluate(() => [document.activeElement?.getAttribute('aria-label') ?? '', window.scrollY] as const);
@@ -333,9 +334,12 @@ try {
       for (let round = 0; round < TAB_ROUNDS; round++) {
         for (const [name, apps] of [...sides.slice(round % 3), ...sides.slice(0, round % 3)])
           times[name]!.push(
-            await loaded(`${renderer} tab ${round + 1} ${name}`, () => run(apps.url[renderer], tabWork)),
+            await loaded(`${renderer} tab ${round + 1} ${name}`, () =>
+              run(apps.url[renderer], (page) => tabWork(page, round < 3)),
+            ),
           );
         keep('tab', times);
+        console.log(`  ${renderer} tab ${round + 1}: ${roundNote()}`);
       }
       for (const name of ['control', 'head'])
         compare(

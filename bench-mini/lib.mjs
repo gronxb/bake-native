@@ -1,7 +1,7 @@
 // What both measurements need on macOS: the quiet check and the CPU shares of the named exceptions. Only reads; stops nothing.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { statSync } from 'node:fs';
-import { cpus, homedir, version } from 'node:os';
+import { cpus, freemem, homedir, version } from 'node:os';
 import { join } from 'node:path';
 
 const onMac = process.platform === 'darwin';
@@ -91,6 +91,27 @@ export function waitForCleaning(minutes, last = cleaned(), now = Date.now()) {
   const next = last === null ? Infinity : (last + 30 * 60_000 - now) / 60_000;
   // Overdue by more than 2 minutes: it does not come in time, and nobody can say when.
   return next < -2 || next >= minutes ? 0 : Math.max(1, Math.ceil(next) + 1);
+}
+
+const ticks = () => {
+  const all = cpus().map(({ times }) => [times.idle, Object.values(times).reduce((sum, t) => sum + t, 0)]);
+  return [0, 1].map((i) => all.reduce((sum, core) => sum + core[i], 0));
+};
+let lastTicks = ticks();
+/** On the PC, between two rounds: the load since the last call, the free memory and the time since the last input. */
+export function roundNote() {
+  if (process.platform !== 'win32') return '';
+  const now = ticks();
+  const load = 100 * (1 - (now[0] - lastTicks[0]) / (now[1] - lastTicks[1]));
+  const input = read('powershell', [
+    '-NoProfile',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-File',
+    join(import.meta.dirname, 'input.ps1'),
+  ]);
+  lastTicks = ticks();
+  return `load of all cores ${load.toFixed(0)} %, free ${(freemem() / 2 ** 30).toFixed(1)} GB, last input ${input.trim()} s ago`;
 }
 
 /** Runs `part`; returns its value and what each named exception used meanwhile, in % of ONE core. Reads only before and after. */

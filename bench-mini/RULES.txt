@@ -30,3 +30,6 @@ The check is own.py, with its test own_test.py, both unchanged from benchmarks/h
 
 The owner's cleaning job hu-load. Source: the coordinator, given through the bench thread of the Mac mini, 25 December 2026.
 It runs every 30 minutes and nobody touches it. Only the time of its log is read, between two programs. When it has changed, that stands beside the run. No pair is dropped for it. A part of #1028 starts only when it fits before the next run of the job.
+
+#1019's Tab row on the PC, only with the yes of Audit. Source: the coordinator, 25 December 2026.
+run-tab-pc.mjs runs it, 16:40 to 16:58. Before the first round it lists our own processes with ours.mjs, unchanged from tools/field-bench-run at 0a8a8f1a6981eaf4f06d3c542f85680cef6d3a94 (input.ps1 too). Hard stop at 16:59; a row that is cut off counts as not run. Load, free memory and the time since the last input are read between the rounds and stand beside them. No watcher.
