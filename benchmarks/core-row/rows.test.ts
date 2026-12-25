@@ -70,10 +70,10 @@ test('a page that alone needs too many rounds decides no more by its time, when 
   expect(narrow.plan?.rounds).toBe(72);
   // The other page is too wide as well, or the row does not say so: no round starts.
   for (const [spreads, given] of [
-    [{ big: 8, small: 8 }, row],
-    [{ big: 8, small: 1 }, row],
+    [{ big: 8.06, small: 8.06 }, row],
+    [{ big: 8.06, small: 1 }, row],
     [{ big: 1.74, small: 8.06 }, { decides: row.decides }],
-    [{ small: 8 }, { decides: ['small'], elseCounted: ['small'] }],
+    [{ small: 8.06 }, { decides: ['small'], elseCounted: ['small'] }],
   ] as const)
     expect(planFor(spreads, given)).toEqual({ decides: given.decides, plan: undefined });
   expect(() => checkLimits({ decides: ['big'], elseCounted: ['small'] })).toThrow('does not decide');

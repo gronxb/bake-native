@@ -58,8 +58,14 @@ export function timesOf(said, decides) {
   return times;
 }
 
-/** The least number of rounds with a chance of 90 % that the control is good and a side without a real difference says "ok". Undefined: too many. */
+const planned = new Map();
+/** The least number of rounds with a chance of 90 % that the control is good and a side without a real difference says "ok". Undefined: too many.
+ * The search is slow and its answer always the same, so each spread is searched once. */
 export function roundsFor(spread) {
+  if (!planned.has(spread)) planned.set(spread, search(spread));
+  return planned.get(spread);
+}
+function search(spread) {
   for (let rounds = LEAST; rounds <= MOST; rounds += STEP) {
     const found = chanceAfter({ spread, starts: STARTS, rounds, leases: 1 });
     if (found.ok >= ENOUGH) return { rounds, ...found };
