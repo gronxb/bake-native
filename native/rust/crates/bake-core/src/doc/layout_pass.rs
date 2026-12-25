@@ -17,7 +17,8 @@ impl DocCore {
         for pass in 0..5 {
             {
                 let mut metrics = measurement::Measurement {
-                    hooks: self.hooks, run_advances: self.run_advances, host, cache: &mut self.text_cache, dpr,
+                    hooks: self.hooks, run_advances: self.run_advances, word_advances: self.word_advances, host,
+                    cache: &mut self.text_cache, dpr,
                     char_advances: self.char_advances, field_fonts: &mut self.field_fonts,
                 };
                 let layout = &mut self.layout;
@@ -57,7 +58,8 @@ impl DocCore {
         items.sort_unstable();
         items.dedup();
         let mut metrics = measurement::Measurement {
-            hooks: self.hooks, run_advances: self.run_advances, host, cache: &mut self.text_cache, dpr,
+            hooks: self.hooks, run_advances: self.run_advances, word_advances: self.word_advances, host,
+            cache: &mut self.text_cache, dpr,
             char_advances: self.char_advances, field_fonts: &mut self.field_fonts,
         };
         let mut measure = text_measure::measurer(

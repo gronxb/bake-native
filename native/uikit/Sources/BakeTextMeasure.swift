@@ -54,4 +54,23 @@ enum BakeTextMeasure {
   static func advance(_ line: CTLine) -> Double {
     CTLineGetTypographicBounds(line, nil, nil, nil)
   }
+
+  /// Adds the advance of each glyph of `line` to the first UTF-16 unit it stands for. The other units of a
+  /// ligature or a surrogate pair keep 0.
+  static func addAdvances(of line: CTLine, to units: UnsafeMutableBufferPointer<Float>) {
+    for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+      let count = CTRunGetGlyphCount(run)
+      let all = CFRange(location: 0, length: count)
+      withUnsafeTemporaryAllocation(of: CGSize.self, capacity: count) { advances in
+        withUnsafeTemporaryAllocation(of: CFIndex.self, capacity: count) { indices in
+          guard let advance = advances.baseAddress, let index = indices.baseAddress else { return }
+          CTRunGetAdvances(run, all, advance)
+          CTRunGetStringIndices(run, all, index)
+          for glyph in 0..<count where units.indices.contains(index[glyph]) {
+            units[index[glyph]] += Float(advance[glyph].width)
+          }
+        }
+      }
+    }
+  }
 }
