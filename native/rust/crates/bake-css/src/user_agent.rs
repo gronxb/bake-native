@@ -41,6 +41,18 @@ input:is([type="date"], [type="time"], [type="datetime-local"]) { padding: 0 0 0
 input[type="color"] { border: 1px solid buttonborder; background-color: buttonface; cursor: default }
 input[type="range"] { margin: 2px; padding: initial; border: initial; cursor: default; color: light-dark(#101010, #ffffff) }
 input:is([type="image"], [type="file"]) { padding: initial; background-color: initial; border: initial; cursor: default }
+/* Disabled. Chromium 159.0.8154.6, html.css: lines 1042-1047 and 1390-1394, 933-940, 987-989, 991-1000 with
+   1010-1021. A checkbox and a radio have no border, and getComputedStyle gives its color as the text's. */
+input:disabled { cursor: default; color: light-dark(#545454, #aaaaaa); border-color: rgba(118, 118, 118, 0.3);
+  background-color: light-dark(rgba(239, 239, 239, 0.3), rgba(59, 59, 59, 0.3)) }
+input:is([type="checkbox" i], [type="file" i], [type="hidden" i], [type="image" i], [type="radio" i],
+         [type="range" i]):disabled { background-color: initial }
+input:is([type="checkbox" i], [type="radio" i]):disabled { border-color: currentcolor }
+input[type="range" i]:disabled { color: #c5c5c5 }
+input:is([type="button" i], [type="submit" i], [type="reset" i], [type="color" i]):disabled {
+  color: light-dark(rgba(16, 16, 16, 0.3), rgba(255, 255, 255, 0.3));
+  background-color: light-dark(rgba(239, 239, 239, 0.3), rgba(19, 1, 1, 0.3));
+  border-color: light-dark(rgba(118, 118, 118, 0.3), rgba(195, 195, 195, 0.3)) }
 [hidden] { display: none }
 :root { color: canvastext; font-family: Times; font-size: medium }
 [dir]:dir(ltr) { direction: ltr }
