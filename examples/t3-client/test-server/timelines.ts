@@ -88,6 +88,8 @@ export interface Timeline {
   keepBack: boolean;
   /** More text of an answer or a thought that is still being written. */
   write(id: string, chunk: string, done?: boolean): void;
+  /** Sends what happens from now on, or after a sequence number; the result ends it. */
+  follow(after: number | undefined, send: (item: StreamItem) => void): () => void;
 }
 
 export interface Timelines {
