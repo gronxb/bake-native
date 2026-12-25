@@ -539,7 +539,7 @@ test('@bake-native/octane/ui: components and props outside v0.1 fail, the v0.1 s
 <Switch value label="s" onValueChange={(v) => set(v)} /><Checkbox value={false} /><Slider value={1} min={0} max={2} step={1} />
 <Picker selectedValue="a" appearance="wheel"><Picker.Item label="A" value="a" /><PickerItem label="B" value="b" key="b" /></Picker>
 <TextInput value={t} onChangeText={set} secureTextEntry inputMode="email" /></Row></Column></Host>
-<BottomSheet isPresented={open} onIsPresentedChange={setOpen} accessibilityLabel="Edit"><TextInput /></BottomSheet>
+<BottomSheet isPresented={open} onIsPresentedChange={setOpen} preventDismiss={dirty} accessibilityLabel="Edit"><TextInput /></BottomSheet>
 <Header title="T" /><TabBar tabs={[]} minimizeBehavior="never" />`),
     [],
   );

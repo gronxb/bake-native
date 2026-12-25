@@ -18,6 +18,15 @@ fun BakeNativeRootView.parityLayoutDumpJson(): String {
     return enriched.toString()
 }
 
+/** The windows that a Modal or a sheet of this root has of its own. */
+fun BakeNativeRootView.presentedWindows(): Set<View> {
+    val nodes = JSONObject(jniLayoutDumpJson(nativeHandle) ?: return emptySet()).getJSONArray("nodes")
+    return (0 until nodes.length())
+        .mapNotNull { jniViewForNode(nativeHandle, nodes.getJSONObject(it).optLong("node_ptr")) }
+        .filter { it.isAttachedToWindow && it.rootView !== rootView }
+        .mapTo(LinkedHashSet()) { it.rootView }
+}
+
 /** [raw] are the core's nodes, still with their pointers; [dump] has the same nodes in the same order. */
 internal fun markPresented(root: View, raw: JSONArray, dump: JSONObject, viewOf: (Long) -> View?) {
     val nodes = dump.getJSONArray("nodes")
