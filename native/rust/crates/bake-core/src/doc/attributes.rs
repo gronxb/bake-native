@@ -442,5 +442,11 @@ impl DocCore {
         } else {
             mark_dirty(node, DIRTY_HANDLERS);
         }
+        // The host view of a text inside a paragraph is the one of the paragraph.
+        let mut outer = (*node).parent;
+        while !outer.is_null() && (*outer).paragraph.is_some() {
+            mark_dirty(outer, DIRTY_HANDLERS);
+            outer = (*outer).parent;
+        }
     }
 }
