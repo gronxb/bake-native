@@ -166,7 +166,6 @@ Some parts of an iOS header follow other rules. Set `titleColor` and `tintColor`
 | Text actions in the navigation bar, before iOS 26 | White where the rules above give a light title, else the tint of the bar. |
 | Icon actions and actions with a badge, before iOS 26 | The tint of the bar. |
 | Actions, when the host app set a bar tint | That tint. White where the title would be light, when the host lets [the page style its bar](/docs/reference/swift-api#host-bar). |
-| Actions on a screen opened from one with a `tintColor` | Over a light page in light mode, and for icons before iOS 26: the `tintColor` of the screen before. Set `tintColor` on each screen. |
 | Title in a root added with `root.mount(in:)`, sized with `fitsContent`, or smaller than the screen without a navigation controller | Dark in light mode, light in dark mode, whatever the page's color is. |
 | Title in a full-screen root without a navigation controller | Light over a dark page. Over a light page it follows the system, so it is light in dark mode. |
 | Actions in the roots of the two rows above | The tint of the views around them, blue by default. |
