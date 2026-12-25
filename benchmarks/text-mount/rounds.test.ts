@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { blocksOf, waiting } from './android.mjs';
+import { LIST, patternsOf, processesOf, unknown } from './host-processes.mjs';
 import { chance, changesOf, judge, median, orderOf, runsOf, summary } from './round-math.mjs';
 import { checkedPlan, finishedRounds, lease, report, timeOf } from './rounds.mjs';
 import { chosen, report as trialReport, spreadOf, startOf, table } from './trial.mjs';
@@ -108,13 +109,15 @@ function runLease({
   breaks = -1,
   free = () => 40_000,
   boot = () => 'a',
-}: { breaks?: number; free?: () => number; boot?: () => string } = {}) {
+  known = () => {},
+}: { breaks?: number; free?: () => number; boot?: () => string; known?: () => void } = {}) {
   const lines: Record<string, unknown>[] = [];
   const said: string[] = [];
   let runs = 0;
   const whole = lease(PLAN, {
     free,
     boot,
+    known,
     load: () => 1,
     write: (line: Record<string, unknown>) => lines.push(line),
     say: (line: string) => said.push(line),
@@ -151,6 +154,53 @@ test('too little space or another boot ends the lease', () => {
   });
   const boots = ['a', 'a', 'b'];
   expect(runLease({ boot: () => boots.shift()! }).lines.at(-1)).toMatchObject({ finished: 1, reason: 'another boot' });
+});
+
+const PS = [
+  '    1     0 root     /sbin/launchd',
+  '   50     1 me       /usr/libexec/secd',
+  '   60     1 me       /opt/sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64-headless -avd a',
+  '   70     1 me       -zsh',
+  '   71    70 me       node rounds.mjs lease update.json 1 results',
+  '   72    71 me       ps -axo pid=,ppid=,user=,args=',
+  '   80     1 other    /usr/local/bin/node server.js',
+].join('\n');
+const EMULATOR = '/opt/sdk/emulator/ # the leased device';
+
+test('a program of ours that is not on the list stops a lease before its first run', () => {
+  const us = { user: 'me', self: 71 };
+  const found = (ps: string) => unknown(processesOf(ps), patternsOf(EMULATOR), us).map(({ command }) => command);
+  expect(found(PS)).toEqual([]);
+  const stranger = '   90     1 me       /usr/bin/java org.gradle.launcher.daemon.bootstrap.GradleDaemon';
+  expect(found(`${PS}\n${stranger}`)).toEqual(['/usr/bin/java org.gradle.launcher.daemon.bootstrap.GradleDaemon']);
+  // Something that another shell of ours started, and a second copy of this script.
+  expect(found(`${PS}\n   91    70 me       node rounds.mjs lease update.json 1 results`)).toHaveLength(1);
+  expect(() => unknown(processesOf(PS), [], { user: 'me', self: 5 })).toThrow('not in the list of ps');
+  const { runs, lines, whole } = runLease({
+    known: () => {
+      throw new Error('not on the list: 90 java');
+    },
+  });
+  expect([runs, whole]).toEqual([0, false]);
+  expect(lines.at(-1)).toMatchObject({ end: 'broke off', finished: 0, reason: 'not on the list: 90 java' });
+});
+
+test('each line of the list has a reason, and none lets everything through', () => {
+  expect(() => patternsOf('/opt/sdk/')).toThrow('no reason');
+  expect(() => patternsOf('.* # all')).toThrow('for everything');
+  expect(() => patternsOf(readFileSync(LIST, 'utf8'))).not.toThrow();
+});
+
+test('the control is the plain difference of the two runs of main, the others are against their mean', () => {
+  const { whole } = judge(
+    [[...Array(12)].map(() => ({ main1: 100, main2: 102, new: 102.01, planted: 111.1 }))],
+    12,
+  ) as {
+    whole: Record<string, { change: number }>;
+  };
+  expect(whole.control.change).toBeCloseTo(2);
+  expect(whole.new.change).toBeCloseTo(1);
+  expect(whole.planted.change).toBeCloseTo(10);
 });
 
 test('there is no answer before the last lease has ended', () => {

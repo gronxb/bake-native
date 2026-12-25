@@ -7,6 +7,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { onlyKnown } from './host-processes.mjs';
 import { chanceAfter, runsOf } from './round-math.mjs';
 import { freeMib } from './rounds.mjs';
 
@@ -86,6 +87,7 @@ function main([action, ...rest]) {
     if (!SERIAL || !FLING_JAR) throw new Error('SERIAL or FLING_JAR is not set');
     if (readFileSync(join(rest[0], 'blocks'), 'utf8').trim() !== '3')
       throw new Error('build main with REMOUNT_BLOCKS=3');
+    onlyKnown();
     mkdirSync(results, { recursive: true });
     writeFileSync(file, '', { flag: 'wx' });
     const note = (line) => appendFileSync(file, JSON.stringify(line) + '\n');

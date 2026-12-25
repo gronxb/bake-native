@@ -10,6 +10,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statfsSync, writeF
 import { homedir, loadavg } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { onlyKnown } from './host-processes.mjs';
 import { judge, orderOf } from './round-math.mjs';
 
 export const START_MIB = 34_000; // free space before a lease
@@ -49,13 +50,14 @@ export function timeOf(plan, said) {
 }
 
 /** Runs one lease. It writes a line for each finished round, and stops at the first thing that goes wrong: a round is whole or it is not there. */
-export function lease(plan, { run, free, load, boot, write, say, rounds = plan.rounds / plan.leases }) {
+export function lease(plan, { run, free, load, boot, known, write, say, rounds = plan.rounds / plan.leases }) {
   const first = boot();
   const start = free();
   write({ boot: first, free: start, load: load() });
   let finished = 0;
   try {
     if (start < START_MIB) throw new Error(`${start} MiB free before the lease, it needs ${START_MIB}`);
+    known();
     for (; finished < rounds; finished++) {
       const [space, busy] = [free(), load()];
       if (space < STOP_MIB) throw new Error(`${space} MiB free, the limit is ${STOP_MIB}`);
@@ -148,6 +150,7 @@ function main([action, planFile, ...rest]) {
   writeFileSync(file(number), '', { flag: 'wx' });
   const done = lease(plan, {
     free: freeMib,
+    known: onlyKnown,
     load: () => loadavg()[0],
     boot: () =>
       execFileSync('adb', ['-s', SERIAL, 'shell', 'cat /proc/sys/kernel/random/boot_id'], { encoding: 'utf8' }).trim(),
