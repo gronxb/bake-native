@@ -26,6 +26,7 @@ import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * Native rich Markdown view backed by Android `TextView` + `SpannableStringBuilder` with full GFM
@@ -51,6 +52,10 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
     private var currentAllowFontScaling: Boolean = true
     private var lastReportedWDp: Float = 0f
     private var lastReportedHDp: Float = 0f
+    /** The key in `markdownStyle` of the last block. */
+    private var lastBlock: String? = null
+    /** The space below the last block. The text has none there; the web view has it in its height. */
+    private var spaceBelowDp: Float = 0f
 
     init {
         setBackgroundColor(Color.TRANSPARENT)
@@ -116,6 +121,7 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
             textView.setTextSize(sizeUnit, theme.fontSizeSp)
             textView.setLineSpacing(max(0f, (theme.lineHeightSp - theme.fontSizeSp) * density * 0.65f), 1.0f)
             val spannable = buildMarkdownSpannable(markdown, theme)
+            spaceBelowDp = lastBlock?.let { spaceBelow(it, styleObj) } ?: 0f
             textView.text = spannable
             textView.contentDescription = spannable.toString()
             val targetWidth = if (width > 1) width else fallbackWidthPx()
@@ -133,7 +139,10 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
         val wSpec = MeasureSpec.makeMeasureSpec(widthPx, MeasureSpec.EXACTLY)
         val hSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         textView.measure(wSpec, hSpec)
-        val measuredHPx = max(textView.measuredHeight, if (lastMarkdown.isEmpty()) 1 else (18f * density).toInt())
+        val measuredHPx = max(
+            textView.measuredHeight + (spaceBelowDp * density).roundToInt(),
+            if (lastMarkdown.isEmpty()) 1 else (18f * density).toInt(),
+        )
         val wDp = widthPx / density
         val hDp = ceil(measuredHPx / density)
         val changed = force || abs(wDp - lastReportedWDp) >= 0.5f || abs(hDp - lastReportedHDp) >= 0.5f
@@ -152,16 +161,33 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
         eventEmitter?.invoke("linkPress", json)
     }
 
+    /**
+     * The space that markdown.web.tsx has below a last block of this kind (its key in `markdownStyle`): the block's own
+     * `marginBottom`, else the default. The space of a list collapses with the 4 of its last item.
+     */
+    private fun spaceBelow(block: String, style: JSONObject): Float {
+        val default = when (block) {
+            "paragraph", "list" -> 8.0
+            "codeBlock", "blockquote", "table" -> 10.0
+            "thematicBreak" -> 12.0
+            else -> 6.0 // h1 to h6
+        }
+        val own = (style.optJSONObject(block)?.optDouble("marginBottom", default) ?: default).toFloat()
+        return if (block == "list") max(own, 4f) else own
+    }
+
     private fun buildMarkdownSpannable(markdown: String, theme: MarkdownTheme): SpannableStringBuilder {
         val normalized = markdown.replace("\r\n", "\n").replace("\r", "\n")
         val lines = normalized.split("\n")
         val sb = SpannableStringBuilder()
         var i = 0
         var blockCount = 0
+        lastBlock = null
 
-        fun appendBlockBreak() {
+        fun appendBlockBreak(block: String) {
             if (blockCount > 0) sb.append("\n\n")
             blockCount++
+            lastBlock = block
         }
 
         while (i < lines.size) {
@@ -182,7 +208,7 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
                     i++
                 }
                 if (i < lines.size) i++
-                appendBlockBreak()
+                appendBlockBreak("codeBlock")
                 val start = sb.length
                 if (lang.isNotEmpty()) sb.append(lang).append("\n")
                 sb.append(codeLines.joinToString("\n"))
@@ -197,7 +223,7 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
 
             // Horizontal rule
             if (isHorizontalRule(trimmed)) {
-                appendBlockBreak()
+                appendBlockBreak("thematicBreak")
                 val start = sb.length
                 sb.append("────────────────────────")
                 sb.setSpan(ForegroundColorSpan(theme.hrColor), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -208,8 +234,8 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
             // Heading H1..H6
             val heading = parseHeading(trimmed)
             if (heading != null) {
-                appendBlockBreak()
                 val (level, content) = heading
+                appendBlockBreak("h$level")
                 val start = sb.length
                 appendInline(sb, content, theme)
                 val end = sb.length
@@ -222,7 +248,7 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
 
             // GFM Table
             if (line.contains("|") && i + 1 < lines.size && isTableSeparator(lines[i + 1])) {
-                appendBlockBreak()
+                appendBlockBreak("table")
                 val hStart = sb.length
                 sb.append(splitTableRow(line).joinToString("  │  "))
                 val hEnd = sb.length
@@ -253,7 +279,7 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
                     qLines.add(t.removePrefix(">").removePrefix(" "))
                     i++
                 }
-                appendBlockBreak()
+                appendBlockBreak("blockquote")
                 val start = sb.length
                 appendInline(sb, qLines.joinToString("\n"), theme)
                 val end = sb.length
@@ -266,8 +292,7 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
 
             // Unordered / task list
             if (parseBullet(line) != null) {
-                if (blockCount > 0) sb.append("\n\n")
-                blockCount++
+                appendBlockBreak("list")
                 var firstItem = true
                 while (i < lines.size) {
                     val item = parseBullet(lines[i]) ?: break
@@ -293,8 +318,7 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
 
             // Ordered list
             if (parseOrdered(line) != null) {
-                if (blockCount > 0) sb.append("\n\n")
-                blockCount++
+                appendBlockBreak("list")
                 var firstItem = true
                 while (i < lines.size) {
                     val item = parseOrdered(lines[i]) ?: break
@@ -330,7 +354,7 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
                 pLines.add(nxt)
                 i++
             }
-            appendBlockBreak()
+            appendBlockBreak("paragraph")
             appendInline(sb, pLines.joinToString("\n"), theme)
         }
         return sb

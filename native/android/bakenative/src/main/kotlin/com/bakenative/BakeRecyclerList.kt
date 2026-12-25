@@ -2,6 +2,7 @@ package com.bakenative
 
 import android.content.Context
 import android.graphics.Canvas
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -55,6 +56,9 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal val isProgrammaticSmoothScrollForTest: Boolean
         get() = programmaticSmoothScroll
 
+    /** Whether it is one of its host's [BakeActiveLists], which writes this. */
+    internal var isActive = false
+
     /** The pass of a row that is a view of the app, from `BakeViewHost.factoryPasses`. */
     internal var passOf: ((View) -> NativeViewPass?)? = null
 
@@ -80,6 +84,16 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     )? = null
 
     internal val coast = BakeListCoast(this)
+    private val innerDrag = BakeInnerDrag(this)
+
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> innerDrag.down(e.x, e.y, hitTestDeepestView(this, e.x, e.y))
+            MotionEvent.ACTION_MOVE -> if (innerDrag.takes(e.x, e.y)) return false
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> innerDrag.end()
+        }
+        return super.onInterceptTouchEvent(e)
+    }
 
     private val slotAdapter = SlotAdapter()
     private val linearLayoutManager = LinearLayoutManager(context, VERTICAL, false)

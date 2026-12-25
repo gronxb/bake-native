@@ -60,7 +60,7 @@ pub(super) fn transform_aabb(w: f32, h: f32, m: Transform2D) -> Frame {
     }
 }
 
-pub(super) fn layer_record(vp: Frame, bg_argb: u32) -> PaintRecord {
+pub(crate) fn layer_record(vp: Frame, bg_argb: u32) -> PaintRecord {
     PaintRecord {
         node_ptr: 0,
         tag: Tag::View,

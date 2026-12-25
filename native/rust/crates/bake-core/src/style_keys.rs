@@ -52,6 +52,41 @@ pub const HANDLER_PARENT_LAYOUT: u32 = 1 << 22;
 /// Listeners that only ask for a report of a changed box. They hear no input, so a node with nothing else is drawn
 /// and hit as one without a listener.
 pub const SILENT_HANDLERS: u32 = HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT;
+/// The view stands for a `<button>`, whatever its role: a press or Tab gives it focus. Core only;
+/// hosts never see it.
+pub const HANDLER_BUTTON: u32 = 1 << 23;
+
+// A `.baked` row stores 24 handler bits (`baked.rs`), and a release build would drop a higher one
+// without an error. `tools/signal-schema.ts` checks the same limit for a flag missing from this list.
+const _: () = assert!(
+    (HANDLER_PRESS
+        | HANDLER_SCROLL
+        | HANDLER_INPUT
+        | HANDLER_CHANGE
+        | HANDLER_FOCUS
+        | HANDLER_BLUR
+        | HANDLER_KEY
+        | HANDLER_POINTER
+        | HANDLER_SUBMIT
+        | HANDLER_LAYOUT
+        | HANDLER_LOAD
+        | HANDLER_ANIMATION
+        | HANDLER_TRANSITION
+        | HANDLER_DISMISS
+        | HANDLER_TOUCH_ACTION_NONE
+        | HANDLER_TOUCH_ACTION_PAN_X
+        | HANDLER_TOUCH_ACTION_PAN_Y
+        | HANDLER_WHEEL
+        | HANDLER_LIST_BIND_ONLY
+        | HANDLER_SCROLL_BOX_NONE
+        | HANDLER_PRESS_STATE
+        | HANDLER_KEYBOARD_SCROLL
+        | HANDLER_PARENT_LAYOUT
+        | HANDLER_BUTTON)
+        >> 24
+        == 0,
+    "a HANDLER_* flag does not fit the 24 handler bits of a .baked row"
+);
 
 /// Bitflags for `StyleKey::ListFlags` on `<bake-list>` nodes.
 pub const BAKE_LIST_FLAG_DYNAMIC_HEIGHT: u32 = 1 << 0;
@@ -322,28 +357,6 @@ impl StyleKey {
         } else {
             None
         }
-    }
-
-    pub fn is_inherited(self) -> bool {
-        matches!(
-            self,
-            StyleKey::Direction
-                | StyleKey::Color
-                | StyleKey::FontSize
-                | StyleKey::FontWeight
-                | StyleKey::FontStyle
-                | StyleKey::LineHeight
-                | StyleKey::LetterSpacing
-                | StyleKey::TextAlign
-                | StyleKey::TextTransform
-                | StyleKey::WhiteSpace
-                | StyleKey::WordBreak
-                | StyleKey::OverflowWrap
-                | StyleKey::Visibility
-                | StyleKey::PointerEvents
-                | StyleKey::Cursor
-                | StyleKey::UserSelect
-        )
     }
 
     pub fn is_layout_relevant(self) -> bool {

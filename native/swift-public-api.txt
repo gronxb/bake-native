@@ -72,6 +72,7 @@ BakeNativeKit func BakeNativeRootView.loadBundle(hbcURL:bakedURL:initialSize:def
 BakeNativeKit func BakeNativeRootView.mount(in:load:)
 BakeNativeKit func BakeNativeRootView.navigationController(_:animationControllerFor:from:to:)
 BakeNativeKit func BakeNativeRootView.navigationController(_:interactionControllerFor:)
+BakeNativeKit func BakeNativeRootView.pressesBegan(_:with:)
 BakeNativeKit func BakeNativeRootView.registerAsyncModule(_:handler:)
 BakeNativeKit func BakeNativeRootView.registerModule(_:)
 BakeNativeKit func BakeNativeRootView.registerModule(_:handler:)

@@ -1,4 +1,6 @@
 // Source-level fail-closed checks for @bake-native/octane/ui, SwiftUI, and removed host.emit.
+import { parseSync } from '@tsrx/oxc/parser';
+import { unusedPropIssue } from '@bake-native/core/host';
 
 /** Source with comments blanked (same length, newlines kept); strings and templates untouched. */
 function blankComments(text: string): string {
@@ -63,7 +65,7 @@ function braceEnd(text: string, i: number): number {
 }
 
 /**
- * The `style` of an @bake-native/octane/ui component on iOS / macOS (a Host's tree is SwiftUI there): an
+ * The `style` of an @bake-native/octane/ui component on iOS (a Host's tree is SwiftUI there): an
  * object literal whose keys SwiftUI draws (`scope.UI_SWIFT_STYLE_KEYS`), lengths in px. `raw` is
  * the attribute's `{…}` source. Returns [{ key, what, instead }].
  */
@@ -132,16 +134,58 @@ function swiftStyleIssues(raw: string | null, scope: any): { key: string; what: 
   return out;
 }
 
+/** A class on a control of /ui that the root of the package (`root`) exports too: SwiftUI draws no CSS class. */
+export function swiftClassMessage(name: string, prop: string, target: string, root: string): string {
+  return `\`${prop}\` on \`<${name}>\` does nothing on ${target}: inside a Host, SwiftUI draws ${root}/ui. Instead: \`style\`, or \`${name}\` from the root of the package (${root}) outside a Host`;
+}
+
+/** The names of a tag, `['Bake', 'Slider']` for `<Bake.Slider>`, or undefined for a computed one. */
+function tagParts(name: any): string[] | undefined {
+  if (name?.type === 'JSXIdentifier') return [name.name];
+  const object = name?.type === 'JSXMemberExpression' ? tagParts(name.object) : undefined;
+  return object && [...object, name.property.name];
+}
+
+/**
+ * The opening tags in `text` whose first name is in `names`, in source order. From the parser: only it can tell
+ * a tag from the same characters in a string, or an apostrophe in the text of an element from a quote.
+ * Lowercase tags inside an `<svg>` are SVG's own. A module that does not parse has none: its build fails anyway.
+ */
+function openingTags(text: string, names: Set<string>, tsrx: boolean): any[] {
+  const out: any[] = [];
+  if (![...text.matchAll(/<([A-Za-z_$][\w$]*)/g)].some((m) => names.has(m[1]))) return out;
+  const parsed = tsrx ? parseSync('module.tsrx', text, { lang: 'tsrx' }) : parseSync('module.tsx', text);
+  if (parsed.errors?.length) return out;
+  const visit = (node: any, inSvg: boolean): void => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item, inSvg);
+      return;
+    }
+    if (node.type === 'JSXElement') {
+      const parts = tagParts(node.openingElement.name);
+      if (parts && names.has(parts[0]) && !(inSvg && /^[a-z]/.test(parts[0]))) out.push(node.openingElement);
+      inSvg ||= parts?.length === 1 && parts[0] === 'svg';
+    }
+    for (const key in node) if (key !== 'parent') visit(node[key], inSvg);
+  };
+  visit(parsed.program, false);
+  return out.sort((a, b) => a.start - b.start);
+}
+
 /**
  * @bake-native/octane/ui v0.1 fail closed (every target): an import of something @bake-native/octane/ui does not
  * have, and on its components a prop it does not take, a literal value it does not know, or a
  * spread (its keys cannot be checked). Reads the module source: `scope` is ui-scope.
+ * A control of the root of the package (`UI_ROOT`) takes its own props there, and any CSS and spreads, as the
+ * other primitives of the root do. In a .tsrx module (`tsrx`) a lowercase tag such as `<slider>` is that control.
  * Returns [{ id, subject, message, index }] (`index`: offset in `text`).
  */
 export function uiIssues(
   text: string,
   scope: any,
   target = 'web',
+  tsrx = false,
 ): { id: string; subject: string; index: number; message: string }[] {
   const code = blankComments(text);
   const out: { id: string; subject: string; index: number; message: string }[] = [];
@@ -152,6 +196,22 @@ export function uiIssues(
     name && table[name] ? `. Instead: ${table[name]}` : '';
   const named = new Map<string, string>();
   const spaces = new Set<string>();
+  const rootNames = new Set<string>(); // local names that come from the root of the package
+  if (tsrx)
+    for (const [name, { tag }] of Object.entries<{ tag: string }>(scope.UI_ROOT)) {
+      named.set(tag, name);
+      rootNames.add(tag);
+    }
+  for (const m of code.matchAll(/\bimport\s+(?!type\b)([^'";]*?)\s*from\s*(['"])@bake-native\/octane\2/g)) {
+    const star = /\*\s*as\s+([\w$]+)/.exec(m[1]);
+    if (star) rootNames.add(star[1]);
+    for (const part of /\{([^}]*)\}/.exec(m[1])?.[1].split(',') ?? []) {
+      const [, name, local = name] = /^\s*([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part) ?? [];
+      if (!name || !scope.UI_ROOT[name]) continue;
+      named.set(local, name);
+      rootNames.add(local);
+    }
+  }
   for (const m of code.matchAll(/\bimport\s+(?!type\b)([^'";]*?)\s*from\s*(['"])@bake-native\/octane\/ui\2/g)) {
     const clause = m[1];
     const base = m.index + m[0].indexOf(clause);
@@ -186,67 +246,47 @@ export function uiIssues(
     }
   }
   out.push(...swiftUiIssues(text, scope, code).issues);
-  if (!named.size && !spaces.size) return out;
-  for (const m of code.matchAll(/<([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)(?=[\s/>])/g)) {
-    const parts = m[1].split('.');
+  if (!named.size && !spaces.size && !rootNames.size) return out;
+  for (const opening of openingTags(text, new Set([...named.keys(), ...spaces, ...rootNames]), tsrx)) {
+    const parts = tagParts(opening.name)!;
+    const root = rootNames.has(parts[0]);
     let comp: string;
     if (spaces.has(parts[0]) && parts.length > 1) comp = parts.slice(1).join('.');
+    else if (root && scope.UI_ROOT[parts[1]]) comp = parts[1];
     else if (named.has(parts[0])) comp = [named.get(parts[0]), ...parts.slice(1)].join('.');
     else continue;
     if (comp === 'PickerItem') comp = 'Picker.Item';
-    const entry = scope.UI_COMPONENTS[comp];
+    const entry = (root ? scope.UI_ROOT : scope.UI_COMPONENTS)[comp];
     if (!entry) {
       if (!scope.UI_EXPORTS.includes(comp))
         add(
           'ui-component',
           comp,
-          m.index,
+          opening.start,
           `\`<${comp}>\` is not in @bake-native/octane/ui yet${later(comp.split('.').pop(), scope.UI_LATER)}`,
         );
       continue;
     }
-    let i = m.index + m[0].length;
-    for (;;) {
-      while (/\s/.test(code[i] ?? '')) i++;
-      if (i >= code.length || code[i] === '>' || code.startsWith('/>', i)) break;
-      if (code[i] === '{') {
-        const end = braceEnd(code, i);
-        if (/^\{\s*\.\.\./.test(code.slice(i, end))) {
+    for (const attr of opening.attributes) {
+      const at = attr.start;
+      if (attr.type === 'JSXSpreadAttribute') {
+        if (!root)
           add(
             'ui-spread',
             'spread',
-            i,
+            at,
             `a spread of props onto \`<${comp}>\`: its keys are not known at build time, so they cannot be checked. Instead: pass the props one by one`,
           );
-        }
-        i = end;
         continue;
       }
-      const a = /^[A-Za-z_$][\w$:.-]*/.exec(code.slice(i, i + 200));
-      if (!a) break;
-      const name = a[0],
-        at = i;
-      i += name.length;
-      while (/\s/.test(code[i] ?? '')) i++;
-      let value: string | null = null,
-        raw: string | null = null;
-      if (code[i] === '=') {
-        i++;
-        while (/\s/.test(code[i] ?? '')) i++;
-        if (code[i] === '"' || code[i] === "'") {
-          const end = stringEnd(code, i);
-          value = code.slice(i + 1, end - 1);
-          i = end;
-        } else if (code[i] === '{') {
-          const end = braceEnd(code, i);
-          raw = code.slice(i, end);
-          const lit = /^\{\s*(['"])([^'"\\]*)\1\s*\}$/.exec(raw);
-          if (lit) value = lit[2];
-          i = end;
-        } else break;
-      }
+      if (attr.type !== 'JSXAttribute') continue;
+      const name = text.slice(attr.name.start, attr.name.end);
+      const literal = attr.value?.type === 'JSXExpressionContainer' ? attr.value.expression : attr.value;
+      const value = typeof literal?.value === 'string' ? literal.value : null;
+      const raw = literal === attr.value ? null : blankComments(text.slice(attr.value.start, attr.value.end));
       if (name === 'key' || name === 'ref') continue;
-      if (name === 'style' && comp !== 'Host' && scope.SWIFT_UI_TARGETS.includes(target)) {
+      const swift = !root && comp !== 'Host' && scope.SWIFT_UI_TARGETS.includes(target);
+      if (swift && name === 'style') {
         for (const f of swiftStyleIssues(raw, scope))
           add(
             'ui-style',
@@ -255,12 +295,17 @@ export function uiIssues(
             `\`style\` ${f.what} on \`<${comp}>\` is not drawn on ${target}: inside a Host, SwiftUI draws @bake-native/octane/ui and takes ${scope.UI_SWIFT_STYLE_KEYS.join(', ')} (lengths in px). Instead: ${f.instead}`,
           );
       }
+      if (swift && scope.UI_ROOT[comp] && entry.props.includes(name) && /^class(?:Name)?$/.test(name))
+        add('ui-style', name, at, swiftClassMessage(comp, name, target, '@bake-native/octane'));
+      if (root && ((entry.attributes && /^(?:aria|data)-/.test(name)) || unusedPropIssue(comp, name))) continue;
       if (!entry.props.includes(name)) {
+        // Not every component has an accessibilityLabel to send an aria-label to.
+        const hinted = name !== 'aria-label' || entry.props.includes('accessibilityLabel');
         add(
           'ui-prop',
           name,
           at,
-          `the prop \`${name}\` of \`<${comp}>\` is not in @bake-native/octane/ui yet${later(name, scope.UI_PROPS_LATER)}`,
+          `${root ? `\`<${comp}>\` has no prop \`${name}\`` : `the prop \`${name}\` of \`<${comp}>\` is not in @bake-native/octane/ui yet`}${(hinted && later(name, scope.UI_PROPS_LATER)) || `. Instead: one of ${entry.props.join(', ')}`}`,
         );
         continue;
       }
@@ -328,7 +373,7 @@ export function swiftUiIssues(
         id,
         subject: name,
         index: m.index + a.index + a[1].length,
-        message: `the prop \`${name}\` of \`<${comp}>\` (@bake-native/octane/ui/swift-ui) is not drawn on iOS or macOS. Instead: ${instead} (${id}).`,
+        message: `the prop \`${name}\` of \`<${comp}>\` (@bake-native/octane/ui/swift-ui) is not drawn on iOS. Instead: ${instead} (${id}).`,
       });
     }
   }

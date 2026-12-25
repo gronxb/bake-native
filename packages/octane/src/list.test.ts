@@ -41,6 +41,24 @@ test('a native Octane List drops old bindings on empty and binds fresh slots aft
   }
 });
 
+test('a native Octane List sends the style of the app and no flex-shrink of its own', async () => {
+  // The layout of these styles is in bake-core/tests/list_shrinks.rs, the web's in tests/style-order/list-height.test.ts.
+  const { List } = await loadPrimitives('ios', 'list');
+  for (const style of [{ height: 108 }, { height: 108, flexShrink: 0 }]) {
+    const { root, commands } = createTestRoot();
+    root.render(List, {
+      data: ['a', 'b', 'c'],
+      itemHeight: 36,
+      initialCount: 3,
+      style,
+      renderItem: ({ item }) => item,
+    });
+    const list = commands.find((c) => c.op === 'create' && c.type === 'bake-list');
+    assert.deepEqual(list.props.style, style);
+    root.unmount();
+  }
+});
+
 test('a suspended Octane sibling cannot discard the active List window or its bindings', async () => {
   const source = `
     import { use } from 'bake:renderer';
@@ -319,6 +337,51 @@ test('an Octane onLayout handler under an offset root receives only the document
     sendLayout(appLayoutPlacement, layoutListener, (id, e) => root.dispatchEvent(id, e), flushNodeLayoutListeners);
     assert.equal(events.length, 1);
     checkAppLayoutEvent(events[0]);
+  } finally {
+    root.unmount();
+  }
+});
+
+test('the last scroll call of an event wins in a native Octane List, and an offset alone renders nothing', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  const offsets = [];
+  const { root, commands } = createTestRoot((id) => ({ id, scrollTo: (to) => offsets.push(to.top) }));
+  const ref = { current: null };
+  let renders = 0;
+  const data = new Proxy(['a', 'b', 'c', 'd'], {
+    get(target, key) {
+      if (key === 'length') renders += 1;
+      return Reflect.get(target, key);
+    },
+  });
+  root.render(List, {
+    ref,
+    data,
+    itemHeight: 40,
+    style: { height: 80 },
+    renderItem: ({ item }) => item,
+  });
+  const list = commands.find((c) => c.op === 'create' && c.type === 'bake-list');
+  const index = () => commands.findLast((c) => c.id === list.id && c.props).props['data-bake-scroll-index'];
+  try {
+    flushUniversalSync(() => {
+      ref.current.scrollToIndex({ index: 3 });
+      ref.current.scrollToOffset({ offset: 30 });
+    });
+    assert.deepEqual([index(), offsets], [undefined, [30]]);
+    flushUniversalSync(() => {
+      ref.current.scrollToIndex({ index: 3 });
+      ref.current.scrollToEnd();
+    });
+    assert.deepEqual([index(), offsets], [undefined, [30, 160]]);
+    flushUniversalSync(() => {
+      ref.current.scrollToOffset({ offset: 30 });
+      ref.current.scrollToIndex({ index: 3 });
+    });
+    assert.deepEqual([index(), offsets], ['3:3:0', [30, 160, 30]]);
+    renders = 0;
+    for (let i = 0; i < 3; i++) flushUniversalSync(() => ref.current.scrollToOffset({ offset: 30 }));
+    assert.deepEqual([renders, offsets.length], [0, 6], 'no index waits any more');
   } finally {
     root.unmount();
   }

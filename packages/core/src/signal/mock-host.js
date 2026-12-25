@@ -28,6 +28,8 @@ export function createMockHost(options = {}) {
     showModalCalls: 0,
     hideOverlayCalls: 0,
     stylesheets: [],
+    // The render asked matchMedia for the color scheme (`mediaMatches`).
+    readsColorScheme: false,
   };
   // key -> index in stats.stylesheets, for the sheets registered with a key.
   const sheetKeys = new Map();
@@ -379,6 +381,16 @@ export function createMockHost(options = {}) {
     },
   };
 
+  // matchMedia (media-query.js) while the build renders. The only answer a first screen may use is the color
+  // scheme: light, and the baked file says so (BAKED_FLAG_LIGHT_ONLY). `mediaRead` hears of every other one.
+  bn.mediaText = (query) => query.trim().toLowerCase();
+  bn.mediaMatches = (media) => {
+    const scheme = /^\(\s*prefers-color-scheme\s*:\s*(light|dark)\s*\)$/.exec(media)?.[1];
+    if (scheme) stats.readsColorScheme = true;
+    else options.mediaRead?.(media);
+    return scheme === 'light';
+  };
+  bn.watchMedia = () => {};
   if (typeof options.lintInlineStyle === 'function') {
     bn.lintInlineStyle = options.lintInlineStyle;
   }

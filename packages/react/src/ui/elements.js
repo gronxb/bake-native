@@ -93,6 +93,7 @@ export function Button(p) {
     web ? 'button' : 'bake-container',
     {
       role: web ? undefined : 'button',
+      'data-bake-button': web ? undefined : true,
       ...common(p),
       className: cls('bake-ui-button', 'bake-ui-button-' + (p.variant ?? 'filled'), p.disabled && 'bake-ui-disabled'),
       disabled: p.disabled ?? false,
@@ -291,7 +292,7 @@ export function TextInput(p) {
   if (p.multiline)
     return web
       ? h('textarea', { ...props, rows: p.rows })
-      : h('bake-textinput', { ...props, multiline: true, numberOfLines: p.rows });
+      : h('bake-textinput', { ...props, multiline: true, rows: p.rows });
   const submit = p.onSubmitEditing;
   return h(web ? 'input' : 'bake-textinput', {
     ...props,
@@ -312,7 +313,10 @@ export function TextInput(p) {
 
 export function BottomSheet(props) {
   const web = !useNativeHost();
-  const dismiss = () => props.onIsPresentedChange(false);
+  // A held sheet still answers Back. Without an answer Back would go to the page below it.
+  const dismiss = () => {
+    if (!props.preventDismiss) props.onIsPresentedChange(false);
+  };
   return h(
     Modal,
     {

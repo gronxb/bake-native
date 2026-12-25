@@ -127,6 +127,7 @@ impl DocCore {
             self.dirty_ranks();
         }
         self.place_layers();
+        self.page_background_changed(page_background::Change::Layer);
         self.update_focus_scope(before);
     }
 
@@ -186,7 +187,8 @@ impl DocCore {
         if self.input.focused == target {
             return false;
         }
-        self.input.set_focus(target, false);
+        let visible = self.shows_script_focus();
+        self.input.set_focus(target, visible);
         self.note_layer_focus();
         true
     }
@@ -232,6 +234,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
         self.place_layers();
+        self.page_background_changed(page_background::Change::Layer);
         self.layout_state.invalidate();
     }
 
@@ -264,7 +267,8 @@ impl<H: NativeHostConfig> Doc<H> {
     unsafe fn restore_modal_focus(&mut self, opener: *mut Node) {
         self.overlays.pending_focus = None;
         if self.is_connected(opener) {
-            self.input.set_focus(opener, false);
+            let visible = self.shows_script_focus();
+            self.input.set_focus(opener, visible);
             self.note_layer_focus();
         }
     }

@@ -67,7 +67,7 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 .settings-button-label { color: white; font-size: 1rem; text-align: center; }
 ```
 
-[Run the form](/docs/quick-start#run-the-counter) on native and web. Tap or click the **Weekly digest** switch to toggle it (web renders `<switch>` as a native checkbox with `role="switch"`).
+[Run the form](/docs/quick-start#run-the-counter) on native and web. Tap or click the **Weekly digest** switch to toggle it.
 The **Save preferences** button only illustrates the style.
 
 ![Web, React: settings form in Chromium with Weekly digest switch checked as a browser checkbox and a teal Save preferences button](/images/styling-web.jpg)
@@ -83,6 +83,8 @@ body { font-size: 1rem; color: light-dark(#111, #f4f4f6); }
 .card { transition: transform 180ms ease, opacity 180ms ease; }
 @supports not (-bake-native: true) { .card:hover { cursor: pointer; } }
 ```
+
+To read the scheme in JavaScript, use [`matchMedia`](/docs/guides/web-apis#media-queries).
 
 | Animation category | Properties | Behavior |
 |---|---|---|
@@ -122,6 +124,10 @@ Put the font in `src/fonts/` and declare it in the app stylesheet. You can also 
 Use TTF or OTF for all targets. Android rejects WOFF2 and `local()`.
 
 Import the stylesheet from JavaScript. A nested CSS `@import` causes `css-font-face-import`, and `@font-face` in a component `<style>` causes `css-font-face-scoped`.
+
+From the next release, text fields on iOS and Android also use `font-family`. Without `font-family`, a field there uses the system font and Chromium uses a different one, so set `font-family: inherit` to use the font around the field.
+
+An iOS text field does not limit a font to its `unicode-range`: it can draw every character that the font file has. To keep a character out of a font, remove it from the font file. The field then draws it with the next font in `font-family`.
 
 ## Choose a native control [#controls]
 

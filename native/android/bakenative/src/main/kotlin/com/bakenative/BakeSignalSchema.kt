@@ -24,6 +24,7 @@ internal const val HANDLER_SCROLL_BOX_NONE = 1 shl 19
 internal const val HANDLER_PRESS_STATE = 1 shl 20
 internal const val HANDLER_KEYBOARD_SCROLL = 1 shl 21
 internal const val HANDLER_PARENT_LAYOUT = 1 shl 22
+internal const val HANDLER_BUTTON = 1 shl 23
 internal const val VIEW_KIND_VIEW = 0
 internal const val VIEW_KIND_TEXT = 1
 internal const val VIEW_KIND_SCROLL = 2

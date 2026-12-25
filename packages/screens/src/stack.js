@@ -1,3 +1,4 @@
+import { checkStacksBeside, claimStackId } from './stack-id.js';
 import { scopedDriver } from './tab-driver.js';
 import { host, NativeModuleRegistry } from '@bake-native/core';
 
@@ -40,7 +41,10 @@ export function createScreenHost(initial, stackId) {
     ready = selected && accepted !== false;
     if (selected && !ready) {
       retry = requestAnimationFrame(() => activate(true));
-    } else if (ready && desired.length) sync();
+    } else if (ready) {
+      checkStacksBeside(stackId, driver);
+      if (desired.length) sync();
+    }
   }
   const top = () => pages[pages.length - 1];
 
@@ -106,6 +110,7 @@ export function createScreenHost(initial, stackId) {
       const screenDriver = NativeModuleRegistry.get('BakeNativeScreen');
       if (!screenDriver) return;
       driver = stackId ? scopedDriver(screenDriver, stackId) : screenDriver;
+      const releaseId = claimStackId(stackId);
       const entered = host.on('BakeNativeScreen.entered', (id) => {
         if ((pending !== 'push' && pending !== 'replace') || id !== top()?.id) return;
         const replaced = pending === 'replace' ? replacingId : null;
@@ -147,6 +152,7 @@ export function createScreenHost(initial, stackId) {
         else dismiss(key);
       });
       return () => {
+        releaseId();
         entered();
         popped();
         if (retry !== undefined) cancelAnimationFrame(retry);

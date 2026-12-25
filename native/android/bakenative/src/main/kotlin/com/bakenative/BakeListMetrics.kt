@@ -371,6 +371,9 @@ internal class BakeListMetrics {
         return ScrollPositionTarget(adapterPosition = best, offsetFromPaddingDp = offsetFromPad)
     }
 
+    /** True when a row that measures [extentDp] keeps its extent, so that recording it would change nothing. */
+    fun hasExtent(dataRow: Int, extentDp: Float): Boolean = abs(extentDp - rowExtentDp(dataRow)) <= HEIGHT_EPSILON_DP
+
     /**
      * Records a dynamically measured extent for [dataRow] and computes the anchored scroll target.
      */
@@ -392,7 +395,7 @@ internal class BakeListMetrics {
             )
         }
         val hOld = rowExtentDp(dataRow)
-        if (abs(measuredExtentDp - hOld) <= HEIGHT_EPSILON_DP) {
+        if (hasExtent(dataRow, measuredExtentDp)) {
             return RowMeasureUpdate(
                 changed = false,
                 oldExtentDp = hOld,

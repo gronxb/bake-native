@@ -30,6 +30,7 @@ export {
   encoderOrder,
   inSourceOrder,
   mergeStyle,
+  withPlaceholderColor,
   overlapsStyle,
   webSourceOrder,
 } from './style-order.js';
@@ -183,6 +184,10 @@ export declare function checkElement(tag: string, props: unknown, handlers: unkn
 export declare function unsentEventIssue(
   handler: string,
   target: string,
+): { id: string; subject: string; message: string } | undefined;
+export declare function unusedPropIssue(
+  component: string,
+  prop: string,
 ): { id: string; subject: string; message: string } | undefined;
 export declare function svgTextIssue(
   tag: string,
@@ -351,6 +356,8 @@ export declare function createSignalSession(bn: unknown, opts?: Record<string, u
 export declare function composeBakeTransformMatrix(t: unknown): any;
 export declare const BAKED_MAGIC: number;
 export declare const BAKED_VERSION: number;
+/** Header flag: the first render read the color scheme. The core refuses the file in dark mode. */
+export declare const BAKED_FLAG_LIGHT_ONLY: number;
 export declare const HEADER_SIZE: number;
 export declare const NODE_ROW_SIZE: number;
 export declare const STYLE_ROW_SIZE: number;
@@ -363,6 +370,8 @@ export interface BakedHeader {
   magic: number;
   version: number;
   flags: number;
+  /** `flags` has BAKED_FLAG_LIGHT_ONLY. */
+  lightOnly: boolean;
   nodeCount: number;
   styleSchema: number;
   kindTable: number;
@@ -481,6 +490,7 @@ export declare const HANDLER_TOUCH_ACTION_PAN_Y: number;
 export declare const HANDLER_WHEEL: number;
 export declare const HANDLER_LIST_BIND_ONLY: number;
 export declare const HANDLER_PARENT_LAYOUT: number;
+export declare const HANDLER_BUTTON: number;
 export declare const CUSTOM_TYPE: Readonly<Record<string, number>>;
 /** Why an app-registered custom view refuses `points`, and what to use: one text for the build and the runtime. */
 export declare const CUSTOM_VIEW_POINTS: Readonly<{ what: string; why: string; instead: string }>;

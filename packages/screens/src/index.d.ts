@@ -228,6 +228,10 @@ export interface ScreenEntry {
 }
 
 export interface ScreenStackProps<T extends ScreenEntry, Content> {
+  /**
+   * Names this stack for the native host. Each mounted stack needs an id of its own. A stack in a page of another one is
+   * fine; of stacks beside each other only one may be active.
+   */
   readonly stackId?: string;
   readonly active?: boolean;
   readonly screens: readonly T[];
