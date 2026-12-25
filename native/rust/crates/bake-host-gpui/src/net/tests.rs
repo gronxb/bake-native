@@ -71,6 +71,58 @@ fn uploads_follow_redirects_without_replaying_discarded_bodies() {
     }
 }
 
+/// Sends a POST to an address that redirects to `second`. Returns the status and the final address.
+fn post_through_redirect(status: u16, second: &str, follow: bool) -> (i32, String, bool) {
+    let first = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/start", first.local_addr().unwrap());
+    let location = second.to_owned();
+    let server = std::thread::spawn(move || {
+        let mut request = BufReader::new(first.accept().unwrap().0);
+        while { let mut line = String::new(); request.read_line(&mut line).unwrap(); line != "\r\n" } {}
+        request.read_exact(&mut [0; 4]).unwrap();
+        write!(request.get_mut(), "HTTP/1.1 {status} Redirect\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n").unwrap();
+    });
+    let mut opened = None;
+    stream_request_with_meta(
+        &url,
+        "POST",
+        &[],
+        b"NOTE",
+        &AtomicBool::new(false),
+        Duration::from_secs(5),
+        follow,
+        |status, _, address, redirected| opened = Some((status, address.to_owned(), redirected)),
+        |_| true,
+    )
+    .unwrap();
+    server.join().unwrap();
+    let (status, address, redirected) = opened.unwrap();
+    assert_eq!(address == url, !redirected);
+    (status, address, redirected)
+}
+
+#[test]
+fn a_request_that_may_not_follow_never_reaches_the_second_address() {
+    for status in [301, 302, 303, 307, 308] {
+        let second = TcpListener::bind("127.0.0.1:0").unwrap();
+        second.set_nonblocking(true).unwrap();
+        let target = format!("http://{}/", second.local_addr().unwrap());
+        let (seen, _, redirected) = post_through_redirect(status, &target, false);
+        assert_eq!((seen, redirected), (i32::from(status), false));
+        assert_eq!(second.accept().unwrap_err().kind(), io::ErrorKind::WouldBlock, "{status}");
+
+        // The same address does answer a request that may follow.
+        second.set_nonblocking(false).unwrap();
+        let answer = std::thread::spawn(move || {
+            let mut request = BufReader::new(second.accept().unwrap().0);
+            while { let mut line = String::new(); request.read_line(&mut line).unwrap(); line != "\r\n" } {}
+            request.get_mut().write_all(b"HTTP/1.1 204 No Content\r\n\r\n").unwrap();
+        });
+        assert_eq!(post_through_redirect(status, &target, true), (204, target.clone(), true));
+        answer.join().unwrap();
+    }
+}
+
 #[test]
 fn rejects_truncated_binary_responses_including_incomplete_chunk_framing() {
     for (key, value, wire, valid) in [
