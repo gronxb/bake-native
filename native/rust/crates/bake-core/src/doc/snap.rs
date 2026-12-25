@@ -73,8 +73,10 @@ impl SnappedCorner {
         let axis = |corner: f32, start: f32, size: f32| {
             let start = f64::from(corner) + f64::from(start);
             let first = edge_px(start, self.scale);
-            let size = (edge_px(start + f64::from(size), self.scale) - first).max(0.0);
-            [first, size].map(|px| (px / f64::from(self.scale)) as f32)
+            let drawn = (edge_px(start + f64::from(size), self.scale) - first).max(0.0);
+            // Blink's `SnapSizeToPixel`: a side of more than 4 grid steps does not disappear.
+            let drawn = if drawn == 0.0 && grid_px(size.into(), self.scale) > 4.0 / 64.0 { 1.0 } else { drawn };
+            [first, drawn].map(|px| (px / f64::from(self.scale)) as f32)
         };
         let ([x, w], [y, h]) = (axis(self.x, rect.x, rect.w), axis(self.y, rect.y, rect.h));
         Frame { x, y, w, h }
@@ -106,6 +108,17 @@ mod tests {
                     assert!(!(sure && off), "{page} + {start}, {size} at {scale}: {drawn:?}, {edges:?}");
                     assert!(drawn.iter().all(|d| (d - d.round()).abs() < 0.01), "whole pixels");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_small_inline_box_is_one_pixel_and_not_nothing() {
+        for scale in [1.0, 2.0, 2.625] {
+            for (steps, pixels) in [(0.0, 0.0), (1.0, 0.0), (4.0, 0.0), (5.0, 1.0), (12.0, 1.0)] {
+                let size = steps / 64.0 / scale;
+                let got = SnappedCorner::new([0.0; 4], scale).inline_box(Frame { x: 0.0, y: 0.0, w: size, h: size });
+                assert_eq!([got.w, got.h].map(|v| v * scale), [pixels; 2], "{steps} steps at {scale}");
             }
         }
     }
