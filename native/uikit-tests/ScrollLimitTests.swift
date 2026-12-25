@@ -90,7 +90,10 @@ final class ScrollLimitTests: XCTestCase {
 
   private func find<T: UIView>(_ view: UIView, _ type: T.Type, where matches: (T) -> Bool = { _ in true }) -> T? {
     if let found = view as? T, matches(found) { return found }
-    return view.subviews.lazy.compactMap { self.find($0, type, where: matches) }.first
+    for child in view.subviews {
+      if let found = find(child, type, where: matches) { return found }
+    }
+    return nil
   }
 
   private func scrollView() throws -> BakeScrollView {
@@ -141,17 +144,24 @@ final class ScrollLimitTests: XCTestCase {
     XCTAssertEqual(scroll.contentOffset.y, 50, accuracy: 0.5)
   }
 
-  func testAnAnimatedScrollGoesOnToATargetThatStillExists() async throws {
-    for (target, end) in [(0, 0), (100, 50)] as [(CGFloat, CGFloat)] {
-      try await show(lines, change: "box(250); __bn.commit();")
-      let scroll = try scrollView()
-      scroll.contentOffset.y = 150
-      await settle()
-      scroll.setContentOffset(CGPoint(x: 0, y: target), animated: true)
-      root.sendEvent("change")
-      try await Task.sleep(nanoseconds: 1_000_000_000)
-      XCTAssertEqual(scroll.contentOffset.y, end, accuracy: 0.5, "from 150 to \(target), new end 50")
-    }
+  /// UIKit moves the content to a new end by itself, so the core's command for that end names the place where the content
+  /// already is. A call of `setContentOffset` for it could still stop a scroll that runs.
+  func testACommandToThePlaceOfTheContentDoesNotReachUIKit() {
+    let scroll = RecordingScrollView(frame: CGRect(x: 0, y: 0, width: 200, height: 150))
+    scroll.contentInsetAdjustmentBehavior = .never
+    scroll.showsVerticalScrollIndicator = false
+    scroll.showsHorizontalScrollIndicator = false
+    scroll.contentSize = CGSize(width: 200, height: 300)
+    scroll.contentOffset.y = 50
+    XCTAssertEqual(scroll.contentOffset.y, 50, "SETUP: the offset")
+    scroll.commands = []
+    let host = BakeUIKitHost()
+    host.scroll(scroll, x: 0, y: 50, animated: 0)
+    XCTAssertEqual(scroll.commands, [], "the content is there already")
+    scroll.commands = []
+    host.scroll(scroll, x: 0, y: 100, animated: 0)
+    XCTAssertEqual(scroll.commands, [CGPoint(x: 0, y: 100)], "another place")
+    XCTAssertEqual(scroll.contentOffset.y, 100, "another place")
   }
 
   func testAPageInATallerRootAndAShorterPageEndAtTheNewEnd() async throws {
@@ -178,6 +188,16 @@ final class ScrollLimitTests: XCTestCase {
       // The event of the page has its height too, so a new height can send one more.
       XCTAssertEqual(heard.last, 50, "\(what): the app hears it")
     }
+  }
+}
+
+/// Notes each `setContentOffset(_:animated:)`.
+private final class RecordingScrollView: UIScrollView {
+  var commands: [CGPoint] = []
+
+  override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+    commands.append(contentOffset)
+    super.setContentOffset(contentOffset, animated: animated)
   }
 }
 #endif
