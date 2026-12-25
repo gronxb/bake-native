@@ -85,9 +85,9 @@
     border-radius: 6px;
     padding: 4px 12px;
   }
-  input:where(:not(.native):not(.bake-textinput)):where(:not([type]), [type='text'], [type='search'], [type='email'], [type='password'],
+  input:where(:not(.native):not(.bake-textinput):not(.bake-ui-textinput)):where(:not([type]), [type='text'], [type='search'], [type='email'], [type='password'],
     [type='number'], [type='tel'], [type='url']),
-  textarea:where(:not(.bake-textinput)) {
+  textarea:where(:not(.bake-textinput):not(.bake-ui-textinput)) {
     appearance: none;
     -webkit-appearance: none;
     font-family: inherit;
