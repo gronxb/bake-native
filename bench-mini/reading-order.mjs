@@ -1,6 +1,6 @@
 // node bench-mini/reading-order.mjs <folder of build-reading-order.sh> [--try]
 // The one measurement of the remembered mark in #1028, on the Mac mini. No build. Rules fixed before the run:
-//   three programs and the control, 30 pairs, the order turns. macOS cannot pin a process to a core and gives a
+//   three programs and the control, 600 pairs, the order turns. macOS cannot pin a process to a core and gives a
 //   higher priority only to root: each program runs unpinned at normal priority.
 //   The control is good when its 95 % range is at most 3 points wide and lies within -3 % and +3 %, in all rows.
 //   PASS when the upper end of the 95 % range of the repair ("mark") is at most +3 % in all rows and the
@@ -14,7 +14,7 @@ import { machine, withLoad } from './lib.mjs';
 const dir = process.argv[2];
 if (!dir || dir.startsWith('--')) throw new Error('usage: node reading-order.mjs <folder> [--try]');
 const once = process.argv.includes('--try');
-const ROUNDS = once ? 1 : 30;
+const ROUNDS = once ? 1 : 600;
 const sides = [
   ['before', 'before'],
   ['control', 'before'],
