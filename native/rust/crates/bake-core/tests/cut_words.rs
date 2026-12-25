@@ -5,7 +5,7 @@
 use bake_core::doc::{Doc, HostFontMetrics};
 use bake_core::node::Node;
 use bake_core::tags::Tag;
-use bake_host::MockHostConfig;
+use bake_host::{MockHostConfig, MockViewId};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
@@ -237,6 +237,16 @@ unsafe fn asks(doc: &mut Doc<MockHostConfig>, change: impl FnOnce(&mut Doc<MockH
     (MEASURED.take(), ADVANCES.take())
 }
 
+/// The color of each run that the host has, and its lines: 1 is an underline, 2 a line through.
+unsafe fn drawn(doc: &Doc<MockHostConfig>, node: *mut Node) -> Vec<(u32, u8)> {
+    let view = &doc.host.views[&MockViewId((*node).view as usize)];
+    view.text_runs.as_ref().unwrap().runs.iter().map(|run| (run.argb, run.text_decoration)).collect()
+}
+
+const RED: u32 = 0xffff_0000;
+const GREEN: u32 = 0xff00_8000;
+const BLUE: u32 = 0xff00_00ff;
+
 /// One size and one call for the advances cut a word, at its mount and when a row of a list gets another text. The widths
 /// are not kept, only the cut: another width of the box asks once more, and nothing else does.
 #[test]
@@ -256,7 +266,9 @@ fn a_cut_word_asks_for_its_advances_once() {
         assert_eq!(asks(&mut doc, |_| {}), none, "a commit without a change");
         let style = |css: &'static str| move |doc: &mut Doc<MockHostConfig>| { doc.set_attr(node, "style", Some(css)); };
         assert_eq!(asks(&mut doc, style("width: 280px; color: red")), none, "another color");
+        assert_eq!(drawn(&doc, node), [(RED, 0); 2], "the word and its …");
         assert_eq!(asks(&mut doc, style("width: 280px; color: blue")), none, "and another one");
+        assert_eq!(drawn(&doc, node), [(BLUE, 0); 2], "the word and its …");
         let before = cut(node);
         assert_eq!(asks(&mut doc, style("width: 200px; color: red")), (vec![], vec![first.clone()]), "a narrower box");
         assert!(cut(node).0.len() < before.0.len());
@@ -270,7 +282,8 @@ fn a_cut_word_asks_for_its_advances_once() {
     }
 }
 
-/// The same for a text with inline boxes: its colors and lines are painted, they are no part of what is shaped.
+/// The same for a text with inline boxes: its colors and lines are painted, they are no part of what is shaped. The host
+/// still gets each new one.
 #[test]
 fn a_new_color_shapes_no_paragraph_again() {
     unsafe {
@@ -288,14 +301,15 @@ fn a_new_color_shapes_no_paragraph_again() {
         let (_, shaped) = asks(&mut doc, |_| {});
         assert_eq!(shaped, ["one ", "two"], "SETUP: the host shapes the runs");
 
-        for (node, css) in [
-            (paragraph, "width: 280px; color: red"),
-            (paragraph, "width: 280px; color: blue; text-decoration: underline"),
-            (span, "color: green"),
-            (span, "text-decoration: line-through"),
+        for (node, css, runs) in [
+            (paragraph, "width: 280px; color: red", [(RED, 0), (RED, 0)]),
+            (paragraph, "width: 280px; color: blue; text-decoration: underline", [(BLUE, 1), (BLUE, 1)]),
+            (span, "color: green", [(BLUE, 1), (GREEN, 1)]),
+            (span, "text-decoration: line-through", [(BLUE, 1), (BLUE, 3)]),
         ] {
             let asked = asks(&mut doc, |doc| { doc.set_attr(node, "style", Some(css)); });
             assert_eq!(asked, (vec![], vec![]), "{css}");
+            assert_eq!(drawn(&doc, paragraph), runs, "{css}");
         }
         let (_, shaped) = asks(&mut doc, |doc| { doc.set_attr(span, "style", Some("font-weight: 700")); });
         assert_eq!(shaped, ["one ", "two"], "another font");
