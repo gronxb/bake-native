@@ -79,3 +79,12 @@ Written before the first run. Results are added as they come; the limits do not 
 - **The old side `affb819bd3bf85bfc0c6b9285734723e971688e5` and `main` at `d297aa706dde10bbc7c98c0f55efe1f6cb1304fe` stay.** So a valid control stays valid within its boot, and the planted side stays `deb9d64b368da029b1511b782d1c02ca51edf09d`: it is the old side with a fixed time of work, and it is compared with the old side.
 - **What the label page can show:** a host keeps 128 measured lines. The page has 100 labels, up to 300 entries with their words, so it is over that limit. It shows the saving on the words, not the one on the line.
 - The limits, the numbers of pairs and all other rules stay.
+
+## Changed on 2026-12-25: nothing runs beside a row
+
+For every row that has not started, of `rules-1008.md` and `rules-514.md`.
+
+- From before the lease opens until it is closed there is a file `timed-row` on the machine that measures. While it is there, nobody starts anything there: no fetch, no size measurement, no dry run, no look by hand.
+- **Load and free space are read by `run.py` itself, between two pairs and never inside one.** It starts no program for that. The lines are in `<kind>-<mode>-host.txt`.
+- A row starts at 32,500 MiB of free space or more. Below 31,000 MiB (`MIN_FREE_MIB=31000`) `run.py` stops before the next pair and prints no table. Such a row is no result. It counts as "not started" only if nobody has seen a number of it.
+- The sizes of logs and databases are read once before the lease and once after it.

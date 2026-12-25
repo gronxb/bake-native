@@ -7,6 +7,7 @@ The pairs, their order, the 95 % range and the rule are those of ../gate/gate.py
 ios needs SIM, the simulator's id. android needs SERIAL and FLING_JAR (tools/android-fling of keep/738-fling at d94d09280).
 TEXT_KINDS, for example "wrapped", leaves the pages of the other texts out. Without it all three run.
 REMOUNT_PAGES, for example "text-label-remount", does the same for the two pages of android-remount.
+MIN_FREE_MIB, for example 31000: below it the row stops between two pairs, without a table. Nothing else has to watch the disk or the load.
 """
 import os, re, shutil, subprocess, sys
 
@@ -64,6 +65,28 @@ def command(kind, out):
     return ["node", f"{HERE}/android.mjs", kind.split("-")[1], os.environ["SERIAL"], f"{out}/text.apk", os.environ["FLING_JAR"], *gate.APPS[kind]]
 
 
+def free_mib():
+    disk = os.statvfs(os.path.expanduser("~"))
+    return disk.f_bavail * disk.f_frsize >> 20
+
+
+def between_pairs(command, note, limit, free=free_mib, load=os.getloadavg):
+    """The command, with a look at load and free space before each pair. It starts no program, and it never looks between the two sides of a pair."""
+    calls = 0
+
+    def looked(kind, out):
+        nonlocal calls
+        if calls % 2 == 0:
+            now = free()
+            note(f"pair {calls // 2} load {load()[0]:.2f} free {now} MiB")
+            if now < limit:
+                sys.exit(f"STOPPED before pair {calls // 2}: {now} MiB free, the limit is {limit}. No result.")
+        calls += 1
+        return command(kind, out)
+
+    return looked
+
+
 def parse(kind, text):
     """{row: ns}, or {} when a page did not do the work that is timed: the pair is dropped then."""
     found = {}
@@ -101,5 +124,11 @@ if __name__ == "__main__":
     for out in a[2:4]:
         with open(f"{out}/commit") as f:
             print(out, "is", f.read().strip())
-    gate.command, gate.parse = command, parse
+    os.makedirs(a[4], exist_ok=True)
+
+    def note(line):
+        with open(f"{a[4]}/{a[0]}-{a[1]}-host.txt", "a") as f:
+            f.write(line + "\n")
+
+    gate.command, gate.parse = between_pairs(command, note, int(os.environ.get("MIN_FREE_MIB", "0"))), parse
     sys.exit(gate.main(*a))

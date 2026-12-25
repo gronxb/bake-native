@@ -38,6 +38,16 @@ class Parse(unittest.TestCase):
         said = "text-label-remount remountMs=9.5\ntext-wrapped-remount remountMs=4\n"
         self.assertEqual(run.parse("android-remount", said), {"text-label-remount remountMs": 9.5e6, "text-wrapped-remount remountMs": 4e6})
 
+    def test_load_and_space_are_read_before_each_pair_and_never_inside_one(self):
+        notes, free = [], iter([33000, 31000, 30999])
+        looked = run.between_pairs(lambda kind, out: [kind, out], notes.append, 31000, lambda: next(free), lambda: (1.5, 2, 3))
+        for side in ("old", "new", "new", "old"):
+            self.assertEqual(looked("android-mount", side), ["android-mount", side])
+        self.assertEqual(notes, ["pair 0 load 1.50 free 33000 MiB", "pair 1 load 1.50 free 31000 MiB"])
+        with self.assertRaisesRegex(SystemExit, "STOPPED before pair 2: 30999 MiB free"):
+            looked("android-mount", "old")
+        self.assertEqual(notes[2], "pair 2 load 1.50 free 30999 MiB")
+
     def test_the_kit_takes_the_kinds(self):
         self.assertEqual(run.KINDS, ("ios-mount", "ios-scroll", "android-mount", "android-update", "android-remount", "android-scroll"))
 

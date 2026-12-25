@@ -50,3 +50,12 @@ The new side is `26ae9dbc068acb173c645da5674f0dbecef9d2d4` from here on. Nothing
 - **Why these pages:** `remountMs` has the first recording of each text's drawing in it. `firstCommitMs` of `android-mount` ends before the first drawing, so a cost that moves from measuring to drawing would look like a gain there. `android-mount` keeps its own limit of +3 %.
 - **Not in any row:** the render thread, which puts the glyphs into the atlas.
 - Over the limit, the coordinator hears the number before anything else is done.
+
+## Changed on 2026-12-25: nothing runs beside a row
+
+For every row that has not started, of `rules-1008.md` and `rules-514.md`.
+
+- From before the lease opens until it is closed there is a file `timed-row` on the machine that measures. While it is there, nobody starts anything there: no fetch, no size measurement, no dry run, no look by hand.
+- **Load and free space are read by `run.py` itself, between two pairs and never inside one.** It starts no program for that. The lines are in `<kind>-<mode>-host.txt`.
+- A row starts at 32,500 MiB of free space or more. Below 31,000 MiB (`MIN_FREE_MIB=31000`) `run.py` stops before the next pair and prints no table. Such a row is no result. It counts as "not started" only if nobody has seen a number of it.
+- The sizes of logs and databases are read once before the lease and once after it.
