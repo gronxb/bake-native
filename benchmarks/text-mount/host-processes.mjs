@@ -1,0 +1,104 @@
+// Before the first run of a timed row: which of our own programs run on this machine, and is each one on the written list?
+//   host-processes.mjs [<list>]    prints the ones that are not on it. Exit status 1 when there is one
+// The list is host-processes.txt: one pattern in a line, for the whole beginning of a command line, and a reason after " # ".
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+export const LIST = fileURLToPath(new URL('./host-processes.txt', import.meta.url));
+/** Programs of macOS itself. They run for every user and are not ours. */
+const SYSTEM = /^\(|^\/(System|usr\/libexec|usr\/sbin|sbin|Library\/Apple)\//;
+
+/** Builds, tests, installs and farm sessions, by the name of the program. */
+const LOAD =
+  /^(java|gradlew?|kotlinc?|cargo|rustc|rustdoc|sccache|clang(\+\+)?|cc1?|ld|ld64\.lld|lld|ninja|cmake|make|swiftc?|swift-(build|frontend|test)|xcodebuild|ibtoold|actool|pnpm|npm|npx|yarn|vitest|tsc|tsgo|esbuild|hermesc|wasm-pack|apksim|simlock|agent-device)$/;
+/** The same for a script that node or python runs: the name of its file, or of a folder of its path. */
+const SCRIPT =
+  /(^|\/)(vitest|gradle|pnpm|npm|nx|typescript|tsc|tsgo|oxlint|oracle-gaps|playwright|vite|rolldown|simlock|agent-device|bake|make|prepare|check|check-[\w-]+)(\.[cm]?[jt]s)?(\/|$)/;
+/** One more device on this machine. It is load also when the list lets the row's own device through, since that one runs before the first look. */
+const DEVICE = /^(qemu-system-.*|launchd_sim)$/;
+
+/** Is this command a build, a test, an install or a device? `listed`: the list lets it through, so only a device counts. */
+export function isLoad(command, listed = false) {
+  const [program, ...words] = command.split(' ');
+  const name = program.split('/').at(-1);
+  if (DEVICE.test(name)) return true;
+  if (listed) return false;
+  if (name === 'adb') return words.some((word) => /^(install|install-multiple|push)$/.test(word));
+  if (/^(node|bun|deno|python[\d.]*|Python)$/.test(name))
+    return SCRIPT.test(words.find((word) => !word.startsWith('-')) ?? '');
+  return LOAD.test(name);
+}
+
+/** The patterns of a list. A line without a reason is an error, and so is a pattern that lets everything through. */
+export function patternsOf(text) {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => {
+      const [pattern, reason] = line.split(' # ');
+      if (!reason?.trim()) throw new Error(`no reason on the list: ${line}`);
+      const starts = new RegExp(`^(?:${pattern.trim()})`);
+      if (starts.test('') || starts.test('/some/other program')) throw new Error(`a pattern for everything: ${line}`);
+      return starts;
+    });
+}
+
+/** The lines of `ps -axo pid=,ppid=,user=,args=`, or with `lstart=` before `args=`: then each one has the time of its start. */
+export function processesOf(said) {
+  return said
+    .split('\n')
+    .filter((line) => line.trim())
+    .map((line) => {
+      const found =
+        /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(?:([A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d \d{4})\s+)?(.*)$/.exec(
+          line,
+        );
+      if (!found) throw new Error(`not a line of ps: ${line}`);
+      return { pid: Number(found[1]), parent: Number(found[2]), user: found[3], since: found[4], command: found[5] };
+    });
+}
+
+/** Our processes, without the programs of macOS. This script, the programs that started it and its own `ps` are left out. */
+export function ours(processes, { user, self }) {
+  const own = new Set();
+  for (let pid = self; pid > 1 && !own.has(pid); pid = processes.find((one) => one.pid === pid)?.parent ?? 0)
+    own.add(pid);
+  if (!own.has(self) || !processes.some(({ pid }) => pid === self))
+    throw new Error('this script is not in the list of ps');
+  return processes.filter(
+    ({ pid, parent, user: of, command }) =>
+      of === user && !own.has(pid) && !(parent === self && /^(\/bin\/)?ps /.test(command)) && !SYSTEM.test(command),
+  );
+}
+
+/** The ones that are on no line of the list. */
+export function unknown(processes, patterns, who) {
+  return ours(processes, who).filter(({ command }) => !patterns.some((pattern) => pattern.test(command)));
+}
+
+/** Throws when something of ours runs that is not on the list. */
+export function onlyKnown(
+  list = LIST,
+  ps = () => execFileSync('ps', ['-axo', 'pid=,ppid=,user=,args='], { encoding: 'utf8', maxBuffer: 1 << 26 }),
+) {
+  const found = unknown(processesOf(ps()), patternsOf(readFileSync(list, 'utf8')), {
+    user: userInfo().username,
+    self: process.pid,
+  });
+  if (found.length)
+    throw new Error(
+      `not on ${list}:\n${found.map(({ pid, command }) => `${pid} ${command.slice(0, 200)}`).join('\n')}`,
+    );
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)
+  try {
+    onlyKnown(process.argv[2]);
+    console.log('every process of ours is on the list');
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
