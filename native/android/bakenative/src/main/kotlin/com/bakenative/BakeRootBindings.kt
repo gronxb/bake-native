@@ -86,7 +86,7 @@ internal fun BakeNativeRootView.createViewHost(): BakeViewHost = BakeViewHost(
         else host.batchRegistry.afterBatch { if (nativeHandle != 0L) onAfterNativeMutation() }
     },
 ).apply {
-    onScrollLimit = { nodePtr, horizontal ->
+    onScrollLimit = BakeScrollLimit { nodePtr, horizontal ->
         if (nativeHandle == 0L || batchRegistry.applying) 0f else nativeScrollLimit(nativeHandle, nodePtr, horizontal)
     }
     onSetListSlotRow = { listNodePtr, slotIndex, row -> if (listNodePtr != 0L) nativeSetListSlotRow(nativeHandle, listNodePtr, slotIndex, row) }
@@ -152,6 +152,7 @@ internal fun BakeNativeRootView.bindViewHost() {
     // Inside a batch the tree is half applied; its onNativeCommit syncs the header afterwards.
     host.onHeaderUpdated = { if (!host.batchRegistry.applying) syncHeaderChrome() }
     pageScrollView.setBackgroundColor(Color.TRANSPARENT)
+    pageScrollView.canReport = host::canCallNative
     pageScrollView.setScrollDetailHandler { xDp, yDp, hDp ->
         host.batchRegistry.afterBatch {
             val h = nativeHandle
@@ -242,8 +243,7 @@ internal fun BakeNativeRootView.jniReset(h: Long) {
 internal fun BakeNativeRootView.jniDispatchHostEvent(h: Long, name: String, payload: Any?) = ifOpen(h, Unit) { withDeferredListSync { nativeDispatchHostEvent(h, name, payload) } }
 internal fun BakeNativeRootView.jniDrainWorkerEvents(h: Long): Int = ifOpen(h, 0) { withDeferredListSync { nativeDrainWorkerEvents(h) } }
 internal fun BakeNativeRootView.jniSetGlobal(h: Long, name: String, value: Any?) = ifOpen(h, Unit) { nativeSetGlobal(h, name, value) }
-internal fun BakeNativeRootView.jniRootBgArgb(h: Long): Int = ifOpen(h, 0) { nativeRootBgArgb(h) }
-internal fun BakeNativeRootView.jniCanvasArgb(h: Long): Int = ifOpen(h, 0) { nativeCanvasArgb(h) }
+internal fun BakeNativeRootView.jniPageBackgroundArgb(h: Long): Int = ifOpen(h, 0) { nativePageBackgroundArgb(h) }
 internal fun BakeNativeRootView.jniRootScrollLocked(h: Long): Boolean = ifOpen(h, false) { nativeRootScrollLocked(h) }
 internal fun BakeNativeRootView.jniOverlayBackdropArgb(h: Long): Int = ifOpen(h, 0) { nativeOverlayBackdropArgb(h) }
 internal fun BakeNativeRootView.jniOverlayCount(h: Long): Int = ifOpen(h, 0) { nativeOverlayCount(h) }
@@ -260,15 +260,18 @@ internal fun BakeNativeRootView.jniSetScreenParams(h: Long, params: Any?) = ifOp
 internal fun BakeNativeRootView.jniSetLocale(h: Long, tag: String?, rtl: Boolean, intl: String?, hostUnmatched: String?, hostProperty: String?, canSave: Boolean) = ifOpen(h, Unit) { nativeSetLocale(h, tag, rtl, intl, hostUnmatched, hostProperty, canSave) }
 internal fun BakeNativeRootView.jniPrefetchInputKeys(manifestJson: String?, resolvedScreen: String?): String? = nativePrefetchInputKeys(manifestJson, resolvedScreen)
 internal fun BakeNativeRootView.jniResolvePrefetches(manifestJson: String?, resolvedScreen: String?, frameParamsJson: String?, initialPropsJson: String?, storageJson: String?, allowHttp: Boolean): String? = nativeResolvePrefetches(manifestJson, resolvedScreen, frameParamsJson, initialPropsJson, storageJson, allowHttp)
+internal fun BakeNativeRootView.jniFontsChanged(h: Long) = ifOpen(h, Unit) { nativeFontsChanged(h) }
 internal fun BakeNativeRootView.jniLayoutDumpJson(h: Long): String? = ifOpen(h, null) { nativeLayoutDumpJson(h) }
 internal fun BakeNativeRootView.jniViewForNode(h: Long, nodePtr: Long): View? = ifOpen(h, null) { nativeViewForNode(h, nodePtr) }
 
 internal fun BakeNativeRootView.syncEnvironmentFromContext(cfg: Configuration = context.resources.configuration): Boolean {
+    host.measurer.useLanguagesOf(context)
     val h = nativeHandle
     if (h == 0L) return false
     val dark = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    val language = cfg.locales.get(0)?.toLanguageTag() ?: "en-US"
-    nativeSetEnvironment(h, dark, density, locale.rtl, language)
+    // All of them: the core measures the text again when this value changes.
+    val languages = context.resources.configuration.locales.toLanguageTags().ifEmpty { "en-US" }
+    nativeSetEnvironment(h, dark, density, locale.rtl, languages)
     val fontScale = fontScaleOverride?.takeIf { it.isFinite() && it > 0f } ?: cfg.fontScale
     return withDeferredListSync { nativeSetFontScale(h, fontScale) }
 }

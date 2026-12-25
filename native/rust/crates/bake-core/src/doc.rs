@@ -19,7 +19,7 @@ mod interaction;
 pub(crate) mod inline_text;
 pub use inline_text::{PaintFragment, RunDirection};
 mod keyboard;
-pub use keyboard::KeyboardFrame;
+pub use keyboard::{KeyboardFrame, SCROLL_FOCUS};
 mod layout_dump;
 mod line_count;
 mod layout_queries;
@@ -29,6 +29,7 @@ pub(crate) mod line_clamp;
 mod overlays;
 mod parked_views;
 pub use overlays::HostOverlayEntry;
+mod page_background;
 mod paint;
 mod display_list;
 mod pseudo;
@@ -36,8 +37,12 @@ mod pseudo;
 mod perf;
 mod presentation;
 mod properties;
+mod snap;
+pub use snap::snap_edge;
 pub use properties::FloatUpdate;
 mod stylesheets;
+mod switch_size;
+pub use switch_size::SwitchSizeFn;
 mod text;
 pub(crate) mod text_breaks;
 mod text_measure;
@@ -82,7 +87,7 @@ use crate::custom_view::{
     CUSTOM_TYPE_SVG,
 };
 use crate::events::{bounding_client_rect, hit_test, move_focus_next, InputState};
-use crate::layout::{LayoutEngine, LayoutNodeId, MeasureWidth, TaffyLayout};
+use crate::layout::{DeviceGrid, LayoutEngine, LayoutNodeId, MeasureWidth, TaffyLayout};
 use crate::motion::{
     ActiveTransformTransition, ActiveTransition, Easing, MotionCompletion, MotionEngine, MotionProp,
 };
@@ -92,12 +97,13 @@ use crate::node::{
     DIRTY_TRANSFORM, DIRTY_VISUAL,
 };
 use crate::overlay::{CloseAction, ModalViewport, OverlayStack};
+use crate::place::PagePlace;
 use crate::sticky::{
     StickyConstraint, POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC,
     POSITION_STICKY,
 };
 use crate::style::{
-    Applied, AppliedImageSpec, Dim, Frame,
+    Applied, AppliedImageSpec, AspectRatio, Dim, Frame,
     InheritedStyle, StyleComputed, Transform2D,
 };
 use crate::style_keys::{StyleKey, HANDLER_PRESS, UNIT_POINT};
@@ -166,7 +172,7 @@ pub struct DocCore {
     pub keyboard: keyboard::KeyboardSignal,
     pub layout_runs: u64,
     pub paint_records: u64,
-    paint_scratch: Vec<(*mut Node, i32, usize)>,
+    paint_scratch: Vec<(*mut Node, usize)>,
     /// Nodes moved since the last commit, each with the node whose view holds theirs.
     parked: Vec<(*mut Node, *mut Node)>,
     pub run_advances: Option<RunAdvancesFn>,
@@ -174,6 +180,7 @@ pub struct DocCore {
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub char_advances: Option<CharAdvancesFn>,
     pub ellipsis_width: Option<EllipsisWidthFn>,
+    switch_size: switch_size::SwitchSize,
     pub layout: TaffyLayout,
     pub root: *mut Node,
     // Generated leaves removed during cascade. The host releases them before painting.
@@ -181,6 +188,10 @@ pub struct DocCore {
     pub viewport_w: f32,
     pub viewport_h: f32,
     layout_state: LayoutState,
+    /// Changes of boxes with one of `SILENT_HANDLERS`, and how many of them JS has read or was told to read.
+    layout_changes: u32,
+    layout_reported: u32,
+    page_background: page_background::PageBackground,
     pub dpr: f32,
     pub dark_mode: bool,
     pub locale: String,
@@ -197,6 +208,8 @@ pub struct DocCore {
     labels_dirty: bool,
     pub external_header: bool,
     pub external_tabbar: bool,
+    banners: Vec<*mut Node>,
+    has_visible_banner: bool,
     pub live_nodes: u32,
     pub css: CssEngine,
     pub custom_views: CustomViewRegistry,
@@ -206,15 +219,6 @@ pub struct DocCore {
     // Includes detached and never-mounted nodes until their last handle is released.
     nodes: std::collections::HashSet<*mut Node>,
     release_queue: ReleaseQueue,
-}
-
-#[inline]
-pub fn snap_edge(v: f32, scale: f32) -> f32 {
-    if scale <= 0.0 || !scale.is_finite() {
-        return v;
-    }
-    let s = scale as f64;
-    ((((v as f64) * s * 64.0).round() / 64.0) + 0.5).floor() as f32 / scale
 }
 
 impl Doc {
@@ -249,6 +253,7 @@ impl DocCore {
             styled_font_metrics: None,
             char_advances: None,
             ellipsis_width: None,
+            switch_size: Default::default(),
             present_canvas: None,
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),
@@ -256,6 +261,9 @@ impl DocCore {
             viewport_w: 0.0,
             viewport_h: 0.0,
             layout_state: LayoutState::new(),
+            layout_changes: 0,
+            layout_reported: 0,
+            page_background: Default::default(),
             dpr: 1.0,
             dark_mode: false,
             locale: "en".to_owned(),
@@ -267,6 +275,8 @@ impl DocCore {
             labels_dirty: false,
             external_header: false,
             external_tabbar: false,
+            banners: Vec::new(),
+            has_visible_banner: false,
             live_nodes: 0,
             css: CssEngine::new(),
             custom_views: CustomViewRegistry::new(),
@@ -414,23 +424,24 @@ pub(crate) unsafe fn has_fixed_cb_ancestor(node: *const Node) -> bool {
 
 /// Convert Taffy's containing-block-relative frame for out-of-flow (`absolute`/`fixed`/`viewport`) boxes
 /// into immediate-DOM-parent-relative coordinates so native subviews land at exact layout positions.
-unsafe fn taffy_frame_relative_to_parent(
+/// `offset`: from the containing block, in device pixels as the result.
+unsafe fn offset_in_parent(
     node: *const Node,
-    taffy_frame: Frame,
+    offset: (f64, f64),
     is_top_layer: bool,
-) -> Frame {
+    grid: DeviceGrid,
+) -> (f64, f64) {
     if node.is_null()
         || (*node).is_root
         || (*node).parent.is_null()
     {
-        return taffy_frame;
+        return offset;
     }
     let pos = (*node).computed.position;
     if !is_top_layer && pos != POSITION_ABSOLUTE && pos != POSITION_FIXED {
-        return taffy_frame;
+        return offset;
     }
-    let mut ox = 0.0f32;
-    let mut oy = 0.0f32;
+    let (mut x, mut y) = offset;
     let mut cur = (*node).parent;
     while !cur.is_null() {
         let c = &*cur;
@@ -441,17 +452,15 @@ unsafe fn taffy_frame_relative_to_parent(
         if is_cb {
             break;
         }
-        let f = c.applied.frame.unwrap_or_default();
-        ox += f.x;
-        oy += f.y;
+        let (cx, cy) = crate::place::offset(cur).unwrap_or_else(|| {
+            let f = c.applied.frame.unwrap_or_default();
+            (grid.device(f.x).into(), grid.device(f.y).into())
+        });
+        x -= cx;
+        y -= cy;
         cur = c.parent;
     }
-    Frame {
-        x: taffy_frame.x - ox,
-        y: taffy_frame.y - oy,
-        w: taffy_frame.w,
-        h: taffy_frame.h,
-    }
+    (x, y)
 }
 
 /// CSS Flexbox §4 / CSS Text §4.1.2: an anonymous text run inside a flex or grid container is
@@ -474,7 +483,8 @@ pub unsafe fn flex_trimmed_text<'a>(node: &Node, text: &'a str) -> &'a str {
     }
 }
 
-unsafe fn ordered_child_lids(node: *const Node) -> Vec<LayoutNodeId> {
+/// The children for the layout, and whether an `order` moves them out of document order.
+unsafe fn ordered_child_lids(node: *const Node) -> (Vec<LayoutNodeId>, bool) {
     let n = &*node;
     let is_ordered = matches!(
         n.computed.display,
@@ -483,9 +493,9 @@ unsafe fn ordered_child_lids(node: *const Node) -> Vec<LayoutNodeId> {
     if is_ordered && n.children.iter().any(|&c| (*c).computed.order != 0) {
         let mut sorted = n.children.clone();
         sorted.sort_by_key(|&c| (*c).computed.order);
-        sorted.into_iter().map(|c| (*c).layout_id).collect()
+        (sorted.into_iter().map(|c| (*c).layout_id).collect(), true)
     } else {
-        n.children.iter().map(|&c| (*c).layout_id).collect()
+        (n.children.iter().map(|&c| (*c).layout_id).collect(), false)
     }
 }
 

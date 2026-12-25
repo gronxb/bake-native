@@ -129,20 +129,22 @@ test('the repository verifier runs app E2E and reports first-screen regressions'
   assert.equal(broken.report.captures.length, 0);
 });
 
-test('verify captures through native inspect and finds a box shift against Chromium', async (t) => {
+/** `bake verify` for the mac against a simulated debug host on the real inspect transport. */
+async function verifyMac(
+  t,
+  {
+    html,
+    x = () => 2,
+    nodes,
+  }: { html: string; x?: (scheme: string) => number; nodes: (x: number, fontScale: number) => unknown[] },
+) {
   const root = fixture(t);
   const bundle = join(root, 'bundles');
   const artifacts = join(root, 'artifacts');
   mkdirSync(join(bundle, 'web'), { recursive: true });
   mkdirSync(artifacts);
-  writeFileSync(
-    join(bundle, 'web/index.html'),
-    `
-    <div id="root"><div style="position: absolute; left: 2px; top: 4px; width: 12px; height: 16px; background: black;"></div></div>
-  `,
-  );
-  // A simulated debug host on the real inspect transport. Dark alone contains the 4px drift.
-  let scheme;
+  writeFileSync(join(bundle, 'web/index.html'), `<div id="root">${html}</div>`);
+  let scheme, fontScale;
   const server = createServer((socket) => {
     let request = '';
     socket.setEncoding('utf8');
@@ -151,18 +153,18 @@ test('verify captures through native inspect and finds a box shift against Chrom
       if (!request.endsWith('\n')) return;
       const query = JSON.parse(request);
       assert.equal(query.token, 'fixture');
-      const x = scheme === 'dark' ? 6 : 2;
+      const left = x(scheme);
       let reply;
       switch (query.query) {
         case 'prefer':
-          scheme = query.scheme;
+          ({ scheme, font_scale: fontScale } = query);
           reply = {};
           break;
         case 'capture': {
           const png = new PNG({ width: 64, height: 64 });
           png.data.fill(255);
           for (let y = 4; y < 20; y++)
-            for (let column = x; column < x + 12; column++) {
+            for (let column = left; column < left + 12; column++) {
               const offset = (y * 64 + column) * 4;
               png.data.fill(0, offset, offset + 3);
             }
@@ -171,7 +173,7 @@ test('verify captures through native inspect and finds a box shift against Chrom
           break;
         }
         case 'layout_dump':
-          reply = { nodes: [{ path: '0', tag: 'div', rect: [x, 4, 12, 16], background: '#000000ff' }] };
+          reply = { nodes: nodes(left, fontScale) };
           break;
         case 'layout':
           reply = { canvasBackground: '#ffffffff' };
@@ -230,6 +232,23 @@ test('verify captures through native inspect and finds a box shift against Chrom
   });
   assert.ok(existsSync(join(root, 'closed')));
   assert.equal(captures.length, 6);
+  return {
+    findings,
+    evidence: (cell) => JSON.parse(readFileSync(join(artifacts, `${cell}.json`), 'utf8')),
+  };
+}
+
+const webBox =
+  '<div style="position: absolute; left: 2px; top: 4px; width: 12px; height: 16px; background: black;"></div>';
+const nativeBox = (x) => ({ path: '0', tag: 'div', rect: [x, 4, 12, 16], background: '#000000ff' });
+
+test('verify captures through native inspect and finds a box shift against Chromium', async (t) => {
+  // Dark alone contains the 4px drift.
+  const { findings, evidence } = await verifyMac(t, {
+    html: webBox,
+    x: (scheme) => (scheme === 'dark' ? 6 : 2),
+    nodes: (x) => [nativeBox(x)],
+  });
   assert.deepEqual(
     findings.map(({ check, cell }) => [check, cell]),
     [
@@ -237,8 +256,38 @@ test('verify captures through native inspect and finds a box shift against Chrom
       ['parity.pixel', 'mac-desktop-dark'],
     ],
   );
-  const { parity } = JSON.parse(readFileSync(join(artifacts, 'mac-desktop-dark.json'), 'utf8'));
+  const { parity } = evidence('mac-desktop-dark');
   assert.equal(parity.rects.failed[0].delta, 4);
   assert.ok(parity.pixels.diffPixels > 0);
   assert.ok(existsSync(parity.diff));
+});
+
+test('verify gives the same result for a native view with and without elements of the app in it', async (t) => {
+  const verify = async (role: string, inside: (fontScale: number) => unknown[]) => {
+    const { findings, evidence } = await verifyMac(t, {
+      html: `${webBox}<div style="position: absolute; left: 20px; top: 30px; width: 30px; height: 20px"></div>`,
+      nodes: (x, fontScale) => [
+        nativeBox(x),
+        { path: '1', tag: 'bake-custom', role, rect: [20, 30, 30, 20], text: '', background: '#ffffffff' },
+        ...inside(fontScale),
+      ],
+    });
+    const cells = ['light', 'dark', 'large-text'].map((name) => {
+      const { nodes, parity } = evidence(`mac-desktop-${name}`);
+      return { nodes, rects: parity.rects, pixels: parity.pixels };
+    });
+    return { findings, cells };
+  };
+  // Each audit has something to find in it: faint text, a text that 2× makes too tall for its box, a wrong box.
+  const text = { tag: 'bake-text', role: 'text', text: 'Pane', color: '#eeeeeeff', background: '#00000000' };
+  const elements = (fontScale: number) => [
+    { path: '1/0', tag: 'bake-container', role: 'box', rect: [20, 30, 30, 20], text: '', background: '#ffffffff' },
+    { path: '1/0/0', ...text, rect: [20, 30, 25, 20], fontSize: 14 * fontScale, fontWeight: 400, lineHeight: 'normal' },
+  ];
+  const leaf = await verify('nativeView', () => []);
+  assert.deepEqual(leaf.findings, []);
+  assert.deepEqual(await verify('nativeView', elements), leaf);
+  // The same elements in a box of the app are found by all three checks.
+  const checks = (await verify('box', elements)).findings.map(({ check }) => check);
+  for (const check of ['a11y.contrast', 'text.overflow', 'parity.rect']) assert.ok(checks.includes(check), check);
 });

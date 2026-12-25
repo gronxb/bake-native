@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { Alert } from './platform.js';
 import { inSourceOrder } from './style-order.js';
@@ -23,6 +24,17 @@ test('web hostStyle applies shadowOpacity to shadowColor in boxShadow, matching 
     shadowOpacity: 0,
   });
   assert.equal(zero.boxShadow, undefined);
+});
+
+test('borderStyle takes every line style a stylesheet takes on native', () => {
+  const css = readFileSync(new URL('../../../native/rust/crates/bake-css/src/support.rs', import.meta.url), 'utf8');
+  const list = /P::BorderTopStyle[^{]*?if !matches!\(t\.as_str\(\), ([^)]*)\)/.exec(css);
+  assert.ok(list);
+  const stylesheet = [...list[1]!.matchAll(/"(\w+)"/g)].map((match) => match[1]!);
+  assert.ok(stylesheet.includes('none') && stylesheet.includes('solid'));
+  const { hostStyle, styleKind } = createStyleEngine(true);
+  for (const borderStyle of stylesheet)
+    assert.equal(hostStyle(styleKind('View'), { borderStyle }).borderStyle, borderStyle);
 });
 
 test('hostStyle accepts pointerEvents: auto | none and rejects unknown values', () => {

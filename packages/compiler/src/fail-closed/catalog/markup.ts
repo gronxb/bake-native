@@ -115,8 +115,8 @@ export const MARKUP_RULES: readonly FailClosedRuleSpec[] = [
     category: 'markup',
     severity: 'error',
     summary: 'Validate Header item icon names across targets',
-    why: 'Header icons must exist in BakeNative’s cross-platform icon table so Android and web render the same symbol as Apple SF Symbols.',
-    fix: 'Use an icon name listed in header-icons.json.',
-    docs: '/docs/guides/ui',
+    why: 'Header icons must exist in BakeNative’s cross-platform icon table so Android, macOS, Windows and web can draw them. Only iOS draws every SF Symbol.',
+    fix: 'Use an icon name listed in header-icons.json, or give the item a `title` without `systemImage`.',
+    docs: '/docs/reference/ui-header',
   },
 ];

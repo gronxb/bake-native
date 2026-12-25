@@ -351,7 +351,33 @@ export function revealFieldDelta(scroller, field, keyboardHeight, bottomOffset =
   return revealDelta(f.top, f.bottom, box.top, box.bottom, rootTop + viewport - keyboardHeight, bottomOffset);
 }
 
-// Keep the scroll origin across focus changes. On dismissal interpolate from the user's
+// Native: the core measures the focused field, scrolls, and keeps the offset to go back to. This says
+// only when. The actions are those of bake-core's focus_scroll.rs.
+const REVEAL = 0;
+const REVEAL_SMOOTH = 1;
+const RESTORE = 2;
+const FORGET = 3;
+
+function syncNativeKeyboardScroll(scrollToFocus, session, el, field, kb, bottomOffset, disableRestore) {
+  if (!kb?.visible) {
+    if (session.open) scrollToFocus(el, 0, disableRestore ? FORGET : RESTORE);
+    session.open = session.shown = session.hiding = false;
+    return;
+  }
+  session.open = true;
+  if (kb.state !== 'move') session.hiding = kb.state === 'willHide';
+  if (session.hiding) {
+    if (!disableRestore) scrollToFocus(el, 0, RESTORE);
+    return;
+  }
+  // Field changes can also resize an already open keyboard with a zero-duration
+  // willShow/didShow pair. Keep the native smooth scroll through both events.
+  const smooth = session.shown && kb.duration === 0;
+  if (kb.state === 'didShow') session.shown = true;
+  if (field) scrollToFocus(el, bottomOffset, smooth ? REVEAL_SMOOTH : REVEAL);
+}
+
+// Web. Keep the scroll origin across focus changes. On dismissal interpolate from the user's
 // current position, including any manual scroll while the keyboard was open.
 function syncKeyboardScroll(session, el, field, kb, bottomOffset, disableRestore) {
   // Android sends node scroll events only to subscribed views. Keep scrollTop
@@ -360,6 +386,11 @@ function syncKeyboardScroll(session, el, field, kb, bottomOffset, disableRestore
     session.scroller = el;
     el.addEventListener('scroll', () => {});
   }
+  const scrollToFocus = globalThis.__bakeTextFields?.scrollToFocus;
+  if (scrollToFocus) {
+    syncNativeKeyboardScroll(scrollToFocus, session, el, field, kb, bottomOffset, disableRestore);
+    return;
+  }
   if (!kb?.visible) {
     if (session.origin != null && !disableRestore && el.scrollTop !== session.origin)
       el.scrollTo({ top: session.origin });
@@ -367,13 +398,11 @@ function syncKeyboardScroll(session, el, field, kb, bottomOffset, disableRestore
     session.shown = false;
     return;
   }
-  const planScroll = globalThis.__bakeTextFields?.planScroll;
   if (kb.state === 'willShow') session.showFrom = el.scrollTop;
   if (kb.state === 'willHide') session.hideFrom = el.scrollTop;
   if (kb.state === 'willShow' || kb.state === 'didShow') session.hideFrom = null;
   if (session.hideFrom != null) {
     if (session.origin != null && !disableRestore) {
-      if (planScroll) return planScroll(el, session.hideFrom, session.origin);
       el.scrollTo({ top: session.origin + (session.hideFrom - session.origin) * kb.progress });
     }
     return;
@@ -386,15 +415,10 @@ function syncKeyboardScroll(session, el, field, kb, bottomOffset, disableRestore
   // Animate to the final clearance, including the toolbar. With adjustResize the
   // viewport itself shrinks, so follow the measured geometry even at zero overlap.
   const delta = revealFieldDelta(el, field, settledKeyboardHeight(kb), bottomOffset);
-  if (delta === 0) {
-    if (planScroll && kb.state === 'willShow' && field && el.contains(field))
-      planScroll(el, bottomOffset, 0);
-    return;
-  }
+  if (delta === 0) return;
   const top = el.scrollTop;
   session.origin ??= top;
   let next = top + delta;
-  if (planScroll && kb.state === 'willShow' && !smooth) return planScroll(el, bottomOffset, delta);
   if (session.showFrom != null && kb.targetHeight > 0 && kb.state !== 'didShow') {
     next = session.showFrom + (next - session.showFrom) * kb.progress;
   }

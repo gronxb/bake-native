@@ -14,6 +14,7 @@ export {
   encoderOrder,
   inSourceOrder,
   mergeStyle,
+  withPlaceholderColor,
   overlapsStyle,
   webSourceOrder,
 } from './style-order.js';
@@ -28,11 +29,11 @@ export {
   VIEW_UA_DECLARATIONS,
 } from './view-defaults.js';
 export { keyboardPhaseListener, revealFieldDelta, settledKeyboardHeight } from './platform.js';
-export { submitOnKey } from './submit-key.js';
+export { activateOnKey, submitOnKey } from './submit-key.js';
 export { spinWebElement, webSpinnerStyle } from './activity-indicator.js';
 export { isSafeAreaEdge, safeAreaEdgesGuide, safeAreaStyle } from './safe-area.js';
 export { BUILTIN_VIEWS, customViewBindings } from './views.js';
-export { imageFit, imageSource } from './image-props.js';
+export { IMAGE_BACKGROUND_STYLE, imageFit, imageSource } from './image-props.js';
 export { transformFunctions, unitOpacity, viewRef, viewRefCallback, writtenStyle } from './view-ref.js';
 export { createLayoutEvent, listPageTop } from './layout-event.js';
 export { virtualFirst, virtualLast, virtualPool, virtualSlotRow } from './virtual-window.js';
@@ -59,6 +60,7 @@ export {
   svgHasText,
   svgImageTextMessage,
   svgTextIssue,
+  unsentEventIssue,
   valueChecked,
 } from './markup-support.js';
 export { checkRuntimeCssVar, validateInlineCssVarValue } from './css-var-validation.js';

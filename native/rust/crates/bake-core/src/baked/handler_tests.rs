@@ -21,7 +21,7 @@ fn a_row_keeps_every_handler_bit() {
             assert_eq!((*(&(*doc.root).children)[0]).handlers, 1 << bit, "bit {bit}");
         }
         let bytes = encode(HANDLER_BUTTON | HANDLER_WHEEL | HANDLER_SCROLL | HANDLER_PRESS);
-        assert_eq!(bytes[HEADER_SIZE..HEADER_SIZE + 4], [Tag::View as u8, 0x22, 0x03, 0x00]);
+        assert_eq!(bytes[HEADER_SIZE..HEADER_SIZE + 4], [Tag::View as u8, 0x82, 0x03, 0x00]);
     }
 }
 

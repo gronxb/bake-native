@@ -82,7 +82,7 @@ final class BakeOverlayContainerView: UIView {
 // MARK: - Full-Screen Modal View Controller (`dialog.showModal()`)
 
 @MainActor
-final class BakeModalViewController: UIViewController {
+class BakeModalViewController: UIViewController {
   let container = BakeOverlayContainerView()
   let scrimView = UIView()
   var onViewportChange: (@MainActor (CGSize, UIEdgeInsets) -> Void)?

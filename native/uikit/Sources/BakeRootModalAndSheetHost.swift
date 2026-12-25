@@ -292,6 +292,7 @@ extension BakeNativeRootView {
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
     applyHoistedModalFrame()
+    schedulePostCommitChromeSync()
   }
 
   func applyHoistedModalFrame() {
@@ -308,8 +309,10 @@ extension BakeNativeRootView {
     }
   }
 
-  func teardownModalOverlay() {
+  /// Without `closed` at the end of the document: `self` can be in its `deinit` then, so no closure may take it.
+  func teardownModalOverlay(closed: (() -> Void)? = nil) {
     lastModalBackdropValid = false
+    host.endPendingFocus(in: nil, shown: false)
     restoreAllHoisted(&hoistedModals, from: presentedModalVC?.view)
     if modalViewportActive {
       modalViewportActive = false
@@ -325,7 +328,10 @@ extension BakeNativeRootView {
       vc.onEscapeKey = nil
       vc.onKeyDown = nil
       if vc.presentingViewController != nil && !vc.isBeingDismissed {
-        vc.dismiss(animated: false)
+        vc.dismiss(animated: false, completion: closed)
+      } else if let closed {
+        // The host app dismisses it already, so UIKit takes no completion from here.
+        host.enqueueCommand(closed)
       }
     }
   }
@@ -363,6 +369,11 @@ extension BakeNativeRootView {
     }
   }
 
+  /// The commit that opens a layer also focuses a field in it. The layer moves first, then the field gets the focus.
+  func placeLayersBeforeFocus() {
+    if chromeSyncScheduled { syncOverlayBackdrop() }
+  }
+
   func syncOverlayBackdrop() {
     guard !fitsContent, let doc else { return }
     defer { activeOverlayScratch.removeAll(keepingCapacity: true) }
@@ -370,7 +381,7 @@ extension BakeNativeRootView {
     var activeCount = collectActiveOverlaysIntoScratch(doc: doc)
     if activeCount == 0 {
       if presentedModalVC != nil || !hoistedModals.isEmpty {
-        teardownModalOverlay()
+        teardownModalOverlay(closed: { [weak self] in self?.reportKeyboardAfterModalChange() })
       }
       syncLegacyFixedOverlayOrScrim(doc: doc)
       return
@@ -386,7 +397,7 @@ extension BakeNativeRootView {
     if !useModalVC {
       if presentedModalVC != nil || !hoistedModals.isEmpty {
         // Restore views leaving modalVC to their DOM parents before overlayContainerView adopts them.
-        teardownModalOverlay()
+        teardownModalOverlay(closed: { [weak self] in self?.reportKeyboardAfterModalChange() })
       }
     } else {
       if fixedOverlayContainer != nil || !hoistedFixedForegroundViews.isEmpty {
@@ -536,7 +547,7 @@ extension BakeNativeRootView {
       overlaySyncMutationCount += 1
 
       let modalVC = presentedModalVC ?? {
-        let vc = BakeModalViewController()
+        let vc = makeModalController()
         locale.applyDirection(to: vc)
         vc.onViewportChange = { [weak self] size, insets in
           self?.applyModalViewportAndCommit(size: size, insets: insets)
@@ -624,7 +635,12 @@ extension BakeNativeRootView {
          topVC !== modalVC,
          !topVC.isBeingDismissed
       {
-        topVC.present(modalVC, animated: false)
+        topVC.present(modalVC, animated: false) { [weak self, weak modalVC] in
+          guard let self else { return }
+          self.reportKeyboardAfterModalChange()
+          guard let modalVC, self.presentedModalVC === modalVC else { return }
+          self.host.endPendingFocus(in: modalVC.viewIfLoaded, shown: true)
+        }
       }
     }
   }

@@ -23,7 +23,15 @@ name = "bakenative-parity5"
 path = "src/bin/bakenative_parity5.rs"
 
 [[test]]
+name = "atlas_pictures"
+harness = false
+
+[[test]]
 name = "last_window"
+harness = false
+
+[[test]]
+name = "picture_edges"
 harness = false
 
 [features]

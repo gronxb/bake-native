@@ -159,7 +159,7 @@ test('Web Switch paint and states live inside @supports not (-bake-native: true)
   const bySelector = (selector: string, media: string | null = null) =>
     rules.find((r) => r.selector === selector && r.media === media);
 
-  const base = bySelector(":where(input[type='checkbox'][role='switch']:not(.native))");
+  const base = bySelector(':where(input[data-bake-switch]:not(.native))');
   assert.ok(base, 'base switch track rule exists');
   assert.equal(base.decls.get('appearance'), 'none');
   assert.equal(base.decls.get('-webkit-appearance'), 'none');
@@ -168,7 +168,7 @@ test('Web Switch paint and states live inside @supports not (-bake-native: true)
   assert.equal(base.decls.get('position'), 'relative');
   assert.ok(base.decls.get('background-color'), 'unchecked track has a background color');
 
-  const thumb = bySelector(":where(input[type='checkbox'][role='switch']:not(.native))::before");
+  const thumb = bySelector(':where(input[data-bake-switch]:not(.native))::before');
   assert.ok(thumb, 'switch thumb ::before rule exists');
   assert.equal(thumb.decls.get('content'), "''");
   assert.equal(thumb.decls.get('position'), 'absolute');
@@ -179,37 +179,35 @@ test('Web Switch paint and states live inside @supports not (-bake-native: true)
   assert.equal(thumb.decls.get('border-radius'), '9999px');
   assert.equal(thumb.decls.get('background-color'), '#ffffff');
 
-  const checked = bySelector(":where(input[type='checkbox'][role='switch']:not(.native):checked)");
+  const checked = bySelector(':where(input[data-bake-switch]:not(.native):checked)');
   assert.ok(checked, 'checked track rule exists');
   assert.equal(checked.decls.get('background-color'), '#34c759');
 
-  const checkedThumb = bySelector(":where(input[type='checkbox'][role='switch']:not(.native):checked)::before");
+  const checkedThumb = bySelector(':where(input[data-bake-switch]:not(.native):checked)::before');
   assert.ok(checkedThumb, 'checked thumb rule exists');
   assert.equal(checkedThumb.decls.get('inset-inline-start'), 'calc(100% - 2px)');
   assert.equal(checkedThumb.decls.get('transform'), 'translateX(-100%)');
 
-  const checkedThumbRtl = bySelector(
-    ":where(input[type='checkbox'][role='switch']:not(.native):dir(rtl):checked)::before",
-  );
+  const checkedThumbRtl = bySelector(':where(input[data-bake-switch]:not(.native):dir(rtl):checked)::before');
   assert.ok(checkedThumbRtl, 'RTL checked thumb rule exists');
   assert.equal(checkedThumbRtl.decls.get('transform'), 'translateX(100%)');
 
-  const disabled = bySelector(":where(input[type='checkbox'][role='switch']:not(.native):disabled)");
+  const disabled = bySelector(':where(input[data-bake-switch]:not(.native):disabled)');
   assert.ok(disabled, 'disabled switch rule exists');
   assert.equal(disabled.decls.get('opacity'), '0.4');
   assert.equal(disabled.decls.get('cursor'), 'not-allowed');
 
-  const focusVisible = bySelector(":where(input[type='checkbox'][role='switch']:not(.native):focus-visible)");
+  const focusVisible = bySelector(':where(input[data-bake-switch]:not(.native):focus-visible)');
   assert.ok(focusVisible, 'focus-visible switch rule exists');
   assert.match(focusVisible.decls.get('outline') ?? '', /solid/);
   assert.equal(focusVisible.decls.get('outline-offset'), '2px');
 
   const reducedTrack = bySelector(
-    ":where(input[type='checkbox'][role='switch']:not(.native))",
+    ':where(input[data-bake-switch]:not(.native))',
     '@media (prefers-reduced-motion: reduce)',
   );
   const reducedThumb = bySelector(
-    ":where(input[type='checkbox'][role='switch']:not(.native))::before",
+    ':where(input[data-bake-switch]:not(.native))::before',
     '@media (prefers-reduced-motion: reduce)',
   );
   assert.equal(reducedTrack?.decls.get('transition'), 'none');
@@ -218,7 +216,7 @@ test('Web Switch paint and states live inside @supports not (-bake-native: true)
 
 test('every Switch rule stays at zero specificity so any author selector wins', () => {
   const { shared, web } = splitControlSections(CONTROLS_CSS);
-  const switchRules = parseRules(shared + web).filter((r) => r.selector.includes("[role='switch']"));
+  const switchRules = parseRules(shared + web).filter((r) => r.selector.includes('[data-bake-switch]'));
   assert.ok(
     switchRules.length >= 6,
     'expected track, thumb, checked, disabled, focus-visible, and reduced-motion rules',
@@ -243,13 +241,13 @@ test('every Switch rule stays at zero specificity so any author selector wins', 
   }
 });
 
-test('Switch selectors scope strictly to input[type=checkbox][role=switch]:not(.native)', () => {
+test('Switch selectors scope strictly to a Switch, never by its role', () => {
   const { shared, web } = splitControlSections(CONTROLS_CSS);
-  const switchRules = parseRules(shared + web).filter((r) => r.selector.includes("[role='switch']"));
+  const switchRules = parseRules(shared + web).filter((r) => r.selector.includes('[data-bake-switch]'));
   for (const rule of switchRules) {
     assert.match(
       rule.selector,
-      /^:where\(input\[type='checkbox'\]\[role='switch'\]:not\(\.native\)(?::dir\(rtl\))?(?::(?:checked|disabled|focus-visible))?\)(?:::before)?$/,
+      /^:where\(input\[data-bake-switch\]:not\(\.native\)(?::dir\(rtl\))?(?::(?:checked|disabled|focus-visible))?\)(?:::before)?$/,
       `unexpected switch selector shape: ${rule.selector}`,
     );
   }
@@ -260,11 +258,9 @@ test('Switch, range and slider geometry is shared by web and native, declared on
   assert.equal(native.trim(), '', 'no control needs a native-only rule');
 
   const boxes: Record<string, Record<string, string>> = {
-    [":where(input[type='checkbox'][role='switch']:not(.native))"]: {
+    [':where(input[data-bake-switch]:not(.native))']: {
       'box-sizing': 'border-box',
       'flex-shrink': '0',
-      width: '51px',
-      height: '31px',
       margin: '0',
       padding: '0',
     },
@@ -279,6 +275,11 @@ test('Switch, range and slider geometry is shared by web and native, declared on
     assert.deepEqual(Object.fromEntries(rules[0].decls), decls);
   }
 
+  // A platform draws its switch in its own size, so only the web's has one here.
+  const switchSelector = ':where(input[data-bake-switch]:not(.native))';
+  const webSwitch = parseRules(web).find((r) => r.selector === switchSelector);
+  assert.deepEqual([webSwitch?.decls.get('width'), webSwitch?.decls.get('height')], ['51px', '31px']);
+
   // A web rule may add to a shared one, but never repeats one of its declarations.
   for (const rule of parseRules(web)) {
     const base = sharedRules.find((r) => r.selector === rule.selector && r.media === rule.media);
@@ -286,6 +287,15 @@ test('Switch, range and slider geometry is shared by web and native, declared on
       assert.ok(!rule.decls.has(property), `${rule.selector} repeats ${property} on web`);
     }
   }
+});
+
+test('the placeholder color of a prop wins over a ::placeholder rule of the app, and applies only with the prop', () => {
+  const rules = parseRules(splitControlSections(CONTROLS_CSS).web).filter((r) => r.selector.includes('::placeholder'));
+  assert.deepEqual(
+    rules.map((r) => r.selector),
+    [".bake-textinput[style*='--bake-placeholder-color']::placeholder"],
+  );
+  assert.equal(rules[0].decls.get('color'), 'var(--bake-placeholder-color) !important');
 });
 
 test('every shared rule stays at zero specificity so author class and style win', () => {
@@ -299,7 +309,7 @@ test('no rule gives TextInput a width: it stays auto, so it stretches in a colum
   for (const rule of parseRules(shared + web + native)) {
     if (
       !/^:where\(input|^input|^textarea|bake-textinput/.test(rule.selector) ||
-      rule.selector.includes("[role='switch']")
+      rule.selector.includes('[data-bake-switch]')
     ) {
       continue;
     }

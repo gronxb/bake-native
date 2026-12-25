@@ -3,6 +3,7 @@
 
 mod box_paint;
 mod controls_paint;
+mod enlarged_paint;
 mod geometry;
 mod inline_paint;
 mod media_chrome_paint;
@@ -47,8 +48,7 @@ use box_paint::{paint_box_overlays, paint_box_surface};
 use controls_paint::{ControlPaintParams, paint_control_content};
 use inline_paint::paint_inline_boxes;
 use media_chrome_paint::{
-    paint_chart_content, paint_header_content, paint_image_content, paint_svg_content,
-    paint_tabbar_content,
+    paint_chart_content, paint_image_content, paint_svg_content,
 };
 use pointer::register_pointer_handlers;
 use text_paint::{TextPaintParams, paint_text_content};
@@ -256,6 +256,7 @@ fn paint_record(
                 placeholder_color_argb,
                 font_variant_numeric,
                 font_size,
+                line_height,
                 font_weight,
                 text_align,
                 letter_spacing,
@@ -287,9 +288,10 @@ fn paint_record(
                         selection_utf8: *selection_utf8,
                         marked_utf8: *marked_utf8,
                         color_argb: *color_argb,
-                        placeholder_color_argb: *placeholder_color_argb,
+                        placeholder_color_argb: placeholder_color_argb.unwrap_or_default(),
                         font_variant_numeric: *font_variant_numeric,
                         font_size: *font_size,
+                        line_height: *line_height,
                         font_weight: *font_weight,
                         text_align: *text_align,
                         letter_spacing: *letter_spacing,
@@ -332,12 +334,6 @@ fn paint_record(
                     cx,
                 );
             }
-            PaintContent::Header(hdr) => {
-                paint_header_content(rec, hdr, origin, bounds, svg_cache, window, cx);
-            }
-            PaintContent::TabBar(tb) => {
-                paint_tabbar_content(rec, tb, origin, bounds, svg_cache, window, cx);
-            }
             PaintContent::Canvas(frame) => {
                 let image = svg_cache.borrow_mut().canvas_image(frame);
                 paint_with_opacity(rec.opacity, bounds, window, cx, |window, _cx| {
@@ -378,6 +374,13 @@ fn paint_record(
         });
     } else {
         draw_inner(window, cx);
+    }
+}
+
+fn load_missing_images(host: &RefCell<BakeDesktopHost>, images: &RefCell<SvgImageCache>) {
+    let missing = images.borrow_mut().take_missing();
+    if !missing.is_empty() {
+        host.borrow().load_images_again(missing);
     }
 }
 
@@ -441,11 +444,7 @@ impl Element for BakeGpuiRootElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        #[cfg(target_os = "macos")]
-        self.svg_cache.borrow_mut().glyphs.begin_frame(window);
-        self.svg_cache.borrow_mut().decorations.begin_frame(window);
-        self.svg_cache.borrow_mut().backdrops.begin_frame(window);
-        self.svg_cache.borrow_mut().release_canvas_frames(window);
+        self.svg_cache.borrow_mut().begin_frame(window);
         drawn_text::begin(&self.svg_cache, &prepaint.scene.left_out, true);
         let origin = bounds.origin;
         let (default_font, ellipsis_gid, app_fonts, root_bg_argb, separate_modals, cursor_style) = {
@@ -501,6 +500,8 @@ impl Element for BakeGpuiRootElement {
                 cx,
             );
         }
+
+        load_missing_images(&self.host, &self.svg_cache);
 
         if separate_modals {
             self.svg_cache.borrow_mut().page_backdrop_snapshot =
@@ -668,6 +669,7 @@ impl Element for BakeGpuiModalOverlayElement {
                 cx,
             );
         }
+        load_missing_images(&self.host, &self.svg_cache);
 
         if let Some(register) = &self.ime_register {
             if self.host.borrow().focused_is_text_input() {

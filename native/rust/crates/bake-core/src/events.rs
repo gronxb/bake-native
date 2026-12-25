@@ -7,6 +7,7 @@ use crate::doc::has_fixed_cb_ancestor;
 use crate::focus_visible::{FocusCause, TouchPress};
 use crate::node::{mark_dirty, Node, DIRTY_STYLE};
 use crate::overlay::OverlayStack;
+use crate::place::OffsetSum;
 use crate::style::{Frame, Transform2D};
 use crate::tags::{Tag, VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 
@@ -188,6 +189,7 @@ unsafe fn clear_ancestor_flag(mut node: *mut Node, flag: ElementState) {
 
 pub(crate) use crate::paint_order::paints_above_flow;
 pub use crate::paint_order::paint_children;
+use crate::paint_order::{host_parent, passed_scroll};
 
 /// 2D hit-test at `(x, y)` in root logical coordinates.
 /// Respects top-layer modals, z-index stacking, overflow clipping, 2D transforms,
@@ -307,7 +309,7 @@ unsafe fn hit_test_local<const ANY: bool>(
         // identity and paint rank cannot affect the answer.
         if ANY {
             let mut found: *mut Node = std::ptr::null_mut();
-            crate::paint_order::visit_children(node, overlays, |child, _| {
+            crate::paint_order::visit_children(node, overlays, |child| {
                 if found.is_null() && !overlays.is_open(child) {
                     found = test_child(child);
                 }
@@ -398,7 +400,7 @@ unsafe fn sticky_scrollport(node: *const Node) -> Frame {
             let (dx, dy) = sc.offset_for_scroll(vp.x, vp.y, vp.w, vp.h);
             return Frame { x: vp.x - dx, y: vp.y - dy, ..vp };
         }
-        anc = n.parent;
+        anc = host_parent(anc);
     }
     Frame::default()
 }
@@ -418,10 +420,9 @@ const TOP_LAYER_STATES: ElementState = ElementState::MODAL;
 
 /// Absolute origin of `node`'s parent in root coordinates.
 pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
-    let mut x = 0.0f32;
-    let mut y = 0.0f32;
     let mut in_top_layer = (*node).element_state.intersects(TOP_LAYER_STATES);
     let mut viewport_fixed = (*node).computed.position == crate::sticky::POSITION_FIXED && !has_fixed_cb_ancestor(node);
+    let (mut x, mut y) = if in_top_layer || viewport_fixed { (0.0, 0.0) } else { passed_scroll(node) };
     let mut cur = (*node).parent;
     while !cur.is_null() {
         let f = (*cur).applied.frame.unwrap_or_default();
@@ -445,6 +446,11 @@ pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
             && !has_fixed_cb_ancestor(cur)
         {
             viewport_fixed = true;
+        }
+        if !in_top_layer && !viewport_fixed {
+            let (px, py) = passed_scroll(cur);
+            x += px;
+            y += py;
         }
         cur = (*cur).parent;
     }
@@ -470,17 +476,20 @@ fn node_local_transform(n: &Node, w: f32, h: f32) -> Transform2D {
 /// scroll offsets, sticky offsets, virtualized list slot offsets, overlays, and fixed positioning.
 unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
     let f = (*node).applied.frame.unwrap_or_default();
+    // The offsets since the last transform.
+    let mut offsets = OffsetSum::new(node);
+    let (x, y) = offsets.add(node);
     let (sdx, sdy) = sticky_offset_for_node(node);
     let (lx, ly) = crate::node::list_slot_offset(node);
     let at = |tx: f32, ty: f32| Transform2D { tx, ty, ..Transform2D::IDENTITY };
 
-    let mut m = Transform2D::multiply(
-        at(f.x + sdx + lx, f.y + sdy + ly),
-        node_local_transform(&*node, f.w, f.h),
-    );
-
     let mut in_top_layer = (*node).element_state.intersects(TOP_LAYER_STATES);
     let mut viewport_fixed = (*node).computed.position == crate::sticky::POSITION_FIXED && !has_fixed_cb_ancestor(node);
+    let (px, py) = if in_top_layer || viewport_fixed { (0.0, 0.0) } else { passed_scroll(node) };
+    let mut m = Transform2D::multiply(
+        at(x + sdx + lx + px, y + sdy + ly + py),
+        node_local_transform(&*node, f.w, f.h),
+    );
     let mut cur = (*node).parent;
     while !cur.is_null() {
         if (*cur).computed.display == crate::tags::DISPLAY_NONE {
@@ -488,7 +497,8 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
         }
         let cf = (*cur).applied.frame.unwrap_or_default();
         if in_top_layer {
-            m = Transform2D::multiply(at(cf.x, cf.y), m);
+            let (x, y) = offsets.add(cur);
+            m = Transform2D::multiply(at(x, y), m);
         } else {
             let (csdx, csdy) = if viewport_fixed { (0.0, 0.0) } else { sticky_offset_for_node(cur) };
             let (clx, cly) = crate::node::list_slot_offset(cur);
@@ -499,9 +509,11 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
             }
             let cur_tf = node_local_transform(&*cur, cf.w, cf.h);
             if !cur_tf.is_identity() {
-                m = Transform2D::multiply(cur_tf, m);
+                let (x, y) = offsets.take();
+                m = Transform2D::multiply(cur_tf, Transform2D::multiply(at(x, y), m));
             }
-            m = Transform2D::multiply(at(cf.x + csdx + clx, cf.y + csdy + cly), m);
+            let (x, y) = offsets.add(cur);
+            m = Transform2D::multiply(at(x + csdx + clx, y + csdy + cly), m);
             in_top_layer = (*cur).element_state.intersects(TOP_LAYER_STATES);
         }
         if !viewport_fixed
@@ -510,9 +522,16 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
         {
             viewport_fixed = true;
         }
+        if !in_top_layer && !viewport_fixed {
+            let (px, py) = passed_scroll(cur);
+            if px != 0.0 || py != 0.0 {
+                m = Transform2D::multiply(at(px, py), m);
+            }
+        }
         cur = (*cur).parent;
     }
-    m
+    let (x, y) = offsets.take();
+    Transform2D::multiply(at(x, y), m)
 }
 
 /// Absolute bounding rect of `node` in root logical coordinates (internal engine geometry).

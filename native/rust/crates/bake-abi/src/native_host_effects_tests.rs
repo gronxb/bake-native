@@ -91,6 +91,42 @@ fn character_advances_reach_the_document_until_its_hooks_are_replaced() {
     });
 }
 
+thread_local! {
+    static SWITCH_ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+unsafe extern "C" fn fake_switch_size(width: *mut f32, height: *mut f32) -> bool {
+    SWITCH_ASKED.set(SWITCH_ASKED.get() + 1);
+    (*width, *height) = (63., 28.);
+    true
+}
+
+#[test]
+fn the_platform_switch_size_reaches_the_layout_until_the_hooks_are_replaced() {
+    use crate::native_host::*;
+    let mut mock = bake_host::MockHostConfig::new();
+    let root = mock.root_view().0 as *mut c_void;
+    mock.with_c_vtable(|table| unsafe {
+        let doc = bake_native_doc_new(table, root);
+        bake_native_doc_set_hooks(doc, std::ptr::null_mut(), None, None, None);
+        let document = &mut *doc;
+        let toggle = document.create_node(bake_core::tags::Tag::Switch);
+        document.insert_node(document.root, toggle, std::ptr::null_mut());
+        let size = |document: &mut NativeDoc| {
+            document.commit(390., 844.);
+            let frame = (*toggle).applied.frame.unwrap();
+            (frame.w, frame.h)
+        };
+        assert_eq!(size(document), (51., 31.));
+        bake_native_doc_set_switch_size_hook(document, Some(fake_switch_size));
+        assert_eq!([size(document), size(document)], [(63., 28.); 2]);
+        assert_eq!(SWITCH_ASKED.get(), 1);
+        bake_native_doc_set_hooks(document, std::ptr::null_mut(), None, None, None);
+        assert_eq!(size(document), (51., 31.));
+        bake_native_doc_free(doc);
+    });
+}
+
 unsafe extern "C" fn fake_ellipsis(
     ctx: *mut c_void, _: *const c_char, families_len: usize, font_size: f32, weight: u16, italic: u8, numeric: u8,
     out_w: *mut f32,
@@ -180,7 +216,7 @@ fn layout_passes_service_context_to_both_styled_callbacks() {
 struct Events {
     bitmaps: Vec<(u32, u32, Vec<u8>)>,
     clears: usize,
-    labels: Vec<(String, String, u8, Option<f32>, Option<u32>)>,
+    labels: Vec<(String, String, u8, Option<f32>)>,
 }
 unsafe extern "C" fn paint(
     ctx: Ptr,
@@ -211,8 +247,6 @@ unsafe extern "C" fn text(
     count: usize,
     bits: u8,
     offset: f32,
-    color: u32,
-    has: u8,
 ) {
     let read =
         |p: Str, n| String::from_utf8_lossy(std::slice::from_raw_parts(p.cast(), n)).into_owned();
@@ -221,7 +255,6 @@ unsafe extern "C" fn text(
         read(sh, count),
         bits,
         offset.is_finite().then_some(offset),
-        (has != 0).then_some(color),
     ));
 }
 
@@ -275,8 +308,9 @@ fn native_paint_tracks_gradient_pixels_typography_and_resets() {
         assert_eq!(
             events.labels,
             vec![
-                ("Probe".into(), "2,3,4,4294901760".into(), 8, Some(3.), None),
-                ("".into(), "".into(), 16, None, Some(0xff336699))
+                ("Probe".into(), "2,3,4,4294901760".into(), 8, Some(3.)),
+                // The text input `.field`: STYLE names no font for it, so it has the one of the user agent style.
+                ("system-ui".into(), "".into(), 16, None)
             ]
         );
         apply(2.);
@@ -295,8 +329,9 @@ fn native_paint_tracks_gradient_pixels_typography_and_resets() {
         assert_eq!(
             events.labels[2..],
             [
-                ("Times".into(), String::new(), 0, None, None),
-                Default::default()
+                ("Times".into(), String::new(), 0, None),
+                // The field without its class: its number style is gone, the font is still the user agent's.
+                ("system-ui".into(), String::new(), 0, None)
             ]
         );
         bake_native_doc_free(doc);
@@ -446,6 +481,46 @@ fn filtered_gradient_child_keeps_its_color_stops_in_the_group() {
     });
 }
 
+/// `onLayout` on a child does not change how a filtered group is drawn (#901).
+#[test]
+fn a_child_that_only_onlayout_observes_stays_in_the_filtered_group() {
+    use crate::native_host::*;
+    use bake_core::style_keys::{HANDLER_LAYOUT, HANDLER_PARENT_LAYOUT, HANDLER_PRESS};
+    use bake_core::tags::Tag;
+    let bitmaps = |handlers: u32| {
+        let mut events = Events::default();
+        let mut host = bake_host::MockHostConfig::new();
+        let root = host.root_view().0 as Ptr;
+        host.with_c_vtable(|table| unsafe {
+            let doc = bake_native_doc_new(table, root);
+            bake_native_doc_set_hooks(doc, std::ptr::from_mut(&mut events).cast(), None, None, None);
+            let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
+            let panel = (*doc).create_node(Tag::View);
+            let child = (*doc).create_node(Tag::View);
+            (*doc).set_class_list(panel, "panel");
+            (*doc).set_handlers(child, handlers);
+            (*doc).insert_node((*doc).core.root, panel, std::ptr::null_mut());
+            (*doc).insert_node(panel, child, std::ptr::null_mut());
+            (*doc).load_stylesheet("
+                bake-container { width:40px; height:40px }
+                .panel { filter:grayscale(1) }
+                .panel > bake-container { background-image:radial-gradient(circle, white, black) }
+            ");
+            bake_native_doc_commit(doc, 100., 100.);
+            bake_native_doc_apply_effects(doc, state, 1., Some(paint), Some(clear), None);
+            bake_native_doc_free(doc);
+            bake_native_style_free(state);
+        });
+        events.bitmaps
+    };
+    let group = bitmaps(0);
+    assert_eq!(group.len(), 1);
+    for silent in [HANDLER_LAYOUT, HANDLER_PARENT_LAYOUT, HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT] {
+        assert!(bitmaps(silent) == group, "{silent}: the same picture of the whole group");
+        assert!(bitmaps(silent | HANDLER_PRESS) != group, "{silent}: a child that can be pressed is drawn by itself");
+    }
+}
+
 #[test]
 fn inline_accessibility_follows_the_paragraph_without_mounting_more_labels() {
     use crate::native_host::*;
@@ -481,4 +556,53 @@ fn inline_accessibility_follows_the_paragraph_without_mounting_more_labels() {
     assert!(updates[0].contains(r#""testId":"price""#));
     assert!(updates[0].contains(r#""name":"$10""#));
     assert_eq!(updates[1], "");
+}
+
+/// A text field draws its value and its placeholder with the fonts of `font-family`, as a text does (#458). As in a
+/// browser it does not take the fonts of the box around it by itself. The core's user agent style gives it `system-ui`.
+#[test]
+fn a_field_gets_the_font_family_and_the_synthesis_of_its_style() {
+    use crate::native_host::*;
+    use bake_core::tags::Tag;
+    type Seen = Vec<(String, u8, String, Option<f32>)>;
+    unsafe extern "C" fn typography(
+        ctx: Ptr, _: Ptr, f: Str, len: usize, synthesis: u8, sh: Str, count: usize, _: u8, offset: f32,
+    ) {
+        let read = |p: Str, n| String::from_utf8_lossy(std::slice::from_raw_parts(p.cast(), n)).into_owned();
+        (*ctx.cast::<Seen>()).push((read(f, len), synthesis, read(sh, count), offset.is_finite().then_some(offset)));
+    }
+    let mut host = bake_host::MockHostConfig::new();
+    let root = host.root_view().0 as Ptr;
+    host.with_c_vtable(|table| unsafe {
+        let mut seen = Seen::new();
+        let ctx = std::ptr::from_mut(&mut seen).cast();
+        let doc = bake_native_doc_new(table, root);
+        bake_native_doc_set_hooks(doc, ctx, None, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
+        (*doc).load_stylesheet(
+            ".outer { font-family: Latin, Korean; text-shadow: 1px 1px red; text-underline-offset: 3px }
+             .heir { font-family: inherit }
+             .upright { font-synthesis-style: none }
+             .other { font-family: Korean }",
+        );
+        let outer = (*doc).create_node(Tag::View);
+        (*doc).set_class_list(outer, "outer");
+        (*doc).insert_node((*doc).core.root, outer, std::ptr::null_mut());
+        for multiline in ["false", "true"] {
+            let field = (*doc).create_node(Tag::TextInput);
+            (*doc).set_attr(field, "multiline", Some(multiline));
+            (*doc).insert_node(outer, field, std::ptr::null_mut());
+            for class in ["", "heir", "heir upright", "heir upright", "other"] {
+                (*doc).set_class_list(field, class);
+                bake_native_doc_commit(doc, 390., 844.);
+                bake_native_doc_apply_effects(doc, state, 1., None, None, Some(typography));
+            }
+            // Told once for each change, without the shadow and the underline, which a field does not draw.
+            let told = [("system-ui", 3), ("Latin,Korean", 3), ("Latin,Korean", 1), ("Korean", 3)];
+            let told = told.map(|(family, synthesis)| (family.to_owned(), synthesis, String::new(), None));
+            assert_eq!(std::mem::take(&mut *ctx.cast::<Seen>()), told, "multiline: {multiline}");
+        }
+        bake_native_doc_free(doc);
+        bake_native_style_free(state);
+    });
 }

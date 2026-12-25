@@ -58,6 +58,23 @@ const CODEX_PAIRING_LIKE_TARGET = {
                   : usesExpandedSidebar))`,
 };
 
+// The pairing screen shows its own state only while a relay answers. This stand-in answers inside the
+// app: the relay is there and gives an approval code, and the approval never comes, so the screen stays
+// still. No request leaves the app: any other address fails (192.0.2.0/24 is for documentation, RFC 5737).
+const RELAY_STAND_IN = 'http://192.0.2.1:8787';
+const CODEX_RELAY_STAND_IN = {
+  file: 'src/lib/codex-relay-api.ts',
+  find: '    return await requestWithNetworkTimeout(fetch(url, init), init?.timeoutMs);',
+  replace: `    const answers: Record<string, object> = {
+      [apiPaths.version]: { ok: true, service: "codex-relay-server", packageName: "codex-relay", packageVersion: "1.0.0" },
+      [apiPaths.pair]: { approvalCode: "482915" },
+    };
+    const path = url.startsWith("${RELAY_STAND_IN}/") ? url.slice("${RELAY_STAND_IN}".length) : "";
+    if (path === apiPaths.pairApproval("482915")) return await new Promise<Response>(() => {});
+    if (!answers[path]) throw new Error("the stand-in has no answer");
+    return new Response(JSON.stringify(answers[path]), { headers: { "content-type": "application/json" } });`,
+};
+
 // The Controls demo prints what the native Platform module answers (OS version, a measured
 // delay): platform code with a different value per host and run, and no line at all on the web.
 // parity5 compares screens without platform code, so the line is off on every target.
@@ -384,12 +401,17 @@ export const VARIANTS = {
     },
   },
   navigation: { dir: 'examples/navigation', patches: [], platformUI: 'header' },
-  // The native tab bar (TabBar) under the header: the page between the bars.
-  tabs: { dir: 'examples/tabs', patches: [], platformUI: 'tabBar', targets: ['web', 'ios', 'mac', 'android'] },
-  // @bake-native/octane/ui (the Universal components): web and Windows draw them with the same CSS, so the
-  // whole page is compared, the CSS tab bar included; the header is the native bar on Windows.
-  // iOS, macOS and Android follow when their hosts take the Universal tree.
-  ui: { dir: 'examples/ui', patches: [], platformUI: 'header', targets: ['web', 'windows'] },
+  // The tab bar (TabBar) under the header: native on iOS/Android, shared CSS on web/macOS/Windows.
+  tabs: {
+    dir: 'examples/tabs',
+    patches: [],
+    platformUI: 'tabBar',
+    targets: ['web', 'ios', 'mac', 'android', 'windows'],
+  },
+  // @bake-native/octane/ui (the Universal components): web, macOS and Windows draw them with the same CSS,
+  // so the whole page is compared, the CSS header and tab bar included.
+  // iOS and Android follow when their hosts take the Universal tree.
+  ui: { dir: 'examples/ui', patches: [], platformUI: 'header', targets: ['web', 'mac', 'windows'] },
   'ui-about': {
     dir: 'examples/ui',
     patches: [
@@ -535,10 +557,15 @@ export const VARIANTS = {
       {
         file: 'src/lib/app-router.tsx',
         find: 'initialRoute = { pathname: "/", params: {} },',
-        replace: 'initialRoute = { pathname: "/pair", params: {} },',
+        replace: `initialRoute = { pathname: "/pair", params: { serverUrl: "${RELAY_STAND_IN}", serverPublicKey: "stand-in" } },`,
       },
+      CODEX_RELAY_STAND_IN,
       CODEX_PAIRING_LIKE_TARGET,
     ],
+    // The first frame, before the answer, is not compared here. At phone and tablet size it is the one
+    // of codex-relay-chat, which compares it. At desktop size that one has a sidebar, so no cell does.
+    hydratedOnly: true,
+    readyText: 'Waiting for approval',
   },
   // Track C2.2 + C2.3: codex-relay Main Chat Shell, Timeline, Composer, Control Rail & Sheets
   'codex-relay-chat': {
@@ -856,10 +883,11 @@ checkReferenceCoverage(
   ALL,
   ALL.filter((name) => onTarget(name, 'web')),
 );
-/** SwiftUI is Apple only; the platform tab bar is not drawn on Windows (CSS bar there). */
+/** SwiftUI is iOS only (`swift-ui`, `swift-ui-sheet`); the platform tab bar is not drawn on Windows (CSS bar there). */
+export const MAC_NOT_APPLICABLE = ALL.filter((v) => VARIANTS[v].platformUI === 'swiftUI');
 export const ANDROID_NOT_APPLICABLE = ALL.filter((v) => VARIANTS[v].platformUI === 'swiftUI');
 export const ANDROID_VARIANTS = ALL.filter((v) => !ANDROID_NOT_APPLICABLE.includes(v) && onTarget(v, 'android'));
-export const WINDOWS_NOT_APPLICABLE = ALL.filter((v) => ['swiftUI', 'tabBar'].includes(VARIANTS[v].platformUI));
+export const WINDOWS_NOT_APPLICABLE = ALL.filter((v) => VARIANTS[v].platformUI === 'swiftUI');
 export const WINDOWS_VARIANTS = ALL.filter(
   (v) => !WINDOWS_NOT_APPLICABLE.includes(v) && onTarget(v, 'windows') && !VARIANTS[v].a11yOnly,
 );

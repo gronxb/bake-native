@@ -5,13 +5,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'octane';
 import { pressableChildren } from './pressable-children.js';
 import {
   VIEW_UA_DECLARATIONS as WEB_VIEW_DEFAULTS,
-  overlayOptions, syncOverlay, customViewBindings,
+  IMAGE_BACKGROUND_STYLE, overlayOptions, syncOverlay, customViewBindings,
   spinWebElement,
   submitOnKey,
   viewRefCallback,
   webSpinnerStyle,
   writtenStyle,
   inSourceOrder,
+  withPlaceholderColor,
 } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import {
@@ -42,9 +43,10 @@ const WEB = import.meta.env.BAKE_TARGET === 'web';
 const DEV_WEB = WEB && (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__);
 
 export function ImageBackground(props) @{
+  const cls = props.class ?? props.className;
   <View
     ref={props.ref}
-    class={props.class ?? props.className}
+    class={cls ? 'bake-image-background ' + cls : 'bake-image-background'}
     style={props.style}
     nativeID={props.nativeID}
     testID={props.testID}
@@ -59,7 +61,7 @@ export function ImageBackground(props) @{
       source={props.source}
       resizeMode={props.resizeMode ?? 'cover'}
       alt={props.alt}
-      style={[StyleSheet.absoluteFillObject, props.imageStyle]}
+      style={[IMAGE_BACKGROUND_STYLE, props.imageStyle]}
     />
     {props.children}
   </View>
@@ -301,7 +303,8 @@ export function ScrollView(props) @{
 export function TextInput(props) @{
   const editable = props.editable !== false;
   const multiline = props.multiline === true;
-  const style = octaneStyle(props.style);
+  const ownStyle = octaneStyle(props.style);
+  const style = WEB ? keepMark(withPlaceholderColor(ownStyle, props.placeholderTextColor), props.style) : ownStyle;
   const cls = props.class ?? props.className;
   const inputCls = cls ? `bake-textinput ${cls}` : 'bake-textinput';
   // Host change means commit. TextInput reports both callbacks on the same edit.
@@ -414,7 +417,8 @@ export function Switch(props) @{
       : undefined;
   @if (WEB) {
     <input
-      type={(props.accessibilityRole ?? props.role) === 'radio' ? 'radio' : 'checkbox'}
+      type="checkbox"
+      data-bake-switch=""
       name={props.name}
       value={props.formValue}
       class={cls}

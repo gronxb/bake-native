@@ -13,10 +13,12 @@ use crate::host::wrap_text_lines_styled;
 use crate::images::SvgImageCache;
 use crate::scene::PaintRecord;
 
+#[cfg(target_os = "macos")]
+mod glyph_shadow;
 mod raster;
 use super::geometry::{
     argb_to_hsla, blink_aligned_paint_y, inset_bounds,
-    letter_spaced_glyph_x, light_on_dark_gamma_boost, preblend_argb_over_backdrop, raw_glyph_id,
+    letter_spaced_glyph_x, light_on_dark_gamma_boost, raw_glyph_id,
 };
 
 pub(super) struct TextPaintParams<'a> {
@@ -78,18 +80,6 @@ impl<'a> TextPaintParams<'a> {
             rtl: fragment.rtl,
             default_font: fragment.families.first().map(String::as_str).or(self.default_font),
             ..*self
-        }
-    }
-
-    fn colors(&self) -> (u32, u32, f32) {
-        let group = self.rec.opacity_group.filter(|_| {
-            self.rec.opacity_group_has_ancestor_bg || self.rec.bg_argb >> 24 != 0
-        });
-        if let Some(g) = group {
-            let blend = |color| preblend_argb_over_backdrop(color, g.backdrop_argb, g.group_opacity);
-            (blend(self.color_argb), blend(self.bg_argb), g.inner_opacity)
-        } else {
-            (self.color_argb, self.bg_argb, self.rec.opacity)
         }
     }
 
@@ -172,15 +162,15 @@ fn paint_gpui_text(
     window: &mut Window,
     cx: &mut App,
 ) -> u32 {
-    let (eff_fg_argb, eff_bg_argb, opacity) = p.colors();
-    let color = argb_to_hsla(eff_fg_argb, opacity);
+    let colors = p.rec.text_colors(p.color_argb);
+    let color = argb_to_hsla(colors.paint, colors.opacity);
     let gamma_boost = if cfg!(target_os = "macos")
         && matches!(
             p.smoothing,
             bake_css::CssFontSmoothing::Auto | bake_css::CssFontSmoothing::SubpixelAntialiased
         )
     {
-        light_on_dark_gamma_boost(eff_fg_argb, eff_bg_argb)
+        light_on_dark_gamma_boost(colors.paint, p.rec.text_colors(p.bg_argb).paint)
     } else {
         0.0
     };
@@ -211,6 +201,9 @@ fn paint_gpui_text(
         color: Some(color),
     });
 
+    // By the way of `color`, which cuts channels off: without a faded parent the two must be equal.
+    #[cfg(target_os = "macos")]
+    let ink = u32::from(argb_to_hsla(colors.ink, 1.0).to_rgb()) >> 8;
     let shape_single = |s: &str, window: &mut Window| {
         let run = TextRun {
             len: s.len(),
@@ -237,7 +230,7 @@ fn paint_gpui_text(
             let mut cache = svg_cache.borrow_mut();
             let SvgImageCache { glyphs, base_dir, .. } = &mut *cache;
             if glyphs
-                .paint(window, base_dir.as_deref(), pos, face, glyph, size, color, p.smoothing)
+                .paint(window, base_dir.as_deref(), pos, face, glyph, size, color, ink, p.smoothing)
                 .is_some()
             {
                 return;
@@ -290,88 +283,7 @@ fn paint_gpui_text(
             }
             #[cfg(target_os = "macos")]
             if !p.rec.css_effects.text_shadow.is_empty() {
-                let mut masks: Vec<(i32, i32, u32, u32, Vec<u8>)> = Vec::new();
-                let (mut min_x, mut min_y) = (i32::MAX, i32::MAX);
-                let (mut max_x, mut max_y) = (i32::MIN, i32::MIN);
-                {
-                    let mut cache = svg_cache.borrow_mut();
-                    let SvgImageCache { glyphs, base_dir, .. } = &mut *cache;
-                    for run in &shaped.runs {
-                        for glyph in &run.glyphs {
-                            if glyph.is_emoji {
-                                continue;
-                            }
-                            let gx = seg_x
-                                + px(letter_spaced_glyph_x(
-                                    seg_text,
-                                    glyph.index,
-                                    f32::from(glyph.position.x),
-                                    ls,
-                                ));
-                            let pos = point(gx, px(baseline_y));
-                            if let Some((lx, ty, gw, gh, alpha)) = glyphs.glyph_alpha(
-                                window,
-                                base_dir.as_deref(),
-                                pos,
-                                run.font_id,
-                                glyph.id,
-                                shaped.font_size,
-                                p.smoothing,
-                            ) {
-                                min_x = min_x.min(lx);
-                                min_y = min_y.min(ty);
-                                max_x = max_x.max(lx + gw as i32);
-                                max_y = max_y.max(ty + gh as i32);
-                                masks.push((lx, ty, gw, gh, alpha));
-                            }
-                        }
-                    }
-                }
-                if !masks.is_empty() && max_x > min_x && max_y > min_y {
-                    let cw = (max_x - min_x) as u32;
-                    let ch = (max_y - min_y) as u32;
-                    let mut combined = vec![0u8; (cw as usize) * (ch as usize)];
-                    for (lx, ty, gw, gh, alpha) in masks {
-                        for row in 0..gh {
-                            let dy = (ty - min_y) as u32 + row;
-                            for col in 0..gw {
-                                let dx = (lx - min_x) as u32 + col;
-                                let dst_i = (dy * cw + dx) as usize;
-                                let a = alpha[(row * gw + col) as usize];
-                                if a > combined[dst_i] {
-                                    combined[dst_i] = a;
-                                }
-                            }
-                        }
-                    }
-                    if let Some((img, ox, oy)) = crate::effects::raster_text_shadows(
-                        &combined,
-                        cw,
-                        ch,
-                        &p.rec.css_effects.text_shadow,
-                        scale,
-                    ) {
-                        let sw = img.width() as f32 / scale;
-                        let sh = img.height() as f32 / scale;
-                        let render_img = std::sync::Arc::new(gpui::RenderImage::new(
-                            smallvec::smallvec![image::Frame::new(img)],
-                        ));
-                        let s_bounds = Bounds {
-                            origin: point(
-                                px((min_x + ox) as f32 / scale),
-                                px((min_y + oy) as f32 / scale),
-                            ),
-                            size: size(px(sw), px(sh)),
-                        };
-                        let _ = window.paint_image(
-                            s_bounds,
-                            Corners::all(px(0.0)),
-                            render_img,
-                            0,
-                            false,
-                        );
-                    }
-                }
+                glyph_shadow::paint_glyph_shadow(p, seg_text, shaped, seg_x, baseline_y, svg_cache, window);
             }
             for run in &shaped.runs {
                 for glyph in &run.glyphs {

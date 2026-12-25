@@ -52,6 +52,7 @@ internal class BakeTabStacks(
             active != null &&
             initialTab != null &&
             active != initialTab &&
+            tabs[active]?.host?.isInView != false &&
             !canPopActive()
     }
 
@@ -97,6 +98,7 @@ internal class BakeTabStacks(
         }, isActive = { active == id }, onStackChanged = ::syncBackCallback, onSyncPageHeader = onSyncPageHeader,
             findWithin = findWithin)
         if (!host.mount(manager, slot, "bn-tab-" + id, onEnded = tab.stack::hostEnded)) return null
+        host.onHidden = ::syncBackCallback
         if (tabs.isEmpty()) initialTab = id
         tabs[id] = tab
         return tab

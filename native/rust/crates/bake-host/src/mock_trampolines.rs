@@ -74,6 +74,7 @@ fn build_c_vtable<const SCOPED: bool>(ctx: *mut c_void) -> CHostVTable {
         set_visual: Some(Callbacks::<SCOPED>::set_visual),
         set_transform: Some(Callbacks::<SCOPED>::set_transform),
         set_text: Some(Callbacks::<SCOPED>::set_text),
+        set_text_insets: Some(Callbacks::<SCOPED>::set_text_insets),
         set_image: Some(Callbacks::<SCOPED>::set_image),
         set_control: Some(Callbacks::<SCOPED>::set_control),
         set_custom: Some(Callbacks::<SCOPED>::set_custom),
@@ -229,6 +230,21 @@ impl<const SCOPED: bool> Callbacks<SCOPED> {
         unsafe {
             Self::payload(ctx, runs, |host, runs| {
                 host.set_text(ptr_to_view(view), runs)
+            })
+        }
+    }
+
+    unsafe extern "C" fn set_text_insets(
+        ctx: *mut c_void,
+        view: *mut c_void,
+        top: f32,
+        right: f32,
+        bottom: f32,
+        left: f32,
+    ) {
+        unsafe {
+            Self::dispatch(ctx, |host| {
+                host.set_text_insets(ptr_to_view(view), [top, right, bottom, left]);
             })
         }
     }

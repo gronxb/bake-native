@@ -26,14 +26,17 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { checkReferenceCoverage } from './coverage.ts';
-import { stampInputs } from './inputs.ts';
+import { stampFramework, stampInputs } from './inputs.ts';
+import { FRAMEWORK_ROOTS, sourceDisk, sourceState } from '../support/source-digest.ts';
 import { acquireIosHost } from '../control/ios-host.ts';
 import { checkFreeSimulator } from '../agent-device-runner.ts';
-import { IOS_APP_STAMP, checkInstalled, writeStamp } from './app-stamp.ts';
+import { iosAppPath, iosBuildArguments, iosHooksConfiguration } from '../ios-configuration.ts';
+import { IOS_APP_STAMP, checkInstalled, newStamp, writeStamp } from './app-stamp.ts';
 import { defaultHermesc } from '../../../packages/cli/dist/internal.js';
 import {
   ALL,
   ANDROID_NOT_APPLICABLE,
+  MAC_NOT_APPLICABLE,
   MUTATIONS,
   WINDOWS_NOT_APPLICABLE,
   makeVariant,
@@ -62,7 +65,16 @@ if (!hermesc && targets.some((t) => t !== 'web')) {
 }
 const bake = join(repo, 'packages/cli/dist/bake.js');
 const run = (cmd, args, o = {}) => execFileSync(cmd, args, { stdio: 'inherit', cwd: repo, ...o });
+const frameworkNow = () => sourceState(FRAMEWORK_ROOTS, sourceDisk(repo)).digest;
+const framework = frameworkNow();
+function stampBuild(root, target) {
+  if (frameworkNow() !== framework)
+    throw new Error('packages, registry or lockfile changed during this build: run it again');
+  stampInputs(root, target);
+  stampFramework(root, target, framework);
+}
 
+const iosForm = targets.includes('ios') ? iosHooksConfiguration() : 'Debug';
 if (targets.includes('ios')) process.once('exit', await acquireIosHost());
 const roots = Object.fromEntries([...variants, ...mutated].map((v) => [v, makeVariant(v)]));
 console.log(`parity5 variants: ${Object.keys(roots).join(', ')}`);
@@ -71,17 +83,17 @@ if (targets.includes('web')) {
   const built = [];
   for (const v of variants.filter((x) => onTarget(x, 'web'))) {
     run('node', [bake, 'build', '--root', roots[v], '--target', 'web']);
-    stampInputs(roots[v], 'web');
+    stampBuild(roots[v], 'web');
     built.push(v);
   }
   if (!argv.includes('--variants')) checkReferenceCoverage(ALL, built);
 }
 
 if (targets.includes('mac')) {
-  for (const v of [...variants, ...mutated].filter((x) => onTarget(x, 'mac'))) {
+  for (const v of [...variants, ...mutated].filter((x) => !MAC_NOT_APPLICABLE.includes(x) && onTarget(x, 'mac'))) {
     run('node', [bake, 'build', '--root', roots[v], '--target', 'mac', '--hermesc', hermesc]);
     cpSync(join(roots[v], 'fonts'), join(roots[v], 'dist/mac/fonts'), { recursive: true });
-    stampInputs(roots[v], 'mac');
+    stampBuild(roots[v], 'mac');
   }
   const targetDir = process.env.CARGO_TARGET_DIR
     ? resolve(process.env.CARGO_TARGET_DIR)
@@ -123,10 +135,10 @@ if (targets.includes('ios')) {
   run(join(repo, 'examples/ios-brownfield/build-octane.sh'), [], {
     env: { ...process.env, BAKE_EXAMPLES: list, BAKE_EXTRA_EXAMPLES: embed, HERMESC: hermesc },
   });
-  for (const v of [...variants, ...mutated]) if (onTarget(v, 'ios')) stampInputs(roots[v], 'ios');
+  for (const v of [...variants, ...mutated]) if (onTarget(v, 'ios')) stampBuild(roots[v], 'ios');
   // This build's stamp, in the app and next to the build: the iOS leg checks the installed app
   // against it before the run and before every cell (app-stamp.ts).
-  const stamp = writeStamp(join(repo, 'examples/ios-brownfield/App/OctaneBundle'), IOS_APP_STAMP);
+  const stamp = writeStamp(join(repo, 'examples/ios-brownfield/App/OctaneBundle'), IOS_APP_STAMP, newStamp(iosForm));
   const derived = join(out, '../ios-build');
   run('xcodebuild', [
     '-quiet',
@@ -134,17 +146,13 @@ if (targets.includes('ios')) {
     join(repo, 'examples/ios-brownfield/iOSBrownfield.xcodeproj'),
     '-scheme',
     'iOSBrownfield',
-    '-configuration',
-    'Debug',
+    // The hosts' text then says in the layout dump how many lines it drew.
+    ...iosBuildArguments(derived, iosForm, ['BAKE_DRAWN_LINES']),
     '-destination',
     session ? 'generic/platform=iOS Simulator' : `platform=iOS Simulator,id=${udid}`,
-    '-derivedDataPath',
-    derived,
-    // The hosts' text then says in the layout dump how many lines it drew.
-    'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) BAKE_DRAWN_LINES',
     'build',
   ]);
-  const app = join(derived, 'Build/Products/Debug-iphonesimulator/iOSBrownfield.app');
+  const app = iosAppPath(derived, iosForm);
   if (session) {
     run('agent-device', ['install', 'com.bakenative.examples.brownfield', app, '--session', session]);
   } else {
@@ -163,7 +171,7 @@ if (targets.includes('windows')) {
   )) {
     run('node', [bake, 'build', '--root', roots[v], '--target', 'windows', '--hermesc', hermesc], { env });
     cpSync(join(roots[v], 'fonts'), join(roots[v], 'dist/windows/fonts'), { recursive: true });
-    stampInputs(roots[v], 'windows');
+    stampBuild(roots[v], 'windows');
   }
   const targetDir = process.env.CARGO_TARGET_DIR
     ? resolve(process.env.CARGO_TARGET_DIR)
@@ -211,7 +219,7 @@ if (targets.includes('android')) {
   )) {
     run('node', [bake, 'build', '--root', roots[v], '--target', 'android', '--hermesc', hermesc], { env });
     cpSync(join(roots[v], 'fonts'), join(roots[v], 'dist/android/fonts'), { recursive: true });
-    stampInputs(roots[v], 'android');
+    stampBuild(roots[v], 'android');
   }
 }
 

@@ -2,7 +2,7 @@ import { useRef, useState } from 'octane';
 import { Swatch } from '../native/views/generated/Swatch.tsrx';
 
 const buttonStyle = {
-  backgroundColor: 'rgba(127, 127, 127, 0.16)', borderWidth: 1, borderColor: 'rgba(127, 127, 127, 0.32)', borderRadius: 6,
+  backgroundColor: 'rgba(127, 127, 127, 0.16)', borderWidth: 1, borderStyle: 'solid', borderColor: 'rgba(127, 127, 127, 0.32)', borderRadius: 6,
   paddingHorizontal: 12, paddingVertical: 4, alignItems: 'center', justifyContent: 'center',
 };
 

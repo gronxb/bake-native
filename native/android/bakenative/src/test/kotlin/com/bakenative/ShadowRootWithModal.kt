@@ -24,7 +24,12 @@ open class ShadowRootWithModal : ShadowViewGroup() {
         return modal
     }
 
+    @Implementation
+    fun nativePageBackgroundArgb(handle: Long): Int = pageBackground
+
     companion object {
+        /** The colour of the page, as the core tells it. */
+        var pageBackground = 0
         var modal: View? = null
             private set
         private var sheet: View? = null
@@ -44,6 +49,7 @@ open class ShadowRootWithModal : ShadowViewGroup() {
         fun reset() {
             modal = null
             sheet = null
+            pageBackground = 0
         }
     }
 }

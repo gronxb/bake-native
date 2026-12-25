@@ -5,6 +5,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
+import { repoRoot, runGit } from './ci-github.ts';
+import { HERMES_INPUTS, type HermesTarget, hermesInputsHash } from './ci-hermes-inputs.ts';
 import { robolectricSdks } from './ci-robolectric-sdks.ts';
 
 const github = resolve(fileURLToPath(import.meta.url), '../../.github');
@@ -82,4 +84,53 @@ test('the levels of the Robolectric tests, sorted and once each', () => {
     ]),
     ['28', '34', '35', 'Build.VERSION_CODES.P'],
   );
+});
+
+const targets = Object.keys(HERMES_INPUTS) as HermesTarget[];
+
+test('one changed byte in our Intl code gives each target another Hermes', () => {
+  const changed = (file: string) => (path: string) => {
+    const bytes = readFileSync(join(repoRoot, path));
+    if (path === file) bytes[0] ^= 1;
+    return bytes;
+  };
+  const now = new Map(targets.map((target) => [target, hermesInputsHash(target)]));
+  const differ = (file: string) => targets.filter((t) => hermesInputsHash(t, changed(file)) !== now.get(t));
+  for (const file of runGit(['ls-files', '--', 'tools/build-hermes/intl']).split('\n')) {
+    assert.deepEqual(differ(file), targets, file);
+  }
+  assert.deepEqual(differ('tools/build-hermes/Plugins/BuildHermes/plugin.swift'), targets);
+  assert.deepEqual(differ('tools/build-hermes/windows/CMakeLists.txt'), ['windows']);
+  assert.deepEqual(differ('native/hermes/HermesBridge/HermesBridge.cpp'), ['windows', 'android']);
+  assert.deepEqual(differ('tools/android-abis.ts'), ['android']);
+  assert.deepEqual(differ('tools/build-hermes/hermesc.ts'), []);
+});
+
+test('each file in tools/build-hermes is an input of a Hermes build, or named here', () => {
+  // hermesc.ts builds the compiler alone and has a key of its own in release.yml; run.ts only starts the builds.
+  const others = ['tools/build-hermes/.gitignore', 'tools/build-hermes/hermesc.ts', 'tools/build-hermes/run.ts'];
+  const inputs = targets.flatMap((target) => HERMES_INPUTS[target]);
+  const covers = (path: string) => inputs.some((i) => (i.endsWith('/') ? path.startsWith(i) : path === i));
+  const files = runGit(['ls-files', '--', 'tools/build-hermes']).split('\n');
+  assert.deepEqual(
+    files.filter((path) => !covers(path)),
+    others,
+  );
+});
+
+test('each cached Hermes has its key from ci-hermes-inputs.ts', () => {
+  const found: string[] = [];
+  for (const name of readdirSync(join(github, 'workflows'))) {
+    // One job, because the outputs of its steps are read there.
+    for (const job of read(`workflows/${name}`).split(/\n(?= {2}[\w-]+:\n)/)) {
+      for (const [, key] of job.matchAll(/path: native\/hermes\/artifacts\n +key: (.+)/g)) {
+        found.push(name);
+        if (key === '${{ needs.plan.outputs.hermes_key }}') continue; // ci-parity-plan.ts
+        const step = key === '${{ steps.key.outputs.key }}' ? 'apple' : '\\S.*';
+        assert.match(job, new RegExp(`inputs=\\$\\(node tools/ci-hermes-inputs\\.ts ${step}\\)`), `${name}: ${key}`);
+        if (step !== 'apple') assert.match(key, /-\$\{\{ steps\.pin\.outputs\.inputs \}\}$/, `${name}: ${key}`);
+      }
+    }
+  }
+  assert.deepEqual([...new Set(found)].sort(), ['e2e.yml', 'macos.yml', 'release.yml']);
 });

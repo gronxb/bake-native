@@ -1,5 +1,6 @@
 package com.bakenative
 
+import android.content.Context
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
@@ -8,7 +9,6 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import com.bakenative.newer.Text29
-import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
@@ -16,17 +16,18 @@ import kotlin.math.roundToInt
 
 internal class BakeTextMeasurer(
     private val density: Float,
-    textLocale: Locale? = null,
+    context: Context? = null,
 ) {
     val lines = BakeTextLines()
 
     // Rust caches layout sizes. Reuse the paint needed to shape a miss.
-    private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
-        hinting = Paint.HINTING_OFF
-        if (textLocale != null) {
-            this.textLocale = textLocale
-        }
+    internal val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        placeLettersExactly()
+        if (context != null) useLanguagesOf(context)
     }
+
+    /** True when the text has to be measured again. */
+    fun useLanguagesOf(context: Context): Boolean = paint.useLanguagesOf(context)
 
     fun measure(
         text: String,
@@ -226,7 +227,7 @@ internal class BakeTextMeasurer(
         val resolved = BakeFontRegistry.resolve(families, weight, italic, fontSynthesis, text)
         val face = resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic)
         return measureFace(
-            text, fontSizeDp, face, maxLines, maxWidthDp, fontVariantNumeric, resolved?.runs?.takeIf { it.size > 1 },
+            text, fontSizeDp, face, maxLines, maxWidthDp, fontVariantNumeric, resolved?.runs,
         )
     }
 

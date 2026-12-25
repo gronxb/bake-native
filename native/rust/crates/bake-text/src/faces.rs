@@ -221,8 +221,8 @@ impl FontFaceSet {
         Some(out)
     }
 
-    /// The `@font-face` face a native text field (Android `EditText`, Windows `EDIT`) draws a
-    /// family list with: a field takes one font, so this is the list's first available font (the
+    /// The `@font-face` face a native text field that takes one font (Windows `EDIT`) draws a
+    /// family list with. The fields of iOS and Android take the whole list. So this is the list's first available font (the
     /// first chain entry that may draw U+0020) when that is an app face with a bundle file.
     /// `None` when the list names no app family, or a platform family comes first (the host
     /// resolves those as before).

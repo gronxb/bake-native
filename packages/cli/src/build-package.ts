@@ -15,6 +15,8 @@ import {
   zipForSwiftPM,
 } from './xcframework.ts';
 import { buildPackageAar } from './build-android-package.ts';
+import type { IntlUse } from './build-checks.ts';
+import { buildAndroidIntlLibraries } from './android-intl-library.ts';
 import { packageRoot as here } from './toolchain.js';
 import { packageManifest } from './package.js';
 import { COMPAT } from './compat.js';
@@ -50,6 +52,7 @@ export async function applePackageRuntime(opts: Record<string, any>): Promise<st
 export async function writeAppPackages(
   opts: Record<string, any>,
   packages: Record<string, PackageConfig>,
+  report: { targets: Record<string, { ok: boolean; intlUses?: IntlUse[] }> },
 ): Promise<Record<string, AppPackageOutput>> {
   const outputs: Record<string, AppPackageOutput> = {};
   for (const target of opts.targets) {
@@ -69,6 +72,13 @@ export async function writeAppPackages(
         manifest,
         minSdk: opts.androidMinSdk ?? ANDROID_MIN_SDK,
         permissions: opts.permissions,
+        libraries: bundleManifest.intl
+          ? await buildAndroidIntlLibraries({
+              root: opts.root,
+              plan: bundleManifest.intl,
+              uses: report.targets[target].intlUses,
+            })
+          : {},
         work: join(opts.root, '.bake/package', target),
         outDir,
       });

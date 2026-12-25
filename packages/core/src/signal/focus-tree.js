@@ -9,11 +9,12 @@ export function isControlLabel(rec) {
 
 // A renderer marks the View it mounts where the web has a `<button>`, whatever its role.
 export function standsForButton(rec) {
-  return rec.type === 'swiftui-button' || (rec.kind === TAG_ID.View && rec.props?.['data-bake-button'] != null);
+  return rec.kind === TAG_ID.View && rec.props?.['data-bake-button'] != null;
 }
 
 function isButton(rec) {
-  return standsForButton(rec) || rec.props?.role === 'button' || rec.props?.accessibilityRole === 'button';
+  if (rec.type === 'swiftui-button' || standsForButton(rec)) return true;
+  return rec.props?.role === 'button' || rec.props?.accessibilityRole === 'button';
 }
 
 function isControl(rec) {

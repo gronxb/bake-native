@@ -105,8 +105,11 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
     host.load_stylesheet(&format!(
         r#"
         .shell {{ width: 320px; align-items: flex-start; background-color: #ffffff; }}
-        .hdr {{ width: 320px; height: 88px; }}
-        .tabbar {{ width: 320px; height: 50px; }}
+        .hdr {{ position: sticky; top: 0; left: 0; right: 0; z-index: 900; width: 320px; height: 56px; padding: 0 16px; box-sizing: border-box; display: flex; flex-direction: row; align-items: center; background-color: rgba(249, 249, 249, 0.85); backdrop-filter: blur(20px); }}
+        .hdr-title {{ flex: 1; font-size: 28px; font-weight: 700; }}
+        .hdr-btn {{ min-width: 32px; height: 32px; }}
+        .tabbar {{ position: fixed; left: 0; right: 0; bottom: 0; z-index: 900; height: 57px; display: flex; flex-direction: row; box-sizing: border-box; background-color: #f9f9f9; }}
+        .tab-item {{ flex: 1 1 0; }}
         .link {{ width: 280px; padding: 8px; flex-direction: column; }}
         .link-title {{ font-size: 16px; }}
         .link-desc {{ font-size: 13px; }}
@@ -155,12 +158,16 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
         r#"
         console.log("in_clip:" + globalThis.__bnAllowedModules.includes('Clipboard') + "," + globalThis.__bnAllowedMethods.Clipboard.includes('setString') + "," + ('native' in globalThis) + "," + (typeof __bn.invokeModule === 'function') + "," + (typeof __bn.invokeViewCommand === 'function'));
 
+        var names = {{}};
         globalThis.__events = [];
         globalThis.__bnDispatch = function(key, type, payload, extra) {{
             var extraDesc = extra && typeof extra === "object" ? JSON.stringify(extra) : (extra || "");
             globalThis.__events.push(type + "|" + extraDesc);
-            if (type === "pointerdown" || type === "headeritem" || type === "tabselect" || type === "load") {{
+            if (type === "pointerdown" || type === "load") {{
                 console.log("evt:" + type + ":" + extraDesc);
+            }}
+            if (type === "press" && names[key]) {{
+                console.log("evt:press:" + names[key]);
             }}
             return true;
         }};
@@ -169,14 +176,22 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
         var shell = __bn.create({div});
         __bn.className(shell, "shell");
 
-        var hdr = __bn.createCustom({header});
+        var hdr = __bn.create({div});
         __bn.className(hdr, "hdr");
-        __bn.customPayload(hdr, JSON.stringify({{
-            title: "Nav",
-            largeTitle: true,
-            transparent: false,
-            rightItems: [{{ id: "star", title: "Star", systemImage: "star", badge: "3" }}]
-        }}));
+        __bn.attr(hdr, "role", "banner");
+        var hdrTitle = __bn.create({span});
+        __bn.className(hdrTitle, "hdr-title");
+        __bn.attr(hdrTitle, "role", "heading");
+        __bn.attr(hdrTitle, "aria-level", "1");
+        __bn.text(hdrTitle, "Nav");
+        __bn.insert(hdr, hdrTitle, null);
+        var hdrStar = __bn.create({div});
+        __bn.className(hdrStar, "hdr-btn");
+        __bn.attr(hdrStar, "role", "button");
+        __bn.attr(hdrStar, "aria-label", "star");
+        __bn.handlers(hdrStar, {handler_press});
+        names[__bn.key(hdrStar)] = "star";
+        __bn.insert(hdr, hdrStar, null);
         __bn.insert(shell, hdr, null);
 
         var card = __bn.create({anchor});
@@ -229,30 +244,39 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
         __bn.className(spacer, "spacer");
         __bn.insert(shell, spacer, null);
 
-        var tabbar = __bn.createCustom({tabbar});
+        var tabbar = __bn.create({div});
         __bn.className(tabbar, "tabbar");
-        __bn.customPayload(tabbar, JSON.stringify({{
-            selected: "feed",
-            items: [
-                {{ id: "feed", title: "Feed", icon: "home" }},
-                {{ id: "settings", title: "Settings", icon: "settings" }}
-            ]
-        }}));
+        __bn.attr(tabbar, "role", "tablist");
+        var tabFeed = __bn.create({div});
+        __bn.className(tabFeed, "tab-item");
+        __bn.attr(tabFeed, "role", "tab");
+        __bn.attr(tabFeed, "aria-label", "Feed");
+        __bn.attr(tabFeed, "aria-selected", "true");
+        __bn.handlers(tabFeed, {handler_press});
+        names[__bn.key(tabFeed)] = "feed";
+        __bn.insert(tabbar, tabFeed, null);
+        var tabSettings = __bn.create({div});
+        __bn.className(tabSettings, "tab-item");
+        __bn.attr(tabSettings, "role", "tab");
+        __bn.attr(tabSettings, "aria-label", "Settings");
+        __bn.attr(tabSettings, "aria-selected", "false");
+        __bn.handlers(tabSettings, {handler_press});
+        names[__bn.key(tabSettings)] = "settings";
+        __bn.insert(tabbar, tabSettings, null);
         __bn.insert(shell, tabbar, null);
 
         __bn.insert(root, shell, null);
         __bn.commit();
         "#,
         div = Tag::View as u32,
-        header = bake_core::custom_view::CUSTOM_TYPE_HEADER,
         anchor = Tag::View as u32,
         span = Tag::Text as u32,
         img = Tag::Image as u32,
         p = Tag::Text as u32,
-        tabbar = bake_core::custom_view::CUSTOM_TYPE_TABBAR,
         svg_uri = svg_uri,
         handler_load = bake_core::style_keys::HANDLER_LOAD,
         handler_pointer = bake_core::style_keys::HANDLER_POINTER,
+        handler_press = bake_core::style_keys::HANDLER_PRESS,
     );
 
     host.boot_hermes_and_eval(js.as_bytes(), "gpui_parity.js")
@@ -266,7 +290,7 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
     );
 
     let scene = host.build_scene(320.0, 480.0, 2.0);
-    assert!(host.has_visible_native_header());
+    assert!(host.document().has_visible_banner());
 
     // 2. `<a class="link">` container children laid out (not collapsed blank)
     let has_starter = scene.records.iter().any(|r| {
@@ -336,42 +360,16 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
         "<p class=\"bg-text\"> should render both bg_image and text"
     );
 
-    // 5. `<Header>` uncollapsed initially + `<TabBar>` items
-    let hdr_uncollapsed = scene
-        .records
-        .iter()
-        .find_map(|r| match &r.content {
-            PaintContent::Header(h) => Some(h.clone()),
-            _ => None,
-        })
-        .expect("header paint record");
-    assert!(hdr_uncollapsed.large_title && !hdr_uncollapsed.collapsed);
-    assert_eq!(hdr_uncollapsed.right_items.len(), 1);
-    assert_eq!(hdr_uncollapsed.right_items[0].system_image.as_deref(), Some("star"));
-
-    let tabbar_rec = scene
-        .records
-        .iter()
-        .find_map(|r| match &r.content {
-            PaintContent::TabBar(tb) => Some(tb.clone()),
-            _ => None,
-        })
-        .expect("tabbar paint record");
-    assert_eq!(tabbar_rec.items.len(), 2);
-    assert!(tabbar_rec.items.iter().all(|it| it.icon_path.is_some()));
-
-    // 6. Scroll doc -> header collapses & scrolled `.stage` pointerdown reports pageY > clientY & locks scroll
+    // 5. Scroll doc -> sticky CSS header stays pinned at top, fixed CSS tabbar stays pinned at bottom,
+    //    and scrolled `.stage` pointerdown reports pageY > clientY & locks scroll
     assert!(host.handle_scroll(10.0, 120.0, 0.0, 40.0));
     let scene_scrolled = host.build_scene(320.0, 480.0, 2.0);
-    let hdr_collapsed = scene_scrolled
-        .records
-        .iter()
-        .find_map(|r| match &r.content {
-            PaintContent::Header(h) => Some(h.clone()),
-            _ => None,
-        })
-        .expect("scrolled header");
-    assert!(hdr_collapsed.collapsed, "largeTitle header should collapse after 40px scroll");
+    let tree_scrolled = host.a11y_tree().expect("scrolled a11y tree");
+    let hdr_box = tree_scrolled.find_by_role("banner", None)[0].frame;
+    assert_eq!(hdr_box.y, 0.0, "sticky CSS header must stay pinned at y=0 after scroll");
+    assert_eq!(hdr_box.h, bake_core::layout::LARGE_HEADER_HEIGHT);
+    let tab_box = tree_scrolled.find_by_role("tablist", None)[0].frame;
+    assert!((tab_box.y + tab_box.h - 480.0).abs() <= 1.0, "fixed CSS tabbar must stay pinned at root bottom: {tab_box:?}");
 
     let stage_rec = scene_scrolled
         .records
@@ -404,86 +402,218 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
         "expected scrolled pageY ({page_y}) > clientY ({client_y}) by ~40px"
     );
 
-    // 7. Click header right item ("star") and tabbar item ("settings")
+    // 6. Click CSS header right button ("star") and fixed CSS tabbar item ("Settings")
     let mut click = |x, y| {
         host.handle_pointer_down(x, y);
         host.handle_pointer_up(x, y);
         host.handle_click(x, y)
     };
-    let star_hb = hdr_collapsed.right_items[0].hit_bounds;
+    let star_hb = tree_scrolled.find_by_role("button", Some("star"))[0].frame;
     assert!(click(star_hb.x + star_hb.w * 0.5, star_hb.y + star_hb.h * 0.5));
-    let settings_hb = tabbar_rec.items[1].hit_bounds;
+    let settings_hb = tree_scrolled.find_by_role("tab", Some("Settings"))[0].frame;
     assert!(click(settings_hb.x + settings_hb.w * 0.5, settings_hb.y + settings_hb.h * 0.5));
     assert!(
-        host.logs().iter().any(|(_, m)| m == "evt:headeritem:star"),
-        "expected headeritem 'star', logs={:?}",
+        host.logs().iter().any(|(_, m)| m == "evt:press:star"),
+        "expected press 'star', logs={:?}",
         host.logs()
     );
     assert!(
-        host.logs().iter().any(|(_, m)| m == "evt:tabselect:settings"),
-        "expected tabselect 'settings', logs={:?}",
+        host.logs().iter().any(|(_, m)| m == "evt:press:settings"),
+        "expected press 'settings', logs={:?}",
         host.logs()
     );
 }
 
 #[test]
-fn gpui_a11y_exposes_host_painted_header_and_tabbar_items() {
-    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+fn gpui_css_tabbar_position_fixed_pins_to_smaller_offset_root_not_window() {
+    // Window is 600x800; the root viewport itself is smaller (320x400) and offset at (40, 60)
+    // within the window. `.bake-ui-tabbar` (`position: fixed; bottom: 0;`) must pin to the
+    // root's bottom (root y = 400 - 57 = 343, w = 320; window x = 40, y = 403), NOT the larger
+    // window's bottom (y = 743, w = 600), stay pinned across scroll, and receive clicks.
+    let mut host = BakeDesktopHost::new(320.0, 400.0, 1.0);
+    host.set_root_window_origin(40.0, 60.0);
+    unsafe { host.document_mut() }.set_modal_viewport(600.0, 800.0, 0.0, 0.0, 0.0, 0.0);
+    host.load_stylesheet(
+        "body { margin: 0 } \
+         .tall { width: 320px; height: 1200px; } \
+         .bake-ui-tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 900; display: flex; flex-direction: row; height: 57px; box-sizing: border-box; background-color: #f9f9f9; } \
+         .bake-ui-tab { flex: 1 1 0; }",
+    );
     let js = format!(
         r#"
-        globalThis.__bnDispatch = function(key, type, payload, extra) {{
-            if (type === "headeritem" || type === "tabselect") {{
-                console.log("evt:" + type + ":" + (extra || ""));
+        var root = __bn.root();
+        var tall = __bn.create({view});
+        __bn.className(tall, "tall");
+        __bn.insert(root, tall, null);
+        var tabbar = __bn.create({view});
+        __bn.className(tabbar, "bake-ui-tabbar");
+        __bn.attr(tabbar, "role", "tablist");
+        var t1 = __bn.create({view});
+        __bn.className(t1, "bake-ui-tab");
+        __bn.attr(t1, "role", "tab");
+        __bn.attr(t1, "aria-label", "Today");
+        __bn.handlers(t1, {press});
+        var t2 = __bn.create({view});
+        __bn.className(t2, "bake-ui-tab");
+        __bn.attr(t2, "role", "tab");
+        __bn.attr(t2, "aria-label", "Inbox");
+        __bn.handlers(t2, {press});
+        __bn.insert(tabbar, t1, null);
+        __bn.insert(tabbar, t2, null);
+        __bn.insert(root, tabbar, null);
+        var inboxKey = __bn.key(t2);
+        globalThis.__bnDispatch = function(key, type) {{
+            if (key === inboxKey && type === "press") {{
+                console.log("evt:inbox");
+                return 1;
             }}
-            return true;
+            return 0;
+        }};
+        __bn.commit();
+        console.log("win:" + JSON.stringify(__bn.measureInWindow(tabbar)));
+        "#,
+        view = Tag::View as u32,
+        press = bake_core::style_keys::HANDLER_PRESS,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "fixed_tabbar_offset_root.js")
+        .expect("eval");
+    let win_log = host
+        .logs()
+        .iter()
+        .find_map(|(_, m)| m.strip_prefix("win:"))
+        .expect("measureInWindow log");
+    let win_rect: serde_json::Value = serde_json::from_str(win_log).expect("measureInWindow JSON");
+    assert!((win_rect["x"].as_f64().unwrap() - 40.0).abs() <= 0.5, "got {win_rect}");
+    assert!((win_rect["y"].as_f64().unwrap() - 403.0).abs() <= 0.5, "got {win_rect}");
+    assert!((win_rect["width"].as_f64().unwrap() - 320.0).abs() <= 0.5, "got {win_rect}");
+    assert!((win_rect["height"].as_f64().unwrap() - 57.0).abs() <= 0.5, "got {win_rect}");
+
+    let scene0 = host.build_scene(320.0, 400.0, 1.0);
+    let tabbar_rec0 = scene0
+        .records
+        .iter()
+        .find(|r| r.bg_argb == 0xFFF9F9F9)
+        .expect("fixed tabbar paint record");
+    assert_eq!(tabbar_rec0.bounds.x, 0.0);
+    assert_eq!(tabbar_rec0.bounds.w, 320.0);
+    assert!((tabbar_rec0.bounds.y - 343.0).abs() <= 0.5, "got {:?}", tabbar_rec0.bounds);
+    assert_eq!(tabbar_rec0.bounds.h, 57.0);
+
+    // Scroll root 300px down: fixed tabbar must stay pinned at root bottom (y = 343).
+    assert!(host.handle_scroll(100.0, 100.0, 0.0, 300.0));
+    let scene1 = host.build_scene(320.0, 400.0, 1.0);
+    let tabbar_rec1 = scene1
+        .records
+        .iter()
+        .find(|r| r.bg_argb == 0xFFF9F9F9)
+        .expect("scrolled fixed tabbar paint record");
+    assert!((tabbar_rec1.bounds.y - 343.0).abs() <= 0.5, "got {:?}", tabbar_rec1.bounds);
+
+    // Root-relative a11y tree keeps the tab at [160..320, 343..400], and clicks inside the root
+    // hit the Inbox tab.
+    let tree = host.a11y_tree_in_window(60.0).expect("a11y tree");
+    let inbox = tree.find_by_role("tab", Some("Inbox"))[0];
+    assert!((inbox.frame.y - 343.0).abs() <= 0.5 && (inbox.frame.x - 160.0).abs() <= 0.5);
+    assert!(host.handle_click(inbox.frame.x + 20.0, inbox.frame.y + 20.0));
+    assert!(host.logs().iter().any(|(_, m)| m == "evt:inbox"));
+}
+
+#[test]
+fn gpui_a11y_exposes_css_header_and_tabbar_items() {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    host.load_stylesheet(
+        "body { margin: 0 } \
+         .hdr { position: sticky; top: 0; left: 0; right: 0; display: flex; flex-direction: row; align-items: center; height: 44px; padding: 0 16px; box-sizing: border-box; } \
+         .title { flex: 1; font-size: 17px; } \
+         .item { min-width: 32px; height: 32px; } \
+         .tabbar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-direction: row; height: 57px; box-sizing: border-box; } \
+         .tab { flex: 1 1 0; }",
+    );
+    let js = format!(
+        r#"
+        var names = {{}};
+        globalThis.__bnDispatch = function(key, type) {{
+            if (type === "press" && names[key]) {{
+                console.log("evt:" + names[key]);
+                return 1;
+            }}
+            return 0;
         }};
         var root = __bn.root();
-        var hdr = __bn.createCustom({header});
-        __bn.customPayload(hdr, JSON.stringify({{
-            title: "Mail",
-            leftItems: [{{ id: "back", title: "Back" }}],
-            rightItems: [{{ id: "compose", title: "Compose", disabled: false }}, {{ id: "off", title: "Off", disabled: true }}]
-        }}));
+        var hdr = __bn.create({view});
+        __bn.className(hdr, "hdr");
+        __bn.attr(hdr, "role", "banner");
+        var back = __bn.create({view});
+        __bn.className(back, "item");
+        __bn.attr(back, "role", "button");
+        __bn.attr(back, "aria-label", "Back");
+        __bn.handlers(back, {press});
+        names[__bn.key(back)] = "header:back";
+        __bn.insert(hdr, back, null);
+        var title = __bn.create({text});
+        __bn.className(title, "title");
+        __bn.attr(title, "role", "heading");
+        __bn.attr(title, "aria-level", "1");
+        __bn.text(title, "Mail");
+        __bn.insert(hdr, title, null);
+        var compose = __bn.create({view});
+        __bn.className(compose, "item");
+        __bn.attr(compose, "role", "button");
+        __bn.attr(compose, "aria-label", "Compose");
+        __bn.handlers(compose, {press});
+        names[__bn.key(compose)] = "header:compose";
+        __bn.insert(hdr, compose, null);
+        var off = __bn.create({view});
+        __bn.className(off, "item");
+        __bn.attr(off, "role", "button");
+        __bn.attr(off, "aria-label", "Off");
+        __bn.attr(off, "aria-disabled", "true");
+        __bn.insert(hdr, off, null);
         __bn.insert(root, hdr, null);
-        var tabbar = __bn.createCustom({tabbar});
-        __bn.customPayload(tabbar, JSON.stringify({{
-            selected: "inbox",
-            tabs: [
-                {{ id: "inbox", title: "Inbox", icon: "home" }},
-                {{ id: "settings", title: "Settings", icon: "settings", badge: 2 }},
-                {{ id: "locked", title: "Locked", disabled: true }}
-            ]
-        }}));
+
+        var tabbar = __bn.create({view});
+        __bn.className(tabbar, "tabbar");
+        __bn.attr(tabbar, "role", "tablist");
+        function mkTab(id, label, sel, dis) {{
+            var t = __bn.create({view});
+            __bn.className(t, "tab");
+            __bn.attr(t, "role", "tab");
+            __bn.attr(t, "aria-label", label);
+            __bn.attr(t, "aria-selected", sel ? "true" : "false");
+            __bn.attr(t, "aria-disabled", dis ? "true" : "false");
+            if (!dis) {{
+                __bn.handlers(t, {press});
+                names[__bn.key(t)] = "tab:" + id;
+            }}
+            __bn.insert(tabbar, t, null);
+        }}
+        mkTab("inbox", "Inbox", true, false);
+        mkTab("settings", "Settings", false, false);
+        mkTab("locked", "Locked", false, true);
         __bn.insert(root, tabbar, null);
         __bn.commit();
         "#,
-        header = bake_core::custom_view::CUSTOM_TYPE_HEADER,
-        tabbar = bake_core::custom_view::CUSTOM_TYPE_TABBAR,
+        view = Tag::View as u32,
+        text = Tag::Text as u32,
+        press = bake_core::style_keys::HANDLER_PRESS,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "gpui_a11y_chrome.js")
         .expect("eval chrome a11y test");
 
     let tree = host.a11y_tree().expect("a11y tree");
 
-    // Tab bar: a tablist whose tabs carry name, selected/disabled state and the painted slot frames.
     let tablist = tree.find_by_role("tablist", None).into_iter().next().expect("tablist");
     let tabs: Vec<_> = tablist.children.iter().filter(|c| c.role == "tab").collect();
     assert_eq!(
         tabs.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(),
         ["Inbox", "Settings", "Locked"],
-        "tablist must expose its host-painted tabs, got {tablist:#?}"
     );
     assert_eq!(tabs.iter().map(|t| t.selected).collect::<Vec<_>>(), [true, false, false]);
     assert_eq!(tabs.iter().map(|t| t.disabled).collect::<Vec<_>>(), [false, false, true]);
     assert!(tabs[0].actions.contains(&"invoke") && tabs[2].actions.is_empty());
-    let painted = host.chrome_tab_bars().remove(0);
-    for (tab, item) in tabs.iter().zip(&painted.items) {
-        assert_eq!(tab.frame, item.hit_bounds, "tab frame must match the painted slot");
-    }
-    assert!(tablist.frame.y + tablist.frame.h <= 480.0 && tablist.frame.y >= 400.0);
+    assert!(tablist.frame.y + tablist.frame.h <= 480.5 && tablist.frame.y >= 400.0);
 
-    // Header: a banner whose title is a level 1 heading and whose bar buttons are buttons.
-    assert_eq!(tree.find_by_role("banner", None).len(), 1, "the header is a banner");
+    assert_eq!(tree.find_by_role("banner", None).len(), 1);
     let title = tree.find_by_role("heading", Some("Mail")).into_iter().next().expect("header title");
     assert_eq!(title.heading_level, 1);
     assert!(title.frame.w > 0.0 && title.frame.y < 60.0);
@@ -492,18 +622,6 @@ fn gpui_a11y_exposes_host_painted_header_and_tabbar_items() {
     let off = tree.find_by_role("button", Some("Off")).into_iter().next().expect("off");
     assert!(back.frame.x < compose.frame.x && off.disabled);
 
-    // Synthetic keys are unique, distinct from every real node and exact in JSON (< 2^53).
-    let mut keys = Vec::new();
-    fn collect(n: &bake_host_gpui::DesktopA11yNode, out: &mut Vec<u64>) {
-        out.push(n.node_key);
-        n.children.iter().for_each(|c| collect(c, out));
-    }
-    collect(&tree, &mut keys);
-    let unique: std::collections::HashSet<_> = keys.iter().collect();
-    assert_eq!(unique.len(), keys.len(), "a11y node keys must be unique");
-    assert!(keys.iter().all(|&k| k < (1u64 << 53)));
-
-    // Press actions reach the same events a click on the painted chrome sends.
     let (settings_key, locked_key) = (tabs[1].node_key, tabs[2].node_key);
     let (compose_key, off_key, title_key) = (compose.node_key, off.node_key, title.node_key);
     assert!(host.a11y_perform_action(settings_key, "invoke", None));
@@ -517,5 +635,5 @@ fn gpui_a11y_exposes_host_painted_header_and_tabbar_items() {
         .filter(|(_, m)| m.starts_with("evt:"))
         .map(|(_, m)| m.clone())
         .collect();
-    assert_eq!(events, ["evt:tabselect:settings", "evt:headeritem:compose"]);
+    assert_eq!(events, ["evt:tab:settings", "evt:header:compose"]);
 }

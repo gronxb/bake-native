@@ -1,6 +1,6 @@
 import { pointerFields } from './coalesced-pointer.js';
 import { dispatchSwiftUiEvent } from './swift-ui.js';
-import { flushNodeLayoutListeners } from './layout-events.js';
+import { createLayoutRounds } from './layout-events.js';
 import { BUBBLING_EVENTS, EVENT_TO_MASK, MEDIA_EVENTS } from './event-types.js';
 import { createPressEvents } from './press-events.js';
 import { TAG_ID } from './style-keys.js';
@@ -68,6 +68,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
 
   let committedFocus;
   function schedulePostBatchFlush(focusKey) {
+    layoutRounds.committed();
     if (focusKey != null) committedFocus = byKey.get(focusKey);
     // A batch can remove the focused node or close its dialog. The core then drops the focus unsaid.
     shownFocusId = focusKey != null ? committedFocus?.id : undefined;
@@ -77,7 +78,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     postBatchFlushPending = true;
     const flush = () => {
       postBatchFlushPending = false;
-      if (boundRoot && !disposed) flushLayoutListeners(boundRoot);
+      if (boundRoot && !disposed) layoutRounds.tell(boundRoot, true);
       if (!disposed) syncAriaModalFocus();
     };
     scheduleAfterCommit(() => later.idle(flush));
@@ -426,13 +427,10 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
   }
 
-  function flushLayoutListeners(root) {
-    flushNodeLayoutListeners({ bn, layoutListeners, root, boundElementFn, isDisposed: () => disposed });
-  }
+  const isDisposed = () => disposed;
+  const layoutRounds = createLayoutRounds({ bn, layoutListeners, elementFn: () => boundElementFn, isDisposed });
 
-  const unwatchViewport = watchViewportChange(() => {
-    if (boundRoot) flushLayoutListeners(boundRoot);
-  });
+  const unwatchViewport = watchViewportChange(() => layoutRounds.tell(boundRoot));
 
   function hasProtoSetter(obj, prop) {
     let cur = obj ? Object.getPrototypeOf(obj) : null;
@@ -514,7 +512,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     // Host-level resize/orientation change notification re-checks layout listeners and Dimensions
     if ((type === 'resize' || type === 'layout') && key === 0) {
       if (type === 'resize') syncDimensions();
-      flushLayoutListeners(root);
+      layoutRounds.tell(root);
       return 1;
     }
 
@@ -1108,7 +1106,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       closeStack,
       removeCloseEntry,
       dispatchFromNative,
-      flushLayoutListeners,
+      flushLayoutListeners: layoutRounds.tell,
       setFocusChangeListener(fn) {
         focusChangeListener = typeof fn === 'function' ? fn : null;
       },

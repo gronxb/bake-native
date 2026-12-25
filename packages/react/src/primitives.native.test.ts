@@ -368,6 +368,32 @@ test('TextInput size reaches the native node of a single-line field, and no othe
   }
 });
 
+test('TextInput placeholderTextColor reaches the native node of a single-line and a multiline field', () => {
+  const session = createSignalSession(createMockHost());
+  const { root, batches } = nativeRoot();
+  try {
+    root.render(
+      () =>
+        h(
+          View,
+          null,
+          h(TextInput, { placeholder: 'One', placeholderTextColor: '#9A9A9A' }),
+          h(TextInput, { placeholder: 'Many', placeholderTextColor: '#9A9A9A', multiline: true }),
+          h(TextInput, { placeholder: 'Plain' }),
+        ),
+      {},
+    );
+    session.applyBatch(batches[0], root, (id) => ({ id }));
+    const ids = batches[0].commands.filter((c) => c.op === 'create' && c.type !== 'bake-container').map((c) => c.id);
+    assert.deepEqual(
+      ids.map((id) => session.getHandle(id).attrs.get('placeholderTextColor')),
+      ['#9A9A9A', '#9A9A9A', undefined],
+    );
+  } finally {
+    root.dispose();
+  }
+});
+
 test('TextInput drops size when it becomes multiline and takes it back', () => {
   const session = createSignalSession(createMockHost());
   const { root, batches } = nativeRoot();

@@ -103,6 +103,7 @@ export const SCENARIOS = {
   'focus-ring-react': scenario('react/focus-ring'),
   'event-targets-react': scenario('react/event-targets'),
   'field-focus-value': scenario('octane/field-focus-value'),
+  'field-font': scenario('octane/field-font'),
   'visual-viewport': scenario('react/visual-viewport', english),
   'keyboard-focus': scenario('octane/keyboard-focus', english),
 
@@ -114,6 +115,10 @@ export const SCENARIOS = {
   'safe-area-react': scenario('react/safe-area'),
   'view-defaults-react': scenario('react/view-defaults'),
   'layout-events-react': scenario('react/layout-events', english),
+  'host-layout': scenario('octane/host-layout', english),
+  'host-layout-react': scenario('react/host-layout', english),
+  'layout-loop': scenario('octane/layout-loop'),
+  'layout-loop-react': scenario('react/layout-loop'),
   'font-scale-react': scenario('react/font-scale', english),
   pretext: scenario('octane/pretext'),
   'pretext-react': scenario('react/pretext'),

@@ -137,6 +137,7 @@ sessions:
 | `E2E_IOS_CLOUD_SESSIONS`, `E2E_ANDROID_CLOUD_SESSIONS` | Attached `agent-device` sessions, one per worker (comma-separated). |
 | `E2E_IOS_CLOUD`, `E2E_ANDROID_CLOUD` | `1` books devices from the farm (more when workers outnumber the sessions). |
 | `E2E_IOS_CLOUD_APP`, `E2E_ANDROID_CLOUD_APP` | The build to install where the app is missing (default: what `prepare.ts` builds). |
+| `E2E_IOS_CONFIGURATION` | `Debug` (default), `Optimized` or `Release`: how `prepare.ts` and the parity5 build make the iOS app, and which build a run installs. |
 | `E2E_IOS_DEVICE` (+ `E2E_IOS_SESSION`, `E2E_IOS_PHYSICAL=1`) | A simulator of this machine, a pool, or a USB iPhone. |
 | `E2E_ANDROID_SERIAL`, `E2E_ANDROID_DEVICE` (+ `E2E_ANDROID_SESSION`) | An emulator or phone of this machine, or a pool. |
 | nothing | The engine takes a free booted device. |
@@ -151,6 +152,25 @@ sessions:
 | `E2E_IOS_BUILD_ID`, `E2E_ANDROID_BUILD_ID` | The Expo Build that Expo installs. Without one, the local build is uploaded. |
 
 A session lasts at most 40 minutes, so set `E2E_WORKERS` to split a long suite.
+
+### Optimized iOS app
+
+Some faults show only in an optimized build. Build and run with the same variable. `Debug` is the default:
+
+```sh
+export E2E_IOS_CONFIGURATION=Release
+node tests/e2e/prepare.ts ios
+pnpm e2e:ios --tag parity
+```
+
+- `Release` is built as a user's app. It has none of the test hooks (`#if DEBUG` in Swift), so tests that read the
+  layout dump cannot run on it, and parity5 and the other iOS pipelines refuse it.
+- `Optimized` has the same optimizer and the hooks. Its results say `optimized, DEBUG defined`. It is not a Release
+  app: an uncaught error shows on the screen, and the first commit is slower, so do not time it.
+- A run on a simulator of this machine prints an `app:` line with the form that the installed app names.
+  It stops when the variable is set and another build is installed. For a lease it needs the variables of
+  [Animation speed](#animation-speed); without them the line says `NOT READ`.
+- parity5 writes the form into each iOS cell's `report.json` and into the summary.
 
 ### Animation speed
 
@@ -295,9 +315,14 @@ pnpm e2e:ios --tag parity
 pnpm e2e:android --tag parity
 ```
 
-Each worker shares one static HTTP server (`dist/web` from the repo root, built on demand if
-missing) and one Playwright Chromium browser per device scale factor. Native captures use standard
-E2E fixtures (`app.screenshot()`, `screen`, `openScenario`) so local devices, the device farm and
+A page in `dist/web` counts only when its record names the checked-out commit, the present sources
+(edits that are not committed too) and the files on the disk. Else it is built again; sources that
+change during that build stop the run. The run prints which page it used, and `report.json` has it as
+`webBuild`. Processes that share a checkout wait for each other's build. The packages count as they are
+built: after a checkout, run `pnpm build` first.
+
+Each worker shares one static HTTP server and one Playwright Chromium browser per device scale
+factor. Native captures use standard E2E fixtures (`app.screenshot()`, `screen`, `openScenario`) so local devices, the device farm and
 `E2E_CONTROL=expo` work identically. Desktop targets crop to the exact `402×874` client area;
 iOS and Android derive their content viewport and scale dynamically from screen landmarks and inject
 the Brownfield Geist fonts when the catalog screen uses them. Cross-engine glyph edge differences

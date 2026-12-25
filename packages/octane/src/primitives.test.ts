@@ -448,8 +448,10 @@ test('Octane native components only mount supported elements on each target', as
       'screen-stack',
       'web-view',
       'ui/header',
-      'ui/native-header',
-      'ui/css-tab-bar',
+      // As ui/header.tsrx and ui/tab-bar.tsrx pick them.
+      ...(target === 'ios' || target === 'android'
+        ? ['ui/native-header', 'ui/native-tab-bar']
+        : ['ui/css-header', 'ui/css-tab-bar']),
       'ui/slider',
       'ui/elements',
     ]);
@@ -692,7 +694,13 @@ for (const target of ['windows', 'web']) {
           assert.equal(host.class ?? host.className, target === 'web' ? 'bake-pressable ' + className : className);
         }
         const presses = Component === Pressable && target !== 'web' ? ['onPressIn', 'onPressOut'] : [];
-        for (const name of [...eventNames, ...presses]) {
+        // No native host sends animationstart, so the native templates do not listen for it.
+        const names = target === 'web' ? eventNames : eventNames.filter((name) => name !== 'onAnimationStart');
+        assert.equal(
+          commands.some((c) => c.op === 'event' && c.type === 'onAnimationStart' && c.listener),
+          target === 'web',
+        );
+        for (const name of [...names, ...presses]) {
           const listener = commands
             .slice()
             .reverse()
@@ -702,7 +710,7 @@ for (const target of ['windows', 'web']) {
         }
         assert.deepEqual(
           seen.sort(),
-          [...eventNames, ...(Component === Pressable ? ['in', 'out', 'press'] : [])].sort(),
+          [...names, ...(Component === Pressable ? ['in', 'out', 'press'] : [])].sort(),
         );
       } finally {
         root.unmount();
@@ -854,6 +862,24 @@ test('TextInput drops size when it becomes multiline and takes it back', async (
   }
 });
 
+test('web TextInput gives its placeholder color to controls.css, once and only when it has one', async () => {
+  const { TextInput } = await loadPrimitives('web', 'components');
+  for (const multiline of [false, true]) {
+    for (const color of ['#33669980', undefined]) {
+      const { root, commands } = createTestRoot();
+      try {
+        root.render(TextInput, { multiline, style: { color: 'red' }, placeholderTextColor: color });
+        const host = commands.find((c) => c.op === 'create');
+        assert.equal(host.props.style.color, 'red');
+        assert.equal(host.props.style['--bake-placeholder-color'], color);
+        assert.ok(!('placeholderTextColor' in host.props));
+      } finally {
+        root.unmount();
+      }
+    }
+  }
+});
+
 test('web TextInput passes size to its input and not to a textarea', async () => {
   const { TextInput } = await loadPrimitives('web', 'components');
   for (const [multiline, type, size] of [
@@ -915,7 +941,7 @@ test('web TextInput and Switch leave their size to controls.css: no inline width
   }
 });
 
-test('web Switch renders an accessible checkbox role="switch" while preserving radio and author overrides', async () => {
+test('web Switch renders an accessible checkbox role="switch" and keeps the control under any role', async () => {
   const { Switch } = await loadPrimitives('web', 'components');
   const cases = [
     {
@@ -934,9 +960,23 @@ test('web Switch renders an accessible checkbox role="switch" while preserving r
     },
     {
       props: { value: true, accessibilityRole: 'radio', name: 'density' },
-      type: 'radio',
+      type: 'checkbox',
       role: 'radio',
       checked: true,
+      disabled: undefined,
+    },
+    {
+      props: { value: true, role: 'radio' },
+      type: 'checkbox',
+      role: 'radio',
+      checked: true,
+      disabled: undefined,
+    },
+    {
+      props: { value: false, accessibilityRole: 'checkbox' },
+      type: 'checkbox',
+      role: 'checkbox',
+      checked: false,
       disabled: undefined,
     },
   ];
@@ -947,6 +987,7 @@ test('web Switch renders an accessible checkbox role="switch" while preserving r
       const host = commands.find((cmd) => cmd.op === 'create');
       assert.equal(host.type, 'input');
       assert.equal(host.props.type, c.type);
+      assert.equal(host.props['data-bake-switch'], '', 'the mark that controls.css draws a switch for');
       assert.equal(host.props.role, c.role);
       assert.equal(host.props.checked, c.checked);
       assert.equal(host.props.disabled, c.disabled);

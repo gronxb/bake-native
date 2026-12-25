@@ -1,21 +1,17 @@
 // Shared per-worker static HTTP server (serving the repository root) and Playwright Chromium pool
-// keyed by device scale factor, plus on-demand `dist/web` build for examples not yet built.
-import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+// keyed by device scale factor. The pages it serves are checked and built by web-build.ts.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { chromium, type Browser, type Page } from 'playwright';
 import { serve } from '../../../parity/lib/serve.ts';
 import { chromiumArgs, NO_TEXT_CSS } from '../../parity5/web.ts';
 import type { CssMask, Size } from './geometry.ts';
 import type { Rgba, TextBox } from './text-aa.ts';
-
-const execFileAsync = promisify(execFile);
+import { webBuildOnDisk } from './web-build-disk.ts';
+import { ensureWebPage, type WebBuildRecord } from './web-build.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(here, '../../../..');
-const BAKE_CLI = path.join(REPO_ROOT, 'packages', 'cli', 'dist', 'bake.js');
 
 /**
  * Invalidate every element's paint once (transparent outline: no layout, no pixels) and restore so
@@ -80,6 +76,8 @@ export interface ChromiumCaptureResult {
   readonly textBoxes: readonly TextBox[];
   /** Masks resolved from `maskSelectors` (CSS px relative to viewport). */
   readonly selectorMasks: readonly CssMask[];
+  /** What the page was built from. */
+  readonly webBuild: WebBuildRecord;
 }
 
 async function waitForPageReady(page: Page): Promise<void> {
@@ -284,7 +282,7 @@ async function rewriteSystemUiFamily(page: Page, replacement: string): Promise<v
 export class ChromiumParityPool {
   private serverPromise: Promise<{ url: string; close: () => Promise<unknown> }> | null = null;
   private readonly browsers = new Map<string, Promise<Browser>>();
-  private readonly builtExamples = new Map<string, Promise<void>>();
+  private readonly webPages = new Map<string, Promise<WebBuildRecord>>();
   private cachedAndroidScale: number | undefined;
   private windowsSystemUiNeedsSegoe: boolean | undefined;
 
@@ -346,32 +344,18 @@ export class ChromiumParityPool {
     }
   }
 
-  /**
-   * Ensures `<example>/dist/web/index.html` exists so native E2E parity runs work even when
-   * `node tests/e2e/prepare.ts web` has not been run beforehand.
-   */
-  async ensureWebBuild(example: string): Promise<void> {
-    const indexHtml = path.join(REPO_ROOT, ...example.split('/'), 'dist', 'web', 'index.html');
-    if (existsSync(indexHtml)) return;
-    let pending = this.builtExamples.get(example);
-    if (!pending) {
-      const exampleRoot = path.join(REPO_ROOT, ...example.split('/'));
-      pending = execFileAsync(process.execPath, [BAKE_CLI, 'build', '--root', exampleRoot, '--target', 'web'], {
-        cwd: REPO_ROOT,
-        env: { ...process.env, NODE_ENV: 'production' },
-        maxBuffer: 16 * 1024 * 1024,
-      }).then(() => {
-        if (!existsSync(indexHtml)) {
-          throw new Error(`bake build --target web did not produce ${indexHtml}`);
-        }
-      });
-      this.builtExamples.set(example, pending);
+  /** The page of `example`, built from the present sources (web-build.ts). Asked once per worker. */
+  ensureWebBuild(example: string): Promise<WebBuildRecord> {
+    let page = this.webPages.get(example);
+    if (!page) {
+      page = ensureWebPage(example, webBuildOnDisk(REPO_ROOT, example));
+      this.webPages.set(example, page);
     }
-    await pending;
+    return page;
   }
 
   async captureReference(options: ChromiumCaptureOptions): Promise<ChromiumCaptureResult> {
-    await this.ensureWebBuild(options.example);
+    const webBuild = await this.ensureWebBuild(options.example);
     const [server, browser] = await Promise.all([this.getServer(), this.getBrowser(options.scale)]);
     const context = await browser.newContext({
       viewport: { width: options.initialViewport.width, height: options.initialViewport.height },
@@ -459,7 +443,7 @@ export class ChromiumParityPool {
         await hide.evaluate((el) => el.remove());
       }
 
-      return { viewportCss: finalViewport, landmarkWebTopCss, imageBoxes, textBoxes, selectorMasks };
+      return { viewportCss: finalViewport, landmarkWebTopCss, imageBoxes, textBoxes, selectorMasks, webBuild };
     } finally {
       await context.close();
     }

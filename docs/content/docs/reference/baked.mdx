@@ -62,7 +62,7 @@ Nodes appear in depth-first order, parents first. Each parent is an earlier row 
 | Offset | Type | Field | Notes |
 | ---: | --- | --- | --- |
 | `0` | `u8` | `kind` | Primitive tag (`0..12`; `13` `Root` is reserved and rejected with `BadKind`) |
-| `1` | `u8` | `handlers_high` | Bits 16 to 23 of the event handler bitmask (touch-action pan-y, wheel, list and scroll box flags, press state, button). `0` in files from older versions, which did not store them |
+| `1` | `u8` | `handlers_high` | Bits 16 to 23 of the event handler bitmask (touch-action pan-y, wheel, list and scroll box flags, press state, keyboard scroll, layout inside the parent, button). `0` in files from older versions, which did not store them |
 | `2` | `u16` | `handlers` | Bits 0 to 15 of the event handler bitmask (press, scroll, input, change, focus, blur, key, pointer, submit, layout, load, animation, transition, dismiss, touch-action none and pan-x) |
 | `4` | `u32` | `parent` | Parent row index, or `0xFFFFFFFF` for top-level children of root |
 | `8` | `u32` | `first_style` | Start index in the Styles section |

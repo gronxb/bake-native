@@ -110,6 +110,9 @@ impl DocCore {
                 if n.computed.display == DISPLAY_NONE || crate::node::is_list_slot_unbound(ptr) {
                     continue;
                 }
+                let (px, py) = crate::paint_order::passed_scroll(ptr);
+                let origin = (origin.0 + px, origin.1 + py);
+                let accumulated_scroll = (accumulated_scroll.0 - px, accumulated_scroll.1 - py);
                 // The host's snapped frame is only for painting.
                 let f = n.applied.frame.unwrap_or_default();
                 let (lx, ly) = crate::node::list_slot_offset(ptr);
@@ -170,6 +173,9 @@ impl DocCore {
                 // As the web dump: an element with element children has no text of its own; a
                 // `<Text>` (a span on the web) is an element, so it is never folded into its parent.
                 let fold_children = is_leaf_role && role != "text";
+                // A custom native view can hold elements of the app: each has a node of its own below the
+                // view's, which stays as it is.
+                let holds_elements = tag == "bake-custom" && has_elements;
                 let has_tf = (ancestor_transformed && !top_layer)
                     || n.direct_transform.is_some_and(|t| !t.is_identity())
                     || (n.computed.has_transform && !n.computed.transform.is_identity());
@@ -248,6 +254,10 @@ impl DocCore {
                     let _ = write!(out, ",\"field\":{{\"shows\":\"{shows}\",\"text\":");
                     json_escape(shown, out);
                     out.push('}');
+                    if let Some(argb) = crate::text_extras::placeholder_color_argb(ptr) {
+                        out.push_str(",\"placeholderColor\":");
+                        json_escape(&format_argb_hex(argb), out);
+                    }
                 }
                 let count = match field {
                     Some((_, shown)) => doc.field_line_count(n, shown, f.w),
@@ -270,14 +280,14 @@ impl DocCore {
                 }
                 out.push_str(",\"onScreen\":true,\"inWindow\":true}");
 
-                if !anon_text && !n.children.is_empty() && !fold_children {
+                if !anon_text && !n.children.is_empty() && (!fold_children || holds_elements) {
                     walk(
                         doc,
                         &n.children,
                         (child_base.0 - n.scroll_x, child_base.1 - n.scroll_y),
                         (accumulated_scroll.0 - dx + n.scroll_x, accumulated_scroll.1 - dy + n.scroll_y),
                         &p,
-                        has_elements && !is_leaf_role,
+                        has_elements && (!is_leaf_role || holds_elements),
                         has_tf,
                         m,
                         doc_w,

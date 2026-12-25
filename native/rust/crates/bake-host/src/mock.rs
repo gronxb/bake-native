@@ -170,8 +170,19 @@ impl NativeHostConfig for MockHostConfig {
 
     fn insert_child(&mut self, parent: Self::View, child: Self::View, index: u32) {
         // As on the platforms, a view has one parent: an insertion takes it out of the old one.
-        for state in self.views.values_mut() {
-            state.children.retain(|&c| c != child);
+        let new_parent = self.views.contains_key(&parent).then_some(parent);
+        if let Some(state) = self.views.get_mut(&child) {
+            let old_parent = std::mem::replace(&mut state.parent, new_parent);
+            if let Some(old) = old_parent
+                && let Some(state) = self.views.get_mut(&old)
+            {
+                state.children.retain(|&c| c != child);
+            }
+        } else {
+            // A view this host did not create has no record of its parent.
+            for state in self.views.values_mut() {
+                state.children.retain(|&c| c != child);
+            }
         }
         if let Some(state) = self.views.get_mut(&parent) {
             let idx = (index as usize).min(state.children.len());
@@ -189,6 +200,9 @@ impl NativeHostConfig for MockHostConfig {
             && let Some(pos) = state.children.iter().position(|&c| c == child)
         {
             state.children.remove(pos);
+            if let Some(state) = self.views.get_mut(&child) {
+                state.parent = None;
+            }
         }
         self.calls.push(HostCall::RemoveChild { parent, child });
     }
@@ -240,6 +254,14 @@ impl NativeHostConfig for MockHostConfig {
             state.text_runs = Some(owned.clone());
         }
         self.calls.push(HostCall::SetText { view, runs: owned });
+    }
+
+    fn set_text_insets(&mut self, view: Self::View, insets: [f32; 4]) -> bool {
+        if let Some(runs) = self.views.get_mut(&view).and_then(|state| state.text_runs.as_mut()) {
+            runs.insets = insets;
+        }
+        self.calls.push(HostCall::SetTextInsets { view, insets });
+        true
     }
 
     fn set_image(&mut self, view: Self::View, img: &ResolvedImage) {

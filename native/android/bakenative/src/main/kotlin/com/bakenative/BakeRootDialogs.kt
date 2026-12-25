@@ -471,6 +471,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             }
             if (Build.VERSION.SDK_INT >= 30) {
                 ImeAnimation30.observe(this, this@presentOrUpdateModalDialog)
+                addOnAttachStateChangeListener(BakeImeInsetWatcher(this@presentOrUpdateModalDialog, this))
             } else {
                 addOnAttachStateChangeListener(BakeImeWatcher(this@presentOrUpdateModalDialog, this))
             }
@@ -638,15 +639,25 @@ private fun BakeNativeRootView.restoreHoistedSheetView(): View? {
 
 internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
     (sheetView as? BakeModalView)?.lightDismissEnabled = false
-    val act = hostActivity()
-    if (act == null || act.isFinishing || act.isDestroyed) {
-        return
-    }
     // WindowManager moves a floating bottom window above the IME even
     // with ADJUST_NOTHING. Give page-sized sheets a stable layout viewport.
     val fillsPage = height > 0 && sheetView is BakeView && sheetView.frameHeightPx() >= height
     val previous = sheetState.dialog?.window
-    if (previous != null && previous.isFloating == fillsPage) dismissSheetDialog(notifyJs = false)
+    val needsOtherWindow = previous != null && previous.isFloating == fillsPage
+    val focused = if (needsOtherWindow || sheetState.hoistedView !== sheetView) sheetView.findFocus() else null
+    if (focused == null) {
+        placeSheet(sheetView, fillsPage, needsOtherWindow)
+    } else {
+        keepFocus(focused) { placeSheet(sheetView, fillsPage, needsOtherWindow) }
+    }
+}
+
+private fun BakeNativeRootView.placeSheet(sheetView: View, fillsPage: Boolean, needsOtherWindow: Boolean) {
+    val act = hostActivity()
+    if (act == null || act.isFinishing || act.isDestroyed) {
+        return
+    }
+    if (needsOtherWindow) dismissSheetDialog(notifyJs = false)
     var dlg = sheetState.dialog
     var container = sheetState.container
     if (dlg == null || !dlg.isShowing || container == null) {
@@ -682,9 +693,12 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
             clipChildren = false
             clipToPadding = false
             if (Build.VERSION.SDK_INT >= 30) {
-                ImeAnimation30.observe(this, this@presentOrUpdateSheetDialog)
+                ImeAnimation30.observe(this, this@placeSheet)
+                // The system moves a floating sheet above the keyboard, so its window's inset goes back to 0 while the
+                // keyboard is open. The insets that such a sheet is given say it once.
+                if (fillsPage) addOnAttachStateChangeListener(BakeImeInsetWatcher(this@placeSheet, this))
             } else {
-                addOnAttachStateChangeListener(BakeImeWatcher(this@presentOrUpdateSheetDialog, this))
+                addOnAttachStateChangeListener(BakeImeWatcher(this@placeSheet, this))
             }
             setOnApplyWindowInsetsListener { _, insets ->
                 applyImeWindowInsets(insets)

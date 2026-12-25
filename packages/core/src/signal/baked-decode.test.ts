@@ -129,7 +129,7 @@ test('a row keeps every handler bit', () => {
     assert.equal(decodeBaked(encode(1 << bit)).roots[0].handlers, 1 << bit);
   }
   const bytes = encode(HANDLER_BUTTON | HANDLER_WHEEL | HANDLER_SCROLL | HANDLER_PRESS);
-  assert.deepEqual([...bytes.subarray(HEADER_SIZE, HEADER_SIZE + 4)], [TAG_ID.View, 0x22, 0x03, 0x00]);
+  assert.deepEqual([...bytes.subarray(HEADER_SIZE, HEADER_SIZE + 4)], [TAG_ID.View, 0x82, 0x03, 0x00]);
   assert.deepEqual(decodeBaked(bytes).roots[0].handlerNames, ['press', 'scroll', 'wheel', 'button']);
   assert.throws(() => encode(1 << 24), RangeError);
 });

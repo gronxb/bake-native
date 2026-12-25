@@ -335,7 +335,7 @@ fn gpui_clipboard_json_decoding_and_svg_current_color_raster() {
     // Verify Lucide-style `stroke="currentColor"` SVG rasterizes with non-zero alpha and full color
     let mut cache = bake_host_gpui::element::SvgImageCache::default();
     let lucide_svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5v14"/></svg>"#;
-    let img = cache.get_or_rasterize_colored(lucide_svg, 24.0, 24.0, 48, 48, 0xFFFAFAFA, 1.0);
+    let img = cache.get_or_rasterize_colored(lucide_svg, 24.0, 24.0, 48, 48, 0xFFFAFAFA);
     assert!(img.is_some(), "currentColor Lucide SVG must rasterize");
 }
 

@@ -1,6 +1,8 @@
 //! Inline-style and motion-color inheritance overrides for the `bake-css` cascade.
 
-use bake_css::{ComputedStyle as CssComputed, CssDirection, CssDisplay, CssPosition, CssTextAlign};
+use bake_css::{
+    ComputedStyle as CssComputed, CssDirection, CssDisplay, CssPosition, CssTextAlign, inherited_keyword_factor,
+};
 
 use super::convert::{argb_to_rgba, rgba_to_argb};
 use crate::line_height::inherited_css_line_height_from_inline;
@@ -14,12 +16,13 @@ use crate::tags::{DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX};
 /// `style` on top for the inherited text properties and propagating text decorations. Inline style
 /// is part of the cascade (CSS Cascade 4 §6.1), so a child inherits a parent's inline `font-weight`
 /// or `text-decoration` as it inherits a class's; on native every RN style is inline. None when
-/// the inline style sets none of them.
+/// the inline style sets none of them. An element without `parent_css` inherits from `root_css`.
 pub(crate) fn inherit_inline_style(
     css: &CssComputed,
     inline: &StyleSpecified,
     inherited: &InheritedStyle,
     parent_css: Option<&CssComputed>,
+    root_css: Option<&CssComputed>,
 ) -> Option<CssComputed> {
     let mut out: Option<CssComputed> = None;
     for entry in &inline.entries {
@@ -50,7 +53,16 @@ pub(crate) fn inherit_inline_style(
                 };
             }
             StyleKey::Color => o.color = argb_to_rgba(inherited.color),
-            StyleKey::FontSize => o.font_size = f64::from(inherited.font_size),
+            // The cascade has decided the size and its share already.
+            StyleKey::FontSize if css.has_inline_font_size => {}
+            StyleKey::FontSize => {
+                if let Some(relative) = inline.relative_font_size() {
+                    o.font_size = f64::from(inherited.font_size);
+                    // Where this is left, the cascade computes a child's size from `medium` again.
+                    let parent = parent_css.or(root_css).and_then(|p| p.font_size_keyword_factor);
+                    o.font_size_keyword_factor = inherited_keyword_factor(parent, relative);
+                }
+            }
             StyleKey::FontWeight => o.font_weight = i64::from(inherited.font_weight),
             StyleKey::FontStyle => o.italic = inherited.font_style == 1,
             StyleKey::LetterSpacing => o.letter_spacing = f64::from(inherited.letter_spacing),
@@ -343,13 +355,13 @@ mod tests {
         let mut inline = StyleSpecified::default();
         let mut inh = InheritedStyle::default();
         inline.set(StyleKey::Width, 100.0, UNIT_POINT);
-        assert!(inherit_inline_style(&base, &inline, &inh, None).is_none());
+        assert!(inherit_inline_style(&base, &inline, &inh, None, None).is_none());
 
         inline.set(StyleKey::FontWeight, 700.0, UNIT_POINT);
         inline.set(StyleKey::TextAlign, 1.0, UNIT_POINT);
         inh.font_weight = 700;
         inh.text_align = 1;
-        let derived = inherit_inline_style(&base, &inline, &inh, None).expect("inherited override");
+        let derived = inherit_inline_style(&base, &inline, &inh, None, None).expect("inherited override");
         assert_eq!(derived.font_weight, 700);
         assert_eq!(derived.text_align, CssTextAlign::Center);
     }
@@ -362,7 +374,7 @@ mod tests {
         s_css.line_through_in_effect = true;
         let mut clear_inline = StyleSpecified::default();
         clear_inline.set(StyleKey::TextDecoration, 0.0, UNIT_POINT);
-        let cleared = inherit_inline_style(&s_css, &clear_inline, &InheritedStyle::default(), None)
+        let cleared = inherit_inline_style(&s_css, &clear_inline, &InheritedStyle::default(), None, None)
             .expect("text-decoration override");
         assert!(!cleared.text_decoration_line_through);
         assert!(!cleared.line_through_in_effect);
@@ -375,6 +387,7 @@ mod tests {
             &clear_inline,
             &InheritedStyle::default(),
             Some(&parent_struck),
+            None,
         )
         .expect("text-decoration override");
         assert!(!kept.text_decoration_line_through);
@@ -388,6 +401,7 @@ mod tests {
             &clear_inline,
             &InheritedStyle::default(),
             Some(&parent_struck),
+            None,
         )
         .expect("atomic text-decoration override");
         assert!(!atomic_cleared.line_through_in_effect);
@@ -396,7 +410,7 @@ mod tests {
         let span_css = CssComputed::default();
         let mut strike_inline = StyleSpecified::default();
         strike_inline.set(StyleKey::TextDecoration, 2.0, UNIT_POINT);
-        let struck = inherit_inline_style(&span_css, &strike_inline, &InheritedStyle::default(), None)
+        let struck = inherit_inline_style(&span_css, &strike_inline, &InheritedStyle::default(), None, None)
             .expect("line-through override");
         assert!(struck.text_decoration_line_through);
         assert!(struck.line_through_in_effect);
@@ -425,7 +439,7 @@ mod tests {
         factor_inline.set(StyleKey::LineHeight, 1.5, UNIT_FR);
         let mut inh = InheritedStyle::default();
         inh.line_height = 24.0;
-        let factor_css = inherit_inline_style(&base, &factor_inline, &inh, None)
+        let factor_css = inherit_inline_style(&base, &factor_inline, &inh, None, None)
             .expect("factor line-height override");
         assert_eq!(factor_css.line_height, CssLineHeight::Factor(1.5));
 
@@ -433,7 +447,7 @@ mod tests {
         let mut normal_inline = StyleSpecified::default();
         normal_inline.set(StyleKey::LineHeight, 0.0, UNIT_AUTO);
         inh.line_height = 0.0;
-        let normal_css = inherit_inline_style(&base, &normal_inline, &inh, None)
+        let normal_css = inherit_inline_style(&base, &normal_inline, &inh, None, None)
             .expect("normal line-height override");
         assert_eq!(normal_css.line_height, CssLineHeight::Normal);
 
@@ -441,15 +455,38 @@ mod tests {
         let mut pct_inline = StyleSpecified::default();
         pct_inline.set(StyleKey::LineHeight, 150.0, UNIT_PERCENT);
         inh.line_height = 24.0;
-        let pct_css = inherit_inline_style(&base, &pct_inline, &inh, None)
+        let pct_css = inherit_inline_style(&base, &pct_inline, &inh, None, None)
             .expect("percent line-height override");
         assert_eq!(pct_css.line_height, CssLineHeight::Px(24.0));
 
         // Negative inline line-height is invalid and leaves CSS line-height untouched.
         let mut bad_inline = StyleSpecified::default();
         bad_inline.set(StyleKey::LineHeight, -1.5, UNIT_FR);
-        let bad_css = inherit_inline_style(&base, &bad_inline, &inh, None)
+        let bad_css = inherit_inline_style(&base, &bad_inline, &inh, None, None)
             .expect("inline entry inspected");
         assert_eq!(bad_css.line_height, CssLineHeight::Px(20.0));
+    }
+
+    #[test]
+    fn an_inline_font_size_keeps_its_share_of_medium_only_when_it_is_relative() {
+        use crate::style_keys::{UNIT_EM, UNIT_PERCENT, UNIT_REM};
+        let medium = CssComputed::default();
+        let mut absolute = CssComputed::default();
+        absolute.font_size_keyword_factor = None;
+        let factor = |unit, value, parent: Option<&CssComputed>, root: Option<&CssComputed>| {
+            let mut inline = StyleSpecified::default();
+            inline.set(StyleKey::FontSize, value, unit);
+            let css = inherit_inline_style(&medium, &inline, &InheritedStyle::default(), parent, root);
+            css.expect("font-size override").font_size_keyword_factor
+        };
+        for (unit, value) in [(UNIT_POINT, 15.0), (UNIT_REM, 1.0)] {
+            assert_eq!(factor(unit, value, Some(&medium), None), None);
+        }
+        for (unit, value) in [(UNIT_EM, 1.5), (UNIT_PERCENT, 150.0)] {
+            assert_eq!(factor(unit, value, Some(&medium), Some(&absolute)), Some(1.5));
+            assert_eq!(factor(unit, value, Some(&absolute), Some(&medium)), None);
+            // An element at the top of the tree has the page's root as its parent.
+            assert_eq!(factor(unit, value, None, Some(&medium)), Some(1.5));
+        }
     }
 }

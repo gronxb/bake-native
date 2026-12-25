@@ -14,17 +14,12 @@ use bake_core::a11y::{AxRole, effective_role};
 use bake_jsi::JsiValue;
 use gpui::CursorStyle;
 
-use crate::a11y::ChromeInvoke;
-use crate::scene::{collect_chrome_from_doc, compute_sheet_bounds, find_open_sheet_node};
+use crate::scene::{compute_sheet_bounds, find_open_sheet_node};
 mod scroll;
 mod click;
 
 use super::BakeDesktopHost;
 use super::pointer_stream::{PointerRecipient, pointer_recipient};
-
-/// The part of the window itself that a press reached: a sheet's backdrop, or the item of a bar. The node goes by
-/// its layout ID, which no later node gets. A pointer can come back with another node.
-type PressedControl = (u64, Option<String>);
 
 /// What the click of a primary press needs to know about its start, besides the pressed node.
 pub(super) struct PressStart {
@@ -33,8 +28,9 @@ pub(super) struct PressStart {
     released: Option<(f32, f32)>,
     /// The open Modal that kept the press from the page, by its show.
     show: Option<u64>,
-    /// The bar item or backdrop that is pressed. `Press` cannot tell a backdrop from a press that ended.
-    control: Option<PressedControl>,
+    /// The sheet whose backdrop was pressed, by its layout ID, which no later node gets. A pointer can come back
+    /// with another node. `Press` cannot tell a backdrop from a press that ended.
+    backdrop: Option<u64>,
     /// For `onPressOutside` only: "Drags and cancelled taps trigger neither callback."
     dragged: bool,
 }
@@ -59,8 +55,6 @@ enum SheetHit {
 pub(super) enum ClickRoute {
     /// Outside the presented sheet: the click dismisses it.
     DismissSheet(*mut Node),
-    /// A bar button or tab of a painted header or tab bar.
-    Chrome(ChromeInvoke),
     Node { hit: *mut Node },
 }
 
@@ -207,7 +201,6 @@ impl BakeDesktopHost {
         };
         let mut keys = Vec::new();
         let mut cur = match self.click_route(vx, hit_y) {
-            ClickRoute::Chrome(invoke) => invoke.node_ptr as *mut Node,
             ClickRoute::DismissSheet(_) => std::ptr::null_mut(),
             ClickRoute::Node { hit } => hit,
         };
@@ -347,11 +340,10 @@ impl BakeDesktopHost {
     pub fn handle_pointer_down(&mut self, x: f32, y: f32) -> bool {
         self.pressed_at = Some((x, y));
         let route = self.click_route(x, y);
-        let control = route.control();
+        let backdrop = route.backdrop();
         let hit = match route {
             ClickRoute::Node { hit } => hit,
             ClickRoute::DismissSheet(_) => std::ptr::null_mut(),
-            ClickRoute::Chrome(_) => unsafe { self.hit_test_desktop(x, y) },
         };
         self.touch_action_lock = Self::resolve_touch_action_lock(hit);
         unsafe { self.doc.note_press(hit) };
@@ -366,7 +358,7 @@ impl BakeDesktopHost {
             origin: (x, y),
             released: None,
             show: self.modal_show(),
-            control,
+            backdrop,
             dragged: false,
         });
         let over = self.nearest_pointer_node(hit);
@@ -536,12 +528,12 @@ impl BakeDesktopHost {
     /// As in browsers, a second button that goes `down` at `(x, y)` takes over the primary press,
     /// and its release ends it: the primary release then makes no click.
     fn take_over_press(&mut self, x: f32, y: f32, down: bool) {
-        let mut control = None;
+        let mut backdrop = None;
         if down {
             let hit = match self.sheet_hit(x, y) {
                 Some(SheetHit::Target(hit)) => hit,
                 Some(SheetHit::Backdrop(sheet)) => {
-                    control = ClickRoute::DismissSheet(sheet).control();
+                    backdrop = ClickRoute::DismissSheet(sheet).backdrop();
                     std::ptr::null_mut()
                 }
                 None => unsafe { self.doc.hit_test(x, y) },
@@ -551,7 +543,7 @@ impl BakeDesktopHost {
             self.doc.input.press.end();
         }
         if let Some(press) = &mut self.press_start {
-            press.control = control;
+            press.backdrop = backdrop;
         }
     }
 
@@ -608,3 +600,7 @@ impl BakeDesktopHost {
 #[cfg(test)]
 #[path = "pointer_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "pointer/inline_link_tests.rs"]
+mod inline_link_tests;

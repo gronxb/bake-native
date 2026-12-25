@@ -1,6 +1,7 @@
 //! One Taffy leaf per Text paragraph. Descendant Text nodes retain DOM geometry
 //! and event identity, but never create competing host text views.
 use super::*;
+use crate::text_extras::inherited_font_synthesis;
 use bake_host::{ResolvedTextRun, paint::PaintItem};
 use bake_text::inline::{AtomicMetrics, BoxFragment, InlineBox, InlineItem, InlineLayout, InlineLine, InlineParagraph};
 use bake_text::{BlockStyle, LineHeight, TextAlign, TextStyle, WhiteSpace};
@@ -49,6 +50,7 @@ pub(crate) struct ParagraphState {
     shaped: Option<InlineParagraph>,
     pub(super) refresh: bool,
     width: Option<MeasureWidth>,
+    /// Of the paragraph and of the texts inside it: the host has one view for all of them.
     pub(super) handlers: u32,
     runs: Vec<Run>,
     boxes: Vec<(*mut Node, Option<usize>)>,
@@ -64,8 +66,8 @@ pub(crate) struct ParagraphState {
     /// Placed `boxes`, by the same index.
     spans: Vec<placement::SpanBox>,
     /// What the host has of each run and of the ellipsis run.
-    run_argbs: Vec<u32>,
-    ellipsis_argb: Option<u32>,
+    run_paints: Vec<RunPaint>,
+    ellipsis_paint: Option<RunPaint>,
     /// CSS lists of the runs with more than one font family, by run.
     run_families: Vec<String>,
     block_font_family: String,
@@ -89,6 +91,13 @@ struct Atom {
     lines: Vec<InlineLine>,
     boxes: Vec<BoxFragment>,
     paint: Vec<PaintFragment>,
+}
+
+/// What of a run can change without a change of its text or place.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct RunPaint {
+    argb: u32,
+    synthesis: u8,
 }
 
 #[derive(PartialEq)]
@@ -202,12 +211,13 @@ impl ParagraphState {
                 m.letter_spacing,
                 m.line_height,
             )
+            .with_synthesis(inherited_font_synthesis(n))
         }));
         if self.has_ellipsis {
             // CSS Overflow 4 §4.1: ellipsis is styled according to the block (not the cut span).
             // Empty text leaves plain-text concatenation / a11y unchanged while carrying exact block style.
             let m = build_applied_text_meta(&*root, [0.; 4]);
-            out.push(ResolvedTextRun::from_str(
+            let run = ResolvedTextRun::from_str(
                 "",
                 &self.block_font_family,
                 m.argb,
@@ -217,7 +227,8 @@ impl ParagraphState {
                 0,
                 m.letter_spacing,
                 m.line_height,
-            ));
+            );
+            out.push(run.with_synthesis(inherited_font_synthesis(root)));
         }
         out
     }
@@ -367,7 +378,6 @@ impl Builder {
     ) {
         let dpr = metrics.dpr;
         let n = &*ptr;
-        self.state.handlers |= n.handlers;
         if let Some(raw) = n.text.as_deref() {
             let transformed = apply_text_transform(raw, n.computed.inherited.text_transform);
             self.push(ptr, &transformed, s.white_space);
@@ -405,7 +415,6 @@ impl Builder {
                 let geometry = geometry::atomic(&c.computed, &self.boxes[index], self.state.basis, &inner.layout);
                 let item = self.items.len();
                 self.items.push(InlineItem::Atomic { parent, vertical_align });
-                self.state.handlers |= inner.handlers;
                 self.state.relative_basis |= inner.relative_basis;
                 let first = self.state.runs.len();
                 for f in &mut inner.paint {
@@ -437,6 +446,19 @@ impl Builder {
     }
 }
 
+unsafe fn shown_handlers(n: &Node) -> u32 {
+    let shown = n.children.iter().filter(|&&c| (*c).computed.display != DISPLAY_NONE);
+    shown.fold(n.handlers, |mask, &c| mask | shown_handlers(&*c))
+}
+
+/// After a new handler in a paragraph, which needs no new layout.
+pub(super) unsafe fn refresh_handlers(ptr: *mut Node) {
+    if (*ptr).paragraph.is_some() {
+        let handlers = shown_handlers(&*ptr);
+        (*ptr).paragraph.as_mut().unwrap().handlers = handlers;
+    }
+}
+
 unsafe fn prepare(
     ptr: *mut Node,
     metrics: &mut Measurement<impl NativeHostConfig>,
@@ -457,6 +479,7 @@ unsafe fn prepare(
         b.boxes.reserve(boxes);
         b.items.reserve(runs + 2 * boxes);
     }
+    b.state.handlers = shown_handlers(root);
     b.collect(ptr, None, block.clone(), metrics, styled, font);
     // A viewport or media change restyles every node. If only geometry
     // changed, break the existing shaped paragraph at its new width.

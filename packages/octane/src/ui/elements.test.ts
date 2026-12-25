@@ -6,6 +6,7 @@ import { test } from 'vitest';
 import { build as viteBuild } from 'vite';
 import { compile } from 'octane/compiler';
 import { lowerViews } from '../../compiler/lower-views.ts';
+import { stepThroughFields } from '../../../core/test/text-field-focus.ts';
 import { createTestRoot } from '../../test/host-commands.js';
 
 const uiDir = dirname(fileURLToPath(import.meta.url));
@@ -13,13 +14,13 @@ const source = readFileSync(new URL('./elements.tsrx', import.meta.url), 'utf8')
 const css = readFileSync(new URL('../../../core/src/ui/ui.css', import.meta.url), 'utf8');
 const nativeCss = css.slice(0, css.indexOf('@supports not (-bake-native: true)'));
 
-async function loadSlider(target: 'web' | 'windows' | 'mac' | 'android') {
+async function loadUi(target: 'web' | 'windows' | 'mac' | 'android', file: string) {
   const output = await viteBuild({
     logLevel: 'silent',
     define: { 'import.meta.env.BAKE_TARGET': JSON.stringify(target) },
     plugins: [
       {
-        name: 'compile-tsrx-slider-test',
+        name: 'compile-tsrx-ui-test',
         transform(code, id) {
           if (!id.endsWith('.tsrx')) return null;
           const compiled = compile(lowerViews(code, id, target)?.code ?? code, id, {
@@ -40,7 +41,7 @@ async function loadSlider(target: 'web' | 'windows' | 'mac' | 'android') {
     build: {
       write: false,
       minify: false,
-      lib: { entry: join(uiDir, 'slider.tsrx'), formats: ['es'] },
+      lib: { entry: join(uiDir, file), formats: ['es'] },
       rollupOptions: {
         external: [
           'octane',
@@ -54,7 +55,8 @@ async function loadSlider(target: 'web' | 'windows' | 'mac' | 'android') {
   });
   const chunks = Array.isArray(output) ? output : [output];
   const [chunk] = chunks.flatMap((o) => ('output' in o ? o.output : [])).filter((item) => item.type === 'chunk');
-  const linked = chunk.code.replace(/(from|import) ["']([^"']+)["']/g, (_, keyword, specifier) => {
+  const code = chunk.code.replace(/import ["'][^"']+\.css["'];?/g, '');
+  const linked = code.replace(/(from|import) ["']([^"']+)["']/g, (_, keyword, specifier) => {
     const id =
       specifier === 'bake:renderer' || (target !== 'web' && specifier === 'octane')
         ? 'octane/universal/native'
@@ -81,7 +83,7 @@ test('Octane BottomSheet anchors native sheet to bottom via Modal and scrollable
 
 test('Octane Slider forwards style and class/className across Web, Windows, macOS, and Android without clobbering defaults', async () => {
   // Web (CssSlider + appearance="native" <input type="range">)
-  const { Slider: WebSlider } = await loadSlider('web');
+  const { Slider: WebSlider } = await loadUi('web', 'slider.tsrx');
   for (const [props, expectedTag, expectedClass, expectedStyle] of [
     [{ value: 0.5 }, 'div', 'bake-ui-slider', undefined],
     [
@@ -117,7 +119,7 @@ test('Octane Slider forwards style and class/className across Web, Windows, macO
 
   // Windows & macOS (CssSlider on native bake-container)
   for (const target of ['windows', 'mac'] as const) {
-    const { Slider: DesktopSlider } = await loadSlider(target);
+    const { Slider: DesktopSlider } = await loadUi(target, 'slider.tsrx');
     const { root, commands } = createTestRoot();
     try {
       root.render(DesktopSlider, { value: 0.25, class: 'custom', style: { width: '100%' } });
@@ -132,7 +134,7 @@ test('Octane Slider forwards style and class/className across Web, Windows, macO
   }
 
   // Android (RangeSlider on native bake-slider)
-  const { Slider: AndroidSlider } = await loadSlider('android');
+  const { Slider: AndroidSlider } = await loadUi('android', 'slider.tsrx');
   {
     const { root, commands } = createTestRoot();
     try {
@@ -157,7 +159,7 @@ test('Octane Slider forwards style and class/className across Web, Windows, macO
 
 test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic width changes via getBoundingClientRect at press', async () => {
   for (const target of ['windows', 'mac', 'web'] as const) {
-    const { Slider: TargetSlider } = await loadSlider(target);
+    const { Slider: TargetSlider } = await loadUi(target, 'slider.tsrx');
     const { root, commands } = createTestRoot();
     const values: number[] = [];
     const renderAt = (value: number) =>
@@ -220,15 +222,319 @@ test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic wi
   }
 });
 
-test('Octane macOS Slider shares CssSlider outside and inside Host while iOS keeps SwiftSlider/RangeSlider', () => {
+test('Octane Universal UI is SwiftUI inside a Host on iOS only', () => {
+  const indexSrc = readFileSync(new URL('./index.tsrx', import.meta.url), 'utf8');
   const sliderSrc = readFileSync(new URL('./slider.tsrx', import.meta.url), 'utf8');
   const swiftHostSrc = readFileSync(new URL('./swift-host.tsrx', import.meta.url), 'utf8');
   const swiftUiSrc = readFileSync(new URL('../swift-ui/index.tsrx', import.meta.url), 'utf8');
   assert.match(sliderSrc, /BAKE_TARGET === 'windows' \|\| import\.meta\.env\.BAKE_TARGET === 'mac'/);
   assert.match(sliderSrc, /export const Slider = WEB \|\| DESKTOP \? TrackSlider : RangeSlider;/);
-  assert.match(
-    swiftHostSrc,
-    /export function Slider\(props\) @\{\s*@if \(!MAC && useContext\(InHost\)\) \{\s*<SwiftSlider props=\{props\} \/>\s*\} @else \{\s*<E\.Slider \{\.\.\.props\} \/>\s*\}\s*\}/,
-  );
-  assert.match(swiftUiSrc, /@else if \(MAC\) \{\s*<CssSlider\b/);
+  // `false` would turn SwiftUI's measuring off, so it is not passed on.
+  assert.match(swiftHostSrc, /<swiftui-host\b[^>]*matchContents=\{p\.props\.matchContents \|\| undefined\}/);
+  assert.match(indexSrc, /const SWIFT_UI = import\.meta\.env\.BAKE_TARGET === 'ios';/);
+  assert.doesNotMatch(swiftHostSrc, /BAKE_TARGET === |\bMAC\b/);
+  assert.doesNotMatch(swiftUiSrc, /BAKE_TARGET === 'mac'|\bMAC\b/);
+});
+
+test('Octane controls of the shared elements keep their name, state and press action on macOS', async () => {
+  const { Switch, Checkbox, Button } = await loadUi('mac', 'elements.tsrx');
+  for (const [Control, role, props, name] of [
+    [Switch, 'switch', { label: 'Wi-Fi', value: true }, 'Wi-Fi'],
+    [Checkbox, 'checkbox', { label: 'Terms', value: true }, 'Terms'],
+    [Button, 'button', { label: 'Save' }, undefined],
+  ] as const) {
+    const calls: unknown[] = [];
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(Control, {
+        ...props,
+        onValueChange: (value: boolean) => calls.push(value),
+        onPress: () => calls.push('press'),
+      });
+      const control = commands.find((c) => c.op === 'create' && c.props.role === role);
+      assert.ok(control, `${role} is on screen`);
+      assert.equal(control.type, 'bake-container');
+      assert.equal(control.props['aria-label'], name);
+      assert.equal(control.props['aria-disabled'], 'false');
+      // The desktop host focuses a box with a press handler and presses it on Space and Enter.
+      const click = commands.find((c) => c.op === 'event' && c.type === 'onClick');
+      root.dispatchEvent(click.listener.id, {});
+      assert.deepEqual(calls, [role === 'button' ? 'press' : false]);
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
+test('KeyboardController reaches the text fields inside an Octane Host on macOS', async () => {
+  const { Fields } = await loadUi('mac', '../../test/host-fields.tsrx');
+  const { root, commands } = createTestRoot();
+  try {
+    root.render(Fields, {});
+    stepThroughFields(commands, 'macos', ['Name', 'City']);
+  } finally {
+    root.unmount();
+  }
+});
+
+test('Octane Header and TabBar route web, macOS, and Windows to shared CSS modules while iOS and Android keep native bars', () => {
+  const headerSrc = readFileSync(new URL('./header.tsrx', import.meta.url), 'utf8');
+  const cssHeaderSrc = readFileSync(new URL('./css-header.tsrx', import.meta.url), 'utf8');
+  const tabBarSrc = readFileSync(new URL('./tab-bar.tsrx', import.meta.url), 'utf8');
+  const cssTabBarSrc = readFileSync(new URL('./css-tab-bar.tsrx', import.meta.url), 'utf8');
+  for (const src of [headerSrc, tabBarSrc]) {
+    assert.match(src, /BAKE_TARGET === 'web'/);
+    assert.match(src, /BAKE_TARGET === 'mac'/);
+    assert.match(src, /BAKE_TARGET === 'windows'/);
+  }
+  assert.match(cssHeaderSrc, /import '@bake-native\/core\/ui\.css';/);
+  assert.match(cssHeaderSrc, /'bake-ui-header'/);
+  assert.match(cssHeaderSrc, /height: `\$\{props\.largeTitle \? headerHeights\.large : headerHeights\.standard\}px`/);
+  assert.match(cssHeaderSrc, /@if \(!props\.largeTitle && props\.subtitle\)/);
+  assert.match(cssHeaderSrc, /activateOnKey/);
+  assert.match(cssTabBarSrc, /tabindex=\{t\.disabled \? -1 : 0\}/);
+  assert.match(cssTabBarSrc, /onKeyDown=/);
+  // The icon is core's choice (core's tab-icon-path.test.ts), as in React.
+  assert.match(cssTabBarSrc, /d=\{tabIconPath\(t, t\.id === props\.selected\)\}/);
+});
+
+test('A badge of the Octane CSS bars is the description of its button or tab, exactly when it is drawn', async () => {
+  for (const target of ['web', 'windows', 'mac'] as const) {
+    const [{ CssHeader }, { CssTabBar }] = await Promise.all([
+      loadUi(target, 'css-header.tsrx'),
+      loadUi(target, 'css-tab-bar.tsrx'),
+    ]);
+    for (const [badge, text] of [
+      [3, '3'],
+      [0, '0'],
+      ['new', 'new'],
+      ['', undefined],
+      [null, undefined],
+      [undefined, undefined],
+    ] as const) {
+      // One button with a symbol and one with text.
+      const items = [
+        { id: 'star', systemImage: 'star.fill', badge },
+        { id: 'clear', title: 'Clear', badge },
+      ];
+      const tabs = [{ id: 'inbox', title: 'Inbox', icon: 'inbox', badge }];
+      for (const [Bar, props, owner, badgeClass, count] of [
+        [
+          CssHeader,
+          { title: 'Contacts', leftItems: items, rightItems: items },
+          'bake-ui-header-item',
+          'bake-ui-header-badge',
+          4,
+        ],
+        [CssTabBar, { tabs, selected: 'inbox' }, 'bake-ui-tab', 'bake-ui-badge', 1],
+      ] as const) {
+        const { root, commands } = createTestRoot();
+        try {
+          root.render(Bar, props);
+          const created = commands.filter((c) => c.op === 'create').map((c) => c.props);
+          const has = (name: string) =>
+            created.filter((p) =>
+              String(p.class ?? '')
+                .split(' ')
+                .includes(name),
+            );
+          const at = `${target} ${owner} ${JSON.stringify(badge)}`;
+          assert.deepEqual(
+            has(owner).map((p) => p['aria-description']),
+            Array(count).fill(text),
+            at,
+          );
+          assert.deepEqual(
+            has(badgeClass).map((p) => p['aria-hidden']),
+            Array(text === undefined ? 0 : count).fill('true'),
+            at,
+          );
+        } finally {
+          root.unmount();
+        }
+      }
+    }
+  }
+});
+
+test('A tab of the Octane CSS tab bar shows the text of its badge, and a tab without one draws nothing for it', async () => {
+  const tabs = [
+    { id: 'inbox', title: 'Inbox', badge: 3 },
+    { id: 'home', title: 'Home' },
+  ];
+  for (const target of ['web', 'windows', 'mac'] as const) {
+    const { CssTabBar } = await loadUi(target, 'css-tab-bar.tsrx');
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(CssTabBar, { tabs, selected: 'home' });
+      const textsIn = (parent: number | null): string[] =>
+        commands
+          .filter((c) => c.op === 'insert' && c.parent === parent)
+          .flatMap(({ id }) => {
+            const { type, props } = commands.find((c) => c.op === 'create' && c.id === id);
+            return type === '#text' ? [props.value] : textsIn(id);
+          });
+      assert.deepEqual(textsIn(null), ['Inbox', '3', 'Home'], target);
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
+/** Renders one of the CSS bars on each target that draws it, and gives `check` what it created. */
+async function eachCssBar(
+  file: 'css-header.tsrx' | 'css-tab-bar.tsrx',
+  props: object,
+  check: (target: string, bar: { named(name: string): any[]; commands: any[]; root: any }) => void,
+) {
+  for (const target of ['web', 'windows', 'mac'] as const) {
+    const ui = await loadUi(target, file);
+    const { root, commands } = createTestRoot();
+    const named = (name: string) =>
+      commands.filter(
+        (c) =>
+          c.op === 'create' &&
+          String(c.props.class ?? '')
+            .split(' ')
+            .includes(name),
+      );
+    try {
+      root.render(ui.CssHeader ?? ui.CssTabBar, props);
+      check(target, { named, commands, root });
+    } finally {
+      root.unmount();
+    }
+  }
+}
+
+test('The title of the Octane CSS header is a heading only when there is one, and keeps its place without', async () => {
+  for (const [title, role, level] of [
+    ['Contacts', 'heading', '1'],
+    [undefined, undefined, undefined],
+    [null, undefined, undefined],
+    ['', undefined, undefined],
+    ['  ', undefined, undefined],
+  ] as const) {
+    const props = { title, rightItems: [{ id: 'done', title: 'Done' }] };
+    await eachCssBar('css-header.tsrx', props, (target, { named }) => {
+      const titles = named('bake-ui-header-title');
+      const at = `${target} ${JSON.stringify(title)}`;
+      assert.equal(titles.length, 1, at);
+      assert.equal(titles[0].props.role, role, at);
+      assert.equal(titles[0].props['aria-level'], level, at);
+    });
+  }
+});
+
+test('The title of the Octane CSS header becomes a heading when its text arrives, and stops when it goes', async () => {
+  for (const target of ['web', 'windows', 'mac'] as const) {
+    const { CssHeader } = await loadUi(target, 'css-header.tsrx');
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(CssHeader, {});
+      const { id } = commands.find(
+        (c) => c.op === 'create' && String(c.props.class).split(' ').includes('bake-ui-header-title'),
+      );
+      const roleAfter = (title?: string) => {
+        commands.length = 0;
+        root.render(CssHeader, { title });
+        return commands
+          .filter((c) => c.op === 'update' && c.id === id)
+          .map((c) => [c.props.role, c.props['aria-level']]);
+      };
+      assert.deepEqual(roleAfter('Contacts'), [['heading', '1']], target);
+      assert.deepEqual(roleAfter(), [[undefined, undefined]], target);
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
+test('An empty color of the Octane CSS tab bar is the default color, as a missing one', async () => {
+  const tabs = [
+    { id: 'home', icon: 'home' },
+    { id: 'inbox', icon: 'inbox' },
+  ];
+  for (const [colors, want] of [
+    [{}, ['#007aff', '#8e8e93']],
+    [{ tintColor: '', inactiveTintColor: '' }, ['#007aff', '#8e8e93']],
+    [{ tintColor: '#0f766e', inactiveTintColor: '#334155' }, ['#0f766e', '#334155']],
+  ] as const) {
+    await eachCssBar('css-tab-bar.tsrx', { tabs, selected: 'home', ...colors }, (target, { named, commands }) => {
+      const at = `${target} ${JSON.stringify(colors)}`;
+      assert.deepEqual(
+        named('bake-ui-tab').map((c) => c.props.style.color),
+        want,
+        at,
+      );
+      const paths = commands.filter((c) => c.op === 'create' && c.type === 'path');
+      assert.deepEqual(
+        paths.map((c) => c.props.fill),
+        want,
+        at,
+      );
+    });
+  }
+});
+
+test('A tab of the Octane CSS tab bar without a title is named by its id', () =>
+  eachCssBar('css-tab-bar.tsrx', { tabs: [{ id: 'profile', icon: 'person' }] }, (target, { named, commands }) => {
+    assert.deepEqual(
+      named('bake-ui-tab').map((c) => c.props['aria-label']),
+      ['profile'],
+      target,
+    );
+    const texts = commands.filter((c) => c.op === 'create' && c.type === '#text');
+    assert.deepEqual(
+      texts.map((c) => c.props.value),
+      ['profile'],
+      target,
+    );
+  }));
+
+test('A disabled button of the Octane CSS header takes no press, and an enabled one gives its id', async () => {
+  const pressed: string[] = [];
+  const props = {
+    title: 'Contacts',
+    leftItems: [{ id: 'add', title: 'Add', disabled: true }],
+    rightItems: [{ id: 'star', title: 'Star' }],
+    onItemPress: (id: string) => pressed.push(id),
+  };
+  await eachCssBar('css-header.tsrx', props, (target, { named, commands, root }) => {
+    const [add, star] = named('bake-ui-header-item');
+    const listeners = (id: number) => commands.filter((c) => c.op === 'event' && c.id === id && c.listener);
+    // A browser sends no click to a disabled <button>. The other targets have no such element.
+    if (target === 'web') assert.deepEqual([add.type, add.props.disabled], ['button', true]);
+    else assert.deepEqual(listeners(add.id), [], target);
+    const click = listeners(star.id).find((c) => c.type === 'onClick');
+    assert.ok(click, target);
+    pressed.length = 0;
+    root.dispatchEvent(click.listener.id, {});
+    assert.deepEqual(pressed, ['star'], target);
+  });
+});
+
+test('A tab of the Octane CSS tab bar gives its id, and says when it was selected already', async () => {
+  const picked: unknown[] = [];
+  const props = {
+    tabs: [{ id: 'home', icon: 'home' }, { id: 'inbox' }, { id: 'locked', disabled: true }],
+    selected: 'home',
+    onSelect: (id: string, how: object) => picked.push([id, how]),
+  };
+  await eachCssBar('css-tab-bar.tsrx', props, (target, { named, commands, root }) => {
+    picked.length = 0;
+    for (const tab of named('bake-ui-tab')) {
+      const click = commands.find((c) => c.op === 'event' && c.id === tab.id && c.type === 'onClick' && c.listener);
+      assert.ok(click, target);
+      root.dispatchEvent(click.listener.id, {});
+    }
+    assert.deepEqual(
+      picked,
+      [
+        ['home', { reselect: true }],
+        ['inbox', { reselect: false }],
+      ],
+      target,
+    );
+  });
 });

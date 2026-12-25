@@ -9,10 +9,11 @@ import android.text.style.MetricAffectingSpan
 import android.view.View
 import com.bakenative.BakeFontRegistry
 import com.bakenative.BakeInlineRun
+import com.bakenative.BakeResolvedFont
 import com.bakenative.BakeText
+import com.bakenative.BakeTextInput
 import com.bakenative.BakeTypefaceCache
 import com.bakenative.BakeViewHost
-import com.bakenative.FONT_SYNTHESIS_ALL
 import com.bakenative.applyInlineRuns
 import com.bakenative.applyRuns
 import com.bakenative.parseCssFamilyList
@@ -32,6 +33,7 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
         first.italic != 0, first.textDecoration, text.textOverflow, text.direction,
         first.lineHeight, first.letterSpacing, top, right, bottom, left,
     )
+    if (view is BakeTextInput && text.runs.isNotEmpty()) view.applyRunFamily(first.fontFamily)
     if (view !is BakeText) return
     if (text.runs.isNotEmpty()) view.applyRunFamily(first.fontFamily)
     // Only the pieces of inline paint are drawn from the runs. Core sends the paint first.
@@ -53,7 +55,8 @@ private fun BakeInlineRun.take(run: DecodedTextRun): Boolean {
     val runItalic = run.italic != 0
     if (text == run.text && fontFamily == run.fontFamily && argb == run.argb && fontSizeDp == run.fontSize &&
         weight == run.weight && italic == runItalic && textDecoration == run.textDecoration &&
-        letterSpacingDp == run.letterSpacing && lineHeightDp == run.lineHeight
+        letterSpacingDp == run.letterSpacing && lineHeightDp == run.lineHeight &&
+        synthesis == run.synthesis
     ) return false
     text = run.text
     fontFamily = run.fontFamily
@@ -64,6 +67,7 @@ private fun BakeInlineRun.take(run: DecodedTextRun): Boolean {
     textDecoration = run.textDecoration
     letterSpacingDp = run.letterSpacing
     lineHeightDp = run.lineHeight
+    synthesis = run.synthesis
     return true
 }
 
@@ -76,7 +80,7 @@ internal fun BakeText.ensureStyledText() {
         inlineRuns.map {
             DecodedTextRun(
                 it.text, it.fontFamily, it.argb, it.weight, if (it.italic) 1 else 0, it.textDecoration,
-                it.fontSizeDp, it.letterSpacingDp, it.lineHeightDp,
+                it.fontSizeDp, it.letterSpacingDp, it.lineHeightDp, it.synthesis,
             )
         },
         density,
@@ -89,7 +93,12 @@ private fun styledText(value: String, runs: List<DecodedTextRun>, density: Float
     for (run in runs) {
         if (run.text.isEmpty()) continue
         val end = start + run.text.length
-        styled.setSpan(RunSpan(run, density), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val font = BakeFontRegistry.resolve(
+            parseCssFamilyList(run.fontFamily), run.weight, run.italic != 0, run.synthesis, run.text,
+        )
+        styled.setSpan(RunSpan(run, density, font), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        // After the span of the run, whose font they replace.
+        font?.runs?.let { BakeFontRegistry.addSpans(styled, start, it) }
         start = end
     }
     styled.setSpan(RunHeights, 0, styled.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
@@ -97,15 +106,14 @@ private fun styledText(value: String, runs: List<DecodedTextRun>, density: Float
 }
 
 // Spans outlive the borrowed run, so capture only the drawing values.
-private class RunSpan(run: DecodedTextRun, density: Float) : MetricAffectingSpan() {
+private class RunSpan(run: DecodedTextRun, density: Float, font: BakeResolvedFont?) : MetricAffectingSpan() {
     val lineHeight = (run.lineHeight * density).roundToInt()
     private val spacing = if (run.fontSize > 0f) run.letterSpacing / run.fontSize else 0f
     private val color = run.argb
     private val decoration = run.textDecoration
     private val sizePx = run.fontSize * density
-    private val face = BakeFontRegistry.resolve(
-        parseCssFamilyList(run.fontFamily), run.weight, run.italic != 0, FONT_SYNTHESIS_ALL, run.text,
-    )?.primaryTypeface ?: BakeTypefaceCache.getForText(run.text, run.weight, run.italic != 0)
+    private val face = font?.primaryTypeface
+        ?: BakeTypefaceCache.getForText(run.text, run.weight, run.italic != 0, run.synthesis)
 
     override fun updateMeasureState(paint: TextPaint) {
         paint.typeface = face

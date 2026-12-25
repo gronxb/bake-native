@@ -17,7 +17,7 @@ const IS_DEV_BUNDLE = typeof __BAKE_DEV__ !== 'undefined' && __BAKE_DEV__;
 export function defaultHandlers(rec) {
   if (IS_DEV_BUNDLE && svgLoadHandlers(rec)) return svgLoadHandlers(rec);
   const button = standsForButton(rec) ? HANDLER_BUTTON : 0;
-  if (rec.type === 'swiftui-button' || isControlLabel(rec) || isCheckableRec(rec)) return EVENT_TO_MASK.click | button;
+  if (isControlLabel(rec) || isCheckableRec(rec)) return EVENT_TO_MASK.click | button;
   return isTextFieldRec(rec) ? TEXT_FIELD_MASK : button;
 }
 

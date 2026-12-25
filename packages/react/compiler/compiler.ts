@@ -12,11 +12,13 @@ import {
   checkSafeAreaEdgesSyntax,
   decodeMappings,
   elementRefIssues,
+  isNullishNode,
   lineStartsOf,
   parseSync,
   SUPPORT,
   UI_COMPONENTS,
   targetSides,
+  SWIFT_UI_TARGETS,
   UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,
 } from 'bake-native/compiler';
@@ -31,6 +33,7 @@ import {
   isPlatform,
   rootParams,
 } from './source-bindings.ts';
+import { unsentEventIssue } from '@bake-native/core/host';
 import { checkReactStyle, literal } from './style-check.ts';
 import * as contract from '../src/primitives.contract.js';
 import { reactViewWrapper } from './native-view-codegen.ts';
@@ -144,8 +147,7 @@ function checkSource(
   let scope = index;
   const report = (node: any, id: any, message: any, subject?: any) =>
     result.errors.push({ ...loc(file, source, node.start), id, subject, message });
-  const native = target !== 'web',
-    apple = target === 'ios' || target === 'mac';
+  const native = target !== 'web';
   // Only app sources shared with native have a portable intrinsic host contract.
   const shared = native || !/(?:^|\/)node_modules\/|\.web\.[^.]+$/.test(file);
   const hostProps: any[] = [];
@@ -198,11 +200,11 @@ function checkSource(
       );
       return;
     }
-    if (swift && !apple) {
+    if (swift && !SWIFT_UI_TARGETS.includes(target)) {
       report(
         tagNode,
         'ui-swift-ui-target',
-        `SwiftUI ${name} only renders on ios and mac. Use @bake-native/react/ui here or guard it with import.meta.env.BAKE_TARGET.`,
+        `SwiftUI ${name} only renders on ${SWIFT_UI_TARGETS.join(' and ')}. Use @bake-native/react/ui here or guard it with import.meta.env.BAKE_TARGET.`,
         name,
       );
       return;
@@ -281,6 +283,12 @@ function checkSource(
           }
         if (key === 'style') checkStyle(value, null, at);
       } else if (primitive) {
+        const handled = native && alternatives(value, scope).some((branch) => !isNullishNode(branch));
+        const unsent = handled && unsentEventIssue(key, target);
+        if (unsent) {
+          report(at, unsent.id, unsent.message, key);
+          continue;
+        }
         const imageSource = name === 'Image' && key === 'source';
         if (name === 'SafeAreaView' && key === 'edges') {
           for (const branch of alternatives(value, scope, new Set(), false)) {
@@ -330,7 +338,7 @@ function checkSource(
           );
         else if (spec?.values?.[key] && v !== undefined && !spec.values[key].includes(v))
           report(at, 'ui-value', `Use one of ${spec.values[key].join(', ')} for ${name}.${key}.`, key);
-        if (universal && apple && name !== 'Host' && key === 'style') {
+        if (universal && SWIFT_UI_TARGETS.includes(target) && name !== 'Host' && key === 'style') {
           for (const val of alternatives(value, scope))
             if (
               val?.type !== 'ObjectExpression' ||

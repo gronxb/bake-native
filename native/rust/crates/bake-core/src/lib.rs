@@ -12,6 +12,7 @@
 
 pub mod a11y;
 pub mod baked;
+mod border;
 pub mod controls;
 pub mod css_bridge;
 pub mod custom_view;
@@ -35,6 +36,7 @@ mod node_release;
 pub mod overlay;
 pub mod paint_effects;
 pub mod paint_order;
+pub mod place;
 pub mod prefetch;
 pub mod press;
 pub mod press_intent;

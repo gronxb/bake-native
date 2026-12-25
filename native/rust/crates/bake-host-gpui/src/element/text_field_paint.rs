@@ -9,9 +9,12 @@ use gpui::{
 };
 
 use crate::fonts::AppFontRegistry;
-use crate::text_field::{FieldLines, FieldStyle, Rect, ShownText, field_insets, field_line_height};
+use crate::text_field::{
+    FieldLines, FieldStyle, Rect, ShownText, field_insets, field_line_height, field_text_height,
+    text_in_line,
+};
 
-use super::controls_paint::{ControlPaintParams, resolve_placeholder_hsla};
+use super::controls_paint::ControlPaintParams;
 use super::geometry::{argb_to_hsla, inset_bounds};
 
 /// The font of a field. Painting and finding a place in the text use the same one.
@@ -138,10 +141,11 @@ pub(super) fn paint_text_control(
     let style = FieldStyle {
         width: inner.size.width.into(),
         height: inner.size.height.into(),
-        line_height: field_line_height(font_size),
+        line_height: field_line_height(p.line_height, font_size),
         align: p.text_align,
         multiline: matches!(p.kind, ControlKind::TextArea),
     };
+    let text_height = field_text_height(font_size);
     let ts = window.text_system().clone();
     let measure = |s: &str| font.measure(&ts, s);
     let place = |r: Rect| Bounds {
@@ -151,7 +155,7 @@ pub(super) fn paint_text_control(
 
     let shown = ShownText::new(p.value, p.secure);
     let (text, kept, text_color) = if p.value.is_empty() {
-        let color = resolve_placeholder_hsla(p.placeholder_color_argb, color_argb, ctrl_opacity);
+        let color = argb_to_hsla(p.placeholder_color_argb, ctrl_opacity);
         (p.placeholder, None, color)
     } else {
         (shown.as_str(), p.lines, color)
@@ -176,6 +180,7 @@ pub(super) fn paint_text_control(
                 cx,
             );
             if let Some(r) = composed.as_ref().and_then(|range| lines.span(index, range)) {
+                let r = text_in_line(r, text_height);
                 let under = Rect {
                     y: r.y + r.h - 2.0,
                     h: 2.0,
@@ -195,6 +200,7 @@ pub(super) fn paint_text_control(
             } else {
                 lines.caret(shown.of_value(p.cursor_utf8))
             };
+            let caret = text_in_line(caret, text_height);
             let caret = Rect {
                 y: caret.y + 1.0,
                 h: (caret.h - 2.0).max(8.0),
