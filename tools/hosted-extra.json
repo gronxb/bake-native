@@ -808,5 +808,52 @@
       "NarrowTextTests/testOnlyAPieceThatSticksOutNeedsRoom": "passed",
       "NarrowTextTests/testALineWithoutWidthHasOneCharacter": "passed"
     }
+  },
+  "list-place-repaired": {
+    "commit": "6532edc2ca4910cbb574565ee385b30d33c9ef48",
+    "rust": true,
+    "only": [
+      "BakeListPlaceTests",
+      "BakeListUIKitTests",
+      "BakeListMetricsTests",
+      "BakeListOrderTests",
+      "BakeListSlotsTests"
+    ],
+    "expected": {
+      "BakeListPlaceTests/testTheListIsWhereChromiumHasIt": "passed",
+      "BakeListPlaceTests/testAListThatOnlyKeepsItsOffsetFailsTheTable": "passed",
+      "BakeListPlaceTests/testValuesMoveWithTheirRows": "passed",
+      "BakeListPlaceTests/testRowsAndOffsetChangeBeforeTheNextFrame": "passed",
+      "BakeListPlaceTests/testAnAnimatedScrollToIndexGoesOnToItsRow": "passed",
+      "BakeListPlaceTests/testTwoChangesInOneEventBothCount": "passed",
+      "BakeListPlaceTests/testAViewThatIsMadeAgainTakesNoOldChange": "passed",
+      "BakeListUIKitTests/testDidEndDisplayingReuseSameRowAndShrinkToZeroUnbindsInCore": "passed",
+      "BakeListUIKitTests/testDynamicHeightLiveGrowthAnchorsScrollInUIKit": "passed",
+      "BakeListUIKitTests/testDynamicHeightSlotLayoutCoreRectsLayoutDumpAndA11y": "passed",
+      "BakeListUIKitTests/testFlagConstantsMatchBakeCoreHeader": "passed",
+      "BakeListUIKitTests/testInvertedCountGrowthDoesNotCauseSpuriousUnbindRebindChurn": "passed",
+      "BakeListUIKitTests/testInvertedTimelineInBakeNativeRootViewPlacesRowZeroAtBottom": "passed",
+      "BakeListUIKitTests/testNoReentrantCallbacksDuringBakeDocCommitAndFlushPostCommit": "passed",
+      "BakeListUIKitTests/testRegisterAndUnregisterSlotMiddleStability": "passed",
+      "BakeListUIKitTests/testReusedSlotWithInlinePaintShowsTheRunsOfItsNewRow": "passed",
+      "BakeListUIKitTests/testRowsCommandInBakeNativeRootViewMovesHeightsAndKeepsThePlace": "passed",
+      "BakeListUIKitTests/testScrollContainerForTestSettlesDynamicSlotMeasurementsAndCoreRects": "passed",
+      "BakeListUIKitTests/testScrollToIndexCommandInBakeNativeRootViewDynamicAndInverted": "passed",
+      "BakeListUIKitTests/testScrollToProgrammaticScrollContainerForTestAndJsScrollEvent": "passed",
+      "BakeListUIKitTests/testStickyToBottomStreamingAppendAndUnpinInUIKit": "passed",
+      "BakeListMetricsTests/testAlignToEndShortAndOverflowingLists": "passed",
+      "BakeListMetricsTests/testDynamicHeightScrollAnchorPreservationAboveAndBelowViewport": "passed",
+      "BakeListMetricsTests/testHeightIndexPrefixSumDynamicUpdatesAndIncrementalExtend": "passed",
+      "BakeListMetricsTests/testInvertedTimelineCoordinatesAnchorAndVisibleRange": "passed",
+      "BakeListMetricsTests/testRowsAtTheFrontMoveMeasuredHeightsAndKeepThePlace": "passed",
+      "BakeListMetricsTests/testScrollOffsetForIndexNormalDynamicAndInverted": "passed",
+      "BakeListMetricsTests/testStickyToBottomStreamingAppendLiveGrowthUnpinAndRepin": "passed",
+      "BakeListOrderTests/testGrowthAfterHydrationBindsOnlyNewlyVisibleRows": "passed",
+      "BakeListOrderTests/testResizePreservesVisibleBindings": "passed",
+      "BakeListOrderTests/testScrollBeforeHydrationBindsOnlyTheCurrentWindowWhenReady": "passed",
+      "BakeListOrderTests/testVisibleRowsFollowDataThroughAdoptionScrollAndFiltering": "passed",
+      "BakeListSlotsTests/testBakedSlotsKeepTheirIndicesUntilRecyclingStarts": "passed",
+      "BakeListSlotsTests/testRegistrationKeepsIndicesAndFreeSlotsInSync": "passed"
+    }
   }
 }
