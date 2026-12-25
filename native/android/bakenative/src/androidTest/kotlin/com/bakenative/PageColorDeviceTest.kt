@@ -13,6 +13,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /** The window of an app whose root colours it, and which box of a page gives the colour (#1099). Needs the JNI libraries. */
@@ -121,6 +122,44 @@ class PageColorDeviceTest {
         assertEquals("the page has $page of $whole dp", DARK, "#" + Integer.toHexString(found).takeLast(6))
     }
 
+    /**
+     * The icons stand on the page itself, so they have to fit the box that is painted there and not the one behind it: a box
+     * before `body`, and an inner box before the outer one.
+     */
+    @Test fun theIconsOfTheBarsFitTheBoxBehindThem() {
+        assumeTrue("Android draws the page behind its bars from Android 15 on", Build.VERSION.SDK_INT >= 35)
+        val (width, height) = activity.resources.configuration.run { screenWidthDp to screenHeightDp }
+        val whole = "width: 100%; height: 100%; flex-shrink: 0"
+        fun page(colour: String, inside: String = "") = box("root", "$whole; $colour", inside = inside)
+        for ((name, body, page, icons) in listOf(
+            IconCase("dark on a white body", WHITE, page(ON_DARK), BakeBarIcons.WHITE),
+            IconCase("white on a dark body", DARK, page(ON_WHITE), BakeBarIcons.DARK),
+            IconCase("dark in a white box", WHITE, page(ON_WHITE, box("it", "$whole; $ON_DARK")), BakeBarIcons.WHITE),
+            IconCase("white in a dark box", DARK, page(ON_DARK, box("it", "$whole; $ON_WHITE")), BakeBarIcons.DARK),
+        )) {
+            lateinit var root: BakeNativeRootView
+            main {
+                BakeBarIcons.set(activity.window, if (icons == BakeBarIcons.WHITE) BakeBarIcons.DARK else BakeBarIcons.WHITE)
+                root = BakeNativeRootView(activity)
+                root.syncsHostWindowChrome = true
+                root.ignoresSafeArea = true
+                activity.setContentView(root)
+                root.loadStylesheet("body { background-color: $body }")
+                root.loadBundle(null, (BOX + page + "\n__bn.commit();").toByteArray(), width.toFloat(), height.toFloat())
+                root.hydrate()
+            }
+            settle()
+            var found = -1
+            main {
+                found = BakeBarIcons.of(activity.window)
+                root.destroy()
+            }
+            assertEquals(name, icons, found)
+        }
+    }
+
+    private data class IconCase(val name: String, val body: String, val page: String, val icons: Int)
+
     /** Which box gives the colour. The sizes stay 1 dp off a limit. Each page commits a second time, which must change nothing. */
     @Test fun theFirstBoxThatFillsThePageGivesTheColour() = everyPageHasItsColour(PAGES)
 
@@ -154,6 +193,7 @@ class PageColorDeviceTest {
         const val WHITE = "#ffffff"
         const val FULL = "width: 280px; height: 160px; flex-shrink: 0"
         const val ON_DARK = "background-color: $DARK"
+        const val ON_WHITE = "background-color: $WHITE"
         const val RED = "#ff0000"
         const val ON_RED = "background-color: $RED"
 

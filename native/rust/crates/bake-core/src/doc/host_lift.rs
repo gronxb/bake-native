@@ -113,9 +113,8 @@ impl<H: NativeHostConfig> Doc<H> {
                     stats.host_calls += 1;
                 }
             }
-            if (*node).applied.snapped_frame.replace(emit_frame) != Some(emit_frame) {
-                self.page_box_changed(node, page_background::Change::Frame);
-            }
+            let old = (*node).applied.snapped_frame.replace(emit_frame);
+            self.page_frame_changed(node, old);
         }
         if (*node).applied.frame != Some(exact_frame) {
             (*node).applied.frame = Some(exact_frame);

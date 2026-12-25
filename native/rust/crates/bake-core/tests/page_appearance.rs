@@ -29,7 +29,7 @@ unsafe fn add(doc: &mut Doc, parent: *mut Node, class: &str) -> *mut Node {
 }
 
 unsafe fn is_dark(doc: &Doc) -> bool {
-    doc.page_look(std::ptr::null(), 0).bar_is_dark
+    doc.page_look(std::ptr::null(), 0, 0).bar_is_dark
 }
 
 /// `color-scheme`, and the used scheme in a light and in a dark system. None: the page names none.
@@ -139,20 +139,34 @@ fn a_page_without_a_stylesheet_is_light() {
     }
 }
 
+/// A page without a colour shows what the host app painted the window with. Without one that is opaque it is the canvas.
+#[test]
+fn the_windows_own_colour_answers_for_a_page_without_one() {
+    unsafe {
+        let clear = page(false, "body { margin: 0 }");
+        let light = page(false, "body { background: #fff }");
+        let dark = |doc: &Doc, window| doc.page_look(std::ptr::null(), 0, window).page_is_dark;
+        assert!(dark(&clear, 0xff10_1014), "the host's window is dark");
+        assert!(!dark(&clear, 0xb010_1014), "a partly clear one says nothing");
+        assert!(!dark(&light, 0xff10_1014), "the page has its own");
+        assert_eq!(clear.page_look(std::ptr::null(), 0, 0xff10_1014).page_argb, 0, "it is not the page's colour");
+    }
+}
+
 #[test]
 fn the_headers_own_background_wins_over_the_page() {
     unsafe {
         let light = page(true, "body { background: #fff }");
         let dark = page(false, "body { background: #000 }");
-        assert!(light.page_look(std::ptr::null(), 0xff11_2233).bar_is_dark);
-        assert!(!dark.page_look(std::ptr::null(), 0xffff_ffff).bar_is_dark);
+        assert!(light.page_look(std::ptr::null(), 0xff11_2233, 0).bar_is_dark);
+        assert!(!dark.page_look(std::ptr::null(), 0xffff_ffff, 0).bar_is_dark);
         // A partly clear one lies over the page's colour.
-        assert!(dark.page_look(std::ptr::null(), 0x8000_0000).bar_is_dark, "half clear black over black");
-        assert!(light.page_look(std::ptr::null(), 0xcc00_0000).bar_is_dark, "black at 0.8 over white");
-        assert!(!light.page_look(std::ptr::null(), 0x1a00_0000).bar_is_dark, "black at 0.1 over white");
-        assert!(!light.page_look(std::ptr::null(), 0xcc00_0000).page_is_dark, "the page itself stays light");
-        assert!(dark.page_look(std::ptr::null(), 0).bar_is_dark);
-        assert!(dark.page_look(std::ptr::null(), 0xffff_ffff).page_is_dark, "the page itself stays dark");
+        assert!(dark.page_look(std::ptr::null(), 0x8000_0000, 0).bar_is_dark, "half clear black over black");
+        assert!(light.page_look(std::ptr::null(), 0xcc00_0000, 0).bar_is_dark, "black at 0.8 over white");
+        assert!(!light.page_look(std::ptr::null(), 0x1a00_0000, 0).bar_is_dark, "black at 0.1 over white");
+        assert!(!light.page_look(std::ptr::null(), 0xcc00_0000, 0).page_is_dark, "the page itself stays light");
+        assert!(dark.page_look(std::ptr::null(), 0, 0).bar_is_dark);
+        assert!(dark.page_look(std::ptr::null(), 0xffff_ffff, 0).page_is_dark, "the page itself stays dark");
     }
 }
 
@@ -168,9 +182,9 @@ fn the_answer_names_the_color_that_paints_the_page() {
             let root = doc.root;
             let box_ = add(&mut doc, root, class);
             doc.commit(390.0, 844.0);
-            assert_eq!(doc.page_look(box_, 0).page_argb, argb, "{class}");
+            assert_eq!(doc.page_look(box_, 0, 0).page_argb, argb, "{class}");
             // A bar over the page changes nothing about the page.
-            assert_eq!(doc.page_look(box_, 0xffff_0000).page_argb, argb, "{class} under a bar");
+            assert_eq!(doc.page_look(box_, 0xffff_0000, 0).page_argb, argb, "{class} under a bar");
         }
     }
 }
@@ -187,9 +201,9 @@ fn each_page_of_a_stack_has_its_own_answer() {
         let dark = add(&mut doc, root, "page dark");
         let light = add(&mut doc, root, "page light");
         doc.commit(390.0, 844.0);
-        assert!(!doc.page_look(clear, 0).bar_is_dark, "body shows through");
-        assert!(doc.page_look(dark, 0).bar_is_dark);
-        assert!(!doc.page_look(light, 0).bar_is_dark);
+        assert!(!doc.page_look(clear, 0, 0).bar_is_dark, "body shows through");
+        assert!(doc.page_look(dark, 0, 0).bar_is_dark);
+        assert!(!doc.page_look(light, 0, 0).bar_is_dark);
     }
 }
 
@@ -224,8 +238,8 @@ fn a_page_on_its_own_screen_does_not_answer_for_the_root() {
         assert!(is_dark(&doc), "calibration: without the mark the pushed page answers");
         doc.set_on_own_screen(pushed);
         assert!(!is_dark(&doc));
-        assert!(!doc.page_look(first, 0).bar_is_dark);
-        assert!(doc.page_look(pushed, 0).bar_is_dark, "its own answer stays");
+        assert!(!doc.page_look(first, 0, 0).bar_is_dark);
+        assert!(doc.page_look(pushed, 0, 0).bar_is_dark, "its own answer stays");
     }
 }
 
@@ -243,7 +257,7 @@ fn a_page_painted_on_a_wrapper_counts_and_a_card_does_not() {
             let screen = add(&mut doc, root, "fill");
             add(&mut doc, screen, classes);
             doc.commit(390.0, 844.0);
-            assert_eq!(doc.page_look(screen, 0).bar_is_dark, want, "{classes}");
+            assert_eq!(doc.page_look(screen, 0, 0).bar_is_dark, want, "{classes}");
             assert_eq!(is_dark(&doc), want, "from the root: {classes}");
         }
     }
@@ -275,7 +289,7 @@ fn a_wrapper_that_is_not_fully_opaque_names_no_color() {
                     (1.0, true, 0xff00_0000),
                 ] {
                     set(&mut doc, outer, opacity);
-                    let look = doc.page_look(std::ptr::null(), 0);
+                    let look = doc.page_look(std::ptr::null(), 0, 0);
                     let what = format!("opacity {opacity}, inside: {inside}, system dark: {system_dark}");
                     assert_eq!((look.page_is_dark, look.page_argb), (dark, argb), "{what}");
                 }
@@ -303,7 +317,7 @@ fn an_opacity_hides_only_its_own_box() {
             add(&mut doc, root, first);
             add(&mut doc, root, second);
             doc.commit(390.0, 844.0);
-            assert_eq!(doc.page_look(std::ptr::null(), 0).page_argb, argb, "{first}, then {second}");
+            assert_eq!(doc.page_look(std::ptr::null(), 0, 0).page_argb, argb, "{first}, then {second}");
         }
     }
 }

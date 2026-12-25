@@ -5,7 +5,7 @@ import UIKit
 import XCTest
 
 /// Text and bars over a page are light or dark because the page is, not because the system is.
-/// In order: the app's own header colours, the opaque colour behind the text, `color-scheme`.
+/// In order: the app's own header colours, the opaque colour of the page, what the window paints behind it.
 ///
 /// The colours are read from the labels UIKit draws in the navigation bar, resolved with the
 /// label's own traits, so a test does not depend on how the host sets them.
@@ -52,7 +52,65 @@ final class PageAppearanceTests: PageAppearanceTestCase {
     }
   }
 
-  /// A gradient or a partly transparent colour is not a known surface, whatever its colours are.
+  /// The text stands on the box that is painted there, not on what is behind it: a box before `body`, an inner one before
+  /// the one around it. The window has the same colour.
+  func testTheTextFitsTheBoxBehindIt() async throws {
+    let css = ".page { position: absolute; top: 0; left: 0; width: 390px; height: 760px } "
+      + ".dark { background-color: #000000 } .light { background-color: #ffffff } body { background-color: "
+    for (body, outer, inner, pageIsDark) in [
+      ("#ffffff", "page dark", nil, true), ("#000000", "page light", nil, false),
+      ("#ffffff", "page light", "page dark", true), ("#000000", "page dark", "page light", false),
+    ] as [(String, String, String?, Bool)] {
+      let screen = try makeScreen(css + body + " }", systemDark: !pageIsDark, header: "")
+      let view = try screen.addPage(className: outer)
+      if let inner {
+        let node = try XCTUnwrap(bake_native_node_create(screen.root.core, BAKE_VIEW_KIND_VIEW))
+        bake_native_node_set_attr(node, "class", 5, inner, inner.utf8.count)
+        bake_native_node_insert(try XCTUnwrap(screen.root.host.findNode(for: view)), node, nil)
+      }
+      await screen.settle()
+      let what = "\(inner ?? "nothing") in \(outer) on \(body)"
+      try assertTitle("Page", in: screen, isDark: !pageIsDark, what)
+      XCTAssertEqual(screen.root.preferredStatusBarStyle, pageIsDark ? .lightContent : .darkContent, what)
+      XCTAssertEqual(screen.root.backgroundColor.map(bakeArgb), pageIsDark ? 0xff00_0000 : 0xffff_ffff, what)
+      screen.close()
+    }
+  }
+
+  /// A page without a colour shows the one the host app gave the root view.
+  func testAPageWithoutAColorHasTextForTheHostsColor() async throws {
+    let adaptive = UIColor { $0.userInterfaceStyle == .dark ? .black : .white }
+    for (color, systemDark, isDark) in [
+      (UIColor.black, false, true), (.white, true, false), (adaptive, true, true), (adaptive, false, false),
+    ] {
+      let screen = try makeScreen("body { margin: 0 }", systemDark: systemDark, header: "")
+      await screen.settle()
+      try assertTitle("Page", in: screen, isDark: true, "calibration: the white canvas, system dark: \(systemDark)")
+      screen.root.backgroundColor = color
+      await screen.settle()
+      let what = "\(color), system dark: \(systemDark)"
+      try assertTitle("Page", in: screen, isDark: !isDark, what)
+      XCTAssertEqual(screen.root.preferredStatusBarStyle, isDark ? .lightContent : .darkContent, what)
+      XCTAssertEqual(screen.root.backgroundColor, color, "the host's color stays: \(what)")
+      screen.close()
+    }
+  }
+
+  /// A partly transparent header lies over the page's color, and the text fits what is seen.
+  func testAPartlyTransparentHeaderLiesOverThePage() async throws {
+    for (page, background, textIsDark) in [
+      ("#ffffff", "#000000cc", false), ("#ffffff", "#0000001a", true), ("#000000", "#00000080", false),
+    ] {
+      let screen = try makeScreen(
+        "body { background-color: \(page) }", systemDark: textIsDark, header: ##","backgroundColor":"\##(background)""##
+      )
+      await screen.settle()
+      try assertTitle("Page", in: screen, isDark: textIsDark, "\(background) over \(page)")
+      screen.close()
+    }
+  }
+
+  /// A gradient or a partly transparent colour gives no colour, whatever its colours are.
   func testColorSchemeDecidesOverAGradientOrATransparentBackground() async throws {
     let backgrounds = [
       "background-image: linear-gradient(#000000, #000000)",

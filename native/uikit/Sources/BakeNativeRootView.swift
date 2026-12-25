@@ -434,7 +434,7 @@ public final class BakeNativeRootView: UIView {
   public override init(frame: CGRect) {
     super.init(frame: frame)
     // CSS Canvas defaults to white unless the page opts into dark color-scheme or sets a background
-    // (matching Chromium and BakeCore's Doc::canvas_argb; syncSystemBarsToPageBackground updates it
+    // (matching Chromium and `bake_native_doc_canvas_argb`; syncSystemBarsToPageBackground updates it
     // whenever the page paints its own background).
     backgroundColor = .white
     paintedBackground = backgroundColor

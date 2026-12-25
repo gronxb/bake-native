@@ -11,7 +11,6 @@ use super::backend::{CssBackend, CssBackendResolver, DefaultCssBackend};
 use super::convert::{len_to_dim, overflow_to_u8, rgba_to_argb};
 use super::scope::{Built, ScopeEntry, StyleContext};
 use crate::node::Node;
-use crate::page_appearance::{named_scheme, Surface};
 use crate::style::Dim;
 
 /// One author stylesheet, in cascade order. A keyed sheet (`CssEngine::set_stylesheet`) is
@@ -425,15 +424,9 @@ impl<B: CssBackend> CssEngine<B> {
         self.with_resolver(|r| rgba_to_argb(r.canvas_background()))
     }
 
-    /// What html and body put behind the page, and the `color-scheme` html names.
-    pub(crate) fn page_surface(&self) -> (Surface, Option<ColorScheme>) {
-        if self.sheets.is_empty() {
-            return (Surface::Clear, None);
-        }
-        self.with_resolver(|r| {
-            let html = r.html_style();
-            (Surface::of_css(html).over(Surface::of_css(r.body_style())), named_scheme(html, None))
-        })
+    /// The `Canvas` color for the root's color-scheme (ARGB, opaque), whatever html and body paint over it.
+    pub fn canvas_color_argb(&self) -> u32 {
+        self.with_resolver(|r| rgba_to_argb(r.html_style().canvas_color()))
     }
 
     fn with_resolver<T>(&self, f: impl FnOnce(&B::Resolver) -> T) -> T {

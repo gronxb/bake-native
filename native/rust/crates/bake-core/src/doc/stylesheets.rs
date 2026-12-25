@@ -118,7 +118,7 @@ impl DocCore {
     }
 
     unsafe fn mark_all_dirty_reset_css(&mut self) {
-        self.page_looks_changed();
+        self.page_background_changed(page_background::Change::Document);
         self.layout_state.invalidate();
         unsafe fn walk(n: *mut Node) {
             if n.is_null() {
@@ -134,7 +134,7 @@ impl DocCore {
     }
 
     pub(super) unsafe fn mark_all_dirty(&mut self) {
-        self.page_looks_changed();
+        self.page_background_changed(page_background::Change::Document);
         self.layout_state.invalidate();
         unsafe fn walk(n: *mut Node) {
             if n.is_null() {

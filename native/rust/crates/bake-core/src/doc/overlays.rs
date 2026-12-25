@@ -85,11 +85,16 @@ impl DocCore {
     pub(super) unsafe fn place_layers(&mut self) {
         let DocCore { overlays, layout, layout_state, .. } = self;
         let two_sizes = overlays.modal_viewport().is_some();
+        let mut moved = false;
         overlays.place_layers(|node| {
+            moved = true;
             if two_sizes {
                 mark_layer_dirty(layout, layout_state, node);
             }
         });
+        if moved {
+            self.page_background_changed(page_background::Change::Layer);
+        }
     }
 
     unsafe fn mark_window_layers_dirty(&mut self) {
@@ -127,7 +132,6 @@ impl DocCore {
             self.dirty_ranks();
         }
         self.place_layers();
-        self.page_background_changed(page_background::Change::Layer);
         self.update_focus_scope(before);
     }
 
@@ -169,7 +173,6 @@ impl DocCore {
         let prev = if self.is_connected(opener) { opener } else { self.input.focused };
         let before = self.overlays.focus_scope();
         self.overlays.show_modal(node, prev);
-        self.page_look_touched(node, page_look::Signal::Overlay);
         self.configure_overlay(node, before);
         (*node).element_state = (*node).element_state.union(bake_css::ElementState::MODAL);
         self.mark_subtree_dirty_for_modal(node);
@@ -216,7 +219,6 @@ impl<H: NativeHostConfig> Doc<H> {
         if let Some(entry) = entry {
             let prev_focus = entry.prev_focus;
             self.overlays.hide(node);
-            self.page_look_touched(node, page_look::Signal::Overlay);
             // A layer that was opened from in here has no opener any more. Take that of this one.
             for other in &mut self.overlays.entries {
                 if contains_node(node, other.prev_focus) {

@@ -129,15 +129,16 @@ iOS makes one exception: on a dark page background, the title and the text actio
 On iOS, the header's text follows the page, not the system's light or dark mode. The first rule that applies decides:
 
 1. `titleColor` and `tintColor` always win.
-2. With an opaque `backgroundColor`, the text follows that color. With a partly transparent one, rule 4 applies.
-3. The first layer with a background decides: a box that fills the page, then `html`, then `body`. If its color is opaque, the text follows it.
-4. If that layer is a gradient, an image or partly transparent, `color-scheme` decides. Without one, the text follows the system's mode.
-5. If no layer has a background, `color-scheme` decides. Without one, the page counts as light, also when the system is dark.
+2. With a `backgroundColor`, the text follows that color. A partly transparent one is laid over the page's color first.
+3. The text follows the page's color: that of a box that fills the page, else that of `html`, else that of `body`.
+4. Without such a color, the text follows what the window paints: the color the host app gave the root view, else the canvas. The canvas is white, and dark when `html` has `color-scheme: dark`, or `light dark` in a dark system.
 
-A box fills the page when it covers 90% of its width and 75% of its height, and starts within 16 pixels of its top. Only the three outermost nested boxes count. Of boxes next to each other, the first one with a background counts, whatever their `z-index` is.
+Only an opaque color counts. A box with a gradient, an image or an opacity below 1 says nothing, also when it has a color under the picture.
+
+A box fills the page when it covers 90% of its width and 75% of its height, and starts within 16 pixels of its top. Only the three outermost nested boxes count, and an inner one goes before the one around it. Of boxes next to each other, the first one with a color counts, whatever their `z-index` is.
 
 <Callout type="warn">
-Set a background on a page that can be dark. With only `color-scheme: dark`, or `light dark` in a dark system, iOS shows a white title on a page that is still white.
+Two opaque boxes on top of each other, or a picture over an opaque box next to it, give the color of the lower box. Put the color on the page's own box or on `html`.
 </Callout>
 
 ```css title="src/styles.css"

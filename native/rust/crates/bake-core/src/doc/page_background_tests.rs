@@ -247,11 +247,8 @@ fn each_change_is_seen_and_each_place_is_needed() {
             doc.set_style(dark, StyleKey::BackgroundColor, f64::from(RED), UNIT_POINT);
         }),
         ("a box that becomes a text", Kind, WHITE, |doc| unsafe {
-            on_root(doc, &boxed(Tag::Text, ON_TOP, "display: flex; background-color: #101014", vec![]))
-        }, |doc, dark| unsafe {
-            doc.set_text(dark, "a");
-            doc.commit(PAGE.0, PAGE.1);
-        }),
+            on_root(doc, &boxed(Tag::Text, ON_TOP, "display: flex", vec![view(ON_TOP, BG)]))
+        }, |doc, text| unsafe { style(doc, text, "display: block") }),
         ("another order", Moved, RED, dark_before_red, |doc, dark| unsafe {
             doc.insert_node(doc.root, dark, null_mut());
             doc.commit(PAGE.0, PAGE.1);

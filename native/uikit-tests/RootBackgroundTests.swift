@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 @testable import BakeNativeKit
+import CBakeNativeRust
 import UIKit
 import XCTest
 
@@ -35,6 +36,25 @@ final class RootBackgroundTests: PageAppearanceTestCase {
       try assertTitle("Page", in: screen, isDark: true, own)
       screen.close()
     }
+  }
+
+  /// The window paints the canvas that the text of the bars was chosen for, also after the page had a color.
+  func testAPageWithoutAColorPaintsItsCanvas() async throws {
+    let scheme = ":root { color-scheme: light dark } "
+    let screen = try makeScreen(Self.fill + scheme + ".own { background-color: #ff0000 }", systemDark: true, header: "")
+    await screen.settle()
+    let canvas = bake_native_doc_canvas_argb(screen.root.core)
+    XCTAssertNotEqual(canvas, 0xffff_ffff, "calibration: the canvas is dark")
+    XCTAssertEqual(try argb(screen.root), canvas)
+    try assertTitle("Page", in: screen, isDark: false, "the dark canvas")
+    let page = try screen.addPage(className: "page own")
+    await screen.settle()
+    XCTAssertEqual(try argb(screen.root), 0xffff_0000, "calibration: the page's color")
+    let node = try XCTUnwrap(screen.root.host.findNode(for: page))
+    bake_native_node_set_attr(node, "class", 5, "page", 4)
+    await screen.settle()
+    XCTAssertEqual(try argb(screen.root), canvas)
+    XCTAssertEqual(try argb(screen.root.pageScrollView), canvas)
   }
 
   func testTheColorUnderAPictureStaysAroundThePage() async throws {

@@ -1,11 +1,13 @@
 ---
-"@bake-native/core": patch
+"@bake-native/core": minor
 "create-bake-app": patch
 ---
 
 On iOS, the text of the header, tab bar and status bar, and the keyboard, follow the page they are over instead of the system's light or dark mode. A light page in a dark system no longer gets a white title. An open keyboard changes at the next focus.
 
-The color around the page, such as under the status bar, comes from the same box as the text color of the bars. A page painted on a full-size wrapper now colors it over a `body` with another color, and a partly transparent one does not. The same holds for `body`: a background color with an alpha between 0.5 and 1 used to paint the area around the page and no longer does.
+For light bar text, put `color-scheme: dark` on `html` or paint the page dark: a dark system alone no longer does it.
+
+On iOS and Android, the color around the page, such as under the status bar, comes from the same box as the text color of the bars. It is the opaque color of a box that fills the page, an inner box before the one around it, else that of `html` or `body`, else the canvas. A page painted on a full-size wrapper now colors it over a `body` with another color. A partly transparent color, on a box, `html` or `body`, no longer does. A box with a gradient or an image over its color gives no color any more, where Android used the color under the picture. An iOS page with `color-scheme: dark` and no color now has a dark canvas instead of a white one.
 
 A navigation bar the host app styled keeps its look over light and dark pages. A bar with only a `tintColor` keeps its button color. Before, a dark page replaced both while it was open. Set `syncsHostSystemChrome` to let the page style the bar.
 

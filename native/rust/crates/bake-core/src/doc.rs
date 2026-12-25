@@ -31,7 +31,6 @@ mod parked_views;
 pub use overlays::HostOverlayEntry;
 mod page_appearance;
 pub use page_appearance::PageLook;
-mod page_look;
 mod page_background;
 mod paint;
 mod display_list;
@@ -218,7 +217,6 @@ pub struct DocCore {
     pub custom_views: CustomViewRegistry,
     pub overlays: OverlayStack,
     pub input: InputState,
-    page_look: page_look::PageLookVersion,
     pub motion: MotionEngine,
     // Includes detached and never-mounted nodes until their last handle is released.
     nodes: std::collections::HashSet<*mut Node>,
@@ -286,7 +284,6 @@ impl DocCore {
             custom_views: CustomViewRegistry::new(),
             overlays: OverlayStack::default(),
             input: InputState::default(),
-            page_look: Default::default(),
             motion: MotionEngine::default(),
             nodes: Default::default(),
             release_queue: ReleaseQueue::default(),

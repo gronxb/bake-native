@@ -747,6 +747,8 @@ pub struct Applied {
     pub frame: Option<Frame>,
     pub snapped_frame: Option<Frame>,
     pub visual: Option<AppliedVisual>,
+    /// What the page's colour depends on in `visual` (`doc::page_background`).
+    pub(crate) page: crate::page_appearance::PagePaint,
     pub transform: Option<Transform2D>,
     /// The text with the insets of its box. The host got them with `snapped_insets` added.
     pub text_meta: Option<AppliedTextMeta>,

@@ -102,23 +102,26 @@ struct BakePageLooks {
   private struct Kept {
     let page: OpaquePointer?
     let bar: UInt32
+    let window: UInt32
     let look: bake_page_look
   }
 
   private var version: UInt64 = 0
   private var kept: [Kept] = []
 
-  /// `bar` nil: only the page matters, so an answer for any bar over it will do.
+  /// `bar` nil: only the page matters, so an answer for any bar over it will do. `window`: the color behind it.
   mutating func look(
-    of page: OpaquePointer?, bar: UInt32?, version now: UInt64, ask: (UInt32) -> bake_page_look
+    of page: OpaquePointer?, bar: UInt32?, window: UInt32, version now: UInt64, ask: (UInt32) -> bake_page_look
   ) -> bake_page_look {
     if version != now {
       version = now
       kept.removeAll(keepingCapacity: true)
     }
-    if let known = kept.first(where: { $0.page == page && (bar == nil || $0.bar == bar) }) { return known.look }
+    if let known = kept.first(where: { $0.page == page && $0.window == window && (bar == nil || $0.bar == bar) }) {
+      return known.look
+    }
     let look = ask(bar ?? 0)
-    kept.append(Kept(page: page, bar: bar ?? 0, look: look))
+    kept.append(Kept(page: page, bar: bar ?? 0, window: window, look: look))
     return look
   }
 }
@@ -139,10 +142,19 @@ extension BakeNativeRootView {
   func pageLook(_ page: UIView?, bar: UIColor?) -> bake_page_look {
     guard let doc else { return bake_page_look() }
     let node = page.flatMap { host.findNode(for: $0) }
-    return pageLooks.look(of: node, bar: bar.map(bakeArgb), version: doc.pageLookVersion) { bar in
+    let window = hostsArgb
+    return pageLooks.look(of: node, bar: bar.map(bakeArgb), window: window, version: doc.pageLookVersion) { bar in
       pageLookCalls += 1
-      return doc.use { core in bake_native_doc_page_look(core, node, bar) }
+      return doc.use { core in bake_native_doc_page_look(core, node, bar, window) }
     }
+  }
+
+  /// The color the host app gave this view, which shows where a page has none. 0: it gave none, and the canvas does.
+  private var hostsArgb: UInt32 {
+    guard backgroundColor != paintedBackground else { return 0 }
+    // In the host's mode: a dark page gives this view dark traits of its own.
+    let traits = UITraitCollection(userInterfaceStyle: systemIsDark ? .dark : .light)
+    return bakeArgb((backgroundColor ?? .systemBackground).resolvedColor(with: traits))
   }
 
   /// Whether text over `page` (nil: the root's own page) needs light colors. Core decides; `bar` is
@@ -194,7 +206,7 @@ extension BakeNativeRootView {
   }
 
   /// The page's own color. A page without one shows the document's canvas, never the root's page.
-  private func argbBehind(_ look: bake_page_look) -> UInt32 {
+  func argbBehind(_ look: bake_page_look) -> UInt32 {
     if look.page_argb != 0 { return look.page_argb }
     guard backgroundColor == paintedBackground, let doc else { return 0 }
     return doc.use { core in bake_native_doc_canvas_argb(core) }

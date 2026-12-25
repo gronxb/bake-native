@@ -7,19 +7,19 @@ use std::ptr::null_mut;
 
 type TestDoc = Doc<MockHostConfig>;
 
-const ALL: [Signal; 12] = [
-    Signal::Document,
-    Signal::Style,
-    Signal::InlineBackground,
-    Signal::DirectOpacity,
-    Signal::Motion,
-    Signal::InitialPaint,
-    Signal::Frame,
-    Signal::PageSize,
-    Signal::Moved,
-    Signal::Removed,
-    Signal::OwnScreen,
-    Signal::Overlay,
+/// `Kind` and `Generated` have no step here: `each_change_is_seen_and_each_place_is_needed` has a page for each place.
+const ALL: [Change; 11] = [
+    Change::Document,
+    Change::Viewport,
+    Change::Frame,
+    Change::Paint,
+    Change::DirectColor,
+    Change::DirectOpacity,
+    Change::Moved,
+    Change::Removed,
+    Change::Cleared,
+    Change::Layer,
+    Change::OwnScreen,
 ];
 
 const SHEET: &str = "
@@ -99,26 +99,32 @@ fn new_doc() -> Box<TestDoc> {
 }
 
 unsafe fn version(doc: &TestDoc) -> u64 {
-    *doc.page_look_version()
+    *doc.page_background_changes_ptr()
+}
+
+unsafe fn look(doc: &TestDoc, page: *mut Node) -> PageLook {
+    doc.page_look(page, 0, 0)
 }
 
 /// The answer of a search that leaves no marks, so that it cannot help the one under test.
 unsafe fn fresh(doc: &TestDoc, page: *mut Node) -> PageLook {
     let nodes = || std::iter::once(doc.root).chain(doc.nodes.iter().copied());
-    let marks: Vec<u8> = nodes().map(|n| (*n).page_search.get()).collect();
-    let fills = doc.page_look.fills.get();
-    let look = doc.page_look(page, 0);
+    let marks: Vec<bool> = nodes().map(|n| (*n).page_asked.get()).collect();
+    let state = &doc.page_background;
+    let (fills, known) = (state.fills.get(), state.known.take());
+    let answer = look(doc, page);
     for (node, mark) in nodes().zip(marks) {
-        (*node).page_search.set(mark);
+        (*node).page_asked.set(mark);
     }
-    doc.page_look.fills.set(fills);
-    look
+    state.fills.set(fills);
+    state.known.set(known);
+    answer
 }
 
 impl World {
-    unsafe fn new(seed: u64, muted: Option<Signal>) -> Self {
+    unsafe fn new(seed: u64, muted: Option<Change>) -> Self {
         let mut doc = new_doc();
-        doc.page_look.muted.set(muted);
+        doc.page_background.muted = muted;
         doc.load_stylesheet(SHEET);
         doc.commit(390., 844.);
         let mut rng = Rng(seed);
@@ -150,7 +156,7 @@ impl World {
 
     unsafe fn step(&mut self) -> &'static str {
         let node = if self.nodes.is_empty() { null_mut() } else { self.rng.pick(&self.nodes) };
-        match self.rng.below(24) {
+        match self.rng.below(25) {
             _ if node.is_null() => self.add(),
             0 | 1 if self.nodes.len() < 12 => self.add(),
             2 | 3 => {
@@ -164,6 +170,14 @@ impl World {
             4 | 5 => {
                 self.place(node);
                 "move"
+            }
+            24 => {
+                let gone: Vec<_> = self.nodes.iter().copied().filter(|&n| n != node && Self::inside(node, n)).collect();
+                self.nodes.retain(|n| !gone.contains(n));
+                self.pages.retain(|p| !gone.contains(p));
+                self.kept.retain(|k| !gone.contains(&k.page));
+                self.doc.clear_children(node);
+                "clear"
             }
             6..=8 => {
                 if self.rng.below(3) == 0 {
@@ -292,17 +306,17 @@ impl World {
             }
             let page = self.rng.pick(&self.pages);
             self.kept.retain(|k| k.page != page);
-            self.kept.push(Kept { page, version: now, look: self.doc.page_look(page, 0) });
+            self.kept.push(Kept { page, version: now, look: look(&self.doc, page) });
         }
         None
     }
 }
 
-/// Enough that the rarest signals (`InitialPaint`, `PageSize`) are missed when they are not sent.
+/// Enough that the rarest signals (`DirectColor`, `Cleared`) are missed when they are not sent.
 const SEEDS: u64 = 800;
 const STEPS: usize = 150;
 
-fn first_wrong(mut seeds: std::ops::Range<u64>, muted: Option<Signal>) -> Option<String> {
+fn first_wrong(mut seeds: std::ops::Range<u64>, muted: Option<Change>) -> Option<String> {
     seeds.find_map(|seed| unsafe {
         World::new(seed, muted).first_wrong(STEPS).map(|wrong| format!("seed {seed}: {wrong}"))
     })
@@ -384,14 +398,14 @@ fn a_box_that_starts_or_stops_filling_the_page_raises_the_number() {
             add(Some(page), "fill white");
             doc.commit(390., 844.);
             for asked in [null_mut(), page] {
-                assert_eq!(doc.page_look(asked, 0).page_is_dark, !becomes_dark, "{what}: before");
+                assert_eq!(look(&doc, asked).page_is_dark, !becomes_dark, "{what}: before");
             }
             let before = version(&doc);
             change(&mut doc, &boxes);
             doc.commit(390., 844.);
             assert_ne!(version(&doc), before, "{what}");
             for asked in [null_mut(), page] {
-                assert_eq!(doc.page_look(asked, 0).page_is_dark, becomes_dark, "{what}: after");
+                assert_eq!(look(&doc, asked).page_is_dark, becomes_dark, "{what}: after");
             }
         }
     }
@@ -409,11 +423,11 @@ fn a_root_of_another_size_raises_the_number() {
             doc.insert_node(doc.root, node, null_mut());
         }
         doc.commit(390., 844.);
-        assert!(!doc.page_look(null_mut(), 0).page_is_dark, "500px of 844px are a card");
+        assert!(!look(&doc, null_mut()).page_is_dark, "500px of 844px are a card");
         let before = version(&doc);
         doc.commit(390., 600.);
         assert_ne!(version(&doc), before);
-        assert!(doc.page_look(null_mut(), 0).page_is_dark, "500px of 600px are the page");
+        assert!(look(&doc, null_mut()).page_is_dark, "500px of 600px are the page");
     }
 }
 
@@ -432,12 +446,12 @@ fn a_page_of_another_size_raises_the_number() {
         doc.insert_node(doc.root, page, null_mut());
         doc.insert_node(page, black, null_mut());
         doc.commit(390., 844.);
-        assert!(!doc.page_look(page, 0).page_is_dark, "500px of 844px are a card");
+        assert!(!look(&doc, page).page_is_dark, "500px of 844px are a card");
         let before = version(&doc);
         doc.set_style(page, StyleKey::Height, 500., UNIT_POINT);
         doc.commit(390., 844.);
         assert_ne!(version(&doc), before);
-        assert!(doc.page_look(page, 0).page_is_dark, "500px of 500px are the page");
+        assert!(look(&doc, page).page_is_dark, "500px of 500px are the page");
     }
 }
 
@@ -457,7 +471,7 @@ fn a_z_index_changes_no_answer() {
         for z in [0., 5., -1.] {
             doc.set_style(black, StyleKey::ZIndex, z, UNIT_POINT);
             doc.commit(390., 844.);
-            assert!(!doc.page_look(null_mut(), 0).page_is_dark, "z-index {z}");
+            assert!(!look(&doc, null_mut()).page_is_dark, "z-index {z}");
         }
     }
 }
@@ -479,8 +493,8 @@ unsafe fn page_with_a_list() -> (Box<TestDoc>, *mut Node, *mut Node, *mut Node) 
     doc.insert_node(page, list, null_mut());
     doc.insert_node(page, title, null_mut());
     doc.commit(390., 844.);
-    assert!(doc.page_look(null_mut(), 0).page_is_dark);
-    assert!(doc.page_look(page, 0).page_is_dark);
+    assert!(look(&doc, null_mut()).page_is_dark);
+    assert!(look(&doc, page).page_is_dark);
     (doc, page, list, title)
 }
 
@@ -529,15 +543,16 @@ fn a_color_animation_needs_one_search_per_frame_and_none_after_it() {
         doc.set_class_list(page, "fill white fades");
         doc.insert_node(doc.root, page, null_mut());
         doc.commit(390., 844.);
-        assert!(!doc.page_look(page, 0).page_is_dark);
+        assert!(!look(&doc, page).page_is_dark);
         doc.set_class_list(page, "fill black fades");
         doc.commit(390., 844.);
         let mut answers = Vec::new();
         for frame in 0..=5 {
             let before = version(&doc);
             doc.tick_motion_and_flush(1000. + f64::from(frame) * 20.);
-            assert_eq!(version(&doc), before + 1, "frame {frame}");
-            answers.push(doc.page_look(page, 0).page_is_dark);
+            // The first frame still paints the old colour.
+            assert_eq!(version(&doc), before + u64::from(frame > 0), "frame {frame}");
+            answers.push(look(&doc, page).page_is_dark);
         }
         assert_eq!((answers[0], answers[5]), (false, true), "{answers:?}");
         let before = version(&doc);
@@ -549,11 +564,10 @@ fn a_color_animation_needs_one_search_per_frame_and_none_after_it() {
     }
 }
 
-/// The box keeps its own white, so its style tells nothing. The animation paints it black in the commit
-/// that starts it, before the first tick, and only `InitialPaint` tells.
+/// The box keeps its own white. The animation paints it black in the commit that starts it, before the first tick.
 #[test]
 fn the_first_frame_of_an_animation_raises_the_number() {
-    for muted in [None, Some(Signal::InitialPaint)] {
+    for muted in [None, Some(Change::Paint)] {
         unsafe {
             let mut doc = new_doc();
             doc.load_stylesheet(SHEET);
@@ -561,21 +575,21 @@ fn the_first_frame_of_an_animation_raises_the_number() {
             doc.set_class_list(page, "fill white");
             doc.insert_node(doc.root, page, null_mut());
             doc.commit(390., 844.);
-            assert!(!doc.page_look(null_mut(), 0).page_is_dark);
-            doc.page_look.muted.set(muted);
+            assert!(!look(&doc, null_mut()).page_is_dark);
+            doc.page_background.muted = muted;
             let before = version(&doc);
             doc.set_class_list(page, "fill white flips");
             doc.commit(390., 844.);
             assert_eq!(version(&doc) != before, muted.is_none(), "without {muted:?}");
-            assert!(doc.page_look(null_mut(), 0).page_is_dark, "the first frame is black");
+            assert!(look(&doc, null_mut()).page_is_dark, "the first frame is black");
         }
     }
 }
 
 /// A fade from a `ViewRef` skips the commit. It costs a search where the page starts to show through
-/// the box and where the box is gone, and none on the frames between.
+/// the box and where it no longer does, and none on the frames between.
 #[test]
-fn a_direct_fade_raises_the_number_only_at_its_ends() {
+fn a_direct_fade_raises_the_number_only_where_it_starts_and_ends() {
     unsafe {
         let mut doc = new_doc();
         doc.load_stylesheet(SHEET);
@@ -583,14 +597,14 @@ fn a_direct_fade_raises_the_number_only_at_its_ends() {
         doc.set_class_list(page, "fill black");
         doc.insert_node(doc.root, page, null_mut());
         doc.commit(390., 844.);
-        assert_eq!(doc.page_look(null_mut(), 0).page_argb, 0xff00_0000);
+        assert_eq!(look(&doc, null_mut()).page_argb, 0xff00_0000);
         for (opacity, rises, argb) in
-            [(0.9, 1, 0), (0.5, 0, 0), (0.1, 0, 0), (0., 1, 0), (0.1, 1, 0), (0.9, 0, 0), (1., 1, 0xff00_0000)]
+            [(0.9, 1, 0), (0.5, 0, 0), (0.1, 0, 0), (0., 0, 0), (0.1, 0, 0), (0.9, 0, 0), (1., 1, 0xff00_0000)]
         {
             let before = version(&doc);
             doc.set_opacity_direct(page, opacity);
             assert_eq!(version(&doc), before + rises, "to {opacity}");
-            assert_eq!(doc.page_look(null_mut(), 0).page_argb, argb, "at {opacity}");
+            assert_eq!(look(&doc, null_mut()).page_argb, argb, "at {opacity}");
         }
     }
 }

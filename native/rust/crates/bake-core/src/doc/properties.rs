@@ -87,9 +87,6 @@ impl DocCore {
             }
             return false;
         }
-        if key == StyleKey::BackgroundColor {
-            self.page_look_touched(node, page_look::Signal::InlineBackground);
-        }
         // Direct color-only fast path for live `<Text>` nodes: update computed color without
         // forcing DIRTY_STYLE so an immediately following `set_text` can push both color and text
         // in one direct host call with zero tree commit (and if no `set_text` follows, DIRTY_TEXT
@@ -136,7 +133,7 @@ impl DocCore {
             {
                 vis.bg_argb = next_bg;
                 (*node).applied.visual = Some(vis);
-                self.page_box_changed(node, page_background::Change::DirectColor);
+                self.page_painted(node, next_bg, vis.opacity, page_background::Change::DirectColor);
                 return true;
             }
             return false;
@@ -318,7 +315,6 @@ impl<H: NativeHostConfig> Doc<H> {
         if (*node).direct_opacity == Some(clamped) && ((*node).computed.opacity - clamped).abs() <= f32::EPSILON {
             return;
         }
-        self.page_look_faded(node, clamped);
         let n = &mut *node;
         let svg = n.effective_view_kind() == VIEW_KIND_SVG;
         let first_override = n.direct_opacity.is_none();
@@ -339,6 +335,8 @@ impl<H: NativeHostConfig> Doc<H> {
             n.paint_span.flat = false;
             self.host.set_opacity_direct(H::view_from_raw(n.view), clamped);
             vis.opacity = clamped;
+            let bg_argb = vis.bg_argb;
+            self.page_painted(node, bg_argb, clamped, page_background::Change::DirectOpacity);
             return;
         }
         // The first override transfers ownership of root SVG opacity to the host.

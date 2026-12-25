@@ -63,7 +63,6 @@ impl DocCore {
             let old_computed = (*node).computed;
             let old_inherited = old_computed.inherited;
             let prev_css = (*node).css_computed.clone();
-            let page_facts = self.page_facts(node);
             let mut new_computed = if !use_css {
                 (*node).css_computed = None;
                 // Zero-CSS numeric fast path (RN & inline styles)
@@ -340,7 +339,6 @@ impl DocCore {
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;
             }
-            self.page_facts_changed(node, page_facts, page_look::Signal::Style);
             if (*node).kind.is_text_host()
                 && (inherited_changed
                     || css_diff.font_family

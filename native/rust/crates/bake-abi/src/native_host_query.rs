@@ -102,7 +102,7 @@ pub unsafe extern "C" fn bake_native_doc_canvas_argb(doc: *const NativeDoc) -> u
     if doc.is_null() {
         return 0;
     }
-    (*doc).canvas_argb()
+    (*doc).css.canvas_color_argb()
 }
 
 /// # Safety
@@ -113,11 +113,12 @@ pub unsafe extern "C" fn bake_native_doc_page_look(
     doc: *const NativeDoc,
     page: *const Node,
     bar_argb: u32,
+    window_argb: u32,
 ) -> PageLook {
     if doc.is_null() {
         return PageLook::default();
     }
-    (*doc).page_look(page, bar_argb)
+    (*doc).page_look(page, bar_argb, window_argb)
 }
 
 /// # Safety
@@ -127,7 +128,7 @@ pub unsafe extern "C" fn bake_native_doc_page_look_version(doc: *const NativeDoc
     if doc.is_null() {
         return std::ptr::null();
     }
-    (*doc).page_look_version()
+    (*doc).page_background_changes_ptr()
 }
 
 /// # Safety

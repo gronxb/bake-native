@@ -71,7 +71,7 @@ impl DocCore {
             (*child).attached_to_tree = true;
         }
         if !(*child).parent.is_null() {
-            self.page_look_moved(child);
+            self.page_box_changed(child, page_background::Change::Moved);
         }
         (*child).parent = parent;
         let children = &mut (*parent).children;
@@ -193,7 +193,6 @@ impl<H: NativeHostConfig> Doc<H> {
             self.input.set_active(std::ptr::null_mut());
         }
         if !old_parent.is_null() {
-            self.page_background_changed(page_background::Change::Moved);
             self.forget_moved_press(child);
             if let Some(pos) = (*old_parent).children.iter().position(|&c| c == child) {
                 (*old_parent).children.remove(pos);
@@ -223,7 +222,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if let Some(pos) = (*parent).children.iter().position(|&c| c == child) {
             (*parent).children.remove(pos);
         }
-        self.page_background_changed(page_background::Change::Removed);
+        self.page_box_changed(child, page_background::Change::Removed);
         self.detach_view(child);
         if touches_label(parent, child, true) {
             self.labels_dirty = true;
@@ -238,8 +237,8 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         let children: Vec<*mut Node> = std::mem::take(&mut (*parent).children);
-        self.page_background_changed(page_background::Change::Cleared);
         for child in children {
+            self.page_box_changed(child, page_background::Change::Cleared);
             self.detach_view(child);
             self.detach_subtree(child);
         }
@@ -248,7 +247,6 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 
     pub(super) unsafe fn detach_subtree(&mut self, node: *mut Node) {
-        self.page_look_touched(node, page_look::Signal::Removed);
         // Before the children go: they say whether the focus was in this layer.
         if (*node).kind == Tag::Modal && self.overlays.entries.iter().any(|e| e.node == node && e.explicit) {
             self.close_layer(node);

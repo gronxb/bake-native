@@ -406,14 +406,15 @@ bake_node *bake_native_doc_hit_test(const BakeNativeDoc *doc, float x, float y);
 uint8_t  bake_native_doc_has_active_motion(const BakeNativeDoc *doc);
 uint8_t  bake_native_doc_take_layout_report(BakeNativeDoc *doc);
 uint32_t bake_native_doc_root_bg_argb(const BakeNativeDoc *doc);
-/* What the document paints behind everything, always opaque: its background, else the Canvas color
-   of its color-scheme. */
+/* The Canvas color of the document's color-scheme, always opaque: what the window paints behind a page
+   without a color of its own (page_argb 0). */
 uint32_t bake_native_doc_canvas_argb(const BakeNativeDoc *doc);
 /* Whether text over the top of page (null: the document root), and text in a bar over it, needs
-   light colors. bar_argb is the bar's own background, 0 when the page shows through.
-   page_argb: the opaque color that paints the page, 0 when it is not one color. */
+   light colors. bar_argb is the bar's own background, 0 when the page shows through. window_argb is
+   an opaque color the host app painted the window with, 0 for the canvas: it shows where the page has no color.
+   page_argb: the opaque color that paints the page (html's and body's counts), 0 when it is not one color. */
 typedef struct { bool page_is_dark; bool bar_is_dark; uint32_t page_argb; } bake_page_look;
-bake_page_look bake_native_doc_page_look(const BakeNativeDoc *doc, const bake_node *page, uint32_t bar_argb);
+bake_page_look bake_native_doc_page_look(const BakeNativeDoc *doc, const bake_node *page, uint32_t bar_argb, uint32_t window_argb);
 /* A number of this document that changes when an answer of bake_native_doc_page_look may have.
    Valid until the document is freed: read it instead of asking again. */
 const uint64_t *bake_native_doc_page_look_version(const BakeNativeDoc *doc);
