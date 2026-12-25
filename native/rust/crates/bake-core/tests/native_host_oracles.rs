@@ -328,7 +328,7 @@ fn one_measurement_per_key_and_environment() {
         }
         // The keys: the text of all three nodes, and the height of one line of their font.
         let counts = |d: &Doc<MockHostConfig>| {
-            ["same", "Ag"].map(|text| {
+            ["same", "W"].map(|text| {
                 d.host.calls.iter().filter(|c| matches!(c, HostCall::MeasureText { req, .. } if req.text == text)).count()
             })
         };
@@ -399,11 +399,11 @@ fn a_second_text_in_the_same_font_measures_only_itself() {
                     doc.commit(320., 480.);
                 }
                 if commit_between && text == "same" {
-                    assert_eq!(measured(&doc), ["Ag", "same"]);
+                    assert_eq!(measured(&doc), ["W", "same"]);
                 }
             }
             doc.commit(320., 480.);
-            assert_eq!(measured(&doc), ["Ag", "other", "same"], "commit between: {commit_between}");
+            assert_eq!(measured(&doc), ["W", "other", "same"], "commit between: {commit_between}");
         }
     }
 }
