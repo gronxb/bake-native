@@ -74,6 +74,7 @@ impl DocCore {
                     eff_h,
                     eff_root_font_size,
                     self.dpr,
+                    None,
                 );
                 // When CSS stylesheets are active, the document root behaves as a standard block
                 // viewport container so page children (e.g. `<main class="app">`) are never
@@ -158,6 +159,7 @@ impl DocCore {
                         eff_h,
                         eff_root_font_size,
                         self.dpr,
+                        None,
                     )
                 }
             };

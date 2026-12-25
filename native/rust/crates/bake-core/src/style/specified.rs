@@ -1,4 +1,6 @@
 //! Sparse inline declarations and length resolution for the numeric style API.
+use bake_css::InlineFontSize;
+
 use crate::style_keys::{
     StyleKey, UNIT_AUTO, UNIT_EM, UNIT_FR, UNIT_PERCENT, UNIT_POINT, UNIT_REM, UNIT_UNSET, UNIT_VH,
     UNIT_VW,
@@ -63,6 +65,18 @@ impl StyleSpecified {
             UNIT_EM => Some(e.value),
             UNIT_PERCENT => Some(e.value / 100.0),
             _ => None,
+        })
+    }
+
+    /// The font size as the cascade takes it.
+    pub fn inline_font_size(&self) -> Option<InlineFontSize> {
+        self.font_size().map(|e| match e.unit {
+            UNIT_EM => InlineFontSize::Em(e.value),
+            UNIT_PERCENT => InlineFontSize::Em(e.value / 100.0),
+            UNIT_REM => InlineFontSize::Rem(e.value),
+            UNIT_VW => InlineFontSize::Vw(e.value),
+            UNIT_VH => InlineFontSize::Vh(e.value),
+            _ => InlineFontSize::Px(e.value),
         })
     }
 
