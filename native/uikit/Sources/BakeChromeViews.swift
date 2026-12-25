@@ -55,6 +55,10 @@ final class BakeHeaderView: UIView, BakeFramedView {
   /// Another number for every spec of every header: one that stays says that the spec did.
   private(set) var specNumber = 0
   private static var specCount = 0
+  /// How the header looks where it is drawn in the page. The root sets it from the page behind it.
+  var contentStyle: BakeBarStyle = .system {
+    didSet { if contentStyle != oldValue { applyContentStyle() } }
+  }
   var hostedExternally: Bool = false {
     didSet {
       if oldValue != hostedExternally {
@@ -109,6 +113,13 @@ final class BakeHeaderView: UIView, BakeFramedView {
     if bgAlpha > 0 {
       backgroundColor = bakeColor(visual.bg_argb)
     }
+  }
+
+  private func applyContentStyle() {
+    guard let spec else { return }
+    titleLabel.textColor = spec.titleColor(over: contentStyle)
+    subtitleLabel.textColor = spec.subtitleColor(over: contentStyle)
+    blurView?.effect = UIBlurEffect(style: contentStyle.material(.systemChromeMaterial))
   }
 
   private func syncExternalHostState() {
@@ -190,11 +201,7 @@ final class BakeHeaderView: UIView, BakeFramedView {
     } else {
       itemTintColor = .tintColor
     }
-    if let titleColCss {
-      titleLabel.textColor = titleColCss
-    } else {
-      titleLabel.textColor = .label
-    }
+    applyContentStyle()
 
     if transparent {
       backgroundColor = .clear
@@ -205,7 +212,7 @@ final class BakeHeaderView: UIView, BakeFramedView {
     } else if let blurEffect, !blurEffect.isEmpty && blurEffect != "none" {
       backgroundColor = .clear
       let bv = blurView ?? {
-        let v = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+        let v = UIVisualEffectView(effect: UIBlurEffect(style: contentStyle.material(.systemChromeMaterial)))
         insertSubview(v, at: 0)
         blurView = v
         return v

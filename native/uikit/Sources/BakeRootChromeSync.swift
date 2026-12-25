@@ -230,6 +230,7 @@ extension BakeNativeRootView {
 
     guard let nav = vc.navigationController else {
       headerView.hostedExternally = false
+      headerView.contentStyle = barStyle(spec: spec)
       return
     }
     guard nav.topViewController === vc else { return }
@@ -312,11 +313,11 @@ extension BakeNativeRootView {
       let tLbl = UILabel()
       tLbl.text = spec.title
       tLbl.font = UIFont.systemFont(ofSize: 16, weight: .semibold)
-      tLbl.textColor = spec.titleColor ?? style.foreground ?? .label
+      tLbl.textColor = spec.titleColor(over: style)
       let sLbl = UILabel()
       sLbl.text = sub
       sLbl.font = UIFont.systemFont(ofSize: 12, weight: .regular)
-      sLbl.textColor = (spec.titleColor ?? style.foreground)?.withAlphaComponent(0.75) ?? .secondaryLabel
+      sLbl.textColor = spec.subtitleColor(over: style)
       stack.addArrangedSubview(tLbl)
       stack.addArrangedSubview(sLbl)
       item.titleView = stack
