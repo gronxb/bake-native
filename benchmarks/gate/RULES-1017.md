@@ -25,3 +25,13 @@ The trial run failed the checks of the bench on both sides. Nothing was measured
 - `change`: 0 host calls in the commit are right, because the write before it has already reached the host. That write is timed. The check is now the color of the view.
 - **Trial first:** one run on each side. The `DRAWN` lines and the host calls have to be the same on both sides, or the difference is explained before anything else runs. Its times do not count.
 - **Pairs:** the control runs with 20 pairs instead of 40. Its last line says how many pairs the widest row needs. If that is above 20, the control runs again with that number in a new results folder. The comparison takes the number of the last control. It is written down before the comparison starts, and does not change after that. Above 40, it goes back to the coordinator first.
+
+## New pair, 25 Dec 2026, before its build
+
+Neither side of the first pair has #1096's repair. In a Release build both lose the boxes inside a text, which `inline` and `inline-plain` measure. No number of these rows has counted.
+
+- **Base:** `f1c8ef630f7fd86db8ec474ec03689b785ab753a`, `main`.
+- **Head:** `e0eb7d13a511646bab46d07414f2c28d84cb4df5`, #1017's head `cf4deb0b2486188299b15fe1537752fc090e692a` merged with that `main`, without a conflict. Its iOS change is the same as in the first pair.
+- **Bench:** as in `1448501ce55d65701b18976793671e1701c6103a`. Rows, limits and the 20 pairs of the first control stay.
+- **Trial:** both sides must print `marked=40 times=[440]` for `inline` and `inline-plain`, and the same `DRAWN` lines and host calls. Otherwise nothing is measured.
+- **One job on one boot:** control, its one repeat and comparison. Another boot voids them before the numbers are read.
