@@ -22,7 +22,7 @@
  * showing it moves no focus by itself, and while a layer traps the focus only that layer and those above it
  * are usable, also in content that mounts later (#892, #871).
  *
- * The model reads the tree of the plan. It sorts the open layers by level, containment and show,
+ * The model reads the tree of the plan. It sorts the open layers by level and show order,
  * and takes a control as usable when the nearest layer around it is the top trap or above it. It
  * knows no popover, observer or inert element. The histories put up to three layers in the page,
  * in a part that moves, or in each other, opened one by one or in one change, inner effects first.
@@ -93,12 +93,13 @@ function plan(history: History) {
 }
 function predict(history: History): Reading[] {
   const { layers } = history;
-  const shown = shows(history);
+  // O1: a show moves the open layers inside the layer along.
+  const shown = shows(history).reduce<number[]>((order, n) => {
+    const inside = order.filter((x) => around(layers, x).includes(n));
+    return [...order.filter((x) => !inside.includes(x)), n, ...inside];
+  }, []);
   return plan(history).map(({ open, levels, late }) => {
-    const compare = (a: number, b: number) =>
-      levels[a] - levels[b] ||
-      (around(layers, a).includes(b) ? 1 : around(layers, b).includes(a) ? -1 : shown.indexOf(a) - shown.indexOf(b));
-    const drawn = [...open].sort(compare);
+    const drawn = shown.filter((n) => open.includes(n)).sort((a, b) => levels[a] - levels[b]);
     const top = drawn.filter((n) => layers[n].trap).at(-1);
     const above = top === undefined ? drawn : drawn.slice(drawn.indexOf(top));
     const names = [...(top === undefined ? ['page', 'row'] : []), ...above.map((n) => 'layer' + n)];

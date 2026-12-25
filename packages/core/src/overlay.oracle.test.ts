@@ -17,7 +17,7 @@
  * runs in reverse registration order only after the IME and layers decline.
  *
  * Layers that open in one change are shown with the inner one first, because effects run from
- * the leaves up. O1 still puts a layer after the ones around it, unless their levels differ.
+ * the leaves up. So O1 moves the open layers inside a layer along when that layer is shown.
  *
  * Enumerate small stacks, every endpoint pair and every two-listener response.
  * Two identities let the model predict each order by comparing levels alone. O3 checks
@@ -55,34 +55,51 @@ function wrong(law: string, enumerated: number, name: string, value: unknown) {
   };
 }
 
-/** Three layers shown in one change, a layer after the ones inside it. `inside[i]` is around layer `i`. */
-type Together = { inside: (number | null)[]; levels: number[] };
-const together: Together[] = [
-  [null, null, null],
-  [1, null, null],
-  [null, 2, null],
-  [2, 2, null],
-  [1, 2, null],
-].flatMap((inside) => lists([0, 1], 3).map((levels) => ({ inside, levels })));
-const around = (inside: Together['inside'], at: number): number[] =>
+/** Layers 0, 1 and 2 are shown in this order, then the level of one changes. `inside[i]` is around layer `i`. */
+type Shows = { inside: (number | null)[]; levels: number[]; change: number };
+const around = (inside: Shows['inside'], at: number): number[] =>
   inside[at] === null ? [] : [inside[at], ...around(inside, inside[at])];
+// Every way for three layers to be in each other: with a fixed order of shows this is every order.
+const shows: Shows[] = lists<number | null>([null, 0, 1, 2], 3)
+  .filter((inside) => inside.every((_, at) => !cyclic(inside, at)))
+  .flatMap((inside) => lists([0, 1], 3).flatMap((levels) => [0, 1, 2].map((change) => ({ inside, levels, change }))));
+function cyclic(inside: Shows['inside'], at: number) {
+  let up: number | null = at;
+  for (let i = 0; i < 3 && up !== null; i++) up = inside[up];
+  return up !== null;
+}
+/**
+ * Whether layer `a` comes before `b` in the show order after the shows up to `last`. A layer was moved last
+ * when it or a layer around it was shown. Of those moved by the same show the shown one is first, and the
+ * others are as they were before it.
+ */
+function before(inside: Shows['inside'], a: number, b: number, last: number): boolean {
+  const moved = (x: number) => Math.max(...[x, ...around(inside, x)].filter((n) => n <= last));
+  const show = moved(a);
+  if (show !== moved(b)) return show < moved(b);
+  return a === show || (b !== show && before(inside, a, b, show - 1));
+}
+const o1 = (inside: Shows['inside'], levels: number[], change: number) =>
+  6 + shows.findIndex((x) => String([x.inside, x.levels, x.change]) === String([inside, levels, change]));
 
-oracleProperty<number[] | Together, unknown>({
+oracleProperty<number[] | Shows, unknown>({
   id: 'O1',
   owns: ['packages/core/src/overlay.js'],
   law: {
     statement:
-      'For every show, hide, level change and detach the active order is ascending level; at the same level a layer comes after every layer it is inside, and otherwise the latest show is last; hidden and detached nodes are excluded.',
+      'For every show, hide, level change and detach the active order is ascending level, and within a level the show order. Showing a layer moves it to the end of the show order, followed by the open layers inside it in the order they had. A level change does not change the show order. Hidden and detached nodes are excluded.',
     authority: 'BakeNative Explicit Overlay level > latest show; #892: the native hosts show the outer layer first',
     limits:
-      'Two identities, three levels and a reshow, or three layers in one change. A change shows a layer right after all that it contains.',
+      'Two identities, three levels and a reshow, or three layers in any order of shows, with a later level change. The native core orders by level and show number alone. A raw `<bake-modal>` that stays mounted and is shown while a layer inside it is open differs there.',
   },
-  histories: [...[0, 1, -1].flatMap((level) => [1, 0].map((first) => [first, level])), ...together],
+  histories: [...[0, 1, -1].flatMap((level) => [1, 0].map((first) => [first, level])), ...shows],
   model(history) {
     if (!Array.isArray(history)) {
-      const { inside, levels } = history;
-      const after = (a: number, b: number) => around(inside, a).includes(b);
-      return [0, 1, 2].sort((a, b) => levels[a] - levels[b] || (after(a, b) ? 1 : after(b, a) ? -1 : a - b));
+      const { inside, levels, change } = history;
+      const order = (last: number, now: number[]) =>
+        [0, 1, 2].slice(0, last + 1).sort((a, b) => now[a] - now[b] || (before(inside, a, b, last) ? -1 : 1));
+      const later = levels.map((level, id) => (id === change ? 1 - level : level));
+      return [order(0, levels), order(1, levels), order(2, levels), order(2, later)];
     }
     const [first, level] = history;
     const other = 1 - first;
@@ -91,39 +108,52 @@ oracleProperty<number[] | Together, unknown>({
   driver(history, observe) {
     record(observe, () => {
       const active = new Map<number, { id: number; level: number; el: object }>();
-      const ids = () => policy.ordered(active.values()).map((v: { id: number }) => v.id);
-      const show = (id: number, level: number, inside: Together['inside'] = []) =>
-        policy.update(active, id, {
-          id,
-          level,
-          el: { id, contains: (x: { id: number }) => x.id === id || around(inside, x.id).includes(id) },
-        });
+      const inside = Array.isArray(history) ? [null, null] : history.inside;
+      const el = (id: number) => ({
+        id,
+        contains: (x: { id: number }) => x.id === id || around(inside, x.id).includes(id),
+      });
+      const set = (id: number, level: number | null) => {
+        policy.update(active, id, level === null ? null : { id, level, el: el(id) });
+        return policy.ordered(active.values()).map((v: { id: number }) => v.id);
+      };
       if (!Array.isArray(history)) {
-        history.levels.forEach((level, id) => show(id, level, history.inside));
-        return ids();
+        const { levels, change } = history;
+        return [...levels.map((level, id) => set(id, level)), set(change, 1 - levels[change])];
       }
       const [first, level] = history;
-      const states = [];
-      for (const [id, n] of [
+      return [
         [first, 0],
         [1 - first, 0],
         [first, level],
         [first, null],
         [first, 0],
         [1 - first, null],
-      ] as const) {
-        if (n === null) policy.update(active, id, null);
-        else show(id, n, [null, null]);
-        states.push(ids());
-      }
-      return states;
+      ].map(([id, n]) => set(id!, n));
     });
   },
   check: check('O1'),
   calibrations: [
     wrong('O1', 0, 'document order', [[1], [0, 1], [0, 1], [0], [0, 1], [1]]),
     wrong('O1', 0, 'retained detach', [[1], [1, 0], [1, 0], [0], [0, 1], [0, 1]]),
-    wrong('O1', 6 + 8, 'the order of the effects', [0, 1, 2]),
+    wrong('O1', o1([1, null, null], [0, 0, 1], 2), 'the latest show is last, also around another layer', [
+      [0],
+      [0, 1],
+      [0, 1, 2],
+      [0, 1, 2],
+    ]),
+    wrong('O1', o1([2, null, null], [0, 0, 0], 1), 'the inner layer stays before one that opened later', [
+      [0],
+      [0, 1],
+      [2, 0, 1],
+      [2, 0, 1],
+    ]),
+    wrong('O1', o1([1, null, null], [1, 0, 0], 1), 'a show moves only the inner layers of its own level', [
+      [0],
+      [1, 0],
+      [1, 2, 0],
+      [2, 0, 1],
+    ]),
   ],
 });
 const ends = [-1, 0, 1];
