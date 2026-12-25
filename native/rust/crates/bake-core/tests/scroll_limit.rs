@@ -233,6 +233,25 @@ fn the_other_axis_has_its_own_limit() {
     }
 }
 
+/// A row of 600 px in a box of 200 px, at its end. The content gets narrower, then the box wider than the content.
+#[test]
+fn narrower_content_moves_a_row_to_its_new_end() {
+    unsafe {
+        let Page { mut doc, scroll, lines } = page("flex-direction:row;width:200px;height:50px;flex-shrink:0", 6, "width:100px;height:50px;flex-shrink:0");
+        doc.set_scroll_offset(scroll, 400., 0.);
+        for &line in &lines[3..] {
+            doc.remove_node(scroll, line);
+        }
+        doc.commit(W, H);
+        assert_eq!((*scroll).scroll_x, limited(400., 300., 200.));
+        assert_eq!(told(&mut doc, scroll), [(100., 0.)]);
+        set_style(&mut doc, scroll, "flex-direction:row;width:350px;height:50px;flex-shrink:0");
+        doc.commit(W, H);
+        assert_eq!((*scroll).scroll_x, limited(100., 300., 350.));
+        assert_eq!(told(&mut doc, scroll), [(0., 0.)]);
+    }
+}
+
 /// A shorter window makes the box shorter and moves nothing; the taller one moves it.
 #[test]
 fn a_window_change_limits_the_offset_too() {
