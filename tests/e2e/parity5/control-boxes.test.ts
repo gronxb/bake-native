@@ -91,6 +91,55 @@ test('a row that grew by more than the control did does not center the label', (
   assert.equal(ok(centered, { ...larger, '0/0': [0, 10, 300, 41], '0/0/1': [55, 20.5, 100, 20] }), false);
 });
 
+/** Two rows of the `inbox-settings` page in CSS px: Chromium's 51 x 31 switch with a label centered beside it. */
+const switches: Page = {
+  '0': [0, 0, 402, 920],
+  '0/0': [33, 729, 336, 31],
+  '0/0/0': [33, 729, 51, 31],
+  '0/0/1': [94, 734.5, 224.5, 20],
+};
+/** On iOS 26 the system draws 63 x 28: the row is 3 px lower, the label goes 12 px right and 1.5 px up. */
+const system: Partial<Page> = { '0/0': [33, 729, 336, 28], '0/0/0': [33, 729, 63, 28], '0/0/1': [106, 733, 224.5, 20] };
+
+test('a label pushed by the wider, lower system switch and centered in the lower row is explained by it', () => {
+  const { tree } = compare(switches, system);
+  assert.equal(tree.ok, true, describe(tree).join('\n'));
+});
+
+test('a label further than the system switch explains is a difference in every direction', () => {
+  for (const label of [
+    [105, 733, 224.5, 20],
+    [107, 733, 224.5, 20],
+    [106, 731.9, 224.5, 20],
+    [106, 734.5, 224.5, 20],
+    [82, 733, 224.5, 20],
+    [106, 733, 225.5, 20],
+  ] as Rect[])
+    assert.equal(ok(switches, { ...system, '0/0/1': label }), false, label.join());
+});
+
+test('a control of a size that is not the one of the system switch does not center a label in a lower row', () => {
+  // The label stands where each of these widths would push it.
+  for (const width of [55, 61.9, 64.1, 70]) {
+    const moved: Partial<Page> = { '0/0/0': [33, 729, width, 28], '0/0/1': [94 + width - 51, 733, 224.5, 20] };
+    assert.equal(ok(switches, { ...system, ...moved }), false, String(width));
+  }
+  // The right width, but another height.
+  const lower: Partial<Page> = {
+    '0/0': [33, 729, 336, 25],
+    '0/0/0': [33, 729, 63, 25],
+    '0/0/1': [106, 731.5, 224.5, 20],
+  };
+  assert.equal(ok(switches, { ...system, ...lower }), false);
+  // A checkbox of 40 x 31 that changes by the same amounts is no switch.
+  const box: Page = { ...switches, '0/0/0': [33, 729, 40, 31], '0/0/1': [83, 734.5, 224.5, 20] };
+  assert.equal(ok(box, { ...system, '0/0/0': [33, 729, 52, 28], '0/0/1': [95, 733, 224.5, 20] }), false);
+});
+
+test('a row that is lower by more than the system switch does not center the label', () => {
+  assert.equal(ok(switches, { ...system, '0/0': [33, 729, 336, 24], '0/0/1': [106, 731, 224.5, 20] }), false);
+});
+
 test('a centered control drawn at the start is off by half its added width', () => {
   // A 40 px switch in the center of a 300 px box: 51 px wide it starts at 124.5, not at 130 or 119.
   const web: Page = { '0': [0, 0, 300, 100], '0/0': [0, 0, 300, 20], '0/0/0': [130, 0, 40, 20] };
