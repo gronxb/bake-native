@@ -136,6 +136,8 @@ function swiftStyleIssues(raw: string | null, scope: any): { key: string; what: 
  * @bake-native/octane/ui v0.1 fail closed (every target): an import of something @bake-native/octane/ui does not
  * have, and on its components a prop it does not take, a literal value it does not know, or a
  * spread (its keys cannot be checked). Reads the module source: `scope` is ui-scope.
+ * A component that the root of the package exports too (`fromRoot`) takes the same props there, and any
+ * CSS and spreads, as the other primitives of the root do.
  * Returns [{ id, subject, message, index }] (`index`: offset in `text`).
  */
 export function uiIssues(
@@ -152,6 +154,17 @@ export function uiIssues(
     name && table[name] ? `. Instead: ${table[name]}` : '';
   const named = new Map<string, string>();
   const spaces = new Set<string>();
+  const rootNames = new Set<string>(); // local names that come from the root of the package
+  for (const m of code.matchAll(/\bimport\s+(?!type\b)([^'";]*?)\s*from\s*(['"])@bake-native\/octane\2/g)) {
+    const star = /\*\s*as\s+([\w$]+)/.exec(m[1]);
+    if (star) rootNames.add(star[1]);
+    for (const part of /\{([^}]*)\}/.exec(m[1])?.[1].split(',') ?? []) {
+      const [, name, local = name] = /^\s*([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part) ?? [];
+      if (!name || !scope.UI_COMPONENTS[name]?.fromRoot) continue;
+      named.set(local, name);
+      rootNames.add(local);
+    }
+  }
   for (const m of code.matchAll(/\bimport\s+(?!type\b)([^'";]*?)\s*from\s*(['"])@bake-native\/octane\/ui\2/g)) {
     const clause = m[1];
     const base = m.index + m[0].indexOf(clause);
@@ -186,11 +199,13 @@ export function uiIssues(
     }
   }
   out.push(...swiftUiIssues(text, scope, code).issues);
-  if (!named.size && !spaces.size) return out;
+  if (!named.size && !spaces.size && !rootNames.size) return out;
   for (const m of code.matchAll(/<([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)(?=[\s/>])/g)) {
     const parts = m[1].split('.');
+    const root = rootNames.has(parts[0]);
     let comp: string;
     if (spaces.has(parts[0]) && parts.length > 1) comp = parts.slice(1).join('.');
+    else if (root && scope.UI_COMPONENTS[parts[1]]?.fromRoot) comp = parts[1];
     else if (named.has(parts[0])) comp = [named.get(parts[0]), ...parts.slice(1)].join('.');
     else continue;
     if (comp === 'PickerItem') comp = 'Picker.Item';
@@ -211,7 +226,7 @@ export function uiIssues(
       if (i >= code.length || code[i] === '>' || code.startsWith('/>', i)) break;
       if (code[i] === '{') {
         const end = braceEnd(code, i);
-        if (/^\{\s*\.\.\./.test(code.slice(i, end))) {
+        if (!root && /^\{\s*\.\.\./.test(code.slice(i, end))) {
           add(
             'ui-spread',
             'spread',
@@ -246,7 +261,7 @@ export function uiIssues(
         } else break;
       }
       if (name === 'key' || name === 'ref') continue;
-      if (name === 'style' && comp !== 'Host' && scope.SWIFT_UI_TARGETS.includes(target)) {
+      if (name === 'style' && !root && comp !== 'Host' && scope.SWIFT_UI_TARGETS.includes(target)) {
         for (const f of swiftStyleIssues(raw, scope))
           add(
             'ui-style',
@@ -260,7 +275,7 @@ export function uiIssues(
           'ui-prop',
           name,
           at,
-          `the prop \`${name}\` of \`<${comp}>\` is not in @bake-native/octane/ui yet${later(name, scope.UI_PROPS_LATER)}`,
+          `the prop \`${name}\` of \`<${comp}>\` is not in @bake-native/octane/ui yet${later(name, scope.UI_PROPS_LATER) || `. Instead: one of ${entry.props.join(', ')}`}`,
         );
         continue;
       }
