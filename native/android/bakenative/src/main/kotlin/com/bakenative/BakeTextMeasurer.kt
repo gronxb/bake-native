@@ -98,6 +98,7 @@ internal class BakeTextMeasurer(
         fontVariantNumeric: Int = 0,
         runs: List<BakeFontRun>? = null,
     ): Long {
+        Q444Clock.measured(text)
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(fontVariantNumeric)
         try {
             val naturalLineHDp = lineMetrics(face, fontSizeDp)[2]
