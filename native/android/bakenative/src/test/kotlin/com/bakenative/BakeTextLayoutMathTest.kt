@@ -36,6 +36,71 @@ class BakeTextLayoutMathTest {
     }
 
     @Test
+    fun signBreaksGoBeforeTheSpaceBeforeASign() {
+        assertEquals("and the\u200B .tsrx", withSignBreaks("and the .tsrx", sdk = 29))
+        assertEquals("a\u200B  , b\u200B )", withSignBreaks("a  , b )", sdk = 29))
+        assertEquals("a\u200B \u201D", withSignBreaks("a \u201D", sdk = 29))
+        assertEquals("\uD55C\u200B .5", withSignBreaks("\uD55C .5", sdk = 29))
+    }
+
+    @Test
+    fun aTextWithoutASignBehindASpaceIsTheSameObject() {
+        val texts = listOf(
+            "", " ", "hello world", "end. Next, (one) two", "a\u00A0.b", "a - b", "\uD55C\uAD6D\uC5B4. \uBB38\uC7A5",
+            // At the start of a paragraph, and where a break is allowed already.
+            " .a", "a\n .b", "a\u200B .b", "a ",
+        )
+        for (text in texts) assertSame(text, withSignBreaks(text, sdk = 29))
+        // Android 9 allows no break at a zero-width space with a space behind it.
+        for (text in texts - "a\u200B .b") assertSame(text, withSignBreaks(text, sdk = 28))
+        assertEquals("a\u200B \u200C.b", withSignBreaks("a\u200B .b", sdk = 28))
+    }
+
+    /** Android ends a line there without help. On Android 9 an added character would hide the URL from it. */
+    @Test
+    fun onlyASignThatAndroidKeepsWithTheWordGetsABreak() {
+        val signs = (0x21..0x7e).map { it.toChar() }.filterNot { it.isLetterOrDigit() }
+        for (sdk in listOf(28, 29)) {
+            assertEquals("API $sdk", "!),./:;?]}", signs.filter { withSignBreaks("a ${it}b", sdk) != "a ${it}b" }.joinToString(""))
+            val url = "HH \"https://ab.cd/HH"
+            assertSame(url, withSignBreaks(url, sdk))
+        }
+    }
+
+    @Test
+    fun offsetsMoveBehindTheAddedCharacters() {
+        val text = "ab .c , d"
+        val broken = withSignBreaks(text, sdk = 29)
+        assertEquals("ab\u200B .c\u200B , d", broken)
+        // An offset at the space stays: the added character opens the part that has the space.
+        val offsets = intArrayOf(0, 2, 2, 3, 3, 5, 5, 9)
+        assertEquals(listOf(0, 2, 2, 4, 4, 6, 6, 11), offsetsWithSignBreaks(text, broken, offsets).toList())
+    }
+
+    @Test
+    fun onAndroid9SignBreaksGoBehindTheSpaces() {
+        assertEquals("and the \u200C.tsrx", withSignBreaks("and the .tsrx", sdk = 28))
+        assertEquals("a  \u200C, b \u200C)", withSignBreaks("a  , b )", sdk = 28))
+        val text = "ab .c , d"
+        val broken = withSignBreaks(text, sdk = 28)
+        assertEquals("ab \u200C.c \u200C, d", broken)
+        // The added character opens the part that has the sign.
+        val offsets = intArrayOf(0, 2, 2, 3, 3, 5, 5, 9)
+        assertEquals(listOf(0, 2, 2, 3, 3, 6, 6, 11), offsetsWithSignBreaks(text, broken, offsets).toList())
+    }
+
+    @Test
+    fun onlyCharactersThatLetALineEndAreTakenOut() {
+        assertEquals("the .tsrx", withoutLineBreakMarks("the\u200B .tsrx", 0, 10))
+        assertEquals("the .tsrx", withoutLineBreakMarks("the \u200C.tsrx", 0, 10))
+        // The space before it is on another line.
+        assertEquals(".tsrx", withoutLineBreakMarks("the \u200C.tsrx", 4, 10))
+        // "I want" in Persian: without this one the letters join.
+        val persian = "\u0645\u06cc\u200C\u062e\u0648\u0627\u0647\u0645"
+        assertEquals(persian, withoutLineBreakMarks(persian, 0, persian.length))
+    }
+
+    @Test
     fun countHardBreakLinesHandlesCrLfAndMaxLines() {
         assertEquals(1, BakeTextLayoutMath.countHardBreakLines("abc", 0))
         assertEquals(3, BakeTextLayoutMath.countHardBreakLines("a\nb\nc", 0))
