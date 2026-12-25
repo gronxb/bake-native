@@ -7,7 +7,7 @@ Below the limit of the disk it ends the row.
 The load that gate.py writes beside each start is the one read before the pair. No clock runs beside the row: when it takes longer
 than expected, the quiet file gets its new end here, between two pairs."""
 import importlib.util, json, os, re, shutil, subprocess, sys, time
-from twice import marks_of
+from twice import is_alarm, marks_of
 
 LIMIT, DISK, INSIDE = float(os.environ.get("DISK_LIMIT_GB", "110")), "/Volumes/SSD_2TB", "/System/Volumes/Data"
 QUIET, NAME = os.environ.get("QUIET", os.path.expanduser("~/.merge-keeper/quiet")), os.environ.get("ROW_NAME", "a timed row")
@@ -35,9 +35,10 @@ def all_marks(state):
     """The marks of the looks (twice.py) and those of the cleaning job, which marks and never voids."""
     try: looks = json.load(open(state))["looks"]
     except (OSError, ValueError, KeyError): looks = []
-    m = marks_of(looks); names = lambda found: ", ".join(o.get("process") or f"lane {o.get('lane')}" for o in found if o.get("load") or not o.get("listed"))
+    m = marks_of(looks); names = lambda found: ", ".join(o.get("process") or f"lane {o.get('lane')}" for o in found if is_alarm(o))
     why = [f"after pair {i}: {names(f)}" for i, f in enumerate(looks, 1) if names(f)]
-    return {"pairs": sorted({*m["pairs"], *(p for p, _ in jobs)}), "load": m["load"], "unknown": m["unknown"] or bool(failed), "why": why + [w for _, w in jobs] + failed}
+    return {"pairs": sorted({*m["pairs"], *(p for p, _ in jobs)}), "load": m["load"], "unknown": m["unknown"] or bool(failed), "why": why + [w for _, w in jobs] + failed,
+            "starts": [sum(1 for o in f if o.get("service")) for f in looks]}  # of the standing services after pair 1, 2, ...: counted, no marks
 
 
 def between(done, of, log, end):

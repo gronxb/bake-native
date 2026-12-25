@@ -16,6 +16,7 @@ import { userInfo } from 'node:os';
 import { basename, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isLoad, LIST, ours, patternsOf, processesOf } from './host-processes.mjs';
+import { serviceOf, servicesOf, SERVICES } from './standing.mjs';
 
 /** The lanes of the list. An empty list is an error: then nobody would be watched. */
 export function lanesOf(text) {
@@ -48,12 +49,18 @@ export function newSince(before, now) {
       .map(([lane, ms]) => ({ lane, at: clock(ms) })),
     ...now.processes
       .filter(({ key }) => !known.has(key))
-      .map(({ name, listed, since, load }) => ({ process: name, at: since, listed, ...(load && { load }) })),
+      .map(({ name, listed, since, load, service }) => ({
+        process: name,
+        at: since,
+        listed,
+        ...(load && { load }),
+        ...(service && { service }),
+      })),
   ];
 }
 
 /** The state of the machine now. It names no path, no session and no argument of a command. */
-export function look({ lanes, patterns, ps, time = (file) => statSync(file).mtimeMs, user, self }) {
+export function look({ lanes, patterns, services = [], ps, time = (file) => statSync(file).mtimeMs, user, self }) {
   const files = {};
   for (const { name, file } of lanes)
     try {
@@ -61,7 +68,9 @@ export function look({ lanes, patterns, ps, time = (file) => statSync(file).mtim
     } catch {
       throw new Error(`the session file of ${name} cannot be read`); // without its path
     }
-  const processes = ours(processesOf(ps()), { user, self }).map(({ pid, since, command }) => {
+  const all = processesOf(ps());
+  const processes = ours(all, { user, self }).map((one) => {
+    const { pid, since, command } = one;
     if (!since) throw new Error('ps does not say when a process started');
     const listed = patterns.some((pattern) => pattern.test(command));
     return {
@@ -70,6 +79,7 @@ export function look({ lanes, patterns, ps, time = (file) => statSync(file).mtim
       name: basename(command.split(' ')[0]),
       listed,
       load: isLoad(command, listed),
+      ...serviceOf(one, all, services),
     };
   });
   return { files, processes };
@@ -86,6 +96,7 @@ const state = (lanes) =>
   look({
     lanes: lanesOf(readFileSync(lanes, 'utf8')),
     patterns: patternsOf(readFileSync(LIST, 'utf8')),
+    services: existsSync(SERVICES) ? servicesOf(readFileSync(SERVICES, 'utf8')) : [],
     ps,
     user: userInfo().username,
     self: process.pid,
@@ -113,8 +124,8 @@ export function lastLook(beside) {
 
 /** A look of before this rule did not write `load`: then the name of the program says it. */
 const heavy = (one) => one.load ?? (!!one.process && isLoad(one.process, one.listed));
-/** Something ran that is not on the list, or a device started, or nobody knows. A process of a known program alone is no alarm. */
-const alarm = (one) => !one.listed || heavy(one);
+/** Something ran that is not on the list, or a device started, or nobody knows. A process of a known program alone is no alarm, and neither is a start of a standing service. */
+const alarm = (one) => (!one.listed && !one.service) || heavy(one);
 export const alarmed = (found) => found.some(alarm);
 
 export const MOST_MARKED = 0.15; // of the pairs; with more of them the row cannot answer
@@ -178,12 +189,14 @@ export function besideLine(found) {
   const said = (one) => (one.lane ? `lane ${one.lane} at ${one.at}` : `${one.process} at ${one.at}`);
   const seen = found.filter((one) => alarm(one) && !one.unknown && !heavy(one));
   const load = found.filter(heavy);
-  const known = found.filter((one) => !alarm(one));
+  const known = found.filter((one) => !alarm(one) && !one.service);
+  const starts = found.filter((one) => !alarm(one) && one.service);
   return [
     ...(load.length ? [`LOAD OF OURS RAN BESIDE IT, ${load.length} times: ${load.map(said).join(', ')}`] : []),
     ...(seen.length ? [`SOMETHING RAN BESIDE IT, ${seen.length} times: ${seen.map(said).join(', ')}`] : []),
     ...(found.some((one) => one.unknown) ? ['NOT KNOWN what ran beside its end: the last look failed'] : []),
     ...(alarmed(found) ? [] : ['nothing of ours was seen beside it']),
+    ...(starts.length ? [`starts of standing services: ${counted(starts)}`] : []),
     ...(known.length ? [`new processes of known programs: ${counted(known)}`] : []),
   ].join('; ');
 }

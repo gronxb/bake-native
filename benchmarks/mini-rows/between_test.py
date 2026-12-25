@@ -19,6 +19,7 @@ if found == "fail": sys.exit(1)
 if n: s["looks"].append(found)
 json.dump(s, open(state, "w")); print("said")
 """
+S = {"process": "simctl", "listed": False, "service": "service 1"}
 P, B, L, OK = {"process": "codex", "listed": False}, {"process": "cargo", "listed": False, "load": True}, {"lane": "a"}, {"process": "ps", "listed": True}
 
 
@@ -40,11 +41,18 @@ class Between(unittest.TestCase):
     def test_it_looks_before_after_and_between_and_never_inside_a_pair(self):
         code, m, order, err = self.go([[]] * 5); self.assertEqual(code, 0, err)
         self.assertEqual(order, ["look", "1a", "1b", "look", "2a", "2b", "look", "3a", "3b", "look", "4a", "4b", "look"])
-        self.assertEqual(m, {"pairs": [], "load": False, "unknown": False, "why": []})
+        self.assertEqual(m, {"pairs": [], "load": False, "unknown": False, "why": [], "starts": [0, 0, 0, 0]})
 
     def test_a_process_marks_two_pairs_a_lane_one_a_listed_one_none(self):
         m = self.marks([[], [], [P], [], []]); self.assertEqual(m["pairs"], [2, 3]); self.assertEqual(m["why"], ["after pair 2: codex"])
         self.assertEqual(self.marks([[], [], [L], [OK], []])["pairs"], [2]); self.assertEqual(self.marks([[], [], [], [], [P]])["pairs"], [4])
+
+    def test_a_start_of_a_standing_service_is_counted_and_marks_nothing(self):
+        m = self.marks([[], [], [S, S], [], [S]]); self.assertEqual((m["pairs"], m["why"], m["starts"]), ([], [], [0, 2, 0, 1])); self.assertFalse(m["load"] or m["unknown"])
+
+    def test_the_same_program_with_an_unknown_parent_or_a_lane_marks_as_always(self):
+        m = self.marks([[], [], [S, {"process": "simctl", "listed": False}], [], []]); self.assertEqual((m["pairs"], m["why"]), ([2, 3], ["after pair 2: simctl"]))
+        self.assertEqual(self.marks([[], [], [S, L], [], []])["pairs"], [2]); m = self.marks([[], [], [S | {"load": True}], [], []]); self.assertTrue(m["load"]); self.assertEqual(m["pairs"], [2, 3])
 
     def test_load_and_a_failed_look_close_the_row(self):
         m = self.marks([[], [], [], [], [B]]); self.assertTrue(m["load"]); self.assertIn("cargo", m["why"][0])

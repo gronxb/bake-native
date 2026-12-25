@@ -16,13 +16,19 @@ reported. When a control gives a limit, take the narrower one of "all" and "with
 MOST_MARKED = 0.15  # of the pairs
 
 
+def is_alarm(one):
+    """Something that marks. A known program does not, and neither does a start whose parent is proved to be a standing service (standing.mjs)."""
+    return bool(one.get("load")) or not (one.get("listed") or one.get("service"))
+
+
 def marks_of(looks):
     """The marks of one lease, the same as marksOf in beside.mjs. looks: what was found new after pair 1, 2, ..., each a list of
     {"process": name, "listed": bool, "load": bool}, {"lane": name} or {"unknown": True}. A process marks the pair in which it was first seen and the next
-    one, also when it stays. A lane marks its pair only. One that is "listed", so known, marks nothing, unless it is load."""
+    one, also when it stays. A lane marks its pair only. One that is "listed", so known, marks nothing, unless it is load.
+    The same for the start of a standing "service"."""
     pairs = set()
     for number, found in enumerate(looks, 1):
-        alarms = [one for one in found if one.get("load") or not one.get("listed")]
+        alarms = [one for one in found if is_alarm(one)]
         if alarms:
             pairs.add(number)
         if any(one.get("process") for one in alarms) and number < len(looks):

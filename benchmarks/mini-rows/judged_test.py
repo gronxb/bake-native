@@ -61,6 +61,10 @@ class Judged(unittest.TestCase):
             hang = lambda name: lambda i, n: 9 if n.endswith(name) and i <= 9 else 0
             self.assertEqual(self.part("compare", hang("mainCpuMs"), {"pairs": [1, 2, 3, 4]}, "scroll")[0], 0); self.assertEqual(self.part("compare", hang("instr"), {"pairs": [1, 2, 3, 4]}, "scroll")[0], 2)
 
+    def test_the_starts_of_the_standing_services_are_told_by_side(self):  # pair 1 ends with the other side, pair 2 with the base
+        for starts, said in (([2, 3], "base 3, other 2\n"), ([4, 2], "base 2, other 4. UNEVEN, to Audit with the verdict\n"), ([0, 0, 1], "base 0, other 1. UNEVEN"), ([], "base 0, other 0\n")):
+            got = self.part("control", None, {"starts": starts}); self.assertEqual(got[0], 0, got[1]); self.assertIn("starts of standing services, no marks: " + said, got[1])
+
     def test_the_shared_cases(self):
         for c in CASES:
             n = iter(c["answers"]); got = judged_twice({"pairs": c["pairs"], "load": c.get("load", False), "unknown": c.get("unknown", False)}, c["total"], lambda keep: {"answer": c["answers"][0 if keep(c["pairs"][0] if c["pairs"] else 1) else 1]})

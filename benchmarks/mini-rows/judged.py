@@ -4,6 +4,7 @@ Each row's verdict is made twice, with all pairs and without the marked ones (tw
 Rows whose name fits $JUDGED decide the exit status: 0 = each has a verdict, 2 = at least one is closed. 1 = the part did not end."""
 import importlib.util, json, os, re, sys
 from twice import judged_twice
+MOST_UNEVEN = 1.5  # times as many starts of the standing services in one side as in the other
 
 
 def load(path):
@@ -19,6 +20,15 @@ def pairs_of(path):
         r = json.loads(l); rows = rows or set(r["rows"]) or None
         sides.setdefault(r["pair"] + 1, {})[r["side"]] = r["rows"] if r["rows"] and set(r["rows"]) == rows else None
     return {i: (s["base"], s["other"]) for i, s in sides.items() if s.get("base") and s.get("other")}
+
+
+def starts_line(starts, path):
+    """How many starts of the standing services fell in each side: a look after a pair sees what still runs, so it belongs to the side that ran last.
+    The same rule as startsLine in standing.mjs."""
+    last = {r["pair"] + 1: r["side"] for r in map(json.loads, open(path))}
+    n = {side: sum(k for i, k in enumerate(starts, 1) if last.get(i) == side) for side in ("base", "other")}
+    said = f"starts of standing services, no marks: base {n['base']}, other {n['other']}"
+    return said + (". UNEVEN, to Audit with the verdict" if max(n.values()) > MOST_UNEVEN * min(n.values()) else "")
 
 
 def answer(gate, row, n, control, mode):
@@ -38,6 +48,7 @@ def main(gate_path, kind, mode, results, log):
     try: marks = json.load(open(f"{results.rstrip('/')}-{mode}-marks.json"))
     except (OSError, ValueError): marks = {"pairs": [], "load": False, "unknown": True, "why": ["the file of the marks cannot be read"]}
     print(f"{kind} {mode}: {len(kept)} of {total} pairs, dropped {done['dropped'] or 'none'}; marked: {'; '.join(marks['why']) or 'none'}")
+    print(starts_line(marks.get("starts", []), f"{name}{mode}.jsonl"))
     control = json.load(open(f"{name}control.json"))["rows"] if mode == "compare" else {}
     shut, made = False, {}
     def rows(keep):
