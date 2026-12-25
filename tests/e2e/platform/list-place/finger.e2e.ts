@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { cssScale } from '../../support/css-box.ts';
 import { only } from '../../support/platform.ts';
 
 // Issue 1170: rows come above the screen while a finger moves the List, and while the List coasts after it.
@@ -17,13 +18,14 @@ for (const id of ['list-place', 'list-place-react'] as const) {
       { tags: scenarioTags(id), ...FINGER },
       async ({ app, device, platform, screen }: Fixtures) => {
         await openScenario({ app, device, platform }, id);
+        const scale = await cssScale(platform, device);
         await screen.getByRole('button', 'Row 8').tap();
         await screen.getByRole('button', `Add on ${how}`).tap();
         await expect(screen.getByTestId('seen')).toHaveText('Armed at 400');
         const edge = await screen.getByTestId('feed-edge').boundingBox();
         const x = edge.x + edge.width / 2;
-        const bottom = edge.y + edge.height + 220;
-        await screen.swipe({ from: { x, y: bottom }, to: { x, y: bottom - distance }, duration });
+        const bottom = edge.y + edge.height + 220 * scale;
+        await screen.swipe({ from: { x, y: bottom }, to: { x, y: bottom - distance * scale }, duration });
         await expect(screen.getByTestId('more')).toHaveText('More 2');
         await expect(screen.getByTestId('seen')).toHaveText(/^Went \d+, on \d+, back \d+$/);
         const text = await screen.getByTestId('seen').textContent();

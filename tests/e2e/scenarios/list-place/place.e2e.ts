@@ -1,24 +1,29 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { cssScale } from '../../support/css-box.ts';
 
 // Issue 1170: two Lists of 160 x 260, below and beside other views, with 40 rows r0 to r39. Every number is
-// what Chromium does with a scroll box of the same rows (docs/design/list-place).
+// what Chromium does with a scroll box of the same rows (docs/design/list-place). The chat has one row more
+// before r0, so its row 8 is r7.
 for (const id of ['list-place', 'list-place-react'] as const) {
   test(
     `${id} keeps the row in view in its place when rows come and go above it`,
     { tags: scenarioTags(id) },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id);
+      const scale = await cssScale(platform, device);
       const press = (name: string) => screen.getByRole('button', name).tap();
       // The text above a List ends where the List starts.
       const place = async (list: 'chat' | 'feed', row: string) => {
         const edge = await screen.getByTestId(list + '-edge').boundingBox();
-        return Math.round((await screen.getByTestId(`${list}-${row}`).boundingBox()).y - edge.y - edge.height);
+        return Math.round(
+          ((await screen.getByTestId(`${list}-${row}`).boundingBox()).y - edge.y - edge.height) / scale,
+        );
       };
       const more = (count: number) => expect(screen.getByTestId('more')).toHaveText(`More ${count}`);
 
       await press('Row 8');
-      await expect.poll(() => place('chat', 'r8')).toBe(0);
+      await expect.poll(() => place('chat', 'r7')).toBe(0);
       await expect.poll(() => place('feed', 'r8')).toBe(0);
       for (const [name, count] of [
         ['Add', 2],
@@ -27,9 +32,9 @@ for (const id of ['list-place', 'list-place-react'] as const) {
       ] as const) {
         await press(name);
         await more(count);
-        expect(await place('chat', 'r8'), `chat after ${name}`).toBe(0);
+        expect(await place('chat', 'r7'), `chat after ${name}`).toBe(0);
         expect(await place('feed', 'r8'), `feed after ${name}`).toBe(0);
-        expect(await place('chat', 'r9'), `the next row after ${name}`).toBe(56);
+        expect(await place('chat', 'r8'), `the next row after ${name}`).toBe(40);
       }
 
       // At the top, the feed is at its start and shows the new rows. The chat starts at its end, so its row stays.
@@ -48,11 +53,12 @@ for (const id of ['list-place', 'list-place-react'] as const) {
     { tags: scenarioTags(id) },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id);
+      const scale = await cssScale(platform, device);
       await screen.getByRole('button', 'Glide').tap();
       await expect(screen.getByTestId('more')).toHaveText('More 2');
       const place = async () => {
         const edge = await screen.getByTestId('feed-edge').boundingBox();
-        return Math.round((await screen.getByTestId('feed-r30').boundingBox()).y - edge.y - edge.height);
+        return Math.round(((await screen.getByTestId('feed-r30').boundingBox()).y - edge.y - edge.height) / scale);
       };
       await expect.poll(place).toBe(0);
     },

@@ -96,12 +96,12 @@ class ListRowsDeviceTest {
         assertNotSame("SETUP: another view", old, list)
         repeat(3) {
             assertEquals(45, main { list.metrics.itemCount })
-            assertEquals("nothing moves", 265f, main { list.currentScrollOffsetDp().second }, 0.5f)
+            assertEquals("nothing moves: row 5 is the first one", 240f, main { list.currentScrollOffsetDp().second }, 0.5f)
             assertEquals("no old change was applied", 0, main { list.appliedRows })
             SystemClock.sleep(50)
         }
         root.send("addOne")
-        assertEquals("the next change counts", 265f + 48f, main { list.currentScrollOffsetDp().second }, 0.5f)
+        assertEquals("the next change counts", 240f + 48f, main { list.currentScrollOffsetDp().second }, 0.5f)
         assertEquals(46, main { list.metrics.itemCount })
     }
 
@@ -183,8 +183,7 @@ class ListRowsDeviceTest {
                 high = 0;
                 __bn.remove(page, list);
                 make("1:0:0:2;2:0:0:3");
-                __bn.commit();
-                __bn.scrollTo(list, 0, 265, false);
+                __bn.attr(list, "data-bake-scroll-index", "1:5:0");
                 __bn.commit();
               }
             };
