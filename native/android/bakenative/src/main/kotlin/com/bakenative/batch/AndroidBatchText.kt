@@ -34,7 +34,7 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
         first.italic != 0, first.textDecoration, text.textOverflow, text.direction,
         first.lineHeight, first.letterSpacing, top, right, bottom, left,
     )
-    ((view as? BakeControlView)?.authorLabel ?: view as? BakeText)?.applyCountedLines(text.countedLines)
+    ((view as? BakeControlView)?.authorLabel ?: view as? BakeText)?.applyUnbroken(text.unbroken)
     if (view is BakeTextInput && text.runs.isNotEmpty()) view.applyRunFamily(first.fontFamily)
     if (view !is BakeText) return
     if (text.runs.isNotEmpty()) view.applyRunFamily(first.fontFamily)

@@ -28,12 +28,12 @@ class BatchAllocationTest {
             textWidth = runs.runs[0].fontSize + runs.runs[1].fontSize
         }
         override fun setTextInsets(
-            view: Long, top: Float, right: Float, bottom: Float, left: Float, counted: CountedLines,
+            view: Long, top: Float, right: Float, bottom: Float, left: Float, unbroken: Boolean,
         ) {
             total += bottom
-            if (counted == CountedLines.Broken) broken++
+            if (unbroken) whole++
         }
-        var broken = 0
+        var whole = 0
         override fun commit(apply: () -> Unit) = apply()
         override fun setFrame(view: Long, x: Float, y: Float, w: Float, h: Float) { total += x }
         override fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float) { total += transform.tx }
@@ -180,11 +180,11 @@ class BatchAllocationTest {
         val values = FloatArray(4)
         val buffer = fixtureBuffer(tags, words, values, emptyArray())
         val bytes = measure {
-            buffer.putInt(4 + 2 * 4, 1 + it % 2)
+            buffer.putInt(4 + 2 * 4, it % 2)
             buffer.putFloat(4 + words.size * 4 + 2 * 4, it.toFloat() + 5f)
             applier.flushCommitBatch(buffer, tags.size, words.size, values.size, 0, 0, null)
         }
-        assertTrue("SETUP: whole and broken lines take turns", registry.broken > 0)
+        assertTrue("SETUP: unbroken lines come and go", registry.whole > 0)
         assertEquals("Expected 0 B allocated over 1,000 commits", 0L, bytes)
     }
 

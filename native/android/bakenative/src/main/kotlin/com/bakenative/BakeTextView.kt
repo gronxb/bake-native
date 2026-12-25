@@ -12,7 +12,6 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
-import com.bakenative.batch.CountedLines
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.max
@@ -72,7 +71,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var textAlign: Int = 0
     internal var textOverflow: Int = 0
     internal var textDirection: Int = 0
-    internal var countedLines = CountedLines.Untold
+    internal var unbroken = false
         private set
     internal var lineHeightPx: Float = 0f
     internal var insetTopPx: Float = 0f
@@ -469,10 +468,10 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         invalidate()
     }
 
-    /** What the core counted for the text and the insets it has now. Another value can end the lines elsewhere. */
-    internal fun applyCountedLines(counted: CountedLines) {
-        if (countedLines == counted) return
-        countedLines = counted
+    /** Whether the core made the box for unbroken lines, with the text and the insets it has now. */
+    internal fun applyUnbroken(value: Boolean) {
+        if (unbroken == value) return
+        unbroken = value
         layoutDirty = true
         directMeasuredWidthPx = -1
         invalidate()

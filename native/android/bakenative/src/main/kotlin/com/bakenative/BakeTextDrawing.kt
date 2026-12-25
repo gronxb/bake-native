@@ -9,7 +9,6 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextUtils
-import com.bakenative.batch.CountedLines
 import com.bakenative.batch.ensureStyledText
 import com.bakenative.newer.Text29
 import kotlin.math.ceil
@@ -70,12 +69,12 @@ private fun BakeText.clampLines(): Int = if (maxLines > 0) maxLines else if (tex
 private fun BakeText.endsInEllipsis(): Boolean = clampLines() > 0 && (textOverflow == 1 || clampLines() > 1)
 
 /**
- * True when only the text's own line breaks end its lines: one line in any box, a text that the core counted so, or
- * one that fits. The core measures without the spacing and adds it. With spacing Android draws no ligatures, so the
- * drawn text can be wider than the core's (#611), and the core's answer goes before the width.
+ * True when only the text's own line breaks end its lines: one line in any box, a box that the core made
+ * for unbroken lines, or a text that fits. The core measures without the spacing and adds it. With spacing Android draws no ligatures, so the
+ * drawn text can be wider than the core's (#611).
  */
 private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int): Boolean =
-    (maxLines == 1 && textOverflow == 0) || countedLines == CountedLines.Whole ||
+    (maxLines == 1 && textOverflow == 0) || unbroken ||
         BakeTextLineBreaker.staysWhole(widestPx, widthUnits, density)
 
 @SuppressLint("WrongConstant") // The constant of Layout has the same value in every version.

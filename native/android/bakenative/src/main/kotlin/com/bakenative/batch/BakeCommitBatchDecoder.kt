@@ -70,9 +70,6 @@ internal class BakeCommitBatchDecoder(
         else -> throw IllegalArgumentException("op $op invalid flag $value")
     }
 
-    private fun countedLines(code: Int) =
-        requireNotNull(CountedLines.entries.getOrNull(code)) { "op $op invalid counted lines $code" }
-
     private fun wide(): Long {
         val lo = int().toLong() and 0xffff_ffffL
         val hi = int().toLong() and 0xffff_ffffL
@@ -154,9 +151,9 @@ internal class BakeCommitBatchDecoder(
                 OP_SET_TEXT -> text(view, sink)
                 OP_SET_TEXT_INSETS -> {
                     val p = takeFloats(4)
-                    val counted = countedLines(int())
+                    val unbroken = flag()
                     sink?.setTextInsets(
-                        view, input.float(p), input.float(p + 1), input.float(p + 2), input.float(p + 3), counted,
+                        view, input.float(p), input.float(p + 1), input.float(p + 2), input.float(p + 3), unbroken,
                     )
                 }
                 OP_SET_IMAGE -> {
@@ -265,9 +262,8 @@ internal class BakeCommitBatchDecoder(
         val align = byte()
         val overflow = byte()
         val direction = byte()
-        // Bits 0 to 3: text-transform. Above them: the counted lines.
+        // Bits 0 to 3: text-transform. Bit 4: unbroken lines.
         val transform = byte()
-        val counted = countedLines(transform shr 4)
         val insets = takeFloats(4)
         require(count >= 0 && count <= (input.ints - i) / 4 &&
             count <= (input.floats - f) / 3 && count <= (input.ids - s) / 2) {
@@ -305,7 +301,7 @@ internal class BakeCommitBatchDecoder(
         text.textOverflow = overflow
         text.direction = direction
         text.textTransform = transform and 15
-        text.countedLines = counted
+        text.unbroken = transform and 16 != 0
         quad(text.insets, insets)
         sink.setText(view, text)
     }

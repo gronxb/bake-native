@@ -9,7 +9,6 @@ mod char_widths;
 mod commit;
 mod restyle;
 mod computed_style;
-pub(crate) mod counted_lines;
 mod dump_paints;
 mod font_metrics;
 mod host_apply;
@@ -53,6 +52,7 @@ mod touch;
 pub use touch::*;
 mod transitions;
 mod tree;
+mod unbroken;
 
 pub use callbacks::{
     CanvasPresenter, CharAdvancesFn, DocHooks, EllipsisWidthFn, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
@@ -63,7 +63,7 @@ use paint::{build_applied_text_meta, build_applied_visual, painted_background};
 pub use text::apply_text_transform;
 pub use text_breaks::strip_display_trailing_hard_break;
 use text::{
-    BALANCED_SLACK, apply_word_break_opportunities, balance_text_lines, expand_tabs, min_content_token_weight,
+    apply_word_break_opportunities, balance_text_lines, expand_tabs, min_content_token_weight,
     min_content_tokens,
 };
 

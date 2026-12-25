@@ -127,16 +127,11 @@ pub struct PaintFragment {
 }
 
 impl ParagraphState {
-    /// Whether the core broke a line at the width of the last layout. `None` for a line that is wider than `width`,
-    /// a long word or a `nowrap` text: what happens there is the host's to know.
-    pub(super) fn has_broken_line(&self, width: f32) -> Option<bool> {
-        let text = self.shaped.as_ref()?.utf16();
+    /// Whether the last layout broke no line and each fits in `width`. A long word or a `nowrap` text can be wider.
+    pub(super) fn is_unbroken(&self, width: f32) -> bool {
         let ends = self.layout.lines.iter().map(|l| l.end);
-        if counted_lines::soft_line_end(text, ends, self.clamped) {
-            Some(true)
-        } else {
-            (self.layout.width as f32 <= width).then_some(false)
-        }
+        self.layout.width as f32 <= width
+            && self.shaped.as_ref().is_some_and(|text| !unbroken::soft_line_end(text.utf16(), ends, self.clamped))
     }
 }
 

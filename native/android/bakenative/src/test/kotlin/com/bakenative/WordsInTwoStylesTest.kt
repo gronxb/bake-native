@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.text.Layout
-import com.bakenative.batch.CountedLines
 import com.bakenative.batch.DecodedTextRun
 import com.bakenative.batch.DecodedTextRuns
 import com.bakenative.batch.FloatQuad
@@ -26,7 +25,7 @@ class WordsInTwoStylesTest {
     private fun onMain(work: () -> Unit) = work()
 
     /** The view of [words] as a commit of the core makes it, in a box of [widthPx] and [lines] lines. */
-    private fun drawn(words: WordsInTwoStyles, widthPx: Float, lines: Int, counted: CountedLines): BakeText {
+    private fun drawn(words: WordsInTwoStyles, widthPx: Float, lines: Int, unbroken: Boolean): BakeText {
         val context = RuntimeEnvironment.getApplication()
         val density = context.resources.displayMetrics.density
         val root = BakeView(context)
@@ -53,7 +52,7 @@ class WordsInTwoStylesTest {
             DecodedTextRuns(
                 insets = FloatQuad(0f, (frame - widthPx) / density, 0f, 0f),
                 runs = listOf(run(words.first, Color.BLACK), run(words.second, Color.RED)),
-                countedLines = counted,
+                unbroken = unbroken,
             ),
         )
         val view = host.resolveView(2) as BakeText
@@ -62,8 +61,8 @@ class WordsInTwoStylesTest {
         return view
     }
 
-    private fun lines(words: WordsInTwoStyles, widthPx: Float, lines: Int, counted: CountedLines): List<String> {
-        val layout = checkNotNull(drawn(words, widthPx, lines, counted).staticLayout)
+    private fun lines(words: WordsInTwoStyles, widthPx: Float, lines: Int, unbroken: Boolean): List<String> {
+        val layout = checkNotNull(drawn(words, widthPx, lines, unbroken).staticLayout)
         return (0 until layout.lineCount).map { words.text().substring(layout.getLineStart(it), layout.getLineEnd(it)) }
     }
 
@@ -75,11 +74,11 @@ class WordsInTwoStylesTest {
         for (words in WordsInTwoStyles.ALL) {
             val density = RuntimeEnvironment.getApplication().resources.displayMetrics.density
             val box = words.boxPx(density)
-            val view = drawn(words, box, 1, CountedLines.Whole)
+            val view = drawn(words, box, 1, unbroken = true)
             val whole = Layout.getDesiredWidth(checkNotNull(view.styledText), view.paint)
             // A layout has whole pixels, so less than one more would not show the fault.
             if (whole <= ceil(box) || whole - box >= 3 * density) setup += "${words.name}, $whole px in $box"
-            val lines = lines(words, box, 1, CountedLines.Whole)
+            val lines = lines(words, box, 1, unbroken = true)
             if (lines != listOf(words.text())) wrong += "${words.name}, $whole px in $box: $lines"
         }
         assertEquals("SETUP: wider than the box, by less than 3 dp", emptyList<String>(), setup)
@@ -93,8 +92,8 @@ class WordsInTwoStylesTest {
             val density = RuntimeEnvironment.getApplication().resources.displayMetrics.density
             val two = listOf(words.text().substringBefore(' ') + " ", words.text().substringAfter(' '))
             val box = words.boxPx(density)
-            assertEquals("${words.name}, two lines counted", two, lines(words, box - 1, 2, CountedLines.Broken))
-            assertEquals("${words.name}, 6 dp too narrow", two, lines(words, box - 6 * density, 1, CountedLines.Untold))
+            assertEquals("${words.name}, two lines counted", two, lines(words, box - 1, 2, unbroken = false))
+            assertEquals("${words.name}, 6 dp too narrow", two, lines(words, box - 6 * density, 1, unbroken = false))
         }
     }
 
@@ -103,7 +102,7 @@ class WordsInTwoStylesTest {
     fun aTextWithoutASpaceKeepsTheTwoLinesOfTheCore() = onMain {
         val words = WordsInTwoStyles.KOREAN
         val box = words.boxPx(RuntimeEnvironment.getApplication().resources.displayMetrics.density)
-        assertEquals("SETUP: in its own box", listOf(words.text()), lines(words, box, 1, CountedLines.Whole))
-        assertEquals("1 px too narrow", listOf(words.text().dropLast(1), words.text().takeLast(1)), lines(words, box - 1, 2, CountedLines.Broken))
+        assertEquals("SETUP: in its own box", listOf(words.text()), lines(words, box, 1, unbroken = true))
+        assertEquals("1 px too narrow", listOf(words.text().dropLast(1), words.text().takeLast(1)), lines(words, box - 1, 2, unbroken = false))
     }
 }

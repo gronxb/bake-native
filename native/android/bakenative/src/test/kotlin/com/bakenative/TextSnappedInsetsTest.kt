@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.text.Layout
-import com.bakenative.batch.CountedLines
 import java.io.File
 import kotlin.math.ceil
 import org.junit.After
@@ -67,28 +66,28 @@ class TextSnappedInsetsTest {
         assertNotSame(lines, tv.drawn().staticLayout)
     }
 
-    /** The core counts again for each width. A value from before must not stay, also when the content width does. */
+    /** The core tells it for each width. A value from before must not stay, also when the content width does. */
     @Test
-    fun anotherCountBreaksTheLinesAgain() {
+    fun linesThatAreNoLongerUnbrokenAreBrokenAgain() {
         val tv = BakeText(RuntimeEnvironment.getApplication())
-        fun spaced(text: String, width: Int, counted: CountedLines): BakeText {
+        fun spaced(text: String, width: Int, unbroken: Boolean): BakeText {
             tv.applyText(text, Color.BLACK, 20f, 400, 0, 0, lineHeightPx = 24f, letterSpacingPx = 1f)
-            tv.applyCountedLines(counted)
+            tv.applyUnbroken(unbroken)
             tv.applyFrame(0, 0, width, 96)
             return tv.drawn()
         }
         fun widest(text: String) = Layout.getDesiredWidth(text, tv.paint)
-        spaced("one two", 400, CountedLines.Whole)
+        spaced("one two", 400, true)
         // A little too wide, as a text with spacing can be in the box that the core made for one line of it.
         val width = ceil(widest("one two")).toInt() - 2
-        assertEquals(2, spaced("one two", width, CountedLines.Broken).drawnLines())
+        assertEquals(2, spaced("one two", width, false).drawnLines())
         val broken = tv.staticLayout
-        assertSame("the same count keeps the lines", broken, spaced("one two", width, CountedLines.Broken).staticLayout)
-        assertEquals(1, spaced("one two", width, CountedLines.Whole).drawnLines())
+        assertSame("the same value keeps the lines", broken, spaced("one two", width, false).staticLayout)
+        assertEquals(1, spaced("one two", width, true).drawnLines())
         // A tick in a box of fixed size: the core has not measured the new text.
-        assertEquals("the next text is too wide by far", 3, spaced("one two three", width, CountedLines.Untold).drawnLines())
-        spaced("one two", width, CountedLines.Broken)
-        assertEquals("the next text fits", 1, spaced("one", width, CountedLines.Untold).drawnLines())
+        assertEquals("the next text is too wide by far", 3, spaced("one two three", width, false).drawnLines())
+        spaced("one two", width, false)
+        assertEquals("the next text fits", 1, spaced("one", width, false).drawnLines())
     }
 
     /** A view that shows another row gets `setText` with the insets of that row. */

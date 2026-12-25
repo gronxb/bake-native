@@ -2,7 +2,7 @@
 //! bypasses the lanes, but its target must be created on the platform first.
 use super::wire::{PackedCommitBatch, tag};
 use bake_host::{
-    ControlPatch, CountedLines, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
+    ControlPatch, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
     NodeId, ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
@@ -211,8 +211,8 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
         unsafe { self.batch.set_text(view, runs) }
     }
 
-    fn set_text_insets(&mut self, view: AndroidViewId, insets: [f32; 4], counted: CountedLines) -> bool {
-        self.batch.set_text_insets(view, insets, counted);
+    fn set_text_insets(&mut self, view: AndroidViewId, insets: [f32; 4], unbroken: bool) -> bool {
+        self.batch.set_text_insets(view, insets, unbroken);
         true
     }
 

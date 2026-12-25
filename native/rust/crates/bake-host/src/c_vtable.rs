@@ -5,7 +5,7 @@ use std::ffi::c_void;
 use crate::config::NativeHostConfig;
 use crate::paint::{PaintItem, PaintSpan};
 use crate::types::{
-    ControlPatch, CountedLines, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
+    ControlPatch, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
     ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
@@ -315,7 +315,7 @@ impl NativeHostConfig for CHostVTable {
         view: Self::View,
         [top, right, bottom, left]: [f32; 4],
         // No C host breaks lines, so there is nothing to pass.
-        _: CountedLines,
+        _: bool,
     ) -> bool {
         let Some(f) = self.set_text_insets else { return false };
         unsafe { f(self.ctx, view, top, right, bottom, left) };

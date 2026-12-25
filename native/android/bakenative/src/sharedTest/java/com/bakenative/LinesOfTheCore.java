@@ -23,18 +23,16 @@ public final class LinesOfTheCore {
     public final float narrowerPx;
     /** The same in dp. */
     public final float narrowerDp;
-    /** Whether the core has measured the text. In a box of fixed width and height it does not, and says nothing. */
-    public final boolean measured;
 
     private LinesOfTheCore(
         String name, List<String> parts, int textAlign, float spacingDp, int lines, int boxLines, float narrowerPx
     ) {
-        this(name, parts, textAlign, spacingDp, lines, boxLines, narrowerPx, 0f, true);
+        this(name, parts, textAlign, spacingDp, lines, boxLines, narrowerPx, 0f);
     }
 
     private LinesOfTheCore(
         String name, List<String> parts, int textAlign, float spacingDp, int lines, int boxLines, float narrowerPx,
-        float narrowerDp, boolean measured
+        float narrowerDp
     ) {
         this.name = name;
         this.parts = parts;
@@ -44,12 +42,11 @@ public final class LinesOfTheCore {
         this.boxLines = boxLines;
         this.narrowerPx = narrowerPx;
         this.narrowerDp = narrowerDp;
-        this.measured = measured;
     }
 
     /** `lines`: as Chromium lays it out. */
     private static LinesOfTheCore fixed(String name, int lines, int boxLines, float narrowerDp) {
-        return new LinesOfTheCore(name, NO_LIGATURE, 0, 1f, lines, boxLines, 0f, narrowerDp, false);
+        return new LinesOfTheCore(name, NO_LIGATURE, 0, 1f, lines, boxLines, 0f, narrowerDp);
     }
 
     /** The core and Android find the same width for it, also with spacing. */
@@ -57,7 +54,7 @@ public final class LinesOfTheCore {
     private static final List<String> KOREAN = Arrays.asList("\uAC00\uB098\uB2E4\uB77C\uB9C8\uBC14");
     private static final List<String> WORDS = Arrays.asList("our office");
 
-    /** The box does not say how many lines the core has counted, and a guess from it is wrong. */
+    /** The box does not say how many lines the core has counted, and a guess from it is wrong. A text of two lines is 1 px too wide for one. */
     public static final List<LinesOfTheCore> UNKNOWN = Arrays.asList(
         new LinesOfTheCore("Korean, two lines", KOREAN, 0, 1f, 2, 2, 1f),
         new LinesOfTheCore("words, two lines", WORDS, 0, 1f, 2, 2, 1f),

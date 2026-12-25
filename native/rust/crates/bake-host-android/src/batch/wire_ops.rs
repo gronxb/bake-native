@@ -70,7 +70,7 @@ impl PackedCommitBatch {
             t.text_align.into(),
             t.text_overflow.into(),
             t.direction.into(),
-            (t.text_transform | ((t.counted_lines as u8) << 4)).into(),
+            (t.text_transform | (u8::from(t.unbroken) << 4)).into(),
         ]);
         self.floats.extend(t.insets);
         for run in runs {
@@ -204,9 +204,9 @@ impl PackedCommitBatch {
     }
 
     #[inline(always)]
-    pub(super) fn set_text_insets(&mut self, view: AndroidViewId, insets: [f32; 4], counted: CountedLines) {
+    pub(super) fn set_text_insets(&mut self, view: AndroidViewId, insets: [f32; 4], unbroken: bool) {
         self.begin(tag::SET_TEXT_INSETS, view);
         self.floats.extend(insets);
-        self.ints.push(counted as i32);
+        self.ints.push(unbroken.into());
     }
 }

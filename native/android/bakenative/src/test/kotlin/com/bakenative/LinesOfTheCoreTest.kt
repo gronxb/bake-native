@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.text.Layout
-import com.bakenative.batch.CountedLines
 import com.bakenative.batch.DecodedTextRun
 import com.bakenative.batch.DecodedTextRuns
 import com.bakenative.batch.FloatQuad
@@ -28,17 +27,11 @@ class LinesOfTheCoreTest {
 
     private fun onMain(work: () -> Unit) = work()
 
-    /** The runs as the core sends them: for one style without spacing it says nothing, Android measured with the same widths. */
-    private fun counted(runs: DecodedTextRuns, text: LinesOfTheCore) = runs.copy(
-        countedLines = when {
-            !text.measured || (text.parts.size == 1 && text.spacingDp == 0f) -> CountedLines.Untold
-            text.lines == 1 -> CountedLines.Whole
-            else -> CountedLines.Broken
-        },
-    )
+    /** What the core sends: a text of one style without spacing is not told, Android measured it with the same widths. */
+    private fun told(text: LinesOfTheCore) = text.lines == 1 && (text.parts.size > 1 || text.spacingDp != 0f)
 
     /** The view of [text] as a commit of the core makes it, drawn once. */
-    private fun drawn(text: LinesOfTheCore, widthPx: Float): BakeText {
+    private fun drawn(text: LinesOfTheCore, widthPx: Float, unbroken: Boolean = told(text)): BakeText {
         val root = BakeView(context)
         val host = BakeViewHost(
             context = context,
@@ -60,7 +53,7 @@ class LinesOfTheCoreTest {
             host.batchRegistry.createView(2, HostNodeKind.Text, 0)
             host.batchRegistry.setFrame(2, 0f, 0f, frame / density, text.boxLines * WordsInTwoStyles.LINE_DP)
             val insets = FloatQuad(0f, (frame - widthPx) / density, 0f, 0f)
-            host.batchRegistry.setText(2, counted(DecodedTextRuns(textAlign = text.textAlign, insets = insets, runs = runs), text))
+            host.batchRegistry.setText(2, DecodedTextRuns(textAlign = text.textAlign, insets = insets, runs = runs, unbroken = unbroken))
         }
         val view = host.resolveView(2) as BakeText
         assertEquals("SETUP: ${text.name}: the frame", frame.toInt(), view.width)
@@ -89,6 +82,16 @@ class LinesOfTheCoreTest {
         }
         assertEquals("SETUP: wider than the box, by less than 3 dp", emptyList<String>(), setup)
         assertEquals(emptyList<String>(), wrong(LinesOfTheCore.UNKNOWN))
+    }
+
+    /** The bit alone keeps the line: the same text in the same box, 1 px too narrow, with and without it. */
+    @Test
+    fun onlyTheUnbrokenBitKeepsATextInANarrowerBoxOnOneLine() = onMain {
+        for (text in LinesOfTheCore.UNKNOWN.filter { it.lines == 2 }) {
+            val box = text.boxPx(density)
+            assertEquals("${text.name}, broken by the core", 2, drawn(text, box, unbroken = false).drawnLines())
+            assertEquals("${text.name}, wrongly told unbroken", 1, drawn(text, box, unbroken = true).drawnLines())
+        }
     }
 
     @Test

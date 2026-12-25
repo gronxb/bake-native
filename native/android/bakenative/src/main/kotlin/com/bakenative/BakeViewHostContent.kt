@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.view.View
 import android.widget.ImageView
-import com.bakenative.batch.CountedLines
 import java.nio.ByteBuffer
 
 internal fun BakeViewHost.setTextImpl(
@@ -73,11 +72,11 @@ internal fun BakeViewHost.setTextImpl(
 }
 
 internal fun BakeViewHost.setTextInsets(
-    view: View, topDp: Float, rightDp: Float, bottomDp: Float, leftDp: Float, counted: CountedLines,
+    view: View, topDp: Float, rightDp: Float, bottomDp: Float, leftDp: Float, unbroken: Boolean,
 ) {
     val text = (view as? BakeControlView)?.authorLabel ?: view as? BakeText ?: return
     text.applyTextInsets(topDp * density, rightDp * density, bottomDp * density, leftDp * density)
-    text.applyCountedLines(counted)
+    text.applyUnbroken(unbroken)
 }
 
 internal fun BakeViewHost.setImageImpl(

@@ -12,8 +12,8 @@ internal interface BakeViewMutations {
     fun applyPaint(view: Long, visual: DecodedPaint)
     fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float)
     fun setText(view: Long, runs: DecodedTextRuns)
-    /** In dp, with what the core counted for the new width. The text itself stays as the last [setText] gave it. */
-    fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float, counted: CountedLines)
+    /** In dp. [unbroken] is that of [DecodedTextRuns] for the new width. The text itself stays as the last [setText] gave it. */
+    fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float, unbroken: Boolean)
     fun setImage(view: Long, image: DecodedImage)
     fun setControl(view: Long, patch: DecodedControlPatch)
     fun setCustom(view: Long, type: Int, accent: Int, utf8: String, values: BatchFloats)

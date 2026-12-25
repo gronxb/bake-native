@@ -318,28 +318,11 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 }
             }
         };
-        // Without spacing the host measured the letters that it draws, and finds these lines by itself.
-        if H::BREAKS_LINES && letter_spacing.abs() > 0.001 && h > 0.0 {
-            let hard = split_hard_breaks(text).count();
-            let known = n.measured_breaks.get();
-            let broken = match width_mode {
-                // Only the text's own breaks end lines here, also of a text with a clamp.
-                MeasureWidth::MaxContent => Some((w, false)),
-                _ if counted_lines::clamp_hides_breaks(hard, max_lines) => None,
-                MeasureWidth::Definite(v) if v > 0.0 && known.broken_at(v).is_none() => {
-                    let line_h = if line_h_override > 0.0 {
-                        line_h_override
-                    } else {
-                        // Measured as the text was, so it is a line of the same font.
-                        measure_slice("Ag", f32::INFINITY, 1).1
-                    };
-                    counted_lines::line_count(h, line_h).map(|lines| (v, lines > hard))
-                }
-                _ => None,
-            };
-            if let Some((box_w, broken)) = broken {
-                n.measured_breaks.set(known.note(box_w, broken));
-            }
+        // Without spacing the host measured the letters that it draws, and finds these lines by itself. With it, the
+        // whole lines were measured first, so this is an answer of the cache.
+        if H::BREAKS_LINES && width_mode != MeasureWidth::MinContent {
+            let spaced = letter_spacing.abs() > 0.001;
+            n.unbroken_from.set(if spaced { measure_slice(text, f32::INFINITY, max_lines).0 } else { f32::INFINITY });
         }
         if trailing_breaks > 1 {
             let line_h = single_line_height(metrics, styled_font_metrics, n);

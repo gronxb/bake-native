@@ -118,8 +118,8 @@ impl<H: NativeHostConfig> Doc<H> {
                             let s = apply_text_transform(raw, meta.text_transform);
                             let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
                             // Neither the text nor its size changes here, so its lines stay.
-                            let counted = (*node).applied.counted_lines;
-                            self.host.apply_text(view, &s, text_measure::run_font(&*node), sent, counted);
+                            let unbroken = (*node).applied.unbroken;
+                            self.host.apply_text(view, &s, text_measure::run_font(&*node), sent, unbroken);
                         }
                         (*node).applied.text_meta = Some(meta);
                         (*node).applied.text_applied = true;

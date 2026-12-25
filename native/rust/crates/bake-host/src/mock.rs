@@ -6,7 +6,7 @@ use crate::c_vtable::CHostVTable;
 use crate::config::NativeHostConfig;
 use crate::mock_trampolines;
 use crate::types::{
-    ControlPatch, CountedLines, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
+    ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
     ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
@@ -257,12 +257,12 @@ impl NativeHostConfig for MockHostConfig {
         self.calls.push(HostCall::SetText { view, runs: owned });
     }
 
-    fn set_text_insets(&mut self, view: Self::View, insets: [f32; 4], counted: CountedLines) -> bool {
+    fn set_text_insets(&mut self, view: Self::View, insets: [f32; 4], unbroken: bool) -> bool {
         if let Some(runs) = self.views.get_mut(&view).and_then(|state| state.text_runs.as_mut()) {
             runs.insets = insets;
-            runs.counted_lines = counted;
+            runs.unbroken = unbroken;
         }
-        self.calls.push(HostCall::SetTextInsets { view, insets, counted });
+        self.calls.push(HostCall::SetTextInsets { view, insets, unbroken });
         true
     }
 

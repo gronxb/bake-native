@@ -2,15 +2,11 @@
 //! machine without the JVM or the original document and its borrowed buffers.
 use super::wire::{DecodedBatchOp as Op, PackedCommitBatch, tag};
 use bake_host::{
-    ControlKind, CountedLines, Frame, HostNodeKind, ListConfig, MockViewId, NodeId, OwnedA11y, OwnedControlPatch,
+    ControlKind, Frame, HostNodeKind, ListConfig, MockViewId, NodeId, OwnedA11y, OwnedControlPatch,
     OwnedCustomPayload, OwnedImage, OwnedTextRun, OwnedTextRuns, ResolvedVisual, StickyConstraint,
     Transform2D,
 };
 use std::slice::Iter;
-
-fn counted_lines(value: u8) -> CountedLines {
-    CountedLines::from_u8(value).expect("invalid counted lines")
-}
 
 /// Decode a trusted, bridge-produced commit into owned host calls.
 ///
@@ -194,7 +190,7 @@ impl Reader<'_> {
             tag::SET_TEXT_INSETS => Op::SetTextInsets {
                 view,
                 insets: self.quad(),
-                counted: counted_lines(self.byte()),
+                unbroken: self.flag(),
             },
             tag::SET_IMAGE => Op::SetImage {
                 view,
@@ -303,9 +299,9 @@ impl Reader<'_> {
             text_align,
             text_overflow,
             direction,
-            // Bits 0 to 3: text-transform. Above them: the counted lines.
+            // Bits 0 to 3: text-transform. Bit 4: unbroken lines.
             text_transform: transform & 15,
-            counted_lines: counted_lines(transform >> 4),
+            unbroken: transform & 16 != 0,
             insets: self.quad(),
             runs: (0..count)
                 .map(|_| {

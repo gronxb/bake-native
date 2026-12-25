@@ -42,7 +42,7 @@ internal sealed interface DecodedBatchOp {
     data class SetTransform(val view: Long, val transform: DecodedTransform2D, val ox: Float, val oy: Float) : DecodedBatchOp
     data class SetText(val view: Long, val runs: DecodedTextRuns) : DecodedBatchOp
     data class SetTextInsets(
-        val view: Long, val top: Float, val right: Float, val bottom: Float, val left: Float, val counted: CountedLines,
+        val view: Long, val top: Float, val right: Float, val bottom: Float, val left: Float, val unbroken: Boolean,
     ) : DecodedBatchOp
     data class SetImage(val view: Long, val image: DecodedImage) : DecodedBatchOp
     data class SetControl(val view: Long, val patch: DecodedControlPatch) : DecodedBatchOp
@@ -107,8 +107,8 @@ internal class RecordingBatchSink(private val calls: MutableList<DecodedBatchOp>
         calls.add(DecodedBatchOp.SetText(view, runs.copy(insets = runs.insets.copy(), runs = runs.runs.map { it.copy() })))
     }
 
-    override fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float, counted: CountedLines) {
-        calls.add(DecodedBatchOp.SetTextInsets(view, top, right, bottom, left, counted))
+    override fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float, unbroken: Boolean) {
+        calls.add(DecodedBatchOp.SetTextInsets(view, top, right, bottom, left, unbroken))
     }
 
     override fun setImage(view: Long, image: DecodedImage) {

@@ -120,8 +120,8 @@ export const operations: Operation[] = [
               small('t.text_align'),
               small('t.text_overflow'),
               small('t.direction'),
-              // Bits 0 to 3: text-transform. Above them: the counted lines.
-              small('(t.text_transform | ((t.counted_lines as u8) << 4))'),
+              // Bits 0 to 3: text-transform. Bit 4: unbroken lines.
+              small('(t.text_transform | (u8::from(t.unbroken) << 4))'),
             ],
           },
           { quad: 't.insets' },
@@ -257,7 +257,7 @@ export const operations: Operation[] = [
     code: 19,
     name: 'set_text_insets',
     inline: true,
-    args: 'insets: [f32; 4], counted: CountedLines',
-    writes: [{ quad: 'insets' }, { ints: ['counted as i32'] }],
+    args: 'insets: [f32; 4], unbroken: bool',
+    writes: [{ quad: 'insets' }, { ints: [small('unbroken')] }],
   },
 ];

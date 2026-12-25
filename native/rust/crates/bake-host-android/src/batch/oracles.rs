@@ -38,7 +38,7 @@ use bake_core::{
     tags::Tag,
 };
 use bake_host::{
-    CountedLines::{Broken, Untold, Whole}, HostCall as Op, HostNodeKind, ListConfig, MockHostConfig, MockViewId, NativeHostConfig,
+    HostCall as Op, HostNodeKind, ListConfig, MockHostConfig, MockViewId, NativeHostConfig,
     Transform2D as HostTransform,
 };
 
@@ -271,28 +271,28 @@ unsafe fn synthesis_texts<H: NativeHostConfig>(doc: &mut Doc<H>) -> [*mut Node; 
     [single, mixed]
 }
 
-// A resize that breaks a line, or joins it again, changes nothing of the text but its counted lines.
+// A resize that breaks a line, or joins it again, changes nothing of the text but that one bit.
 #[test]
-fn the_counted_lines_cross_with_a_text_and_alone() {
+fn the_unbroken_lines_cross_with_a_text_and_alone() {
     unsafe {
         let build = |spacing: f32| {
             let (mut a, mut m) = (android(), reference());
-            let live = counted_texts(&mut a, spacing);
-            let original = counted_texts(&mut m, spacing);
+            let live = spaced_and_mixed_texts(&mut a, spacing);
+            let original = spaced_and_mixed_texts(&mut m, spacing);
             ((a, live), (m, original))
         };
-        for (spacing, single) in [(1., [Whole, Broken]), (0., [Untold, Untold])] {
+        for (spacing, single) in [(1., [true, false]), (0., [false, false])] {
             let ((mut a, live), (mut m, original)) = build(spacing);
             let sent = compare_commit(&mut a, &mut m);
             let told: Vec<_> = sent
                 .iter()
                 .filter_map(|op| match op {
-                    Op::SetText { runs, .. } => Some(runs.counted_lines),
+                    Op::SetText { runs, .. } => Some(runs.unbroken),
                     _ => None,
                 })
                 .collect();
-            assert_eq!(told, [single[0], Whole], "spacing {spacing}");
-            for (width, single, paragraph) in [(50., single[1], Broken), (200., single[0], Whole)] {
+            assert_eq!(told, [single[0], true], "spacing {spacing}");
+            for (width, single, paragraph) in [(50., single[1], false), (200., single[0], true)] {
                 a.set_style(live, StyleKey::Width, width, UNIT_POINT);
                 m.set_style(original, StyleKey::Width, width, UNIT_POINT);
                 let sent = compare_commit(&mut a, &mut m);
@@ -300,7 +300,7 @@ fn the_counted_lines_cross_with_a_text_and_alone() {
                 let told: Vec<_> = sent
                     .iter()
                     .filter_map(|op| match op {
-                        Op::SetTextInsets { counted, .. } => Some(*counted),
+                        Op::SetTextInsets { unbroken, .. } => Some(*unbroken),
                         _ => None,
                     })
                     .collect();
@@ -312,7 +312,7 @@ fn the_counted_lines_cross_with_a_text_and_alone() {
 }
 
 // A text of one style and one of two, in a column of 200 px. Each is 54 px wide without spacing.
-unsafe fn counted_texts<H: NativeHostConfig>(doc: &mut Doc<H>, spacing: f32) -> *mut Node {
+unsafe fn spaced_and_mixed_texts<H: NativeHostConfig>(doc: &mut Doc<H>, spacing: f32) -> *mut Node {
     let column = append(doc, doc.root, Tag::View);
     doc.set_style(column, StyleKey::Width, 200., UNIT_POINT);
     let single = append(doc, column, Tag::Text);

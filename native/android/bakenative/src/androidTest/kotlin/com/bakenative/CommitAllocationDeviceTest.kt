@@ -13,7 +13,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.fragment.app.FragmentActivity
 import androidx.test.platform.app.InstrumentationRegistry
-import com.bakenative.batch.CountedLines
 import com.bakenative.elsewhere.ToolbarBars
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -131,7 +130,7 @@ class CommitAllocationDeviceTest {
         }
         val parts = List(if (quietFirst) 2 else 1) { IntArray(WARM_UP + BLOCKS) }
         val moved = IntArray(parts.size)
-        var counted = emptyList<CountedLines>()
+        var values = emptyList<Boolean>()
         done = 0
         main {
             val button = checkNotNull(pressable(root))
@@ -151,9 +150,9 @@ class CommitAllocationDeviceTest {
                 return Debug.getThreadAllocSize()
             }
             // After the presses that do nothing, two show both values. They are not counted.
-            val counts = {
+            val both = {
                 val text = checkNotNull(text(root))
-                List(2) { commit(root, button); text.countedLines }
+                List(2) { commit(root, button); text.unbroken }
             }
             @Suppress("DEPRECATION")
             Debug.startAllocCounting()
@@ -163,12 +162,12 @@ class CommitAllocationDeviceTest {
                 @Suppress("DEPRECATION")
                 Debug.stopAllocCounting()
             }
-            if (page.words && quietFirst) counted = counts()
+            if (page.words && quietFirst) values = both()
             root.destroy()
             activity.finish()
         }
         if (page.words && quietFirst) {
-            assertEquals("SETUP, $name: each press changes the counted lines", setOf(CountedLines.Whole, CountedLines.Broken), counted.toSet())
+            assertEquals("SETUP, $name: each press breaks the lines or joins them", setOf(true, false), values.toSet())
         }
         val all = COMMITS * (WARM_UP + BLOCKS)
         for (part in parts.indices) {

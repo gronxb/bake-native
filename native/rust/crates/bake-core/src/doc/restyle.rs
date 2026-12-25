@@ -353,11 +353,12 @@ impl DocCore {
                     paint::text_metrics_differ(&old_computed, &new_computed, css_diff.font_family);
                 let fixed_box = matches!(new_computed.width, Dim::Point(_) | Dim::Percent(_))
                     && matches!(new_computed.height, Dim::Point(_));
+                if text_metrics_changed {
+                    (*node).unbroken_from.set(f32::INFINITY);
+                }
                 if text_metrics_changed && !fixed_box {
                     self.layout.mark_dirty((*node).layout_id);
                     self.layout_state.invalidate();
-                } else if text_metrics_changed {
-                    (*node).measured_breaks.set(Default::default());
                 }
             }
             if (*node).kind == Tag::TextInput {

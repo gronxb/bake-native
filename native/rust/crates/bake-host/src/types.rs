@@ -281,34 +281,6 @@ impl ResolvedTextRun {
     }
 }
 
-/// Whether the core broke a line of a text, for a host with [`NativeHostConfig::BREAKS_LINES`]. The same names are in
-/// Kotlin.
-///
-/// [`NativeHostConfig::BREAKS_LINES`]: crate::NativeHostConfig::BREAKS_LINES
-#[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum CountedLines {
-    /// The host decides by the width of the text: the core did not measure it, or measured it with the host's own lines.
-    #[default]
-    Untold = 0,
-    /// Only the text's own line breaks end its lines.
-    Whole = 1,
-    /// The core broke at least one line. The host chooses the places.
-    Broken = 2,
-}
-
-impl CountedLines {
-    #[inline]
-    pub const fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            0 => Some(Self::Untold),
-            1 => Some(Self::Whole),
-            2 => Some(Self::Broken),
-            _ => None,
-        }
-    }
-}
-
 /// Collection of styled text runs plus paragraph-level layout metadata.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -320,7 +292,9 @@ pub struct ResolvedTextRuns {
     pub text_overflow: u8,
     pub direction: u8,
     pub text_transform: u8,
-    pub counted_lines: CountedLines,
+    /// The core made the box for unbroken lines: only the text's own line breaks end them. When `false`, a host with
+    /// [`BREAKS_LINES`](crate::NativeHostConfig::BREAKS_LINES) decides by the width of the text.
+    pub unbroken: bool,
     pub insets: [f32; 4],
 }
 
@@ -334,7 +308,7 @@ impl Default for ResolvedTextRuns {
             text_overflow: 0,
             direction: 0,
             text_transform: 0,
-            counted_lines: CountedLines::Untold,
+            unbroken: false,
             insets: [0.0; 4],
         }
     }
@@ -360,15 +334,14 @@ impl ResolvedTextRuns {
             text_overflow,
             direction,
             text_transform,
-            counted_lines: CountedLines::Untold,
+            unbroken: false,
             insets,
         }
     }
 
-    /// The runs with what the core knows of their lines.
     #[inline]
-    pub fn with_counted_lines(self, counted_lines: CountedLines) -> Self {
-        Self { counted_lines, ..self }
+    pub fn with_unbroken(self, unbroken: bool) -> Self {
+        Self { unbroken, ..self }
     }
 
     /// # Safety

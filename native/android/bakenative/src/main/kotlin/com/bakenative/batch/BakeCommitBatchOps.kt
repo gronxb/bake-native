@@ -8,12 +8,6 @@ internal enum class HostNodeKind {
     ActivityIndicator, Modal, Svg, WebView, Custom, Root,
 }
 
-/**
- * What the core knows about the lines of a text. [Untold]: nothing that Android could not find with the same widths.
- * [Whole]: only the text's own line breaks end its lines. [Broken]: at least one more line ends.
- */
-internal enum class CountedLines { Untold, Whole, Broken }
-
 internal enum class ControlKind { None, TextInput, Switch, Slider, ActivityIndicator, Modal }
 
 // Reused by the decoder. Sinks that retain a payload must snapshot it during dispatch.
@@ -93,7 +87,8 @@ internal data class DecodedTextRuns(
     var textTransform: Int = 0,
     val insets: FloatQuad = FloatQuad(),
     val runs: List<DecodedTextRun>,
-    var countedLines: CountedLines = CountedLines.Untold,
+    /** The core made the box for unbroken lines: only the text's own line breaks end them. */
+    var unbroken: Boolean = false,
 )
 
 internal data class DecodedImage(
