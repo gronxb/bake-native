@@ -102,7 +102,8 @@ pub unsafe extern "C" fn bake_native_doc_canvas_argb(doc: *const NativeDoc) -> u
     if doc.is_null() {
         return 0;
     }
-    (*doc).css.canvas_color_argb()
+    let doc = &*doc;
+    doc.css.canvas_color_argb()
 }
 
 /// # Safety

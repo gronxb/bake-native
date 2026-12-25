@@ -66,7 +66,8 @@ impl OverlayStack {
             self.entries.push(TopLayerEntry {
                 node,
                 is_modal: true,
-                in_window: true,
+                // `place_layers` moves it there, and tells.
+                in_window: false,
                 explicit: false,
                 trap: true,
                 sequence: self.sequence,
