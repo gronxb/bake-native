@@ -84,7 +84,9 @@ final class PushedPageTintTests: PageAppearanceTestCase {
     return screen
   }
 
-  private func send(_ event: String, _ key: String, tint: String?, hasHeader: Bool = true, to screen: Screen) async throws {
+  private func send(
+    _ event: String, _ key: String, tint: String?, hasHeader: Bool = true, to screen: Screen
+  ) async throws {
     var payload: [String: Any] = ["key": key, "hasHeader": hasHeader]
     payload["tint"] = tint
     let json = try JSONSerialization.data(withJSONObject: payload)
@@ -126,7 +128,9 @@ final class PushedPageTintTests: PageAppearanceTestCase {
   }
 
   /// `key` as the first page of the same host, never after another one.
-  private func lookAsFirstPage(_ key: String, page: String, on host: Host, frame: CGRect? = nil) async throws -> Look {
+  private func lookAsFirstPage(
+    _ key: String, page: String, on host: Host, frame: CGRect? = nil
+  ) async throws -> Look {
     let screen = try await open(key, tint: nil, page: page, on: host, frame: frame)
     defer { screen.close() }
     return try look(key, on: screen)
@@ -204,6 +208,35 @@ final class PushedPageTintTests: PageAppearanceTestCase {
     }
   }
 
+  /// What the host gave the bar itself, and the items of its other screens, are outside the card.
+  func testACardLeavesTheHostsBarColorsAlone() async throws {
+    let card = CGRect(x: 16, y: 300, width: 358, height: 240)
+    try await forEachCase { host, page, what in
+      let screen = try await open("A", tint: "#ff0000", page: page, on: host, frame: card)
+      let bar = screen.nav.navigationBar
+      let own = hostAppearance()
+      let list = try XCTUnwrap(screen.nav.viewControllers.first)
+      bar.standardAppearance = own
+      bar.scrollEdgeAppearance = own
+      let assertHosts = { (step: String) in
+        XCTAssertEqual(bar.standardAppearance, own, "\(step): \(what)")
+        XCTAssertEqual(bar.scrollEdgeAppearance, own, "\(step): \(what)")
+        XCTAssertNil(bar.barTintColor, "\(step): \(what)")
+        self.assertUntouched(list)
+      }
+      try await push("B", tint: nil, on: screen)
+      assertHosts("on B")
+      try await push("C", tint: "#0000ff", on: screen)
+      assertHosts("on C")
+      screen.nav.popToRootViewController(animated: false)
+      await settle(screen)
+      assertHosts("on the host's list")
+      for color in try titleColors("List", in: screen) { XCTAssertEqual(color, .yellow, what) }
+      XCTAssertEqual(barTint(screen), hostsTint(host, on: screen), what)
+      screen.close()
+    }
+  }
+
   /// A page without a header has no `tintColor` either.
   func testAPushedPageWithoutAHeader() async throws {
     try await forEachCase { host, page, what in
@@ -229,6 +262,25 @@ final class PushedPageTintTests: PageAppearanceTestCase {
       await settle(screen)
       XCTAssertEqual(barTint(screen), hostsTint(host, on: screen), "the host's list: \(what)")
       screen.close()
+    }
+  }
+
+  /// The host's bar goes back to the host also when the first page never comes to the front again, and when it is taken
+  /// off the screen while it is in front.
+  func testTheHostGetsItsBarBackWhenTheLastPageGoes() async throws {
+    try await forEachCase { host, page, what in
+      let left = try await open("A", tint: nil, page: page, on: host, hasHeader: false)
+      try await push("B", tint: "#ff0000", on: left)
+      left.nav.popToRootViewController(animated: false)
+      await settle(left)
+      XCTAssertEqual(barTint(left), hostsTint(host, on: left), "both pages closed: \(what)")
+      left.close()
+
+      let removed = try await open("A", tint: nil, page: page, on: host, hasHeader: false)
+      removed.root.removeFromSuperview()
+      await settle(removed)
+      XCTAssertEqual(barTint(removed), hostsTint(host, on: removed), "the root removed: \(what)")
+      removed.close()
     }
   }
 
