@@ -38,6 +38,11 @@ final class ContentHeaderTitleTests: XCTestCase {
       __bn.customPayload(header, JSON.stringify({ title: "Page", subtitle: "Below"\(header) }));
       __bn.insert(__bn.root(), header, null);
       __bn.commit();
+      globalThis.__bakeHostEvent = (name, backgroundColor) => {
+        if (name !== "headerBackground") return;
+        __bn.customPayload(header, JSON.stringify({ title: "Page", subtitle: "Below", backgroundColor }));
+        __bn.commit();
+      };
     """
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
     let css = "body { background-color: \(page) }"
@@ -107,6 +112,20 @@ final class ContentHeaderTitleTests: XCTestCase {
       XCTAssertEqual(root.overrideUserInterfaceStyle, .unspecified)
       XCTAssertFalse(nav.isNavigationBarHidden)
     }
+  }
+
+  func testOnlyTheHeaderOfAMountedRootChanges() async throws {
+    let card = UIView(frame: CGRect(x: 16, y: 120, width: 358, height: 400))
+    let root = try await open(page: Self.light, systemDark: false, mountedIn: card)
+    try assertReadable(in: root)
+    let page = root.backgroundColor
+    root.sendEvent("headerBackground", payload: "#111111")
+    await drainMainQueue()
+    await drainMainQueue()
+    let header = try XCTUnwrap(root.findHeaderView(in: root.pageContentView))
+    XCTAssertEqual(bakeArgb(try XCTUnwrap(header.backgroundColor)), 0xFF11_1111, "JavaScript changed the header")
+    XCTAssertEqual(root.backgroundColor, page, "the page stays")
+    try assertReadable(in: root, on: header.backgroundColor)
   }
 
   func testTheHeadersOwnBackgroundDecidesFirst() async throws {
