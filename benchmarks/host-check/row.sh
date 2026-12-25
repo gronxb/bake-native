@@ -1,7 +1,10 @@
 #!/bin/bash
 # The timed row of #620, inside `slot bench`. SIM: the simulator's id. ROW: the folder with the bundle and `sessions.tsv`. Builds nothing.
 # Nobody answers a dialog, no other device is booted. A row that was cut off counts as not run.
-here=$(cd "$(dirname "$0")" && pwd); log=~/Library/Logs/hu-load.log
+here=$(cd "$(dirname "$0")" && pwd)
+# The path of the cleaning log stands in no branch: it is the first argument, or the first line of a file on the machine.
+log=${1:-$(head -1 ~/.bench-host/cleaning-log 2>/dev/null)}
+[ -f "$log" ] || { echo "NOT RUN: the path of the cleaning log is not known"; exit 1; }
 last() { stat -f %m "$log"; }
 [ -f "$ROW/built" ] || { echo "NOT RUN: no bundle"; exit 1; }
 for lane in d399 80dc 1543 8e90 07f5 c7cd; do grep -q "^$lane	" "$ROW/sessions.tsv" || { echo "NOT RUN: $lane has not answered"; exit 1; }; done
