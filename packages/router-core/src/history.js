@@ -155,7 +155,9 @@ export function createRouter(entries, options = {}) {
   }
 
   function dismissPrevented(key) {
-    for (const guard of findVisit(key)?.guards ?? []) guard.onPrevented();
+    const guards = () => findVisit(key)?.guards ?? [];
+    // One guard can end another, or take the screen away.
+    for (const guard of guards()) if (guards().includes(guard)) guard.onPrevented();
   }
 
   const pop = (count = 1) => dispatch({ type: 'pop', count });
