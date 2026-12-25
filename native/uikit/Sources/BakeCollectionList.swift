@@ -768,7 +768,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     // With `none` only a row with `auto` is left, and it gets the touch also while the list moves, as in Chromium.
     let passes = bakeAuxState(for: self, create: false)?.passesPointerThrough == true
     // The rows end at the padding edge, so the border takes the touch itself or, with `none`, lets it through.
-    guard bounds.inset(by: bakeClipInsets(of: self)).contains(point) else { return passes ? nil : self }
+    guard bounds.inset(by: bakeClipInsets(of: self)).contains(point) else { return self }
     return !passes && BakeCoasting.takes(self, event) ? self : hit
   }
 
