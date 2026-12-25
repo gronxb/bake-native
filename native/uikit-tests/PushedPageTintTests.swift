@@ -28,8 +28,10 @@ final class PushedPageTintTests: PageAppearanceTestCase {
       __bn.insert(to, headers[page.key], null);
     };
     globalThis.__bakeHostEvent = (name, payload) => {
-      if (name === "first") addHeader(JSON.parse(payload), __bn.root());
-      else if (name === "tint") setHeader(JSON.parse(payload));
+      if (name === "first") {
+        const page = JSON.parse(payload);
+        if (page.hasHeader) addHeader(page, __bn.root());
+      } else if (name === "tint") setHeader(JSON.parse(payload));
       else if (name === "push" || name === "replace") {
         const page = JSON.parse(payload);
         __bn.invokeModule("BakeNativeScreen", name, [page.key, "none", {}]);
@@ -62,7 +64,7 @@ final class PushedPageTintTests: PageAppearanceTestCase {
   }
 
   private func open(
-    _ key: String, tint: String?, page: String, on host: Host, frame: CGRect? = nil
+    _ key: String, tint: String?, page: String, on host: Host, frame: CGRect? = nil, hasHeader: Bool = true
   ) async throws -> Screen {
     let screen = Screen(systemDark: false, frame: frame) { vc, nav in
       nav.navigationBar.tintColor = host.tint
@@ -78,8 +80,8 @@ final class PushedPageTintTests: PageAppearanceTestCase {
     let css = "body, .page { background-color: \(page) } "
       + ".page { position: absolute; top: 0; left: 0; width: 390px; height: 700px }"
     XCTAssertEqual(bake_native_doc_set_stylesheet(try XCTUnwrap(root.core), "test", 4, css, css.utf8.count), 0)
-    try await send("first", key, tint: tint, to: screen)
-    XCTAssertEqual(screen.vc.navigationItem.title, key, "calibration: the first page's header is in the bar")
+    try await send("first", key, tint: tint, hasHeader: hasHeader, to: screen)
+    XCTAssertEqual(screen.vc.navigationItem.title, hasHeader ? key : "Host", "calibration: whose title is in the bar")
     return screen
   }
 
@@ -210,6 +212,23 @@ final class PushedPageTintTests: PageAppearanceTestCase {
       let screen = try await open("A", tint: "#ff0000", page: page, on: host)
       try await push("B", tint: nil, hasHeader: false, on: screen)
       XCTAssertEqual(barTint(screen), plain.bar, what)
+      screen.close()
+    }
+  }
+
+  /// The first page takes its own colors off the bar when it leaves the window, after the pushed one put its tint there.
+  func testAPushedPageKeepsItsTintOverAFirstPageWithoutAHeader() async throws {
+    try await forEachCase { host, page, what in
+      let screen = try await open("A", tint: nil, page: page, on: host, hasHeader: false)
+      let first = barTint(screen)
+      try await push("B", tint: "#ff0000", on: screen)
+      XCTAssertNil(screen.root.window, "calibration: the first page left the window: \(what)")
+      XCTAssertEqual(barTint(screen), Self.red, "B: \(what)")
+      await pop(on: screen)
+      XCTAssertEqual(barTint(screen), first, "back on A: \(what)")
+      screen.nav.popViewController(animated: false)
+      await settle(screen)
+      XCTAssertEqual(barTint(screen), hostsTint(host, on: screen), "the host's list: \(what)")
       screen.close()
     }
   }
