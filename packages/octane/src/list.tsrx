@@ -8,7 +8,6 @@ import {
   createTimelineLayout,
   createWebListViewportObserver,
   defaultListKey,
-  detectPrependDelta,
   listRowKey,
   encodeListFlags,
   listPageTop,
@@ -271,7 +270,16 @@ export function BakeList(props) @{
   const [, renderWindow] = useState(0);
   const [, setTimelineTick] = useState(0);
   const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
-  const scrollIndexSeq = useRef(0);
+  // An index waits from the call to its render. A later offset drops it; without one an offset renders nothing.
+  const indexWaits = useRef(false);
+  useLayoutEffect(() => {
+    indexWaits.current = false;
+  }, [scrollIndexAttr]);
+  const dropWaitingIndex = () => {
+    if (!indexWaits.current) return;
+    indexWaits.current = false;
+    setScrollIndexAttr(undefined);
+  };
   const style = octaneStyle(props.style);
   const useNativeList = !WEB && style != null;
   const win = useMemo(() => createListSlotPool(initialPool, useNativeList), [useNativeList]);
@@ -282,20 +290,6 @@ export function BakeList(props) @{
   useLayoutEffect(() => { onScrollRef.current = props.onScroll; }, [props.onScroll]);
   const smoothTargetRef = useRef(null);
   const programmaticScrollRef = useRef(null);
-  const prependState = useRef(null);
-  let prepend = prependState.current ?? { data: null, count: 0, firstKey: undefined, seq: 0, attr: undefined };
-
-  // M4: Detect prepend-at-index-0 idempotently for native hosts.
-  if (props.data !== prepend.data) {
-    const prev = prepend;
-    const delta = detectPrependDelta(props.data, prev.count, prev.firstKey, keyExtractor);
-    const nextSeq = delta > 0 ? prev.seq + 1 : prev.seq;
-    const nextAttr = delta > 0 ? `${nextSeq}:${delta}` : prev.attr;
-    const nextFirstKey = n > 0 ? keyExtractor(props.data[0], 0) : undefined;
-    prepend = { data: props.data, count: n, firstKey: nextFirstKey, seq: nextSeq, attr: nextAttr };
-  }
-
-  useLayoutEffect(() => { prependState.current = prepend; }, [prepend]);
   const useTimelineWeb = WEB && style != null && usesTimelineScrollport(props);
   const slotWindow = useTimelineWeb ? null : win.prepare(props.data, win.capacity, keyExtractor, recycleItems);
   useLayoutEffect(() => {
@@ -333,7 +327,13 @@ export function BakeList(props) @{
     if (import.meta.env.BAKE_TARGET === 'web') {
       const node = el.current;
       if (!node) return;
-      if (smoothTargetRef.current !== null) return;
+      // A smooth scroll is never cut short. Its goal moves when rows come or go, or grow, on the way.
+      if (smoothTargetRef.current !== null) {
+        if (Math.abs(smoothTargetRef.current - targetY) <= 0.5) return;
+        smoothTargetRef.current = Math.abs((node.scrollTop || 0) - targetY) > 1 ? targetY : null;
+        node.scrollTo({ top: targetY, behavior: 'smooth' });
+        return;
+      }
       if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
         programmaticScrollRef.current = { target: targetY, time: Date.now() };
         node.scrollTop = targetY;
@@ -393,20 +393,21 @@ export function BakeList(props) @{
             const node = el.current;
             if (!node || typeof node.scrollTo !== 'function') return;
             const offset = Math.max(0, Number(options?.offset ?? 0));
+            dropWaitingIndex();
             node.scrollTo({ left: 0, top: offset, behavior: options?.animated ? 'smooth' : 'auto' });
           },
           scrollToEnd(options) {
             const node = el.current;
             if (!node || typeof node.scrollTo !== 'function') return;
             const target = Math.max(Number(node.scrollHeight) || 0, n * h);
+            dropWaitingIndex();
             node.scrollTo({ left: 0, top: target, behavior: options?.animated ? 'smooth' : 'auto' });
           },
           scrollToIndex(options) {
             if (n === 0) return;
             const idx = Math.max(0, Math.min(n - 1, Number(options?.index ?? 0) | 0));
-            const animated = options?.animated ? 1 : 0;
-            scrollIndexSeq.current += 1;
-            setScrollIndexAttr(`${scrollIndexSeq.current}:${idx}:${animated}`);
+            indexWaits.current = true;
+            setScrollIndexAttr(win.scrollCommand(idx, options?.animated));
           },
         };
     assignRef(props.ref, handle);
@@ -426,7 +427,8 @@ export function BakeList(props) @{
     } else {
       syncDomScroll(tl.scrollY);
     }
-  });
+    // `null`: after every render. Without it Octane infers a list, which new data does not change.
+  }, null);
 
   // H3: Attach Web timeline listeners in useLayoutEffect (no 1-frame flash, stable across appends).
   useLayoutEffect(() => {
@@ -503,8 +505,8 @@ export function BakeList(props) @{
 
   useLayoutEffect(() => {
     if (!WEB || useNativeList || useTimelineWeb) return;
-    webObserver.current?.sync();
-  }, [useNativeList, useTimelineWeb, scrollInside, h, overscan, n]);
+    webObserver.current?.showRows(props.data, keyExtractor, h);
+  }, [useNativeList, useTimelineWeb, scrollInside, h, overscan, props.data]);
 
   useEffect(() => {
     if (WEB || useNativeList || useTimelineWeb) return;
@@ -544,7 +546,7 @@ export function BakeList(props) @{
       listItemCount={n}
       listItemHeight={h}
       listFlags={listFlags}
-      data-bake-list-prepend={prepend.attr}
+      data-bake-list-rows={slotWindow.rows}
       data-bake-scroll-index={scrollIndexAttr}
       style={style}
       class={className}

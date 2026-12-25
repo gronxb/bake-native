@@ -359,28 +359,6 @@ impl StyleKey {
         }
     }
 
-    pub fn is_inherited(self) -> bool {
-        matches!(
-            self,
-            StyleKey::Direction
-                | StyleKey::Color
-                | StyleKey::FontSize
-                | StyleKey::FontWeight
-                | StyleKey::FontStyle
-                | StyleKey::LineHeight
-                | StyleKey::LetterSpacing
-                | StyleKey::TextAlign
-                | StyleKey::TextTransform
-                | StyleKey::WhiteSpace
-                | StyleKey::WordBreak
-                | StyleKey::OverflowWrap
-                | StyleKey::Visibility
-                | StyleKey::PointerEvents
-                | StyleKey::Cursor
-                | StyleKey::UserSelect
-        )
-    }
-
     pub fn is_layout_relevant(self) -> bool {
         let k = self as u16;
         if k <= StyleKey::GridAutoFlow as u16 && self != StyleKey::ZIndex {

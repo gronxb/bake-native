@@ -2,20 +2,10 @@
 // Shared by @bake-native/react and @bake-native/octane on Web and pinned to the exact same
 // coordinate system & scroll-anchor invariants as GPUI (Rust), UIKit (Swift), and Android (Kotlin).
 
+import { rowsChangeBetween, rowThatStays } from './list-place.js';
+import { listRowEdits } from './list-row-edits.js';
 import { listRowKey } from './list-slot-pool.js';
 import { STICKY_BOTTOM_THRESHOLD } from './list-contract.js';
-
-/** Detect how many items were prepended at index 0 compared to `prevFirstKey` (0 if not a prepend). */
-export function detectPrependDelta(data, prevCount, prevFirstKey, keyExtractor) {
-  if (!(prevCount > 0) || data.length <= prevCount || prevFirstKey === undefined || !keyExtractor) return 0;
-  const firstKey = keyExtractor(data[0], 0);
-  if (firstKey === prevFirstKey) return 0;
-  const maxShift = Math.min(data.length - prevCount, data.length - 1);
-  for (let shift = 1; shift <= maxShift; shift++) {
-    if (keyExtractor(data[shift], shift) === prevFirstKey) return shift;
-  }
-  return 0;
-}
 
 /**
  * Fenwick tree (Binary Indexed Tree) storing per-row height deltas from `defaultHeight`.
@@ -121,6 +111,8 @@ export function createHeightIndex(count, defaultHeight) {
   };
 }
 
+const AT_START = 'start';
+
 /**
  * Pure dynamic-height & chat-timeline layout engine.
  *
@@ -149,12 +141,14 @@ export function createTimelineLayout({
   let isSticky = Boolean(stickyToBottom);
   let isAlignEnd = Boolean(alignToEnd);
   let isInverted = Boolean(inverted);
+  // The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list. That ends
+  // when the reader scrolls, and when rows came or went between the row there and the one that keeps its place.
+  let holdsTop = false;
   let overscanVp = Math.max(0, Number(overscan) || 0);
   let viewportHeight = 0;
   let scrollY = 0;
   let isPinnedToBottom = isSticky;
   let initializedSticky = false;
-  let lastFirstKey;
   let lastCount = itemCount;
   let lastDataRef = null;
   let lastConfigSig = '';
@@ -216,6 +210,40 @@ export function createTimelineLayout({
     return scrollY;
   }
 
+  /** What holds its place through new data: the start of the list, or a visible row as
+   * `[old index, new index, distance from the top of the viewport]`. Null when no visible row stays. */
+  function placeToKeep(data, keyExtractor) {
+    if (!lastDataRef?.length || !(viewportHeight > 0)) return null;
+    if (isInverted || isSticky ? maxScroll() - scrollY <= 0.5 : scrollY <= 0) {
+      holdsTop = false;
+      return AT_START;
+    }
+    const { first, last } = rowsInView();
+    const edits = keyExtractor ? listRowEdits(lastDataRef, data, keyExtractor, last + 1) : null;
+    const row = rowThatStays(edits, first, Math.min(last, lastDataRef.length - 1), isSticky && !isInverted);
+    if (holdsTop) {
+      const upper = heights.rowAtOffset(scrollY - rowTop(0) + 0.5);
+      holdsTop = row !== null && !rowsChangeBetween(edits, upper, row[0]);
+    }
+    return row && [...row, rowTop(row[0]) - scrollY];
+  }
+
+  /** The rows with a part in the viewport, without the overscan. */
+  function rowsInView() {
+    if (isInverted) {
+      const end = contentHeight() - scrollY;
+      return { first: heights.rowAtOffset(end - viewportHeight), last: rowBefore(end) };
+    }
+    const start = scrollY - rowTop(0);
+    return { first: heights.rowAtOffset(start), last: rowBefore(start + viewportHeight) };
+  }
+
+  /** The last row that begins before `offset`. */
+  function rowBefore(offset) {
+    const row = Math.min(itemCount - 1, heights.rowAtOffset(offset));
+    return row > 0 && heights.prefixSum(row) >= offset ? row - 1 : row;
+  }
+
   function syncConfig({
     data,
     keyExtractor,
@@ -232,12 +260,7 @@ export function createTimelineLayout({
       return { scrollY, contentHeight: contentHeight(), maxScroll: maxScroll() };
     }
     const nextCount = data.length;
-    const oldContent = contentHeight();
-    const oldCount = itemCount;
-    const firstKey = nextCount > 0 && keyExtractor ? keyExtractor(data[0], 0) : undefined;
-    const prependedAtZero =
-      oldCount > 0 && nextCount > oldCount && lastFirstKey !== undefined && firstKey !== lastFirstKey;
-
+    const stays = data === lastDataRef ? null : placeToKeep(data, keyExtractor);
     const wasSticky = isSticky;
     const wasInverted = isInverted;
     estH = Math.max(1, Number(nextEst) || 1);
@@ -274,39 +297,43 @@ export function createTimelineLayout({
       scrollY = newMax;
       if (isSticky) isPinnedToBottom = true;
       initializedSticky = true;
-    } else if (isSticky && isPinnedToBottom && nextCount > oldCount) {
+    } else if (isSticky ? isPinnedToBottom : isInverted && stays === AT_START) {
       scrollY = newMax;
-    } else if (!isInverted && prependedAtZero && !isPinnedToBottom) {
-      // Older history prepended at index 0 in normal chronological mode: preserve viewport anchor.
-      const added = Math.max(0, newContent - oldContent);
-      scrollY = Math.max(0, Math.min(newMax, scrollY + added));
-    } else if (isInverted && nextCount > oldCount && !prependedAtZero && !isPinnedToBottom) {
-      // Older history appended at the end of an inverted list (physically at top): preserve anchor.
-      const added = Math.max(0, newContent - oldContent);
-      scrollY = Math.max(0, Math.min(newMax, scrollY + added));
     } else {
-      scrollY = Math.max(0, Math.min(newMax, scrollY));
+      const target = Array.isArray(stays) ? rowTop(stays[1]) - stays[2] : scrollY;
+      scrollY = Math.max(0, Math.min(newMax, target));
     }
 
-    lastFirstKey = firstKey;
     lastCount = nextCount;
     lastDataRef = data;
     lastConfigSig = sig;
     return { scrollY, contentHeight: newContent, maxScroll: newMax };
   }
 
+  /** Whether the offset goes along with a new height of `row`, so that the rows in view stay. */
+  function pushesContent(row, isMeasured) {
+    const top = rowTop(row);
+    const bottom = top + rowHeight(row);
+    // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
+    if (isInverted || (isSticky && !holdsTop)) return bottom <= scrollY + viewportHeight + 0.5;
+    // The estimate of a row was never on the screen, so its first height moves nothing below it. A
+    // row that grows later keeps its own top, where it is the first one in view.
+    return top < scrollY && !(isMeasured && bottom > scrollY);
+  }
+
   function measureRow(row, key, measuredHeight) {
     if (!isDynamic || row < 0 || row >= itemCount || !Number.isFinite(measuredHeight) || measuredHeight <= 0) {
       return { changed: false, scrollY, delta: 0 };
     }
-    const oldTop = rowTop(row);
+    const pushes = pushesContent(row, keyedHeights.has(key));
     const delta = heights.setMeasured(row, measuredHeight);
+    // Also a height equal to the estimate is a measured one.
+    if (key !== undefined && (delta !== 0 || !keyedHeights.has(key))) keyedHeights.set(key, rowHeight(row));
     if (delta === 0) return { changed: false, scrollY, delta: 0 };
-    if (key !== undefined) keyedHeights.set(key, Math.max(1, measuredHeight));
     const newMax = maxScroll();
     if (isSticky && isPinnedToBottom) {
       scrollY = newMax;
-    } else if (oldTop < scrollY) {
+    } else if (pushes) {
       scrollY = Math.max(0, Math.min(newMax, scrollY + delta));
     } else {
       scrollY = Math.max(0, Math.min(newMax, scrollY));
@@ -316,7 +343,10 @@ export function createTimelineLayout({
 
   function onUserScroll(nextScrollY) {
     const ms = maxScroll();
+    const from = scrollY;
     scrollY = Math.max(0, Math.min(ms, Number(nextScrollY) || 0));
+    // The browser rounds the offset that it was given, and reports that one too.
+    if (Math.abs(scrollY - from) > 1) holdsTop = false;
     if (isSticky) {
       isPinnedToBottom = isAtEnd(scrollY);
       initializedSticky = true;
@@ -329,6 +359,7 @@ export function createTimelineLayout({
   function scrollToOffset(offset) {
     const ms = maxScroll();
     scrollY = Math.max(0, Math.min(ms, Number(offset) || 0));
+    holdsTop = true;
     if (isSticky) {
       isPinnedToBottom = isAtEnd(scrollY);
       initializedSticky = true;
