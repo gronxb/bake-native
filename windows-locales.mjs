@@ -1,9 +1,9 @@
-// The 84 locale rows of #1137 on Windows, without an app: node windows-locales.mjs <native/hermes/artifacts/windows/x64> [--fixed]
+// The 84 locale rows of #1137, and two for a numbering system that does not count, on Windows, without an app: node windows-locales.mjs <native/hermes/artifacts/windows/x64> [--fixed]
 //
 // Bakes the rows with hermesc.exe and lets bakenative_hermes_smoke.exe of the same folder run them. That program prints
 // what a script returns; its own checks fail afterwards ("SMOKE FAILED"), because the script is not its own.
 // It runs twice, and both runs must agree. Only a folder for temporary files is written, and removed again.
-//   without --fixed  only measures: exit 0 when all 84 rows were read twice with the same result
+//   without --fixed  only measures: exit 0 when all 86 rows were read twice with the same result
 //   --fixed          also exit 1 when a name or a text is wrong
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -22,7 +22,7 @@ function rows() {
   const at = Date.UTC(2026, 0, 5, 7, 5);
   const words = ['一', '丁', '阿', '八', '龜', '中', 'б', 'а', 'ђ', 'д', 'z', 'a'];
   const compact = { notation: 'compact' };
-  return [
+  const rowsOfLocales = [
     'zh-TW', 'zh-HK', 'zh-CN', 'sr-RS', 'sr-ME', 'uz-AF', 'zh-Hant-TW', 'zh-Hant-HK', 'zh-Hans-CN', 'sr-Cyrl-RS',
     'sr-Latn-RS', 'sr-Latn-ME', 'uz-Arab-AF', 'ko-KR',
   ].flatMap((l) =>
@@ -46,6 +46,15 @@ function rows() {
         [Intl.NumberFormat, Intl.DateTimeFormat, Intl.Collator].map((I) => I.supportedLocalesOf([l, 'xx-YY']).join())],
     ].map(([name, f]) => [`${l} ${name}`, run(f)]),
   );
+  // "roman" is no numbering system of ECMA-402: the resolved name is the app's, without it, never ICU's name with a script.
+  const rowsOfSystems = ['zh-TW-u-nu-roman', 'zh-HK-u-nu-roman'].map((l) => [
+    `${l} number`,
+    run(() => {
+      const f = new Intl.NumberFormat(l);
+      return [f.resolvedOptions().locale, f.format(1234567.5)];
+    }),
+  ]);
+  return [...rowsOfLocales, ...rowsOfSystems];
 }
 
 // What Chromium 78.3's ICU data gives for the same rows (Node 24, ICU 78.3).
@@ -134,6 +143,8 @@ const CHROMIUM = [
   ["ko-KR date weekday", "1월 5일 (월)"],
   ["ko-KR collator", ["ko", "龜阿一丁中八azабдђ"]],
   ["ko-KR supported", ["ko-KR", "ko-KR", "ko-KR"]],
+  ["zh-TW-u-nu-roman number", ["zh-TW", "1,234,567.5"]],
+  ["zh-HK-u-nu-roman number", ["zh-HK", "1,234,567.5"]],
 ];
 const TWIN = {
   'zh-TW': 'zh-Hant-TW', 'zh-HK': 'zh-Hant-HK', 'zh-CN': 'zh-Hans-CN', 'sr-RS': 'sr-Cyrl-RS', 'sr-ME': 'sr-Latn-ME',
@@ -193,7 +204,7 @@ if (text) {
     const rightName = name === (kind[0] === 'collator' ? tag : chromiumName);
     let verdict = 'ok';
     if (!got.has(row)) verdict = 'MISSING';
-    else if (shown !== chromiumText && TWIN[tag] && shown !== twin) verdict = 'WRONG TEXT';
+    else if (shown !== chromiumText && (tag.includes('-u-') || (TWIN[tag] && shown !== twin))) verdict = 'WRONG TEXT';
     else if (!rightName) verdict = 'WRONG NAME';
     else if (shown !== chromiumText && KNOWN.includes(row)) verdict = 'KNOWN DIFFERENCE, SEE LIMITS';
     // The name with its script shows the same, or it is such a name: Windows has other data than Chromium.
