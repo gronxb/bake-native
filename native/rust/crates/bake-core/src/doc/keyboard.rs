@@ -3,6 +3,7 @@ use crate::node::KeyboardCarries;
 use crate::paint_order::scrolls_with;
 
 mod binding;
+mod field_in_view;
 mod focus_scroll;
 pub use binding::KeyboardFrame;
 pub use focus_scroll::SCROLL_FOCUS;
