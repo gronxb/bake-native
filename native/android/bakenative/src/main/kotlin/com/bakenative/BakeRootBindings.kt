@@ -86,7 +86,7 @@ internal fun BakeNativeRootView.createViewHost(): BakeViewHost = BakeViewHost(
         else host.batchRegistry.afterBatch { if (nativeHandle != 0L) onAfterNativeMutation() }
     },
 ).apply {
-    onScrollLimit = { nodePtr, horizontal ->
+    onScrollLimit = BakeScrollLimit { nodePtr, horizontal ->
         if (nativeHandle == 0L || batchRegistry.applying) 0f else nativeScrollLimit(nativeHandle, nodePtr, horizontal)
     }
     onSetListSlotRow = { listNodePtr, slotIndex, row -> if (listNodePtr != 0L) nativeSetListSlotRow(nativeHandle, listNodePtr, slotIndex, row) }
