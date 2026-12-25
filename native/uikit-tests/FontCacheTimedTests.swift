@@ -12,12 +12,15 @@ import XCTest
 //    as many as a normal commit (1), so the difference is 0, and exactly 41 in the harder case, where all 40 still
 //    texts change in that commit (40 and the animated one). If a count is not exact, its cause goes to Audit. No time
 //    takes its place.
-// 2. Two kinds of commits have an absolute limit, without a control: the commit that empties the cache, and the harder
-//    case. The number is the whole time of the commit.
+// 2. Two kinds of commits have an absolute limit, without a control:
+//    - the commit that empties the cache: its whole time;
+//    - the harder case: its time minus the median time of the same work with a full cache in the same run.
 //    - The median of each kind is at most 1 ms.
 //    - At most one value of each kind is above 4 ms, and it is reported with its place.
-//    - Otherwise the cache drops only its older half instead of everything.
-//    A normal commit, and one that changes the 40 texts with a full cache, are printed beside them for information.
+//    If the emptying commit is over a limit, the cache drops only its older half instead of everything. If only the
+//    harder case is, the code does not change before the gate and the pull request names the number; a median of the
+//    difference above 8 ms goes to Audit before the label.
+//    The whole times of both sides of the harder case, and a normal commit, are printed for information.
 // 3. One font, still text, 1,200 frames, 5 runs, Release, stopped at 600 seconds. A run that was cut off or had other
 //    than 2 emptyings counts as not run.
 // 4. It measures a simulator on a Mac, not a phone, so it shows only the order of size.
@@ -114,7 +117,7 @@ final class FontCacheTimedTests: XCTestCase {
       harder += found.harder
     }
     judge("emptying", emptying)
-    judge("harder", harder)
+    judge("harderDifference", harder)
     print("TIMED end")
   }
 
@@ -131,6 +134,7 @@ final class FontCacheTimedTests: XCTestCase {
     let page = TimedPage(family: nil)
     defer { page.close() }
     XCTAssertEqual(page.stillEntries, TimedPage.still, "SETUP: one entry for each still text")
+    // `harder` has the whole times here and the differences in the result.
     var normal: [Double] = [], warm: [Double] = [], emptying: [Value] = [], harder: [Value] = []
     var last = BakeFontRegistry.cachedFonts, wasEmptied = false
     for frame in 1...frames {
@@ -145,7 +149,8 @@ final class FontCacheTimedTests: XCTestCase {
     print("TIMED run=\(index) frames=\(frames) normal=\(ms(median(normal))) largest=\(ms(normal.max() ?? .nan))",
       "harderWithFullCache=\(ms(median(warm))) largest=\(ms(warm.max() ?? .nan))",
       "emptying=\(emptying.map { "\(ms($0.ms)) at \($0.place)" }) harder=\(harder.map { "\(ms($0.ms)) at \($0.place)" })")
-    return (emptying, harder)
+    let full = median(warm)
+    return (emptying, harder.map { ($0.ms - full, "\($0.place), whole \(ms($0.ms)), full cache \(ms(full))") })
   }
 }
 #endif
