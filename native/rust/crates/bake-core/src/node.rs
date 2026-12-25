@@ -60,6 +60,9 @@ pub enum ListSlotBinding {
     Bound { row: u32, offset: Option<(f32, f32)> },
 }
 
+/// The attribute of a `List` that scrolls with its page.
+pub(crate) const VIRTUAL_LIST_ATTR: &str = "data-bake-virtual";
+
 /// What moves with a box that follows the keyboard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum KeyboardCarries {
@@ -87,7 +90,10 @@ pub struct Node {
     // CSS selector inputs (only consulted when stylesheets are loaded)
     pub id: Option<String>,
     pub classes: Vec<String>,
+    /// Only [`Node::set_attr`] writes them.
     pub attributes: Vec<(String, String)>,
+    /// Whether [`VIRTUAL_LIST_ATTR`] is set. Every node is asked for its reading order, so the name is not looked up there.
+    pub(crate) is_virtual_list: bool,
     pub element_state: ElementState,
     /// Cached `bake-css` computed style when stylesheets are active on the document.
     pub generated: Option<GeneratedKind>,
@@ -122,6 +128,10 @@ pub struct Node {
     /// box, `[top, right, bottom, left]` ([`crate::doc::Doc`] sets it after layout). The hosts draw
     /// the text in it.
     pub text_item_insets: [f32; 4],
+    /// The narrowest box in which the core breaks no line of this text, see `doc/unbroken.rs`. Infinite when unknown.
+    pub(crate) unbroken_from: std::cell::Cell<f32>,
+    /// The same for the lines of `balanced_text`.
+    pub(crate) balanced_from: f32,
     /// Remaining lines for this run after wrapping siblings. Some(0) means exhausted.
     pub(crate) shared_line_limit: Option<u8>,
     pub a11y: A11yProps,
@@ -219,6 +229,7 @@ impl Node {
             id: None,
             classes: Vec::new(),
             attributes: Vec::new(),
+            is_virtual_list: false,
             element_state: ElementState::NONE,
             generated: None,
             pending_pseudo_css: None,
@@ -239,6 +250,8 @@ impl Node {
             control: None,
             paragraph: None,
             text_item_insets: [0.0; 4],
+            unbroken_from: std::cell::Cell::new(f32::INFINITY),
+            balanced_from: f32::INFINITY,
             shared_line_limit: None,
             default_width: Default::default(),
             a11y: A11yProps::default(),
@@ -310,6 +323,9 @@ impl Node {
         } else {
             std::borrow::Cow::Owned(name.to_ascii_lowercase())
         };
+        if key == VIRTUAL_LIST_ATTR {
+            self.is_virtual_list = value.is_some();
+        }
         if let Some(pos) = self.attributes.iter().position(|(k, _)| k == key.as_ref()) {
             match value {
                 Some(v) => {

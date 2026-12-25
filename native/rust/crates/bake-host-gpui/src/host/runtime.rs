@@ -56,6 +56,7 @@ impl BakeDesktopHost {
             synced_images: HashMap::new(),
             bundle_image_sizes: None,
             decoded_image_notified: HashMap::new(),
+            early_images: Vec::new(),
             media_cache: SharedMediaCache::default(),
             text_edits: HashMap::new(),
             focused_value_on_entry: None,
@@ -191,6 +192,7 @@ impl BakeDesktopHost {
         self.synced_images.clear();
         self.bundle_image_sizes = None;
         self.decoded_image_notified.clear();
+        self.early_images.clear();
         self.media_cache = SharedMediaCache::default();
         self.text_edits.clear();
         self.focused_value_on_entry = None;
@@ -493,6 +495,8 @@ impl BakeDesktopHost {
     }
 }
 
+#[cfg(test)]
+mod early_image_tests;
 mod hermes;
 #[cfg(test)]
 mod layout_report_tests;

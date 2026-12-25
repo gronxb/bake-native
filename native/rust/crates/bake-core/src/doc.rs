@@ -54,6 +54,7 @@ mod touch;
 pub use touch::*;
 mod transitions;
 mod tree;
+mod unbroken;
 
 pub use callbacks::{
     CanvasPresenter, CharAdvancesFn, DocHooks, EllipsisWidthFn, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,

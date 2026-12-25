@@ -151,7 +151,10 @@ internal class BakeCommitBatchDecoder(
                 OP_SET_TEXT -> text(view, sink)
                 OP_SET_TEXT_INSETS -> {
                     val p = takeFloats(4)
-                    sink?.setTextInsets(view, input.float(p), input.float(p + 1), input.float(p + 2), input.float(p + 3))
+                    val unbroken = flag()
+                    sink?.setTextInsets(
+                        view, input.float(p), input.float(p + 1), input.float(p + 2), input.float(p + 3), unbroken,
+                    )
                 }
                 OP_SET_IMAGE -> {
                     val fit = byte()
@@ -259,6 +262,7 @@ internal class BakeCommitBatchDecoder(
         val align = byte()
         val overflow = byte()
         val direction = byte()
+        // Bits 0 to 3: text-transform. Bit 4: unbroken lines.
         val transform = byte()
         val insets = takeFloats(4)
         require(count >= 0 && count <= (input.ints - i) / 4 &&
@@ -296,7 +300,8 @@ internal class BakeCommitBatchDecoder(
         text.textAlign = align
         text.textOverflow = overflow
         text.direction = direction
-        text.textTransform = transform
+        text.textTransform = transform and 15
+        text.unbroken = transform and 16 != 0
         quad(text.insets, insets)
         sink.setText(view, text)
     }

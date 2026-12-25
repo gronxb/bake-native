@@ -10,6 +10,9 @@ body {
   padding: 24px;
   gap: 12px;
 }
+/* A page as high as its screen, with the action at its end. */
+.signed-out { flex: 1; }
+.signed-out .action { margin-top: auto; }
 .action {
   align-items: center;
   justify-content: center;

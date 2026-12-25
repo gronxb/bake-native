@@ -16,6 +16,11 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     var boundRow: Int = -1
     var isDynamicHeight: Bool = false
 
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+      guard let hit = super.hitTest(point, with: event) else { return nil }
+      return hostedSlotView?.bakeLeaves(hit) == true ? self : hit
+    }
+
     override func layoutSubviews() {
       super.layoutSubviews()
       guard let child = contentView.subviews.first else { return }
@@ -749,8 +754,10 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   }
 
   override public func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    let hit = super.hitTest(point, with: event)
-    return hit != nil && BakeCoasting.takes(self, event) ? self : hit
+    guard let hit = super.hitTest(point, with: event), !bakeLeaves(hit) else { return nil }
+    // With `none` only a row with `auto` is left, and it gets the touch also while the list moves, as in Chromium.
+    let passes = bakeAuxState(for: self, create: false)?.passesPointerThrough == true
+    return !passes && BakeCoasting.takes(self, event) ? self : hit
   }
 
   // MARK: - UICollectionViewDelegateFlowLayout
