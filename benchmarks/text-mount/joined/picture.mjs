@@ -32,6 +32,16 @@ body{margin:0;background:#fff}${families}</style>
 ${WORDS.map(({ parts: [before, inner, after], serif }) => `<div style="height:${HEIGHT}px"><div class="word${serif ? ' serif' : ''}">${before}${inner ? `<span class="inside">${inner}</span>${after}` : ''}</div></div>`).join('')}`);
   await page.evaluate(() => Promise.all([...document.fonts].map((face) => face.load())));
   await page.screenshot({ path: file });
+  // The fonts that Chromium really used for each word, with the number of glyphs.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('DOM.enable');
+  await cdp.send('CSS.enable');
+  const { root } = await cdp.send('DOM.getDocument');
+  const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '.word' });
+  for (const [i, nodeId] of nodeIds.entries()) {
+    const used = (await cdp.send('CSS.getPlatformFontsForNode', { nodeId })).fonts;
+    console.log(`${WORDS[i].name} | fonts | ${used.map((font) => `${font.familyName} (${font.postScriptName}) ${font.glyphCount}`).join(', ')}`);
+  }
 }
 
 const reader = await browser.newPage();
