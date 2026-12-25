@@ -6,7 +6,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
-use bake_core::{doc::{Doc, NativeDoc}, node::Node, tags::Tag};
+use bake_core::{doc::{Doc, HostFontMetrics, NativeDoc}, node::Node, tags::Tag};
 use bake_host::{CountedLines, CountedLines::*, HostCall, MockHostConfig, MockViewId, NativeHostConfig};
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
@@ -320,6 +320,42 @@ fn the_lines_of_another_font_are_counted_with_its_own_height() {
         }
     }
     assert!(wrong.is_empty(), "told another value: {wrong:?}");
+}
+
+/// A `line-height` is the line, so the host is not asked for one.
+#[test]
+fn a_text_with_a_line_height_asks_its_font_for_no_line() {
+    thread_local!(static LINES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+    let mut wrong = vec![];
+    for (line_height, width, expected, asked) in [
+        ("20px", 100, Whole, 0),
+        ("20px", 40, Broken, 0),
+        // Without one, the count needs the line of this font.
+        ("normal", 100, Whole, 1),
+        ("normal", 40, Broken, 1),
+    ] {
+        unsafe {
+            let mut doc = mock();
+            doc.styled_measure = Some(|_, _, text, _, _, _, _, width, _, _| {
+                LINES.with(|n| n.set(n.get() + usize::from(text == "Ag")));
+                let w = text.chars().count() as f32 * 6.0;
+                Some((w.min(width), (w / width).ceil().max(1.0) * 12.0))
+            });
+            doc.styled_font_metrics = Some(|_, _, _, _, _| {
+                Some(HostFontMetrics { ascent: 9.0, descent: 3.0, normal_line_height: 12.0, ..Default::default() })
+            });
+            LINES.with(|n| n.set(0));
+            let root = doc.root;
+            let style = format!("{SPACED}; font-family: Own; line-height: {line_height}; width: {width}px");
+            let node = text(&mut doc, root, WORDS, &style);
+            commit(&mut doc);
+            let got = (told(&doc, node), LINES.with(|n| n.get()));
+            if got != (expected, asked) {
+                wrong.push((line_height, width, got));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "told another value, or asked for another number of lines: {wrong:?}");
 }
 
 /// A box that takes its width from the text: only the text's own breaks end its lines, so there is nothing to count.
