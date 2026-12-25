@@ -8,6 +8,7 @@ mod callbacks;
 mod char_widths;
 mod commit;
 mod restyle;
+mod scroll_limit;
 mod computed_style;
 mod dump_paints;
 mod font_metrics;
@@ -196,6 +197,8 @@ pub struct DocCore {
     layout_reported: u32,
     /// While a `MediaQueryList` has a listener: the changes of the environment that JS was told of.
     media_watch: Option<u32>,
+    scroll_moves: Vec<*mut Node>,
+    unreported_scrolls: Vec<u64>,
     page_background: page_background::PageBackground,
     pub dpr: f32,
     pub dark_mode: bool,
@@ -270,6 +273,8 @@ impl DocCore {
             layout_changes: 0,
             layout_reported: 0,
             media_watch: None,
+            scroll_moves: Vec::new(),
+            unreported_scrolls: Vec::new(),
             page_background: Default::default(),
             dpr: 1.0,
             dark_mode: false,
