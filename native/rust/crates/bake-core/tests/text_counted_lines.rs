@@ -1,0 +1,287 @@
+//! A host that breaks lines itself is told whether the core broke one: a paragraph of several styles and a text with
+//! `letter-spacing` can be drawn a little wider or narrower than the core measured them, and the height of the box
+//! does not tell how many lines it was made for.
+//!
+//! The mock host measures 6 px for each character at 10 px, and the core adds the spacing.
+#![allow(unsafe_op_in_unsafe_fn)]
+
+mod support;
+use bake_core::{doc::{Doc, NativeDoc}, node::Node, tags::Tag};
+use bake_host::{CountedLines, CountedLines::*, HostCall, MockHostConfig, MockViewId, NativeHostConfig};
+use std::ptr::null_mut;
+use support::{MockDoc, mock_doc};
+
+const FONT: &str = "display: block; font-size: 10px; line-height: 20px";
+/// 63 px on one line, and 28 px for each word.
+const WORDS: &str = "abcd efgh";
+const SPACED: &str = "letter-spacing: 1px";
+
+unsafe fn add<H: NativeHostConfig>(doc: &mut Doc<H>, parent: *mut Node, tag: Tag, style: &str) -> *mut Node {
+    let node = doc.create_node(tag);
+    doc.set_attr(node, "style", Some(style));
+    doc.insert_node(parent, node, null_mut());
+    node
+}
+
+unsafe fn text<H: NativeHostConfig>(doc: &mut Doc<H>, parent: *mut Node, value: &str, style: &str) -> *mut Node {
+    let node = add(doc, parent, Tag::Text, &format!("{FONT}; {style}"));
+    doc.set_text(node, value);
+    node
+}
+
+/// Two styles, so the core lays the lines out itself.
+unsafe fn paragraph<H: NativeHostConfig>(doc: &mut Doc<H>, parent: *mut Node, parts: [&str; 2], style: &str) -> *mut Node {
+    let node = add(doc, parent, Tag::Text, &format!("{FONT}; {style}"));
+    for (part, color) in parts.into_iter().zip(["red", "blue"]) {
+        let run = add(doc, node, Tag::Text, &format!("display: inline; color: {color}"));
+        doc.set_text(run, part);
+    }
+    node
+}
+
+fn mock() -> Box<MockDoc> {
+    let mut doc = mock_doc();
+    unsafe { doc.load_stylesheet(
+            "body { margin: 0 } .one { -webkit-line-clamp: 1 } .two { -webkit-line-clamp: 2 }",
+        ) };
+    doc
+}
+
+unsafe fn commit<H: NativeHostConfig>(doc: &mut Doc<H>) {
+    doc.commit(400., 900.);
+}
+
+unsafe fn told(doc: &MockDoc, node: *mut Node) -> CountedLines {
+    doc.host.views[&MockViewId((*node).view as usize)].text_runs.as_ref().expect("the text was sent").counted_lines
+}
+
+/// `set_text`, `set_text_insets` and measure calls since the last `clear`.
+fn calls(doc: &MockDoc) -> (usize, usize, usize) {
+    let count = |f: fn(&&HostCall) -> bool| doc.host.calls.iter().filter(f).count();
+    (
+        count(|c| matches!(c, HostCall::SetText { .. })),
+        count(|c| matches!(c, HostCall::SetTextInsets { .. })),
+        count(|c| matches!(c, HostCall::MeasureText { .. })),
+    )
+}
+
+#[test]
+fn a_text_with_letter_spacing_is_told_what_the_core_counted() {
+    for (value, style, expected) in [
+        (WORDS, "width: 64px", Whole),
+        (WORDS, "width: 62px", Broken),
+        // The box is higher than one line, and tells nothing.
+        (WORDS, "width: 64px; min-height: 60px", Whole),
+        // Its own line breaks end these lines, and an empty last line is no line of the core.
+        ("ab\ncd", "white-space: pre-wrap; width: 64px", Whole),
+        ("ab\ncd\n\n", "white-space: pre-wrap; width: 64px", Whole),
+        ("abcd efgh\ncd", "white-space: pre-wrap; width: 40px", Broken),
+        // One line whatever the core counts: it goes out of the box.
+        (WORDS, "width: 62px; white-space: nowrap", Untold),
+    ] {
+        unsafe {
+            let mut doc = mock();
+            let root = doc.root;
+            let node = text(&mut doc, root, value, &format!("{SPACED}; {style}"));
+            commit(&mut doc);
+            assert_eq!(told(&doc, node), expected, "{value:?}, {style}");
+        }
+    }
+}
+
+#[test]
+fn a_clamp_leaves_the_value_open_only_when_it_hides_the_break() {
+    for (class, width, expected) in [("two", 62, Broken), ("two", 64, Whole), ("one", 62, Untold)] {
+        unsafe {
+            let mut doc = mock();
+            let root = doc.root;
+            let node = text(&mut doc, root, WORDS, &format!("{SPACED}; width: {width}px"));
+            doc.set_class_list(node, class);
+            commit(&mut doc);
+            assert_eq!(told(&doc, node), expected, "{class}, {width} px");
+        }
+    }
+    // The core has the lines of a paragraph before it cuts them.
+    for (width, expected) in [(50, Broken), (60, Whole)] {
+        unsafe {
+            let mut doc = mock();
+            let root = doc.root;
+            let node = paragraph(&mut doc, root, ["abcd ", "efgh"], &format!("width: {width}px"));
+            doc.set_class_list(node, "one");
+            commit(&mut doc);
+            assert_eq!(told(&doc, node), expected, "a paragraph, {width} px");
+        }
+    }
+}
+
+/// The host measured these letters, so it finds the same lines again. The height of the box does not matter.
+#[test]
+fn a_text_without_letter_spacing_is_the_hosts_to_decide() {
+    for style in ["width: 62px", "width: 40px", "width: 62px; min-height: 60px", "width: 40px; height: 20px"] {
+        unsafe {
+            let mut doc = mock();
+            let root = doc.root;
+            let node = text(&mut doc, root, WORDS, style);
+            commit(&mut doc);
+            assert_eq!(told(&doc, node), Untold, "{style}");
+        }
+    }
+}
+
+#[test]
+fn a_paragraph_of_several_styles_is_always_told() {
+    for (parts, style, expected) in [
+        (["abcd ", "efgh"], "width: 60px", Whole),
+        (["abcd ", "efgh"], "width: 50px", Broken),
+        // A fixed width and height: the core lays the lines out all the same.
+        (["abcd ", "efgh"], "width: 60px; height: 40px", Whole),
+        (["abcd ", "efgh"], "width: 50px; height: 20px", Broken),
+        (["ab\n", "cd"], "width: 60px; white-space: pre-wrap", Whole),
+        (["abcd efgh\n", "cd"], "width: 50px; white-space: pre-wrap", Broken),
+        // The one limit: a line that is wider than its box.
+        (["abcd", "efgh"], "width: 30px", Untold),
+        (["abcd ", "efgh"], "width: 30px; white-space: nowrap", Untold),
+    ] {
+        unsafe {
+            let mut doc = mock();
+            let root = doc.root;
+            let node = paragraph(&mut doc, root, parts, style);
+            commit(&mut doc);
+            assert_eq!(told(&doc, node), expected, "{parts:?}, {style}");
+        }
+    }
+}
+
+/// The value belongs to the width that the box has in the end, and goes alone: the text is the old one.
+#[test]
+fn a_resize_without_a_new_text_sends_the_value_for_the_new_width() {
+    for several in [false, true] {
+        unsafe {
+            let mut doc = mock();
+            let root = doc.root;
+            let column = add(&mut doc, root, Tag::View, "width: 100px");
+            let node = if several {
+                paragraph(&mut doc, column, ["abcd ", "efgh"], "")
+            } else {
+                text(&mut doc, column, WORDS, SPACED)
+            };
+            commit(&mut doc);
+            assert_eq!(told(&doc, node), Whole, "several styles {several}");
+            for (width, expected, sent) in [(50, Broken, 1), (40, Broken, 0), (100, Whole, 1), (50, Broken, 1)] {
+                doc.host.calls.clear();
+                doc.set_attr(column, "style", Some(&format!("width: {width}px")));
+                commit(&mut doc);
+                let what = format!("several styles {several}, {width} px");
+                assert_eq!(told(&doc, node), expected, "{what}");
+                let (texts, insets, _) = calls(&doc);
+                assert_eq!((texts, insets), (0, sent), "{what}");
+            }
+        }
+    }
+}
+
+/// The layout measured the text without a box and never at the width that the row left for it.
+#[test]
+fn a_width_that_the_layout_never_measured_is_asked_for() {
+    unsafe {
+        let mut doc = mock();
+        let root = doc.root;
+        let row = add(&mut doc, root, Tag::View, "flex-direction: row; width: 50px; height: 20px");
+        let node = text(&mut doc, row, WORDS, &format!("{SPACED}; height: 20px"));
+        commit(&mut doc);
+        assert_eq!((*node).applied.frame.unwrap().w, 50.);
+        assert_eq!(told(&doc, node), Broken);
+    }
+}
+
+/// A text in a box of fixed width and height is sent without a layout and without measuring. So nothing is known of
+/// its lines, and what was known of the text before it must not stay.
+#[test]
+fn a_new_text_without_a_layout_takes_the_old_value_away() {
+    for (first, width, before, next) in [(WORDS, 50, Broken, "ab"), ("ab", 50, Whole, WORDS)] {
+        unsafe {
+            let mut doc = mock();
+            let root = doc.root;
+            let style = format!("{SPACED}; width: {width}px");
+            let node = text(&mut doc, root, first, &style);
+            commit(&mut doc);
+            doc.set_attr(node, "style", Some(&format!("{FONT}; {style}; height: 20px")));
+            commit(&mut doc);
+            assert_eq!(told(&doc, node), before, "SETUP: {first:?} in a box that has become fixed");
+
+            doc.host.calls.clear();
+            doc.set_text(node, next);
+            assert_eq!(calls(&doc), (1, 0, 0), "{next:?}: one text, nothing measured");
+            assert_eq!(told(&doc, node), Untold, "{next:?} at the tick");
+            commit(&mut doc);
+            assert_eq!(calls(&doc), (1, 0, 0), "{next:?}: nothing more at the commit");
+            assert_eq!(told(&doc, node), Untold, "{next:?} after the commit");
+        }
+    }
+}
+
+/// The same for a text that takes the commit, because a style makes it wait.
+#[test]
+fn a_new_letter_spacing_in_a_fixed_box_takes_the_old_value_away() {
+    unsafe {
+        let mut doc = mock();
+        let root = doc.root;
+        let node = text(&mut doc, root, WORDS, &format!("{SPACED}; width: 50px"));
+        commit(&mut doc);
+        let fixed = format!("{FONT}; width: 50px; height: 20px");
+        doc.set_attr(node, "style", Some(&format!("{fixed}; {SPACED}")));
+        commit(&mut doc);
+        assert_eq!(told(&doc, node), Broken, "SETUP");
+        doc.set_attr(node, "style", Some(&format!("{fixed}; letter-spacing: -2px")));
+        commit(&mut doc);
+        assert_eq!(told(&doc, node), Untold);
+    }
+}
+
+#[test]
+fn a_commit_that_changes_no_line_sends_and_measures_nothing() {
+    unsafe {
+        let mut doc = mock();
+        let root = doc.root;
+        let above = add(&mut doc, root, Tag::View, "height: 10px");
+        let one = text(&mut doc, root, WORDS, &format!("{SPACED}; width: 50px"));
+        let several = paragraph(&mut doc, root, ["abcd ", "efgh"], "width: 50px");
+        commit(&mut doc);
+        assert_eq!((told(&doc, one), told(&doc, several)), (Broken, Broken));
+
+        doc.host.calls.clear();
+        commit(&mut doc);
+        assert_eq!(calls(&doc), (0, 0, 0), "an empty commit");
+        doc.set_attr(above, "style", Some("height: 20px"));
+        commit(&mut doc);
+        assert_eq!(calls(&doc), (0, 0, 0), "the texts move");
+        doc.set_attr(one, "style", Some(&format!("{FONT}; width: 50px; {SPACED}; opacity: 0.5")));
+        commit(&mut doc);
+        assert_eq!(calls(&doc), (0, 0, 0), "an opacity");
+        assert_eq!((told(&doc, one), told(&doc, several)), (Broken, Broken));
+    }
+}
+
+/// iOS and the C hosts: no value, and no call because of one.
+#[test]
+fn a_host_that_breaks_no_lines_hears_nothing() {
+    unsafe {
+        let mut recorded = MockHostConfig::new();
+        recorded.with_c_vtable(|v| {
+            let mut doc = NativeDoc::new_with_host(*v, MockHostConfig::ROOT_ID.0 as _);
+            let root = doc.root;
+            let column = add(&mut doc, root, Tag::View, "width: 100px");
+            text(&mut doc, column, WORDS, SPACED);
+            paragraph(&mut doc, column, ["abcd ", "efgh"], "");
+            commit(&mut doc);
+            doc.set_attr(column, "style", Some("width: 50px"));
+            commit(&mut doc);
+        });
+        let texts = recorded.calls.iter().filter_map(|c| match c {
+            HostCall::SetText { runs, .. } => Some(runs.counted_lines),
+            _ => None,
+        });
+        assert_eq!(texts.collect::<Vec<_>>(), [Untold, Untold]);
+        assert!(!recorded.calls.iter().any(|c| matches!(c, HostCall::SetTextInsets { .. })));
+    }
+}

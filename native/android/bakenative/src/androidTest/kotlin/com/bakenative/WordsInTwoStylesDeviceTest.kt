@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.text.Layout
 import androidx.test.platform.app.InstrumentationRegistry
+import com.bakenative.batch.CountedLines
 import com.bakenative.batch.DecodedTextRun
 import com.bakenative.batch.DecodedTextRuns
 import com.bakenative.batch.FloatQuad
@@ -25,7 +26,7 @@ class WordsInTwoStylesDeviceTest {
     }
 
     /** The view of [words] as a commit of the core makes it, in a box of [widthPx] and [lines] lines. */
-    private fun drawn(words: WordsInTwoStyles, widthPx: Float, lines: Int): BakeText {
+    private fun drawn(words: WordsInTwoStyles, widthPx: Float, lines: Int, counted: CountedLines): BakeText {
         val context = instrumentation.targetContext
         val density = context.resources.displayMetrics.density
         val root = BakeView(context)
@@ -52,6 +53,7 @@ class WordsInTwoStylesDeviceTest {
             DecodedTextRuns(
                 insets = FloatQuad(0f, (frame - widthPx) / density, 0f, 0f),
                 runs = listOf(run(words.first, Color.BLACK), run(words.second, Color.RED)),
+                countedLines = counted,
             ),
         )
         val view = host.resolveView(2) as BakeText
@@ -60,8 +62,8 @@ class WordsInTwoStylesDeviceTest {
         return view
     }
 
-    private fun lines(words: WordsInTwoStyles, widthPx: Float, lines: Int): List<String> {
-        val layout = checkNotNull(drawn(words, widthPx, lines).staticLayout)
+    private fun lines(words: WordsInTwoStyles, widthPx: Float, lines: Int, counted: CountedLines): List<String> {
+        val layout = checkNotNull(drawn(words, widthPx, lines, counted).staticLayout)
         return (0 until layout.lineCount).map { words.text().substring(layout.getLineStart(it), layout.getLineEnd(it)) }
     }
 
@@ -73,11 +75,11 @@ class WordsInTwoStylesDeviceTest {
         for (words in WordsInTwoStyles.ALL) {
             val density = instrumentation.targetContext.resources.displayMetrics.density
             val box = words.boxPx(density)
-            val view = drawn(words, box, 1)
+            val view = drawn(words, box, 1, CountedLines.Whole)
             val whole = Layout.getDesiredWidth(checkNotNull(view.styledText), view.paint)
             // A layout has whole pixels, so less than one more would not show the fault.
             if (whole <= ceil(box) || whole - box >= 3 * density) setup += "${words.name}, $whole px in $box"
-            val lines = lines(words, box, 1)
+            val lines = lines(words, box, 1, CountedLines.Whole)
             if (lines != listOf(words.text())) wrong += "${words.name}, $whole px in $box: $lines"
         }
         assertEquals("SETUP: wider than the box, by less than 3 dp", emptyList<String>(), setup)
@@ -91,8 +93,8 @@ class WordsInTwoStylesDeviceTest {
             val density = instrumentation.targetContext.resources.displayMetrics.density
             val two = listOf(words.text().substringBefore(' ') + " ", words.text().substringAfter(' '))
             val box = words.boxPx(density)
-            assertEquals("${words.name}, two lines counted", two, lines(words, box - 1, 2))
-            assertEquals("${words.name}, 6 dp too narrow", two, lines(words, box - 6 * density, 1))
+            assertEquals("${words.name}, two lines counted", two, lines(words, box - 1, 2, CountedLines.Broken))
+            assertEquals("${words.name}, 6 dp too narrow", two, lines(words, box - 6 * density, 1, CountedLines.Untold))
         }
     }
 
@@ -101,7 +103,7 @@ class WordsInTwoStylesDeviceTest {
     fun aTextWithoutASpaceKeepsTheTwoLinesOfTheCore() = onMain {
         val words = WordsInTwoStyles.KOREAN
         val box = words.boxPx(instrumentation.targetContext.resources.displayMetrics.density)
-        assertEquals("SETUP: in its own box", listOf(words.text()), lines(words, box, 1))
-        assertEquals("1 px too narrow", listOf(words.text().dropLast(1), words.text().takeLast(1)), lines(words, box - 1, 2))
+        assertEquals("SETUP: in its own box", listOf(words.text()), lines(words, box, 1, CountedLines.Whole))
+        assertEquals("1 px too narrow", listOf(words.text().dropLast(1), words.text().takeLast(1)), lines(words, box - 1, 2, CountedLines.Broken))
     }
 }

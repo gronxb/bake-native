@@ -47,6 +47,7 @@ pub(crate) trait HostExtras: NativeHostConfig {
         text: &str,
         (family, synthesis): (&str, u8),
         m: AppliedTextMeta,
+        counted: CountedLines,
     ) {
         let run = ResolvedTextRun::from_str(
             text,
@@ -60,10 +61,10 @@ pub(crate) trait HostExtras: NativeHostConfig {
             m.line_height,
         )
         .with_synthesis(synthesis);
-        self.apply_runs(view, std::slice::from_ref(&run), m);
+        self.apply_runs(view, std::slice::from_ref(&run), m, counted);
     }
 
-    fn apply_runs(&mut self, view: *mut c_void, runs: &[ResolvedTextRun], m: AppliedTextMeta) {
+    fn apply_runs(&mut self, view: *mut c_void, runs: &[ResolvedTextRun], m: AppliedTextMeta, counted: CountedLines) {
         let runs = ResolvedTextRuns::from_slice(
             runs,
             m.max_lines,
@@ -72,7 +73,8 @@ pub(crate) trait HostExtras: NativeHostConfig {
             m.direction,
             m.text_transform,
             [m.inset_top, m.inset_right, m.inset_bottom, m.inset_left],
-        );
+        )
+        .with_counted_lines(counted);
         self.set_text(Self::view_from_raw(view), &runs);
     }
 

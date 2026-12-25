@@ -6,7 +6,7 @@ use crate::c_vtable::CHostVTable;
 use crate::config::NativeHostConfig;
 use crate::mock_trampolines;
 use crate::types::{
-    ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
+    ControlPatch, CountedLines, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
     ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
@@ -127,6 +127,7 @@ fn deterministic_measure_text(req: &OwnedTextMeasureReq) -> Size {
 
 impl NativeHostConfig for MockHostConfig {
     type View = MockViewId;
+    const BREAKS_LINES: bool = true;
 
     #[inline(always)]
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void {
@@ -256,11 +257,12 @@ impl NativeHostConfig for MockHostConfig {
         self.calls.push(HostCall::SetText { view, runs: owned });
     }
 
-    fn set_text_insets(&mut self, view: Self::View, insets: [f32; 4]) -> bool {
+    fn set_text_insets(&mut self, view: Self::View, insets: [f32; 4], counted: CountedLines) -> bool {
         if let Some(runs) = self.views.get_mut(&view).and_then(|state| state.text_runs.as_mut()) {
             runs.insets = insets;
+            runs.counted_lines = counted;
         }
-        self.calls.push(HostCall::SetTextInsets { view, insets });
+        self.calls.push(HostCall::SetTextInsets { view, insets, counted });
         true
     }
 

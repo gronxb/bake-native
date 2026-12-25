@@ -188,32 +188,35 @@ impl<H: NativeHostConfig> Doc<H> {
         if vk == VIEW_KIND_TEXT {
             let meta = build_applied_text_meta(&*node, insets);
             let sent = meta.in_snapped_frame(snapped_insets);
+            let counted = self.counted_lines(node, my_in_scroll.w - insets[1] - insets[3]);
             let mut need_text = (dirty & DIRTY_TEXT) != 0
                 || !(*node).applied.text_applied
                 || (*node).applied.text_meta != Some(meta);
-            if !need_text && (*node).applied.snapped_insets != snapped_insets {
-                need_text = !self.host.set_text_insets(H::view_from_raw(view), sent.insets());
+            let applied = &mut (*node).applied;
+            let counted_before = std::mem::replace(&mut applied.counted_lines, counted);
+            if !need_text && (applied.snapped_insets != snapped_insets || counted_before != counted) {
+                need_text = !self.host.set_text_insets(H::view_from_raw(view), sent.insets(), counted);
                 stats.host_calls += u32::from(!need_text);
             }
-            (*node).applied.snapped_insets = snapped_insets;
+            applied.snapped_insets = snapped_insets;
             if need_text {
                 if self.host.supports(|h| h.set_text.is_some()) {
                     if let Some(p) = &(*node).paragraph {
                         let runs = p.resolved_runs(node as *const Node);
                         if runs.is_empty() {
-                            self.host.apply_text(view, "", text_measure::run_font(&*node), sent);
+                            self.host.apply_text(view, "", text_measure::run_font(&*node), sent, counted);
                         } else {
-                            self.host.apply_runs(view, &runs, sent);
+                            self.host.apply_runs(view, &runs, sent, counted);
                         }
                     } else if let Some(bal) = (*node).balanced_text.as_deref() {
                         self.host
-                            .apply_text(view, bal, text_measure::run_font(&*node), sent);
+                            .apply_text(view, bal, text_measure::run_font(&*node), sent, counted);
                     } else {
                         let raw = (*node).text.as_deref().unwrap_or("");
                         let s =
                             text_breaks::format_host_display_text(&*node, raw, meta.text_transform);
                         self.host
-                            .apply_text(view, &s, text_measure::run_font(&*node), sent);
+                            .apply_text(view, &s, text_measure::run_font(&*node), sent, counted);
                     }
                     stats.host_calls += 1;
                 }
@@ -232,7 +235,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if (*node).applied.text_meta != Some(meta) {
                 if self.host.supports(|h| h.set_text.is_some()) {
                     self.host
-                        .apply_text(view, "", text_measure::run_font(&*node), meta);
+                        .apply_text(view, "", text_measure::run_font(&*node), meta, Default::default());
                     stats.host_calls += 1;
                 }
                 (*node).applied.text_meta = Some(meta);

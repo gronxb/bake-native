@@ -12,6 +12,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
+import com.bakenative.batch.CountedLines
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.max
@@ -71,6 +72,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var textAlign: Int = 0
     internal var textOverflow: Int = 0
     internal var textDirection: Int = 0
+    internal var countedLines = CountedLines.Untold
+        private set
     internal var lineHeightPx: Float = 0f
     internal var insetTopPx: Float = 0f
     internal var insetRightPx: Float = 0f
@@ -463,6 +466,15 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         insetRightPx = rightPx
         insetBottomPx = bottomPx
         insetLeftPx = leftPx
+        invalidate()
+    }
+
+    /** What the core counted for the text and the insets it has now. Another value can end the lines elsewhere. */
+    internal fun applyCountedLines(counted: CountedLines) {
+        if (countedLines == counted) return
+        countedLines = counted
+        layoutDirty = true
+        directMeasuredWidthPx = -1
         invalidate()
     }
 

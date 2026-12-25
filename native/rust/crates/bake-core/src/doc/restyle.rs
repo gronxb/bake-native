@@ -354,6 +354,8 @@ impl DocCore {
                 if text_metrics_changed && !fixed_box {
                     self.layout.mark_dirty((*node).layout_id);
                     self.layout_state.invalidate();
+                } else if text_metrics_changed {
+                    (*node).measured_breaks.set(Default::default());
                 }
             }
             if (*node).kind == Tag::TextInput {

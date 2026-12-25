@@ -120,7 +120,8 @@ export const operations: Operation[] = [
               small('t.text_align'),
               small('t.text_overflow'),
               small('t.direction'),
-              small('t.text_transform'),
+              // Bits 0 to 3: text-transform. Above them: the counted lines.
+              small('(t.text_transform | ((t.counted_lines as u8) << 4))'),
             ],
           },
           { quad: 't.insets' },
@@ -252,5 +253,11 @@ export const operations: Operation[] = [
     ],
   },
   { code: 18, name: 'set_focus', inline: true, args: 'focused: bool', writes: [{ ints: [small('focused')] }] },
-  { code: 19, name: 'set_text_insets', inline: true, args: 'insets: [f32; 4]', writes: [{ quad: 'insets' }] },
+  {
+    code: 19,
+    name: 'set_text_insets',
+    inline: true,
+    args: 'insets: [f32; 4], counted: CountedLines',
+    writes: [{ quad: 'insets' }, { ints: ['counted as i32'] }],
+  },
 ];

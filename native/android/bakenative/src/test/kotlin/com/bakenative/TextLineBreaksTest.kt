@@ -3,6 +3,7 @@ package com.bakenative
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import com.bakenative.batch.CountedLines
 import java.io.File
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -90,7 +91,7 @@ class TextLineBreaksTest {
     }
 
     /** Draws the text as the core places it: the view on whole pixels, the insets back to the exact width. */
-    private fun drawn(case: Case, sizeDp: Float, contentPx: Float, letterSpacingPx: Float = 0f): Drawn {
+    private fun drawn(case: Case, sizeDp: Float, contentPx: Float, letterSpacingPx: Float = 0f, counted: CountedLines = CountedLines.Untold): Drawn {
         val lineHeight = sizeDp * density * 3f
         val frame = floor(contentPx + 0.5f).toInt()
         val view = BakeText(RuntimeEnvironment.getApplication())
@@ -100,6 +101,7 @@ class TextLineBreaksTest {
             lineHeightPx = lineHeight, letterSpacingPx = letterSpacingPx, insetRightPx = frame - contentPx,
         )
         view.applyTextExtras(case.family, FONT_SYNTHESIS_ALL, "")
+        view.applyCountedLines(counted)
         view.applyFrame(0, 0, frame, (lineHeight * 2).toInt())
         val pixels = Bitmap.createBitmap(frame + 60, (lineHeight * 12).toInt(), Bitmap.Config.ARGB_8888)
         view.drawBakeText(Canvas(pixels))
@@ -234,15 +236,15 @@ class TextLineBreaksTest {
         val case = Case("HHH HH")
         for (spacingDp in listOf(-0.4f, 0.4f, 2f)) {
             val width = (measurer.measured(case, 16f).first + case.text.length * spacingDp) * density
-            assertEquals("$spacingDp dp at $density", 1, drawn(case, 16f, width, spacingDp * density).lines)
+            assertEquals("$spacingDp dp at $density", 1, drawn(case, 16f, width, spacingDp * density, CountedLines.Whole).lines)
         }
     }
 
     /** 1 dp too narrow: Chromium 159 breaks this text, and the core makes a box of two lines for it. */
     @Test
-    fun aRightToLeftTextWithLetterSpacingBreaksInABoxOfTwoLines() = onEachScreen { measurer ->
+    fun aRightToLeftTextWithLetterSpacingBreaksWhereTheCoreCountedTwoLines() = onEachScreen { measurer ->
         val case = Case("HHH HHH", direction = 1)
         val width = (measurer.measured(case, 20f).first + case.text.length - 1f) * density
-        assertEquals("at $density", 2, drawn(case, 20f, width, density).lines)
+        assertEquals("at $density", 2, drawn(case, 20f, width, density, CountedLines.Broken).lines)
     }
 }

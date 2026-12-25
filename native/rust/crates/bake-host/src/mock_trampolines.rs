@@ -8,7 +8,7 @@ use crate::c_vtable::CHostVTable;
 use crate::config::NativeHostConfig;
 use crate::mock::{MockHostConfig, MockViewId};
 use crate::types::{
-    ControlPatch, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
+    ControlPatch, CountedLines, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
     ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
@@ -244,7 +244,7 @@ impl<const SCOPED: bool> Callbacks<SCOPED> {
     ) {
         unsafe {
             Self::dispatch(ctx, |host| {
-                host.set_text_insets(ptr_to_view(view), [top, right, bottom, left]);
+                host.set_text_insets(ptr_to_view(view), [top, right, bottom, left], CountedLines::Untold);
             })
         }
     }

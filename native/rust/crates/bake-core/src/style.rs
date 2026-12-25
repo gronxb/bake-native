@@ -751,6 +751,7 @@ pub struct Applied {
     /// The text with the insets of its box. The host got them with `snapped_insets` added.
     pub text_meta: Option<AppliedTextMeta>,
     pub snapped_insets: [f32; 4],
+    pub counted_lines: bake_host::CountedLines,
     pub text_applied: bool,
     pub image_spec: Option<(String, AppliedImageSpec)>,
     pub custom_floats_applied: bool,

@@ -1,7 +1,7 @@
 //! Owned snapshot types, call log enum, and view state records for [`crate::mock::MockHostConfig`].
 
 use crate::types::{
-    ControlKind, ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall,
+    ControlKind, ControlPatch, CountedLines, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall,
     NodeId, ResolvedA11y, ResolvedImage, ResolvedTextRun, ResolvedTextRuns, ResolvedVisual, Size,
     StickyConstraint, TextMeasureReq, Transform2D,
 };
@@ -51,6 +51,7 @@ pub struct OwnedTextRuns {
     pub text_overflow: u8,
     pub direction: u8,
     pub text_transform: u8,
+    pub counted_lines: CountedLines,
     pub insets: [f32; 4],
 }
 
@@ -70,6 +71,7 @@ impl OwnedTextRuns {
             text_overflow: runs.text_overflow,
             direction: runs.direction,
             text_transform: runs.text_transform,
+            counted_lines: runs.counted_lines,
             insets: runs.insets,
         }
     }
@@ -309,6 +311,7 @@ pub enum HostCall {
     SetTextInsets {
         view: MockViewId,
         insets: [f32; 4],
+        counted: CountedLines,
     },
     SetImage {
         view: MockViewId,

@@ -107,6 +107,8 @@ pub struct Node {
     /// box, `[top, right, bottom, left]` ([`crate::doc::Doc`] sets it after layout). The hosts draw
     /// the text in it.
     pub text_item_insets: [f32; 4],
+    /// Only for a host that breaks lines, and only for a text that can have other widths there.
+    pub(crate) measured_breaks: std::cell::Cell<crate::doc::counted_lines::MeasuredBreaks>,
     /// Remaining lines for this run after wrapping siblings. Some(0) means exhausted.
     pub(crate) shared_line_limit: Option<u8>,
     pub a11y: A11yProps,
@@ -214,6 +216,7 @@ impl Node {
             control: None,
             paragraph: None,
             text_item_insets: [0.0; 4],
+            measured_breaks: Default::default(),
             shared_line_limit: None,
             default_width: Default::default(),
             a11y: A11yProps::default(),

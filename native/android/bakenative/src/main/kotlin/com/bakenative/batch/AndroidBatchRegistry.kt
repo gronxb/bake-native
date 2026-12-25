@@ -281,8 +281,8 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
 
     override fun setText(view: Long, runs: DecodedTextRuns) = host.applyBatchText(resolve(view), runs)
 
-    override fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float) =
-        host.setTextInsets(resolve(view), top, right, bottom, left)
+    override fun setTextInsets(view: Long, top: Float, right: Float, bottom: Float, left: Float, counted: CountedLines) =
+        host.setTextInsets(resolve(view), top, right, bottom, left, counted)
 
     override fun setImage(view: Long, image: DecodedImage) {
         with(image) {

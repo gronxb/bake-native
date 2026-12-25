@@ -347,6 +347,27 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 }
             }
         };
+        // Without spacing the host measured the letters that it draws, and finds these lines by itself.
+        if H::BREAKS_LINES && letter_spacing.abs() > 0.001 && h > 0.0 {
+            let box_w = match width_mode {
+                MeasureWidth::Definite(v) if v > 0.0 => Some(v),
+                MeasureWidth::MaxContent => Some(w),
+                _ => None,
+            };
+            if let Some(box_w) = box_w {
+                let line_h = if line_h_override > 0.0 {
+                    line_h_override
+                } else if metrics.available() {
+                    metrics.measure(Some(n), "Ag", font_size, weight, 1, f32::INFINITY).1.max(1.0)
+                } else {
+                    (font_size * 1.25).ceil()
+                };
+                let lines = (h / line_h).round() as usize;
+                if let Some(broken) = counted_lines::has_broken(lines, split_hard_breaks(text).count(), max_lines) {
+                    n.measured_breaks.set(n.measured_breaks.get().note(box_w, broken));
+                }
+            }
+        }
         if trailing_breaks > 1 {
             let line_h = single_line_height(metrics, styled_font_metrics, n);
             h += ((trailing_breaks - 1) as f32) * line_h;

@@ -16,7 +16,7 @@ class BakeCommitBatchDecoderTest {
         2, 0, 12, 501,
         1, 0, 2, 0, 7,
         2, 0,
-        2, 0, 2, 4, 3, 2, 1, 0,
+        2, 0, 2, 4, 3, 2, 1, 3 or (2 shl 4),
         0xff00_0102.toInt(), 700, 3, 2, 0x80ee_aa22.toInt(), 500, 6, 1,
         2, 0, 0, 0, 0, 0, 0, 0,
         2, 0, 2,
@@ -28,7 +28,7 @@ class BakeCommitBatchDecoderTest {
         2, 0, 1, 15, 2, 0, 0,
         2, 0,
         2, 0, 1, 2, 0, 0,
-        2, 0,
+        2, 0, 1,
         1, 0, 2, 0, 2, 0,
     )
     private val floats = floatArrayOf(
@@ -58,10 +58,10 @@ class BakeCommitBatchDecoderTest {
             CreateView(2, HostNodeKind.Custom, 501),
             InsertChild(1, 2, 7),
             SetFrame(2, 11f, 12f, 13f, 14f),
-            SetText(2, DecodedTextRuns(4, 3, 2, 1, 0, quad, listOf(
+            SetText(2, DecodedTextRuns(4, 3, 2, 1, 3, quad, listOf(
                 DecodedTextRun(name, "serif", 0xff00_0102.toInt(), 700, 1, 2, 18.5f, -0.25f, 24f, FONT_SYNTHESIS_WEIGHT),
                 DecodedTextRun("Example", "", 0x80ee_aa22.toInt(), 500, 0, 1, 12f, 0.5f, 15f, FONT_SYNTHESIS_ALL),
-            ))),
+            ), CountedLines.Broken)),
             SetText(2, DecodedTextRuns(0, 0, 0, 0, 0, FloatQuad(0f, 0f, 0f, 0f), emptyList())),
             SetImage(2, DecodedImage(2, name, 0.25f, 6f, 0.75f, -5f, FloatQuad(4f, 3f, 2f, 1f))),
             SetControl(2, DecodedControlPatch(
@@ -76,7 +76,7 @@ class BakeCommitBatchDecoderTest {
             SetTransform(2, DecodedTransform2D(1f, 2f, 3f, 4f, 5f, 6f), 7f, 8f),
             SetScrollTo(2, 15f, 16f, true),
             SetFocus(2, false),
-            SetTextInsets(2, 17f, 18f, 19f, 20f),
+            SetTextInsets(2, 17f, 18f, 19f, 20f, CountedLines.Whole),
             RemoveChild(1, 2),
             ReleaseView(2),
         ), decoded)
@@ -188,6 +188,8 @@ class BakeCommitBatchDecoderTest {
             assertTrue(bad(11, 0, 0, n).contains("float count"))
         }
         assertTrue(bad(14, 1, 256, 1).contains("byte"))
+        assertTrue(bad(8, 0, 0, 0, 0, 0, 3 shl 4).contains("counted lines 3"))
+        for (n in listOf(-1, 3)) assertTrue(bad(19, n).contains("counted lines $n"))
         assertTrue(bad(8, 1, 0, 0, 0, 0, 0, 0, 65536, 0, 0).contains("weight"))
     }
 

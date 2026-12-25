@@ -78,6 +78,8 @@ typedef struct BakeResolvedTextRuns {
   const BakeResolvedTextRun *runs_ptr;
   size_t runs_len;
   uint8_t max_lines, text_align, text_overflow, direction, text_transform;
+  // Always 0 here: only a host that breaks the lines itself hears how the core counted them.
+  uint8_t counted_lines;
   float insets[4];
 } BakeResolvedTextRuns;
 

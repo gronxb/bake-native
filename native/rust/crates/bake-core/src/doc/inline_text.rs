@@ -126,6 +126,20 @@ pub struct PaintFragment {
     pub is_ellipsis: bool,
 }
 
+impl ParagraphState {
+    /// Whether the core broke a line at the width of the last layout. `None` for a line that is wider than `width`,
+    /// a long word or a `nowrap` text: what happens there is the host's to know.
+    pub(super) fn has_broken_line(&self, width: f32) -> Option<bool> {
+        let text = self.shaped.as_ref()?.utf16();
+        let ends = self.layout.lines.iter().map(|l| l.end);
+        if counted_lines::soft_line_end(text, ends, self.clamped) {
+            Some(true)
+        } else {
+            (self.layout.width as f32 <= width).then_some(false)
+        }
+    }
+}
+
 impl Node {
     pub fn text_fragments(&self) -> &[PaintFragment] {
         self.paragraph.as_ref().map_or(&[], |p| &p.paint)

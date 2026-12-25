@@ -417,6 +417,10 @@ impl LayoutEngine for TaffyLayout {
     }
 
     fn mark_dirty(&mut self, id: LayoutNodeId) {
+        if let Some(node) = self.node_context(id) {
+            // SAFETY: a box is taken out of the tree before its node is freed.
+            unsafe { (*node).measured_breaks.set(Default::default()) };
+        }
         let _ = self.tree.mark_dirty(id);
     }
 

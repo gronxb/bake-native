@@ -3,7 +3,10 @@ package com.bakenative
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.text.Layout
+import com.bakenative.batch.CountedLines
 import java.io.File
+import kotlin.math.ceil
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -62,6 +65,30 @@ class TextSnappedInsetsTest {
         // The control: another content width breaks the lines again.
         tv.applyTextInsets(0f, 40f, 0f, 0f)
         assertNotSame(lines, tv.drawn().staticLayout)
+    }
+
+    /** The core counts again for each width. A value from before must not stay, also when the content width does. */
+    @Test
+    fun anotherCountBreaksTheLinesAgain() {
+        val tv = BakeText(RuntimeEnvironment.getApplication())
+        fun spaced(text: String, width: Int, counted: CountedLines): BakeText {
+            tv.applyText(text, Color.BLACK, 20f, 400, 0, 0, lineHeightPx = 24f, letterSpacingPx = 1f)
+            tv.applyCountedLines(counted)
+            tv.applyFrame(0, 0, width, 96)
+            return tv.drawn()
+        }
+        fun widest(text: String) = Layout.getDesiredWidth(text, tv.paint)
+        spaced("one two", 400, CountedLines.Whole)
+        // Within the 3 dp that a text with spacing may be too wide for when nobody measured it.
+        val width = ceil(widest("one two")).toInt() - 2
+        assertEquals(2, spaced("one two", width, CountedLines.Broken).drawnLines())
+        val broken = tv.staticLayout
+        assertSame("the same count keeps the lines", broken, spaced("one two", width, CountedLines.Broken).staticLayout)
+        assertEquals(1, spaced("one two", width, CountedLines.Whole).drawnLines())
+        // A tick in a box of fixed size: the core has not measured the new text.
+        assertEquals("the next text is too wide by far", 3, spaced("one two three", width, CountedLines.Untold).drawnLines())
+        spaced("one two", width, CountedLines.Broken)
+        assertEquals("the next text fits", 1, spaced("one", width, CountedLines.Untold).drawnLines())
     }
 
     /** A view that shows another row gets `setText` with the insets of that row. */

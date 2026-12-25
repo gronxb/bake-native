@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.text.Layout
+import com.bakenative.batch.CountedLines
 import com.bakenative.batch.DecodedTextRun
 import com.bakenative.batch.DecodedTextRuns
 import com.bakenative.batch.FloatQuad
@@ -27,8 +28,14 @@ class LinesOfTheCoreTest {
 
     private fun onMain(work: () -> Unit) = work()
 
-    /** The runs as the core sends them for a text of [lines] lines. The host does not hear the number yet. */
-    private fun counted(runs: DecodedTextRuns, @Suppress("UNUSED_PARAMETER") lines: Int) = runs
+    /** The runs as the core sends them: for one style without spacing it says nothing, Android measured with the same widths. */
+    private fun counted(runs: DecodedTextRuns, text: LinesOfTheCore) = runs.copy(
+        countedLines = when {
+            text.parts.size == 1 && text.spacingDp == 0f -> CountedLines.Untold
+            text.lines == 1 -> CountedLines.Whole
+            else -> CountedLines.Broken
+        },
+    )
 
     /** The view of [text] as a commit of the core makes it, drawn once. */
     private fun drawn(text: LinesOfTheCore, widthPx: Float): BakeText {
@@ -53,7 +60,7 @@ class LinesOfTheCoreTest {
             host.batchRegistry.createView(2, HostNodeKind.Text, 0)
             host.batchRegistry.setFrame(2, 0f, 0f, frame / density, text.boxLines * WordsInTwoStyles.LINE_DP)
             val insets = FloatQuad(0f, (frame - widthPx) / density, 0f, 0f)
-            host.batchRegistry.setText(2, counted(DecodedTextRuns(textAlign = text.textAlign, insets = insets, runs = runs), text.lines))
+            host.batchRegistry.setText(2, counted(DecodedTextRuns(textAlign = text.textAlign, insets = insets, runs = runs), text))
         }
         val view = host.resolveView(2) as BakeText
         assertEquals("SETUP: ${text.name}: the frame", frame.toInt(), view.width)

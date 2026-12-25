@@ -50,6 +50,7 @@ public final class LinesOfTheCore {
         new LinesOfTheCore("Korean, one line", KOREAN, 0, 1f, 1, 1, 0f),
         new LinesOfTheCore("words, one line", WORDS, 0, 1f, 1, 1, 0f),
         new LinesOfTheCore("words without spacing, two lines", WORDS, 0, 0f, 2, 2, 1f),
+        new LinesOfTheCore("words without spacing, one line in a high box", WORDS, 0, 0f, 1, 2, 0f),
         new LinesOfTheCore("two styles, two lines", Arrays.asList("our of", "fice"), 0, 1f, 2, 2, 1f)
     );
 
