@@ -80,7 +80,7 @@ A `bake` range alone does not prove this. `audio` 1.1.3 said `>=0.13.0`, but its
 | Add a module | Add its line, or the docs build stops |
 | Publish a new version of a module | Nothing: it waits, and the docs build prints its name |
 | Raise a line | Compile the module in an app on the published BakeNative first. Name the app and the platforms in the pull request |
-| Release BakeNative | Check `npm view bake-native version`. Then raise `bake`, and every line to the module's `latest` at the release tag (`git show v<version>:registry/r/index.json`), in one edit. No compile. A version added after the tag follows the row above |
+| Release BakeNative | Check `npm view bake-native version`. Then raise `bake`, and every line to the module's `latest` at the release tag (`git show v<version>:registry/r/index.json`), in one edit. No compile: the tag holds both. A version added after the tag follows the row above |
 
 Every version whose range includes the published BakeNative keeps its address, also one newer than its line. An app that has it can still run `bake module diff`.
 
