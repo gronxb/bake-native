@@ -30,8 +30,11 @@ android {
             listOf("../../../tests/e2e/parity5/fonts", "../../rust/crates/bake-text/corpus").map { file(it).path }
         // What only the parity5 test host asks for. No app gets it.
         if (!runtimeAar) getByName("main").kotlin.directories += file("src/parity/kotlin").path
-        // ComposeBox, for the host tests and the device tests.
-        for (tests in listOf("test", "androidTest")) getByName(tests).java.directories += file("src/sharedTest/java").path
+        // ComposeBox and FlatPaintCases, for the host tests and the device tests.
+        for (tests in listOf("test", "androidTest")) {
+            getByName(tests).java.directories += file("src/sharedTest/java").path
+            getByName(tests).kotlin.directories += file("src/sharedTest/kotlin").path
+        }
     }
 }
 
