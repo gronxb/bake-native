@@ -279,6 +279,7 @@ impl NativeHostConfig for GpuiNativeHost {
 
     // The scene paints from the exact frame of each node.
     const DRAWS_IN_SNAPPED_FRAMES: bool = false;
+    const SYSTEM_DRAWS_SWITCH: bool = false;
 
     fn view_to_raw(view: Self::View) -> *mut c_void {
         std::ptr::without_provenance_mut(view.0)

@@ -19,7 +19,7 @@ use bake_text::{ChainEntry, FontFaceSet};
 #[cfg(any(test, target_os = "macos"))]
 use bake_text::FontFace;
 
-pub(crate) use backend::{line_advance, line_paint_slice, mask_block};
+pub(crate) use backend::{line_paint_slice, mask_block};
 #[cfg(not(target_os = "macos"))]
 use backend::{
     char_width_metrics_with_backend, ellipsis_spec_with_backend, line_metrics_with_backend,

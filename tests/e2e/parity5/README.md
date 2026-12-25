@@ -295,7 +295,12 @@ one difference parity5 accepts, and only where it can be told apart from everyth
   keep their pixels, and only when both dumps record `paints` for every box of the layer
   (`layer-paint.ts`). A box without `paints` counts as painting, and the whole layer keeps its
   pixels: a native dump saved before the core recorded `paints` (`dump_paints.rs`) is judged that
-  way.
+  way. A layer that only dims the text (the backdrop of a dialog with the dialog on it, #449) does
+  not cut it either: the glyphs are judged in the dimmed colour (`overlays`). Its own box must be one
+  plain translucent colour over the whole text box, the same colour and place in both dumps, with
+  square corners, opacity 1 and no image, filter or transform. **Limit:** dark letters that a host
+  forgets to dim, on a light page, can stay inside the ink and colour limits (#1d1d1f on #d9f0df under
+  20 % black: ink ×0.962). The page around them is still exact, and light letters fail (ink ×1.149).
 - **Colour.** Each native glyph pixel must be a mix of the background under it (from the no-glyph
   capture) and the node's colour: per-channel coverage within [-0.15, 1.15], spread ≤ 0.3.
 - **Amount.** Per text node, native ink / Chromium ink within `inkRatio[smoothing]`.
@@ -324,7 +329,10 @@ of 0.5 (−0.36 passes, −0.52 fails). A 1 px shift either way fails.
 `rejudge.ts --out <dir> <cell dir>...` judges saved cells again with the current comparator
 (Chromium renders the reference again, with the no-glyph capture). Use it to calibrate a
 platform's bounds from captures of another run or machine (Chromium on the platform the reference
-is for), and to check that captures of a known difference still fail. The same as an e2e run,
+is for), and to check that captures of a known difference still fail. It gives the judge what the leg
+gave it: the scroll or action state from the cell's name, the first frame, the second capture and what
+the host reported (`saved-cell.ts`). `report.notStored` names what a pruned folder lacks, and a cell it
+cannot judge is `NOT JUDGED`, neither passed nor failed. The same as an e2e run,
 one test per cell through `expectParity` (`@bake-native/testing/parity`, the comparator and pass / fail
 rule of the legs): `PARITY5_SAVED=<cell dir or a directory of cells>,... pnpm --filter
 @bake-native/e2e-tests parity5:rejudge` (`rejudge.e2e.ts`; verdicts in `.e2e/parity5/rejudged/`).

@@ -54,6 +54,8 @@ pub struct SvgImageCache {
     pub(crate) pictures: Pictures,
     /// What the painters drew in the last frame, for the parity layout dump.
     pub drawn_text: crate::drawn_text::DrawnText,
+    /// The lines the page drew in this frame, for the copy behind a blur.
+    pub(crate) page_lines: crate::text_lines::PageLines,
     pub(crate) backdrops: crate::backdrop::BackdropCache,
     pub(crate) page_backdrop_snapshot: Option<(gpui::Point<gpui::Pixels>, Vec<crate::scene::PaintRecord>)>,
     pub(crate) decorations: crate::decorations::DecorationCache,
@@ -85,6 +87,7 @@ impl SvgImageCache {
     fn new_in(pictures: Pictures) -> Self {
         Self {
             drawn_text: Default::default(),
+            page_lines: Default::default(),
             backdrops: crate::backdrop::BackdropCache::new(pictures.clone()),
             page_backdrop_snapshot: None,
             decorations: crate::decorations::DecorationCache::new(pictures.clone()),
