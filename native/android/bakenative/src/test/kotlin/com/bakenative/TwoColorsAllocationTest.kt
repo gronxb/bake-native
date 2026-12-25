@@ -69,6 +69,24 @@ class TwoColorsAllocationTest {
             val apply = { views.setText(2, text) }
             println("BYTES $name: ${bytes { runs.last().argb = it; views.commit(apply) }}")
         }
+        // What the core sends for a paragraph without a joined word: pieces first, then the runs. A color changes the runs alone.
+        for ((id, words) in listOf(3L to listOf("Hel", "lo"), 4L to listOf("H", "el", "lo"))) {
+            val runs = words.map { DecodedTextRun(it, "", Color.BLACK, 400, fontSize = 16f, lineHeight = 24f) }
+            val text = DecodedTextRuns(runs = runs)
+            val pieces = words.mapIndexedTo(ArrayList()) { i, word ->
+                BakeInlineTextFragment(x = 40f * i, w = 40f, h = 18f, baseline = 14f, ascent = 14f, descent = 4f, runIndex = i, utf16End = word.length)
+            }
+            views.commit {
+                views.createView(id, HostNodeKind.Text, 0)
+                views.applyPaint(id, DecodedPaint(opacity = 1f, inlineFragments = pieces))
+                views.setText(id, text)
+            }
+            val view = host.resolveView(id) as BakeText
+            val apply = { views.setText(id, text) }
+            println("BYTES ${words.size} colors, in pieces: ${bytes { runs.last().argb = it; views.commit(apply) }}")
+            assertEquals("SETUP: drawn in pieces, no text of its own", listOf(true, true), listOf(view.hasInlinePaint, view.styledTextPending))
+            assertEquals("SETUP: the last color", 999, view.inlineRuns.last().argb)
+        }
         // A paragraph with pieces that only moves by a fraction of a device pixel.
         val piece = BakeInlineTextFragment(w = 40f, h = 18f, baseline = 14f, ascent = 14f, descent = 4f, utf16End = 3)
         val text = DecodedTextRuns(runs = listOf("Hel", "lo").map { DecodedTextRun(it, "", Color.BLACK, 400, fontSize = 16f, lineHeight = 24f) })
