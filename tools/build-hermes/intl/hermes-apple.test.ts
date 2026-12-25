@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -79,4 +79,52 @@ test('the build stops, and the checkout stays as it was, when Hermes has changed
   expect(run.status).toBe(1);
   expect(run.stderr).toContain('Hermes may have changed');
   expect(readFileSync(file('PlatformIntlApple.mm'), 'utf8')).toBe(changed);
+});
+
+test('without the edit the checkout is clean and takes a new Hermes', () => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+  const settings = ['user.name=test', 'user.email=test@example.com', 'commit.gpgsign=false', 'core.autocrlf=false'];
+  const git = (...args: string[]) =>
+    spawnSync('git', ['-C', dir, ...settings.flatMap((setting) => ['-c', setting]), ...args], {
+      encoding: 'utf8',
+      env,
+    });
+  const commit = (source: string) => {
+    writeFileSync(file('PlatformIntlApple.mm'), source);
+    expect(git('add', '-A').status).toBe(0);
+    expect(git('commit', '-q', '-m', 'Hermes').status).toBe(0);
+    return git('rev-parse', 'HEAD').stdout.trim();
+  };
+  const changed = `${APPLE}// A later Hermes.\n`;
+  expect(git('init', '-q').status).toBe(0);
+  const pinned = commit(APPLE);
+  const next = commit(changed);
+  expect(git('checkout', '-q', '--detach', pinned).status).toBe(0);
+
+  execFileSync(process.execPath, [script, dir]);
+  expect(git('status', '--porcelain').stdout).toBe(
+    ' M lib/Platform/Intl/PlatformIntlApple.mm\n?? lib/Platform/Intl/bake_intl_locales.h\n',
+  );
+  expect(git('checkout', '-q', '--detach', next).status).not.toBe(0);
+
+  const edited = statSync(file('PlatformIntlApple.mm')).mtimeMs;
+  execFileSync(process.execPath, [script, '--restore', dir]);
+  expect(git('status', '--porcelain')).toMatchObject({ status: 0, stdout: '' });
+  // Newer than an object with the edit, so the build of another branch compiles the file again.
+  expect(statSync(file('PlatformIntlApple.mm')).mtimeMs).toBeGreaterThan(edited);
+  expect(git('checkout', '-q', '--detach', next).status).toBe(0);
+  expect(readFileSync(file('PlatformIntlApple.mm'), 'utf8')).toBe(changed);
+});
+
+test('taking the edit out does nothing in a new checkout, and keeps other local changes', () => {
+  execFileSync(process.execPath, [script, '--restore', dir]);
+  expect(existsSync(file('PlatformIntlApple.mm'))).toBe(false);
+  const local = `${APPLE}// A local change.\n`;
+  writeFileSync(file('PlatformIntlApple.mm'), local);
+  const before = statSync(file('PlatformIntlApple.mm')).mtimeMs;
+  execFileSync(process.execPath, [script, '--restore', dir]);
+  expect(statSync(file('PlatformIntlApple.mm')).mtimeMs).toBe(before);
+  execFileSync(process.execPath, [script, dir]);
+  execFileSync(process.execPath, [script, '--restore', dir]);
+  expect(readFileSync(file('PlatformIntlApple.mm'), 'utf8')).toBe(local);
 });

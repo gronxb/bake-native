@@ -49,6 +49,10 @@ struct BuildHermes: CommandPlugin {
       try run("git", ["init", "-q", src.path])
       try run("git", ["-C", src.path, "remote", "add", "origin", "https://github.com/facebook/hermes.git"])
     }
+    // Intl's locales without their script, as on Android: an edit of the checkout that lasts only while the VMs are
+    // built, because other worktrees may share it. Here for a build that was cut off; git refuses a new pin over it.
+    let localeNames = root.appending(path: "tools/build-hermes/intl/hermes-apple.ts").path
+    try run("node", [localeNames, "--restore", src.path])
     if (try? capture("git", ["-C", src.path, "rev-parse", "HEAD"])) != sha {
       try run("git", ["-C", src.path, "fetch", "-q", "--depth", "1", "origin", sha])
       try run("git", ["-C", src.path, "checkout", "-q", "--detach", "FETCH_HEAD"])
@@ -57,8 +61,6 @@ struct BuildHermes: CommandPlugin {
       with: Data(contentsOf: src.appending(path: "npm/hermes-compiler/package.json"))) as! [String: Any]
     let version = pkg["version"] as! String
     print("==> Hermes \(sha) (\(version))")
-    // Intl's locales without their script, as on Android and Windows (tools/build-hermes/intl).
-    try run("node", [root.appending(path: "tools/build-hermes/intl/hermes-apple.ts").path, src.path])
 
     // 2. Host hermesc (also compiles Hermes' internal JS during the VM build)
     try run("cmake", ["-S", src.path, "-B", hostBuild.path,
@@ -69,16 +71,21 @@ struct BuildHermes: CommandPlugin {
     //    Simulator is arm64 only: Apple Silicon host, and x86_64 would double its build time.
     var frameworks: [URL] = []
     var archives: [(platform: String, archive: URL)] = []
-    for platform in platforms {
-      let (platformArchs, target) = platform == "macosx" ? (archs, macos) : ("arm64", ios)
-      let build = vendor.appending(path: "build/\(platform)")
-      frameworks.append(try buildFramework(
-        platform: platform, archs: platformArchs, deploymentTarget: target, version: version,
-        src: src, hostBuild: hostBuild, build: build, jobs: jobs))
-      if buildStatic {
-        archives.append((platform, try buildStaticArchive(platform: platform, build: build, jobs: jobs)))
+    let built = Result<Void, Error> {
+      try run("node", [localeNames, src.path])
+      for platform in platforms {
+        let (platformArchs, target) = platform == "macosx" ? (archs, macos) : ("arm64", ios)
+        let build = vendor.appending(path: "build/\(platform)")
+        frameworks.append(try buildFramework(
+          platform: platform, archs: platformArchs, deploymentTarget: target, version: version,
+          src: src, hostBuild: hostBuild, build: build, jobs: jobs))
+        if buildStatic {
+          archives.append((platform, try buildStaticArchive(platform: platform, build: build, jobs: jobs)))
+        }
       }
     }
+    try run("node", [localeNames, "--restore", src.path])  // also after a failed build
+    try built.get()
 
     // 4. Assemble into artifacts.new/, then swap it in: the app package links native/hermes/artifacts/hermesvm.xcframework
     //    and may be building meanwhile, so Hermes/ is only replaced once everything is ready.
