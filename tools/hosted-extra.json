@@ -1,0 +1,61 @@
+{
+  "dismiss-green": {
+    "commit": "453eb5be4b4cf0b29b44c3542f18922ab3e4f5e5",
+    "rust": true,
+    "only": ["ProtectedPageTests", "BakeBackButtonLogicTests"],
+    "expected": {
+      "ProtectedPageTests/testTheBackButtonTellsOnceForEachPress": "passed",
+      "ProtectedPageTests/testAPageOverAProtectedOneGoesAloneAndItsButtonIsUIKitsAgainAfterwards": "passed",
+      "ProtectedPageTests/testNoLongPressMenuCanPassAProtectedPage": "passed",
+      "ProtectedPageTests/testAPageOverAProtectedOneHasNoMenuFromItsPush": "passed",
+      "ProtectedPageTests/testTheBackButtonOfTheHostComesBack": "passed",
+      "ProtectedPageTests/testABackButtonThatTheHostSetsMeanwhileStays": "passed",
+      "ProtectedPageTests/testAPageOfTheHostThatLeavesWithOursGetsItsButtonBack": "passed",
+      "ProtectedPageTests/testWithoutProtectionNoBackButtonChanges": "passed",
+      "ProtectedPageTests/testTheEscapeOfVoiceOverTells": "passed",
+      "ProtectedPageTests/testTheSwipeTellsOnceAndPopsNothing": "passed",
+      "ProtectedPageTests/testTheGesturesOfAZoomedPageTellOnceForEachTouch": "passed",
+      "ProtectedPageTests/testATouchOnAProtectedPageTurnsUIKitsGesturesOffUntilItEnds": "passed",
+      "ProtectedPageTests/testAPageOfTheHostAboveIsNotAsked": "passed",
+      "ProtectedPageTests/testTheAppRemovesAProtectedPageOnce": "passed",
+      "ProtectedPageTests/testAFlagDuringADragBringsThePageBack": "passed",
+      "ProtectedPageTests/testAPageThatTheAppRemovesDuringADragGoesOnce": "passed",
+      "BakeBackButtonLogicTests/testExactlyThePagesFromAProtectedOneOnHaveNoMenu": "passed",
+      "BakeBackButtonLogicTests/testTheMajorVersionOfAnInfoPlist": "passed",
+      "BakeBackButtonLogicTests/testThePageTitleIsInTheButtonOnlyWhereUIKitWritesItToo": "passed",
+      "BakeBackButtonLogicTests/testWhichPagesAskAndWhichGiveNoMenu": "passed"
+    }
+  },
+  "dismiss-red": {
+    "commit": "dfca10f6642d2f110a2c5eb0a55358e5bd190e6b",
+    "rust": false,
+    "only": ["ProtectedPageTests"],
+    "expected": {
+      "ProtectedPageTests/testTheBackButtonTellsOnceForEachPress": "passed",
+      "ProtectedPageTests/testAPageOverAProtectedOneGoesAloneAndItsButtonIsUIKitsAgainAfterwards": "passed",
+      "ProtectedPageTests/testNoLongPressMenuCanPassAProtectedPage": {
+        "must": [156]
+      },
+      "ProtectedPageTests/testAPageOverAProtectedOneHasNoMenuFromItsPush": {
+        "must": [166]
+      },
+      "ProtectedPageTests/testTheBackButtonOfTheHostComesBack": {
+        "must": [193, 193, 193, 193, 193, 193, 193, 193],
+        "may": [196]
+      },
+      "ProtectedPageTests/testABackButtonThatTheHostSetsMeanwhileStays": "passed",
+      "ProtectedPageTests/testAPageOfTheHostThatLeavesWithOursGetsItsButtonBack": {
+        "must": [222, 224]
+      },
+      "ProtectedPageTests/testWithoutProtectionNoBackButtonChanges": "passed",
+      "ProtectedPageTests/testTheEscapeOfVoiceOverTells": "passed",
+      "ProtectedPageTests/testTheSwipeTellsOnceAndPopsNothing": "passed",
+      "ProtectedPageTests/testTheGesturesOfAZoomedPageTellOnceForEachTouch": "passed",
+      "ProtectedPageTests/testATouchOnAProtectedPageTurnsUIKitsGesturesOffUntilItEnds": "passed",
+      "ProtectedPageTests/testAPageOfTheHostAboveIsNotAsked": "passed",
+      "ProtectedPageTests/testTheAppRemovesAProtectedPageOnce": "passed",
+      "ProtectedPageTests/testAFlagDuringADragBringsThePageBack": "passed",
+      "ProtectedPageTests/testAPageThatTheAppRemovesDuringADragGoesOnce": "passed"
+    }
+  }
+}
