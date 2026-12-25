@@ -210,6 +210,26 @@ fn the_padding_of_the_scroll_view_counts() {
     }
 }
 
+/// A scroll position that is restored at mount: the first layout keeps what its content allows, in a scroll view and in the page.
+#[test]
+fn an_offset_from_before_the_first_layout_stays_when_the_content_is_large_enough() {
+    unsafe {
+        for (from, expected) in [(120., 120.), (150., 150.), (400., 150.)] {
+            for of_the_page in [false, true] {
+                let mut doc = mock_doc();
+                let root = doc.root;
+                let scroll = if of_the_page { root } else { node(&mut doc, root, Tag::ScrollView, "height:150px;flex-shrink:0") };
+                (0..6).for_each(|_| { node(&mut doc, scroll, Tag::View, LINE); });
+                doc.set_scroll_offset(scroll, 0., from);
+                doc.commit(W, 150.);
+                assert_eq!((*scroll).scroll_y, expected, "from {from}, the page: {of_the_page}");
+                doc.commit(W, 150.);
+                assert_eq!((*scroll).scroll_y, expected, "from {from}, the page: {of_the_page}, a second commit");
+            }
+        }
+    }
+}
+
 /// An overscroll belongs to the host, at the top (also a pull to refresh) and past the end.
 /// The last row: a host rounds its offset to device pixels, so 150.095 is the end of 150, not an overscroll.
 #[test]
