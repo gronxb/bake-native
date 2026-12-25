@@ -228,7 +228,8 @@ export interface ScreenEntry {
   /**
    * A native back (swipe, system back, the back button of the bar) does not remove this screen, for example while it
    * holds text that is not saved. Each try calls `onDismissPrevented`. The app removes the screen as always, by taking
-   * it out of `screens`. iOS and Android only. It has no effect on the first screen, where back belongs to the host.
+   * it out of `screens`. iOS and Android only. It has no effect on the first screen, where back belongs to the host, nor on
+   * an Android back gesture that has already begun.
    */
   readonly preventDismiss?: boolean;
 }
