@@ -54,7 +54,14 @@ final class ScrollLimitTests: XCTestCase {
 
       """
     // The page changes when the host says so.
-    let end = "\nglobalThis.__bnHostEvent = function (name) { if (name === 'change') { \(change) } };\n__bn.commit();"
+    let end = """
+
+      globalThis.__bnHostEvent = function (name, value) {
+        if (name === "scroll") __bn.invokeModule("Heard", "save", [Math.round(value.y)]);
+        if (name === "change") { \(change) }
+      };
+      __bn.commit();
+      """
     root.loadBundle(
       baked: nil, bundle: Data((start + page + end).utf8), initialSize: CGSize(width: width, height: height), deferHermes: false
     )
@@ -181,12 +188,15 @@ final class ScrollLimitTests: XCTestCase {
       if taller {
         scroll.contentOffset.y = 150
         XCTAssertEqual(scroll.contentOffset.y, 150, "SETUP: the offset")
+        heard = []
         root.frame.size.height = 250
         await settle()
       } else {
         await change(scroll, from: 150)
       }
       XCTAssertEqual(scroll.contentOffset.y, 50, accuracy: 0.5, what)
+      // The event of the page has its height too, so a new height can send one more.
+      XCTAssertEqual(heard.last, 50, "\(what): the app hears it")
     }
   }
 }

@@ -110,6 +110,33 @@ fn an_offset_that_is_inside_does_not_move() {
     }
 }
 
+/// The page is the scroll view of the document: a taller window or a shorter page moves it to the new end.
+#[test]
+fn a_taller_window_or_a_shorter_page_moves_the_page_to_the_new_end() {
+    unsafe {
+        for display in ["flex", "block"] {
+            for (from, height, count) in [(150., 250., 6), (150., 150., 4), (150., 450., 6), (150., 100., 6), (60., 250., 6), (190., 250., 6)] {
+                let what = format!("{display}, from {from}: {height} px, {count} lines");
+                let mut doc = mock_doc();
+                let root = doc.root;
+                set_style(&mut doc, root, &format!("display:{display}"));
+                let lines = [(); 6].map(|()| node(&mut doc, root, Tag::View, LINE));
+                doc.commit(W, 150.);
+                doc.set_scroll_offset(root, 0., from);
+                doc.host.calls.clear();
+                for &line in &lines[count..] {
+                    doc.remove_node(root, line);
+                }
+                doc.commit(W, height);
+                // 190 is past the end of 150: the host's own overscroll.
+                let expected = if from > limit(300., 150.) { from } else { limited(from, 50. * count as f32, height) };
+                assert_eq!((*root).scroll_y, expected, "{what}");
+                assert_eq!(told(&mut doc, root), if expected == from { vec![] } else { vec![(0., expected)] }, "{what}");
+            }
+        }
+    }
+}
+
 #[test]
 fn the_other_axis_has_its_own_limit() {
     unsafe {

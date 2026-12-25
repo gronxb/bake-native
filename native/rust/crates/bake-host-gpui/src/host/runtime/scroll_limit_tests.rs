@@ -87,3 +87,31 @@ fn the_answer_of_the_app_is_laid_out_in_the_same_frame() {
     assert_eq!(after(&mut host, js), (50., vec!["scroll 0 50".to_owned()]));
     assert_eq!(unsafe { host.doc.node_rect(scroll_view(&host)).h }, 200.);
 }
+
+/// The page is a scroll view too. Its app hears of it as after the wheel.
+#[test]
+fn a_shorter_page_sends_one_event_with_its_new_end() {
+    let mut host = BakeDesktopHost::new(400., 600., 1.);
+    host.load_stylesheet("body { margin: 0 }");
+    let js = format!(
+        "var root = __bn.root(), lines = [];
+        for (var i = 0; i < 6; i++) {{
+            lines.push(__bn.create({view}));
+            __bn.attr(lines[i], 'style', 'height: 200px; flex-shrink: 0');
+            __bn.insert(root, lines[i], null);
+        }}
+        __bnHostEvent = function (name, value) {{ if (name === 'scroll') console.log('page ' + value.y); }};
+        __bn.commit();",
+        view = Tag::View as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "page.js").unwrap();
+    assert!(host.scroll_page_by(5000.));
+    assert_eq!(events(&host), ["page 600"]);
+    let js = "__bn.remove(root, lines[4]); __bn.remove(root, lines[5]); __bn.commit();";
+    host.runtime.as_ref().unwrap().eval_bundle(js.as_bytes(), "change.js").unwrap();
+    for _ in 0..2 {
+        host.commit_current();
+        assert_eq!(unsafe { (*host.doc.root).scroll_y }, 200.);
+        assert_eq!(events(&host), ["page 600", "page 200"]);
+    }
+}

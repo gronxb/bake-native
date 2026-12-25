@@ -588,7 +588,7 @@ impl<H: NativeHostConfig> Doc<H> {
         (*node).applied.has_lift_candidate = has_candidate;
         self.attach_host_children(node, stats);
         // The children have their new places, so the host knows its content too.
-        if layout_ran && vk == VIEW_KIND_SCROLL && !(*node).is_root {
+        if layout_ran && (vk == VIEW_KIND_SCROLL || (*node).is_root) {
             self.limit_scroll(node);
         }
 

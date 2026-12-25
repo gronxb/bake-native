@@ -1,4 +1,4 @@
-//! After a layout the offset of a scroll view lies between 0 and content minus box (CSSOM View §4.5).
+//! After a layout the offset of a scroll view and of the page lies between 0 and content minus box (CSSOM View §4.5).
 //! Only a layout that changes this limit can move it, and only an offset that was inside before. One that
 //! was outside belongs to the overscroll of the host, which ends it by itself.
 use super::*;
@@ -12,7 +12,11 @@ fn limited(offset: f32, old: f32, new: f32, pixel: f32) -> f32 {
 impl<H: NativeHostConfig> Doc<H> {
     /// Call when the children of the scroll view have the boxes of the layout that ran.
     pub(super) unsafe fn limit_scroll(&mut self, node: *mut Node) {
-        let (_, new) = self.layout.scroll_metrics((*node).layout_id);
+        let (_, mut new) = self.layout.scroll_metrics((*node).layout_id);
+        if (*node).is_root {
+            // The hosts scroll the page by this height.
+            new.1 = (self.content_height() - self.viewport_h).max(0.);
+        }
         let old = std::mem::replace(&mut (*node).scroll_limit, new);
         if new == old {
             return;
