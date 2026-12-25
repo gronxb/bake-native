@@ -31,7 +31,10 @@ public final class WordsInTwoColors {
         new WordsInTwoColors("\u0645\u062D", "\u0645\u062F", true)
     );
 
-    /** As one text "AV" has kerning and "fi" can be one letter. The color parts them, in Chromium too. */
+    /**
+     * As one text "AV" has kerning and "fi" can be one letter. A color parts them here: Android draws each color on
+     * its own, and the core measures them so. Chromium 159.0.8154.6 parts neither of them.
+     */
     public static final List<WordsInTwoColors> LATIN = Arrays.asList(
         new WordsInTwoColors("A", "V", false),
         new WordsInTwoColors("f", "i", false)
