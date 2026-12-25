@@ -22,6 +22,10 @@ pub trait NativeHostConfig {
     /// distance between the two to the insets of a text.
     const DRAWS_IN_SNAPPED_FRAMES: bool = true;
 
+    /// The view of a text can hold the views of the images in its lines: `insert_child` with a text as the
+    /// parent. Without it a `<Text>` with an `<Image>` is a box with a view for each piece.
+    const INLINE_IMAGES: bool = false;
+
     /// Handles round-trip through a node's opaque slot. The null handle maps to null.
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void;
     fn view_from_raw(raw: *mut std::ffi::c_void) -> Self::View;

@@ -5,6 +5,7 @@ mod device_grid;
 mod flex_text;
 mod grid;
 mod measure;
+mod replaced;
 mod style_map;
 
 use bake_css::ComputedStyle as CssComputed;
@@ -26,6 +27,7 @@ use crate::tags::{
 };
 
 pub(crate) use measure::LayoutEnv;
+pub(crate) use replaced::{replaced_size, use_natural_ratio};
 pub use measure::{MeasureWidth, HEADER_HEIGHT, LARGE_HEADER_HEIGHT};
 
 pub type LayoutNodeId = taffy::NodeId;

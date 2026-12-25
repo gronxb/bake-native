@@ -165,6 +165,29 @@ fn placing_a_paragraph_again_allocates_only_its_fragment_texts() {
     }
 }
 
+/// Another layout that leaves the text where it was costs nothing for its image.
+#[test]
+fn placing_an_image_again_makes_no_host_call_and_no_allocation() {
+    unsafe {
+        for (class, span_class) in [("p", ""), ("p", "pill")] {
+            let mut m = mixed(class, span_class);
+            let icon = m.doc.create_node(Tag::Image);
+            m.doc.set_intrinsic_size(icon, 16., 16.);
+            m.doc.insert_node(m.p, icon, m.span);
+            m.commit();
+            assert!((*icon).view_attached);
+            let (frame, origin) = ((*m.p).applied.frame.unwrap(), m.doc.snapped_origin(m.p));
+            m.doc.host.calls.clear();
+            let mut stats = CommitStats::default();
+            ALLOCATIONS.set(Some(0));
+            m.doc.place_paragraph(m.p, frame, &mut stats);
+            m.doc.apply_images(m.p, true, origin, frame, &mut stats);
+            assert_eq!(ALLOCATIONS.replace(None), Some(0), "{class} {span_class}");
+            assert_eq!((stats.host_calls, m.doc.host.calls.len()), (0, 0), "{class} {span_class}");
+        }
+    }
+}
+
 #[test]
 fn a_view_created_again_gets_the_runs_and_items_of_an_unchanged_paragraph() {
     unsafe {

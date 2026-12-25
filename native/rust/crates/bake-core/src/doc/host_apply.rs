@@ -61,6 +61,9 @@ impl<H: NativeHostConfig> Doc<H> {
     unsafe fn clear_skipped_children(&mut self, node: *mut Node, hidden: bool, stats: &mut CommitStats) {
         for &child in &(*node).children {
             if hidden || (*child).computed.display == DISPLAY_NONE {
+                if !hidden {
+                    stats.host_calls += self.detach_view(child);
+                }
                 self.clear_hidden_frames(child, stats);
             } else if (*child).paragraph.is_some() {
                 self.clear_skipped_children(child, false, stats);
@@ -79,6 +82,7 @@ impl<H: NativeHostConfig> Doc<H> {
     ) {
         self.apply_tree_inner(
             node,
+            None,
             layout_ran,
             false,
             snapped_origin,
@@ -88,9 +92,28 @@ impl<H: NativeHostConfig> Doc<H> {
         );
     }
 
+    /// Applies a box that a paragraph has in its lines, `at` its frame in the DOM parent and its place in the page.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) unsafe fn apply_inline_box(
+        &mut self,
+        node: *mut Node,
+        at: (Frame, PagePlace),
+        placed: bool,
+        snapped_origin: (f32, f32),
+        scroll_origin: (f32, f32),
+        parent_in_scroll: Frame,
+        stats: &mut CommitStats,
+    ) {
+        self.apply_tree_inner(
+            node, Some(at), placed, false, snapped_origin, scroll_origin, parent_in_scroll, stats,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
     unsafe fn apply_tree_inner(
         &mut self,
         node: *mut Node,
+        in_line: Option<(Frame, PagePlace)>,
         layout_ran: bool,
         recheck_lifts: bool,
         snapped_origin: (f32, f32),
@@ -138,6 +161,21 @@ impl<H: NativeHostConfig> Doc<H> {
         let snapped_origin = if window_modal { (0., 0.) } else { snapped_origin };
         // The parent has its place already.
         let place_at = |offset| if is_list_slot { PagePlace::ORIGIN } else { (*(*node).parent).applied.place.at(offset) };
+        let on_pixels = |rel: Frame, place: PagePlace| {
+            let (ax, ay) = place.css(grid);
+            let sx = snap::snap_sum(ax, self.dpr);
+            let sy = snap::snap_sum(ay, self.dpr);
+            // SVG paths scale to the CSS viewport. Only snap its origin:
+            // rounding its size also moves the paths inside the bitmap.
+            let (w, h) = if vk == VIEW_KIND_SVG {
+                (rel.w, rel.h)
+            } else {
+                ((snap::snap_sum(ax + f64::from(rel.w), self.dpr) - sx).max(0.0),
+                 (snap::snap_sum(ay + f64::from(rel.h), self.dpr) - sy).max(0.0))
+            };
+            let ef = Frame { x: sx - snapped_origin.0, y: sy - snapped_origin.1, w, h };
+            (rel, place, (sx, sy), ef)
+        };
         let (my_frame, my_place, my_snapped_origin, emit_frame) = if (*node).is_root {
             let rf = Frame {
                 x: 0.0,
@@ -149,6 +187,8 @@ impl<H: NativeHostConfig> Doc<H> {
             (rf, PagePlace::ORIGIN, (0.0, 0.0), rf)
         } else if hidden {
             (Frame::default(), PagePlace::ORIGIN, (0., 0.), Frame::default())
+        } else if let Some((rel, place)) = in_line {
+            on_pixels(rel, place)
         } else if layout_ran || (dirty & DIRTY_LAYOUT) != 0 || text_width.is_some() {
             let is_top_layer = self.overlays.is_open(node);
             let (mut raw, from_block) = self.layout.placed((*node).layout_id);
@@ -172,19 +212,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 let ef = Frame { x: 0.0, y: 0.0, w: sw, h: sh };
                 (rel, place, (0.0, 0.0), ef)
             } else {
-                let (ax, ay) = place.css(grid);
-                let sx = snap::snap_sum(ax, self.dpr);
-                let sy = snap::snap_sum(ay, self.dpr);
-                // SVG paths scale to the CSS viewport. Only snap its origin:
-                // rounding its size also moves the paths inside the bitmap.
-                let (w, h) = if vk == VIEW_KIND_SVG {
-                    (rel.w, rel.h)
-                } else {
-                    ((snap::snap_sum(ax + f64::from(rel.w), self.dpr) - sx).max(0.0),
-                     (snap::snap_sum(ay + f64::from(rel.h), self.dpr) - sy).max(0.0))
-                };
-                let ef = Frame { x: sx - snapped_origin.0, y: sy - snapped_origin.1, w, h };
-                (rel, place, (sx, sy), ef)
+                on_pixels(rel, place)
             }
         } else {
             let uf = (*node).applied.frame.unwrap_or_default();
@@ -341,8 +369,13 @@ impl<H: NativeHostConfig> Doc<H> {
         };
 
         let mut inline_changed = false;
-        if (*node).paragraph.is_some() {
-            let changes = if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
+        let mut placed = false;
+        if let Some(paragraph) = (*node).paragraph.as_deref() {
+            if paragraph.has_new_name() {
+                dirty |= DIRTY_A11Y;
+            }
+            placed = layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view;
+            let changes = if placed {
                 self.place_paragraph(node, my_frame, stats)
             } else if dirty & (DIRTY_VISUAL | DIRTY_SUBTREE | DIRTY_STYLE) != 0 {
                 self.refresh_paragraph_visuals(node, my_frame)
@@ -536,6 +569,9 @@ impl<H: NativeHostConfig> Doc<H> {
 
         if hidden || (*node).paragraph.is_some() {
             self.clear_skipped_children(node, hidden, stats);
+            if !hidden {
+                self.apply_images(node, placed, my_snapped_origin, my_in_scroll, stats);
+            }
             (*node).dirty = 0;
             return;
         }
@@ -569,6 +605,7 @@ impl<H: NativeHostConfig> Doc<H> {
             let c = *(*node).children.as_ptr().add(idx);
             self.apply_tree_inner(
                 c,
+                None,
                 layout_ran,
                 child_recheck_lifts,
                 my_snapped_origin,

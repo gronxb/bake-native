@@ -145,6 +145,11 @@ pub enum Dim {
 }
 
 impl Dim {
+    /// Whether the length needs the size of the box around it: a percentage, alone or in `calc()`.
+    pub(crate) fn is_relative(self) -> bool {
+        !matches!(self, Dim::Auto | Dim::Point(_))
+    }
+
     pub fn from_entry(entry: Option<StyleEntry>, default: Dim, ctx: ResolveCtx) -> Dim {
         match entry {
             None => default,

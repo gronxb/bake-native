@@ -199,8 +199,11 @@ impl<H: NativeHostConfig> Doc<H> {
         let insets = self.text_insets(ptr);
         let p = (*ptr).paragraph.as_mut().unwrap();
         let changes = p.sync_host(ptr, frame.w, insets);
-        for &(child, _) in &p.boxes {
-            (*child).dirty = 0;
+        for &(child, parent) in &p.boxes {
+            match (*child).kind {
+                Tag::Image => image::follow_spans(child, parent),
+                _ => (*child).dirty = 0,
+            }
         }
         changes
     }
@@ -267,10 +270,12 @@ impl<H: NativeHostConfig> Doc<H> {
                 w: f.width as f32,
                 h: f.height as f32,
             };
-            if (*ptr).computed.text_overflow == 1 {
+            // A line cuts its text. An image keeps its size, and the box of the paragraph clips it.
+            let is_text = child.kind != Tag::Image;
+            if is_text && (*ptr).computed.text_overflow == 1 {
                 rect.w = rect.w.min((left + width - rect.x).max(0.));
             }
-            if (*ptr).computed.number_of_lines > 0 {
+            if is_text && (*ptr).computed.number_of_lines > 0 {
                 let line = p.layout.lines[f.line];
                 rect.y = top + line.top as f32;
                 rect.h = line.height as f32;
@@ -292,23 +297,31 @@ impl<H: NativeHostConfig> Doc<H> {
         let changes = p.sync_host(ptr, frame.w, insets);
         for i in (0..p.boxes.len()).rev() {
             let (child, parent) = p.boxes[i];
-            let mut rect = p.spans[i].bounds.unwrap_or_default();
+            let bounds = p.spans[i].bounds;
+            let mut rect = bounds.unwrap_or_default();
             if let Some(parent) = parent {
                 let origin = p.spans[parent].bounds.unwrap_or_default();
                 rect.x -= origin.x;
                 rect.y -= origin.y;
             }
+            if (*child).kind == Tag::Image && p.place_image(i, bounds, rect) {
+                image::follow_spans(child, parent);
+                continue;
+            }
+            // No view of its own: the paragraph draws the text, and nobody an image that no line shows.
             stats.host_calls += self.detach_view(child);
             let changed = (*child).applied.frame != Some(rect);
             self.note_layout_box((*child).handlers, changed, changed);
             (*child).applied.frame = Some(rect);
             (*child).applied.place = PagePlace::NONE;
             (*child).applied.snapped_frame = None;
-            let mut meta = build_applied_text_meta(&*child, [0.; 4]);
-            if meta.max_lines > 0 {
-                meta.max_lines = meta.max_lines.min(p.spans[i].lines);
+            if (*child).kind != Tag::Image {
+                let mut meta = build_applied_text_meta(&*child, [0.; 4]);
+                if meta.max_lines > 0 {
+                    meta.max_lines = meta.max_lines.min(p.spans[i].lines);
+                }
+                (*child).applied.text_meta = Some(meta);
             }
-            (*child).applied.text_meta = Some(meta);
             (*child).dirty = 0;
         }
         changes

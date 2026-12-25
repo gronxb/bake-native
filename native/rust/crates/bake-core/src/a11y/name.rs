@@ -57,6 +57,35 @@ unsafe fn collect_text_ex(
     }
 }
 
+/// The name of a text with images in its lines (accname 1.2 §4.3.2, name from content): its words as they are written,
+/// and the name of each image at its place, with a space on both sides. Empty when no image adds to it. Then the words
+/// on the screen are the name, and the host answers with them.
+pub(super) unsafe fn name_of_text_with_images(node: *const Node) -> String {
+    unsafe fn collect(node: *const Node, out: &mut String) -> bool {
+        let n = &*node;
+        if n.computed.is_hidden() || n.a11y.hidden {
+            return false;
+        }
+        let label = n.a11y.label.as_deref().filter(|label| !label.trim().is_empty());
+        if n.kind == Tag::Image {
+            out.extend(label.into_iter().flat_map(|label| [" ", label, " "]));
+            return label.is_some();
+        }
+        if let Some(label) = label {
+            out.push_str(label);
+        } else if let Some(text) = n.text.as_deref() {
+            out.push_str(&crate::doc::apply_text_transform(text, n.computed.inherited.text_transform));
+        }
+        // Not `any`: each child adds its part.
+        label.is_none() && n.children.iter().fold(false, |named, &child| collect(child, out) | named)
+    }
+    let mut raw = String::new();
+    let named = !node.is_null()
+        && (*node).paragraph.as_ref().is_some_and(|p| p.has_images())
+        && collect(node, &mut raw);
+    if named { raw.split_whitespace().collect::<Vec<_>>().join(" ") } else { String::new() }
+}
+
 /// The error message of an invalid field: the text of the elements its `aria-errormessage`
 /// names, while `aria-invalid` is true (Chromium exposes it only then). Empty otherwise.
 pub unsafe fn error_message_text(node: *const Node) -> String {

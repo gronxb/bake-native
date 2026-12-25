@@ -124,6 +124,9 @@ fn is_zero_level_stop(anc: &Node) -> bool {
 /// (`opacity`, `isolation`, `z-index` on a flex item) still holds, clips and scrolls all that is in it.
 pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> Option<*mut Node> {
     let n = &*node;
+    if let Some(text) = crate::doc::inline_text::paragraph_of_image(n) {
+        return (text != n.parent).then_some(text);
+    }
     if !can_lift(n) || n.parent.is_null() {
         return None;
     }
@@ -233,7 +236,12 @@ pub(crate) unsafe fn stack_key(c: *mut Node, parent: *const Node, overlays: &Ove
 
 pub(crate) unsafe fn collect_order(parent: *const Node, overlays: &OverlayStack, items: &mut Vec<(*mut Node, usize)>) {
     items.clear();
-    let reordered = visit_children(parent, overlays, |child| items.push((child, items.len())));
+    let reordered = if let Some(paragraph) = (*parent).paragraph.as_deref() {
+        items.extend(paragraph.drawn_images().enumerate().map(|(at, image)| (image, at)));
+        false
+    } else {
+        visit_children(parent, overlays, |child| items.push((child, items.len())))
+    };
     // At stack level zero, positioned boxes and stacking contexts paint after
     // in-flow content. Ties use order-modified document order.
     items.sort_unstable_by(|&(a, at), &(b, bt)| {

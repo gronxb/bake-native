@@ -127,6 +127,7 @@ fn deterministic_measure_text(req: &OwnedTextMeasureReq) -> Size {
 
 impl NativeHostConfig for MockHostConfig {
     type View = MockViewId;
+    const INLINE_IMAGES: bool = true;
 
     #[inline(always)]
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void {

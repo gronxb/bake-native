@@ -332,7 +332,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if !n.is_root && n.view_attached && !n.view.is_null()
             && n.dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_LAYOUT) == 0
             && n.computed.display != DISPLAY_NONE && n.computed.inherited.visibility == 0
-            && !n.computed.clip_path_empty && !svg
+            && !n.computed.clip_path_empty && !svg && inline_text::opacity_of_spans(n) == 1.
             && !(crosses_boundary && (crate::paint_order::can_lift(n) || !n.children.is_empty()))
             && self.host.supports_direct_opacity()
             && let Some(vis) = n.applied.visual.as_mut()

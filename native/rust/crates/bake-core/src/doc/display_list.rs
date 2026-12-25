@@ -54,6 +54,7 @@ pub(super) fn link(n: &Node, source_index: u32, item: &mut PaintItem) {
 impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn update_paint(&mut self, node: *mut Node, resized: bool) -> u32 {
         let mut vis = build_applied_visual(&*node);
+        vis.opacity *= inline_text::opacity_of_spans(&*node);
         let top_layer = self.overlays.top_layer_rank(node);
         if let Some(rank) = top_layer {
             vis.z_index = 100_000 + (rank as i32) * 10;

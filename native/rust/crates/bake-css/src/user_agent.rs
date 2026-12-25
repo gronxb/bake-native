@@ -12,7 +12,6 @@ pub const USER_AGENT_CSS: &str = r#"
 bake-container, bake-list { box-sizing: border-box; display: flex; flex-direction: column }
 /* The web List has it too, for the absolute boxes in its rows. */
 bake-list { position: relative }
-bake-image { box-sizing: border-box; display: block; flex-shrink: 0; position: relative }
 /* Synthetic document and the live img, svg and input aliases in Tag::css_tag_name. */
 body { margin: 8px }
 img, svg { display: inline-block }

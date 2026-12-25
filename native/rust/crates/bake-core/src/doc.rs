@@ -167,6 +167,8 @@ pub type RunAdvancesFn = fn(&[String], &str, f32, u16, bool, RunDirection<'_>, u
 pub struct DocCore {
     pub present_canvas: Option<CanvasPresenter>,
     hooks: DocHooks,
+    /// `NativeHostConfig::INLINE_IMAGES` of the host.
+    inline_images: bool,
     pub text_cache: bake_services::TextMeasureCache,
     field_fonts: char_widths::CharWidthCache,
     pub keyboard: keyboard::KeyboardSignal,
@@ -230,7 +232,7 @@ impl Doc {
 impl<H: NativeHostConfig> Doc<H> {
     pub fn new_with_host(host: H, root_view: H::View) -> Box<Self> {
         let hooks = host.legacy().map(DocHooks::from).unwrap_or_default();
-        let mut doc = Box::new(Self { core: DocCore::new(hooks), host });
+        let mut doc = Box::new(Self { core: DocCore::new(hooks, H::INLINE_IMAGES), host });
         let owner = std::ptr::from_mut(&mut *doc).cast();
         doc.init_root(owner, H::view_to_raw(root_view));
         doc
@@ -238,7 +240,7 @@ impl<H: NativeHostConfig> Doc<H> {
 }
 
 impl DocCore {
-    fn new(hooks: DocHooks) -> Self {
+    fn new(hooks: DocHooks, inline_images: bool) -> Self {
         Self {
             text_cache: bake_services::TextMeasureCache::new(2048),
             field_fonts: Default::default(),
@@ -248,6 +250,7 @@ impl DocCore {
             paint_scratch: Vec::new(),
             parked: Vec::new(),
             hooks,
+            inline_images,
             run_advances: None,
             styled_measure: None,
             styled_font_metrics: None,

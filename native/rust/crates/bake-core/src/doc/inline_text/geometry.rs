@@ -34,6 +34,19 @@ pub(super) fn offset(s: &StyleComputed, basis: f32) -> (f64, f64) {
     (axis(s.left, s.right), axis(s.top, s.bottom))
 }
 
+/// Padding and border: top, right, bottom, left.
+pub(super) fn insets(s: &StyleComputed, basis: f32) -> [f64; 4] {
+    let side = |padding, border| {
+        f64::from(dim_px(padding, basis)) + if s.border_is_ring { 0. } else { f64::from(border) }
+    };
+    [
+        side(s.padding_top, s.border_width_top),
+        side(s.padding_right, s.border_width_right),
+        side(s.padding_bottom, s.border_width_bottom),
+        side(s.padding_left, s.border_width_left),
+    ]
+}
+
 pub(super) struct AtomicBox {
     pub metrics: AtomicMetrics,
     pub rect: Frame,
@@ -48,13 +61,7 @@ impl AtomicBox {
 }
 
 pub(super) fn atomic(s: &StyleComputed, b: &InlineBox, basis: f32, layout: &InlineLayout) -> AtomicBox {
-    let px = |d| f64::from(dim_px(d, basis));
-    let border = |w| if s.border_is_ring { 0. } else { f64::from(w) };
-    let [left, right] = [px(s.margin_left), px(s.margin_right)];
-    let [top, bottom] = [px(s.margin_top), px(s.margin_bottom)];
-    let x = px(s.padding_left) + border(s.border_width_left);
-    let xr = px(s.padding_right) + border(s.border_width_right);
-    let y = b.block_edges[0];
+    let [y, xr, _, x] = insets(s, basis);
     let size = |specified, natural, edges| match specified {
         Dim::Auto => natural + edges,
         _ => {
@@ -68,11 +75,29 @@ pub(super) fn atomic(s: &StyleComputed, b: &InlineBox, basis: f32, layout: &Inli
     };
     let w = size(s.width, layout.width, x + xr);
     let h = size(s.height, layout.height, y + b.block_edges[1]);
+    let baseline = layout.last_baseline().filter(|_| s.overflow_y == 0);
+    margin_box(s, basis, (w, h), (x, y), baseline)
+}
+
+/// A box without lines, as a picture is.
+pub(super) fn replaced(s: &StyleComputed, basis: f32, (w, h): (f32, f32)) -> AtomicBox {
+    let [y, _, _, x] = insets(s, basis);
+    margin_box(s, basis, (w.into(), h.into()), (x, y), None)
+}
+
+/// A border box with its margins. Without a `baseline` of its content, its bottom is the baseline (CSS 2.2 §10.8.1).
+fn margin_box(
+    s: &StyleComputed,
+    basis: f32,
+    (w, h): (f64, f64),
+    (x, y): (f64, f64),
+    baseline: Option<f64>,
+) -> AtomicBox {
+    let px = |d| f64::from(dim_px(d, basis));
+    let [left, right] = [px(s.margin_left), px(s.margin_right)];
+    let [top, bottom] = [px(s.margin_top), px(s.margin_bottom)];
     let height = top + h + bottom;
-    let baseline = match (s.overflow_y, layout.last_baseline()) {
-        (0, Some(baseline)) => top + y + baseline,
-        _ => height,
-    };
+    let baseline = baseline.map_or(height, |baseline| top + y + baseline);
     AtomicBox {
         metrics: AtomicMetrics {
             width: left + w + right,
@@ -104,7 +129,7 @@ pub(super) fn depends_on_width(s: &StyleComputed) -> bool {
         s.right,
     ]
     .iter()
-    .any(|v| !matches!(v, Dim::Point(_) | Dim::Auto))
+    .any(|v| v.is_relative())
 }
 
 #[cfg(test)]
