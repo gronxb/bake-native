@@ -177,6 +177,6 @@ This section replaces what the earlier ones say about frames, rounds, length and
 
 - Before the first pair, in the first gap, `pairs2.mjs` lists our own processes and does not start (exit 10) when one is not on the written list in `ours.mjs`. `judged4.sh` looks at the same list while it waits for a quiet PC. Both runs of tonight have it.
 - Ours: our tools by name (cargo, rustc, node, git, gh, shells, tail, sleep, adb, our app windows and so on), every program in our folders and tool folders, and a browser that a program drives.
-- The list, what has to be there: T3 Code with its monitor, tunnel and own git; its agents (`claude.exe`) and their e2e servers; the device farm's two services; the adb server; the build cache's server while no build uses it (coordinator, 25 Dec, before the start); this run itself.
+- The list, what has to be there: T3 Code with its monitor, tunnel and own git; its agents (`claude.exe`) and their e2e servers; the device farm's two services; the adb server; the build cache's server while no build uses it (coordinator, 25 Dec, before the start); a shell that an agent keeps ready for its next command, as long as nothing but such a shell and `conhost.exe` is below it (a shell that runs only bash's own commands looks the same); this run itself.
 - The owner's programs are not ours, also when they start a `node` of their own (ChatGPT, Logitech), and also a shell in the owner's own window. The run does not stop for them by name, and nobody closes them. The load and input checks see them.
-- It only reads and ends no process. Self-test: 16 made-up lists, one of them an unknown process of ours = no start.
+- It only reads and ends no process. Self-test: 19 made-up lists, one of them an unknown process of ours = no start.
