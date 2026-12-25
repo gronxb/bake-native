@@ -62,7 +62,8 @@ internal object BakeTextLineBreaker {
             if (end > start) {
                 var width = 0f
                 if (runs == null) {
-                    width = advance(text, start, end, paint, lines)
+                    val whole = start == 0 && end == text.length
+                    width = advance(text, start, end, paint, if (whole) lines?.line(text, paint) else null)
                 } else for (run in runs) {
                     val from = max(start, run.start)
                     val to = min(end, run.end)
@@ -75,12 +76,12 @@ internal object BakeTextLineBreaker {
             start = end + 1
             if (start < text.length && text[end] == '\r' && text[start] == '\n') start++
         }
-        paint.typeface = face
+        if (runs != null) paint.typeface = face
         widest / LAYOUT_SCALE
     }
 
-    private fun advance(text: String, start: Int, end: Int, paint: TextPaint, lines: BakeTextLines?): Float {
-        val line = if (start == 0 && end == text.length) lines?.line(text, paint) else null
+    /** The width of a part of [text] at the size that [paint] has. [line] is the shaped line of the whole text, if there is one. */
+    fun advance(text: String, start: Int, end: Int, paint: TextPaint, line: Any?): Float {
         val exact = if (Build.VERSION.SDK_INT >= 29 && line != null) {
             Text29.width(line, end)
         } else {

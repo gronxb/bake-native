@@ -183,11 +183,14 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
             directLine = null
             directMeasuredWidthPx = widthUnits
             if (!hasMixedRuns && textDirection == 0 && textAlign != 3 && textValue.indexOf('\n') < 0 && textValue.indexOf('\r') < 0) {
-                measuredDirectW = BakeTextLineBreaker.widestLinePx(textValue, paint, null, measuredLines)
-                canUseDirectSingleLine = staysWhole(measuredDirectW, widthUnits)
-                if (canUseDirectSingleLine) {
-                    directLine = BakeTextLineBreaker.atLayoutSize(paint) { measuredLines?.line(textValue, paint) }
+                val line = BakeTextLineBreaker.atLayoutSize(paint) {
+                    val shaped = measuredLines?.line(textValue, paint)
+                    val advance = BakeTextLineBreaker.advance(textValue, 0, textValue.length, paint, shaped)
+                    measuredDirectW = max(0f, advance / BakeTextLineBreaker.LAYOUT_SCALE)
+                    shaped
                 }
+                canUseDirectSingleLine = staysWhole(measuredDirectW, widthUnits)
+                if (canUseDirectSingleLine) directLine = line
             } else {
                 canUseDirectSingleLine = false
             }
