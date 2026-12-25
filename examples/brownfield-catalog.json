@@ -1371,11 +1371,33 @@
       "bundle": "field-font"
     },
     {
+      "id": "focus-ring",
+      "renderer": "octane",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 109,
+      "title": "Focus ring in a dialog",
+      "description": "The first control of a dialog shows its ring after a key, not after a press (tests/e2e/scenarios/focus-ring)",
+      "example": "tests/focus-ring/octane",
+      "bundle": "focus-ring"
+    },
+    {
+      "id": "focus-ring",
+      "renderer": "react",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 110,
+      "title": "Focus ring in a dialog",
+      "description": "The first control of a dialog shows its ring after a key, not after a press (tests/e2e/scenarios/focus-ring)",
+      "example": "tests/focus-ring/react",
+      "bundle": "focus-ring"
+    },
+    {
       "id": "fetch-redirect",
       "renderer": "react",
       "category": "apps",
       "section": "screen",
-      "order": 109,
+      "order": 111,
       "title": "Fetch redirects",
       "description": "Stop at a redirect or follow it to a second address, against two local HTTP servers",
       "example": "examples/fetch-redirect",
@@ -1386,7 +1408,7 @@
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 110,
+      "order": 112,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

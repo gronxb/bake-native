@@ -42,6 +42,7 @@ pub mod text_edit;
 pub mod text_field;
 pub mod text_measure;
 mod text_ink;
+mod text_lines;
 mod text_shadows;
 mod views;
 pub mod virtual_list;

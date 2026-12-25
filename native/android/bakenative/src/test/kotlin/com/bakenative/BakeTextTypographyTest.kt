@@ -163,6 +163,43 @@ class BakeTextTypographyTest {
         assertNull(area.fontFeatureSettings)
     }
 
+    /** The core gives a disabled field its colors, so Android must not dim them again (#1161). */
+    @Test
+    fun aDisabledFieldKeepsTheColorsOfTheCore() {
+        val ctx = RuntimeEnvironment.getApplication()
+        for (field in listOf(BakeTextInput(ctx), BakeTextArea(ctx))) {
+            field.applyTextStyle(0xFF545454.toInt(), 16f, 400, false, 0, 0f, 0f, 0f, 0f)
+            field.applyPlaceholderColor(0xFF757575.toInt())
+            field.applyControlValue("text", true)
+            assertEquals(false, field.isEnabled)
+            val disabled = intArrayOf(-android.R.attr.state_enabled)
+            assertEquals(0xFF545454.toInt(), field.currentTextColor)
+            assertEquals(0xFF545454.toInt(), field.textColors.getColorForState(disabled, 0))
+            assertEquals(0xFF757575.toInt(), field.currentHintTextColor)
+            assertEquals(0xFF757575.toInt(), field.hintTextColors.getColorForState(disabled, 0))
+            assertEquals(1f, field.alpha)
+        }
+
+        /** A field in the three colors of a disabled one, over white. */
+        fun picture(disabled: Boolean, textArgb: Int): Bitmap {
+            val field = BakeTextInput(ctx)
+            field.applyFrame(0, 0, 160, 40)
+            field.applyVisual(0x4DEFEFEF, 0f, 0f, 0f, 0f, 2f, 0x4D767676, 1f, false, 0f)
+            field.applyTextStyle(textArgb, 24f, 700, false, 0, 4f, 4f, 4f, 4f)
+            field.applyControlValue("MMMM", disabled)
+            return Bitmap.createBitmap(160, 40, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.WHITE)
+                field.draw(Canvas(this))
+            }
+        }
+        val gray = 0xFF545454.toInt()
+        val enabled = picture(false, gray)
+        assertTrue("text, background and border are drawn alike", picture(true, gray).sameAs(enabled))
+        assertTrue("the picture has the background", enabled.getPixel(150, 6) != Color.WHITE)
+        assertTrue("the picture has the border", enabled.getPixel(150, 0) != enabled.getPixel(150, 6))
+        assertTrue("the picture has the text", !picture(false, Color.RED).sameAs(enabled))
+    }
+
     @Test
     fun bakeTextUnderlineOffsetShiftsPaintedUnderlineYForLtrAndRtl() {
         val ctx = RuntimeEnvironment.getApplication()

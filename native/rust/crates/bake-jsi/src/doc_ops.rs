@@ -552,7 +552,7 @@ unsafe extern "C" fn focus<H: NativeHostConfig>(
         return;
     }
     match action {
-        0 => _ = doc.focus_node(node, flag != 0),
+        0 => _ = doc.focus_node_from_script(node),
         1 if doc.input.focused == node => _ = doc.focus_node(null_mut(), false),
         2 => doc.focus_reported(node, flag != 0),
         _ => {}
@@ -622,6 +622,14 @@ unsafe extern "C" fn clear_children<H: NativeHostConfig>(ctx: Ctx, node: *mut No
 
 unsafe extern "C" fn hide_overlay<H: NativeHostConfig>(ctx: Ctx, node: *mut Node) {
     (*ctx.cast::<Doc<H>>()).hide_overlay(node);
+}
+
+/// A key press, reported before the page hears of it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_note_key_down(ctx: Ctx, shortcut: u8) {
+    if let Some(doc) = ctx.cast::<DocCore>().as_mut() {
+        doc.note_key_down(shortcut != 0);
+    }
 }
 
 unsafe extern "C" fn bind_keyboard<H: NativeHostConfig>(ctx: Ctx, node: *mut Node, kind: u8, offset: f32, closed: f32) {
