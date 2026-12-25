@@ -147,9 +147,6 @@ enum BakeHostBar {
     }
   }
 
-  /// The tint a page set on the bar, if one is on it.
-  static func pageTint(of bar: UINavigationBar) -> UIColor? { tint(of: bar)?.ours }
-
   /// The tint the host app chose for the bar or for the views around it; nil for UIKit's default.
   static func hostTint(of bar: UINavigationBar?) -> UIColor? {
     guard let bar, bar.tintAdjustmentMode != .dimmed else { return nil }
