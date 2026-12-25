@@ -107,6 +107,44 @@ test('a suspended Octane sibling cannot discard the active List window or its bi
   }
 });
 
+test('Octane scrollToIndex counts in the rows that the list shows at the call', async () => {
+  const source = `
+    import { useLayoutEffect, useRef } from 'bake:renderer';
+    import { List } from 'test:list';
+    export function App(props) @{
+      const list = useRef(null);
+      props.handle(list);
+      useLayoutEffect(() => {
+        if (props.inEffect && props.data.length === 12) list.current.scrollToIndex({ index: 11 });
+      }, [props.data, props.inEffect]);
+      <List ref={list} data={props.data} itemHeight={40} initialCount={2} style={{ height: 80 }}
+        keyExtractor={(item) => item} renderItem={({ item }) => item} />
+    }`;
+  const code = compileNative(source, 'scroll-in-effect.tsrx')
+    .code.replaceAll("'bake:renderer'", JSON.stringify(import.meta.resolve('octane/universal/native')))
+    .replaceAll("'test:list'", JSON.stringify(await primitiveModule('ios', 'list')));
+  const { App } = await import('data:text/javascript,' + encodeURIComponent(code));
+  const old = [...'abcdefghij'];
+  for (const [inEffect, command] of [
+    [true, '1:11:0:1'],
+    [false, '1:9:0:0'],
+  ]) {
+    const { root, commands } = createTestRoot();
+    let list;
+    const show = (data) => root.render(App, { data, inEffect, handle: (ref) => (list = ref) });
+    const sent = (name) => commands.findLast((c) => c.props?.[name] !== undefined)?.props[name];
+    try {
+      show(old);
+      if (!inEffect) flushUniversalSync(() => list.current.scrollToIndex({ index: 11 }));
+      flushUniversalSync(() => show(['older', ...old, 'newer']));
+      assert.equal(sent('data-bake-list-rows'), '1:0:0:1');
+      assert.equal(sent('data-bake-scroll-index'), command);
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
 test('a discarded renderSlot binder cannot replace the committed binder', async () => {
   const { List } = await loadPrimitives('ios', 'list');
   const { root, commands } = createTestRoot();

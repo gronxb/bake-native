@@ -18,7 +18,6 @@ import {
   createTimelineLayout,
   createWebListViewportObserver,
   defaultListKey,
-  detectPrependDelta,
   listRowKey,
   encodeListFlags,
   listPageTop,
@@ -158,24 +157,7 @@ function NativeList({
   const [pool] = useState(() => createListSlotPool(initialCount, true));
   const view = pool.prepare(data, initialCount, keyExtractor, recycleItems);
   useLayoutEffect(() => pool.commit(view), [pool, view]);
-  const scrollIndexSeq = useRef(0);
   const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
-  const prependState = useRef({ data: null, count: 0, firstKey: undefined, seq: 0, attr: undefined });
-
-  // M4: Detect prepend-at-index-0 idempotently and communicate delta to native hosts.
-  let prepend = prependState.current;
-  if (data !== prepend.data) {
-    const prev = prependState.current;
-    const delta = detectPrependDelta(data, prev.count, prev.firstKey, keyExtractor);
-    const nextSeq = delta > 0 ? prev.seq + 1 : prev.seq;
-    const nextAttr = delta > 0 ? `${nextSeq}:${delta}` : prev.attr;
-    const nextFirstKey = count > 0 ? keyExtractor(data[0], 0) : undefined;
-    prepend = { data, count, firstKey: nextFirstKey, seq: nextSeq, attr: nextAttr };
-  }
-
-  useLayoutEffect(() => {
-    prependState.current = prepend;
-  }, [prepend]);
 
   const handleNativeScroll = useCallback(
     (e) => {
@@ -202,14 +184,12 @@ function NativeList({
       scrollToIndex(options) {
         if (count === 0) return;
         const idx = Math.max(0, Math.min(count - 1, Number(options?.index ?? 0) | 0));
-        const animated = options?.animated ? 1 : 0;
         // C4: Emit command attribute so native hosts compute the exact Fenwick-tree offset
         // and unified inverted alignment rather than multiplying by estimatedItemHeight.
-        scrollIndexSeq.current += 1;
-        setScrollIndexAttr(`${scrollIndexSeq.current}:${idx}:${animated}`);
+        setScrollIndexAttr(pool.scrollCommand(idx, options?.animated));
       },
     }),
-    [count, resolvedHeight],
+    [count, resolvedHeight, pool],
   );
   const slots = [];
   for (const slot of view.slots) {
@@ -232,7 +212,7 @@ function NativeList({
       listItemCount: count,
       listItemHeight: resolvedHeight,
       listFlags,
-      'data-bake-list-prepend': prepend.attr,
+      'data-bake-list-rows': view.rows,
       'data-bake-scroll-index': scrollIndexAttr,
       style,
       className,
@@ -341,8 +321,13 @@ function TimelineWebList({
   const syncDomScroll = useCallback((targetY) => {
     const node = el.current;
     if (!node) return;
-    // H4: Never abort an in-flight smooth scroll animation by snapping scrollTop back.
-    if (smoothTargetRef.current !== null) return;
+    // A smooth scroll is never cut short. Its goal moves when rows come or go, or grow, on the way.
+    if (smoothTargetRef.current !== null) {
+      if (Math.abs(smoothTargetRef.current - targetY) <= 0.5) return;
+      smoothTargetRef.current = Math.abs((node.scrollTop || 0) - targetY) > 1 ? targetY : null;
+      node.scrollTo({ top: targetY, behavior: 'smooth' });
+      return;
+    }
     if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
       programmaticScrollRef.current = { target: targetY, time: Date.now() };
       node.scrollTop = targetY;
@@ -534,11 +519,13 @@ function VirtualDivList({
       observer.disconnect();
     };
   }, [port]);
+  // An inline `keyExtractor` is a new one in every render. Only new rows matter.
+  useLayoutEffect(
+    () => webObserver.current?.showRows(data, keyExtractor, itemHeight),
+    [update, port, data, itemHeight],
+  );
   useLayoutEffect(() => {
-    if (web) {
-      webObserver.current?.sync();
-      return undefined;
-    }
+    if (web) return undefined;
     // A stationary page has a viewport before it sends its first scroll event.
     if (!viewport.current.height) viewport.current.height = globalThis.__bnViewport?.height ?? 0;
     update();

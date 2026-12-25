@@ -2,6 +2,8 @@
 // Uses only node.ownerDocument / defaultView (never globalThis.window/document) so native
 // fail-closed builds stay clean and iframe realms work accurately.
 
+import { offsetForRows } from './list-place.js';
+
 /** Per CSS Overflow Level 3, values that establish a user-scrollable Y scrollport. */
 export function isScrollableOverflow(value) {
   return value === 'auto' || value === 'scroll' || value === 'overlay';
@@ -96,7 +98,7 @@ export function readWebScrollViewport(node, scroller, winArg) {
  * resolved scroll container actually changes.
  */
 export function createWebListViewportObserver(node, scrollInside, onChange) {
-  const noop = { sync() {}, disconnect() {} };
+  const noop = { sync() {}, showRows() {}, disconnect() {} };
   if (!node) return noop;
   const doc = node.ownerDocument;
   const win = doc?.defaultView;
@@ -105,11 +107,14 @@ export function createWebListViewportObserver(node, scrollInside, onChange) {
   let currentScroller = null;
   let disconnected = false;
   let ro;
+  let rows = null;
+  let seen = null;
   const observed = new Set();
 
   const read = () => {
     if (disconnected || !currentScroller) return;
-    onChange(readWebScrollViewport(node, currentScroller, win));
+    seen = readWebScrollViewport(node, currentScroller, win);
+    onChange(seen);
   };
 
   const refreshResizeTargets = () => {
@@ -144,6 +149,20 @@ export function createWebListViewportObserver(node, scrollInside, onChange) {
     read();
   };
 
+  /** The list shows `data` now. In its own scroll area the reader stays with the rows on the screen;
+   * Chromium does not see to that, because the rows are placed absolutely. */
+  const showRows = (data, keyOf, itemHeight) => {
+    if (scrollInside && rows && seen && !disconnected) {
+      // Content that got shorter has already cut the offset. The last reading is from before.
+      const cut = node.scrollTop >= node.scrollHeight - node.clientHeight;
+      const from = cut ? Math.max(node.scrollTop, seen.y) : node.scrollTop;
+      const to = offsetForRows(rows, data, keyOf, itemHeight, from, node.clientHeight);
+      if (Math.abs(node.scrollTop - to) > 0.5) node.scrollTop = to;
+    }
+    rows = data;
+    sync();
+  };
+
   if (typeof win.ResizeObserver === 'function') {
     ro = new win.ResizeObserver(sync);
   }
@@ -152,6 +171,7 @@ export function createWebListViewportObserver(node, scrollInside, onChange) {
 
   return {
     sync,
+    showRows,
     disconnect() {
       if (disconnected) return;
       disconnected = true;

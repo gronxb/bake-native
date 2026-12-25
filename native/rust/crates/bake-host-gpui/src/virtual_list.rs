@@ -14,6 +14,7 @@ pub use height_index::HeightIndex;
 
 use std::collections::HashMap;
 
+use bake_core::list_place::{Keep, RowsCommand, rows_change_between};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED,
     BAKE_LIST_FLAG_STICKY_BOTTOM,
@@ -63,7 +64,8 @@ impl GpuiListConfig {
 pub struct GpuiVirtualListState {
     pub scroll_offset: f32,
     pub last_synced_scroll: f32,
-    pub last_prepend_seq: u32,
+    /// The last change of the rows that this list has, `None` before it looked.
+    pub last_rows_seq: Option<u32>,
     pub last_scroll_index_seq: u32,
     pub item_count: usize,
     pub item_height: f32,
@@ -80,6 +82,10 @@ pub struct GpuiVirtualListState {
     pub row_to_slot: HashMap<usize, usize>,
     heights: HeightIndex,
     initialized_sticky: bool,
+    /// The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list. That
+    /// ends when the reader scrolls, and when rows came or went between the row there and the one that
+    /// keeps its place.
+    holds_top: bool,
 }
 
 impl Default for GpuiVirtualListState {
@@ -120,7 +126,7 @@ impl GpuiVirtualListState {
         Self {
             scroll_offset: 0.0,
             last_synced_scroll: 0.0,
-            last_prepend_seq: 0,
+            last_rows_seq: None,
             last_scroll_index_seq: 0,
             item_count: cfg.item_count,
             item_height,
@@ -135,6 +141,7 @@ impl GpuiVirtualListState {
             row_to_slot,
             heights: HeightIndex::new(cfg.item_count, item_height),
             initialized_sticky: false,
+            holds_top: false,
         }
     }
 
@@ -215,9 +222,9 @@ impl GpuiVirtualListState {
         } else if self.sticky_to_bottom && self.is_pinned_to_bottom && self.item_count > old_count {
             // Streaming append while pinned: advance immediately to the new bottom.
             self.scroll_offset = new_max;
-        } else if self.inverted && self.item_count > old_count && !self.is_pinned_to_bottom && viewport_len > 0.0 {
-            // Older history appended at the top of an inverted list: preserve visible anchor.
-            let added = (new_content_len - old_content_len).max(0.0);
+        } else if self.inverted && self.item_count != old_count && !self.is_pinned_to_bottom && viewport_len > 0.0 {
+            // Older rows came or went above the screen: an inverted list counts from its end.
+            let added = new_content_len - old_content_len;
             self.scroll_offset = (self.scroll_offset + added).clamp(0.0, new_max);
         } else {
             self.scroll_offset = self.scroll_offset.clamp(0.0, new_max);
@@ -229,44 +236,43 @@ impl GpuiVirtualListState {
         events
     }
 
-    /// Handle `delta` items prepended at index 0 (signaled via `data-bake-list-prepend`):
-    /// shifts measured height deltas right by `delta`, updates `item_count` so subsequent
-    /// `sync_config_with_viewport` does not misclassify the prepend as an append, and preserves
-    /// the scroll anchor cleanly for both normal and inverted lists.
-    pub fn apply_prepend(&mut self, delta: usize, viewport_len: f32) -> Vec<SlotEvent> {
-        if delta == 0 {
-            return Vec::new();
+    /// Rows came or went. The heights go with their rows, and the row that the core chose keeps its
+    /// place. `item_count` is the new number of rows, so `sync_config_with_viewport` sees no change.
+    pub fn apply_rows(&mut self, rows: &RowsCommand, item_count: usize, viewport_len: f32) -> Vec<SlotEvent> {
+        let distance = match rows.keep {
+            Keep::Row { old, .. } => self.row_content_offset(old as usize, viewport_len) - self.scroll_offset,
+            _ => 0.0,
+        };
+        if self.holds_top {
+            let upper = self.scroll_offset - self.row_content_offset(0, viewport_len) + 0.5;
+            let upper = self.heights.row_at_offset(upper) as u32;
+            self.holds_top = match rows.keep {
+                Keep::Row { old, .. } => !rows_change_between(&rows.edits, upper, old),
+                _ => false,
+            };
         }
-        let old_content = self.content_len(viewport_len);
-        self.heights.prepend(delta);
-        self.item_count = self.heights.len();
+        self.heights.apply_edits(&rows.edits, item_count);
+        self.item_count = item_count;
 
-        // M4: Unbind existing slot mappings so `rebind_window` emits `SlotEvent::Bind` for every
-        // visible shifted row (matching iOS/Android; JS `NativeSlot` still holds its old `index`
-        // until it receives a `bind` event for the shifted row position).
+        // Every slot shows another row, or its row has another index: JavaScript hears of each one.
         let mut events = Vec::new();
-        for (slot_idx, row_opt) in self.slot_to_row.iter_mut().enumerate() {
-            if let Some(r) = *row_opt {
-                self.row_to_slot.remove(&r);
-                *row_opt = None;
-                events.push(SlotEvent::Unbind { slot_index: slot_idx });
+        for (slot_index, row) in self.slot_to_row.iter_mut().enumerate() {
+            if row.take().is_some() {
+                events.push(SlotEvent::Unbind { slot_index });
             }
         }
         self.row_to_slot.clear();
 
-        let new_content = self.content_len(viewport_len);
         let new_max = self.max_scroll(viewport_len);
-        if self.sticky_to_bottom && self.is_pinned_to_bottom {
-            self.scroll_offset = new_max;
-        } else if !self.inverted && viewport_len > 0.0 {
-            // Normal chronological list: prepending older history at index 0 pushes content down.
-            let added = (new_content - old_content).max(0.0);
-            self.scroll_offset = (self.scroll_offset + added).clamp(0.0, new_max);
-        } else {
-            // Inverted list: prepending a newest item at index 0 leaves top-down rowTop(old + delta)
-            // invariant, so scroll_offset stays locked on the same older item!
-            self.scroll_offset = self.scroll_offset.clamp(0.0, new_max);
+        let starts_at_end = self.inverted || self.sticky_to_bottom;
+        self.scroll_offset = match rows.keep {
+            _ if self.sticky_to_bottom && self.is_pinned_to_bottom => new_max,
+            Keep::Start if starts_at_end => new_max,
+            Keep::Start => 0.0,
+            Keep::Row { new, .. } => self.row_content_offset(new as usize, viewport_len) - distance,
+            Keep::Offset => self.scroll_offset,
         }
+        .clamp(0.0, new_max);
         if viewport_len > 0.0 {
             events.extend(self.rebind_window(viewport_len));
         }
@@ -295,21 +301,32 @@ impl GpuiVirtualListState {
         if !self.dynamic_height || row >= self.item_count || !measured.is_finite() || measured <= 0.0 {
             return false;
         }
-        let old_top = self.row_content_offset(row, viewport_len);
+        let pushes = self.pushes_content(row, viewport_len);
         let Some(delta) = self.heights.set_measured(row, measured) else {
             return false;
         };
         let new_max = self.max_scroll(viewport_len);
         if self.sticky_to_bottom && self.is_pinned_to_bottom {
             self.scroll_offset = new_max;
-        } else if old_top < self.scroll_offset {
-            // Row sits physically above the viewport top edge: shift scroll by delta so visible
-            // content below stays locked to the exact same pixel.
+        } else if pushes {
             self.scroll_offset = (self.scroll_offset + delta).clamp(0.0, new_max);
         } else {
             self.scroll_offset = self.scroll_offset.clamp(0.0, new_max);
         }
         true
+    }
+
+    /// Whether the offset goes along with a new height of `row`, so that the rows in view stay.
+    fn pushes_content(&self, row: usize, viewport_len: f32) -> bool {
+        let top = self.row_content_offset(row, viewport_len);
+        let bottom = top + self.row_height(row);
+        // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
+        if self.inverted || (self.sticky_to_bottom && !self.holds_top) {
+            return bottom <= self.scroll_offset + viewport_len.max(0.0) + 0.5;
+        }
+        // The estimate of a row was never on the screen, so its first height moves nothing below it.
+        // A row that grows later keeps its own top, where it is the first one in view.
+        top < self.scroll_offset && !(self.heights.is_measured(row) && bottom > self.scroll_offset)
     }
 
     #[inline]
@@ -370,6 +387,7 @@ impl GpuiVirtualListState {
     pub fn scroll_to(&mut self, next_offset: f32, viewport_len: f32) -> Vec<SlotEvent> {
         let clamped = next_offset.clamp(0.0, self.max_scroll(viewport_len));
         self.scroll_offset = clamped;
+        self.holds_top = true;
         if self.sticky_to_bottom {
             self.is_pinned_to_bottom = self.is_at_bottom(viewport_len);
             self.initialized_sticky = true;
@@ -380,13 +398,15 @@ impl GpuiVirtualListState {
     }
 
     pub fn scroll_by(&mut self, delta: f32, viewport_len: f32) -> Vec<SlotEvent> {
-        self.scroll_to(self.scroll_offset + delta, viewport_len)
+        let events = self.scroll_to(self.scroll_offset + delta, viewport_len);
+        self.holds_top = false;
+        events
     }
 
     /// Like `scroll_by`, also reporting whether the clamped scroll offset actually moved.
     pub fn scroll_by_checked(&mut self, delta: f32, viewport_len: f32) -> (bool, Vec<SlotEvent>) {
         let prev = self.scroll_offset;
-        let events = self.scroll_to(prev + delta, viewport_len);
+        let events = self.scroll_by(delta, viewport_len);
         let moved = (self.scroll_offset - prev).abs() > 1e-4;
         (moved, events)
     }

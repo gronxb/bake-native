@@ -33,4 +33,23 @@ final class BakeListSlotsTests: XCTestCase {
     XCTAssertTrue(pool.take(for: 1) === c)
     XCTAssertNil(pool.take(for: 2))
   }
+
+  func testASlotHasTheRowThatJavaScriptLastHeardOf() {
+    var pool = BakeListSlots<Slot>()
+    let slots = (0..<3).map { _ in Slot() }
+    for slot in slots { pool.insert(slot, at: -1) }
+    XCTAssertTrue(pool.hasRow(1, in: slots[1]), "made with the row of its own number")
+    XCTAssertFalse(pool.hasRow(35, in: slots[1]), "a list that opens at its end")
+    pool.tell(slots[1], row: 35)
+    XCTAssertTrue(pool.hasRow(35, in: slots[1]), "the same row comes back")
+    XCTAssertFalse(pool.hasRow(1, in: slots[1]))
+    pool.dropRows(from: 36)
+    XCTAssertTrue(pool.hasRow(35, in: slots[1]))
+    pool.dropRows(from: 35)
+    XCTAssertTrue(pool.hasRow(1, in: slots[1]), "its row went")
+    pool.tell(slots[1], row: 7)
+    pool.remove(slots[1])
+    pool.insert(slots[1], at: 1)
+    XCTAssertTrue(pool.hasRow(1, in: slots[1]), "a slot that is made again")
+  }
 }
