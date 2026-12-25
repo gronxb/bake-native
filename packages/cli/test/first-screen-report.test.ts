@@ -89,8 +89,8 @@ test("parses Hermes stack frames and the reads in a bake's output", () => {
       'Error\n    at App (app.js:12:34)\n    at anonymous (app.js:1:2)\n    at mount (address at app.hbc:1:9)',
     ),
     [
-      { name: 'App', line: 12, column: 34 },
-      { name: 'anonymous', line: 1, column: 2 },
+      { name: 'App', file: 'app.js', line: 12, column: 34 },
+      { name: 'anonymous', file: 'app.js', line: 1, column: 2 },
     ],
   );
   assert.equal(parseReads('nothing here'), null);
@@ -99,10 +99,10 @@ test("parses Hermes stack frames and the reads in a bake's output", () => {
 
 test('parses V8 frames of a function called under another name (bake build previews in Node)', () => {
   assert.deepEqual(
-    stackFrames('Error: crash\n    at Object.App [as component] (app.js:16825:24)\n    at Object.mount (app.js:9:3)'),
+    stackFrames('Error: crash\n    at Object.App [as component] (app.js:16825:24)\n    at Object.mount (chunks/app-main.js:9:3)'),
     [
-      { name: 'Object.App', line: 16825, column: 24 },
-      { name: 'Object.mount', line: 9, column: 3 },
+      { name: 'Object.App', file: 'app.js', line: 16825, column: 24 },
+      { name: 'Object.mount', file: 'chunks/app-main.js', line: 9, column: 3 },
     ],
   );
 });

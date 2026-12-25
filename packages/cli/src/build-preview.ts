@@ -182,12 +182,7 @@ function hostError({ at, id, message }: { at: unknown; id: unknown; message: unk
 const isAppFrame = (file: string): boolean =>
   !/(^|\/)(node_modules|\.bake|packages\/(?:core|octane|react))\//.test(file) && file !== 'app.js';
 
-export function formatCaughtError(
-  err: CaughtRenderError,
-  entry: string,
-  label: string,
-  where?: SourceLookup,
-): string {
+export function formatCaughtError(err: CaughtRenderError, entry: string, label: string, where?: SourceLookup): string {
   const mapped = where
     ? stackFrames(err.stack)
         .map((f) => where(f.line, f.column, f.file))

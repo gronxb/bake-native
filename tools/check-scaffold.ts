@@ -225,11 +225,11 @@ export async function runScaffoldCheck(argv = process.argv.slice(2)) {
   const opts = parseScaffoldArgs(argv);
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const allCases = scaffoldMatrix();
-  const cases = opts.only ? allCases.filter((c) => opts.only!.includes(c.id)) : allCases;
+  const cases = opts.only
+    ? allCases.filter((c) => opts.only!.includes(c.id))
+    : allCases;
   if (cases.length === 0) {
-    throw new Error(
-      `No scaffold cases matched --only=${opts.only?.join(',')}. Valid: ${allCases.map((c) => c.id).join(', ')}`,
-    );
+    throw new Error(`No scaffold cases matched --only=${opts.only?.join(',')}. Valid: ${allCases.map((c) => c.id).join(', ')}`);
   }
 
   const workRoot = mkdtempSync(join(tmpdir(), 'bake-scaffold-check-'));
@@ -270,7 +270,8 @@ export async function runScaffoldCheck(argv = process.argv.slice(2)) {
     const cliDir = join(workRoot, 'create-bake-app');
     extractTarball(tarballs['create-bake-app'], cliDir);
     const cliManifest = JSON.parse(readFileSync(join(cliDir, 'package.json'), 'utf8'));
-    const binRel = typeof cliManifest.bin === 'string' ? cliManifest.bin : cliManifest.bin?.['create-bake-app'];
+    const binRel =
+      typeof cliManifest.bin === 'string' ? cliManifest.bin : cliManifest.bin?.['create-bake-app'];
     const createBin = binRel ? resolve(cliDir, binRel) : '';
     if (!createBin || !existsSync(createBin)) {
       throw new Error(`Packed create-bake-app missing declared bin entrypoint (${binRel ?? 'unset'})`);
@@ -350,26 +351,11 @@ export async function runScaffoldCheck(argv = process.argv.slice(2)) {
            // @ts-expect-error The public property is uri.
            const badView = <WebView sourceUrl="about:blank" />;`,
         );
-        runCmd(
-          process.execPath,
-          [
-            join(repo, 'node_modules/typescript/bin/tsc'),
-            '--noEmit',
-            '--strict',
-            '--jsx',
-            'react-jsx',
-            '--jsxImportSource',
-            '@bake-native/octane',
-            '--module',
-            'esnext',
-            '--moduleResolution',
-            'bundler',
-            '--target',
-            'es2022',
-            'intrinsics.tsx',
-          ],
-          { cwd: appDir, env: appEnv, label: 'typecheck packed Octane intrinsics' },
-        );
+        runCmd(process.execPath, [
+          join(repo, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--jsx', 'react-jsx',
+          '--jsxImportSource', '@bake-native/octane', '--module', 'esnext', '--moduleResolution', 'bundler',
+          '--target', 'es2022', 'intrinsics.tsx',
+        ], { cwd: appDir, env: appEnv, label: 'typecheck packed Octane intrinsics' });
       }
 
       if (entry.id === 'react-blank') {
