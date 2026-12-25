@@ -304,7 +304,15 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     settleIfIdle()
   }
 
+  /// A tap on the status bar is an animated scroll too, but one that UIKit starts without `setContentOffset`.
+  func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+    let top = CGPoint(x: contentOffset.x, y: -adjustedContentInset.top)
+    if contentOffset.y > top.y { animatedTarget = top }
+    return true
+  }
+
   func scrollViewDidScrollToTop(_ scrollView: UIScrollView) {
+    animatedTarget = nil
     settleIfIdle()
   }
 
