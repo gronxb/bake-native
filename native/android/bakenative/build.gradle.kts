@@ -11,6 +11,10 @@ android {
     namespace = "com.bakenative"
     compileSdk = 37
     buildFeatures { buildConfig = true }
+    // FlatPaintCases, for the host tests and the device tests.
+    for (tests in listOf("test", "androidTest")) {
+        sourceSets.getByName(tests).kotlin.directories += file("src/sharedTest/kotlin").path
+    }
 
     defaultConfig {
         minSdk = 28
