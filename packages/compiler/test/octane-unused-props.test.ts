@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
 import { markupIssues, parseSync } from '../src/index.ts';
 
-const issues = (prop: string) => {
+const issues = (prop: string, name = 'Switch') => {
   const code = `
-    const Switch = defineUniversalComponent('native', function Switch(p) { return p; });
-    function App() { render('native', Switch, props([['set', 'value', true], ['set', '${prop}', color]])); }
+    const Unit = defineUniversalComponent('native', function ${name}(p) { return p; });
+    function App() { render('native', Unit, props([['set', 'value', true], ['set', '${prop}', color]])); }
   `;
   return markupIssues(parseSync('bundle.ts', code).program, 'ios', { code }).issues;
 };
@@ -16,4 +16,12 @@ it('a color prop on an Octane Switch is refused with what to do', () => {
     expect(found[0].message).toContain(`each platform draws the switch in its own colors. Instead: remove ${prop}`);
   }
   expect(issues('disabled')).toEqual([]);
+});
+
+it('hidesWhenStopped on an Octane ActivityIndicator is refused with what to do', () => {
+  const [found, ...more] = issues('hidesWhenStopped', 'ActivityIndicator');
+  expect(more).toEqual([]);
+  expect(found.id).toBe('prop-unused');
+  expect(found.message).toContain('a stopped indicator renders nothing. Instead: remove hidesWhenStopped');
+  expect(issues('animating', 'ActivityIndicator')).toEqual([]);
 });

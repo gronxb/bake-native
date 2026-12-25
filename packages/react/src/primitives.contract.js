@@ -122,14 +122,7 @@ export const primitiveProps = {
     'readOnly',
   ],
   Switch: [...common.filter((key) => key !== 'children'), 'ref', 'value', 'onValueChange', 'disabled'],
-  ActivityIndicator: [
-    ...common.filter((key) => key !== 'children'),
-    'ref',
-    'animating',
-    'size',
-    'color',
-    'hidesWhenStopped',
-  ],
+  ActivityIndicator: [...common.filter((key) => key !== 'children'), 'ref', 'animating', 'size', 'color'],
   // As ModalProps: no ref, onLayout, animationType or onShow (none of them reach the modal).
   Modal: [
     ...common,

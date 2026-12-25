@@ -36,6 +36,7 @@ export function unsentEventIssue(h, target) {
 const OWN_COLORS = 'each platform draws the switch in its own colors';
 const UNUSED_PROPS = {
   Switch: { trackColor: OWN_COLORS, thumbColor: OWN_COLORS, ios_backgroundColor: OWN_COLORS },
+  ActivityIndicator: { hidesWhenStopped: 'a stopped indicator renders nothing' },
 };
 
 /** The refusal of a React Native prop that `component` never used, or undefined. */
