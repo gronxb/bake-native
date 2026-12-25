@@ -230,23 +230,36 @@ fn a_text_that_fits_is_measured_as_before() {
 }
 
 /// The width of a word does not depend on the box. Another width of the box may ask for the whole text again,
-/// a second commit for nothing.
+/// a second commit for nothing. A word is asked for when a box first may be too narrow for it, and never again.
 #[test]
 fn words_are_measured_once() {
     unsafe {
-        for (width, narrower, height, own_lines) in [(45., 30., 24., false), (23., 20., 24., true)] {
+        for (widths, height, own_lines, at_first, in_all) in [
+            // No word of four characters is wider than 45px, so no word is measured. In 30px one could be.
+            ([45., 30., 26.], 24., false, &["W"][..], &["Kim", "Mina", "W"][..]),
+            ([23., 20., 18.], 24., true, &["Kim", "Mina"][..], &["Kim", "Mina"][..]),
+        ] {
+            let width = widths[0];
             let (mut doc, node) = text_in("", width, "Mina Kim");
             assert_eq!(doc.node_rect(node).h, height, "at {width}px");
             assert_eq!(!(*node).text_fragments().is_empty(), own_lines, "at {width}px");
-            assert!(measured(&doc).contains(&"Mina"), "at {width}px");
-            doc.host.calls.clear();
+            let words = |doc: &Doc<MockHostConfig>| {
+                let mut words: Vec<_> =
+                    measured(doc).into_iter().filter(|text| *text != "Mina Kim").map(str::to_owned).collect();
+                words.sort();
+                words
+            };
+            assert_eq!(words(&doc), at_first, "at {width}px");
+            let asked = measured(&doc).len();
             doc.commit(300., 200.);
-            assert!(measured(&doc).is_empty(), "at {width}px: {:?}", measured(&doc));
+            assert_eq!(measured(&doc).len(), asked, "a second commit at {width}px: {:?}", measured(&doc));
             // Not by a new stylesheet: that empties the cache of all measured texts.
-            doc.set_style((*node).parent, StyleKey::Width, f64::from(narrower), UNIT_POINT);
-            doc.commit(300., 200.);
-            assert_eq!(doc.node_rect(node).w, narrower);
-            assert!(measured(&doc).iter().all(|text| *text == "Mina Kim"), "at {width}px: {:?}", measured(&doc));
+            for narrower in &widths[1..] {
+                doc.set_style((*node).parent, StyleKey::Width, f64::from(*narrower), UNIT_POINT);
+                doc.commit(300., 200.);
+                assert_eq!(doc.node_rect(node).w, *narrower);
+            }
+            assert_eq!(words(&doc), in_all, "from {width}px down");
         }
     }
 }
