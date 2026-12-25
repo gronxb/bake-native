@@ -15,6 +15,26 @@ unsafe extern "system" {
     fn QueryThreadCycleTime(thread: isize, cycles: *mut u64) -> i32;
 }
 
+/// GPUI gives a window that was never shown no size on Windows, and then clips every letter and picture. This sets it, without
+/// showing, moving or activating the window. Not inside of an update: the window tells GPUI at once.
+fn size_window(hwnd: isize, wide: i32, high: i32) {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SetWindowPos(window: isize, after: isize, x: i32, y: i32, wide: i32, high: i32, flags: u32) -> i32;
+        fn GetClientRect(window: isize, rect: *mut [i32; 4]) -> i32;
+        fn IsWindowVisible(window: isize) -> i32;
+    }
+    const NO_MOVE_NO_ORDER_NO_ACTIVATE: u32 = 0x2 | 0x4 | 0x10;
+    let (mut w, mut h) = (wide, high);
+    for _ in 0..3 {
+        let mut inner = [0; 4];
+        assert!(unsafe { SetWindowPos(hwnd, 0, 0, 0, w, h, NO_MOVE_NO_ORDER_NO_ACTIVATE) } != 0);
+        assert!(unsafe { GetClientRect(hwnd, &mut inner) } != 0);
+        (w, h) = (w + wide - inner[2], h + high - inner[3]);
+    }
+    assert!(unsafe { IsWindowVisible(hwnd) } == 0, "the window is not hidden");
+}
+
 thread_local!(static CYCLES: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) });
 
 /// The CPU cycles of this thread so far.
@@ -110,9 +130,28 @@ fn frame(window: WindowHandle<Page>, cx: &mut App, event: impl FnOnce()) -> f64 
     us
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Short,
+    Judge,
+    /// No times: the calls of the functions that paint letters and pictures, in frames after those of the row.
+    Calls,
+}
+
+const CALLS: usize = 2;
+
+fn print_calls(row: &str) {
+    for (function, n) in steps::take_calls() {
+        if ["paint_glyph", "paint_emoji", "paint_image", "insert_primitive", "bounds_tree"].iter().any(|part| function.contains(part)) {
+            println!("C\t{row}\t{function}\t{:.1}", n as f64 / CALLS as f64);
+        }
+    }
+}
+
 /// Median time in us of each row, as JSON. Every row has its own page, and 10 events before the first one that counts.
 /// With `judge` a sample has more frames: 1,600 for a repaint and a scroll, twice as many clicks. The typed letters stay.
-fn rows(window: WindowHandle<Page>, cx: &mut App, judge: bool) {
+fn rows(window: WindowHandle<Page>, cx: &mut App, mode: Mode) {
+    let judge = mode == Mode::Judge;
     let take = |s: &str, n: usize| s.chars().cycle().take(n).collect::<String>();
     let latin = "The quick brown fox jumps over the lazy dog. ";
     let korean = "빠른 갈색 여우가 게으른 개를 뛰어넘는다. ";
@@ -139,7 +178,11 @@ fn rows(window: WindowHandle<Page>, cx: &mut App, judge: bool) {
             all.sort_by(f64::total_cmp);
             all[all.len() / 2]
         };
-        let (many, clicks) = if judge { (1600, 2 * count) } else { (count, count) };
+        let (many, clicks) = match mode {
+            Mode::Judge => (1600, 2 * count),
+            Mode::Short => (count, count),
+            Mode::Calls => (16, 1),
+        };
         let shown = show(window, area, family, &value, cx);
         let host = &shown.0;
         let mut press: Vec<f64> = (0..count + 10)
@@ -157,6 +200,11 @@ fn rows(window: WindowHandle<Page>, cx: &mut App, judge: bool) {
         // Nothing changes: what a caret that blinks, or any other repaint, costs.
         let mut repaint: Vec<f64> = (0..many + 10).map(|_| frame(window, cx, || ())).skip(10).collect();
         out.push((format!("repaint, {kind}, {name}"), median(&mut repaint)));
+        if mode == Mode::Calls {
+            (0..CALLS).for_each(|_| steps::count(|| drop(frame(window, cx, || ()))));
+            print_calls(&format!("repaint, {kind}, {name}"));
+            CYCLES.with_borrow_mut(Vec::clear);
+        }
         let place = |i: usize| (10.0 + (i * 37 % 270) as f32, if area { 10.0 + (i * 53 % 260) as f32 } else { 20.0 });
         let mut click: Vec<f64> = (0..clicks + 10)
             .map(|i| {
@@ -190,12 +238,27 @@ fn rows(window: WindowHandle<Page>, cx: &mut App, judge: bool) {
                 .collect();
             assert!(moved * 4 >= many * 3, "{name}: only {moved} of {many} steps scrolled");
             out.push((format!("scroll, {kind}, {name}"), median(&mut scroll)));
+            if mode == Mode::Calls {
+                for by in [-40.0, 40.0] {
+                    let (dx, dy) = if area { (0.0, by) } else { (by, 0.0) };
+                    let mut moved = false;
+                    steps::count(|| drop(frame(window, cx, || moved = host.borrow_mut().handle_scroll(20.0, 20.0, dx, dy))));
+                    assert!(moved, "{name}: did not scroll");
+                }
+                print_calls(&format!("scroll, {kind}, {name}"));
+                CYCLES.with_borrow_mut(Vec::clear);
+            }
             // The typed letters of the row "repaint" have moved the other lines of the area out of view to the left.
             if area {
                 let left = host.borrow().ime_bounds_for_utf16_range(0..0).expect("a place").x;
                 assert!(left > -100.0, "{name}: the lines start at {left}, out of view");
                 let mut repaint: Vec<f64> = (0..many + 10).map(|_| frame(window, cx, || ())).skip(10).collect();
                 out.push((format!("repaint with the lines in view, {kind}, {name}"), median(&mut repaint)));
+                if mode == Mode::Calls {
+                    (0..CALLS).for_each(|_| steps::count(|| drop(frame(window, cx, || ()))));
+                    print_calls(&format!("repaint with the lines in view, {kind}, {name}"));
+                    CYCLES.with_borrow_mut(Vec::clear);
+                }
             }
         }
     }
@@ -204,7 +267,7 @@ fn rows(window: WindowHandle<Page>, cx: &mut App, judge: bool) {
     assert_eq!(used.len(), out.len());
     let us = out.iter().map(|(name, us)| format!("{name:?}:{us:.2}")).collect::<Vec<_>>().join(",");
     let cycles = out.iter().zip(&used).map(|((name, _), n)| format!("{name:?}:{n}")).collect::<Vec<_>>().join(",");
-    println!("{{\"us\":{{{us}}},\"cycles\":{{{cycles}}}}}");
+    println!("{{\"window\":[400,300],\"us\":{{{us}}},\"cycles\":{{{cycles}}}}}");
 }
 
 /// The rows of a default field that cost more than on main, and one named row. `measure` gets the name and one frame of
@@ -346,6 +409,28 @@ mod steps {
         }
     }
 
+    /// How often each function of this program was entered since the last call: the steps at its first instruction.
+    pub fn take_calls() -> BTreeMap<String, u64> {
+        let (counts, size, base) = (COUNTS.load(Relaxed), SIZE.load(Relaxed), BASE.load(Relaxed));
+        let mut calls = BTreeMap::new();
+        for at in 0..size {
+            let n = std::mem::take(unsafe { &mut *counts.add(at) });
+            if n > 0 {
+                let mut symbol = [0u64; 300];
+                let (bytes, mut after) = (symbol.as_mut_ptr().cast::<u8>(), 0);
+                unsafe {
+                    bytes.cast::<u32>().write(88);
+                    bytes.add(80).cast::<u32>().write(2000);
+                    if SymFromAddr(GetCurrentProcess(), (base + at) as u64, &mut after, bytes) != 0 && after == 0 {
+                        *calls.entry(name((base + at) as u64)).or_default() += u64::from(n);
+                    }
+                }
+            }
+        }
+        (0..OTHERS_LEN).for_each(|i| unsafe { *OTHERS.load(Relaxed).add(i) = [0; 2] });
+        calls
+    }
+
     /// The counts of each function since the last call: outside of this program, and in it.
     pub fn take() -> (BTreeMap<String, u64>, BTreeMap<String, u64>) {
         let (counts, size, base) = (COUNTS.load(Relaxed), SIZE.load(Relaxed), BASE.load(Relaxed));
@@ -375,6 +460,31 @@ fn main() {
             ..Default::default()
         };
         let window = cx.open_window(options, |_, cx| cx.new(|_| Page { shown: None })).expect("a window");
+        let (hwnd, scale) = window
+            .update(cx, |_, window, _| match raw_window_handle::HasWindowHandle::window_handle(window).expect("a handle").as_raw() {
+                raw_window_handle::RawWindowHandle::Win32(handle) => (handle.hwnd.get(), window.scale_factor()),
+                other => panic!("{other:?}"),
+            })
+            .expect("the window");
+        cx.spawn(async move |cx| {
+            size_window(hwnd, (400.0 * scale).round() as i32, (300.0 * scale).round() as i32);
+            cx.update(|cx| work(window, cx)).expect("the app");
+        })
+        .detach();
+    });
+}
+
+fn work(window: WindowHandle<Page>, cx: &mut App) {
+        let given = window.update(cx, |_, window, _| window.viewport_size()).expect("the window");
+        if given != size(px(400.0), px(300.0)) {
+            eprintln!("STOPPED: GPUI reports a window of {given:?}, not 400 x 300");
+            std::process::exit(8);
+        }
+        if std::env::args().any(|a| a == "calls") {
+            steps::start();
+            rows(window, cx, Mode::Calls);
+            std::process::exit(0);
+        }
         if std::env::args().any(|a| a == "probe") {
             let value = "The quick brown fox jumps over the lazy dog. ".repeat(5);
             let shown = show(window, false, "Georgia", &value, cx);
@@ -428,7 +538,7 @@ fn main() {
             println!("PaintContent {} bytes, PaintRecord {} bytes", size_of::<bake_host_gpui::scene::PaintContent>(), size_of::<bake_host_gpui::scene::PaintRecord>());
             println!("scale {}", window.update(cx, |_, w, _| w.scale_factor()).unwrap());
         } else {
-            rows(window, cx, std::env::args().any(|a| a == "judge"));
+            rows(window, cx, if std::env::args().any(|a| a == "judge") { Mode::Judge } else { Mode::Short });
             std::process::exit(0);
         }
         let words = "The quick brown fox jumps over the lazy dog. ";
@@ -455,5 +565,4 @@ fn main() {
             }
         }
         std::process::exit(0);
-    });
 }
