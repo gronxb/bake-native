@@ -123,6 +123,10 @@ Use TTF or OTF for all targets. Android rejects WOFF2 and `local()`.
 
 Import the stylesheet from JavaScript. A nested CSS `@import` causes `css-font-face-import`, and `@font-face` in a component `<style>` causes `css-font-face-scoped`.
 
+From the next release, text fields on iOS and Android also use `font-family`. Without `font-family`, a field there uses the system font and Chromium uses a different one, so set `font-family: inherit` to use the font around the field.
+
+An iOS text field does not limit a font to its `unicode-range`: it can draw every character that the font file has. To keep a character out of a font, remove it from the font file. The field then draws it with the next font in `font-family`.
+
 ## Choose a native control [#controls]
 
 These lowercase controls need no imports in either renderer. Import components such as `Picker`, `Header` and `TabBar` from [Universal UI](/docs/guides/ui).
