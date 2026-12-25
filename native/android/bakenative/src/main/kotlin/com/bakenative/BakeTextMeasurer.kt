@@ -58,9 +58,9 @@ internal class BakeTextMeasurer(
             val exact = if (Build.VERSION.SDK_INT >= 29 && line != null) {
                 Text29.width(line, end)
             } else {
-                paint.getRunAdvance(text, start, end, start, end, false, end)
+                Q444Tally.width(paint).getRunAdvance(text, start, end, start, end, false, end)
             }
-            return if (exact > 0f) exact else paint.measureText(text, start, end)
+            return if (exact > 0f) exact else Q444Tally.width(paint).measureText(text, start, end)
         }
         var widestPx = 0f
         var start = 0
@@ -86,7 +86,7 @@ internal class BakeTextMeasurer(
         paint.typeface = face
         paint.textSize = fontSizeDp
         if (widestPx > 0f) return BakeTextLayoutMath.ceilDeviceLayoutUnitDp(widestPx, density)
-        return Layout.getDesiredWidth(if (runs == null) text else BakeFontRegistry.toSpannable(text, runs), paint)
+        return Q444Tally.desiredWidth(if (runs == null) text else BakeFontRegistry.toSpannable(text, runs), paint)
     }
 
     internal fun measureFace(
@@ -98,6 +98,7 @@ internal class BakeTextMeasurer(
         fontVariantNumeric: Int = 0,
         runs: List<BakeFontRun>? = null,
     ): Long {
+        Q444Tally.measured(text)
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(fontVariantNumeric)
         try {
             val naturalLineHDp = lineMetrics(face, fontSizeDp)[2]
@@ -117,7 +118,7 @@ internal class BakeTextMeasurer(
             paint.textSize = fontSizeDp * scale
             val layoutWidth = max(1, (maxWidthDp * scale).roundToInt())
             val layoutText = if (runs == null) withExplicitHyphenBreaks(text) else BakeFontRegistry.toSpannable(text, runs)
-            val builder = StaticLayout.Builder.obtain(layoutText, 0, layoutText.length, paint, layoutWidth)
+            val builder = Q444Tally.layout(layoutText, 0, layoutText.length, paint, layoutWidth)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setIncludePad(false)
             if (maxLines > 0) {

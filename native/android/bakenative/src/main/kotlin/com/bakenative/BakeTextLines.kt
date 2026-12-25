@@ -39,7 +39,7 @@ internal class BakeTextLines {
         // drawTextRun has an explicit direction. Keep Canvas.drawText's bidi resolution
         // for mixed-direction labels even when their containing box is LTR.
         if (java.text.Bidi.requiresBidi(chars, 0, chars.size)) return null
-        val shaped = Text29.shape(chars, paint)
+        val shaped = Q444Tally.text29Shaped().shape(chars, paint)
         shapeCount++
         lines.put(key, shaped)
         return shaped

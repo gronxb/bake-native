@@ -31,7 +31,7 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
     } else {
         textValue
     }
-    val desired = Layout.getDesiredWidth(desiredSource, paint)
+    val desired = Q444Tally.desiredWidth(desiredSource, paint)
     val desiredW = ceil(desired.toDouble()).toInt()
     val tolPx = (3f * resources.displayMetrics.density).roundToInt().coerceAtLeast(2)
     val contentH = (height - insetTopPx - insetBottomPx).coerceAtLeast(0f)
@@ -49,7 +49,7 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
         sizedToText = BakeTextLayoutMath.isSizedToText(contentWidthPx(), desired),
     )
     fun buildLayout(src: CharSequence, limitLines: Int, ellipsizeEnd: Boolean): StaticLayout {
-        val b = StaticLayout.Builder.obtain(src, 0, src.length, paint, effW)
+        val b = Q444Tally.layout(src, 0, src.length, paint, effW)
             .setAlignment(align)
             .setIncludePad(false)
             .setTextDirection(if (textDirection == 1) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
@@ -98,7 +98,7 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
             val rtl = textDirection == 1
             while (last.isNotEmpty()) {
                 val candidate = "$last…"
-                val adv = paint.getRunAdvance(candidate, 0, candidate.length, 0, candidate.length, rtl, candidate.length)
+                val adv = Q444Tally.width(paint).getRunAdvance(candidate, 0, candidate.length, 0, candidate.length, rtl, candidate.length)
                 if (adv <= limitW) break
                 last = BakeTextLayoutMath.dropLastCodePoint(last)
             }
@@ -141,7 +141,9 @@ internal fun BakeText.drawBakeText(canvas: Canvas) {
         -1
     }
     try {
+        Q444Tally.drawing(textValue)
         drawBakeTextBody(canvas, w, h)
+        Q444Tally.drew(textValue)
     } finally {
         if (opacityLayer >= 0) canvas.restoreToCount(opacityLayer)
     }
@@ -185,7 +187,7 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
                 val tw = if (Build.VERSION.SDK_INT >= 29 && shaped != null) {
                     Text29.width(shaped, end)
                 } else {
-                    paint.getRunAdvance(textValue, 0, end, 0, end, false, end)
+                    Q444Tally.width(paint).getRunAdvance(textValue, 0, end, 0, end, false, end)
                 }
                 val tolPx = (3f * density).roundToInt().coerceAtLeast(2)
                 measuredDirectW = tw
@@ -226,9 +228,9 @@ private fun BakeText.drawDirectSingleLine(
     val end = textValue.length
     drawTextWithShadows(canvas) { c, p, ox, oy ->
         if (Build.VERSION.SDK_INT >= 29 && line != null) {
-            Text29.draw(c, line, end, drawX + ox, baselineY + oy, p)
+            Q444Tally.text29Drawn().draw(c, line, end, drawX + ox, baselineY + oy, p)
         } else {
-            c.drawText(textValue, drawX + ox, baselineY + oy, p)
+            Q444Tally.drawn(c).drawText(textValue, drawX + ox, baselineY + oy, p)
         }
     }
     drawTextDecorations(canvas, drawX, measuredDirectW, baselineY)
@@ -273,7 +275,7 @@ private fun BakeText.drawMultiLineLayout(
                 lastLetterSpacingPx == 0f -> sl.getLineMax(i)
                 else -> {
                     val visibleEnd = sl.getLineVisibleEnd(i)
-                    paint.getRunAdvance(src, start, visibleEnd, start, visibleEnd, false, visibleEnd)
+                    Q444Tally.width(paint).getRunAdvance(src, start, visibleEnd, start, visibleEnd, false, visibleEnd)
                 }
             }
             val lineX = lineOrigin(if (textAlign == 0) 0f else advance)
@@ -284,11 +286,11 @@ private fun BakeText.drawMultiLineLayout(
             } else if (src.indexOf('\u200B', start).let { it in start until end }) {
                 val cleaned = src.substring(start, end).replace("\u200B", "")
                 drawTextWithShadows(canvas) { c, p, ox, oy ->
-                    c.drawText(cleaned, lineX + ox, baselineY + oy, p)
+                    Q444Tally.drawn(c).drawText(cleaned, lineX + ox, baselineY + oy, p)
                 }
             } else {
                 drawTextWithShadows(canvas) { c, p, ox, oy ->
-                    c.drawText(src, start, end, lineX + ox, baselineY + oy, p)
+                    Q444Tally.drawn(c).drawText(src, start, end, lineX + ox, baselineY + oy, p)
                 }
             }
             if (hasDecoration) {
@@ -380,7 +382,7 @@ private fun BakeText.measureMixedRunsAdvance(
         val re = min(end, run.end)
         if (re <= rs) continue
         rp.typeface = run.typeface
-        total += rp.getRunAdvance(src, rs, re, rs, re, false, re)
+        total += Q444Tally.width(rp).getRunAdvance(src, rs, re, rs, re, false, re)
     }
     return total
 }
@@ -450,7 +452,7 @@ private fun BakeText.drawMixedRunsSegment(
         val re = min(end, run.end)
         if (re <= rs) continue
         rp.typeface = run.typeface
-        canvas.drawText(src, rs, re, curX, baselineY, rp)
-        curX += rp.getRunAdvance(src, rs, re, rs, re, false, re)
+        Q444Tally.drawn(canvas).drawText(src, rs, re, curX, baselineY, rp)
+        curX += Q444Tally.width(rp).getRunAdvance(src, rs, re, rs, re, false, re)
     }
 }
