@@ -13,11 +13,14 @@
 mod support;
 
 use bake_core::{node::Node, tags::Tag};
-use std::ptr::null_mut;
+use std::{collections::HashMap, ptr::null_mut};
 use support::{MockDoc, mock_doc};
 
 /// `.a` in the list. `#s` is the string that React puts between elements.
 type Names = Vec<&'static str>;
+
+/// The new documents of one stylesheet, by their rows.
+type Seen = HashMap<Names, Vec<(&'static str, f32, f32)>>;
 
 const FADE: &str = "{ opacity: 0.5 }";
 
@@ -92,10 +95,11 @@ impl Page {
     }
 
     /// Commits, and compares with a new document.
-    unsafe fn check(&mut self, css: &str, what: &str) {
+    unsafe fn check(&mut self, css: &str, what: &str, seen: &mut Seen) {
         self.commit();
         let names: Names = self.rows.iter().map(|row| row.1).collect();
-        assert_eq!(self.shown(), Page::new(css, &names).shown(), "{css}: {what}");
+        let expected = seen.entry(names.clone()).or_insert_with(|| Page::new(css, &names).shown());
+        assert_eq!(&self.shown(), expected, "{css}: {what}");
     }
 }
 
@@ -181,16 +185,17 @@ fn every_edit_of_a_child_list_shows_what_a_new_document_shows() {
     unsafe {
         for selector in SELECTORS {
             let css = format!("{selector} {FADE}");
+            let mut seen = Seen::new();
             for list in LISTS {
                 for (what, edit) in EDITS {
                     let mut page = Page::new(&css, list);
                     edit(&mut page);
-                    page.check(&css, &format!("{list:?}: {what}"));
+                    page.check(&css, &format!("{list:?}: {what}"), &mut seen);
                     // The next commit starts from what this one left.
                     for (what_next, next) in [EDITS[0], EDITS[7], EDITS[8]] {
                         if page.rows.len() > 1 {
                             next(&mut page);
-                            page.check(&css, &format!("{list:?}: {what}, then {what_next}"));
+                            page.check(&css, &format!("{list:?}: {what}, then {what_next}"), &mut seen);
                         }
                     }
                 }
@@ -320,18 +325,21 @@ fn a_row_at_the_end_restyles_a_few_rows_however_long_the_list_is() {
         let front = visited(SPACING, ROWS, |p| p.insert(0, "a"));
         assert!(front <= visited("", ROWS, |p| p.insert(0, "a")) + 2, "in front: {front}");
         // Every number changes.
-        assert!(visited(".a:nth-child(2n) { opacity: 0.5 }", ROWS, |p| p.insert(0, "a")) > ROWS as u32);
-        assert!(visited(".a:nth-child(2n) { opacity: 0.5 }", ROWS, |p| p.insert(ROWS, "a")) < 10);
+        assert!(visited(".a:nth-child(2n) { opacity: 0.5 }", 200, |p| p.insert(0, "a")) > 200);
+        assert!(visited(".a:nth-child(2n) { opacity: 0.5 }", 200, |p| p.insert(200, "a")) < 10);
     }
 }
 
 #[test]
 fn many_new_rows_in_one_commit_cost_one_visit_each() {
     unsafe {
-        let fill = |p: &mut Page| (0..ROWS).for_each(|i| p.insert(i, "a"));
-        let plain = visited("", 0, fill);
-        for css in [".x .inner { opacity: 0.5 }", ".a:first-child { opacity: 0.5 }", ".a:nth-child(2n) { opacity: 0.5 }", SPACING] {
-            assert_eq!(visited(css, 0, fill), plain, "{css}");
+        // Each :nth-child counts its siblings when it is matched, so that one takes fewer rows.
+        for (css, rows) in [
+            (".x .inner { opacity: 0.5 }", ROWS), (".a:first-child { opacity: 0.5 }", ROWS), (SPACING, ROWS),
+            (".a:nth-child(2n) { opacity: 0.5 }", 200),
+        ] {
+            let fill = |p: &mut Page| (0..rows).for_each(|i| p.insert(i, "a"));
+            assert_eq!(visited(css, 0, fill), visited("", 0, fill), "{css}");
         }
     }
 }
@@ -386,8 +394,8 @@ fn a_list_can_change_before_and_after_the_environment_in_one_commit() {
         page.clear();
         page.insert(0, "a");
         page.insert(1, "a");
-        page.check(css, "dark mode in between");
+        page.check(css, "dark mode in between", &mut Seen::new());
         page.insert(0, "a");
-        page.check(css, "and the next commit");
+        page.check(css, "and the next commit", &mut Seen::new());
     }
 }
