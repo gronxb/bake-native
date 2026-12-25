@@ -54,7 +54,7 @@ class TextColorLayoutTest {
     ).also { it.rootViewProvider = { root } }
     private val registry = host.batchRegistry
     private val canvas = Canvas(Bitmap.createBitmap(800, 200, Bitmap.Config.ARGB_8888))
-    private var lastId = 1
+    private var lastId = 1L
 
     /** The core sends the paint first. */
     private fun layoutsOfAColorChange(words: List<String>, inlinePaint: Boolean): Int {
