@@ -188,6 +188,8 @@ Use `registerAsyncModule` for slow operations and `registerModuleConstants` for 
 
 ## See JavaScript errors in a debug build [#javascript-errors]
 
+<Availability scope="core" targets="ios android" />
+
 A red panel can show an error that no code catches. Android shows it in debug builds by default. On iOS, turn it on before you load the bundle:
 
 <Tabs items={['UIKit', 'Android Views']}>
@@ -207,7 +209,7 @@ To hear of errors in a release build, set this before you load the bundle:
 root.onUncaughtError = { message in /* send it to your reporter */ }
 ```
 
-Then [turn the message into source lines](/docs/guides/crash-symbolication#capture-stack).
+Then [turn the message into source lines](/docs/guides/crash-symbolication#bake-symbolicate).
 
 </Tab>
 <Tab value="Android Views">
