@@ -1,0 +1,6 @@
+.redirects { display: flex; flex-direction: column; padding: 24px; gap: 16px; background-color: #f5f7fa; min-height: 100%; color: #122139; font-family: system-ui, sans-serif; }
+.title { font-size: 26px; font-weight: 700; }
+.details { font-size: 15px; color: #4e5f76; }
+.address { background-color: white; padding: 12px; border: 1px solid #a2afc2; border-radius: 8px; font-size: 16px; }
+.send { align-items: center; justify-content: center; background-color: #2051c3; color: white; font-size: 16px; padding: 14px; border-radius: 8px; }
+.result { font-size: 16px; font-weight: 600; }

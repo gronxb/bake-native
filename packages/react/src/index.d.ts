@@ -188,12 +188,19 @@ export interface TextProps extends Omit<ViewProps, 'onLayout'> {
   onPress?: (event: PressEvent) => void;
 }
 
+/** The event of `onLoad` and `onError` of an `<Image>`. As in HTML, the size of the file belongs to the image. */
+export interface ImageLoadEvent {
+  readonly type: 'load' | 'error';
+  /** The size of the file in CSS px. It is 0 when the image failed or its size is not known. */
+  readonly target: { readonly naturalWidth: number; readonly naturalHeight: number };
+}
+
 export interface ImageProps extends Omit<ViewProps, 'children' | 'onLayout' | 'onKeyDown' | 'ref' | 'aria-hidden'> {
   source?: string | { uri: string } | null;
   resizeMode?: 'cover' | 'contain' | 'stretch' | 'center';
   alt?: string;
-  onLoad?: (event: unknown) => void;
-  onError?: (event: unknown) => void;
+  onLoad?: (event: ImageLoadEvent) => void;
+  onError?: (event: ImageLoadEvent) => void;
 }
 
 export interface ImageBackgroundProps extends ViewProps {

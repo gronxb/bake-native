@@ -85,11 +85,10 @@ class TextSnappedInsetsTest {
     fun aBoxOfTheWidthOfItsTextBreaksOnlyWhereTheTextDoes() {
         val probe = BakeText(RuntimeEnvironment.getApplication())
         probe.show(words, 0f, 0f, 0f, 0f)
-        val first = generateSequence("ab cd") { "$it e" }.first { line ->
-            val width = probe.paint.getRunAdvance(line, 0, line.length, 0, line.length, false, line.length)
-            width % 1f in 0.1f..0.4f
-        }
-        val width = probe.paint.getRunAdvance(first, 0, first.length, 0, first.length, false, first.length)
+        // At the size the lines are broken at. At the size on the screen a line can be narrower than its letters need.
+        fun widthOf(line: String) = BakeTextLineBreaker.widestLinePx(line, probe.paint, null, null)
+        val first = generateSequence("ab cd") { "$it e" }.first { widthOf(it) % 1f in 0.1f..0.4f }
+        val width = widthOf(first)
         val frame = width.toInt() + 1
         val tv = BakeText(RuntimeEnvironment.getApplication())
         tv.show("$first\nx", 0f, frame - width, 0f, 0f)
