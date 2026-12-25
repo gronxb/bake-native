@@ -39,3 +39,5 @@ If the spread of `rows-100` came only from the changes in one start, it would fa
 What the count does not see: the pass of #1176 over the changed children, which `main` does not have. By the code it reads the 100 children a few times for one change, so some hundred reads beside 176,650. It is in the time of both pages.
 
 **The rule**, fixed before the second trial, which is the last one for this row. When it needs more than 168 rounds only because of `rows-100`, then `rows-1000` decides by time, and for `rows-100` the count decides: #1176 and #1177 may not have more steps than `main`. The time of `rows-100` is then only reported. When `rows-1000` is too wide as well, no round starts and it goes to the audit. The limits stay +3 %.
+
+**What that pass really does, counted later** (at `ff11f4304`, no time): for a change of 1,000 rows it was noted 11 times with 2,000 changed places on a list of 1,000 children, and for a change of 100 rows 70 times with 200 places on 100 children. One more note, 201 places on 100 children, comes from the end of the document of 1,000 rows, outside the clock.
