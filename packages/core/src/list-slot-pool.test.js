@@ -506,13 +506,23 @@ test('a native list hears which rows came or went, up to the last row with a slo
   assert.equal(pool.prepare(later).rows, '1:0:0:1;2:0:1:0:2:1:0');
   assert.equal(pool.prepare(later).rows, '1:0:0:1;2:0:1:0:2:1:0', 'a render that is thrown away uses up no number');
   assert.equal(pool.update(later).rows, '1:0:0:1;2:0:1:0:2:1:0');
-  assert.equal(pool.update(later, 3, (item) => item.id).rows, '1:0:0:1;2:0:1:0:2:1:0', 'the same data is no new change');
+  assert.equal(
+    pool.update(later, 3, (item) => item.id).rows,
+    '1:0:0:1;2:0:1:0:2:1:0',
+    'the same data is no new change',
+  );
   assert.equal(pool.update([]).rows, '1:0:0:1;2:0:1:0:2:1:0');
   assert.equal(pool.update(data).rows, '1:0:0:1;2:0:1:0:2:1:0');
   for (let i = 0; i < 9; i++) pool.update([{ id: 'x' + i }, ...pool.prepare(data).data]);
-  const numbers = pool.update(data).rows.split(';').map((change) => Number.parseInt(change, 10));
+  const numbers = pool
+    .update(data)
+    .rows.split(';')
+    .map((change) => Number.parseInt(change, 10));
   assert.equal(numbers.length, 8);
-  assert.deepEqual(numbers, Array.from({ length: 8 }, (_, i) => numbers[0] + i));
+  assert.deepEqual(
+    numbers,
+    Array.from({ length: 8 }, (_, i) => numbers[0] + i),
+  );
 });
 
 test('slots of a list in a page hear of no rows', () => {
