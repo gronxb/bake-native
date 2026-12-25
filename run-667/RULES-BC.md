@@ -38,6 +38,7 @@ On the device `bc.sh proof` counts what `speed-profile` compiled of our code on 
   2. After each boot nothing is timed until the load of the machine is at or below 8. The first start of the app after the boot is thrown away, in both parts; it is kept in a file of its own (`b-control-first-start.txt`, `b-verdict-first-start.txt`) and is in no table.
   3. A part that the disk stops counts as "not started" only if nobody has seen a number of it. Then its file is put aside unread. Otherwise it is final.
   4. `proof` stands in each lease, before the part: first lease `proof`, `b-control`; second lease `proof` with `OUT=bc-2`, then `b-verdict`. Both proofs must end with "(b) can run"; `b-verdict` refuses to start without the second one.
+- **The machine is read by the row's own script, between two pairs and never during one** (`machine.py`: load and free space, into `bc/<part>-machine.txt`). Nothing else reads them beside a row. Below 31,000 MiB the part stops with exit 76 and prints no table. A part starts only with 32,700 MiB or more, emulator up.
 - A missing line makes the part incomplete: no verdict from it.
 - Exit 0 means complete, not "within the limit". The table has the verdict.
 - The package is uninstalled at the end, also after a stop.

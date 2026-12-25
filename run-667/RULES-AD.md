@@ -20,6 +20,9 @@ Rows: `unit`, `KRW`, `KRW name`, `decimal`, `sign always`, language `ko-KR`, as 
 - The result is the median of the paired differences with its 95 % range (4,000 draws, fixed seed).
 - Upper end at or below the limit = within; lower end above it = OVER; otherwise CANNOT ANSWER. A control that is not good = CANNOT ANSWER. CANNOT ANSWER is no pass, and it is final.
 - The ±0.3 ms were estimated from wall times, because no CPU times existed. If the control misses them, that is CANNOT ANSWER and no reason for a wider number.
+- **One lease and one boot for each part, as for (b); added before any number of (a) or (d).** After each boot nothing is timed until the load of the machine is at or below 8, and the first start of the app after the boot is thrown away (`ad/<part>-first-start.txt`). Control and verdict run on boots of the same system image; each compares its pairs inside itself. No profile is applied in (a) and (d), so they need no proof.
+- **The machine is read by the row's own script, between two pairs and never during one** (`machine.py`: load and free space, into `ad/<part>-machine.txt`). Nothing else reads them beside a row. Below 31,000 MiB the part stops with exit 76 and prints no table. A part starts only with 32,700 MiB or more, emulator up.
+- A part that the disk stops counts as "not started" only if nobody has seen a number of it. Then its file is put aside unread. Otherwise it is final.
 - Order: `a-control`, `a-verdict`, `d-control`, `d-verdict`. One try each. No pair is repeated or added after a number was seen.
 - Exit 0 means complete, not "within the limit". The package is uninstalled at the end, also after a stop.
 - Estimate: about 40 minutes for each of the four parts.

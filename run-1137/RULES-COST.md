@@ -19,5 +19,8 @@ Both APKs have the same host, the same app and the same bench. They differ only 
 - **The +0.5 ms and the ±0.25 ms were added by Audit after the first version of these rules, and before any number of #1137 was seen.**
 - Upper end at or below the limit = within; lower end above it = OVER; otherwise CANNOT ANSWER. Where there are two limits, one is enough for within, and OVER needs the lower ends above both. A control that is not good = CANNOT ANSWER. It is no pass and it is final.
 - The result is the median of the paired differences with its 95 % range (4,000 draws, fixed seed).
+- **One lease and one boot for each part, as for #667; added before any number of #1137.** After each boot nothing is timed until the load of the machine is at or below 8, and the first start of the app after the boot is not judged. Control and verdict run on boots of the same system image; each compares its pairs inside itself.
+- **The machine is read by the row's own script, between two pairs and never during one** (`machine.py`: load and free space, into `cost/<part>-machine.txt`). Nothing else reads them beside a row. Below 31,000 MiB the part stops with exit 76 and prints no table. A part starts only with 32,700 MiB or more, emulator up.
+- A part that the disk stops counts as "not started" only if nobody has seen a number of it. Then its file is put aside unread. Otherwise it is final.
 - One try each. No pair is repeated or added after a number was seen. Exit 0 means complete, not "within the limit".
 - Times are wall time, because JavaScript has no CPU clock. The load must be at or below 8.
