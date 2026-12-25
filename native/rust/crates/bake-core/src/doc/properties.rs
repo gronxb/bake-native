@@ -75,6 +75,7 @@ impl DocCore {
         if node.is_null() || (*node).removed {
             return false;
         }
+        let relative_size = (key == StyleKey::FontSize).then(|| (*node).style.relative_font_size());
         let changed = (*node).style.set(key, value, unit);
         if !changed {
             if key.is_transform() && (*node).direct_transform.is_some() {
@@ -159,6 +160,10 @@ impl DocCore {
         }
         if key == StyleKey::LineColor {
             bits |= DIRTY_CUSTOM;
+        }
+        // The children count from another size, also when this element keeps its px.
+        if relative_size.is_some_and(|before| before != (*node).style.relative_font_size()) {
+            bits |= DIRTY_RESTYLE_SUBTREE;
         }
         mark_dirty(node, bits);
         false
@@ -399,8 +404,10 @@ impl DocCore {
     unsafe fn invalidate_text(&mut self, node: *mut Node) -> bool {
         // Fixed-box `<Text>` layout skip: when width is explicit point/percent and height is explicit
         // logical point with no pending layout change, changing text cannot alter geometry — skip Taffy & measureText!
+        // Not for a text in a line: that one has no size of its own, and its paragraph draws it.
         let fixed_box = matches!((*node).computed.width, Dim::Point(_) | Dim::Percent(_))
             && matches!((*node).computed.height, Dim::Point(_))
+            && (*node).applied.place.is_some()
             && ((*node).dirty & DIRTY_LAYOUT) == 0;
         // Mark interactive/heading/label ancestors so aggregated a11y labels refresh
         let mut marked_a11y_anc = false;

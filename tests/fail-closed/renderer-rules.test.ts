@@ -209,20 +209,23 @@ export function App() { return <><bake-text>Palette</bake-text><Swatch /></>; }`
   );
 });
 
-test('React SwiftUI bakes on iOS and reports the universal alternative at its Android use site', (t) => {
-  const { build, source } = app(t, 'react');
+test('React SwiftUI bakes on iOS and reports the universal alternative at its use site elsewhere', (t) => {
+  const { root, build, source } = app(t, 'react');
+  writeFileSync(join(root, 'bake.config.ts'), "export default { targets: ['ios', 'android', 'mac'] };");
   source(`import { Host, VStack, Text, padding } from '@bake-native/react/ui/swift-ui';
 export function App() {
   return <Host><VStack modifiers={[padding({ all: 12 })]}><Text>Platform settings</Text></VStack></Host>;
 }`);
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Platform settings')));
-  const android = build('android');
-  assert.equal(android.ok, false);
-  const rejected = android.errors?.find(
-    (e) => e.file === 'src/App.tsx' && e.line === 3 && e.id === 'ui-swift-ui-target',
-  );
-  assert.ok(rejected, JSON.stringify(android));
-  assert.match(rejected.message, /@bake-native\/react\/ui(?!\/swift-ui)/);
+  for (const target of ['android', 'mac']) {
+    const refused = build(target);
+    assert.equal(refused.ok, false, target);
+    const rejected = refused.errors?.find(
+      (e) => e.file === 'src/App.tsx' && e.line === 3 && e.id === 'ui-swift-ui-target',
+    );
+    assert.ok(rejected, JSON.stringify(refused));
+    assert.match(rejected.message, /@bake-native\/react\/ui(?!\/swift-ui)/);
+  }
   source(`import { Host, Text } from '@bake-native/react/ui/swift-ui';
 import { Text as UniversalText } from '@bake-native/react/ui';
 export function App() {
