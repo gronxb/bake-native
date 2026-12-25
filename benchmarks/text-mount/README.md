@@ -69,6 +69,24 @@ For #1008, run the kinds `android-mount`, `android-update` and `android-scroll` 
 
 Hold the Android display at 60 Hz: the run stops at another rate.
 
+### A row in several leases of a device, for #514
+
+`rounds.mjs` runs rounds of `main`, `main` and new, and in every second round a planted slowdown. `REMOUNT_BLOCKS` in `build.sh` is 1, 2 or 3 for 60, 120 or 180 remounts, the same for all sides.
+`run.py android-remount` needs the same variable. The rules are in the last section of [rules-514.md](rules-514.md).
+
+```sh
+REMOUNT_BLOCKS=3 bash $kit/build.sh main out/main android
+node $kit/trial.mjs run out/main results-trial          # 12 starts of both remount pages, about 15 minutes
+
+cat >update.json <<'EOF'
+{ "kind": "update", "page": "text-wrapped-update", "rounds": 48, "leases": 2,
+  "sides": { "main": "out/main", "new": "out/new", "planted": "out/planted" } }
+EOF
+node $kit/rounds.mjs lease update.json 1 results-update # one boot. It prints no time
+node $kit/rounds.mjs lease update.json 2 results-update # another boot, the same builds
+node $kit/rounds.mjs judge update.json results-update   # refuses before the last lease has ended
+```
+
 ## What the numbers are
 
 | Kind | Row | Is |

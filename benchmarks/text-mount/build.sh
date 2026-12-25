@@ -13,7 +13,9 @@ page=examples/bench-scroll; assets=benchmarks/ios-device/BenchAssets; android=ex
 log=native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootBundleAndPrefetch.kt
 test ! -e $assets || { echo "$src/$assets exists, look at it first" >&2; exit 1; }
 trap 'cd "$src"; rm -rf $assets $page/dist $page/.bake; rm -f $page/src/rows.ts; git checkout -q -- $page native/uikit benchmarks/ios-device $log' EXIT
-git rev-parse HEAD | tee "$out/commit"
+export VITE_BENCH_BLOCKS=${REMOUNT_BLOCKS:-3} # the blocks of the remount pages. android.mjs has to get the same number
+case $VITE_BENCH_BLOCKS in 1 | 2 | 3) ;; *) echo "REMOUNT_BLOCKS=$VITE_BENCH_BLOCKS: only 1, 2 or 3" >&2; exit 2 ;; esac
+git rev-parse HEAD | tee "$out/commit"; echo $VITE_BENCH_BLOCKS >"$out/blocks"
 cp "$kit/page/App.tsrx" "$kit/page/rows.ts" $page/src/
 export BAKE_HERMES_ARTIFACTS=$PWD/native/hermes/artifacts BAKE_HERMESC=${BAKE_HERMESC:-$PWD/native/hermes/artifacts/bin/hermesc}
 
@@ -27,9 +29,10 @@ done
 for text in pieces styles clamped; do for list in mount update keep; do
   names+=("text-$text-$list"); extras+=(--extra "text-$text-$list|$page|text $text $list|#1067")
 done; done
+for text in label wrapped; do names+=("text-$text-remount"); extras+=(--extra "text-$text-remount|$page|text $text remount|#514"); done
 use() { # <name>: the two settings of App.tsrx, for the next build. Nothing of the page before may stay.
   local rest=${1#text-}; export VITE_BENCH_TEXT=${rest%-*} VITE_BENCH_LIST=plain
-  case "${rest#*-}" in scroll) VITE_BENCH_LIST=virtual ;; update | keep) VITE_BENCH_LIST=${rest#*-} ;; esac
+  case "${rest#*-}" in scroll) VITE_BENCH_LIST=virtual ;; update | keep | remount) VITE_BENCH_LIST=${rest#*-} ;; esac
   rm -rf $page/dist $page/.bake
 }
 checked() { # <folder of the pages>: no two pages are the same. The file is compared between the two sides.

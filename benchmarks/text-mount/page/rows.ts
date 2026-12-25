@@ -64,5 +64,27 @@ export const updatedText = (time: number, row: number) => textOf('wrapped', time
 export const keptText = (time: number, row: number) =>
   textOf('wrapped', row).replace(nameOf(row), nameOf(time * UPDATE.rows + row));
 
+/**
+ * The remount pages, for #514: new views with new texts, as often as the update page changes. All of them are on the
+ * screen, in two columns, so each is measured and drawn for the first time in every remount.
+ */
+export const REMOUNT = {
+  label: { rows: 100, box: 185, height: 14 },
+  wrapped: { rows: 24, box: 185, height: 56 },
+  font: 10,
+  lineHeight: 14,
+  /** After each 60 remounts but the last, the page rests, so that the CPU time of one block can be read. */
+  restMs: 3000,
+  /** The most blocks a page can have. No word comes twice in all of them. */
+  blocks: 3,
+};
+export type RemountKind = 'label' | 'wrapped';
+
+/** Text `row` after `time` remounts. A label is two words on one line. No word comes twice on a page. */
+export function remountedText(kind: RemountKind, time: number, row: number): string {
+  const at = time * REMOUNT[kind].rows + row;
+  return kind === 'label' ? `${word(at * 2)} ${word(at * 2 + 1)}` : textOf('wrapped', at);
+}
+
 export const rowsOf = (kind: TextKind) =>
   Array.from({ length: ROWS[kind] }, (_, id) => ({ id, text: textOf(kind, id) }));

@@ -139,7 +139,8 @@ crosses 0.3 µs)". Its control still counts in %. Every other row, also Octane's
 - If the range of the control is wider than 3 points, or leaves the 3 % on either side of 0, the row says "CANNOT ANSWER (control)".
 - "CANNOT ANSWER" is a result of its own, never a pass.
 - Start-up and the CPU time of a scroll also give the difference in milliseconds.
-- **The control gives the number of pairs:** so many that half the width of its 95 % range is at most 1.5 points. `gate.py` and `judge.mjs` print it. With
+- **The control gives the number of pairs:** so many that half the width of its 95 % range is at most 1.5 points. `gate.py` and `judge.mjs` print it. `gate.py` prints twice that
+  number, because with the number itself about half of the repeated controls fail by chance. With
   more pairs than before, the control is repeated. The number is written into #738 before the new version runs, and does not change after that.
 - **A row that then still says "CANNOT ANSWER" gets one new, complete run,** control and comparison, with a larger number that is written down before it starts,
   in a new results folder. The pairs of the first run are not added, and the report has both results.

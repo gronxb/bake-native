@@ -54,7 +54,7 @@ export function control(rows, summary) {
   return found;
 }
 
-/** The pairs a control needs for a range of 3 points: the width falls with the root of the number. The same as needed() in gate.py. */
+/** The pairs a control needs for a range of 3 points: the width falls with the root of the number. needed() in gate.py takes twice that number. */
 export const needed = ({ low, high }) => Math.max(PAIRS, 2 * Math.ceil((PAIRS * ((high - low) / 3) ** 2) / 2));
 
 /** { measure: 'ok' | 'TOO SLOW' | 'ABOVE 3 %' | 'CANNOT ANSWER (...)' }, and the exit status. A 90th percentile that cannot answer is only reported. */

@@ -1,12 +1,14 @@
 """The text rows of #532, two builds of build.sh against each other. See README.md.
 
-  run.py ios-mount|ios-scroll|android-mount|android-update|android-keep|android-scroll control <old-out> <old-out> <results-dir> <pairs>
-  run.py ios-mount|ios-scroll|android-mount|android-update|android-keep|android-scroll compare <old-out> <new-out> <results-dir> <pairs>
+  run.py ios-mount|ios-scroll|android-mount|android-update|android-keep|android-remount|android-scroll control <old-out> <old-out> <results-dir> <pairs>
+  run.py ios-mount|ios-scroll|android-mount|android-update|android-keep|android-remount|android-scroll compare <old-out> <new-out> <results-dir> <pairs>
 
 The pairs, their order, the 95 % range and the rule are those of ../gate/gate.py, which is used as it is.
 ios needs SIM, the simulator's id. android needs SERIAL and FLING_JAR (tools/android-fling of keep/738-fling at d94d09280).
 TEXT_KINDS, for example "wrapped", leaves the pages of the other texts out. Without it wrapped, fits and address run.
 "wrapped pieces styles clamped" are the four kinds of rules-ellipsis.md. They have mount, update and keep pages; only wrapped can scroll.
+REMOUNT_PAGES, for example "text-label-remount", does the same for the two pages of android-remount.
+MIN_FREE_MIB, for example 31000: below it the row stops between two pairs, without a table. Nothing else has to watch the disk or the load.
 """
 import os, re, shutil, subprocess, sys
 
@@ -26,12 +28,16 @@ MOUNT = tuple(f"text-{kind}-mount" for kind in TEXTS)
 SCROLL = tuple(f"text-{kind}-scroll" for kind in TEXTS if kind not in IN_PIECES)
 UPDATE = tuple(f"text-{kind}-update" for kind in TEXTS if kind == "wrapped" or kind in IN_PIECES)
 KEEP = tuple(page.replace("-update", "-keep") for page in UPDATE)
+REMOUNT = tuple(os.environ.get("REMOUNT_PAGES", "text-label-remount text-wrapped-remount").split())
+if not REMOUNT or not set(REMOUNT) <= {"text-label-remount", "text-wrapped-remount"}:
+    sys.exit(f"REMOUNT_PAGES={os.environ['REMOUNT_PAGES']}: only text-label-remount text-wrapped-remount")
 gate.APPS |= {
     "ios-mount": ("BakeTextIOS.app", MOUNT, "cold-norrow", "BAKE_IOS_HYDRATED ", 30),  # the mode of the gate's start: no scrolling
     "ios-scroll": ("BakeTextIOS.app", SCROLL, "coinlist", "GATE_SCROLL ", 40),
     "android-mount": MOUNT,  # android.mjs opens them
     "android-update": UPDATE,
     "android-keep": KEEP,
+    "android-remount": REMOUNT,
     "android-scroll": SCROLL,
 }
 KINDS = tuple(kind for kind in gate.APPS if "-" in kind)
@@ -64,6 +70,28 @@ def command(kind, out):
     return ["node", f"{HERE}/android.mjs", kind.split("-")[1], os.environ["SERIAL"], f"{out}/text.apk", os.environ["FLING_JAR"], *gate.APPS[kind]]
 
 
+def free_mib():
+    disk = os.statvfs(os.path.expanduser("~"))
+    return disk.f_bavail * disk.f_frsize >> 20
+
+
+def between_pairs(command, note, limit, free=free_mib, load=os.getloadavg):
+    """The command, with a look at load and free space before each pair. It starts no program, and it never looks between the two sides of a pair."""
+    calls = 0
+
+    def looked(kind, out):
+        nonlocal calls
+        if calls % 2 == 0:
+            now = free()
+            note(f"pair {calls // 2} load {load()[0]:.2f} free {now} MiB")
+            if now < limit:
+                sys.exit(f"STOPPED before pair {calls // 2}: {now} MiB free, the limit is {limit}. No result.")
+        calls += 1
+        return command(kind, out)
+
+    return looked
+
+
 def parse(kind, text):
     """{row: ns}, or {} when a page did not do the work that is timed: the pair is dropped then."""
     found = {}
@@ -71,6 +99,9 @@ def parse(kind, text):
         fields = dict(f.split("=", 1) for f in line.split() if "=" in f)
         if kind.endswith(("update", "keep")):
             found[f"{page} updateMs"] = float(fields["updateMs"]) * 1e6
+            continue
+        if kind.endswith("remount"):
+            found[f"{page} remountMs"] = float(fields["remountMs"]) * 1e6
             continue
         if kind.endswith("scroll"):
             if fields.get("steps", "480") != "480" or fields.get("distance", "9600") != "9600" or fields.get("commits") == "0":
@@ -98,5 +129,11 @@ if __name__ == "__main__":
     for out in a[2:4]:
         with open(f"{out}/commit") as f:
             print(out, "is", f.read().strip())
-    gate.command, gate.parse = command, parse
+    os.makedirs(a[4], exist_ok=True)
+
+    def note(line):
+        with open(f"{a[4]}/{a[0]}-{a[1]}-host.txt", "a") as f:
+            f.write(line + "\n")
+
+    gate.command, gate.parse = between_pairs(command, note, int(os.environ.get("MIN_FREE_MIB", "0"))), parse
     sys.exit(gate.main(*a))

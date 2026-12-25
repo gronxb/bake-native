@@ -52,7 +52,7 @@ class Verdict(unittest.TestCase):
 
 class Pairs(unittest.TestCase):
     def test_the_width_of_the_control_gives_the_number(self):
-        for low, high, pairs in ((-1.5, 1.5, 40), (0, 0, 40), (-1.6, 1.6, 46), (-3, 3, 160)):
+        for low, high, pairs in ((-1.5, 1.5, 40), (0, 0, 40), (-1.6, 1.6, 92), (-3, 3, 320), (-3.2, -3, 40)):
             self.assertEqual(gate.needed(40, row(low, high)), pairs)
 
 

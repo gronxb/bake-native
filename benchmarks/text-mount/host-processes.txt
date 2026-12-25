@@ -1,0 +1,3 @@
+# The programs of ours that may run on the MacBook Air beside a timed row. See host-processes.mjs.
+# <pattern for the beginning of the command line> # <reason>
+# Not filled in yet: without a line for the emulator and for adb no row starts.

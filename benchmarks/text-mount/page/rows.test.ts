@@ -4,11 +4,13 @@ import {
   BOX,
   FONT,
   ROW_HEIGHT,
+  REMOUNT,
   ROWS,
   UPDATE,
   keptText,
   nameOf,
   piecesOf,
+  remountedText,
   rowsOf,
   updatedText,
   type TextKind,
@@ -29,12 +31,12 @@ const EM: Record<string, number> = {
 };
 const width = (text: string, scale = 1) => [...text].reduce((sum, c) => sum + (EM[c] ?? 0.56), 0) * FONT * scale;
 
-function lines(text: string, scale: number) {
+function lines(text: string, scale: number, box = BOX) {
   let count = 1;
   let x = 0;
   for (const word of text.split(' ')) {
     const next = x ? x + width(` ${word}`, scale) : width(word, scale);
-    if (next > BOX && x) {
+    if (next > box && x) {
       count++;
       x = width(word, scale);
     } else x = next;
@@ -80,6 +82,35 @@ test('the other update changes only the digits of the name, and no text comes tw
       expect(text).toMatch(/^R\d{4} /);
       expect(text.slice(5)).toBe(texts[0]![row]!.slice(5));
     });
+  }
+});
+
+test('no word comes twice on a remount page, and all rows fit in a root of 380 x 720 px', () => {
+  for (const kind of ['label', 'wrapped'] as const) {
+    const { rows, box, height } = REMOUNT[kind];
+    const texts = Array.from({ length: (UPDATE.times * REMOUNT.blocks + 1) * rows }, (_, i) =>
+      remountedText(kind, Math.floor(i / rows), i % rows),
+    );
+    const words = texts.flatMap((text) => text.split(' '));
+    expect(new Set(words).size).toBe(words.length);
+    expect(box * 2).toBeLessThan(380);
+    expect((rows / 2) * height).toBeLessThan(720);
+    const scale = REMOUNT.font / FONT;
+    const counts = new Set(texts.flatMap((text) => [0.95, 1, 1.05].map((wider) => lines(text, scale * wider, box))));
+    if (kind === 'label') expect([...counts]).toEqual([1]);
+    else expect([...counts].every((count) => count >= 2 && count * REMOUNT.lineHeight <= height)).toBe(true);
+  }
+});
+
+test('180 remounts are 18,100 labels and 4,344 wrapped texts, and none comes twice', () => {
+  expect(UPDATE.times * REMOUNT.blocks).toBe(180);
+  for (const [kind, count] of [
+    ['label', 18_100],
+    ['wrapped', 4344],
+  ] as const) {
+    const { rows } = REMOUNT[kind];
+    const texts = Array.from({ length: 181 * rows }, (_, i) => remountedText(kind, Math.floor(i / rows), i % rows));
+    expect(new Set(texts).size).toBe(count);
   }
 });
 
