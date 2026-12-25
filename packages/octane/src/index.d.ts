@@ -21,6 +21,7 @@ export {
   Text,
   View,
   type AccessibilityValue,
+  type ImageLoadEvent,
   type ImageProps,
   type LayoutChangeEvent,
   type LayoutRectangle,

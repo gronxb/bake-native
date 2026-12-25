@@ -127,6 +127,16 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     anOpenSyllableStaysOpenWhenItsFontChanges: 'all',
   },
   TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
+  WordInItsOwnBoxDeviceTest: {
+    theWidthAtTheLayoutSizeIsWithinAndroidsRoundingOfTheRealOne: 'all',
+    aWordInABoxOfItsOwnWidthStaysWhole: 'all',
+    theLongestWordIsDrawnWholeInItsOwnBox: 'all',
+  },
+  WordsInTwoStylesDeviceTest: {
+    theyStayOnOneLineInTheBoxOfTheCore: 'all',
+    aBoxThatIsReallyTooNarrowBreaksAtTheSpace: 'all',
+    aTextWithoutASpaceKeepsTheTwoLinesOfTheCore: 'all',
+  },
 };
 
 export type DeviceTests = typeof DEVICE_TESTS;
