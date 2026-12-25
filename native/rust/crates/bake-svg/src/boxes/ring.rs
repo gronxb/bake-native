@@ -77,28 +77,32 @@ impl BoxCanvas {
             return self.fill_rrect(outer, color);
         }
         if let Some(width) = simple_ring(outer, inner) {
-            let mid = outer.inset(width / 2.0, width / 2.0);
-            if mid.is_empty() {
-                return;
-            }
-            if self.hairline(&mid.draw_path(), width, color) {
-                return;
-            }
-            let rec = StrokeRec {
-                width,
-                miter_limit: 4.0,
-                cap: Cap::Butt,
-                join: Join::Miter,
-                res_scale: self.res_scale,
-            };
-            let outline = stroke_path(&mid.draw_path(), &rec);
-            return self.fill_path(&outline, color);
+            return self.stroke_rrect(&outer.inset(width / 2.0, width / 2.0), width, color);
         }
         let mut path = SkPath::new();
         outer.add_to(&mut path);
         inner.add_to(&mut path);
         path.fill = FillType::EvenOdd;
         self.fill_path(&path, color);
+    }
+
+    /// `SkCanvas::drawRRect` with a stroke: a line of `width` along `middle`.
+    pub fn stroke_rrect(&mut self, middle: &RoundedRect, width: f32, color: SvgRgba) {
+        if middle.is_empty() {
+            return;
+        }
+        let path = middle.draw_path();
+        if self.hairline(&path, width, color) {
+            return;
+        }
+        let rec = StrokeRec {
+            width,
+            miter_limit: 4.0,
+            cap: Cap::Butt,
+            join: Join::Miter,
+            res_scale: self.res_scale,
+        };
+        self.fill_path(&stroke_path(&path, &rec), color);
     }
 
     /// How much of each pixel a cut hole covers: the rectangle, clipped by one curve after the

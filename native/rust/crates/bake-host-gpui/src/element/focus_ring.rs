@@ -1,5 +1,6 @@
-//! The focus ring as quads.
+//! The focus ring as quads: the core's lines, each as the border of a quad.
 
+use bake_core::paint_effects::{focus_ring, focus_ring_colors};
 use gpui::{Bounds, Corners, Pixels, px};
 
 use super::geometry::ring_quad_bounds_and_corners;
@@ -12,33 +13,20 @@ pub(super) struct RingQuad {
     pub argb: u32,
 }
 
-/// Chromium UA `:focus-visible` auto-outline stroke layers `(spread, width, argb)` ordered
-/// back-to-front: outer 1px halo `[+1..+2]` plus 2px primary ring straddling `[-1..+1]`.
-fn ua_focus_ring_strokes(is_windows: bool, dark_mode: bool) -> [(f32, f32, u32); 2] {
-    if is_windows {
-        if dark_mode {
-            [(2.0, 1.0, 0xFF10_1010), (1.0, 2.0, 0xFFFF_FFFF)]
-        } else {
-            [(2.0, 1.0, 0xFFFF_FFFF), (1.0, 2.0, 0xFF10_1010)]
-        }
-    } else {
-        [(2.0, 1.0, 0xFFFF_FFFF), (1.0, 2.0, 0xFF00_5FCC)]
-    }
-}
-
 /// The ring around `snapped`, a box on whole device px, back to front.
 pub(super) fn focus_ring_quads(
     snapped: Bounds<Pixels>,
     radii: [f32; 4],
-    _border_widths: [f32; 4],
-    _scale: f32,
-    is_windows: bool,
-    dark_mode: bool,
+    border_widths: [f32; 4],
+    scale: f32,
+    windows: bool,
+    dark: bool,
 ) -> [RingQuad; 2] {
-    ua_focus_ring_strokes(is_windows, dark_mode).map(|(spread, width, argb)| {
-        let radii = crate::radii::spread_radii(radii, [spread; 4]);
-        let (bounds, corners) = ring_quad_bounds_and_corners(snapped, radii, [spread; 4]);
-        RingQuad { bounds, corners, width: px(width), argb }
+    focus_ring(radii, border_widths, scale, focus_ring_colors(windows, dark)).map(|line| {
+        let half = line.width / 2.0;
+        let (bounds, corners) =
+            ring_quad_bounds_and_corners(snapped, line.radii.map(|r| r + half), [line.outset + half; 4]);
+        RingQuad { bounds, corners, width: px(line.width), argb: line.argb }
     })
 }
 

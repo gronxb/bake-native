@@ -5,13 +5,14 @@ use bake_svg::{clamp_border_radii, BoxCanvas, RoundedRect, ShadowClip, Transform
 
 use super::border_sides::BorderSides;
 use super::filters::{apply_color_filter, apply_drop_shadow, blur_premul_rgba};
+use super::focus_ring::{focus_ring, focus_ring_colors, paint_focus_ring};
 use super::geometry::{
     adjust_shadow_radius, argb_to_svg_rgba, composite_premul_over, effects_outsets_for_spec,
     make_rrect, needs_gradient_image, padding_rrect, svg_rgba,
 };
 use super::gradient::composite_gradient_into;
 use super::mask_composite::{MaskedBgImageLayer, composite_bg_image_into_premul_rgba};
-use super::outline::{paint_outline, paint_ua_focus_ring};
+use super::outline::paint_outline;
 use super::sided_box::paint_border_sides;
 use super::{BoxEffectSpec, RasterizedBitmap};
 
@@ -241,7 +242,8 @@ pub(crate) fn raster_box_effects_premul_rgba_inner(
         scale,
     );
     if spec.ua_focus_ring {
-        paint_ua_focus_ring(&mut top_canvas, spec.w, spec.h, clamped_r, scale);
+        let lines = focus_ring(clamped_r, spec.border_widths, scale, focus_ring_colors(false, false));
+        paint_focus_ring(&mut top_canvas, [spec.w, spec.h], &lines);
     }
 
     let top_data = top_canvas.finish().data;

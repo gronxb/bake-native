@@ -12,6 +12,7 @@ pub mod border_sides;
 mod box_pipeline;
 pub mod display;
 mod filters;
+mod focus_ring;
 #[cfg(test)]
 mod focus_ring_chromium;
 #[cfg(test)]
@@ -32,6 +33,7 @@ pub use box_pipeline::{
     raster_text_shadows_premul_rgba,
 };
 pub use filters::{apply_color_filter, blur_premul_rgba, blur_premul_rgba_mirror};
+pub use focus_ring::{FocusRingLine, focus_ring, focus_ring_colors};
 pub use geometry::{
     effects_outsets, effects_outsets_for_spec, has_box_effects, has_custom_gradient_layout,
     needs_effects_or_complex_gradient, needs_gradient_image,
@@ -94,7 +96,6 @@ pub struct BoxEffectSpec {
     pub css_effects: Rare<EffectsStyle>,
     pub children: Vec<EffectChildBox>,
     pub clip_children: bool,
-    /// When true, paints Chromium's two-stroke UA `:focus-visible` ring (`1px` outer white halo at
-    /// `[+1..+2]` and `2px` `#005FCC` blue ring straddling `[-1..+1]`).
+    /// Paints the UA `:focus-visible` ring ([`focus_ring()`]).
     pub ua_focus_ring: bool,
 }
