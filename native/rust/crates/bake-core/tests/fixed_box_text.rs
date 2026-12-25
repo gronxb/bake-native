@@ -162,6 +162,23 @@ fn a_price_that_ticks_asks_nothing_after_its_first_tick() {
     }
 }
 
+/// Without that call the core still knows: it measures each new price once. Slower, and right.
+#[test]
+fn a_host_without_advances_measures_each_new_price_once() {
+    unsafe {
+        let mut doc = screen(false);
+        let node = add(&mut doc, "box large", "$1.50");
+        for (text, core) in [("$1.50", false), ("$2.50", false), (PRICE, true), ("$3.50", false)] {
+            doc.set_text(node, text);
+            doc.commit(390., 844.);
+            assert_eq!(asks(), [text], "{text}: asks");
+            assert_eq!(by_core(node), core, "{text}");
+            doc.commit(390., 844.);
+            assert_eq!(asks(), [""; 0], "{text}: nothing new");
+        }
+    }
+}
+
 /// A text without a digit is a label. It is asked for when it is new, and not when something else changes.
 #[test]
 fn a_label_is_asked_for_once() {
