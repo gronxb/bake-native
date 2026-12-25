@@ -19,7 +19,7 @@ final class LineBreaksAtMarksTests: XCTestCase {
     let label: BakeText
   }
 
-  private func price(_ css: String) throws -> Price {
+  private func mount(_ css: String) throws -> Price {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
     let doc = try XCTUnwrap(root.core)
     let sheet = """
@@ -55,7 +55,7 @@ final class LineBreaksAtMarksTests: XCTestCase {
 
   /// The host draws the lines of this text. What a press reaches is where the core has the word.
   func testThePressedWordIsBehindItsBracket() throws {
-    let price = try price("color: red")
+    let price = try mount("color: red")
     defer { price.root.destroy() }
     let bracket = width("("), second = Float(1.5 * Self.line)
     XCTAssertEqual(bake_native_doc_hit_test(price.doc, Float(bracket / 2), second), price.text, "the bracket")
@@ -64,7 +64,7 @@ final class LineBreaksAtMarksTests: XCTestCase {
 
   /// A painted box: the host draws the pieces of the core.
   func testNoBracketIsDrawnAtTheEndOfTheFirstLine() throws {
-    let price = try price("background-color: #ffe08a; border-radius: 4px")
+    let price = try mount("background-color: #ffe08a; border-radius: 4px")
     defer { price.root.destroy() }
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
