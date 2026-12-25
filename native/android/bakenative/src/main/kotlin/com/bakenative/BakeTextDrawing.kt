@@ -74,7 +74,7 @@ private fun BakeText.endsInEllipsis(): Boolean = clampLines() > 0 && (textOverfl
  * drawn text can be wider than the core's (#611).
  */
 private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int): Boolean =
-    (maxLines == 1 && textOverflow == 0) || unbroken ||
+    (maxLines == 1 && textOverflow == 0) ||
         BakeTextLineBreaker.staysWhole(widestPx, widthUnits, density)
 
 @SuppressLint("WrongConstant") // The constant of Layout has the same value in every version.
