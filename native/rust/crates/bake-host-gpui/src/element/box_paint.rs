@@ -725,7 +725,8 @@ pub(super) fn paint_box_overlays(
         let scale = window.scale_factor();
         let (snapped, borders) = (snapped_box(bounds, scale), rec.drawn_border_widths());
         let windows = cfg!(target_os = "windows");
-        for ring in focus_ring_quads(snapped, clamped_r, borders, scale, windows, rec.dark_mode) {
+        let offset = rec.css_effects.outline_offset as f32;
+        for ring in focus_ring_quads(snapped, clamped_r, borders, offset, scale, windows, rec.dark_mode) {
             let stroke = argb_to_hsla(ring.argb, rec.opacity);
             window.paint_quad(quad(
                 ring.bounds,

@@ -1,9 +1,7 @@
 //! The focus ring as quads: the core's lines, each as the border of a quad.
 
 use bake_core::paint_effects::{focus_ring, focus_ring_colors};
-use gpui::{Bounds, Corners, Pixels, px};
-
-use super::geometry::ring_quad_bounds_and_corners;
+use gpui::{Bounds, Corners, Pixels, point, px, size};
 
 /// One line of the ring: a quad that has only a border.
 pub(super) struct RingQuad {
@@ -18,16 +16,29 @@ pub(super) fn focus_ring_quads(
     snapped: Bounds<Pixels>,
     radii: [f32; 4],
     border_widths: [f32; 4],
+    outline_offset: f32,
     scale: f32,
     windows: bool,
     dark: bool,
-) -> [RingQuad; 2] {
-    focus_ring(radii, border_widths, scale, focus_ring_colors(windows, dark)).map(|line| {
-        let half = line.width / 2.0;
-        let radii = line.radii.map(|r| (r + half) / scale);
-        let (bounds, corners) = ring_quad_bounds_and_corners(snapped, radii, [(line.outset + half) / scale; 4]);
-        RingQuad { bounds, corners, width: px(line.width / scale), argb: line.argb }
-    })
+) -> impl Iterator<Item = RingQuad> {
+    let [w, h] = [f32::from(snapped.size.width), f32::from(snapped.size.height)];
+    focus_ring(radii, border_widths, outline_offset, scale, focus_ring_colors(windows, dark))
+        .into_iter()
+        .filter(move |line| line.has_room_in([w * scale, h * scale]))
+        .map(move |line| {
+            let half = line.width / 2.0;
+            let out = (line.outset + half) / scale;
+            let [top_left, top_right, bottom_right, bottom_left] = line.radii.map(|r| px((r + half) / scale));
+            RingQuad {
+                bounds: Bounds {
+                    origin: point(snapped.origin.x - px(out), snapped.origin.y - px(out)),
+                    size: size(px(w + 2.0 * out), px(h + 2.0 * out)),
+                },
+                corners: Corners { top_left, top_right, bottom_right, bottom_left },
+                width: px(line.width / scale),
+                argb: line.argb,
+            }
+        })
 }
 
 #[cfg(test)]
@@ -38,7 +49,6 @@ mod chromium;
 mod tests {
     use super::chromium::{BOX, cases};
     use super::*;
-    use gpui::{point, size};
 
     /// What GPUI's quad shader covers of the pixel at (`x`, `y`) device px from the box, for a border on all sides.
     fn covered(quad: &RingQuad, scale: f32, x: i32, y: i32) -> f32 {
@@ -76,8 +86,9 @@ mod tests {
             .iter()
             .filter_map(|case| {
                 let bounds = Bounds { origin: point(px(0.0), px(0.0)), size: size(px(BOX), px(BOX)) };
-                let quads =
-                    focus_ring_quads(bounds, [case.radius; 4], [case.border; 4], case.scale, false, false);
+                let (radii, borders) = ([case.radius; 4], [case.border; 4]);
+                let quads: Vec<RingQuad> =
+                    focus_ring_quads(bounds, radii, borders, case.offset, case.scale, false, false).collect();
                 let off = case.difference(|x, y| {
                     quads.iter().fold([0.0; 4], |below, quad| {
                         let (part, color) = (covered(quad, case.scale, x, y), channels(quad.argb));
@@ -97,7 +108,8 @@ mod tests {
     fn the_focus_ring_has_the_colors_of_the_system_and_the_color_scheme() {
         let bounds = Bounds { origin: point(px(0.0), px(0.0)), size: size(px(BOX), px(BOX)) };
         let colors = |windows, dark| {
-            focus_ring_quads(bounds, [0.0; 4], [0.0; 4], 1.0, windows, dark).map(|quad| quad.argb)
+            let quads = focus_ring_quads(bounds, [0.0; 4], [0.0; 4], 0.0, 1.0, windows, dark);
+            quads.map(|quad| quad.argb).collect::<Vec<u32>>()
         };
         assert_eq!(colors(false, false), [0xFFFF_FFFF, 0xFF00_5FCC]);
         assert_eq!(colors(false, true), [0xFFFF_FFFF, 0xFF00_5FCC]);
