@@ -9,7 +9,7 @@ use gpui::{
     WindowKind, WindowOptions, point, px, size,
 };
 
-use super::{BakeGpuiView, TITLEBAR_HEIGHT, appearance_is_dark};
+use super::{BakeGpuiView, TITLEBAR_HEIGHT, window_is_dark};
 use crate::host::{BakeDesktopHost, BundleSource, DesktopHostHandle, DesktopModuleHandler};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -125,6 +125,7 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
     });
 
     let mut host = BakeDesktopHost::new(config.width, config.height, 2.0);
+    host.set_environment(crate::color_scheme::starts_dark(), 2.0, false, "en-US");
     let font_scale_locked = crate::font_scale::has_explicit_font_scale(config.font_scale);
     let initial_font_scale = crate::font_scale::resolve_font_scale(config.font_scale);
     host.set_font_scale(initial_font_scale);
@@ -237,7 +238,7 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
                     crate::visibility::show_macos_window_without_animation(window);
                 }
                 let mut host = host_opt.expect("host moved once into window");
-                let dark = appearance_is_dark(window.appearance());
+                let dark = window_is_dark(window);
                 let scale = window.scale_factor();
                 host.ensure_text_system(window.text_system().clone());
                 host.set_environment(dark, scale, host.is_right_to_left(), "en-US");

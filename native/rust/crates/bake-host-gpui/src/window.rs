@@ -35,8 +35,10 @@ pub use titlebar::{TITLEBAR_HEIGHT, desktop_modal_insets};
 use titlebar::{render_titlebar, titlebar_above_modal};
 
 #[inline]
-fn appearance_is_dark(appearance: WindowAppearance) -> bool {
-    matches!(appearance, WindowAppearance::Dark | WindowAppearance::VibrantDark)
+fn window_is_dark(window: &Window) -> bool {
+    crate::color_scheme::fixed_color_scheme().unwrap_or_else(|| {
+        matches!(window.appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark)
+    })
 }
 
 /// Tracks whether host mutations processed in `tick_task` still need an accessibility tree sync
@@ -166,7 +168,7 @@ impl BakeGpuiView {
 
         // Live sync OS Dark / Light appearance changes into CSS `@media (prefers-color-scheme: dark)`.
         let appearance_sub = cx.observe_window_appearance(window, move |view, window, cx| {
-            let dark = appearance_is_dark(window.appearance());
+            let dark = window_is_dark(window);
             let scale = window.scale_factor();
             {
                 let mut h = view.host.borrow_mut();

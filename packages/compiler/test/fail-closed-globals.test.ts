@@ -36,7 +36,7 @@ describe('fail-closed/globals and support', () => {
     assert.equal(usage.bundles.has('webCrypto'), true);
     assert.equal(usage.bundles.has('dialogs'), true);
     assert.equal(usage.bundles.has('matchMedia'), false);
-    for (const code of ['matchMedia(q).matches', 'globalThis.matchMedia?.(q)']) {
+    for (const code of ["matchMedia('print').matches", "globalThis.matchMedia?.('print')"]) {
       assert.equal(globalUsage([parseAst(code)]).bundles.has('matchMedia'), true, code);
       assert.deepEqual(globalIssues(parseAst(code)), []);
     }

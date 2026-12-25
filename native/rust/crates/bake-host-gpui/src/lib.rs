@@ -13,6 +13,7 @@ mod dev_tests;
 pub mod dialogs;
 pub mod element;
 pub mod console;
+mod color_scheme;
 mod control_paint;
 mod decorations;
 pub mod drawn_text;
