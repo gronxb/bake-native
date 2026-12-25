@@ -35,7 +35,7 @@ pub use geometry::{
 };
 #[allow(unused_imports)]
 pub(crate) use box_paint::paint_with_opacity;
-pub(crate) use clip::clip_mask;
+pub(crate) use clip::{clip_mask, clip_px};
 #[allow(unused_imports)]
 pub(crate) use geometry::{
     argb_to_hsla, compute_object_fit_box, font_weight_for_gpui_family,
