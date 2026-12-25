@@ -132,18 +132,7 @@ impl DocCore {
         let italic = n.computed.inherited.font_style != 0;
         let families = super::text_measure::node_font_families(n);
         let letter_spacing = n.computed.inherited.letter_spacing;
-        let extra_w = if letter_spacing.abs() > 0.001 {
-            (text.chars().count() as f32) * letter_spacing
-        } else {
-            0.0
-        };
-        let eff_max_w = if !wraps {
-            f32::INFINITY
-        } else if extra_w < 0.0 {
-            content_w - extra_w
-        } else {
-            content_w
-        };
+        let room = if wraps { content_w } else { f32::INFINITY };
         let fvn = crate::text_extras::inherited_font_variant_numeric(n as *const Node);
         let measure_with = |s: &str, mw: f32| -> (f32, f32) {
             if let Some(sm) = self.styled_measure {
@@ -166,12 +155,10 @@ impl DocCore {
             }
             self.measure_text_readonly(s, fs, weight, max_lines, mw)
         };
-        let (out_w, mut h) = measure_with(text, eff_max_w);
-        if eff_max_w.is_finite() && extra_w > 0.0 && out_w > 0.0 && out_w + extra_w > eff_max_w {
-            let scaled_w = (eff_max_w * (out_w / (out_w + extra_w))).max(1.0);
-            let (_, wrap_h) = measure_with(text, scaled_w);
-            h = wrap_h.max(h);
-        }
+        let (_, h) = super::letter_spacing::spaced_size(text, letter_spacing, max_lines, room, |room| {
+            Some(measure_with(text, room))
+        })
+        .unwrap_or_default();
         Ok((h / one).round().max(1.0) as u32)
     }
 

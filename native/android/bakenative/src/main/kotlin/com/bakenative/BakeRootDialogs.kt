@@ -27,6 +27,11 @@ private open class BakeInputDialog(
     theme: Int,
     private val root: BakeNativeRootView,
 ) : Dialog(activity, theme) {
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        root.noteKeyDown(event)
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onStart() {
         super.onStart()
         // A window of its own would take the direction of the device.

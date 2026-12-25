@@ -528,6 +528,11 @@ public final class BakeNativeRootView: UIView {
     layoutUncaughtErrorPanel()
   }
 
+  override public func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    noteKeyDown(presses)
+    super.pressesBegan(presses, with: event)
+  }
+
   /// VoiceOver's escape (the two-finger scrub) is a close request, as Escape and Android's Back
   /// are. The hoisted overlay container (outside this view) forwards it here.
   override public func accessibilityPerformEscape() -> Bool {
