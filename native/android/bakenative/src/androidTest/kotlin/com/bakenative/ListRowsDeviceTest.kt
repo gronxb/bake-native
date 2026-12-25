@@ -63,10 +63,10 @@ class ListRowsDeviceTest {
 
     private fun BakeNativeRootView.send(name: String) = main { sendHostEventValue(name, null) }
 
-    /** The first row is 90 high, and the others have the 50 of the estimate. */
+    /** The first row is 88 high, the others have the 48 of the estimate: whole pixels also at a density of 2.625. */
     private fun setup(root: BakeNativeRootView): BakeRecyclerList {
         val list = main { checkNotNull(list(root)) }
-        assertEquals("SETUP: rows and the measured first one", 40 to 90f, main { list.metrics.itemCount to list.metrics.rowExtentDp(0) })
+        assertEquals("SETUP: rows and the measured first one", 40 to 88f, main { list.metrics.itemCount to list.metrics.rowExtentDp(0) })
         main { list.scrollToDp(0f, 265f) }
         assertEquals("SETUP: scrolled", 265f, main { list.currentScrollOffsetDp().second }, 0.5f)
         return list
@@ -78,13 +78,13 @@ class ListRowsDeviceTest {
         root.send("addTwice")
         assertEquals("both changes are applied", 2, main { list.appliedRows })
         assertEquals(45, main { list.metrics.itemCount })
-        assertEquals("the height went with its row", 90f, main { list.metrics.rowExtentDp(5) }, 0.5f)
-        assertEquals("the new first row has the estimate", 50f, main { list.metrics.rowExtentDp(0) }, 0.5f)
-        assertEquals("five rows of 50 came above", 265f + 250f, main { list.currentScrollOffsetDp().second }, 0.5f)
+        assertEquals("the height went with its row", 88f, main { list.metrics.rowExtentDp(5) }, 0.5f)
+        assertEquals("the new first row has the estimate", 48f, main { list.metrics.rowExtentDp(0) }, 0.5f)
+        assertEquals("five rows of 48 came above", 265f + 240f, main { list.currentScrollOffsetDp().second }, 0.5f)
 
         root.send("addOne")
-        assertEquals("a later change counts once", 265f + 300f, main { list.currentScrollOffsetDp().second }, 0.5f)
-        assertEquals(90f, main { list.metrics.rowExtentDp(6) }, 0.5f)
+        assertEquals("a later change counts once", 265f + 288f, main { list.currentScrollOffsetDp().second }, 0.5f)
+        assertEquals(88f, main { list.metrics.rowExtentDp(6) }, 0.5f)
     }
 
     @Test
@@ -101,7 +101,7 @@ class ListRowsDeviceTest {
             SystemClock.sleep(50)
         }
         root.send("addOne")
-        assertEquals("the next change counts", 265f + 50f, main { list.currentScrollOffsetDp().second }, 0.5f)
+        assertEquals("the next change counts", 265f + 48f, main { list.currentScrollOffsetDp().second }, 0.5f)
         assertEquals(46, main { list.metrics.itemCount })
     }
 
@@ -110,7 +110,7 @@ class ListRowsDeviceTest {
     @Suppress("DEPRECATION")
     fun theFirstLookAtRowsAsHighAsTheEstimateAllocatesNothing() = page(2000) { root ->
         val list = main { checkNotNull(list(root)) }
-        val step = main { Math.round(50 * root.resources.displayMetrics.density) }
+        val step = main { Math.round(48 * root.resources.displayMetrics.density) }
         fun walk(rows: Int, by: Int) = main {
             Debug.resetThreadAllocSize()
             Debug.startAllocCounting()
@@ -137,14 +137,14 @@ class ListRowsDeviceTest {
         fun js(rows: Int) = """
             var root = __bn.root(), page = __bn.create(0), list = null, slots = [], count = $rows, high = 0;
             __bn.attr(page, "style", "width: 280px; height: 300px");
-            function heightOf(row) { return row === high ? 90 : 50; }
+            function heightOf(row) { return row === high ? 88 : 48; }
             function make(changes) {
               list = __bn.create(4);
               slots = [];
               __bn.style(list, 3, 200, 0);
               __bn.style(list, 4, 200, 0);
               __bn.style(list, 110, count, 0);
-              __bn.style(list, 111, 50, 0);
+              __bn.style(list, 111, 48, 0);
               __bn.style(list, 113, 1, 0);
               __bn.handlers(list, 2);
               if (changes) __bn.attr(list, "data-bake-list-rows", changes);
