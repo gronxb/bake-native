@@ -491,6 +491,21 @@ export function supportMarkdown(css) {
     ),
     '',
   );
+  out.push('### `overflow-wrap` in nested text [#overflow-wrap-nested]', '');
+  out.push(
+    table(
+      ['`overflow-wrap` on', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          'A `Text` inside another `Text`',
+          'Counts for that part',
+          'No effect: the outermost `Text` decides for all of it, with its own or an inherited value',
+          'Set it on the outermost `Text` or on a parent of it',
+        ],
+      ],
+    ),
+    '',
+  );
   out.push('### Overflow and absolutely positioned children [#overflow-children]', '');
   out.push('An absolutely positioned child inside boxes without `position`:', '');
   out.push(

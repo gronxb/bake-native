@@ -634,6 +634,15 @@ Not supported (a build error, with this id):
   ]}
 />
 
+### `overflow-wrap` in nested text [#overflow-wrap-nested]
+
+<SupportTable
+  columns={["`overflow-wrap` on","In a browser","On native targets","What to do"]}
+  rows={[
+    ["A `Text` inside another `Text`","Counts for that part","No effect: the outermost `Text` decides for all of it, with its own or an inherited value","Set it on the outermost `Text` or on a parent of it"],
+  ]}
+/>
+
 ### Overflow and absolutely positioned children [#overflow-children]
 
 An absolutely positioned child inside boxes without `position`:

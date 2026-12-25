@@ -30,7 +30,7 @@ use std::sync::Arc;
 
 use crate::backend::{FontMetrics, TextBackend};
 use crate::{layout::{TextLayout, hangs}, line_fit::{line_fits, snapped_width}};
-use crate::style::{BlockStyle, LineHeight, TextAlign, TextRun, TextStyle, WhiteSpace, baseline_offset, round_device};
+use crate::style::{BlockStyle, LineHeight, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, baseline_offset, round_device};
 
 mod bidi;
 use bidi::{BoxSpan, split_runs};
@@ -280,6 +280,9 @@ pub struct InlineParagraph {
     box_range: Vec<(usize, usize)>,
     /// Soft wrap opportunities (the paragraph's, without those after a `nowrap` text).
     breaks: Vec<usize>,
+    /// `overflow-wrap` cuts a word that is wider than its line: which UTF-16 units are in a `nowrap` text. None: no word
+    /// is cut.
+    cuts: Option<Vec<bool>>,
     /// The paragraph has right-to-left content or base direction, or a box in it is right to
     /// left (its start edge is on the right): lines are reordered into
     /// visual order (UAX #9 L1 / L2) with the items' levels.
@@ -349,10 +352,11 @@ impl InlineParagraph {
             }
         }
         let breaks = text.break_opportunities().iter().copied().filter(|&p| p == 0 || !nowrap[p - 1]).collect();
+        let cuts = (block.overflow_wrap != OverflowWrap::Normal).then_some(nowrap);
         let base_level = u8::from(block.rtl);
         let bidi = levels.is_some() || boxes.iter().any(|b| b.rtl);
         let out = match levels { Some(levels) => split_runs(out, &levels), None => out };
-        InlineParagraph { text, items: out, boxes, box_metrics, root, text_metrics, block, atomic_count, box_range, breaks, bidi, base_level }
+        InlineParagraph { text, items: out, boxes, box_metrics, root, text_metrics, block, atomic_count, box_range, breaks, cuts, bidi, base_level }
     }
 
     /// Atomic inlines in the paragraph.
@@ -471,7 +475,8 @@ impl InlineParagraph {
     /// its pieces' layout-unit widths is at most `width` plus one layout unit, as in LayoutNG
     /// (`LineBreaker::AvailableWidthToFit` is `AvailableWidth().AddEpsilon()`): pieces of
     /// 71.390625 + 95.625 + 227.015625 = 394.03125 px do not fit 394 px.
-    fn break_lines(&self, width: Option<f64>, atomics: &[AtomicMetrics]) -> Vec<(usize, usize)> {
+    /// `cuts`: [`InlineParagraph::cuts`], when a word may be cut.
+    fn break_lines(&self, width: Option<f64>, atomics: &[AtomicMetrics], cuts: Option<&[bool]>) -> Vec<(usize, usize)> {
         let text = self.text.utf16();
         let len = text.len();
         let breaks = &self.breaks;
@@ -497,19 +502,25 @@ impl InlineParagraph {
                 e += 1;
             }
             let candidate = |k: usize| if k < e { breaks[k] } else { hard_end };
+            let fits = |end| line_fits(self.line_width(start, end, atomics), w, self.block.text.scale);
             let (mut lo, mut hi) = (b, e + 1);
             let mut fit = None;
             while lo < hi {
                 let mid = (lo + hi) / 2;
                 let end = candidate(mid);
-                if line_fits(self.line_width(start, end, atomics), w, self.block.text.scale) {
+                if fits(end) {
                     fit = Some(end);
                     lo = mid + 1;
                 } else {
                     hi = mid;
                 }
             }
-            let end = fit.unwrap_or_else(|| candidate(b));
+            let end = match (fit, cuts) {
+                (Some(end), _) => end,
+                (None, None) => candidate(b),
+                // Beside a `nowrap` text, but not inside it.
+                (None, Some(nowrap)) => self.text.cut_word(start, candidate(b), |i| !(nowrap[i - 1] && nowrap[i]), fits),
+            };
             lines.push((start, end));
             start = end;
         }
@@ -519,9 +530,14 @@ impl InlineParagraph {
     /// Widest line when lines break only at forced breaks (max-content) or at every soft wrap
     /// opportunity (min-content), in layout units.
     pub fn intrinsic_width(&self, min_content: bool, atomics: &[AtomicMetrics]) -> f64 {
-        let lines = self.break_lines(if min_content { Some(0.0) } else { None }, atomics);
+        let lines = self.break_lines(min_content.then_some(0.0), atomics, self.min_content_cuts());
         let w = lines.iter().map(|&(s, e)| self.line_width(s, e, atomics)).fold(0.0, f64::max);
         snapped_width(w, self.block.text.scale)
+    }
+
+    /// Only the cuts of `anywhere` make the min-content width smaller (Chromium).
+    fn min_content_cuts(&self) -> Option<&[bool]> {
+        self.cuts.as_deref().filter(|_| self.block.overflow_wrap == OverflowWrap::Anywhere)
     }
 
     /// Shift of a box's baseline below its parent's baseline for `va` (top / bottom: 0, aligned
@@ -547,7 +563,16 @@ impl InlineParagraph {
     /// Lays the paragraph out in a content box `width` wide (None: max-content). `atomics`: the
     /// margin boxes of the atomic inlines, in order.
     pub fn layout(&self, width: Option<f64>, atomics: &[AtomicMetrics]) -> InlineLayout {
-        let ranges = self.break_lines(width, atomics);
+        self.layout_with(width, atomics, self.cuts.as_deref())
+    }
+
+    /// As narrow as its content lets it be. A box without width can have more lines: `break-word` cuts words there.
+    pub fn layout_min_content(&self, atomics: &[AtomicMetrics]) -> InlineLayout {
+        self.layout_with(Some(0.0), atomics, self.min_content_cuts())
+    }
+
+    fn layout_with(&self, width: Option<f64>, atomics: &[AtomicMetrics], cuts: Option<&[bool]>) -> InlineLayout {
+        let ranges = self.break_lines(width, atomics, cuts);
         let mut out = InlineLayout { atomics: vec![(0.0, 0.0); self.atomic_count], ..Default::default() };
         let n_boxes = self.boxes.len();
         let mut top = 0.0;
