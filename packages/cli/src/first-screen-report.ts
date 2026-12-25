@@ -24,6 +24,9 @@ export interface StackFrame {
   column: number;
 }
 
+/** The place in the sources of a position in a file of the bundle (`app.js` without `file`). */
+export type SourceLookup = (line: number, column: number, file?: string) => SourceLocation | null | undefined;
+
 export interface FirstScreenError {
   file: string;
   line: number;
@@ -98,7 +101,7 @@ const appSource = (file: string): boolean =>
  */
 export function firstScreenErrors(
   bakes: { locale?: string | null; text: unknown }[],
-  where: (line: number, column: number, file?: string) => SourceLocation | null | undefined,
+  where: SourceLookup,
   lineOf: (file: string, line: number) => string,
   strong = false,
   fallback: SourceLocation = { file: 'app.js', line: 1, column: 1 },

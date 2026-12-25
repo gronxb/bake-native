@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { firstScreenErrors, rootPropErrors, stackFrames } from './first-screen-report.ts';
+import { firstScreenErrors, rootPropErrors, stackFrames, type SourceLookup } from './first-screen-report.ts';
 import { pageListIssues } from '@bake-native/compiler';
 import { rootPropParams } from '@bake-native/compiler';
 import type { BuildTools } from './build-bundle.ts';
@@ -186,11 +186,7 @@ export function formatCaughtError(
   err: CaughtRenderError,
   entry: string,
   label: string,
-  where?: (
-    line: number,
-    column: number,
-    file?: string,
-  ) => { file: string; line: number; column: number } | null | undefined,
+  where?: SourceLookup,
 ): string {
   const mapped = where
     ? stackFrames(err.stack)
