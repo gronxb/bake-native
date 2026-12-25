@@ -54,12 +54,12 @@ pub(crate) fn inherit_inline_style(
             }
             StyleKey::Color => o.color = argb_to_rgba(inherited.color),
             StyleKey::FontSize => {
-                o.font_size = f64::from(inherited.font_size);
-                // Where this is left, the cascade computes a child's size from `medium` again.
-                o.font_size_keyword_factor = inherited_keyword_factor(
-                    parent_css.or(root_css).and_then(|p| p.font_size_keyword_factor),
-                    inline.relative_font_size(),
-                );
+                if let Some(relative) = inline.relative_font_size() {
+                    o.font_size = f64::from(inherited.font_size);
+                    // Where this is left, the cascade computes a child's size from `medium` again.
+                    let parent = parent_css.or(root_css).and_then(|p| p.font_size_keyword_factor);
+                    o.font_size_keyword_factor = inherited_keyword_factor(parent, relative);
+                }
             }
             StyleKey::FontWeight => o.font_weight = i64::from(inherited.font_weight),
             StyleKey::FontStyle => o.italic = inherited.font_style == 1,

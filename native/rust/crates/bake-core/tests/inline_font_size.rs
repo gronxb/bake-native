@@ -5,7 +5,7 @@
 //! `chrome-headless-shell --dump-dom --force-device-scale-factor=<1|3> file://<page>`. Both scales give the same numbers.
 mod support;
 use bake_core::node::Node;
-use bake_core::style_keys::{StyleKey, UNIT_EM, UNIT_PERCENT, UNIT_POINT, UNIT_REM, UNIT_UNSET};
+use bake_core::style_keys::{StyleKey, UNIT_AUTO, UNIT_EM, UNIT_PERCENT, UNIT_POINT, UNIT_REM, UNIT_UNSET};
 use bake_core::tags::Tag;
 use support::{MockDoc, mock_doc};
 
@@ -169,6 +169,23 @@ fn an_inline_em_size_under_an_absolute_one_is_absolute_for_the_children() {
     }
 }
 
+/// The page's own size is the parent's size at the top of the tree: 15px there, and nothing is left of `medium`.
+#[test]
+fn an_inline_em_size_at_the_top_starts_from_the_size_of_the_page() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet("body { font-size: 15px }");
+        doc.load_stylesheet(CSS);
+        let root = doc.root;
+        let parent = append(&mut doc, root, Tag::View, "");
+        doc.set_style(parent, StyleKey::FontSize, 1.2, UNIT_EM);
+        let same = text(&mut doc, parent, "same");
+        let mono = text(&mut doc, parent, "mono");
+        commit(&mut doc);
+        assert_eq!([size(parent), size(same), size(mono)], [18.; 3]);
+    }
+}
+
 #[test]
 fn children_follow_an_inline_size_that_changes_and_goes() {
     unsafe {
@@ -186,6 +203,56 @@ fn children_follow_an_inline_size_that_changes_and_goes() {
                 seen.push([size(same), size(mono)]);
             }
             assert_eq!(seen, [[15., 15.], [20., 20.], [16., 13.]], "{tag:?}: 15px, 20px, no size");
+        }
+    }
+}
+
+/// The children in this order: `same`, `mono`, and `mono` below a View that has no rule.
+unsafe fn follow(steps: &[(&str, Option<(f64, u8)>, [f32; 3])]) {
+    let mut doc = mock_doc();
+    doc.load_stylesheet(CSS);
+    doc.load_stylesheet(".abs16 { font-size: 16px }");
+    let root = doc.root;
+    let parent = append(&mut doc, root, Tag::View, "");
+    let between = append(&mut doc, parent, Tag::View, "");
+    let nodes = [text(&mut doc, parent, "same"), text(&mut doc, parent, "mono"), text(&mut doc, between, "mono")];
+    let mut wrong = Vec::new();
+    for (step, &(class, inline, expected)) in steps.iter().enumerate() {
+        let (value, unit) = inline.unwrap_or((0., UNIT_UNSET));
+        doc.set_class_list(parent, class);
+        doc.set_style(parent, StyleKey::FontSize, value, unit);
+        commit(&mut doc);
+        let got = nodes.map(|node| size(node));
+        if got.iter().zip(expected).any(|(g, e)| (g - e).abs() >= 1e-3) {
+            wrong.push(format!("step {step}, class `{class}`, inline {inline:?}: {got:?}, Chromium {expected:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The parent keeps its px, but a monospace child counts from 13px or from the parent's px.
+#[test]
+fn children_follow_a_size_with_the_same_px_that_is_absolute_or_not() {
+    let (none, px16, em, px19) = (None, Some((16., UNIT_POINT)), Some((1.2, UNIT_EM)), Some((19.2, UNIT_POINT)));
+    unsafe {
+        follow(&[("", none, [16., 13., 13.]), ("", px16, [16.; 3]), ("", none, [16., 13., 13.])]);
+        follow(&[("", em, [19.2, 15.6, 15.6]), ("", px19, [19.2; 3]), ("", em, [19.2, 15.6, 15.6])]);
+        follow(&[("", Some((100., UNIT_PERCENT)), [16., 13., 13.]), ("", Some((1., UNIT_REM)), [16.; 3])]);
+    }
+}
+
+/// The same for a size of a class.
+#[test]
+fn children_follow_a_class_with_the_same_px_that_comes_and_goes() {
+    unsafe { follow(&[("", None, [16., 13., 13.]), ("abs16", None, [16.; 3]), ("", None, [16., 13., 13.])]) }
+}
+
+/// Chromium drops a negative size and `auto`: the size and its share of `medium` stay.
+#[test]
+fn an_inline_value_that_is_no_size_changes_nothing() {
+    for (value, unit) in [(-10., UNIT_PERCENT), (-1., UNIT_EM), (-5., UNIT_POINT), (-1., UNIT_REM), (0., UNIT_AUTO)] {
+        unsafe {
+            follow(&[("", Some((value, unit)), [16., 13., 13.]), ("own", Some((value, unit)), [20.; 3])]);
         }
     }
 }
