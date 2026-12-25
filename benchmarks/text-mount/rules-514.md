@@ -213,5 +213,14 @@ Changed on 2026-12-25: the trial stood before `mount`. This was written at 17:08
 Neither the trial nor `update` had run. The trial needs about 2,000 MiB, after which `mount` could be short of the space it starts with.
 Nothing in `mount` or `update` depends on the trial: it decides only about the two remount pages.
 
-**Starts of the new side before the leases:** `2fba55954` was started once on each of `text-wrapped-mount` and `text-wrapped-update`, on API 34, for the pictures and to see how long a run takes.
-The output of the kit went to `/dev/null`, so nobody saw a measured time. Only the seconds of the whole run and the two pictures were kept.
+**Starts before the leases, with the builds of the leases:** on API 34, from 17:01 to 17:03 on 2026-12-25.
+
+| Side | `text-wrapped-mount` | `text-wrapped-update` |
+|---|---|---|
+| `main` `d297aa706` | 6: one for the picture, five to see how long a run takes | 1, for the picture |
+| new `2fba55954` | 1, for the picture | 1, for the picture |
+| planted `4deee2e52` | 1, for the picture | 1, for the picture |
+
+- The output of the kit went to `/dev/null`, so nobody saw a measured time. Only the seconds of whole runs and the pictures were kept.
+- Earlier builds of `main` at the same commit ran from 05:28 to 11:47 in the trials, the controls and the earlier comparisons, also on these two pages. Their times were seen,
+  and the numbers of rounds come from their spread. None of those runs is in the result of a lease.
