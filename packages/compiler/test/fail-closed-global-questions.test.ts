@@ -1,8 +1,10 @@
 // A question whether a global exists is no use of it: `globalThis.X` gives undefined for a name nobody set (ECMAScript
 // OrdinaryGet), so the build refuses the use that no question protects, and not the question.
+import { parseSync } from '@tsrx/oxc/parser';
 import { parseAst } from 'vite';
 import { describe, expect, test } from 'vitest';
 import { globalIssues } from '../src/fail-closed/globals.ts';
+import { freeReferences } from '../src/fail-closed/scope.ts';
 
 const refused = (code: string): string[] => globalIssues(parseAst(code)).map((i) => i.subject);
 
@@ -184,6 +186,22 @@ describe('a use that no question protects stays refused', () => {
   ])('%s', (_, code, name) => {
     expect(refused(code)).toContain(name);
   });
+});
+
+test('an Octane code block with functions in what it renders', () => {
+  const { program } = parseSync(
+    'App.tsrx',
+    `const b = globalThis.Buffer;
+     export function App() @{
+       const label = 'a';
+       <view onPress={() => { const c = label; if (b) b.from(c); }}>
+         <text onPress={function named() { return EventSource; }}>{label}</text>
+       </view>
+     }`,
+  );
+  expect(JSON.stringify(program)).toContain('"JSXCodeBlock"');
+  const unguarded = freeReferences(program).filter((r) => !r.guarded && r.name !== 'globalThis');
+  expect(unguarded.map((r) => r.name)).toEqual(['EventSource']);
 });
 
 // Known limits: the check does not see these, and they crash when they run.
