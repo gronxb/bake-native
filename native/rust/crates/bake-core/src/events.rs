@@ -611,7 +611,8 @@ pub unsafe fn is_focusable(node: *const Node) -> bool {
                 Some(crate::controls::ControlKind::Spinner | crate::controls::ControlKind::Progress | crate::controls::ControlKind::Meter))
 }
 
-/// Collect sequential keyboard focus order inside `scope` (respecting positive `tabindex` first, then tree order).
+/// Collect sequential keyboard focus order inside `scope` (positive `tabindex` first, then
+/// [`crate::reading_order::reading_order`]).
 pub unsafe fn collect_focus_order(scope: *mut Node) -> Vec<*mut Node> {
     let mut positive: Vec<(i32, usize, *mut Node)> = Vec::new();
     let mut zero: Vec<*mut Node> = Vec::new();
@@ -639,7 +640,7 @@ pub unsafe fn collect_focus_order(scope: *mut Node) -> Vec<*mut Node> {
             }
             *counter += 1;
         }
-        for &c in &(*n).children {
+        for &c in crate::reading_order::reading_order(&*n).iter() {
             walk(c, positive, zero, counter);
         }
     }

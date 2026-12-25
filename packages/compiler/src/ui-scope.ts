@@ -4,6 +4,8 @@
 // no-op. Names and prop names are @expo/ui's; Header and TabBar are BakeNative's navigation chrome.
 
 export interface UiComponentSpec {
+  /** The root of a renderer package exports it too. */
+  fromRoot?: true;
   props: string[];
   values?: Record<string, string[]>;
 }
@@ -16,7 +18,7 @@ const COMMON = ['testID', 'style', 'hidden'];
  */
 export const UI_COMPONENTS: Record<string, UiComponentSpec> = {
   Host: { props: ['children', 'matchContents', 'colorScheme', ...COMMON], values: { colorScheme: ['light', 'dark'] } },
-  BottomSheet: { props: ['children', 'isPresented', 'onIsPresentedChange', 'accessibilityLabel'] },
+  BottomSheet: { props: ['children', 'isPresented', 'onIsPresentedChange', 'preventDismiss', 'accessibilityLabel'] },
   Column: { props: ['children', 'spacing', 'alignment', ...COMMON], values: { alignment: ['start', 'center', 'end'] } },
   Row: { props: ['children', 'spacing', 'alignment', ...COMMON], values: { alignment: ['start', 'center', 'end'] } },
   Spacer: { props: ['size', 'flexible', 'testID'] },
@@ -28,6 +30,7 @@ export const UI_COMPONENTS: Record<string, UiComponentSpec> = {
   Switch: { props: ['value', 'onValueChange', 'label', 'disabled', 'testID'] },
   Checkbox: { props: ['value', 'onValueChange', 'label', 'disabled', 'testID'] },
   Slider: {
+    fromRoot: true,
     values: { appearance: ['native'] },
     props: [
       'appearance',
@@ -159,6 +162,8 @@ export const UI_LATER: Record<string, string> = {
   useNativeState: 'useState from octane (state is controlled from JS: value + onChangeText)',
 };
 
+const SLIDER_COLORS = 'no color prop: each platform draws the slider in its own colors';
+
 /** Props @expo/ui has that @bake-native/octane/ui does not (yet), with what to use instead. */
 export const UI_PROPS_LATER: Record<string, string> = {
   modifiers: 'style (platform modifiers are in @bake-native/octane/swift-ui)',
@@ -169,6 +174,13 @@ export const UI_PROPS_LATER: Record<string, string> = {
   readOnly: 'render the value as Text',
   autoFocus: 'nothing yet (focus is not moved on mount on native targets)',
   snapPoints: 'BottomSheet sizes itself to its content',
+  'aria-label': 'accessibilityLabel',
+  minimumValue: 'min',
+  maximumValue: 'max',
+  onSlidingComplete: 'onValueChange (it runs for every new value)',
+  minimumTrackTintColor: SLIDER_COLORS,
+  maximumTrackTintColor: SLIDER_COLORS,
+  thumbTintColor: SLIDER_COLORS,
 };
 
 // ---------------------------------------------------------------- @bake-native/octane/swift-ui

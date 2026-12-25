@@ -310,7 +310,13 @@ impl NativeHostConfig for CHostVTable {
     }
 
     #[inline(always)]
-    fn set_text_insets(&mut self, view: Self::View, [top, right, bottom, left]: [f32; 4]) -> bool {
+    fn set_text_insets(
+        &mut self,
+        view: Self::View,
+        [top, right, bottom, left]: [f32; 4],
+        // No C host breaks lines, so there is nothing to pass.
+        _: bool,
+    ) -> bool {
         let Some(f) = self.set_text_insets else { return false };
         unsafe { f(self.ctx, view, top, right, bottom, left) };
         true

@@ -70,3 +70,7 @@ To rebuild the TTF, save the linked sources using the filenames below in one dir
 | `notosanssc.ttf` | [Noto Sans SC](https://github.com/google/fonts/blob/a85815a42757630ce188fdad368c2dfc444d4773/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf) | [OFL 1.1](fonts/notosanssc-OFL.txt) |
 | `notosansarabic.ttf` | [Noto Sans Arabic](https://github.com/google/fonts/blob/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosansarabic/NotoSansArabic%5Bwdth%2Cwght%5D.ttf) | [OFL 1.1](fonts/notosansarabic-OFL.txt) |
 | `notoemoji.ttf` | [Noto Emoji](https://github.com/google/fonts/blob/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf) | [OFL 1.1](fonts/notoemoji-OFL.txt) |
+
+## Lines of the bench texts
+
+`bench-lines.json` is for `tests/line_ends_chromium.rs`: Geist's advances and kerning for the letters of the 6,000 texts of the bench page of #1008, in 1/1000 em, and the words after which Chromium 159.0.8154.6 on Windows ends their lines, at 15 px in a box of 280 px. The lines of a text with one node are the same at `--force-device-scale-factor` 1, 2 and 3.
