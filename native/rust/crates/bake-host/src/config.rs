@@ -106,6 +106,9 @@ pub trait NativeHostConfig {
     fn set_custom(&mut self, view: Self::View, payload: &CustomPayload);
     fn set_sticky(&mut self, view: Self::View, sticky: Option<&StickyConstraint>);
     fn set_scroll_to(&mut self, view: Self::View, x: f32, y: f32, animated: bool);
+    /// The height of the page in the scroll view of the root, with the bottom padding of the root. Only when it changed,
+    /// after the frames of the commit. A host that reads `content_height` itself ignores it.
+    fn set_page_height(&mut self, _view: Self::View, _height: f32) {}
 
     // -- GPU hotpath --
     fn supports_direct_transform(&self) -> bool {
