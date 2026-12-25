@@ -87,6 +87,8 @@ pub struct Node {
     pub computed: StyleComputed,
     /// Optional compositor-bypass direct transform/opacity overrides (survive restyles).
     pub(crate) keyboard_y: f32,
+    /// Follows the keyboard, also while it is closed and `keyboard_y` is 0.
+    pub(crate) keyboard_bound: bool,
     pub direct_transform: Option<crate::style::Transform2D>,
     pub direct_transform_origin: Option<(f32, f32)>,
     pub direct_opacity: Option<f32>,
@@ -163,6 +165,13 @@ pub struct Node {
 }
 
 impl Node {
+    /// Whether the host can move this box without a commit, moved at the moment or not. Such a box is a
+    /// stacking context, as with `will-change: transform`: what it holds must hang on its view to follow it.
+    /// Transforms and sticky boxes of the style are contexts by their computed values.
+    pub(crate) fn moves_without_commit(&self) -> bool {
+        self.keyboard_bound || self.direct_transform.is_some()
+    }
+
     /// Compose user * translate(0, y) without replacing the animation or its pivot.
     pub(crate) fn presented_transform(&self) -> crate::style::Transform2D {
         let mut t = self.computed.transform;
@@ -202,6 +211,7 @@ impl Node {
             container_size: None,
             computed,
             keyboard_y: 0.,
+            keyboard_bound: false,
             direct_transform: None,
             direct_transform_origin: None,
             direct_opacity: None,

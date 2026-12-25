@@ -23,6 +23,7 @@ pub(crate) fn paints_above_flow(node: &Node) -> bool {
     style.position != POSITION_STATIC
         || style.opacity < 1.0
         || style.establishes_fixed_cb()
+        || node.moves_without_commit()
         || node.css_computed.as_ref().is_some_and(|css| {
             css.c1.isolation == bake_css::CssIsolation::Isolate
         })
@@ -70,7 +71,7 @@ pub(crate) unsafe fn establishes_stacking_context(node: *const Node, overlays: &
     let style = &n.computed;
     n.is_root
         || style.establishes_fixed_cb()
-        || n.direct_transform.is_some()
+        || n.moves_without_commit()
         || style.opacity < 1.0
         || style.z_index != 0
         || n.style.get(StyleKey::ZIndex).is_some_and(|e| e.unit != UNIT_AUTO)
