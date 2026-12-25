@@ -82,6 +82,17 @@ mod tests {
         assert_eq!(size(&text, -2.0, 0, 120.0), ((120.0, 60.0), vec![f32::INFINITY, 150.0]));
     }
 
+    /// Android keeps a line that is one step of 1/64 px wider than its box. The share of the spacing makes two steps too
+    /// many into one, so the host would put the text on the line that has no room for it.
+    #[test]
+    fn a_text_that_does_not_fit_breaks_in_a_host_that_keeps_one_step() {
+        let height = |steps: f32| {
+            let host = |room: f32| Some((80.0_f32.min(room), if 80.0 <= room + 1.0 / 64.0 { 20.0 } else { 40.0 }));
+            spaced_size("abcdefgh", 10.0, 0, 160.0 - steps / 64.0, host).unwrap().1
+        };
+        assert_eq!([0.0, 1.0, 2.0, 3.0].map(height), [20.0, 20.0, 40.0, 40.0]);
+    }
+
     #[test]
     fn a_text_cut_to_one_line_is_measured_once() {
         assert_eq!(size(&"a".repeat(40), 2.0, 1, 120.0), ((120.0, 20.0), vec![f32::INFINITY]));
