@@ -14,6 +14,7 @@ const mixed = Array.from({ length: 30 }, (_, i) => 30 + ((i * 37) % 90));
 // `edits` is [at, removed, added, ...] in old rows, `added` the heights of the new rows in order,
 // `changed` new heights of old rows. `offset` is the distance from the top of the content. `keep` is the
 // first visible row from the start that is still there, as [old, new]: [-1, -1] for none, [-2, -2] at the start.
+// With `text` a row is as high as its lines of 10 px, and Chromium keeps the line that is in view.
 const top = [
   ['2 rows at the front', { edits: [0, 0, 2] }],
   ['2 rows behind the first row', { edits: [1, 0, 2] }],
@@ -28,6 +29,7 @@ const top = [
   ['all visible rows leave', { edits: [4, 5, 0] }],
   ['all rows are replaced', { edits: [0, 30, 30] }],
   ['2 rows between visible rows', { edits: [6, 0, 2] }],
+  ['2 rows between visible rows, different heights', { edits: [6, 0, 2], added: [40, 65] }],
   ['2 rows below', { edits: [20, 0, 2] }],
   ['a row above grows, 2 rows at the front', { edits: [0, 0, 2], changed: { 3: 110 } }],
   ['the first visible row grows', { edits: [], changed: { 4: 110 } }],
@@ -55,6 +57,14 @@ const end = [
   ],
   ['at the very top, 2 rows added and the fixed top row leaves', { offset: 0, edits: [29, 1, 2] }],
   ['top row half in view, 2 rows behind it', { offset: 25, edits: [29, 0, 2] }],
+  ['at the start, 2 newest rows, different heights', { offset: 1300, edits: [0, 0, 2], added: [40, 65] }],
+  ['2 rows between visible rows, different heights', { offset: 875, edits: [11, 0, 2], added: [40, 65] }],
+  [
+    'at the very top, 2 rows behind the fixed top row, different heights',
+    { offset: 0, edits: [29, 0, 2], added: [40, 65] },
+  ],
+  ['a visible row above the lowest one grows', { offset: 875, edits: [], changed: { 10: 110 } }],
+  ['the lowest visible row, cut and full of text, grows', { offset: 875, edits: [], changed: { 8: 110 }, text: true }],
 ];
 
 const turned = ({ edits, changed, added, ...rest }) => {
@@ -84,8 +94,15 @@ const measure = (c) =>
       const list = document.body.firstChild;
       const row = (height) => {
         const node = document.createElement('div');
-        node.style.cssText = `flex:none;height:${height}px`;
+        node.style.cssText = 'flex:none;font:8px/10px monospace';
+        resize(node, height);
         return node;
+      };
+      const resize = (node, height) => {
+        if (!c.text) node.style.height = height + 'px';
+        while (c.text && node.children.length < height / 10) {
+          node.append(Object.assign(document.createElement('div'), { textContent: 'text' }));
+        }
       };
       let nodes = c.rows.map(row);
       // In a `column-reverse` the document starts at the bottom, where the last row of an `end` list is.
@@ -112,7 +129,7 @@ const measure = (c) =>
         old = at + removed;
       }
       next.push(...nodes.slice(old));
-      for (const [i, height] of Object.entries(c.changed)) nodes[i].style.height = height + 'px';
+      for (const [i, height] of Object.entries(c.changed)) resize(nodes[i], height);
       // Rows that stay are never touched.
       for (const node of nodes) if (!next.includes(node)) node.remove();
       inDocument(next).forEach((node, i) => node.isConnected || list.insertBefore(node, list.children[i] ?? null));
@@ -128,7 +145,8 @@ const measured = [];
 for (const c of cases) {
   const { from, to, keep } = await measure(c);
   if (from !== c.offset) throw new Error(`${c.name}: the list is at ${from}, not at ${c.offset}`);
-  measured.push({ ...c, keep, expected: to });
+  const { text, ...data } = c;
+  measured.push({ ...data, keep, expected: to });
 }
 const file = fileURLToPath(new URL('cases.json', import.meta.url));
 const lines = measured.map((c) => '    ' + JSON.stringify(c)).join(',\n');
