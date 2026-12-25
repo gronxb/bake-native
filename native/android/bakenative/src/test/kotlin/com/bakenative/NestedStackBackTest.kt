@@ -137,7 +137,8 @@ class NestedStackBackTest : StackTestBase() {
             pushIn("search", "found")
             back()
             assertEquals("popped in the other tab", listOf("found"), popped.toList())
-            assertTrue("a tab that is not selected takes Back", !dispatcher.hasEnabledCallbacks())
+            back()
+            assertEquals("a tab that is not selected takes Back", listOf("found"), popped.toList())
             popped.clear()
             views.getValue("bn-tab-search").visibility = View.GONE
             home.visibility = View.VISIBLE
@@ -191,6 +192,19 @@ class NestedStackBackTest : StackTestBase() {
         screen.inStack("second", "deactivate")
         assertEquals("one of them inactive", listOf(false, false), listOf(beside("sheet"), beside("second")))
         assertEquals("an unknown one", false, beside("other"))
+    }
+
+    /** Tabs without a "deactivate" in between: the user is in the one that was selected last, not at the newest page. */
+    @Test
+    fun ofTwoStacksBesideEachOtherTheOneSelectedLastTakesBack() {
+        home().innerIn("list").pushIn("sheet", "a").innerIn("list", "second").pushIn("second", "b")
+        screen.activateTab("sheet")
+        back()
+        assertEquals("the one selected last", listOf("a"), screen.popped.toList())
+        screen.inStack("sheet", "deactivate")
+        back()
+        assertEquals("the other one, now alone", listOf("a", "b"), screen.popped.toList())
+        assertBackPops("list")
     }
 
     /** In one commit the new tab can turn active before the old one is inactive. */

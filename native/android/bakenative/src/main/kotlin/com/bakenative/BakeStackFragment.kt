@@ -87,6 +87,13 @@ internal open class BakeStackFragment : Fragment() {
     /** False for a tab that is not selected. It leaves Back alone, and so do the stacks in its pages. */
     private var isSelected = true
 
+    /** Its place among all selections. */
+    var selection = 0L
+        private set
+
+    /** The stacks of which only one is selected at a time, such as the tabs of a root. */
+    protected open val siblings: Iterable<BakeStackFragment> get() = emptyList()
+
     private var lastOuter = WeakReference<BakeStackFragment>(null)
 
     /** The stack that holds this one in a page. A covered page is out of the window, so the last answer stays. */
@@ -100,8 +107,12 @@ internal open class BakeStackFragment : Fragment() {
             return lastOuter.get()?.takeIf(stacks::contains)
         }
 
-    /** Selected and not covered, and so is every stack around it. */
-    val isActive: Boolean get() = isSelected && outer?.let { it.isActive && it.shows(place) } != false
+    /** Selected and not covered, in a stack that is active. Two stacks beside each other can both be it. */
+    val isInFront: Boolean get() = isSelected && outer?.let { it.isActive && it.shows(place) } != false
+
+    /** In front, and the one selected last of those beside it. */
+    val isActive: Boolean
+        get() = isInFront && siblings.none { it.selection > selection && it.outer === outer && it.isInFront }
 
     /** Whether [place] is not under a later page of this stack. */
     private fun shows(place: View?): Boolean {
@@ -282,6 +293,7 @@ internal open class BakeStackFragment : Fragment() {
     /** The user selected this tab. False when its manager cannot do it now. */
     fun select(): Boolean {
         isSelected = true
+        selection = ++selections
         if (!takePrimary()) return false
         sync()
         syncOthers(activity)
@@ -382,5 +394,6 @@ internal open class BakeStackFragment : Fragment() {
         /** Those that live, for [top]. Each leaves with its root, its fragment or its activity. Main thread only. */
         val stacks = ArrayList<BakeStackFragment>()
         var pushes = 0L
+        var selections = 0L
     }
 }

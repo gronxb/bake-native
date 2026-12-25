@@ -10,6 +10,10 @@ import androidx.fragment.app.FragmentActivity
 internal class BakeTabFragment : BakeStackFragment() {
     val rootKey get() = "bn-root-" + requireArguments().getString("tab")
     override val staysPrimary: Boolean get() = true
+
+    /** The other tabs of this root, and this one. */
+    var tabs: () -> Iterable<BakeTabFragment> = { emptyList() }
+    override val siblings get() = tabs()
 }
 
 internal class BakeTabStacks(
@@ -28,13 +32,9 @@ internal class BakeTabStacks(
     private class Tab(val id: String, val host: BakeTabFragment) {
         lateinit var stack: BakeScreenStack
         var page: View? = null
-
-        /** Its place among all activations. */
-        var activation = 0L
     }
     private val tabs = mutableMapOf<String, Tab>()
     private var initialTab: String? = null
-    private var activations = 0L
 
     /** The tab whose page the header and the tab bar follow. */
     private var shown: Tab? = null
@@ -50,7 +50,7 @@ internal class BakeTabStacks(
 
     /** The innermost stack that is active and that JavaScript did not hide. */
     private val active: Tab?
-        get() = innermost(tabs.values.filter { it.host.isActive && isShown(it) }, { it.activation }, ::outer)
+        get() = innermost(tabs.values.filter { it.host.isActive && isShown(it) }, { it.host.selection }, ::outer)
 
     val hasActiveTab: Boolean get() = active != null
 
@@ -103,7 +103,7 @@ internal class BakeTabStacks(
 
     /** The id of another active stack beside this one, not in a page of it or around it. Only development asks. */
     private fun beside(id: String): String? {
-        val shown = tabs.values.filter { it.host.isActive && isShown(it) }
+        val shown = tabs.values.filter { it.host.isInFront && isShown(it) }
         val tab = shown.firstOrNull { it.id == id } ?: return null
         return shown.firstOrNull { it !== tab && it.host.outer === tab.host.outer }?.id
     }
@@ -146,6 +146,7 @@ internal class BakeTabStacks(
             findWithin = findWithin)
         if (!host.mount(manager, slot, "bn-tab-" + id, onEnded = tab.stack::hostEnded)) return null
         host.onHidden = ::follow
+        host.tabs = { tabs.values.map { it.host } }
         if (tabs.isEmpty()) initialTab = id
         tabs[id] = tab
         return tab
@@ -180,7 +181,6 @@ internal class BakeTabStacks(
         val tab = known?.takeIf { it.host.isAdded } ?: mount(id) ?: return false
         if (action == "activate") {
             if (!tab.host.select()) return false
-            tab.activation = ++activations
             tab.host.fit()
             shown = null
             follow()

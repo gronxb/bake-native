@@ -38,8 +38,8 @@ export function claimStackId(stackId) {
 }
 
 /**
- * In development, reports two active stacks beside each other. Back then goes to the one whose page came last. A stack
- * in a page of another one is fine. The host knows which it is, and answers with the id of the other stack.
+ * In development, reports two active stacks beside each other. Back then goes to the one activated last. A stack in a
+ * page of another one is fine. The host knows which it is, and answers with the id of the other stack.
  */
 export function checkStacksBeside(stackId, driver) {
   if (!IS_DEV) return;
