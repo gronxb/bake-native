@@ -93,7 +93,7 @@ test('a prop a view does not have is left out', () => {
         alt: 'Cover',
       },
     ],
-    ['bake-container', { role: 'button', accessibilityRole: 'button' }],
+    ['bake-container', { 'data-bake-button': 'true', role: 'button', accessibilityRole: 'button' }],
   ]);
   assert.deepEqual(events(batches[0]), ['click', 'click']);
   assert.equal(ref.current, null, 'Image does not take a ref');
@@ -447,10 +447,11 @@ test('every property that passes through is one the conversion writes as it is',
     'backgroundColor',
     'borderColor',
     'color',
+    '--gap',
   ];
-  // The list is every property the adapter has.
+  // The list is every property the adapter has, and a custom property.
   for (const name of names) validateStyleProperty(name, undefined);
-  for (const name of ['backfaceVisibility', 'writingDirection', 'constructor', '__proto__', 'toString', '0']) {
+  for (const name of ['backfaceVisibility', 'writingDirection', 'constructor', '__proto__', 'toString', '0', '-gap']) {
     assert.throws(() => validateStyleProperty(name, undefined), /Unsupported React Native style/, name);
     assert.equal(passesThrough('View', name), false, name);
     assert.equal(passesThrough('Text', name), false, name);
@@ -536,4 +537,35 @@ test('one inline value over a StyleSheet style reaches the host, and goes again'
   root.render(Card, { pressed: false });
   assert.deepEqual(styles(), { width: 100, opacity: 0.5 });
   assert.ok(host._stats.commits > 0);
+});
+
+test('a custom property over a StyleSheet style reaches the host as text, and goes again', async () => {
+  const { createMockHost, createSignalSession } = await import('@bake-native/core/host');
+  const signal = createSignalSession(createMockHost());
+  const element = (id) => ({ id });
+  const driver = {
+    id: 'native',
+    signal,
+    events: { classify: () => null },
+    updates: { classify: () => 'update' },
+    getPublicInstance: (_, id) => element(id),
+    hasPublicInstance: () => true,
+    prepareBatch: (_, batch) => ({ apply: () => signal.applyBatch(batch, root, element) }),
+  };
+  const root = reactRenderer.createRoot(driver);
+  signal.setHostContext(root, element);
+  const { card, theme } = StyleSheet.create({ card: { width: 100 }, theme: { width: 100, '--gap': '4px' } });
+  const Card = ({ style }) => h(View, { style });
+  for (const [style, expected] of [
+    [card, undefined],
+    [[card, { '--gap': '8px' }], '--gap:8px;'],
+    [[card, { '--gap': '9px' }], '--gap:9px;'],
+    [[card, false], undefined],
+    [theme, '--gap:4px;'],
+    [[theme, { '--gap': 2, '--accent': 'red' }], '--gap:2;--accent:red;'],
+    [{ '--gap': null, '--accent': undefined, width: 100 }, undefined],
+  ]) {
+    root.render(Card, { style });
+    assert.equal(signal.getHandle(1).attrs.get('style'), expected);
+  }
 });

@@ -109,9 +109,9 @@ fn deterministic_measure_text(req: &OwnedTextMeasureReq) -> Size {
     let italic_bonus = if req.italic != 0 { 1.02 } else { 1.0 };
     // Rounded to `f32` once, as a width that a host gives. Rounded at each step, 4 characters of 11px are a bit wider than
     // 26.4px, and in a box of 26.4px they need a second line.
-    let glyph_advance =
-        (f64::from(font_size) * 0.6 * bold_bonus * italic_bonus + f64::from(req.letter_spacing)).max(1.0);
-    let raw_w = (char_count as f64 * glyph_advance) as f32;
+    // No letter has a smallest width, as in a browser: five letters of 1 px are 2.5 px wide there.
+    let glyph_advance = f64::from(font_size) * 0.6 * bold_bonus * italic_bonus + f64::from(req.letter_spacing);
+    let raw_w = (char_count as f64 * glyph_advance).max(0.0) as f32;
     // Only an infinite width means "no limit". A width of 0 leaves one character on each line.
     let width = if req.max_width.is_finite() {
         raw_w.min(req.max_width)
@@ -119,7 +119,7 @@ fn deterministic_measure_text(req: &OwnedTextMeasureReq) -> Size {
         raw_w
     };
     let mut lines = if req.max_width.is_finite() {
-        (raw_w / req.max_width).ceil().clamp(1.0, char_count as f32) as u32
+        (raw_w / req.max_width).ceil().max(1.0).min(char_count as f32) as u32
     } else {
         1
     };
@@ -131,6 +131,7 @@ fn deterministic_measure_text(req: &OwnedTextMeasureReq) -> Size {
 
 impl NativeHostConfig for MockHostConfig {
     type View = MockViewId;
+    const BREAKS_LINES: bool = true;
 
     #[inline(always)]
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void {
@@ -260,11 +261,12 @@ impl NativeHostConfig for MockHostConfig {
         self.calls.push(HostCall::SetText { view, runs: owned });
     }
 
-    fn set_text_insets(&mut self, view: Self::View, insets: [f32; 4]) -> bool {
+    fn set_text_insets(&mut self, view: Self::View, insets: [f32; 4], unbroken: bool) -> bool {
         if let Some(runs) = self.views.get_mut(&view).and_then(|state| state.text_runs.as_mut()) {
             runs.insets = insets;
+            runs.unbroken = unbroken;
         }
-        self.calls.push(HostCall::SetTextInsets { view, insets });
+        self.calls.push(HostCall::SetTextInsets { view, insets, unbroken });
         true
     }
 

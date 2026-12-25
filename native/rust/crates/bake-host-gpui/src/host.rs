@@ -91,6 +91,8 @@ pub struct BakeDesktopHost {
     synced_images: HashMap<u64, String>,
     bundle_image_sizes: Option<HashMap<String, (f32, f32)>>,
     decoded_image_notified: HashMap<u64, String>,
+    /// What became of images while there was no runtime to hear it.
+    early_images: Vec<handle::ImageEvent>,
     media_cache: SharedMediaCache,
     text_edits: HashMap<u64, TextEditState>,
     focused_value_on_entry: text_commit::CommittedValue,

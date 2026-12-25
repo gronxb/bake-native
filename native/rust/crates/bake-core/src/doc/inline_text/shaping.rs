@@ -220,7 +220,9 @@ mod tests {
             let ends = piece_ends(text, None);
             ends.iter().map(|&end| String::from_utf16(&units[std::mem::replace(&mut start, end)..end]).unwrap()).collect::<Vec<_>>()
         };
-        assert_eq!(pieces("a.com/b/c?d=1"), ["a.com/b/c?d=1"]);
+        assert_eq!(pieces("a.com/b/c&d=1"), ["a.com/b/c&d=1"]);
+        // Chromium breaks a line after a "?" (`bake-text/corpus/breaks.json`).
+        assert_eq!(pieces("a.com/b/c?d=1"), ["a.com/b/c?", "d=1"]);
         assert_eq!(pieces("Mina  Kim\tis"), ["Mina", " ", " ", "Kim", "\t", "is"]);
         assert_eq!(pieces("well-known 合同"), ["well-", "known", " ", "合", "同"]);
         assert_eq!(pieces("a😀 b\nc"), ["a", "😀", " ", "b", "\n", "c"]);

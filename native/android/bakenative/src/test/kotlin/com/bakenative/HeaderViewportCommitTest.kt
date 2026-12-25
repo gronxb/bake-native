@@ -39,6 +39,8 @@ internal object NativeCalls {
     val language = mutableListOf<String>()
     /** The user's languages, as the core got them. */
     val textLanguages = mutableListOf<String>()
+    /** Type and payload of every event of a node, in order. */
+    val nodeEvents = mutableListOf<Pair<String, Any?>>()
     var js: (() -> Unit)? = null
     /** Runs inside the next native commit, as what it flushes does. */
     var inNextCommit: (() -> Unit)? = null
@@ -54,6 +56,7 @@ internal object NativeCalls {
         prefetchesUser = false
         language.clear()
         textLanguages.clear()
+        nodeEvents.clear()
         js = null
         inNextCommit = null
         depth = 0
@@ -168,7 +171,16 @@ class ShadowNativeRoot : ShadowViewGroup() {
 
     // jni_events.rs drops an event without a node unless it is pointerover or closerequest.
     @Implementation
-    fun nativeDispatchEvent(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Boolean = false
+    fun nativeDispatchEvent(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Boolean {
+        NativeCalls.nodeEvents += type to extra
+        return false
+    }
+
+    @Implementation
+    fun nativeDispatchEventFlags(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Int {
+        NativeCalls.nodeEvents += type to extra
+        return 0
+    }
 
     @Implementation
     fun nativeDispatchHostEvent(handle: Long, name: String, payload: Any?) {

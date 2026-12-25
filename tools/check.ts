@@ -458,29 +458,21 @@ const STEPS = {
     ),
   ],
   react: () => [
-    step('Router paths, params and search types', 'pnpm', [
-      'exec',
-      'tsc',
-      '--ignoreConfig',
-      '--noEmit',
-      '--strict',
-      '--module',
-      'nodenext',
-      '--target',
-      'es2022',
-      'packages/router-core/test/navigation.types.ts',
-      'tests/e2e/router/hooks.types.ts',
+    step('Router paths, params and search types', vitest, [
+      'run',
+      'packages/router-core/test/navigation-types.test.ts',
     ]),
     step('Framework-independent List slot pool', 'node', ['--test', 'packages/core/src/list-slot-pool.test.js']),
-    step('React commits, React Native primitives and lists, SwiftUI controls', vitest, [
+    step('React commits, primitives and lists, Octane templates, SwiftUI controls', vitest, [
       'run',
       'packages/react/src/native-reconciler.test.ts',
       'packages/router-core/src/router.test.ts',
       'packages/router-core/src/state.test.ts',
       'packages/router-core/src/tabs.test.ts',
-      'packages/react/src/primitives.test.ts',
-      'packages/react/src/primitives.native.test.ts',
-      'packages/react/src/primitives.release.test.ts',
+      'packages/react/src/primitives.',
+      'focus-commit.test.ts',
+      'packages/octane/src/native-attributes.test.ts',
+      'packages/octane/src/pressable-button.test.ts',
       'packages/react/src/host-calls.test.ts',
       'packages/react/src/list.test.ts',
       'packages/octane/src/list.test.ts',
@@ -489,8 +481,7 @@ const STEPS = {
       'tests/parity/fail-closed-regression.test.ts',
     ]),
     step('React coin list quotes', vitest, ['run', 'examples/react-coin-list/quotes.test.ts']),
-    // The packs of the React Holo Cards (examples/holo-cards/react/src/packs.ts).
-    step('React Holo Cards packs', vitest, ['run', 'examples/holo-cards/react/packs.test.ts']),
+    step('React Holo Cards packs (react/src/packs.ts)', vitest, ['run', 'examples/holo-cards/react/packs.test.ts']),
   ],
   'js-build': () => [
     step(

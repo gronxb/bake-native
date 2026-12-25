@@ -8,6 +8,7 @@ mod callbacks;
 mod char_widths;
 mod commit;
 mod restyle;
+mod scroll_limit;
 mod computed_style;
 mod dump_paints;
 mod font_metrics;
@@ -21,6 +22,7 @@ pub use inline_text::{PaintFragment, RunDirection};
 mod keyboard;
 pub use keyboard::{KeyboardFrame, SCROLL_FOCUS};
 mod layout_dump;
+mod letter_spacing;
 mod line_count;
 mod layout_queries;
 mod layout_pass;
@@ -52,6 +54,7 @@ mod touch;
 pub use touch::*;
 mod transitions;
 mod tree;
+mod unbroken;
 
 pub use callbacks::{
     CanvasPresenter, CharAdvancesFn, DocHooks, EllipsisWidthFn, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
@@ -196,6 +199,8 @@ pub struct DocCore {
     /// Changes of boxes with one of `SILENT_HANDLERS`, and how many of them JS has read or was told to read.
     layout_changes: u32,
     layout_reported: u32,
+    scroll_moves: Vec<*mut Node>,
+    unreported_scrolls: Vec<u64>,
     page_background: page_background::PageBackground,
     pub dpr: f32,
     pub dark_mode: bool,
@@ -236,6 +241,7 @@ impl<H: NativeHostConfig> Doc<H> {
     pub fn new_with_host(host: H, root_view: H::View) -> Box<Self> {
         let hooks = host.legacy().map(DocHooks::from).unwrap_or_default();
         let mut doc = Box::new(Self { core: DocCore::new(hooks), host });
+        doc.css.host_draws_switch = !H::SYSTEM_DRAWS_SWITCH;
         let owner = std::ptr::from_mut(&mut *doc).cast();
         doc.init_root(owner, H::view_to_raw(root_view));
         doc
@@ -269,6 +275,8 @@ impl DocCore {
             layout_state: LayoutState::new(),
             layout_changes: 0,
             layout_reported: 0,
+            scroll_moves: Vec::new(),
+            unreported_scrolls: Vec::new(),
             page_background: Default::default(),
             dpr: 1.0,
             dark_mode: false,

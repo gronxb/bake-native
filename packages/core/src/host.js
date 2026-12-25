@@ -62,6 +62,7 @@ export {
   svgImageTextMessage,
   svgTextIssue,
   unsentEventIssue,
+  unusedPropIssue,
   valueChecked,
 } from './markup-support.js';
 export { checkRuntimeCssVar, validateInlineCssVarValue } from './css-var-validation.js';

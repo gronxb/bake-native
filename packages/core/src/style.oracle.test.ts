@@ -621,6 +621,8 @@ const patches = [
   'css text',
   'overlap',
   'overlap in base',
+  'custom property',
+  'custom property in base',
 ];
 const patchInputs = fc.record({ shape: fc.constantFrom(...patches), n: dp, warm: fc.boolean() });
 oracleProperty({
@@ -655,6 +657,8 @@ oracleProperty({
       'css text': { fontSize: '24px', lineHeight: '1.5' },
       overlap: { borderRadius: n },
       'overlap in base': { borderRadius: n, borderTopLeftRadius: n + 1 },
+      'custom property': { '--gap': n },
+      'custom property in base': { '--gap': `${n}px`, left: n },
       falsy: {},
       unsheeted: { top: n },
       limit: { left: n },
@@ -669,6 +673,7 @@ oracleProperty({
         shadowRadius: n,
         flexGrow: n,
         ...(shape.startsWith('overlap') && { borderTopLeftRadius: n + 2 }),
+        ...(shape === 'custom property in base' && { '--gap': '1px', '--accent': 'red' }),
       },
     };
   },
@@ -734,6 +739,9 @@ const invalid: Record<string, unknown[]> = {
   ['__proto__']: [null, 1, {}],
   toString: ['red'],
   madeUp: [undefined, 42],
+  // A custom property is a supported name (CSS Variables 1), and its value is one CSS text.
+  '--accent': ['rgb(1', '', ' ', 'a;b', NaN, true, {}, []],
+  '-accent': ['red', 1],
   width: [NaN, Infinity, {}, false],
   minHeight: [{}, true],
   padding: ['auto', '-1%'],
@@ -1184,6 +1192,8 @@ oracleProperty({
       pointerEvents: 'none',
       opacity,
       zIndex: -n,
+      '--gap': n,
+      '--Accent': color,
     };
     if (shape === 'css text') {
       Object.assign(plain, {
@@ -1444,7 +1454,7 @@ oracleProperty({
     return { shape, n, offset, tr, flex: shape === 'nonfinite' ? NaN : undefined };
   },
   model({ offset, n, tr }) {
-    const host: Style = { width: n };
+    const host: Style = { width: n, '--gap': n, '--accent': 'red' };
     if (offset && typeof offset === 'object' && 'height' in offset) host.shadowOffset = offset;
     if (tr === 'instance') host.transform = `translate(${n}px, ${-n}px)`;
     return { host, broken: true, own: true, mutable: true };
@@ -1460,6 +1470,10 @@ oracleProperty({
           width: n,
           height: {},
           unknown: n,
+          '-unknown': n,
+          '--gap': n,
+          '--accent': 'red',
+          '--object': {},
           color: 'red',
           shadowOffset: offset,
           flex,

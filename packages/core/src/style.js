@@ -51,6 +51,8 @@ for (const kind of ['margin', 'padding']) {
 register('flex', FLEX);
 for (const name of ['shadowColor', 'shadowOffset', 'shadowRadius', 'shadowOpacity', 'elevation'])
   register(name, SHADOW);
+// A CSS variable (`--name`) is written as it is on every component, as the opacity is.
+const ruleOf = (name) => rules[name] ?? (name.startsWith('--') ? rules.opacity : undefined);
 
 export const ABSOLUTE_FILL_OBJECT = Object.freeze({
   position: 'absolute',
@@ -62,7 +64,7 @@ export const ABSOLUTE_FILL_OBJECT = Object.freeze({
 
 /** Throws for a property or value the adapter does not support, and returns the property's rule. */
 function checkStyleProperty(key, value, component) {
-  const rule = rules[key];
+  const rule = ruleOf(key);
   if (!rule)
     throw new Error(
       `Unsupported React Native style "${key}". Use a supported style property or move the rule to a className stylesheet.`,
@@ -93,7 +95,7 @@ export function validateStyleProperty(key, value, component) {
  * as an object (host-calls.ts).
  */
 export function passesThrough(component, name) {
-  const rule = rules[name];
+  const rule = ruleOf(name);
   return rule !== undefined && rule.write === AS_IS && (!rule.text || component === 'Text');
 }
 
@@ -211,7 +213,7 @@ export function createStyleEngine(checked) {
         rule = checkStyleProperty(name, value, kind.name);
         if (value == null) continue;
       } else {
-        rule = rules[name];
+        rule = ruleOf(name);
         if (rule === undefined || (rule.text && !text)) continue;
         if (name === 'shadowOffset') {
           if (value == null || typeof value !== 'object' || Array.isArray(value)) continue;
@@ -316,7 +318,7 @@ export function createStyleEngine(checked) {
               let patchVal;
               for (const name in second) {
                 const value = second[name];
-                const rule = rules[name];
+                const rule = ruleOf(name);
                 if (rule === undefined || (rule.text && !text)) continue;
                 const type = typeof value;
                 const write = rule.write;

@@ -326,7 +326,10 @@ export function TextInput(props) @{
 }
 
 export function BottomSheet(props) @{
-  const dismiss = () => props.onIsPresentedChange(false);
+  // A held sheet still answers Back. Without an answer Back would go to the page below it.
+  const dismiss = () => {
+    if (!props.preventDismiss) props.onIsPresentedChange(false);
+  };
   <Modal visible={props.isPresented}
     backdropColor={WEB ? 'rgba(0, 0, 0, 0.1)' : 'rgba(0, 0, 0, 0.2)'}
     onRequestClose={dismiss} onPressOutside={dismiss}
