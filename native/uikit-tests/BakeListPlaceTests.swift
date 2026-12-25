@@ -428,6 +428,25 @@ final class BakeListPlaceTests: XCTestCase {
     }
   }
 
+  /// Each row looks like the one that its slot had before, so no commit comes after a bind.
+  @MainActor
+  func testEqualRowsHaveTheirOwnHeightAfterAScroll() throws {
+    let (window, root) = try makeRoot(estimate: 100, first: 50)
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let list = try XCTUnwrap(list(in: root))
+    list.layoutIfNeeded()
+    for _ in 0..<20 {
+      list.setContentOffset(CGPoint(x: 0, y: list.contentOffset.y + 60), animated: false)
+      list.layoutIfNeeded()
+    }
+    let visible = list.indexPathsForVisibleItems.map(\.item).sorted()
+    XCTAssertGreaterThan(visible.first ?? 0, 9, "SETUP: these rows have the slots of others")
+    XCTAssertEqual(visible.filter { abs(list.metrics.rowExtent(at: $0) - 50) > 0.5 }, [], "rows that kept the estimate")
+  }
+
   /// Each pass brings about two more rows into view, so three passes are not enough.
   @MainActor
   func testRowsMuchLowerThanTheEstimateSettleAndThenAskForNoLayout() throws {
