@@ -121,13 +121,38 @@ final class ContentHeaderTitleTests: XCTestCase {
     XCTAssertEqual(bakeArgb(try XCTUnwrap(label("Page", in: header)).textColor), 0xFFFF_0000)
   }
 
-  func testTheTitleFollowsAPageThatChanges() async throws {
+  func testTheTitleFollowsAPageThatChangesWhileTheHeaderStays() async throws {
     let root = try await open(page: Self.light, systemDark: true)
+    try assertReadable(in: root)
+    let header = try XCTUnwrap(root.findHeaderView(in: root.pageContentView))
+    let (spec, page) = (header.specNumber, root.backgroundColor)
     let css = "body { background-color: \(Self.dark) }"
     XCTAssertEqual(bake_native_doc_set_stylesheet(try XCTUnwrap(root.core), "test", 4, css, css.utf8.count), 0)
     root.simulateCommitForTesting()
     await drainMainQueue()
+    XCTAssertEqual(header.specNumber, spec, "the header is the same")
+    XCTAssertNotEqual(root.backgroundColor, page, "the page has another color")
     try assertReadable(in: root)
+  }
+
+  /// No commit follows the move. The header is seen again when it leaves the bar, and then it has its color.
+  func testAHeaderThatLeavesTheNavigationBarIsReadableAtOnce() async throws {
+    for (page, systemDark) in [(Self.light, true), (Self.dark, false)] {
+      let host = UIViewController()
+      let nav = UINavigationController(rootViewController: host)
+      let root = try await open(page: page, systemDark: systemDark, of: host)
+      let header = try XCTUnwrap(root.findHeaderView(in: root.pageContentView))
+      XCTAssertTrue(header.hostedExternally, "the header starts in the navigation bar")
+      let window = try XCTUnwrap(root.window)
+      nav.setViewControllers([], animated: false)
+      window.rootViewController = host
+      window.layoutIfNeeded()
+      if !header.hostedExternally { try assertReadable(in: root) }
+      await drainMainQueue()
+      XCTAssertNil(host.navigationController)
+      XCTAssertEqual(header.alpha, 1)
+      try assertReadable(in: root)
+    }
   }
 }
 #endif
