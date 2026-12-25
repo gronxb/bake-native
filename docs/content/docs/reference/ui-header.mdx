@@ -162,16 +162,19 @@ Some parts of an iOS header follow other rules. Set `titleColor` and `tintColor`
 
 | Part | Its color without the props |
 | --- | --- |
-| Actions, iOS 26 and later | As the title without `titleColor`. |
-| Text actions, before iOS 26 | White over a dark page, else the tint of the bar. |
+| Actions in the navigation bar, iOS 26 and later | As the title without `titleColor`. |
+| Text actions in the navigation bar, before iOS 26 | White where the rules above give a light title, else the tint of the bar. |
 | Icon actions and actions with a badge, before iOS 26 | The tint of the bar. |
-| Actions, when the host app set a bar tint | That tint. White over a dark page when the host lets [the page style its bar](/docs/reference/swift-api#host-bar). |
-| Title in a root added with `root.mount(in:)` | Dark in light mode, light in dark mode, whatever the page's color is. |
+| Actions, when the host app set a bar tint | That tint. White where the title would be light, when the host lets [the page style its bar](/docs/reference/swift-api#host-bar). |
+| Title in a root added with `root.mount(in:)`, sized with `fitsContent`, or smaller than the screen without a navigation controller | Dark in light mode, light in dark mode, whatever the page's color is. |
 | Title in a full-screen root without a navigation controller | Light over a dark page. Over a light page it follows the system, so it is light in dark mode. |
+| Actions in the roots of the last two rows | The tint of the views around them, blue by default. |
+
+A host app that fixes the mode of one view controller [changes the title too](/docs/reference/swift-api#fixed-look).
 
 In a brownfield app, a header without colors keeps a bar the host app styled. These props replace that look while the header is shown: `backgroundColor`, `titleColor`, `transparent`, `blurEffect` and `shadowVisible={false}`. `tintColor` changes only the buttons.
 
-On Android, macOS, Windows and the web, the default colors follow the system's light or dark mode, not the page. In an Android app with its own action bar, the theme of that bar decides.
+On Android, macOS, Windows and the web, the default colors follow the system's light or dark mode, not the page. In an Android app with its own action bar, the theme of that bar decides the title color, also when `titleColor` is set.
 
 ### Header actions [#items]
 
