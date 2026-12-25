@@ -124,6 +124,16 @@ Writes return `changes` and `lastInsertRowId`.
 
 Use `executeBatch(db, statements)` for a transaction that rolls back if a statement fails.
 
+To decide between statements, start the transaction yourself: run `BEGIN`, then `COMMIT` or `ROLLBACK`, each with `execute`.
+
+- The transaction belongs to the handle, not to your function. Until it ends, every other call on that handle becomes part of it. Open a second handle for work that must stay apart.
+- A second `BEGIN` or an `executeBatch` inside it fails with `E_FAILED`. Use `SAVEPOINT` and `RELEASE` for a part that you may take back.
+- `close` rolls back a transaction that is still open.
+
+On Android this needs version 1.1.4 of this module; before it, a call after `BEGIN` could wait forever. Run `npx bake module upgrade sqlite` if yours is older.
+
+Close every handle that you open. On Android an open database keeps a thread of its own until `close`.
+
 Invalid handles, empty SQL or unsupported parameters raise `E_ARGUMENT` on queries and writes.
 
 Open `':memory:'` for a temporary database. On the web, this module rejects with `E_UNAVAILABLE`.
