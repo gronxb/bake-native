@@ -5,6 +5,7 @@ package bakenative.app.sqlite
 
 import android.content.Context
 import android.database.Cursor
+import android.database.DatabaseUtils
 import android.database.SQLException
 import android.database.sqlite.SQLiteCursor
 import android.database.sqlite.SQLiteDatabase
@@ -102,6 +103,7 @@ class SqliteModule(context: Context) : SqliteSpec() {
             throw BakeNativeModuleError("E_ARGUMENT", "Sqlite.execute: SQL contains NUL byte")
         }
         return requireEntry(handle).run(handle, "execute") { db ->
+            if (begins(sql)) requireNoTransaction(db)
             db.compileStatement(sql).use { statement ->
                 bindProgram(statement, params ?: emptyList())
                 statement.execute()
@@ -122,6 +124,7 @@ class SqliteModule(context: Context) : SqliteSpec() {
         }
         val boundParams = params ?: emptyList()
         return requireEntry(handle).run(handle, "query") { db ->
+            if (begins(sql)) requireNoTransaction(db)
             val factory = SQLiteDatabase.CursorFactory { _, masterQuery, editTable, query ->
                 bindProgram(query, boundParams)
                 SQLiteCursor(masterQuery, editTable, query)
@@ -142,12 +145,17 @@ class SqliteModule(context: Context) : SqliteSpec() {
             }
         }
         requireEntry(handle).run(handle, "executeBatch") { db ->
+            requireNoTransaction(db)
             db.beginTransaction()
             try {
-                for (sql in statements) db.execSQL(sql)
+                for (sql in statements) {
+                    if (begins(sql)) requireNoTransaction(db)
+                    db.execSQL(sql)
+                }
                 db.setTransactionSuccessful()
             } finally {
-                db.endTransaction()
+                // A statement of the batch can have ended the transaction.
+                if (db.inTransaction()) db.endTransaction()
             }
         }
     }
@@ -192,10 +200,23 @@ class SqliteModule(context: Context) : SqliteSpec() {
         private fun unknownHandle(handle: String) =
             BakeNativeModuleError("E_ARGUMENT", "Sqlite: unknown or closed database handle \"$handle\"")
 
-        /** What SQLite refuses is `E_FAILED` in JS. */
+        private fun begins(sql: String) =
+            DatabaseUtils.getSqlStatementType(sql) == DatabaseUtils.STATEMENT_BEGIN
+
+        /**
+         * SQLite has no transaction inside a transaction. Android counts them instead, and when an
+         * inner one fails, the outer COMMIT takes everything back without an error.
+         */
+        private fun requireNoTransaction(db: SQLiteDatabase) {
+            if (db.inTransaction()) throw SQLException("cannot start a transaction within a transaction")
+        }
+
+        /** What SQLite refuses is `E_FAILED` in JS. Android reports a COMMIT without BEGIN as a wrong state. */
         private inline fun <T> sqlite(member: String, work: () -> T): T = try {
             work()
         } catch (e: SQLException) {
+            throw BakeNativeModuleError("E_FAILED", "Sqlite.$member failed: ${e.message ?: e}")
+        } catch (e: IllegalStateException) {
             throw BakeNativeModuleError("E_FAILED", "Sqlite.$member failed: ${e.message ?: e}")
         }
 
