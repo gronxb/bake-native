@@ -178,7 +178,7 @@ impl<H: NativeHostConfig> Doc<H> {
                     } else {
                         current + self.reveal(field, parent, next.height, plan.clearance)
                     };
-                    self.scroll_to(parent, (*parent).scroll_x, y, false);
+                    self.scroll_now(parent, (*parent).scroll_x, y, false);
                     settled = true;
                 }
             } else if !resized && b.y != old.y && !(*node).view.is_null() {

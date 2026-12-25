@@ -20,7 +20,8 @@ typedef struct JsiDocOps {
   void (*opacity_direct)(void *, bake_node *, float);
   void (*set_string)(void *, bake_node *, uint8_t, const uint8_t *, size_t);
   void (*focus)(void *, bake_node *, uint8_t, uint8_t);
-  void (*scroll_to)(void *, bake_node *, float, float, uint8_t);
+  // Returns 1 when the scroll waits for the next commit.
+  uint8_t (*scroll_to)(void *, bake_node *, float, float, uint8_t);
   void (*publish_background)(void *, bake_node *);
   void (*publish_custom_floats)(void *, bake_node *);
   void (*reparent)(void *, bake_node *, bake_node *, bake_node *);

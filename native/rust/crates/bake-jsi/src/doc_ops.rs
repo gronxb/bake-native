@@ -39,7 +39,8 @@ pub struct JsiDocOps {
     pub opacity_direct: unsafe extern "C" fn(Ctx, *mut Node, f32),
     pub set_string: unsafe extern "C" fn(Ctx, *mut Node, u8, *const u8, usize),
     pub focus: unsafe extern "C" fn(Ctx, *mut Node, u8, u8),
-    pub scroll_to: unsafe extern "C" fn(Ctx, *mut Node, f32, f32, u8),
+    /// Returns 1 when the scroll waits for the next commit.
+    pub scroll_to: unsafe extern "C" fn(Ctx, *mut Node, f32, f32, u8) -> u8,
     pub publish_background: unsafe extern "C" fn(Ctx, *mut Node),
     pub publish_custom_floats: unsafe extern "C" fn(Ctx, *mut Node),
     pub reparent: unsafe extern "C" fn(Ctx, *mut Node, *mut Node, *mut Node),
@@ -565,10 +566,8 @@ unsafe extern "C" fn scroll_to<H: NativeHostConfig>(
     x: f32,
     y: f32,
     animated: u8,
-) {
-    if let Some(doc) = owner::<H>(ctx, node) {
-        doc.scroll_to(node, x, y, animated != 0);
-    }
+) -> u8 {
+    owner::<H>(ctx, node).is_some_and(|doc| doc.scroll_to(node, x, y, animated != 0)).into()
 }
 
 #[unsafe(no_mangle)]

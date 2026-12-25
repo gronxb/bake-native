@@ -47,7 +47,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 self.bind_keyboard(scroller, SCROLL_PLAN, 0., origin);
             } else {
                 b.origin = None;
-                if from != origin { self.scroll_to(scroller, (*scroller).scroll_x, origin, false); }
+                if from != origin { self.scroll_now(scroller, (*scroller).scroll_x, origin, false); }
             }
         } else if !hiding && (action == REVEAL || action == REVEAL_SMOOTH) && contains_node(content, field) {
             let delta = self.reveal(field, scroller, frame.target.max(frame.height), gap);
@@ -60,7 +60,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 // Also without a distance: the end of the motion measures again.
                 self.bind_keyboard(scroller, SCROLL_PLAN, gap, delta);
             } else if delta != 0. {
-                self.scroll_to(scroller, (*scroller).scroll_x, from + delta, action == REVEAL_SMOOTH);
+                self.scroll_now(scroller, (*scroller).scroll_x, from + delta, action == REVEAL_SMOOTH);
             }
         }
     }
