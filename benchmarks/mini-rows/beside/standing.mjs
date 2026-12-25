@@ -1,16 +1,18 @@
 // Two services that always run on the Mac mini start `simctl` and `devicectl` every few seconds. Audit, 25 December 2026: such a start is a named
-// exception, listed and counted and no mark, when its parent process is one of these services. Unknown parent or a lane of ours: it marks as before.
-// The result says how many fell in each side. More than 1.5 times as many in one side as in another: it goes to Audit with the verdict.
+// exception, listed and counted and no mark, when its parent process is one of these services and it only asks. Unknown parent, a lane of ours, or a
+// start that acts (boot, install, launch, shutdown): it marks as before.
+// The result says how many fell in each side. More than 1.5 times as many in one side as in another, from 10 starts in all: it goes to Audit with the verdict.
 //
 // The services stand in standing-services.txt, a file of the machine that measures and of no branch: "<pattern for the whole command line> #
 // <neutral label>". No file, no exception.
-import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { patternsOf } from './host-processes.mjs';
 
 export const SERVICES = fileURLToPath(new URL('./standing-services.txt', import.meta.url));
-const PROGRAMS = new Set(['simctl', 'devicectl']);
+/** Only these words, all seen from the services on 25 December 2026. `--set` names the set of devices to ask about. */
+const ASKS = /^(?:\S*\/)?(?:simctl(?: --set \S+)? list|devicectl (?:list|device info))(?: |$)/;
 const MOST_UNEVEN = 1.5;
+const FEWEST = 10; // below it the counts say nothing, and the control row decides alone
 
 /** The services of the list. The label is what a result prints. */
 export function servicesOf(text) {
@@ -19,9 +21,9 @@ export function servicesOf(text) {
   return lines.map((line, i) => ({ pattern: patterns[i], label: line.split(' # ')[1].trim() }));
 }
 
-/** { service } when one of them started this process. The service itself has to be a child of launchd: a copy that a lane started is none. */
+/** { service } when one of them started this process to ask something. The service itself has to be a child of launchd: a copy that a lane started is none. */
 export function serviceOf({ parent, command }, all, services) {
-  if (!PROGRAMS.has(basename(command.split(' ')[0]))) return {};
+  if (!ASKS.test(command)) return {};
   const by = all.find(({ pid }) => pid === parent);
   const service = by?.parent === 1 && services.find(({ pattern }) => pattern.test(by.command));
   return service ? { service: service.label } : {};
@@ -36,5 +38,8 @@ export function startsLine(looks, sides) {
     looks.reduce((sum, [last, found]) => sum + (last === side ? found.filter((one) => one.service).length : 0), 0),
   );
   const said = `starts of standing services, no marks: ${sides.map((side, i) => `${side} ${counts[i]}`).join(', ')}`;
-  return Math.max(...counts) > MOST_UNEVEN * Math.min(...counts) ? `${said}. UNEVEN, to Audit with the verdict` : said;
+  const all = counts.reduce((sum, count) => sum + count, 0);
+  return all >= FEWEST && Math.max(...counts) > MOST_UNEVEN * Math.min(...counts)
+    ? `${said}. UNEVEN, to Audit with the verdict`
+    : said;
 }

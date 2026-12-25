@@ -4,7 +4,7 @@ Each row's verdict is made twice, with all pairs and without the marked ones (tw
 Rows whose name fits $JUDGED decide the exit status: 0 = each has a verdict, 2 = at least one is closed. 1 = the part did not end."""
 import importlib.util, json, os, re, sys
 from twice import judged_twice
-MOST_UNEVEN = 1.5  # times as many starts of the standing services in one side as in the other
+MOST_UNEVEN, FEWEST = 1.5, 10  # times as many starts of the standing services in one side as in the other, from so many in all
 
 
 def load(path):
@@ -28,7 +28,7 @@ def starts_line(starts, path):
     last = {r["pair"] + 1: r["side"] for r in map(json.loads, open(path))}
     n = {side: sum(k for i, k in enumerate(starts, 1) if last.get(i) == side) for side in ("base", "other")}
     said = f"starts of standing services, no marks: base {n['base']}, other {n['other']}"
-    return said + (". UNEVEN, to Audit with the verdict" if max(n.values()) > MOST_UNEVEN * min(n.values()) else "")
+    return said + (". UNEVEN, to Audit with the verdict" if sum(n.values()) >= FEWEST and max(n.values()) > MOST_UNEVEN * min(n.values()) else "")
 
 
 def answer(gate, row, n, control, mode):
