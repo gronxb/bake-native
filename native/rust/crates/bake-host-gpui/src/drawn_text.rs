@@ -82,6 +82,12 @@ impl DrawnText {
         }
     }
 
+    /// The lines of each text that a painter broke itself, one count per painter. For `tests/blurred_text.rs`.
+    #[doc(hidden)]
+    pub fn counts(&self) -> Vec<Vec<u32>> {
+        self.nodes.values().filter(|d| !d.lines.is_empty()).map(|d| d.lines.clone()).collect()
+    }
+
     pub(crate) fn is_drawn(&self, node: usize) -> bool {
         self.nodes.get(&node).is_some_and(|d| d.from_core || !d.lines.is_empty())
     }

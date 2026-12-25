@@ -102,6 +102,7 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
   for (const path of [
     'native/uikit/Sources/BakeNativeRootView.swift',
     'native/uikit-tests/BakeUIKitTests.swift',
+    'registry/modules/enriched-markdown/EnrichedMarkdown.swift',
     'native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift',
     'Package.swift',
     'tools/build-rust-apple.sh',
