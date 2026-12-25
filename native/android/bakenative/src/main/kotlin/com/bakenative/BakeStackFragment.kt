@@ -84,8 +84,30 @@ internal open class BakeStackFragment : Fragment() {
     /** [isInView] at the last [measure]. */
     private var wasInView = true
 
-    /** False for a tab that is not selected. It leaves Back alone. */
-    var isSelected = true
+    /** False for a tab that is not selected. It leaves Back alone, and so do the stacks in its pages. */
+    private var isSelected = true
+
+    private var lastOuter = WeakReference<BakeStackFragment>(null)
+
+    /** The stack that holds this one in a page. A covered page is out of the window, so the last answer stays. */
+    val outer: BakeStackFragment?
+        get() {
+            val place = place?.takeIf { it.isAttachedToWindow }
+            if (place != null) {
+                val around = generateSequence(place.parent as? View) { it.parent as? View }
+                lastOuter = WeakReference(around.firstNotNullOfOrNull { view -> stacks.firstOrNull { it.place === view } })
+            }
+            return lastOuter.get()?.takeIf(stacks::contains)
+        }
+
+    /** Selected and not covered, and so is every stack around it. */
+    val isActive: Boolean get() = isSelected && outer?.let { it.isActive && it.shows(place) } != false
+
+    /** Whether [place] is not under a later page of this stack. */
+    private fun shows(place: View?): Boolean {
+        val page = (if (isAdded) childFragmentManager.fragments.lastOrNull()?.view else null) ?: return true
+        return generateSequence(place) { it.parent as? View }.any { it === page }
+    }
 
     /** A tab stays the primary fragment without a page too. */
     protected open val staysPrimary: Boolean get() = false
@@ -259,10 +281,17 @@ internal open class BakeStackFragment : Fragment() {
 
     /** The user selected this tab. False when its manager cannot do it now. */
     fun select(): Boolean {
+        isSelected = true
         if (!takePrimary()) return false
         sync()
         syncOthers(activity)
         return true
+    }
+
+    fun deselect() {
+        isSelected = false
+        sync()
+        syncOthers(activity)
     }
 
     private fun setPrimary(manager: FragmentManager, fragment: Fragment?): Boolean = try {
@@ -275,10 +304,13 @@ internal open class BakeStackFragment : Fragment() {
     private fun isIn(manager: FragmentManager, fragment: Fragment) =
         fragment.isAdded && fragment.parentFragmentManager === manager
 
-    /** The stack in this activity that Back is for: the one whose page came last. */
+    /** The stack in this activity that Back is for: the innermost one at the page that came last. */
     private fun top(except: BakeStackFragment? = null): BakeStackFragment? =
-        stacks.filter { it !== except && it.isOpen && it.isSelected && it.activity === activity }
-            .maxByOrNull { it.marks.last().order }
+        innermost(
+            stacks.filter { it !== except && it.isOpen && it.isActive && it.activity === activity },
+            newest = { it.marks.last().order },
+            outer = { it.outer },
+        )
 
     private fun successor(manager: FragmentManager): Fragment? =
         top(except = this)?.takeIf { isIn(manager, it) }
