@@ -52,18 +52,6 @@ export function newSince(before, now) {
   ];
 }
 
-/** What a look found: what is new, and with `still` what an earlier look found and that runs on. It writes into `now` which ones to follow. */
-export function step(before, now) {
-  const [known, followed] = [new Set(before.processes.map(({ key }) => key)), new Set(before.follow)];
-  const alive = now.processes.filter(({ key }) => followed.has(key));
-  const fresh = now.processes.filter(({ key, listed, load }) => !known.has(key) && (!listed || load));
-  now.follow = [...alive, ...fresh].map(({ key }) => key);
-  return [
-    ...newSince(before, now),
-    ...alive.map(({ name, since }) => ({ process: name, at: since, listed: false, still: true })),
-  ];
-}
-
 /** The state of the machine now. It names no path, no session and no argument of a command. */
 export function look({ lanes, patterns, ps, time = (file) => statSync(file).mtimeMs, user, self }) {
   const files = {};
@@ -108,7 +96,7 @@ export function watcher(lanes, now = () => state(lanes)) {
   let before;
   return () => {
     const at = now();
-    const found = before ? step(before, at) : [];
+    const found = before ? newSince(before, at) : [];
     before = at;
     return found;
   };
@@ -133,7 +121,8 @@ export const MOST_MARKED = 0.15; // of the pairs; with more of them the row cann
 
 /**
  * The rule of the audit of 2026-12-25. `looks`: what was found after pair 1, 2, ... of one lease. A look marks the pair before it. A process still
- * ran when it was seen, so it marks the next pair too. What ran before the first pair marks nothing: the look before it only remembers.
+ * ran when it was seen, so it marks the next pair too, and no later one: when it stays, it is there for both sides of each later pair, and the
+ * control shows whether it disturbs. What ran before the first pair marks nothing: the look before it only remembers.
  * `load`: a build, a test, an install or a device ran, which makes the row void. `unknown`: a look failed.
  */
 export function marksOf(looks) {
@@ -187,7 +176,7 @@ const counted = (known) =>
 /** The first line of a result. */
 export function besideLine(found) {
   const said = (one) => (one.lane ? `lane ${one.lane} at ${one.at}` : `${one.process} at ${one.at}`);
-  const seen = found.filter((one) => alarm(one) && !one.unknown && !heavy(one) && !one.still);
+  const seen = found.filter((one) => alarm(one) && !one.unknown && !heavy(one));
   const load = found.filter(heavy);
   const known = found.filter((one) => !alarm(one));
   return [
@@ -216,7 +205,7 @@ function main([action, kept, given]) {
   if (action !== 'look' || !given) throw new Error('see the first lines of this file');
   const now = state(given);
   const before = existsSync(kept) ? JSON.parse(readFileSync(kept, 'utf8')) : undefined;
-  const looks = before ? [...before.looks, step(before, now)] : [];
+  const looks = before ? [...before.looks, newSince(before, now)] : [];
   const found = looks.flat();
   writeFileSync(kept, JSON.stringify({ ...now, looks, found }));
   console.log(besideLine(found));

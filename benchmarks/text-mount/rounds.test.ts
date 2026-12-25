@@ -14,7 +14,6 @@ import {
   marksOf,
   newSince,
   printed,
-  step,
   watcher,
 } from './beside.mjs';
 import { isLoad, LIST, patternsOf, processesOf, unknown } from './host-processes.mjs';
@@ -380,6 +379,14 @@ test('the verdict is given twice, in the same way as twice.py does it', () => {
   );
 });
 
+const LOOKS: { name: string; looks: object[][]; pairs: number[]; load: boolean; unknown: boolean }[] = JSON.parse(
+  readFileSync(new URL('marks-cases.json', import.meta.url), 'utf8'),
+);
+
+test('the marks of the looks, in the same way as twice.py does it', () => {
+  for (const { name, looks, ...marks } of LOOKS) expect(marksOf(looks), name).toEqual(marks);
+});
+
 test('a build, a test, an install and a new device are load; a shell, an agent and a report are not', () => {
   for (const command of [
     '/usr/bin/java org.gradle.launcher.daemon.bootstrap.GradleDaemon',
@@ -434,15 +441,19 @@ test('planted, ours without load: a turn of a lane marks its round, and the verd
   expect(found.all?.answer).toBe('ok');
 });
 
-test('planted, not known: a program marks each round beside which it ran, and the one after it', () => {
+test('planted, not known: a program marks the round in which it was first seen, and the next one', () => {
   const texts = [asText(leaseBeside({})), asText(leaseBeside({ 6: program(5, '/opt/bin/codex --version') }))];
-  expect(answerOf(PLAN, texts).said).toBe('the same verdict without the 3 marked of 24 pairs'); // 5, 6 and 7
+  expect(answerOf(PLAN, texts).said).toBe('the same verdict without the 2 marked of 24 pairs');
   // The last round of a lease marks nothing in the next one, which is another boot.
   const last = [asText(leaseBeside({ 12: program(12, '/opt/bin/codex') })), asText(leaseBeside({}))];
   expect(answerOf(PLAN, last).said).toBe('the same verdict without the 1 marked of 24 pairs');
-  // One that never ends is beside too many.
-  const long = [asText(leaseBeside({})), asText(leaseBeside({ 99: program(5, '/opt/bin/codex') }))];
-  expect(answerOf(PLAN, long).closed).toBe('CANNOT ANSWER: 8 of 24 pairs are marked, more than 15 %. To the audit');
+  // One that stays is there for both sides of all later rounds.
+  const long = leaseBeside({ 99: program(3, '/opt/bin/codex') });
+  expect(marksOf(long.filter((line) => line.times).map((line) => (line.beside ?? []) as object[])).pairs).toEqual([
+    3, 4,
+  ]);
+  expect(besideOf([asText(long)]).line).toBe('lease 1: SOMETHING RAN BESIDE IT, 1 times: codex at 14:23:09');
+  expect(answerOf(PLAN, [asText(long), asText(leaseBeside({}))]).all?.answer).toBe('ok');
 });
 
 test('planted, ours with load: a build voids the row, also in one round of one lease', () => {
@@ -478,7 +489,7 @@ test('a verdict that hangs on one marked round is not told', () => {
 test('a program that was there before the first round marks nothing', () => {
   const before = seen(STARTED, { '/a/one.jsonl': 1, '/a/two.jsonl': 1 });
   const same = seen(STARTED, { '/a/one.jsonl': 1, '/a/two.jsonl': 1 });
-  expect(marksOf([step(before, same)])).toEqual({ pairs: [], load: false, unknown: false });
+  expect(marksOf([newSince(before, same)])).toEqual({ pairs: [], load: false, unknown: false });
 });
 
 test('the trial decides with all starts and without the marked ones', () => {

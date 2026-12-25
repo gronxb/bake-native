@@ -1,0 +1,127 @@
+[
+  {
+    "name": "nothing",
+    "looks": [[], [], []],
+    "pairs": [],
+    "load": false,
+    "unknown": false
+  },
+  {
+    "name": "starts in pair 3 and stays: 3 and 4 are marked",
+    "looks": [
+      [],
+      [],
+      [
+        {
+          "process": "codex",
+          "at": "14:23:09",
+          "listed": false
+        }
+      ],
+      [],
+      [],
+      []
+    ],
+    "pairs": [3, 4],
+    "load": false,
+    "unknown": false
+  },
+  {
+    "name": "a turn of a lane marks its pair only",
+    "looks": [
+      [],
+      [
+        {
+          "lane": "lane-a",
+          "at": "14:23:10"
+        }
+      ],
+      []
+    ],
+    "pairs": [2],
+    "load": false,
+    "unknown": false
+  },
+  {
+    "name": "in the last pair there is no next one",
+    "looks": [
+      [],
+      [],
+      [
+        {
+          "process": "codex",
+          "at": "14:23:09",
+          "listed": false
+        }
+      ]
+    ],
+    "pairs": [3],
+    "load": false,
+    "unknown": false
+  },
+  {
+    "name": "a known program marks nothing",
+    "looks": [
+      [
+        {
+          "process": "helper",
+          "at": "14:23:09",
+          "listed": true
+        }
+      ],
+      []
+    ],
+    "pairs": [],
+    "load": false,
+    "unknown": false
+  },
+  {
+    "name": "a build",
+    "looks": [
+      [],
+      [
+        {
+          "process": "java",
+          "at": "14:23:09",
+          "listed": false,
+          "load": true
+        }
+      ],
+      []
+    ],
+    "pairs": [2, 3],
+    "load": true,
+    "unknown": false
+  },
+  {
+    "name": "one more device, though its program is known",
+    "looks": [
+      [
+        {
+          "process": "qemu-system-aarch64",
+          "at": "14:23:09",
+          "listed": true,
+          "load": true
+        }
+      ],
+      []
+    ],
+    "pairs": [1, 2],
+    "load": true,
+    "unknown": false
+  },
+  {
+    "name": "a look that failed",
+    "looks": [
+      [],
+      [
+        {
+          "unknown": true
+        }
+      ]
+    ],
+    "pairs": [2],
+    "load": false,
+    "unknown": true
+  }
+]

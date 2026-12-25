@@ -74,6 +74,12 @@ class Parse(unittest.TestCase):
             self.assertTrue(said.startswith(alarm) and "f.txt" in said and "1.25" not in said, said)
             self.assertIn(rows, run.printed(alarm, rows, "f.txt", True))
 
+    def test_the_marks_are_those_of_beside_mjs(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(run.__file__)), "marks-cases.json"), encoding="utf8") as f:
+            for case in json.load(f):
+                wanted = {key: case[key] for key in ("pairs", "load", "unknown")}
+                self.assertEqual(twice.marks_of(case["looks"]), wanted, case["name"])
+
     def test_the_verdict_twice_is_that_of_beside_mjs(self):
         with open(os.path.join(os.path.dirname(os.path.abspath(run.__file__)), "twice-cases.json"), encoding="utf8") as f:
             cases = json.load(f)

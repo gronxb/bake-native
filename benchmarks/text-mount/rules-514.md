@@ -174,13 +174,15 @@ its conditions. No run of the new side has started.
     | Ours, with load: a build, a test, an install, a bundle, one more device | the row is void |
     | Not ours, or not known | marks its pair or round, which stays. Nobody looks for the cause |
 
-  - **What is marked:** the pair before the look. A program still ran when it was seen, so it marks the next pair too, and each one until it is gone.
+  - **What is marked:** the pair before the look. A program still ran when it was seen, so it marks the next pair too. One that stays marks no later pair:
+    it is there for both sides of them, and the control shows whether it disturbs. It stays in the first line, with the time of its start.
   - **The script makes the verdict twice before anybody sees a number,** with all pairs and without the marked ones. If both are the same, it holds, and the numbers
     of all pairs are reported. If they differ, or if more than 15 % of the pairs are marked, the row cannot answer and goes to the audit. When a control gives a limit, the narrower one of the two holds.
     `judgedTwice` in `beside.mjs` does it for `rounds.mjs` and `trial.mjs`, and `twice.py` for a kit in Python.
   - `run.py` does not judge twice: each alarm closes its numbers until the audit has decided, and then `--decided` prints them.
   - **What the look cannot know:** a build that starts and ends inside one pair, and what a lane did in its turn. The lane says it afterwards. If it was load, the row is void.
-    A build of the owner also voids the row, since a program does not say whose it is.
+    A program does not say whose it is, so a build of the owner closes the row too. The audit decides then, before anybody sees a number: if no lane of ours ran it,
+    its pairs are marked and the row is judged twice like any other.
   - **A row that breaks off is looked at once more,** since the disturbed round has no line of its own. If that look fails, the line says "not known", and the row goes to the audit.
 - **A lease that stopped before its first run is not started,** so it may start again. This holds only when its file has no line of a round, says `"finished":0`, and the
   reason is the process check or the free space at the start. The file is kept as `lease-<n>.not-started-<k>.jsonl`. If the same lease is stopped three times, it does not
