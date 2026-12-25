@@ -38,7 +38,7 @@ internal fun BakeNativeRootView.followConfiguration() {
     commitOpenDocument()
 }
 
-/** Outside the window the root heard of no change. Its texts look for themselves. */
+/** Before it was in the window the root heard of no change. Its texts look for themselves. */
 internal fun BakeNativeRootView.catchUpWithConfiguration() {
     val languages = host.measurer.useLanguagesOf(context)
     if (languages || environment.dark != isNight() || environment.fontScale != fontScaleNow()) followConfiguration()
