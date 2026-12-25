@@ -6,20 +6,17 @@
 //! style and no spacing, so the host itself measured the letters that it draws and finds the same lines again.
 use super::*;
 
-/// Two widths of one box: computed in two ways, they differ by less than this. Boxes are on 1/64 device pixel.
-const SAME_WIDTH: f32 = 0.002;
-
-/// Whether only the text's own line breaks end the lines of `node` in a content box of `width`. It only reads what the
+/// Whether only the text's own line breaks end the lines of `node` in a content box of `width` at `scale`. It only reads what the
 /// layout and the balancing have measured, so it costs no call.
-pub(super) fn is_unbroken(node: &Node, width: f32) -> bool {
+pub(super) fn is_unbroken(node: &Node, width: f32, scale: f32) -> bool {
     width > 0.0
         && if node.balanced_text.is_some() {
             // The host gets these lines as the text's own.
             node.balanced_from <= width
         } else if let Some(paragraph) = &node.paragraph {
-            paragraph.is_unbroken(width + SAME_WIDTH)
+            paragraph.is_unbroken(width, scale)
         } else {
-            node.unbroken_from.get() <= width + SAME_WIDTH
+            bake_text::line_fits(node.unbroken_from.get().into(), width.into(), scale.into())
         }
 }
 

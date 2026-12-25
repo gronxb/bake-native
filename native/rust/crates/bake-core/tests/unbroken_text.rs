@@ -597,23 +597,6 @@ fn a_host_that_breaks_no_lines_hears_nothing() {
     }
 }
 
-/// Chromium 159.0.8154.6 keeps a line that is 1/64 px wider than its box and breaks one that is 2/64 wider: 400 of 400
-/// and 0 of 400 lines (`src/test/chromium/line-fit.mjs` of the Android host). The core breaks a paragraph by that rule,
-/// so the host is told of the same boxes.
-#[test]
-fn a_paragraph_one_step_wider_than_its_box_is_told_as_unbroken() {
-    let seen = [0, 1, 2].map(|steps| unsafe {
-        let mut doc = mock();
-        let root = doc.root;
-        let width = 54.0 - f32::from(steps as u8) / 64.0;
-        let node = paragraph(&mut doc, root, ["abcd ", "efgh"], &format!("width: {width}px"));
-        commit(&mut doc);
-        ((*node).applied.frame.unwrap().h / 20.0, told(&doc, node))
-    });
-    assert_eq!(seen.map(|(lines, _)| lines), [1.0, 1.0, 2.0], "SETUP: the lines of the core");
-    assert_eq!(seen.map(|(_, told)| told), [true, true, false]);
-}
-
 /// A text in a box that is `steps` of 1/64 device px narrower than the `natural` width of its one line: how many lines
 /// the core gave it, and whether the host is told of an unbroken one.
 unsafe fn narrower(scale: f32, natural: f32, steps: f32, spaced: bool) -> (f32, bool) {
@@ -630,21 +613,21 @@ unsafe fn narrower(scale: f32, natural: f32, steps: f32, spaced: bool) -> (f32, 
     (((*node).applied.frame.unwrap().h / 20.0).round(), told(&doc, node))
 }
 
-/// Whatever the core's own step is at a scale, the host is told of the lines that the core made.
+/// Chromium 159.0.8154.6 keeps a line that is 1/64 device px wider than its box and breaks one that is 2/64 wider: 400 of
+/// 400 and 0 of 400 lines at `--force-device-scale-factor` 1, 2, 2.625 and 3 (`src/test/chromium/line-fit.mjs` of the
+/// Android host). The core has that rule for the lines it breaks, and tells the host of the same boxes.
 #[test]
-fn the_host_is_told_what_the_core_did_with_the_line_at_each_scale() {
+fn a_line_one_step_of_the_device_wider_than_its_box_stays() {
     let mut wrong = vec![];
     for (natural, spaced) in [(54.0, false), (63.0, true)] {
         for scale in [1.0, 2.0, 2.625, 3.0] {
-            for steps in [0.0, 1.0, 2.0, 64.0 * scale] {
-                let (lines, told) = unsafe { narrower(scale, natural, steps, spaced) };
-                let known = if steps == 0.0 { Some(1.0) } else if steps > 2.0 { Some(2.0) } else { None };
-                assert!(known.is_none_or(|known| known == lines), "SETUP: {lines} lines, {steps} steps, scale {scale}, spaced {spaced}");
-                if told != (lines == 1.0) {
-                    wrong.push((spaced, scale, steps, lines, told));
+            for (steps, expected) in [(0.0, (1.0, true)), (1.0, (1.0, true)), (2.0, (2.0, false)), (64.0 * scale, (2.0, false))] {
+                let seen = unsafe { narrower(scale, natural, steps, spaced) };
+                if seen != expected {
+                    wrong.push((spaced, scale, steps, seen));
                 }
             }
         }
     }
-    assert!(wrong.is_empty(), "(spaced, scale, steps, lines, told): {wrong:?}");
+    assert!(wrong.is_empty(), "(spaced, scale, steps, (lines, told)): {wrong:?}");
 }

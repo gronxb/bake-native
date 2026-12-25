@@ -30,8 +30,8 @@ internal object BakeTextLineBreaker {
 
     /**
      * A line can be this many steps of 1/64 device pixel wider than its box, as in Chromium, whose `AvailableWidthToFit`
-     * is the width of the box and one `LayoutUnit`. In the core this is `LAYOUT_UNIT` in `break_lines` (`bake-text`),
-     * which still counts it in CSS px (#1112).
+     * is the width of the box and one `LayoutUnit`. The core has the same rule for the lines it
+     * breaks, `line_fits` (`bake-text`).
      */
     const val FIT_STEPS = 1
 

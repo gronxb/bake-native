@@ -188,7 +188,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if vk == VIEW_KIND_TEXT {
             let meta = build_applied_text_meta(&*node, insets);
             let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
-            let unbroken = H::BREAKS_LINES && unbroken::is_unbroken(&*node, my_in_scroll.w - insets[1] - insets[3]);
+            let unbroken = H::BREAKS_LINES && unbroken::is_unbroken(&*node, my_in_scroll.w - insets[1] - insets[3], self.dpr);
             let unbroken_moved = std::mem::replace(&mut (*node).applied.unbroken, unbroken) != unbroken;
             let mut need_text = (dirty & DIRTY_TEXT) != 0
                 || !(*node).applied.text_applied

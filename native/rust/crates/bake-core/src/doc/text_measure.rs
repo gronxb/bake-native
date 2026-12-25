@@ -200,7 +200,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     || font_variant_numeric != 0
                     || n.computed.inherited.word_break != 0
                 {
-                    let styled = spaced_size(s, letter_spacing, ml, eff_max_w, |room| {
+                    let styled = spaced_size(s, letter_spacing, ml, eff_max_w, dpr, |room| {
                         metrics.styled(sm, n, s, ml, room, font_variant_numeric)
                     });
                     if let Some((mut out_w, mut out_h)) = styled {
@@ -217,15 +217,14 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                             out_h = lines * line_h_override;
                         }
                         if out_w < eff_max_w {
-                            let units = dpr * 64.0;
-                            out_w = ((out_w * units).ceil() / units).min(eff_max_w);
+                            out_w = (bake_text::snapped_width(out_w.into(), dpr.into()) as f32).min(eff_max_w);
                         }
                         return (out_w, out_h);
                     }
                 }
             }
             if metrics.available() {
-                let (mut out_w, mut out_h) = spaced_size(s, letter_spacing, ml, eff_max_w, |room| {
+                let (mut out_w, mut out_h) = spaced_size(s, letter_spacing, ml, eff_max_w, dpr, |room| {
                     Some(metrics.measure(Some(n), s, font_size, weight, ml, room))
                 })
                 .unwrap_or_default();
@@ -241,8 +240,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 // before the next flex or inline item starts. Keep constrained
                 // widths intact when the host has filled the entire line.
                 if out_w < eff_max_w {
-                    let units = dpr * 64.0;
-                    out_w = ((out_w * units).ceil() / units).min(eff_max_w);
+                    out_w = (bake_text::snapped_width(out_w.into(), dpr.into()) as f32).min(eff_max_w);
                 }
                 (out_w, out_h)
             } else {

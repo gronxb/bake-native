@@ -107,8 +107,9 @@ fn deterministic_measure_text(req: &OwnedTextMeasureReq) -> Size {
     }
     let bold_bonus = if req.weight >= 600 { 1.05 } else { 1.0 };
     let italic_bonus = if req.italic != 0 { 1.02 } else { 1.0 };
-    let glyph_advance = (font_size * 0.6 * bold_bonus * italic_bonus + req.letter_spacing).max(1.0);
-    let raw_w = char_count as f32 * glyph_advance;
+    // No letter has a smallest width, as in a browser: five letters of 1 px are 2.5 px wide there.
+    let glyph_advance = font_size * 0.6 * bold_bonus * italic_bonus + req.letter_spacing;
+    let raw_w = (char_count as f32 * glyph_advance).max(0.0);
     let width = if req.max_width.is_finite() && req.max_width > 0.0 {
         raw_w.min(req.max_width)
     } else {
