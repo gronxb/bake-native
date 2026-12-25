@@ -87,8 +87,7 @@ Every version whose range includes the published BakeNative keeps its address, a
 The build does not ask npm. It stops with a message when:
 
 - `registry/published.json` is missing, its `bake` is not a version like `1.0.0`, or `modules` is missing;
-- a module has no line, or a line has no module;
-- a line names a version that does not exist, or one that needs a newer BakeNative;
+- a module has no line, or a line names no module, no existing version, or one that needs a newer BakeNative;
 - an official module version has no `bake` range, or `*`.
 
 GitHub raw is not used: it would serve waiting versions too, and a URL we serve survives a move of repository or host.
