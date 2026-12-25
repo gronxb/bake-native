@@ -24,9 +24,9 @@ pub(super) fn focus_ring_quads(
 ) -> [RingQuad; 2] {
     focus_ring(radii, border_widths, scale, focus_ring_colors(windows, dark)).map(|line| {
         let half = line.width / 2.0;
-        let (bounds, corners) =
-            ring_quad_bounds_and_corners(snapped, line.radii.map(|r| r + half), [line.outset + half; 4]);
-        RingQuad { bounds, corners, width: px(line.width), argb: line.argb }
+        let radii = line.radii.map(|r| (r + half) / scale);
+        let (bounds, corners) = ring_quad_bounds_and_corners(snapped, radii, [(line.outset + half) / scale; 4]);
+        RingQuad { bounds, corners, width: px(line.width / scale), argb: line.argb }
     })
 }
 

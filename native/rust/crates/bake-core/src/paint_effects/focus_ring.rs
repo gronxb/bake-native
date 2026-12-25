@@ -7,7 +7,7 @@ use bake_svg::{BoxCanvas, RoundedRect};
 use super::geometry::argb_to_svg_rgba;
 use crate::doc::snap_border_width;
 
-/// One line of the ring, in CSS px: a stroke along a round rect around the box.
+/// One line of the ring, in device px: a stroke along a round rect around the box.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FocusRingLine {
     /// From the edge of the box out to the middle of the line. Negative inside the box.
@@ -33,6 +33,8 @@ pub fn focus_ring_colors(windows: bool, dark: bool) -> [u32; 2] {
 /// line lies on the edge of the box, the outer one a third of the ring, in whole device px, further out. Both have the
 /// box's own radii, but none below the width of the ring (`DefaultFocusRingCornerRadius`), so a square box has a round
 /// ring too. The ring moves in by 1 CSS px when the box has a border of that width on every side (`FocusRingOffset`).
+///
+/// `radii` and `border_widths` are in CSS px.
 pub fn focus_ring(radii: [f32; 4], border_widths: [f32; 4], scale: f32, colors: [u32; 2]) -> [FocusRingLine; 2] {
     let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
     let whole = |device: f32| (device + 1e-4).floor().max(1.0);
@@ -41,21 +43,26 @@ pub fn focus_ring(radii: [f32; 4], border_widths: [f32; 4], scale: f32, colors: 
     let border = border_widths.into_iter().fold(f32::INFINITY, f32::min);
     let inside = if (snap_border_width(border, scale) * scale).round() >= one { one } else { 0.0 };
     let line = |outset: f32, argb: u32| FocusRingLine {
-        outset: outset / scale,
-        radii: radii.map(|radius| radius.max(ring / scale)),
-        width: ring * 2.0 / 3.0 / scale,
+        outset,
+        radii: radii.map(|radius| (radius * scale).max(ring)),
+        width: ring * 2.0 / 3.0,
         argb,
     };
     [line((ring / 3.0).ceil() - inside, colors[0]), line(-inside, colors[1])]
 }
 
-/// Draws the ring of a box of `w` × `h` at the origin of `canvas`.
+/// Draws the ring of a box of `w` × `h` device px at the origin of `canvas`.
+///
+/// In device px, like Blink. From CSS px, the scaling moves the points of a curve by the last bit of a float, and the
+/// rasterizer then takes another step for some of them.
 pub(super) fn paint_focus_ring(canvas: &mut BoxCanvas, [w, h]: [f32; 2], lines: &[FocusRingLine; 2]) {
-    for line in lines {
-        let out = line.outset;
-        let middle = RoundedRect::new(-out, -out, w + 2.0 * out, h + 2.0 * out, line.radii.map(|r| (r, r)));
-        canvas.stroke_rrect(&middle, line.width, argb_to_svg_rgba(line.argb));
-    }
+    canvas.in_device_px(|canvas| {
+        for line in lines {
+            let out = line.outset;
+            let middle = RoundedRect::new(-out, -out, w + 2.0 * out, h + 2.0 * out, line.radii.map(|r| (r, r)));
+            canvas.stroke_rrect(&middle, line.width, argb_to_svg_rgba(line.argb));
+        }
+    });
 }
 
 #[cfg(test)]
@@ -92,7 +99,7 @@ mod tests {
             ([1.0; 4], 3.0, 3.0),
         ] {
             let [_, inner] = ring(8.0, border, scale);
-            assert!((inner.outset * scale + inside).abs() < 1e-4, "{border:?} at {scale}: {}", inner.outset);
+            assert_eq!(inner.outset, -inside, "{border:?} at {scale}");
         }
     }
 }

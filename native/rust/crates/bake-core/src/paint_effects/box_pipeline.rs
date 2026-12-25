@@ -243,7 +243,7 @@ pub(crate) fn raster_box_effects_premul_rgba_inner(
     );
     if spec.ua_focus_ring {
         let lines = focus_ring(clamped_r, spec.border_widths, scale, focus_ring_colors(false, false));
-        paint_focus_ring(&mut top_canvas, [spec.w, spec.h], &lines);
+        paint_focus_ring(&mut top_canvas, [spec.w * scale, spec.h * scale], &lines);
     }
 
     let top_data = top_canvas.finish().data;
