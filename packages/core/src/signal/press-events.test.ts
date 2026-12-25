@@ -59,6 +59,29 @@ test('a second press ends the first one before it starts', () => {
   ]);
 });
 
+// Chromium 159.0.8154.6, <button><button disabled><span>: the span hears its click, no button does, and none
+// of the three is :active.
+test('a disabled button ends a press and a click: nothing around it hears them', () => {
+  const { apply, send, take } = setup();
+  apply([
+    { op: 'update', id: 2, props: { 'data-bake-button': true, disabled: true }, previous: {} },
+    ...[1, 2, 3].map((id) => ({ op: 'event', id, type: 'click', listener: { id: id + 30 } })),
+  ]);
+  send('pressin', 2);
+  send('pressout', 2);
+  send('click', 2);
+  assert.deepEqual(take(), []);
+  send('pressin', 3);
+  send('click', 3);
+  assert.deepEqual(take(), ['click@label']);
+  // The one around it still has its own.
+  send('click', 4);
+  assert.deepEqual(take(), ['click@outer']);
+  apply([{ op: 'update', id: 2, props: { 'data-bake-button': true }, previous: {} }]);
+  send('click', 3);
+  assert.deepEqual(take(), ['click@label', 'click@inner', 'click@outer']);
+});
+
 test('a disabled node hears no start, and one disabled while pressed still hears the end', () => {
   const { apply, send, take } = setup();
   apply([{ op: 'update', id: 2, props: { disabled: true }, previous: {} }]);

@@ -19,6 +19,7 @@ import {
   syncUncontrolledCheckableChange,
 } from './input-props.js';
 import {
+  disabledButtonAround,
   findAutoFocus,
   findFirstFocusable,
   isAriaModalActive as isRecAriaModalActive,
@@ -942,11 +943,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     // Build ancestor path for bubbling events
     const path = [targetRec];
     if (BUBBLING_EVENTS.has(type)) {
-      let cur = targetRec.parent;
-      while (cur) {
-        path.push(cur);
-        cur = cur.parent;
-      }
+      const end = type === 'press' || type === 'click' ? disabledButtonAround(targetRec) : null;
+      for (let cur = targetRec.parent; cur && cur !== end; cur = cur.parent) path.push(cur);
     }
 
     const invokeListenersPhase = (rec, phaseSuffix, fired) => {

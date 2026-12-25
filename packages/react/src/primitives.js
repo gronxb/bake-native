@@ -2,11 +2,14 @@ import { useNativeHost } from './host-target.js';
 import { createContext, createElement, useContext, useEffect, useRef, useState } from 'react';
 import {
   checkWebPressableDisplay,
+  defineInnerButton,
   imageFit,
   imageSource,
+  INNER_BUTTON,
   mergeStyle,
   pressEvent,
   safeAreaStyle,
+  pressIsTaken,
   startLongPress,
   viewRefCallback,
 } from '@bake-native/core/host';
@@ -19,6 +22,7 @@ import { hostStyle, styleKind } from './style.js';
 export { applyA11yProps };
 
 const insideText = createContext(false);
+const insideButton = createContext(false);
 const native = typeof __BAKE_TARGET__ !== 'undefined' && __BAKE_TARGET__ !== 'web';
 // primitives.css carries the defaults of View and Text on every target, with no specificity (as a
 // browser's defaults): a class that sets the same property wins. An element sends only its own
@@ -148,6 +152,13 @@ function compose(first, second) {
   };
 }
 
+// On the web, a disabled button inside this one takes the press.
+function ownPress(handler) {
+  return (event) => {
+    if (!pressIsTaken(event)) handler(event);
+  };
+}
+
 // The native press events keep `end` for the case that a List row leaves its slot while it is pressed.
 function keepsEnd(end, begin) {
   return (event) => {
@@ -236,10 +247,10 @@ function pressableAttributes(props, direct = false, written = false) {
     applyPress(host, props.onPress);
     if (typeof props.onPressIn === 'function') {
       if (direct) host.onPressIn = props.onPressIn;
-      else host.onPointerDown = compose(host.onPointerDown, props.onPressIn);
+      else host.onPointerDown = compose(host.onPointerDown, ownPress(props.onPressIn));
     }
     if (!direct && typeof props.onPressOut === 'function') {
-      host.onPointerUp = compose(host.onPointerUp, props.onPressOut);
+      host.onPointerUp = compose(host.onPointerUp, ownPress(props.onPressOut));
     }
   }
   // Also while disabled: a press that began before still ends.
@@ -404,6 +415,20 @@ const webPressableCheck =
 
 const usePressableDisplayCheck = webPressableCheck ? useWebPressableDisplayCheck : () => {};
 
+// HTML allows no <button> in a <button>, so one inside another is an element of our own (core's inner-button.js).
+function useWebButton(host) {
+  const inner = useContext(insideButton);
+  if (inner) {
+    defineInnerButton();
+    delete host.type;
+    host.role ??= 'button';
+    if (host.disabled !== true) host.tabIndex ??= 0;
+  } else if (host.children != null && typeof host.children === 'object') {
+    host.children = createElement(insideButton.Provider, { value: true }, host.children);
+  }
+  return createElement(inner ? INNER_BUTTON : 'button', host);
+}
+
 function PressableDynamic(props) {
   const [pressed, setPressed] = useState(false);
   const longPressRef = useRef(null);
@@ -442,7 +467,7 @@ function PressableDynamic(props) {
     host.onPressOut = compose(end, host.onPressOut);
     if (!disabled) host.onPressIn = keepsEnd(host.onPressOut, compose(begin, host.onPressIn));
   } else {
-    host.onPointerDown = compose(begin, host.onPointerDown);
+    host.onPointerDown = compose(ownPress(begin), host.onPointerDown);
     host.onPointerUp = compose(end, host.onPointerUp);
     host.onPointerCancel = compose(end, host.onPointerCancel);
     host.onPointerLeave = compose(end, host.onPointerLeave);
@@ -452,7 +477,7 @@ function PressableDynamic(props) {
     usePressableDisplayCheck(host, props.className);
     if (written) host.ref = hostRef(ref, host.ref);
   }
-  return createElement(direct ? 'bake-container' : 'button', host);
+  return direct ? createElement('bake-container', host) : useWebButton(host);
 }
 
 export const Pressable = /* @__PURE__ */ primitive(function Pressable(props) {
@@ -470,5 +495,5 @@ export const Pressable = /* @__PURE__ */ primitive(function Pressable(props) {
   useHostLayout(host, props.onLayout);
   usePressableDisplayCheck(host, props.className);
   if (written) host.ref = hostRef(ref, host.ref);
-  return createElement('button', host);
+  return useWebButton(host);
 }, pressableHost);

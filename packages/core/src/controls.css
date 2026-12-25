@@ -83,7 +83,7 @@
     box-sizing: border-box;
   }
   /* A Pressable in another one (inner-button.js) starts with what a browser gives each <button>. */
-  :where(bake-button) {
+  :where(bakenative-button) {
     cursor: default;
     letter-spacing: normal;
     text-indent: 0;

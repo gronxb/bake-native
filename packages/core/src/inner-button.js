@@ -3,8 +3,18 @@
 // It is form-associated, so the browser itself gives it `:disabled`, and a disabled one swallows the click.
 // It has no value: it appears in no form data, and it never submits or resets a form.
 
-/** Its tag. The renderer gives it `role="button"`, and `tabindex="0"` unless it is disabled. */
-export const INNER_BUTTON = 'bake-button';
+/** Its tag, without the `bake-` of a native host element. The renderer gives it `role="button"`, and `tabindex="0"` unless it is disabled. */
+export const INNER_BUTTON = 'bakenative-button';
+
+/**
+ * Whether a disabled button inside the button that hears the pointer event takes the press. The browser then
+ * shows no `:active` and sends no click, but its pointer events still come.
+ */
+export function pressIsTaken(event) {
+  const outer = event.currentTarget;
+  const off = event.target?.closest?.(':disabled');
+  return off != null && off !== outer && outer.contains(off);
+}
 
 /** Defines the element, once per page also when two copies of this package load. */
 export function defineInnerButton() {

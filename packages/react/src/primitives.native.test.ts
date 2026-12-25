@@ -12,7 +12,8 @@ const { reactRenderer } = await import('./native-reconciler.js');
 const { Pressable, SafeAreaView, Text, View } = await import('./primitives.js');
 const { ActivityIndicator, CustomView, ScrollView, Switch, TextInput, defineCustomView } =
   await import('./components.js');
-const { createMockHost, createSignalSession, HANDLER_BUTTON, HANDLER_PRESS } = await import('@bake-native/core/host');
+const { createMockHost, createSignalSession, HANDLER_BUTTON, HANDLER_PRESS, HANDLER_PRESS_STATE } =
+  await import('@bake-native/core/host');
 const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
 
@@ -199,7 +200,8 @@ test('every Pressable stands for a <button>; a View does not, whatever its role'
   assert.deepEqual(masks, [
     HANDLER_BUTTON | HANDLER_PRESS,
     HANDLER_BUTTON | HANDLER_PRESS,
-    HANDLER_BUTTON,
+    // It takes its press and the core sends it to no one, so a button around it does not run.
+    HANDLER_BUTTON | HANDLER_PRESS | HANDLER_PRESS_STATE,
     HANDLER_PRESS,
   ]);
   assert.ok(!attrs.includes('data-bake-button'));

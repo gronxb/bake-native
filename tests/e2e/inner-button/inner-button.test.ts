@@ -12,7 +12,7 @@ const repo = join(import.meta.dirname, '../../..');
 const read = (path: string) => readFileSync(join(repo, path), 'utf8');
 const script = read('packages/core/src/inner-button.js').replaceAll('export ', '');
 const css = ['core/src/controls.css', 'react/src/primitives.css'].map((path) => read('packages/' + path)).join('\n');
-const TAGS = ['button', 'bake-button'] as const;
+const TAGS = ['button', 'bakenative-button'] as const;
 
 let browser: Browser;
 beforeAll(async () => void (browser = await chromium.launch()));
