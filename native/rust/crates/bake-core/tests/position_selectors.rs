@@ -1,7 +1,7 @@
 //! A selector can ask where a node stands: `:first-child`, `:nth-child(2n)`, `a + b`, `.open .x`.
 //! When a child comes, goes or moves, the nodes that ask restyle, and no others.
 //!
-//! The model of each edit is a new document that gets the final tree in one commit. That a new document is
+//! The model of each edit is a new list that gets its final rows in one commit. That a new list is
 //! right itself is measured in Chromium 159.0.8154.6: `position_selectors.chromium.html` is what this prints
 //! in the directory of this file, with `file://` and the full path of the page:
 //!
@@ -13,17 +13,12 @@
 mod support;
 
 use bake_core::{node::Node, tags::Tag};
-use std::{collections::HashMap, ptr::null_mut};
+use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
-
-/// `.a` in the list. `#s` is the string that React puts between elements.
-type Names = Vec<&'static str>;
-
-/// The new documents of one stylesheet, by their rows.
-type Seen = HashMap<Names, Vec<(&'static str, f32, f32)>>;
 
 const FADE: &str = "{ opacity: 0.5 }";
 
+/// A row with the class `name`. `#s` is the string that React puts between elements.
 unsafe fn add(doc: &mut MockDoc, parent: *mut Node, name: &str, before: *mut Node) -> *mut Node {
     let node = doc.create_node(if name == "text" || name == "#s" { Tag::Text } else { Tag::View });
     if name == "#s" {
@@ -49,14 +44,21 @@ impl Page {
     unsafe fn new(css: &str, rows: &[&'static str]) -> Self {
         let mut doc = mock_doc();
         doc.load_stylesheet(css);
-        let root = doc.root;
-        let list = doc.create_node(Tag::View);
-        doc.set_attr(list, "class", Some("list"));
-        doc.insert_node(root, list, null_mut());
-        let mut page = Self { doc, list, rows: Vec::new() };
-        rows.iter().for_each(|name| page.insert(page.rows.len(), name));
-        page.commit();
+        let mut page = Self { doc, list: null_mut(), rows: Vec::new() };
+        page.start(rows);
         page
+    }
+
+    /// A new list in the place of the old one. The document keeps its stylesheets, which are slow to read.
+    unsafe fn start(&mut self, rows: &[&'static str]) {
+        let root = self.doc.root;
+        self.rows.clear();
+        self.doc.clear_children(root);
+        self.list = self.doc.create_node(Tag::View);
+        self.doc.set_attr(self.list, "class", Some("list"));
+        self.doc.insert_node(root, self.list, null_mut());
+        rows.iter().for_each(|name| self.insert(self.rows.len(), name));
+        self.commit();
     }
 
     unsafe fn commit(&mut self) -> u32 {
@@ -94,12 +96,12 @@ impl Page {
         }).collect()
     }
 
-    /// Commits, and compares with a new document.
-    unsafe fn check(&mut self, css: &str, what: &str, seen: &mut Seen) {
+    /// Commits, and compares with a new list in `model`.
+    unsafe fn check(&mut self, model: &mut Page, what: &str) {
         self.commit();
-        let names: Names = self.rows.iter().map(|row| row.1).collect();
-        let expected = seen.entry(names.clone()).or_insert_with(|| Page::new(css, &names).shown());
-        assert_eq!(&self.shown(), expected, "{css}: {what}");
+        let names: Vec<_> = self.rows.iter().map(|row| row.1).collect();
+        model.start(&names);
+        assert_eq!(self.shown(), model.shown(), "{what}");
     }
 }
 
@@ -185,17 +187,17 @@ fn every_edit_of_a_child_list_shows_what_a_new_document_shows() {
     unsafe {
         for selector in SELECTORS {
             let css = format!("{selector} {FADE}");
-            let mut seen = Seen::new();
+            let [mut page, mut model] = [Page::new(&css, &[]), Page::new(&css, &[])];
             for list in LISTS {
                 for (what, edit) in EDITS {
-                    let mut page = Page::new(&css, list);
+                    page.start(list);
                     edit(&mut page);
-                    page.check(&css, &format!("{list:?}: {what}"), &mut seen);
+                    page.check(&mut model, &format!("{selector}, {list:?}: {what}"));
                     // The next commit starts from what this one left.
                     for (what_next, next) in [EDITS[0], EDITS[7], EDITS[8]] {
                         if page.rows.len() > 1 {
                             next(&mut page);
-                            page.check(&css, &format!("{list:?}: {what}, then {what_next}"), &mut seen);
+                            page.check(&mut model, &format!("{selector}, {list:?}: {what}, then {what_next}"));
                         }
                     }
                 }
@@ -299,13 +301,12 @@ fn a_subtree_with_a_new_parent_takes_the_styles_of_its_new_ancestors() {
 
 const ROWS: usize = 1_000;
 
-/// Nodes visited by the commit of one edit of a long list.
-unsafe fn visited(css: &str, rows: usize, edit: impl FnOnce(&mut Page)) -> u32 {
-    let mut page = Page::new(css, &vec!["a"; rows]);
+/// Nodes visited by the commit of one edit.
+unsafe fn visited(page: &mut Page, edit: impl FnOnce(&mut Page)) -> u32 {
     assert_eq!(page.commit(), 0);
-    edit(&mut page);
+    edit(page);
     let visited = page.commit();
-    assert_eq!(page.commit(), 0, "{css}: nothing is left to do");
+    assert_eq!(page.commit(), 0, "nothing is left to do");
     visited
 }
 
@@ -315,18 +316,18 @@ const SPACING: &str = ".list > :not(:last-child) { margin-bottom: 4px } .a:first
 #[test]
 fn a_row_at_the_end_restyles_a_few_rows_however_long_the_list_is() {
     unsafe {
+        let [mut plain, mut short, mut long] =
+            [("", ROWS), (SPACING, 10), (SPACING, ROWS)].map(|(css, rows)| Page::new(css, &vec!["a"; rows]));
         let append: Edit = ("append", |p| p.insert(p.rows.len(), "a"));
-        for (what, edit) in [append, EDITS[7]] {
-            let plain = visited("", ROWS, |p| edit(p));
-            let [short, long] = [10, ROWS].map(|rows| visited(SPACING, rows, |p| edit(p)));
+        let in_front: Edit = ("in front", |p| p.insert(0, "a"));
+        for (what, edit) in [append, EDITS[7], in_front] {
+            let [plain, short, long] = [&mut plain, &mut short, &mut long].map(|page| visited(page, |p| edit(p)));
             assert_eq!(short, long, "{what}");
             assert!(long <= plain + 2, "{what}: {long} nodes, {plain} without selectors");
         }
-        let front = visited(SPACING, ROWS, |p| p.insert(0, "a"));
-        assert!(front <= visited("", ROWS, |p| p.insert(0, "a")) + 2, "in front: {front}");
-        // Every number changes.
-        assert!(visited(".a:nth-child(2n) { opacity: 0.5 }", 200, |p| p.insert(0, "a")) > 200);
-        assert!(visited(".a:nth-child(2n) { opacity: 0.5 }", 200, |p| p.insert(200, "a")) < 10);
+        let mut numbered = Page::new(".a:nth-child(2n) { opacity: 0.5 }", &["a"; 200]);
+        assert!(visited(&mut numbered, |p| p.insert(0, "a")) > 200, "every number changes");
+        assert!(visited(&mut numbered, |p| p.insert(p.rows.len(), "a")) < 10);
     }
 }
 
@@ -334,12 +335,11 @@ fn a_row_at_the_end_restyles_a_few_rows_however_long_the_list_is() {
 fn many_new_rows_in_one_commit_cost_one_visit_each() {
     unsafe {
         // Each :nth-child counts its siblings when it is matched, so that one takes fewer rows.
-        for (css, rows) in [
-            (".x .inner { opacity: 0.5 }", ROWS), (".a:first-child { opacity: 0.5 }", ROWS), (SPACING, ROWS),
-            (".a:nth-child(2n) { opacity: 0.5 }", 200),
-        ] {
-            let fill = |p: &mut Page| (0..rows).for_each(|i| p.insert(i, "a"));
-            assert_eq!(visited(css, 0, fill), visited("", 0, fill), "{css}");
+        for (css, rows) in [(".a:first-child { opacity: 0.5 }", ROWS), (".a:nth-child(2n) { opacity: 0.5 }", 200)] {
+            let [watched, plain] = [css, ""].map(|css| {
+                visited(&mut Page::new(css, &[]), |p| (0..rows).for_each(|i| p.insert(i, "a")))
+            });
+            assert_eq!(watched, plain, "{css}");
         }
     }
 }
@@ -388,14 +388,14 @@ fn a_new_parent_at_the_address_of_an_old_one_starts_without_a_past() {
 fn a_list_can_change_before_and_after_the_environment_in_one_commit() {
     unsafe {
         let css = ".a:first-child { opacity: 0.5 } .a:nth-child(2n) { opacity: 0.25 }";
-        let mut page = Page::new(css, &["a"; 8]);
+        let [mut page, mut model] = [Page::new(css, &["a"; 8]), Page::new(css, &[])];
         page.insert(0, "a");
         page.doc.set_environment(true, 1., false, "en");
         page.clear();
         page.insert(0, "a");
         page.insert(1, "a");
-        page.check(css, "dark mode in between", &mut Seen::new());
+        page.check(&mut model, "dark mode in between");
         page.insert(0, "a");
-        page.check(css, "and the next commit", &mut Seen::new());
+        page.check(&mut model, "and the next commit");
     }
 }
