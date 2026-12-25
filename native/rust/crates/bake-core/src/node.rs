@@ -118,6 +118,8 @@ pub struct Node {
     pub relational_key: Option<u64>,
     pub scroll_x: f32,
     pub scroll_y: f32,
+    /// How far the last layout let a scroll view scroll. Without one, any offset from 0 on was inside.
+    pub(crate) scroll_limit: (f32, f32),
     /// Binding state of a virtualized `<List>` slot reported by its native host recycler.
     pub list_slot_binding: ListSlotBinding,
     /// Virtualized scroll content extent `(width, height)` reported by a `<List>` host recycler.
@@ -221,6 +223,7 @@ impl Node {
             relational_key: None,
             scroll_x: 0.0,
             scroll_y: 0.0,
+            scroll_limit: (f32::INFINITY, f32::INFINITY),
             list_slot_binding: ListSlotBinding::Default,
             list_content_extent: None,
             handlers: 0,

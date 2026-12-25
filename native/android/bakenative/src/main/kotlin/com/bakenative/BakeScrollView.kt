@@ -155,17 +155,40 @@ class BakeScroll(context: Context) : BakeView(context) {
     fun scrollToDp(xDp: Float, yDp: Float, animated: Boolean) {
         val tx = clampScrollX((xDp * density).roundToInt())
         val ty = clampScrollY((yDp * density).roundToInt())
+        // The core moves the content to its end when a layout put that before the offset.
+        if (flinging && !animated && tx == clampScrollX(scrollX) && ty == clampScrollY(scrollY)) {
+            coastFromNewEnd(tx, ty)
+            return
+        }
         flinging = false
         if (animated) {
             scroller.startScroll(scrollX, scrollY, tx - scrollX, ty - scrollY, 250)
             scheduleFrameStep()
         } else {
             if (!scroller.isFinished) scroller.abortAnimation()
-            scrollTo(tx, ty)
-            invalidate()
-            updateStickyDescendants()
-            dispatchScrollIfChanged()
+            jumpTo(tx, ty)
         }
+    }
+
+    private fun jumpTo(x: Int, y: Int) {
+        scrollTo(x, y)
+        invalidate()
+        updateStickyDescendants()
+        dispatchScrollIfChanged()
+    }
+
+    private fun coastFromNewEnd(x: Int, y: Int) {
+        val speed = scroller.currVelocity
+        val vx = if (x < scrollX) BakeScrollMath.velocityFromNewEnd(scroller.currX, scroller.finalX, speed) else 0
+        val vy = if (y < scrollY) BakeScrollMath.velocityFromNewEnd(scroller.currY, scroller.finalY, speed) else 0
+        scroller.abortAnimation()
+        if (vx == 0 && vy == 0) {
+            flinging = false
+        } else {
+            scroller.fling(x, y, vx, vy, 0, maxScrollX(), 0, maxScrollY())
+            scheduleFrameStep()
+        }
+        jumpTo(x, y)
     }
 
     /** Scrolls [rect], in the coordinates of the content, into the box, as far as needed. */
