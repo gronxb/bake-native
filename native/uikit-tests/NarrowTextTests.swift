@@ -9,9 +9,11 @@ import XCTest
 /// the box is drawn, unless the box clips it.
 @MainActor
 final class NarrowTextTests: XCTestCase {
-  /// The label of `text` in a box `width` wide, in a root away from the window's corner.
+  /// The label of `text` in a box `width` wide, in a root away from the window's corner. With `part`, the
+  /// CSS of its last word, the text is a paragraph of two pieces.
   private func withText(
-    _ text: String = "Mina Kim", width: Double, css: String = "", check: (BakeText) throws -> Void
+    _ text: String = "Mina Kim", part: String? = nil, width: Double, css: String = "",
+    check: (BakeText) throws -> Void
   ) throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let owner = UIViewController()
@@ -27,14 +29,27 @@ final class NarrowTextTests: XCTestCase {
     }
     let doc = try XCTUnwrap(root.core)
     let node = try XCTUnwrap(bake_native_node_create(doc, 1))
-    bake_native_node_set_text(node, text, text.utf8.count)
+    bake_native_node_set_attr(node, "class", 5, "box", 3)
     bake_native_node_insert(bake_native_doc_root(doc), node, nil)
+    if part == nil {
+      bake_native_node_set_text(node, text, text.utf8.count)
+    } else {
+      let cut = try XCTUnwrap(text.lastIndex(of: " ").map(text.index(after:)))
+      for (piece, name) in [(String(text[..<cut]), "data-bake-text"), (String(text[cut...]), "class")] {
+        let child = try XCTUnwrap(bake_native_node_create(doc, 1))
+        let value = name == "class" ? "part" : "1"
+        bake_native_node_set_attr(child, name, name.utf8.count, value, value.utf8.count)
+        bake_native_node_set_text(child, piece, piece.utf8.count)
+        bake_native_node_insert(node, child, nil)
+      }
+    }
     let sheet = """
       body { margin: 0 }
-      bake-text {
+      .box {
         position: absolute; left: 100px; top: 20px; width: \(width)px; color: black;
         font-size: 16px; line-height: 20px; \(css)
       }
+      .part { \(part ?? "") }
       """
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, sheet, sheet.utf8.count), 0)
     _ = bake_native_doc_commit(doc, 240, 200)
@@ -223,6 +238,25 @@ final class NarrowTextTests: XCTestCase {
   /// The control: a text that fits stays with the label and gets no picture of its own.
   func testATextThatFitsKeepsTheLabel() throws {
     try withText(width: 120, css: "height: 40px;") { label in XCTAssertNil(label.inlinePaint) }
+  }
+
+  /// An ordinary paragraph gets no second view: with a line height of its font, no piece sticks out of its box.
+  func testAParagraphOfTwoLinesKeepsTheLabel() throws {
+    for part in ["color: red;", "color: red; padding-left: 2px;", "color: red; font-weight: 700;"] {
+      let text = "Paid on Friday, 12 December"
+      try withText(text, part: part, width: 170, css: "line-height: normal;") { label in
+        XCTAssertEqual(label.rawText, text, part)
+        XCTAssertEqual(label.bounds.height, 38, accuracy: 3, "two lines, \(part)")
+        let pieces = label.inlinePaint?.fragments ?? []
+        // The padding makes the core place the pieces, so this case looks at real ones.
+        if part.contains("padding") { XCTAssertEqual(Set(pieces.map(\.line)), [0, 1], part) }
+        let rows = BakeTextLayoutLogic.rowOverflow(
+          of: pieces.map(\.rect), insetTop: label.contentInsets.top, height: label.bounds.height
+        )
+        XCTAssertTrue(rows == (0, 0), "\(part) \(rows)")
+        XCTAssertNil(label.overflowTextView, part)
+      }
+    }
   }
 
   func testOnlyAPieceThatSticksOutNeedsRoom() {
