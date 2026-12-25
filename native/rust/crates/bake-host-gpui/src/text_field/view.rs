@@ -93,6 +93,7 @@ mod tests {
             line_height: 20.0,
             align: 0,
             multiline,
+            longest_piece: None,
         };
         FieldLines::of(text, style, |s| s.len() as f32 * 10.0)
     }
@@ -125,6 +126,7 @@ mod tests {
             line_height: 20.0,
             align: 0,
             multiline: false,
+            longest_piece: None,
         };
         let measure = |s: &str| s.len() as f32 * 10.0;
         let mut view = FieldView::default();

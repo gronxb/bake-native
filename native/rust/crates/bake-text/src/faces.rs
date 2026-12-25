@@ -113,6 +113,22 @@ pub fn family_name(raw: &str) -> &str {
     raw.trim_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace())
 }
 
+/// Whether a family is a name of the system's own interface font. It is no font of its own: the host has one for it.
+pub fn is_system_ui(family: &str) -> bool {
+    ["system-ui", "-apple-system", "blinkmacsystemfont", "ui-sans-serif", "ui-rounded"]
+        .iter()
+        .any(|name| family.eq_ignore_ascii_case(name))
+}
+
+/// Whether a family is a name that the system always has a font for, so the list never goes on to the next one for a
+/// letter that this font has.
+pub fn is_generic(family: &str) -> bool {
+    is_system_ui(family)
+        || ["sans-serif", "serif", "monospace", "cursive", "fantasy", "ui-serif", "ui-monospace"]
+            .iter()
+            .any(|name| family.eq_ignore_ascii_case(name))
+}
+
 impl FontFaceSet {
     pub fn new(mut faces: Vec<FontFace>) -> FontFaceSet {
         faces.sort_by_key(|f| f.order);
@@ -327,6 +343,17 @@ mod tests {
 
     fn weights(faces: &[&FontFace]) -> Vec<(f32, f32)> {
         faces.iter().map(|f| f.rule.weight).collect()
+    }
+
+    #[test]
+    fn a_generic_family_is_a_name_the_system_has_a_font_for() {
+        for name in ["system-ui", "-apple-system", "ui-sans-serif", "sans-serif", "Serif", "monospace", "ui-monospace"] {
+            assert!(is_generic(name), "{name}");
+        }
+        for name in ["", "Geist", "No Such Font", "Helvetica Neue", "PT Sans-Serif"] {
+            assert!(!is_generic(name), "{name}");
+        }
+        assert!(!is_system_ui("sans-serif") && !is_system_ui("ui-monospace"), "not the interface font");
     }
 
     #[test]

@@ -6,14 +6,18 @@ use std::rc::Rc;
 
 use bake_core::controls::ControlKind;
 use gpui::{
-    App, BorderStyle, Bounds, BoxShadow, Corners, Edges, Hsla, PathBuilder, Pixels, Window, point,
+    App, BorderStyle, Bounds, BoxShadow, Corners, Edges, PathBuilder, Pixels, Window, point,
     px, quad, size,
 };
 
+use crate::images::SvgImageCache;
 use crate::scene::PaintRecord;
 
 use super::geometry::argb_to_hsla;
 use super::text_field_paint::paint_text_control;
+
+/// How much of a disabled control shows.
+pub(super) const DISABLED_OPACITY: f32 = 0.45;
 
 pub(super) struct ControlPaintParams<'a> {
     pub rec: &'a PaintRecord,
@@ -29,6 +33,7 @@ pub(super) struct ControlPaintParams<'a> {
     pub accent: Option<u32>,
     pub value: &'a str,
     pub lines: Option<&'a [crate::text_field::FieldLine]>,
+    pub pieces: Option<&'a crate::text_field::KeptPieces>,
     pub placeholder: &'a str,
     pub checked: bool,
     pub disabled: bool,
@@ -40,6 +45,7 @@ pub(super) struct ControlPaintParams<'a> {
     pub color_argb: u32,
     pub placeholder_color_argb: Option<u32>,
     pub font_variant_numeric: u8,
+    pub face: &'a crate::scene::FieldFace,
     pub font_size: f32,
     pub line_height: f32,
     pub font_weight: u16,
@@ -50,23 +56,21 @@ pub(super) struct ControlPaintParams<'a> {
     pub dark_mode: bool,
 }
 
-/// Resolve placeholder text HSLA color: uses explicit `::placeholder` ARGB (with `ctrl_opacity`
-/// applied) when styled, otherwise falls back to `resolved_color` at half `ctrl_opacity`.
-pub(super) fn resolve_placeholder_hsla(
-    placeholder_color_argb: Option<u32>,
-    resolved_color: u32,
-    ctrl_opacity: f32,
-) -> Hsla {
-    match placeholder_color_argb {
-        Some(argb) => argb_to_hsla(argb, ctrl_opacity),
-        None => argb_to_hsla(resolved_color, ctrl_opacity * 0.5),
-    }
+/// The color of a placeholder and how much of it shows: `::placeholder` as it is styled, otherwise the text's own
+/// color at half strength.
+pub(super) fn placeholder_color(styled: Option<u32>, text_argb: u32) -> (u32, f32) {
+    styled.map_or((text_argb, 0.5), |argb| (argb, 1.0))
 }
 
 /// Returns the lines of text drawn, 0 for a control that shows none.
-pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Window, cx: &mut App) -> u32 {
+pub(super) fn paint_control_content(
+    p: &ControlPaintParams<'_>,
+    svg_cache: &Rc<RefCell<SvgImageCache>>,
+    window: &mut Window,
+    cx: &mut App,
+) -> u32 {
     let mut lines = 0;
-    let ctrl_opacity = if p.disabled { p.rec.opacity * 0.45 } else { p.rec.opacity };
+    let ctrl_opacity = if p.disabled { p.rec.opacity * DISABLED_OPACITY } else { p.rec.opacity };
     let accent_color = p.accent.unwrap_or(if p.dark_mode { 0xFF99C8FF } else { 0xFF0075FF });
     match p.kind {
         ControlKind::Progress | ControlKind::Meter => {
@@ -211,7 +215,7 @@ pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Win
         }
         ControlKind::Spinner => paint_spinner(p, window),
         ControlKind::None | ControlKind::Slider => {}
-        _ => lines = paint_text_control(p, ctrl_opacity, window, cx),
+        _ => lines = paint_text_control(p, ctrl_opacity, svg_cache, window, cx),
     }
 
     if p.focused && p.rec.ring_width <= 0.0 && !p.rec.border_is_ring {
@@ -305,14 +309,8 @@ mod tests {
     }
 
     #[test]
-    fn resolve_placeholder_hsla_uses_styled_argb_or_half_opacity_fallback() {
-        let styled = resolve_placeholder_hsla(Some(0x8020_4060), 0xFF11_1111, 1.0);
-        assert_eq!(styled, argb_to_hsla(0x8020_4060, 1.0));
-
-        let styled_disabled = resolve_placeholder_hsla(Some(0x8020_4060), 0xFF11_1111, 0.45);
-        assert_eq!(styled_disabled, argb_to_hsla(0x8020_4060, 0.45));
-
-        let fallback = resolve_placeholder_hsla(None, 0xFF11_1111, 1.0);
-        assert_eq!(fallback, argb_to_hsla(0xFF11_1111, 0.5));
+    fn a_placeholder_has_its_own_color_or_half_of_the_texts() {
+        assert_eq!(placeholder_color(Some(0x8020_4060), 0xFF11_1111), (0x8020_4060, 1.0));
+        assert_eq!(placeholder_color(None, 0xFF11_1111), (0xFF11_1111, 0.5));
     }
 }

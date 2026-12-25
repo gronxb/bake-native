@@ -6,7 +6,10 @@
 
 use std::borrow::Cow;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
+
+use super::kept::{LinePieces, TextPieces};
 
 /// The width of the caret.
 pub const CARET_WIDTH: f32 = 1.5;
@@ -49,6 +52,9 @@ pub struct FieldStyle {
     pub align: u8,
     /// A field with one line has it in the middle of the box, and shows no line feed as a break.
     pub multiline: bool,
+    /// What is drawn and measured in one piece, from [`super::longest_piece`]. `None` with an engine that draws a line
+    /// of any length.
+    pub longest_piece: Option<super::Longest>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -66,15 +72,22 @@ pub struct Scroll {
     pub y: f32,
 }
 
+impl Scroll {
+    fn within(self, far: Self) -> Self {
+        Self { x: self.x.clamp(0.0, far.x), y: self.y.clamp(0.0, far.y) }
+    }
+}
+
 pub struct FieldLines<'a, M> {
     text: &'a str,
     lines: Cow<'a, [FieldLine]>,
     style: FieldStyle,
+    pieces: Option<Rc<TextPieces>>,
     measure: M,
 }
 
 impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
-    /// `lines` holds at least one line, in the order of the text. `measure` gives the width of a piece of one line.
+    /// `lines` holds at least one line, in the order of the text. `measure` gives the width of a part of one piece.
     pub fn new(
         text: &'a str,
         lines: impl Into<Cow<'a, [FieldLine]>>,
@@ -87,8 +100,24 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
             text,
             lines,
             style,
+            pieces: None,
             measure,
         }
+    }
+
+    /// With the kept pieces of this text. Without them, a line is cut each time it is asked for.
+    pub fn with_pieces(mut self, pieces: Option<Rc<TextPieces>>) -> Self {
+        self.pieces = pieces;
+        self
+    }
+
+    /// A line in pieces. `None` when it is drawn and measured as a whole.
+    fn cut(&self, index: usize) -> Option<Rc<LinePieces>> {
+        let (longest, line) = (self.style.longest_piece?, self.line_text(index));
+        Some(match &self.pieces {
+            Some(kept) => kept.line(index, line, longest, &self.measure),
+            None => Rc::new(LinePieces::of(line, longest, &self.measure)),
+        })
     }
 
     /// The field with a new line at each line feed, or with one line when it takes no more.
@@ -160,7 +189,7 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
 
     /// Where the text of a line starts. A line wider than the field starts at its left edge.
     pub fn line_x(&self, index: usize) -> f32 {
-        let room = || (self.style.width - (self.measure)(self.line_text(index))).max(0.0);
+        let room = || (self.style.width - self.line_width(index)).max(0.0);
         match self.style.align {
             1 => room() * 0.5,
             2 => room(),
@@ -178,16 +207,39 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
         }
     }
 
+    /// The pieces of a line that can be seen, each with the place where it starts.
+    pub fn visible_pieces(&self, index: usize, scroll: Scroll) -> Vec<(&'a str, Rect)> {
+        let (line, whole) = (self.line_text(index), self.line_box(index));
+        let Some(cut) = self.cut(index) else {
+            return vec![(line, whole)];
+        };
+        let start = whole.x;
+        // A letter can be drawn a little outside its own width.
+        let near = self.style.line_height;
+        let (from, to) = (scroll.x - near - start, scroll.x + self.style.width + near - start);
+        let first = cut.pieces.partition_point(|piece| piece.x + piece.width < from);
+        let seen = cut.pieces[first..].iter().take_while(|piece| piece.x <= to);
+        seen.map(|piece| (&line[piece.range.clone()], Rect { x: start + piece.x, ..whole })).collect()
+    }
+
+    fn line_width(&self, index: usize) -> f32 {
+        self.advance(index, self.lines[index].end)
+    }
+
     fn advance(&self, index: usize, at: usize) -> f32 {
-        let FieldLine { start, end } = self.lines[index];
-        (self.measure)(&self.text[start..at.clamp(start, end)])
+        let line = self.line_text(index);
+        let at = at.saturating_sub(self.lines[index].start).min(line.len());
+        match self.cut(index) {
+            Some(cut) => cut.advance(line, at, &self.measure),
+            None => (self.measure)(&line[..at]),
+        }
     }
 
     /// The caret before the character at `at`. On a line that fits the field it stays inside the field.
     pub fn caret(&self, at: usize) -> Rect {
         let index = self.line_of(at);
         let x = self.line_x(index) + self.advance(index, at);
-        let fits = (self.measure)(self.line_text(index)) <= self.style.width;
+        let fits = self.line_width(index) <= self.style.width;
         Rect {
             x: if fits {
                 x.min(self.style.width - CARET_WIDTH).max(0.0)
@@ -241,19 +293,22 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
         let text = self.line_text(index);
         let x = x - self.line_x(index);
         // The character under `x`: widths grow with the offset, so half the rest falls away each time.
-        let stops: Vec<usize> = text
+        let width_to = |b: usize| self.advance(index, line.start + b);
+        // In a line that is cut, only the piece under `x` can have it.
+        let within = self.cut(index).and_then(|cut| cut.at(x).map(|piece| piece.range.clone())).unwrap_or(0..text.len());
+        let stops: Vec<usize> = text[within.clone()]
             .char_indices()
-            .map(|(b, _)| b)
-            .chain([text.len()])
+            .map(|(b, _)| within.start + b)
+            .chain([within.end])
             .collect();
-        let after = stops.partition_point(|&b| (self.measure)(&text[..b]) <= x);
+        let after = stops.partition_point(|&b| width_to(b) <= x);
         let (Some(&right), Some(&left)) = (
             stops.get(after),
             after.checked_sub(1).and_then(|i| stops.get(i)),
         ) else {
-            return if after == 0 { line.start } else { line.end };
+            return line.start + if after == 0 { within.start } else { within.end };
         };
-        let middle = ((self.measure)(&text[..left]) + (self.measure)(&text[..right])) * 0.5;
+        let middle = (width_to(left) + width_to(right)) * 0.5;
         line.start + if x < middle { left } else { right }
     }
 
@@ -272,7 +327,7 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
     /// The farthest the text can scroll while the caret is at `at`. In x only the caret's line counts.
     fn farthest(&self, at: usize) -> Scroll {
         let index = self.line_of(at);
-        let width = (self.measure)(self.line_text(index));
+        let width = self.line_width(index);
         Scroll {
             x: if width > self.style.width {
                 width + CARET_WIDTH - self.style.width
@@ -293,11 +348,7 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
 
     /// `scroll` within what the text has now.
     pub fn clamp(&self, scroll: Scroll, at: usize) -> Scroll {
-        let far = self.farthest(at);
-        Scroll {
-            x: scroll.x.clamp(0.0, far.x),
-            y: scroll.y.clamp(0.0, far.y),
-        }
+        scroll.within(self.farthest(at))
     }
 
     /// The smallest change of `scroll` that shows the caret at `at`.
@@ -322,14 +373,9 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
     /// `scroll` after a turn of the wheel, with the caret at `at`. `None` when the text cannot move further, so
     /// the page may.
     pub fn wheel(&self, scroll: Scroll, dx: f32, dy: f32, at: usize) -> Option<Scroll> {
-        let next = self.clamp(
-            Scroll {
-                x: scroll.x + dx,
-                y: scroll.y + dy,
-            },
-            at,
-        );
-        (next != self.clamp(scroll, at)).then_some(next)
+        let far = self.farthest(at);
+        let next = Scroll { x: scroll.x + dx, y: scroll.y + dy }.within(far);
+        (next != scroll.within(far)).then_some(next)
     }
 }
 

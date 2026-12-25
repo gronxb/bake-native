@@ -13,6 +13,7 @@ const FIELD: FieldStyle = FieldStyle {
     line_height: 20.0,
     align: 0,
     multiline: true,
+    longest_piece: Some(super::super::Longest { letters: 1000, width: 10_000.0 }),
 };
 const ONE_LINE: FieldStyle = FieldStyle {
     height: 30.0,
@@ -251,6 +252,51 @@ fn only_lines_in_view_are_drawn() {
 }
 
 #[test]
+fn a_long_line_is_drawn_measured_and_clicked_in_the_same_pieces() {
+    let text = "abcdefgh".repeat(20);
+    let style = FieldStyle {
+        longest_piece: Some(super::super::Longest { letters: 8, width: 80.0 }),
+        ..ONE_LINE
+    };
+    let f = FieldLines::of(&text, style, wide);
+    assert_eq!(f.caret(20).x, 200.0);
+    for x in [0.0, 400.0, 1501.5] {
+        let seen = f.visible_pieces(0, at(x, 0.0));
+        let last = seen.last().expect("a piece");
+        assert!(seen[0].1.x <= x && last.1.x + 80.0 >= (x + 100.0).min(1600.0), "{x}");
+        assert!(seen.len() <= 4, "{x}: {} of 20 pieces", seen.len());
+        assert!(seen.iter().all(|(_, r)| r.x % 80.0 == 0.0));
+    }
+    for b in 0..text.len() {
+        assert_eq!(f.hit(f.caret(b).x + 4.0, 15.0), b);
+    }
+}
+
+/// The painter draws a piece from the left edge of its place, so that place is where the piece's first letter is, also
+/// for the selection and the line under a composed text.
+#[test]
+fn a_piece_starts_at_its_first_letter_in_every_alignment() {
+    let long = "abcdefgh".repeat(20);
+    for text in ["abcdef", "한글 문", "ab שלום", long.as_str()] {
+        for align in 0..3 {
+            let longest_piece = Some(super::super::Longest { letters: 8, width: 80.0 });
+            let f = field(text, FieldStyle { align, longest_piece, ..ONE_LINE });
+            let (pieces, mut from) = (f.visible_pieces(0, Scroll::default()), 0);
+            assert!(!pieces.is_empty());
+            for (piece, place) in pieces {
+                let range = from..from + piece.len();
+                assert_eq!(&text[range.clone()], piece);
+                assert_eq!(place.x, f.caret(from).x, "{text}, align {align}: the caret");
+                assert_eq!(Some(place.x), f.span(0, &range).map(|r| r.x), "{text}, align {align}: the selection");
+                from = range.end;
+            }
+            let room = (100.0 - wide(text)).max(0.0);
+            assert_eq!(f.line_x(0), [0.0, room * 0.5, room][align as usize], "{text}, align {align}");
+        }
+    }
+}
+
+#[test]
 fn the_wheel_moves_the_text_to_its_end_and_then_leaves_the_turn_to_the_page() {
     let f = field("a\nb\nc\nd", FIELD);
     assert_eq!(
@@ -270,6 +316,43 @@ fn the_wheel_moves_the_text_to_its_end_and_then_leaves_the_turn_to_the_page() {
         one.wheel(at(61.5, 0.0), -40.0, 0.0, 16),
         Some(at(21.5, 0.0))
     );
+}
+
+/// The place after a turn is the old one and the turn, within the text. The turn is the page's when the text stands
+/// where it would without it.
+#[test]
+fn a_turn_of_the_wheel_ends_within_the_text_from_any_place_and_measures_the_line_once() {
+    let long = "0123456789abcdef";
+    for (text, style, far_x, far_y) in [
+        (long, ONE_LINE, 61.5, 0.0),
+        // The text became shorter: every place but the start is too far now.
+        ("abc", ONE_LINE, 0.0, 0.0),
+        ("", ONE_LINE, 0.0, 0.0),
+        ("a\nb\nc\nd", FIELD, 0.0, 20.0),
+        ("a", FIELD, 0.0, 0.0),
+        ("a\nb\nc\nd\n0123456789abcdef", FIELD, 61.5, 40.0),
+    ] {
+        for align in 0..3 {
+            let measured = std::cell::Cell::new(0);
+            let count = |s: &str| {
+                measured.set(measured.get() + 1);
+                wide(s)
+            };
+            let f = FieldLines::of(text, FieldStyle { align, longest_piece: None, ..style }, count);
+            let inside = |x: f32, y: f32| at(x.max(0.0).min(far_x), y.max(0.0).min(far_y));
+            for x in [0.0, 21.5, 61.5, 500.0, -5.0] {
+                for y in [0.0, 5.0, 20.0, 40.0, 500.0, -5.0] {
+                    for (dx, dy) in [(0.0, 0.0), (40.0, 0.0), (-40.0, 0.0), (0.0, 15.0), (0.0, -15.0), (-1000.0, 1000.0)] {
+                        let (moved, still) = (inside(x + dx, y + dy), inside(x, y));
+                        measured.set(0);
+                        let turned = f.wheel(at(x, y), dx, dy, text.len());
+                        assert_eq!(turned, (moved != still).then_some(moved), "{text:?} from {x}, {y} by {dx}, {dy}");
+                        assert_eq!(measured.get(), 1, "{text:?}");
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// ㅎ, 하 and 한 are equally wide, so the text stands still while a syllable at the end is composed.
@@ -310,4 +393,19 @@ fn kept_lines_of_another_text_or_for_one_line_are_not_used() {
     assert_eq!(lines.line_of(6), 3);
     let one = FieldLines::kept("ab\ncd", Some(&kept), ONE_LINE, wide);
     assert_eq!(one.line_text(0), "ab\ncd");
+}
+
+#[test]
+fn a_line_for_an_engine_that_draws_any_length_is_one_piece() {
+    let text = "ab ".repeat(5000);
+    let style = FieldStyle { longest_piece: None, ..ONE_LINE };
+    let measured = std::cell::Cell::new(0);
+    let field = FieldLines::of(&text, style, |s| {
+        measured.set(measured.get() + 1);
+        wide(s)
+    });
+    let pieces = field.visible_pieces(0, at(500.0, 0.0));
+    assert_eq!(pieces.len(), 1);
+    assert_eq!((pieces[0].0, pieces[0].1.x), (&text[..], 0.0));
+    assert_eq!(measured.get(), 0, "drawing needs no width");
 }
