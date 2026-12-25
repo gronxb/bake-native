@@ -87,6 +87,7 @@ class BakeViewHost(
     /** False while Rust holds the document, for a batch or another JNI call. */
     internal fun canCallNative(): Boolean = !deferListSync && !batchRegistry.applying
     internal val activeLists = BakeActiveLists()
+    internal val earlyImages = BakeEarlyImages()
     internal val pendingListSyncs = LinkedHashSet<BakeRecyclerList>()
     internal var flushingListUpdates: Boolean = false
 

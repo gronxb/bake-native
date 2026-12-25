@@ -151,6 +151,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal val failedConstants = HashMap<String, List<String>>()
 
     internal val devState = RootDevState()
+    internal val environment = BakeRootEnvironment()
     internal val viewportRequests = BakeViewportRequests()
     internal val imeState = RootImeState(tapTouchSlopPx)
     internal val touchStream by lazy(LazyThreadSafetyMode.NONE) {
@@ -461,7 +462,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        onConfigurationChangedImpl(newConfig)
+        followConfiguration()
     }
 
     /** Core decides `:focus-visible` by the last input, so it hears of every hardware key. */

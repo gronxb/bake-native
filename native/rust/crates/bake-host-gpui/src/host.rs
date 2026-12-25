@@ -82,6 +82,8 @@ pub struct BakeDesktopHost {
     state: Box<SharedHostState>,
     _platform_cstr: CString,
     pub bundle_dir: Option<PathBuf>,
+    /// The color scheme this window has whatever the system says: `Some(true)` is dark.
+    pub(crate) fixed_dark: Option<bool>,
     active_screen: Option<String>,
     active_screen_group: Option<String>,
     active_screen_params_json: Option<String>,

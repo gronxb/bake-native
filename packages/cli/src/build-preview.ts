@@ -43,6 +43,7 @@ export function previewCommit(
     const mockBn = createMockHost({
       platform: target,
       lintInlineStyle,
+      mediaRead: (media: string) => context.__bakeBake?.recordRead(`matchMedia('${media}').matches`),
       evalChunk: lazyChunkCode
         ? (chunkId: string) => {
             const chunkSrc = lazyChunkCode.get(chunkId);

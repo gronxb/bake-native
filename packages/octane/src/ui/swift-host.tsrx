@@ -308,7 +308,7 @@ export function BottomSheet(props) @{
   @if (useContext(InHost)) {
     <swiftui-bottomsheet isPresented={props.isPresented} fitToContents={true}
       onIsPresentedChange={(event) => props.onIsPresentedChange(event.isPresented)}>
-      <swiftui-vstack modifiers={[...S.styleModifiers({ padding: 20 }), ...(props.accessibilityLabel ? [S.accessibilityLabel(props.accessibilityLabel)] : [])]}>
+      <swiftui-vstack modifiers={S.sheetModifiers(props)}>
         {props.children}
       </swiftui-vstack>
     </swiftui-bottomsheet>

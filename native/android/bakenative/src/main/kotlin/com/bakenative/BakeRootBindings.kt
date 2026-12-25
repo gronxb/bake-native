@@ -181,6 +181,7 @@ internal fun BakeNativeRootView.bindViewHost() {
             0
         }
     }
+    host.earlyImages.jsListens = { hermesStarted }
     host.onSettlePromise = { promiseId, ok, value -> settlePromise(promiseId, ok, value) }
     host.onUncaughtError = { message ->
         if (showsUncaughtErrors) mainHandler.post { showUncaughtError(message) }
@@ -266,18 +267,6 @@ internal fun BakeNativeRootView.jniResolvePrefetches(manifestJson: String?, reso
 internal fun BakeNativeRootView.jniFontsChanged(h: Long) = ifOpen(h, Unit) { nativeFontsChanged(h) }
 internal fun BakeNativeRootView.jniLayoutDumpJson(h: Long): String? = ifOpen(h, null) { nativeLayoutDumpJson(h) }
 internal fun BakeNativeRootView.jniViewForNode(h: Long, nodePtr: Long): View? = ifOpen(h, null) { nativeViewForNode(h, nodePtr) }
-
-internal fun BakeNativeRootView.syncEnvironmentFromContext(cfg: Configuration = context.resources.configuration): Boolean {
-    host.measurer.useLanguagesOf(context)
-    val h = nativeHandle
-    if (h == 0L) return false
-    val dark = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    // All of them: the core measures the text again when this value changes.
-    val languages = context.resources.configuration.locales.toLanguageTags().ifEmpty { "en-US" }
-    nativeSetEnvironment(h, dark, density, locale.rtl, languages)
-    val fontScale = fontScaleOverride?.takeIf { it.isFinite() && it > 0f } ?: cfg.fontScale
-    return withDeferredListSync { nativeSetFontScale(h, fontScale) }
-}
 
 internal fun BakeNativeRootView.sendHostEventValue(name: String, payload: Any?) = sendHostEventValueImpl(name, payload)
 internal fun BakeNativeRootView.updateVisibility(state: String) = updateVisibilityImpl(state)

@@ -49,6 +49,7 @@ impl BakeDesktopHost {
             state,
             _platform_cstr: platform_cstr,
             bundle_dir: None,
+            fixed_dark: None,
             active_screen: None,
             active_screen_group: None,
             active_screen_params_json: None,
@@ -502,5 +503,7 @@ mod hermes;
 mod layout_report_tests;
 #[cfg(test)]
 mod regressions;
+#[cfg(test)]
+mod scroll_limit_tests;
 #[cfg(test)]
 mod tests;
