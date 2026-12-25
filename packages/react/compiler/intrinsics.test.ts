@@ -130,6 +130,16 @@ test('Pressable static display check warns on block/inline-block and ignores all
   );
 });
 
+// A web app that takes only a helper such as `dir` from the root would get React with it
+// (tests/fail-closed/app-rules.test.ts builds one).
+test('the package root exports no name of React', async () => {
+  const [root, react] = await Promise.all([import('@bake-native/react'), import('react')]);
+  assert.deepEqual(
+    Object.keys(root).filter((name) => Object.hasOwn(react, name)),
+    [],
+  );
+});
+
 test('the development server of the web takes createElement from react', async () => {
   const id = import.meta.dirname.replaceAll('\\', '/') + '/key-after-spread.tsx';
   const source = lowerViews('export const App = p => <view><view {...p} key="k"/></view>', id, 'web')!.code;
