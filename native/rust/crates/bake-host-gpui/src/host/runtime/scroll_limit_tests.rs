@@ -1,0 +1,89 @@
+//! A `ScrollView` that a layout moves to its new end tells the app once, with the new offset (CSSOM View §4.5).
+//! The numbers are those of `bake-core/tests/scroll_limit.rs` and of the Android and iOS tests.
+//! The page is smaller than the window and does not start at its corner.
+use super::*;
+use bake_core::node::Node;
+use bake_core::style_keys::HANDLER_SCROLL;
+use bake_core::tags::Tag;
+
+/// A scroll view of 150 px with six boxes of 50 px.
+fn boot() -> BakeDesktopHost {
+    let mut host = BakeDesktopHost::new(400., 600., 1.);
+    host.load_stylesheet("body { margin: 0 }");
+    let js = format!(
+        "var root = __bn.root(), page = __bn.create({view}), scroll = __bn.create({scroll}), lines = [];
+        __bn.attr(page, 'style', 'width: 200px; margin: 40px 0 0 30px');
+        function box(height) {{ __bn.attr(scroll, 'style', 'flex-shrink: 0; height: ' + height + 'px'); }}
+        box(150);
+        for (var i = 0; i < 6; i++) {{
+            lines.push(__bn.create({view}));
+            __bn.attr(lines[i], 'style', 'height: 50px; flex-shrink: 0');
+            __bn.insert(scroll, lines[i], null);
+        }}
+        __bn.insert(page, scroll, null);
+        __bn.insert(root, page, null);
+        __bn.handlers(scroll, {HANDLER_SCROLL});
+        var onScroll = function () {{}};
+        __bnDispatch = function (key, type, n, extra) {{
+            if (type !== 'scroll') return 0;
+            console.log('scroll ' + extra.x + ' ' + extra.y);
+            onScroll();
+            return 1;
+        }};
+        __bn.commit();",
+        view = Tag::View as u32,
+        scroll = Tag::ScrollView as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "scroll.js").unwrap();
+    host
+}
+
+fn scroll_view(host: &BakeDesktopHost) -> *mut Node {
+    unsafe { (&(*(&(*host.doc.root).children)[0]).children)[0] }
+}
+
+fn events(host: &BakeDesktopHost) -> Vec<String> {
+    host.logs().iter().map(|(_, line)| line.clone()).collect()
+}
+
+/// The wheel to the end, then `js` and the frame after it: the offset, and the events since the wheel.
+fn after(host: &mut BakeDesktopHost, js: &str) -> (f32, Vec<String>) {
+    assert!(host.handle_scroll(100., 100., 0., 1000.));
+    let before = events(host);
+    assert_eq!(before.last().map(String::as_str), Some("scroll 0 150"));
+    host.runtime.as_ref().unwrap().eval_bundle(format!("{js}; __bn.commit();").as_bytes(), "change.js").unwrap();
+    host.commit_current();
+    let offset = unsafe { (*scroll_view(host)).scroll_y };
+    (offset, events(host)[before.len()..].to_vec())
+}
+
+#[test]
+fn a_taller_box_and_shorter_content_send_one_event_with_the_new_end() {
+    for (js, end) in [
+        ("box(450)", 0.),
+        ("box(250)", 50.),
+        ("__bn.remove(scroll, lines[4]); __bn.remove(scroll, lines[5])", 50.),
+    ] {
+        let mut host = boot();
+        assert_eq!(after(&mut host, js), (end, vec![format!("scroll 0 {end}")]), "{js}");
+        // A steady frame.
+        let sent = events(&host).len();
+        host.commit_current();
+        assert_eq!(events(&host).len(), sent, "{js}");
+    }
+}
+
+#[test]
+fn an_offset_that_is_still_inside_sends_nothing() {
+    let mut host = boot();
+    assert_eq!(after(&mut host, "box(100)"), (150., vec![]));
+}
+
+/// What the app changes in its answer is on the screen in the same frame.
+#[test]
+fn the_answer_of_the_app_is_laid_out_in_the_same_frame() {
+    let mut host = boot();
+    let js = "box(250); onScroll = function () { onScroll = function () {}; box(200); }";
+    assert_eq!(after(&mut host, js), (50., vec!["scroll 0 50".to_owned()]));
+    assert_eq!(unsafe { host.doc.node_rect(scroll_view(&host)).h }, 200.);
+}

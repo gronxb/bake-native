@@ -1,0 +1,269 @@
+//! After a layout the offset of a scroll view lies between 0 and content minus box, on both axes
+//! (CSSOM View §4.5, Chromium 159). An offset that is inside already does not move, and one that the
+//! host holds outside, in its own overscroll, stays with the host.
+//! The model is that sentence alone: `limited`. It knows nothing of how the core gets there.
+#![allow(unsafe_op_in_unsafe_fn)]
+
+mod support;
+use bake_core::doc::KeyboardFrame;
+use bake_core::node::Node;
+use bake_core::tags::Tag;
+use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
+use std::ptr::null_mut;
+use support::{mock_doc, MockDoc as Doc};
+
+const W: f32 = 390.;
+const H: f32 = 800.;
+
+fn limit(content: f32, port: f32) -> f32 {
+    (content - port).max(0.)
+}
+
+/// An offset that was inside before the layout.
+fn limited(offset: f32, content: f32, port: f32) -> f32 {
+    offset.min(limit(content, port))
+}
+
+unsafe fn node(doc: &mut Doc, parent: *mut Node, tag: Tag, style: &str) -> *mut Node {
+    let n = doc.create_node(tag);
+    doc.insert_node(parent, n, null_mut());
+    doc.set_attr(n, "style", Some(style));
+    n
+}
+
+unsafe fn style(doc: &mut Doc, n: *mut Node, style: &str) {
+    doc.set_attr(n, "style", Some(style));
+}
+
+/// A scroll view with `lines` boxes of 50 px in it.
+struct Page { doc: Box<Doc>, scroll: *mut Node, lines: Vec<*mut Node> }
+
+unsafe fn page(scroll: &str, lines: usize, line: &str) -> Page {
+    let mut doc = mock_doc();
+    let root = doc.root;
+    let scroll = node(&mut doc, root, Tag::ScrollView, scroll);
+    let lines = (0..lines).map(|_| node(&mut doc, scroll, Tag::View, line)).collect();
+    doc.commit(W, H);
+    doc.host.calls.clear();
+    Page { doc, scroll, lines }
+}
+
+const LINE: &str = "height:50px;flex-shrink:0";
+
+/// The offsets that the core told the host for `scroll`, in this commit.
+unsafe fn told(doc: &mut Doc, scroll: *mut Node) -> Vec<(f32, f32)> {
+    let id = MockHostConfig::view_from_raw((*scroll).view);
+    std::mem::take(&mut doc.host.calls).into_iter().filter_map(|call| match call {
+        HostCall::SetScrollTo { view, x, y, animated } if view == id => {
+            assert!(!animated, "a limit is no animation");
+            Some((x, y))
+        }
+        _ => None,
+    }).collect()
+}
+
+/// The cases of the port, at several scales: 150 px of 300, scrolled to the end, then a taller box or less content.
+#[test]
+fn a_taller_box_or_shorter_content_moves_the_offset_to_the_new_end() {
+    unsafe {
+        for dpr in [1., 2.625, 3.] {
+            for (from, height, count) in
+                [(150., 450., 6), (150., 250., 6), (150., 150., 4), (150., 200., 5), (150., 150., 2), (60., 250., 6)]
+            {
+                let what = format!("from {from}: {height} px, {count} lines at {dpr}");
+                let Page { mut doc, scroll, lines } = page("height:150px;flex-shrink:0", 6, LINE);
+                doc.dpr = dpr;
+                doc.set_scroll_offset(scroll, 0., from);
+                style(&mut doc, scroll, &format!("height:{height}px;flex-shrink:0"));
+                for &line in &lines[count..] {
+                    doc.remove_node(scroll, line);
+                }
+                doc.commit(W, H);
+                let expected = limited(from, 50. * count as f32, height);
+                // Layout units are 1/64 px.
+                assert!(((*scroll).scroll_y - expected).abs() < 0.02, "{what}: {}, expected {expected}", (*scroll).scroll_y);
+                assert_eq!(told(&mut doc, scroll), [(0., (*scroll).scroll_y)], "{what}: told once");
+                doc.commit(W, H);
+                assert_eq!(told(&mut doc, scroll).len(), 0, "{what}: a second commit moves nothing");
+            }
+        }
+    }
+}
+
+/// Every box height and content from an offset inside: moved exactly when the end is before it.
+#[test]
+fn an_offset_that_is_inside_does_not_move() {
+    unsafe {
+        for from in [0., 1., 60., 100., 149., 150.] {
+            for height in [100., 150., 199., 200., 240., 300., 500.] {
+                let Page { mut doc, scroll, .. } = page("height:150px;flex-shrink:0", 6, LINE);
+                doc.set_scroll_offset(scroll, 0., from);
+                style(&mut doc, scroll, &format!("height:{height}px;flex-shrink:0"));
+                doc.commit(W, H);
+                let expected = limited(from, 300., height);
+                assert_eq!((*scroll).scroll_y, expected, "{from}, {height} px");
+                assert_eq!(told(&mut doc, scroll).len(), usize::from(expected != from), "{from}, {height} px");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_other_axis_has_its_own_limit() {
+    unsafe {
+        let line = "height:50px;width:600px;flex-shrink:0";
+        let Page { mut doc, scroll, .. } = page("width:200px;height:150px;flex-shrink:0", 6, line);
+        doc.set_scroll_offset(scroll, 400., 150.);
+        style(&mut doc, scroll, "width:350px;height:150px;flex-shrink:0");
+        doc.commit(W, H);
+        assert_eq!(((*scroll).scroll_x, (*scroll).scroll_y), (limited(400., 600., 350.), 150.));
+        assert_eq!(told(&mut doc, scroll), [(250., 150.)]);
+    }
+}
+
+/// A shorter window makes the box shorter and moves nothing; the taller one moves it.
+#[test]
+fn a_window_change_limits_the_offset_too() {
+    unsafe {
+        let Page { mut doc, scroll, .. } = page("flex:1;min-height:0", 20, LINE);
+        doc.commit(W, 400.);
+        doc.set_scroll_offset(scroll, 0., 600.);
+        doc.host.calls.clear();
+        doc.commit(W, 300.);
+        assert_eq!(((*scroll).scroll_y, told(&mut doc, scroll).len()), (600., 0));
+        doc.commit(W, 800.);
+        assert_eq!((*scroll).scroll_y, limited(600., 1000., 800.));
+        assert_eq!(told(&mut doc, scroll), [(0., 200.)]);
+    }
+}
+
+/// The padding of the scroll view belongs to what it scrolls.
+#[test]
+fn the_padding_of_the_scroll_view_counts() {
+    unsafe {
+        let Page { mut doc, scroll, .. } = page("height:150px;flex-shrink:0;padding-bottom:100px", 6, LINE);
+        doc.set_scroll_offset(scroll, 0., 250.);
+        style(&mut doc, scroll, "height:150px;flex-shrink:0;padding-bottom:20px");
+        doc.commit(W, H);
+        assert_eq!((*scroll).scroll_y, limited(250., 320., 150.));
+        assert_eq!(told(&mut doc, scroll), [(0., 170.)]);
+    }
+}
+
+/// An overscroll belongs to the host, at the top (also a pull to refresh) and past the end.
+/// The last row: a host rounds its offset to device pixels, so 150.095 is the end of 150, not an overscroll.
+#[test]
+fn the_overscroll_of_the_host_stays_alone() {
+    unsafe {
+        for (from, expected) in [(-40., -40.), (-0.5, -0.5), (190., 190.), (150.095, 50.)] {
+            let Page { mut doc, scroll, .. } = page("height:150px;flex-shrink:0", 6, LINE);
+            doc.dpr = 2.625;
+            doc.set_scroll_offset(scroll, 0., from);
+            style(&mut doc, scroll, "height:250px;flex-shrink:0");
+            doc.commit(W, H);
+            assert!(((*scroll).scroll_y - expected).abs() < 0.02, "from {from}: {}, expected {expected}", (*scroll).scroll_y);
+            assert_eq!(told(&mut doc, scroll).len(), usize::from(from == 150.095), "from {from}");
+        }
+        // A row that arrives during it moves nothing either.
+        for from in [-40., 190.] {
+            let Page { mut doc, scroll, .. } = page("height:150px;flex-shrink:0", 6, LINE);
+            doc.set_scroll_offset(scroll, 0., from);
+            node(&mut doc, scroll, Tag::View, LINE);
+            doc.commit(W, H);
+            assert_eq!(((*scroll).scroll_y, told(&mut doc, scroll).len()), (from, 0), "a new row, from {from}");
+        }
+    }
+}
+
+#[test]
+fn only_the_scroll_view_that_changed_is_told() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let [first, second] = [(); 2].map(|()| {
+            let scroll = node(&mut doc, root, Tag::ScrollView, "height:150px;flex-shrink:0");
+            (0..6).for_each(|_| { node(&mut doc, scroll, Tag::View, LINE); });
+            scroll
+        });
+        let other = node(&mut doc, root, Tag::View, "height:10px");
+        doc.commit(W, H);
+        doc.set_scroll_offset(first, 0., 150.);
+        doc.set_scroll_offset(second, 0., 150.);
+        doc.host.calls.clear();
+        style(&mut doc, other, "height:20px");
+        doc.commit(W, H);
+        assert_eq!((told(&mut doc, first).len(), told(&mut doc, second).len()), (0, 0), "neither box nor content");
+        style(&mut doc, second, "height:300px;flex-shrink:0");
+        doc.commit(W, H);
+        assert_eq!(((*first).scroll_y, (*second).scroll_y), (150., 0.));
+        assert!(!doc.host.calls.iter().any(|c| matches!(c, HostCall::SetScrollTo { view, .. }
+            if *view == MockHostConfig::view_from_raw((*first).view))));
+    }
+}
+
+/// A box with `display: none` has no layout, and no limit: Chromium shows it again where it was.
+#[test]
+fn a_hidden_scroll_view_keeps_its_offset() {
+    unsafe {
+        let shown = "height:150px;flex-shrink:0";
+        let Page { mut doc, scroll, .. } = page(shown, 6, LINE);
+        doc.set_scroll_offset(scroll, 0., 120.);
+        style(&mut doc, scroll, "display:none");
+        doc.commit(W, H);
+        assert_eq!((*scroll).scroll_y, 120., "hidden");
+        style(&mut doc, scroll, shown);
+        doc.commit(W, H);
+        assert_eq!(((*scroll).scroll_y, told(&mut doc, scroll).len()), (120., 0), "shown again");
+    }
+}
+
+/// The view of a scroll view inside another one: the outer is not limited by what the inner lost.
+#[test]
+fn a_nested_scroll_view_is_limited_by_itself() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let outer = node(&mut doc, root, Tag::ScrollView, "height:300px;flex-shrink:0");
+        let inner = node(&mut doc, outer, Tag::ScrollView, "height:150px;flex-shrink:0");
+        (0..6).for_each(|_| { node(&mut doc, inner, Tag::View, LINE); });
+        (0..6).for_each(|_| { node(&mut doc, outer, Tag::View, LINE); });
+        doc.commit(W, H);
+        doc.set_scroll_offset(inner, 0., 150.);
+        doc.set_scroll_offset(outer, 0., 150.);
+        style(&mut doc, inner, "height:250px;flex-shrink:0");
+        doc.commit(W, H);
+        assert_eq!(((*inner).scroll_y, (*outer).scroll_y), (50., 150.));
+    }
+}
+
+/// `KeyboardAvoidingView` gives the height back when the keyboard has closed. On the way the host
+/// moves the box, and nothing is limited there.
+#[test]
+fn a_closed_keyboard_leaves_no_empty_space() {
+    unsafe {
+        for (kind, name) in [(1, "padding"), (2, "height")] {
+            let mut doc = mock_doc();
+            let root = doc.root;
+            let around = node(&mut doc, root, Tag::View, "height:800px;flex-shrink:0");
+            let scroll = node(&mut doc, around, Tag::ScrollView, "flex:1;min-height:0");
+            node(&mut doc, scroll, Tag::View, "height:1000px;flex-shrink:0");
+            doc.bind_keyboard(around, kind, 0., 0.);
+            doc.commit(W, H);
+            let frame = |phase, height: f64| KeyboardFrame {
+                height, phase, progress: height / 300., target: 300., visible: phase != 0, ..Default::default()
+            };
+            for f in [frame(2, 0.), frame(4, 150.), frame(1, 300.)] {
+                doc.keyboard_frame(f);
+            }
+            assert_eq!(doc.node_rect(scroll).h, 500., "{name}");
+            doc.set_scroll_offset(scroll, 0., 500.);
+            doc.keyboard_frame(frame(3, 300.));
+            doc.keyboard_frame(frame(4, 150.));
+            assert_eq!((*scroll).scroll_y, 500., "{name}: on the way");
+            doc.host.calls.clear();
+            doc.keyboard_frame(frame(0, 0.));
+            assert_eq!((*scroll).scroll_y, limited(500., 1000., 800.), "{name}");
+            assert_eq!(told(&mut doc, scroll), [(0., 200.)], "{name}");
+        }
+    }
+}
