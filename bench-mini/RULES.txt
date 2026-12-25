@@ -33,9 +33,10 @@ A row's own script may read one thing: the change time of the job's log, with cl
 Before the start the script waits until just after a run of the job, at most 35 minutes, then it starts anyway and says so. The wait is inside `slot bench`; the merge queue is stopped only after it and before the check of our processes. During the row a changed time marks the pair beside it. Not readable: "not known", no search and no wait.
 
 Alarms in a timed row. Source: Audit, given through the coordinator, 25 December 2026.
-Something of ours without load, or something that is not ours: named and marked, the pair stays. Something of ours with load: the row is void.
+Something of ours without load, or something that is not ours: named and marked, the pair stays. Something of ours with load: the row is void. A program that starts and stays marks the pair where it was first seen and the next one.
+Load that no lane of ours ran closes the row too and goes to Audit before anybody sees a number; then its pairs are marked and the row is judged twice.
 The verdict is given with all pairs and without the marked ones. When the two differ, or more than 15 % of the pairs are marked, the answer is "cannot answer". Our processes are looked at between the pairs too.
-The code for this paragraph is shared: beside.mjs and host-processes.mjs, both unchanged from benchmarks/text-mount at fe8d049e2814a8b3220c090f75c00c85b32621ea. marks.mjs joins the parts of #1028 and calls it once for each of the four rows. reorder and scrollend have two runs and no pairs, so one marked run closes the row.
+The code for this paragraph is shared: beside.mjs and host-processes.mjs, both unchanged from benchmarks/text-mount at cb7317ecc75cc1c9d279cf9e4707ad26d4e7b2f9. marks.mjs joins the parts of #1028 and calls it once for each of the four rows. reorder and scrollend have two runs and no pairs, so one marked run closes the row.
 When a row is closed, nobody sees a number. Limit: a build that starts and ends inside one pair is not seen; its lane has to say it afterwards.
 
 #1019's Tab row on the PC, with the yes of Audit. Source: the coordinator, 25 December 2026. It starts only after the coordinator's "PC is quiet".

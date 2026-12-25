@@ -25,6 +25,13 @@ export function joined(starts, seen) {
   };
 }
 
+/** Audit decided that no lane of ours ran the load that was seen: then it marks its pairs like any other program. */
+export const notOurs = (seen) =>
+  seen.map((one) => ({
+    ...one,
+    found: one.found.map((f) => (f.load ? { ...f, listed: false, load: false, decided: 'not ours' } : f)),
+  }));
+
 const middle = (l) => {
   const s = l.toSorted((a, b) => a - b),
     m = s.length >> 1;

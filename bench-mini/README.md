@@ -11,6 +11,8 @@ Each measurement first asks whether the machine is quiet. "Not quiet" ends it wi
 The scripts set `~/.merge-keeper/quiet` themselves, after the wait and before their checks, and remove it at the end. Do not set it before.
 #1028 runs in parts of at most 15 minutes. Exit code 5 means "call it again". Between two parts leave `slot bench` and wait until
 `~/.merge-keeper/looked` is newer than the end of the part, 10 minutes at most, so that the merge queue can look.
+Exit code 7 means that a build, a test, an install or a device ran beside a pair: send the lines to Audit, open no number and call nothing. When Audit
+says that no lane of ours ran it: `node bench-mini/reading-order.mjs <out2> --decided`. It runs no program, marks the pairs, and exit code 5 means the parts go on.
 Nobody computes a range before the last part has printed the answer.
 Both `run` scripts need two lists that stay on the machine and go into no branch and no message: `<lanes>` ("<short name> <absolute path>", each lane
 names its own, see `beside.mjs`) and `bench-mini/host-processes.txt` (see `host-processes.mjs`). For #1019 the second one must let the Chromium of the measurement through.

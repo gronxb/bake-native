@@ -1,7 +1,7 @@
 // node bench-mini/marks.test.mjs   Made-up rounds: which ones get an answer, and that a closed one shows no number.
 import assert from 'node:assert/strict';
-import { closedBy } from './beside.mjs';
-import { joined, verdict } from './marks.mjs';
+import { closedBy, watcher } from './beside.mjs';
+import { joined, notOurs, verdict } from './marks.mjs';
 
 let seed = 1;
 const noise = (size) => 1 + size * (((seed = (seed * 48271) % 2147483647) / 2147483647) * 2 - 1);
@@ -31,6 +31,25 @@ const parts = joined(
 assert.deepEqual(parts, { pairs: [5, 200, 301, 302, 450], load: false, unknown: false });
 assert.equal(joined([0, 200], seenWith({ 300: { found: [{ ...tool, process: 'cargo', load: true }] } })).load, true);
 assert.equal(joined([0, 200], seenWith({ 300: { found: [{ unknown: true }] } })).unknown, true);
+// Load that Audit decided is not ours marks its pair and the next one, also when the list knows the program.
+const load = seenWith({
+  300: { found: [{ ...tool, process: 'cargo', load: true }] },
+  400: { found: [{ ...tool, listed: true, load: true }] },
+});
+assert.deepEqual(joined([0], notOurs(load)), { pairs: [300, 301, 400, 401], load: false, unknown: false });
+assert.equal(joined([0], load).load, true);
+// A program that starts in pair 3 and stays: 3 and 4 are marked, with the real looks one after the other.
+const one = { key: '9 x', name: 'tool', listed: false, since: '10:00:00', load: false };
+const running = [[], [], [], [one], [one], [one], [one]].map((processes) => ({ files: {}, processes }));
+const look = watcher('', () => running.shift());
+look();
+assert.deepEqual(
+  joined(
+    [0],
+    Array.from({ length: 6 }, () => ({ mark: '', found: look() })),
+  ).pairs,
+  [3, 4],
+);
 // A known program alone is no alarm.
 assert.deepEqual(joined([0], seenWith({ 7: { found: [{ ...tool, listed: true }] } })).pairs, []);
 

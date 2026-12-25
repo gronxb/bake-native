@@ -1,4 +1,4 @@
-// node bench-mini/reading-order.mjs <folder of build-reading-order.sh> (<lanes> | --try)
+// node bench-mini/reading-order.mjs <folder of build-reading-order.sh> (<lanes> | --try | --decided)
 // The one measurement of the remembered mark in #1028, on the Mac mini. No build. Rules fixed before the run:
 //   three programs and the control, 600 pairs, the order turns. macOS cannot pin a process to a core and gives a
 //   higher priority only to root: each program runs unpinned at normal priority.
@@ -11,15 +11,18 @@
 //   After each pair the script looks what was beside it (marks.mjs). The answer has to be the same without the marked pairs.
 //   A program ran "slow" in a round when its Tab time without attributes is over 1.35 times its smallest one.
 // `--try` runs one round to check the setup and judges nothing. Exit code 5: this part is done, more to go.
+// 7: a build, a test, an install or a device ran beside a pair. No number is shown and no further part starts until Audit has decided. When it was
+// ours, the measurement is void. When no lane of ours ran it, `--decided` marks its pairs. It runs no program; then the parts go on.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { closedBy } from './beside.mjs';
 import { machine, withLoad } from './lib.mjs';
-import { joined, verdict, watch } from './marks.mjs';
+import { joined, notOurs, verdict, watch } from './marks.mjs';
 const dir = process.argv[2];
-if (!dir || dir.startsWith('--')) throw new Error('usage: node reading-order.mjs <folder> (<lanes> | --try)');
+if (!dir || dir.startsWith('--'))
+  throw new Error('usage: node reading-order.mjs <folder> (<lanes> | --try | --decided)');
 const once = process.argv.includes('--try');
 const lanes = process.argv[3];
 if (!lanes) throw new Error('the list of the lanes is missing');
@@ -61,26 +64,44 @@ const saved = existsSync(file)
   ? JSON.parse(readFileSync(file, 'utf8'))
   : { of, parts: [], rounds: [], named: [], seen: [] };
 if (saved.of !== of) throw new Error('the earlier parts are of other programs or another machine');
-const { parts, rounds, named, seen } = saved;
-if (rounds.length >= ROUNDS) throw new Error('all pairs are there; their result counts');
+const { parts, rounds, named } = saved;
+const keep = () => {
+  writeFileSync(`${file}.new`, JSON.stringify(saved));
+  renameSync(`${file}.new`, file);
+};
+const stopForAudit = () => {
+  if (!joined(parts, saved.seen).load) return;
+  console.log('STOPPED: a build, a test, an install or a device ran beside it. To Audit; nobody opens the numbers');
+  process.exit(7);
+};
+const decided = lanes === '--decided';
+if (decided) {
+  if (!joined(parts, saved.seen).load) throw new Error('there is nothing to decide');
+  saved.seen = notOurs(saved.seen);
+  keep();
+} else {
+  stopForAudit();
+  if (rounds.length >= ROUNDS) throw new Error('all pairs are there; their result counts');
+  parts.push(rounds.length);
+}
+const { seen } = saved;
 const from = rounds.length;
 const start = performance.now();
-parts.push(from);
-const look = watch(lanes);
-while (rounds.length < ROUNDS && performance.now() - start < PART_MS) {
+const look = decided ? undefined : watch(lanes);
+while (look && rounds.length < ROUNDS && performance.now() - start < PART_MS) {
   for (const _ of sides) {
     const [round, shares] = await pair(rounds.length);
     rounds.push(round);
     named.push(shares);
     seen.push(look(rounds.length));
   }
-  writeFileSync(`${file}.new`, JSON.stringify(saved));
-  renameSync(`${file}.new`, file);
+  keep();
 }
 const minutes = ((performance.now() - start) / 60_000).toFixed(1);
-console.log(`part ${parts.length}: pairs ${from + 1} to ${rounds.length} of ${ROUNDS} in ${minutes} minutes`);
+if (look) console.log(`part ${parts.length}: pairs ${from + 1} to ${rounds.length} of ${ROUNDS} in ${minutes} minutes`);
+stopForAudit();
 const marks = joined(parts, seen);
-// Load of ours makes the measurement void, and too many marks cannot get fewer: then no further part helps.
+// Too many marks cannot get fewer: then no further part helps.
 const over = closedBy(marks, ROUNDS);
 if (rounds.length < ROUNDS && !over) process.exit(5);
 writeFileSync(join(dir, 'mark-rounds.json'), JSON.stringify(saved));
