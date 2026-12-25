@@ -1,85 +1,49 @@
-// What it costs in Hermes to find the rows of a List that came or went. Run it in a Hermes runtime with
-// `print`, after the functions of packages/core/src/list-row-edits.js without their `export`.
+// What it costs in Hermes to find the rows of a List that came or went, when only the last row changes and
+// the reader is at the end: every row is compared. Run it in a Hermes runtime with `print` and
+// `performance.now`, after the functions of packages/core/src/list-row-edits.js without their `export`.
+// 20 pairs for each size, and the order changes with each pair. A sample is the mean of 20 changes. The
+// interval is 95 %, Student's t with 19 degrees of freedom.
+const PAIRS = 20;
+const CHANGES = 20;
+const T19 = 2.093;
 
-// What main does today (virtual-list-engine.js, detectPrependDelta).
-function before(data, prevCount, prevFirstKey, keyExtractor) {
-  if (!(prevCount > 0) || data.length <= prevCount || prevFirstKey === undefined || !keyExtractor) return 0;
-  var firstKey = keyExtractor(data[0], 0);
+/** What a host heard of before: the rows that came before the first one. */
+function rowsAtTheFront(data, prevCount, prevFirstKey, keyOf) {
+  if (!(prevCount > 0) || data.length <= prevCount || prevFirstKey === undefined || !keyOf) return 0;
+  const firstKey = keyOf(data[0], 0);
   if (firstKey === prevFirstKey) return 0;
-  var maxShift = Math.min(data.length - prevCount, data.length - 1);
-  for (var shift = 1; shift <= maxShift; shift++) if (keyExtractor(data[shift], shift) === prevFirstKey) return shift;
+  const maxShift = Math.min(data.length - prevCount, data.length - 1);
+  for (let shift = 1; shift <= maxShift; shift++) if (keyOf(data[shift], shift) === prevFirstKey) return shift;
   return 0;
 }
-var keyOf = function (item) {
-  return item.id;
-};
-var now = globalThis.performance
-  ? function () {
-      return performance.now();
-    }
-  : Date.now;
-function time(run) {
-  var all = [];
-  for (var round = 0; round < 41; round++) {
-    var t = now();
-    for (var i = 0; i < 20; i++) run();
-    all.push((now() - t) / 20);
-  }
-  all.sort(function (a, b) {
-    return a - b;
-  });
-  return 'median ' + all[20].toFixed(4) + ' ms, highest ' + all[40].toFixed(4) + ' ms';
+
+function sample(run) {
+  const from = performance.now();
+  for (let i = 0; i < CHANGES; i++) run();
+  return (performance.now() - from) / CHANGES;
 }
-[1000, 10000].forEach(function (n) {
-  var rows = Array.from({ length: n }, function (_, i) {
-    return { id: 'message-' + i, text: 'x' };
-  });
-  var last = rows.slice(0, -1).concat([{ id: 'message-' + (n - 1), text: 'xy' }]);
-  var fresh = rows.map(function (r) {
-    return { id: r.id, text: r.text };
-  });
-  var front = [{ id: 'new' }].concat(rows);
-  var end = n;
-  print(
-    n +
-      ' rows, the last one grows, reader at the end: ' +
-      time(function () {
-        listRowEdits(rows, last, keyOf, end);
-      }),
-  );
-  print(
-    n +
-      ' rows, the last one grows, reader at row 30: ' +
-      time(function () {
-        listRowEdits(rows, last, keyOf, 30);
-      }),
-  );
-  print(
-    n +
-      ' rows, every object is new, reader at the end: ' +
-      time(function () {
-        listRowEdits(rows, fresh, keyOf, end);
-      }),
-  );
-  print(
-    n +
-      ' rows, one at the front, reader at the end: ' +
-      time(function () {
-        listRowEdits(rows, front, keyOf, end);
-      }),
-  );
-  print(
-    n +
-      ' rows, main today, the last one grows: ' +
-      time(function () {
-        before(last, n, 'message-0', keyOf);
-      }),
-  );
-  print(
-    n +
-      ' rows, main today, one at the front: ' +
-      time(function () {
-        before(front, n, 'message-0', keyOf);
-      }),
-  );
-});
+
+const keyOf = (item) => item.id;
+for (const [count, limit] of [
+  [1000, 0.1],
+  [10000, 0.5],
+]) {
+  const rows = Array.from({ length: count }, (_, i) => ({ id: 'message-' + i, text: 'x' }));
+  const next = rows.slice(0, -1).concat([{ id: 'message-' + (count - 1), text: 'xy' }]);
+  const before = () => rowsAtTheFront(next, count, 'message-0', keyOf);
+  const after = () => listRowEdits(rows, next, keyOf, count);
+  // Not counted.
+  sample(before);
+  sample(after);
+  const more = [];
+  for (let pair = 0; pair < PAIRS; pair++) {
+    const first = pair % 2 ? sample(after) : sample(before);
+    const second = pair % 2 ? sample(before) : sample(after);
+    more.push(pair % 2 ? first - second : second - first);
+  }
+  const mean = more.reduce((sum, ms) => sum + ms, 0) / PAIRS;
+  const spread = Math.sqrt(more.reduce((sum, ms) => sum + (ms - mean) ** 2, 0) / (PAIRS - 1));
+  const half = (T19 * spread) / Math.sqrt(PAIRS);
+  const verdict = mean + half <= limit ? 'within' : mean - half > limit ? 'over' : 'not decided';
+  print(`${count} rows: ${mean.toFixed(4)} ms more, +-${half.toFixed(4)}, limit ${limit}: ${verdict}`);
+}
