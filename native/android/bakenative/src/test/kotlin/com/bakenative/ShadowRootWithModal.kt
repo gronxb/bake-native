@@ -25,15 +25,11 @@ open class ShadowRootWithModal : ShadowViewGroup() {
     }
 
     @Implementation
-    fun nativeRootBgArgb(handle: Long): Int = rootBackground
-
-    @Implementation
-    fun nativeCanvasArgb(handle: Long): Int = canvas
+    fun nativePageBackgroundArgb(handle: Long): Int = pageBackground
 
     companion object {
-        /** What the core tells of the page's root element, and the colour behind a page that paints nothing. */
-        var rootBackground = 0
-        var canvas = 0
+        /** The colour of the page, as the core tells it. */
+        var pageBackground = 0
         var modal: View? = null
             private set
         private var sheet: View? = null
@@ -53,8 +49,7 @@ open class ShadowRootWithModal : ShadowViewGroup() {
         fun reset() {
             modal = null
             sheet = null
-            rootBackground = 0
-            canvas = 0
+            pageBackground = 0
         }
     }
 }

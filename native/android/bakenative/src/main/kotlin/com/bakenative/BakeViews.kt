@@ -307,9 +307,12 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         super.setOnTouchListener(l)
     }
 
+    // As ViewGroup does, but with the dispatcher's flag. ViewGroup clears its own only in the dispatch that ours replaces,
+    // and with that flag still set it would not tell the parent in the next gesture.
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        if (touchDispatcher.disallowIntercept == disallowIntercept) return
         touchDispatcher.disallowIntercept = disallowIntercept
-        super.requestDisallowInterceptTouchEvent(disallowIntercept)
+        parent?.requestDisallowInterceptTouchEvent(disallowIntercept)
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
