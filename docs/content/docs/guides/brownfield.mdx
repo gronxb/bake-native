@@ -188,6 +188,8 @@ Use `registerAsyncModule` for slow operations and `registerModuleConstants` for 
 
 ## See JavaScript errors on iOS [#javascript-errors]
 
+<Availability scope="core" targets="ios" />
+
 Turn on the error panel in debug builds, before you load the bundle:
 
 ```swift
@@ -208,7 +210,7 @@ To hear of errors in a release build, set this before you load the bundle:
 root.onUncaughtError = { message in /* send it to your reporter */ }
 ```
 
-Then [turn the message into source lines](/docs/guides/crash-symbolication#capture-stack).
+Then [turn the message into source lines](/docs/guides/crash-symbolication#bake-symbolicate).
 
 ## Fit a card inside a scrolling page [#embedded-views-height-from-content]
 
