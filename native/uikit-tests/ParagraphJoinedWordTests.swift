@@ -56,6 +56,20 @@ final class ParagraphJoinedWordTests: XCTestCase {
     }
   }
 
+  /// The box of a joined word with a colored part has the width that the word is drawn with. Its two parts measured
+  /// alone have the letter forms of a word's end and start, and another width.
+  func testAColoredWordAloneIsAsWideAsItsBox() throws {
+    let (root, label) = try mount(["\u{645}", "\u{62D}\u{645}\u{62F}"], "position: absolute")
+    defer { root.destroy() }
+    XCTAssertNil(label.inlinePaint, "SETUP: no pieces from the core")
+    let text = try XCTUnwrap(label.attributedText)
+    XCTAssertEqual(text.length, 4, "SETUP: the word alone")
+    let apart = [NSRange(location: 0, length: 1), NSRange(location: 1, length: 3)]
+      .map { text.attributedSubstring(from: $0).size().width }.reduce(0, +)
+    XCTAssertGreaterThan(abs(text.size().width - apart), 1, "SETUP: the parts alone have another width")
+    XCTAssertEqual(text.size().width, label.bounds.width, accuracy: 0.5, "the two parts alone: \(apart)")
+  }
+
   /// The core cannot break one word, so it cuts nothing in a box that is too narrow. UILabel cuts the word there, and
   /// has to draw the sign of the clamp.
   func testAWordThatUILabelCutsEndsInTheSignOfTheClamp() throws {
