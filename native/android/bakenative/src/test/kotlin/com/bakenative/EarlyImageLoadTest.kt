@@ -139,6 +139,7 @@ class EarlyImageLoadTest {
         assertLoadedOnce(9.0, 7.0)
     }
 
+    /** The core releases the view only when JavaScript lets go of the image. This test does that itself. */
     @Test
     fun anImageThatIsGoneByThenIsNotHeard() {
         showFirstScreen(png(6, 4))
