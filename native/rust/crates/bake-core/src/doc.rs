@@ -22,6 +22,7 @@ mod keyboard;
 pub use keyboard::{KeyboardFrame, SCROLL_FOCUS};
 mod layout_dump;
 mod letter_spacing;
+mod media;
 mod line_count;
 mod layout_queries;
 mod layout_pass;
@@ -193,6 +194,8 @@ pub struct DocCore {
     /// Changes of boxes with one of `SILENT_HANDLERS`, and how many of them JS has read or was told to read.
     layout_changes: u32,
     layout_reported: u32,
+    /// While a `MediaQueryList` has a listener: the changes of the environment that JS was told of.
+    media_watch: Option<u32>,
     page_background: page_background::PageBackground,
     pub dpr: f32,
     pub dark_mode: bool,
@@ -266,6 +269,7 @@ impl DocCore {
             layout_state: LayoutState::new(),
             layout_changes: 0,
             layout_reported: 0,
+            media_watch: None,
             page_background: Default::default(),
             dpr: 1.0,
             dark_mode: false,

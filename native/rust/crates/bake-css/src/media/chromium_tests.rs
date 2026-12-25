@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use super::{matches, matches_container};
+use super::{matches, matches_container, media_text};
 use crate::types::{ColorScheme, MediaEnvironment};
 
 fn environment(of: &Value) -> MediaEnvironment {
@@ -16,10 +16,35 @@ fn environment(of: &Value) -> MediaEnvironment {
     env
 }
 
+fn table() -> Value {
+    let table = include_str!("../../../../../../tests/conformance/css/media-queries.json");
+    serde_json::from_str(table).expect("media-queries.json")
+}
+
+/// `MediaQueryList.media`. A sum that Chromium simplifies keeps its text here: five rows.
+#[test]
+fn every_query_is_written_as_chromium_writes_it() {
+    let table = table();
+    let (mut wrong, mut sums) = (Vec::new(), 0);
+    for case in table["cases"].as_array().expect("cases") {
+        let query = case[0].as_str().expect("query");
+        let chromium = case.as_array().and_then(|c| c.last()).and_then(Value::as_str).expect("media");
+        if media_text(query) == chromium {
+            continue;
+        }
+        if chromium.contains("calc(") {
+            sums += 1;
+        } else {
+            wrong.push(format!("`{query}` is `{chromium}` in Chromium, `{}` here", media_text(query)));
+        }
+    }
+    assert!(wrong.is_empty(), "{} texts differ:\n{}", wrong.len(), wrong.join("\n"));
+    assert_eq!(sums, 5);
+}
+
 #[test]
 fn every_query_gets_the_answer_of_chromium() {
-    let table = include_str!("../../../../../../tests/conformance/css/media-queries.json");
-    let table: Value = serde_json::from_str(table).expect("media-queries.json");
+    let table = table();
     let environments = table["environments"].as_array().expect("environments");
     let cases = table["cases"].as_array().expect("cases");
     assert!(cases.len() >= 300, "only {} cases", cases.len());
