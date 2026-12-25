@@ -18,7 +18,7 @@ export const DEV_FACTORY_TAIL = '\n})';
 export type ResumableWake = 'frame' | 'interaction';
 
 export const LAZY_CHUNK_RUNTIME =
-  'globalThis.__bnChunk=(function(){var f={},c={};function r(id){if(c[id])return c[id].exports;if(!f[id]){var p="chunks/"+id+"-"+__bnChunk.m[id]+".hbc";if(!globalThis.__bn||typeof globalThis.__bn.evalChunk!=="function")throw new Error("lazy chunk loader unavailable: "+p);globalThis.__bn.evalChunk(p);if(!f[id])throw new Error("chunk did not register: "+id);}var mod=c[id]={exports:{}};f[id](r,mod,mod.exports);return mod.exports;}return{d:function(id,fn){f[id]=fn;},r:r,f:f,c:c};})();';
+  'globalThis.__bnChunk=(function(){var f={},c={},e={};function r(id){if(e[id])throw e[id].error;if(c[id])return c[id].exports;if(!f[id]){var p="chunks/"+id+"-"+__bnChunk.m[id]+".hbc";if(!globalThis.__bn||typeof globalThis.__bn.evalChunk!=="function")throw new Error("lazy chunk loader unavailable: "+p);globalThis.__bn.evalChunk(p);if(!f[id])throw new Error("chunk did not register: "+id);}var mod=c[id]={exports:{}};try{f[id](r,mod,mod.exports);}catch(error){e[id]={error:error};throw error;}return mod.exports;}return{d:function(id,fn){f[id]=fn;},r:r,f:f,c:c};})();';
 
 function resumableBootShell(mainLogicalId: string, wakeAfterFrame: boolean): string {
   // The runtime chains the previous host listener. Restore it before loading the runtime to avoid recursion.
