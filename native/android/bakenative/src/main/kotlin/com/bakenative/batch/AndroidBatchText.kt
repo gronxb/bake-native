@@ -1,15 +1,17 @@
 package com.bakenative.batch
 
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.CharacterStyle
 import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
 import android.view.View
 import com.bakenative.BakeFontRegistry
+import com.bakenative.BakeFontRun
 import com.bakenative.BakeInlineRun
-import com.bakenative.BakeResolvedFont
 import com.bakenative.BakeText
 import com.bakenative.BakeTypefaceCache
 import com.bakenative.BakeViewHost
@@ -88,39 +90,54 @@ internal fun BakeText.ensureStyledText() {
 private fun styledText(value: String, runs: List<DecodedTextRun>, density: Float): SpannableString {
     val styled = SpannableString(value)
     var start = 0
+    var last: FontSpan? = null
     for (run in runs) {
         if (run.text.isEmpty()) continue
         val end = start + run.text.length
+        styled.setSpan(RunSpan(run, density), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         val font = BakeFontRegistry.resolve(
             parseCssFamilyList(run.fontFamily), run.weight, run.italic != 0, run.synthesis, run.text,
         )
-        styled.setSpan(RunSpan(run, density, font), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        // After the span of the run, whose font they replace.
-        font?.runs?.let { BakeFontRegistry.addSpans(styled, start, it) }
+        val face = font?.primaryTypeface
+            ?: BakeTypefaceCache.getForText(run.text, run.weight, run.italic != 0, run.synthesis)
+        for (part in font?.runs ?: listOf(BakeFontRun(0, run.text.length, face))) {
+            val spacing = if (part.spaced && run.fontSize > 0f) run.letterSpacing / run.fontSize else 0f
+            val next = FontSpan(part.typeface, run.fontSize * density, spacing, run.weight, run.italic, run.fontFamily)
+            // A neighbour in the same font makes the span longer.
+            val same = last?.takeIf { it == next }
+            val from = if (same != null) styled.getSpanStart(same) else start + part.start
+            last = same ?: next
+            styled.setSpan(last, from, start + part.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         start = end
     }
     styled.setSpan(RunHeights, 0, styled.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
     return styled
 }
 
-// Spans outlive the borrowed run, so capture only the drawing values.
-private class RunSpan(run: DecodedTextRun, density: Float, font: BakeResolvedFont?) : MetricAffectingSpan() {
-    val lineHeight = (run.lineHeight * density).roundToInt()
-    private val spacing = if (run.fontSize > 0f) run.letterSpacing / run.fontSize else 0f
-    private val color = run.argb
-    private val decoration = run.textDecoration
-    private val sizePx = run.fontSize * density
-    private val face = font?.primaryTypeface
-        ?: BakeTypefaceCache.getForText(run.text, run.weight, run.italic != 0, run.synthesis)
-
+/**
+ * Android joins letters only up to the end of such a span, so a color inside an Arabic word must not end it. The core
+ * measures neighbours in one font as one text too, and tells fonts apart by the weight, not by the file.
+ */
+private data class FontSpan(
+    val face: Typeface, val sizePx: Float, val spacing: Float, val weight: Int, val italic: Int, val family: String,
+) : MetricAffectingSpan() {
     override fun updateMeasureState(paint: TextPaint) {
         paint.typeface = face
         paint.textSize = sizePx
         paint.letterSpacing = spacing
     }
 
+    override fun updateDrawState(paint: TextPaint) = updateMeasureState(paint)
+}
+
+// Spans outlive the borrowed run, so capture only the drawing values.
+private class RunSpan(run: DecodedTextRun, density: Float) : CharacterStyle() {
+    val lineHeight = (run.lineHeight * density).roundToInt()
+    private val color = run.argb
+    private val decoration = run.textDecoration
+
     override fun updateDrawState(paint: TextPaint) {
-        updateMeasureState(paint)
         paint.color = color
         paint.isUnderlineText = decoration and 1 != 0
         paint.isStrikeThruText = decoration and 2 != 0

@@ -351,13 +351,12 @@ internal object BakeFontRegistry {
 
     /** [text] with the font of each run, for `StaticLayout`, which breaks its lines. */
     fun toSpannable(text: String, runs: List<BakeFontRun>): CharSequence =
-        SpannableString(text).also { addSpans(it, 0, runs) }
+        SpannableString(text).also { addSpans(it, runs) }
 
-    /** Sets the font of each run on the part of [text] that starts at [offset]. */
-    fun addSpans(text: SpannableString, offset: Int, runs: List<BakeFontRun>) {
+    private fun addSpans(text: SpannableString, runs: List<BakeFontRun>) {
         for (run in runs) {
-            val s = (offset + run.start).coerceIn(0, text.length)
-            val e = (offset + run.end).coerceIn(s, text.length)
+            val s = run.start.coerceIn(0, text.length)
+            val e = run.end.coerceIn(s, text.length)
             if (e <= s) continue
             val span: Any = if (Build.VERSION.SDK_INT >= 28) {
                 TypefaceSpan(run.typeface)
