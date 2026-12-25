@@ -606,3 +606,37 @@ fn a_field_gets_the_font_family_and_the_synthesis_of_its_style() {
         bake_native_style_free(state);
     });
 }
+
+/// The ring lies on the edge of the box until every side has a line. A width whose style is `none` is no line.
+#[test]
+fn a_border_without_a_style_leaves_the_focus_ring_at_the_edge() {
+    use crate::native_host::*;
+    use bake_core::tags::Tag;
+    let ring = |border: &str| {
+        let mut events = Events::default();
+        let ctx = std::ptr::from_mut(&mut events).cast();
+        let mut host = bake_host::MockHostConfig::new();
+        let root = host.root_view().0 as Ptr;
+        host.with_c_vtable(|table| unsafe {
+            let doc = bake_native_doc_new(table, root);
+            bake_native_doc_set_hooks(doc, ctx, None, None, None);
+            let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
+            (*doc).load_stylesheet(&format!(".box {{ width: 40px; height: 20px; {border} }}"));
+            let node = (*doc).create_node(Tag::View);
+            (*doc).set_class_list(node, "box");
+            (*doc).insert_node((*doc).core.root, node, std::ptr::null_mut());
+            bake_native_doc_commit(doc, 390., 844.);
+            (*doc).focus_node(node, true);
+            bake_native_doc_apply_effects(doc, state, 1., Some(paint), Some(clear), None);
+            bake_native_doc_free(doc);
+            bake_native_style_free(state);
+        });
+        assert_eq!(events.bitmaps.len(), 1, "one ring: {border}");
+        events.bitmaps.remove(0)
+    };
+    let at_the_edge = ring("");
+    for border in ["border-width: 1px", "border-width: 1px; border-style: none", "border-width: 1px; border-style: hidden"] {
+        assert!(ring(border) == at_the_edge, "{border}");
+    }
+    assert!(ring("border: 1px solid transparent") != at_the_edge, "a line on every side");
+}
