@@ -5,7 +5,7 @@
 # zh-spread, before zh: the same with base.apk (97667d187), 8 pairs = 32 processes. It prints how far the values lie apart and how many pairs zh needs; no value, no verdict.
 # beside.mjs looks once before the first pair and once after each pair, never inside one; a part that breaks off gets a last look. Its last line is the first line
 # of the result. The script makes the verdict twice before anybody sees a number: with all pairs and without the marked ones (judge.py, twice.py). The same verdict holds, and both are printed.
-# Load of ours: void. More than 15 % marked, or two different verdicts: no table, exit 3, so that no next part starts; the lines go to the coordinator. Audit's decision on the second kind
+# Load of ours: void; a build that no lane of ours ran goes to Audit first. More than 15 % marked, or two different verdicts: no table, exit 3, so that no next part starts; the lines go to the coordinator. Audit's decision on the second kind
 # goes into <folder>/<part>-audit.txt, and then the table can be printed. If a look fails, the part stops with exit 78.
 # REMOVES com.bakenative.examples.brownfield before and after, also after a stop. No pair is repeated or added.
 # One lease and one boot for each part. Between two pairs it reads the load and the free space of the machine; below 31,000 MiB it stops with exit 76 and without a table.

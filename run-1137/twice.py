@@ -5,7 +5,7 @@ It needs no other file and no package. twice-cases.json holds the cases that bot
     from twice import judged_twice
     found = judged_twice({"pairs": [25, 26], "load": False, "unknown": False}, 160, judged)
 
-- marks: the numbers of the marked pairs, from 1, in the order they ran. `beside.mjs marks <state.json> <pairs>` prints them so.
+- marks: from marks_of, or your own: the numbers of the marked pairs, from 1, in the order they ran. `beside.mjs marks <state.json> <pairs>` prints them so.
   load: a build, a test, an install or a device of ours ran beside a pair. unknown: a look failed.
 - total: the number of pairs of the row.
 - judged(keep): the kit's own verdict for the pairs with keep(number) true, as a dict with "answer".
@@ -14,6 +14,25 @@ Back comes {"closed": reason}: print that line and no number. Or {"all": ..., "w
 reported. When a control gives a limit, take the narrower one of "all" and "without".
 """
 MOST_MARKED = 0.15  # of the pairs
+
+
+def marks_of(looks):
+    """The marks of one lease, the same as marksOf in beside.mjs. looks: what was found new after pair 1, 2, ..., each a list of
+    {"process": name, "listed": bool, "load": bool}, {"lane": name} or {"unknown": True}. A process marks the pair in which it was first seen and the next
+    one, also when it stays. A lane marks its pair only. One that is "listed", so known, marks nothing, unless it is load."""
+    pairs = set()
+    for number, found in enumerate(looks, 1):
+        alarms = [one for one in found if one.get("load") or not one.get("listed")]
+        if alarms:
+            pairs.add(number)
+        if any(one.get("process") for one in alarms) and number < len(looks):
+            pairs.add(number + 1)
+    seen = [one for found in looks for one in found]
+    return {
+        "pairs": sorted(pairs),
+        "load": any(one.get("load", False) for one in seen),
+        "unknown": any(one.get("unknown", False) for one in seen),
+    }
 
 
 def closed_by(marks, total):

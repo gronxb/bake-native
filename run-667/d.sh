@@ -3,7 +3,7 @@
 # control: main against itself, 160 pairs. verdict: main against 97667d187, with the pairs that `d.py ad pairs` calculates from the control; refuses to start without it.
 # beside.mjs looks once before the first pair and once after each pair, never inside one; a part that breaks off gets a last look. Its last line is the first line
 # of the result. The script makes the verdict twice before anybody sees a number: with all pairs and without the marked ones (judge.py, twice.py). The same verdict holds, and both are printed.
-# Load of ours: void. More than 15 % marked, or two different verdicts: no table, exit 3, so that no next part starts; the lines go to the coordinator. Audit's decision on the second kind
+# Load of ours: void; a build that no lane of ours ran goes to Audit first. More than 15 % marked, or two different verdicts: no table, exit 3, so that no next part starts; the lines go to the coordinator. Audit's decision on the second kind
 # goes into <folder>/<part>-audit.txt, and then the table can be printed. If a look fails, the part stops with exit 78.
 # d-control ends with the counts of objects and bytes of four rows on both sides, d-counts.txt; the times of the new side are cut off unseen.
 # REMOVES com.bakenative.examples.brownfield before and after, also after a stop. No pair is repeated or added.
