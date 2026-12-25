@@ -219,6 +219,7 @@ export {
   UI_EXPORTS,
   UI_LATER,
   UI_PROPS_LATER,
+  UI_ROOT,
   UI_SCOPE,
   UI_SWIFT_STYLE_KEYS,
   type UiComponentSpec,
