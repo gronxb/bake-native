@@ -64,11 +64,13 @@ final class FontSizeCacheTests: XCTestCase {
     var description: String { "box \(width), \(lines) lines; ink to \(ink), \(drawn) lines, font of \(fontSize)pt" }
   }
 
-  private func page(_ family: String, width: String = "max-content") throws -> BakeNativeRootView {
+  private func page(
+    _ family: String, width: String = "max-content", sizes: [Double] = FontSizeCacheTests.sizes
+  ) throws -> BakeNativeRootView {
     let root = BakeNativeRootView(frame: .zero)
     let doc = try XCTUnwrap(root.core)
     bake_native_doc_set_environment(doc, 0, Float(root.host.textScale), 0, "en", 2)
-    let rules = Self.sizes.map { ".s\(Int(($0 * 10).rounded())) { font-size: \($0)px }" }.joined(separator: " ")
+    let rules = sizes.map { ".s\(Int(($0 * 10).rounded())) { font-size: \($0)px }" }.joined(separator: " ")
     let css = """
       bake-container { position: absolute; display: flex; flex-direction: column; align-items: flex-start }
       bake-text { width: \(width); line-height: 20px; color: black; \(family) } \(rules)
@@ -88,14 +90,22 @@ final class FontSizeCacheTests: XCTestCase {
     bake_native_node_set_text(node, Self.text, Self.text.utf8.count)
     let column = try XCTUnwrap(bake_native_node_first_child(bake_native_doc_root(doc)))
     bake_native_node_insert(column, node, nil)
-    _ = bake_native_doc_commit(doc, 1000, 800)
+    try commit(root)
+    return try look(node)
+  }
+
+  private func commit(_ root: BakeNativeRootView) throws {
+    _ = bake_native_doc_commit(try XCTUnwrap(root.core), 1000, 800)
     root.host.applyEffects(doc: try XCTUnwrap(root.doc))
+  }
+
+  private func look(_ node: OpaquePointer) throws -> (look: Look, label: BakeText) {
     var box = bake_frame()
     bake_native_node_get_rect(node, &box)
     let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText)
     label.layoutIfNeeded()
     let (ink, drawn) = try picture(label)
-    XCTAssertGreaterThan(drawn, 0, "SETUP: \(size)px has no ink")
+    XCTAssertGreaterThan(drawn, 0, "SETUP: the text has no ink")
     return (Look(width: Double(box.w), lines: Double(box.h) / 20, ink: ink, drawn: drawn,
                  fontSize: Double(label.font.pointSize)), label)
   }
@@ -206,6 +216,125 @@ final class FontSizeCacheTests: XCTestCase {
 
   func testAWidthMeasuredBeforeTheCachesWereEmptiedFitsInTheDefaultFontOfAnApp() throws {
     try checkCleared(defaultFamily: "Helvetica Neue")
+  }
+
+  // MARK: The number of cached fonts
+
+  /// 600 sizes are more than the cache keeps. Each one is still exact, for layout and for drawing.
+  func testEverySizeIsExactWhenTheCacheIsFull() {
+    for _ in 0..<2 {
+      for step in 0..<600 {
+        let size = CGFloat(Float(13 + Double(step) / 100))
+        XCTAssertEqual(bakeFont(size: size, weight: 400).pointSize, size)
+        XCTAssertEqual(measuringSize(size), size)
+        XCTAssertLessThanOrEqual(BakeFontRegistry.cachedFonts, 512)
+      }
+    }
+  }
+
+  /// What a full cache means for an app: 10 seconds of an animated `font-size` beside 40 texts with sizes of their own.
+  func testATenSecondAnimationEmptiesTheCacheOnceOrTwice() {
+    for (frames, wanted) in [(600, 1), (1200, 2)] {
+      BakeFontRegistry.setDefaultFamily(nil)
+      for text in 0..<40 { _ = bakeFont(size: 100 + CGFloat(text), weight: 400) }
+      var emptied = 0, last = BakeFontRegistry.cachedFonts
+      for frame in 0..<frames {
+        _ = bakeFont(size: 13 + CGFloat(frame) / 100, weight: 400)
+        if BakeFontRegistry.cachedFonts < last { emptied += 1 }
+        last = BakeFontRegistry.cachedFonts
+      }
+      XCTAssertEqual(emptied, wanted, "\(frames) frames")
+    }
+  }
+
+  /// Layout and drawing share one entry for each size, and a page that shows a size again makes no font.
+  func testAPageKeepsOneFontForEachSize() throws {
+    let sizes = (0..<40).map { 12 + Double($0) / 10 }
+    let root = try page(Self.system, sizes: sizes)
+    defer { root.destroy() }
+    _ = try add(sizes[0], to: root)
+    let first = BakeFontRegistry.cachedFonts
+    for size in sizes { _ = try add(size, to: root) }
+    XCTAssertEqual(BakeFontRegistry.cachedFonts, first + sizes.count - 1)
+    for size in sizes.reversed() { _ = try add(size, to: root) }
+    XCTAssertEqual(BakeFontRegistry.cachedFonts, first + sizes.count - 1, "the same sizes again")
+  }
+
+  /// A `font-size` that changes in each of 100 frames beside a text that stays as it is.
+  func testAnAnimatedSizeMakesOneFontInAFrame() throws {
+    let root = try page(Self.system)
+    defer { root.destroy() }
+    let still = try add(13.2, to: root).label
+    let (_, moving) = try add(13.3, to: root)
+    let node = try XCTUnwrap(root.host.findNode(for: moving))
+    let first = BakeFontRegistry.cachedFonts, stillFont = still.font
+    for frame in 1...100 {
+      let size = 14 + Double(frame) / 100, style = "font-size: \(size)px"
+      bake_native_node_set_attr(node, "style", 5, style, style.utf8.count)
+      try commit(root)
+      XCTAssertEqual(moving.font.pointSize, CGFloat(Float(size)), "frame \(frame)")
+      XCTAssertEqual(BakeFontRegistry.cachedFonts, first + frame, "frame \(frame)")
+    }
+    XCTAssertTrue(still.font === stillFont)
+  }
+
+  // MARK: The app changes its default font while a page is open
+
+  private func checkFamilyChange(width: String, _ change: (BakeNativeRootView) -> Void) throws {
+    let other = "Helvetica Neue"
+    clear(other)
+    let expected = try { let root = try page(Self.system, width: width); defer { root.destroy() }; return try add(13.2, to: root).look }()
+    clear(nil)
+    let root = try page(Self.system, width: width)
+    defer { root.destroy(); clear(nil) }
+    root.viewportSize = CGSize(width: 1000, height: 800)
+    let (before, label) = try add(13.2, to: root)
+    XCTAssertNotEqual(label.font.familyName, other, "SETUP: another font first")
+    // In 200px the ends of the longest lines are closer than that.
+    if width == "max-content" { XCTAssertGreaterThan(abs(before.ink - expected.ink), 2, "SETUP: the two fonts look different") }
+    change(root)
+    // No commit of the test: the root does it.
+    let node = try XCTUnwrap(root.host.findNode(for: label))
+    compare(try look(node).look, expected, "after the change, \(width)")
+    XCTAssertEqual(label.font.familyName, other)
+  }
+
+  func testAnOpenPageTakesANewDefaultFont() throws {
+    for width in ["max-content", "200px"] {
+      try checkFamilyChange(width: width) { _ in clear("Helvetica Neue") }
+    }
+  }
+
+  /// The app can do it from code that the core calls. The page then changes when the core has returned.
+  func testAnOpenPageTakesADefaultFontThatIsSetDuringACommit() throws {
+    try checkFamilyChange(width: "max-content") { root in
+      root.doc?.use { _ in clear("Helvetica Neue") }
+      let later = expectation(description: "the next turn of the main queue")
+      DispatchQueue.main.async { later.fulfill() }
+      wait(for: [later], timeout: 5)
+    }
+  }
+
+  func testATextFieldTakesANewDefaultFont() throws {
+    let root = try page(Self.system)
+    defer { root.destroy(); clear(nil) }
+    root.viewportSize = CGSize(width: 1000, height: 800)
+    let doc = try XCTUnwrap(root.core)
+    let node = try XCTUnwrap(bake_native_node_create(doc, 5))
+    bake_native_node_set_attr(node, "placeholder", 11, "Name", 4)
+    bake_native_node_insert(try XCTUnwrap(bake_native_node_first_child(bake_native_doc_root(doc))), node, nil)
+    try commit(root)
+    let field = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeTextInput)
+    XCTAssertNotEqual(field.font?.familyName, "Helvetica Neue", "SETUP: another font first")
+    clear("Helvetica Neue")
+    XCTAssertEqual(field.font?.familyName, "Helvetica Neue")
+  }
+
+  /// The same family again costs an open page nothing.
+  func testTheSameDefaultFontAgainLaysNothingOut() {
+    XCTAssertTrue(BakeFontRegistry.setDefaultFamily("Helvetica Neue"))
+    XCTAssertFalse(BakeFontRegistry.setDefaultFamily("Helvetica Neue"))
+    XCTAssertTrue(BakeFontRegistry.setDefaultFamily(nil))
   }
 
   // MARK: No `font-family`

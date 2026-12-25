@@ -212,6 +212,29 @@ fn registering_a_font_resizes_a_field_already_on_screen() {
     }
 }
 
+/// The field's own text style is the same one, so only the change of the font sends it again.
+#[test]
+fn a_new_default_font_is_sent_to_a_field_whose_style_did_not_change() {
+    unsafe {
+        let mut doc = document(".f { font-size: 15px; width: 100px; height: 20px }");
+        let root = doc.root;
+        let field = add(&mut doc, root, Tag::TextInput, "f");
+        doc.commit(390.0, 844.0);
+        let styles = |doc: &Doc| {
+            doc.host.calls.iter().filter(|c| matches!(c, bake_host::HostCall::SetText { .. })).count()
+        };
+        assert_eq!(styles(&doc), 1);
+        doc.set_attr(field, "size", Some("9"));
+        doc.commit(390.0, 844.0);
+        assert_eq!(styles(&doc), 1, "SETUP: the same style is not sent again");
+        doc.invalidate_font_metrics();
+        doc.commit(390.0, 844.0);
+        assert_eq!(styles(&doc), 2);
+        doc.commit(390.0, 844.0);
+        assert_eq!(styles(&doc), 2, "once");
+    }
+}
+
 const FONTS: &str = "
     .f { font-size: 15px } .size { font-size: 23px } .wide { font-family: Wide }
     .bold { font-weight: 700 } .italic { font-style: italic } .content { field-sizing: content }
