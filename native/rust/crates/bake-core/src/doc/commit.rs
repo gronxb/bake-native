@@ -144,6 +144,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if sync_root_rtl_scroll && !(*root).view.is_null() {
                 self.host.set_scroll_to(H::view_from_raw((*root).view), (*root).scroll_x, (*root).scroll_y, false);
             }
+            self.tell_scroll_moves();
         } else if (*root).dirty != 0 {
             self.apply_tree(
                 root,

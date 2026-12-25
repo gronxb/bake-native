@@ -23,22 +23,36 @@ impl<H: NativeHostConfig> Doc<H> {
         if to == from {
             return;
         }
-        self.set_scroll_offset(node, to.0, to.1);
-        if !(*node).view.is_null() {
-            self.host.set_scroll_to(H::view_from_raw((*node).view), to.0, to.1, false);
-        }
-        let id = u64::from((*node).layout_id);
-        if !H::REPORTS_SET_SCROLL && !self.limited_scrolls.contains(&id) {
-            self.limited_scrolls.push(id);
+        self.move_scroll(node, to.0, to.1);
+    }
+
+    /// Call at the end of a commit. The host gets each scroll view that the commit moved once, at its last offset.
+    pub(super) unsafe fn tell_scroll_moves(&mut self) {
+        while let Some(node) = self.scroll_moves.pop() {
+            if !(*node).view.is_null() {
+                self.host.set_scroll_to(H::view_from_raw((*node).view), (*node).scroll_x, (*node).scroll_y, false);
+            }
+            let id = u64::from((*node).layout_id);
+            if !H::REPORTS_SET_SCROLL && !self.unreported_scrolls.contains(&id) {
+                self.unreported_scrolls.push(id);
+            }
         }
     }
 }
 
 impl DocCore {
-    /// The scroll views that a layout moved since the last call. Only a host without `REPORTS_SET_SCROLL`
+    /// Moves a scroll view inside a commit. `tell_scroll_moves` tells the host.
+    pub(super) unsafe fn move_scroll(&mut self, node: *mut Node, x: f32, y: f32) {
+        self.set_scroll_offset(node, x, y);
+        if !self.scroll_moves.contains(&node) {
+            self.scroll_moves.push(node);
+        }
+    }
+
+    /// The scroll views that commits moved since the last call. Only a host without `REPORTS_SET_SCROLL`
     /// gets any, and sends their `scroll` events.
-    pub fn take_limited_scrolls(&mut self) -> Vec<u64> {
-        std::mem::take(&mut self.limited_scrolls)
+    pub fn take_unreported_scrolls(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.unreported_scrolls)
     }
 }
 

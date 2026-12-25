@@ -155,7 +155,7 @@ impl BakeDesktopHost {
         if self.runtime.is_none() {
             return false;
         }
-        let moved = self.doc.take_limited_scrolls();
+        let moved = self.doc.take_unreported_scrolls();
         for &id in &moved {
             if let Some(node) = self.live_node(id) {
                 self.notify_scroll(node);
