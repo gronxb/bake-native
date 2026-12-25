@@ -92,37 +92,47 @@ An npm package can have several files for the same import. The target decides wh
 | Web | The one for browsers, then the default one |
 
 A file for browsers may need a page with a `document`, so native targets skip it.
-When your app gets the default file instead, the build tells you once per package:
+When your app gets the default file instead, the build says so once per package for each native target:
 
 ```text
 decode-named-character-reference@1.3.0: native targets take index.js, not its file for browsers (index.dom.js). To choose another file, set vite.resolve.alias in bake.config.ts.
 ```
 
-A default file that needs Node.js fails the build. For `node-fetch` 2 the message starts like this:
+A default file that needs Node.js fails the build. `node-fetch` 2 gives one error for each built-in it imports, for example:
 
 ```text
 importing Node.js built-in `http` is not supported on native targets
 ```
 
 In your own code, call the global `fetch()` instead.
-If a library imports `node-fetch`, choose its file for browsers, which passes on the global `fetch()`:
+If a library imports `node-fetch`, give it a small file of your app that passes on the global `fetch()`:
+
+```js title="src/node-fetch.cjs"
+const nodeFetch = (input, init) => fetch(input, init);
+
+module.exports = Object.assign(nodeFetch, { default: nodeFetch, Headers, Request, Response });
+```
+
+Then point the package's name at that file:
 
 ```ts title="bake.config.ts"
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'bake-native';
 
 export default defineConfig({
   targets: ['ios', 'android'],
   vite: {
     resolve: {
-      alias: { 'node-fetch': 'node-fetch/browser.js' }, // [!code ++]
+      alias: {
+        'node-fetch': fileURLToPath(new URL('./src/node-fetch.cjs', import.meta.url)), // [!code ++]
+      },
     },
   },
 });
 ```
 
-The alias holds for every target. Choose a file for browsers only if it works without a `document`.
-If the package does not export that file, give its path:
-`fileURLToPath(new URL('./node_modules/pkg/browser.js', import.meta.url))`.
+The alias holds for every target. It can also name another file of the package, such as `./node_modules/pkg/browser.js`.
+Choose a file for browsers only if it works without a `document`.
 
 ## Serve files from a public folder
 
