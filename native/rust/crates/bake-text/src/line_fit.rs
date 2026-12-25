@@ -7,7 +7,7 @@
 const OFF_GRID: f64 = 1.0 / 8.0;
 
 fn units_per_px(scale: f64) -> f64 {
-    if scale > 0.0 { 64.0 * scale } else { 64.0 }
+    if scale > 0.0 { 64.0 } else { 64.0 }
 }
 
 /// One layout unit in CSS px: 1/64 of a device px, as in Chromium, whose layout counts in device px.
