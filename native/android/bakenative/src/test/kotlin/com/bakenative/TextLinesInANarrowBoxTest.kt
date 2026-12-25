@@ -6,7 +6,6 @@ import android.graphics.Color
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.floor
-import kotlin.math.min
 import kotlin.math.nextUp
 import kotlin.math.roundToInt
 import org.junit.After
@@ -65,22 +64,27 @@ class TextLinesInANarrowBoxTest {
     private val korean = "native/rust/crates/bake-text/corpus/fonts/BakeCorpusSans-Regular.ttf"
 
     private val word = "extraordinary"
-    private val hebrewWord = "\u05e2\u05d5\u05dc\u05de\u05d5\u05ea\u05e9\u05dc\u05d5\u05dd"
+
+    // These Hebrew letters are as wide in either direction, so #1086 (the host measures them from left to right) does not
+    // move the box. By the font's widths each text has a size that ends its first line where each of [boxes] does.
+    private val olam = "\u05e2\u05d5\u05dc\u05dd"
     private val shalom = "\u05e9\u05dc\u05d5\u05dd"
+    private val hebrewWord = olam + "\u05e2\u05d5\u05dc\u05de\u05d5\u05ea"
     private val syllables = "\uad6d\uaddc".repeat(7)
 
     // A cut letter has room on a short second line. A full one makes a line more of it.
     private val shortSecond = Case("a word, short second line", latin, word, listOf(word, "text"))
     private val fullSecond = Case("a word, full second line", latin, word, listOf(word, "text" + "i".repeat(15)))
     private val hebrewSecond =
-        Case("a Hebrew word, full second line", hebrew, hebrewWord, listOf(hebrewWord, shalom + "\u05d5".repeat(9)), rtl = true)
+        Case("a Hebrew word, full second line", hebrew, hebrewWord, listOf(hebrewWord, olam + "\u05d5".repeat(9)), rtl = true)
     private val koreanWord =
         Case("7 of 14 Korean syllables", korean, syllables.take(7), listOf(syllables.take(7), syllables.drop(7)), space = "")
     private val exact = listOf(shortSecond, fullSecond, hebrewSecond, koreanWord)
 
     private val narrowerLines = listOf(
         Case("two words", latin, "some words", listOf("some", "words text")),
-        Case("two Hebrew words", hebrew, "$shalom $shalom", listOf(shalom, "$shalom \u05e9\u05dc"), rtl = true),
+        Case("two Hebrew words", hebrew, "$olam $olam", listOf(olam, "$olam \u05e9\u05dc"), rtl = true),
+        Case("two Hebrew words that kern", hebrew, "$shalom $shalom", listOf(shalom, "$shalom \u05e9\u05dc"), rtl = true),
         Case(
             "7 of 14 Korean syllables", korean, syllables.take(7),
             listOf(syllables.take(6), syllables.substring(6, 12), syllables.drop(12)), space = "",
@@ -133,15 +137,13 @@ class TextLinesInANarrowBoxTest {
     /**
      * [case] in a box that is exactly as wide as its first line, less [narrower]. The box ends where one of [boxPx]
      * ends between two pixels, and is the nearest such box of 85 to 105 px. Chromium has the same lines in all of
-     * them. When no size ends there, the nearest one within 2 units does. No box here is a whole number of steps of
-     * 1/8 dp at 2.625: only 84 and 105 px are.
+     * them. No box here is a whole number of steps of 1/8 dp at 2.625: only 84 and 105 px are.
      */
     private fun show(case: Case, density: Float, boxPx: Float, narrower: Float): Shown {
         val wanted = (boxPx * 64f).roundToInt()
-        fun off(units: Int) = (units - wanted).mod(64).let { min(it, 64 - it) }
         val found = widths(case, density)
-            .filter { (_, units) -> units in 85 * 64 until 105 * 64 && off(units) <= 2 }
-            .minWithOrNull(compareBy<Pair<Float, Int>>({ (_, units) -> off(units) }, { (_, units) -> abs(units - wanted) }))
+            .filter { (_, units) -> units in 85 * 64 until 105 * 64 && (units - wanted) % 64 == 0 }
+            .minByOrNull { (_, units) -> abs(units - wanted) }
         assertTrue("SETUP: ${case.name} at $density, a first line that ends as $boxPx px does", found != null)
         val (sizePx, units) = found!!
         return Shown(case, density, sizePx, (units - (narrower * 64f).roundToInt()) / 64f)
