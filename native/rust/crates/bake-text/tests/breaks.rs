@@ -11,6 +11,7 @@ struct Table {
     marks: Vec<String>,
     single: Vec<String>,
     pairs: Vec<String>,
+    groups: Vec<(Vec<String>, String)>,
     texts: Vec<(String, Vec<usize>)>,
 }
 
@@ -39,6 +40,14 @@ fn cases() -> Vec<(String, Vec<usize>)> {
             let text = format!("가{mark}{second}가");
             cases.push((text.clone(), starts(&text, bits)));
         }
+    }
+    for (lists, digits) in &table.groups {
+        let mut texts = vec![String::new()];
+        for list in lists {
+            texts = texts.iter().flat_map(|text| list.chars().map(move |c| format!("{text}{c}"))).collect();
+        }
+        assert_eq!(texts.len(), digits.len(), "SETUP: a group");
+        cases.extend(texts.into_iter().zip(digits.chars()).map(|(text, bits)| (text.clone(), starts(&text, bits))));
     }
     cases
 }

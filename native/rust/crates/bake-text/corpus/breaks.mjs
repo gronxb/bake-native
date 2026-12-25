@@ -5,6 +5,8 @@
 // language and with "ko" and "ja": the script stops if they differ.
 // - `single`: for each mark, one digit for each two letters around it. 1: a break before the mark. 2: after it. 3: both.
 // - `pairs`: for each mark, one digit for each mark after it, both between two "가". 1, 2, 4: before, between, after.
+// - `groups`: one character of each list after the other, the last list first in the order of the digits. The parts of a
+//   Hangul syllable, marks that belong to the character before them, and hyphens at the start of a word.
 // - `texts`: the UTF-16 offsets where a line starts.
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(new URL('../../../../../tests/e2e/package.json', import.meta.url))('playwright');
@@ -52,10 +54,33 @@ const texts = [
   '👩\u200D👩\u200D👧가',
   '가🇰🇷가',
   '🇰🇷🇯🇵',
+  '한글 파일(이름).txt'.normalize('NFD'),
+  '「한국」은'.normalize('NFD'),
+  'ガギ「グ」ゲ'.normalize('NFD'),
+  '1️⃣가2️⃣',
+  '가①\u20DDa',
+  '가🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁳󠁣󠁴󠁿a',
+  '🏴󠁧󠁢󠁥󠁮󠁧󠁿(가)',
+];
+// Two of each kind of part: leading consonants, vowels, trailing consonants. Then syllables, and a letter that is no part.
+const parts = [...'\u1112\uA960\u115F\u1161\uD7B0\u1160\u11AB\uD7CB하한ㅎ'];
+const joined = [...'\u3099\u309A\u302A\u302F\u20E3\u20DD\u0301\u0E31\u093F\u064E\uFE0F'];
+const beside = [...letters, ...'().-?'];
+const hyphens = [...'-\u2010–'];
+const groups = [
+  [[...parts, ...beside], parts],
+  [parts, beside],
+  [beside, joined, ['가', 'a', '(', '.']],
+  // At the start of a word a hyphen stays with the letter after it.
+  [hyphens, [...'aé1가(']],
+  [[...'a가(\u00A0'], hyphens, [...'aé1가(']],
 ];
 const around = marks.flatMap((mark) => letters.flatMap((left) => letters.map((right) => left + mark + right)));
 const between = marks.flatMap((first) => marks.map((second) => `가${first}${second}가`));
-const all = [...around, ...between, ...texts];
+const product = (lists) =>
+  lists.reduce((texts, list) => texts.flatMap((text) => list.map((char) => text + char)), ['']);
+const grouped = groups.map(product);
+const all = [...around, ...between, ...grouped.flat(), ...texts];
 
 const browser = await chromium.launch();
 try {
@@ -109,22 +134,31 @@ try {
   };
   const rows = (from, length) =>
     marks.map((_, row) => Array.from({ length }, (_, i) => digit(from + row * length + i)).join(''));
+  let from = around.length + between.length;
   const table = {
     chromium: browser.version(),
     letters,
     marks,
     single: rows(0, letters.length ** 2),
     pairs: rows(around.length, marks.length),
-    texts: texts.map((text, i) => [text, found[around.length + between.length + i]]),
+    groups: groups.map((lists, i) => {
+      const digits = grouped[i].map((_, k) => digit(from + k)).join('');
+      from += grouped[i].length;
+      return [lists.map((list) => list.join('')), digits];
+    }),
+    texts: texts.map((text, i) => [text, found[from + i]]),
   };
-  // A character that nobody sees in the file is written as its number.
+  // A character that nobody sees in the file, and a part of a syllable, is written as its number.
   const visible = (json) =>
-    json.replace(/\p{M}|\p{Cf}|(?! )\p{Zs}|[\u2010\u2011]/gu, (char) => {
-      return `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`;
+    json.replace(/\p{M}|\p{Cf}|(?! )\p{Zs}|[\u2010\u2011\u1100-\u11FF\uA960-\uA97F\uD7B0-\uD7FF]/gu, (char) => {
+      return Array.from(
+        { length: char.length },
+        (_, i) => `\\u${char.charCodeAt(i).toString(16).padStart(4, '0')}`,
+      ).join('');
     });
   const list = (items) => `[\n${items.map((item) => `    ${JSON.stringify(item)}`).join(',\n')}\n  ]`;
   const fields = Object.entries(table).map(([name, value]) => {
-    const long = ['single', 'pairs', 'texts'].includes(name);
+    const long = ['single', 'pairs', 'groups', 'texts'].includes(name);
     return `  "${name}": ${long ? list(value) : JSON.stringify(value)}`;
   });
   process.stdout.write(visible(`{\n${fields.join(',\n')}\n}\n`));
