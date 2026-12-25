@@ -422,18 +422,6 @@ pub unsafe fn is_in_unbound_list_slot(mut node: *const Node) -> bool {
     false
 }
 
-/// Parse `<bake-list data-bake-list-prepend="seq:delta">` into `(seq, delta)`.
-///
-/// # Safety
-/// `list` must be live.
-pub unsafe fn parse_list_prepend_attr(list: *const Node) -> Option<(u32, u32)> {
-    let raw = (*list).get_attr("data-bake-list-prepend")?;
-    let mut parts = raw.split(':');
-    let seq = parts.next()?.parse::<u32>().ok()?;
-    let delta = parts.next()?.parse::<u32>().ok()?;
-    if seq > 0 && delta > 0 { Some((seq, delta)) } else { None }
-}
-
 /// Parse `<bake-list data-bake-scroll-index="seq:index:animated">` into `(seq, index, animated)`.
 ///
 /// # Safety

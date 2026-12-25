@@ -185,7 +185,9 @@ impl BakeDesktopHost {
                 // C2: Measure currently bound slots BEFORE applying any scroll/config rebinding so
                 // Taffy frames always belong to the row currently rendered in each slot (never
                 // poisoning a newly bound row with the previous row's height).
-                if vl.dynamic_height && vp_len > 0.0 {
+                // Not when rows came or went: a slot has the height of its new row, but still its old index.
+                let rows = bake_core::list_place::list_rows_command(node, vl.last_rows_seq);
+                if rows.is_none() && vl.dynamic_height && vp_len > 0.0 {
                     let mut any_resized = false;
                     for (slot_idx, &slot_child) in (*node).children.iter().enumerate() {
                         if let Some(row) = vl.slot_to_row.get(slot_idx).copied().flatten() {
@@ -203,12 +205,9 @@ impl BakeDesktopHost {
                     }
                 }
 
-                // M4: Apply prepend-at-index-0 height shift before syncing `item_count`.
-                if let Some((seq, delta)) = bake_core::node::parse_list_prepend_attr(node) {
-                    if seq != vl.last_prepend_seq {
-                        vl.last_prepend_seq = seq;
-                        events.extend(vl.apply_prepend(delta as usize, vp_len));
-                    }
+                if let Some(rows) = &rows {
+                    vl.last_rows_seq = rows.seq;
+                    events.extend(vl.apply_rows(rows, cfg.item_count, vp_len));
                 }
 
                 // M2: Detect programmatic `bake_node_scroll_to` (including pre-first-commit non-zero scroll).

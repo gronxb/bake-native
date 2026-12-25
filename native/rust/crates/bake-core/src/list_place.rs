@@ -1,0 +1,165 @@
+//! Which row of a `<List>` keeps its place on the screen when its data changes, as Chromium's
+//! scroll anchoring has it (docs/design/list-place). JavaScript has the keys, so it says which rows
+//! came and went; the hosts say where the rows are. The rule is here, once for all native hosts, and
+//! in `@bake-native/core` (`list-place.js`) for the browser. `cases.json` holds both to Chromium.
+
+use crate::node::{ListSlotBinding, Node, list_slot_offset};
+use crate::style_keys::{BAKE_LIST_FLAG_INVERTED, BAKE_LIST_FLAG_STICKY_BOTTOM};
+
+/// `removed` old rows from `at` on went, and `added` new ones came in their place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowEdit {
+    pub at: u32,
+    pub removed: u32,
+    pub added: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keep {
+    /// The list is at its start and stays there.
+    Start,
+    /// The top of the old row stays where it is on the screen. It is the row `new` now.
+    Row { old: u32, new: u32 },
+    /// No visible row is left: only the content limits the offset.
+    Offset,
+}
+
+impl Keep {
+    /// For the C and JNI hosts: the old and the new row, `(-1, -1)` for the offset, `(-2, -2)` for the start.
+    pub fn as_pair(self) -> (i32, i32) {
+        match self {
+            Keep::Row { old, new } => (old as i32, new as i32),
+            Keep::Offset => (-1, -1),
+            Keep::Start => (-2, -2),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowsCommand {
+    pub seq: u32,
+    pub edits: Vec<RowEdit>,
+    pub keep: Keep,
+}
+
+/// The index of an old row after the edits, `None` when it went.
+pub fn row_after_edits(edits: &[RowEdit], row: u32) -> Option<u32> {
+    let mut now = i64::from(row);
+    for edit in edits.iter().take_while(|edit| edit.at <= row) {
+        if row < edit.at + edit.removed {
+            return None;
+        }
+        now += i64::from(edit.added) - i64::from(edit.removed);
+    }
+    u32::try_from(now).ok()
+}
+
+/// The first of the visible rows, counted from the start of the list, that is still there.
+pub fn row_that_stays(edits: &[RowEdit], first: u32, last: u32, from_last_row: bool) -> Keep {
+    let stays = |old: u32| row_after_edits(edits, old).map(|new| Keep::Row { old, new });
+    if from_last_row {
+        (first..=last).rev().find_map(stays)
+    } else {
+        (first..=last).find_map(stays)
+    }
+    .unwrap_or(Keep::Offset)
+}
+
+fn parse(raw: &str) -> Option<(u32, impl Iterator<Item = u32>)> {
+    let mut numbers = raw.split(':').map_while(|part| part.parse::<u32>().ok());
+    let seq = numbers.next().filter(|&seq| seq > 0)?;
+    Some((seq, numbers))
+}
+
+/// The change of the rows in `data-bake-list-rows="seq:at:removed:added:..."`, once for each `seq`.
+///
+/// # Safety
+/// `list` and its slots must be live.
+pub unsafe fn list_rows_command(list: *const Node, last_seq: u32) -> Option<RowsCommand> {
+    let (seq, mut numbers) = parse((*list).get_attr("data-bake-list-rows")?)?;
+    if seq == last_seq {
+        return None;
+    }
+    let mut edits = Vec::new();
+    while let (Some(at), Some(removed), Some(added)) = (numbers.next(), numbers.next(), numbers.next()) {
+        edits.push(RowEdit { at, removed, added });
+    }
+    let keep = place_to_keep(&*list, &edits);
+    Some(RowsCommand { seq, edits, keep })
+}
+
+unsafe fn place_to_keep(list: &Node, edits: &[RowEdit]) -> Keep {
+    let across = list.computed.list_horizontal;
+    let along = |(x, y): (f32, f32)| if across { x } else { y };
+    let frame = list.applied.frame.unwrap_or_default();
+    let viewport = along((frame.w, frame.h));
+    let offset = along((list.scroll_x, list.scroll_y));
+    let flags = list.computed.list_flags;
+    let inverted = flags & BAKE_LIST_FLAG_INVERTED != 0;
+    let sticky = flags & BAKE_LIST_FLAG_STICKY_BOTTOM != 0;
+    let at_start = if inverted || sticky {
+        let content = list.list_content_extent.map_or(0.0, along);
+        content - viewport - offset <= 0.5
+    } else {
+        offset <= 0.0
+    };
+    if at_start {
+        return Keep::Start;
+    }
+    match visible_rows(list, across, offset, viewport) {
+        Some((first, last)) => row_that_stays(edits, first, last, sticky && !inverted),
+        None => Keep::Offset,
+    }
+}
+
+/// The lowest and the highest row with a part in the viewport, from what the host reported for its
+/// slots. A row ends where the next one begins: the height of a slot may be that of its new row already.
+unsafe fn visible_rows(list: &Node, across: bool, offset: f32, viewport: f32) -> Option<(u32, u32)> {
+    let mut rows: Vec<(f32, u32)> = Vec::with_capacity(list.children.len());
+    for (index, &slot) in list.children.iter().enumerate() {
+        let row = match (*slot).list_slot_binding {
+            ListSlotBinding::Unbound => continue,
+            ListSlotBinding::Bound { row, .. } => row,
+            ListSlotBinding::Default => index as u32,
+        };
+        let (x, y) = list_slot_offset(slot);
+        rows.push((if across { x } else { y }, row));
+    }
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let ends = rows.iter().skip(1).map(|next| next.0).chain([f32::INFINITY]);
+    let visible = rows.iter().zip(ends).filter(|((top, _), end)| *top < offset + viewport && *end > offset);
+    visible.map(|((_, row), _)| (*row, *row)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn edits(numbers: &[u32]) -> Vec<RowEdit> {
+        numbers.chunks(3).map(|e| RowEdit { at: e[0], removed: e[1], added: e[2] }).collect()
+    }
+
+    #[test]
+    fn a_row_above_an_edit_keeps_its_index_and_a_removed_row_has_none() {
+        let edits = edits(&[1, 0, 2, 5, 2, 0]);
+        let now: Vec<_> = [0, 1, 4, 5, 6, 7].map(|row| row_after_edits(&edits, row)).into();
+        assert_eq!(now, [Some(0), Some(3), Some(6), None, None, Some(7)]);
+        assert_eq!(row_after_edits(&[], 4), Some(4));
+    }
+
+    #[test]
+    fn the_first_row_that_stays_is_counted_from_the_start_of_the_list() {
+        let between = edits(&[19, 0, 2]);
+        assert_eq!(row_that_stays(&between, 17, 21, true), Keep::Row { old: 21, new: 23 });
+        assert_eq!(row_that_stays(&between, 17, 21, false), Keep::Row { old: 17, new: 17 });
+        assert_eq!(row_that_stays(&edits(&[4, 5, 0]), 4, 8, false), Keep::Offset);
+    }
+
+    #[test]
+    fn the_attribute_holds_a_number_and_the_edits() {
+        let (seq, numbers) = parse("7:1:0:2:5:2:0").unwrap();
+        assert_eq!((seq, numbers.collect::<Vec<_>>()), (7, vec![1, 0, 2, 5, 2, 0]));
+        assert!(parse("0:1:0:2").is_none());
+        assert!(parse("").is_none());
+    }
+}

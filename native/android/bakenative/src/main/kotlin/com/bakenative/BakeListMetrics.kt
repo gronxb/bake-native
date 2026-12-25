@@ -158,10 +158,9 @@ internal class BakeListMetrics {
         }
         if (stickyToBottom && isPinnedToBottom && safeCount > oldCount) {
             currentScrollOffsetDp = maxS
-        } else if (inverted && !isPinnedToBottom && safeCount > oldCount && viewportExtentDp > 0f) {
-            // Older history appended at the top of an inverted list: shift scroll offset by the
-            // added content height so currently visible items stay locked at the same viewport Y.
-            val added = max(0f, newContent - oldContent)
+        } else if (inverted && !isPinnedToBottom && safeCount != oldCount && viewportExtentDp > 0f) {
+            // Older rows came or went above the screen: an inverted list counts from its end.
+            val added = newContent - oldContent
             currentScrollOffsetDp = (currentScrollOffsetDp + added).coerceIn(0f, maxS)
         } else if (currentScrollOffsetDp > maxS) {
             currentScrollOffsetDp = maxS
@@ -291,44 +290,31 @@ internal class BakeListMetrics {
     }
 
     /**
-     * Shifts all measured dynamic height deltas right by [delta] when items are prepended at
-     * index 0 (`0 until delta` take `defaultItemExtentDp`), rebuilds the Fenwick tree, grows
-     * `itemCount` by [delta], and preserves the scroll anchor:
-     * - `stickyToBottom && isPinnedToBottom`: stays pinned at `maxScrollDp()`.
-     * - `!inverted && !isPinnedToBottom`: shifts scroll down by added content height
-     *   (`delta * defaultItemExtentDp`, accounting for any short-list `alignToEnd` top padding).
-     * - `inverted && !isPinnedToBottom`: stays unchanged (top-down coordinates of older rows
-     *   remain invariant when newest items are prepended at index 0).
+     * Rows came or went and there are [count] now. The measured heights go with their rows, and the
+     * row that the core chose keeps its place. Returns the new scroll offset.
      */
-    fun prepend(delta: Int): Float {
-        if (delta <= 0) return currentScrollOffsetDp
-        val oldContent = contentExtentDp()
-        itemCount += delta
+    fun applyRows(rows: BakeListRows, count: Int): Float {
+        val distance = if (rows.keepsRow) rowTopDp(rows.oldRow) - currentScrollOffsetDp else 0f
+        itemCount = count
         if (measured.isNotEmpty()) {
-            val shifted = HashMap<Int, Float>(measured.size)
-            for ((idx, h) in measured) {
-                shifted[idx + delta] = h
+            val moved = HashMap<Int, Float>(measured.size)
+            for ((row, extent) in measured) {
+                val now = rows.rowAfter(row)
+                if (now in 0 until count) moved[now] = extent
             }
             measured.clear()
-            measured.putAll(shifted)
+            measured.putAll(moved)
             rebuildBit()
         }
-        val newContent = contentExtentDp()
-        val newMax = maxScrollDp()
+        val end = maxScrollDp()
         val target = when {
-            stickyToBottom && isPinnedToBottom -> newMax
-            !inverted && !isPinnedToBottom -> {
-                val added = if (viewportExtentDp > 0f) {
-                    max(0f, newContent - oldContent)
-                } else {
-                    delta.toFloat() * defaultItemExtentDp
-                }
-                (currentScrollOffsetDp + added).coerceIn(0f, newMax)
-            }
-            else -> currentScrollOffsetDp.coerceIn(0f, newMax)
+            stickyToBottom && isPinnedToBottom -> end
+            rows.atStart -> if (inverted || stickyToBottom) end else 0f
+            rows.keepsRow -> rowTopDp(rows.newRow) - distance
+            else -> currentScrollOffsetDp
         }
-        currentScrollOffsetDp = target
-        return target
+        currentScrollOffsetDp = target.coerceIn(0f, end)
+        return currentScrollOffsetDp
     }
 
     /**
@@ -372,7 +358,14 @@ internal class BakeListMetrics {
     }
 
     /** True when a row that measures [extentDp] keeps its extent, so that recording it would change nothing. */
-    fun hasExtent(dataRow: Int, extentDp: Float): Boolean = abs(extentDp - rowExtentDp(dataRow)) <= HEIGHT_EPSILON_DP
+    fun hasExtent(dataRow: Int, extentDp: Float): Boolean {
+        if (!dynamicHeight || dataRow !in 0 until itemCount) return abs(extentDp - defaultItemExtentDp) <= HEIGHT_EPSILON_DP
+        val known = measured[dataRow]
+        if (abs(extentDp - (known ?: defaultItemExtentDp)) > HEIGHT_EPSILON_DP) return false
+        // Also a height equal to the estimate is a measured one.
+        if (known == null) measured[dataRow] = defaultItemExtentDp
+        return true
+    }
 
     /**
      * Records a dynamically measured extent for [dataRow] and computes the anchored scroll target.
@@ -407,12 +400,15 @@ internal class BakeListMetrics {
             )
         }
         val oldRowTop = rowTopDp(dataRow)
+        // The estimate of a row was never on the screen, so its first height moves nothing below it.
+        // A row that grows later keeps its own top, where it is the first one in view.
+        val holds = !inverted && !stickyToBottom && dataRow in measured && oldRowTop + hOld > currentScrollDp
         setMeasuredExtentInternal(dataRow, measuredExtentDp, hOld)
         val newMaxScroll = maxScrollDp()
         val delta = measuredExtentDp - hOld
         val targetOffset = when {
             stickyToBottom && isPinnedToBottom -> newMaxScroll
-            oldRowTop < currentScrollDp -> (currentScrollDp + delta).coerceIn(0f, newMaxScroll)
+            oldRowTop < currentScrollDp && !holds -> (currentScrollDp + delta).coerceIn(0f, newMaxScroll)
             else -> currentScrollDp.coerceIn(0f, newMaxScroll)
         }
         currentScrollOffsetDp = targetOffset

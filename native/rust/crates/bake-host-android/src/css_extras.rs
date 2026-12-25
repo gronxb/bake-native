@@ -118,7 +118,7 @@ pub(crate) unsafe fn sync_android_css_extras(inst: &AndroidDirectInstance) {
         inst.backdrop_blur_cache.borrow_mut().remove(&id);
         inst.effects_cache.borrow_mut().remove(&id);
         inst.text_extras_cache.borrow_mut().remove(&id);
-        inst.list_prepend_seq_cache.borrow_mut().remove(&id);
+        inst.list_rows_seq_cache.borrow_mut().remove(&id);
         inst.list_scroll_index_seq_cache.borrow_mut().remove(&id);
     }
     let root = inst.doc.root;
@@ -360,28 +360,32 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
     let view = node.view;
     let view_key = view as usize;
     let m = METHODS.get().unwrap();
-    if let Some((seq, delta)) = bake_core::node::parse_list_prepend_attr(node) {
-        let prev = inst.list_prepend_seq_cache.borrow().get(&view_key).copied();
-        if prev != Some(seq) {
-            let view_obj = inst.view(env, view);
-            if view_obj.is_null() {
-                return;
-            }
-            let v = env.auto_local(view_obj);
-            let _ = env.call_method_unchecked(
-                inst.host_ref.as_obj(),
-                m.apply_list_prepend,
-                ReturnType::Primitive(Primitive::Void),
-                &[
-                    JValue::Object(&v).as_jni(),
-                    JValue::Int(seq as jint).as_jni(),
-                    JValue::Int(delta as jint).as_jni(),
-                ],
-            );
-            inst.list_prepend_seq_cache
-                .borrow_mut()
-                .insert(view_key, seq);
+    let last_seq = inst.list_rows_seq_cache.borrow().get(&view_key).copied().unwrap_or(0);
+    if let Some(rows) = bake_core::list_place::list_rows_command(node, last_seq) {
+        let view_obj = inst.view(env, view);
+        if view_obj.is_null() {
+            return;
         }
+        let v = env.auto_local(view_obj);
+        let numbers: Vec<jint> =
+            rows.edits.iter().flat_map(|e| [e.at as jint, e.removed as jint, e.added as jint]).collect();
+        let Ok(edits) = env.new_int_array(numbers.len() as jint) else { return };
+        let edits = env.auto_local(edits);
+        let _ = env.set_int_array_region(&edits, 0, &numbers);
+        let (old_row, new_row) = rows.keep.as_pair();
+        let _ = env.call_method_unchecked(
+            inst.host_ref.as_obj(),
+            m.apply_list_rows,
+            ReturnType::Primitive(Primitive::Void),
+            &[
+                JValue::Object(&v).as_jni(),
+                JValue::Int(rows.seq as jint).as_jni(),
+                JValue::Object(&edits).as_jni(),
+                JValue::Int(old_row).as_jni(),
+                JValue::Int(new_row).as_jni(),
+            ],
+        );
+        inst.list_rows_seq_cache.borrow_mut().insert(view_key, rows.seq);
     }
     if let Some((seq, index, animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
         let prev = inst

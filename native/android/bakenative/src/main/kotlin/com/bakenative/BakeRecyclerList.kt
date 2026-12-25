@@ -304,11 +304,12 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         syncCoreGeometry(emitJsScroll = true)
     }
 
-    internal fun applyPrepend(seq: Int, delta: Int) {
-        if (!pending.acceptPrepend(seq, delta)) return
+    /** [count] is the number of rows of the same commit. */
+    internal fun applyRows(rows: BakeListRows, count: Int = rows.countAfter(configuredItemCount)) {
+        if (!pending.acceptRows(rows.seq)) return
         val prevScrollDp = liveOffset()
         metrics.currentScrollOffsetDp = prevScrollDp
-        val targetScrollDp = metrics.prepend(delta)
+        val targetScrollDp = metrics.applyRows(rows, count)
         configuredItemCount = metrics.itemCount
         updateShortListPadding()
 
@@ -325,8 +326,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                 layoutSelfNow()
             }
         }
-        val newScrollDp = liveOffset()
-        syncCoreGeometry(emitJsScroll = abs(newScrollDp - prevScrollDp) > 0.5f)
+        syncCoreGeometry(emitJsScroll = abs(liveOffset() - prevScrollDp) > 0.5f)
     }
 
     internal fun applyScrollToIndex(seq: Int, index: Int, animated: Boolean) {
@@ -344,7 +344,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal fun queueListConfig(itemCount: Int, itemHeightDp: Float, isHorizontal: Boolean) =
         pending.next.config(itemCount, itemHeightDp, isHorizontal)
     internal fun queueScrollTo(xDp: Float, yDp: Float, animated: Boolean) = pending.next.offset(xDp, yDp, animated)
-    internal fun queuePrepend(seq: Int, delta: Int) = pending.next.prepend(seq, delta)
+    internal fun queueRows(rows: BakeListRows) { pending.next.rows = rows }
     internal fun queueScrollToIndex(seq: Int, index: Int, animated: Boolean) = pending.next.index(seq, index, animated)
     internal fun applyFrameDeferred(l: Int, t: Int, r: Int, b: Int) = pending.next.frame(l, t, r, b)
 
@@ -361,7 +361,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             }
         }
         if (batch.hasFlags) setListFlags(batch.flags)
-        if (batch.prependSeq > 0) applyPrepend(batch.prependSeq, batch.delta)
+        batch.rows?.let { applyRows(it, if (batch.hasConfig) max(0, batch.count) else it.countAfter(configuredItemCount)) }
         if (batch.hasConfig) setListConfig(batch.count, batch.extent, batch.horizontal)
         if (batch.hasFrame && !batch.laidOut) applyFrameLayoutAfterMetrics(changed, resized, initialized)
         if (batch.hasOffset) scrollToDp(batch.x, batch.y, batch.animateOffset)
@@ -377,7 +377,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     internal fun recordSlotFrameDp(slotView: View, wDp: Float, hDp: Float) = pool.recordFrame(slotView, wDp, hDp)
     internal fun hasBindHandler(): Boolean = onBindSlot != null
-    internal fun syncDynamicSlotMeasurements(): Boolean = measureSlots(initial = false)
+    // A slot whose row came or went has the height of its new row, but still its old index.
+    internal fun syncDynamicSlotMeasurements(): Boolean = pending.next.rows == null && measureSlots(initial = false)
     internal fun syncInitialSlotMeasurementsIfNeeded(): Boolean = measureSlots(initial = true)
 
     private fun measureSlots(initial: Boolean) = pool.measure(

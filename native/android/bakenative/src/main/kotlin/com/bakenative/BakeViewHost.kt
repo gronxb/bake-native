@@ -347,8 +347,9 @@ class BakeViewHost(
         setListConfigImpl(view, itemCount, itemHeightDp, horizontal)
     }
 
-    @JvmName("applyListPrepend")
-    internal fun applyListPrepend(view: View, seq: Int, delta: Int) = applyListPrependImpl(view, seq, delta)
+    @JvmName("applyListRows")
+    internal fun applyListRows(view: View, seq: Int, edits: IntArray, oldRow: Int, newRow: Int) =
+        applyListRowsImpl(view, BakeListRows(seq, edits, oldRow, newRow))
 
     @JvmName("applyListScrollToIndex")
     internal fun applyListScrollToIndex(view: View, seq: Int, index: Int, animated: Boolean) = applyListScrollToIndexImpl(view, seq, index, animated)
