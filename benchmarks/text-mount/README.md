@@ -20,13 +20,35 @@ One session with two builds. #1015 comes later, in a session with its own contro
 
 | Build | Commit | Is |
 | --- | --- | --- |
-| `base` | `91a04d4468a8769ba966b5b61547c46aa3a154ee` | `main` (#1060 is in it) |
-| `980` | `c44e99d0f2f8cfbcf39e99a3e2d12debcec819c0` | `base` and #980 (#532), which measures only words that may be wider than the box |
+| `base` | `950271eff44ef7b5f4c1fb0a6ed564ad8626303b` | `main`, the commit that is merged into #980 |
+| `980` | not final yet. It goes here and into `HEAD_980` of `run-980-ios.sh` before the build | `base` and #980 (#532), which measures only words that may be wider than the box |
 
 Both have the same compiler, examples and bench app. #980 also changes how the components of the packages write `numberOfLines`. The
 pages use plain `<text>` with CSS and never run that code, but it is in their bundle: with #980 it was 304 bytes longer at 2e728f6fa (780,076 to 780,380 bytes,
 `text-wrapped-mount` for Android). Both builds must have equal first screens.
 `build.sh` puts the same page and the same counters into each.
+
+## The plan for #980
+
+Written on 25 December 2026, before any run. The audit agreed to it. **It goes before everything below that says something else.**
+
+| | What | Pairs | Passes when |
+| --- | --- | --- | --- |
+| 1 | First mount of `address` on iOS, `base` against `980`, with its control | 20 | the whole 95 % range is at +3 % or below |
+| 2 | The counts of all pages, for iOS and Android: `core.mjs count` and `mutations` | | `fits` and `wrapped`: at most 2 measures and no new allocation. `address`: at most 5 measures |
+| 3 | The core alone, release, no device: the layout of 1,000 `fits` and of 1,000 `wrapped` texts, with a host that answers from a fixed table | in its own kit | the added time for 1,000 texts is at most 1 % of the page's mount time on iOS, from the 4 starts of `base` |
+| 4 | Scrolling on iOS and the visit of a text | | calculated with the values of 1 and 3: at most 3 % |
+| 5 | After #980 has landed, on Android: scroll of `address`, `main` before it against `main` with it. The same runs write down the first mount | from its control | the scroll's whole 95 % range is at +3 % or below. A mount above it goes to the audit |
+
+- **Row 1 above 3 %, or a control that asks for more than 24 pairs:** the µs for each text go to the audit, and nobody changes code first. `run.py` prints them with a comparison.
+- **20 pairs** give a clear answer with a chance of about 90 % when two runs of a pair differ by 2 % (standard deviation) and the change is 0.5 to 1 %. The number is fixed: there is no second control.
+- Row 1 and the starts of `base` are one lease on the Mac mini: `run-980-ios.sh`. First `trial`, whose times do not count, then `row`, each with a new results folder.
+  - Its start: `cleaned.py wait`, the file that holds the merges, the quiet check, and `own.py`. These parts come unchanged from `bench-mini/` at `8dc17a6424e4a7d7f5485344d9526261fdc41c48`;
+    `cleaned.py` is that of `benchmarks/host-check/` at `fdabec19aaa4e1575b3588724964b9e798ee7da3`. `own.py` is not in this branch. It is put into `bench-mini/` on the machine, and without it nothing starts.
+- **What runs beside a row:** `beside.mjs`, `host-processes.mjs` and `twice.py`, unchanged from `cb7317ecc75cc1c9d279cf9e4707ad26d4e7b2f9`. `run.py` looks after each pair and asks `cleaned.py` too.
+  - A mark drops no pair. The verdict is made with all pairs and without the marked ones. If the two differ, if more than 15 % of the pairs are marked, or if load of ours ran, only the reason is printed.
+  - `LANES` and the filled `host-processes.txt` stay on the machine and go into no branch and no message.
+  - **The list has to let the programs of the booted simulator through.** They run as our user, and some start only with an app: without a line for them they mark pairs. The trial shows it.
 
 ## Run
 
@@ -51,6 +73,7 @@ done
 
 for side in base 980; do node $kit/core.mjs count $side && node $kit/core.mjs mutations $side && node $kit/core.mjs build $side out/$side || break; done
 
+export LANES=<file>                           # the lanes on this machine, see beside.mjs. Every kind needs it
 export SIM=<simulator id>                     # iOS
 export SERIAL=<adb serial> FLING_JAR=$PWD/fling/tools/android-fling/fling.jar    # Android
 for kind in core-visit ios-mount android-mount; do python3 $kit/run.py $kind control out/base out/base results/980 12; done
@@ -153,6 +176,7 @@ the first-screen snapshot was not taken over (iOS), or when the list mounted no 
 
 - `firstCommitMs` has the making of the views in it. So it says how much slower the list gets, not how much slower measuring gets.
 - A simulator and an emulator, not a phone. No dropped frames are judged here.
+- `run.py`'s looks, `run-980-ios.sh` and the plan above have not been run yet.
 - `core-visit` runs on the Mac's own processor. The simulator and an arm64 emulator on that Mac use the same one, a phone does not.
 - `texts` counts the text views the host has made. If a List made one again, the number is too high, which counts against us.
 - The Rust counts, the times and the builds have not been run yet. `rows.test.ts` checks the number of lines with estimated letter widths; the pictures decide.
