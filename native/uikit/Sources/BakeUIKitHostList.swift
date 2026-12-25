@@ -108,6 +108,7 @@ extension BakeUIKitHost {
       pendingListConfigs.removeAll()
       for (_, entry) in configs {
         guard let list = entry.box.list else { continue }
+        list.setContentInsets(entry.insets)
         list.setListConfig(
           itemCount: entry.itemCount,
           itemHeight: entry.itemHeight,

@@ -2,6 +2,8 @@
 // Uses only node.ownerDocument / defaultView (never globalThis.window/document) so native
 // fail-closed builds stay clean and iframe realms work accurately.
 
+import { NO_LIST_INSETS } from './virtual-list-engine.js';
+
 /** Per CSS Overflow Level 3, values that establish a user-scrollable Y scrollport. */
 export function isScrollableOverflow(value) {
   return value === 'auto' || value === 'scroll' || value === 'overlay';
@@ -62,6 +64,28 @@ function collectScrollCandidates(node, doc, win) {
   return out;
 }
 
+/** The padding of a List that scrolls inside itself, resolved to px. The same object as `prev` when nothing changed. */
+export function readWebListInsets(node, prev = NO_LIST_INSETS) {
+  const style = node.ownerDocument?.defaultView?.getComputedStyle?.(node);
+  if (!style) return prev;
+  const px = (value) => parseFloat(value) || 0;
+  const top = px(style.paddingTop);
+  const right = px(style.paddingRight);
+  const bottom = px(style.paddingBottom);
+  const left = px(style.paddingLeft);
+  if (prev.top === top && prev.right === right && prev.bottom === bottom && prev.left === left) return prev;
+  return { top, right, bottom, left };
+}
+
+/** Gives a timeline layout the viewport and the padding of its element. Whether one of them changed. */
+export function syncTimelineViewport(node, layout) {
+  const height = node.clientHeight || 0;
+  const insets = readWebListInsets(node, layout.insets);
+  if (height === layout.viewportHeight && insets === layout.insets) return false;
+  layout.setViewport(height, insets);
+  return true;
+}
+
 /**
  * Measure a virtualized `<List>`'s scroll viewport (`top`, `y`, `height`) relative to `scroller`
  * (the list itself when `scrollInside`, an ancestor scrolling element, or `window`).
@@ -93,7 +117,7 @@ export function readWebScrollViewport(node, scroller, winArg) {
 /**
  * Observe a web `<List>`'s active vertical scroll container and re-resolve it whenever the list's
  * total height or an enclosing scroll candidate resizes. Moves the `scroll` listener only when the
- * resolved scroll container actually changes.
+ * resolved scroll container actually changes. A list that scrolls inside itself also reports its `insets`.
  */
 export function createWebListViewportObserver(node, scrollInside, onChange) {
   const noop = { sync() {}, disconnect() {} };
@@ -104,12 +128,15 @@ export function createWebListViewportObserver(node, scrollInside, onChange) {
 
   let currentScroller = null;
   let disconnected = false;
+  let insets = NO_LIST_INSETS;
   let ro;
   const observed = new Set();
 
   const read = () => {
     if (disconnected || !currentScroller) return;
-    onChange(readWebScrollViewport(node, currentScroller, win));
+    const viewport = readWebScrollViewport(node, currentScroller, win);
+    if (scrollInside) viewport.top = insets.top;
+    onChange(viewport, insets);
   };
 
   const refreshResizeTargets = () => {
@@ -141,6 +168,7 @@ export function createWebListViewportObserver(node, scrollInside, onChange) {
       currentScroller.addEventListener('scroll', read, { passive: true });
     }
     refreshResizeTargets();
+    if (scrollInside) insets = readWebListInsets(node, insets);
     read();
   };
 

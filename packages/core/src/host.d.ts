@@ -306,6 +306,14 @@ export declare function createListSlotPool(
 };
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
+export interface ListInsets {
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
+}
+export declare const NO_LIST_INSETS: ListInsets;
+export declare function listRowStyle(insets: ListInsets, top: number, height?: number): Record<string, string>;
 export declare function detectPrependDelta(
   data: readonly unknown[],
   prevCount: number,

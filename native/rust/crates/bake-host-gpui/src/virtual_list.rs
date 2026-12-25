@@ -4,7 +4,7 @@
 //! `stickyToBottom`, `alignToEnd`, `inverted`). Coordinates are kept in a unified top-down
 //! content space shared across Web, GPUI, iOS, and Android:
 //! - Normal (`!inverted`): `rowTop(i) = topPad + prefixSum(i)` where
-//!   `topPad = alignToEnd && total < viewport ? viewport - total : 0`.
+//!   `topPad = alignToEnd && total < viewport ? viewport - total : 0`, after the list's border and padding.
 //! - Inverted (`inverted`): `rowTop(i) = contentLen - prefixSum(i + 1)` so row `0` sits flush
 //!   at the bottom (`scroll_offset == max_scroll`), older rows stack upward, and scroll anchor
 //!   preservation uses the exact same invariant (`oldRowTop < scroll_offset => scroll_offset += delta`).
@@ -37,11 +37,14 @@ pub struct GpuiListConfig {
     pub sticky_to_bottom: bool,
     pub align_to_end: bool,
     pub inverted: bool,
+    /// Border and padding: top, right, bottom, left.
+    pub insets: [f32; 4],
 }
 
 impl From<bake_host::ListConfig> for GpuiListConfig {
     fn from(cfg: bake_host::ListConfig) -> Self {
-        Self::from_node_fields(cfg.item_count as usize, cfg.item_height, cfg.horizontal != 0, cfg.flags)
+        let fields = Self::from_node_fields(cfg.item_count as usize, cfg.item_height, cfg.horizontal != 0, cfg.flags);
+        Self { insets: cfg.insets, ..fields }
     }
 }
 
@@ -55,6 +58,7 @@ impl GpuiListConfig {
             sticky_to_bottom: (flags & BAKE_LIST_FLAG_STICKY_BOTTOM) != 0,
             align_to_end: (flags & BAKE_LIST_FLAG_ALIGN_END) != 0,
             inverted: (flags & BAKE_LIST_FLAG_INVERTED) != 0,
+            insets: [0.0; 4],
         }
     }
 }
@@ -72,6 +76,7 @@ pub struct GpuiVirtualListState {
     pub sticky_to_bottom: bool,
     pub align_to_end: bool,
     pub inverted: bool,
+    insets: [f32; 4],
     pub is_pinned_to_bottom: bool,
     pub overscan: usize,
     /// Maps slot_index -> currently bound row index (`None` if unbound/recycled).
@@ -99,6 +104,7 @@ impl GpuiVirtualListState {
                 sticky_to_bottom: false,
                 align_to_end: false,
                 inverted: false,
+                insets: [0.0; 4],
             },
             pool_size,
         )
@@ -129,6 +135,7 @@ impl GpuiVirtualListState {
             sticky_to_bottom: cfg.sticky_to_bottom,
             align_to_end: cfg.align_to_end,
             inverted: cfg.inverted,
+            insets: cfg.insets,
             is_pinned_to_bottom: cfg.sticky_to_bottom,
             overscan: 2,
             slot_to_row,
@@ -151,6 +158,7 @@ impl GpuiVirtualListState {
         let old_content_len = self.content_len(viewport_len);
         let was_sticky = self.sticky_to_bottom;
         let was_inverted = self.inverted;
+        let moved = self.insets != cfg.insets;
 
         self.item_count = cfg.item_count;
         self.item_height = cfg.item_height.max(1.0);
@@ -159,6 +167,7 @@ impl GpuiVirtualListState {
         self.sticky_to_bottom = cfg.sticky_to_bottom;
         self.align_to_end = cfg.align_to_end;
         self.inverted = cfg.inverted;
+        self.insets = cfg.insets;
 
         if cfg.sticky_to_bottom && !was_sticky {
             self.is_pinned_to_bottom = true;
@@ -212,8 +221,8 @@ impl GpuiVirtualListState {
                 self.is_pinned_to_bottom = true;
             }
             self.initialized_sticky = true;
-        } else if self.sticky_to_bottom && self.is_pinned_to_bottom && self.item_count > old_count {
-            // Streaming append while pinned: advance immediately to the new bottom.
+        } else if self.sticky_to_bottom && self.is_pinned_to_bottom && (self.item_count > old_count || moved) {
+            // Streaming append, or new padding, while pinned: advance immediately to the new bottom.
             self.scroll_offset = new_max;
         } else if self.inverted && self.item_count > old_count && !self.is_pinned_to_bottom && viewport_len > 0.0 {
             // Older history appended at the top of an inverted list: preserve visible anchor.
@@ -312,9 +321,23 @@ impl GpuiVirtualListState {
         true
     }
 
+    /// Border and padding before the first row and after the last one, along the scroll axis.
+    fn inset_ends(&self) -> (f32, f32) {
+        let [top, right, bottom, left] = self.insets;
+        if self.horizontal { (left, right) } else { (top, bottom) }
+    }
+
+    /// Where the first row starts: after the inset, and after the free space of a short list at the end.
+    fn lead(&self, viewport_len: f32) -> f32 {
+        let free = if self.align_to_end { viewport_len - self.total_content_len() } else { 0.0 };
+        self.inset_ends().0 + free.max(0.0)
+    }
+
+    /// The rows with the insets around them.
     #[inline]
     pub fn total_content_len(&self) -> f32 {
-        self.heights.total_height()
+        let (start, end) = self.inset_ends();
+        start + self.heights.total_height() + end
     }
 
     #[inline]
@@ -353,15 +376,9 @@ impl GpuiVirtualListState {
     pub fn row_content_offset(&self, row: usize, viewport_len: f32) -> f32 {
         if self.inverted {
             let content = self.content_len(viewport_len);
-            (content - self.heights.prefix_sum(row + 1)).max(0.0)
+            (content - self.inset_ends().1 - self.heights.prefix_sum(row + 1)).max(0.0)
         } else {
-            let total = self.total_content_len();
-            let top_pad = if self.align_to_end && total < viewport_len {
-                (viewport_len - total).max(0.0)
-            } else {
-                0.0
-            };
-            top_pad + self.heights.prefix_sum(row)
+            self.lead(viewport_len) + self.heights.prefix_sum(row)
         }
     }
 
@@ -396,17 +413,12 @@ impl GpuiVirtualListState {
             return (0, 0);
         }
         if self.inverted {
-            let content = self.content_len(viewport_len);
+            let content = self.content_len(viewport_len) - self.inset_ends().1;
             let dist_bottom_start = (content - (self.scroll_offset + viewport_len)).max(0.0);
             let dist_bottom_end = (content - self.scroll_offset).max(0.0);
             return self.heights.row_window(dist_bottom_start, dist_bottom_end, self.overscan);
         }
-        let total = self.total_content_len();
-        let top_pad = if self.align_to_end && total < viewport_len {
-            (viewport_len - total).max(0.0)
-        } else {
-            0.0
-        };
+        let top_pad = self.lead(viewport_len);
         let rel_start = (self.scroll_offset - top_pad).max(0.0);
         let rel_end = (self.scroll_offset + viewport_len - top_pad).max(0.0);
         if rel_end <= 0.0 {
@@ -483,7 +495,8 @@ impl GpuiVirtualListState {
     pub(crate) fn slot_placement(&self, slot: usize, viewport_len: f32) -> Option<(usize, (f32, f32))> {
         let row = self.slot_to_row.get(slot).copied().flatten()?;
         let pos = self.row_content_offset(row, viewport_len);
-        Some((row, if self.horizontal { (pos, 0.) } else { (0., pos) }))
+        let [top, _, _, left] = self.insets;
+        Some((row, if self.horizontal { (pos, top) } else { (left, pos) }))
     }
 
     /// Visual offset (relative to the list viewport origin) for a bound slot.

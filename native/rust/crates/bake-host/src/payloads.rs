@@ -143,6 +143,9 @@ pub struct ListConfig {
     pub item_height: f32,
     pub horizontal: u8,
     pub flags: u32,
+    /// Border and padding of the list: top, right, bottom, left. The rows lie inside them, and the space
+    /// before the first row and after the last one scrolls with the rows.
+    pub insets: [f32; 4],
 }
 
 /// Resolved accessibility metadata for a native view.

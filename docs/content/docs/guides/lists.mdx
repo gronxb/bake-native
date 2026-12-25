@@ -96,6 +96,9 @@ Scroll again and the title moves offscreen with the first contact.
   Put page spacing on a wrapper instead.
 </Callout>
 
+`padding` on such a list goes around all of its rows and scrolls with them, as in a scroller of a browser.
+`scrollToIndex` puts a row at the top edge of the list, not below the padding, unless the list ends before that.
+
 `List` renders a small set of rows near the visible area and reuses them as you scroll. This is called virtualization.
 
 <Callout type="warn" title="Keep the row height constant">

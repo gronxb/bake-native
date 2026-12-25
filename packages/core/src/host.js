@@ -4,7 +4,11 @@ export { overlayOptions, syncOverlay } from './web-overlay.js';
 // `@bake-native/octane`, and future renderers), `@bake-native/router-core`, and `bake-native`.
 export { BATCH_DIGEST, createBatchWriter } from './batch-wire.js';
 export { browserFrame } from './browser-layout.js';
-export { createWebListViewportObserver, observeWebScreenStackHeight } from './web-container.js';
+export {
+  createWebListViewportObserver,
+  observeWebScreenStackHeight,
+  syncTimelineViewport,
+} from './web-container.js';
 export { isRtl, resolveLocale, resolveWithSaved } from './locale.js';
 export { NO_DIRECT, getStyleOverlay, setStyleOverlay } from './direct-style.js';
 export {
@@ -52,7 +56,13 @@ export {
   validateListProps,
 } from './list-contract.js';
 export { createListSlotPool, defaultListKey, listRowKey } from './list-slot-pool.js';
-export { createHeightIndex, createTimelineLayout, detectPrependDelta } from './virtual-list-engine.js';
+export {
+  NO_LIST_INSETS,
+  createHeightIndex,
+  createTimelineLayout,
+  detectPrependDelta,
+  listRowStyle,
+} from './virtual-list-engine.js';
 export {
   checkElement,
   issue,

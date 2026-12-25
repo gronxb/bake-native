@@ -366,6 +366,19 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
   }
 
+  /// The border and padding of the list's style. The rows move; none is bound again.
+  func setContentInsets(_ insets: BakeListInsets) {
+    guard metrics.insets != insets else { return }
+    syncMetricsViewportIfNeeded()
+    let current = effectiveAlongAxisOffset
+    let target = metrics.setInsets(insets, currentScrollOffset: current)
+    listLayout.invalidateLayout()
+    if abs(target - current) > 0.25 && bounds.width > 0 && bounds.height > 0 {
+      pendingScrollOffset = pointForAlongAxis(target)
+    }
+    setNeedsLayout()
+  }
+
   func setListConfig(
     itemCount: Int,
     itemHeight: CGFloat,

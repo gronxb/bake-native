@@ -62,7 +62,7 @@ unsafe fn edits<H: NativeHostConfig>(doc: &mut Doc<H>, stage: usize) {
         doc.set_image_source(image, "local.png");
         let list = append(doc, panel, Tag::List);
         doc.set_list_config(list, &bake_host::ListConfig {
-            item_count: 100, item_height: 32., horizontal: 0, flags: 1,
+            item_count: 100, item_height: 32., flags: 1, ..Default::default()
         });
         let input = append(doc, panel, Tag::TextInput);
         doc.set_attr(input, "value", Some("Hello"));
@@ -139,7 +139,7 @@ fn identical_commits_and_tree_mutations() {
         }
         saw!(a.host, HostCall::SetSticky { sticky: Some(_), .. });
         saw!(a.host, HostCall::SetListConfig {
-            cfg: bake_host::ListConfig { item_count: 100, item_height: 32., horizontal: 0, flags: 1 }, ..
+            cfg: bake_host::ListConfig { item_count: 100, item_height: 32., horizontal: 0, flags: 1, .. }, ..
         });
         saw!(a.host, HostCall::ListScrollTo { offset: 64., .. });
         saw!(a.host, HostCall::SetScrollTo { x: 0., y: 20., animated: true, .. });

@@ -3,6 +3,7 @@ import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'octane';
 import { octaneStyle, withDefaults } from './style.js';
 import { host } from '@bake-native/core';
 import {
+  NO_LIST_INSETS,
   STICKY_BOTTOM_THRESHOLD,
   createListSlotPool,
   createTimelineLayout,
@@ -10,8 +11,10 @@ import {
   defaultListKey,
   detectPrependDelta,
   listRowKey,
+  listRowStyle,
   encodeListFlags,
   listPageTop,
+  syncTimelineViewport,
   usesTimelineScrollport,
   validateListProps,
 } from '@bake-native/core/host';
@@ -84,10 +87,14 @@ function VirtualSlot(props) @{
   useLayoutEffect(() => slot.subscribe(() => render(bump), i, props.view), [slot, props.view]);
   const h = props.itemHeight;
   const previous = useRef(null);
-  if (!previous.current || previous.current.index !== i || previous.current.height !== h) {
-    previous.current = { index: i, height: h, style: {
-      position: 'absolute', left: '0px', right: '0px', top: i * h + 'px', height: h + 'px',
-    } };
+  const insets = props.insets;
+  if (
+    !previous.current ||
+    previous.current.index !== i ||
+    previous.current.height !== h ||
+    previous.current.insets !== insets
+  ) {
+    previous.current = { index: i, height: h, insets, style: listRowStyle(insets, insets.top + i * h, h) };
   }
   const visible = i < props.data.length;
   const key = visible ? props.view.renderKey(i) : null;
@@ -132,9 +139,7 @@ function TimelineWebRow(props) @{
       return () => ro.disconnect();
     }
   }, [dynamic, index, itemKey, item]);
-  const style = dynamic
-    ? { position: 'absolute', left: '0px', right: '0px', top: props.top + 'px' }
-    : { position: 'absolute', left: '0px', right: '0px', top: props.top + 'px', height: props.itemHeight + 'px' };
+  const style = listRowStyle(props.insets, props.top, dynamic ? undefined : props.itemHeight);
   const keyedList = !props.recycleItems ? [itemKey] : null;
   <SlotBox ref={rowEl} data-bake-slot={index} style={style}>
     @if (keyedList) {
@@ -276,6 +281,7 @@ export function BakeList(props) @{
   const useNativeList = !WEB && style != null;
   const win = useMemo(() => createListSlotPool(initialPool, useNativeList), [useNativeList]);
   const top = useRef(0);
+  const [insets, setInsets] = useState(NO_LIST_INSETS);
   const view = useRef({ y: 0, height: 0 });
   const el = useRef(null);
   const onScrollRef = useRef(null);
@@ -418,14 +424,9 @@ export function BakeList(props) @{
     const node = el.current;
     const tl = timelineRef.current;
     if (!node || !tl) return;
-    const vh = node.clientHeight || 0;
-    if (vh !== tl.viewportHeight) {
-      tl.setViewport(vh);
-      syncDomScroll(tl.scrollY);
-      setTimelineTick((t) => t + 1);
-    } else {
-      syncDomScroll(tl.scrollY);
-    }
+    const changed = syncTimelineViewport(node, tl);
+    syncDomScroll(tl.scrollY);
+    if (changed) setTimelineTick((t) => t + 1);
   });
 
   // H3: Attach Web timeline listeners in useLayoutEffect (no 1-frame flash, stable across appends).
@@ -464,7 +465,7 @@ export function BakeList(props) @{
       setTimelineTick((t) => t + 1);
     };
     const onResize = () => {
-      tl.setViewport(node.clientHeight || 0);
+      syncTimelineViewport(node, tl);
       syncDomScroll(tl.scrollY);
       setTimelineTick((t) => t + 1);
     };
@@ -489,8 +490,9 @@ export function BakeList(props) @{
 
   useLayoutEffect(() => {
     if (!WEB || useNativeList || useTimelineWeb) return;
-    const observer = createWebListViewportObserver(el.current, scrollInside, ({ top: nextTop, y, height }) => {
+    const observer = createWebListViewportObserver(el.current, scrollInside, ({ top: nextTop, y, height }, nextInsets) => {
       top.current = nextTop;
+      setInsets(nextInsets);
       view.current = { y, height };
       updateRef.current();
     });
@@ -526,7 +528,7 @@ export function BakeList(props) @{
   let timelineContentH = n * h;
   if (useTimelineWeb && timelineRef.current) {
     const tl = timelineRef.current;
-    timelineContentH = tl.contentHeight();
+    timelineContentH = tl.rowsHeight();
     const range = tl.slotRange(initialPool);
     const keys = tl.slotKeys(range, keyExtractor, recycleItems);
     for (let i = range.start; i < range.end; i++) {
@@ -581,12 +583,13 @@ export function BakeList(props) @{
       style={scrollAreaStyle(style)}
       data-bake-virtual={h + ' ' + n + ' ' + Math.max(initialPool, timelineRows.length) + ' ' + overscan}
     >
-      <ListSpacer style={{ height: timelineContentH + 'px', width: '1px' }} aria-hidden="true" />
+      <ListSpacer style={{ height: timelineContentH + 'px', width: '1px', flexShrink: 0 }} aria-hidden="true" />
       @for (const row of timelineRows; key row.key) {
         <TimelineWebRow
           index={row.index}
           item={props.data[row.index]}
           top={row.top}
+          insets={timelineRef.current.insets}
           itemHeight={h}
           dynamic={dynamic}
           keyExtractor={keyExtractor}
@@ -609,13 +612,14 @@ export function BakeList(props) @{
       }}
     >
       @if (scrollInside) {
-        <ListSpacer style={{ height: n * h + 'px', width: '1px' }} aria-hidden="true" />
+        <ListSpacer style={{ height: n * h + 'px', width: '1px', flexShrink: 0 }} aria-hidden="true" />
       }
       @for (const slot of slotWindow.slots; key slot.id) {
         <VirtualSlot
           slot={slot}
           data={props.data}
           itemHeight={h}
+          insets={insets}
           view={slotWindow}
           recycleViews={recycleViews}
           renderItem={props.renderItem}

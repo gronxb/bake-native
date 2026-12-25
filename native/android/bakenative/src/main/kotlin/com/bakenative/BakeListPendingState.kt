@@ -9,6 +9,8 @@ internal class BakeListUpdates {
     var top = 0
     var right = 0
     var bottom = 0
+    var hasInsets = false
+    val insets = BakeListInsets()
     var hasFlags = false
     var flags = 0
     var prependSeq = 0
@@ -33,6 +35,11 @@ internal class BakeListUpdates {
         top = t
         right = r
         bottom = b
+    }
+
+    fun insets(topDp: Float, rightDp: Float, bottomDp: Float, leftDp: Float) {
+        hasInsets = true
+        insets.set(topDp, rightDp, bottomDp, leftDp)
     }
 
     fun flags(value: Int) {
@@ -71,6 +78,7 @@ internal class BakeListUpdates {
         unbinds.clear()
         geometry = false
         hasFrame = false
+        hasInsets = false
         hasFlags = false
         prependSeq = 0
         hasConfig = false

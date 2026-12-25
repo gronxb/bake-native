@@ -169,6 +169,7 @@ fn run_scripted_sequence<H: NativeHostConfig>(
         item_height: 56.0,
         horizontal: 0,
         flags: 0x3,
+        insets: [1.0, 2.0, 3.0, 4.0],
     };
     host.set_list_config(views[5], &list_cfg);
     host.list_scroll_to(views[5], 560.0, true);
@@ -432,6 +433,7 @@ fn run_prng_step<H: NativeHostConfig>(
                 item_height: rng.next_f32(24.0, 96.0),
                 horizontal: u8::from(rng.next_bool()),
                 flags: rng.next_u32() & 0xff,
+                insets: [0; 4].map(|_| rng.next_f32(0.0, 32.0)),
             };
             host.set_list_config(view, &cfg);
         }

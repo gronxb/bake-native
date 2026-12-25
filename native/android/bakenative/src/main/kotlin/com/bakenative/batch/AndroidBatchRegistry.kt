@@ -185,6 +185,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
 
         override fun setListConfig(view: Long, config: DecodedListConfig) {
             val target = list(view)
+            host.setListInsets(target, config.insetTop, config.insetRight, config.insetBottom, config.insetLeft)
             host.setListFlags(target, config.flags)
             host.setListConfig(target, config.itemCount, config.itemHeight, config.horizontal != 0)
         }

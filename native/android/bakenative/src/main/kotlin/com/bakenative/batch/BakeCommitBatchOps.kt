@@ -128,6 +128,7 @@ internal data class DecodedListConfig(
     var horizontal: Int = 0,
     var flags: Int = 0,
     var itemHeight: Float = 0f,
+    var insetTop: Float = 0f, var insetRight: Float = 0f, var insetBottom: Float = 0f, var insetLeft: Float = 0f,
 )
 
 internal data class DecodedA11y(

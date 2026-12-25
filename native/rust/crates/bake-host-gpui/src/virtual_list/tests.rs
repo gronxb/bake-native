@@ -10,6 +10,7 @@ fn dynamic_height_update_above_viewport_preserves_scroll_anchor() {
         sticky_to_bottom: false,
         align_to_end: false,
         inverted: false,
+        insets: [0.0; 4],
     };
     let mut vl = GpuiVirtualListState::new_with_config(cfg, 12);
     vl.scroll_to(300.0, 200.0); // Viewing rows 6..10 (row 6 at content y=300, screen y=0)
@@ -37,6 +38,7 @@ fn sticky_to_bottom_follows_streaming_append_and_pauses_on_scroll_up() {
         sticky_to_bottom: true,
         align_to_end: true,
         inverted: false,
+        insets: [0.0; 4],
     };
     let mut vl = GpuiVirtualListState::new_with_config(cfg, 12);
     let _ = vl.sync_config_with_viewport(cfg, 12, 200.0);
@@ -85,6 +87,7 @@ fn align_to_end_and_inverted_place_rows_at_bottom_edge() {
         sticky_to_bottom: false,
         align_to_end: true,
         inverted: false,
+        insets: [0.0; 4],
     };
     let mut vl = GpuiVirtualListState::new_with_config(cfg_align, 4);
     let _ = vl.sync_config_with_viewport(cfg_align, 4, 300.0);
@@ -100,6 +103,7 @@ fn align_to_end_and_inverted_place_rows_at_bottom_edge() {
         sticky_to_bottom: true,
         align_to_end: false,
         inverted: true,
+        insets: [0.0; 4],
     };
     let mut inv = GpuiVirtualListState::new_with_config(cfg_inv, 4);
     let _ = inv.sync_config_with_viewport(cfg_inv, 4, 300.0);
@@ -134,6 +138,7 @@ fn prepend_shifts_heights_and_scroll_to_index_uses_measured_offsets() {
         sticky_to_bottom: false,
         align_to_end: false,
         inverted: false,
+        insets: [0.0; 4],
     };
     let mut vl = GpuiVirtualListState::new_with_config(cfg, 4);
     vl.update_measured_size(0, 120.0, 200.0);
@@ -166,6 +171,7 @@ fn prepend_shifts_heights_and_scroll_to_index_uses_measured_offsets() {
         sticky_to_bottom: false,
         align_to_end: false,
         inverted: true,
+        insets: [0.0; 4],
     };
     let mut inv = GpuiVirtualListState::new_with_config(inv_cfg, 4);
     let _ = inv.sync_config_with_viewport(inv_cfg, 4, 150.0);

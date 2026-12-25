@@ -1195,6 +1195,28 @@
       "bundle": "list-insert"
     },
     {
+      "id": "list-padding",
+      "renderer": "octane",
+      "category": "layout",
+      "section": "screen",
+      "order": 112,
+      "title": "List padding",
+      "description": "The rows of a List lie inside its padding, which scrolls with them (tests/e2e/scenarios/list-padding)",
+      "example": "tests/list-padding/octane",
+      "bundle": "list-padding"
+    },
+    {
+      "id": "list-padding",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 113,
+      "title": "List padding",
+      "description": "The rows of a List lie inside its padding, which scrolls with them (tests/e2e/scenarios/list-padding)",
+      "example": "tests/list-padding/react",
+      "bundle": "list-padding"
+    },
+    {
       "id": "keyed-move",
       "renderer": "octane",
       "category": "lifecycle",

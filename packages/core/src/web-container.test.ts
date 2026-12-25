@@ -7,7 +7,9 @@ import {
   observeWebScreenStackHeight,
   readWebScrollViewport,
   resolveWebScreenStackHeight,
+  syncTimelineViewport,
 } from './web-container.js';
+import { createTimelineLayout } from './virtual-list-engine.js';
 
 function createFakeDom(viewportHeight = 900) {
   const styles = new WeakMap();
@@ -300,6 +302,40 @@ describe('web-container helpers', () => {
     assert.equal(scroller.listenerCount('scroll'), 0);
     assert.equal(win.listenerCount('resize'), 0);
     assert.equal(win.resizeObservers[0].disconnected, true);
+  });
+
+  test('a List that scrolls inside itself reports its padding, as one object until it changes', () => {
+    const { win, doc, makeEl } = createFakeDom(900);
+    const style = { paddingTop: '20px', paddingRight: '32px', paddingBottom: '40px', paddingLeft: '16px' };
+    const list = doc.body.append(makeEl({ style, clientHeight: 200, scrollHeight: 1060 }));
+    const seen: any[] = [];
+    const observer = createWebListViewportObserver(list, true, (viewport, insets) => seen.push({ viewport, insets }));
+    assert.deepEqual(seen[0], {
+      viewport: { top: 20, y: 0, height: 200 },
+      insets: { top: 20, right: 32, bottom: 40, left: 16 },
+    });
+    list.scrollTop = 50;
+    list.emit('scroll');
+    win.triggerResize(list);
+    assert.equal(seen.length, 3);
+    assert.equal(seen[2].insets, seen[0].insets);
+    style.paddingTop = '30px';
+    win.triggerResize(list);
+    assert.equal(seen[3].insets.top, 30);
+    observer.disconnect();
+  });
+
+  test('syncTimelineViewport tells whether the height or the padding changed', () => {
+    const { doc, makeEl } = createFakeDom(900);
+    const style = { paddingTop: '20px', paddingRight: '0px', paddingBottom: '40px', paddingLeft: '0px' };
+    const list = doc.body.append(makeEl({ style, clientHeight: 200 }));
+    const layout = createTimelineLayout({ count: 20, estimatedHeight: 50 });
+    assert.equal(syncTimelineViewport(list, layout), true);
+    assert.equal(layout.contentHeight(), 1060);
+    assert.equal(syncTimelineViewport(list, layout), false);
+    style.paddingBottom = '0px';
+    assert.equal(syncTimelineViewport(list, layout), true);
+    assert.equal(layout.contentHeight(), 1020);
   });
 
   test('resolveWebScreenStackHeight uses 100% for definite-height parents and 100vh fallback otherwise', () => {

@@ -13,6 +13,16 @@ internal fun BakeViewHost.setListFlags(view: View, flags: Int) {
     }
 }
 
+internal fun BakeViewHost.setListInsets(view: View, topDp: Float, rightDp: Float, bottomDp: Float, leftDp: Float) {
+    val list = view as? BakeRecyclerList ?: return
+    if (deferListSync) {
+        list.queueContentInsets(topDp, rightDp, bottomDp, leftDp)
+        pendingListSyncs.add(list)
+    } else {
+        list.setContentInsets(topDp, rightDp, bottomDp, leftDp)
+    }
+}
+
 internal fun BakeViewHost.setListConfigImpl(
     view: View,
     itemCount: Int,

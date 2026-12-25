@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use crate::host::StudioHost;
 use bake_core::doc::{apply_text_transform, Doc};
-use bake_core::node::{list_slot_offset, Node};
+use bake_core::node::{list_insets, list_slot_offset, Node};
 use bake_core::sticky::{POSITION_FIXED, POSITION_STICKY};
 use bake_core::style::{Frame, Transform2D};
 use bake_core::custom_view::{CUSTOM_TYPE_CHART, CUSTOM_TYPE_SWIFTUI};
@@ -66,10 +66,11 @@ pub(crate) unsafe fn measure_scroll_content(node: *const Node) -> (f32, f32) {
     if n.effective_view_kind() == VIEW_KIND_LIST && n.computed.list_item_height > 0.0 {
         let count = n.computed.list_item_count.max(n.children.len() as u32) as f32;
         let extent = count * n.computed.list_item_height;
+        let [top, right, bottom, left] = list_insets(n);
         if n.computed.list_horizontal {
-            cw = cw.max(extent);
+            cw = cw.max(left + extent + right);
         } else {
-            ch = ch.max(extent);
+            ch = ch.max(top + extent + bottom);
         }
     }
     for &c in &n.children {

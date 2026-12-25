@@ -209,11 +209,15 @@ internal class BakeCommitBatchDecoder(
                     val count = int()
                     val horizontal = byte()
                     val flags = int()
-                    val height = input.float(takeFloats(1))
+                    val p = takeFloats(5)
                     list.itemCount = count
                     list.horizontal = horizontal
                     list.flags = flags
-                    list.itemHeight = height
+                    list.itemHeight = input.float(p)
+                    list.insetTop = input.float(p + 1)
+                    list.insetRight = input.float(p + 2)
+                    list.insetBottom = input.float(p + 3)
+                    list.insetLeft = input.float(p + 4)
                     sink?.setListConfig(view, list)
                 }
                 OP_LIST_SCROLL_TO -> {

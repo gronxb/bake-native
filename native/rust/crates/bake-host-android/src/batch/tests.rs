@@ -55,6 +55,7 @@ fn wire_layout_for_recycled_lists_and_handlers() {
         item_height: 7.25,
         horizontal: 1,
         flags: 0x80000000,
+        insets: [1.5, 2.5, 3.5, 4.5],
     };
     host.set_list_config(list, &cfg);
     host.list_scroll_to(list, -3.5, true);

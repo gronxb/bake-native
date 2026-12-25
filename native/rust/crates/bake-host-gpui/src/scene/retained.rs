@@ -227,6 +227,7 @@ mod tests {
                 item_height: 20.,
                 horizontal: 1,
                 flags: 0,
+                ..Default::default()
             },
         );
         for i in 0..8 {

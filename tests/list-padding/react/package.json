@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-list-padding",
+  "private": true,
+  "type": "module",
+  "description": "Two Lists with a different padding on each side, one of them with a ref. tests/e2e/scenarios/list-padding drives it on every host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

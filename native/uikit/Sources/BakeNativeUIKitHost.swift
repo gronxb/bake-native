@@ -190,7 +190,11 @@ final class BakeNativeUIKitHost {
         guard let list = v as? BakeCollectionList else { return }
         owner.services.pendingListConfigs[ObjectIdentifier(list)] = BakeUIKitHost.PendingListConfig(
           box: BakeUIKitHost.WeakListBox(list), itemCount: Int(cfg.item_count),
-          itemHeight: CGFloat(cfg.item_height), horizontal: cfg.horizontal != 0, flags: cfg.flags
+          itemHeight: CGFloat(cfg.item_height), horizontal: cfg.horizontal != 0, flags: cfg.flags,
+          insets: BakeListInsets(
+            top: CGFloat(cfg.inset_top), right: CGFloat(cfg.inset_right),
+            bottom: CGFloat(cfg.inset_bottom), left: CGFloat(cfg.inset_left)
+          )
         )
       }
     }

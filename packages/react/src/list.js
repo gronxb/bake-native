@@ -13,6 +13,7 @@ import {
 import { jsx } from 'react/jsx-runtime';
 import { host } from '@bake-native/core';
 import {
+  NO_LIST_INSETS,
   STICKY_BOTTOM_THRESHOLD,
   createListSlotPool,
   createTimelineLayout,
@@ -20,8 +21,10 @@ import {
   defaultListKey,
   detectPrependDelta,
   listRowKey,
+  listRowStyle,
   encodeListFlags,
   listPageTop,
+  syncTimelineViewport,
   usesTimelineScrollport,
   validateListProps,
   mergeStyle,
@@ -39,6 +42,7 @@ const Slot = /* @__PURE__ */ memo(function Slot({
   slot,
   index,
   itemHeight,
+  insets,
   item,
   itemKey,
   rowChange,
@@ -51,13 +55,7 @@ const Slot = /* @__PURE__ */ memo(function Slot({
     web ? 'div' : 'bake-container',
     {
       'data-bake-slot': slot.id,
-      style: {
-        position: 'absolute',
-        left: '0px',
-        right: '0px',
-        top: index * itemHeight + 'px',
-        height: itemHeight + 'px',
-      },
+      style: listRowStyle(insets, insets.top + index * itemHeight, itemHeight),
       'data-bake-recycle': recycleViews ? undefined : 'off',
       'data-bake-row-change': rowChange,
     },
@@ -70,7 +68,7 @@ const bump = (n) => n + 1;
 // One slot's row. It listens from a layout effect, which runs before the List's own, so the
 // window the List reads at mount (and every later one) renders before the frame is painted, as a
 // state update in the List did.
-const Cell = /* @__PURE__ */ memo(function Cell({ slot, itemHeight, view, recycleViews, renderItem }) {
+const Cell = /* @__PURE__ */ memo(function Cell({ slot, itemHeight, insets, view, recycleViews, renderItem }) {
   const [, render] = useReducer(bump, 0);
   const index = view.row(slot);
   useLayoutEffect(() => slot.subscribe(render, index, view), [slot, view]);
@@ -78,6 +76,7 @@ const Cell = /* @__PURE__ */ memo(function Cell({ slot, itemHeight, view, recycl
     slot,
     index,
     itemHeight,
+    insets,
     item: view.data[index],
     itemKey: view.renderKey(index),
     rowChange: web ? undefined : view.rowChange(slot),
@@ -247,6 +246,7 @@ const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
   index,
   item,
   top,
+  insets,
   itemHeight,
   dynamic,
   keyExtractor,
@@ -281,9 +281,7 @@ const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
     {
       ref: rowEl,
       'data-bake-slot': index,
-      style: dynamic
-        ? { position: 'absolute', left: '0px', right: '0px', top: top + 'px' }
-        : { position: 'absolute', left: '0px', right: '0px', top: top + 'px', height: itemHeight + 'px' },
+      style: listRowStyle(insets, top, dynamic ? undefined : itemHeight),
     },
     content,
   );
@@ -363,14 +361,9 @@ function TimelineWebList({
   useLayoutEffect(() => {
     const node = el.current;
     if (!node) return;
-    const vh = node.clientHeight || 0;
-    if (vh !== layout.viewportHeight) {
-      layout.setViewport(vh);
-      syncDomScroll(layout.scrollY);
-      rerender();
-    } else {
-      syncDomScroll(layout.scrollY);
-    }
+    const changed = syncTimelineViewport(node, layout);
+    syncDomScroll(layout.scrollY);
+    if (changed) rerender();
   });
 
   useLayoutEffect(() => {
@@ -408,7 +401,7 @@ function TimelineWebList({
       rerender();
     };
     const onResize = () => {
-      layout.setViewport(node.clientHeight || 0);
+      syncTimelineViewport(node, layout);
       syncDomScroll(layout.scrollY);
       rerender();
     };
@@ -462,6 +455,7 @@ function TimelineWebList({
         index: i,
         item: data[i],
         top: layout.rowTop(i),
+        insets: layout.insets,
         itemHeight: resolvedHeight,
         dynamic,
         keyExtractor,
@@ -471,7 +465,6 @@ function TimelineWebList({
       }),
     );
   }
-  const contentH = layout.contentHeight();
   return h(
     'div',
     {
@@ -479,7 +472,7 @@ function TimelineWebList({
       role: 'list',
       className: className ? 'bake-view ' + className : 'bake-view',
       style: mergeStyle(
-        { position: 'relative', overflowY: 'auto', '--bake-virtual-height': contentH + 'px' },
+        { position: 'relative', overflowY: 'auto', '--bake-virtual-height': layout.rowsHeight() + 'px' },
         hostStyle(listKind, style),
       ),
       'data-bake-virtual': `${resolvedHeight} ${data.length} ${Math.max(initialCount, range.end - range.start)} ${overscan}`,
@@ -509,6 +502,7 @@ function VirtualDivList({
   useLayoutEffect(() => win.commit(view), [win, view]);
   const viewport = useRef({ y: 0, height: 0 });
   const top = useRef(0);
+  const [insets, setInsets] = useState(NO_LIST_INSETS);
   const el = useRef(null);
   const count = data.length;
   const update = useCallback(() => {
@@ -523,8 +517,9 @@ function VirtualDivList({
   const webObserver = useRef(null);
   useLayoutEffect(() => {
     if (!web) return undefined;
-    const observer = createWebListViewportObserver(el.current, port, ({ top: nextTop, y, height }) => {
+    const observer = createWebListViewportObserver(el.current, port, ({ top: nextTop, y, height }, nextInsets) => {
       top.current = nextTop;
+      setInsets(nextInsets);
       viewport.current = { y, height };
       updateRef.current();
     });
@@ -557,7 +552,7 @@ function VirtualDivList({
 
   const slots = [];
   for (const slot of view.slots) {
-    slots.push(h(Cell, { key: slot.id, slot, view, itemHeight, recycleViews, renderItem }));
+    slots.push(h(Cell, { key: slot.id, slot, view, itemHeight, insets, recycleViews, renderItem }));
   }
   return h(
     web ? 'div' : 'bake-container',

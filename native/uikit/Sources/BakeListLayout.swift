@@ -213,15 +213,25 @@ internal struct BakeHeightIndex: Sendable {
   }
 }
 
+/// The border and padding of a `<List>` on each side, in points.
+internal struct BakeListInsets: Equatable, Sendable {
+  static let zero = BakeListInsets(top: 0, right: 0, bottom: 0, left: 0)
+  let top: CGFloat
+  let right: CGFloat
+  let bottom: CGFloat
+  let left: CGFloat
+}
+
 /// Pure, unit-testable layout and timeline metrics engine for `<List>`.
 ///
 /// Unified top-down content coordinate system shared across Web, GPUI, iOS, and Android:
-/// - `totalHeight = sum(heights[0..<itemCount])`
+/// - `totalHeight = startInset + sum(heights[0..<itemCount]) + endInset`: the insets are the list's border and
+///   padding, which scroll with the rows.
 /// - `contentHeight = (alignToEnd || inverted) ? max(totalHeight, viewportHeight) : totalHeight`
 /// - `maxScroll = max(0, contentHeight - viewportHeight)`
 /// - Normal (`!inverted`): `topPad = (alignToEnd && totalHeight < viewportHeight) ? (viewportHeight - totalHeight) : 0`,
-///   `rowTop(i) = topPad + prefixSum(i)`.
-/// - Inverted (`inverted`): `rowTop(i) = contentHeight - prefixSum(i + 1)` so row 0 sits flush at the bottom
+///   `rowTop(i) = startInset + topPad + prefixSum(i)`.
+/// - Inverted (`inverted`): `rowTop(i) = contentHeight - endInset - prefixSum(i + 1)` so row 0 sits at the bottom
 ///   (`scrollY == maxScroll`) and older rows stack upward.
 internal struct BakeListMetrics: Sendable {
   static let stickyBottomThreshold: CGFloat = 24.0
@@ -234,6 +244,8 @@ internal struct BakeListMetrics: Sendable {
   private(set) var viewportHeight: CGFloat = 0
   private(set) var scrollOffset: CGFloat = 0
   private(set) var isPinnedToBottom: Bool = false
+  /// The border and padding of the list's style, as the core resolved them.
+  private(set) var insets: BakeListInsets = .zero
   private(set) var initializedSticky: Bool = false
 
   private var heights = BakeHeightIndex(count: 0, defaultExtent: 64.0, dynamic: false)
@@ -245,7 +257,16 @@ internal struct BakeListMetrics: Sendable {
 
   var viewportExtent: CGFloat { horizontal ? viewportWidth : viewportHeight }
 
-  var totalExtent: CGFloat { heights.totalExtent }
+  private var startInset: CGFloat { horizontal ? insets.left : insets.top }
+  private var endInset: CGFloat { horizontal ? insets.right : insets.bottom }
+
+  /// The rows with the insets around them.
+  var totalExtent: CGFloat { startInset + heights.totalExtent + endInset }
+
+  /// What is before row 0 of a list that is not inverted: the inset, and the free space of a short list at the end.
+  private var lead: CGFloat {
+    startInset + (alignToEnd ? max(0, viewportExtent - totalExtent) : 0)
+  }
 
   var contentExtent: CGFloat {
     let total = totalExtent
@@ -283,35 +304,27 @@ internal struct BakeListMetrics: Sendable {
   /// Main-axis content-space origin of `row` (`rowTop(row)` for vertical, `rowLeft(row)` for horizontal).
   func rowOrigin(at row: Int) -> CGFloat {
     if inverted {
-      return max(0, contentExtent - heights.prefixSum(row + 1))
+      return max(0, contentExtent - endInset - heights.prefixSum(row + 1))
     }
-    let total = totalExtent
-    let topPad = (alignToEnd && total < viewportExtent) ? max(0, viewportExtent - total) : 0
-    return topPad + heights.prefixSum(row)
+    return lead + heights.prefixSum(row)
   }
 
   func rowContentOriginPoint(at row: Int) -> CGPoint {
     let origin = rowOrigin(at: row)
-    return horizontal ? CGPoint(x: origin, y: 0) : CGPoint(x: 0, y: origin)
+    return horizontal ? CGPoint(x: origin, y: insets.top) : CGPoint(x: insets.left, y: origin)
   }
 
   func rowSize(at row: Int) -> CGSize {
     let extent = rowExtent(at: row)
     if horizontal {
-      return CGSize(width: extent, height: max(1, viewportHeight))
+      return CGSize(width: extent, height: max(1, viewportHeight - insets.top - insets.bottom))
     } else {
-      return CGSize(width: max(1, viewportWidth), height: extent)
+      return CGSize(width: max(1, viewportWidth - insets.left - insets.right), height: extent)
     }
   }
 
   func rowFrame(at row: Int) -> CGRect {
-    let origin = rowOrigin(at: row)
-    let extent = rowExtent(at: row)
-    if horizontal {
-      return CGRect(x: origin, y: 0, width: extent, height: max(1, viewportHeight))
-    } else {
-      return CGRect(x: 0, y: origin, width: max(1, viewportWidth), height: extent)
-    }
+    CGRect(origin: rowContentOriginPoint(at: row), size: rowSize(at: row))
   }
 
   /// Computes the exact main-axis scroll offset for `ListHandle.scrollToIndex(index)`
@@ -360,11 +373,11 @@ internal struct BakeListMetrics: Sendable {
     let minCoord = horizontal ? rect.minX : rect.minY
     let maxCoord = horizontal ? rect.maxX : rect.maxY
     guard maxCoord > minCoord else { return 0..<0 }
-    let total = totalExtent
+    let total = heights.totalExtent
     guard total > 0 else { return 0..<0 }
 
     if inverted {
-      let ce = contentExtent
+      let ce = contentExtent - endInset
       let distStart = max(0, ce - maxCoord)
       let distEnd = max(0, ce - minCoord)
       if distEnd <= 0 || distStart >= total { return 0..<0 }
@@ -379,9 +392,8 @@ internal struct BakeListMetrics: Sendable {
       return start..<max(start, end)
     }
 
-    let topPad = (alignToEnd && total < viewportExtent) ? max(0, viewportExtent - total) : 0
-    let relStart = max(0, minCoord - topPad)
-    let relEnd = max(0, maxCoord - topPad)
+    let relStart = max(0, minCoord - lead)
+    let relEnd = max(0, maxCoord - lead)
     if relEnd <= 0 || relStart >= total { return 0..<0 }
     var start = heights.rowAtOffset(relStart)
     while start < itemCount && heights.prefixSum(start + 1) <= relStart {
@@ -450,6 +462,14 @@ internal struct BakeListMetrics: Sendable {
       scrollOffset = min(newMax, max(0, scrollOffset))
     }
 
+    return scrollOffset
+  }
+
+  /// Updates the insets and returns the desired scroll offset along the main axis: the offset stays (CSSOM View),
+  /// within the end of the scroll, and a list that is pinned to the bottom stays there.
+  mutating func setInsets(_ next: BakeListInsets, currentScrollOffset: CGFloat) -> CGFloat {
+    insets = next
+    scrollOffset = isPinnedToBottom ? maxScroll : min(maxScroll, max(0, currentScrollOffset))
     return scrollOffset
   }
 

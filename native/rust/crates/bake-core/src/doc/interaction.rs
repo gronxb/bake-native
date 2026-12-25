@@ -232,11 +232,12 @@ impl DocCore {
             let vw = f.w.max(0.0);
             let vh = f.h.max(0.0);
             let (cw, ch) = n.list_content_extent.unwrap_or_else(|| {
+                let [top, right, bottom, left] = crate::node::list_insets(n);
                 let total = n.computed.list_item_count as f32 * n.computed.list_item_height.max(0.0);
                 if n.computed.list_horizontal {
-                    (total.max(vw), vh)
+                    ((left + total + right).max(vw), vh)
                 } else {
-                    (vw, total.max(vh))
+                    (vw, (top + total + bottom).max(vh))
                 }
             });
             let sw = cw.max(vw);

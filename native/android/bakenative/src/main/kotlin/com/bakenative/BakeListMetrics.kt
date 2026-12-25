@@ -55,6 +55,17 @@ internal class BakeListMetrics {
 
     var currentScrollOffsetDp: Float = 0f
 
+    /** Border and padding before the first row and after the last one, along the scroll axis. */
+    var startInsetDp: Float = 0f
+        private set
+    var endInsetDp: Float = 0f
+        private set
+
+    fun setInsets(startDp: Float, endDp: Float) {
+        startInsetDp = startDp
+        endInsetDp = endDp
+    }
+
     // 1-indexed Fenwick tree storing delta[i] = measuredHeight[i] - defaultItemExtentDp
     // for i in 0 until bitCap (where bitCap is 0 or a power of 2).
     private var bit: DoubleArray = DoubleArray(0)
@@ -209,7 +220,8 @@ internal class BakeListMetrics {
         return max(0.0, base + deltaSum).toFloat()
     }
 
-    fun totalExtentDp(): Float = prefixSumDp(itemCount)
+    /** The rows with the insets around them. */
+    fun totalExtentDp(): Float = startInsetDp + prefixSumDp(itemCount) + endInsetDp
 
     fun contentExtentDp(): Float {
         val total = totalExtentDp()
@@ -218,10 +230,10 @@ internal class BakeListMetrics {
 
     fun maxScrollDp(): Float = max(0f, contentExtentDp() - viewportExtentDp)
 
+    /** What is before the first adapter row: the inset, and the free space of a short list at the end. */
     fun topPadDp(): Float {
-        if (!alignToEnd && !inverted) return 0f
-        val total = totalExtentDp()
-        return if (total < viewportExtentDp) viewportExtentDp - total else 0f
+        val free = if (alignToEnd || inverted) viewportExtentDp - totalExtentDp() else 0f
+        return startInsetDp + max(0f, free)
     }
 
     fun adapterPosToDataRow(adapterPos: Int): Int {
@@ -234,7 +246,7 @@ internal class BakeListMetrics {
         if (itemCount <= 0) return 0f
         val clamped = dataRow.coerceIn(0, itemCount - 1)
         return if (inverted) {
-            contentExtentDp() - prefixSumDp(clamped + 1)
+            contentExtentDp() - endInsetDp - prefixSumDp(clamped + 1)
         } else {
             topPadDp() + prefixSumDp(clamped)
         }
@@ -351,7 +363,7 @@ internal class BakeListMetrics {
         val scroll = targetScrollDp.coerceIn(0f, maxScrollDp())
         val pad = topPadDp()
         if (scroll <= pad) {
-            return ScrollPositionTarget(adapterPosition = 0, offsetFromPaddingDp = 0f)
+            return ScrollPositionTarget(adapterPosition = 0, offsetFromPaddingDp = -scroll)
         }
         // Binary search the largest adapterPos with adapterPosTopDp(pos) <= scroll.
         var lo = 0

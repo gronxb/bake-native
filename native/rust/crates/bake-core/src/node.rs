@@ -447,9 +447,14 @@ pub unsafe fn parse_list_scroll_index_attr(list: *const Node) -> Option<(u32, u3
     if seq > 0 { Some((seq, index, animated)) } else { None }
 }
 
+/// Border and padding of a virtualized `<List>` (top, right, bottom, left), as its host got them.
+pub fn list_insets(list: &Node) -> [f32; 4] {
+    list.applied.list_config.map_or([0.0; 4], |cfg| cfg.insets)
+}
+
 /// Where a virtualized `<List>`'s slot sits in the list's content: either the exact content-space
 /// origin reported by the host recycler (for dynamic heights, bottom alignment, or inverted lists),
-/// or its row times the row height (down, or across a horizontal list). The hosts' recyclers place
+/// or its row times the row height (down, or across a horizontal list) inside the list's border and padding. The hosts' recyclers place
 /// the slot views themselves, so the slot's own frame starts at 0; page coordinates (client rects,
 /// accessibility frames, hit-testing, layout dump) add this. Zero for any other node.
 ///
@@ -474,11 +479,12 @@ pub unsafe fn list_slot_offset(node: *const Node) -> (f32, f32) {
             .position(|&c| std::ptr::eq(c, node))
             .unwrap_or(0) as u32,
     };
+    let [top, _, _, left] = list_insets(list);
     let along = row as f32 * list.computed.list_item_height;
     if list.computed.list_horizontal {
-        (along, 0.0)
+        (left + along, top)
     } else {
-        (0.0, along)
+        (left, top + along)
     }
 }
 

@@ -37,6 +37,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private var configuredItemCount: Int = 0
     private var itemHeightPx: Int = (64f * density).roundToInt()
     private var horizontal: Boolean = false
+    private val insets = BakeListInsets()
 
     internal val metrics = BakeListMetrics()
 
@@ -151,7 +152,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         val wasInverted = metrics.inverted
         metrics.setFlags(flags)
         setHasFixedSize(!metrics.dynamicHeight)
-        updateShortListPadding()
+        updateListPadding()
         val hasFrame = hasViewport
         val initialized = metrics.consumeInitialBottomScroll() != null
         if (!adapterPrimed || slots.isEmpty() || configuredItemCount <= 0) {
@@ -170,9 +171,16 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         syncCoreGeometry(emitJsScroll = false)
     }
 
-    /** The border and padding of the list's style, as the core resolved them. */
-    @Suppress("UNUSED_PARAMETER")
-    internal fun setContentInsets(topDp: Float, rightDp: Float, bottomDp: Float, leftDp: Float) = Unit
+    /** The border and padding of the list's style, as the core resolved them. The scroll offset stays (CSSOM View). */
+    internal fun setContentInsets(topDp: Float, rightDp: Float, bottomDp: Float, leftDp: Float) {
+        val offset = liveOffset()
+        if (!insets.set(topDp, rightDp, bottomDp, leftDp)) return
+        updateViewportMetrics()
+        updateListPadding()
+        if (!adapterPrimed || !hasViewport) return
+        scrollToOffsetInternal(if (metrics.pinned) metrics.maxScrollDp() else offset)
+        if (!isComputingLayout) layoutSelfNow()
+    }
 
     fun setListConfig(itemCount: Int, itemHeightDp: Float, isHorizontal: Boolean = false) {
         val count = max(0, itemCount)
@@ -192,7 +200,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         }
         updateViewportMetrics()
         metrics.setConfig(count, extent)
-        updateShortListPadding()
+        updateListPadding()
 
         val change = listConfigChange(before, count, adapterPrimed, slots.isNotEmpty() && hasViewport, rotate, resize)
         if (change == ListConfigChange.EMPTY) {
@@ -314,7 +322,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         metrics.currentScrollOffsetDp = prevScrollDp
         val targetScrollDp = metrics.prepend(delta)
         configuredItemCount = metrics.itemCount
-        updateShortListPadding()
+        updateListPadding()
 
         if (!adapterPrimed || slots.isEmpty() || !hasViewport) {
             reportContentSize()
@@ -345,6 +353,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     }
 
     internal fun queueListFlags(flags: Int) = pending.next.flags(flags)
+    internal fun queueContentInsets(topDp: Float, rightDp: Float, bottomDp: Float, leftDp: Float) =
+        pending.next.insets(topDp, rightDp, bottomDp, leftDp)
     internal fun queueListConfig(itemCount: Int, itemHeightDp: Float, isHorizontal: Boolean) =
         pending.next.config(itemCount, itemHeightDp, isHorizontal)
     internal fun queueScrollTo(xDp: Float, yDp: Float, animated: Boolean) = pending.next.offset(xDp, yDp, animated)
@@ -364,6 +374,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                 initialized = bottom
             }
         }
+        if (batch.hasInsets) batch.insets.run { setContentInsets(top, right, bottom, left) }
         if (batch.hasFlags) setListFlags(batch.flags)
         if (batch.prependSeq > 0) applyPrepend(batch.prependSeq, batch.delta)
         if (batch.hasConfig) setListConfig(batch.count, batch.extent, batch.horizontal)
@@ -408,7 +419,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     }
 
     private fun applyMeasuredAnchor(scrollDeltaDp: Float, targetScrollDp: Float) {
-        updateShortListPadding()
+        updateListPadding()
         val moved = abs(scrollDeltaDp) > 0.5f
         val pinned = metrics.pinned
         withSuppressedPinUpdate {
@@ -469,7 +480,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         frameR = r
         frameB = b
         val initializedBottom = updateViewportMetrics()
-        updateShortListPadding()
+        updateListPadding()
         after(changed, sizeChanged, initializedBottom)
     }
 
@@ -552,7 +563,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             return
         }
         updateViewportMetrics()
-        updateShortListPadding()
+        updateListPadding()
         withSuppressedPinUpdate {
             if (configuredItemCount > 0 && slots.isNotEmpty() && !adapterPrimed) {
                 slotAdapter.notifyDataSetChanged()
@@ -582,16 +593,19 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     private fun viewportHeightDp(): Float = max(0, frameB - frameT).toFloat() / density
 
-    private fun updateViewportMetrics(): Boolean =
-        metrics.setViewportExtent(if (horizontal) viewportWidthDp() else viewportHeightDp())
+    private fun updateViewportMetrics(): Boolean {
+        insets.setAlong(metrics, horizontal)
+        return metrics.setViewportExtent(if (horizontal) viewportWidthDp() else viewportHeightDp())
+    }
 
-    private fun updateShortListPadding() {
-        val padPx = (metrics.topPadDp() * density).roundToInt().coerceAtLeast(0)
-        if (clipToPadding != (padPx == 0)) clipToPadding = padPx == 0
-        val left = if (horizontal) padPx else 0
-        val top = if (horizontal) 0 else padPx
-        if (paddingLeft != left || paddingTop != top || paddingRight != 0 || paddingBottom != 0) {
-            setPadding(left, top, 0, 0)
+    /** The insets, with the free space of a short list at the end. The rows scroll over it, so it does not clip. */
+    private fun updateListPadding() {
+        insets.padding(metrics.topPadDp(), horizontal, density) { left, top, right, bottom ->
+            val none = left == 0 && top == 0 && right == 0 && bottom == 0
+            if (clipToPadding != none) clipToPadding = none
+            if (paddingLeft != left || paddingTop != top || paddingRight != right || paddingBottom != bottom) {
+                setPadding(left, top, right, bottom)
+            }
         }
     }
 
@@ -623,7 +637,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     private fun reportBoundSlot(index: Int, row: Int) {
         val along = metrics.rowTopDp(row)
-        reportSlotLayout(index, row, if (horizontal) along else 0f, if (horizontal) 0f else along)
+        reportSlotLayout(index, row, if (horizontal) along else insets.left, if (horizontal) insets.top else along)
     }
 
     private fun reportBoundSlotLayouts() {

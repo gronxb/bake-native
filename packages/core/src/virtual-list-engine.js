@@ -121,13 +121,23 @@ export function createHeightIndex(count, defaultHeight) {
   };
 }
 
+/** The padding of a List on each side, px, as the browser resolved it. */
+export const NO_LIST_INSETS = Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 });
+
+/** The place of a web row whose top is at `top` in the content of a List with `insets`. */
+export function listRowStyle(insets, top, height) {
+  const style = { position: 'absolute', left: insets.left + 'px', right: insets.right + 'px', top: top + 'px' };
+  if (height !== undefined) style.height = height + 'px';
+  return style;
+}
+
 /**
  * Pure dynamic-height & chat-timeline layout engine.
  *
- * Unified top-down content space:
- * - Normal (`!inverted`): `rowTop(i) = topPad + prefixSum(i)`, where
+ * Unified top-down content space. The insets are part of it, so they scroll with the rows:
+ * - Normal (`!inverted`): `rowTop(i) = insets.top + topPad + prefixSum(i)`, where
  *   `topPad = alignToEnd && total < viewport ? viewport - total : 0`.
- * - Inverted (`inverted`): `rowTop(i) = contentHeight - prefixSum(i + 1)` so row 0 sits flush
+ * - Inverted (`inverted`): `rowTop(i) = contentHeight - insets.bottom - prefixSum(i + 1)` so row 0 sits
  *   at the bottom (`scrollY == maxScroll`), older rows stack upward, and anchor preservation uses
  *   the identical invariant (`oldRowTop < scrollY => scrollY += delta`).
  */
@@ -151,6 +161,7 @@ export function createTimelineLayout({
   let isInverted = Boolean(inverted);
   let overscanVp = Math.max(0, Number(overscan) || 0);
   let viewportHeight = 0;
+  let insets = NO_LIST_INSETS;
   let scrollY = 0;
   let isPinnedToBottom = isSticky;
   let initializedSticky = false;
@@ -160,7 +171,7 @@ export function createTimelineLayout({
   let lastConfigSig = '';
 
   function totalHeight() {
-    return heights.totalHeight();
+    return insets.top + heights.totalHeight() + insets.bottom;
   }
 
   function contentHeight() {
@@ -177,13 +188,16 @@ export function createTimelineLayout({
     return ms <= 0.5 || ms - y <= STICKY_BOTTOM_THRESHOLD;
   }
 
+  /** What is before row 0 when not inverted: the inset, and the free space of a short list at the end. */
+  function lead(vh) {
+    return insets.top + (isAlignEnd ? Math.max(0, vh - totalHeight()) : 0);
+  }
+
   function rowTop(row) {
     if (isInverted) {
-      return Math.max(0, contentHeight() - heights.prefixSum(row + 1));
+      return Math.max(0, contentHeight() - insets.bottom - heights.prefixSum(row + 1));
     }
-    const total = totalHeight();
-    const topPad = isAlignEnd && total < viewportHeight ? Math.max(0, viewportHeight - total) : 0;
-    return topPad + heights.prefixSum(row);
+    return lead(viewportHeight) + heights.prefixSum(row);
   }
 
   function rowHeight(row) {
@@ -199,10 +213,11 @@ export function createTimelineLayout({
     };
   }
 
-  function setViewport(nextViewportHeight) {
+  function setViewport(nextViewportHeight, nextInsets = insets) {
     const vh = Math.max(0, Number(nextViewportHeight) || 0);
     const prevMax = maxScroll();
     viewportHeight = vh;
+    insets = nextInsets;
     const nextMax = maxScroll();
     if ((isSticky || isInverted) && !initializedSticky && vh > 0 && itemCount > 0) {
       scrollY = nextMax;
@@ -360,15 +375,14 @@ export function createTimelineLayout({
     const vh = viewportHeight || 800;
     const pad = vh * overscanVp;
     if (isInverted) {
-      const ch = contentHeight();
+      const ch = contentHeight() - insets.bottom;
       const distBottomStart = Math.max(0, ch - (scrollY + vh + pad));
       const distBottomEnd = Math.max(0, ch - Math.max(0, scrollY - pad));
       const start = Math.max(0, heights.rowAtOffset(distBottomStart));
       const end = Math.min(itemCount, heights.rowAtOffset(distBottomEnd) + 1);
       return { start, end };
     }
-    const total = totalHeight();
-    const topPad = isAlignEnd && total < vh ? Math.max(0, vh - total) : 0;
+    const topPad = lead(vh);
     const relStart = Math.max(0, scrollY - pad - topPad);
     const relEnd = Math.max(0, scrollY + vh + pad - topPad);
     const start = Math.max(0, heights.rowAtOffset(relStart));
@@ -386,6 +400,9 @@ export function createTimelineLayout({
     get viewportHeight() {
       return viewportHeight;
     },
+    get insets() {
+      return insets;
+    },
     get isPinnedToBottom() {
       return isPinnedToBottom;
     },
@@ -394,6 +411,8 @@ export function createTimelineLayout({
     },
     totalHeight,
     contentHeight,
+    /** The content without the insets, which the browser adds itself as the padding of the box. */
+    rowsHeight: () => contentHeight() - insets.top - insets.bottom,
     maxScroll,
     isAtEnd,
     rowTop,

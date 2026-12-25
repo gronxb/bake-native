@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { createHeightIndex, createTimelineLayout, detectPrependDelta } from './virtual-list-engine.js';
+import { createHeightIndex, createTimelineLayout, detectPrependDelta, listRowStyle } from './virtual-list-engine.js';
 
 test('createHeightIndex maintains exact O(log N) prefix sums, updates, and offset lookups', () => {
   const idx = createHeightIndex(6, 50);
@@ -245,6 +245,71 @@ test('after any edit every measured height is still with the row of its key', ()
         top += measured.get(row.id) ?? 40;
       });
       assert.equal(layout.contentHeight(), top);
+    }
+  }
+});
+
+// The numbers are Chromium's for a 300 x 200 scroller with this padding and rows of 50 (issue 1170).
+const insets = Object.freeze({ top: 20, right: 32, bottom: 40, left: 16 });
+const padded = (count: number, options: Record<string, boolean> = {}) => {
+  const layout = createTimelineLayout({ count, estimatedHeight: 50, overscan: 0, ...options });
+  layout.setViewport(200, insets);
+  return layout;
+};
+
+test('the padding of a List is part of its content', () => {
+  const layout = padded(20);
+  assert.equal(layout.rowTop(0), 20);
+  assert.equal(layout.contentHeight(), 1060);
+  assert.equal(layout.rowsHeight(), 1000, 'the browser adds the padding of the box itself');
+  assert.equal(layout.scrollToEnd(), 860);
+  assert.equal(layout.rowTop(19) - layout.scrollY, 110);
+  assert.deepEqual(listRowStyle(layout.insets, layout.rowTop(0), 50), {
+    position: 'absolute',
+    left: '16px',
+    right: '32px',
+    top: '20px',
+    height: '50px',
+  });
+});
+
+test('scrollToIndex is scrollIntoView({ block: start }), also with a padding', () => {
+  const layout = padded(20);
+  for (const [index, y] of [[0, 20], [5, 270], [10, 520], [16, 820], [17, 860], [19, 860]]) { // prettier-ignore
+    assert.equal(layout.scrollToIndex(index), y, `row ${index}`);
+  }
+});
+
+test('a changed padding keeps the offset, within the end of the scroll', () => {
+  const layout = padded(20);
+  layout.scrollToOffset(270);
+  assert.equal(layout.setViewport(200, { ...insets, top: 30 }), 270);
+  assert.equal(layout.rowTop(5) - layout.scrollY, 10);
+  layout.scrollToEnd();
+  assert.equal(layout.setViewport(200, { top: 0, right: 0, bottom: 0, left: 0 }), 800);
+});
+
+test('a short List at the end stays above the padding, and a pinned one shows it', () => {
+  assert.equal(padded(2, { alignToEnd: true }).rowTop(1), 110);
+  assert.equal(padded(2, { inverted: true }).rowTop(0), 110);
+  const pinned = createTimelineLayout({ count: 20, estimatedHeight: 50, stickyToBottom: true });
+  pinned.setViewport(200, insets);
+  assert.equal(pinned.scrollY, 860);
+  assert.equal(pinned.setViewport(200, { ...insets, bottom: 60 }), 880);
+});
+
+test('every row that is in view with a padding is rendered', () => {
+  for (const options of [{}, { alignToEnd: true }, { inverted: true }]) {
+    for (const count of [1, 2, 3, 20]) {
+      const layout = padded(count, options);
+      for (let y = 0; y <= layout.maxScroll(); y += 7) {
+        layout.scrollToOffset(y);
+        const { start, end } = layout.visibleRange();
+        for (let row = 0; row < count; row++) {
+          const top = layout.rowTop(row) - layout.scrollY;
+          if (top + 50 > 0 && top < 200) assert.ok(row >= start && row < end, `${count} rows at ${y}: row ${row}`);
+        }
+      }
     }
   }
 });
