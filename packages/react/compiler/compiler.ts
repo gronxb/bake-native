@@ -18,6 +18,7 @@ import {
   SUPPORT,
   targetSides,
   SWIFT_UI_TARGETS,
+  swiftClassMessage,
   UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,
 } from 'bake-native/compiler';
@@ -346,7 +347,10 @@ function checkSource(
           );
         else if (spec?.values?.[key] && v !== undefined && !spec.values[key].includes(v))
           report(at, 'ui-value', `Use one of ${spec.values[key].join(', ')} for ${name}.${key}.`, key);
-        if (universal && !uiFromRoot && SWIFT_UI_TARGETS.includes(target) && name !== 'Host' && key === 'style') {
+        const drawnBySwift = universal && !uiFromRoot && SWIFT_UI_TARGETS.includes(target) && name !== 'Host';
+        if (drawnBySwift && REACT_UI_ROOT[name] && supported?.includes(key) && /^class(?:Name)?$/.test(key))
+          report(at, 'ui-style', `${swiftClassMessage(name, key, target, '@bake-native/react')}.`, key);
+        if (drawnBySwift && key === 'style') {
           for (const val of alternatives(value, scope))
             if (
               val?.type !== 'ObjectExpression' ||

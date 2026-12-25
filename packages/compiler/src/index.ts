@@ -129,6 +129,7 @@ export {
   SUPPORT,
   svgCssIssues,
   swiftUiIssues,
+  swiftClassMessage,
   swiftUiTargetMessage,
   SYSTEM_MODULES,
   regexpFlagIssues,

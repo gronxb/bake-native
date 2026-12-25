@@ -65,3 +65,22 @@ test('the browser control of the shared table is refused, because React does not
   ]);
   assert.deepEqual(await subjects('<Picker selectedValue="a" appearance="wheel" />', ui), []);
 });
+
+test('a class on the Slider of /ui is an error on iOS only, and names both ways out', async () => {
+  for (const name of ['class', 'className'])
+    for (const jsx of [`<Slider value={1} ${name}="wide" />`, `<Slider value={1} ${name}={props.c} />`]) {
+      const found = await check(jsx, 'ios', '@bake-native/react/ui');
+      assert.deepEqual(
+        found.map((e) => [e.id, e.subject]),
+        [['ui-style', name]],
+        jsx,
+      );
+      assert.match(
+        found[0].message,
+        /`style`, or `Slider` from the root of the package \(@bake-native\/react\) outside a Host/,
+      );
+      for (const target of ['android', 'mac', 'windows', 'web'])
+        assert.deepEqual(await check(jsx, target, '@bake-native/react/ui'), [], target);
+      assert.deepEqual(await check(jsx, 'ios'), [], 'the root draws it with CSS');
+    }
+});
