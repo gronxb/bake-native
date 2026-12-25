@@ -30,6 +30,10 @@ harness = false
 name = "last_window"
 harness = false
 
+[[test]]
+name = "picture_edges"
+harness = false
+
 [features]
 default = []
 # Records what the painters drew for the parity layout dump. Only the parity host turns it on.

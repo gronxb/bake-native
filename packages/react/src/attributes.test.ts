@@ -29,6 +29,7 @@ const PROP_NAMES = Object.fromEntries(
     'accessibilityRole',
     'htmlFor',
     'maxLength',
+    'placeholderTextColor',
     'secureTextEntry',
     'tabIndex',
     'testID',

@@ -28,6 +28,12 @@ pub(crate) fn keyword_font_size(factor: f64, medium: f64) -> f64 {
     }
 }
 
+/// The factor of `medium` that a size keeps when it is `relative` times its parent's size (`1.2em`,
+/// `120%`). None when the size is absolute (`relative` is None) or the parent's size is.
+pub fn inherited_keyword_factor(parent: Option<f64>, relative: Option<f64>) -> Option<f64> {
+    Some(parent? * relative?)
+}
+
 fn font_size_keyword(t: &str) -> Option<f64> {
     Some(match t {
         "xx-small" => 9.0 / 16.0,
@@ -143,6 +149,13 @@ pub(super) fn font_weight(t: &str) -> Option<WeightSpec> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_size_keeps_the_keyword_factor_only_when_it_and_its_parent_are_relative() {
+        assert_eq!(inherited_keyword_factor(Some(1.25), Some(1.2)), Some(1.5));
+        assert_eq!(inherited_keyword_factor(Some(1.25), None), None);
+        assert_eq!(inherited_keyword_factor(None, Some(1.2)), None);
+    }
 
     #[test]
     fn keyword_font_size_switches_table_outside_9_to_16() {

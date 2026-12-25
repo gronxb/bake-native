@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.graphics.text.MeasuredText
 import android.text.TextPaint
 import java.io.File
 import kotlin.math.abs
@@ -24,7 +23,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Lines are broken at 64 times the size on the screen, where one pixel of the layout is the core's step of 1/64 device
- * pixel (#514). The letters are still drawn at their own size.
+ * pixel (#514). On the screen the letters have their own size.
  *
  * API 28 has Android 9's Java code and resources only. Robolectric has one native text library for every level below 35,
  * so `WordInItsOwnBoxDeviceTest` shows how Android 9 rounds the width of a letter.
@@ -67,24 +66,6 @@ class TextLayoutSizeTest {
             isRtl: Boolean, paint: Paint,
         ) {
             note(paint)
-            super.drawTextRun(text, start, end, contextStart, contextEnd, x, y, isRtl, paint)
-        }
-    }
-
-    /** Where each line that a view draws itself starts. */
-    private class StartsCanvas(bitmap: Bitmap) : Canvas(bitmap) {
-        val starts = ArrayList<Float>()
-
-        override fun drawText(text: String, x: Float, y: Float, paint: Paint) {
-            starts += x
-            super.drawText(text, x, y, paint)
-        }
-
-        override fun drawTextRun(
-            text: MeasuredText, start: Int, end: Int, contextStart: Int, contextEnd: Int, x: Float, y: Float,
-            isRtl: Boolean, paint: Paint,
-        ) {
-            starts += x
             super.drawTextRun(text, start, end, contextStart, contextEnd, x, y, isRtl, paint)
         }
     }
@@ -148,14 +129,24 @@ class TextLayoutSizeTest {
             insetRightPx = frame - width,
         )
         view.applyFrame(0, 0, frame, 100)
-        val bitmap = Bitmap.createBitmap(frame, 100, Bitmap.Config.ARGB_8888)
-        val canvas = StartsCanvas(bitmap)
-        view.drawBakeText(canvas)
+        fun line(draw: (Canvas) -> Unit) =
+            DrawnLineCanvas(Bitmap.createBitmap(frame, 100, Bitmap.Config.ARGB_8888), text).also(draw).lines.single()
+
+        val paint = view.paint
+        val atItsOwnSize = paint.getRunAdvance(text, 0, text.length, 0, text.length, false, text.length)
+        // The control: the letters of the layout size, at the place for the width of the size on the screen.
+        val misplaced = line { canvas ->
+            canvas.translate(width - atItsOwnSize, 50f)
+            canvas.scale(1f / BakeTextLineBreaker.LAYOUT_SCALE, 1f / BakeTextLineBreaker.LAYOUT_SCALE)
+            BakeTextLineBreaker.atLayoutSize(paint) { canvas.drawText(text, 0f, 0f, paint) }
+        }
+        assertTrue("SETUP: a wrong place is seen, $width px and ${misplaced.right} px", abs(misplaced.right - width) > 1f / 64f)
+
+        val drawn = line(view::drawBakeText)
         assertTrue("SETUP: one line", view.canUseDirectSingleLine)
-        val drawn = view.paint.getRunAdvance(text, 0, text.length, 0, text.length, false, text.length)
-        println("box $width px, letters $drawn px, from ${canvas.starts}")
+        println("box $width px, letters from ${drawn.left} to ${drawn.right} px, at the size on the screen $atItsOwnSize px wide")
         // On `main` the box is the drawn width rounded up to 1/64 px, and the letters end there too.
-        assertEquals("the right edge of the letters", width, canvas.starts.single() + drawn, 1f / 64f)
+        assertEquals("the right edge of the letters", width, drawn.right, 1f / 64f)
     }
 
     private fun exactPaint(face: Typeface, spacing: Float = 0f) = TextPaint().apply {

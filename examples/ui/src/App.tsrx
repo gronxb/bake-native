@@ -15,12 +15,12 @@ import {
 
 // One source for every target, written against @bake-native/octane/ui only (the Universal components,
 // after @expo/ui). State lives here: each control shows the value it is given and reports a
-// change through its callback. Web and Windows draw the same CSS; the header is the platform's
-// navigation bar where there is one, the tab bar a CSS bar on web and Windows.
+// change through its callback. Web, macOS and Windows draw the same CSS; the header is the platform's
+// navigation bar where there is one, the tab bar a CSS bar on web, macOS and Windows.
 const DEFAULT_TAB = 'controls';
 
 function SheetBody(props) @{
-  @if (import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'mac') {
+  @if (import.meta.env.BAKE_TARGET === 'ios') {
     <Column spacing={12}>{props.children}</Column>
   } @else {
     <KeyboardAvoidingView style={{ gap: 12 }}>{props.children}</KeyboardAvoidingView>
