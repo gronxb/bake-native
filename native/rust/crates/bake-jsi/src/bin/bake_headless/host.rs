@@ -32,6 +32,8 @@ impl NativeHostConfig for HeadlessHost {
 
     // It runs an app as macOS does (`platform_os`), where the desktop host draws the switch.
     const SYSTEM_DRAWS_SWITCH: bool = false;
+    // As the hosts of all five targets.
+    const INLINE_IMAGES: bool = true;
 
     fn view_to_raw(view: usize) -> *mut c_void {
         std::ptr::without_provenance_mut(view)

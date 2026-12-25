@@ -26,7 +26,8 @@ impl PagePlace {
         )
     }
 
-    pub(crate) fn is_some(self) -> bool {
+    /// Whether the box has a place. A span has none, and neither has an image that no line of its text shows.
+    pub fn is_some(self) -> bool {
         !self.0.is_nan()
     }
 
