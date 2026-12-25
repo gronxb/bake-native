@@ -212,15 +212,14 @@ fn a_smooth_scroll_leaves_as_one_animated_command() {
     }
 }
 
-/// Something waits, but it changes no box: a colour.
+/// Something waits, but it changes no box: an opacity. (A new `style` attribute always asks for a layout.)
 #[test]
 fn a_wish_does_not_need_a_layout() {
     unsafe {
-        let mut page = Page::new(6);
-        page.style("height:150px;flex-shrink:0;background-color:red");
-        page.commit();
+        let mut page = Page::committed(6);
         let runs = page.doc.layout_runs;
-        page.style("height:150px;flex-shrink:0;background-color:blue");
+        page.doc.set_style(page.scroll, StyleKey::Opacity, 0.5, bake_core::style_keys::UNIT_POINT);
+        assert!((*page.doc.root).dirty != 0 && !page.doc.layout_dirty(), "SETUP: a commit without a layout waits");
         page.to(100.);
         assert_eq!(page.commit(), (100., vec![(100., AT_ONCE)]));
         assert_eq!(page.doc.layout_runs, runs, "SETUP: no layout ran");
@@ -261,6 +260,19 @@ fn the_page_takes_a_wish_too() {
             doc.commit(W, 150.);
             assert_eq!(((*root).scroll_y, told(&mut doc, root)), (50., vec![(50., AT_ONCE)]), "{sheet:?}: 6 rows removed");
         }
+    }
+}
+
+#[test]
+fn the_page_with_nothing_waiting_is_limited_at_the_call() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        (0..6).for_each(|_| { node(&mut doc, root, Tag::View, ROW); });
+        doc.commit(W, 150.);
+        doc.host.calls.clear();
+        doc.scroll_to(root, 0., 9999., false);
+        assert_eq!(((*root).scroll_y, told(&mut doc, root)), (150., vec![(150., AT_ONCE)]));
     }
 }
 
