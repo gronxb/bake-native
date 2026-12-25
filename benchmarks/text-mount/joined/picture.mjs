@@ -1,7 +1,7 @@
 // The parts of each word that hang together, in device px from the left edge of the page.
 //   PW=<path of playwright> node picture.mjs chromium <scale> <picture.png to write> [Arabic font] [sans font] [serif font]
 //   PW=<path of playwright> node picture.mjs read <scale> <picture.png>
-// Without font files Chromium uses the fonts of the system it runs on.
+// Without font files Chromium gets the same rules as the app and no others: a word without `font-family` has Chromium's default font.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -24,9 +24,10 @@ if (mode === 'chromium') {
   });
   const app = readFileSync(new URL('./App.tsrx', import.meta.url), 'utf8');
   const rules = app.slice(app.indexOf('<style>') + 7, app.indexOf('</style>')); // one place for the rules of both sides
+  const families = fonts.length ? '.word{font-family:FileSans,FileArabic,system-ui}.serif{font-family:FileSerif,serif}' : '';
   const page = await browser.newPage({ viewport: { width: 400, height: 520 }, deviceScaleFactor: scale });
   await page.setContent(`<!doctype html><meta charset="utf-8"><style>${faces.join('')}${rules}
-body{margin:0;background:#fff}.word{font-family:FileSans,FileArabic,system-ui}.serif{font-family:FileSerif,serif}</style>
+body{margin:0;background:#fff}${families}</style>
 <div style="width:${WIDTH}px;height:${MARK.height}px;background:${MARK.color}"></div>
 ${WORDS.map(({ parts: [before, inner, after], serif }) => `<div style="height:${HEIGHT}px"><div class="word${serif ? ' serif' : ''}">${before}${inner ? `<span class="inside">${inner}</span>${after}` : ''}</div></div>`).join('')}`);
   await page.evaluate(() => Promise.all([...document.fonts].map((face) => face.load())));

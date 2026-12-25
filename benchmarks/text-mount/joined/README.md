@@ -10,11 +10,12 @@ some letters another colour. Chromium still shapes the whole word, so the letter
 - **Read a picture:** `PW=<path of playwright> node picture.mjs read <scale> <picture.png>`. It prints how many parts of
   each word hang together, and where they are in device px.
 - **Chromium:** `PW=... node picture.mjs chromium <scale> <picture.png to write>`. For Android add the font files of the
-  device, in this order: Arabic, sans, serif. For iOS run it on the Mac without files.
+  device, in this order: Arabic, sans, serif. For iOS run it on the Mac without files: then Chromium gets the app's own
+  rules, and a word without `font-family` has the default font on both sides.
 
 **What to look for:** `arabic-middle-coloured` has to look like `arabic-plain`: one part, the same letters, the same
 width. With broken joins it falls into three parts, and two letters get a tail that goes below the line. `fi-*` is the
 same question for Latin: compare each coloured word with the plain one above it.
 
-Seen on Windows with Chromium 159.0.8154.6 at scale 3: both Arabic words are one part, 6-217. As a control, the same page
+Seen on Windows, with `system-ui` for the words without `font-family`, with Chromium 159.0.8154.6 at scale 3: both Arabic words are one part, 6-217. As a control, the same page
 with a zero width non-joiner at both edges of the text inside gives three parts, 6-43 47-158 161-203.
