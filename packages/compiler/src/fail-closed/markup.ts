@@ -568,7 +568,7 @@ export function markupIssues(
   out.push(
     ...(hostBindings.length ? elementRefIssues(program, dead, [], undefined, undefined, hostBindings) : []),
     ...(hasBakeList ? listIssues(program) : []),
-    ...octanePrimitiveIssues(program, dead, addStyle, (slot, tag) => checkInlineStyle(slot, tag, 0, false)),
+    ...octanePrimitiveIssues(program, dead, target, addStyle, (slot, tag) => checkInlineStyle(slot, tag, 0, false)),
   );
   return { issues: out, styles: styles.filter(({ css, start }) => once(`${start}:${css}`)), events, views };
 }

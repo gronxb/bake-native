@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-press-focus-octane",
+  "private": true,
+  "type": "module",
+  "description": "The Octane version of ../react. Tab buttons and buttons that a press and a key give focus to.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

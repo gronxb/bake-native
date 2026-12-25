@@ -6,16 +6,42 @@ const TOP: f32 = 40.0;
 const LEFT: f32 = 30.0;
 const WIDTH: f32 = 120.0;
 
-/// A field at (30, 40), 120 wide, on a page that scrolls.
+/// Its padding: top, right, bottom, left.
+const PADDING: [f32; 4] = [6.0, 8.0, 6.0, 8.0];
+
+/// A field at (30, 40), 120 wide with its padding, on a page that scrolls.
 fn field(attrs: &[(&str, &str)], height: f32, value: &str) -> BakeDesktopHost {
     field_at(2.0, attrs, height, value)
 }
 
 fn field_at(scale: f32, attrs: &[(&str, &str)], height: f32, value: &str) -> BakeDesktopHost {
+    styled_field_at(scale, attrs, &[], height, value)
+}
+
+fn styled_field_at(
+    scale: f32,
+    attrs: &[(&str, &str)],
+    styles: &[(StyleKey, f32)],
+    height: f32,
+    value: &str,
+) -> BakeDesktopHost {
     let mut host = BakeDesktopHost::new(400.0, 300.0, scale);
     let attrs: String = attrs
         .iter()
         .map(|(name, v)| format!("__bn.attr(input, {name:?}, {v:?});"))
+        .collect();
+    let [top, right, bottom, left] = PADDING;
+    let padding = [
+        (StyleKey::BoxSizing, 1.0),
+        (StyleKey::PaddingTop, top),
+        (StyleKey::PaddingRight, right),
+        (StyleKey::PaddingBottom, bottom),
+        (StyleKey::PaddingLeft, left),
+    ];
+    let styles: String = padding
+        .iter()
+        .chain(styles)
+        .map(|&(key, v)| format!("__bn.style(input, {}, {v}, 0);", key as u32))
         .collect();
     let js = format!(
         r#"
@@ -28,6 +54,7 @@ fn field_at(scale: f32, attrs: &[(&str, &str)], height: f32, value: &str) -> Bak
         __bn.style(input, {w}, {WIDTH}, 0);
         __bn.style(input, {h}, {height}, 0);
         {attrs}
+        {styles}
         __bn.attr(input, "value", {value:?});
         __bn.insert(pad, input, null);
         __bn.insert(__bn.root(), pad, null);
@@ -79,6 +106,31 @@ fn caret_in_view(host: &mut BakeDesktopHost, height: f32) -> (f32, f32) {
     let inside = b.x >= LEFT && b.x <= LEFT + WIDTH && b.y >= TOP && b.y + b.h <= TOP + height;
     assert!(inside, "caret at {}, {} (h {}) is outside the field", b.x, b.y, b.h);
     (b.x, b.y)
+}
+
+/// Chromium 159: the text starts where the padding ends, at 0 also with `padding: 0; border: 0`.
+#[test]
+fn the_text_starts_where_the_padding_ends_and_a_click_on_the_first_letter_means_it() {
+    for [top, right, bottom, left] in [[0.0; 4], [1.0, 2.0, 1.0, 2.0], [3.0, 5.0, 7.0, 11.0], [0.0, 0.0, 0.0, 9.0]] {
+        for attrs in [&[][..], &[("multiline", "true")]] {
+            let own = [
+                (StyleKey::PaddingTop, top),
+                (StyleKey::PaddingRight, right),
+                (StyleKey::PaddingBottom, bottom),
+                (StyleKey::PaddingLeft, left),
+            ];
+            let mut host = styled_field_at(2.0, attrs, &own, 60.0, "MMMM");
+            key(&mut host, "Home");
+            let (x, y) = caret_in_view(&mut host, 60.0);
+            assert_eq!(x, LEFT + left, "{own:?} {attrs:?}");
+            if !attrs.is_empty() {
+                assert_eq!(y, TOP + top, "{own:?}");
+            }
+            key(&mut host, "End");
+            host.handle_click(x + 1.0, y + 5.0);
+            assert_eq!(cursor(&host), 0, "a click on the first letter, {own:?} {attrs:?}");
+        }
+    }
 }
 
 #[test]
@@ -169,6 +221,24 @@ fn many_lines_follow_the_caret_and_the_wheel_moves_them_before_the_page() {
     assert_eq!(page(&host), 0.0);
     assert!(host.handle_scroll(x, y, 0.0, 25.0));
     assert_eq!(page(&host), 25.0, "at the end of the text the page moves");
+}
+
+#[test]
+fn the_lines_of_a_field_are_as_far_apart_as_its_line_height() {
+    // `codex-relay-editor`: 12px text in 19px lines, and a line height below the font's own.
+    for (font_size, line_height) in [(12.0, 19.0), (16.0, 32.0), (16.0, 14.0)] {
+        let styles = [(StyleKey::FontSize, font_size), (StyleKey::LineHeight, line_height)];
+        let mut host = styled_field_at(2.0, &[("multiline", "true")], &styles, 120.0, "a\nb\nc");
+        key(&mut host, "ArrowUp");
+        key(&mut host, "ArrowUp");
+        let mut tops = vec![caret_in_view(&mut host, 120.0).1];
+        for _ in 0..2 {
+            key(&mut host, "ArrowDown");
+            tops.push(caret_in_view(&mut host, 120.0).1);
+        }
+        let steps: Vec<f32> = tops.windows(2).map(|y| y[1] - y[0]).collect();
+        assert_eq!(steps, [line_height; 2], "{font_size}px text");
+    }
 }
 
 #[test]

@@ -343,8 +343,9 @@ impl BakeGpuiView {
     fn sync_document(host: &BakeDesktopHost, svg_cache: &RefCell<SvgImageCache>, seen: &mut u64) {
         if *seen != host.document_epoch() {
             *seen = host.document_epoch();
-            *svg_cache.borrow_mut() =
-                SvgImageCache::with_shared(host.bundle_dir.clone(), host.shared_media_cache());
+            svg_cache
+                .borrow_mut()
+                .start_document(host.bundle_dir.clone(), host.shared_media_cache());
         }
     }
 }
@@ -494,7 +495,7 @@ impl Render for BakeGpuiView {
             };
             (
                 h.detect_page_background_argb(),
-                !h.has_visible_native_header(),
+                !h.doc.has_visible_banner(),
                 quit,
                 needs_next,
                 h.focused_is_text_input(),

@@ -132,7 +132,7 @@ final class BakeBundleFonts {
         sawDefault = true
       } else if lower == "system-ui" || lower == "sans-serif" || lower == "-apple-system" {
         return false
-      } else if !sawDefault, Self.resolveInstalledPlatformFont(family: fam, size: 12) != nil {
+      } else if !sawDefault, BakeInstalledFonts.shared.has(fam) {
         return true
       }
     }
@@ -240,19 +240,25 @@ final class BakeBundleFonts {
     return chain
   }
 
-  /// Resolves an installed non-generic platform font family without silent system-font fallback.
-  private static func resolveInstalledPlatformFont(
-    family: String,
+  /// The font for a family that the app does not declare: a generic one, the system's (`fallbackFont`), or an
+  /// installed one. Nil when there is none: the next family of the list is asked.
+  private static func platformFont(
+    _ family: String,
     size: CGFloat,
-    fontVariantNumeric: UInt8 = 0
+    weight: UInt16,
+    italic: Bool,
+    fallbackFont: CTFont,
+    fontVariantNumeric: UInt8
   ) -> CTFont? {
-    let attrs: [CFString: Any] = [kCTFontFamilyNameAttribute: family]
-    let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
-    guard var matched = CTFontDescriptorCreateMatchingFontDescriptor(desc, nil) else { return nil }
-    if fontVariantNumeric != 0 {
-      matched = BakeTextTypography.applyingFontVariantNumeric(fontVariantNumeric, to: matched)
+    let lower = family.lowercased()
+    if let generic = resolveGenericFont(
+      lower: lower, size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric
+    ) {
+      return generic
     }
-    return CTFontCreateWithFontDescriptor(matched, max(1, size), nil)
+    if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" { return fallbackFont }
+    guard let font = BakeInstalledFonts.shared.font(family, size: size, weight: weight, italic: italic) else { return nil }
+    return fontVariantNumeric == 0 ? font : BakeTextTypography.applyingFontVariantNumeric(fontVariantNumeric, to: font)
   }
 
   /// Resolves the CSS "first available font" (first face covering U+0020) for line metrics.
@@ -281,23 +287,8 @@ final class BakeBundleFonts {
           return (ct, rule.family)
         }
       } else if let pf = item.platformFamily {
-        let lower = pf.lowercased()
-        if let generic = Self.resolveGenericFont(
-          lower: lower,
-          size: size,
-          weight: weight,
-          italic: italic,
-          fontVariantNumeric: fontVariantNumeric
-        ) {
-          return (generic, pf)
-        }
-        if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" {
-          return (fallbackFont, pf)
-        }
-        if let ct = Self.resolveInstalledPlatformFont(
-          family: pf,
-          size: size,
-          fontVariantNumeric: fontVariantNumeric
+        if let ct = Self.platformFont(
+          pf, size: size, weight: weight, italic: italic, fallbackFont: fallbackFont, fontVariantNumeric: fontVariantNumeric
         ) {
           return (ct, pf)
         }
@@ -320,24 +311,17 @@ final class BakeBundleFonts {
     return nil
   }
 
-  /// Builds a `CFAttributedString` assigning per-character `CTFont` runs across `unicode-range`
-  /// and family fallthrough boundaries, plus the primary CSS family name for layout dumps.
-  func buildAttributedString(
-    text: String,
+  /// The fonts of the list in order, up to the first one of the platform, which draws every other character.
+  private func listedFonts(
     familiesCSV: String,
     size: CGFloat,
     weight: UInt16,
     italic: Bool,
     synthesis: UInt8,
     fallbackFont: CTFont,
-    extraAttrs: [NSAttributedString.Key: Any] = [:],
-    fontVariantNumeric: UInt8 = 0
-  ) -> (attributed: NSMutableAttributedString, primaryFamily: String, primaryFont: CTFont)? {
-    guard !familiesCSV.isEmpty else { return nil }
+    fontVariantNumeric: UInt8
+  ) -> [(rule: BakeFontFaceRule?, font: CTFont, family: String)] {
     let chain = resolvedChain(familiesCSV: familiesCSV, weight: weight, italic: italic)
-    guard !chain.isEmpty else { return nil }
-
-    // Pre-resolve CTFonts for each chain entry once per string.
     var resolvedEntries: [(rule: BakeFontFaceRule?, font: CTFont, family: String)] = []
     for item in chain {
       if let rule = item.rule {
@@ -352,21 +336,8 @@ final class BakeBundleFonts {
           resolvedEntries.append((rule, ct, rule.family))
         }
       } else if let pf = item.platformFamily {
-        let lower = pf.lowercased()
-        if let generic = Self.resolveGenericFont(
-          lower: lower,
-          size: size,
-          weight: weight,
-          italic: italic,
-          fontVariantNumeric: fontVariantNumeric
-        ) {
-          resolvedEntries.append((nil, generic, pf))
-        } else if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" {
-          resolvedEntries.append((nil, fallbackFont, pf))
-        } else if let ct = Self.resolveInstalledPlatformFont(
-          family: pf,
-          size: size,
-          fontVariantNumeric: fontVariantNumeric
+        if let ct = Self.platformFont(
+          pf, size: size, weight: weight, italic: italic, fallbackFont: fallbackFont, fontVariantNumeric: fontVariantNumeric
         ) {
           resolvedEntries.append((nil, ct, pf))
         }
@@ -374,6 +345,55 @@ final class BakeBundleFonts {
         if let last = resolvedEntries.last, last.rule == nil { break }
       }
     }
+    return resolvedEntries
+  }
+
+  /// One font for a view that takes no more than one: the first available font of the list. CoreText asks the others in
+  /// their order for a character it does not have, and `fallbackFont` last.
+  func fieldFont(
+    familiesCSV: String,
+    size: CGFloat,
+    weight: UInt16,
+    italic: Bool,
+    synthesis: UInt8,
+    defaultFamily: String?,
+    fallbackFont: CTFont,
+    fontVariantNumeric: UInt8 = 0
+  ) -> CTFont {
+    guard hasCustomMatch(familiesCSV: familiesCSV, defaultFamily: defaultFamily) else { return fallbackFont }
+    var fonts = listedFonts(
+      familiesCSV: familiesCSV, size: size, weight: weight, italic: italic, synthesis: synthesis,
+      fallbackFont: fallbackFont, fontVariantNumeric: fontVariantNumeric
+    )
+    guard !fonts.isEmpty else { return fallbackFont }
+    let first = fonts.remove(at: fonts.firstIndex { $0.rule?.coversCodePoint(0x20) ?? true } ?? 0).font
+    // The descriptor of a font keeps its slant and its features.
+    var others = (fonts.map { $0.font } + [fallbackFont]).map(CTFontCopyFontDescriptor)
+    if let more = CTFontCopyAttribute(fallbackFont, kCTFontCascadeListAttribute) as? [CTFontDescriptor] { others += more }
+    let descriptor = CTFontDescriptorCreateCopyWithAttributes(
+      CTFontCopyFontDescriptor(first), [kCTFontCascadeListAttribute: others] as CFDictionary
+    )
+    return CTFontCreateWithFontDescriptor(descriptor, CTFontGetSize(first), nil)
+  }
+
+  /// Builds a `CFAttributedString` assigning per-character `CTFont` runs across `unicode-range`
+  /// and family fallthrough boundaries, plus the primary CSS family name for layout dumps.
+  func buildAttributedString(
+    text: String,
+    familiesCSV: String,
+    size: CGFloat,
+    weight: UInt16,
+    italic: Bool,
+    synthesis: UInt8,
+    fallbackFont: CTFont,
+    extraAttrs: [NSAttributedString.Key: Any] = [:],
+    fontVariantNumeric: UInt8 = 0
+  ) -> (attributed: NSMutableAttributedString, primaryFamily: String, primaryFont: CTFont)? {
+    guard !familiesCSV.isEmpty else { return nil }
+    let resolvedEntries = listedFonts(
+      familiesCSV: familiesCSV, size: size, weight: weight, italic: italic, synthesis: synthesis,
+      fallbackFont: fallbackFont, fontVariantNumeric: fontVariantNumeric
+    )
     guard !resolvedEntries.isEmpty else { return nil }
 
     let primaryEntry = resolvedEntries.first(where: { $0.rule?.coversCodePoint(0x20) ?? true }) ?? resolvedEntries[0]

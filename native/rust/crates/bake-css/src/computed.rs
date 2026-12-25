@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::border::MEDIUM_LINE_WIDTH;
 use crate::effects::{CssFilterOp, CssShadow};
 use crate::gradients::{ConicGradient, LinearGradient, RadialGradient};
 use crate::motion::{self, AnimationSpec, IndividualTransforms, TransformOp, TransitionSpec};
@@ -114,6 +115,9 @@ pub struct ComputedStyle {
     pub padding: Edges<Length>,
     /// px; already 0 for sides whose border-style is none/hidden.
     pub border_width: Edges<f64>,
+    /// px; the width as specified, whatever the side's border-style. For a later layer of styles that
+    /// sets the style alone.
+    pub border_width_specified: Edges<f64>,
     pub border_color: Edges<Rgba>,
     /// CSS keywords: none, hidden, solid, dashed, dotted, double, groove, ridge, inset, outset.
     pub border_style: Edges<String>,
@@ -209,6 +213,9 @@ pub struct ComputedStyle {
     /// Fraction of `medium` when the font size derives from a keyword (for WebKit's
     /// monospace 13px quirk). None when the size is absolute.
     pub font_size_keyword_factor: Option<f64>,
+    /// `font_size` has the element's [`crate::InlineFontSize`] in it. False when no value of this style needed the
+    /// size: then elements with other inline sizes share the style, and `font_size` is the one of the style sheets.
+    pub has_inline_font_size: bool,
 
     /// CSS c1 (aspect ratio, line clamp, wrapping, pointer events, anchors, `content`): rarely set.
     pub c1: Rare<C1Style>,
@@ -418,7 +425,7 @@ pub struct EffectsStyle {
     pub backdrop_filter: Vec<CssFilterOp>,
     /// `outline-style`; `none` makes the used width 0.
     pub outline_style: CssOutlineStyle,
-    /// `outline-width` as specified, px (`medium` = 3).
+    /// `outline-width` as specified, px (initially `medium`).
     pub outline_width: f64,
     /// `outline-color`; None == currentcolor.
     pub outline_color: Option<Rgba>,
@@ -435,7 +442,7 @@ impl RareGroup for EffectsStyle {
             filter: Vec::new(),
             backdrop_filter: Vec::new(),
             outline_style: CssOutlineStyle::None,
-            outline_width: 3.0,
+            outline_width: MEDIUM_LINE_WIDTH,
             outline_color: None,
             outline_offset: 0.0,
             accent_color: None,
@@ -509,6 +516,7 @@ impl Default for ComputedStyle {
             margin: Edges::all(Length::Px(0.0)),
             padding: Edges::all(Length::Px(0.0)),
             border_width: Edges::all(0.0),
+            border_width_specified: Edges::all(MEDIUM_LINE_WIDTH),
             border_color: Edges::all(Rgba::BLACK),
             border_style: Edges::all("none".to_owned()),
             border_radius: Corners::all(Length::Px(0.0)),
@@ -564,6 +572,7 @@ impl Default for ComputedStyle {
             custom_properties: Arc::new(HashMap::new()),
             declared: Declared::default(),
             font_size_keyword_factor: Some(1.0),
+            has_inline_font_size: false,
             c1: Rare::new(),
             svg: Rare::new(),
             motion: Rare::new(),
@@ -607,9 +616,10 @@ impl ComputedStyle {
     /// `scale` 0, no snapping: 1).
     pub fn snap_line_widths(&mut self, scale: f64) {
         self.device_scale = if scale > 0.0 { scale } else { 1.0 };
-        let b = &mut self.border_width;
-        for w in [&mut b.top, &mut b.right, &mut b.bottom, &mut b.left] {
-            *w = crate::snap_line_width(*w, scale);
+        for b in [&mut self.border_width, &mut self.border_width_specified] {
+            for w in [&mut b.top, &mut b.right, &mut b.bottom, &mut b.left] {
+                *w = crate::snap_line_width(*w, scale);
+            }
         }
         crate::rare_set!(self.fx, outline_width, crate::snap_line_width(self.fx.outline_width, scale));
     }
@@ -619,7 +629,8 @@ impl ComputedStyle {
         if self.device_scale != if scale > 0.0 { scale } else { 1.0 } {
             return false;
         }
-        let b = &self.border_width;
+        // The used widths are the specified ones or 0, which is snapped.
+        let b = &self.border_width_specified;
         [b.top, b.right, b.bottom, b.left, self.fx.outline_width].iter().all(|&w| crate::snap_line_width(w, scale) == w)
     }
 

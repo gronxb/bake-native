@@ -61,10 +61,10 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         if (n == 4 && a[1].isNumber() && a[2].isNumber() && a[3].isNumber()) {
           const double kind = a[1].getNumber(), offset = a[2].getNumber(), closed = a[3].getNumber();
           constexpr double limit = std::numeric_limits<float>::max();
-          if (kind >= 0 && kind <= 7 && kind == std::trunc(kind) &&
+          if (kind >= 0 && kind <= 8 && kind == std::trunc(kind) &&
               std::abs(offset) <= limit && std::abs(closed) <= limit &&
               (kind != 5 || (offset >= 0 && closed >= 0)))
-            bake_jsi_core_bind_keyboard(doc.ctx, unwrapNode(rt, a[0]), static_cast<uint8_t>(kind),
+            doc.ops->bind_keyboard(doc.ctx, unwrapNode(rt, a[0]), static_cast<uint8_t>(kind),
                 static_cast<float>(offset), static_cast<float>(closed));
         }
         return jsi::Value::undefined();
@@ -392,6 +392,11 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
   bindFrame("localRect", JSI_RECT);
   bindFrame("layoutFrame", JSI_LAYOUT_FRAME);
 
+  bind("layoutChanges", 0,
+      [doc = ctx.doc](jsi::Runtime &, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
+        return jsi::Value(static_cast<double>(bake_jsi_core_layout_changes(doc.ctx)));
+      });
+
   bind("rootWindowOrigin", 0,
       [env_ctx = ctx.env_ctx, root_origin = ctx.root_window_origin](
           jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
@@ -482,13 +487,10 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         return jsi::String::createFromUtf8(rt, big.data(), need);
       });
 
-  bind("focus", 2,
+  bind("focus", 1,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count >= 1) {
-          if (bake_node *node = unwrapNode(rt, args[0])) {
-            uint8_t vis = (count >= 2 && args[1].isBool() && args[1].getBool()) ? 1 : 0;
-            doc.ops->focus(doc.ctx, node, JSI_FOCUS, vis);
-          }
+          if (bake_node *node = unwrapNode(rt, args[0])) doc.ops->focus(doc.ctx, node, JSI_FOCUS, 0);
         }
         return jsi::Value::undefined();
       });

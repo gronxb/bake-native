@@ -255,9 +255,15 @@ impl<H: NativeHostConfig> Doc<H> {
         change
     }
 
-    /// Takes the focus from a node that is not rendered any more, as a browser does after an update. The systems
-    /// of iOS and Android do this for their own views, so only a host that paints its fields itself calls it.
-    pub unsafe fn blur_hidden_focus(&mut self) {
+    /// Focus moved by the page (`element.focus()`): the last input decides whether it shows.
+    pub unsafe fn focus_node_from_script(&mut self, node: *mut Node) -> (*mut Node, *mut Node) {
+        let visible = self.shows_script_focus();
+        self.focus_node(node, visible)
+    }
+
+    /// Takes the focus from a node that is not rendered any more, as a browser does after an update. The commit
+    /// calls it before it changes a view. Returns whether the focus went.
+    pub(super) unsafe fn blur_hidden_focus(&mut self) -> bool {
         let mut node = self.input.focused;
         // An ancestor hides with `display` only: a child can be visible in a parent with `visibility: hidden`.
         let mut hidden = !node.is_null() && (*node).computed.is_hidden();
@@ -265,10 +271,11 @@ impl<H: NativeHostConfig> Doc<H> {
             hidden |= (*node).computed.display == crate::tags::DISPLAY_NONE;
             if hidden {
                 self.focus_node(std::ptr::null_mut(), false);
-                return;
+                return true;
             }
             node = (*node).parent;
         }
+        false
     }
 
     pub unsafe fn focus_next(&mut self, reverse: bool) -> *mut Node {
@@ -407,8 +414,12 @@ impl DocCore {
         // committed layout metrics, independent of scroll event subscriptions.
         let mut axes = ScrollAxes { x: true, y: true };
         let mut node = hit;
+        let mut host = std::ptr::null_mut();
         while !node.is_null() {
             let n = &*node;
+            if node == host {
+                host = std::ptr::null_mut();
+            }
             match n.computed.touch_action {
                 1 => axes = ScrollAxes::default(),
                 2 => axes.y = false,
@@ -418,11 +429,17 @@ impl DocCore {
             if matches!(n.computed.touch_action, 1..=4) {
                 options.pinch = false;
             }
-            if n.is_root || matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
+            // A scroll container that the hit box was lifted out of does not scroll it.
+            if n.is_root
+                || (host.is_null() && matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST))
+            {
                 let (_, (x, y)) = self.node_scroll_metrics(node);
                 axes.x &= x > 0.;
                 axes.y &= y > 0.;
                 break;
+            }
+            if host.is_null() {
+                host = n.applied.lifted.map_or(host, |(p, _)| p);
             }
             node = n.parent;
         }

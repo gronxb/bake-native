@@ -1,8 +1,10 @@
 package com.bakenative
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BakeTextLayoutMathTest {
@@ -118,14 +120,20 @@ class BakeTextLayoutMathTest {
     }
 
     @Test
-    fun computeEffectiveLayoutWidthAndDropLastCodePoint() {
-        // maxLines=1, overflow=clip(0) uses max(availW, desiredW)
-        assertEquals(180, BakeTextLayoutMath.computeEffectiveLayoutWidth(100, 180, 6, 1, 0, false, true))
-        // Within tolerance for single-line box
-        assertEquals(104, BakeTextLayoutMath.computeEffectiveLayoutWidth(100, 104, 6, 0, 0, true, true))
-        // Multi-line with spaces beyond tolerance stays at availW
-        assertEquals(100, BakeTextLayoutMath.computeEffectiveLayoutWidth(100, 120, 6, 0, 0, false, true))
+    fun aTextStaysWholeInABoxOfItsWidthRoundedUp() {
+        assertEquals(18463, BakeTextLineBreaker.widthUnits(288.4844))
+        // The rounding of a float does not move a width to the next step.
+        assertEquals(18463, BakeTextLineBreaker.widthUnits(288.48441))
+        assertEquals(1, BakeTextLineBreaker.widthUnits(0.0))
+        assertTrue(BakeTextLineBreaker.staysWhole(288.48f, 18463, density = 2f, slackDp = 0f))
+        assertFalse(BakeTextLineBreaker.staysWhole(288.48f, 18462, density = 2f, slackDp = 0f))
+        // 0.05 dp are 6.4 steps on a screen of 2 device pixels per dp.
+        assertTrue(BakeTextLineBreaker.staysWhole(288.48f, 18463 - 6, density = 2f))
+        assertFalse(BakeTextLineBreaker.staysWhole(288.48f, 18463 - 7, density = 2f))
+    }
 
+    @Test
+    fun dropLastCodePoint() {
         assertEquals("ab", BakeTextLayoutMath.dropLastCodePoint("abc"))
         val withEmoji = "hi\uD83D\uDE00"
         assertEquals("hi", BakeTextLayoutMath.dropLastCodePoint(withEmoji))
@@ -134,18 +142,18 @@ class BakeTextLayoutMathTest {
 
     @Test
     fun overflowingNoWrapLineStartsAtThePaddingEdge() {
-        assertEquals(20f, BakeTextLayoutMath.computeLineOrigin(20f, 140, 148f, 1, 0f, false, true), 0f)
-        assertEquals(24f, BakeTextLayoutMath.computeLineOrigin(20f, 148, 140f, 1, 0f, false, true), 0f)
+        assertEquals(20f, BakeTextLayoutMath.computeLineOrigin(20f, 140f, 148f, 1, 0f, false, true), 0f)
+        assertEquals(24f, BakeTextLayoutMath.computeLineOrigin(20f, 148f, 140f, 1, 0f, false, true), 0f)
     }
 
     @Test
     fun lineOriginDecorationAndRtlOffsetMath() {
         // Pre-API-35 shifts start left by half tracking, decorationStartX compensates back
-        val originPre35 = BakeTextLayoutMath.computeLineOrigin(10f, 100, 40f, textAlign = 1, letterSpacingPx = 4f, adjustPreApi35Tracking = true)
+        val originPre35 = BakeTextLayoutMath.computeLineOrigin(10f, 100f, 40f, textAlign = 1, letterSpacingPx = 4f, adjustPreApi35Tracking = true)
         assertEquals(38f, originPre35, 1e-4f)
         assertEquals(40f, BakeTextLayoutMath.computeDecorationStartX(originPre35, 4f, adjustPreApi35Tracking = true), 1e-4f)
 
-        val originApi35 = BakeTextLayoutMath.computeLineOrigin(10f, 100, 40f, textAlign = 2, letterSpacingPx = 4f, adjustPreApi35Tracking = false)
+        val originApi35 = BakeTextLayoutMath.computeLineOrigin(10f, 100f, 40f, textAlign = 2, letterSpacingPx = 4f, adjustPreApi35Tracking = false)
         assertEquals(70f, originApi35, 1e-4f)
 
         val dec = BakeTextLayoutMath.computeDecorationMetrics(baselineY = 20f, textSizePx = 30f)
@@ -154,9 +162,10 @@ class BakeTextLayoutMathTest {
         assertEquals(2f, dec.strikeThickness, 1e-4f)
         assertEquals(10f, dec.strikeTop, 1e-4f)
 
-        // Single line centered in taller box vs multi-line stacked
-        assertEquals(BakeLineBox(5f, 40f), BakeTextLayoutMath.computeLineBox(0, 1, 5f, 40f, 20f))
-        assertEquals(BakeLineBox(25f, 20f), BakeTextLayoutMath.computeLineBox(1, 2, 5f, 40f, 20f))
+        // Lines start at the top of the content box, however high it is
+        assertEquals(5f + 2f + 12f, BakeTextLayoutMath.lineBaseline(0, 5f, 20f, ascentPx = 12f, textH = 16f), 0f)
+        assertEquals(25f + 2f + 12f, BakeTextLayoutMath.lineBaseline(1, 5f, 20f, ascentPx = 12f, textH = 16f), 0f)
+        assertEquals(21f + 12f, BakeTextLayoutMath.lineBaseline(1, 5f, 0f, ascentPx = 12f, textH = 16f), 0f)
 
         // RTL default start aligns to right edge
         assertEquals(40f, BakeTextLayoutMath.computeRtlLineDx(textDirection = 1, textAlign = 0, contentWF = 100f, lineLeft = 10f, lineRight = 60f), 1e-4f)

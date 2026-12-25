@@ -6,12 +6,13 @@ use std::rc::Rc;
 
 use bake_core::controls::ControlKind;
 use gpui::{
-    App, BorderStyle, Bounds, BoxShadow, Corners, Edges, Hsla, PathBuilder, Pixels, Window, point,
+    App, BorderStyle, Bounds, BoxShadow, Corners, Edges, PathBuilder, Pixels, Window, point,
     px, quad, size,
 };
 
 use crate::scene::PaintRecord;
 
+use super::control_opacity::control_opacity;
 use super::geometry::argb_to_hsla;
 use super::text_field_paint::paint_text_control;
 
@@ -38,9 +39,11 @@ pub(super) struct ControlPaintParams<'a> {
     pub selection_utf8: (usize, usize),
     pub marked_utf8: Option<(usize, usize)>,
     pub color_argb: u32,
-    pub placeholder_color_argb: Option<u32>,
+    /// The color of the placeholder; 0 for a control that has none.
+    pub placeholder_color_argb: u32,
     pub font_variant_numeric: u8,
     pub font_size: f32,
+    pub line_height: f32,
     pub font_weight: u16,
     pub text_align: u8,
     pub letter_spacing: f32,
@@ -49,23 +52,10 @@ pub(super) struct ControlPaintParams<'a> {
     pub dark_mode: bool,
 }
 
-/// Resolve placeholder text HSLA color: uses explicit `::placeholder` ARGB (with `ctrl_opacity`
-/// applied) when styled, otherwise falls back to `resolved_color` at half `ctrl_opacity`.
-pub(super) fn resolve_placeholder_hsla(
-    placeholder_color_argb: Option<u32>,
-    resolved_color: u32,
-    ctrl_opacity: f32,
-) -> Hsla {
-    match placeholder_color_argb {
-        Some(argb) => argb_to_hsla(argb, ctrl_opacity),
-        None => argb_to_hsla(resolved_color, ctrl_opacity * 0.5),
-    }
-}
-
 /// Returns the lines of text drawn, 0 for a control that shows none.
 pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Window, cx: &mut App) -> u32 {
     let mut lines = 0;
-    let ctrl_opacity = if p.disabled { p.rec.opacity * 0.45 } else { p.rec.opacity };
+    let ctrl_opacity = control_opacity(p.kind, p.disabled, p.rec.opacity);
     let accent_color = p.accent.unwrap_or(if p.dark_mode { 0xFF99C8FF } else { 0xFF0075FF });
     match p.kind {
         ControlKind::Progress | ControlKind::Meter => {
@@ -301,17 +291,5 @@ mod tests {
         assert!((quarter.0 - 10.0).abs() < 1e-3 && (quarter.1 - 19.0).abs() < 1e-3);
         assert_eq!(spinner_arc(20.0, SPINNER_TURN_SECS).0[0], arc[0]);
         assert_eq!(spinner_arc(36.0, 0.0).1, 3.6);
-    }
-
-    #[test]
-    fn resolve_placeholder_hsla_uses_styled_argb_or_half_opacity_fallback() {
-        let styled = resolve_placeholder_hsla(Some(0x8020_4060), 0xFF11_1111, 1.0);
-        assert_eq!(styled, argb_to_hsla(0x8020_4060, 1.0));
-
-        let styled_disabled = resolve_placeholder_hsla(Some(0x8020_4060), 0xFF11_1111, 0.45);
-        assert_eq!(styled_disabled, argb_to_hsla(0x8020_4060, 0.45));
-
-        let fallback = resolve_placeholder_hsla(None, 0xFF11_1111, 1.0);
-        assert_eq!(fallback, argb_to_hsla(0xFF11_1111, 0.5));
     }
 }

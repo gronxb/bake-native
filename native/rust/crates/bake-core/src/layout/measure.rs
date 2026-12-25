@@ -3,7 +3,7 @@
 use taffy::prelude::{AvailableSpace, LengthPercentage, LengthPercentageAuto, Size, Style};
 use taffy::LayoutOutput;
 
-use super::flex_text_offset;
+use super::{device_grid::DeviceGrid, flex_text_offset};
 use crate::doc::{DocHooks, StyledFontMetricsFn};
 use crate::node::Node;
 use crate::tags::{Tag, VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW};
@@ -26,6 +26,8 @@ pub(crate) struct LayoutEnv {
     pub dpr: f32,
     pub external_header: bool,
     pub external_tabbar: bool,
+    /// The size that the host draws a switch in.
+    pub switch_size: Option<(f32, f32)>,
 }
 
 impl Default for LayoutEnv {
@@ -36,6 +38,7 @@ impl Default for LayoutEnv {
             dpr: 1.0,
             external_header: false,
             external_tabbar: false,
+            switch_size: None,
         }
     }
 }
@@ -68,6 +71,8 @@ fn native_tab_bar_height(payload: &str, external_tabbar: bool) -> f32 {
     }
 }
 
+/// The content box of a picture, in device pixels. The side that follows from the other is cut.
+#[allow(clippy::too_many_arguments)]
 fn resolve_replaced_media_size(
     iw: f32,
     ih: f32,
@@ -76,33 +81,44 @@ fn resolve_replaced_media_size(
     style_aspect_ratio: Option<f32>,
     style_max_width: LengthPercentageAuto,
     is_replaced_media: bool,
+    grid: DeviceGrid,
 ) -> Size<f32> {
     let ratio = style_aspect_ratio.filter(|r| *r > 0.0);
     let (w, h) = match (known_dims.width, known_dims.height) {
         (Some(kw), Some(kh)) => (kw, kh),
         (Some(kw), None) => {
             if let Some(r) = ratio {
-                (kw, kw / r)
+                (kw, grid.cut_device(kw / r))
             } else if is_replaced_media && iw > 0.0 && ih > 0.0 {
-                (kw, kw * (ih / iw))
+                (kw, grid.cut_device(kw * (ih / iw)))
             } else {
                 (kw, ih)
             }
         }
         (None, Some(kh)) => {
             if let Some(r) = ratio {
-                (kh * r, kh)
+                (grid.cut_device(kh * r), kh)
             } else if is_replaced_media && iw > 0.0 && ih > 0.0 {
-                (kh * (iw / ih), kh)
+                (grid.cut_device(kh * (iw / ih)), kh)
             } else {
                 (iw, kh)
             }
         }
         (None, None) => {
+            // Blink takes the height from the width, and then the width from that height.
+            let natural = || {
+                if iw > 0.0 && ih > 0.0 && (is_replaced_media || ratio.is_some()) {
+                    let r = ratio.unwrap_or(iw / ih);
+                    let h = grid.cut_device(iw / r);
+                    (grid.cut_device(h * r), h)
+                } else {
+                    (iw, ih)
+                }
+            };
             let max_w = match (style_max_width.into_raw().tag(), avail_space.width) {
                 (taffy::CompactLength::LENGTH_TAG, _) => Some(style_max_width.into_raw().value()),
                 (taffy::CompactLength::PERCENT_TAG, AvailableSpace::Definite(aw)) => {
-                    Some(aw * style_max_width.into_raw().value())
+                    Some(grid.cut_device(aw * style_max_width.into_raw().value()))
                 }
                 _ => None,
             };
@@ -110,36 +126,38 @@ fn resolve_replaced_media_size(
                 if mw > 0.0 && iw > mw && iw > 0.0 && ih > 0.0 {
                     if is_replaced_media || ratio.is_some() {
                         let r = ratio.unwrap_or(iw / ih);
-                        (mw, mw / r)
+                        (mw, grid.cut_device(mw / r))
                     } else {
                         (mw, ih)
                     }
                 } else {
-                    (iw, ih)
+                    natural()
                 }
             } else {
-                (iw, ih)
+                natural()
             }
         }
     };
     Size { width: w, height: h }
 }
 
-fn measure_width_mode(avail: AvailableSpace) -> MeasureWidth {
+fn measure_width_mode(avail: AvailableSpace, grid: DeviceGrid) -> MeasureWidth {
     match avail {
-        AvailableSpace::Definite(v) => MeasureWidth::Definite(v.max(0.0)),
+        AvailableSpace::Definite(v) => MeasureWidth::Definite(grid.css(v.max(0.0))),
         AvailableSpace::MinContent => MeasureWidth::MinContent,
         AvailableSpace::MaxContent => MeasureWidth::MaxContent,
     }
 }
 
-/// Measures a leaf node's content box for Taffy's `compute_leaf_layout`.
+/// Measures a leaf node's content box for Taffy's `compute_leaf_layout`: device pixels in and out, and
+/// CSS pixels for `measure`, converted once each way.
 pub(super) fn measure_leaf_node<F>(
     node_ctx: Option<&mut *mut Node>,
     style: &Style,
     known_dims: Size<Option<f32>>,
     avail_space: Size<AvailableSpace>,
     env: LayoutEnv,
+    grid: DeviceGrid,
     measure: &mut F,
 ) -> Size<f32>
 where
@@ -168,7 +186,7 @@ where
         };
         return Size {
             width: known_dims.width.unwrap_or(avail_w),
-            height: known_dims.height.unwrap_or(h),
+            height: known_dims.height.unwrap_or(grid.measured(h)),
         };
     }
 
@@ -181,7 +199,7 @@ where
         };
         return Size {
             width: known_dims.width.unwrap_or(avail_w),
-            height: known_dims.height.unwrap_or(h),
+            height: known_dims.height.unwrap_or(grid.measured(h)),
         };
     }
 
@@ -194,8 +212,8 @@ where
             if node.computed.field_sizing_content {
                 let (w, h) = measure(node_ptr, MeasureWidth::MaxContent);
                 return Size {
-                    width: known_dims.width.unwrap_or(w),
-                    height: known_dims.height.unwrap_or(h),
+                    width: known_dims.width.unwrap_or(grid.measured(w)),
+                    height: known_dims.height.unwrap_or(grid.measured(h)),
                 };
             }
             if textarea {
@@ -206,14 +224,14 @@ where
                 };
                 let rows = crate::controls::textarea_rows(node.get_attr("rows"));
                 return Size {
-                    width: known_dims.width.unwrap_or(220.0),
-                    height: known_dims.height.unwrap_or(lh * rows as f32),
+                    width: known_dims.width.unwrap_or(grid.cut(220.0)),
+                    height: known_dims.height.unwrap_or(grid.measured(lh * rows as f32)),
                 };
             }
             let need_h = known_dims.height.is_none() && node.computed.inherited.line_height <= 0.0;
             let (measured_w, measured_h) = if known_dims.width.is_none() || need_h {
                 let width_mode = match known_dims.width {
-                    Some(w) => MeasureWidth::Definite(w),
+                    Some(w) => MeasureWidth::Definite(grid.css(w)),
                     None => MeasureWidth::MaxContent,
                 };
                 measure(node_ptr, width_mode)
@@ -228,22 +246,24 @@ where
             // `measure` already estimates the width when the host measures no text, so 0 is a
             // real answer here (a `letter-spacing` that cancels the width of '0').
             return Size {
-                width: known_dims.width.unwrap_or(measured_w),
-                height: known_dims.height.unwrap_or(lh),
+                width: known_dims.width.unwrap_or(grid.measured(measured_w)),
+                height: known_dims.height.unwrap_or(grid.measured(lh)),
             };
         }
         if ctrl.kind == ControlKind::TextArea && node.computed.field_sizing_content {
-            let width_mode = measure_width_mode(avail_space.width);
+            let width_mode = measure_width_mode(avail_space.width, grid);
             let (w, h) = measure(node_ptr, width_mode);
             return Size {
-                width: known_dims.width.unwrap_or(w),
-                height: known_dims.height.unwrap_or(h),
+                width: known_dims.width.unwrap_or(grid.measured(w)),
+                height: known_dims.height.unwrap_or(grid.measured(h)),
             };
         }
-        if let Some((iw, ih)) = ctrl.intrinsic_size(node.computed.inherited.font_size) {
+        if let Some((iw, ih)) = ctrl.intrinsic_size(node.computed.inherited.font_size, env.switch_size) {
+            // The host measured this control, or the switch that it draws.
+            let by_host = ctrl.measured_size.is_some() || (ctrl.kind == ControlKind::Toggle && env.switch_size.is_some());
             return Size {
-                width: known_dims.width.unwrap_or(iw),
-                height: known_dims.height.unwrap_or(ih),
+                width: known_dims.width.unwrap_or(grid.natural(iw, by_host)),
+                height: known_dims.height.unwrap_or(grid.natural(ih, by_host)),
             };
         }
     }
@@ -255,21 +275,26 @@ where
         let is_replaced_media = node.image_natural_size.is_some()
             || matches!(node.kind, Tag::Image | Tag::Svg)
             || node.is_custom(crate::custom_view::CUSTOM_TYPE_VIDEO);
+        let size = |v| match node.image_natural_size {
+            Some(_) => grid.picture(v),
+            None => grid.natural(v, !is_replaced_media),
+        };
         return resolve_replaced_media_size(
-            iw,
-            ih,
+            size(iw),
+            size(ih),
             known_dims,
             avail_space,
             style.aspect_ratio,
             style.max_size.width,
             is_replaced_media,
+            grid,
         );
     }
 
     if node.is_custom(crate::custom_view::CUSTOM_TYPE_VIDEO) {
         return Size {
-            width: known_dims.width.unwrap_or(300.0),
-            height: known_dims.height.unwrap_or(150.0),
+            width: known_dims.width.unwrap_or(grid.cut(300.0)),
+            height: known_dims.height.unwrap_or(grid.cut(150.0)),
         };
     }
 
@@ -283,11 +308,16 @@ where
     }
 
     // Available width already excludes horizontal padding and borders.
-    let width_mode = measure_width_mode(avail_space.width);
+    let width_mode = measure_width_mode(avail_space.width, grid);
     let (mw, mh) = measure(node_ptr, width_mode);
+    let width = match avail_space.width {
+        // A text that fills its line has the width it got, also where that is no whole unit.
+        AvailableSpace::Definite(v) if mw == grid.css(v) => v,
+        _ => grid.measured(mw),
+    };
     Size {
-        width: mw,
-        height: known_dims.height.unwrap_or(mh),
+        width,
+        height: known_dims.height.unwrap_or(grid.measured(mh)),
     }
 }
 
@@ -297,6 +327,7 @@ pub(super) fn apply_leaf_baselines(
     parent_w: Option<f32>,
     style: &Style,
     env: LayoutEnv,
+    grid: DeviceGrid,
     out: &mut LayoutOutput,
 ) {
     if text_ptr.is_null() {
@@ -311,14 +342,14 @@ pub(super) fn apply_leaf_baselines(
         let raw = v.into_raw();
         match raw.tag() {
             taffy::CompactLength::LENGTH_TAG => raw.value(),
-            taffy::CompactLength::PERCENT_TAG => parent_w.map_or(0.0, |w| w * raw.value()),
+            taffy::CompactLength::PERCENT_TAG => parent_w.map_or(0.0, |w| grid.cut_device(w * raw.value())),
             _ => 0.0,
         }
     };
     let top = lp(style.padding.top) + lp(style.border.top);
     if let Some(p) = &node_ref.paragraph {
-        out.baselines.first = p.layout.first_baseline().map(|y| top + y as f32);
-        out.baselines.last = p.layout.last_baseline().map(|y| top + y as f32);
+        out.baselines.first = p.layout.first_baseline().map(|y| top + grid.measured(y as f32));
+        out.baselines.last = p.layout.last_baseline().map(|y| top + grid.measured(y as f32));
         return;
     }
     if let Some((metrics, line_h)) =
@@ -326,14 +357,15 @@ pub(super) fn apply_leaf_baselines(
     {
         let b = metrics.baseline_in(line_h, env.dpr);
         let bottom = lp(style.padding.bottom) + lp(style.border.bottom);
-        let lines = ((out.size.height - top - bottom) / line_h).round().max(1.0);
+        let content_h = grid.css(out.size.height - top - bottom);
+        let lines = (content_h / line_h).round().max(1.0);
         let offset = if crate::doc::is_flex_text(node_ref) {
-            flex_text_offset(&node_ref.computed, 0.0, out.size.height - top - bottom - lines * line_h).1
+            flex_text_offset(&node_ref.computed, 0.0, content_h - lines * line_h).1
         } else {
             0.0
         };
-        out.baselines.first = Some(top + offset + b);
-        out.baselines.last = Some(top + offset + b + (lines - 1.0) * line_h);
+        out.baselines.first = Some(top + grid.measured(offset + b));
+        out.baselines.last = Some(top + grid.measured(offset + b + (lines - 1.0) * line_h));
     }
 }
 
@@ -378,6 +410,7 @@ mod tests {
             None,
             LengthPercentageAuto::auto(),
             true,
+            DeviceGrid::ONE,
         );
         assert_eq!(s1, Size { width: 100.0, height: 50.0 });
 
@@ -390,6 +423,7 @@ mod tests {
             Some(1.5),
             LengthPercentageAuto::auto(),
             true,
+            DeviceGrid::ONE,
         );
         assert_eq!(s2, Size { width: 120.0, height: 80.0 });
 
@@ -402,6 +436,7 @@ mod tests {
             None,
             LengthPercentageAuto::percent(0.5),
             true,
+            DeviceGrid::ONE,
         );
         assert_eq!(s3, Size { width: 100.0, height: 50.0 });
     }
@@ -409,15 +444,15 @@ mod tests {
     #[test]
     fn measure_width_mode_distinguishes_available_space() {
         assert_eq!(
-            measure_width_mode(AvailableSpace::Definite(120.0)),
+            measure_width_mode(AvailableSpace::Definite(120.0), DeviceGrid::ONE),
             MeasureWidth::Definite(120.0)
         );
         assert_eq!(
-            measure_width_mode(AvailableSpace::MinContent),
+            measure_width_mode(AvailableSpace::MinContent, DeviceGrid::ONE),
             MeasureWidth::MinContent
         );
         assert_eq!(
-            measure_width_mode(AvailableSpace::MaxContent),
+            measure_width_mode(AvailableSpace::MaxContent, DeviceGrid::ONE),
             MeasureWidth::MaxContent
         );
     }

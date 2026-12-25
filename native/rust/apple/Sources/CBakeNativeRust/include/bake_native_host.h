@@ -70,6 +70,8 @@ typedef struct BakeResolvedTextRun {
   uint16_t weight;
   uint8_t italic, text_decoration;
   float letter_spacing, line_height;
+  // CSS font-synthesis: bit 0 allows a synthetic bold, bit 1 a synthetic slant.
+  uint8_t synthesis;
 } BakeResolvedTextRun;
 
 typedef struct BakeResolvedTextRuns {
@@ -208,6 +210,8 @@ typedef struct BakeCHostVTable {
    * Otherwise count items precede the stop bytes. Zero items retain local paint. */
   void (*apply_paint)(void *, void *, const BakePaintProperties *, const BakePaintItem *,
                       uint32_t count, size_t bytes, uint32_t index);
+  /* New insets, in points, for the text of the last set_text. NULL gets set_text instead. */
+  void (*set_text_insets)(void *, void *, float top, float right, float bottom, float left);
 } BakeCHostVTable;
 
 /* Main thread, non-reentrant. The table is copied. Keep ctx and the borrowed
@@ -301,10 +305,8 @@ typedef void (*BakeNativePaint)(
 typedef void (*BakeNativeClearPaint)(void *ctx, void *view);
 
 /// Called for each text/control/input/textarea view whose `font-family`, `font-synthesis`,
-/// `text-shadow`, `font-variant-numeric`, `text-underline-offset`, or `::placeholder` color
-/// changed since the last sync.
+/// `text-shadow`, `font-variant-numeric`, or `text-underline-offset` changed since the last sync.
 /// `underline_offset_px` is `NAN` when `auto`, or finite CSS px otherwise.
-/// `placeholder_color_argb` is packed `0xAARRGGBB` when `has_placeholder_color != 0`.
 typedef void (*BakeNativeTypography)(
     void *ctx,
     void *view,
@@ -314,9 +316,7 @@ typedef void (*BakeNativeTypography)(
     const char *text_shadow_spec,
     size_t text_shadow_len,
     uint8_t font_variant_numeric,
-    float underline_offset_px,
-    uint32_t placeholder_color_argb,
-    uint8_t has_placeholder_color);
+    float underline_offset_px);
 
 /* Own one style context per document. Install after set_hooks. Ordinary hooks
  * receive the style handle and recover their original context with style_context.
@@ -337,6 +337,10 @@ typedef bool (*BakeNativeCharAdvances)(
     float *out_x,
     float *out_zero);
 void bake_native_doc_set_char_advances_hook(BakeNativeDoc *, BakeNativeStyle *, BakeNativeCharAdvances);
+/// Write the size that the platform draws its switch in, in CSS px, or return false. The core asks once
+/// per document, at its first switch. Install after set_hooks.
+typedef bool (*BakeNativeSwitchSize)(float *out_width, float *out_height);
+void bake_native_doc_set_switch_size_hook(BakeNativeDoc *, BakeNativeSwitchSize);
 void *bake_native_style_context(const BakeNativeStyle *);
 void bake_native_style_free(BakeNativeStyle *);
 void bake_native_doc_apply_effects(const BakeNativeDoc *, BakeNativeStyle *, float dpr,
@@ -370,12 +374,15 @@ uint32_t bake_native_doc_drain_release_queue(BakeNativeDoc *doc);
 void     bake_native_doc_set_external_chrome(BakeNativeDoc *doc, uint8_t external_header, uint8_t external_tabbar);
 int      bake_native_doc_set_stylesheet(BakeNativeDoc *doc, const char *key, size_t key_len,
                                  const char *css, size_t css_len);
+void     bake_native_doc_note_key_down(BakeNativeDoc *doc, uint8_t shortcut);
 /* step: 0 cancel, 1 to 3 lands on the page, a dialog or a sheet, 4 lift, 5 wake-up.
  * facts: bit 0 mouse, 1 it stopped a coasting scroll, 2 a host scroll view around it can scroll.
  * Returns bit 0 commit now, 1 wanted, then send to target_id: 2 pressout, 3 pressin, 4 pressoutside.
  * From bit 8: the delay in ms of the one wake-up, 0 for none. */
 uint32_t bake_native_doc_touch(BakeNativeDoc *doc, float x, float y, uint8_t step, uint8_t facts,
                                uint64_t now_ms, uint64_t *target_id);
+/* The number of running animations. The bit is set when bake_native_doc_take_layout_report has something to give. */
+#define BAKE_MOTION_LAYOUT_REPORT 0x80000000u
 uint32_t bake_native_doc_tick_motion(BakeNativeDoc *doc, double now_ms);
 void     bake_native_doc_set_modal_viewport(BakeNativeDoc *doc, float w, float h, float top, float right, float bottom, float left);
 void     bake_native_doc_clear_modal_viewport(BakeNativeDoc *doc);
@@ -394,6 +401,7 @@ uint32_t bake_native_doc_live_node_count(const BakeNativeDoc *doc);
 void    *bake_native_doc_view_by_id(const BakeNativeDoc *doc, const char *id_utf8, size_t id_len);
 bake_node *bake_native_doc_hit_test(const BakeNativeDoc *doc, float x, float y);
 uint8_t  bake_native_doc_has_active_motion(const BakeNativeDoc *doc);
+uint8_t  bake_native_doc_take_layout_report(BakeNativeDoc *doc);
 uint32_t bake_native_doc_root_bg_argb(const BakeNativeDoc *doc);
 uint8_t  bake_native_doc_root_scroll_locked(const BakeNativeDoc *doc);
 uint32_t bake_native_doc_overlay_backdrop_argb(const BakeNativeDoc *doc);

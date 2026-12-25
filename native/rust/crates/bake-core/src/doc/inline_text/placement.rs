@@ -57,9 +57,12 @@ impl<'a, T: PartialEq> Rewrite<'a, T> {
     }
 }
 
-unsafe fn run_argb(n: &Node, root: *const Node) -> u32 {
+unsafe fn run_paint(n: &Node, root: *const Node) -> RunPaint {
     let op = boxes::effective_span_opacity(n as *const Node, root);
-    boxes::scale_argb_alpha(n.computed.inherited.color, op)
+    RunPaint {
+        argb: boxes::scale_argb_alpha(n.computed.inherited.color, op),
+        synthesis: inherited_font_synthesis(n),
+    }
 }
 
 /// Makes `list` the CSS list of `families`, in the same storage.
@@ -107,23 +110,27 @@ impl ParagraphState {
         self.box_order = old.box_order;
         self.box_paint = old.box_paint;
         self.text_paint = old.text_paint;
-        self.run_argbs = old.run_argbs;
+        self.run_paints = old.run_paints;
         self.run_families = old.run_families;
         self.block_font_family = old.block_font_family;
-        self.ellipsis_argb = old.ellipsis_argb;
+        self.ellipsis_paint = old.ellipsis_paint;
     }
 
-    /// Whether what the host has of the runs is out of date: a color, an opacity or the ellipsis.
+    /// Whether what the host has of the runs is out of date: a color, an opacity,
+    /// `font-synthesis` or the ellipsis.
     unsafe fn sync_runs(&mut self, root: *const Node) -> bool {
-        let ellipsis = self.has_ellipsis.then_some((*root).computed.inherited.color);
-        let mut changed = self.run_argbs.len() != self.runs.len() || self.ellipsis_argb != ellipsis;
-        self.ellipsis_argb = ellipsis;
+        let ellipsis = self.has_ellipsis.then(|| RunPaint {
+            argb: (*root).computed.inherited.color,
+            synthesis: inherited_font_synthesis(root),
+        });
+        let mut changed = self.run_paints.len() != self.runs.len() || self.ellipsis_paint != ellipsis;
+        self.ellipsis_paint = ellipsis;
         if ellipsis.is_some() {
             write_family_list(&mut self.block_font_family, text_measure::node_font_families(&*root));
         }
-        self.run_argbs.resize(self.runs.len(), 0);
-        for (i, (slot, run)) in self.run_argbs.iter_mut().zip(&self.runs).enumerate() {
-            let next = run_argb(&*run.node, root);
+        self.run_paints.resize(self.runs.len(), RunPaint::default());
+        for (i, (slot, run)) in self.run_paints.iter_mut().zip(&self.runs).enumerate() {
+            let next = run_paint(&*run.node, root);
             changed |= *slot != next;
             *slot = next;
             // One family is read from the node. Only a longer list needs a string of its own.
@@ -292,7 +299,10 @@ impl<H: NativeHostConfig> Doc<H> {
                 rect.y -= origin.y;
             }
             stats.host_calls += self.detach_view(child);
+            let changed = (*child).applied.frame != Some(rect);
+            self.note_layout_box((*child).handlers, changed, changed);
             (*child).applied.frame = Some(rect);
+            (*child).applied.place = PagePlace::NONE;
             (*child).applied.snapped_frame = None;
             let mut meta = build_applied_text_meta(&*child, [0.; 4]);
             if meta.max_lines > 0 {
@@ -320,7 +330,7 @@ fn union(old: Option<Frame>, f: Frame) -> Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{doc::display_list::record_inline, paint_effects::display::PaintList};
+    use crate::{doc::{display_list::record_inline, snap::SnappedCorner}, paint_effects::display::PaintList};
     use bake_host::paint::PaintSpan;
 
     /// The hosts read the same file, so a field that moves on one side fails there or here.
@@ -392,7 +402,7 @@ mod tests {
             ..Default::default()
         };
         let mut items = [PaintItem::default(); 5];
-        record_inline(&p, items.iter_mut());
+        record_inline(&p, items.iter_mut(), SnappedCorner::default());
         let words: Vec<u32> = items
             .iter()
             .flat_map(|i| [&[i.tag, i.flags][..], &i.node_id, &i.xywh.map(f32::to_bits), &i.payload].concat())

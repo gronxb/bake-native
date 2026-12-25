@@ -505,6 +505,7 @@ export function prepareAndroidApps({ grep = '', rebuild = false } = {}) {
       'packages/octane',
       'packages/react',
       'native/jsi',
+      'packages/cli/native/intl',
       'native/rust/crates',
       'native/android/bakenative/src',
       resolve(gradleProject, 'shared-src'),

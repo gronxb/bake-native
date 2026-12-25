@@ -182,6 +182,7 @@ const TOOLBAR = {
     paddingLeft: 8,
     paddingRight: 8,
     backgroundColor: '#f2f2f5',
+    borderWidth: 0,
     borderTopWidth: 1,
     borderStyle: 'solid',
     borderTopColor: '#d4d4d8',
@@ -245,7 +246,7 @@ export function KeyboardToolbar({
     createElement(
       native ? 'bake-container' : 'button',
       {
-        ...(native ? { role: 'button' } : { type: 'button' }),
+        ...(native ? { role: 'button', 'data-bake-button': true } : { type: 'button' }),
         'aria-label': label,
         'data-testid': `${testID}-${label.toLowerCase().replace(/\s+/g, '-')}`,
         disabled,

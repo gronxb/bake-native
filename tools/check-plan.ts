@@ -97,6 +97,8 @@ export const RULES = [
   { test: /^tests\/fail-closed\/markup-cases\.json$/, areas: ['js', 'rust'], why: 'read by the Rust tests' },
   // The React adapter's View and Text defaults: bake-css tests/adapter_defaults.rs resolves them.
   { test: /^packages\/react\/src\/primitives\.css$/, areas: ['js', 'rust'], why: 'read by the Rust tests' },
+  // The CSS header and tab bar: bake-css tests/ui_bars.rs resolves them after those defaults.
+  { test: /^packages\/core\/src\/ui\/ui\.css$/, areas: ['js', 'rust'], why: 'read by the Rust tests' },
   // The app locale cases: packages/core/src/locale.js and the Rust tests both pass them.
   { test: /^tests\/locale\/cases\.json$/, areas: ['js', 'rust'], why: 'read by the Rust tests' },
   // Read by the Apple host tests (fingerprint parity, the norrow module schema).
@@ -123,6 +125,11 @@ export const RULES = [
     why: 'native console formatter (JSI bridge + Vitest)',
   },
   { test: /^native\/jsi\//, areas: ['rust'], why: 'direct JSI C++ bridge' },
+  {
+    test: /^packages\/cli\/(?:native\/intl|vendor\/jsi)\//,
+    areas: ['rust', 'js'],
+    why: 'JSI of the Intl libraries of apps (bake-jsi compares it with the host)',
+  },
   { test: /^native\/rust\//, areas: ['rust'], why: 'Rust core' },
   { test: /^(Package\.swift|Package\.resolved)$/, areas: ['apple'], why: 'SwiftPM package' },
   { test: /^native\/(uikit|uikit-tests|hermes)\//, areas: ['apple'], why: 'Apple host' },
@@ -289,7 +296,14 @@ export const STAGES = [
     areas: ['js', 'rust'],
     needs: ['js-build'],
     cargo: true,
-    title: 'Signal Engine: bake-core, bake-jsi (Hermes), bake-host-gpui, JS/React/Octane/RN & baked adoption',
+    title: 'Signal Engine: bake-core, bake-jsi (Hermes), bake-host-gpui, baked adoption, native programs',
+  },
+  {
+    id: 'signal-js',
+    areas: ['js', 'rust'],
+    needs: ['js-build'],
+    cargo: true,
+    title: 'Signal protocol, React and Octane on the mock host (no native program)',
   },
   {
     id: 'rust',

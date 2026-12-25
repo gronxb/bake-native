@@ -1,20 +1,23 @@
 #!/usr/bin/env node
 // The CI side of tools/ci-tests.ts:
 //   node tools/ci-tests-cli.ts check                every test file has a job; the exceptions only shrink
+//   node tools/ci-tests-cli.ts not-on-linux         changed test files that no Linux job runs; never fails
 //   node tools/ci-tests-cli.ts run --shard 1/4      runs that part of the `unit-tests` job
 //   node tools/ci-tests-cli.ts counts --job <name>  what the job's Vitest runs did ($BAKE_TEST_COUNTS)
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, stripVTControlCharacters } from 'node:util';
 import {
+  ALSO_ON_LINUX,
   assignmentProblems,
   assignTests,
   countLines,
   EXCEPTIONS_PATH,
   missingRuns,
+  notOnLinux,
   runProblems,
   shardFiles,
   testFiles,
@@ -93,13 +96,29 @@ function check(): void {
   rows.push(['copies of registry tests', a.copies.length]);
   rows.push([`run by hand on a device, NOT by CI: ${RUNNER}, ${testNames().length} tests`, a.device.length]);
   rows.push(['no job', a.unowned.length]);
-  for (const [name, count] of rows) console.log(`${String(count).padStart(5)}  ${name}`);
+  rows.push(['in two jobs, macOS and Linux: counted once', -a.shared.length]);
   const sum = rows.reduce((n, [, count]) => n + count, 0);
+  for (const [name, count] of rows) console.log(`${String(count).padStart(5)}  ${name}`);
   console.log(`${String(sum).padStart(5)}  sum; tracked test files: ${a.files.length}`);
-  const problems = assignmentProblems(a, list, baseExceptions());
+  const problems = assignmentProblems(a, list, baseExceptions(), ALSO_ON_LINUX);
   problems.push(...listProblems(new Map(a.device.map((f) => [f, readFileSync(join(repo, f), 'utf8')]))));
   if (sum !== a.files.length) problems.push(`the jobs hold ${sum} files, the repository ${a.files.length}`);
   finish(problems, `every test file has a job, is run by hand or has a reason (${list.failing.length} known failures)`);
+}
+
+/** A list for the reader. A failure to make it is printed and fails nothing. */
+function printNotOnLinux(): void {
+  let text: string;
+  try {
+    const mergeBase = git('merge-base', 'HEAD', o.base).trim();
+    const changed = git('diff', '--name-only', '--no-renames', '-z', mergeBase).split('\0').filter(Boolean);
+    const found = notOnLinux(changed, assignment());
+    text = `Changed test files that no Linux job runs: ${found.length || 'none'}\n${found.map((l) => `- ${l}\n`).join('')}`;
+  } catch (e) {
+    text = `Changed test files that no Linux job runs: unknown (${(e as Error).message.split('\n')[0]})\n`;
+  }
+  process.stdout.write(text);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
 }
 
 interface JsonReport {
@@ -169,6 +188,7 @@ function counts(): void {
   );
 }
 
-const command = { check, run, counts }[positionals[0] as 'check'];
-if (!command) throw new Error('usage: node tools/ci-tests-cli.ts check | run --shard <i>/<n> | counts --job <name>');
+const command = { check, run, counts, 'not-on-linux': printNotOnLinux }[positionals[0] as 'check'];
+if (!command)
+  throw new Error('usage: node tools/ci-tests-cli.ts check | not-on-linux | run --shard <i>/<n> | counts --job <name>');
 command();

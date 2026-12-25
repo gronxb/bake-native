@@ -8,7 +8,7 @@ name: CI
 #     e2e-helpers, licenses. The only fast job here
 #   - heavy, android: JNI allocation, android-host, android-api, kotlin-api
 #   - heavy, unit-tests (sharded): every Vitest file that no other job names (`tools/ci-tests.ts`), so a new
-#     test file runs without being listed anywhere
+#     test file runs without being listed anywhere, and the files of its list ALSO_ON_LINUX
 #   - heavy, web-and-docs: web-virtual, docs (Playwright Chromium + WebKit, WASM)
 #   - heavy, catalog-bundles: four shards bundle the catalog, every other example and the
 #     benchmark apps for their native targets
@@ -98,6 +98,10 @@ jobs:
         run: node tools/ci-tests-cli.ts counts --job js-and-rules
       - name: Every test file has a job, and the exceptions only shrink
         run: node tools/ci-tests-cli.ts check
+      # For the reader, also when a check above is red. It fails nothing.
+      - name: Changed test files that no Linux job runs
+        if: ${{ !cancelled() }}
+        run: node tools/ci-tests-cli.ts not-on-linux
 
   catalog-bundles:
     name: Example bundles (Linux, ${{ matrix.shard }}/4)

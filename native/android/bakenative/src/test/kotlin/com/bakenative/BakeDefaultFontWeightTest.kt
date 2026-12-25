@@ -62,6 +62,20 @@ class BakeDefaultFontWeightTest {
         for ((faces, expected) in families) assertEquals("$faces", expected, drawn("Weights $faces", faces))
     }
 
+    /** A family that the app registers and names, but that is not the default one (#1009). */
+    @Test
+    fun aRegisteredFamilyTakesTheSameFace() {
+        for ((faces, expected) in families) {
+            val family = "Named $faces"
+            for (weight in faces) BakeTypefaceCache.registerFont(family, cuts.getValue(weight))
+            val byWidth = faces.associateBy { width(Typeface.createFromFile(cuts.getValue(it))) }
+            val drawn = asked.map { weight ->
+                byWidth[width(BakeFontRegistry.resolve(listOf(family), weight, false, FONT_SYNTHESIS_ALL, "Wi")?.primaryTypeface)]
+            }
+            assertEquals("$faces", expected, drawn)
+        }
+    }
+
     @Test
     fun theCoreIsAskedOncePerWeightAndNeverWhileMeasuring() {
         drawn("Asked once", listOf(400, 700))
@@ -111,8 +125,10 @@ class BakeDefaultFontWeightTest {
             view.applyText(text, Color.BLACK, 16f * host.density, weight, 0, 0)
             val width = ceil(measured).toInt()
             view.layout(0, 0, width, 200)
-            assertEquals("lines at $weight", 1, view.ensureLayout(width).lineCount)
-            val drawn = view.ensureLayout(width).paint.measureText(text)
+            assertEquals("lines at $weight", 1, view.ensureLayout(width.toFloat()).lineCount)
+            val canvas = DrawnLineCanvas(Bitmap.createBitmap(width, 200, Bitmap.Config.ARGB_8888), text)
+            view.drawBakeText(canvas)
+            val drawn = canvas.lines.single().run { right - left }
             assertEquals("drawn as measured at $weight", measured, drawn, 1f / 64 + 0.001f)
             fun ink(columns: Int): Int {
                 val pixels = Bitmap.createBitmap(columns, 200, Bitmap.Config.ARGB_8888)

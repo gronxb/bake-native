@@ -23,7 +23,7 @@ pub use codec::{StyleBinaryReader, StyleBinaryWriter};
 /// `-columns` / `-flow`, fields 85-87; the CSS c1 fields 88-97 and the paint effects 98-106; image
 /// fields 107-111; `touch-action` 112; `translate` / `rotate` / `scale` 113; `isolation` 114;
 /// anchor positioning 115-118; `direction` 119, `unicode-bidi` 120, `background-clip` 121,
-/// `border-collapse` 122, `caption-side` 123, `field-sizing` 124, `container-type` 125, `container-name` 126:
+/// `border-collapse` 122, `caption-side` 123, `field-sizing` 124, `container-type` 125, `container-name` 126, the specified border widths 143:
 /// new tags only, existing encodings unchanged.)
 pub const BINARY_VERSION: u16 = 2;
 

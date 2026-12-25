@@ -1,9 +1,9 @@
 // Which events a host reports by itself, and how each one enters the page.
 import { deferReports } from './commit-reports.js';
 import { EVENT_TO_MASK } from './event-types.js';
-import { isControlLabel } from './focus-tree.js';
+import { isControlLabel, standsForButton } from './focus-tree.js';
 import { isCheckableRec, isTextFieldRec } from './input-props.js';
-import { HANDLER_BLUR, HANDLER_FOCUS } from './style-keys.js';
+import { HANDLER_BLUR, HANDLER_BUTTON, HANDLER_FOCUS } from './style-keys.js';
 import { svgLoadHandlers, watchSvgLoads } from './svg-text-notice.js';
 
 // Text fields report focus and blur for ancestor listeners and document.activeElement
@@ -16,8 +16,9 @@ const IS_DEV_BUNDLE = typeof __BAKE_DEV__ !== 'undefined' && __BAKE_DEV__;
 /** The handlers a node has on the host without one of the app. */
 export function defaultHandlers(rec) {
   if (IS_DEV_BUNDLE && svgLoadHandlers(rec)) return svgLoadHandlers(rec);
-  if (rec.type === 'swiftui-button' || isControlLabel(rec) || isCheckableRec(rec)) return EVENT_TO_MASK.click;
-  return isTextFieldRec(rec) ? TEXT_FIELD_MASK : 0;
+  const button = standsForButton(rec) ? HANDLER_BUTTON : 0;
+  if (isControlLabel(rec) || isCheckableRec(rec)) return EVENT_TO_MASK.click | button;
+  return isTextFieldRec(rec) ? TEXT_FIELD_MASK : button;
 }
 
 /**

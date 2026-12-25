@@ -3,7 +3,7 @@
 //!   `radial-gradient`, `conic-gradient`) through `bake_core::paint_effects` to Android
 //!   `BakeEffectsOverlay` via cached per-view bitmaps.
 //! - Forwards CSS `font-family`, `font-synthesis`, `text-shadow`, `font-variant-numeric`,
-//!   `text-underline-offset`, and `::placeholder` color to Android `BakeText` / `BakeTextInput`,
+//!   and `text-underline-offset` to Android `BakeText` / `BakeTextInput`,
 //!   and hooks `Doc::styled_measure` / `Doc::styled_font_metrics` into `BakeFontRegistry`.
 
 #![allow(unsafe_op_in_unsafe_fn)]
@@ -16,8 +16,7 @@ use bake_core::tags::{
     VIEW_KIND_TEXTAREA,
 };
 use bake_core::text_extras::{
-    inherited_font_variant_numeric, inherited_underline_offset, placeholder_color_argb,
-    rgba_to_argb_u32,
+    font_synthesis_bits, inherited_font_variant_numeric, inherited_underline_offset, rgba_to_argb_u32,
 };
 use bake_css::{CssFilterOp, CssShadow};
 use bake_core::tags::VIEW_KIND_VIEW;
@@ -44,13 +43,7 @@ fn canonical_underline_offset_bits(offset: Option<f32>) -> u32 {
 }
 
 #[derive(PartialEq, Eq)]
-pub(crate) struct CachedTextExtras {
-    text: TextExtras,
-    placeholder: Option<u32>,
-}
-
-#[derive(PartialEq, Eq)]
-struct TextExtras {
+pub(crate) struct TextExtras {
     family: String,
     synthesis: u8,
     shadows: String,
@@ -75,24 +68,24 @@ unsafe fn text_extras(node: *const Node, input: bool) -> TextExtras {
         numeric: inherited_font_variant_numeric(node),
         ..Default::default()
     };
-    if input {
-        return text;
+    // A field draws no underline and no shadow.
+    if !input {
+        text.underline = canonical_underline_offset_bits(inherited_underline_offset(node));
     }
-    text.underline = canonical_underline_offset_bits(inherited_underline_offset(node));
     // Synthesis comes from the nearest style, family and shadows from
     // their nearest nonempty declarations (which can be different nodes).
     let mut styles = std::iter::successors(node.as_ref(), |n| n.parent.as_ref())
         .filter_map(|n| n.css_computed.as_deref());
     if let Some(cs) = styles.next() {
-        text.synthesis = u8::from(cs.font_synthesis_weight) | (u8::from(cs.font_synthesis_style) << 1);
+        text.synthesis = font_synthesis_bits(cs);
         for style in std::iter::once(cs).chain(styles) {
             if text.family.is_empty() && !style.font_family.is_empty() {
                 text.family = style.font_family.join(",");
             }
-            if text.shadows.is_empty() && !style.fx.text_shadow.is_empty() {
+            if !input && text.shadows.is_empty() && !style.fx.text_shadow.is_empty() {
                 text.shadows = format_text_shadows(&style.fx.text_shadow);
             }
-            if !text.family.is_empty() && !text.shadows.is_empty() {
+            if !text.family.is_empty() && (input || !text.shadows.is_empty()) {
                 break;
             }
         }
@@ -317,21 +310,10 @@ unsafe fn sync_text_extras(inst: &AndroidDirectInstance, env: &mut JNIEnv, node:
         return;
     }
     let view_key = n.view as usize;
-    let next = CachedTextExtras {
-        text: text_extras(node, is_input),
-        placeholder: is_input.then(|| placeholder_color_argb(node)).flatten(),
-    };
+    let next = text_extras(node, is_input);
     let default = TextExtras::default();
-    let is_default = next.text == default && next.placeholder.is_none();
-    let (text_changed, placeholder_changed) = {
-        let cache = inst.text_extras_cache.borrow();
-        let prev = cache.get(&view_key);
-        (
-            prev.map_or(&default, |p| &p.text) != &next.text,
-            prev.and_then(|p| p.placeholder) != next.placeholder,
-        )
-    };
-    if !text_changed && !placeholder_changed {
+    let is_default = next == default;
+    if inst.text_extras_cache.borrow().get(&view_key).unwrap_or(&default) == &next {
         return;
     }
 
@@ -342,48 +324,29 @@ unsafe fn sync_text_extras(inst: &AndroidDirectInstance, env: &mut JNIEnv, node:
     }
     let v = env.auto_local(view_obj);
 
-    if text_changed {
-        let Ok(jfam) = env.new_string(&next.text.family) else {
-            return;
-        };
-        let Ok(jsh) = env.new_string(&next.text.shadows) else {
-            let _ = env.delete_local_ref(jfam);
-            return;
-        };
-        let underline_offset_arg = f32::from_bits(next.text.underline);
-        let _ = env.call_method_unchecked(
-            inst.host_ref.as_obj(),
-            m.apply_text_extras,
-            ReturnType::Primitive(Primitive::Void),
-            &[
-                JValue::Object(&v).as_jni(),
-                JValue::Object(&jfam).as_jni(),
-                JValue::Int(next.text.synthesis as jint).as_jni(),
-                JValue::Object(&jsh).as_jni(),
-                JValue::Int(next.text.numeric as jint).as_jni(),
-                JValue::Float(underline_offset_arg).as_jni(),
-            ],
-        );
+    let Ok(jfam) = env.new_string(&next.family) else {
+        return;
+    };
+    let Ok(jsh) = env.new_string(&next.shadows) else {
         let _ = env.delete_local_ref(jfam);
-        let _ = env.delete_local_ref(jsh);
-    }
-
-    if placeholder_changed && !env.exception_check().unwrap_or(true) {
-        let (has_color, argb) = match next.placeholder {
-            Some(c) => (JNI_TRUE, c as jint),
-            None => (JNI_FALSE, 0),
-        };
-        let _ = env.call_method_unchecked(
-            inst.host_ref.as_obj(),
-            m.apply_placeholder_color,
-            ReturnType::Primitive(Primitive::Void),
-            &[
-                JValue::Object(&v).as_jni(),
-                JValue::Bool(has_color).as_jni(),
-                JValue::Int(argb).as_jni(),
-            ],
-        );
-    }
+        return;
+    };
+    let underline_offset_arg = f32::from_bits(next.underline);
+    let _ = env.call_method_unchecked(
+        inst.host_ref.as_obj(),
+        m.apply_text_extras,
+        ReturnType::Primitive(Primitive::Void),
+        &[
+            JValue::Object(&v).as_jni(),
+            JValue::Object(&jfam).as_jni(),
+            JValue::Int(next.synthesis as jint).as_jni(),
+            JValue::Object(&jsh).as_jni(),
+            JValue::Int(next.numeric as jint).as_jni(),
+            JValue::Float(underline_offset_arg).as_jni(),
+        ],
+    );
+    let _ = env.delete_local_ref(jfam);
+    let _ = env.delete_local_ref(jsh);
 
     let mut cache = inst.text_extras_cache.borrow_mut();
     if is_default {
@@ -481,7 +444,10 @@ mod tests {
             assert_eq!(actual.family, "Outer");
             assert_eq!(actual.synthesis, 2);
             assert_eq!(actual.shadows, "2.000,3.000,4.000,4278190080");
-            assert!(text_extras(child, true) == TextExtras::default());
+            // A field draws its value with the same fonts. It draws no shadow and no underline.
+            let field = text_extras(child, true);
+            assert_eq!((field.family.as_str(), field.synthesis), ("Outer", 2));
+            assert_eq!((field.shadows.as_str(), field.underline), ("", f32::NAN.to_bits()));
         }
     }
 

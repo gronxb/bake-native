@@ -1,7 +1,8 @@
 //! Shared CSS text typography and placeholder helpers used by all native hosts
 //! (`bake-abi` Apple/UIKit, `bake-host-android`, and `bake-host-gpui`).
 
-use bake_css::{Length, Rgba};
+use bake_css::{ColorScheme, ComputedStyle, Length, Rgba, parse_color_with_current};
+use bake_host::FONT_SYNTHESIS_ALL;
 
 use crate::node::Node;
 
@@ -69,6 +70,22 @@ pub unsafe fn inherited_underline_offset(node: *const Node) -> Option<f32> {
     None
 }
 
+/// CSS `font-synthesis` as the hosts get it: bit 0 allows a synthetic bold, bit 1 a synthetic slant.
+#[inline]
+pub fn font_synthesis_bits(style: &ComputedStyle) -> u8 {
+    u8::from(style.font_synthesis_weight) | (u8::from(style.font_synthesis_style) << 1)
+}
+
+/// The inherited [`font_synthesis_bits`] of `node`.
+///
+/// # Safety
+/// `node` and its ancestor chain must be valid pointers (or null).
+pub unsafe fn inherited_font_synthesis(node: *const Node) -> u8 {
+    std::iter::successors(node.as_ref(), |n| n.parent.as_ref())
+        .find_map(|n| n.css_computed.as_deref())
+        .map_or(FONT_SYNTHESIS_ALL, font_synthesis_bits)
+}
+
 /// Returns the inherited CSS `font-variant-numeric` bitmask (`0` == `normal`) for `node`.
 ///
 /// # Safety
@@ -85,8 +102,26 @@ pub unsafe fn inherited_font_variant_numeric(node: *const Node) -> u8 {
     0
 }
 
-/// Returns the resolved `::placeholder` text color (`0xAARRGGBB`) for an input/textarea node,
-/// if a `::placeholder` CSS rule styled it.
+/// The color a field's placeholder is drawn with (`0xAARRGGBB`): `placeholderTextColor` when it is a valid color,
+/// else the `color` of an author's `::placeholder` rule, else the browser's default. The `opacity` of the rule
+/// counts once, whichever color it is. `current` is the field's own text color.
+pub fn resolve_placeholder_argb(
+    placeholder_text_color: Option<&str>,
+    rule: Option<&ComputedStyle>,
+    current: u32,
+    scheme: ColorScheme,
+) -> u32 {
+    let byte = |shift: u32| f64::from((current >> shift) & 0xFF);
+    let current = Rgba::from_u8(byte(16), byte(8), byte(0), byte(24) / 255.0);
+    let color = placeholder_text_color
+        .and_then(|raw| parse_color_with_current(raw, current, scheme))
+        .or_else(|| rule.filter(|r| r.declared.contains_key("color")).map(|r| r.color))
+        .unwrap_or_else(bake_css::placeholder_color);
+    let opacity = rule.map_or(1.0, |r| r.opacity);
+    rgba_to_argb_u32(Rgba::new(color.r, color.g, color.b, (color.a * opacity).clamp(0.0, 1.0)))
+}
+
+/// The resolved color of the placeholder (`0xAARRGGBB`) of a `<input>` or `<textarea>`. None for other nodes.
 ///
 /// # Safety
 /// `node` must be a valid pointer (or null).
@@ -94,7 +129,10 @@ pub unsafe fn placeholder_color_argb(node: *const Node) -> Option<u32> {
     if node.is_null() {
         return None;
     }
-    (*node).control.as_ref().and_then(|c| c.placeholder_color_argb)
+    if (*node).kind != crate::tags::Tag::TextInput {
+        return None;
+    }
+    (*node).control.as_ref().map(|c| c.placeholder_color_argb)
 }
 
 #[cfg(test)]
