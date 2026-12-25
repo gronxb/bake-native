@@ -1,0 +1,8 @@
+dpr 1 last line rounded up -1 over:400/0 rounded up 0 over:400/0 rounded up 1 over:400/0 rounded up 2 over:0/400
+dpr 1 inner line rounded up -1 over:400/0 rounded up 0 over:400/0 rounded up 1 over:400/0 rounded up 2 over:0/400
+dpr 2 last line rounded up -1 over:400/0 rounded up 0 over:400/0 rounded up 1 over:400/0 rounded up 2 over:0/400
+dpr 2 inner line rounded up -1 over:400/0 rounded up 0 over:400/0 rounded up 1 over:400/0 rounded up 2 over:0/400
+dpr 2.625 last line rounded up -1 over:400/0 rounded up 0 over:400/0 rounded up 1 over:400/0 rounded up 2 over:0/400
+dpr 2.625 inner line rounded up -1 over:400/0 rounded up 0 over:400/0 rounded up 1 over:400/0 rounded up 2 over:0/400
+dpr 3 last line rounded up -1 over:400/0 rounded up 0 over:400/0 rounded up 1 over:400/0 rounded up 2 over:0/400
+dpr 3 inner line rounded up -1 over:400/0 rounded up 0 over:400/0 rounded up 1 over:400/0 rounded up 2 over:0/400

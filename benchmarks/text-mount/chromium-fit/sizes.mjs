@@ -1,0 +1,5 @@
+import {createRequire} from 'node:module';import {readFileSync} from 'node:fs';
+const {chromium}=createRequire(import.meta.url)(process.env.PW);const font=readFileSync(process.argv[2]).toString('base64');
+const b=await chromium.launch({headless:true});const p=await b.newPage();await p.setContent(`<style>@font-face{font-family:R;src:url(data:font/ttf;base64,${font})}#s{white-space:pre;font-family:R}</style><span id=s></span>`);await p.evaluate(()=>document.fonts.load('15px R'));
+console.log(await p.evaluate(()=>{const x='R1928 magakava kebakaven kavagezans';const w=z=>{s.style.fontSize=z+'px';s.textContent=x;return s.getBoundingClientRect().width};const e=w(1500)/1500;const o=[];for(let i=30*64;i<=48*64;i++){const z=i/64;const d=(w(z)-e*z)*64;o.push([z,d])}
+const low=o.filter(([,d])=>d<-.5),hi=o.filter(([,d])=>d>1.5);return `sizes ${o.length}, more than half a step too narrow: ${low.length}, more than 1.5 steps too wide: ${hi.length}\n`+low.slice(0,40).map(([z,d])=>z+':'+d.toFixed(1)).join(' ')}));await b.close();
