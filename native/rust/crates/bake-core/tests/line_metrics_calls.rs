@@ -31,6 +31,11 @@ unsafe fn add(doc: &mut Doc, parent: *mut Node, kind: Tag, style: &str) -> *mut 
 /// changes the width of the text's box. Both widths were laid out before the first one that counts.
 unsafe fn questions(text_style: &str) -> Vec<u32> {
     let mut doc = mock_doc();
+    // As Android: it measures a text whose style has a font family. The page has one, from the user agent's `:root`.
+    doc.styled_measure = Some(|_, _, text, _, _, _, _, width, _, _| {
+        let w = text.chars().count() as f32 * 6.0;
+        Some((w.min(width), (w / width).ceil().max(1.0) * 12.0))
+    });
     doc.styled_font_metrics = Some(metrics);
     let root = doc.root;
     let page = add(&mut doc, root, Tag::View, "width: 280px; height: 160px");
@@ -58,7 +63,7 @@ unsafe fn questions(text_style: &str) -> Vec<u32> {
 #[test]
 fn a_text_in_a_box_that_changes_asks_for_its_font_no_more() {
     let asked = |style| unsafe { questions(style) };
-    let spaced = asked("font-size: 10px; line-height: 14px; letter-spacing: 1px");
-    let plain = asked("font-size: 10px; line-height: 14px");
+    let spaced = asked("font-family: Times; font-size: 10px; line-height: 14px; letter-spacing: 1px");
+    let plain = asked("font-family: Times; font-size: 10px; line-height: 14px");
     assert_eq!((spaced, plain), (vec![0; 6], vec![0; 6]), "questions of each commit, with spacing and without");
 }
