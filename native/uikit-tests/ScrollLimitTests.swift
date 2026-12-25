@@ -156,6 +156,18 @@ final class ScrollLimitTests: XCTestCase {
     }
   }
 
+  /// A test cannot tap the status bar. UIKit asks first, and that is all the scroll view hears before the content moves.
+  func testAScrollToTheTopFromTheStatusBarGoesOn() async throws {
+    try await show(lines, change: "box(250); __bn.commit();")
+    let scroll = try scrollView()
+    scroll.contentOffset.y = 150
+    await settle()
+    XCTAssertEqual(scroll.delegate?.scrollViewShouldScrollToTop?(scroll), true)
+    root.sendEvent("change")
+    try await Task.sleep(nanoseconds: 1_000_000_000)
+    XCTAssertEqual(scroll.contentOffset.y, 0, accuracy: 0.5, "from 150, new end 50")
+  }
+
   func testAPageInATallerRootAndAShorterPageEndAtTheNewEnd() async throws {
     let page = """
       var page = node(__bn.root(), VIEW, "flex-shrink: 0");
