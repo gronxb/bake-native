@@ -1,5 +1,5 @@
 # "…" PR 1: changed expectations
-Range: written for old side e9e8f7ee5, new side cf5c8ca34, and checked again for the head 7905956cd: no other existing test has a changed expectation. Existing tests only; new tests are not listed.
+Range: written for old side e9e8f7ee5, new side cf5c8ca34, and checked again for the head 00873b727 (with `main` at train 85): no other existing test has a changed expectation. Existing tests only; new tests are not listed.
 
 ## A. What is drawn
 | Test | Old | New | Chromium 159 |
@@ -11,7 +11,7 @@ A paragraph with texts inside is placed at another height than before, also when
 
 **Measured against Chromium 159.0.8154.6 on 2026-12-25 (80dc): the new side is right.** New: 18 of 18 judged rows within 1 device px (0.33 px). Old: 8 of 18 rows are more than 0.5 px off, up to 3 px.
 - Direction: at a line height of 20 and 21 px the old text stood too low, so it moves up. At 14 and 17 px it stood too high, so it moves down. In the four failing rows at 14 px the tops of the first line's letters were cut off on the old side; on the new side they are whole.
-- Page: `test/text-line-height-page` `9334dd06fcf45e49cbc5236a07786a3a06f010e2`, `benchmarks/text-mount/picture`, `tall` and `short`, font Geist, scale 3, iPhone simulator. Old `e9e8f7ee587e59602d0bf48b8a908efce6f06a12`, new `9b9a88dde8dc0d9af58c536828a7427043e4762f`. The pictures are not of the head `7905956cd`. After `9b9a88dde` this PR changed the iOS host only in the layout dump that tests read (`cf5c8ca34`), not in how a text is placed or drawn. The rest that differs in the core and the iOS host came with `main` (trains 70 to 72).
+- Page: `test/text-line-height-page` `9334dd06fcf45e49cbc5236a07786a3a06f010e2`, `benchmarks/text-mount/picture`, `tall` and `short`, font Geist, scale 3, iPhone simulator. Old `e9e8f7ee587e59602d0bf48b8a908efce6f06a12`, new `9b9a88dde8dc0d9af58c536828a7427043e4762f`. The pictures are not of the head `00873b727`. After `9b9a88dde` this PR changed the iOS host only in the layout dump that tests read (`cf5c8ca34`), not in how a text is placed or drawn. The rest that differs in the core and the iOS host came with `main` (trains 70 to 85).
 - The table has the largest distance of a first or last ink row, in device px (3 = 1 px; up to 1 passes). The Chromium side ran on the same Mac with `chromium.mjs`. The numbers in the page's README are from Windows and differ by 1 device px in some ink rows. Against those the new side passes everywhere too; on the old side 6 rows fail instead of 8.
 - `wrapped` is the control: a text of one string, which this PR does not change.
 - Not judged: `inherited-20`, which breaks at other words because of #1141. It is judged once after #1151 has landed.
@@ -54,7 +54,7 @@ A paragraph with texts inside is placed at another height than before, also when
 | iOS testTextCallbacksGetEachArgumentInItsOwnPlace | the same argument, compared with "…" |
 | iOS testTheDumpGetsTheCountOfTheNodeThatHasTheText | also checks `coreLines` |
 | Android BakeTextShapeTest, BakeRootGeometryLogicTest | also check `coreLines` |
-| Android CommitAllocationDeviceTest | page(...) is now pageOf(...), so that a page can have a paragraph; the 0 B of the old rows stays |
+| Android CommitAllocationDeviceTest | the page of a test is a value of `Page` on `main`; it gets the fields `paragraph` and `link`, so that a page can have a paragraph. `page(color)` is now `pageOf(page)`. The 0 B of the old rows stays |
 
 ## The measurement for A
 Command: `node tests/e2e/parity5/clamp-sign-probe.mjs` at 3b78f4234 (keep/ellipsis-font). It starts Chromium with chromiumArgs(scale) of tests/e2e/parity5/web.ts and deviceScaleFactor, once for each of 1, 2, 2.625 and 3.

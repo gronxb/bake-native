@@ -63,7 +63,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let lifted = crate::paint_order::lift_target(node, &self.overlays)
             .filter(|&target| !(*target).view.is_null())
             .map(|target| {
-                let to = (*target).applied.snapped_origin;
+                let to = self.snapped_origin(target);
                 (target, (my_snapped_origin.0 - to.0, my_snapped_origin.1 - to.1))
             });
         let previous = (*node).applied.lifted;
@@ -113,7 +113,9 @@ impl<H: NativeHostConfig> Doc<H> {
                     stats.host_calls += 1;
                 }
             }
-            (*node).applied.snapped_frame = Some(emit_frame);
+            if (*node).applied.snapped_frame.replace(emit_frame) != Some(emit_frame) {
+                self.page_box_changed(node, page_background::Change::Frame);
+            }
         }
         if (*node).applied.frame != Some(exact_frame) {
             (*node).applied.frame = Some(exact_frame);

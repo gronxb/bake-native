@@ -567,8 +567,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeDrainWorkerEvents(handle: Long): Int
     @PublishedApi internal external fun nativeSetGlobal(handle: Long, name: String, value: Any?)
     @PublishedApi internal external fun nativeEvalScript(handle: Long, code: String, url: String)
-    @PublishedApi internal external fun nativeRootBgArgb(handle: Long): Int
-    @PublishedApi internal external fun nativeCanvasArgb(handle: Long): Int
+    @PublishedApi internal external fun nativePageBackgroundArgb(handle: Long): Int
     @PublishedApi internal external fun nativeRootScrollLocked(handle: Long): Boolean
     @PublishedApi internal external fun nativeOverlayBackdropArgb(handle: Long): Int
     @PublishedApi internal external fun nativeOverlayCount(handle: Long): Int

@@ -294,6 +294,7 @@ impl<H: NativeHostConfig> Doc<H> {
             let changed = (*child).applied.frame != Some(rect);
             self.note_layout_box((*child).handlers, changed, changed);
             (*child).applied.frame = Some(rect);
+            (*child).applied.place = PagePlace::NONE;
             (*child).applied.snapped_frame = None;
             let mut meta = build_applied_text_meta(&*child, [0.; 4]);
             if meta.max_lines > 0 {
