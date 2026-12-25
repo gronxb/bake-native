@@ -77,4 +77,31 @@ class BakeListPlaceTest {
         assertEquals(listOf(0, 3, 6, -1, -1, 7), listOf(0, 1, 4, 5, 6, 7).map(rows::rowAfter))
         assertEquals(10, rows.countAfter(10))
     }
+
+    @Test
+    fun heightsMoveWithTheirRows() {
+        val rows = BakeListRows(1, intArrayOf(1, 0, 2, 5, 2, 0), 0, 0)
+        val old = FloatArray(8) { it + 1f }
+        assertEquals(listOf(1f, 0f, 0f, 2f, 3f, 4f, 5f, 8f), rows.move(old, 8).toList())
+        assertEquals(listOf(1f, 0f, 0f, 2f, 3f, 4f, 5f, 8f, 0f, 0f), rows.move(old, 10).toList())
+        assertEquals(listOf(1f, 0f, 0f, 2f, 3f), rows.move(old, 5).toList())
+        assertEquals("not every row was measured", listOf(1f, 0f, 0f, 2f, 3f), rows.move(old.copyOf(3), 5).toList())
+    }
+
+    @Test
+    fun aRowAsHighAsTheEstimateIsMeasuredToo() {
+        val list = BakeListMetrics()
+        list.setFlags(LIST_FLAG_DYNAMIC_HEIGHT)
+        list.setViewportExtent(200f)
+        list.setConfig(300, 50f)
+        assertTrue(list.recordSameExtent(200, 50f))
+        assertTrue(list.isMeasured(200) && !list.isMeasured(199) && !list.isMeasured(299))
+        assertEquals("a row that changes its height says so and stays as it is", false, list.recordSameExtent(201, 70f))
+        assertTrue(!list.isMeasured(201))
+        list.recordMeasuredExtent(201, 70f)
+        list.setConfig(201, 50f)
+        list.setConfig(300, 60f)
+        assertTrue("a row that went is no measured one when the list grows", !list.isMeasured(201))
+        assertEquals(299 * 60f + 50f, list.totalExtentDp(), 0.1f)
+    }
 }

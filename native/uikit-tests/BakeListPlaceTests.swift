@@ -160,5 +160,138 @@ final class BakeListPlaceTests: XCTestCase {
     XCTAssertEqual(jumps, 0, "it never goes back")
     XCTAssertEqual(list.contentOffset.y, 1100, accuracy: 0.5, "row 20 is row 22 now")
   }
+
+  /// A root with a list of 40 rows, offset and smaller than its window. The first row is 90 high, the others 50.
+  @MainActor
+  private func makeRoot() throws -> (window: UIWindow, root: BakeNativeRootView) {
+    let js = """
+      var root = __bn.root(), page = __bn.create(0), list = null, slots = [], count = 40, high = 0;
+      __bn.style(page, 3, 280, 0);
+      __bn.style(page, 4, 300, 0);
+      function heightOf(row) { return row === high ? 90 : 50; }
+      function make(changes) {
+        list = __bn.create(4);
+        slots = [];
+        __bn.style(list, 3, 200, 0);
+        __bn.style(list, 4, 200, 0);
+        __bn.style(list, 110, count, 0);
+        __bn.style(list, 111, 50, 0);
+        __bn.style(list, 113, 1, 0);
+        __bn.handlers(list, 2);
+        if (changes) __bn.attr(list, "data-bake-list-rows", changes);
+        for (var i = 0; i < 10; i++) {
+          var slot = __bn.create(0);
+          __bn.style(slot, 3, 200, 0);
+          __bn.style(slot, 4, heightOf(i), 0);
+          __bn.insert(list, slot, null);
+          slots.push(slot);
+        }
+        __bn.insert(page, list, null);
+      }
+      make(null);
+      __bn.insert(root, page, null);
+      globalThis.__bnDispatch = function(key, type, payload) {
+        if (type !== "bind") return;
+        var slot = Math.floor(payload / 16777216);
+        __bn.style(slots[slot], 4, heightOf(payload - slot * 16777216), 0);
+        __bn.commit();
+      };
+      function change(added, changes) {
+        count += added;
+        high += added;
+        __bn.attr(list, "data-bake-list-rows", changes);
+        __bn.style(list, 110, count, 0);
+        __bn.commit();
+      }
+      globalThis.__bnHostEvent = function(name) {
+        if (name === "addTwice") {
+          change(2, "1:0:0:2");
+          change(3, "1:0:0:2;2:0:0:3");
+        } else if (name === "addOne") {
+          change(1, "1:0:0:2;2:0:0:3;3:0:0:1");
+        } else if (name === "makeAgain") {
+          high = 0;
+          __bn.remove(page, list);
+          make("1:0:0:2;2:0:0:3");
+          __bn.commit();
+          __bn.scrollTo(list, 0, 265, false);
+          __bn.commit();
+        }
+      };
+      __bn.commit();
+    """
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bn-list-place-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try "body { margin: 0 }".write(to: folder.appendingPathComponent("app.css"), atomically: true, encoding: .utf8)
+    try js.write(to: folder.appendingPathComponent("app.js"), atomically: true, encoding: .utf8)
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+    let controller = UIViewController()
+    let root = BakeNativeRootView(frame: CGRect(x: 40, y: 120, width: 280, height: 300))
+    controller.view.addSubview(root)
+    window.rootViewController = controller
+    window.makeKeyAndVisible()
+    root.loadBundle(at: folder, initialSize: root.bounds.size, deferHermes: false)
+    return (window, root)
+  }
+
+  @MainActor
+  private func list(in view: UIView) -> BakeCollectionList? {
+    if let list = view as? BakeCollectionList { return list }
+    return view.subviews.lazy.compactMap { self.list(in: $0) }.first
+  }
+
+  /// The list of the root, scrolled to 265.
+  @MainActor
+  private func scrolledList(in root: BakeNativeRootView) throws -> BakeCollectionList {
+    let list = try XCTUnwrap(list(in: root))
+    list.layoutIfNeeded()
+    XCTAssertEqual(list.metrics.rowExtent(at: 0), 90, accuracy: 0.5, "SETUP: the first row is measured")
+    list.setContentOffset(CGPoint(x: 0, y: 265), animated: false)
+    list.layoutIfNeeded()
+    return list
+  }
+
+  @MainActor
+  func testTwoChangesInOneEventBothCount() throws {
+    let (window, root) = try makeRoot()
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let list = try scrolledList(in: root)
+    root.sendEvent("addTwice")
+    list.layoutIfNeeded()
+    XCTAssertEqual(list.metrics.itemCount, 45)
+    XCTAssertEqual(list.metrics.rowExtent(at: 5), 90, accuracy: 0.5, "the height went with its row")
+    XCTAssertEqual(list.contentOffset.y, 265 + 250, accuracy: 0.5, "five rows of 50 came above")
+    root.sendEvent("addOne")
+    list.layoutIfNeeded()
+    XCTAssertEqual(list.contentOffset.y, 265 + 300, accuracy: 0.5, "a later change counts once")
+  }
+
+  @MainActor
+  func testAViewThatIsMadeAgainTakesNoOldChange() throws {
+    let (window, root) = try makeRoot()
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let old = try scrolledList(in: root)
+    root.sendEvent("addTwice")
+    old.layoutIfNeeded()
+    root.sendEvent("makeAgain")
+    let list = try XCTUnwrap(list(in: root))
+    XCTAssertFalse(list === old, "SETUP: another view")
+    frames(3) {
+      list.layoutIfNeeded()
+      XCTAssertEqual(list.metrics.itemCount, 45)
+      XCTAssertEqual(list.contentOffset.y, 265, accuracy: 0.5, "nothing moves")
+    }
+    root.sendEvent("addOne")
+    list.layoutIfNeeded()
+    XCTAssertEqual(list.contentOffset.y, 265 + 50, accuracy: 0.5, "the next change counts")
+    XCTAssertEqual(list.metrics.itemCount, 46)
+  }
 #endif
 }

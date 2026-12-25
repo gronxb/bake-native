@@ -60,8 +60,10 @@ class ListWindow {
     this.capacity = capacity;
     this.keyExtractor = keyExtractor;
     this.recycleItems = recycleItems;
-    /** For `data-bake-list-rows` on a native list: `number:at:removed:added:...;...`, from `rowsCommand`. */
+    /** For `data-bake-list-rows` on a native list: `number:at:removed:added:...;...`. */
     this.rows = undefined;
+    /** What `rows` has, oldest first, as `rowChanges` keeps it. */
+    this.changes = empty;
   }
 
   get first() {
@@ -99,18 +101,26 @@ function getsAnotherRow(slot, view, index, next = view) {
   return !(slot.index < view.count && index < next.count && key(view, slot.index) === key(next, index));
 }
 
-/** Tells a native list which rows came or went, up to the last row with a slot. The host keeps the row
- * in view in its place, and the measured heights at their rows. It takes the changes with a number that it
- * has not seen: more than one when the data changes twice before the host looks. */
-function rowsCommand(slots, prev, next) {
-  if (prev.data === next.data) return prev.rows;
+/** The older changes that a native list can still ask for have this many runs of rows at most, together
+ * with the newest one. With one that is missing the host takes all rows for new. */
+const RUNS_KEPT = 64;
+
+/** Which rows came or went, up to the last row with a slot. The native list keeps the row in view in its
+ * place, and the measured heights at their rows. It takes the changes with a number that it has not seen:
+ * more than one when the data changes twice before the host looks. */
+function rowChanges(slots, prev, next) {
+  if (prev.data === next.data) return prev.changes;
   let end = 0;
   for (const slot of slots) end = Math.max(end, slot.index + 1);
   const edits = listRowEdits(prev.data, next.data, next.keyExtractor, end);
-  if (!edits) return prev.rows;
-  const sent = prev.rows?.split(';') ?? [];
-  const number = sent.length ? Number.parseInt(sent[sent.length - 1], 10) + 1 : 1;
-  return [...sent.slice(-7), [number, ...edits].join(':')].join(';');
+  if (!edits) return prev.changes;
+  const { changes } = prev;
+  const number = (changes.at(-1)?.number ?? 0) + 1;
+  const newest = { number, runs: edits.length / 3, text: `${number}:${edits.join(':')}` };
+  let runs = newest.runs;
+  let from = changes.length;
+  while (from > 0 && runs + changes[from - 1].runs <= RUNS_KEPT) runs += changes[--from].runs;
+  return [...changes.slice(from), newest];
 }
 
 const empty = [];
@@ -150,7 +160,10 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
   function place(view) {
     const { current } = state;
     const length = Math.min(view.count, view.capacity);
-    if (hostBinds && current) view.rows = rowsCommand(slots, current, view);
+    if (hostBinds && current) {
+      view.changes = rowChanges(slots, current, view);
+      view.rows = view.changes === current.changes ? current.rows : view.changes.map((change) => change.text).join(';');
+    }
     if (hostBinds || view.recycleItems) {
       view.slots = keepPlaces(length);
     } else if (current && sameRows(view, length)) {

@@ -62,7 +62,7 @@ extension BakeUIKitHost {
     }
 
     let liveLists = trackedLists.allObjects
-    let newRows = listRows(of: liveLists)
+    let forLists = listCommands(of: liveLists)
 
     // The slots of a list with new rows have the heights of these, but still their old rows.
     if !pendingSlotMeasurements.isEmpty {
@@ -70,37 +70,21 @@ extension BakeUIKitHost {
       pendingSlotMeasurements.removeAll()
       for (_, entry) in measurements {
         guard let list = entry.listBox.list, let slot = entry.slotBox.view else { continue }
-        if newRows[ObjectIdentifier(list)] != nil { continue }
+        if forLists[ObjectIdentifier(list)]?.rows != nil { continue }
         list.onSlotMeasuredExtent(slot, size: entry.size)
       }
       didWork = true
     }
 
-    for list in liveLists where list.isDynamicHeight && newRows[ObjectIdentifier(list)] == nil {
+    for list in liveLists where list.isDynamicHeight && forLists[ObjectIdentifier(list)]?.rows == nil {
       list.syncDynamicSlotMeasurements()
     }
 
-    var pendingScrollCommands: [(list: BakeCollectionList, index: Int, animated: Bool)] = []
     for list in liveLists {
-      guard let node = findNode(for: list) else { continue }
-      var scrollSeq: UInt32 = 0
-      var scrollIndex: UInt32 = 0
-      var scrollAnimated: UInt8 = 0
-      bake_native_node_list_commands(
-        node,
-        &scrollSeq,
-        &scrollIndex,
-        &scrollAnimated
-      )
-      if let rows = newRows[ObjectIdentifier(list)] {
-        let config = pendingListConfigs[ObjectIdentifier(list)]
-        list.applyRows(rows, count: config.map { max(0, $0.itemCount) } ?? rows.countAfter(list.metrics.itemCount))
-        didWork = true
-      }
-      if scrollSeq > 0 && scrollSeq != list.lastScrollIndexSeq {
-        list.lastScrollIndexSeq = scrollSeq
-        pendingScrollCommands.append((list, Int(scrollIndex), scrollAnimated != 0))
-      }
+      guard let rows = forLists[ObjectIdentifier(list)]?.rows else { continue }
+      let config = pendingListConfigs[ObjectIdentifier(list)]
+      list.applyRows(rows, count: config.map { max(0, $0.itemCount) } ?? rows.countAfter(list.metrics.itemCount))
+      didWork = true
     }
 
     if !pendingListConfigs.isEmpty {
@@ -128,37 +112,57 @@ extension BakeUIKitHost {
       didWork = true
     }
 
-    for cmd in pendingScrollCommands {
-      _ = cmd.list.scrollToIndex(cmd.index, animated: cmd.animated)
+    for list in liveLists {
+      guard let scroll = forLists[ObjectIdentifier(list)]?.scroll else { continue }
+      _ = list.scrollToIndex(scroll.index, animated: scroll.animated)
       didWork = true
     }
 
     return didWork
   }
 
-  /// The lists whose rows came or went with this commit.
-  private func listRows(of lists: [BakeCollectionList]) -> [ObjectIdentifier: BakeListRows] {
-    var changed: [ObjectIdentifier: BakeListRows] = [:]
+  /// What this commit tells a list to do.
+  private struct ListCommands {
+    var rows: BakeListRows?
+    var scroll: (index: Int, animated: Bool)?
+  }
+
+  /// The commands of the lists that have one. This reads each node before any list calls JavaScript.
+  private func listCommands(of lists: [BakeCollectionList]) -> [ObjectIdentifier: ListCommands] {
+    var found: [ObjectIdentifier: ListCommands] = [:]
     for list in lists {
       guard let node = findNode(for: list) else { continue }
-      var seq: UInt32 = 0
-      var oldRow: Int32 = -1
-      var newRow: Int32 = -1
-      func read(_ room: Int) -> (count: Int, edits: [Int]) {
-        withUnsafeTemporaryAllocation(of: UInt32.self, capacity: room) { numbers in
-          let count = Int(bake_native_node_list_rows(
-            node, list.lastRowsSeq, &seq, &oldRow, &newRow, numbers.baseAddress, room
-          ))
-          return (count, count > 0 && count <= room ? numbers[..<count].map(Int.init) : [])
-        }
+      if let rows = newRows(of: list, node) {
+        found[ObjectIdentifier(list), default: ListCommands()].rows = rows
       }
-      var found = read(24)
-      if found.count > 24 { found = read(found.count) }
-      guard found.count >= 0 else { continue }
-      list.lastRowsSeq = seq
-      changed[ObjectIdentifier(list)] = BakeListRows(edits: found.edits, oldRow: Int(oldRow), newRow: Int(newRow))
+      var seq: UInt32 = 0
+      var index: UInt32 = 0
+      var animated: UInt8 = 0
+      bake_native_node_list_commands(node, &seq, &index, &animated)
+      if seq > 0 && seq != list.lastScrollIndexSeq {
+        list.lastScrollIndexSeq = seq
+        found[ObjectIdentifier(list), default: ListCommands()].scroll = (Int(index), animated != 0)
+      }
     }
-    return changed
+    return found
+  }
+
+  /// The rows that came or went since this list looked. A new view has all its rows, so it starts here.
+  private func newRows(of list: BakeCollectionList, _ node: OpaquePointer) -> BakeListRows? {
+    let last = list.lastRowsSeq ?? .max
+    var seq: UInt32 = 0
+    var oldRow: Int32 = -1
+    var newRow: Int32 = -1
+    func read(_ room: Int) -> (count: Int, edits: [Int]) {
+      withUnsafeTemporaryAllocation(of: UInt32.self, capacity: room) { numbers in
+        let count = Int(bake_native_node_list_rows(node, last, &seq, &oldRow, &newRow, numbers.baseAddress, room))
+        return (count, count > 0 && count <= room ? numbers[..<count].map(Int.init) : [])
+      }
+    }
+    var found = read(24)
+    if found.count > 24 { found = read(found.count) }
+    list.lastRowsSeq = seq
+    return found.count < 0 ? nil : BakeListRows(edits: found.edits, oldRow: Int(oldRow), newRow: Int(newRow))
   }
 
   func syncDynamicListSlotsAfterCommit() {

@@ -59,7 +59,9 @@ internal class BakeListMetrics {
     // for i in 0 until bitCap (where bitCap is 0 or a power of 2).
     private var bit: DoubleArray = DoubleArray(0)
     private var bitCap: Int = 0
-    private val measured = HashMap<Int, Float>()
+
+    /** The height of each row that was measured, 0 for the others. Empty before the first one. */
+    private var measured = FloatArray(0)
 
     val dynamicHeight: Boolean
         get() = (flags and LIST_FLAG_DYNAMIC_HEIGHT) != 0
@@ -133,23 +135,11 @@ internal class BakeListMetrics {
             return
         }
 
-        if (safeCount < oldCount && measured.isNotEmpty()) {
-            val iter = measured.entries.iterator()
-            while (iter.hasNext()) {
-                val entry = iter.next()
-                if (entry.key >= safeCount) {
-                    bitAdd(entry.key, -(entry.value.toDouble() - oldExtent.toDouble()))
-                    iter.remove()
-                }
-            }
+        for (row in safeCount until minOf(oldCount, measured.size)) {
+            if (isMeasured(row)) bitAdd(row, oldExtent.toDouble() - measured[row])
+            measured[row] = 0f
         }
-
-        if (oldExtent != safeExtent && measured.isNotEmpty()) {
-            val shift = oldExtent.toDouble() - safeExtent.toDouble()
-            for (idx in measured.keys) {
-                bitAdd(idx, shift)
-            }
-        }
+        if (oldExtent != safeExtent) rebuildBit()
 
         val newContent = contentExtentDp()
         val maxS = maxScrollDp()
@@ -184,16 +174,17 @@ internal class BakeListMetrics {
     }
 
     fun clearMeasuredHeights() {
-        measured.clear()
-        if (bitCap > 0) {
-            bit.fill(0.0)
-        }
+        measured.fill(0f)
+        bit.fill(0.0)
     }
+
+    /** Whether [dataRow] has shown its own height already, which can be equal to the estimate. */
+    fun isMeasured(dataRow: Int): Boolean = dataRow < measured.size && measured[dataRow] > 0f
 
     fun rowExtentDp(dataRow: Int): Float {
         if (dataRow !in 0 until itemCount) return defaultItemExtentDp
         if (!dynamicHeight) return defaultItemExtentDp
-        return measured[dataRow] ?: defaultItemExtentDp
+        return if (isMeasured(dataRow)) measured[dataRow] else defaultItemExtentDp
     }
 
     /** Sum of heights of data rows `0..<count` (dp) in O(log N). */
@@ -201,7 +192,7 @@ internal class BakeListMetrics {
         val k = count.coerceIn(0, itemCount)
         if (k == 0) return 0f
         val base = k.toDouble() * defaultItemExtentDp.toDouble()
-        if (!dynamicHeight || measured.isEmpty() || bitCap == 0) {
+        if (!dynamicHeight || bitCap == 0) {
             return base.toFloat()
         }
         val deltaSum = bitQuery(minOf(k, bitCap))
@@ -297,13 +288,7 @@ internal class BakeListMetrics {
         val distance = if (rows.keepsRow) rowTopDp(rows.oldRow) - currentScrollOffsetDp else 0f
         itemCount = count
         if (measured.isNotEmpty()) {
-            val moved = HashMap<Int, Float>(measured.size)
-            for ((row, extent) in measured) {
-                val now = rows.rowAfter(row)
-                if (now in 0 until count) moved[now] = extent
-            }
-            measured.clear()
-            measured.putAll(moved)
+            measured = rows.move(measured, count)
             rebuildBit()
         }
         val end = maxScrollDp()
@@ -357,13 +342,10 @@ internal class BakeListMetrics {
         return ScrollPositionTarget(adapterPosition = best, offsetFromPaddingDp = offsetFromPad)
     }
 
-    /** True when a row that measures [extentDp] keeps its extent, so that recording it would change nothing. */
-    fun hasExtent(dataRow: Int, extentDp: Float): Boolean {
-        if (!dynamicHeight || dataRow !in 0 until itemCount) return abs(extentDp - defaultItemExtentDp) <= HEIGHT_EPSILON_DP
-        val known = measured[dataRow]
-        if (abs(extentDp - (known ?: defaultItemExtentDp)) > HEIGHT_EPSILON_DP) return false
-        // Also a height equal to the estimate is a measured one.
-        if (known == null) measured[dataRow] = defaultItemExtentDp
+    /** Marks a row that measures [extentDp] as measured where that moves nothing. False when its height changes. */
+    fun recordSameExtent(dataRow: Int, extentDp: Float): Boolean {
+        if (abs(extentDp - rowExtentDp(dataRow)) > HEIGHT_EPSILON_DP) return false
+        if (dynamicHeight && dataRow in 0 until itemCount && !isMeasured(dataRow)) setMeasured(dataRow, defaultItemExtentDp)
         return true
     }
 
@@ -388,7 +370,7 @@ internal class BakeListMetrics {
             )
         }
         val hOld = rowExtentDp(dataRow)
-        if (hasExtent(dataRow, measuredExtentDp)) {
+        if (recordSameExtent(dataRow, measuredExtentDp)) {
             return RowMeasureUpdate(
                 changed = false,
                 oldExtentDp = hOld,
@@ -402,7 +384,7 @@ internal class BakeListMetrics {
         val oldRowTop = rowTopDp(dataRow)
         // The estimate of a row was never on the screen, so its first height moves nothing below it.
         // A row that grows later keeps its own top, where it is the first one in view.
-        val holds = !inverted && !stickyToBottom && dataRow in measured && oldRowTop + hOld > currentScrollDp
+        val holds = !inverted && !stickyToBottom && isMeasured(dataRow) && oldRowTop + hOld > currentScrollDp
         setMeasuredExtentInternal(dataRow, measuredExtentDp, hOld)
         val newMaxScroll = maxScrollDp()
         val delta = measuredExtentDp - hOld
@@ -424,32 +406,24 @@ internal class BakeListMetrics {
     }
 
     private fun setMeasuredExtentInternal(dataRow: Int, newExtentDp: Float, oldExtentDp: Float) {
-        ensureBitCapacity(dataRow + 1)
-        measured[dataRow] = newExtentDp
+        setMeasured(dataRow, newExtentDp)
         bitAdd(dataRow, newExtentDp.toDouble() - oldExtentDp.toDouble())
     }
 
+    /** One allocation for the rows there are, not one for each row that is measured. */
+    private fun setMeasured(dataRow: Int, extentDp: Float) {
+        if (dataRow >= measured.size) measured = measured.copyOf(max(itemCount, measured.size * 2))
+        measured[dataRow] = extentDp
+    }
+
+    /** One pass: each node of the tree gives its sum to the next one that holds it. */
     private fun rebuildBit() {
-        if (measured.isEmpty()) {
-            if (bitCap > 0) bit.fill(0.0)
-            return
-        }
-        var maxIdx = 0
-        for (idx in measured.keys) {
-            if (idx > maxIdx) maxIdx = idx
-        }
-        ensureBitCapacity(maxIdx + 1)
+        ensureBitCapacity(measured.size)
         bit.fill(0.0)
-        val def = defaultItemExtentDp.toDouble()
-        for ((idx, h) in measured) {
-            val delta = h.toDouble() - def
-            if (delta != 0.0) {
-                var i = idx + 1
-                while (i <= bitCap) {
-                    bit[i] += delta
-                    i += i and -i
-                }
-            }
+        for (i in 1..bitCap) {
+            if (isMeasured(i - 1)) bit[i] += measured[i - 1].toDouble() - defaultItemExtentDp
+            val holder = i + (i and -i)
+            if (holder <= bitCap) bit[holder] += bit[i]
         }
     }
 

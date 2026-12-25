@@ -64,7 +64,8 @@ impl GpuiListConfig {
 pub struct GpuiVirtualListState {
     pub scroll_offset: f32,
     pub last_synced_scroll: f32,
-    pub last_rows_seq: u32,
+    /// The last change of the rows that this list has, `None` before it looked.
+    pub last_rows_seq: Option<u32>,
     pub last_scroll_index_seq: u32,
     pub item_count: usize,
     pub item_height: f32,
@@ -121,7 +122,7 @@ impl GpuiVirtualListState {
         Self {
             scroll_offset: 0.0,
             last_synced_scroll: 0.0,
-            last_rows_seq: 0,
+            last_rows_seq: None,
             last_scroll_index_seq: 0,
             item_count: cfg.item_count,
             item_height,

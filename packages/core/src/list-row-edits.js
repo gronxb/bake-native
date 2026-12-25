@@ -12,20 +12,39 @@ function sameUntil(prev, next, keyOf, i, j, end) {
   return i;
 }
 
-/** The common case: one run of rows came, or one run of rows went, and nothing else changed up to `end`. */
-function oneRun(prev, next, keyOf, at, end) {
-  if (at < next.length) {
-    const first = keyAt(prev, keyOf, at);
-    let j = at + 1;
-    while (j < next.length && prev[at] !== next[j] && keyAt(next, keyOf, j) !== first) j++;
-    if (j < next.length && sameUntil(prev, next, keyOf, at, j, end) === end) return [at, 0, j - at];
+/** Rows only came, up to `end`: every old row is still there, in its order. */
+function onlyCame(prev, next, keyOf, at, end) {
+  const edits = [];
+  let j = at;
+  for (let i = at; i < end; i++, j++) {
+    const from = j;
+    if (prev[i] !== next[j]) {
+      const key = keyAt(prev, keyOf, i);
+      while (j < next.length && prev[i] !== next[j] && keyAt(next, keyOf, j) !== key) j++;
+      if (j === next.length) return null;
+    }
+    if (j > from) edits.push(i, 0, j - from);
   }
-  const first = at < next.length ? keyAt(next, keyOf, at) : undefined;
-  let i = at + 1;
-  while (i < end && prev[i] !== next[at] && keyAt(prev, keyOf, i) !== first) i++;
-  const stays = end - i;
-  if (stays >= i - at && sameUntil(prev, next, keyOf, i, at, end) === end) return [at, i - at, 0];
-  return null;
+  return edits;
+}
+
+/** Rows only went, in the whole list: every new row is an old one, in its order. */
+function onlyWent(prev, next, keyOf, at, end) {
+  const edits = [];
+  let i = at;
+  for (let j = at; j < next.length; j++, i++) {
+    const from = i;
+    if (prev[i] !== next[j]) {
+      const key = keyAt(next, keyOf, j);
+      // The rows that are left must be enough for the new ones.
+      const last = prev.length - (next.length - j);
+      while (i <= last && prev[i] !== next[j] && keyAt(prev, keyOf, i) !== key) i++;
+      if (i > last) return null;
+    }
+    if (i > from && from < end) edits.push(from, i - from, 0);
+  }
+  if (i < end) edits.push(i, prev.length - i, 0);
+  return edits;
 }
 
 /** The new index of each old row in [at, end) that keeps its order, -1 for the others. As many rows
@@ -64,8 +83,9 @@ export function listRowEdits(prev, next, keyOf, end = prev.length) {
   const last = Math.min(end, prev.length);
   const at = sameUntil(prev, next, keyOf, 0, 0, last);
   if (at === last || next.length === 0) return null;
-  const run = oneRun(prev, next, keyOf, at, last);
-  if (run) return run;
+  const common =
+    next.length < prev.length ? onlyWent(prev, next, keyOf, at, last) : onlyCame(prev, next, keyOf, at, last);
+  if (common) return common;
   const edits = [];
   let i = at;
   let j = at;

@@ -1,4 +1,4 @@
-use bake_core::list_place::RowEdit;
+use bake_core::list_place::{RowEdit, move_with_rows};
 
 /// Fenwick tree (Binary Indexed Tree) storing per-row height deltas from `default_height`.
 /// Provides O(log N) prefix sums, O(log N) height updates, and O(log^2 N) offset lookup.
@@ -85,15 +85,8 @@ impl HeightIndex {
         if self.measured.is_empty() {
             return;
         }
-        for edit in edits.iter().rev() {
-            let end = self.measured.len();
-            let from = (edit.at as usize).min(end);
-            let gone = from..(from + edit.removed as usize).min(end);
-            self.deltas.splice(gone.clone(), std::iter::repeat_n(0.0, edit.added as usize));
-            self.measured.splice(gone, std::iter::repeat_n(false, edit.added as usize));
-        }
-        self.deltas.resize(new_count, 0.0);
-        self.measured.resize(new_count, false);
+        self.deltas = move_with_rows(&self.deltas, edits, 0.0, new_count);
+        self.measured = move_with_rows(&self.measured, edits, false, new_count);
         self.rebuild_bit();
     }
 

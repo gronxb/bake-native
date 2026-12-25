@@ -186,7 +186,8 @@ impl BakeDesktopHost {
                 // Taffy frames always belong to the row currently rendered in each slot (never
                 // poisoning a newly bound row with the previous row's height).
                 // Not when rows came or went: a slot has the height of its new row, but still its old index.
-                let rows = bake_core::list_place::list_rows_command(node, vl.last_rows_seq);
+                let last_seq = vl.last_rows_seq.replace(bake_core::list_place::newest_rows_seq(node));
+                let rows = last_seq.and_then(|seq| bake_core::list_place::list_rows_command(node, seq));
                 if rows.is_none() && vl.dynamic_height && vp_len > 0.0 {
                     let mut any_resized = false;
                     for (slot_idx, &slot_child) in (*node).children.iter().enumerate() {
@@ -206,7 +207,6 @@ impl BakeDesktopHost {
                 }
 
                 if let Some(rows) = &rows {
-                    vl.last_rows_seq = rows.seq;
                     events.extend(vl.apply_rows(rows, cfg.item_count, vp_len));
                 }
 

@@ -53,6 +53,24 @@ test('a row that leaves its order counts as removed and added, the others stay',
   assert.deepEqual(listRowEdits(old, ['r4', ...rows(0, 4), ...rows(5, 10)], byKey), [0, 0, 1, 4, 1, 0]);
 });
 
+test('rows that a filter takes away or gives back are found without a table of all keys', () => {
+  const old = Array.from({ length: 100 }, (_, i) => ({ id: 'r' + i }));
+  const even = old.filter((_, i) => i % 2 === 0);
+  let asked = 0;
+  const keyOf = (row: { id: string }) => (asked++, row.id);
+  const gone = listRowEdits(old, even, keyOf)!;
+  assert.equal(gone.length, 3 * 50);
+  assert.deepEqual(gone.slice(0, 6), [1, 1, 0, 3, 1, 0]);
+  assert.ok(asked <= 2 * old.length, `asked ${asked} times`);
+  asked = 0;
+  const back = listRowEdits(even, old, keyOf)!;
+  assert.deepEqual(back.slice(0, 6), [1, 0, 1, 2, 0, 1]);
+  assert.ok(asked <= 2 * old.length, `asked ${asked} times`);
+  // Behind the last row in view the rest of a run that begins before it is told too.
+  assert.deepEqual(listRowEdits(rows(0, 10), ['r0', 'r1', 'r9'], byKey, 4), [2, 7, 0]);
+  assert.deepEqual(listRowEdits(rows(0, 10), ['r0', 'r1'], byKey, 4), [2, 8, 0]);
+});
+
 test('rows that are the same object are not asked for their key', () => {
   const old = Array.from({ length: 1000 }, (_, i) => ({ id: 'r' + i }));
   let asked = 0;

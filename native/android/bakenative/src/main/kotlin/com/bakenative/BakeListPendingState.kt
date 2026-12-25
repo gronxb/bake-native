@@ -81,7 +81,8 @@ internal class BakeListPendingState {
     var active: BakeListUpdates? = null
         private set
     private val spare = ArrayList<BakeListUpdates>()
-    private var lastRows = 0
+    var lastRows = 0
+        private set
     private var lastIndex = 0
 
     fun acceptRows(seq: Int): Boolean {

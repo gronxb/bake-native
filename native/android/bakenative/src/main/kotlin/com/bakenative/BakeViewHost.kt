@@ -347,6 +347,10 @@ class BakeViewHost(
         setListConfigImpl(view, itemCount, itemHeightDp, horizontal)
     }
 
+    /** The number of the last change of the rows that this list has applied. A queued one does not count. */
+    @JvmName("appliedListRows")
+    internal fun appliedListRows(view: View): Int = (view as? BakeRecyclerList)?.appliedRows ?: 0
+
     @JvmName("applyListRows")
     internal fun applyListRows(view: View, seq: Int, edits: IntArray, oldRow: Int, newRow: Int) =
         applyListRowsImpl(view, BakeListRows(seq, edits, oldRow, newRow))

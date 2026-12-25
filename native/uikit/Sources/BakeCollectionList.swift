@@ -31,7 +31,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   private let listLayout: BakeListCollectionLayout
   internal var metrics = BakeListMetrics()
-  internal var lastRowsSeq: UInt32 = 0
+  /// The last change of the rows that this view has, nil before the host looked.
+  internal var lastRowsSeq: UInt32?
   internal var lastScrollIndexSeq: UInt32 = 0
   private var configuredItemCount: Int = 0
   private var loadedItemCount: Int = 0

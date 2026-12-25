@@ -88,7 +88,8 @@ pub(crate) struct AndroidDirectInstance {
     pub(crate) effects_cache: RefCell<HashMap<usize, crate::css_extras::CachedEffectsKey>>,
     pub(crate) backdrop_blur_cache: RefCell<HashMap<usize, u32>>,
     pub(crate) text_extras_cache: RefCell<HashMap<usize, crate::css_extras::TextExtras>>,
-    pub(crate) list_rows_seq_cache: RefCell<HashMap<usize, u32>>,
+    /// The newest change of the rows when the view was new, and the last one sent to it.
+    pub(crate) list_rows_seq_cache: RefCell<HashMap<usize, (u32, u32)>>,
     pub(crate) list_scroll_index_seq_cache: RefCell<HashMap<usize, u32>>,
     pub(crate) media: RefCell<super::media::MediaCache>,
 }

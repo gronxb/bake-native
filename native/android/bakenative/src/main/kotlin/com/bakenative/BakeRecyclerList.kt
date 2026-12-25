@@ -308,6 +308,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         syncCoreGeometry(emitJsScroll = true)
     }
 
+    internal val appliedRows: Int get() = pending.lastRows
+
     /** [count] is the number of rows of the same commit. */
     internal fun applyRows(rows: BakeListRows, count: Int = rows.countAfter(configuredItemCount)) {
         if (!pending.acceptRows(rows.seq)) return
@@ -355,6 +357,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal fun queueListConfig(itemCount: Int, itemHeightDp: Float, isHorizontal: Boolean) =
         pending.next.config(itemCount, itemHeightDp, isHorizontal)
     internal fun queueScrollTo(xDp: Float, yDp: Float, animated: Boolean) = pending.next.offset(xDp, yDp, animated)
+    // The core joins a change with the ones that are still in the queue, so the last one has them all.
     internal fun queueRows(rows: BakeListRows) { pending.next.rows = rows }
     internal fun queueScrollToIndex(seq: Int, index: Int, animated: Boolean) = pending.next.index(seq, index, animated)
     internal fun applyFrameDeferred(l: Int, t: Int, r: Int, b: Int) = pending.next.frame(l, t, r, b)

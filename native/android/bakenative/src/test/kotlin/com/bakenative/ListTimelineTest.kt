@@ -800,9 +800,11 @@ class ListTimelineTest {
         host.deferListSync = true
         host.setListConfig(list, 9, 50f, false)
         host.applyListRows(list, 1, intArrayOf(0, 0, 3), 1, 4)
+        assertEquals("a queued change does not count as applied", 0, host.appliedListRows(list))
         host.deferListSync = false
         host.flushPendingListUpdates()
 
+        assertEquals(1, host.appliedListRows(list))
         assertEquals(9, list.metrics.itemCount)
         assertEquals(110f, list.metrics.rowExtentDp(3), 0.01f)
         assertEquals(50f, list.metrics.rowExtentDp(0), 0.01f)

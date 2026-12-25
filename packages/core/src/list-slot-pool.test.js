@@ -513,16 +513,32 @@ test('a native list hears which rows came or went, up to the last row with a slo
   );
   assert.equal(pool.update([]).rows, '1:0:0:1;2:0:1:0:2:1:0');
   assert.equal(pool.update(data).rows, '1:0:0:1;2:0:1:0:2:1:0');
-  for (let i = 0; i < 9; i++) pool.update([{ id: 'x' + i }, ...pool.prepare(data).data]);
-  const numbers = pool
-    .update(data)
-    .rows.split(';')
-    .map((change) => Number.parseInt(change, 10));
-  assert.equal(numbers.length, 8);
+});
+
+test('the changes that a native list can still ask for have 64 runs at most, and the newest is always there', () => {
+  const pool = createListSlotPool(3, true);
+  let data = Array.from({ length: 400 }, (_, i) => ({ id: 'r' + i }));
+  pool.update(data);
+  const show = (row) => pool.onBind({ slot: 0, position: row });
+  const sent = () => pool.prepare(data).rows.split(';');
+  const runs = (change) => (change.split(':').length - 1) / 3;
+  const numbers = () => sent().map((change) => Number.parseInt(change, 10));
+
+  for (let i = 0; i < 70; i++) pool.update((data = [{ id: 'x' + i }, ...data]));
   assert.deepEqual(
-    numbers,
-    Array.from({ length: 8 }, (_, i) => numbers[0] + i),
+    numbers(),
+    Array.from({ length: 64 }, (_, i) => 7 + i),
   );
+
+  // A search field: every second row leaves, and the reader is at the end.
+  show(data.length - 1);
+  pool.update((data = data.filter((_, i) => i % 2 === 0)));
+  assert.deepEqual(numbers(), [71]);
+  assert.equal(runs(sent()[0]), 235);
+
+  show(9);
+  for (let i = 0; i < 3; i++) pool.update((data = data.slice(1)));
+  assert.deepEqual(numbers(), [72, 73, 74], 'a large change goes as soon as there is a newer one');
 });
 
 test('slots of a list in a page hear of no rows', () => {

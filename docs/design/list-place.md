@@ -24,11 +24,13 @@ A scroll box in Chromium keeps the reader's place in all of these cases.
 | `stickyToBottom` | its last row, at the bottom | the bottom |
 
 1. `listRowEdits` in `@bake-native/core` compares the old and the new rows up to the last one with a slot. It returns runs of `at, removed, added`.
-2. The slot pool, which both renderers use, puts them in `data-bake-list-rows="number:at:removed:added:..."`. It holds the last eight changes, because a desktop host can see two in one frame.
-3. `list_place.rs` in `bake-core` joins the new changes and picks the row from the slots and the offset that the host reported.
-4. Each host moves the measured heights with their rows, then its offset, before it draws.
+2. The slot pool, which both renderers use, puts them in `data-bake-list-rows="number:at:removed:added:..."`. It also holds older changes, 64 runs in all, because a host can see two in one frame.
+3. `list_place.rs` in `bake-core` joins the changes that the view still lacks. It picks the row from the slots and the offset that the host reported.
+4. Each host moves the measured heights with their rows, then its offset, before it draws. A new view starts at the newest change.
 
 The browser runs the same rule in `list-place.js`. Chromium's results for 48 changes are in [cases.json](list-place/cases.json), written by [measure.mjs](list-place/measure.mjs), and every engine is tested against them.
+
+"At its end" has two definitions today: 0.5 px in the core, and 24 px (`STICKY_BOTTOM_THRESHOLD`) where a host pins a `stickyToBottom` list. A pinned list follows its end, whatever the core says.
 
 A row that leaves its order counts as removed and added. When no visible row stays, only the content limits the offset.
 
@@ -46,13 +48,13 @@ A row that leaves its order counts as removed and added. When no visible row sta
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
 | E1 | the web `List` is where Chromium is | `pnpm exec vitest run packages/core/src/list-place.test.ts` | all tests pass, 48 of them named `as Chromium` | ⏳ |
-| E2 | the core picks Chromium's row | `cargo test -p bake-core --test list_place` | `2 passed` | ⏳ |
-| E3 | the desktop list is where Chromium is | `cargo test -p bake-host-gpui the_list_is_where_chromium_has_it` | `1 passed` | ⏳ |
-| E4 | the Android list is where Chromium is, API 28 and 34 | `gradlew :bakenative:testDebugUnitTest --tests '*BakeListPlaceTest'` | 6 tests, 0 failed | ⏳ |
-| E5 | the iOS list is where Chromium is | `xcodebuild test` with `-only-testing:BakeNativeKitTests/BakeListPlaceTests` | 0 failures | ⏳ |
-| E6 | rows and offset change in one frame, on every platform | `pnpm e2e:<platform> scenarios/list-place` | 4 passed | ⏳ |
-| E7 | a drag and a fling go on, on iOS and Android | `pnpm e2e:<platform> platform/list-place` | 4 passed | ⏳ |
-| E8 | a streaming last row costs little in Hermes | [cost.js](list-place/cost.js) | at most 0.1 ms at 1,000 rows and 0.5 ms at 10,000 | ⏳ |
+| E2 | the core picks Chromium's row, and the desktop list moves to it | `cargo test -p bake-core --test list_place`, `cargo test -p bake-host-gpui chromium_has_it` | all tests pass | ⏳ |
+| E3 | the Android list is where Chromium is, API 28 and 34 | `gradlew :bakenative:testDebugUnitTest --tests '*BakeListPlaceTest'` | 0 failed | ⏳ |
+| E4 | the iOS list is where Chromium is | `xcodebuild test` with `-only-testing:BakeNativeKitTests/BakeListPlaceTests` | 0 failures | ⏳ |
+| E5 | two changes in one event, a view that is made again, and no Java memory for a first look at a row | `ListRowsDeviceTest` on API 34 | `OK (3 tests)` | ⏳ |
+| E6 | rows and offset change in one frame, and a drag and a fling go on | `pnpm e2e:<platform> list-place` | 4 passed, on iOS and Android 8 | ⏳ |
+| E7 | a streaming last row costs little in Hermes | [cost.js](list-place/cost.js) | at most 0.1 ms at 1,000 rows and 0.5 ms at 10,000 | ⏳ |
+| E8 | a search that hides every second row | [cost.js](list-place/cost.js) and `what_a_search_costs` in `bake-core` | together at most 2 ms at 1,000 rows | ⏳ |
 
 ## Not doing
 
@@ -64,4 +66,4 @@ A row that leaves its order counts as removed and added. When no visible row sta
 | Risk | Signal | Response |
 |---|---|---|
 | An app relied on the jump at offset 0 | New rows at the top push the others down | The changeset names it as a breaking change |
-| More than eight changes before a host looks | A row jumps by the rows of the oldest change | The numbers in the attribute show the gap. Keep more of them |
+| A change is missing, because later ones have more than 64 runs | The list keeps its offset, not its row | The core sees the gap in the numbers and takes every row for new. Keep more runs |

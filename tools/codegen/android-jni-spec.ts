@@ -11,6 +11,7 @@ export const callbacks = {
     ['runAdvances', '(Ljava/lang/String;Ljava/lang/String;FIZZI[I)[F'],
     ['measureStyledText', '(Ljava/lang/String;Ljava/lang/String;FIZIFII)J'],
     ['styledFontMetrics', '(Ljava/lang/String;FIZI)[F'],
+    ['appliedListRows', '(Landroid/view/View;)I'],
     ['applyListRows', '(Landroid/view/View;I[III)V'],
     ['applyListScrollToIndex', '(Landroid/view/View;IIZ)V'],
     ['setBackgroundImage', '(Landroid/view/View;Ljava/lang/String;IIZZFFFFFFFF)V'],

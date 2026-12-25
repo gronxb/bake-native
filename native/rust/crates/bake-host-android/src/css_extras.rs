@@ -360,13 +360,23 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
     let view = node.view;
     let view_key = view as usize;
     let m = METHODS.get().unwrap();
-    let last_seq = inst.list_rows_seq_cache.borrow().get(&view_key).copied().unwrap_or(0);
-    if let Some(rows) = bake_core::list_place::list_rows_command(node, last_seq) {
+    let newest = bake_core::list_place::newest_rows_seq(node);
+    let (first, sent) = *inst.list_rows_seq_cache.borrow_mut().entry(view_key).or_insert((newest, newest));
+    if newest > sent {
         let view_obj = inst.view(env, view);
         if view_obj.is_null() {
             return;
         }
         let v = env.auto_local(view_obj);
+        // JavaScript can commit twice before the view applies the first change. Then this one has both.
+        let applied = env.call_method_unchecked(
+            inst.host_ref.as_obj(),
+            m.applied_list_rows,
+            ReturnType::Primitive(Primitive::Int),
+            &[JValue::Object(&v).as_jni()],
+        );
+        let applied = applied.and_then(|seq| seq.i()).unwrap_or(0) as u32;
+        let Some(rows) = bake_core::list_place::list_rows_command(node, applied.max(first)) else { return };
         let numbers: Vec<jint> =
             rows.edits.iter().flat_map(|e| [e.at as jint, e.removed as jint, e.added as jint]).collect();
         let Ok(edits) = env.new_int_array(numbers.len() as jint) else { return };
@@ -385,7 +395,7 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
                 JValue::Int(new_row).as_jni(),
             ],
         );
-        inst.list_rows_seq_cache.borrow_mut().insert(view_key, rows.seq);
+        inst.list_rows_seq_cache.borrow_mut().insert(view_key, (first, rows.seq));
     }
     if let Some((seq, index, animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
         let prev = inst

@@ -28,6 +28,26 @@ internal class BakeListRows(val seq: Int, val edits: IntArray, val oldRow: Int, 
         return maxOf(0, count)
     }
 
+    /** The [values] of the old rows at their new places, exactly [count] of them, and 0 for a new row. */
+    fun move(values: FloatArray, count: Int): FloatArray {
+        val moved = FloatArray(count)
+        var from = 0
+        var to = 0
+        fun copy(end: Int) {
+            val length = minOf(end - from, count - to)
+            if (length > 0) values.copyInto(moved, to, from, from + length)
+            to += maxOf(0, end - from)
+        }
+        for (e in edits.indices step 3) {
+            val at = edits[e].coerceIn(from, values.size)
+            copy(at)
+            to += edits[e + 2]
+            from = minOf(values.size, at + edits[e + 1])
+        }
+        copy(values.size)
+        return moved
+    }
+
     companion object {
         const val AT_START = -2
     }

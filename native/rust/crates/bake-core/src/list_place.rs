@@ -42,27 +42,42 @@ pub struct RowsCommand {
     pub keep: Keep,
 }
 
+/// The new index of each old row from `first` to `last`, `None` when it went. One walk over the edits.
+fn rows_after_edits(edits: &[RowEdit], first: u32, last: u32) -> impl Iterator<Item = (u32, Option<u32>)> {
+    let (mut edits, mut moved) = (edits.iter().peekable(), 0i64);
+    (first..=last).map(move |old| {
+        while let Some(edit) = edits.next_if(|edit| edit.at.saturating_add(edit.removed) <= old) {
+            moved += i64::from(edit.added) - i64::from(edit.removed);
+        }
+        let went = edits.peek().is_some_and(|edit| edit.at <= old && edit.removed > 0);
+        (old, if went { None } else { u32::try_from(i64::from(old) + moved).ok() })
+    })
+}
+
 /// The index of an old row after the edits, `None` when it went.
 pub fn row_after_edits(edits: &[RowEdit], row: u32) -> Option<u32> {
-    let mut now = i64::from(row);
-    for edit in edits.iter().take_while(|edit| edit.at <= row) {
-        if row < edit.at + edit.removed {
-            return None;
-        }
-        now += i64::from(edit.added) - i64::from(edit.removed);
-    }
-    u32::try_from(now).ok()
+    rows_after_edits(edits, row, row).next()?.1
 }
 
 /// The first of the visible rows, counted from the start of the list, that is still there.
 pub fn row_that_stays(edits: &[RowEdit], first: u32, last: u32, from_last_row: bool) -> Keep {
-    let stays = |old: u32| row_after_edits(edits, old).map(|new| Keep::Row { old, new });
-    if from_last_row {
-        (first..=last).rev().find_map(stays)
-    } else {
-        (first..=last).find_map(stays)
+    let mut stays =
+        rows_after_edits(edits, first, last).filter_map(|(old, new)| Some(Keep::Row { old, new: new? }));
+    if from_last_row { stays.last() } else { stays.next() }.unwrap_or(Keep::Offset)
+}
+
+/// The values of the old rows at their new places, exactly `count` of them, with `fill` for a new row.
+pub fn move_with_rows<T: Copy>(values: &[T], edits: &[RowEdit], fill: T, count: usize) -> Vec<T> {
+    let (mut moved, mut from) = (Vec::with_capacity(count), 0);
+    for edit in edits {
+        let at = (edit.at as usize).clamp(from, values.len());
+        moved.extend_from_slice(&values[from..at]);
+        moved.resize(moved.len() + edit.added as usize, fill);
+        from = values.len().min(at + edit.removed as usize);
     }
-    .unwrap_or(Keep::Offset)
+    moved.extend_from_slice(&values[from..]);
+    moved.resize(count, fill);
+    moved
 }
 
 /// One change, `seq:at:removed:added:...`.
@@ -124,17 +139,39 @@ fn apply(runs: &[Run], edits: &[RowEdit]) -> Vec<Run> {
     out
 }
 
+fn number_of(change: &str) -> Option<u32> {
+    change.split(':').next()?.parse().ok()
+}
+
+/// The number of the newest change of the rows, 0 without one. A view that is new has all its rows
+/// already, so its host starts at this number.
+///
+/// # Safety
+/// `list` must be live.
+pub unsafe fn newest_rows_seq(list: *const Node) -> u32 {
+    (*list).get_attr("data-bake-list-rows").and_then(|changes| number_of(changes.rsplit(';').next()?)).unwrap_or(0)
+}
+
 /// The changes of the rows in `data-bake-list-rows="seq:at:removed:added:...;seq:..."` that came after
-/// `last_seq`, as one.
+/// `last_seq`, as one. `last_seq` is the last one that the host has applied to its view.
 ///
 /// # Safety
 /// `list` and its slots must be live.
 pub unsafe fn list_rows_command(list: *const Node, last_seq: u32) -> Option<RowsCommand> {
-    let changes = (*list).get_attr("data-bake-list-rows")?;
     // Most commits change no rows: look at the last number alone.
-    let newest = changes.rsplit(';').next()?;
-    if newest.split(':').next()?.parse::<u32>().ok()? <= last_seq {
+    let newest = newest_rows_seq(list);
+    if newest <= last_seq {
         return None;
+    }
+    let changes = (*list).get_attr("data-bake-list-rows")?;
+    if changes.split(';').next().and_then(number_of)? > last_seq + 1 {
+        // JavaScript keeps no long history. With a change missing nothing is known of the old rows.
+        let rows = (*list).computed.list_item_count;
+        let keep = match place_to_keep(&*list, &[]) {
+            Keep::Start => Keep::Start,
+            _ => Keep::Offset,
+        };
+        return Some(RowsCommand { seq: newest, edits: vec![RowEdit { at: 0, removed: rows, added: rows }], keep });
     }
     let fresh = changes.split(';').filter_map(parse).filter(|&(seq, _)| seq > last_seq);
     let (seq, edits) = fresh.reduce(|(_, first), (seq, then)| (seq, join(&first, &then)))?;
@@ -207,6 +244,16 @@ mod tests {
         assert_eq!(row_that_stays(&between, 17, 21, true), Keep::Row { old: 21, new: 23 });
         assert_eq!(row_that_stays(&between, 17, 21, false), Keep::Row { old: 17, new: 17 });
         assert_eq!(row_that_stays(&edits(&[4, 5, 0]), 4, 8, false), Keep::Offset);
+    }
+
+    #[test]
+    fn values_move_with_their_rows_and_a_new_row_gets_the_fill() {
+        let old: Vec<i32> = (0..8).collect();
+        let edits = edits(&[1, 0, 2, 5, 2, 0]);
+        assert_eq!(move_with_rows(&old, &edits, -1, 8), [0, -1, -1, 1, 2, 3, 4, 7]);
+        assert_eq!(move_with_rows(&old, &edits, -1, 10), [0, -1, -1, 1, 2, 3, 4, 7, -1, -1]);
+        assert_eq!(move_with_rows(&old, &edits, -1, 5), [0, -1, -1, 1, 2]);
+        assert_eq!(move_with_rows(&old[..3], &edits, -1, 5), [0, -1, -1, 1, 2]);
     }
 
     #[test]

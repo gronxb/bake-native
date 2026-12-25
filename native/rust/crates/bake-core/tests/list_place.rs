@@ -3,7 +3,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
-use bake_core::list_place::{RowsCommand, list_rows_command, row_after_edits};
+use bake_core::list_place::{Keep, RowsCommand, list_rows_command, move_with_rows, newest_rows_seq, row_after_edits};
 use bake_core::node::Node;
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED, BAKE_LIST_FLAG_STICKY_BOTTOM, StyleKey, UNIT_POINT,
@@ -142,7 +142,7 @@ fn a_wrong_row_fails_the_table() {
         let mut doc = mock_doc();
         let list = show(&mut doc, case, viewport, false);
         let mut rows = list_rows_command(list, 0).unwrap();
-        rows.keep = bake_core::list_place::Keep::Offset;
+        rows.keep = Keep::Offset;
         offset_after(case, &rows, viewport) != case.expected
     };
     let failing = cases.iter().filter(wrong).count();
@@ -161,5 +161,83 @@ fn two_changes_before_the_host_looks_keep_the_same_row() {
         // Chromium ends at 425 with "two loads in one task": 225 and four rows of 50.
         assert_eq!((rows.seq, rows.keep.as_pair()), (6, (4, 8)));
         assert_eq!(rows.edits.iter().map(|edit| (edit.at, edit.removed, edit.added)).collect::<Vec<_>>(), [(0, 0, 4)]);
+    }
+}
+
+#[test]
+fn a_view_that_is_made_again_starts_at_the_newest_change() {
+    let (viewport, cases) = table();
+    unsafe {
+        let mut doc = mock_doc();
+        let list = show(&mut doc, &cases[0], viewport, false);
+        assert_eq!(newest_rows_seq(list), 4);
+        assert_eq!(list_rows_command(list, newest_rows_seq(list)), None);
+        doc.set_attr(list, "data-bake-list-rows", None);
+        assert_eq!(newest_rows_seq(list), 0);
+    }
+}
+
+#[test]
+fn a_change_that_is_missing_makes_every_row_new_and_keeps_the_offset() {
+    let (viewport, cases) = table();
+    unsafe {
+        let mut doc = mock_doc();
+        let list = show(&mut doc, &cases[0], viewport, false);
+        let rows = cases[0].rows.len() as u32;
+        doc.set_attr(list, "data-bake-list-rows", Some("6:0:0:2;7:0:0:2"));
+        assert_eq!(list_rows_command(list, 5).unwrap().keep.as_pair(), (4, 8), "SETUP: nothing is missing");
+        let command = list_rows_command(list, 4).unwrap();
+        assert_eq!((command.seq, command.keep), (7, Keep::Offset));
+        assert!((0..rows).all(|row| row_after_edits(&command.edits, row).is_none()));
+        doc.set_scroll_offset(list, 0., 0.);
+        assert_eq!(list_rows_command(list, 4).unwrap().keep, Keep::Start);
+    }
+}
+
+/// The host's part of `docs/design/list-place/cost.js`: it takes the text of a search that hides every second
+/// row, picks the row to keep, and moves the measured heights. The reader is at the end.
+/// `cargo test --release -p bake-core --test list_place what_a_search_costs -- --ignored --nocapture`
+#[test]
+#[ignore = "prints times"]
+fn what_a_search_costs() {
+    for count in [1_000u32, 10_000] {
+        unsafe {
+            let mut doc = mock_doc();
+            let list = doc.create_node(Tag::List);
+            doc.set_style(list, StyleKey::Width, 300., UNIT_POINT);
+            doc.set_style(list, StyleKey::Height, 200., UNIT_POINT);
+            doc.set_style(list, StyleKey::ListItemCount, count as f64, UNIT_POINT);
+            let slots: Vec<_> = (0..14).map(|_| doc.create_node(Tag::View)).collect();
+            for &slot in &slots {
+                doc.insert_node(list, slot, null_mut());
+            }
+            doc.insert_node(doc.root, list, null_mut());
+            doc.commit(300., 200.);
+            for (row, &slot) in (count - 14..count).zip(&slots) {
+                doc.set_list_slot_layout(slot, Some(row), 0., row as f32 * 50.);
+            }
+            doc.set_scroll_offset(list, 0., count as f32 * 50. - 200.);
+            let edits: Vec<_> = (0..count / 2).map(|i| format!("{}:1:0", i * 2 + 1)).collect();
+            let text = format!("1:{}", edits.join(":"));
+            let (heights, measured) = (vec![1f32; count as usize], vec![true; count as usize]);
+            let mut times: Vec<f64> = (0..21)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    doc.set_attr(list, "data-bake-list-rows", Some(&text));
+                    let rows = list_rows_command(list, 0).unwrap();
+                    let kept = (
+                        move_with_rows(&heights, &rows.edits, 0., count as usize / 2),
+                        move_with_rows(&measured, &rows.edits, false, count as usize / 2),
+                    );
+                    std::hint::black_box(&kept);
+                    assert_eq!(rows.edits.len() as u32, count / 2);
+                    start.elapsed().as_secs_f64() * 1000.
+                })
+                .skip(1)
+                .collect();
+            times.sort_by(f64::total_cmp);
+            let mean = times.iter().sum::<f64>() / times.len() as f64;
+            println!("{count} rows: {mean:.3} ms, slowest {:.3}, {} characters", times[19], text.len());
+        }
     }
 }
