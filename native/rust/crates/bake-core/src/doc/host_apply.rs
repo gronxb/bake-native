@@ -49,8 +49,9 @@ impl<H: NativeHostConfig> Doc<H> {
             stats.host_calls += self.detach_view(node);
         }
         (*node).applied.place = PagePlace::ORIGIN;
-        // The frame says "empty" from here on. The drawing does not: a box that comes back empty is drawn again.
-        (*node).applied.visual = None;
+        // The frame says "empty" from here on. The drawing does not: no ring equals this one, so a box that comes
+        // back empty is drawn again.
+        (*node).paint_ring.0 = f32::NAN;
         self.sync_frame(node, Frame::default(), Frame::default(), lifted, stats);
         self.clear_skipped_children(node, true, stats);
     }
@@ -271,7 +272,7 @@ impl<H: NativeHostConfig> Doc<H> {
         });
         let paint_resized = (*node).applied.snapped_frame.is_none_or(|old| {
             old.w != emit_frame.w || old.h != emit_frame.h
-        });
+        }) || (*node).paint_ring.0.is_nan();
         (*node).applied.place = my_place;
         if !(*node).is_root {
             self.sync_lifted_frame(node, my_snapped_origin, emit_frame, exact_frame, stats);
