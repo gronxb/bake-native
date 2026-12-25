@@ -62,7 +62,7 @@ use paint::{build_applied_text_meta, build_applied_visual, painted_background};
 pub use text::apply_text_transform;
 pub use text_breaks::strip_display_trailing_hard_break;
 use text::{
-    apply_word_break_opportunities, balance_text_lines, expand_tabs, min_content_token_weight,
+    BALANCED_SLACK, apply_word_break_opportunities, balance_text_lines, expand_tabs, min_content_token_weight,
     min_content_tokens,
 };
 

@@ -75,12 +75,18 @@ impl<H: NativeHostConfig> Doc<H> {
     ///
     /// [`CountedLines::Untold`] for a text in one style without `letter-spacing`: the host measured it for the core, so
     /// it finds the same lines again. Also for a text that the layout never measured, because its box has a fixed
-    /// width and height: measuring it here would be one more call to the host for each new text.
+    /// width and height: the host breaks it by its own width, and measuring it here would be one more call for each
+    /// new text.
     pub(super) unsafe fn counted_lines(&mut self, node: *mut Node, width: f32) -> CountedLines {
-        if !H::BREAKS_LINES || width <= 0.0 || (*node).balanced_text.is_some() {
+        if !H::BREAKS_LINES || width <= 0.0 {
             return CountedLines::Untold;
         }
-        let broken = if let Some(p) = &(*node).paragraph {
+        let broken = if let Some(lines) = (*node).balanced_text.as_deref() {
+            // The host gets these lines as the text's own. A word can be wider than the box.
+            let spaced = (*node).computed.inherited.letter_spacing.abs() > 0.001;
+            let fits = |line: &str| self.balanced_line_width(&*node, line) <= width + BALANCED_SLACK;
+            (spaced && lines.split('\n').all(fits)).then_some(false)
+        } else if let Some(p) = &(*node).paragraph {
             p.has_broken_line(width + SAME_WIDTH)
         } else {
             let known = (*node).measured_breaks.get();

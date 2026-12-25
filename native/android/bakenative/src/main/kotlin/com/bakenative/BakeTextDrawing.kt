@@ -72,14 +72,11 @@ private fun BakeText.endsInEllipsis(): Boolean = clampLines() > 0 && (textOverfl
 /**
  * True when only the text's own line breaks end its lines: one line in any box, a text that the core counted so, or
  * one that fits. The core measures without the spacing and adds it. With spacing Android draws no ligatures, so the
- * drawn text can be wider than the core's (#611).
+ * drawn text can be wider than the core's (#611), and the core's answer goes before the width.
  */
-private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int): Boolean {
-    if ((maxLines == 1 && textOverflow == 0) || countedLines == CountedLines.Whole) return true
-    // Limit: a text with spacing that the core did not measure, in a box of fixed width and height.
-    val unmeasured = countedLines == CountedLines.Untold && lastLetterSpacingPx != 0f
-    return BakeTextLineBreaker.staysWhole(widestPx, widthUnits, density, if (unmeasured) 3f else BakeTextLineBreaker.SLACK_DP)
-}
+private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int): Boolean =
+    (maxLines == 1 && textOverflow == 0) || countedLines == CountedLines.Whole ||
+        BakeTextLineBreaker.staysWhole(widestPx, widthUnits, density)
 
 @SuppressLint("WrongConstant") // The constant of Layout has the same value in every version.
 private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {

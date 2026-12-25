@@ -79,7 +79,7 @@ class TextSnappedInsetsTest {
         }
         fun widest(text: String) = Layout.getDesiredWidth(text, tv.paint)
         spaced("one two", 400, CountedLines.Whole)
-        // Within the 3 dp that a text with spacing may be too wide for when nobody measured it.
+        // A little too wide, as a text with spacing can be in the box that the core made for one line of it.
         val width = ceil(widest("one two")).toInt() - 2
         assertEquals(2, spaced("one two", width, CountedLines.Broken).drawnLines())
         val broken = tv.staticLayout

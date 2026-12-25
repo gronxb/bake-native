@@ -352,9 +352,9 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
             let hard = split_hard_breaks(text).count();
             let known = n.measured_breaks.get();
             let broken = match width_mode {
-                _ if counted_lines::clamp_hides_breaks(hard, max_lines) => None,
-                // Only the text's own breaks end lines here.
+                // Only the text's own breaks end lines here, also of a text with a clamp.
                 MeasureWidth::MaxContent => Some((w, false)),
+                _ if counted_lines::clamp_hides_breaks(hard, max_lines) => None,
                 MeasureWidth::Definite(v) if v > 0.0 && known.broken_at(v).is_none() => {
                     // Measured as the text was, so it is a line of the same font.
                     let (_, line_h) = measure_slice("Ag", f32::INFINITY, 1);

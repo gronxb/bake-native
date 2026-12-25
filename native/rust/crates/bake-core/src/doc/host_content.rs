@@ -25,31 +25,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 let s = apply_text_transform(raw, (*node).computed.inherited.text_transform);
                 let s = flex_trimmed_text(&*node, s.as_ref());
                 if !s.contains('\n') {
-                    let font_size = (*node).computed.inherited.font_size;
-                    let weight = (*node).computed.inherited.font_weight;
-                    let letter_spacing = (*node).computed.inherited.letter_spacing;
                     let mode = (*node).computed.inherited.text_wrap;
-                    balance_text_lines(s, avail_w, mode, |line| {
-                        let extra_w = if letter_spacing.abs() > 0.001 {
-                            (line.chars().count() as f32) * letter_spacing
-                        } else {
-                            0.0
-                        };
-                        if self.measurement().available() {
-                            let (out_w, _) = self.measurement().measure(
-                                Some(&*node),
-                                line,
-                                font_size,
-                                weight,
-                                1,
-                                f32::INFINITY,
-                            );
-                            (out_w + extra_w).max(0.0)
-                        } else {
-                            ((line.chars().count() as f32) * font_size * 0.55 + extra_w).max(0.0)
-                        }
-                    })
-                    .map(String::into_boxed_str)
+                    balance_text_lines(s, avail_w, mode, |line| self.balanced_line_width(&*node, line))
+                        .map(String::into_boxed_str)
                 } else {
                     None
                 }
@@ -64,6 +42,20 @@ impl<H: NativeHostConfig> Doc<H> {
             (*node).balanced_text = None;
             *dirty |= DIRTY_TEXT;
         }
+    }
+
+    /// The width of one line of a balanced text, from the cache when the balancing has measured it.
+    pub(super) fn balanced_line_width(&mut self, node: &Node, line: &str) -> f32 {
+        let font = &node.computed.inherited;
+        let count = line.chars().count() as f32;
+        let extra_w = if font.letter_spacing.abs() > 0.001 { count * font.letter_spacing } else { 0.0 };
+        let mut measurement = self.measurement();
+        let width = if measurement.available() {
+            measurement.measure(Some(node), line, font.font_size, font.font_weight, 1, f32::INFINITY).0
+        } else {
+            count * font.font_size * 0.55
+        };
+        (width + extra_w).max(0.0)
     }
 
     pub(super) unsafe fn apply_content(
