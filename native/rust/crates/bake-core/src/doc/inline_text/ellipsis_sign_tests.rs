@@ -184,12 +184,14 @@ fn a_paragraph_that_is_cut_is_sent_once_with_its_sign() {
             })
             .collect()
     }
+    // With spaces: a clamp cuts lines, and one long word is one line.
+    let words = "several words that wrap past line one";
     unsafe {
         for classes in ["p cut", "p clamp1"] {
             let mut doc = new_doc(false);
             doc.load_stylesheet(CSS);
             doc.load_stylesheet(".fade { transition: color 200ms linear; }");
-            let p = add_paragraph(&mut doc, &format!("{classes} fade"), &[("", LONG), ("own", LONG)]);
+            let p = add_paragraph(&mut doc, &format!("{classes} fade"), &[("", words), ("own", words)]);
             doc.commit(300., 200.);
             assert_eq!(overflows_sent(&mut doc, p), [1], "{classes}: first mount");
 
@@ -198,7 +200,7 @@ fn a_paragraph_that_is_cut_is_sent_once_with_its_sign() {
             doc.set_text(second, "b");
             doc.commit(300., 200.);
             assert_eq!(overflows_sent(&mut doc, p), [0], "{classes}: it fits now");
-            doc.set_text(second, LONG);
+            doc.set_text(second, words);
             doc.commit(300., 200.);
             assert_eq!(overflows_sent(&mut doc, p), [1], "{classes}: it is cut again");
 

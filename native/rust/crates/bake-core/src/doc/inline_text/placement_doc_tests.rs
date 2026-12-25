@@ -154,7 +154,7 @@ fn a_pill_that_moves_or_is_repainted_makes_one_paint_call() {
         assert!(decoded_paint(&m.doc, m.p).inline_boxes.is_empty());
         assert_eq!((*m.p).inline_items, 3, "the text stays");
         m.doc.set_class_list(m.span, "pill");
-        assert_eq!(m.commit(), (1, 0), "the host has the runs already");
+        assert_eq!(m.commit(), (1, 1), "its padding lays the text out again");
         assert_eq!(decoded_paint(&m.doc, m.p).inline_boxes.len(), 1);
     }
 }
@@ -193,7 +193,8 @@ unsafe fn nothing_for_an_unchanged_paragraph(class: &str) {
         assert_eq!(decoded_paint(&m.doc, m.p).inline_texts.len(), 3, "SETUP: the host has the three fragments");
         // The paragraph has a box of a fixed size, so the other text moves nothing of it.
         let other = m.doc.create_node(Tag::Text);
-        m.doc.set_class_list(other, "p");
+        // Its own box takes its size from the text, so another text needs a layout.
+        m.doc.set_class_list(other, "solo");
         m.doc.set_text(other, "before");
         m.doc.insert_node(m.doc.root, other, std::ptr::null_mut());
         assert_eq!(m.commit(), (0, 0), "another text comes");
