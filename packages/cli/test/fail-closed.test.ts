@@ -563,12 +563,12 @@ test('@bake-native/octane/ui: namespaces, literal values, spreads; comments, oth
     ui(`import * as UI from "@bake-native/octane/ui";
 import { Button } from '@bake-native/octane/ui/swift-ui';
 // <UI.Button bogus />
-/* <UI.List /> */
+/* <UI.List /> */ const page = <>
 <UI.Button variant="ghost" />
 <UI.Column alignment={'stretch'} {...rest} />
 <UI.ScrollView />
 <Button anything="goes" />
-<UI.Picker><UI.Picker.Item label="a" value={1} title="t" /></UI.Picker>`),
+<UI.Picker><UI.Picker.Item label="a" value={1} title="t" /></UI.Picker></>;`),
     [
       'ui-prop-value:variant@5',
       'ui-prop-value:alignment@6',
