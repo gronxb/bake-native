@@ -378,7 +378,8 @@ test('while a row is in use the slots keep their order at the top, and the next 
     const l = list(many(40));
     let inUse = false;
     l.pool.waitWhile(() => inUse);
-    l.scroll(400);
+    // Row 9 is the first one, and there are 8 slots: the rows do not start at the first slot.
+    l.scroll(440);
     l.set([{ id: 'new' }, ...l.state.data]);
     inUse = true;
     l.scroll(40);
@@ -389,6 +390,7 @@ test('while a row is in use the slots keep their order at the top, and the next 
       assert.deepEqual([...l.rows()].sort((a, b) => a - b)[0], 0);
       assert.deepEqual(l.state.view.slots, slots, 'no slot moves');
     }
+    assert.equal(l.pool.scroll(10, 0, 80, ROW, 1), false, 'nothing to render while it waits');
     // Rows that come and go do not move the ones that stay either.
     const before = l.slots();
     const order = l.state.view.slots;
