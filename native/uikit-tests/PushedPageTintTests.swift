@@ -1,0 +1,221 @@
+#if canImport(UIKit)
+@testable import BakeNativeKit
+import CBakeNativeRust
+import UIKit
+import XCTest
+
+/// The tint of the navigation bar belongs to the page in front. One without a `tintColor` looks as it would as the first
+/// page, whatever page was there before it, and the host app's own tint is under all of them.
+///
+/// Pages, headers and pushes come from JavaScript, by the calls a renderer's `<Header>` and a router make.
+@MainActor
+final class PushedPageTintTests: PageAppearanceTestCase {
+  private static let red: UInt32 = 0xFFFF_0000
+  private static let blue: UInt32 = 0xFF00_00FF
+  private static let green: UInt32 = 0xFF00_FF00
+
+  /// The header sends every prop on each change, and null for one that is not set (`properties.js`).
+  private static let js = """
+    const headers = {};
+    const setHeader = ({ key, tint }) => __bn.customPayload(headers[key], JSON.stringify({
+      title: key, subtitle: null, largeTitle: false, transparent: false, blurEffect: null, backgroundColor: null,
+      tintColor: tint ?? null, titleColor: null, shadowVisible: true, backTitle: null, hidden: false,
+      leftItems: [], rightItems: [{ id: "save", title: "Save " + key }],
+    }));
+    const addHeader = (page, to) => {
+      headers[page.key] = __bn.createCustom(8);
+      setHeader(page);
+      __bn.insert(to, headers[page.key], null);
+    };
+    globalThis.__bakeHostEvent = (name, payload) => {
+      if (name === "first") addHeader(JSON.parse(payload), __bn.root());
+      else if (name === "tint") setHeader(JSON.parse(payload));
+      else if (name === "push" || name === "replace") {
+        const page = JSON.parse(payload);
+        __bn.invokeModule("BakeNativeScreen", name, [page.key, "none", {}]);
+        const view = __bn.create(0);
+        __bn.attr(view, "id", page.key);
+        __bn.attr(view, "class", "page");
+        if (page.hasHeader) addHeader(page, view);
+        __bn.insert(__bn.root(), view, null);
+      } else return;
+      __bn.commit();
+    };
+  """
+
+  private struct Host {
+    var name: String
+    var tint: UIColor?
+    var optsIn = false
+  }
+
+  private static let hosts = [
+    Host(name: "a host without a tint"), Host(name: "a host with a green tint", tint: .green),
+    Host(name: "an opted-in host with a green tint", tint: .green, optsIn: true),
+  ]
+
+  /// What a user sees of the tint: the bar's own, which icons and the back button take, and the text of an action.
+  private struct Look: Equatable, CustomStringConvertible {
+    var bar: UInt32
+    var action: [UInt32]
+    var description: String { ([bar] + action).map { String($0, radix: 16) }.joined(separator: " ") }
+  }
+
+  private func open(_ key: String, tint: String?, page: String, on host: Host) async throws -> Screen {
+    let screen = Screen(systemDark: false, frame: nil) { vc, nav in
+      nav.navigationBar.tintColor = host.tint
+      let list = UIViewController()
+      list.navigationItem.title = "List"
+      nav.setViewControllers([list, vc], animated: false)
+    }
+    addTeardownBlock { @MainActor in screen.close() }
+    let root = screen.root
+    root.syncsHostSystemChrome = host.optsIn
+    root.installScreenStack(in: screen.vc)
+    root.loadBundle(baked: nil, bundle: Data(Self.js.utf8), initialSize: root.bounds.size, deferHermes: false)
+    let css = "body, .page { background-color: \(page) } "
+      + ".page { position: absolute; top: 0; left: 0; width: 390px; height: 700px }"
+    XCTAssertEqual(bake_native_doc_set_stylesheet(try XCTUnwrap(root.core), "test", 4, css, css.utf8.count), 0)
+    try await send("first", key, tint: tint, to: screen)
+    XCTAssertEqual(screen.vc.navigationItem.title, key, "calibration: the first page's header is in the bar")
+    return screen
+  }
+
+  private func send(_ event: String, _ key: String, tint: String?, hasHeader: Bool = true, to screen: Screen) async throws {
+    var payload: [String: Any] = ["key": key, "hasHeader": hasHeader]
+    payload["tint"] = tint
+    let json = try JSONSerialization.data(withJSONObject: payload)
+    screen.root.sendEvent(event, payload: String(decoding: json, as: UTF8.self))
+    await settle(screen)
+  }
+
+  private func push(
+    _ key: String, tint: String?, hasHeader: Bool = true, replacing: Bool = false, on screen: Screen, line: UInt = #line
+  ) async throws {
+    let count = screen.nav.viewControllers.count
+    try await send(replacing ? "replace" : "push", key, tint: tint, hasHeader: hasHeader, to: screen)
+    XCTAssertEqual((screen.nav.topViewController as? BakePageController)?.key, key, "calibration: \(key) opened", line: line)
+    XCTAssertEqual(screen.nav.viewControllers.count, replacing ? count : count + 1, line: line)
+  }
+
+  private func pop(on screen: Screen) async {
+    screen.nav.popViewController(animated: false)
+    await settle(screen)
+  }
+
+  private func settle(_ screen: Screen) async {
+    await screen.settle()
+    for _ in 0..<100 where screen.nav.transitionCoordinator != nil { try? await Task.sleep(nanoseconds: 20_000_000) }
+    await screen.settle()
+  }
+
+  private func barTint(_ screen: Screen) -> UInt32 {
+    let bar = screen.nav.navigationBar
+    return bakeArgb(bar.tintColor.resolvedColor(with: bar.traitCollection))
+  }
+
+  private func look(_ key: String, on screen: Screen, line: UInt = #line) throws -> Look {
+    Look(bar: barTint(screen), action: try titleColors("Save \(key)", in: screen, line: line).map(bakeArgb))
+  }
+
+  /// `key` as the first page of the same host, never after another one.
+  private func lookAsFirstPage(_ key: String, page: String, on host: Host) async throws -> Look {
+    let screen = try await open(key, tint: nil, page: page, on: host)
+    defer { screen.close() }
+    return try look(key, on: screen)
+  }
+
+  private func forEachCase(_ check: (Host, String, String) async throws -> Void) async throws {
+    for host in Self.hosts {
+      for page in ["#ffffff", "#000000"] { try await check(host, page, "\(host.name), page \(page)") }
+    }
+  }
+
+  func testAPushFromAPageWithATintAndBack() async throws {
+    try await forEachCase { host, page, what in
+      let plain = try await lookAsFirstPage("B", page: page, on: host)
+      let screen = try await open("A", tint: "#ff0000", page: page, on: host)
+      XCTAssertEqual(barTint(screen), Self.red, "calibration: \(what)")
+      try await push("B", tint: nil, on: screen)
+      XCTAssertEqual(try look("B", on: screen), plain, "B after A: \(what)")
+      await pop(on: screen)
+      XCTAssertEqual(barTint(screen), Self.red, "back on A: \(what)")
+      screen.close()
+    }
+  }
+
+  func testAPushFromAPageWithoutATintAndBack() async throws {
+    try await forEachCase { host, page, what in
+      let plain = try await lookAsFirstPage("A", page: page, on: host)
+      let screen = try await open("A", tint: nil, page: page, on: host)
+      try await push("B", tint: "#ff0000", on: screen)
+      XCTAssertEqual(barTint(screen), Self.red, "B: \(what)")
+      try await push("C", tint: nil, on: screen)
+      XCTAssertEqual(barTint(screen), plain.bar, "C after B: \(what)")
+      await pop(on: screen)
+      XCTAssertEqual(barTint(screen), Self.red, "back on B: \(what)")
+      await pop(on: screen)
+      XCTAssertEqual(try look("A", on: screen), plain, "back on A: \(what)")
+      screen.close()
+    }
+  }
+
+  func testAPageThatRemovesItsTintLater() async throws {
+    try await forEachCase { host, page, what in
+      let plain = try await lookAsFirstPage("B", page: page, on: host)
+      let screen = try await open("A", tint: "#ff0000", page: page, on: host)
+      try await push("B", tint: "#0000ff", on: screen)
+      XCTAssertEqual(barTint(screen), Self.blue, "calibration: \(what)")
+      try await send("tint", "B", tint: nil, to: screen)
+      XCTAssertEqual(try look("B", on: screen), plain, "B without its tint: \(what)")
+      try await send("tint", "B", tint: "#0000ff", to: screen)
+      XCTAssertEqual(barTint(screen), Self.blue, "B with its tint again: \(what)")
+      await pop(on: screen)
+      try await send("tint", "A", tint: nil, to: screen)
+      XCTAssertEqual(barTint(screen), plain.bar, "A without its tint: \(what)")
+      screen.close()
+    }
+  }
+
+  /// A page without a header has no `tintColor` either.
+  func testAPushedPageWithoutAHeader() async throws {
+    try await forEachCase { host, page, what in
+      let plain = try await lookAsFirstPage("B", page: page, on: host)
+      let screen = try await open("A", tint: "#ff0000", page: page, on: host)
+      try await push("B", tint: nil, hasHeader: false, on: screen)
+      XCTAssertEqual(barTint(screen), plain.bar, what)
+      screen.close()
+    }
+  }
+
+  /// The page under the one that leaves is not always the one that was there when it came. No commit runs between the
+  /// pop and the first look: this is what the user sees in the first frame.
+  func testAPopShowsTheTintOfThePageBelowAtOnce() async throws {
+    try await forEachCase { host, page, what in
+      let screen = try await open("A", tint: "#ff0000", page: page, on: host)
+      try await push("B", tint: "#0000ff", on: screen)
+      try await push("C", tint: nil, replacing: true, on: screen)
+      screen.nav.popViewController(animated: false)
+      screen.window.layoutIfNeeded() // UIKit starts the pop here, before it draws.
+      XCTAssertNotNil(screen.root.window, "calibration: A is on the screen again: \(what)")
+      XCTAssertEqual(barTint(screen), Self.red, "A after C took B's place: \(what)")
+      screen.close()
+    }
+  }
+
+  /// The user leaves all pages at once: the host's list gets its own bar back.
+  func testTheHostsTintComesBackOnItsOwnScreen() async throws {
+    try await forEachCase { host, page, what in
+      let screen = try await open("A", tint: "#ff0000", page: page, on: host)
+      try await push("B", tint: "#0000ff", on: screen)
+      screen.nav.popToRootViewController(animated: false)
+      await settle(screen)
+      XCTAssertEqual(screen.nav.topViewController?.navigationItem.title, "List", "calibration: \(what)")
+      let system = bakeArgb(UIColor.systemBlue.resolvedColor(with: screen.nav.traitCollection))
+      let expected = host.tint == nil ? system : Self.green
+      XCTAssertEqual(barTint(screen), expected, what)
+      screen.close()
+    }
+  }
+}
+#endif
