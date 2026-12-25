@@ -36,7 +36,9 @@ extension BakeText {
 
 extension BakeLayoutDumpLogic {
   /// Adds `drawnLines` to every node of a raw core dump whose text a label drew itself.
-  static func addDrawnLines(jsonString: String, resolve: (UInt) -> Int?) -> String {
+  static func addDrawnLines(
+    jsonString: String, fromCore: (UInt) -> Bool = { _ in false }, resolve: (UInt) -> Int?
+  ) -> String {
     guard let data = jsonString.data(using: .utf8),
           var obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
           var nodes = obj["nodes"] as? [[String: Any]]
