@@ -3078,7 +3078,7 @@
       }
     },
     "enriched-markdown": {
-      "latest": "1.0.10",
+      "latest": "1.0.11",
       "description": "High-performance native rich Markdown view (UITextView + NSAttributedString on iOS, TextView + SpannableStringBuilder on Android, semantic HTML on Web, BakeNative elements on macOS and Windows) with GFM, inline spans, native selection, link events, and streaming auto-height.",
       "versions": {
         "1.0.0": {
@@ -4530,6 +4530,148 @@
             }
           ],
           "sha256": "90ff8769b38c155a26aa261d3d1ec7a4a48a8646c2c519e25350b1dc21facc72"
+        },
+        "1.0.11": {
+          "module": "EnrichedMarkdown",
+          "kind": "view",
+          "description": "High-performance native rich Markdown view (UITextView + NSAttributedString on iOS, TextView + SpannableStringBuilder on Android, semantic HTML on Web, BakeNative elements on macOS and Windows) with GFM, inline spans, native selection, link events, and streaming auto-height.",
+          "bake": ">=0.0.1",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "EnrichedMarkdown.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "4980d2a891857e9810b62e02ffa8350c1090c989a62338c32adc3ab2e6175bd7"
+            },
+            {
+              "path": "EnrichedMarkdown.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "fd921eaaa03d390e48503c628fdb55a2c177fa61f9572c42f7245b8d1f5200ee"
+            },
+            {
+              "path": "EnrichedMarkdown.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "435ca3e6aa15fcf679a2b33e77507b9435d773d5bae011ed6a050315d425dad7"
+            },
+            {
+              "path": "EnrichedMarkdownTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "b1d326d9deb60a35e1392f19a4c71a4c2b1a5f096ebfcfed8a2db416c03ac78e"
+            },
+            {
+              "path": "index.tsrx",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "bbc9be63b80c04756a83e21313d99f6fcf8dd184c87d6d34f846085d275e36e0"
+            },
+            {
+              "path": "index.tsx",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "666124cd524c982c3b423ae006da86ba6b1403c51fd57f529e71989d133784b6"
+            },
+            {
+              "path": "markdown.portable.tsx",
+              "role": "impl",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "c530906559acfc6627f881f3299b7587d3ad1921a1b9e91d7c396f218c556a89"
+            },
+            {
+              "path": "markdown.web.tsx",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "6fd35b985a3975dfe151bac81e9a7ef7040d3840edb8f80313472d175b956f86"
+            },
+            {
+              "path": "parser.ts",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "a6802d0774d5af1b35f677a08223170771ae714dd7bd0b903f137212a657b26a"
+            },
+            {
+              "path": "render.tsx",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "83b52d6d69842934362ff1f29d65db88eab13d40cf9ac348b14f66a1fca96441"
+            },
+            {
+              "path": "render.web.tsx",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "a249ca8aebf22c1bd9d072567a93e960a2e81a86220f370bdd756b7d798202d4"
+            },
+            {
+              "path": "types.ts",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "717476193fcca95b6e261059ce1d16cc6090e011e55008bef4665852b03736f5"
+            }
+          ],
+          "sha256": "93932d1a40dbcb67a3e48d89d41c93abe92f4427077ec613b1800249176b7110"
         }
       }
     },

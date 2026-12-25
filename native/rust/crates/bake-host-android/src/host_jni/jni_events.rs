@@ -44,6 +44,17 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTouch
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown(
+    _env: JNIEnv<'_>,
+    _thiz: JClass<'_>,
+    handle: jlong,
+    shortcut: jboolean,
+) {
+    let Some((_held, inst)) = try_hold(handle) else { return };
+    inst.doc.note_key_down(shortcut != JNI_FALSE);
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativePreHermesInput<
     'local,
 >(

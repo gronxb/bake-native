@@ -25,6 +25,8 @@ public final class EnrichedMarkdownView: UIView, BakeNativeCustomViewMeasuring, 
   private var lastPayload: String = ""
   private var lastMarkdown: String = ""
   private var lastStyleKey: String = ""
+  /// The space below the last block. `UITextView` leaves it out of its size; the web view has it in its height.
+  private var spaceBelow: CGFloat = 0
   private var naturalWidth: CGFloat = 0
   private var lastMeasuredWidth: CGFloat = 0
   private var lastReportedWidth: CGFloat = 0
@@ -103,7 +105,8 @@ public final class EnrichedMarkdownView: UIView, BakeNativeCustomViewMeasuring, 
         .foregroundColor: theme.linkColor,
         .underlineStyle: theme.linkUnderline ? NSUnderlineStyle.single.rawValue : 0,
       ]
-      let attributed = MarkdownAttributedBuilder(theme: theme).build(markdown: markdown)
+      let (attributed, last) = MarkdownAttributedBuilder(theme: theme).build(markdown: markdown)
+      spaceBelow = last.map { markdownSpaceBelow($0, style: styleDict) } ?? 0
       textView.attributedText = attributed
       textView.accessibilityLabel = attributed.string
       let unbounded = textView.sizeThatFits(
@@ -127,7 +130,7 @@ public final class EnrichedMarkdownView: UIView, BakeNativeCustomViewMeasuring, 
     let maxLineW = max(width, fallbackWidth())
     let desiredW = max(1, min(naturalWidth > 0 ? naturalWidth : width, maxLineW))
     let fitted = textView.sizeThatFits(CGSize(width: width, height: CGFloat.greatestFiniteMagnitude))
-    let measuredH = ceil(max(fitted.height, lastMarkdown.isEmpty ? 1 : 18))
+    let measuredH = ceil(max(fitted.height + spaceBelow, lastMarkdown.isEmpty ? 1 : 18))
     let changed = force
       || abs(width - lastMeasuredWidth) >= 0.5
       || abs(desiredW - lastReportedWidth) >= 0.5
@@ -165,6 +168,21 @@ public final class EnrichedMarkdownView: UIView, BakeNativeCustomViewMeasuring, 
           let json = String(data: data, encoding: .utf8)
     else { return }
     cb(event, json)
+  }
+}
+
+// MARK: - Space below the last block
+
+/// The space that markdown.web.tsx has below a last block of this kind (its key in `markdownStyle`): the block's own
+/// `marginBottom`, else the default. The space of a list collapses with the 4 of its last item.
+private func markdownSpaceBelow(_ block: String, style: [String: Any]) -> CGFloat {
+  let own = ((style[block] as? [String: Any])?["marginBottom"] as? NSNumber).map { CGFloat(truncating: $0) }
+  switch block {
+  case "paragraph": return own ?? 8
+  case "list": return max(own ?? 8, 4)
+  case "codeBlock", "blockquote", "table": return own ?? 10
+  case "thematicBreak": return own ?? 12
+  default: return own ?? 6 // h1 to h6
   }
 }
 
@@ -310,14 +328,17 @@ private struct MarkdownTheme {
 private struct MarkdownAttributedBuilder {
   let theme: MarkdownTheme
 
-  func build(markdown: String) -> NSAttributedString {
+  /// The text, and the key in `markdownStyle` of its last block.
+  func build(markdown: String) -> (text: NSAttributedString, last: String?) {
     let normalized = markdown.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
     let lines = normalized.components(separatedBy: "\n")
     let out = NSMutableAttributedString()
     var i = 0
     var blockCount = 0
+    var last: String?
 
-    func appendNewlineIfNeeded() {
+    func appendNewlineIfNeeded(_ block: String) {
+      last = block
       if blockCount > 0 {
         out.append(NSAttributedString(string: "\n"))
       }
@@ -342,7 +363,7 @@ private struct MarkdownAttributedBuilder {
           i += 1
         }
         if i < lines.count { i += 1 }
-        appendNewlineIfNeeded()
+        appendNewlineIfNeeded("codeBlock")
         let para = NSMutableParagraphStyle()
         para.firstLineHeadIndent = 10
         para.headIndent = 10
@@ -363,7 +384,7 @@ private struct MarkdownAttributedBuilder {
 
       // Horizontal rule
       if isHorizontalRule(trimmed) {
-        appendNewlineIfNeeded()
+        appendNewlineIfNeeded("thematicBreak")
         let para = NSMutableParagraphStyle()
         para.paragraphSpacing = theme.paragraphSpacing
         out.append(NSAttributedString(
@@ -380,7 +401,7 @@ private struct MarkdownAttributedBuilder {
 
       // Heading H1..H6
       if let (level, content) = parseHeading(trimmed) {
-        appendNewlineIfNeeded()
+        appendNewlineIfNeeded("h\(level)")
         let fs = theme.headingSizes[level - 1]
         let color = theme.headingColors[level - 1]
         let para = NSMutableParagraphStyle()
@@ -395,7 +416,7 @@ private struct MarkdownAttributedBuilder {
 
       // GFM Table
       if line.contains("|"), i + 1 < lines.count, isTableSeparator(lines[i + 1]) {
-        appendNewlineIfNeeded()
+        appendNewlineIfNeeded("table")
         let headerCells = splitTableRow(line)
         let para = NSMutableParagraphStyle()
         para.paragraphSpacing = 4
@@ -431,7 +452,7 @@ private struct MarkdownAttributedBuilder {
           qLines.append(rest)
           i += 1
         }
-        appendNewlineIfNeeded()
+        appendNewlineIfNeeded("blockquote")
         let para = NSMutableParagraphStyle()
         para.firstLineHeadIndent = 14
         para.headIndent = 14
@@ -446,7 +467,7 @@ private struct MarkdownAttributedBuilder {
       // Unordered / Task list
       if parseBullet(line) != nil {
         while i < lines.count, let item = parseBullet(lines[i]) {
-          appendNewlineIfNeeded()
+          appendNewlineIfNeeded("list")
           let indent = CGFloat(item.depth * 14)
           let para = NSMutableParagraphStyle()
           para.firstLineHeadIndent = indent
@@ -470,7 +491,7 @@ private struct MarkdownAttributedBuilder {
       // Ordered list
       if parseOrdered(line) != nil {
         while i < lines.count, let item = parseOrdered(lines[i]) {
-          appendNewlineIfNeeded()
+          appendNewlineIfNeeded("list")
           let indent = CGFloat(item.depth * 14)
           let para = NSMutableParagraphStyle()
           para.firstLineHeadIndent = indent
@@ -501,7 +522,7 @@ private struct MarkdownAttributedBuilder {
         pLines.append(nxt)
         i += 1
       }
-      appendNewlineIfNeeded()
+      appendNewlineIfNeeded("paragraph")
       let para = NSMutableParagraphStyle()
       para.paragraphSpacing = theme.paragraphSpacing
       para.minimumLineHeight = theme.lineHeight
@@ -509,7 +530,7 @@ private struct MarkdownAttributedBuilder {
       out.append(buildInline(pLines.joined(separator: "\n"), baseFont: font, baseColor: theme.textColor, para: para, isBold: false, isItalic: false))
     }
 
-    return out
+    return (out, last)
   }
 
   private func fontWithTraits(size: CGFloat, bold: Bool, italic: Bool) -> UIFont {

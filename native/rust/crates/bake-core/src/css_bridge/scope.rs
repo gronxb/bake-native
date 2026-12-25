@@ -34,13 +34,13 @@ pub(super) struct Built<B: CssBackend> {
 }
 
 impl<B: CssBackend> Built<B> {
-    pub(super) fn new(sheets: &[SheetEntry<B>], key: Option<&str>, env: MediaEnvironment) -> Self {
+    pub(super) fn new(sheets: &[SheetEntry<B>], key: Option<&str>, env: MediaEnvironment, host_draws_switch: bool) -> Self {
         let refs: Vec<&B::Sheet> = sheets
             .iter()
             .filter(|s| key.is_none() || s.key.as_deref() == key)
             .map(|s| &s.sheet)
             .collect();
-        let resolver = B::build_resolver(&refs, env);
+        let resolver = B::build_resolver(&refs, env, host_draws_switch);
         let root = Arc::new(resolver.root_style().clone());
         Self { resolver, root }
     }

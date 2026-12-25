@@ -1,5 +1,5 @@
 //! Rasterize custom faces and DirectWrite lines, including shadows and decorations.
-use super::{TextPaintParams, argb_to_hsla, paint_underline_quad, spaced_width, wrap_text_lines_styled};
+use super::{TextPaintParams, argb_to_hsla, paint_underline_quad, spaced_width};
 use crate::element::box_paint::paint_with_opacity;
 use crate::images::SvgImageCache;
 use crate::text_shadows::{ShadowedText, TextMask};
@@ -27,37 +27,24 @@ pub(super) fn paint_custom_face_text(
     let lh_f = if p.line_height > 0.0 { p.line_height } else { natural_lh };
     let lh = px(lh_f);
     let ls = p.letter_spacing;
-    let measure = |text: &str| {
+    let advance = |text: &str| {
         if text.is_empty() {
             return 0.;
         }
-        let base = app_fonts.borrow_mut().measure_line_width_directed(
+        app_fonts.borrow_mut().measure_line_width_directed(
             text, p.font_family, p.default_font, p.font_size, p.font_weight,
             p.italic, p.rtl, p.font_variant_numeric,
-        ).unwrap_or(0.);
-        spaced_width(text, base, ls)
+        ).unwrap_or(0.)
     };
+    let measure = |text: &str| spaced_width(text, advance(text), ls);
     let ellipsis_width = || app_fonts.borrow_mut()
         .ellipsis_width(p.font_family, p.default_font, p.font_size, p.font_weight, p.italic)
         .unwrap_or(0.);
-    let fits_single = !p.ellipsis && !p.text.contains('\n')
-        && p.fits_single(measure(p.text), content_w, content_h, lh_f);
     let wrapped = if p.inserted_ellipsis {
         // An empty line with an ellipsis: drawn with the glyph the core measured.
         vec![(String::new(), true)]
-    } else if fits_single {
-        vec![(p.text.to_owned(), false)]
     } else {
-        wrap_text_lines_styled(
-            p.text,
-            content_w,
-            p.max_lines,
-            p.ellipsis,
-            p.preserve_spaces,
-            p.nowrap,
-            p.word_break,
-            |seg| if p.ellipsis && seg == "…" { ellipsis_width() } else { measure(seg) },
-        )
+        p.line_rule().lines(p.text, [content_w, content_h], lh_f, advance, ellipsis_width)
     };
     let asc_r = bake_text::round_device(f64::from(font_asc.abs()), s) as f32;
     let desc_r = bake_text::round_device(f64::from(font_desc.abs()), s) as f32;
@@ -72,6 +59,7 @@ pub(super) fn paint_custom_face_text(
     let (eff_argb, eff_opacity) = (colors.paint, colors.opacity);
     for (idx, (line, has_ell)) in wrapped.iter().enumerate() {
         if line.is_empty() && !*has_ell {
+            p.keep_line(svg_cache, "", false, 0.0);
             continue;
         }
         let align_str = if !*has_ell && (matches!(p.text_align, 1 | 2) || (p.rtl && !p.preserve_spaces)) {
@@ -86,6 +74,7 @@ pub(super) fn paint_custom_face_text(
             2 => (content_w - line_w).max(0.0),
             _ => 0.0,
         };
+        p.keep_line(svg_cache, paint_str, *has_ell, x_off);
         let x_pos = f32::from(text_bounds.origin.x) + x_off;
         let y_pos = f32::from(text_bounds.origin.y + lh * (idx as f32));
         let target_baseline = bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
