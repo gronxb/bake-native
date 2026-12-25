@@ -20,7 +20,7 @@ const { chromium } = createRequire(join(import.meta.dirname, '../e2e/package.jso
 
 const setup = `const roots = [];
 globalThis.mount = () => { const box = document.body.appendChild(document.createElement('div')); roots.push(makeRoot(box)); return roots.length - 1; };
-globalThis.show = (i, style, name, kind) => { roots[i](style, name, kind); return true; };`;
+globalThis.show = (i, style, name, kind) => { return roots[i](style, name, kind); };`;
 const APPS = {
   react: {
     source: `import { createRoot } from 'react-dom/client'; import { flushSync } from 'react-dom'; import { KeyboardAwareScrollView, KeyboardToolbar, List, Modal, SafeAreaView, Text, View } from '@bake-native/react';
@@ -191,6 +191,31 @@ for (const name of ['react', 'octane'] as const) {
           return getComputedStyle(all[all.length - 1]).padding;
         });
         assert.equal(used, '0px');
+      });
+
+      test('a custom property reaches a grandchild, changes, and goes again', async () => {
+        const colors = await page.evaluate(() => {
+          const { mount, show } = globalThis as any;
+          const index = mount();
+          let leaf: Element | undefined;
+          return [{ '--accent': 'red', '--count': 2 }, { '--accent': 'blue', '--count': 3 }, { '--count': 3 }, {}].map(
+            (style) => {
+              const view = show(index, style).firstElementChild;
+              if (!leaf) {
+                view.innerHTML = '<p><b style="color:var(--accent,lime);opacity:calc(var(--count,1) / 10)"></b></p>';
+                leaf = view.querySelector('b')!;
+              }
+              const { color, opacity } = getComputedStyle(leaf);
+              return color + ' ' + opacity;
+            },
+          );
+        });
+        assert.deepEqual(colors, [
+          'rgb(255, 0, 0) 0.2',
+          'rgb(0, 0, 255) 0.3',
+          'rgb(0, 255, 0) 0.3',
+          'rgb(0, 255, 0) 0.1',
+        ]);
       });
 
       for (const [title, family] of Object.entries(FAMILIES)) {

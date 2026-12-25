@@ -99,6 +99,8 @@ export const SCENARIOS = {
   'effect-focus-react': scenario('react/effect-focus'),
   'layer-focus': scenario('octane/layer-focus'),
   'layer-focus-react': scenario('react/layer-focus'),
+  'focus-ring': scenario('octane/focus-ring'),
+  'focus-ring-react': scenario('react/focus-ring'),
   'event-targets-react': scenario('react/event-targets'),
   'field-focus-value': scenario('octane/field-focus-value'),
   'field-font': scenario('octane/field-font'),

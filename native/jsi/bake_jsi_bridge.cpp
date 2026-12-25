@@ -260,10 +260,35 @@ void JsiBridge::evalBundle(const uint8_t *bytes, size_t len, const std::string &
   drainMicrotasks();
 }
 
+namespace {
+
+const bake_jsi_value *field(const bake_jsi_value *extra, const char *key) {
+  if (!extra || extra->kind != BAKE_JSI_OBJECT) return nullptr;
+  for (size_t i = 0; i < extra->keys.size() && i < extra->items.size(); i++) {
+    if (extra->keys[i] == key) return &extra->items[i];
+  }
+  return nullptr;
+}
+
+// Tells the core about a `keydown` before the page hears of it. Hosts report hardware keys to the
+// core themselves; typing on a soft keyboard is only seen here.
+void noteKeyDown(void *core, const char *type, const bake_jsi_value *extra) {
+  if (std::strcmp(type, "keydown") != 0) return;
+  bool shortcut = false;
+  for (const char *key : {"ctrlKey", "altKey", "metaKey"}) {
+    const bake_jsi_value *held = field(extra, key);
+    shortcut |= held && held->kind == BAKE_JSI_BOOL && held->boolean != 0;
+  }
+  bake_jsi_core_note_key_down(core, shortcut ? 1 : 0);
+}
+
+} // namespace
+
 int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, const bake_jsi_value *extra) {
   if (!type || type[0] == '\0') {
     return 0;
   }
+  noteKeyDown(doc_.ctx, type, extra);
   jsi::Value fnVal = rt_.global().getProperty(rt_, "__bnDispatch");
   if (!fnVal.isObject() || !fnVal.getObject(rt_).isFunction(rt_)) {
     return 0;

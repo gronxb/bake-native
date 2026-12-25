@@ -10,7 +10,7 @@ use gpui::{
 
 use crate::fonts::AppFontRegistry;
 use crate::text_field::{
-    FieldLines, FieldStyle, Rect, ShownText, field_insets, field_line_height, field_text_height,
+    FieldLines, FieldStyle, Rect, ShownText, field_line_height, field_text_height,
     text_in_line,
 };
 
@@ -137,7 +137,7 @@ pub(super) fn paint_text_control(
         font_size,
         p.letter_spacing,
     );
-    let inner = inset_bounds(p.bounds, field_insets(p.insets));
+    let inner = inset_bounds(p.bounds, p.insets);
     let style = FieldStyle {
         width: inner.size.width.into(),
         height: inner.size.height.into(),
