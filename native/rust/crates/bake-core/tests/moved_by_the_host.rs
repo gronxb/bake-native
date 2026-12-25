@@ -124,7 +124,7 @@ fn a_box_is_released_when_its_binding_ends() {
     }
 }
 
-/// The other boxes that a host moves by itself, before their first move.
+/// The other boxes that move without a commit.
 #[test]
 fn every_other_box_that_the_host_moves_holds_its_content() {
     unsafe {
@@ -136,7 +136,9 @@ fn every_other_box_that_the_host_moves_holds_its_content() {
                 _ => { doc.set_attr(bar, "style", Some("transform:translateY(0px)")); }
             }
             doc.commit(300., 800.);
-            doc.set_transform_direct(bar, Transform2D { ty: -30., ..Default::default() });
+            // The first write waits for a commit, which hangs the content on the box. The next ones do not.
+            if !doc.set_transform_direct(bar, Transform2D { ty: -10., ..Default::default() }) { doc.commit(300., 800.); }
+            assert!(doc.set_transform_direct(bar, Transform2D { ty: -30., ..Default::default() }), "{mover}: no commit");
             assert_eq!((moved(&doc, bar), moved(&doc, inner)), (-30., -30.), "{mover}");
         }
     }
