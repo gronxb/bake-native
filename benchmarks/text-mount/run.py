@@ -7,9 +7,10 @@ The pairs, their order, the 95 % range and the rule are those of ../gate/gate.py
 ios needs SIM, the simulator's id. android needs SERIAL and FLING_JAR (tools/android-fling of keep/738-fling at d94d09280).
 TEXT_KINDS, for example "wrapped", leaves the pages of the other texts out. Without it all three run.
 REMOUNT_PAGES, for example "text-label-remount", does the same for the two pages of android-remount.
+android needs LANES too: the list of the lanes on this machine, see beside.mjs. What of ours ran beside the row is the first line of the result.
 MIN_FREE_MIB, for example 31000: below it the row stops between two pairs, without a table. Nothing else has to watch the disk or the load.
 """
-import os, re, shutil, subprocess, sys
+import contextlib, io, os, re, shutil, subprocess, sys
 
 if sys.version_info < (3, 9):
     sys.exit("Python 3.9 or newer is needed")
@@ -44,7 +45,7 @@ def problems(kind, outs, env):
     ios = kind.startswith("ios")
     app = "BakeTextIOS.app" if ios else "text.apk"
     found = [f"{out}/{file} is missing: run build.sh" for out in outs for file in ("commit", app) if not os.path.exists(f"{out}/{file}")]
-    found += [f"{name} is not set" for name in (("SIM",) if ios else ("SERIAL", "FLING_JAR")) if not env.get(name)]
+    found += [f"{name} is not set" for name in (("SIM",) if ios else ("SERIAL", "FLING_JAR", "LANES")) if not env.get(name)]
     if env.get("FLING_JAR") and not ios and not os.path.isfile(env["FLING_JAR"]):
         found.append(f"FLING_JAR={env['FLING_JAR']} is not a file")
     return found + [f"{tool} is not in PATH" for tool in (("xcrun",) if ios else ("adb", "node")) if not shutil.which(tool)]
@@ -70,15 +71,24 @@ def free_mib():
     return disk.f_bavail * disk.f_frsize >> 20
 
 
-def between_pairs(command, note, limit, free=free_mib, load=os.getloadavg):
-    """The command, with a look at load and free space before each pair. It starts no program, and it never looks between the two sides of a pair."""
+def beside(state, lanes):
+    """The line of beside.mjs: what of ours was seen since the first look with this state."""
+    look = subprocess.run(["node", f"{HERE}/beside.mjs", "look", state, lanes], capture_output=True, text=True)
+    if look.returncode:
+        sys.exit(f"STOPPED, no result: {look.stderr[-500:]}")
+    return look.stdout.strip()
+
+
+def between_pairs(command, note, limit, free=free_mib, load=os.getloadavg, ours=lambda: ""):
+    """The command, with a look at load, free space and our own programs before each pair. It never looks between the two sides of a pair."""
     calls = 0
 
     def looked(kind, out):
         nonlocal calls
         if calls % 2 == 0:
             now = free()
-            note(f"pair {calls // 2} load {load()[0]:.2f} free {now} MiB")
+            busy, seen = load()[0], ours()  # the load first: the look at our programs starts two programs itself
+            note("; ".join(part for part in (f"pair {calls // 2} load {busy:.2f} free {now} MiB", seen) if part))
             if now < limit:
                 sys.exit(f"STOPPED before pair {calls // 2}: {now} MiB free, the limit is {limit}. No result.")
         calls += 1
@@ -130,5 +140,15 @@ if __name__ == "__main__":
         with open(f"{a[4]}/{a[0]}-{a[1]}-host.txt", "a") as f:
             f.write(line + "\n")
 
-    gate.command, gate.parse = between_pairs(command, note, int(os.environ.get("MIN_FREE_MIB", "0"))), parse
-    sys.exit(gate.main(*a))
+    state = f"{a[4]}/{a[0]}-{a[1]}-beside.json"
+    if os.path.exists(state):
+        sys.exit(f"{state} is there: a run is not repeated in its folder")
+    ours = (lambda: beside(state, os.environ["LANES"])) if a[0].startswith("android") else lambda: ""
+    gate.command, gate.parse = between_pairs(command, note, int(os.environ.get("MIN_FREE_MIB", "0")), ours=ours), parse
+    said = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(said):
+            done = gate.main(*a)
+    finally:  # first what ran beside it, then the numbers
+        print("\n".join(text for text in (ours(), said.getvalue().strip()) if text))
+    sys.exit(done)

@@ -1,5 +1,5 @@
 // The trial of the remount pages, before any lease of label or wrapped: how much 60, 120 and 180 remounts differ from start to start, on `main` alone.
-//   trial.mjs run <out-main> <results>    12 starts of each page, built with REMOUNT_BLOCKS=3. Needs SERIAL and FLING_JAR
+//   trial.mjs run <out-main> <results>    12 starts of each page, built with REMOUNT_BLOCKS=3. Needs SERIAL, FLING_JAR and LANES, see beside.mjs
 //   trial.mjs read <results>              the table again
 // None of its times counts for a row.
 import { execFileSync } from 'node:child_process';
@@ -7,6 +7,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { besideLine, watcher } from './beside.mjs';
 import { onlyKnown } from './host-processes.mjs';
 import { chanceAfter, runsOf } from './round-math.mjs';
 import { freeMib } from './rounds.mjs';
@@ -83,11 +84,13 @@ function main([action, ...rest]) {
     throw new Error('see the first lines of this file');
   const file = join(results, 'trial.jsonl');
   if (action === 'run') {
-    const { SERIAL, FLING_JAR } = process.env;
-    if (!SERIAL || !FLING_JAR) throw new Error('SERIAL or FLING_JAR is not set');
+    const { SERIAL, FLING_JAR, LANES } = process.env;
+    if (!SERIAL || !FLING_JAR || !LANES) throw new Error('SERIAL, FLING_JAR or LANES is not set');
     if (readFileSync(join(rest[0], 'blocks'), 'utf8').trim() !== '3')
       throw new Error('build main with REMOUNT_BLOCKS=3');
     onlyKnown();
+    const beside = watcher(LANES);
+    beside(); // the first look only remembers
     mkdirSync(results, { recursive: true });
     writeFileSync(file, '', { flag: 'wx' });
     const note = (line) => appendFileSync(file, JSON.stringify(line) + '\n');
@@ -116,6 +119,7 @@ function main([action, ...rest]) {
           seconds: (Date.now() - began) / 1000,
           freeMib: freeMib(),
           load: loadavg()[0],
+          beside: beside(),
         });
       }
     note({ freeMib: freeMib(), load: loadavg()[0], at: new Date().toISOString() });
@@ -124,6 +128,7 @@ function main([action, ...rest]) {
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line));
+  console.log(besideLine(lines.flatMap((line) => line.beside ?? [])));
   console.log(report(lines.filter((line) => line.blocks)));
   console.log(
     `free space: ${lines[0].freeMib} MiB before, ${lines.at(-1).freeMib} MiB after, ${lines[0].at} to ${lines.at(-1).at ?? 'broken off'}`,

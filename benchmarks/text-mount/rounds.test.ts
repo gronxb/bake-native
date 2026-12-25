@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { blocksOf, waiting } from './android.mjs';
+import { besideLine, lanesOf, look, newSince, watcher } from './beside.mjs';
 import { LIST, patternsOf, processesOf, unknown } from './host-processes.mjs';
 import { chance, changesOf, judge, median, orderOf, runsOf, summary } from './round-math.mjs';
-import { checkedPlan, finishedRounds, lease, report, timeOf } from './rounds.mjs';
+import { besideOf, checkedPlan, finishedRounds, lease, report, timeOf } from './rounds.mjs';
 import { chosen, report as trialReport, spreadOf, startOf, table } from './trial.mjs';
 
 const PLAN = {
@@ -110,7 +111,8 @@ function runLease({
   free = () => 40_000,
   boot = () => 'a',
   known = () => {},
-}: { breaks?: number; free?: () => number; boot?: () => string; known?: () => void } = {}) {
+  beside = () => [],
+}: { breaks?: number; free?: () => number; boot?: () => string; known?: () => void; beside?: () => object[] } = {}) {
   const lines: Record<string, unknown>[] = [];
   const said: string[] = [];
   let runs = 0;
@@ -118,6 +120,7 @@ function runLease({
     free,
     boot,
     known,
+    beside,
     load: () => 1,
     write: (line: Record<string, unknown>) => lines.push(line),
     say: (line: string) => said.push(line),
@@ -183,6 +186,84 @@ test('a program of ours that is not on the list stops a lease before its first r
   });
   expect([runs, whole]).toEqual([0, false]);
   expect(lines.at(-1)).toMatchObject({ end: 'broke off', finished: 0, reason: 'not on the list: 90 java' });
+});
+
+const LANES = lanesOf('# ours\nlane-a /a/one.jsonl\nlane-b /a/two.jsonl\n');
+const STARTED = PS.split('\n')
+  .map((line) => line.replace(/^( *\d+ +\d+ \S+ +)/, '$1Fri Dec 25 14:00:00 2026 '))
+  .join('\n');
+const seen = (ps: string, times: Record<string, number>) =>
+  look({
+    lanes: LANES,
+    patterns: patternsOf(EMULATOR),
+    ps: () => ps,
+    time: (file: string) => times[file]!,
+    user: 'me',
+    self: 71,
+  });
+
+test('a lane that wakes during a lease is seen after its pair, also when its commands are over', () => {
+  // A real case: five entries of one lane beside a row, with a look after each pair of 16 seconds.
+  const at = (time: string) => Date.parse(`2026-12-25T${time}`);
+  const entries = ['14:16:57', '14:18:55', '14:21:10', '14:23:10', '14:47:30'].map(at);
+  const file = (now: number) => entries.findLast((entry) => entry <= now) ?? 0;
+  let now = at('14:09:42');
+  const next = watcher('', () => seen(STARTED, { '/a/one.jsonl': 0, '/a/two.jsonl': file(now) }));
+  const found: object[] = [...next()];
+  for (; now < at('14:51:14');) {
+    now += 16_000;
+    found.push(...next());
+  }
+  expect(found).toEqual(
+    ['14:16:57', '14:18:55', '14:21:10', '14:23:10', '14:47:30'].map((time) => ({ lane: 'lane-b', at: time })),
+  );
+  expect(besideLine(found)).toContain('RAN BESIDE IT, 5 times: 14:16:57 lane-b');
+});
+
+test('a process of ours that starts during a lease is seen with its time and without its arguments', () => {
+  const times = { '/a/one.jsonl': 1, '/a/two.jsonl': 2 };
+  const before = seen(STARTED, times);
+  expect(newSince(before, seen(STARTED, times))).toEqual([]);
+  const later = `${STARTED}
+   90     1 me       Fri Dec 25 14:23:09 2026 /usr/bin/git fetch secret
+   91     1 me       Fri Dec 25 14:24:09 2026 /opt/sdk/emulator/helper
+   92     1 other    Fri Dec 25 14:24:09 2026 /usr/bin/git fetch`;
+  const found = newSince(before, seen(later, times));
+  expect(found).toEqual([
+    { process: 'git', at: '14:23:09', listed: false },
+    { process: 'helper', at: '14:24:09', listed: true },
+  ]);
+  expect(besideLine(found)).toBe(
+    'SOMETHING OF OURS RAN BESIDE IT, 1 times: 14:23:09 git; new processes of known programs: 14:24:09 helper',
+  );
+  expect(() => seen(PS, times)).toThrow('does not say when');
+  // The number of an ended process can come back.
+  expect(newSince(before, seen(STARTED.replace('14:00:00 2026 /opt', '14:30:00 2026 /opt'), times))).toHaveLength(1);
+});
+
+test('the lanes are a fixed list, and a file that is gone is an error without its path', () => {
+  expect(() => lanesOf('# nobody')).toThrow('empty');
+  for (const wrong of ['lane-a', 'lane-a one.jsonl', 'lane-a /a/*.jsonl'])
+    expect(() => lanesOf(wrong), wrong).toThrow('not');
+  expect(() => lanesOf('a /one\na /two')).toThrow('twice');
+  const gone = () => {
+    throw new Error('no such file /a/one.jsonl');
+  };
+  expect(() => look({ lanes: LANES, patterns: [], ps: () => STARTED, time: gone, user: 'me', self: 71 })).toThrow(
+    /^the session file of lane-a cannot be read$/,
+  );
+});
+
+test('what ran beside a lease is in the line of its round, and in the first line of the answer', () => {
+  const woke = { lane: 'lane-b', at: '14:23:10' };
+  const looks: object[][] = [[], [], [woke]];
+  const { lines, said } = runLease({ beside: () => looks.shift() ?? [] });
+  expect(lines.filter((line) => line.beside)).toMatchObject([{ round: 1, beside: [woke] }]);
+  expect(said.at(-1)).toBe('SOMETHING OF OURS RAN BESIDE IT, 1 times: 14:23:10 lane-b');
+  const text = (all: object[]) => all.map((line) => JSON.stringify(line)).join('\n') + '\n';
+  expect(besideOf([text(lines), text(runLease().lines)])).toBe(
+    'lease 1: SOMETHING OF OURS RAN BESIDE IT, 1 times: 14:23:10 lane-b\nlease 2: nothing of ours was seen beside it',
+  );
 });
 
 test('each line of the list has a reason, and none lets everything through', () => {

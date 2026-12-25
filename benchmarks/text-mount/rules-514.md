@@ -158,6 +158,13 @@ its conditions. No run of the new side has started.
 - **Nothing of ours runs beside a row.** Before the first run, `rounds.mjs` and `trial.mjs` list our own processes on the machine and stop when one is not on `host-processes.txt`.
   - **The filled list stays on the machine that measures.** It names private programs, so it goes into no branch, pull request, issue or message. The file in this folder stays empty.
   - The SHA-256 of the filled list stands beside the result of the trial and of each lease. After a change of the list, both hashes and the reason stand there.
+- **Before each lease, the lane that times asks every lane on the machine to end its watches and timers.** Its start line names the lanes that answered.
+  A lane's own watch can wake it during a lease: a monitor, a timer, a watched pull request or a message.
+- **What starts during a lease is written down too.** `beside.mjs` looks between two rounds, or two pairs of `run.py`, and never inside one. It sees our processes that are new,
+  and the time of the last change of each lane's session file. A process that starts and ends inside a pair is only seen through that file.
+  - `LANES` names a list with a line for each lane: a short name and the path of its session file. Each lane names its own. No folder is searched and no file is opened.
+    The list stays on the machine that measures.
+  - **If something of ours ran, the first line of the result says so,** with the time and the lane's short name or the program's name. It is sent first and alone; the audit decides before the numbers are read.
 - **A lease that stopped before its first run is not started,** so it may start again. This holds only when its file has no line of a round, says `"finished":0`, and the
   reason is the process check or the free space at the start. The file is kept as `lease-<n>.not-started-<k>.jsonl`. If the same lease is stopped three times, it does not
   try again before the cause is known.

@@ -3,13 +3,14 @@
 //   rounds.mjs judge <plan.json> <results>            the answer. It refuses while a lease is missing
 // The plan: { "kind": "remount", "page": "text-label-remount", "rounds": 48, "leases": 2, "sides": { "main": <out>, "new": <out>, "planted": <out> } },
 // with folders of build.sh. The rounds and the leases are fixed in it before the first lease: the first lease copies it, and later ones have to have the same.
-// lease needs SERIAL and FLING_JAR, as run.py does.
+// lease needs SERIAL and FLING_JAR, as run.py does, and LANES: the list of the lanes on this machine, see beside.mjs.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
 import { homedir, loadavg } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { besideLine, watcher } from './beside.mjs';
 import { onlyKnown } from './host-processes.mjs';
 import { judge, orderOf } from './round-math.mjs';
 
@@ -50,28 +51,37 @@ export function timeOf(plan, said) {
 }
 
 /** Runs one lease. It writes a line for each finished round, and stops at the first thing that goes wrong: a round is whole or it is not there. */
-export function lease(plan, { run, free, load, boot, known, write, say, rounds = plan.rounds / plan.leases }) {
+export function lease(plan, { run, free, load, boot, known, beside, write, say, rounds = plan.rounds / plan.leases }) {
   const first = boot();
   const start = free();
   write({ boot: first, free: start, load: load() });
   let finished = 0;
+  const seen = [];
+  const looked = () => {
+    const found = beside();
+    seen.push(...found);
+    return found.length ? { beside: found } : {};
+  };
   try {
     if (start < START_MIB) throw new Error(`${start} MiB free before the lease, it needs ${START_MIB}`);
     known();
+    beside(); // the first look only remembers
     for (; finished < rounds; finished++) {
       const [space, busy] = [free(), load()];
       if (space < STOP_MIB) throw new Error(`${space} MiB free, the limit is ${STOP_MIB}`);
       const times = {};
       for (const side of orderOf(finished)) times[side] = timeOf(plan, run(side, finished));
       if (boot() !== first) throw new Error('another boot');
-      write({ round: finished, load: busy, free: space, times });
+      write({ round: finished, load: busy, free: space, times, ...looked() });
       say(`round ${finished + 1} of ${rounds} done`);
     }
   } catch (error) {
+    say(besideLine(seen));
     write({ end: 'broke off', finished, reason: String(error.message).slice(-2000), free: free() });
     say(`BROKE OFF after ${finished} whole rounds: ${String(error.message).slice(-500)}`);
     return false;
   }
+  say(besideLine(seen));
   write({ end: 'whole', finished, free: free() });
   return true;
 }
@@ -90,6 +100,19 @@ export function finishedRounds(plan, texts) {
       throw new Error(`lease ${i + 1} of ${plan.leases} has not ended: no answer before the last one`);
     return lines.filter((line) => line.times).map((line) => line.times);
   });
+}
+
+/** What ran beside each lease, of all its lines. It is the first line of the answer. */
+export function besideOf(texts) {
+  return texts
+    .map((text, i) => {
+      const found = text
+        .trim()
+        .split('\n')
+        .flatMap((line) => JSON.parse(line).beside ?? []);
+      return `lease ${i + 1}: ${besideLine(found)}`;
+    })
+    .join('\n');
 }
 
 const percent = (n) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}`;
@@ -120,14 +143,16 @@ function main([action, planFile, ...rest]) {
     const texts = Array.from({ length: plan.leases }, (_, i) =>
       existsSync(file(i + 1)) ? readFileSync(file(i + 1), 'utf8') : undefined,
     );
-    console.log(report(plan, judge(finishedRounds(plan, texts), plan.rounds)));
+    const rounds = finishedRounds(plan, texts);
+    console.log(besideOf(texts));
+    console.log(report(plan, judge(rounds, plan.rounds)));
     return;
   }
   const number = Number(rest[0]);
   if (!Number.isInteger(number) || number < 1 || number > plan.leases)
     throw new Error(`lease ${rest[0]}: the plan has ${plan.leases}`);
-  const { SERIAL, FLING_JAR } = process.env;
-  if (!SERIAL || !FLING_JAR) throw new Error('SERIAL or FLING_JAR is not set');
+  const { SERIAL, FLING_JAR, LANES } = process.env;
+  if (!SERIAL || !FLING_JAR || !LANES) throw new Error('SERIAL, FLING_JAR or LANES is not set');
   const blocks = plan.kind === 'remount' ? readFileSync(join(plan.sides.main, 'blocks'), 'utf8').trim() : '1';
   const built = {};
   for (const [side, out] of Object.entries(plan.sides)) {
@@ -151,6 +176,7 @@ function main([action, planFile, ...rest]) {
   const done = lease(plan, {
     free: freeMib,
     known: onlyKnown,
+    beside: watcher(LANES),
     load: () => loadavg()[0],
     boot: () =>
       execFileSync('adb', ['-s', SERIAL, 'shell', 'cat /proc/sys/kernel/random/boot_id'], { encoding: 'utf8' }).trim(),
