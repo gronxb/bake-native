@@ -73,9 +73,10 @@ unsafe fn times(count: usize, warm: usize, times: usize) -> Vec<f64> {
     replace(count, warm, times).into_iter().map(|(ms, _)| ms).collect()
 }
 
-/// No time: the most steps of the sibling search in one of 5 changes.
+/// No time: the most and the fewest steps of the sibling search in one of 5 changes.
 pub unsafe fn count() {
-    println!("COUNT rows-100 {}", replace(100, 2, 5).into_iter().map(|(_, steps)| steps).max().unwrap());
+    let steps: Vec<u64> = replace(100, 2, 5).into_iter().map(|(_, steps)| steps).collect();
+    println!("COUNT rows-100 {} {}", steps.iter().max().unwrap(), steps.iter().min().unwrap());
 }
 
 unsafe fn mount(rule: &str, count: usize) -> f64 {

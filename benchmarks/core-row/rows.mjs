@@ -90,23 +90,41 @@ export function patched(text, changes) {
   return text;
 }
 
-/** The counts of one side: { <page>: steps }. A program without the counter says 0, and that throws. */
+/** The counts of one side: { <page>: { steps, least } }, the most and the fewest of its changes. A program without the counter says 0, and that throws. */
 export function countsOf(said, pages) {
-  const counts = Object.fromEntries([...said.matchAll(/^COUNT (\S+) (\d+)$/gm)].map(([, page, steps]) => [page, Number(steps)]));
-  if (!pages.every((page) => counts[page] > 0)) throw new Error(`no counts of ${pages.join(', ')}: ${said.slice(-300)}`);
+  const counts = Object.fromEntries(
+    [...said.matchAll(/^COUNT (\S+) (\d+) (\d+)$/gm)].map(([, page, steps, least]) => [
+      page,
+      { steps: Number(steps), least: Number(least) },
+    ]),
+  );
+  if (!pages.every((page) => counts[page]?.least > 0)) throw new Error(`no counts of ${pages.join(', ')}: ${said.slice(-300)}`);
   return counts;
 }
 
-/** The answer of the pages whose count decides: no side may take more steps than `main`. `counts`: { <side>: { <page>: steps } }. */
-export const countAnswer = (counts, pages, sides) =>
+/** The answer of the pages whose count decides: no side may take more steps than `main`. `counts`: { <side>: countsOf }. `note`: what the count leaves out. */
+export const countAnswer = (counts, pages, sides, note) =>
   pages
     .flatMap((page) =>
       sides.map((side) => {
-        const [steps, base] = [counts[side][page], counts.main[page]];
-        return `${side} ${page}: ${steps <= base ? 'ok' : 'ABOVE main'} by the count (${steps} steps, main ${base})`;
+        const [steps, base] = [counts[side][page].steps, counts.main[page].steps];
+        return `${side} ${page}: ${steps <= base ? 'ok' : 'ABOVE main'} by the count (${steps} steps, main ${base}${note ? `; ${note}` : ''})`;
       }),
     )
     .join(', ');
+
+/** The lines about the counts, before the trial. A number of `main` other than `expected` is said, and stops nothing. */
+export const countLines = (counts, expected = {}) => [
+  ...Object.entries(counts).flatMap(([side, pages]) =>
+    Object.entries(pages).map(
+      ([page, { steps, least }]) =>
+        `count, no time: ${side} ${page} ${steps} steps, ${least === steps ? 'the same in each change' : `NOT THE SAME in each change, the fewest ${least}`}`,
+    ),
+  ),
+  ...Object.entries(expected)
+    .filter(([page, steps]) => counts.main[page].steps !== steps)
+    .map(([page, steps]) => `NOT AS EXPECTED: main ${page} has ${counts.main[page].steps} steps, by the code ${steps}. The row goes on`),
+];
 
 /** Throws when a page of `limitUs` or `elseCounted` does not decide, when nothing counts it, or when a limit has no number yet. */
 export function checkLimits({ decides, limitUs = {}, elseCounted = [], countPatch }) {
@@ -287,11 +305,12 @@ function count(row, out) {
     Object.keys(row.sides).map((side) => [side, countsOf(start(join(out, 'counted', side), { PROBE: 'count' }), row.elseCounted)]),
   );
   writeFileSync(join(out, 'counts.json'), JSON.stringify(counts));
+  countLines(counts, row.countExpected).forEach((line) => console.log(line));
 }
 const countsIn = (row, out) => (row.elseCounted?.length ? JSON.parse(readFileSync(join(out, 'counts.json'), 'utf8')) : {});
 /** For the pages that decide no more by their time. */
 const byCountOf = (row, counts, deciding) =>
-  countAnswer(counts, row.decides.filter((page) => !deciding.includes(page)), sidesOf(row));
+  countAnswer(counts, row.decides.filter((page) => !deciding.includes(page)), sidesOf(row), row.countNote);
 
 function timed(row, out, end) {
   const { decides } = row;
@@ -306,8 +325,7 @@ function timed(row, out, end) {
   listsUsed().forEach(say);
   say(`watched lanes: ${lanesNow().map(({ name }) => name).join(', ')}`);
   const counts = countsIn(row, out);
-  for (const [side, pages] of Object.entries(counts))
-    for (const [page, steps] of Object.entries(pages)) say(`count, no time: ${side} ${page} ${steps} steps`);
+  if (row.elseCounted?.length) countLines(counts, row.countExpected).forEach(say);
   for (const [, line] of run('main', { PROBE: 'once' }).matchAll(/^SAY (.*)$/gm)) say(line);
 
   // The trial: how far two starts of main are apart, and how long a start takes.

@@ -10,6 +10,8 @@ export default {
   },
   decides: ['rows-1000', 'rows-100'],
   elseCounted: ['rows-100'], // when it alone needs too many rounds, see rules.md
+  countNote: 'without the pass of #1176 over the changed children, by the code some hundred reads',
+  countExpected: { 'rows-100': 176_650 }, // on main, by the code. Another number is said, and the row goes on
   // For the programs that count, never for the timed ones: each child that the search for a sibling reads is one step.
   countPatch: {
     [`${crate}/src/css_bridge/element.rs`]: [

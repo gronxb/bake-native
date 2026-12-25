@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { checkLimits, countAnswer, countsOf, exitOf, foreign, lanesNow, listsUsed, notOurs, orderOf, patched, planFor, result, STEP, timesOf, verdict } from './rows.mjs';
+import { checkLimits, countAnswer, countLines, countsOf, exitOf, foreign, lanesNow, listsUsed, notOurs, orderOf, patched, planFor, result, STEP, timesOf, verdict } from './rows.mjs';
 
 test.each([[['a']], [['a', 'b']]])('each run has each place, and follows each other run, equally often: %s', (sides) => {
   const orders = Array.from({ length: STEP }, (_, round) => orderOf(round, sides));
@@ -81,7 +81,11 @@ test('a page that alone needs too many rounds decides no more by its time, when 
 });
 
 test('then its count decides: no side takes more steps than main', () => {
-  const counts = { main: { small: 10 }, a: { small: 10 }, b: { small: 11 } };
+  const counts = {
+    main: { small: { steps: 10, least: 10 } },
+    a: { small: { steps: 10, least: 9 } },
+    b: { small: { steps: 11, least: 11 } },
+  };
   const said = countAnswer(counts, ['small'], ['a', 'b']);
   expect(said).toBe('a small: ok by the count (10 steps, main 10), b small: ABOVE main by the count (11 steps, main 10)');
   const quiet = Array.from({ length: 24 }, () => []);
@@ -92,8 +96,15 @@ test('then its count decides: no side takes more steps than main', () => {
   expect(fine.lines.at(-1)).toBe('ANSWER: a big: ok, a small: ok by the count (10 steps, main 10)');
   // Both decide by their times: the count says nothing.
   expect(countAnswer(counts, [], ['a', 'b'])).toBe('');
-  expect(countsOf('\nCOUNT small 12\nok\n', ['small'])).toEqual({ small: 12 });
-  for (const wrong of ['COUNT small 0\n', 'COUNT big 3\n', '']) expect(() => countsOf(wrong, ['small'])).toThrow('no counts of small');
+  expect(countAnswer(counts, ['small'], ['a'], 'without x')).toBe('a small: ok by the count (10 steps, main 10; without x)');
+  expect(countLines(counts, { small: 10 })).toEqual([
+    'count, no time: main small 10 steps, the same in each change',
+    'count, no time: a small 10 steps, NOT THE SAME in each change, the fewest 9',
+    'count, no time: b small 11 steps, the same in each change',
+  ]);
+  expect(countLines(counts, { small: 12 }).at(-1)).toBe('NOT AS EXPECTED: main small has 10 steps, by the code 12. The row goes on');
+  expect(countsOf('\nCOUNT small 12 11\nok\n', ['small'])).toEqual({ small: { steps: 12, least: 11 } });
+  for (const wrong of ['COUNT small 0 0\n', 'COUNT small 3 0\n', 'COUNT small 3\n', 'COUNT big 3 3\n', '']) expect(() => countsOf(wrong, ['small'])).toThrow('no counts of small');
 });
 
 test('the counter goes to every place or nowhere, and the pages of #1176 have theirs', async () => {

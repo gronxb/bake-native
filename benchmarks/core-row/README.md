@@ -7,6 +7,12 @@ pnpm exec vitest run benchmarks/core-row     # 13 tests, green
 LANES=<list> bash benchmarks/core-row/row.sh benchmarks/core-row/1176 <new folder>
 ```
 
+To see only whether everything compiles and counts, without the quiet part (a new folder, and none of it is used later):
+
+```sh
+mkdir <new folder> && ~/.bake-slots/slot heavy -- bash benchmarks/core-row/row.sh "$PWD/benchmarks/core-row/1176" <new folder, absolute> build
+```
+
 Start it in a clean checkout of this branch, straight from the shell. It does everything else itself.
 `<list>` is an absolute path to the list of the lanes on this machine, as `../text-mount/beside.mjs` describes it. It stays on the machine. Without it, or when a file on it cannot be read, nothing starts.
 The owner's programs are in two more lists on the machine, `~/.bench-host/owner-programs.txt` for `own.py` and `~/.bench-host/quiet-exceptions.txt` for the quiet check. No file of this branch names one. The report has the SHA-256 of the three lists, not their content.
@@ -17,8 +23,8 @@ A folder beside `1176/` with three files:
 
 | File | What is in it |
 | --- | --- |
-| `row.mjs` | the title, `main` and one or two other commits with their full SHAs, and the pages that decide. `limitUs: { <page>: <number> }` is optional: for that page the limit is so many us more for one item, in place of 3 %. Without a number nothing starts. `elseCounted: [<page>]` is optional too: when the trial needs more than 168 rounds only because of these pages, the others decide by time, and for these a count decides that may not be above the one of `main`. It needs `countPatch: { <file>: [[from, to, places]] }`, which puts the counter into each side |
-| `pages.rs` | `PAGES`: for each page its name, its number of items and one function that returns times in ms. `once()`: runs one time on `main` alone, each line `SAY <text>` goes into the report. It may be empty. `count()`: with the counter in, `COUNT <page> <number>` for each page in `elseCounted`. It may be empty as well when there is none |
+| `row.mjs` | the title, `main` and one or two other commits with their full SHAs, and the pages that decide. `limitUs: { <page>: <number> }` is optional: for that page the limit is so many us more for one item, in place of 3 %. Without a number nothing starts. `elseCounted: [<page>]` is optional too: when the trial needs more than 168 rounds only because of these pages, the others decide by time, and for these a count decides that may not be above the one of `main`. It needs `countPatch: { <file>: [[from, to, places]] }`, which puts the counter into each side. `countNote` says in the answer what the count leaves out, and `countExpected: { <page>: <number> }` what `main` should have: another number is said before the trial and stops nothing |
+| `pages.rs` | `PAGES`: for each page its name, its number of items and one function that returns times in ms. `once()`: runs one time on `main` alone, each line `SAY <text>` goes into the report. It may be empty. `count()`: with the counter in, `COUNT <page> <most> <fewest>` of its changes for each page in `elseCounted`. It may be empty as well when there is none |
 | `rules.md` | what is timed and which limit holds, written before any number |
 
 Each `.rs` file of the folder goes to `bake-core/tests/core_row/`. `crate::support` is `tests/support` of the side that is built. A page makes its own document and its own host, warms up, and checks what it drew: a wrong result has to stop the program.
