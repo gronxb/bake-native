@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { BUILD_FLAGS, CAPABILITY_FLAGS } from '../../core/test/build-flags.ts';
-import { type NativeCapabilities, nativeDefines } from './build-bundle.ts';
+import { type NativeCapabilities, nativeDefines } from '../src/build-bundle.ts';
 
 const WHERE = 'add it to, or take it out of, packages/core/test/build-flags.ts';
 

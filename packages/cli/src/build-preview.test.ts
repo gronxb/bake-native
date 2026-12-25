@@ -6,15 +6,19 @@ import { fileURLToPath } from 'node:url';
 import { compile as compileOctane } from 'octane/compiler';
 import { build } from 'vite';
 import { onTestFinished, test } from 'vitest';
-import { buildFlagDefines } from '../../core/test/build-flags.ts';
+import { type NativeCapabilities, nativeDefines } from './build-bundle.ts';
 import { emitFrames, framePlan } from './build-frames.ts';
 import { formatCaughtError, previewCommit, previewScreens } from './build-preview.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
+/** The flags of a release build whose app uses no optional feature. */
+const BUILD_FLAGS = Object.entries(
+  nativeDefines('ios', {}, new Proxy({} as NativeCapabilities, { get: () => false }), false, false),
+).filter(([name, value]) => name.startsWith('__BAKE_') && /^(true|false)$/.test(value));
+
 const NATIVE_DEFINES: Record<string, string> = {
-  ...buildFlagDefines(),
-  __BAKE_DEV__: 'false',
+  ...Object.fromEntries(BUILD_FLAGS),
   'process.env.NODE_ENV': '"production"',
 };
 

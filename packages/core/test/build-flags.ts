@@ -1,7 +1,7 @@
 // The compile-time flags that `bake build` puts into a native bundle, for whatever loads host-runtime.js without
 // that build: tests, the globals audit, the conformance run and docs/design/view-ref/probe.mjs. The definition is
 // `nativeDefines` in packages/cli/src/build-bundle.ts, which plain Node cannot load, so the names are here once and
-// packages/cli/src/build-flags.test.ts compares the two.
+// packages/cli/test/build-flags.test.ts compares the two.
 
 /** On when the app uses the feature. */
 export const CAPABILITY_FLAGS = [
