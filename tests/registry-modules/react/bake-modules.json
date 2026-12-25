@@ -312,13 +312,13 @@
       "registry": "bakenative",
       "module": "Sqlite",
       "version": "1.2.0",
-      "sha256": "0236b539f19374e17df8b1c27f2ba95c58e6b4b19f7c716de80c6d33e9e6b90d",
+      "sha256": "e68ee5d6eed655d800fd17d1543febedae9ea8c47c476b7f9d30f896335779e2",
       "files": {
         "Sqlite.kt": "08414c36b945c57eebcea06267a27c1aea8548922a421e24a12c72cf2897201c",
         "Sqlite.native.ts": "24925b3a6141068a68a43fa2fcffdf72d3a9858d698b275feab2c85e56d8050e",
         "Sqlite.swift": "4df59e18c29420165b08356dd42eeedf444c32aee2095df4bf58b2af5b98f8b1",
         "Sqlite.web.ts": "814ed6dff7686355f79aa89a8f4557576da704bccc62c351967d6a2050fecfa0",
-        "SqliteTest.kt": "d40c90f290b223a55a1a449112b3cce05338c24d3a6edd9a1218d13e178fcfc8",
+        "SqliteTest.kt": "edaec5f038f6c1878d321e428fb6267a1efcefd38edd1a4ce460df639b19cb9d",
         "SqliteTests.swift": "dcccb2e8353c8493e61d29967a7a2538c7a84ca86b602c41de27912574a9bcec",
         "sqlite.rs": "965d3d8f61c22e1fed3dcaed22619a0cdb16194b91d0f82ccd5f2f24e90a160c"
       }
