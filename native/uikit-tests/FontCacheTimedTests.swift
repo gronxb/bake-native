@@ -23,7 +23,9 @@ import XCTest
 //    The whole times of both sides of the harder case, and a normal commit, are printed for information.
 // 3. One font, still text, 1,200 frames, 5 runs, Release, stopped at 600 seconds. A run that was cut off or had other
 //    than 2 emptyings counts as not run.
-// 4. It measures a simulator on a Mac, not a phone, so it shows only the order of size.
+// 4. Right before it, the row's script runs `benchmarks/host-check/own.py --sim <the simulator>` inside `slot bench`. If a
+//    process of ours runs that is not on the list of that file, nothing starts, and the row counts as not run.
+// 5. It measures a simulator on a Mac, not a phone, so it shows only the order of size.
 //
 // One run gives both kinds: the text stays as it is up to and in the commit that empties the cache, and the next commit
 // is the harder case.
