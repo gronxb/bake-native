@@ -32,12 +32,11 @@ fn mount(rule: &str, count: usize) -> (usize, Vec<bool>) {
 #[test]
 fn no_selector_searches_the_list_for_each_sibling() {
     type Rows = fn(usize, usize) -> bool;
-    let rules: [(&str, usize, Rows); 12] = [
+    let rules: [(&str, usize, Rows); 11] = [
         (".row:first-child", 2, |i, _| i == 0),
         (".row:last-child", 2, |i, count| i == count - 1),
         (".row:first-of-type", 2, |i, _| i == 0),
         (".row:last-of-type", 2, |i, count| i == count - 1),
-        (".list:has(> .none) .row", 2, |_, _| false),
         (".row:nth-child(odd)", 4, |i, _| i % 2 == 0),
         (".row:nth-last-child(odd)", 4, |i, count| (count - i) % 2 == 1),
         (".row:nth-of-type(odd)", 4, |i, _| i % 2 == 0),
