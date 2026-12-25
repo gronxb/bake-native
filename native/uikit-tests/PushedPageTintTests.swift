@@ -286,6 +286,44 @@ final class PushedPageTintTests: PageAppearanceTestCase {
     }
   }
 
+  /// The host closes our screen from a deeper page: the root is gone before that page leaves the screen.
+  func testTheHostGetsItsBarBackWhenTheRootIsRemovedUnderAPushedPage() async throws {
+    let ways: [(String, (Screen) -> Void)] = [
+      ("removed, then popped", { $0.root.removeFromSuperview(); $0.nav.popToRootViewController(animated: false) }),
+      ("removed, then the host's own list of screens", {
+        $0.root.removeFromSuperview()
+        $0.nav.setViewControllers(Array($0.nav.viewControllers.prefix(1)), animated: false)
+      }),
+      ("removed and destroyed, then popped", {
+        $0.root.removeFromSuperview()
+        $0.root.destroy()
+        $0.nav.popToRootViewController(animated: false)
+      }),
+      ("removed, then back on the controller it was in", {
+        $0.root.removeFromSuperview()
+        $0.nav.popViewController(animated: false)
+      }),
+    ]
+    try await forEachCase { host, page, what in
+      for hasHeader in [true, false] {
+        for (way, close) in ways {
+          let what = "\(way), a first page with a header: \(hasHeader), \(what)"
+          let screen = try await open("A", tint: "#ff0000", page: page, on: host, hasHeader: hasHeader)
+          try await push("B", tint: "#0000ff", on: screen)
+          XCTAssertEqual(barTint(screen), Self.blue, "calibration: \(what)")
+          close(screen)
+          XCTAssertFalse(screen.nav.topViewController is BakePageController, "calibration: \(what)")
+          screen.window.layoutIfNeeded()
+          XCTAssertEqual(barTint(screen), hostsTint(host, on: screen), "in the first frame: \(what)")
+          await drainMainQueue()
+          await drainMainQueue()
+          XCTAssertEqual(barTint(screen), hostsTint(host, on: screen), "a moment later: \(what)")
+          screen.close()
+        }
+      }
+    }
+  }
+
   /// The page under the one that leaves is not always the one that was there when it came. No commit runs between the
   /// pop and the first look: this is what the user sees in the first frame.
   func testAPopShowsTheTintOfThePageBelowAtOnce() async throws {
