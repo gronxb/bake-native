@@ -18,6 +18,8 @@ const LIST = [
   ['an agent of T3 Code', (p, up) => /^claude\.exe$/i.test(p.name) && (/^T3 Code/i.test(up(p)?.name ?? '') || /^rg --ant-search-server/.test(p.line))],
   ["an agent's e2e server", (p) => /^node\.exe$/i.test(p.name) && (/tests[\\/]e2e[\\/]mcp\.ts"?\s*$/.test(p.line) || /\\e2e\\dist\\cli\\bin\.js"? mcp( --config \S+)?\s*$/.test(p.line))],
   ['the device farm', (p) => /^node\.exe$/i.test(p.name) && /simlock\\dist\\daemon\\|agent-device\/dist\/src\/internal\/daemon\.js/.test(p.line)],
+  // The server has no arguments. One that works for a build has them, and its compilers are not on the list.
+  ['the idle build cache', (p) => /^sccache\.exe$/i.test(p.name) && /^"?[^"]*sccache\.exe"?\s*$/.test(p.line)],
   ['the adb server', (p) => /^adb\.exe$/i.test(p.name) && /(fork-server|nodaemon) server/.test(p.line)],
 ];
 /** Our processes that are not on the list. `self`: this program's id; its parents and what it started belong to the run, and so does the run's start script. */
@@ -46,7 +48,7 @@ export function selftest() {
   const cases = [['only what has to be there', [], ''], ['a build', [P(30, 99, 'cargo.exe', 'cargo build')], 'cargo.exe'], ['a compiler', [P(30, 99, 'rustc.exe')], 'rustc.exe'], ['a script of another lane', [P(30, 3, 'node.exe', 'node tools/static.mjs')], 'node.exe'],
     ['a shell of another lane', [P(30, 3, 'bash.exe', 'bash wmain.sh')], 'bash.exe'], ['a forgotten tail', [P(30, 99, 'tail.exe', 'tail -f x', git + 'tail.exe')], 'tail.exe'], ['gh', [P(30, 99, 'gh.exe', 'gh pr checks')], 'gh.exe'], ['our app window', [P(30, 99, 'bakenative-app.exe')], 'bakenative-app.exe'],
     ['an unknown program from our folders', [P(30, 99, 'strange.exe', '', 'C:\\scratch\\runs\\x\\strange.exe')], 'strange.exe'], ["an agent's own git", [P(30, 3, 'git.exe', 'git status')], 'git.exe'], ['a driven browser', [P(30, 99, 'chrome.exe', 'chrome --headless')], 'chrome.exe'], ["a program of the owner's", [P(30, 1, 'Spotify.exe')], ''],
-    ['an id that Windows gave again', [P(30, 31, 'node.exe', 'node x.js'), P(31, 1, 'ChatGPT.exe', '', '', 99)], 'node.exe'], ['a second bench', [P(30, 99, 'field_bench.exe', 'judge')], 'field_bench.exe']];
+    ['an id that Windows gave again', [P(30, 31, 'node.exe', 'node x.js'), P(31, 1, 'ChatGPT.exe', '', '', 99)], 'node.exe'], ['the idle build cache', [P(30, 99, 'sccache.exe', '"C:\\x\\sccache.exe"')], ''], ['the build cache at work', [P(30, 99, 'sccache.exe', '"C:\\x\\sccache.exe" rustc.exe --crate-name x')], 'sccache.exe'], ['a second bench', [P(30, 99, 'field_bench.exe', 'judge')], 'field_bench.exe']];
   let wrong = 0; for (const [name, more, want] of cases) { const got = strangers([...base, ...more], 22).map((p) => p.name).join(); if (got !== want) { wrong++; console.log(`WRONG ${name}: ${got || 'none'}, not ${want || 'none'}`); } }
   return { count: cases.length, wrong };
 }
