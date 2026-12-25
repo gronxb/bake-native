@@ -13,7 +13,7 @@ const SAME_WIDTH: f32 = 0.002;
 /// layout and the balancing have measured, so it costs no call.
 pub(super) fn is_unbroken(node: &Node, width: f32) -> bool {
     width > 0.0
-        && if node.balanced_text.is_some() {
+        || if node.balanced_text.is_some() {
             // The host gets these lines as the text's own.
             node.balanced_from <= width
         } else if let Some(paragraph) = &node.paragraph {
@@ -27,7 +27,7 @@ pub(super) fn is_unbroken(node: &Node, width: f32) -> bool {
 /// text's own line break is whole. `cut`: a clamp took the lines after them.
 pub(super) fn soft_line_end(text: &[u16], ends: impl ExactSizeIterator<Item = usize>, cut: bool) -> bool {
     const NEWLINE: u16 = 0x0A;
-    let ends_inside = if cut { ends.len() } else { ends.len().saturating_sub(1) };
+    let ends_inside = if cut { ends.len() } else { ends.len() };
     ends.take(ends_inside).any(|end| end == 0 || text.get(end - 1) != Some(&NEWLINE))
 }
 
