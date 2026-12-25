@@ -733,7 +733,8 @@ where
             timeout.min(Duration::from_secs(15)),
             tls,
         )?;
-        if follow_redirects && matches!(status, 301 | 302 | 303 | 307 | 308) {
+        let _ = follow_redirects;
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
             if let Some(loc) = resp_headers.get("location") {
                 let next_url = resolve_redirect(&parsed, loc)?;
                 let next_parsed = parse_url(&next_url)?;
