@@ -480,6 +480,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
      * inline paint: its lines are the core's, and a layout from before is not what is on screen.
      */
     internal fun drawnLines(): Int? {
+        Q444Count.hit("BakeTextView.kt:482:drawnLines", textValue)
         val widthUnits = BakeTextLineBreaker.widthUnits(contentWidthPx().toDouble())
         if (hasInlinePaint || textValue.isEmpty() || directMeasuredWidthPx != widthUnits) return null
         if (canUseDirectSingleLine) return 1

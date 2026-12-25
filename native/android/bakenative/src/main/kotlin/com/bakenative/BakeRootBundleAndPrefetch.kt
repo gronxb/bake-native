@@ -291,6 +291,7 @@ private fun BakeNativeRootView.showFirstScreen(h: Long, first: PendingFirstLoad)
         // A view of the app can close the root while the core makes it.
         if (nativeHandle != h) return
         val firstCommitMs = (SystemClock.elapsedRealtimeNanos() - tCommit0) / 1_000_000.0
+        Q444Count.mount(tCommit0, tCommit0 + (firstCommitMs * 1_000_000).toLong())
         val now = SystemClock.uptimeMillis()
         val visited = stats?.getOrNull(0) ?: 0L
         val updated = metricsAfterBakedCommit(metrics, host.viewsCreated, firstCommitMs, stats)

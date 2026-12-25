@@ -37,6 +37,7 @@ internal fun BakeText.ensureLayout(widthPx: Float): StaticLayout {
 
 /** A paragraph of several styles whose own line fragments cannot be drawn. */
 private fun BakeText.styledLayout(styled: CharSequence, widthPx: Float): StaticLayout {
+    Q444Count.hit("BakeTextDrawing.kt:39:styledLayout", textValue)
     val noWrap = maxLines == 1 && textOverflow == 0
     val width = ceil(if (noWrap) max(widthPx, Layout.getDesiredWidth(styled, paint)) else widthPx).toInt()
     val builder = StaticLayout.Builder.obtain(styled, 0, styled.length, paint, max(1, width))
@@ -74,6 +75,7 @@ private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int, spacingSlackDp
 }
 
 private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
+    Q444Count.hit("BakeTextDrawing.kt:76:plainLayout", textValue)
     val runs = resolvedRuns
     val fm = paint.fontMetrics
     val lineH = if (lineHeightPx > 0f) lineHeightPx else fm.descent - fm.ascent
@@ -152,6 +154,7 @@ internal fun BakeText.drawBakeText(canvas: Canvas) {
 }
 
 private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
+    Q444Count.hit("BakeTextDrawing.kt:154:drawBakeTextBody", textValue)
     val ov = effectsOverlay
     val hasEffects = ov != null && ov.isActive
     if (hasEffects) {
@@ -183,6 +186,7 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
             directLine = null
             directMeasuredWidthPx = widthUnits
             if (!hasMixedRuns && textDirection == 0 && textAlign != 3 && textValue.indexOf('\n') < 0 && textValue.indexOf('\r') < 0) {
+                Q444Count.hit("BakeTextDrawing.kt:186:oneLineCheck", textValue)
                 val line = BakeTextLineBreaker.atLayoutSize(paint) {
                     val shaped = measuredLines?.line(textValue, paint)
                     val advance = BakeTextLineBreaker.advance(textValue, 0, textValue.length, paint, shaped)
@@ -210,6 +214,7 @@ private fun BakeText.drawDirectSingleLine(
     w: Float,
     h: Float,
 ) {
+    Q444Count.hit("BakeTextDrawing.kt:208:drawDirectSingleLine", textValue)
     paint.getFontMetrics(drawnFont)
     val fm = drawnFont
     // Chromium's content area: ascent and descent each rounded to a device pixel.
@@ -252,6 +257,7 @@ private fun BakeText.drawMultiLineLayout(
     runs: List<BakeFontRun>?,
     hasMixedRuns: Boolean,
 ) {
+    Q444Count.hit("BakeTextDrawing.kt:247:drawMultiLineLayout", textValue)
     val sl = ensureLayout(contentW)
     val save = canvas.save()
     if (box.overflowClip) box.clipToPaddingBox(canvas, w, h)
@@ -310,6 +316,7 @@ private fun BakeText.drawMultiLineLayout(
         val toPx = 1f / BakeTextLineBreaker.LAYOUT_SCALE
         // Letters may reach this far out of their line.
         val beside = 10000f / toPx
+        Q444Count.hit("BakeTextDrawing.kt:313:linesDrawnByTheLayout", textValue)
         for (i in 0 until sl.lineCount) {
             val targetBaseline = BakeTextLayoutMath.lineBaseline(i, insetTopPx, lineHeightPx, ascentPx, textH)
             var lineX = 0f

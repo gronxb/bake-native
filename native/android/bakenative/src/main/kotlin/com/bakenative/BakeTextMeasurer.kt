@@ -53,6 +53,7 @@ internal class BakeTextMeasurer(
             }
             paint.textSize = fontSizeDp * density
             paint.typeface = face
+            Q444Count.hit("BakeTextMeasurer.kt:56:widestLinePx", text)
             val widestPx = BakeTextLineBreaker.widestLinePx(text, paint, runs, lines)
             // Rounded up to 1/64 device pixel, as Blink does. In a box of this width the text stays whole.
             val desiredDp = BakeTextLayoutMath.ceilDeviceLayoutUnitDp(widestPx, density)
@@ -66,6 +67,7 @@ internal class BakeTextMeasurer(
             }
 
             val layoutText = if (runs == null) withExplicitHyphenBreaks(text) else BakeFontRegistry.toSpannable(text, runs)
+            Q444Count.hit("BakeTextMeasurer.kt:69:breakLines", text)
             val sl = BakeTextLineBreaker.breakLines(layoutText, paint, widthUnits, whole = false) {
                 if (maxLines > 0) {
                     setMaxLines(maxLines)
