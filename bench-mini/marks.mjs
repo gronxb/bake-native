@@ -1,5 +1,6 @@
 // What was beside each pair, and #1028's verdict with all pairs and without the marked ones. The rules and the looks are
 // shared code: beside.mjs and host-processes.mjs (b015), cleaned.py (80dc). RULES.txt says where they come from.
+import { execFileSync } from 'node:child_process';
 import { judgedTwice, marksOf, watcher } from './beside.mjs';
 import { beside, startMarks } from './lib.mjs';
 
@@ -17,6 +18,24 @@ export const partEnd = (from, size) => (Math.floor(from / size) + 1) * size;
 /** No group starts later than this after the start of its part. Then the part ends like one that broke off, and no pair is lost. */
 export const LIMIT_MS = 20 * 60_000;
 export const goesOn = (pairs, end, ms) => pairs < end && ms < LIMIT_MS;
+
+/** One run of a program: what it prints. A run over the limit is killed and throws with the code ETIMEDOUT. */
+export const RUN_MS = 60_000;
+export const runProgram = (exe, args = [], ms = RUN_MS) =>
+  JSON.parse(execFileSync(exe, args, { encoding: 'utf8', timeout: ms, killSignal: 'SIGKILL' }));
+
+/** `size` pairs, or none: when a run went over its limit, `lists` are as before the group. Returns whether the group is there. */
+export async function wholeGroup(lists, size, pair) {
+  const before = lists.map((list) => list.length);
+  try {
+    for (let i = 0; i < size; i++) await pair();
+    return true;
+  } catch (error) {
+    if (error.code !== 'ETIMEDOUT') throw error;
+    lists.forEach((list, i) => (list.length = before[i]));
+    return false;
+  }
+}
 
 /** The marks of a row that ran in parts. `starts`: the number of pairs before each part. Nothing carries over from one part to the next. */
 export function joined(starts, seen) {

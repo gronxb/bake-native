@@ -8,20 +8,20 @@
 //   One call runs one part: whole groups of four rounds, so each program has each place in the order once. A part
 //   ends at 300 pairs and the next one at 600, however fast the machine is. No group starts later than
 //   20 minutes after the start of its part: then the part ends like one that broke off (exit code 5), so that the merge queue goes on.
-//   That decides nothing about the numbers. A part that needed more than 13 minutes is named beside the answer. A part prints how many pairs there are and no range; the call that reaches 600 answers
+//   A run over 60 seconds is killed and ends the part the same way; its group is lost and not judged.
+//   That decides nothing about the numbers. A part that needed more than 13 minutes is named beside the answer, and so is a lost group. A part prints how many pairs there are and no range; the call that reaches 600 answers
 //   from all parts together. Saved after each group: a part that breaks off loses only the group it was in, and the next call goes on to the same end.
 //   After each pair the script looks what was beside it (marks.mjs). The answer has to be the same without the marked pairs.
 //   A program ran "slow" in a round when its Tab time without attributes is over 1.35 times its smallest one.
 // `--try` runs one round to check the setup and judges nothing. Exit code 5: this part is done, more to go.
 // 7: a build, a test, an install or a device ran beside a pair. No number is shown and no further part starts until Audit has decided. When it was
 // ours, the measurement is void. When no lane of ours ran it, `--decided` marks its pairs. It runs no program; then the parts go on.
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { closedBy } from './beside.mjs';
 import { machine, withLoad } from './lib.mjs';
-import { goesOn, joined, notOurs, partEnd, verdict, watch } from './marks.mjs';
+import { goesOn, joined, notOurs, partEnd, runProgram, verdict, watch, wholeGroup } from './marks.mjs';
 const dir = process.argv[2];
 if (!dir || dir.startsWith('--'))
   throw new Error('usage: node reading-order.mjs <folder> (<lanes> | --try | --decided)');
@@ -36,7 +36,7 @@ const sides = [
   ['after', 'after'],
   ['mark', 'mark'],
 ];
-const run = (exe) => JSON.parse(execFileSync(join(dir, exe), { encoding: 'utf8' }));
+const run = (exe) => runProgram(join(dir, exe));
 /** One round: every program once, the order turned by its number. */
 async function pair(i) {
   const order = [...sides];
@@ -91,18 +91,27 @@ const from = rounds.length;
 const end = Math.min(partEnd(from, PART), ROUNDS);
 const start = performance.now();
 const look = decided ? undefined : watch(lanes);
-while (look && goesOn(rounds.length, end, performance.now() - start)) {
-  for (const _ of sides) {
+let hung = false;
+while (look && !hung && goesOn(rounds.length, end, performance.now() - start)) {
+  const whole = await wholeGroup([rounds, named, seen], sides.length, async () => {
     const [round, shares] = await pair(rounds.length);
     rounds.push(round);
     named.push(shares);
     seen.push(look(rounds.length));
+  });
+  if (!whole) {
+    hung = true;
+    saved.slow.push(
+      `part ${parts.length}: a run took more than 60 seconds, its group after pair ${rounds.length} is lost`,
+    );
+    console.log(saved.slow.at(-1));
   }
   keep();
 }
 const minutes = ((performance.now() - start) / 60_000).toFixed(1);
 if (look) console.log(`part ${parts.length}: pairs ${from + 1} to ${rounds.length} of ${ROUNDS} in ${minutes} minutes`);
-if (look && rounds.length < end) console.log(`20 minutes are over: the next part goes on to ${end}`);
+if (look && rounds.length < end)
+  console.log(`${hung ? 'a run hung' : '20 minutes are over'}: the next part goes on to ${end}`);
 if (look && minutes > 13) {
   saved.slow.push(`part ${parts.length} needed ${minutes} minutes, more than 13`);
   keep();

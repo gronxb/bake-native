@@ -1,7 +1,7 @@
 // node bench-mini/marks.test.mjs   Made-up rounds: which ones get an answer, and that a closed one shows no number.
 import assert from 'node:assert/strict';
 import { closedBy, watcher } from './beside.mjs';
-import { goesOn, joined, LIMIT_MS, notOurs, partEnd, verdict } from './marks.mjs';
+import { goesOn, joined, LIMIT_MS, notOurs, partEnd, RUN_MS, runProgram, verdict, wholeGroup } from './marks.mjs';
 
 let seed = 1;
 const noise = (size) => 1 + size * (((seed = (seed * 48271) % 2147483647) / 2147483647) * 2 - 1);
@@ -47,6 +47,29 @@ assert.equal(LIMIT_MS, 20 * 60_000);
 assert.deepEqual(row(5_000).ends, [300, 600]);
 // Too slow for 300 pairs in 20 minutes: the part stops, the next one goes on to 300, and no part crosses that end.
 assert.deepEqual(row(24_000), { ends: [200, 300, 500, 600], longest: LIMIT_MS });
+
+// A program that hangs in the second pair of a group: it is killed and the group is lost, the one before it stays.
+assert.equal(RUN_MS, 60_000);
+const node = (code, ms) => runProgram(process.execPath, ['-e', code], ms);
+const kept = [[], []];
+const fill = (hangs) => () => {
+  const value = node(
+    hangs && kept[0].length === 5 ? 'setInterval(() => {}, 1000)' : 'console.log(7)',
+    hangs ? 2_000 : RUN_MS,
+  );
+  for (const list of kept) list.push(value);
+};
+assert.equal(await wholeGroup(kept, 4, fill(false)), true);
+assert.equal(await wholeGroup(kept, 4, fill(true)), false);
+assert.deepEqual(kept, [
+  [7, 7, 7, 7],
+  [7, 7, 7, 7],
+]);
+// Any other error is no hanging run and ends the script.
+await assert.rejects(
+  wholeGroup(kept, 4, () => node('process.exit(1)')),
+  { status: 1 },
+);
 
 // The parts: a mark counts from the start of the whole row, and a process at the end of a part does not reach the next one.
 const parts = joined(
