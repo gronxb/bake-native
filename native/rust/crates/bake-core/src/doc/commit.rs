@@ -40,7 +40,7 @@ impl DocCore {
         }
         if self.labels_dirty {
             self.labels_dirty = false;
-            mark_labelable_dirty(self.root);
+            self.mark_labelable_dirty();
         }
         true
     }

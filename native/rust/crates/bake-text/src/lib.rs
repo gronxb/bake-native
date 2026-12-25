@@ -30,6 +30,7 @@
 //! ```
 
 mod backend;
+mod breaks;
 mod cache;
 mod counters;
 pub mod face_match;
