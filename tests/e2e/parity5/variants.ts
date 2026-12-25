@@ -122,6 +122,15 @@ const INLINE_BORDERS_SCREEN = [
   },
 ];
 
+const INLINE_IMAGE_SCREEN = [
+  ...screen('inline-image', 'InlineImage'),
+  {
+    file: 'src/styles.css',
+    find: "@import './controls.css';",
+    replace: "@import './controls.css';\n@import './InlineImage.css';",
+  },
+];
+
 const INLINE_BORDERS_RTL_CSS = `/* parity5 inline-borders rtl */
 @supports not (-bake-native: true) {
   @font-face { font-family: "Bake Parity Hebrew"; src: url(./fonts/BakeParityHebrew-Regular.ttf) format("truetype"); font-weight: 1 1000; }
@@ -258,6 +267,17 @@ export const VARIANTS = {
       'src/fonts/BakeParityHebrew-Regular.ttf': 'fonts/BakeParityHebrew-Regular.ttf',
     },
     patches: INLINE_BORDERS_SCREEN,
+  },
+  // Images between the words of a text: alone, in a link, in a chip, higher than the line, where the
+  // line wraps, moved, framed, and behind an ellipsis. Every target.
+  'app-inline-image': {
+    dir: 'examples/app',
+    files: {
+      'src/InlineImage.tsrx': 'screens/InlineImage.tsrx',
+      'src/InlineImage.css': 'screens/InlineImage.css',
+      ...IMAGE_FILES,
+    },
+    patches: INLINE_IMAGE_SCREEN,
   },
   // Web and Windows only: the Windows host is the one that maps the semantic tree (UIA) today.
   'app-a11y': {

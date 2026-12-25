@@ -1,7 +1,7 @@
 import { viewportRect } from './compare.ts';
 
 // Pin the full catalog independently of the build so removing a fixture cannot shrink both sides.
-const REFERENCE_COUNT = 68;
+const REFERENCE_COUNT = 69;
 
 export function checkReferenceCoverage(configured: string[], covered: string[]) {
   if (configured.length !== REFERENCE_COUNT)
