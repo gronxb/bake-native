@@ -16,7 +16,6 @@ import {
   lineStartsOf,
   parseSync,
   SUPPORT,
-  UI_COMPONENTS,
   targetSides,
   SWIFT_UI_TARGETS,
   UI_SWIFT_STYLE_KEYS,
@@ -35,6 +34,7 @@ import {
 } from './source-bindings.ts';
 import { unsentEventIssue } from '@bake-native/core/host';
 import { checkReactStyle, literal } from './style-check.ts';
+import { REACT_UI, REACT_UI_ROOT } from './ui-table.ts';
 import * as contract from '../src/primitives.contract.js';
 import { reactViewWrapper } from './native-view-codegen.ts';
 export { reactViewFiles, reactViewFiles as viewFiles } from './native-view-codegen.ts';
@@ -189,7 +189,7 @@ function checkSource(
     const primitive = isReactPkg && Object.hasOwn(contract.primitiveProps, name);
     const view = binding && importedView?.(binding.module, binding.defaultImport ? 'default' : binding.name);
     // The root exports it too, with the same props. Its style and spreads are those of a primitive there.
-    const uiFromRoot = isReactPkg && UI_COMPONENTS[name]?.fromRoot;
+    const uiFromRoot = isReactPkg && !primitive && Boolean(REACT_UI_ROOT[name]);
     const universal = uiFromRoot || binding?.module === '@bake-native/react/ui';
     const swift = binding?.module === '@bake-native/react/ui/swift-ui';
     const intrinsic =
@@ -335,7 +335,7 @@ function checkSource(
         if (key === 'onPress') result.events.add('click');
         if (key === 'onLayout') result.events.add('parentlayout');
       } else if (universal || swift) {
-        const spec = universal ? UI_COMPONENTS[name] : contract.SWIFT_UI_COMPONENTS[name];
+        const spec = uiFromRoot ? REACT_UI_ROOT[name] : universal ? REACT_UI[name] : contract.SWIFT_UI_COMPONENTS[name];
         const supported = spec?.props ?? spec;
         if (!supported?.includes(key))
           report(
