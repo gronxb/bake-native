@@ -7,7 +7,7 @@ import { app, build, open, RENDERERS, type Renderer } from './built-app.ts';
 /** `[screen, style of the page root, style of the box in it, height of the page root]` in a stack of 600 px. */
 const PAGES: [string, string, string, number][] = [
   ['fills', 'flex: 1', 'height: 40px', 600],
-  ['long', '', 'height: 1500px; flex-shrink: 0', 1500],
+  ['long', '', 'height: 1500px', 1500],
   ['scrolls', 'overflow: auto', 'height: 1500px; flex-shrink: 0', 600],
   ['too-high', 'height: 1500px', 'height: 40px', 600],
   ['keeps', 'height: 1500px; flex-shrink: 0', 'height: 40px', 1500],
