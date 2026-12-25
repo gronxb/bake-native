@@ -1,7 +1,7 @@
 {
   "name": "arrangement-view",
   "kind": "view",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Two native panes that follow system folds, reserved regions and window size, with a portable split and overlay layout.",
   "bake": ">=0.0.1"
 }

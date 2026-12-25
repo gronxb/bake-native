@@ -13,6 +13,9 @@ const Native = defineCustomView({
 });
 const mobile = Platform.OS === 'ios' || Platform.OS === 'android';
 const fill = { position: 'relative', overflow: 'hidden', flex: 1, width: '100%', height: '100%', minWidth: 0, minHeight: 0 };
+// The box of the panes, the native view on iOS and Android. It is out of the flow, as the panes are, so the
+// container's padding and flex styles move them on no target.
+const cover = { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%' };
 
 function Slots(props) @{
   @if (props.observeOnly) {
@@ -44,15 +47,21 @@ function Container(props) @{
   <View style={[{position:'relative', overflow:'hidden'}, props.options.style ?? fill]} class={props.options.class} testID={props.options.testID} onLayout={measure}>
     <System value={geometry.system}>
       @if (mobile) {
-        <Native style={fill} options={{ mounted, ...options, observeOnly: !!props.observeOnly }} onGeometry={event => setNative(decodeGeometry(event))}>
+        <Native style={props.observeOnly ? fill : cover} options={{ mounted, ...options, observeOnly: !!props.observeOnly }} onGeometry={event => setNative(decodeGeometry(event))}>
           <Slots layout={layout} observeOnly={props.observeOnly}>
             <Frames value={geometry}>{props.children}</Frames>
           </Slots>
         </Native>
-      } @else {
-        <Slots layout={layout} observeOnly={props.observeOnly}>
+      } @else if (props.observeOnly) {
+        <Slots layout={layout} observeOnly={true}>
           <Frames value={geometry}>{props.children}</Frames>
         </Slots>
+      } @else {
+        <View style={cover}>
+          <Slots layout={layout} observeOnly={false}>
+            <Frames value={geometry}>{props.children}</Frames>
+          </Slots>
+        </View>
       }
     </System>
   </View>
