@@ -22,7 +22,7 @@ Changed on 25 December 2026, before any number counted. Source: Audit, given thr
 #1019 scroll, React and Octane: counts decide, over the same 240 frames: moved, added and removed elements, layouts, style calculations. None may be higher than on the base. The time of the JavaScript is printed beside them and decides nothing. The old React row from the PC no longer stands.
 #1019 Tab: the work itself without the wait for the frame, upper end of (head - base) at most 1 ms.
 Every timed row: before it starts, the number of rounds or pairs its control needs is calculated. A row that cannot reach it does not start.
-Proposed by Lane JS, waits for the word of Audit (no counted Tab run before it): 12 rounds, because a trial of 6 on the PC gives the control a chance of 99 % (React) and 100 % (Octane) with them, and 61 % (React) with 5. the control of the Tab row is good within 1 ms of 0 and at most 1 ms wide. The Tab goes from a row to the next one, both in view, because after a jump the two sides go to different rows and scroll different distances. Where the slots start again the base goes to a wrong row; the time there is printed and decides nothing.
+Proposed by Lane JS, accepted by Audit on 25 December 2026 before the counted run: 12 rounds, because a trial of 6 on the PC gives the control a chance of 99 % (React) and 100 % (Octane) with them, and 61 % (React) with 5. the control of the Tab row is good within 1 ms of 0 and at most 1 ms wide. The Tab goes from a row to the next one, both in view, because after a jump the two sides go to different rows and scroll different distances. Where the slots start again the base goes to a wrong row; the time there is printed and decides nothing.
 
 Every timed row. Source: Audit, given through the coordinator, 25 December 2026.
 Before the first pair the row's own script lists our own processes on the host and stops if one is not on the written list. It never stops or closes a process itself. #1028 does this before each part, #1019 before its timed rows, which run first.
@@ -31,5 +31,5 @@ The check is own.py, with its test own_test.py, both unchanged from benchmarks/h
 The owner's cleaning job hu-load. Source: the coordinator, given through the bench thread of the Mac mini, 25 December 2026.
 It runs every 30 minutes and nobody touches it. Only the time of its log is read, between two programs. When it has changed, that stands beside the run. No pair is dropped for it. A part of #1028 starts only when it fits before the next run of the job.
 
-#1019's Tab row on the PC, only with the yes of Audit. Source: the coordinator, 25 December 2026.
+#1019's Tab row on the PC, with the yes of Audit. Source: the coordinator, 25 December 2026. It starts only after the coordinator's "PC is quiet".
 run-tab-pc.mjs runs it, 16:40 to 16:58. Before the first round it lists our own processes with ours.mjs, unchanged from tools/field-bench-run at 0a8a8f1a6981eaf4f06d3c542f85680cef6d3a94 (input.ps1 too). Hard stop at 16:59; a row that is cut off counts as not run. Load, free memory and the time since the last input are read between the rounds and stand beside them. No watcher.
