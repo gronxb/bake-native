@@ -340,6 +340,8 @@ internal final class BakeViewAuxState {
   var isFixedPosition: Bool = false
   var hasStickyConstraint: Bool = false
   var touchActionMask: UInt32 = 0
+  /// `pointer-events: none`, as the core resolved it. See `bakeHitChild`.
+  var passesPointerThrough = false
   var borderPaint = BakeBorderPaint()
   var gradientPoints: (start: CGPoint, end: CGPoint)?
   var verticalRadii: SIMD4<Float>?
