@@ -1,4 +1,5 @@
 //! Content applied after geometry and paint have settled for a live view.
+use super::text::BALANCED_SLACK;
 use super::*;
 
 impl<H: NativeHostConfig> Doc<H> {
@@ -25,36 +26,21 @@ impl<H: NativeHostConfig> Doc<H> {
                 let s = apply_text_transform(raw, (*node).computed.inherited.text_transform);
                 let s = flex_trimmed_text(&*node, s.as_ref());
                 if !s.contains('\n') {
-                    let font_size = (*node).computed.inherited.font_size;
-                    let weight = (*node).computed.inherited.font_weight;
-                    let letter_spacing = (*node).computed.inherited.letter_spacing;
                     let mode = (*node).computed.inherited.text_wrap;
-                    balance_text_lines(s, avail_w, mode, |line| {
-                        let extra_w = if letter_spacing.abs() > 0.001 {
-                            (line.chars().count() as f32) * letter_spacing
-                        } else {
-                            0.0
-                        };
-                        if self.measurement().available() {
-                            let (out_w, _) = self.measurement().measure(
-                                Some(&*node),
-                                line,
-                                font_size,
-                                weight,
-                                1,
-                                f32::INFINITY,
-                            );
-                            (out_w + extra_w).max(0.0)
-                        } else {
-                            ((line.chars().count() as f32) * font_size * 0.55 + extra_w).max(0.0)
-                        }
-                    })
-                    .map(String::into_boxed_str)
+                    balance_text_lines(s, avail_w, mode, |line| self.balanced_line_width(&*node, line))
+                        .map(String::into_boxed_str)
                 } else {
                     None
                 }
             } else {
                 None
+            };
+            (*node).balanced_from = match next_bal.as_deref() {
+                Some(lines) if H::BREAKS_LINES && (*node).computed.inherited.letter_spacing.abs() > 0.001 => {
+                    let widest = lines.split('\n').map(|line| self.balanced_line_width(&*node, line)).fold(0.0, f32::max);
+                    widest - BALANCED_SLACK
+                }
+                _ => f32::INFINITY,
             };
             if (*node).balanced_text != next_bal {
                 (*node).balanced_text = next_bal;
@@ -66,13 +52,27 @@ impl<H: NativeHostConfig> Doc<H> {
         }
     }
 
+    /// The width of one line, from the cache when the balancing has measured it.
+    fn balanced_line_width(&mut self, node: &Node, line: &str) -> f32 {
+        let font = &node.computed.inherited;
+        let count = line.chars().count() as f32;
+        let extra_w = if font.letter_spacing.abs() > 0.001 { count * font.letter_spacing } else { 0.0 };
+        let mut measurement = self.measurement();
+        let width = if measurement.available() {
+            measurement.measure(Some(node), line, font.font_size, font.font_weight, 1, f32::INFINITY).0
+        } else {
+            count * font.font_size * 0.55
+        };
+        (width + extra_w).max(0.0)
+    }
+
     pub(super) unsafe fn apply_content(
         &mut self,
         node: *mut Node,
         vk: u32,
         dirty: u16,
         my_in_scroll: Frame,
-        snapped_insets: [f32; 4],
+        insets_moved: bool,
         stats: &mut CommitStats,
     ) {
         let view = (*node).view;
@@ -187,33 +187,34 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         if vk == VIEW_KIND_TEXT {
             let meta = build_applied_text_meta(&*node, insets);
-            let sent = meta.in_snapped_frame(snapped_insets);
+            let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
+            let unbroken = H::BREAKS_LINES && unbroken::is_unbroken(&*node, my_in_scroll.w - insets[1] - insets[3], self.dpr);
+            let unbroken_moved = std::mem::replace(&mut (*node).applied.unbroken, unbroken) != unbroken;
             let mut need_text = (dirty & DIRTY_TEXT) != 0
                 || !(*node).applied.text_applied
                 || (*node).applied.text_meta != Some(meta);
-            if !need_text && (*node).applied.snapped_insets != snapped_insets {
-                need_text = !self.host.set_text_insets(H::view_from_raw(view), sent.insets());
+            if !need_text && (insets_moved || unbroken_moved) {
+                need_text = !self.host.set_text_insets(H::view_from_raw(view), sent.insets(), unbroken);
                 stats.host_calls += u32::from(!need_text);
             }
-            (*node).applied.snapped_insets = snapped_insets;
             if need_text {
                 if self.host.supports(|h| h.set_text.is_some()) {
                     if let Some(p) = &(*node).paragraph {
                         let runs = p.resolved_runs(node as *const Node);
                         if runs.is_empty() {
-                            self.host.apply_text(view, "", text_measure::run_font(&*node), sent);
+                            self.host.apply_text(view, "", text_measure::run_font(&*node), sent, unbroken);
                         } else {
-                            self.host.apply_runs(view, &runs, sent);
+                            self.host.apply_runs(view, &runs, sent, unbroken);
                         }
                     } else if let Some(bal) = (*node).balanced_text.as_deref() {
                         self.host
-                            .apply_text(view, bal, text_measure::run_font(&*node), sent);
+                            .apply_text(view, bal, text_measure::run_font(&*node), sent, unbroken);
                     } else {
                         let raw = (*node).text.as_deref().unwrap_or("");
                         let s =
                             text_breaks::format_host_display_text(&*node, raw, meta.text_transform);
                         self.host
-                            .apply_text(view, &s, text_measure::run_font(&*node), sent);
+                            .apply_text(view, &s, text_measure::run_font(&*node), sent, unbroken);
                     }
                     stats.host_calls += 1;
                 }
@@ -232,7 +233,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if (*node).applied.text_meta != Some(meta) {
                 if self.host.supports(|h| h.set_text.is_some()) {
                     self.host
-                        .apply_text(view, "", text_measure::run_font(&*node), meta);
+                        .apply_text(view, "", text_measure::run_font(&*node), meta, false);
                     stats.host_calls += 1;
                 }
                 (*node).applied.text_meta = Some(meta);

@@ -14,6 +14,7 @@ export {
   encoderOrder,
   inSourceOrder,
   mergeStyle,
+  withPlaceholderColor,
   overlapsStyle,
   webSourceOrder,
 } from './style-order.js';
@@ -60,6 +61,7 @@ export {
   svgImageTextMessage,
   svgTextIssue,
   unsentEventIssue,
+  unusedPropIssue,
   valueChecked,
 } from './markup-support.js';
 export { checkRuntimeCssVar, validateInlineCssVarValue } from './css-var-validation.js';

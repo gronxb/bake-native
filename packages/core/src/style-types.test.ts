@@ -7,7 +7,7 @@ import { afterEach, test } from 'vitest';
 import { parseSync } from '../../compiler/src/index.ts';
 import { nativeTool } from '../../cli/src/toolchain.ts';
 import { ENUM_TABLES } from './signal/inline-style-contract.js';
-import { validateStyleProperty } from './style.js';
+import { validateStyleProperty, type TextStyle, type ViewStyle } from './style.js';
 
 const globals = globalThis as { __bn?: unknown };
 afterEach(() => {
@@ -60,6 +60,8 @@ function read(type: any): Values {
 /** What each property takes in CSS text. Not the colors, fonts and transforms, which take any text. */
 const types = new Map<string, string[]>();
 for (const member of [...declared.get('ViewStyle'), ...declared.get('TextStyle')]) {
+  // The custom properties: one type for every name.
+  if (member.type === 'TSIndexSignature') continue;
   const type = member.typeAnnotation.typeAnnotation;
   const { keywords, suffixes, open } = read(type);
   if (!open && type.type !== 'TSNumberKeyword')
@@ -125,6 +127,13 @@ test('the types have every keyword and unit that the native checker takes', () =
     (entry) => !known.has(entry),
   );
   assert.deepEqual(missing.sort(), [...NOT_OFFERED.keys()].sort());
+});
+
+test('the types take a custom property, and no other unknown name', () => {
+  // `tsc` checks this one: the types say nothing at run time.
+  const theme: ViewStyle & TextStyle = { '--accent': '#2563eb', '--gap': 8, '--gone': undefined, width: 'var(--gap)' };
+  const unknown: [Extract<'-accent' | 'accent', keyof ViewStyle>] extends [never] ? false : true = false;
+  assert.deepEqual([Object.keys(theme).length, unknown], [4, false]);
 });
 
 test('the native checker takes no border style but solid, none and hidden', () => {

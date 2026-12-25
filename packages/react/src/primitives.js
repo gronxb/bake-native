@@ -230,6 +230,7 @@ function imageHost(props) {
 function pressableAttributes(props, direct = false, written = false) {
   const host = attributes(written ? writtenPressable : pressable, props, direct ? undefined : 'bake-pressable');
   if (direct) {
+    host['data-bake-button'] = true;
     host.role ??= 'button';
     host.accessibilityRole = host.role;
   } else host.type = 'button';

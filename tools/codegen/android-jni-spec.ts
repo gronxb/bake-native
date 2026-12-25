@@ -8,7 +8,6 @@ export const callbacks = {
     ['applyEffectsBitmap', '(Landroid/view/View;FFFFIILjava/nio/ByteBuffer;)V'],
     ['clearEffectsBitmap', '(Landroid/view/View;)V'],
     ['applyTextExtras', '(Landroid/view/View;Ljava/lang/String;ILjava/lang/String;IF)V'],
-    ['applyPlaceholderColor', '(Landroid/view/View;ZI)V'],
     ['runAdvances', '(Ljava/lang/String;Ljava/lang/String;FIZZI[I)[F'],
     ['measureStyledText', '(Ljava/lang/String;Ljava/lang/String;FIZIFII)J'],
     ['styledFontMetrics', '(Ljava/lang/String;FIZI)[F'],
@@ -121,7 +120,8 @@ export const operations: Operation[] = [
               small('t.text_align'),
               small('t.text_overflow'),
               small('t.direction'),
-              small('t.text_transform'),
+              // Bits 0 to 3: text-transform. Bit 4: unbroken lines.
+              small('(t.text_transform | (u8::from(t.unbroken) << 4))'),
             ],
           },
           { quad: 't.insets' },
@@ -253,5 +253,11 @@ export const operations: Operation[] = [
     ],
   },
   { code: 18, name: 'set_focus', inline: true, args: 'focused: bool', writes: [{ ints: [small('focused')] }] },
-  { code: 19, name: 'set_text_insets', inline: true, args: 'insets: [f32; 4]', writes: [{ quad: 'insets' }] },
+  {
+    code: 19,
+    name: 'set_text_insets',
+    inline: true,
+    args: 'insets: [f32; 4], unbroken: bool',
+    writes: [{ quad: 'insets' }, { ints: [small('unbroken')] }],
+  },
 ];
