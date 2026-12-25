@@ -322,6 +322,9 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         // whole lines were measured first, so this is an answer of the cache.
         if H::BREAKS_LINES && width_mode != MeasureWidth::MinContent {
             let spaced = letter_spacing.abs() > 0.001;
+            if spaced {
+                measure_slice("Ag", f32::INFINITY, 1);
+            }
             n.unbroken_from.set(if spaced { measure_slice(text, f32::INFINITY, max_lines).0 } else { f32::INFINITY });
         }
         if trailing_breaks > 1 {
