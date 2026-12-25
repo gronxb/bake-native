@@ -137,6 +137,28 @@ fn a_taller_window_or_a_shorter_page_moves_the_page_to_the_new_end() {
     }
 }
 
+/// The padding of the page counts too. Chromium 159.0.8154.6, a `body` with `padding-bottom: 20px`: 170 goes to 70.
+#[test]
+fn the_padding_of_the_page_counts() {
+    unsafe {
+        for (height, count) in [(250., 6), (150., 4)] {
+            let mut doc = mock_doc();
+            let root = doc.root;
+            set_style(&mut doc, root, "display:block;padding-bottom:20px");
+            let lines = [(); 6].map(|()| node(&mut doc, root, Tag::View, LINE));
+            doc.commit(W, 150.);
+            doc.set_scroll_offset(root, 0., 170.);
+            doc.host.calls.clear();
+            for &line in &lines[count..] {
+                doc.remove_node(root, line);
+            }
+            doc.commit(W, height);
+            assert_eq!((*root).scroll_y, 70., "{height} px, {count} lines");
+            assert_eq!(told(&mut doc, root), [(0., 70.)], "{height} px, {count} lines");
+        }
+    }
+}
+
 #[test]
 fn the_other_axis_has_its_own_limit() {
     unsafe {
@@ -166,16 +188,25 @@ fn a_window_change_limits_the_offset_too() {
     }
 }
 
-/// The padding of the scroll view belongs to what it scrolls.
+/// The padding of the scroll view belongs to what it scrolls. The numbers are `scrollHeight`, `clientHeight` and
+/// `scrollTop` of Chromium 159.0.8154.6 for the same tree, first at the end, then with the shorter padding.
 #[test]
 fn the_padding_of_the_scroll_view_counts() {
     unsafe {
-        let Page { mut doc, scroll, .. } = page("height:150px;flex-shrink:0;padding-bottom:100px", 6, LINE);
-        doc.set_scroll_offset(scroll, 0., 250.);
-        set_style(&mut doc, scroll, "height:150px;flex-shrink:0;padding-bottom:20px");
-        doc.commit(W, H);
-        assert_eq!((*scroll).scroll_y, limited(250., 320., 150.));
-        assert_eq!(told(&mut doc, scroll), [(0., 170.)]);
+        for (top, before, after) in [(0, (400., 150., 250.), (320., 150., 170.)), (30, (430., 150., 280.), (350., 150., 200.))] {
+            let style = |bottom| format!("height:150px;flex-shrink:0;padding:{top}px 0 {bottom}px");
+            let Page { mut doc, scroll, .. } = page(&style(100), 6, LINE);
+            let sizes = |doc: &Doc| {
+                let ((_, height), (_, max)) = doc.node_scroll_metrics(scroll);
+                (height, height - max, (*scroll).scroll_y)
+            };
+            doc.set_scroll_offset(scroll, 0., before.2);
+            assert_eq!(sizes(&doc), before, "{top} px above, 100 px below");
+            set_style(&mut doc, scroll, &style(20));
+            doc.commit(W, H);
+            assert_eq!(sizes(&doc), after, "{top} px above, 20 px below");
+            assert_eq!(told(&mut doc, scroll), [(0., after.2)]);
+        }
     }
 }
 
