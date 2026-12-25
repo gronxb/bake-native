@@ -20,7 +20,8 @@ final class PointerEventsNoneTests: XCTestCase {
     let name: String
     /// Script that makes the node `s`.
     let make: String
-    /// UIKit gives no touch to a plain image view, which is what a canvas is, until something listens there.
+    /// UIKit gives no touch to a label, nor to a plain image view, which is what a canvas is, until something listens
+    /// there. The page's event starts at the parent then, as the one of a view without a listener ends there.
     var hearsOnlyWithListener = false
   }
 
@@ -41,7 +42,7 @@ final class PointerEventsNoneTests: XCTestCase {
 
   private static let kinds: [Kind] = [
     Kind(name: "View", make: "var s = __bn.create(0);"),
-    Kind(name: "Text", make: "var s = __bn.create(1); __bn.text(s, 'words');"),
+    Kind(name: "Text", make: "var s = __bn.create(1); __bn.text(s, 'words');", hearsOnlyWithListener: true),
     Kind(name: "Image", make: "var s = __bn.create(2);"),
     Kind(name: "ScrollView", make: """
       var s = __bn.create(3), tall = __bn.create(0); __bn.className(tall, "tall"); __bn.insert(s, tall, null);
@@ -425,13 +426,19 @@ final class PointerEventsNoneTests: XCTestCase {
 
   /// What a list row shows changes when the row is used for another item: the same view then has another value.
   func testAReusedRowDoesNotKeepNone() throws {
+    // A row that was never on the screen has no view, so the script changes the marks.
     let make = Self.list.make + """
       for (var n = 0; n < 6; n++) {
         var mark = __bn.create(10); __bn.attr(mark, "id", "mark" + n); __bn.className(mark, "row off");
-        __bn.insert(rowNodes[n], mark, null);
+        __bn.insert(rowNodes[n], mark, null); marks.push(mark);
       }
+      globalThis.__bakeHostEvent = function (name) {
+        if (name !== "takeNoneOff") return;
+        for (var n = 0; n < 6; n++) __bn.className(marks[n], "row");
+        __bn.commit();
+      };
       """
-    try show(Kind(name: "List", make: "var rowNodes = []; " + make.replacingOccurrences(
+    try show(Kind(name: "List", make: "var rowNodes = [], marks = []; " + make.replacingOccurrences(
       of: "__bn.insert(slot, row, null);", with: "__bn.insert(slot, row, null); rowNodes.push(row);")))
     let ids = ["mark1", "row1", "subject", "behind"]
     XCTAssertEqual(try hit(ids), "row1", "the picture with none leaves the touch to its row")
@@ -439,7 +446,8 @@ final class PointerEventsNoneTests: XCTestCase {
     let mark = try view("mark1")
     list.setContentOffset(CGPoint(x: 0, y: 1000), animated: false)
     settle()
-    for n in 0..<6 { try setClass("row", on: "mark\(n)") }
+    root.sendEvent("takeNoneOff")
+    settle()
     list.setContentOffset(.zero, animated: false)
     settle()
     XCTAssertTrue(try view("mark1") === mark, "the row is reused")
@@ -509,22 +517,18 @@ final class PointerEventsNoneTests: XCTestCase {
     }
   }
 
-  /// `pointer-events` hides nothing from a screen reader: the same element is under VoiceOver's finger.
-  func testVoiceOverStillFindsAViewWithNone() throws {
+  /// `pointer-events` hides nothing from a screen reader. What lies under VoiceOver's finger is not asked here: without
+  /// VoiceOver, UIKit finds nothing in any view.
+  func testNoneHidesNothingFromAScreenReader() throws {
     for kind in Self.kinds {
       try show(kind)
       func read() throws -> [String] {
         let subject = try view("subject")
-        var found: NSObject?
-        if #available(iOS 18.0, *) { found = surface.accessibilityHitTest(point, event: nil) as? NSObject }
-        var at = found as? UIView, inside = false
-        while let view = at, !inside { inside = view === subject; at = view.superview }
-        return ["found \(found.map { "\(type(of: $0)) \($0.accessibilityLabel ?? "without a name")" } ?? "nothing")",
-                "in the subject \(inside)", "element \(subject.isAccessibilityElement)",
-                "hidden \(subject.accessibilityElementsHidden)", root.e2eA11yJSON() ?? "no tree"]
+        return ["element \(subject.isAccessibilityElement)", "hidden \(subject.accessibilityElementsHidden)",
+                try XCTUnwrap(root.e2eA11yJSON())]
       }
       let before = try read()
-      print("VoiceOver at \(kind.name): \(before.dropLast())")
+      if kind.name == "Image" { XCTAssertTrue(before[2].contains("The subject"), "the tree names the subject") }
       try setClass("subject off", on: "subject")
       XCTAssertEqual(try read(), before, kind.name)
     }
