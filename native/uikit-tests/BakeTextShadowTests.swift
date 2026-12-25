@@ -212,6 +212,8 @@ final class BakeTextShadowTests: XCTestCase {
   }
 
   /// A picture of a page, as an app and `backdrop-filter` take it, has the drawing that each text made for the screen.
+  /// The screen has 3x. In a picture of 1x or 2x Core Graphics resizes that drawing, and the pixels at an edge get a little
+  /// darker or lighter, with and without a shadow. There the page without a shadow gives the colour of the text.
   func testAPictureOfAPageHasTheShadowInItsPlace() throws {
     for (pixels, zoom) in [(CGFloat(1), CGFloat(1)), (2, 1), (3, 1), (1, 2), (3, 2)] {
       func page(_ shadow: String) throws -> Picture {
@@ -230,10 +232,12 @@ final class BakeTextShadowTests: XCTestCase {
         return try picture(size: page.bounds.size, pixels: pixels) { page.layer.render(in: $0) }
       }
       let name = "at \(pixels)x in a parent scaled by \(zoom)"
-      let at = try page("").darkest(0..<50 * Int(zoom))
+      let plain = try page("")
+      let at = plain.darkest(0..<50 * Int(zoom)), text = plain.color(at.x, at.y)
       let got = try page(spec([(60, 40, 0, red)]))
       let step = Int(pixels * zoom)
-      assertColor(got.color(at.x, at.y), [127, 127, 127], "the text \(name)")
+      XCTAssertLessThanOrEqual(try XCTUnwrap(text.max()), 129, "there is a text \(name)")
+      assertColor(got.color(at.x, at.y), pixels == 3 ? [127, 127, 127] : text, "the text \(name)")
       assertColor(got.color(at.x + 60 * step, at.y + 40 * step), [255, 0, 0], "its shadow \(name)")
     }
   }
