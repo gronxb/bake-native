@@ -134,6 +134,11 @@ function swiftStyleIssues(raw: string | null, scope: any): { key: string; what: 
   return out;
 }
 
+/** A class on a control of /ui that the root of the package (`root`) exports too: SwiftUI draws no CSS class. */
+export function swiftClassMessage(name: string, prop: string, target: string, root: string): string {
+  return `\`${prop}\` on \`<${name}>\` does nothing on ${target}: inside a Host, SwiftUI draws ${root}/ui. Instead: \`style\`, or \`${name}\` from the root of the package (${root}) outside a Host`;
+}
+
 /** The names of a tag, `['Bake', 'Slider']` for `<Bake.Slider>`, or undefined for a computed one. */
 function tagParts(name: any): string[] | undefined {
   if (name?.type === 'JSXIdentifier') return [name.name];
@@ -280,7 +285,8 @@ export function uiIssues(
       const value = typeof literal?.value === 'string' ? literal.value : null;
       const raw = literal === attr.value ? null : blankComments(text.slice(attr.value.start, attr.value.end));
       if (name === 'key' || name === 'ref') continue;
-      if (name === 'style' && !root && comp !== 'Host' && scope.SWIFT_UI_TARGETS.includes(target)) {
+      const swift = !root && comp !== 'Host' && scope.SWIFT_UI_TARGETS.includes(target);
+      if (swift && name === 'style') {
         for (const f of swiftStyleIssues(raw, scope))
           add(
             'ui-style',
@@ -289,6 +295,8 @@ export function uiIssues(
             `\`style\` ${f.what} on \`<${comp}>\` is not drawn on ${target}: inside a Host, SwiftUI draws @bake-native/octane/ui and takes ${scope.UI_SWIFT_STYLE_KEYS.join(', ')} (lengths in px). Instead: ${f.instead}`,
           );
       }
+      if (swift && scope.UI_ROOT[comp] && entry.props.includes(name) && /^class(?:Name)?$/.test(name))
+        add('ui-style', name, at, swiftClassMessage(comp, name, target, '@bake-native/octane'));
       if (root && ((entry.attributes && /^(?:aria|data)-/.test(name)) || unusedPropIssue(comp, name))) continue;
       if (!entry.props.includes(name)) {
         // Not every component has an accessibilityLabel to send an aria-label to.
