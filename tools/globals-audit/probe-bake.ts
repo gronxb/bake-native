@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { build as viteBuild } from 'vite';
 import { buildBakeBareProbeScript, buildBakeEntryScript, extractDumpFromLog } from './probe-script.ts';
 import type { BakeLatestDump, RuntimeSnapshot } from './types.ts';
+import { buildFlagDefines, CAPABILITY_FLAGS } from '../../packages/core/test/build-flags.ts';
 
 export interface ProbeBakeOptions {
   repoRoot: string;
@@ -43,22 +44,10 @@ function makeBakeDefines(enabled: boolean, label: string): Record<string, string
     __PROBE_LABEL__: JSON.stringify(label),
     __BAKE_TARGET__: JSON.stringify(process.platform === 'darwin' ? 'macos' : process.platform),
     __BAKE_DEV__: 'false',
-    __BAKE_CANVAS__: String(enabled),
-    __BAKE_DIALOGS__: String(enabled),
-    __BAKE_MATCH_MEDIA__: String(enabled),
-    __BAKE_ELEMENT_API__: String(enabled),
-    __BAKE_FRAME_EXCLUDED__: 'false',
-    __BAKE_HMR_RELOAD__: 'false',
     __BAKE_LOCALES__: JSON.stringify(['en']),
-    __BAKE_MEDIA__: String(enabled),
-    __BAKE_PHASE_TIMINGS__: 'false',
     __BAKE_SCREENS__: '[]',
     __BAKE_DEFAULT_SCREEN__: 'null',
-    __BAKE_VIEW_REF__: String(enabled),
-    __BAKE_VISIBILITY__: String(enabled),
-    __BAKE_WEB_CRYPTO__: String(enabled),
-    __BAKE_WEB_FETCH__: String(enabled),
-    __BAKE_WEB_SOCKET__: String(enabled),
+    ...buildFlagDefines(enabled ? CAPABILITY_FLAGS : []),
   };
 }
 
