@@ -1,5 +1,5 @@
 //! Lengths of the core beside those of Chromium 159.0.8154.6, at six device scales.
-//! The numbers come from `probes/lengths/chromium.cjs`: one browser for each scale, started with
+//! The numbers come from `docs/design/lengths/chromium.cjs`: one browser for each scale, started with
 //! `--force-device-scale-factor=<scale>`. Boxes are in units of 1/64 device px.
 #![allow(unsafe_op_in_unsafe_fn)]
 
@@ -66,7 +66,7 @@ fn each_inset_is_cut_to_the_unit_of_chromium() {
     assert!(wrong.is_empty(), "{} of 144\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// Two boxes and a gap of 6px in a row with the style of the one in `probes/lengths/chromium.cjs`. The root is a block,
+/// Two boxes and a gap of 6px in a row with the style of the one in `docs/design/lengths/chromium.cjs`. The root is a block,
 /// as `body` is, so `align-self` would leave the row as wide as the page. Returns whether the second box is on another
 /// line, and the width of the row.
 unsafe fn row_of(scale: f32, widths: [f32; 2], width: &str) -> (bool, f32) {
@@ -120,7 +120,7 @@ fn two_fields_with_thirds_of_a_pixel_stay_on_one_line() {
     }
 }
 
-/// The control: a row that is one unit narrower than its content wraps, in Chromium too (`probes/lengths/one-unit.cjs`).
+/// The control: a row that is one unit narrower than its content wraps, in Chromium too (`docs/design/lengths/one-unit.cjs`).
 /// The middle between two units is cut to the lower one.
 #[test]
 fn a_row_one_unit_narrower_than_its_content_wraps() {
