@@ -24,6 +24,7 @@ impl NativeHostConfig for StudioHost {
 
     // Studio paints from the exact frame of each node.
     const DRAWS_IN_SNAPPED_FRAMES: bool = false;
+    const INLINE_IMAGES: bool = true;
 
     fn view_to_raw(_: ()) -> *mut c_void {
         std::ptr::null_mut()

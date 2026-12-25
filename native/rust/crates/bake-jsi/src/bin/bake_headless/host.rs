@@ -30,6 +30,9 @@ impl HeadlessHost {
 impl NativeHostConfig for HeadlessHost {
     type View = usize;
 
+    // As the hosts of all five targets.
+    const INLINE_IMAGES: bool = true;
+
     fn view_to_raw(view: usize) -> *mut c_void {
         std::ptr::without_provenance_mut(view)
     }

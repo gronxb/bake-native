@@ -412,6 +412,10 @@ pub(crate) unsafe fn visit_paint(
     };
     let root_sy = if doc.root.is_null() { 0.0 } else { (*doc.root).scroll_y };
     let vk = n.effective_view_kind();
+    // The ellipsis of its text hides it.
+    if vk == VIEW_KIND_IMAGE && !n.applied.place.is_some() {
+        return;
+    }
 
     if vk == VIEW_KIND_HEADER {
         let payload = n
