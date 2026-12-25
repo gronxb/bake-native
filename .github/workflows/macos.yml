@@ -238,9 +238,6 @@ jobs:
         env:
           BAKE_CHECK_LOGS: .bake-check/logs-apple
         run: pnpm check --only apple-host,apple-text --no-cache
-      - name: Every macOS Swift test by name
-        if: ${{ !cancelled() }}
-        run: node tools/ci-test-names.ts .bake-check/logs-apple/apple-host.log .bake-check/logs-apple/apple-text.log
       - name: Files and tests of this job
         run: node tools/ci-tests-cli.ts counts --job apple-host
       - name: Boot iOS Simulator
@@ -310,3 +307,7 @@ jobs:
         with:
           path: .build
           key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+      # Last, so that a log it cannot read skips no test. It runs after a red step too.
+      - name: Every macOS Swift test by name
+        if: ${{ !cancelled() }}
+        run: node tools/ci-test-names.ts .bake-check/logs-apple/apple-host.log .bake-check/logs-apple/apple-text.log
