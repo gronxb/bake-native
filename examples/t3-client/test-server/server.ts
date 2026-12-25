@@ -1,7 +1,7 @@
 // A server for tests: T3 Code's own fake host (client-runtime/testkit) behind a real HTTP and
 // WebSocket port. It never runs a model and keeps nothing.
 //
-//   node test-server/server.ts [port]
+//   node test-server/server.ts [port] [address]
 import { Buffer } from 'node:buffer';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -11,14 +11,24 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Scope from 'effect/Scope';
 import { WebSocketServer } from 'ws';
+import { type Conversations, serveConversations } from './conversations.ts';
+import { addSampleThreads } from './sample.ts';
 import { type FakeHost, makeFakeHost } from '../vendor/t3code/packages/client-runtime/testkit/FakeHost.ts';
 
 export const PAIRING_CODE = 'TESTCODE';
+
+/** Lets a page of another origin use the server; a native app needs none of this. */
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': '*, authorization',
+  'access-control-allow-methods': '*',
+};
 
 export interface TestServer {
   readonly url: string;
   readonly pairingUrl: string;
   readonly host: FakeHost;
+  readonly conversations: Conversations;
   close(): Promise<void>;
 }
 
@@ -33,20 +43,49 @@ export async function startTestServer(port = 0, address = '127.0.0.1'): Promise<
       pairingTokens: { [PAIRING_CODE]: {} },
     }).pipe(Scope.provide(scope)),
   );
+  const conversations = serveConversations(host);
+
+  /** What a tester can make happen with a request, such as `curl <url>/test/drop`. */
+  const actions: Record<string, (query: URLSearchParams) => void> = {
+    drop: () => host.dropSockets(),
+    rename: (query) => conversations.setThread(query.get('id')!, { title: query.get('title')! }),
+    remove: (query) => conversations.removeThread(query.get('id')!),
+  };
 
   const http = createServer(async (request, response) => {
+    if (request.method === 'OPTIONS') return void response.writeHead(204, CORS).end();
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const headers = new Headers();
     for (const [name, value] of Object.entries(request.headers))
       if (typeof value === 'string') headers.set(name, value);
     try {
-      const reply = await host.handleFetch(new URL(request.url ?? '/', origin), {
-        method: request.method ?? 'GET',
-        headers,
-        ...(chunks.length > 0 ? { body: Buffer.concat(chunks).toString('utf8') } : {}),
-      });
-      response.writeHead(reply.status, Object.fromEntries(reply.headers));
+      const url = new URL(request.url ?? '/', origin);
+      const body = chunks.length > 0 ? Buffer.concat(chunks).toString('utf8') : null;
+      const act = url.pathname.startsWith('/test/') ? actions[url.pathname.slice(6)] : undefined;
+      if (act) {
+        act(url.searchParams);
+        return void response.writeHead(204).end();
+      }
+      // The fake host takes any code; a real one refuses an unknown one, and so does this server.
+      const code = url.pathname === '/oauth/token' ? new URLSearchParams(body ?? '').get('subject_token') : null;
+      const reply =
+        code !== null && code !== PAIRING_CODE
+          ? Response.json(
+              {
+                _tag: 'EnvironmentAuthInvalidError',
+                code: 'auth_invalid',
+                reason: 'invalid_credential',
+                traceId: 'test',
+              },
+              { status: 401 },
+            )
+          : await host.handleFetch(url, {
+              method: request.method ?? 'GET',
+              headers,
+              ...(body === null ? {} : { body }),
+            });
+      response.writeHead(reply.status, { ...Object.fromEntries(reply.headers), ...CORS });
       response.end(Buffer.from(await reply.arrayBuffer()));
     } catch (error) {
       response.writeHead(500).end(String(error));
@@ -72,6 +111,7 @@ export async function startTestServer(port = 0, address = '127.0.0.1'): Promise<
     url,
     pairingUrl: `${url}/pair#token=${PAIRING_CODE}`,
     host,
+    conversations,
     async close() {
       for (const socket of sockets.clients) socket.terminate();
       await new Promise((resolve) => http.close(resolve));
@@ -81,6 +121,7 @@ export async function startTestServer(port = 0, address = '127.0.0.1'): Promise<
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const server = await startTestServer(Number(process.argv[2] ?? 0));
+  const server = await startTestServer(Number(process.argv[2] ?? 0), process.argv[3]);
+  addSampleThreads(server.conversations);
   console.log(`Pair with ${server.pairingUrl}`);
 }

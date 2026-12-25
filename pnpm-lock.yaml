@@ -570,6 +570,12 @@ importers:
       '@bake-native/react':
         specifier: workspace:*
         version: link:../../packages/react
+      '@bake-native/react-router':
+        specifier: workspace:*
+        version: link:../../packages/react-router
+      '@bake-native/screens':
+        specifier: workspace:*
+        version: link:../../packages/screens
       '@tailwindcss/postcss':
         specifier: 4.3.5
         version: 4.3.5

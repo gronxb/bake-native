@@ -2,25 +2,30 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CATALOG_KEY } from '../src/connection/catalog-store.ts';
-import { type Client, type ServerStatus, startClient } from '../src/connection/client.ts';
+import { type ServerStatus, startClient } from '../src/connection/client.ts';
 import { wakeupAfter } from '../src/connection/wakeup.ts';
+import type { Store } from '../src/state/store.ts';
+import type { ThreadSection } from '../src/state/thread-list.ts';
 import { memoryHost } from './memory-host.ts';
+import { addSampleThreads } from './sample.ts';
 import { PAIRING_CODE, startTestServer } from './server.ts';
 
-function until(client: Client, accept: (servers: readonly ServerStatus[]) => boolean) {
-  return new Promise<readonly ServerStatus[]>((resolve, reject) => {
-    let last: readonly ServerStatus[] = [];
-    const timer = setTimeout(() => reject(new Error(`last seen: ${JSON.stringify(last)}`)), 15_000);
-    const stop = client.onServers((servers) => {
-      last = servers;
-      if (!accept(servers)) return;
+function until<A>(store: Store<A>, accept: (value: A) => boolean) {
+  return new Promise<A>((resolve, reject) => {
+    const check = () => {
+      if (!accept(store.get())) return;
       clearTimeout(timer);
-      queueMicrotask(() => stop());
-      resolve(servers);
-    });
+      stop();
+      resolve(store.get());
+    };
+    const timer = setTimeout(() => reject(new Error(`last seen: ${JSON.stringify(store.get())}`)), 15_000);
+    const stop = store.subscribe(check);
+    check();
   });
 }
-const connected = (servers: readonly ServerStatus[]) => servers[0]?.phase === 'connected';
+const connected = (servers: readonly ServerStatus[] | null) => servers?.[0]?.phase === 'connected';
+const titles = (sections: readonly ThreadSection[], id: ThreadSection['id']) =>
+  sections.find((section) => section.id === id)?.threads.map((thread) => thread.title) ?? [];
 
 test('pairs, connects, and connects again after a restart', async (t) => {
   const server = await startTestServer();
@@ -28,11 +33,11 @@ test('pairs, connects, and connects again after a restart', async (t) => {
   const device = memoryHost();
   const client = await startClient(device);
   t.after(() => client.close());
-  assert.deepEqual(await until(client, () => true), []);
+  assert.deepEqual(await until(client.servers, (servers) => servers !== null), []);
 
   assert.equal(await client.pair(server.pairingUrl), 'environment-test');
-  assert.deepEqual(await until(client, connected), [
-    { id: 'environment-test', label: 'Test server', phase: 'connected' },
+  assert.deepEqual(await until(client.servers, connected), [
+    { id: 'environment-test', label: 'Test server', phase: 'connected', text: 'Connected', hasThreads: false },
   ]);
 
   const secret = [...device.secretsMap.values()].join();
@@ -44,7 +49,43 @@ test('pairs, connects, and connects again after a restart', async (t) => {
   await client.close();
   const again = await startClient(memoryHost(device));
   t.after(() => again.close());
-  await until(again, connected);
+  await until(again.servers, connected);
+});
+
+test('lists the threads and follows changes', async (t) => {
+  const server = await startTestServer();
+  t.after(() => server.close());
+  addSampleThreads(server.conversations, 3);
+  const client = await startClient(memoryHost());
+  t.after(() => client.close());
+  await client.pair(server.pairingUrl);
+  const sections = await until(client.threads, (value) => value.length > 0);
+  assert.deepEqual(titles(sections, 'pinned'), ['Prepare the 2.4 release notes']);
+  assert.deepEqual(titles(sections, 'settled'), ['Finished task 1', 'Finished task 2', 'Finished task 3']);
+  assert.equal(titles(sections, 'active').length, 5);
+  const row = (id: string) =>
+    client.threads
+      .get()
+      .flatMap((section) => section.threads)
+      .find((thread) => thread.threadId === id);
+  assert.deepEqual([row('login')?.status, row('login')?.project, row('login')?.time], ['Working', 'atlas-api', '2m']);
+  assert.equal(row('failed')?.status, 'Failed');
+
+  server.conversations.setThread('login', { title: 'Renamed', status: 'completed', activeRunId: null });
+  await until(client.threads, () => row('login')?.title === 'Renamed' && row('login')?.status === 'Done');
+  server.conversations.removeThread('login');
+  await until(client.threads, () => row('login') === undefined);
+
+  // Changes made while the client was away are there after it comes back; until then the rows stay.
+  server.host.dropSockets();
+  await until(client.servers, (servers) => !connected(servers));
+  assert.equal(titles(client.threads.get(), 'active').length, 4);
+  server.conversations.setThread('new', { title: 'Made while away' });
+  await until(client.threads, (value) => titles(value, 'active').includes('Made while away'));
+
+  await client.removeServer('environment-test');
+  await until(client.servers, (servers) => servers?.length === 0);
+  await until(client.threads, (value) => value.length === 0);
 });
 
 test('connects again by itself after the server drops the socket', async (t) => {
@@ -53,10 +94,10 @@ test('connects again by itself after the server drops the socket', async (t) => 
   const client = await startClient(memoryHost());
   t.after(() => client.close());
   await client.pair(server.pairingUrl);
-  await until(client, connected);
+  await until(client.servers, connected);
   server.host.dropSockets();
-  await until(client, (servers) => !connected(servers));
-  await until(client, connected);
+  await until(client.servers, (servers) => !connected(servers));
+  await until(client.servers, connected);
   assert.equal(server.host.sockets.length, 2);
 });
 
@@ -65,6 +106,12 @@ test('a bad pairing link says what is wrong and saves nothing', async (t) => {
   const client = await startClient(device);
   t.after(() => client.close());
   await assert.rejects(client.pair('http://127.0.0.1:1/pair'), /token|code/i);
+  const server = await startTestServer();
+  t.after(() => server.close());
+  await assert.rejects(client.pair(server.pairingUrl.replace(PAIRING_CODE, 'WRONG')), (error: Error) => {
+    t.diagnostic(error.message);
+    return error.message.length > 0;
+  });
   assert.equal(device.secretsMap.size, 0);
 });
 
