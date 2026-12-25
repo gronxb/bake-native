@@ -59,3 +59,39 @@ fn inline_ids_follow_visibility_without_a_second_view() {
         assert!(inline_accessibility(paragraph, null_mut()).is_empty());
     }
 }
+
+/// An image is a part of the name of its paragraph. It is a stop of its own only when somebody can press it or asks
+/// for it by its id. An image in a link belongs to the link.
+#[test]
+fn an_image_is_a_stop_of_its_own_only_with_a_press_or_an_id() {
+    use crate::{doc::Doc, style_keys::HANDLER_PRESS, tags::Tag};
+    use bake_host::MockHostConfig;
+    use std::ptr::null_mut;
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    unsafe {
+        let paragraph = doc.create_node(Tag::Text);
+        let run = doc.create_node(Tag::Text);
+        let link = doc.create_node(Tag::Text);
+        let image = doc.create_node(Tag::Image);
+        doc.insert_node(doc.root, paragraph, null_mut());
+        doc.insert_node(paragraph, run, null_mut());
+        doc.insert_node(paragraph, link, null_mut());
+        doc.insert_node(link, image, null_mut());
+        doc.set_text(run, "Paid ");
+        doc.set_attr(image, "style", Some("width:16px;height:16px"));
+        doc.set_attr(image, "alt", Some("Visa"));
+        doc.commit(320., 480.);
+        assert_eq!(inline_accessibility(paragraph, null_mut()), "");
+        doc.set_handlers(image, HANDLER_PRESS);
+        doc.commit(320., 480.);
+        assert!(inline_accessibility(paragraph, null_mut()).contains(r#"{"role":"img","name":"Visa""#));
+        doc.set_handlers(image, 0);
+        doc.set_attr(image, "data-testid", Some("logo"));
+        doc.commit(320., 480.);
+        assert!(inline_accessibility(paragraph, null_mut()).contains(r#""testId":"logo""#));
+        doc.set_attr(image, "data-testid", None);
+        doc.set_attr(link, "role", Some("link"));
+        doc.commit(320., 480.);
+        assert!(inline_accessibility(paragraph, null_mut()).contains(r#"{"role":"link","name":"Visa""#));
+    }
+}
