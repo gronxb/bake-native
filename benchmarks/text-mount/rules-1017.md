@@ -2,6 +2,28 @@
 
 Written before the first run. Nothing has been built or run yet.
 
+**Draft of 2026-12-25 for the audit.** The first section below is the plan that holds. Where it differs from the text after it, the text after it is out of date.
+
+## The plan of 2026-12-25
+
+- **Old side:** `f1c8ef630f7fd86db8ec474ec03689b785ab753a`, the `main` inside the new side. **New side:** `e0eb7d13a511646bab46d07414f2c28d84cb4df5`, the head that lands.
+- **Program:** `rounds.mjs` with the rules of [rules-514.md](rules-514.md): rounds of `main`, `main` and new, one boot for each lease, and the three kinds of what runs beside a row.
+
+| Row | How it is decided |
+| --- | --- |
+| `text-boxes-update` | time, 48 rounds in 2 leases |
+| `text-boxes-mount` | time, 150 rounds in 1 lease |
+| `text-spans-update` | counts only, no time |
+
+- **A trial of `main` alone comes first.** The rounds above were calculated from the text pages of #1008, so the trial checks the spread and the seconds of a run on these pages.
+  It fixes the rounds for a chance of at least 90 %. More than 3 leases for a row go back to the audit.
+- **Limit:** the whole 95 % range at +3 % or below.
+- **Open, before the first lease:**
+  - The planted side: `rounds.mjs` needs one in every second round, and there is none yet for these pages.
+  - The trial: `trial.mjs` knows the two remount pages only.
+
+## The text of before
+
 - **Old side:** `3e9004891cee367e7783e73a72c8de45d64ddba8` (`main`, the base of #1017).
 - **New side:** `5d179f16c7274c9276907d6f7457a94897ac6e31` (#1017 with `main`).
 - **Rows that decide:**

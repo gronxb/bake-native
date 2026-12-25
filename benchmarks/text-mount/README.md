@@ -27,7 +27,7 @@ For #1008 (`android-mount`, `android-update`, `android-scroll`):
 
 Its rules, written before the first run: [rules-1008.md](rules-1008.md).
 
-For #1017 (`android-mount`, `android-update`): `3e9004891cee367e7783e73a72c8de45d64ddba8` against `5d179f16c7274c9276907d6f7457a94897ac6e31`. Its rules and its commands:
+For #1017: `f1c8ef630f7fd86db8ec474ec03689b785ab753a` against `e0eb7d13a511646bab46d07414f2c28d84cb4df5`. Its rules:
 [rules-1017.md](rules-1017.md). `TEXT_PAGES` for `build.sh` and `TEXT_KINDS` for `run.py` choose its pages; without them everything here is as before.
 
 Both have the same compiler, examples and bench app. #532 also changes how the components of the packages write `numberOfLines`; these pages use
