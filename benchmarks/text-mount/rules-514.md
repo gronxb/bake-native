@@ -209,5 +209,9 @@ its conditions. No run of the new side has started.
 2. `mount` (one lease), then `update` (two leases).
 3. The trial, then `label` if the trial allows it. `wrapped` comes last.
 
-Changed on 2026-12-25, before the first lease: the trial stood before `mount`. It needs about 2,000 MiB, after which `mount` could be short of the space it starts with.
+Changed on 2026-12-25: the trial stood before `mount`. This was written at 17:08, half a minute after the lease of `mount` had started at 17:07:56, without a look at a number.
+Neither the trial nor `update` had run. The trial needs about 2,000 MiB, after which `mount` could be short of the space it starts with.
 Nothing in `mount` or `update` depends on the trial: it decides only about the two remount pages.
+
+**Starts of the new side before the leases:** `2fba55954` was started once on each of `text-wrapped-mount` and `text-wrapped-update`, on API 34, for the pictures and to see how long a run takes.
+The output of the kit went to `/dev/null`, so nobody saw a measured time. Only the seconds of the whole run and the two pictures were kept.
