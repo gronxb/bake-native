@@ -339,7 +339,9 @@ fn shrink(mut history: Vec<Step>, kind: &str) -> Vec<Step> {
             if fails(&shorter) { history = shorter } else { at += part }
         }
         for at in 0..if part == 1 { history.len() } else { 0 } {
-            for step in history[at].simpler() {
+            // Each one starts from the step as it is by now, so that two of them can both stay.
+            for nth in 0..history[at].simpler().len() {
+                let Some(&step) = history[at].simpler().get(nth) else { break };
                 let mut simpler = history.clone();
                 simpler[at] = step;
                 if step != history[at] && fails(&simpler) { history = simpler }
@@ -360,6 +362,45 @@ fn class(error: &str) -> String {
     let field = same.rsplit_once(':').and_then(|(before, _)| before.rsplit(' ').next()).unwrap_or_default();
     let part = expected.split(": ").next().unwrap();
     format!("{part}, {field}").chars().filter(|c| !c.is_ascii_digit()).collect()
+}
+
+/// The kinds of step, as `name` starts.
+const KINDS: [&str; 13] = [
+    "Create", "Move", "Remove", "Renew", "Text", "class", "style", "number", "Label", "Press", "sheet", "Window", "Settings",
+];
+
+/// What was tried too rarely to prove anything. The usual run has 60 histories, and each kind of step has to
+/// change the screen 5 times in it. In 1,000 histories each value of a step has to change it once.
+fn too_rare(seen: &Seen, histories: u64) -> Vec<String> {
+    let mut rare = Vec::new();
+    if histories >= 60 {
+        for kind in KINDS {
+            let changed: u32 = seen.iter().filter(|(name, _)| name.split(' ').next() == Some(kind)).map(|(_, n)| n.1).sum();
+            if changed < 5 { rare.push(format!("{kind} changed the screen {changed} times")) }
+        }
+        // The document refuses this one, so it never changes the screen.
+        let refused = seen.get("PutBack").map_or(0, |n| n.0);
+        if refused < 5 { rare.push(format!("PutBack was tried {refused} times")) }
+    }
+    if histories >= 1000 {
+        rare.extend(seen.iter().filter(|(name, n)| *name != "PutBack" && n.1 == 0).map(|(name, _)| format!("{name} never changed the screen")));
+    }
+    rare
+}
+
+#[test]
+fn a_run_that_tries_too_little_is_rejected() {
+    let full: Seen = KINDS.iter().map(|kind| (kind.to_string(), (9, 5))).chain([("PutBack".into(), (5, 0))]).collect();
+    assert_eq!(too_rare(&full, 60), [""; 0]);
+    for name in full.keys() {
+        let mut less = full.clone();
+        *less.get_mut(name).unwrap() = (4, 4);
+        assert_eq!(too_rare(&less, 60).len(), 1, "{name}");
+        assert_eq!(too_rare(&less, 59).len(), 0, "{name}");
+    }
+    let mut one = full.clone();
+    one.insert("style \"\"".into(), (9, 0));
+    assert_eq!((too_rare(&one, 999).len(), too_rare(&one, 1000).len()), (0, 1));
 }
 
 #[test]
@@ -395,6 +436,7 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
         println!("{error}");
     }
     assert!(failed.is_empty(), "{} classes of failures, see above", failed.len());
+    assert_eq!(too_rare(&seen, count), [""; 0]);
 }
 
 #[test]
