@@ -3,6 +3,11 @@
 "create-bake-app": patch
 ---
 
+**Breaking change.** An app may look different after the update:
+
+- **iOS: light text in the bars** now needs `color-scheme: dark` or a dark page.
+- **iOS and Android: the area around the page** is no longer colored by a partly transparent color, or by a color under a picture.
+
 On iOS, the text of the header, tab bar and status bar, and the keyboard, follow the page they are over instead of the system's light or dark mode. A light page in a dark system no longer gets a white title. An open keyboard changes at the next focus.
 
 For light bar text, put `color-scheme: dark` on `html` or paint the page dark: a dark system alone no longer does it.
