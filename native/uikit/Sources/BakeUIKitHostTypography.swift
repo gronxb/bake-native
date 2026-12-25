@@ -109,7 +109,7 @@ extension BakeUIKitHost {
       text: word, familiesCSV: familiesCSV, size: CGFloat(fontSize), weight: weight, italic: italic,
       synthesis: 0, fallbackFont: font as CTFont, fontVariantNumeric: fontVariantNumeric
     )?.attributed
-    let text = styled ?? CFAttributedStringCreate(nil, word as CFString, attrs)! as NSAttributedString
+    let text: NSAttributedString = styled ?? CFAttributedStringCreate(nil, word as CFString, attrs)! as NSAttributedString
     BakeTextMeasure.addAdvances(of: BakeTextLines.shared.paragraph(text, scale: Double(textScale)).line, to: units)
   }
 
@@ -227,11 +227,12 @@ extension BakeUIKitHost {
       let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
       let names = BakeCStringWriter.decodeUTF8(family, length: count)
       let word = BakeCStringWriter.decodeUTF8(bytes, length: len)
+      let address = UInt(bitPattern: out)
       MainActor.assumeIsolated {
         host.addWordAdvances(
           word, familiesCSV: names, fontSize: size, weight: weight, italic: italic != 0,
           fontVariantNumeric: numeric & BakeFontVariantNumeric.supportedMask,
-          to: UnsafeMutableBufferPointer(start: out, count: units)
+          to: UnsafeMutableBufferPointer(start: UnsafeMutablePointer(bitPattern: address), count: units)
         )
       }
       return true
