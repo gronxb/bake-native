@@ -22,7 +22,7 @@ Written before the first run. Results are added as they come; the limits do not 
 | Row | Pairs | Planted work for each text | SHA of the planted side |
 | --- | --- | --- | --- |
 | `text-label-remount` | not known yet | 32,480 ns (trial: `remountMs` 32.480 x 0.10 / 100 labels) | `cbc3066ca2b9c5b0e5caf60ff2fc5b94f76627ce` |
-| `text-wrapped-remount` | by counts, see the last section | 110,896 ns (trial: `remountMs` 26.615 x 0.10 / 24 texts) | `cbc3066ca2b9c5b0e5caf60ff2fc5b94f76627ce` |
+| `text-wrapped-remount` | not known yet | 110,896 ns (trial: `remountMs` 26.615 x 0.10 / 24 texts) | `cbc3066ca2b9c5b0e5caf60ff2fc5b94f76627ce` |
 
 `remountMs` of the trial is the mean of its four runs, two pairs of one APK: 32.877, 32.850, 31.520, 32.675 and 22.417, 27.649, 28.158, 28.236 ms.
 
@@ -46,3 +46,12 @@ Written before the first run. Results are added as they come; the limits do not 
 - **The time row opens the label page only** (`REMOUNT_PAGES=text-label-remount` in `run.py`). Each page has always run in a new process of its own.
 - **A lease of anyone else on the same machine during a run makes it invalid, and it is taken again.** The farm's list of leases is read before the numbers of a row are looked at.
 - The text of the pull request says which row is time and which is instructions.
+
+## Changed on 2026-12-25 at 11:20, before the second control of `wrapped`
+
+- **The emulator has no counter for instructions.** Its kernel lists no counter of the processor, and `instructions:u` "is not supported on the device" in three of three tries. So the lines above about counts for `text-wrapped-remount` do not hold any more, and no clock was put in their place.
+- **`text-wrapped-remount` is decided by time, in one run.** One new control of 12 pairs takes the place of the invalid one; it opens the wrapped page only (`REMOUNT_PAGES=text-wrapped-remount`).
+  - The number of pairs is the one this control asks for, but at least 34 and at most 40. Above 40 the row stops after the control.
+  - The control is then repeated once with that number, and the planted slowdown must be seen with it, as in the rules above.
+  - The limit stays: the whole 95 % range at +3 % or below, against `main` and against `affb819bd`.
+  - No pair may be dropped, and no one else may have a lease on the machine. There is no second run.
