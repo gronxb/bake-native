@@ -373,7 +373,8 @@ final class FontSizeCacheTests: XCTestCase {
     XCTAssertEqual(field.font?.familyName, "Helvetica Neue")
   }
 
-  /// The user composes a syllable while the font changes. The field takes the font, and the syllable goes on.
+  /// The user composes a syllable while the font changes, and the syllable goes on. A field of one line takes the font
+  /// at once. One of several lines takes it when the syllable is done: another font there can end the composition.
   func testANewDefaultFontDoesNotEndASyllable() throws {
     for multiline in [false, true] {
       let bounds = CGRect(x: 0, y: 0, width: 390, height: 800)
@@ -402,12 +403,15 @@ final class FontSizeCacheTests: XCTestCase {
       field.setMarkedText("하", selectedRange: NSRange(location: 1, length: 0))
       let before = state()
       XCTAssertEqual(before, "first=true text=abc하 marked=하 caret=4", "multiline \(multiline)")
+      let old = font()?.familyName
+      XCTAssertNotEqual(old, "Helvetica Neue", "SETUP: another font first, multiline \(multiline)")
       clear("Helvetica Neue")
-      XCTAssertEqual(font()?.familyName, "Helvetica Neue", "multiline \(multiline)")
+      XCTAssertEqual(font()?.familyName, multiline ? old : "Helvetica Neue", "multiline \(multiline)")
       XCTAssertEqual(state(), before, "multiline \(multiline)")
       field.setMarkedText("한", selectedRange: NSRange(location: 1, length: 0))
       field.unmarkText()
       XCTAssertEqual(state(), "first=true text=abc한 marked=nil caret=4", "multiline \(multiline)")
+      XCTAssertEqual(font()?.familyName, "Helvetica Neue", "after the syllable, multiline \(multiline)")
     }
   }
 
