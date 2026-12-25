@@ -112,6 +112,26 @@ class TextColorAllocationTest {
         assertTrue("Our code adds ${ours - android} B to one commit, $measured", ours <= android)
     }
 
+    /** A box that moves by a part of a pixel in each frame, so that only the insets of its text are new. */
+    @Test
+    fun newInsetsAddNoAllocation() {
+        val insets = floatArrayOf(1f, 2f)
+        var turn = 0
+        val inset = { views.setTextInsets(VIEW, insets[turn], 0f, 0f, 0f) }
+        fun commitInsets(frame: Int) {
+            turn = frame and 1
+            views.commit(inset)
+        }
+        val android = bytes(oneObject = false) { bare.invalidate() }
+        val ours = bytes(oneObject = false, change = ::commitInsets)
+        val more = bytes(oneObject = true, change = ::commitInsets)
+        val measured = "Android $android B, host $ours B, host and one object $more B"
+        println("text insets, $measured")
+        assertEquals("SETUP: the last insets reached the text", 2f * host.density, text.insetTopPx, 0f)
+        assertTrue("SETUP: one object of 16 B in each commit must be seen, $measured", more >= ours + 16)
+        assertTrue("Our code adds ${ours - android} B to one commit, $measured", ours <= android)
+    }
+
     @Test
     fun aColorTransitionMakesNoBitmap() {
         val bitmaps = Collections.newSetFromMap(IdentityHashMap<Bitmap, Boolean>())

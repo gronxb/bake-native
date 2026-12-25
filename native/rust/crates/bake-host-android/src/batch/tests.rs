@@ -8,6 +8,7 @@ use bake_services::{
 type Bridge = AndroidHostBridge<RecordingAndroidSink>;
 
 pub(crate) mod builtins;
+mod text_images;
 mod text_names;
 
 /// Robolectric replays these batches. `UPDATE_ANDROID_BUILTINS=1` writes the file.
