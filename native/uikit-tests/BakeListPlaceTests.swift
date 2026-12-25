@@ -163,7 +163,7 @@ final class BakeListPlaceTests: XCTestCase {
 
   /// A root with a list of 40 rows, offset and smaller than its window. The first row is 90 high, the others 50.
   @MainActor
-  private func makeRoot() throws -> (window: UIWindow, root: BakeNativeRootView) {
+  private func makeRoot(estimate: Int = 50, commitsOnBind: Bool = true) throws -> (window: UIWindow, root: BakeNativeRootView) {
     let js = """
       var root = __bn.root(), page = __bn.create(0), list = null, slots = [], count = 40, high = 0;
       __bn.style(page, 3, 280, 0);
@@ -175,7 +175,7 @@ final class BakeListPlaceTests: XCTestCase {
         __bn.style(list, 3, 200, 0);
         __bn.style(list, 4, 200, 0);
         __bn.style(list, 110, count, 0);
-        __bn.style(list, 111, 50, 0);
+        __bn.style(list, 111, \(estimate), 0);
         __bn.style(list, 113, 1, 0);
         __bn.handlers(list, 2);
         if (changes) __bn.attr(list, "data-bake-list-rows", changes);
@@ -191,7 +191,7 @@ final class BakeListPlaceTests: XCTestCase {
       make(null);
       __bn.insert(root, page, null);
       globalThis.__bnDispatch = function(key, type, payload) {
-        if (type !== "bind") return;
+        if (type !== "bind" || !\(commitsOnBind)) return;
         var slot = Math.floor(payload / 16777216);
         __bn.style(slots[slot], 4, heightOf(payload - slot * 16777216), 0);
         __bn.commit();
@@ -250,6 +250,22 @@ final class BakeListPlaceTests: XCTestCase {
     list.setContentOffset(CGPoint(x: 0, y: 265), animated: false)
     list.layoutIfNeeded()
     return list
+  }
+
+  /// Each slot was made with its own row, so the bind changes nothing and no commit comes after it.
+  @MainActor
+  func testTheFirstRowsHaveTheirOwnHeightWithoutAnotherCommit() throws {
+    let (window, root) = try makeRoot(estimate: 100, commitsOnBind: false)
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let list = try XCTUnwrap(list(in: root))
+    frames(3) {}
+    XCTAssertEqual((0..<4).map { list.metrics.rowExtent(at: $0) }, [90, 50, 50, 50])
+    let cells = list.visibleCells.map(\.frame).sorted { $0.minY < $1.minY }
+    XCTAssertEqual(cells.map(\.minY), [0, 90, 140, 190], "a row starts where the one before it ends")
+    XCTAssertEqual(list.contentOffset.y, 0)
   }
 
   @MainActor
