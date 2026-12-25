@@ -146,9 +146,18 @@ fn print_calls(row: &str) {
     let (calls, all) = steps::take_calls();
     println!("T\t{row}\t{}", all / CALLS as u64);
     for (function, n) in calls {
-        if ["paint_glyph", "paint_emoji", "paint_image", "insert_primitive", "bounds_tree"].iter().any(|part| function.contains(part)) {
+        if ["paint_glyph", "paint_emoji", "paint_image", "insert_primitive", "bounds_tree", "shape_item", "layout_line", "layout_pass", "7compute", "__rust_alloc", "__rust_realloc"].iter().any(|part| function.contains(part)) {
             println!("C\t{row}\t{function}\t{:.1}", n as f64 / CALLS as f64);
         }
+    }
+}
+
+/// The calls of a press or a click, only when asked for by name (`calls "row=press, named, latin 20"`): counting one can take minutes.
+fn count_named(row: &str, mut one: impl FnMut(usize)) {
+    if std::env::args().any(|a| a.strip_prefix("row=") == Some(row)) {
+        (0..CALLS).for_each(|i| steps::count(|| one(i)));
+        print_calls(row);
+        CYCLES.with_borrow_mut(Vec::clear);
     }
 }
 
@@ -232,6 +241,14 @@ fn pass(window: WindowHandle<Page>, cx: &mut App, mode: Mode, out: &mut Samples)
             out.add(format!("press, {kind}, {name}"), press);
             let letters = |host: &Rc<RefCell<BakeDesktopHost>>| host.borrow().focused_text_edit_state().expect("focus").0.chars().count();
             assert_eq!(letters(host), value.chars().count() + 1 + count + 10, "{name}: the letters were not typed at the end");
+            if mode == Mode::Calls {
+                count_named(&format!("press, {kind}, {name}"), |i| {
+                    frame(window, cx, || {
+                        assert!(host.borrow_mut().ime_replace_text_in_range(None, ["a", "e"][i]));
+                        host.borrow_mut().commit_current();
+                    });
+                });
+            }
             // Nothing changes: what a caret that blinks, or any other repaint, costs.
             let repaint: Vec<f64> = (0..many + 10).map(|_| frame(window, cx, || ())).skip(10).collect();
             out.add(format!("repaint, {kind}, {name}"), repaint);
@@ -251,6 +268,14 @@ fn pass(window: WindowHandle<Page>, cx: &mut App, mode: Mode, out: &mut Samples)
                 .skip(10)
                 .collect();
             out.add(format!("click, {kind}, {name}"), click);
+            if mode == Mode::Calls {
+                count_named(&format!("click, {kind}, {name}"), |i| {
+                    let (x, y) = place(i);
+                    frame(window, cx, || {
+                        host.borrow_mut().handle_click(x, y);
+                    });
+                });
+            }
             // A page of its own, with the caret at the end: the clicks have moved the text.
             let shown = show(window, area, family, &value, cx);
             let host = &shown.0;
