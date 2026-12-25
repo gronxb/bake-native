@@ -3,6 +3,7 @@ import { useRef, useState } from 'octane';
 
 const rows = Array.from({ length: 40 }, (_, i) => 'r' + i);
 const FEED_ROW = 50;
+const HEIGHT = rows.length * FEED_ROW;
 const chatRow = (row) => (Number(row.slice(1)) % 2 ? 40 : 56);
 
 function Button({ label, onPress }) @{
@@ -19,28 +20,26 @@ export function App() @{
   const feed = useRef(null);
   const [more, setMore] = useState(0);
   const [seen, setSeen] = useState('Still');
-  const motion = useRef({ arms: null, came: 0, place: 0, start: 0, from: 0, back: 0 });
+  const motion = useRef({ arms: null, place: 0, height: HEIGHT, start: 0, from: null, back: 0 });
   const quiet = useRef(undefined);
   const extra = Array.from({ length: more }, (_, i) => 'm' + (more - 1 - i));
 
-  const add = () => {
-    const m = motion.current;
-    m.came = 2 * FEED_ROW;
-    m.from = m.place;
-    setMore((n) => n + 2);
-  };
+  const add = () => setMore((n) => n + 2);
   const arm = (arms) => () => {
-    const offset = motion.current.place + motion.current.came;
-    motion.current = { arms, came: 0, place: offset, start: offset, from: offset, back: 0 };
-    setSeen('Armed');
+    const { place, height } = motion.current;
+    motion.current = { arms, place, height, start: place, from: null, back: 0 };
+    setSeen('Armed at ' + Math.round(place));
   };
   const report = () => {
     const { place, start, from, back } = motion.current;
     setSeen('Went ' + Math.round(place - start) + ', on ' + Math.round(place - from) + ', back ' + Math.round(back));
   };
-  const onScroll = ({ scrollOffset }) => {
+  const onScroll = ({ scrollOffset, contentHeight }) => {
     const m = motion.current;
-    const place = scrollOffset - m.came;
+    const place = scrollOffset - (contentHeight - HEIGHT);
+    // The first event with the new rows. An event of before them has the old offset and the old height.
+    if (contentHeight > m.height + 1) m.from = m.place;
+    m.height = contentHeight;
     m.back = Math.max(m.back, m.place - place);
     m.place = place;
     if (m.arms && Math.abs(place - m.start) > 30) {
@@ -48,7 +47,7 @@ export function App() @{
       else setTimeout(add, 150);
       m.arms = null;
     }
-    if (m.came === 0) return;
+    if (m.from === null) return;
     clearTimeout(quiet.current);
     quiet.current = setTimeout(report, 500);
   };

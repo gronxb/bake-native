@@ -3,7 +3,8 @@ import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { only } from '../../support/platform.ts';
 
 // Issue 1170: rows come above the screen while a finger moves the List, and while the List coasts after it.
-// The app reports how far the reader went, how far of it after the rows came, and the largest step back.
+// The app reports how far the reader went, how far of it after the rows came, and the largest step back. Each
+// place comes from one scroll event: its offset, and the height of the content that belongs to that offset.
 const FINGER = only(['ios', 'android'], 'drags and flings a List with a finger, which desktops do not have');
 
 for (const id of ['list-place', 'list-place-react'] as const) {
@@ -18,7 +19,7 @@ for (const id of ['list-place', 'list-place-react'] as const) {
         await openScenario({ app, device, platform }, id);
         await screen.getByRole('button', 'Row 8').tap();
         await screen.getByRole('button', `Add on ${how}`).tap();
-        await expect(screen.getByTestId('seen')).toHaveText('Armed');
+        await expect(screen.getByTestId('seen')).toHaveText('Armed at 400');
         const edge = await screen.getByTestId('feed-edge').boundingBox();
         const x = edge.x + edge.width / 2;
         const bottom = edge.y + edge.height + 220;
