@@ -2,7 +2,7 @@
 # The two cost rows of #1137, API 28, from JavaScript: cost.sh <serial> ko-control|ko-verdict|zh|zh-spread. Rules: RULES-COST.md.
 # Row 1: ko-control: base.apk (97667d187) against itself. ko-verdict: base.apk against head.apk (adc2e2573); refuses to start without a complete control and without the counts of counts.sh.
 # Row 2: zh: head.apk alone, twice in each pair (sides a and b); the two against each other are its control.
-# zh-spread, before zh: the same with base.apk (97667d187), 8 pairs = 32 processes. It prints how far the values lie apart and how many pairs zh needs; no value, no verdict.
+# zh-spread, before zh: the same with base.apk (97667d187), 14 pairs = 56 processes. It prints how far the values lie apart and how many pairs zh needs; no value, no verdict.
 # beside.mjs looks once before the first pair and once after each pair, never inside one; a part that breaks off gets a last look. Its last line is the first line
 # of the result. The script makes the verdict twice before anybody sees a number: with all pairs and without the marked ones (judge.py, twice.py). The same verdict holds, and both are printed.
 # Load of ours: void; a build that no lane of ours ran goes to Audit first. More than 15 % marked, or two different verdicts: no table, exit 3, so that no next part starts; the lines go to the coordinator. Audit's decision on the second kind
@@ -11,7 +11,7 @@
 # One lease and one boot for each part. Between two pairs it reads the load and the free space of the machine; below 31,000 MiB it stops with exit 76 and without a table.
 # Exit 0: every line is there. It does not mean "within the limit", the table says that. The last line has the counts.
 cd "$(dirname "$0")" || exit 2; serial=${1:-$ANDROID_SERIAL}; what=$2; adb="adb -s $serial"; P=com.bakenative.examples.brownfield; D=${OUT:-cost}; F=$D/$what.txt; ran=0 passed=0 code=0 stopped= LEAST=${LEAST:-31000}
-case $what in ko-control) one=base two=base each=4;; ko-verdict) one=base two=head each=4;; zh) one=head two=head each=3;; zh-spread) one=base two=base each=3 PAIRS=${PAIRS:-8};; *) echo "ko-control, ko-verdict, zh or zh-spread?"; exit 2;; esac; PAIRS=${PAIRS:-160}; expected=$((PAIRS * 2 * each))
+case $what in ko-control) one=base two=base each=4;; ko-verdict) one=base two=head each=4;; zh) one=head two=head each=3;; zh-spread) one=base two=base each=3 PAIRS=${PAIRS:-14};; *) echo "ko-control, ko-verdict, zh or zh-spread?"; exit 2;; esac; PAIRS=${PAIRS:-160}; expected=$((PAIRS * 2 * each))
 end() { trap '' INT TERM; [ -z "$looking" ] || { look && echo "the last look: $(cat "$B.txt")" || { echo 'NOT KNOWN what ran beside its end' > "$B.txt"; cat "$B.txt" "$B-error.txt"; }; }; $adb uninstall $P > /dev/null 2>&1; $adb shell pm list packages 2> /dev/null | grep -q "$P" && { echo "$P is still installed"; [ $code = 0 ] && code=1; }; echo "END exit $code, $(date +%T), $SECONDS s since the start of the script"; [ -n "$stopped" ] && { echo "cost $what: STOPPED, $stopped MiB free"; exit 76; }; echo "cost $what: ran $ran, passed $passed, expected $expected"; exit $code; }
 refuse() { echo "$1"; echo "cost $what: ran 0, passed 0, expected $expected"; exit 2; }
 [ -n "$serial" ] && [ "$($adb get-state 2> /dev/null)" = device ] || refuse "no device $serial"
