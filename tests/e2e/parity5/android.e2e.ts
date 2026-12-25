@@ -341,16 +341,19 @@ for (const c of selected) {
   test(`parity5 android: ${c.name}`, { platforms: ['android'], timeout: 600000, video: 'off' }, async ({ p5 }: any) => {
     os ||= await p5.os();
     let r: Awaited<ReturnType<typeof runCell>>;
-    try {
+    const attempts = async () => {
       for (let attempt = 0; ; attempt++) {
         r = await runCell(p5, c, os);
-        if (!r.emulator || attempt >= retries) break;
+        if (!r.emulator || attempt >= retries) return;
         console.log(
           `[parity5 android] ${c.name}: emulator fault (${r.emulator.slice(0, 150)}); waiting for the system, then again`,
         );
         await p5.waitSystem();
         p5.forgetDisplay();
       }
+    };
+    try {
+      await (isFullWindow(c.name) ? p5.withoutFullScreenMessage(attempts) : attempts());
     } finally {
       // Waits until the device reports its own size again, and throws if it does not.
       if (nativeWindow(c)) await p5.setDisplay(SIZES['phone-native']);

@@ -195,6 +195,27 @@ export function parity5Host(adb, { log = () => {} } = {}) {
         else crop(screen.file, screen.rect);
       }
     },
+    /** Runs `cell` without Android's "Viewing full screen" message, which takes the focus on an emulator that never
+     *  confirmed it. The setting is put back and checked, also after a failure. A real device keeps its own. */
+    async withoutFullScreenMessage<T>(cell: () => Promise<T>): Promise<T> {
+      const qemu = await sh('getprop ro.boot.qemu; getprop ro.kernel.qemu');
+      if (!String(adb.serial ?? '').startsWith('emulator-') && !/^1$/m.test(qemu)) return cell();
+      const name = 'secure immersive_mode_confirmations';
+      const set = async (value: string) => {
+        await sh(value === 'null' ? `settings delete ${name}` : `settings put ${name} ${quote(value)}`);
+        const now = (await sh(`settings get ${name}`)).trim();
+        if (now !== value) throw new EmulatorFault(`the setting ${name} is ${now}, not ${value}`);
+      };
+      const before = (await sh(`settings get ${name}`)).trim() || 'null';
+      try {
+        await set('confirmed');
+        return await cell();
+      } finally {
+        // With the page still there, the message would come up now.
+        await host.stop();
+        await set(before);
+      }
+    },
     /** Waits until two pictures, 400 ms apart, have the same pixels where the system bars are (`barsPx` of the dump). */
     async stillBars(bars: number[] | undefined, ms = 10000) {
       if (bars?.length !== 4) throw new Error('not judged: the host does not say where the system bars are');

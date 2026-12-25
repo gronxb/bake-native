@@ -66,6 +66,26 @@ test('parity5 host: a capture waits for the system bars to stand still, for a li
   await assert.rejects(p5.stillBars(undefined), /does not say where the system bars are/);
 });
 
+for (const before of ['null', 'confirmed', 'other'])
+  test(`parity5 host: no "Viewing full screen" on an emulator, and the setting is ${before} again`, async () => {
+    let value = before;
+    const { adb, calls } = fakeAdb((args) => {
+      const put = /settings (put|delete) secure immersive_mode_confirmations ?'?(\w*)/.exec(args.join(' '));
+      if (put) value = put[1] === 'put' ? put[2] : 'null';
+      return args.join(' ').includes('settings get') ? `${value}\n` : '';
+    });
+    const p5 = parity5Host(adb);
+    assert.equal(await p5.withoutFullScreenMessage(async () => value), 'confirmed');
+    assert.equal(value, before);
+    const failed = p5.withoutFullScreenMessage(async () => {
+      throw new Error('the cell failed');
+    });
+    await assert.rejects(failed, /the cell failed/);
+    assert.equal(value, before);
+    const stop = calls.findLastIndex((c) => c.includes('force-stop'));
+    assert.ok(stop >= 0 && stop < calls.findLastIndex((c) => /settings (put|delete)/.test(c)));
+  });
+
 // The Settings lines are copied from an emulator of each level, the others have the same form.
 // API 34 has mCurrentFocus in `dumpsys window displays` only, API 28 in `dumpsys window windows` only.
 const SETTINGS = {
