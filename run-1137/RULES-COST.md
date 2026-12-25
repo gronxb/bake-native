@@ -1,0 +1,22 @@
+# Rules for the two cost rows of #1137, written before the start (25 December 2026)
+
+Base: `97667d187` (#667 PR 2). Head: `adc2e2573` (the merge of #1137 with it). API 28, emulator, timed from JavaScript with `performance.now()`.
+The base is PR 2 and not today's `main`, because PR 2 lands first and is faster: against today's `main` it would hide a loss of #1137.
+
+Both APKs have the same host, the same app and the same bench. They differ only in Hermes' Intl code (`libhermesvm.so`) and in `BakeNativeIntl.kt`. The rest of the host is older than the head (`5500b710a`); it takes no part in `Intl`.
+
+| Row | What | Limit, whole 95 % range |
+|---|---|---|
+| 1 | `ko-KR`, head against base: the first formatter and number of a process; the list of 100 with it; each later formatter with its first number | at or below +3 % |
+| 2 | `zh-TW` above `ko-KR` in the same process of the head: the first formatter and number of each language; each later formatter with its first number | at or below +0.1 ms |
+
+- 160 pairs. In each pair both sides are installed fresh, and the order of the sides turns. After an install the app starts once; that start is recorded and not judged.
+- Row 1: three processes per side and pair, their median. Nothing used `Intl` before, so making the list of locales is in the first number. "Later": median of 200 formatters after 100 that do not count.
+- Row 2: one process with `zh-TW` first and one with `ko-KR` first; the pair's value is the mean of both differences. `en-US` ran before, so the list of locales is not in it.
+- Beside row 2, for information: the same for `zh-Hant-TW`. It reads the same data without the new lookup, so `zh-TW` minus `zh-Hant-TW` is what the short name costs. If row 2 is over because Chinese data takes longer to read than Korean, this shows it; it does not change the verdict.
+- Every process waits half a second after its first screen, so that the start of the app does not run beside the clock.
+- Control: base against itself, row 1 only, complete before the verdict starts. Good: whole range within ±3 % and middle value within ±1.5 %.
+- Upper end at or below the limit = within; lower end above it = OVER; otherwise CANNOT ANSWER. A control that is not good = CANNOT ANSWER. It is no pass and it is final.
+- The result is the median of the paired differences with its 95 % range (4,000 draws, fixed seed).
+- One try each. No pair is repeated or added after a number was seen. Exit 0 means complete, not "within the limit".
+- Times are wall time, because JavaScript has no CPU clock. The load must be at or below 8.

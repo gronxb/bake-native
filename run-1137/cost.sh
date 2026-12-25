@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# The two cost rows of #1137, API 28, from JavaScript: cost.sh <serial> control|verdict. Rules: RULES-COST.md.
+# control: base.apk (97667d187) against itself. verdict: base.apk against head.apk (adc2e2573); refuses to start without a complete control.
+# REMOVES com.bakenative.examples.brownfield before and after, also after a stop. No pair is repeated or added.
+# Exit 0: every line is there. It does not mean "within the limit", the table says that. The last line has the counts.
+cd "$(dirname "$0")" || exit 2; serial=${1:-$ANDROID_SERIAL}; what=$2; adb="adb -s $serial"; P=com.bakenative.examples.brownfield; PAIRS=${PAIRS:-160}; D=${OUT:-cost}; F=$D/$what.txt; ran=0 passed=0 code=0
+case $what in control) second=base; extra=; expected=$((PAIRS * 8));; verdict) second=head; extra="tw-1 tw-2 hant-1 hant-2"; expected=$((PAIRS * 12));; *) echo "control or verdict?"; exit 2;; esac
+end() { trap '' INT TERM; $adb uninstall $P > /dev/null 2>&1; $adb shell pm list packages 2> /dev/null | grep -q "$P" && { echo "$P is still installed"; [ $code = 0 ] && code=1; }; echo "END exit $code, $(date +%T)"; echo "cost $what: ran $ran, passed $passed, expected $expected"; exit $code; }
+refuse() { echo "$1"; echo "cost $what: ran 0, passed 0, expected $expected"; exit 2; }
+[ -n "$serial" ] && [ "$($adb get-state 2> /dev/null)" = device ] || refuse "no device $serial"
+[ "$($adb shell getprop ro.build.version.sdk | tr -d '\r')" = 28 ] || refuse "not API 28"
+shasum -a 256 -c on667.sha256 > /dev/null || refuse "a file is not the one in on667.sha256"
+[ -e "$F" ] && refuse "$F is there already: a run never adds to another"
+[ $what = control ] || python3 -I cost.py $D "$PAIRS" control > /dev/null 2>&1 || refuse "no complete control"
+mkdir -p $D; trap 'code=143; end' INT TERM; echo "API 28, cost $what, $(date '+%F %T')"
+one() { # one <label> <kind>: a new process, its one line
+  $adb shell "before=\$(pidof -s $P); logcat -c; am start -S -n $P/$P.CatalogActivity --es open no-touch --es renderer octane --es BakeE2EProps %7B%22cost%22%3A%22$2%22%7D > /dev/null; t=0; until { pid=\$(pidof -s $P); [ -n \"\$pid\" ] && [ \"\$pid\" != \"\$before\" ] && logcat -d --pid=\$pid | grep -oE 'INTLCOST .*'; } || [ \$t = 200 ]; do sleep 0.1; t=\$((t+1)); done" | tr -d '\r' | sed "s/^/$1 /" >> "$F"; }
+for i in $(seq "$PAIRS"); do [ $((i % 2)) = 1 ] && order="base new" || order="new base"; [ $((i % 2)) = 1 ] && kinds=$extra || kinds=$(echo $extra | tr ' ' '\n' | sort -r | tr '\n' ' ')
+  for v in $order; do [ $v = base ] && apk=base.apk || apk=$second.apk
+    $adb uninstall $P > /dev/null 2>&1; $adb install $apk > /dev/null || { echo "install of $apk failed"; code=1; }
+    one "$i first-start" ko # The first start after an install is not judged.
+    for k in ko ko ko; do one "$i $v" $k; done; [ $v = base ] || for k in $kinds; do one "$i $v" $k; done
+  done
+done
+ran=$(wc -l < "$F" | tr -d ' ')
+passed=$(grep -cE '^[0-9]+ (base|new|first-start) INTLCOST (ko first [0-9]+ list [0-9]+ later [0-9]+ length [0-9]+|(tw|hant)-[12] ko [0-9]+ zh [0-9]+ later ko [0-9]+ zh [0-9]+)$' "$F"); [ "$ran" = "$expected" ] && [ "$passed" = "$expected" ] || code=1
+python3 -I cost.py $D "$PAIRS" "$what" || code=1; end
