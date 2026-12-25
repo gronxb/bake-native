@@ -302,6 +302,8 @@ Edit the platform files alongside the spec. Regenerating the binding overwrites 
 
 If your view shows children, a text field in a keyed child can lose focus on iOS and Android when you reorder the children. Its text stays.
 
+On iOS, `pointer-events: none` on a direct child of your view has no effect for `Image`, `Svg`, `Chart`, `TextInput` and native views. Wrap such a child in a `View` and set `pointer-events: none` on that `View`.
+
 ### Register a view in an existing host [#host-registration]
 
 Starter apps register views on rebuild. For an existing app, [register the view by name](/docs/reference/native-module-specs#host-registration) before loading the bundle.
