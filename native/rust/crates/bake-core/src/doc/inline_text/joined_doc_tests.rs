@@ -247,11 +247,13 @@ fn a_joined_word_in_an_inline_block_is_measured_in_parts() {
     }
 }
 
-/// The word has another width in pieces, so a background that comes or goes is a new layout. A color is none.
+/// The word has another width in pieces, so a background that comes or goes is a new layout. Another color of the
+/// same background is none. A text color lays a paragraph out as often as one without such a word.
 #[test]
 fn a_background_gives_the_pieces_and_takes_them_away() {
     unsafe {
         let mut w = word_in(joined_measure, "fit", "", &[MEEM, HAH_MEEM, DAL]);
+        let mut latin = word_in(joined_measure, "fit", "", &["a", "bc", "d"]);
         for _ in 0..2 {
             for (on, want) in [(true, (3, IN_PARTS)), (false, (0, WHOLE))] {
                 let layouts = w.doc.layout_runs;
@@ -259,12 +261,25 @@ fn a_background_gives_the_pieces_and_takes_them_away() {
                 assert_eq!((w.pieces(), w.width()), want, "background: {on}");
                 assert!(w.doc.layout_runs > layouts, "background: {on}: a new layout");
                 let layouts = w.doc.layout_runs;
-                for color in [0xff11_2233u32, 0xff44_5566] {
-                    w.doc.set_style(w.parts[1], StyleKey::Color, f64::from(color), UNIT_POINT);
+                for color in [0x0011_2233u32, 0x0044_5566] {
+                    let color = if on { color | 0xff00_0000 } else { color };
+                    w.doc.set_style(w.parts[1], StyleKey::BackgroundColor, f64::from(color), UNIT_POINT);
                     w.commit();
                 }
-                assert_eq!((w.pieces(), w.width()), want, "a color");
-                assert_eq!(w.doc.layout_runs, layouts, "a color, background: {on}");
+                assert_eq!((w.pieces(), w.width()), want, "another background color");
+                assert_eq!(w.doc.layout_runs, layouts, "another background color, painted: {on}");
+
+                latin.background(on);
+                let [joined, plain] = [&mut w, &mut latin].map(|w| {
+                    let layouts = w.doc.layout_runs;
+                    for color in [0xff11_2233u32, 0xff44_5566] {
+                        w.doc.set_style(w.parts[1], StyleKey::Color, f64::from(color), UNIT_POINT);
+                        w.commit();
+                    }
+                    w.doc.layout_runs - layouts
+                });
+                assert_eq!((w.pieces(), w.width()), want, "a text color");
+                assert_eq!(joined, plain, "a text color, background: {on}");
             }
         }
     }
