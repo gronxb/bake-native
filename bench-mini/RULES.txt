@@ -30,12 +30,13 @@ The check is own.py, with its test own_test.py, both unchanged from benchmarks/h
 
 The owner's cleaning job. Source: Audit, given through the coordinator, 25 December 2026. It replaces the paragraph that stood here before.
 A row's own script may read one thing: the change time of the job's log, with cleaned.py, unchanged from benchmarks/host-check at fdabec19aaa4e1575b3588724964b9e798ee7da3 (cleaned_test.py too). The path stands in no branch; it comes from a local file on the machine. The log is never opened.
-Before the start the script waits until just after a run of the job, at most 35 minutes, then it starts anyway and says so. During the row a changed time marks the pair beside it. Not readable: "not known", no search and no wait.
+Before the start the script waits until just after a run of the job, at most 35 minutes, then it starts anyway and says so. The wait is inside `slot bench`; the merge queue is stopped only after it and before the check of our processes. During the row a changed time marks the pair beside it. Not readable: "not known", no search and no wait.
 
 Alarms in a timed row. Source: Audit, given through the coordinator, 25 December 2026.
 Something of ours without load, or something that is not ours: named and marked, the pair stays. Something of ours with load: the row is void.
 The verdict is given with all pairs and without the marked ones. When the two differ, or more than 15 % of the pairs are marked, the answer is "cannot answer". Our processes are looked at between the pairs too.
-The code for this paragraph is shared and comes from the thread of the Android bench. Until it is here both run scripts refuse to start.
+The code for this paragraph is shared: beside.mjs and host-processes.mjs, both unchanged from benchmarks/text-mount at fe8d049e2814a8b3220c090f75c00c85b32621ea. marks.mjs joins the parts of #1028 and calls it once for each of the four rows. reorder and scrollend have two runs and no pairs, so one marked run closes the row.
+When a row is closed, nobody sees a number. Limit: a build that starts and ends inside one pair is not seen; its lane has to say it afterwards.
 
 #1019's Tab row on the PC, with the yes of Audit. Source: the coordinator, 25 December 2026. It starts only after the coordinator's "PC is quiet".
 run-tab-pc.mjs runs it, 16:40 to 16:58. Before the first round it lists our own processes with ours.mjs, unchanged from tools/field-bench-run at 0a8a8f1a6981eaf4f06d3c542f85680cef6d3a94 (input.ps1 too). Hard stop at 16:59; a row that is cut off counts as not run. Load, free memory and the time since the last input are read between the rounds and stand beside them. No watcher.

@@ -23,7 +23,9 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type Browser, type Page } from 'playwright';
-import { beside, machine, roundNote, startMarks, withLoad } from '../../../bench-mini/lib.mjs';
+import { closedBy } from '../../../bench-mini/beside.mjs';
+import { machine, roundNote, withLoad } from '../../../bench-mini/lib.mjs';
+import { joined, watch } from '../../../bench-mini/marks.mjs';
 import { serve } from '../../parity/lib/serve.ts';
 import { renderers, type Renderer } from './app.ts';
 
@@ -34,6 +36,7 @@ const { values } = parseArgs({
     renderer: { type: 'string', default: renderers.join(',') },
     'tab-rounds': { type: 'string', default: '12' },
     save: { type: 'string' },
+    lanes: { type: 'string' },
     try: { type: 'boolean', default: false },
   },
 });
@@ -250,11 +253,17 @@ async function run<T>(url: string, measure: (page: Page) => Promise<T>) {
   }
 }
 
+/** With `--lanes`: what was beside each run, looked at after it (bench-mini/marks.mjs). Started when the browser is up. */
+let look: ((run: string) => any) | undefined;
+const seen: any[] = [];
+/** The rows without rounds. Their numbers are said after the last look, and only when no run of the row is marked. */
+const later: { row: string; runs: number[]; say: () => void }[] = [];
+
 /** One run, with the share of one core of each named exception meanwhile. */
 async function loaded<T>(name: string, part: () => Promise<T>): Promise<T> {
   const { value, share } = await withLoad(part);
-  const mark = beside(name);
-  console.log(`  ${name}: ${share}${mark && `, ${mark}`}`);
+  console.log(`  ${name}: ${share}`);
+  if (look) seen.push(look(name));
   return value;
 }
 
@@ -306,14 +315,13 @@ async function serveSide(side: string) {
   return { url, close: () => Promise.all(servers.map((server) => server.close())) };
 }
 const where = machine();
-// Only a run that is kept counts.
-if (values.save && !values.try) startMarks();
 const base = await serveSide('base');
 const head = await serveSide('head');
 // One browser, one page at a time: nothing else shares the main thread's core.
 const browser = await chromium.launch();
 try {
   console.log(`machine: ${where}`);
+  if (values.lanes) look = watch(values.lanes);
   console.log(`chromium ${browser.version()}, 1,000 rows of 40 px, window 800 px${values.try ? ', A TRIAL' : ''}`);
   for (const renderer of renderers.filter((name) => values.renderer.split(',').includes(name))) {
     const keep = (row: string, times: unknown) => {
@@ -368,9 +376,28 @@ try {
         head: await loaded(`${renderer} ${row} head`, () => run(head.url[renderer], measure)),
       };
       keep(row, times);
-      const passed = quantile(times.head, 0.95) <= 8;
-      console.log(`${renderer} ${row} (${where}): ${p95s(times.base, times.head)}: ${passed ? 'PASS' : 'ABOVE 8 ms'}`);
-      if (!passed) process.exitCode = 1;
+      const say = () => {
+        const passed = quantile(times.head, 0.95) <= 8;
+        console.log(
+          `${renderer} ${row} (${where}): ${p95s(times.base, times.head)}: ${passed ? 'PASS' : 'ABOVE 8 ms'}`,
+        );
+        if (!passed) process.exitCode = 1;
+      };
+      later.push({ row: `${renderer} ${row}`, runs: [seen.length - 1, seen.length], say });
+    }
+  }
+  const marks = joined([0], seen);
+  for (const { mark, found } of seen) {
+    if (mark) console.log(`  ${mark}`);
+    for (const one of found) if (!one.listed || one.load) console.log(`  ${JSON.stringify(one)}`);
+  }
+  for (const { row, runs, say } of later) {
+    // Two runs and no rounds: without a marked run nothing is left to judge, so one mark closes the row.
+    const closed = closedBy({ ...marks, pairs: marks.pairs.filter((pair) => runs.includes(pair)) }, runs.length);
+    if (!closed) say();
+    else {
+      console.log(`${row}: ${closed}`);
+      process.exitCode = 1;
     }
   }
 } finally {

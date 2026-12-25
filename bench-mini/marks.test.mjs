@@ -1,0 +1,66 @@
+// node bench-mini/marks.test.mjs   Made-up rounds: which ones get an answer, and that a closed one shows no number.
+import assert from 'node:assert/strict';
+import { closedBy } from './beside.mjs';
+import { joined, verdict } from './marks.mjs';
+
+let seed = 1;
+const noise = (size) => 1 + size * (((seed = (seed * 48271) % 2147483647) / 2147483647) * 2 - 1);
+const rows = ['tab, 0 attributes', 'tab, 4 attributes', 'read, 0', 'read, 4'];
+/** 600 rounds. `change(name, row, pair)` is the factor of a program in a row. */
+const rounds = (change = () => 1, size = 0.02) =>
+  Array.from({ length: 600 }, (_, i) =>
+    Object.fromEntries(
+      ['before', 'control', 'after', 'mark'].map((name) => [
+        name,
+        Object.fromEntries(rows.map((row) => [row, 100 * noise(size) * change(name, row, i + 1)])),
+      ]),
+    ),
+  );
+const lane = { lane: 'x', at: '10:00:00' };
+const tool = { process: 'tool', at: '10:00:00', listed: false };
+const nothing = () => Array.from({ length: 600 }, () => ({ mark: '', found: [] }));
+const seenWith = (at) => nothing().map((one, i) => ({ ...one, ...at[i + 1] }));
+const last = ({ lines }) => lines.at(-1);
+const none = joined([0], nothing());
+
+// The parts: a mark counts from the start of the whole row, and a process at the end of a part does not reach the next one.
+const parts = joined(
+  [0, 200, 400],
+  seenWith({ 5: { found: [lane] }, 200: { found: [tool] }, 301: { found: [tool] }, 450: { mark: 'job' } }),
+);
+assert.deepEqual(parts, { pairs: [5, 200, 301, 302, 450], load: false, unknown: false });
+assert.equal(joined([0, 200], seenWith({ 300: { found: [{ ...tool, process: 'cargo', load: true }] } })).load, true);
+assert.equal(joined([0, 200], seenWith({ 300: { found: [{ unknown: true }] } })).unknown, true);
+// A known program alone is no alarm.
+assert.deepEqual(joined([0], seenWith({ 7: { found: [{ ...tool, listed: true }] } })).pairs, []);
+
+assert.equal(last(verdict(rounds(), none)), 'PASS, control good');
+// One bad row of four is enough.
+const slow = (name, row) => (name === 'mark' && row === rows[2] ? 1.05 : 1);
+assert.match(last(verdict(rounds(slow), none)), /^NOT PASSED/);
+const drift = (name, row) => (name === 'control' && row === rows[3] ? 1.04 : 1);
+assert.match(last(verdict(rounds(drift), none)), /^CANNOT ANSWER: the control/);
+assert.match(last(verdict(rounds(undefined, 0.6), none)), /^CANNOT ANSWER: the control/);
+
+const marksOn = (count) => ({ pairs: Array.from({ length: count }, (_, i) => i + 1), load: false, unknown: false });
+const quietLook = verdict(rounds(), marksOn(90));
+assert.equal(last(quietLook), 'PASS, control good');
+assert.ok(quietLook.lines.includes('the same verdict without the 90 marked of 600 pairs'));
+const closed = (result, reason) => {
+  assert.equal(result.closed, true);
+  assert.equal(result.lines.length, 1);
+  assert.match(result.lines[0], reason);
+  assert.doesNotMatch(result.lines[0], / us|%, 95/);
+};
+closed(verdict(rounds(), marksOn(91)), /91 of 600 pairs are marked/);
+closed(verdict(rounds(), { ...none, load: true }), /^VOID/);
+closed(verdict(rounds(), { ...none, unknown: true }), /a look failed/);
+// 10 % marked pairs that decide the answer of one row: the middle is above 3 % only with them.
+const edge = (name, row, pair) =>
+  name === 'mark' && row === rows[0] ? (pair <= 60 ? 1.2 : pair % 9 < 4 ? 1.06 : 1) : 1;
+closed(verdict(rounds(edge, 0.002), marksOn(60)), /the verdict is not the same/);
+
+// A part ends the row early only for what no later pair can change.
+assert.equal(closedBy(marksOn(90), 600), undefined);
+assert.ok(closedBy(marksOn(91), 600));
+console.log('marks: ok');
