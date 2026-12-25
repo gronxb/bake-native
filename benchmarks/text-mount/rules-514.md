@@ -220,6 +220,14 @@ Written on 2026-12-25 after both leases of `update` were judged ("CANNOT ANSWER,
 - **Rounds: 36.** The audit fixed it on 2026-12-25 before any count. From the 48 control pairs of the two leases, a good control has a chance of 84 % with 24 rounds and 96 % with 36;
   without one round of 12 it is 80 % and 93 %.
 
+**The counts,** 2026-12-25 at 19:28 on API 34, one run of each side, never timed. Raw lines: `d440e5a24672aee2073d602d318c664030b13fb6` (`keep/1008-counts-raw`).
+
+- **New side** (`9a1432e02`): every counted place ran on the main thread and inside the time stamps, 100 times in each of the 60 updates. None lies outside or crosses a stamp.
+- **Planted side of the two leases** (`7e1c2037f`): 6,000 runs, all on the main thread and inside. **P = 3.4608 ms,** so an addition belongs between 1.7304 and 5.1912 ms.
+  The leases had 0.7062 ms (0.20 P) and 0.5264 ms (0.15 P). **The row is not accepted,** and the third lease runs.
+- **New planted side** (`d9c3b39eb`, the counters on `b2be1c9e4`): 2,160 runs, 36 in each update, all on the main thread and inside. **P = 2.6245 ms,** so its median belongs
+  between 1.3123 and 3.9368 ms. It is `addedMs` in `update-planted.json`, the plan of the lease.
+
 ### The trial of the remount pages
 
 - `trial.mjs`, on `main` alone, built with `REMOUNT_BLOCKS=3`: 12 starts of each page. A page does 180 remounts in three blocks of 60 with a rest between them, and

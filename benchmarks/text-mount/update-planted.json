@@ -1,0 +1,10 @@
+{
+  "kind": "update",
+  "page": "text-wrapped-update",
+  "only": "planted",
+  "addedMs": 2.6245232333333335,
+  "rounds": 36,
+  "leases": 1,
+  "otherBoots": ["eb2b7590-c6b3-4783-a7b7-e17563a2651c", "74b78425-23ec-4073-8de2-6e232c015d84"],
+  "sides": { "main": "out-1008/main", "planted": "out-1008-work/planted" }
+}
