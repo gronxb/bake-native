@@ -333,7 +333,7 @@ internal open class BakeStackFragment : Fragment() {
 
     /** Read from the back stack: a page that is animating out is no longer the top one. */
     private fun topProtected(): String? =
-        if (isAdded) childFragmentManager.backStackEntryCount.takeIf { it > 0 }?.let(protectedPage) else null
+        if (isAdded && marks.size < 0) childFragmentManager.backStackEntryCount.takeIf { it > 0 }?.let(protectedPage) else null
 
     /** Tells the app that the user tried to leave a page that stays. False when the top page may go. */
     fun prevent(): Boolean {

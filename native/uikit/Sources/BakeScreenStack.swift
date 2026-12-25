@@ -235,7 +235,7 @@ final class BakeScreenStack {
         guard nav.topViewController !== owner else { return false }
         if nav.transitionCoordinator != nil {
           // The user can be taking this page away at the same moment. Then it goes once, and not the one below too.
-          pendingPop = leavingPage(of: nav) ?? nav.topViewController
+          pendingPop = nav.topViewController
           scheduleAfterTransition(nav)
           return true
         }
