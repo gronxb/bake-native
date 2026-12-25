@@ -7,6 +7,7 @@ import {
   isDeviceTest,
   listProblems,
   readRun,
+  SHARED,
   SOURCES,
   testNames,
   type DeviceTests,
@@ -40,6 +41,41 @@ describe('the list and the sources', () => {
     assert.match(listProblems(files(odd), LIST).join(), /3 @Test, but only 2 could be read/);
     const helper = new Map([...files(source('always', 'old')), ...files('class Screen', `${SOURCES}/Screen.kt`)]);
     assert.deepEqual(listProblems(helper, LIST), []);
+  });
+
+  test('a class runs the tests it inherits, also when it has none of its own', () => {
+    const base = files(`abstract class Cases {\n${source('always', 'old')}\n}`, `${SHARED}/Cases.kt`);
+    const inherits = files('class ATest : Cases() {\n}');
+    assert.deepEqual(listProblems(inherits, LIST, base), []);
+    assert.match(listProblems(inherits, { ATest: { always: 'all' } }, base).join(), /ATest\.kt: .* does not run old/);
+    assert.match(listProblems(inherits, {}, base).join(), /ATest\.kt: .* does not run always/);
+    const more = { ATest: { ...LIST.ATest, own: 'all' } } as const;
+    const withOwn = files(`class ATest(val n: Int = 1) : Cases() {\n${source('own')}\n}`);
+    assert.deepEqual(listProblems(withOwn, more, base), []);
+  });
+
+  test('a base class beside the device tests is no class of its own to run', () => {
+    const sources = new Map([
+      ...files(`abstract class Cases : Root() {\n${source('always')}\n}`, `${SOURCES}/Cases.kt`),
+      ...files(`abstract class Root {\n${source('old')}\n}`, `${SOURCES}/Root.kt`),
+      ...files('internal class ATest : Cases()'),
+    ]);
+    assert.deepEqual(listProblems(sources, LIST), []);
+  });
+
+  test('a test class whose tests cannot be found is an error', () => {
+    assert.match(listProblems(files('class ATest : Cases()'), {}).join(), /ATest\.kt: no @Test/);
+  });
+
+  test('an inherited test that cannot be read is an error', () => {
+    const base = files(
+      `abstract class Cases {\n${source('always', 'old')}\n@Test @[Odd Kind] fun odd() {}\n}`,
+      `${SHARED}/Cases.kt`,
+    );
+    assert.match(
+      listProblems(files('class ATest : Cases()'), LIST, base).join(),
+      /Cases\.kt: 3 @Test, but only 2 could be read/,
+    );
   });
 
   test('only the runtime library has device tests', () => {
