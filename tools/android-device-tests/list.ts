@@ -134,6 +134,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
+  KeyboardOffsetRootDeviceTest: {
+    theScrollViewOfABarGoesWithItToTheKeyboard: 'all',
+    theFieldOfAShorterScrollViewEndsAtTheKeyboard: 'all',
+  },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
   PageColorDeviceTest: {
     aDarkPageColoursTheWindowAfterItsFirstCommit: 'all',
