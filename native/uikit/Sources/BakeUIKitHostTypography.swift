@@ -96,6 +96,23 @@ extension BakeUIKitHost {
     return (advance("x"), advance("0"))
   }
 
+  /// The advances of the units of `word`, from the line that its measure has just shaped: the attributes are
+  /// the ones of `measureStyledText` and `measureDefaultFontText`, so `BakeTextLines` still has it.
+  func addWordAdvances(
+    _ word: String, familiesCSV: String, fontSize: Float, weight: UInt16, italic: Bool, fontVariantNumeric: UInt8,
+    to units: UnsafeMutableBufferPointer<Float>
+  ) {
+    let (font, attrs) = bakeCTFontAttrs(
+      size: CGFloat(fontSize), weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric
+    )
+    let styled = familiesCSV.isEmpty ? nil : BakeBundleFonts.current.buildAttributedString(
+      text: word, familiesCSV: familiesCSV, size: CGFloat(fontSize), weight: weight, italic: italic,
+      synthesis: 0, fallbackFont: font as CTFont, fontVariantNumeric: fontVariantNumeric
+    )?.attributed
+    let text = styled ?? CFAttributedStringCreate(nil, word as CFString, attrs)! as NSAttributedString
+    BakeTextMeasure.addAdvances(of: BakeTextLines.shared.paragraph(text, scale: Double(textScale)).line, to: units)
+  }
+
   /// The "…" a cut line ends in, as `BakeText` draws it: the font's own glyph. As text, Core Text
   /// can take another one for the script, with another width.
   func measureInsertedEllipsis(
@@ -205,6 +222,21 @@ extension BakeUIKitHost {
     }
     styleContext = doc.use { core in bake_native_doc_set_styled_text_hooks(core, measure, styledMetrics, ellipsisWidth) }
     doc.use { core in bake_native_doc_set_char_advances_hook(core, styleContext, advances) }
+    let wordAdvances: BakeNativeWordAdvances = { ctx, family, count, bytes, len, size, weight, italic, numeric, out, units in
+      guard let ctx, let out else { return false }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let names = BakeCStringWriter.decodeUTF8(family, length: count)
+      let word = BakeCStringWriter.decodeUTF8(bytes, length: len)
+      MainActor.assumeIsolated {
+        host.addWordAdvances(
+          word, familiesCSV: names, fontSize: size, weight: weight, italic: italic != 0,
+          fontVariantNumeric: numeric & BakeFontVariantNumeric.supportedMask,
+          to: UnsafeMutableBufferPointer(start: out, count: units)
+        )
+      }
+      return true
+    }
+    doc.use { core in bake_native_doc_set_word_advances_hook(core, styleContext, wordAdvances) }
     let switchSize: BakeNativeSwitchSize = { width, height in
       guard let width, let height else { return false }
       let size = MainActor.assumeIsolated { BakeControlContainer.platformSwitchSize }

@@ -337,6 +337,23 @@ typedef bool (*BakeNativeCharAdvances)(
     float *out_x,
     float *out_zero);
 void bake_native_doc_set_char_advances_hook(BakeNativeDoc *, BakeNativeStyle *, BakeNativeCharAdvances);
+/// Write the advance of each UTF-16 unit of a word that reads from left to right, in CSS px, in the order
+/// of the text, without rounding. Shape the word as a whole, with the attributes it is measured with. The
+/// first unit of a glyph that stands for several gets all of its advance, and the others get 0. Letter
+/// spacing is not in it: the core adds it. The core asks for a word that is cut, right after its measure.
+typedef bool (*BakeNativeWordAdvances)(
+    void *ctx,
+    const char *families_csv,
+    size_t families_len,
+    const char *text,
+    size_t text_len,
+    float font_size,
+    uint16_t weight,
+    uint8_t italic,
+    uint8_t font_variant_numeric,
+    float *out_advances,
+    size_t units);
+void bake_native_doc_set_word_advances_hook(BakeNativeDoc *, BakeNativeStyle *, BakeNativeWordAdvances);
 /// Write the size that the platform draws its switch in, in CSS px, or return false. The core asks once
 /// per document, at its first switch. Install after set_hooks.
 typedef bool (*BakeNativeSwitchSize)(float *out_width, float *out_height);

@@ -607,7 +607,10 @@ extension BakeText {
   /// Word-boundary line clamp matching Chromium `-webkit-line-clamp` (and Android/GPUI):
   /// wraps at word boundaries first via CoreText, then appends `…` to the final clamped line
   /// instead of UILabel's mid-word tail truncation.
+  ///
+  /// With inline paint the core has cut the text, and the label draws the core's pieces.
   func displayStringForCurrentWidth(_ str: String, font: UIFont, letterSpacing: Float) -> (String, String?) {
+    if hasInlinePaint { return (str, nil) }
     guard lastMaxLines > 0, lastEllipsis, !str.isEmpty else { return (str, nil) }
     let availWidth = bounds.width - contentInsets.left - contentInsets.right
     guard availWidth > 1 else { return (str, nil) }

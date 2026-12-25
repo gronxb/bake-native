@@ -42,6 +42,8 @@ pub(super) struct Advances {
     pub(super) has_tabs: bool,
     /// No line breaks inside a word, so nobody reads the width of a part of one (`narrow_text`).
     pub(super) whole_words: bool,
+    /// The text is a single word from left to right.
+    pub(super) one_word: bool,
 }
 
 impl Advances {
@@ -108,6 +110,7 @@ impl Advances {
         let ends = self.whole_words.then(|| piece_ends(text, levels));
         // The width of a single word is known: it was too wide for its box.
         let one_word = ends.as_ref().is_some_and(|ends| ends.len() == 1) && matches!(direction, RunDirection::One { rtl: false });
+        self.one_word = one_word;
         if let Some(widths) = m.run_advances.filter(|_| !one_word).and_then(|shape| shape_run(n, text, direction, shape)) {
             let spacing = n.computed.inherited.letter_spacing;
             self.widths
@@ -169,6 +172,20 @@ pub(super) unsafe fn shape_run(
     let i = &n.computed.inherited;
     let numeric = crate::text_extras::inherited_font_variant_numeric(n);
     shape(text_measure::node_font_families(n), text, i.font_size, i.font_weight, i.font_style != 0, direction, numeric)
+}
+
+/// The advances of a word from left to right, from the call the host has for it.
+pub(super) unsafe fn word_advances(n: &Node, word: &str, m: &Measurement<impl NativeHostConfig>) -> Option<Vec<f32>> {
+    let i = &n.computed.inherited;
+    let advances = match m.word_advances {
+        Some(ask) => {
+            let numeric = crate::text_extras::inherited_font_variant_numeric(n);
+            let families = text_measure::node_font_families(n);
+            ask(m.hooks.ctx, families, word, i.font_size, i.font_weight, i.font_style != 0, numeric)
+        }
+        None => m.run_advances.and_then(|shape| shape_run(n, word, RunDirection::One { rtl: false }, shape)),
+    };
+    advances.filter(|advances| advances.len() == word.encode_utf16().count())
 }
 
 impl TextBackend for Advances {
