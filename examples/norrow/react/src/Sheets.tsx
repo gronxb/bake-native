@@ -144,7 +144,7 @@ export function ProductSheet({
             </View>
             <View className="opt">
               <View className="opt-label">Deliver on</View>
-              <TextInput className="opt-date" value={date} accessibilityLabel="Delivery date" onChangeText={setDate} />
+              <TextInput value={date} accessibilityLabel="Delivery date" onChangeText={setDate} />
             </View>
           </View>
           <View className="actions">
