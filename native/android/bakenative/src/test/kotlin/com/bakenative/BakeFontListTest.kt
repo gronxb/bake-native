@@ -186,6 +186,17 @@ class BakeFontListTest {
         assertEquals("a declared font that is the default one", latin, resolve(listOf(latin, korean), "I 국")!!.family)
     }
 
+    /** As parity5 reads them, in the order of the text. */
+    @Test
+    fun theLayoutDumpNamesEveryFontOfAText() {
+        for ((text, fonts) in listOf("HI" to latin, "국규" to korean, "I 국 I" to "$latin, $korean", "국 I" to "$korean, $latin")) {
+            val view = BakeText(Robolectric.buildActivity(Activity::class.java).setup().get())
+            view.applyText(text, Color.BLACK, SIZE, 400, 0, 0)
+            view.applyTextExtras("$latin, $korean", FONT_SYNTHESIS_ALL, "")
+            assertEquals(text, fonts, view.dumpFontFamily())
+        }
+    }
+
     /** The core sends every text again after a new font. The values are equal, but not what they are drawn with. */
     @Test
     fun aTextOnScreenTakesAFontThatCameLater() {
