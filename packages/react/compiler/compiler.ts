@@ -43,6 +43,7 @@ import { jsxRuntime } from './host-calls.ts';
 export { hostCalls } from './host-calls.ts';
 import { checkReactList } from './react-list-check.ts';
 import { createReactDomStubs } from './react-dom-stubs.ts';
+import { hasMemberTag, namesEveryComponent } from './jsx-tags.ts';
 import { instrumentCheckedHost, type CheckedHostEdit } from './checked-host-instrument.ts';
 export * from '../src/primitives.contract.js';
 
@@ -58,9 +59,6 @@ const ownModule = (path) => path.startsWith(adapter + '/');
 
 // The comment lowerViews puts before the first line. Places are counted without it.
 const LOWERED_LEAD = /^\/\*\* @jsxImportSource \S+ \*\/ /;
-
-// `<Name` or `<name.part`: JSX whose type can be a value.
-const COMPONENT_JSX = /<(?:[A-Z_$]|[a-z][\w$]*\.)/;
 
 const REACT_TRANSFORM_CACHE_MAX = 1024;
 const reactTransformCache = new Map<string, { code: string; map: any } | null>();
@@ -157,7 +155,9 @@ function checkSource(
   // Only app sources shared with native have a portable intrinsic host contract.
   const shared = native || !/(?:^|\/)node_modules\/|\.web\.[^.]+$/.test(file);
   const hostProps: any[] = [];
+  // The pass that looks for places to instrument reports nothing, so it reads no styles.
   const checkStyle = (node: any, component: string | null, at: any, inSvg = false) =>
+    instrument ||
     checkReactStyle(
       {
         scope,
@@ -604,7 +604,7 @@ export function reactChecks(root, target, catalog = []) {
         if (view) wrappers.set(id, view);
         const path = id.replaceAll('\\', '/');
         const isJsxFile = /\.[jt]sx$/.test(path);
-        const jsx = isJsxFile && COMPONENT_JSX.test(code);
+        const jsx = isJsxFile && (!namesEveryComponent(code) || (target !== 'web' && hasMemberTag(code)));
         if (
           view ||
           !/\.[cm]?[jt]sx?$/.test(path) ||

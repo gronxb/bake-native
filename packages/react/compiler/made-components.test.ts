@@ -74,6 +74,20 @@ describe('JSX of a component the build cannot resolve', () => {
     assert.match(warn.mock.calls[0][0], /title/);
   });
 
+  test('leaving out an attribute changes no value of the props it keeps', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const kept = { id: 'a', hidden: false, style: { opacity: 0.5, width: 10 }, onClick: () => {} };
+    const { exports } = await run(
+      'const Made = make(Box); export function App() { return <Made title="again" id={kept.id} hidden={kept.hidden} style={kept.style} onClick={kept.onClick} />; }',
+      'android',
+      { ...scopeOf('bake-container'), kept },
+    );
+    const { title, ...props } = exports.App().props;
+    assert.equal(title, undefined);
+    assert.deepEqual(Object.keys(props).sort(), Object.keys(kept).sort());
+    for (const name of Object.keys(kept)) assert.ok(Object.is(props[name], kept[name as keyof typeof kept]), name);
+  });
+
   test('on web a tag that only native has fails when it is created', async () => {
     const { exports } = await run(MADE['a factory'], 'web', scopeOf('pressable'));
     assert.throws(() => exports.App(), /<pressable>/);
