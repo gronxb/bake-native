@@ -124,16 +124,35 @@ Writes return `changes` and `lastInsertRowId`.
 
 Use `executeBatch(db, statements)` for a transaction that rolls back if a statement fails.
 
-To decide between statements, start the transaction yourself: run `BEGIN`, then `COMMIT` or `ROLLBACK`, each with `execute`.
+To decide between statements, start the transaction yourself:
 
+```ts
+import { Sqlite } from '../native/sqlite/Sqlite.native';
+
+export async function addNoteOnce(db: string, body: string) {
+  await Sqlite.execute(db, 'BEGIN');
+  try {
+    const found = await Sqlite.query(db, 'SELECT 1 FROM notes WHERE body = ?', [body]);
+    if (found.rows.length === 0) await Sqlite.execute(db, 'INSERT INTO notes (body) VALUES (?)', [body]);
+    await Sqlite.execute(db, 'COMMIT');
+  } catch (error) {
+    await Sqlite.execute(db, 'ROLLBACK');
+    throw error;
+  }
+}
+```
+
+- A statement that fails leaves the transaction open, so run `ROLLBACK` as above.
 - Wait for each call with `await` before the next one. Calls that you start together can run in any order.
-- A transaction belongs to the handle, not to your function. Other calls on the same handle become part of it, and your `ROLLBACK` takes them back too. Two independent transactions need two handles.
-- On every platform, a second `BEGIN` or an `executeBatch` inside it fails with `E_FAILED`. Use `SAVEPOINT` and `RELEASE` for a part that you may take back.
+- A transaction belongs to the handle, not to your function. Other calls on the same handle become part of it, and your `ROLLBACK` takes them back too.
+- Two independent transactions need two handles. Only one of them can write at a time. The other one can fail with `E_FAILED`, so try it again.
+- On every platform, a second `BEGIN` or an `executeBatch` inside a transaction fails with `E_FAILED`.
+- For a part that you may take back, run `SAVEPOINT part`. Then run `RELEASE part` to keep it, or `ROLLBACK TO part` and `RELEASE part` to undo it.
 - `close` rolls back a transaction that is still open.
 
 On Android this needs version 1.2.0 of this module. Before it, a call after `BEGIN` could wait forever, and a transaction inside another one was accepted. Run `npx bake module upgrade sqlite` if yours is older.
 
-The module uses the SQLite of the system, so newer SQL functions can be missing on older devices. For example, `octet_length` needs SQLite 3.43, and Android has 3.42 at API level 34 and 3.44 at 35. Android lists [the version of each API level](https://developer.android.com/reference/android/database/sqlite/package-summary); a few manufacturers ship another one.
+The module uses the SQLite of the system, so newer SQL functions can be missing on older devices. For example, `octet_length` needs SQLite 3.43 or newer, which Android has from API level 35. Android lists [the version of each API level](https://developer.android.com/reference/android/database/sqlite/package-summary); a few manufacturers ship another one.
 
 Close every handle that you open. On Android an open database keeps a thread of its own until `close`.
 
