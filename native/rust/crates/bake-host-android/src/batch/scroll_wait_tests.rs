@@ -3,7 +3,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::{AndroidHostBridge, AndroidViewId, RecordingAndroidSink, decode_packed_batch};
 use bake_core::{doc::Doc, node::Node, tags::Tag};
-use bake_host::HostCall as Op;
+use bake_host::{HostCall as Op, MockViewId};
 use std::ptr::null_mut;
 
 type Android = AndroidHostBridge<RecordingAndroidSink>;
@@ -48,9 +48,8 @@ unsafe fn scroll_waits_for_the_commit(doc: &mut Doc<Android>, scroll: *mut Node,
     let batches = std::mem::take(&mut doc.host.sink.batches);
     assert_eq!(batches.len(), 1);
     let ops = decode_packed_batch(&batches[0]);
-    let view = (*scroll).view;
     let wanted = Op::SetScrollTo {
-        view,
+        view: MockViewId((*scroll).view.addr()),
         x: 0.,
         y,
         animated: false,
