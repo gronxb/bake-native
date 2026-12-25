@@ -49,6 +49,9 @@ impl<H: NativeHostConfig> Doc<H> {
             stats.host_calls += self.detach_view(node);
         }
         (*node).applied.place = PagePlace::ORIGIN;
+        // The frame says "empty" from here on. The drawing does not: no ring equals this one, so a box that comes
+        // back empty is drawn again.
+        (*node).paint_ring.0 = f32::NAN;
         self.sync_frame(node, Frame::default(), Frame::default(), lifted, stats);
         self.clear_skipped_children(node, true, stats);
     }
@@ -116,6 +119,11 @@ impl<H: NativeHostConfig> Doc<H> {
 
         let vk = (*node).effective_view_kind();
         let (old_frame, old_place) = ((*node).applied.frame, (*node).applied.place);
+        if !old_place.is_some() {
+            // New, or drawn by its paragraph until now: a view of its own knows none of the changes since then.
+            (*node).dirty |= DIRTY_INITIAL;
+            dirty = (*node).dirty;
+        }
         let grid = self.layout.grid();
 
         // Always update applied.frame even for Rust-direct hosts (like GPUI) that leave callbacks None.
@@ -190,6 +198,9 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         };
 
+        if dirty & DIRTY_HANDLERS != 0 {
+            inline_text::refresh_handlers(node);
+        }
         // `onLayout` tells the place in the page, where a box moves with its ancestors. `onParentLayout` tells the
         // place inside the parent. Rows of a List start at the origin: scrolling places them.
         let at_origin = (*node).is_root || is_list_slot;
@@ -262,9 +273,9 @@ impl<H: NativeHostConfig> Doc<H> {
         let resized = (*node).applied.frame.is_some_and(|old| {
             old.w != exact_frame.w || old.h != exact_frame.h
         });
-        let paint_resized = (*node).applied.snapped_frame.is_some_and(|old| {
+        let paint_resized = (*node).applied.snapped_frame.is_none_or(|old| {
             old.w != emit_frame.w || old.h != emit_frame.h
-        });
+        }) || (*node).paint_ring.0.is_nan();
         (*node).applied.place = my_place;
         if !(*node).is_root {
             self.sync_lifted_frame(node, my_snapped_origin, emit_frame, exact_frame, stats);
