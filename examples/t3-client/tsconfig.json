@@ -5,13 +5,13 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "allowImportingTsExtensions": true,
-    "types": ["vite/client"],
+    "types": ["vite/client", "node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "native"],
+  "include": ["src", "native", "test-server"],
   "exclude": ["src/**/*.test.ts"]
 }

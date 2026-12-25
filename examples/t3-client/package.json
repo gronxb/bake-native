@@ -10,7 +10,9 @@
     "build:android": "bake build --target android",
     "build:mac": "bake build --target mac --viewport 1280x800",
     "build:windows": "bake build --target windows --viewport 1280x800",
-    "types": "tsc --noEmit"
+    "types": "tsc --noEmit",
+    "test-server": "node test-server/server.ts",
+    "test": "node --import ./test-server/native-globals.ts --test test-server/*.spec.ts"
   },
   "dependencies": {
     "@noble/hashes": "1.8.0",
@@ -29,10 +31,14 @@
     "@bake-native/core": "workspace:*",
     "@bake-native/react": "workspace:*",
     "@tailwindcss/postcss": "4.3.5",
+    "@types/hast": "^3.0.4",
     "@types/mdast": "4.0.4",
+    "@types/node": "catalog:devtools",
     "@types/react": "catalog:react",
+    "@types/ws": "8.18.2",
     "bake-native": "workspace:*",
     "postcss": "8.5.33",
-    "vite": "catalog:devtools"
+    "vite": "catalog:devtools",
+    "ws": "8.23.2"
   }
 }

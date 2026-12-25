@@ -1,0 +1,13 @@
+diff --git a/dist/locales/displayNames.mjs b/dist/locales/displayNames.mjs
+index d59845d..b7e733c 100644
+--- a/dist/locales/displayNames.mjs
++++ b/dist/locales/displayNames.mjs
+@@ -12,7 +12,7 @@ function displayNamesIn(locales, type) {
+ 	const key = JSON.stringify(locales);
+ 	let supported = supportedLocales.get(key);
+ 	if (!supported) {
+-		supported = Intl.DisplayNames.supportedLocalesOf(locales.filter((locale) => Boolean(locale)));
++		supported = Intl.DisplayNames.supportedLocalesOf(locales.filter((locale) => Boolean(locale))); // bake-allow intl-unsupported
+ 		if (supportedLocales.size >= maxSupportedLocales) supportedLocales.delete(supportedLocales.keys().next().value);
+ 		supportedLocales.set(key, supported);
+ 	}

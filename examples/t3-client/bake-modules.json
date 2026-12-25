@@ -1,0 +1,84 @@
+{
+  "$comment": "Written by bake add / bake module upgrade: the registry version and file hashes each module in native/ came from. Commit it.",
+  "format": 1,
+  "modules": {
+    "clipboard": {
+      "registry": "bakenative",
+      "module": "Clipboard",
+      "version": "2.0.5",
+      "sha256": "70b943ff843d5356ef7ddc49a2a20bc965982122f6b80a3991339b9f4ca96c1b",
+      "files": {
+        "Clipboard.ios.swift": "871fad2ddbaf096f2cb19e6ef2817a08a629a431880160d0871fde71c0aeb2d6",
+        "Clipboard.kt": "cf135b20dd014b92204ee1d0bd45fed7dc618ff046c84fb1eb012f1fd978231a",
+        "Clipboard.mac.swift": "9192c55abbf45b031bea6805d3702a011418dc8a826a42a476cf93d99a95b91a",
+        "Clipboard.native.ts": "f96410dad65b653a9ff46162a23d5c524b46ceb067868d60f090b349b0fb0695",
+        "Clipboard.web.ts": "d9cbf203caf911eb3fcfb97e32131b2e88fc9b79ce368f08954588a38568ab37",
+        "ClipboardTest.kt": "8d32e745cde37f83fb1d0a32de0e5e0bcd16cbe449c0d12d577ccd41b92ca9a5",
+        "ClipboardTests.swift": "12891087d097c5f9dea7600e47b77cf840c091b6312447652c799c7b43aa5f62",
+        "clipboard.rs": "256cca6ab9069ae04f6668005c75b7587990f18c7c27f9101a93e9fa6f603558"
+      }
+    },
+    "kv-storage": {
+      "registry": "bakenative",
+      "module": "KvStorage",
+      "version": "1.0.2",
+      "sha256": "50432ffcbcd7374a98bce79fad5d97b8da1428f55f2abf963e7cc9f2578fcd0a",
+      "files": {
+        "KvStorage.kt": "976ce26fc0302fc74ff719406116879088c333d31b4e9dfc77cc520f6ed47eca",
+        "KvStorage.native.ts": "071bbafa7c9eb726b650731d021384c501fb1554c43f56f3002d2124d9d36c51",
+        "KvStorage.swift": "d0555dc160ae85a9c5e305df6f06bfb198b46f7e52b46cf92c2eaa1138f33503",
+        "KvStorage.web.ts": "fc950534692c32e8a99b5f5b67aa0e7369da7777d449c7747c2c46684fe03689",
+        "KvStorageTest.kt": "064a5832faaa3bbe194b85ae06e16d75438f64bc3a53489af8d38c0c21ca5969",
+        "KvStorageTests.swift": "c94d8b60338a1ef1484e7bc46fcc7b0f9f487b3449a76437d50f2fca6ec834ae",
+        "createKvStorage.ts": "09c09ef819c518ca654e4fffef7484808a160b6b6497e2b2df1edb86bbbc6705",
+        "kv_storage.rs": "0f9ff714e0ead3a6799981060c06bede1341833d494a0bb98a2e39f8cf57c279"
+      }
+    },
+    "lifecycle": {
+      "registry": "bakenative",
+      "module": "Lifecycle",
+      "version": "1.1.2",
+      "sha256": "c1e36b2a13ee588293b61e0d7c1b564cc93daac34fbe074adef728b0e6472fb6",
+      "files": {
+        "Lifecycle.ios.swift": "dab1d2c48f79603832a3e0fa7acb0ed562d309e3589ec20b7d1f0e2635632965",
+        "Lifecycle.kt": "79c96810228035e88fecb9c85431fe2fce879f54498119cd042e01293814a0ec",
+        "Lifecycle.mac.swift": "a559a3dee99603b054f9429e80e1274395ce3b5e2a9343374a4d921ccd7e260e",
+        "Lifecycle.native.ts": "22e408f6d6caf6793e1613edd68bb984a293e3109d81da9e7dfbf80b6a978497",
+        "Lifecycle.web.ts": "018082752b53750eb2bbe9db6f0c6b159e6dc45e3a627b904514b34a59175110",
+        "LifecycleTest.kt": "3c6f4e39f17808794e26b83f7ba87924ddcfcc0a383b92267020438cb46bf6c6",
+        "LifecycleTests.swift": "558d6196b097e9329dbfc9bbc2613a41bfc02e26f4a1ba8bcffb9b6046935c0f",
+        "lifecycle.rs": "ca6b4b195294c4bef2043a3067e47eede178c25d778d7a4ce9cdaf5d9e513cf9"
+      }
+    },
+    "network": {
+      "registry": "bakenative",
+      "module": "Network",
+      "version": "1.1.2",
+      "sha256": "36770a6acc3a3ffed194e66ac81f0f9991b331fe6800d89b2eb2ddc82ba995a5",
+      "files": {
+        "Network.kt": "9edfcea5cf1e73aecbc583ee6eefcd587eb8678d57c96555756684424010d945",
+        "Network.native.ts": "65050a3dacfbe8133d22c6bacbd122ddc0bc64ffeafb9e76ceae832382badd17",
+        "Network.swift": "52ec1dde7b77c1b848e88f9aa1e2536edfc9ce57b4925e934646c08fae3091bd",
+        "Network.web.ts": "e96865915868c24309cf546e23b7fb42b2d2ba4ddf355be844ede4c82392bfbd",
+        "NetworkTest.kt": "873146f098ea18617ad62800e0fda86c2e35ed8308db22494503f1312b283a0f",
+        "NetworkTests.swift": "353b0c2579b298b45bbcb5592cfe5443fc573aade6232d7fa546316286a981c6",
+        "network.rs": "191bbe799bac336388ac49bf9010b007c343de872aaa20caee995fca7c4dd04a"
+      }
+    },
+    "secure-storage": {
+      "registry": "bakenative",
+      "module": "SecureStorage",
+      "version": "1.0.4",
+      "sha256": "634d39fd48d0dabbbb4838a7f9ad15d66a4fd607384fab7d1bea6514339ff69d",
+      "files": {
+        "SecureStorage.kt": "e7030bdcb5fec028c2877c6a915bd230481a271a62a12234c580069129ed3ffd",
+        "SecureStorage.native.ts": "898bc72340e94af5c812e1745b78ec578a721088b933506cede5257d6d697c34",
+        "SecureStorage.swift": "6dcb7f981a665c7d73b5cee9e000f7aedd3902b62221946f07049cc644c978d1",
+        "SecureStorage.web.ts": "c87fd29080c0b012f6fa97450f5389826b97c352d60613ea4b1f9b0140fba368",
+        "SecureStorageTest.kt": "af18b183ed00bcfba54a18e0b3ca3d0e295462d422049b623d05b23f30906c92",
+        "SecureStorageTests.swift": "ce8006848c0925d76455b5ba25006d2be857cc986f79625aa14a31d0f46c5016",
+        "secure_storage.rs": "ac3d84880546849588a102943a100d1ba21b59437b09c11b6efa7e6b66d1fb5b"
+      }
+    }
+  }
+}

@@ -52,7 +52,10 @@ overrides:
   # Keep the engine's attach-only SDK and the CLI that starts its daemon on the same version.
   '@e2e-dev/mobile>agent-device': 0.22.8
 
-# Comments only: `bake-allow` marks for code our build refuses by mistake (#1170).
+# Comments only: `bake-allow` marks for library code that our build refuses although the app never
+# reaches it, or that asks correctly whether a global exists (#1170).
 patchedDependencies:
+  '@generaltranslation/api@12.0.0': examples/t3-client/patches/@generaltranslation__api@12.0.0.patch
+  '@generaltranslation/format@12.0.0': examples/t3-client/patches/@generaltranslation__format@12.0.0.patch
   effect@4.2.0: examples/t3-client/patches/effect@4.2.0.patch
   gt-i18n@12.0.0: examples/t3-client/patches/gt-i18n@12.0.0.patch

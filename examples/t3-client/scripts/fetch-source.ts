@@ -72,7 +72,7 @@ if (!existsSync(stamp) || readFileSync(stamp, 'utf8') !== COMMIT) {
     if (!found) throw new Error(`${name} is not in the pinned source`);
     cpSync(join(source, 'packages', found.directory), join(packagesDirectory, found.directory), {
       recursive: true,
-      filter: (path) => !/[\\/](node_modules|dist|testkit|benchmarks|stories)$|\.test\.tsx?$/.test(path),
+      filter: (path) => !/[\\/](node_modules|dist|benchmarks|stories)$|\.test\.tsx?$/.test(path),
     });
     // Each package needs the text next to it for the app's third-party notices.
     cpSync(join(source, 'LICENSE'), join(packagesDirectory, found.directory, 'LICENSE'));

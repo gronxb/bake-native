@@ -70,11 +70,17 @@ overrides:
   '@e2e-dev/mobile>agent-device': 0.22.8
 
 patchedDependencies:
+  '@generaltranslation/api@12.0.0':
+    hash: e9d7f04d81ba5738f9e0883a9428d1c533881fb0507f8b22d3f6311a19543486
+    path: examples/t3-client/patches/@generaltranslation__api@12.0.0.patch
+  '@generaltranslation/format@12.0.0':
+    hash: 3fff1f68f621b673ae2771faffc78b08780cf119c4f1ae354328c6b18e03c1b7
+    path: examples/t3-client/patches/@generaltranslation__format@12.0.0.patch
   effect@4.2.0:
-    hash: 38c11d58f5762ade380a014b5c1da45134c77ad6b5d95c3e55eb2361b45cf67e
+    hash: a3fd0af71f0df773a39fa1d96102f49fb33a136d429bae629aa8c514fdf0db35
     path: examples/t3-client/patches/effect@4.2.0.patch
   gt-i18n@12.0.0:
-    hash: aedd718b49fc67b083622b6358407216eb67bf4d234db372b68f8c2906f8d877
+    hash: 05440c0d784e0b56ca9e0cd8e8b19912f0665637eb618b27051e20277d9b8831
     path: examples/t3-client/patches/gt-i18n@12.0.0.patch
 
 importers:
@@ -529,13 +535,13 @@ importers:
         version: 1.8.0
       effect:
         specifier: 4.2.0
-        version: 4.2.0(patch_hash=38c11d58f5762ade380a014b5c1da45134c77ad6b5d95c3e55eb2361b45cf67e)
+        version: 4.2.0(patch_hash=a3fd0af71f0df773a39fa1d96102f49fb33a136d429bae629aa8c514fdf0db35)
       get-east-asian-width:
         specifier: ^1.6.0
         version: 1.7.0
       gt-i18n:
         specifier: 12.0.0
-        version: 12.0.0(patch_hash=aedd718b49fc67b083622b6358407216eb67bf4d234db372b68f8c2906f8d877)(typescript@7.0.2)
+        version: 12.0.0(patch_hash=05440c0d784e0b56ca9e0cd8e8b19912f0665637eb618b27051e20277d9b8831)(typescript@7.0.2)
       micromark-util-decode-string:
         specifier: 2.0.1
         version: 2.0.1
@@ -567,12 +573,21 @@ importers:
       '@tailwindcss/postcss':
         specifier: 4.3.5
         version: 4.3.5
+      '@types/hast':
+        specifier: ^3.0.4
+        version: 3.0.5
       '@types/mdast':
         specifier: 4.0.4
         version: 4.0.4
+      '@types/node':
+        specifier: catalog:devtools
+        version: 24.19.4
       '@types/react':
         specifier: catalog:react
         version: 19.3.0
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
       bake-native:
         specifier: workspace:*
         version: link:../../packages/cli
@@ -581,7 +596,10 @@ importers:
         version: 8.5.33
       vite:
         specifier: catalog:devtools
-        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
+        version: 8.3.8(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
+      ws:
+        specifier: 8.23.2
+        version: 8.23.2
 
   examples/ui-sdk-showcase:
     dependencies:
@@ -8548,9 +8566,9 @@ snapshots:
 
   '@fumari/image-size@0.1.1': {}
 
-  '@generaltranslation/api@12.0.0': {}
+  '@generaltranslation/api@12.0.0(patch_hash=e9d7f04d81ba5738f9e0883a9428d1c533881fb0507f8b22d3f6311a19543486)': {}
 
-  '@generaltranslation/format@12.0.0':
+  '@generaltranslation/format@12.0.0(patch_hash=3fff1f68f621b673ae2771faffc78b08780cf119c4f1ae354328c6b18e03c1b7)':
     dependencies:
       '@generaltranslation/icu': 12.0.0
 
@@ -11420,7 +11438,7 @@ snapshots:
       '@ai-sdk/openai': 4.0.133(zod@4.6.7)
       ai: 7.1.4(zod@4.6.7)
 
-  effect@4.2.0(patch_hash=38c11d58f5762ade380a014b5c1da45134c77ad6b5d95c3e55eb2361b45cf67e): {}
+  effect@4.2.0(patch_hash=a3fd0af71f0df773a39fa1d96102f49fb33a136d429bae629aa8c514fdf0db35): {}
 
   ejs@5.0.1: {}
 
@@ -11747,8 +11765,8 @@ snapshots:
 
   generaltranslation@12.0.0(typescript@7.0.2):
     dependencies:
-      '@generaltranslation/api': 12.0.0
-      '@generaltranslation/format': 12.0.0
+      '@generaltranslation/api': 12.0.0(patch_hash=e9d7f04d81ba5738f9e0883a9428d1c533881fb0507f8b22d3f6311a19543486)
+      '@generaltranslation/format': 12.0.0(patch_hash=3fff1f68f621b673ae2771faffc78b08780cf119c4f1ae354328c6b18e03c1b7)
       '@generaltranslation/icu': 12.0.0
       '@noble/hashes': 2.4.0
       valibot: 1.6.0(typescript@7.0.2)
@@ -11788,9 +11806,9 @@ snapshots:
 
   graceful-fs@4.2.12: {}
 
-  gt-i18n@12.0.0(patch_hash=aedd718b49fc67b083622b6358407216eb67bf4d234db372b68f8c2906f8d877)(typescript@7.0.2):
+  gt-i18n@12.0.0(patch_hash=05440c0d784e0b56ca9e0cd8e8b19912f0665637eb618b27051e20277d9b8831)(typescript@7.0.2):
     dependencies:
-      '@generaltranslation/format': 12.0.0
+      '@generaltranslation/format': 12.0.0(patch_hash=3fff1f68f621b673ae2771faffc78b08780cf119c4f1ae354328c6b18e03c1b7)
       '@generaltranslation/icu': 12.0.0
       generaltranslation: 12.0.0(typescript@7.0.2)
     transitivePeerDependencies:

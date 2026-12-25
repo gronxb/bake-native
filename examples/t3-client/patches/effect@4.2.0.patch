@@ -11,6 +11,32 @@ index c32a5cb..24333dd 100644
  } : f => {
    const scheduler = globalThis.scheduler;
    if (typeof scheduler?.postTask === "function") return postTask(scheduler, f);
+diff --git a/dist/Stream.js b/dist/Stream.js
+index fd4a2fc..41b5734 100644
+--- a/dist/Stream.js
++++ b/dist/Stream.js
+@@ -8027,7 +8027,7 @@ export const toReadableStreamWith = /*#__PURE__*/dual(args => isStream(args[0]),
+   const signal = options?.signal;
+   // Interrupting the fiber directly also stops a consumer waiting for a pull.
+   const onAbort = () => fiber.interruptUnsafe();
+-  return new ReadableStream({
++  return new ReadableStream({ // bake-allow global-unknown
+     start(controller) {
+       fiber = Effect.runFork(Effect.provideContext(Channel.runForEach(Channel.transformPull(self.channel, pull => Effect.succeed(latch.whenOpen(pull))), chunk => Effect.sync(() => {
+         latch.closeUnsafe();
+diff --git a/dist/http/FetchHttpClient.js b/dist/http/FetchHttpClient.js
+index 8ace7fc..fed90a5 100644
+--- a/dist/http/FetchHttpClient.js
++++ b/dist/http/FetchHttpClient.js
+@@ -80,7 +80,7 @@ let supportsStreamBody;
+ const detectStreamBodySupport = () => {
+   try {
+     let duplexAccessed = false;
+-    const body = new ReadableStream();
++    const body = new ReadableStream(); // bake-allow global-unknown
+     const request = new Request("https://example.com", {
+       method: "POST",
+       body,
 diff --git a/dist/http/HttpBody.js b/dist/http/HttpBody.js
 index fdbbf4c..2e4d8dc 100644
 --- a/dist/http/HttpBody.js
