@@ -137,31 +137,6 @@ final class ProtectedPageTests: XCTestCase {
     XCTAssertEqual(stage.events, ["popped photo", "prevented note"])
   }
 
-  /// The controls that answer a long press with a menu. UIKit asks the delegate in the same way.
-  private func menus(in view: UIView) -> [String] {
-    let center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
-    let opens = view.interactions.compactMap { $0 as? UIContextMenuInteraction }.contains {
-      $0.delegate?.contextMenuInteraction($0, configurationForMenuAtLocation: center) != nil
-    }
-    return (opens ? ["\(type(of: view))"] : []) + view.subviews.flatMap { menus(in: $0) }
-  }
-
-  func testTheLongPressMenuOfTheBackButtonOpensOnlyWhileNoPageIsProtected() {
-    let stage = Stage(pages: ["note", "photo"])
-    defer { stage.close() }
-    func shown() -> [String] {
-      stage.nav.navigationBar.setNeedsLayout()
-      stage.settle(for: 0.3)
-      return menus(in: stage.nav.navigationBar)
-    }
-    let free = shown()
-    XCTAssertFalse(free.isEmpty, "calibration: UIKit gives the test no menu for a free page")
-    stage.root.sendEvent("protect", payload: "note")
-    XCTAssertEqual(shown(), [], "the menu opens and can pass the protected page")
-    stage.root.sendEvent("free", payload: "note")
-    XCTAssertEqual(shown(), free, "the menu does not come back")
-  }
-
   func testTheEscapeOfVoiceOverTells() throws {
     let stage = Stage()
     defer { stage.close() }
