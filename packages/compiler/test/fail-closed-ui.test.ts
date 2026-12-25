@@ -97,6 +97,32 @@ describe('fail-closed/ui-issues and ui-scope', () => {
     assert.deepEqual(found('const s = <view nonsense />;'), []);
   });
 
+  test('a tag in a string is text, and a tag beside text is a tag', () => {
+    const imports = "import { Switch } from '@bake-native/octane'; import { Button } from '@bake-native/octane/ui';";
+    const found = (code: string) => uiIssues(`${imports} ${code}`, UI_SCOPE, 'ios', true).map((i) => i.subject);
+    for (const tag of ['slider', 'switch', 'Switch', 'Button']) {
+      const bad = `<${tag} nonsense={1} />`;
+      const text = {
+        'in the middle of a string': `const s = "Use ${bad} for this";`,
+        'in a template of several lines': `const s = \`Do not write\n  ${bad}\n  here\`;`,
+        'in an attribute': `const s = <view testID="Use ${bad}" />;`,
+        'in a comment': `/* ${bad} */ const s = <view />;`,
+      };
+      for (const [where, code] of Object.entries(text)) assert.deepEqual(found(code), [], `${tag} ${where}`);
+      const tags = {
+        'after an apostrophe': `const s = <view><text>Don't</text> ${bad}</view>;`,
+        'between two apostrophes': `const s = <view><text>Don't</text> ${bad} <text>Can't</text></view>;`,
+        'after a backtick': `const s = <view><text>a \` b</text> ${bad}</view>;`,
+        'after an address': `const s = <view><text>https://a.b</text> ${bad}</view>;`,
+        'inside a template': `const s = \`a \${render(${bad})} b\`;`,
+        'beside the same text': `const s = <view><text>{"${bad.replaceAll('"', '')}"}</text>${bad}</view>;`,
+      };
+      for (const [where, code] of Object.entries(tags)) assert.deepEqual(found(code), ['nonsense'], `${tag} ${where}`);
+    }
+    // SVG has a <switch> of its own.
+    assert.deepEqual(found('const s = <svg><switch id="a"><g /></switch></svg>;'), []);
+  });
+
   test('validates @bake-native/octane/ui imports, props, values, spreads, and SwiftUI styles', () => {
     assert.ok(UI_COMPONENTS.Button.props.includes('variant'));
     assert.ok(UI_SWIFT_STYLE_KEYS.includes('padding'));
