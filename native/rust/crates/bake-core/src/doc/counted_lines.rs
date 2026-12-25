@@ -34,7 +34,7 @@ impl MeasuredBreaks {
     }
 
     /// `None`: never measured at a width that tells it.
-    fn broken_at(self, width: f32) -> Option<bool> {
+    pub(super) fn broken_at(self, width: f32) -> Option<bool> {
         if width >= self.whole_from {
             Some(false)
         } else if width <= self.broken_to {
@@ -49,16 +49,17 @@ impl MeasuredBreaks {
     }
 }
 
-/// Whether a text of `hard` lines (its own line breaks end them) that was measured with `lines` has a line that the
-/// core broke. `None` when the clamp hides it: the lines it leaves are as many as the text has anyway.
-pub(super) fn has_broken(lines: usize, hard: usize, max_lines: u8) -> Option<bool> {
-    if lines > hard {
-        Some(true)
-    } else if max_lines == 0 || lines < usize::from(max_lines) {
-        Some(false)
-    } else {
-        None
-    }
+/// Whether a clamp hides if the core broke a line of a text of `hard` lines (its own line breaks end them): then it
+/// leaves as many lines as the text has anyway.
+pub(super) fn clamp_hides_breaks(hard: usize, max_lines: u8) -> bool {
+    max_lines > 0 && hard >= usize::from(max_lines)
+}
+
+/// How many lines of `line` are in `height`. `None` when that is no whole number: the text was measured in another
+/// font than the line, as with a family that has a file for each range of letters.
+pub(super) fn line_count(height: f32, line: f32) -> Option<usize> {
+    let lines = height / line;
+    ((lines - lines.round()).abs() < 0.01).then_some(lines.round() as usize)
 }
 
 /// Whether the core broke a line. `ends` are the ends of the lines in the UTF-16 `text`. A line that ends with the
@@ -129,19 +130,29 @@ mod tests {
 
     #[test]
     fn a_clamp_can_hide_whether_a_line_was_broken() {
-        for (lines, hard, max_lines, broken) in [
-            (1, 1, 0, Some(false)),
-            (2, 1, 0, Some(true)),
-            (2, 2, 0, Some(false)),
-            (3, 2, 0, Some(true)),
-            (1, 1, 3, Some(false)),
-            (2, 1, 2, Some(true)),
+        for (hard, max_lines, hidden) in [
+            (1, 0, false),
+            (9, 0, false),
+            (1, 2, false),
+            (2, 3, false),
             // Two lines of two: the first can be broken and the second cut.
-            (2, 2, 2, None),
-            (1, 1, 1, None),
-            (2, 3, 2, None),
+            (2, 2, true),
+            (1, 1, true),
+            (3, 2, true),
         ] {
-            assert_eq!(has_broken(lines, hard, max_lines), broken, "{lines} of {hard}, clamp {max_lines}");
+            assert_eq!(clamp_hides_breaks(hard, max_lines), hidden, "{hard} lines, clamp {max_lines}");
+        }
+    }
+
+    #[test]
+    fn only_a_whole_number_of_lines_is_a_count() {
+        for line in [10.2, 12.0, 14.88, 17.142_857] {
+            for lines in [1, 2, 3, 40] {
+                assert_eq!(line_count(lines as f32 * line, line), Some(lines), "{lines} of {line} px");
+            }
+        }
+        for (height, line) in [(6.0 * 10.2, 12.0), (3.0 * 14.88, 12.0), (14.88, 12.0), (12.0, 0.0)] {
+            assert_eq!(line_count(height, line), None, "{height} px of {line} px");
         }
     }
 

@@ -349,23 +349,21 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         };
         // Without spacing the host measured the letters that it draws, and finds these lines by itself.
         if H::BREAKS_LINES && letter_spacing.abs() > 0.001 && h > 0.0 {
-            let box_w = match width_mode {
-                MeasureWidth::Definite(v) if v > 0.0 => Some(v),
-                MeasureWidth::MaxContent => Some(w),
+            let hard = split_hard_breaks(text).count();
+            let known = n.measured_breaks.get();
+            let broken = match width_mode {
+                _ if counted_lines::clamp_hides_breaks(hard, max_lines) => None,
+                // Only the text's own breaks end lines here.
+                MeasureWidth::MaxContent => Some((w, false)),
+                MeasureWidth::Definite(v) if v > 0.0 && known.broken_at(v).is_none() => {
+                    // Measured as the text was, so it is a line of the same font.
+                    let (_, line_h) = measure_slice("Ag", f32::INFINITY, 1);
+                    counted_lines::line_count(h, line_h).map(|lines| (v, lines > hard))
+                }
                 _ => None,
             };
-            if let Some(box_w) = box_w {
-                let line_h = if line_h_override > 0.0 {
-                    line_h_override
-                } else if metrics.available() {
-                    metrics.measure(Some(n), "Ag", font_size, weight, 1, f32::INFINITY).1.max(1.0)
-                } else {
-                    (font_size * 1.25).ceil()
-                };
-                let lines = (h / line_h).round() as usize;
-                if let Some(broken) = counted_lines::has_broken(lines, split_hard_breaks(text).count(), max_lines) {
-                    n.measured_breaks.set(n.measured_breaks.get().note(box_w, broken));
-                }
+            if let Some((box_w, broken)) = broken {
+                n.measured_breaks.set(known.note(box_w, broken));
             }
         }
         if trailing_breaks > 1 {
