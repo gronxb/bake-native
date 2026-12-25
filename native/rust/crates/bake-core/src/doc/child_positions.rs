@@ -5,6 +5,9 @@
 use super::*;
 use bake_css::{InvalidationIndex, Reach};
 
+/// COUNT ONLY, never to land and never timed: the noted changes since the last line.
+static COUNTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// One parent since the last style pass.
 struct Change {
     /// Children before the first and after the last change.
@@ -38,6 +41,7 @@ impl DocCore {
         });
         change.before = change.before.min(before);
         change.after = change.after.min(after);
+        COUNTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Call before a node goes to another parent, whose ancestors its subtree can match.
@@ -63,6 +67,8 @@ impl ChildChanges {
     pub(super) unsafe fn mark(&self, parent: *mut Node, index: &InvalidationIndex, marks: &mut Vec<(*mut Node, u16)>) {
         let Some(change) = self.0.get(&parent) else { return };
         let children = &(*parent).children;
+        let noted = COUNTED.swap(0, std::sync::atomic::Ordering::Relaxed);
+        println!("REACHED noted {noted} children {}", children.len());
         let asked = &index.positions;
         let start = change.before;
         let end = children.len() - change.after;
