@@ -32,3 +32,7 @@ body {
 .small { font-family: system-ui; font-size: 0.875rem; }
 .field { height: 44px; padding: 0 12px; border: 1px solid #175a9c; border-radius: 8px; background: white; color: #183153; font-size: 16px; }
 .question { display: flex; flex-direction: column; gap: 12px; }
+.beside { display: flex; flex-direction: column; height: 100vh; }
+.beside-row { display: flex; flex-direction: column; justify-content: center; flex-shrink: 0; height: 80px; padding: 0 20px; background: #d5e4f3; }
+.beside-screen { display: flex; flex-direction: column; min-height: 100%; padding: 20px; gap: 18px; background: #f2f7fc; }
+.beside-screen.detail { background: #ffffff; }
