@@ -247,7 +247,9 @@ fn each_change_is_seen_and_each_place_is_needed() {
             doc.set_style(dark, StyleKey::BackgroundColor, f64::from(RED), UNIT_POINT);
         }),
         ("a box that becomes a text", Kind, WHITE, |doc| unsafe {
-            on_root(doc, &boxed(Tag::Text, ON_TOP, "display: flex", vec![view(ON_TOP, BG)]))
+            let text = on_root(doc, &boxed(Tag::Text, ON_TOP, "display: flex", vec![boxed(Tag::Text, FULL, BG, vec![])]));
+            doc.set_text((&(*text).children)[0], "a");
+            text
         }, |doc, text| unsafe { style(doc, text, "display: block") }),
         ("another order", Moved, RED, dark_before_red, |doc, dark| unsafe {
             doc.insert_node(doc.root, dark, null_mut());
@@ -284,8 +286,11 @@ fn each_change_is_seen_and_each_place_is_needed() {
             doc.hide_overlay(dark);
             doc.commit(PAGE.0, PAGE.1);
         }),
-        ("a larger page", Viewport, WHITE, one_dark, |doc, _| unsafe {
-            doc.commit(400., 400.);
+        // By more than half a pixel the whole document gets its styles again, and that tells too.
+        ("a page that grows by less than half a pixel", Viewport, WHITE, |doc| unsafe {
+            on_root(doc, &view("position: absolute; top: 0; left: 0; width: 280px; height: 120px", BG))
+        }, |doc, _| unsafe {
+            doc.commit(PAGE.0, PAGE.1 + 0.4);
         }),
     ];
     let mut wrong = Vec::new();
@@ -309,6 +314,18 @@ fn each_change_is_seen_and_each_place_is_needed() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_larger_page_needs_a_larger_box() {
+    unsafe {
+        let mut doc = new_doc();
+        one_dark(&mut doc);
+        doc.commit(PAGE.0, PAGE.1);
+        assert_eq!(doc.page_background_argb(), DARK);
+        doc.commit(400., 400.);
+        assert_eq!(doc.page_background_argb(), WHITE);
+    }
 }
 
 /// A page that waits in a box outside the tree keeps its last frame and paint, so only the move itself tells.

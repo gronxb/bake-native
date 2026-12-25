@@ -22,10 +22,12 @@ const ALL: [Change; 11] = [
     Change::OwnScreen,
 ];
 
+/// `edge` just fills a page of 844 and no longer one of 844.3.
 const SHEET: &str = "
     .fill { position: absolute; top: 0; left: 0; width: 390px; height: 844px }
     .part { position: absolute; top: 0; left: 0; width: 100%; height: 80% }
     .half { position: absolute; top: 0; left: 0; width: 390px; height: 500px }
+    .edge { position: absolute; top: 0; left: 0; width: 390px; height: 633px }
     .low { position: absolute; top: 20px; left: 0; width: 390px; height: 844px }
     .flow { position: relative; flex: none; width: 390px; height: 844px } .gap { flex: none; height: 100px }
     .black { background: #000 } .white { background: #fff } .veil { background: rgba(0, 0, 0, 0.5) }
@@ -66,7 +68,7 @@ impl Rng {
 
     fn classes(&mut self) -> String {
         [
-            self.pick(&["fill", "fill", "part", "part", "half", "low", "flow", "flow", "gap", ""]),
+            self.pick(&["fill", "fill", "part", "part", "half", "edge", "edge", "low", "flow", "flow", "gap", ""]),
             self.pick(&["", "", "black", "white", "veil", "photo"]),
             self.pick(&["", "", "", "is-dark", "is-light", "is-normal"]),
             self.pick(&["", "", "", "", "", "", "gone", "unseen", "zero", "faint"]),
@@ -228,7 +230,12 @@ impl World {
                 "stylesheet"
             }
             15 => {
-                self.size = self.rng.pick(&[(390., 844.), (844., 390.), (390., 844.3), (390., 600.)]);
+                // Often by less than half a pixel: then no style is worked out again, and only `Viewport` tells.
+                self.size = match self.size {
+                    (390., 844.) if self.rng.below(4) != 0 => (390., 844.3),
+                    (390., 844.3) if self.rng.below(4) != 0 => (390., 844.),
+                    _ => self.rng.pick(&[(390., 844.), (844., 390.), (390., 844.3), (390., 600.)]),
+                };
                 self.commit();
                 "viewport"
             }
@@ -581,30 +588,75 @@ fn the_first_frame_of_an_animation_raises_the_number() {
             doc.set_class_list(page, "fill white flips");
             doc.commit(390., 844.);
             assert_eq!(version(&doc) != before, muted.is_none(), "without {muted:?}");
-            assert!(look(&doc, null_mut()).page_is_dark, "the first frame is black");
+            assert!(fresh(&doc, null_mut()).page_is_dark, "the first frame is black");
+            assert_eq!(look(&doc, null_mut()).page_is_dark, muted.is_none(), "a kept answer without {muted:?}");
         }
     }
 }
 
 /// A fade from a `ViewRef` skips the commit. It costs a search where the page starts to show through
-/// the box and where it no longer does, and none on the frames between.
+/// the box and where it no longer does, and none on the frames between. Those two steps of a positioned
+/// box can change what is painted on top, so its view gets them with the next commit, and so does the answer.
 #[test]
 fn a_direct_fade_raises_the_number_only_where_it_starts_and_ends() {
-    unsafe {
-        let mut doc = new_doc();
-        doc.load_stylesheet(SHEET);
-        let page = doc.create_node(Tag::View);
-        doc.set_class_list(page, "fill black");
-        doc.insert_node(doc.root, page, null_mut());
-        doc.commit(390., 844.);
-        assert_eq!(look(&doc, null_mut()).page_argb, 0xff00_0000);
-        for (opacity, rises, argb) in
-            [(0.9, 1, 0), (0.5, 0, 0), (0.1, 0, 0), (0., 0, 0), (0.1, 0, 0), (0.9, 0, 0), (1., 1, 0xff00_0000)]
-        {
-            let before = version(&doc);
-            doc.set_opacity_direct(page, opacity);
-            assert_eq!(version(&doc), before + rises, "to {opacity}");
-            assert_eq!(look(&doc, null_mut()).page_argb, argb, "at {opacity}");
+    for (position, waits) in [("static", false), ("absolute", true)] {
+        unsafe {
+            let mut doc = new_doc();
+            doc.load_stylesheet(SHEET);
+            let page = doc.create_node(Tag::View);
+            doc.set_class_list(page, "black");
+            let style = format!("position: {position}; width: 390px; height: 844px; flex-shrink: 0");
+            doc.set_attr(page, "style", Some(&style));
+            doc.insert_node(doc.root, page, null_mut());
+            doc.commit(390., 844.);
+            assert_eq!(look(&doc, null_mut()).page_argb, 0xff00_0000);
+            for (opacity, rises, argb) in
+                [(0.9, 1, 0), (0.5, 0, 0), (0.1, 0, 0), (0., 0, 0), (0.1, 0, 0), (0.9, 0, 0), (1., 1, 0xff00_0000)]
+            {
+                let before = version(&doc);
+                let shown = look(&doc, null_mut());
+                doc.set_opacity_direct(page, opacity);
+                if waits && rises > 0 {
+                    assert_eq!((version(&doc), look(&doc, null_mut())), (before, shown), "{position}, before the commit");
+                    doc.commit(390., 844.);
+                }
+                assert_eq!(version(&doc), before + rises, "{position}, to {opacity}");
+                assert_eq!(look(&doc, null_mut()).page_argb, argb, "{position}, at {opacity}");
+            }
+        }
+    }
+}
+
+/// A modal costs a search where it opens and where it closes, and none on the frames while it is open.
+#[test]
+fn a_modal_raises_the_number_where_it_opens_and_closes() {
+    for window in [None, Some((400., 900.))] {
+        unsafe {
+            let mut doc = new_doc();
+            doc.load_stylesheet(SHEET);
+            if let Some((w, h)) = window {
+                doc.set_modal_viewport(w, h, 0., 0., 0., 0.);
+            }
+            let page = doc.create_node(Tag::View);
+            doc.set_class_list(page, "fill black");
+            doc.insert_node(doc.root, page, null_mut());
+            doc.commit(390., 844.);
+            assert_eq!(look(&doc, null_mut()).page_argb, 0xff00_0000);
+            let mut rises = Vec::new();
+            for open in [true, false] {
+                let before = version(&doc);
+                if open { doc.show_modal(page) } else { doc.hide_overlay(page) }
+                let told = version(&doc);
+                doc.commit(390., 844.);
+                assert_eq!(look(&doc, null_mut()).page_argb, if open { 0 } else { 0xff00_0000 }, "{window:?}");
+                let shown = version(&doc);
+                for _ in 0..10 {
+                    mark_dirty(page, DIRTY_VISUAL);
+                    doc.commit(390., 844.);
+                }
+                rises.push((told - before, shown - told, version(&doc) - shown));
+            }
+            assert_eq!(rises, [(1, 0, 0), (1, 0, 0)], "at the change, in its commit, in ten more: {window:?}");
         }
     }
 }
