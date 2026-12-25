@@ -161,9 +161,18 @@ From the next release, `usePreventDismiss` keeps a screen on iOS and Android whi
 ```tsx
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from '@bake-native/react';
-import { usePreventDismiss, useRouter } from '@bake-native/react-router';
+import { createRouter, route, RouterProvider, usePreventDismiss, useRouter } from '@bake-native/react-router';
 
-export function Note() {
+function Home() {
+  const router = useRouter();
+  return (
+    <Pressable onPress={() => router.push('/note')}>
+      <Text>Write a note</Text>
+    </Pressable>
+  );
+}
+
+function Note() {
   const router = useRouter();
   const [text, setText] = useState('');
   const [asking, setAsking] = useState(false);
@@ -186,6 +195,15 @@ export function Note() {
     </View>
   );
 }
+
+const appRouter = createRouter([
+  route('/', { component: Home }),
+  route('/note', { component: Note }),
+]);
+
+export default function App() {
+  return <RouterProvider router={appRouter} />;
+}
 ```
 
 </FrameworkTab>
@@ -194,9 +212,16 @@ export function Note() {
 ```tsx
 import { useState } from 'octane';
 import { Pressable, Text, TextInput, View } from '@bake-native/octane';
-import { usePreventDismiss, useRouter } from '@bake-native/octane-router';
+import { createRouter, route, RouterProvider, usePreventDismiss, useRouter } from '@bake-native/octane-router';
 
-export function Note() @{
+function Home() @{
+  const router = useRouter();
+  <Pressable onPress={() => router.push('/note')}>
+    <Text>Write a note</Text>
+  </Pressable>
+}
+
+function Note() @{
   const router = useRouter();
   const [text, setText] = useState('');
   const [asking, setAsking] = useState(false);
@@ -216,6 +241,15 @@ export function Note() @{
       </View>
     )}
   </View>
+}
+
+const appRouter = createRouter([
+  route('/', { component: Home }),
+  route('/note', { component: Note }),
+]);
+
+export function App() @{
+  <RouterProvider router={appRouter} />
 }
 ```
 
