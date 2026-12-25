@@ -9,6 +9,7 @@ use bake_core::doc::KeyboardFrame;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 use std::ptr::null_mut;
+use bake_host::HostCall;
 use support::{mock_doc, MockDoc as Doc};
 
 const SHOWN: u8 = 1;
@@ -182,5 +183,34 @@ fn nothing_scrolls_for_a_field_out_of_view_without_a_keyboard_or_with_a_rule_of_
         doc.commit(390., 800.);
         open(&mut doc);
         assert_eq!((*scroll).scroll_y, 0., "no focus");
+    }
+}
+
+/// One commit makes the box and its content shorter. The offset is past the new end, and at that end the field is
+/// above the box. The host gets one offset, the last one, so the app hears one `scroll`.
+#[test]
+fn a_new_end_and_the_field_move_the_scroll_view_once() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let around = node(&mut doc, root, Tag::View, "height:800px;flex-shrink:0");
+        let scroll = node(&mut doc, around, Tag::ScrollView, "flex:1;min-height:0");
+        let above = node(&mut doc, scroll, Tag::View, "height:1500px;flex-shrink:0");
+        let field = node(&mut doc, scroll, Tag::TextInput, &format!("box-sizing:border-box;height:{FIELD}px;flex-shrink:0"));
+        let below = node(&mut doc, scroll, Tag::View, "height:1000px;flex-shrink:0");
+        doc.commit(390., 800.);
+        doc.focus_node(field, true);
+        open(&mut doc);
+        doc.set_scroll_offset(scroll, 0., 1400.);
+        doc.host.calls.clear();
+        doc.set_attr(around, "style", Some("height:500px;flex-shrink:0"));
+        doc.set_attr(above, "style", Some("height:300px;flex-shrink:0"));
+        doc.set_attr(below, "style", Some("height:700px;flex-shrink:0"));
+        doc.commit(390., 800.);
+        let end = 300. + FIELD + 700. - 500.;
+        assert_eq!((*scroll).scroll_y, nearest(1400f32.min(end), 300., 500.));
+        assert_in_view(&doc, field, scroll, "after both");
+        let told = doc.host.calls.iter().filter(|call| matches!(call, HostCall::SetScrollTo { .. })).count();
+        assert_eq!(told, 1);
     }
 }

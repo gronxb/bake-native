@@ -61,7 +61,9 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             let delta = reveal_delta(rect.y, rect.y + rect.h, port.y, port.y + port.h, f32::INFINITY, 0.);
             if delta != 0. {
-                self.scroll_to(scroller, (*scroller).scroll_x, (*scroller).scroll_y + delta, false);
+                let (_, (_, max)) = self.node_scroll_metrics(scroller);
+                let y = ((*scroller).scroll_y + delta).clamp(0.0, max);
+                self.move_scroll(scroller, (*scroller).scroll_x, y);
             }
         }
     }

@@ -60,6 +60,19 @@ pub enum ListSlotBinding {
     Bound { row: u32, offset: Option<(f32, f32)> },
 }
 
+/// What moves with a box that follows the keyboard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum KeyboardCarries {
+    #[default]
+    Nothing,
+    /// The motion is a transform: all that is in the box.
+    All,
+    /// The motion stands in for the layout at its end: what the box contains.
+    Contained,
+    /// The motion stands in for scrolling: what the scroll view around the box contains.
+    Scrolled,
+}
+
 pub struct Node {
     pub doc: *mut c_void,
     pub kind: Tag,
@@ -87,6 +100,8 @@ pub struct Node {
     pub computed: StyleComputed,
     /// Optional compositor-bypass direct transform/opacity overrides (survive restyles).
     pub(crate) keyboard_y: f32,
+    /// Set while the box follows the keyboard, also when that is closed and `keyboard_y` is 0.
+    pub(crate) keyboard_carries: KeyboardCarries,
     pub direct_transform: Option<crate::style::Transform2D>,
     pub direct_transform_origin: Option<(f32, f32)>,
     pub direct_opacity: Option<f32>,
@@ -118,6 +133,8 @@ pub struct Node {
     pub relational_key: Option<u64>,
     pub scroll_x: f32,
     pub scroll_y: f32,
+    /// How far the last layout let a scroll view scroll. Without one, any offset from 0 on was inside.
+    pub(crate) scroll_limit: (f32, f32),
     /// Binding state of a virtualized `<List>` slot reported by its native host recycler.
     pub list_slot_binding: ListSlotBinding,
     /// Virtualized scroll content extent `(width, height)` reported by a `<List>` host recycler.
@@ -163,6 +180,13 @@ pub struct Node {
 }
 
 impl Node {
+    /// Whether a transform can move this box without a commit, moved at the moment or not. Such a box is a
+    /// stacking context, as with `will-change: transform`: what it holds must hang on its view to follow it.
+    /// Transforms and sticky boxes of the style are contexts by their computed values.
+    pub(crate) fn transforms_without_commit(&self) -> bool {
+        self.keyboard_carries == KeyboardCarries::All || self.direct_transform.is_some()
+    }
+
     /// Compose user * translate(0, y) without replacing the animation or its pivot.
     pub(crate) fn presented_transform(&self) -> crate::style::Transform2D {
         let mut t = self.computed.transform;
@@ -202,6 +226,7 @@ impl Node {
             container_size: None,
             computed,
             keyboard_y: 0.,
+            keyboard_carries: KeyboardCarries::Nothing,
             direct_transform: None,
             direct_transform_origin: None,
             direct_opacity: None,
@@ -221,6 +246,7 @@ impl Node {
             relational_key: None,
             scroll_x: 0.0,
             scroll_y: 0.0,
+            scroll_limit: (f32::INFINITY, f32::INFINITY),
             list_slot_binding: ListSlotBinding::Default,
             list_content_extent: None,
             handlers: 0,

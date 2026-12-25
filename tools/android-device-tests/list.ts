@@ -145,6 +145,13 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aListThatFillsThePageGivesItsColour: 'all',
     aRowOfAListDoesNot: 'all',
   },
+  ScrollLimitDeviceTest: {
+    aTallerBoxAndShorterContentMoveTheOffsetToTheNewEnd: 'all',
+    anOffsetThatIsStillInsideStays: 'all',
+    aPageInATallerRootAndAShorterPageEndAtTheNewEnd: 'all',
+    aFlingAwayFromTheNewEndGoesOnAndOneIntoItStops: 'all',
+    anAnimatedScrollGoesOnToATargetThatStillExists: 'all',
+  },
   SecondFontFamilyDeviceTest: {
     theKoreanFontAlone: 'all',
     theKoreanFontNamedSecond: 'all',

@@ -1,4 +1,5 @@
 use super::*;
+use crate::node::KeyboardCarries;
 use crate::paint_order::scrolls_with;
 
 mod binding;
@@ -111,6 +112,7 @@ impl DocCore {
         let scrolled = !parent.is_null() && self.keyboard.scrolls(parent);
         let (old, origin) = self.keyboard.remove(node).unwrap_or_default();
         (*node).keyboard_y = 0.;
+        (*node).keyboard_carries = KeyboardCarries::Nothing;
         let mut layout = 0.;
         if (PADDING..=SCROLL).contains(&kind) && offset.is_finite() && closed.is_finite()
             && (kind != TOOLBAR || (offset >= 0. && closed >= 0.))
@@ -120,6 +122,11 @@ impl DocCore {
             b.update(self.keyboard.frame);
             if !b.suspended { (*node).keyboard_y = b.y; }
             layout = b.layout;
+            (*node).keyboard_carries = match kind {
+                PADDING | HEIGHT => KeyboardCarries::Contained,
+                SCROLL => KeyboardCarries::Scrolled,
+                _ => KeyboardCarries::All,
+            };
             self.keyboard.bindings.push(b);
         }
         if old != 0. || layout != 0. { self.keyboard_layout_dirty(node); }

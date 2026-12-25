@@ -149,6 +149,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if let Some(field) = field {
                 self.keep_in_view(field);
             }
+            self.tell_scroll_moves();
         } else if (*root).dirty != 0 {
             self.apply_tree(
                 root,
