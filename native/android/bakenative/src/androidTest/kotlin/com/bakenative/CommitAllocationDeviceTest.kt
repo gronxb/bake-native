@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import androidx.fragment.app.FragmentActivity
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bakenative.elsewhere.ToolbarBars
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -131,7 +132,8 @@ class CommitAllocationDeviceTest {
         val parts = List(if (quietFirst) 2 else 1) { IntArray(WARM_UP + BLOCKS) }
         val moved = IntArray(parts.size)
         var values = emptyList<Int>()
-        var metricsBytes = 0
+        var costs = emptyList<String>()
+        var called = emptyList<String>()
         done = 0
         main {
             val button = checkNotNull(pressable(root))
@@ -159,20 +161,20 @@ class CommitAllocationDeviceTest {
             Debug.startAllocCounting()
             try {
                 for (part in parts.indices) for (b in parts[part].indices) parts[part][b] = block(part)
-                if (page.words) {
-                    Debug.resetThreadAllocSize()
-                    repeat(COMMITS) { root.host.fontMetrics(10f, 400) }
-                    metricsBytes = Debug.getThreadAllocSize()
-                }
             } finally {
                 @Suppress("DEPRECATION")
                 Debug.stopAllocCounting()
             }
-            if (page.words && quietFirst) values = both()
+            if (page.words && quietFirst) {
+                values = both()
+                called = methodsOf(activity) { repeat(2) { commit(root, button) } }
+                costs = costsByThemselves(root, checkNotNull(text(root)))
+            }
             root.destroy()
             activity.finish()
         }
-        if (page.words) Log.i("CommitAlloc", "$name: $metricsBytes bytes for $COMMITS calls of fontMetrics")
+        for (cost in costs) Log.i("CommitAlloc", "$name, by itself: $cost")
+        for (method in called) Log.i("CommitAlloc", "$name, called in two commits: $method")
         if (page.words && quietFirst) {
             assertEquals("SETUP, $name: each press breaks the text into two lines or joins them, heights $values", 2, Math.round(values.max() / values.min().toFloat()))
         }
@@ -182,6 +184,48 @@ class CommitAllocationDeviceTest {
         }
         assertEquals("$name: how often the box changed", if (quietFirst) listOf(0, all) else listOf(all), moved.asList())
         return parts.map { it.drop(WARM_UP) }
+    }
+
+    /** Every Java method that ran while [work] did, as ART's own trace names it. An `<init>` is an object that was made. */
+    private fun methodsOf(activity: Activity, work: () -> Unit): List<String> {
+        val file = File(activity.cacheDir, "commit.trace")
+        Debug.startMethodTracing(file.path, 32 shl 20)
+        try {
+            work()
+        } finally {
+            Debug.stopMethodTracing()
+        }
+        val text = String(file.readBytes(), Charsets.ISO_8859_1)
+        file.delete()
+        return text.substringAfter("*methods\n", "no list of methods\n").substringBefore("*end").trim().lines()
+            .map { it.substringAfter('\t').replace('\t', ' ') }.sorted()
+    }
+
+    /** The bytes of [COMMITS] calls that the core can make for a text, each made here and not by a commit. */
+    @Suppress("DEPRECATION")
+    private fun costsByThemselves(root: BakeNativeRootView, text: BakeText): List<String> {
+        val host = root.host
+        val holder = text.parent as View
+        fun cost(what: String, call: () -> Unit): String {
+            repeat(COMMITS) { done++; call() }
+            Debug.resetThreadAllocSize()
+            repeat(COMMITS) { done++; call() }
+            return "$what ${Debug.getThreadAllocSize()} bytes for $COMMITS calls"
+        }
+        Debug.startAllocCounting()
+        try {
+            return listOf(
+                cost("nothing") {},
+                cost("fontMetrics") { host.fontMetrics(10f, 400) },
+                cost("measureText, one line") { host.measureText("abcd efgh", 10f, 400, 0, -1f) },
+                cost("measureText, two lines") { host.measureText("abcd efgh", 10f, 400, 0, 30f) },
+                cost("setFrame of the text") { host.setFrame(text, 0f, 0f, if (done % 2 == 0) 90f else 40f, 14f) },
+                cost("setFrame of its box") { host.setFrame(holder, 0f, 120f, if (done % 2 == 0) 90f else 40f, 28f) },
+                cost("invalidate of the text") { text.invalidate() },
+            )
+        } finally {
+            Debug.stopAllocCounting()
+        }
     }
 
     /** The blocks of quiet presses, and those of presses that commit. */
