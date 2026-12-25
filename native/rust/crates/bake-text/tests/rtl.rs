@@ -156,7 +156,12 @@ mod inline {
         // 7 × 5 px + the span's 2 px start margin.
         assert_eq!(l.lines[0].x, 100.0 - 37.0);
         assert_eq!(pieces(&p, &l), vec![("abc ".into(), 63.0, 20.0), ("def".into(), 83.0, 15.0)]);
-        // The start margin of a right-to-left span is on its right, also around left-to-right text.
+        // The start margin of a right-to-left span is on its right, also around left-to-right text. Measured in Chromium
+        // 159.0.8154.6 for `אב <span>..</span> הו` in a right-to-left and in a left-to-right paragraph, with border, padding
+        // and margin of 2 px on the left and 10 px on the right, and "RTL", "גד", "12", "גד ab" and "ab גד" in the span: 30
+        // rows. In the 24 with one box the left edge is at the left end of the span and the right edge at the right end. In
+        // the 6 with mixed text in a left-to-right paragraph Chromium makes two boxes. This test is the row right-to-left,
+        // margin, "RTL"; `the_left_edge_of_a_span_is_on_its_left_in_every_direction` in bake-core has all 24.
         assert_eq!((l.boxes[0].x, l.boxes[0].width), (83.0, 15.0));
     }
 
@@ -214,6 +219,24 @@ mod inline {
         assert_eq!(edged(true, true, false, items, &nested).0, [(0, 0, 41.0, 85.0), (1, 0, 53.0, 75.0)], "text after the inner span");
         let items = around(vec![Open(0), text("גד", Some(0)), Open(1), Close(1), Close(0)]);
         assert_eq!(edged(true, true, false, items, &nested).0, [(0, 0, 51.0, 85.0), (1, 0, 53.0, 65.0)], "an empty inner span");
+    }
+
+    /// As Chromium 159.0.8154.6 places `xy <span style="direction: rtl">..</span> zw`: the span starts at its right end, so
+    /// the first of two lines has the right edge.
+    #[test]
+    fn a_right_to_left_span_between_left_to_right_text_keeps_its_left_edge() {
+        for (inner, want) in [
+            ("ab", vec![(0, 0, 15.0, 37.0)]),
+            ("גד", vec![(0, 0, 15.0, 37.0)]),
+            ("ab\ncd", vec![(0, 0, 15.0, 35.0), (0, 1, 0.0, 12.0)]),
+        ] {
+            let items = vec![text("xy ", None), InlineItem::Open(0), text(inner, Some(0)), InlineItem::Close(0), text(" zw", None)];
+            let (boxes, texts) = edged(false, true, false, items, &[None]);
+            assert_eq!(boxes, want, "{inner:?}");
+            let left_of = |word: &str| texts.iter().find(|t| t.0 == word).unwrap().2;
+            assert_eq!(left_of(inner.split('\n').next().unwrap()), if want.len() == 1 { 17.0 } else { 15.0 }, "{inner:?}");
+            assert_eq!(left_of("zw"), want[want.len() - 1].3, "{inner:?}");
+        }
     }
 
     /// `direction` on the span itself does not move its edges.

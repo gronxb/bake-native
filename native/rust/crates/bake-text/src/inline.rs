@@ -280,7 +280,8 @@ pub struct InlineParagraph {
     box_range: Vec<(usize, usize)>,
     /// Soft wrap opportunities (the paragraph's, without those after a `nowrap` text).
     breaks: Vec<usize>,
-    /// The paragraph has right-to-left content or base direction: lines are reordered into
+    /// The paragraph has right-to-left content or base direction, or a box in it is right to
+    /// left (its start edge is on the right): lines are reordered into
     /// visual order (UAX #9 L1 / L2) with the items' levels.
     bidi: bool,
     /// The base (paragraph) embedding level: 1 for `direction: rtl`.
@@ -349,7 +350,7 @@ impl InlineParagraph {
         }
         let breaks = text.break_opportunities().iter().copied().filter(|&p| p == 0 || !nowrap[p - 1]).collect();
         let base_level = u8::from(block.rtl);
-        let bidi = levels.is_some();
+        let bidi = levels.is_some() || boxes.iter().any(|b| b.rtl);
         let out = match levels { Some(levels) => split_runs(out, &levels), None => out };
         InlineParagraph { text, items: out, boxes, box_metrics, root, text_metrics, block, atomic_count, box_range, breaks, bidi, base_level }
     }
