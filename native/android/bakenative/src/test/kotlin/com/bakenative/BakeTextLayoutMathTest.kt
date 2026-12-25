@@ -125,11 +125,9 @@ class BakeTextLayoutMathTest {
         // The rounding of a float does not move a width to the next step.
         assertEquals(18463, BakeTextLineBreaker.widthUnits(288.48441))
         assertEquals(1, BakeTextLineBreaker.widthUnits(0.0))
-        assertTrue(BakeTextLineBreaker.staysWhole(288.48f, 18463, density = 2f, slackDp = 0f))
-        assertFalse(BakeTextLineBreaker.staysWhole(288.48f, 18462, density = 2f, slackDp = 0f))
-        // 0.05 dp are 6.4 steps on a screen of 2 device pixels per dp.
-        assertTrue(BakeTextLineBreaker.staysWhole(288.48f, 18463 - 6, density = 2f))
-        assertFalse(BakeTextLineBreaker.staysWhole(288.48f, 18463 - 7, density = 2f))
+        // One step more than the box is still whole, as in Chromium.
+        assertTrue(BakeTextLineBreaker.staysWhole(288.48f, 18463 - 1))
+        assertFalse(BakeTextLineBreaker.staysWhole(288.48f, 18463 - 2))
     }
 
     @Test

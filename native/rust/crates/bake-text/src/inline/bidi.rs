@@ -2,10 +2,20 @@
 //! their order on the line.
 use std::sync::Arc;
 
-use super::{InlineBox, InlineItem, InlineParagraph, Item, Kind, TextFragment};
+use super::{InlineBox, InlineItem, InlineParagraph, Item, Kind, NEWLINE, Piece, TextFragment};
 use crate::backend::TextBackend;
 use crate::{layout::hangs, line_fit::snapped_width};
 use crate::style::BlockStyle;
+
+/// The border box of an inline box on one line.
+#[derive(Clone, Copy, Default)]
+pub(super) struct BoxSpan {
+    pub left: f64,
+    pub right: f64,
+    /// Whether the box starts / ends on this line.
+    pub first: bool,
+    pub last: bool,
+}
 
 impl InlineParagraph {
     pub fn new(backend: Arc<dyn TextBackend>, items: Vec<InlineItem>, boxes: Vec<InlineBox>, block: BlockStyle) -> InlineParagraph {
@@ -52,6 +62,102 @@ impl InlineParagraph {
             TextFragment { end, x: f.x + space, width, ..*f },
             TextFragment { start: end, item_offset: f.item_offset + len, width: space, ..*f },
         ))
+    }
+
+    /// Puts the pieces of a line in visual order from `x` on, and returns the span of each inline
+    /// box on the line. Only content is reordered: the left edge of a box is left of its leftmost
+    /// content and the right edge is right of its rightmost content, whatever the levels in it are.
+    /// A box whose content is not contiguous is one span (Blink splits it).
+    pub(super) fn reorder(&self, pieces: &mut [Piece], mut x: f64) -> Vec<Option<BoxSpan>> {
+        let order = visual_order(&self.piece_levels(pieces));
+        // The box around each piece of content. A box without content is at its start edge.
+        let holder = |k: usize| match self.items[pieces[k].item].kind {
+            Kind::Open(b) => pieces.get(k + 1).is_some_and(|p| matches!(self.items[p.item].kind, Kind::Close(c) if c == b)).then_some(Some(b)),
+            Kind::Close(_) => None,
+            Kind::Text | Kind::Atomic(_) | Kind::Break => Some(self.items[pieces[k].item].parent),
+        };
+        let content: Vec<(usize, Option<usize>)> = order.into_iter().filter_map(|k| Some((k, holder(k)?))).collect();
+        let around = |b: Option<usize>| std::iter::successors(b, |&b| self.boxes[b].parent);
+        let mut ends: Vec<Option<(usize, usize)>> = vec![None; self.boxes.len()];
+        // A line break and collapsed white space are not at their text (L1): they only place a box
+        // that has nothing else on the line.
+        let (wide, empty): (Vec<_>, Vec<_>) = content.iter().enumerate().partition(|&(_, &(k, _))| pieces[k].w > 0.0);
+        for part in [wide, empty] {
+            let placed: Vec<bool> = ends.iter().map(Option::is_some).collect();
+            for (at, &(_, b)) in part {
+                for b in around(b).filter(|&b| !placed[b]) {
+                    ends[b].get_or_insert((at, at)).1 = at;
+                }
+            }
+        }
+        let mut spans: Vec<Option<BoxSpan>> = ends.iter().map(|e| e.map(|_| BoxSpan::default())).collect();
+        for p in pieces.iter() {
+            match self.items[p.item].kind {
+                Kind::Open(b) => spans[b].iter_mut().for_each(|s| s.first = true),
+                Kind::Close(b) => spans[b].iter_mut().for_each(|s| s.last = true),
+                _ => {}
+            }
+        }
+        let mut chain = Vec::new();
+        for (at, &(k, b)) in content.iter().enumerate() {
+            chain.clear();
+            chain.extend(around(b));
+            for &b in chain.iter().rev().filter(|&&b| ends[b].is_some_and(|e| e.0 == at)) {
+                let (bx, Some(span)) = (&self.boxes[b], &mut spans[b]) else { continue };
+                let (side, here) = if bx.rtl { (1, span.last) } else { (0, span.first) };
+                span.left = x;
+                if here {
+                    span.left += bx.margin[side];
+                    x += bx.edge(side);
+                }
+            }
+            if !matches!(self.items[pieces[k].item].kind, Kind::Open(_)) {
+                pieces[k].x = x;
+                x += pieces[k].w;
+            }
+            for &b in chain.iter().filter(|&&b| ends[b].is_some_and(|e| e.1 == at)) {
+                let (bx, Some(span)) = (&self.boxes[b], &mut spans[b]) else { continue };
+                let (side, here) = if bx.rtl { (0, span.first) } else { (1, span.last) };
+                span.right = x;
+                if here {
+                    x += bx.edge(side);
+                    span.right = x - bx.margin[side];
+                }
+            }
+        }
+        spans
+    }
+
+    /// Embedding levels of a line's pieces in logical order: an inline box's start / end edge
+    /// takes the level of the content after / before it, and white space and forced breaks at the
+    /// end of the line take the paragraph's (UAX #9 L1).
+    fn piece_levels(&self, pieces: &[Piece]) -> Vec<u8> {
+        let text = self.text.utf16();
+        let kind = |k: usize| self.items[pieces[k].item].kind;
+        let content = |k: usize| !matches!(kind(k), Kind::Open(_) | Kind::Close(_));
+        let level = |k: usize| self.items[pieces[k].item].level;
+        let mut out: Vec<u8> = (0..pieces.len())
+            .map(|k| match kind(k) {
+                Kind::Open(_) => (k + 1..pieces.len()).find(|&j| content(j)).map_or(self.base_level, level),
+                Kind::Close(_) => (0..k).rev().find(|&j| content(j)).map_or(self.base_level, level),
+                _ => level(k),
+            })
+            .collect();
+        for k in (0..pieces.len()).rev() {
+            let (a, b) = pieces[k].range;
+            let trailing = match kind(k) {
+                // Box edges are not characters: they keep their content's level.
+                Kind::Open(_) | Kind::Close(_) => continue,
+                Kind::Break => true,
+                Kind::Text => text[a..b].iter().all(|&c| c == NEWLINE || hangs(c)),
+                Kind::Atomic(_) => false,
+            };
+            if !trailing {
+                break;
+            }
+            out[k] = self.base_level;
+        }
+        out
     }
 }
 

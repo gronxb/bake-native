@@ -28,8 +28,12 @@ internal object BakeTextLineBreaker {
      */
     const val MAX_LAYOUT_PX = 1 shl 24
 
-    /** A text this much wider than its box still stays whole. */
-    const val SLACK_DP = 0.05f
+    /**
+     * A line can be this many steps of 1/64 device pixel wider than its box, as in Chromium, whose `AvailableWidthToFit`
+     * is the width of the box and one `LayoutUnit`. The core has the same rule for the lines it
+     * breaks, `line_fits` (`bake-text`).
+     */
+    const val FIT_STEPS = 1
 
     /**
      * [px] in steps of 1/64 device pixel, Chromium's `LayoutUnit` and the grid the core puts boxes on. A box of no width
@@ -37,9 +41,9 @@ internal object BakeTextLineBreaker {
      */
     fun widthUnits(px: Double): Int = max(1, (px * 64.0).roundToInt())
 
-    /** True when only the text's own line breaks end its lines. */
-    fun staysWhole(widestPx: Float, widthUnits: Int, density: Float, slackDp: Float = SLACK_DP): Boolean =
-        ceil(widestPx.toDouble() * 64.0) <= widthUnits + slackDp * density * 64.0
+    /** True when only the text's own line breaks end its lines: the widest one fits. */
+    fun staysWhole(widestPx: Float, widthUnits: Int): Boolean =
+        ceil(widestPx.toDouble() * 64.0) <= widthUnits + FIT_STEPS
 
     /**
      * The widest line of [text] in device pixels when only its own line breaks end its lines, for the size and font of
@@ -92,6 +96,7 @@ internal object BakeTextLineBreaker {
 
     /**
      * Breaks [text] into the lines of a box of [widthUnits], or only at its own line breaks when it stays [whole].
+     * The layout is wider than the box by [FIT_STEPS], for the lines that Chromium keeps.
      * [paint] has the size in device pixels. The layout's positions are in its own pixels, [LAYOUT_SCALE] for each
      * device pixel. The offsets need no change. Inline, so that [configure] is no object.
      */
@@ -102,7 +107,7 @@ internal object BakeTextLineBreaker {
         whole: Boolean,
         configure: StaticLayout.Builder.() -> Unit = {},
     ): StaticLayout = atLayoutSize(paint) {
-        val box = min(widthUnits, MAX_LAYOUT_PX)
+        val box = min(widthUnits, MAX_LAYOUT_PX - FIT_STEPS) + FIT_STEPS
         // Android adds up the letters once here and once to break the lines. For a very long text the sums differ.
         val width = if (whole) max(box, ceil(Layout.getDesiredWidth(text, paint) * 1.001f).toInt()) else box
         StaticLayout.Builder.obtain(text, 0, text.length, paint, width)

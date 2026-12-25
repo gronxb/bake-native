@@ -33,7 +33,7 @@ use crate::{layout::{TextLayout, hangs}, line_fit::{line_fits, snapped_width}};
 use crate::style::{BlockStyle, LineHeight, TextAlign, TextRun, TextStyle, WhiteSpace, baseline_offset, round_device};
 
 mod bidi;
-use bidi::{split_runs, visual_order};
+use bidi::{BoxSpan, split_runs};
 
 /// `vertical-align` of an inline box or atomic inline.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -61,6 +61,8 @@ pub struct InlineBox {
     pub style: TextStyle,
     pub line_height: LineHeight,
     pub vertical_align: VerticalAlign,
+    /// The box's own `direction`: its inline-start side is the right one.
+    pub rtl: bool,
     /// Inline-start / inline-end margin, border and padding (px), `[start, end]`.
     pub margin: [f64; 2],
     pub border: [f64; 2],
@@ -70,11 +72,9 @@ pub struct InlineBox {
 }
 
 impl InlineBox {
-    fn start_edge(&self) -> f64 {
-        self.margin[0] + self.border[0] + self.padding[0]
-    }
-    fn end_edge(&self) -> f64 {
-        self.margin[1] + self.border[1] + self.padding[1]
+    /// Margin, border and padding of the inline-start (0) or inline-end (1) side.
+    fn edge(&self, side: usize) -> f64 {
+        self.margin[side] + self.border[side] + self.padding[side]
     }
 }
 
@@ -101,6 +101,14 @@ pub struct AtomicMetrics {
     pub height: f64,
     /// Baseline from the margin box's top (the bottom margin edge when it has none).
     pub baseline: f64,
+}
+
+/// One item, or the part of a text item, on a line that is laid out.
+struct Piece {
+    item: usize,
+    range: (usize, usize),
+    x: f64,
+    w: f64,
 }
 
 /// One line box, in the content box.
@@ -272,7 +280,8 @@ pub struct InlineParagraph {
     box_range: Vec<(usize, usize)>,
     /// Soft wrap opportunities (the paragraph's, without those after a `nowrap` text).
     breaks: Vec<usize>,
-    /// The paragraph has right-to-left content or base direction: lines are reordered into
+    /// The paragraph has right-to-left content or base direction, or a box in it is right to
+    /// left (its start edge is on the right): lines are reordered into
     /// visual order (UAX #9 L1 / L2) with the items' levels.
     bidi: bool,
     /// The base (paragraph) embedding level: 1 for `direction: rtl`.
@@ -341,7 +350,7 @@ impl InlineParagraph {
         }
         let breaks = text.break_opportunities().iter().copied().filter(|&p| p == 0 || !nowrap[p - 1]).collect();
         let base_level = u8::from(block.rtl);
-        let bidi = levels.is_some();
+        let bidi = levels.is_some() || boxes.iter().any(|b| b.rtl);
         let out = match levels { Some(levels) => split_runs(out, &levels), None => out };
         InlineParagraph { text, items: out, boxes, box_metrics, root, text_metrics, block, atomic_count, box_range, breaks, bidi, base_level }
     }
@@ -432,8 +441,8 @@ impl InlineParagraph {
                 }
                 Kind::Atomic(k) => ((it.start, it.end), atomics.get(k).map_or(0.0, |a| a.width)),
                 Kind::Break => ((it.start, it.end), 0.0),
-                Kind::Open(bx) => ((it.start, it.start), self.boxes[bx].start_edge()),
-                Kind::Close(bx) => ((it.start, it.start), self.boxes[bx].end_edge()),
+                Kind::Open(bx) => ((it.start, it.start), self.boxes[bx].edge(0)),
+                Kind::Close(bx) => ((it.start, it.start), self.boxes[bx].edge(1)),
             };
             f(it, i, range, x, w);
             x += w;
@@ -556,12 +565,6 @@ impl InlineParagraph {
                 _ => 0.0,
             };
             // Horizontal pass: pieces in order.
-            struct Piece {
-                item: usize,
-                range: (usize, usize),
-                x: f64,
-                w: f64,
-            }
             let mut pieces: Vec<Piece> = Vec::new();
             // Collapsible white space at the end of a line is removed (Blink: no width, no
             // fragment); preserved white space stays where it is.
@@ -569,14 +572,7 @@ impl InlineParagraph {
             let clip = if collapsible { self.trim(s, e) } else { e };
             self.walk(s, e, clip, last, atomics, |_, i, range, x, w| pieces.push(Piece { item: i, range, x: x0 + x, w }));
             // Visual order: the pieces move, their widths (and so the line's) stay.
-            if self.bidi {
-                let levels = self.piece_levels(pieces.iter().map(|p| (p.item, p.range)));
-                let mut x = x0;
-                for k in visual_order(&levels) {
-                    pieces[k].x = x;
-                    x += pieces[k].w;
-                }
-            }
+            let spans = self.bidi.then(|| self.reorder(&mut pieces, x0));
             // Boxes with content on the line (and their ancestors).
             let mut present = vec![false; n_boxes];
             let mark = |mut b: Option<usize>, present: &mut Vec<bool>| {
@@ -736,44 +732,11 @@ impl InlineParagraph {
                     out.boxes.push(self.box_fragment(bx, li, x, line_end_x, box_baseline(bx), first, false));
                 }
             }
-            if self.bidi {
-                // Reordered pieces: each box on the line spans its pieces (one fragment; Blink
-                // splits a box whose pieces are not contiguous), its margins outside.
+            if let Some(spans) = spans {
                 out.boxes.retain(|f| f.line != li);
-                for bx in (0..n_boxes).filter(|&b| present[b]) {
-                    let mut span: Option<(f64, f64, f64, f64)> = None;
-                    let (mut first, mut last) = (false, false);
-                    for p in &pieces {
-                        let it = &self.items[p.item];
-                        let (lm, rm) = match it.kind {
-                            Kind::Open(b) if b == bx => {
-                                first = true;
-                                (self.boxes[bx].margin[0], 0.0)
-                            }
-                            Kind::Close(b) if b == bx => {
-                                last = true;
-                                (0.0, self.boxes[bx].margin[1])
-                            }
-                            Kind::Open(b) | Kind::Close(b) if self.inside(Some(b), bx) && b != bx => (0.0, 0.0),
-                            Kind::Text | Kind::Atomic(_) | Kind::Break if self.inside(it.parent, bx) => (0.0, 0.0),
-                            _ => continue,
-                        };
-                        let (a, z) = (p.x, p.x + p.w);
-                        // The margin of an edge piece is on its outer side: the left of the
-                        // leftmost piece, the right of the rightmost.
-                        let m = lm.max(rm);
-                        span = Some(match span {
-                            None => (a, z, m, m),
-                            Some((l, r, ml, mr)) => (
-                                if a < l { a } else { l },
-                                if z > r { z } else { r },
-                                if a < l { m } else { ml },
-                                if z > r { m } else { mr },
-                            ),
-                        });
-                    }
-                    if let Some((l, r, ml, mr)) = span {
-                        out.boxes.push(self.box_fragment(bx, li, l + ml, r - mr, box_baseline(bx), first, last));
+                for (bx, span) in spans.into_iter().enumerate() {
+                    if let Some(BoxSpan { left, right, first, last }) = span {
+                        out.boxes.push(self.box_fragment(bx, li, left, right, box_baseline(bx), first, last));
                     }
                 }
             }
@@ -782,50 +745,6 @@ impl InlineParagraph {
         }
         out.width = snapped_width(max_width, self.block.text.scale);
         out.height = top;
-        out
-    }
-
-    /// Whether inline box `b` (None: the root) is `bx` or inside it.
-    fn inside(&self, mut b: Option<usize>, bx: usize) -> bool {
-        while let Some(i) = b {
-            if i == bx {
-                return true;
-            }
-            b = self.boxes[i].parent;
-        }
-        false
-    }
-
-    /// Embedding levels of a line's pieces (item index, range) in logical order: an inline box's
-    /// start / end edge takes the level of the content after / before it, and white space and
-    /// forced breaks at the end of the line take the paragraph's (UAX #9 L1).
-    fn piece_levels(&self, pieces: impl Iterator<Item = (usize, (usize, usize))>) -> Vec<u8> {
-        let pieces: Vec<(usize, (usize, usize))> = pieces.collect();
-        let text = self.text.utf16();
-        let content = |k: usize| !matches!(self.items[pieces[k].0].kind, Kind::Open(_) | Kind::Close(_));
-        let mut levels: Vec<Option<u8>> = pieces.iter().map(|&(i, _)| Some(self.items[i].level)).collect();
-        for k in 0..pieces.len() {
-            match self.items[pieces[k].0].kind {
-                Kind::Open(_) => levels[k] = (k + 1..pieces.len()).find(|&j| content(j)).map(|j| self.items[pieces[j].0].level),
-                Kind::Close(_) => levels[k] = (0..k).rev().find(|&j| content(j)).map(|j| self.items[pieces[j].0].level),
-                _ => {}
-            }
-        }
-        let mut out: Vec<u8> = levels.into_iter().map(|l| l.unwrap_or(self.base_level)).collect();
-        for k in (0..pieces.len()).rev() {
-            let (i, (a, b)) = pieces[k];
-            let trailing = match self.items[i].kind {
-                // Box edges are not characters: they keep their content's level.
-                Kind::Open(_) | Kind::Close(_) => continue,
-                Kind::Break => true,
-                Kind::Text => text[a..b].iter().all(|&c| c == NEWLINE || hangs(c)),
-                Kind::Atomic(_) => false,
-            };
-            if !trailing {
-                break;
-            }
-            out[k] = self.base_level;
-        }
         out
     }
 
