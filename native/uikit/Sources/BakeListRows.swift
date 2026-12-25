@@ -21,6 +21,12 @@ internal struct BakeListRows: Equatable, Sendable {
     return now
   }
 
+  /// Whether rows came or went between two old rows, or the `upper` one went. A row that is replaced or
+  /// leaves its order went.
+  func changeBetween(_ upper: Int, _ kept: Int) -> Bool {
+    stride(from: 0, to: edits.count, by: 3).contains { edits[$0] <= kept && edits[$0] + edits[$0 + 1] > upper }
+  }
+
   /// How many rows `before` become without a change behind the last edit.
   func countAfter(_ before: Int) -> Int {
     var count = before

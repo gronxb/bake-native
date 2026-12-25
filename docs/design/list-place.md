@@ -22,14 +22,14 @@ A `List` only noticed rows that came before its first row. A chat with a fixed f
 | `stickyToBottom` | its last row, at the bottom | the bottom |
 
 1. `listRowEdits` in `@bake-native/core` compares the old and the new rows up to the last one with a slot. It returns runs of `at, removed, added`.
-2. The slot pool, which both renderers use, puts them in `data-bake-list-rows="number:at:removed:added:..."`. It also holds older changes, 64 runs in all, because a host can see two in one frame.
+2. The slot pool, which both renderers use, puts them in `data-bake-list-rows="number:at:removed:added:..."`. It keeps older changes, 64 runs in all: a host can see two at once.
 3. `list_place.rs` in `bake-core` joins the changes that the view still lacks. It picks the row from the slots and the offset that the host reported.
 4. Each host moves the measured heights with their rows, then its offset, before it draws. A new view starts at the newest change.
 5. A new row has the estimate until it is measured. In a list that starts at its end, a measured row then moves the offset by the difference. A row cut by the lower edge, or below it, does not: an answer that streams stays in view.
-6. Our own decision, not Chromium's: after the app scrolls a `stickyToBottom` list, its upper edge holds. The reader's scroll or the end of the list ends that. An `inverted` list always holds the lower edge, where `scrollToIndex` puts the row. Each host keeps this next to its offset.
+6. Our own decision, not Chromium's: after the app scrolls a `stickyToBottom` list, its upper edge holds. That ends when the reader scrolls, or at the end of the list. It also ends when rows change between that edge and the kept row ([hold.json](list-place/hold.json)). An `inverted` list always holds the lower edge, where `scrollToIndex` puts the row. Each host keeps this next to its offset.
 7. `data-bake-scroll-index="number:index:animated:rows"` says in which rows the index counts. A host can see a scroll and later rows at once, so the core moves the index with them.
 
-The browser runs the same rule in `list-place.js`. Chromium's results for 59 changes are in [cases.json](list-place/cases.json), written by [measure.mjs](list-place/measure.mjs), and every engine is tested against them.
+The browser runs the same rule in `list-place.js`. [cases.json](list-place/cases.json) has Chromium's results for 59 changes, written by [measure.mjs](list-place/measure.mjs). Every engine is tested against both tables.
 
 "At its end" has two definitions today: 0.5 px in the core, and 24 px (`STICKY_BOTTOM_THRESHOLD`) where a host pins a `stickyToBottom` list. A pinned list follows its end, whatever the core says.
 

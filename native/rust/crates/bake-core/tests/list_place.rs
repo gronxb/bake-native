@@ -3,7 +3,10 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
-use bake_core::list_place::{Keep, RowsCommand, list_rows_command, move_with_rows, newest_rows_seq, row_after_edits};
+use bake_core::list_place::{
+    Keep, RowEdit, RowsCommand, list_rows_command, move_with_rows, newest_rows_seq, row_after_edits, row_that_stays,
+    rows_change_between,
+};
 use bake_core::node::{Node, parse_list_scroll_index_attr};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED, BAKE_LIST_FLAG_STICKY_BOTTOM, StyleKey, UNIT_POINT,
@@ -181,6 +184,22 @@ fn the_index_of_a_scroll_counts_in_the_rows_that_javascript_had() {
         assert_eq!(index("4:1:1:5"), (4, 1, true), "the row went, and another is in its place");
         assert_eq!(index("5:20:1:2"), (5, 20, true), "a change is missing");
         assert_eq!(index("6:20:1"), (6, 20, true), "it does not say which rows");
+    }
+}
+
+/// `docs/design/list-place/hold.json`. Rows 10 to 13 are on the screen.
+#[test]
+fn rows_between_the_upper_row_and_the_kept_one_end_the_hold() {
+    let table: Value = serde_json::from_str(include_str!("../../../../../docs/design/list-place/hold.json")).unwrap();
+    let upper = table["upper"].as_u64().unwrap() as u32;
+    for case in table["cases"].as_array().unwrap() {
+        let numbers =
+            |name: &str| case[name].as_array().unwrap().iter().map(|n| n.as_u64().unwrap() as u32).collect::<Vec<_>>();
+        let edits: Vec<_> =
+            numbers("edits").chunks(3).map(|e| RowEdit { at: e[0], removed: e[1], added: e[2] }).collect();
+        let (old, new) = (numbers("keep")[0], numbers("keep")[1]);
+        assert_eq!(row_that_stays(&edits, upper, upper + 3, true), Keep::Row { old, new }, "{}", case["name"]);
+        assert_eq!(!rows_change_between(&edits, upper, old), case["holds"] == true, "{}", case["name"]);
     }
 }
 

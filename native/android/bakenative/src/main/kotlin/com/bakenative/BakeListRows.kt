@@ -21,6 +21,12 @@ internal class BakeListRows(val seq: Int, val edits: IntArray, val oldRow: Int, 
         return now
     }
 
+    /** Whether rows came or went between two old rows, or the [upper] one went. A row that is replaced or leaves its order went. */
+    fun changeBetween(upper: Int, kept: Int): Boolean {
+        for (e in edits.indices step 3) if (edits[e] <= kept && edits[e] + edits[e + 1] > upper) return true
+        return false
+    }
+
     /** How many rows [before] become without a change behind the last edit. */
     fun countAfter(before: Int): Int {
         var count = before

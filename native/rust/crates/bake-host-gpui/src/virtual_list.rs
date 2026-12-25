@@ -14,7 +14,7 @@ pub use height_index::HeightIndex;
 
 use std::collections::HashMap;
 
-use bake_core::list_place::{Keep, RowsCommand};
+use bake_core::list_place::{Keep, RowsCommand, rows_change_between};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED,
     BAKE_LIST_FLAG_STICKY_BOTTOM,
@@ -82,8 +82,9 @@ pub struct GpuiVirtualListState {
     pub row_to_slot: HashMap<usize, usize>,
     heights: HeightIndex,
     initialized_sticky: bool,
-    /// The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list,
-    /// until the reader scrolls.
+    /// The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list. That
+    /// ends when the reader scrolls, and when rows came or went between the row there and the one that
+    /// keeps its place.
     holds_top: bool,
 }
 
@@ -242,6 +243,14 @@ impl GpuiVirtualListState {
             Keep::Row { old, .. } => self.row_content_offset(old as usize, viewport_len) - self.scroll_offset,
             _ => 0.0,
         };
+        if self.holds_top {
+            let upper = self.scroll_offset - self.row_content_offset(0, viewport_len) + 0.5;
+            let upper = self.heights.row_at_offset(upper) as u32;
+            self.holds_top = match rows.keep {
+                Keep::Row { old, .. } => !rows_change_between(&rows.edits, upper, old),
+                _ => false,
+            };
+        }
         self.heights.apply_edits(&rows.edits, item_count);
         self.item_count = item_count;
 

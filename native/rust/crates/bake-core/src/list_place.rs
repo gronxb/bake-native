@@ -59,6 +59,12 @@ pub fn row_after_edits(edits: &[RowEdit], row: u32) -> Option<u32> {
     rows_after_edits(edits, row, row).next()?.1
 }
 
+/// Whether rows came or went between two old rows, or the `upper` one went. A row that is replaced or
+/// leaves its order went.
+pub fn rows_change_between(edits: &[RowEdit], upper: u32, kept: u32) -> bool {
+    edits.iter().any(|edit| edit.at <= kept && edit.at.saturating_add(edit.removed) > upper)
+}
+
 /// The first of the visible rows, counted from the start of the list, that is still there.
 pub fn row_that_stays(edits: &[RowEdit], first: u32, last: u32, from_last_row: bool) -> Keep {
     let mut stays =

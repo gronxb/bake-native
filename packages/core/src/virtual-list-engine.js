@@ -2,7 +2,7 @@
 // Shared by @bake-native/react and @bake-native/octane on Web and pinned to the exact same
 // coordinate system & scroll-anchor invariants as GPUI (Rust), UIKit (Swift), and Android (Kotlin).
 
-import { rowThatStays } from './list-place.js';
+import { rowsChangeBetween, rowThatStays } from './list-place.js';
 import { listRowEdits } from './list-row-edits.js';
 import { listRowKey } from './list-slot-pool.js';
 import { STICKY_BOTTOM_THRESHOLD } from './list-contract.js';
@@ -141,8 +141,8 @@ export function createTimelineLayout({
   let isSticky = Boolean(stickyToBottom);
   let isAlignEnd = Boolean(alignToEnd);
   let isInverted = Boolean(inverted);
-  // The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list, until
-  // the reader scrolls.
+  // The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list. That ends
+  // when the reader scrolls, and when rows came or went between the row there and the one that keeps its place.
   let holdsTop = false;
   let overscanVp = Math.max(0, Number(overscan) || 0);
   let viewportHeight = 0;
@@ -214,10 +214,17 @@ export function createTimelineLayout({
    * `[old index, new index, distance from the top of the viewport]`. Null when no visible row stays. */
   function placeToKeep(data, keyExtractor) {
     if (!lastDataRef?.length || !(viewportHeight > 0)) return null;
-    if (isInverted || isSticky ? maxScroll() - scrollY <= 0.5 : scrollY <= 0) return AT_START;
+    if (isInverted || isSticky ? maxScroll() - scrollY <= 0.5 : scrollY <= 0) {
+      holdsTop = false;
+      return AT_START;
+    }
     const { first, last } = rowsInView();
     const edits = keyExtractor ? listRowEdits(lastDataRef, data, keyExtractor, last + 1) : null;
     const row = rowThatStays(edits, first, Math.min(last, lastDataRef.length - 1), isSticky && !isInverted);
+    if (holdsTop) {
+      const upper = heights.rowAtOffset(scrollY - rowTop(0) + 0.5);
+      holdsTop = row !== null && !rowsChangeBetween(edits, upper, row[0]);
+    }
     return row && [...row, rowTop(row[0]) - scrollY];
   }
 

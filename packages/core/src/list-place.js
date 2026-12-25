@@ -13,6 +13,14 @@ export function rowAfterEdits(edits, row) {
   return row + shift;
 }
 
+/** Whether rows came or went between two old rows, or the `upper` one went. A row that is replaced or leaves its order went. */
+export function rowsChangeBetween(edits, upper, kept) {
+  for (let e = 0; edits && e < edits.length; e += 3) {
+    if (edits[e] <= kept && edits[e] + edits[e + 1] > upper) return true;
+  }
+  return false;
+}
+
 /**
  * The first visible row that is still there, as `[old index, new index]`, or null. The old rows
  * `first` to `last` are visible. A list that starts at its last row (`stickyToBottom`) looks from there.
