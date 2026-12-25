@@ -248,26 +248,17 @@ final class BakeListPlaceTests: XCTestCase {
     return last
   }
 
-  /// The calibration of the two after it: does UIKit run an animated scroll here at all?
+  /// UIKit runs no animated scroll in this host, so this reads the goal. `place.e2e.ts` sees the scroll itself.
   @MainActor
-  func testAnAnimatedScrollToIndexReachesItsRow() {
+  func testRowsThatComeDuringAnAnimatedScrollToIndexMoveItsGoalWithItsRow() {
     let (window, list) = makeList(at: 225)
     defer { window.isHidden = true }
     list.scrollToIndex(20, animated: true)
-    for _ in 0..<120 where list.contentOffset.y == 225 { frames(1) {} }
-    XCTAssertGreaterThan(list.contentOffset.y, 225, "it starts within two seconds")
-    XCTAssertEqual(offsetAtRest(of: list), 1000, accuracy: 0.5)
-  }
-
-  @MainActor
-  func testRowsBeforeTheFirstFrameOfAnAnimatedScrollToIndexDoNotStopIt() {
-    let (window, list) = makeList(at: 225)
-    defer { window.isHidden = true }
-    list.scrollToIndex(20, animated: true)
-    XCTAssertEqual(list.contentOffset.y, 225, "SETUP: it has not moved yet")
+    XCTAssertEqual(list.programmaticScrollTarget?.y, 1000)
+    let before = list.contentOffset.y
     addTwoRowsAtTheFront(of: list)
-    for _ in 0..<120 where list.contentOffset.y == 325 { frames(1) {} }
-    XCTAssertEqual(offsetAtRest(of: list), 1100, accuracy: 0.5, "row 20 is row 22 now")
+    XCTAssertEqual(list.programmaticScrollTarget?.y, 1100, "row 20 is row 22 now")
+    XCTAssertEqual(list.contentOffset.y, before + 100, accuracy: 0.5, "it goes on from where it was")
   }
 
   /// JavaScript scrolls and then adds two rows in one event, so the host sees both at once.
@@ -285,27 +276,6 @@ final class BakeListPlaceTests: XCTestCase {
       XCTAssertEqual(list.metrics.itemCount, 42)
       XCTAssertEqual(offsetAtRest(of: list), list.metrics.rowOrigin(at: 22), accuracy: 0.5, event)
     }
-  }
-
-  @MainActor
-  func testAnAnimatedScrollToIndexGoesOnToItsRow() {
-    let (window, list) = makeList(at: 225)
-    defer { window.isHidden = true }
-    list.scrollToIndex(20, animated: true)
-    for _ in 0..<120 where list.contentOffset.y == 225 { frames(1) {} }
-    let before = list.contentOffset.y
-    XCTAssertGreaterThan(before, 225, "SETUP: the scroll runs")
-    XCTAssertLessThan(before, 1000, "SETUP: the scroll runs")
-    addTwoRowsAtTheFront(of: list)
-    list.layoutIfNeeded()
-    var last = before + 100
-    var jumps = 0
-    frames(90) {
-      if list.contentOffset.y < last - 1 { jumps += 1 }
-      last = list.contentOffset.y
-    }
-    XCTAssertEqual(jumps, 0, "it never goes back")
-    XCTAssertEqual(list.contentOffset.y, 1100, accuracy: 0.5, "row 20 is row 22 now")
   }
 
   /// A root with a list, offset and smaller than its window. Row `high` is `first` high. As the renderers do,

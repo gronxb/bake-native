@@ -26,7 +26,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   private var isInCellForItem: Bool = false
   private var isApplyingProgrammaticOffset: Bool = false
   private var isAnimatingProgrammaticScroll: Bool = false
-  private var programmaticScrollTarget: CGPoint?
+  private(set) var programmaticScrollTarget: CGPoint?
   /// The row that an animated `scrollToIndex` goes to.
   private var programmaticScrollRow: Int?
   /// A slot has another row since the last pass, and its height is not read yet.
