@@ -159,3 +159,17 @@ fn a_control_loses_the_name_of_a_label_that_is_cleared_away() {
         assert_eq!(name(&doc).as_deref(), Some(""));
     }
 }
+
+/// Only the `alt` of a picture that is already there changes (#1162).
+#[test]
+fn a_button_is_renamed_when_only_the_alt_of_its_picture_changes() {
+    unsafe {
+        let mut button = Button::new();
+        let image = node(&mut button.doc, button.inner, Tag::Image, "");
+        for (alt, expected) in [(Some("star"), "a star"), (Some("moon"), "a moon"), (None, "a"), (Some("star"), "a star")] {
+            button.doc.set_attr(image, "alt", alt);
+            button.commit();
+            assert_eq!(button.name(), expected, "alt {alt:?}");
+        }
+    }
+}
