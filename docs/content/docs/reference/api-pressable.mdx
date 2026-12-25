@@ -218,7 +218,7 @@ The selector `button` does not find an inner one. In CSS use its class, in tests
 
 The default is `display: flex` with `flex-direction: column`.
 
-Browsers always vertically center `<button>` contents for any non-flex, non-grid `display` value such as `block`, `inline-block`, or `flow-root`. Native targets do not.
+With `block`, `inline-block` or `flow-root`, browsers center `<button>` contents vertically. Native targets do not.
 
 Use one of the six supported values, in CSS and in an inline `style` on React: `flex`, `inline-flex`, `grid`, `inline-grid`, `none`, or `contents`.
 
@@ -234,7 +234,7 @@ Another static `display` in the `style` of a `Pressable` gives a build warning. 
 }
 ```
 
-When using inline `style` in React, keep `display: 'flex'` (the default) and set explicit alignment:
+In an inline `style` in React, keep the default `flex` and set the alignment:
 
 ```tsx title="src/App.tsx"
 <Pressable
