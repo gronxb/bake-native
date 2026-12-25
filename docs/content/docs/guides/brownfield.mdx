@@ -186,6 +186,20 @@ root.sendEvent("speed", "Express")
 Check that the button changes to **Express delivery**. Tap it and look for the tip amount in the host log.
 Use `registerAsyncModule` for slow operations and `registerModuleConstants` for read-only values.
 
+## See JavaScript errors on iOS [#javascript-errors]
+
+Turn on the error panel in debug builds, before you load the bundle:
+
+```swift
+#if DEBUG
+root.showsUncaughtErrors = true // [!code ++]
+#endif
+```
+
+An error that no code catches then appears in a red panel over the screen. Without this line, a screen that fails while it starts can look fine: its saved first screen appears, but its JavaScript has stopped. The error is then only in the Xcode console.
+
+New starter apps have this line. While `bake dev` is connected, its own error screen replaces the panel. To report errors from a release build, [use `onUncaughtError`](/docs/guides/crash-symbolication).
+
 ## Fit a card inside a scrolling page [#embedded-views-height-from-content]
 
 Set `fitsContent` before loading the bundle. Give the card a starting width and height.

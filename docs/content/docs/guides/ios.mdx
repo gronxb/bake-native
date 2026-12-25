@@ -54,6 +54,9 @@ final class CheckoutViewController: UIViewController {
       assertionFailure("Add the ios folder to Copy Bundle Resources")
       return
     }
+    #if DEBUG
+    root.showsUncaughtErrors = true
+    #endif
     root.mount(in: view) { root, size in
       root.initialProps = ["user": "ada"]
       root.onHydrated = { metrics in
@@ -112,6 +115,8 @@ struct CheckoutScreen: UIViewControllerRepresentable {
 
 Run the app and open Checkout. Check the Xcode console after the screen becomes interactive.
 A count of zero means hydration created no extra views.
+
+`showsUncaughtErrors` shows JavaScript errors in a red panel [while you develop](/docs/guides/brownfield#javascript-errors).
 
 You can also call `root.destroy()` from a native module method. It empties the root; pop or dismiss the controller yourself. See [what JavaScript can still do](/docs/guides/native-modules#release).
 
