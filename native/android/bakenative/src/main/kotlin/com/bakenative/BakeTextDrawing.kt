@@ -37,8 +37,13 @@ internal fun BakeText.ensureLayout(widthPx: Float): StaticLayout {
 
 /** A paragraph of several styles whose own line fragments cannot be drawn. */
 private fun BakeText.styledLayout(styled: CharSequence, widthPx: Float): StaticLayout {
-    val noWrap = maxLines == 1 && textOverflow == 0
-    val width = ceil(if (noWrap) max(widthPx, Layout.getDesiredWidth(styled, paint)) else widthPx).toInt()
+    // The core measures without the spacing and adds it. With spacing Android draws no ligatures, which can be wider.
+    val desired = Layout.getDesiredWidth(styled, paint)
+    // The line height of the first run. In a higher box the core has counted more lines.
+    val lineH = if (lineHeightPx > 0f) lineHeightPx else paint.fontMetrics.run { descent - ascent }
+    val oneLineBox = maxLines == 1 || height - insetTopPx - insetBottomPx < lineH * 1.5f
+    val whole = (maxLines == 1 && textOverflow == 0) || (oneLineBox && desired - widthPx <= 3f * density)
+    val width = ceil(if (whole) max(widthPx, desired) else widthPx).toInt()
     val builder = StaticLayout.Builder.obtain(styled, 0, styled.length, paint, max(1, width))
         .setAlignment(
             when (textAlign) {
