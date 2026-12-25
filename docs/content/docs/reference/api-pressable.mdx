@@ -100,7 +100,7 @@ export function App() @{
   },
   onLongPress: {
     type: '(event: PressEvent) => void',
-    description: 'Runs when the press has lasted 500 ms, or delayLongPress ms. No onPress follows at the lift.',
+    description: 'Runs when the press has lasted 500 ms, or delayLongPress ms. No onPress follows at the lift. A button around this one runs its own onLongPress too.',
   },
   onPressIn: {
     type: '(event) => void',
@@ -146,8 +146,7 @@ Setting `accessibilityState={{ disabled: true }}` disables the button too, unles
 
 ## A button inside a button [#a-button-inside-a-button]
 
-A press goes to the inner button first and then to the one around it, as a click does in a browser.
-Call `event.stopPropagation()` in the inner `onPress` to keep it there:
+A press goes to the inner button, then to the one around it. `event.stopPropagation()` keeps it inside:
 
 ```tsx title="src/App.tsx"
 <Pressable onPress={openMessage}>
@@ -164,7 +163,9 @@ Call `event.stopPropagation()` in the inner `onPress` to keep it there:
 </Pressable>
 ```
 
-After a long press with `onLongPress`, neither button gets `onPress`.
+The outer button still gets `onPressIn` and its pressed style. After a long press with `onLongPress`, neither button gets `onPress`.
+
+On iOS, VoiceOver takes both as one element and cannot reach the inner button. Offer its action elsewhere too, or put the buttons side by side in a `View`.
 
 ## Presses and scrolling [#presses-and-scrolling]
 

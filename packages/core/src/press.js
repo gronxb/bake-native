@@ -36,7 +36,8 @@ function takeNextClick(page) {
 
 /**
  * Runs `onLongPress` when the press that began with `start` (`pressin`, or `pointerdown` on the web) has
- * lasted `delay` ms. No click follows then, neither for the pressed element nor for one around it.
+ * lasted `delay` ms. No click follows then, neither for the pressed element nor for one around it. On a
+ * native target that element must listen for clicks (signal/press-events.js).
  * The result cancels it: call it when the press ends.
  */
 export function startLongPress(start, onLongPress, delay) {

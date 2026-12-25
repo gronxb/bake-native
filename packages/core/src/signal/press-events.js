@@ -9,7 +9,8 @@
 // already have the new row's handlers, so a `pressin` handler leaves its own end in `event.rowEnd`.
 //
 // A `pressin` handler can use the press up with `event.useUp()`, as a long press does (../press.js). The
-// click that a host sends at the lift then reaches no one.
+// click that a host sends at the lift then reaches no one, if that node hears clicks. If it does not, the
+// click goes to a node around it, and there it could also be a later tap.
 import { isDisabledRec } from './focus-tree.js';
 
 /** Counts how often new data put another row in a slot. The core ends the touch there when it changes. */
@@ -27,7 +28,7 @@ const listens = (rec) =>
 export function createPressEvents(send, scope) {
   // { path, nodes, rowEnds, end }: the nodes from the pressed one to the root, and who heard it.
   let pressed = null;
-  // The path of the press that is used up, until its click comes or another press begins.
+  // The node that used the press up, until the click comes or another press begins.
   let used = null;
 
   function tell(rec, type, fields, root, elementFn) {
@@ -62,8 +63,10 @@ export function createPressEvents(send, scope) {
       if (!nodes.length) return ended;
       const rowEnds = [];
       pressed = { root, path, nodes, rowEnds, end: (inside) => end(fields, root, elementFn, inside) };
-      const start = { ...fields, useUp: () => void (used = path) };
-      for (const rec of nodes) rowEnds.push(tell(rec, 'pressin', start, root, elementFn)?.rowEnd);
+      for (const rec of nodes) {
+        const start = { ...fields, useUp: () => void (used = rec) };
+        rowEnds.push(tell(rec, 'pressin', start, root, elementFn)?.rowEnd);
+      }
       return 1;
     },
 
@@ -71,8 +74,8 @@ export function createPressEvents(send, scope) {
     takesClick(target) {
       if (!used) return false;
       let rec = target;
-      while (rec && rec !== used[0]) rec = rec.parent;
-      if (!rec && !used.includes(target)) return false;
+      while (rec && rec !== used) rec = rec.parent;
+      if (!rec) return false;
       used = null;
       return true;
     },

@@ -150,7 +150,8 @@ export interface PressEvent {
 export declare function pressEvent(event: unknown): PressEvent;
 /**
  * Runs `onLongPress` when the press that began with `start` (`pressin`, `pointerdown` on the web) has
- * lasted `delay` ms, 500 by default. No click follows then. The result cancels it.
+ * lasted `delay` ms, 500 by default. No click follows then, if the element also listens for clicks.
+ * The result cancels it.
  */
 export declare function startLongPress(
   start: unknown,

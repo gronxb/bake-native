@@ -162,14 +162,14 @@ test('a press that is used up sends no click, to no element around it and once o
   const commands = [1, 2, 3, 4].map((id) => ({ op: 'event', id, type: 'click', listener: { id: id + 30 } }));
   apply(commands);
   let useUp: any;
-  const root = { dispatchEvent: (_: number, event: any) => (useUp ??= event.useUp) };
+  let holder = 12;
+  const root = { dispatchEvent: (lid: number, event: any) => lid === holder && (useUp = event.useUp) };
   const hold = () => {
-    useUp = undefined;
     session.dispatchFromNative(root, elementFn, null, keyOf(2), 'pressin', 0, {});
     useUp();
   };
-  // The click may name the pressed element, one in it or one around it.
-  for (const id of [2, 3, 1]) {
+  // The click may name the pressed element or one in it.
+  for (const id of [2, 3]) {
     hold();
     assert.equal(send('click', id), 1);
     assert.deepEqual(take(), [], `click at ${id}`);
@@ -178,10 +178,19 @@ test('a press that is used up sends no click, to no element around it and once o
   }
   // The finger left: a click elsewhere is another one, and so is the click of the next press.
   hold();
+  send('click', 1);
+  assert.deepEqual(take(), ['click@outer'], 'a tap on the row beside the button');
   send('click', 4);
   assert.deepEqual(take(), ['click@beside', 'click@outer']);
   send('pressin', 2);
   take();
   send('click', 2);
   assert.deepEqual(take(), ['click@inner', 'click@outer']);
+  // The element around the pressed one has the long press: a click on it or in it is used up.
+  holder = 11;
+  for (const id of [2, 1, 4]) {
+    hold();
+    send('click', id);
+    assert.deepEqual(take(), [], `click at ${id}`);
+  }
 });
