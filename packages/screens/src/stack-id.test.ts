@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-const registry = vi.hoisted(() => ({ native: { stack: () => undefined, reset: () => undefined } as object | undefined }));
+const registry = vi.hoisted(() => ({
+  native: { stack: () => undefined, reset: () => undefined } as object | undefined,
+}));
 vi.mock('@bake-native/core', () => ({
   host: { on: () => () => {} },
   NativeModuleRegistry: { get: () => registry.native },
@@ -53,11 +55,25 @@ test('a third stack with the same stackId is told too', () => {
   expect(error).toHaveBeenCalledTimes(2);
 });
 
-test('stacks with different ids, or without one, say nothing', () => {
+test('two mounted stacks without a stackId are an error, as a ScreenStack inside a RouterProvider is', () => {
+  mount();
+  mount();
+  settle();
+  expect(error).toHaveBeenCalledTimes(1);
+  expect(error.mock.calls[0][0]).toContain('have no stackId');
+  expect(error.mock.calls[0][0]).toContain('RouterProvider');
+});
+
+test('one stack without a stackId says nothing, also after a remount', () => {
+  mount()();
+  mount();
+  settle();
+  expect(error).not.toHaveBeenCalled();
+});
+
+test('stacks with different ids say nothing', () => {
   mount('home');
   mount('search');
-  mount();
-  mount();
   settle();
   expect(error).not.toHaveBeenCalled();
 });
