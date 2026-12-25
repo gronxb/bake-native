@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
-import { rowAfterEdits, rowThatStays } from './list-place.js';
+import { offsetForRows, rowAfterEdits, rowThatStays } from './list-place.js';
 import { listRowEdits } from './list-row-edits.js';
 import { createTimelineLayout } from './virtual-list-engine.js';
 
@@ -64,6 +64,20 @@ for (const c of cases) {
     assert.equal(offsetAfter(c), c.expected);
   });
 }
+
+test('a list of equally high rows keeps the place as Chromium does', () => {
+  const equal = cases.filter((c) => c.start === 'top' && [...c.rows, ...c.added].every((h) => h === 50));
+  const fixed = equal.filter((c) => Object.keys(c.changed).length === 0);
+  assert.ok(fixed.length >= 14, `${fixed.length} cases`);
+  for (const c of fixed) {
+    const { old, next } = dataOf(c);
+    assert.equal(
+      offsetForRows(old, next, (row: Row) => row.id, 50, c.offset, viewport),
+      c.expected,
+      c.name,
+    );
+  }
+});
 
 test('the table notices a list that keeps its offset, and one that keeps the first row in view', () => {
   assert.ok(cases.filter((c) => c.expected !== c.offset).length > 20);

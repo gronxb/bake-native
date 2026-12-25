@@ -1,6 +1,8 @@
 // Which row of a List keeps its place on the screen when the data changes, as Chromium's scroll
 // anchoring has it (docs/design/list-place). The native hosts have the same rule in bake-core.
 
+import { listRowEdits } from './list-row-edits.js';
+
 /** The index of old row `row` after the edits of `listRowEdits`, or -1 when it went. */
 export function rowAfterEdits(edits, row) {
   let shift = 0;
@@ -22,4 +24,14 @@ export function rowThatStays(edits, first, last, fromLastRow = false) {
     if (now >= 0) return [row, now];
   }
   return null;
+}
+
+/** The scroll offset that keeps the place in a list of equally high rows that starts at its top. */
+export function offsetForRows(prev, next, keyOf, itemHeight, offset, viewportHeight) {
+  if (!(offset > 0) || prev === next || !prev.length || !(viewportHeight > 0)) return offset;
+  const first = Math.floor(offset / itemHeight);
+  const last = Math.min(prev.length, Math.ceil((offset + viewportHeight) / itemHeight)) - 1;
+  const row = rowThatStays(listRowEdits(prev, next, keyOf, last + 1), first, last);
+  const target = row ? offset + (row[1] - row[0]) * itemHeight : offset;
+  return Math.max(0, Math.min(next.length * itemHeight - viewportHeight, target));
 }

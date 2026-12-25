@@ -503,8 +503,8 @@ export function BakeList(props) @{
 
   useLayoutEffect(() => {
     if (!WEB || useNativeList || useTimelineWeb) return;
-    webObserver.current?.sync();
-  }, [useNativeList, useTimelineWeb, scrollInside, h, overscan, n]);
+    webObserver.current?.showRows(props.data, keyExtractor, h);
+  }, [useNativeList, useTimelineWeb, scrollInside, h, overscan, props.data]);
 
   useEffect(() => {
     if (WEB || useNativeList || useTimelineWeb) return;

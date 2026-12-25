@@ -534,11 +534,13 @@ function VirtualDivList({
       observer.disconnect();
     };
   }, [port]);
+  // An inline `keyExtractor` is a new one in every render. Only new rows matter.
+  useLayoutEffect(
+    () => webObserver.current?.showRows(data, keyExtractor, itemHeight),
+    [update, port, data, itemHeight],
+  );
   useLayoutEffect(() => {
-    if (web) {
-      webObserver.current?.sync();
-      return undefined;
-    }
+    if (web) return undefined;
     // A stationary page has a viewport before it sends its first scroll event.
     if (!viewport.current.height) viewport.current.height = globalThis.__bnViewport?.height ?? 0;
     update();
