@@ -16,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.bakenative.elsewhere.ToolbarBars
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The kind of activity that an app of `create-bake-app` has. */
@@ -69,6 +70,10 @@ class CommitAllocationDeviceTest {
     private fun box(view: View, width: Int): View? =
         if (view is BakeView && view.width == width) view
         else (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { box(g.getChildAt(it), width) } }
+
+    private fun coloredText(view: View): BakeText? =
+        if (view is BakeText && view.textValue.startsWith("one two ")) view
+        else (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { coloredText(g.getChildAt(it)) } }
 
     private fun lists(view: View): List<BakeRecyclerList> =
         if (view is BakeRecyclerList) listOf(view)
@@ -219,6 +224,29 @@ class CommitAllocationDeviceTest {
         "bytes that the commit adds to a press", List(BLOCKS) { 0 }, commitsOfPresses("press, link moves", Page(link = "")),
     )
 
+    /** The same paragraph, drawn in pieces, moves by a part of a device pixel: it gets its new insets and no new paint. */
+    @Test fun aCommitThatMovesAParagraphByAPartOfAPixelAllocatesNothing() {
+        lateinit var text: BakeText
+        var inset = 0f
+        var pieces = false
+        val moved = IntArray(2)
+        val begin = { root: BakeNativeRootView ->
+            text = checkNotNull(coloredText(root))
+            pieces = text.hasInlinePaint
+            inset = text.insetTopPx
+        }
+        val name = "press, link moves by a part of a pixel"
+        val (quiet, commits) = run(name, Page(link = "", tall = "60.3px"), quietFirst = true, begin = begin) { _, button ->
+            button.performClick()
+            if (text.insetTopPx != inset) moved[if (done <= COMMITS * (WARM_UP + BLOCKS)) 0 else 1]++
+            inset = text.insetTopPx
+        }
+        assertTrue("SETUP: drawn in pieces", pieces)
+        assertEquals("SETUP: how often the insets changed", listOf(0, COMMITS * (WARM_UP + BLOCKS)), moved.asList())
+        assertEquals("each block of quiet presses costs the same", 1, quiet.toSet().size)
+        assertEquals("bytes that the commit adds to a press", List(BLOCKS) { 0 }, commits.map { it - quiet[0] })
+    }
+
     private fun aPageAddsNothing(name: String, page: Page, inApp: App? = null) {
         assertEquals("bytes that the page adds to the presses", List(BLOCKS) { 0 }, morePerPress("press, $name", page, inApp))
         assertEquals("bytes of the frames", List(BLOCKS) { 0 }, framesOfAnAnimation("animation, $name", page))
@@ -264,12 +292,14 @@ class CommitAllocationDeviceTest {
     /**
      * [rows]: a list for each, with the height of its rows. [paragraph]: one with a clamp, below the box.
      * [link]: a paragraph with a coloured word that moves with the box, and what each later press does to the word.
+     * [tall]: the height of the box after each second press.
      */
     private class Page(
         val color: String = "#101014",
         val rows: List<Int> = emptyList(),
         val paragraph: Boolean = false,
         val link: String? = null,
+        val tall: String = "60px",
     )
 
     private companion object {
@@ -323,7 +353,7 @@ class CommitAllocationDeviceTest {
               if (type !== "press" || ++presses <= ${COMMITS * (WARM_UP + BLOCKS)}) return 0;
               odd = !odd;
               __bn.attr(box, "style", odd
-                ? "width: 100px; height: 60px; flex-shrink: 0; background-color: #ff0000; opacity: 0.5"
+                ? "width: 100px; height: ${page.tall}; flex-shrink: 0; background-color: #ff0000; opacity: 0.5"
                 : "width: 100px; height: 20px; flex-shrink: 0; background-color: #0000ff; opacity: 1");
               ${page.link.orEmpty()}
               __bn.commit();
