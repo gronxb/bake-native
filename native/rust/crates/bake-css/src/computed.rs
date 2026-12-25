@@ -707,6 +707,7 @@ impl ComputedStyle {
         // Every field of the SVG group is inherited: the child shares the parent's group.
         self.svg = p.svg.clone();
         crate::rare_set!(self.fx, accent_color, p.fx.accent_color);
+        crate::rare_set!(self.fx, text_shadow, p.fx.text_shadow.clone());
         crate::rare_set!(self.c1, word_break, p.c1.word_break);
         crate::rare_set!(self.c1, overflow_wrap, p.c1.overflow_wrap);
         crate::rare_set!(self.c1, pointer_events, p.c1.pointer_events);

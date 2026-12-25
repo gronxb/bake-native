@@ -340,32 +340,11 @@ pub(super) unsafe fn paint_effects(
     content: &PaintContent,
 ) -> bake_css::Rare<bake_css::EffectsStyle> {
     let mut fx = n.css_computed.as_ref().map(|s| s.fx.clone()).unwrap_or_default();
-    if matches!(content, PaintContent::Text { .. }) {
-        inherit_text_shadow(n, &mut fx);
+    if n.css_computed.is_none() && matches!(content, PaintContent::Text { .. }) {
+        // A text run has no style of its own.
+        bake_css::rare_set!(fx, text_shadow, bake_core::text_extras::inherited_text_shadow(n).to_vec());
     }
     fx
-}
-
-unsafe fn inherit_text_shadow(
-    n: &Node,
-    css_effects: &mut bake_css::Rare<bake_css::EffectsStyle>,
-) {
-    // CSS `text-shadow` is inherited; anonymous text nodes (`data-bake-text`) have no
-    // `css_computed` of their own, so inherit `text_shadow` from the nearest ancestor that sets it.
-    if !css_effects.text_shadow.is_empty() {
-        return;
-    }
-    let mut anc = n.parent;
-    while !anc.is_null() {
-        let an = &*anc;
-        if let Some(cs) = &an.css_computed {
-            if !cs.fx.text_shadow.is_empty() {
-                css_effects.write().text_shadow = cs.fx.text_shadow.clone();
-                break;
-            }
-        }
-        anc = an.parent;
-    }
 }
 
 pub(super) unsafe fn has_subpixel_transform(node: *const Node, dpr: f32) -> bool {
