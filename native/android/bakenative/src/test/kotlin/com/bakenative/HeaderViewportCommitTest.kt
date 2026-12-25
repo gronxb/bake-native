@@ -39,6 +39,8 @@ internal object NativeCalls {
     val language = mutableListOf<String>()
     /** The user's languages, as the core got them. */
     val textLanguages = mutableListOf<String>()
+    val dark = mutableListOf<Boolean>()
+    val fontScales = mutableListOf<Float>()
     /** Type and payload of every event of a node, in order. */
     val nodeEvents = mutableListOf<Pair<String, Any?>>()
     var js: (() -> Unit)? = null
@@ -56,6 +58,8 @@ internal object NativeCalls {
         prefetchesUser = false
         language.clear()
         textLanguages.clear()
+        dark.clear()
+        fontScales.clear()
         nodeEvents.clear()
         js = null
         inNextCommit = null
@@ -148,6 +152,13 @@ class ShadowNativeRoot : ShadowViewGroup() {
     @Implementation
     fun nativeSetEnvironment(handle: Long, dark: Boolean, dpr: Float, rtl: Boolean, locale: String) {
         NativeCalls.textLanguages += locale
+        NativeCalls.dark += dark
+    }
+
+    @Implementation
+    fun nativeSetFontScale(handle: Long, fontScale: Float): Boolean {
+        NativeCalls.fontScales += fontScale
+        return false
     }
 
     @Implementation

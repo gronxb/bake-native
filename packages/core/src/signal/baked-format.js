@@ -5,6 +5,8 @@ import { KIND_TABLE_VERSION, STYLE_SCHEMA_VERSION, TAG_ID, UNIT_UNSET } from './
 
 export const BAKED_MAGIC = 0x42324e42; // little-endian file magic of binary `.baked`
 export const BAKED_VERSION = 2;
+/** Header flag: the first render read the color scheme and drew the light one. The core refuses the file in dark. */
+export const BAKED_FLAG_LIGHT_ONLY = 1;
 export const HEADER_SIZE = 80;
 export const NODE_ROW_SIZE = 48;
 export const STYLE_ROW_SIZE = 12;

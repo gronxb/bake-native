@@ -1,8 +1,8 @@
 # Global API Support Matrix (RN vs BakeNative)
 
-> **TL;DR** `pnpm globals:audit` probes live BakeNative Hermes against RN 0.88.1 (`--refresh-rn` updates RN). It separates Hermes built-ins (65) from custom JSI/JS APIs (40: 10 full, 31 partial) across RN 120 vs BakeNative 105 globals.
+> **TL;DR** `pnpm globals:audit` probes live BakeNative Hermes against RN 0.88.1 (`--refresh-rn` updates RN). It separates Hermes built-ins (65) from custom JSI/JS APIs (41: 10 full, 32 partial) across RN 120 vs BakeNative 106 globals.
 
-Status: Accepted · Owner: gronxb · Date: 2026-12-21 · Type: reference
+Status: Accepted · Owner: gronxb · Date: 2026-12-25 · Type: reference
 
 ## Problem
 
@@ -29,8 +29,9 @@ Full arrays and per-API `implementations` caveats live in [support-list.json](..
 | Dialogs, Viewport & Style | 1 | 4 (4 JS) | — | `confirm`, `getComputedStyle`, `prompt` |
 | Global Aliases & Env | 4 | 0 | `navigator`, `process`, `self`, `window` | — |
 | DOM & Geometry | 11 | 0 | `CharacterData`, `DOMRect`, `DOMRectList`, `DOMRectReadOnly`, `Document`, +6 | — |
+| Other | 0 | 1 (1 JSI+JS) | — | `matchMedia` |
 
-BakeNative separates 65 Hermes built-ins from 40 custom APIs (8 `bake-jsi`, 9 `bake-jsi+js`, 23 `bake-js`). Coverage marks 10 `full` and 31 `partial` (including `Intl`).
+BakeNative separates 65 Hermes built-ins from 41 custom APIs (8 `bake-jsi`, 10 `bake-jsi+js`, 23 `bake-js`). Coverage marks 10 `full` and 32 `partial` (including `Intl`).
 Counts exclude 2 `canvas-only` globals (`navigator`, `self`), kept under `canvasOnly` and flagged as drifts.
 
 ### Key Global Object Member Differences
@@ -43,7 +44,7 @@ Counts exclude 2 `canvas-only` globals (`navigator`, `self`), kept under `canvas
 | `crypto` | 0 | 2 | — | `getRandomValues`, `randomUUID` |
 
 Detected runtime-to-spec drifts (2): `navigator` (unsupported-global-leaked-at-runtime), `self` (unsupported-global-leaked-at-runtime).
-Across standard Web APIs, 38 match, 23 exist only in RN, and 7 exist only in BakeNative (0 globals, 0 members planned).
+Across standard Web APIs, 38 match, 23 exist only in RN, and 8 exist only in BakeNative (0 globals, 0 members planned).
 
 Follow these steps to fill items one by one:
 
@@ -58,14 +59,14 @@ Follow these steps to fill items one by one:
 | --- | --- | --- | --- | --- |
 | E1 | JSON, checklist, and this doc match current snapshots | `node tools/globals-audit.ts --check` | exit 0, prints `up to date` | ⏳ |
 | E2 | Classification, provenance, drift, and formatter unit tests pass | `pnpm exec vitest run tools/globals-audit.test.ts` | 12 passed, 0 failed | ⏳ |
-| E3 | Offline JSON stdout has `rn`, `bakeNative.webStandardByProvider`, and `bakeNative.implementations` | `node tools/globals-audit.ts --no-probe --stdout` | valid JSON with rn.webStandard (61), bakeNative.webStandard (45), and 41 implementation entries | ⏳ |
+| E3 | Offline JSON stdout has `rn`, `bakeNative.webStandardByProvider`, and `bakeNative.implementations` | `node tools/globals-audit.ts --no-probe --stdout` | valid JSON with rn.webStandard (61), bakeNative.webStandard (46), and 42 implementation entries | ⏳ |
 | E4 | This page passes the one-page doc gate | `node tools/doc-page.ts docs/design/globals-support.md` | exit 0, prints `passes` | ⏳ |
-| E5 | Live BakeNative Hermes probe succeeds end-to-end | `node tools/globals-audit.ts --stdout` | exit 0, valid JSON with live bakeNative.webStandard (45) and hermesVersion | ⏳ |
+| E5 | Live BakeNative Hermes probe succeeds end-to-end | `node tools/globals-audit.ts --stdout` | exit 0, valid JSON with live bakeNative.webStandard (46) and hermesVersion | ✅ 2026-12-25 |
 | E6 | Strict drift check flags real runtime-to-spec mismatches | `node tools/globals-audit.ts --no-probe --stdout --strict-drift` | exit 1, reports 2 drift(s) | ⏳ |
 
 ## Not doing
 
-- Listing all 163 RN and 149 BakeNative keys or full spec caveats inline: keep them in [support-list.json](../../tools/globals-audit/support-list.json) and [SUPPORT-LIST.md](../../tools/globals-audit/SUPPORT-LIST.md).
+- Listing all 163 RN and 148 BakeNative keys or full spec caveats inline: keep them in [support-list.json](../../tools/globals-audit/support-list.json) and [SUPPORT-LIST.md](../../tools/globals-audit/SUPPORT-LIST.md).
 - Treating custom JSI/JS globals as `full` spec conformance without proof: custom implementations default to `partial` until verified.
 
 ## Risks

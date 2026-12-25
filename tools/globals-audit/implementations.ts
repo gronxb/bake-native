@@ -292,6 +292,13 @@ export const BAKE_IMPLEMENTATIONS: Record<string, BakeImplementationMeta> = {
     sources: ['packages/core/src/dialogs.js'],
     specNotes: 'Non-blocking native dialog returning Promise<string | null> instead of synchronous string | null.',
   },
+  matchMedia: {
+    provider: 'bake-jsi+js',
+    specCoverage: 'partial',
+    sources: ['packages/core/src/media-query.js', 'native/rust/crates/bake-css/src/media.rs'],
+    specNotes:
+      'CSSOM View MediaQueryList over the evaluator of @media: media, matches, onchange and the change event. The event is a plain object, and MediaQueryList is no global.',
+  },
   getComputedStyle: {
     provider: 'bake-js',
     specCoverage: 'partial',

@@ -22,8 +22,8 @@ interface Table {
   comment: string;
   chromium: string;
   environments: Environment[];
-  /** The query, then the answer in each environment. */
-  cases: [query: string, ...answers: boolean[]][];
+  /** The query, the answer in each environment, then the query as `media` gives it back. */
+  cases: [query: string, ...answers: boolean[], media: string][];
 }
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -34,6 +34,7 @@ const { chromium } = createRequire(resolve(root, 'tests/e2e/package.json'))('pla
 const browser = await chromium.launch();
 const queries = table.cases.map(([query]) => query);
 const answers: boolean[][] = [];
+let texts: string[] = [];
 for (const env of table.environments) {
   const page = await browser.newPage({
     viewport: { width: env.width, height: env.height },
@@ -45,11 +46,12 @@ for (const env of table.environments) {
   });
   await page.setContent('<meta name="viewport" content="width=device-width">');
   answers.push(await page.evaluate((all: string[]) => all.map((query) => matchMedia(query).matches), queries));
+  texts = await page.evaluate((all: string[]) => all.map((query) => matchMedia(query).media), queries);
 }
 const measured: Table = {
   ...table,
   chromium: browser.version(),
-  cases: queries.map((query, i) => [query, ...answers.map((of) => of[i]!)]),
+  cases: queries.map((query, i) => [query, ...answers.map((of) => of[i]!), texts[i]!]),
 };
 await browser.close();
 
