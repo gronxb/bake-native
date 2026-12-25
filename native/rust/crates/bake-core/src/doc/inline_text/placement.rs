@@ -299,6 +299,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 rect.y -= origin.y;
             }
             stats.host_calls += self.detach_view(child);
+            let changed = (*child).applied.frame != Some(rect);
+            self.note_layout_box((*child).handlers, changed, changed);
             (*child).applied.frame = Some(rect);
             (*child).applied.snapped_frame = None;
             let mut meta = build_applied_text_meta(&*child, [0.; 4]);

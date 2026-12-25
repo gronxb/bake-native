@@ -92,6 +92,15 @@ impl BakeDesktopHost {
             last_stats = unsafe { self.doc.commit(w, h) };
             let _ = self.sync_virtual_lists();
         }
+        // An `onLayout` handler may change the page too. If that changes another observed box in the
+        // host's commit, the next commit reports it.
+        if let Some(rt) = &self.runtime
+            && self.doc.take_layout_report()
+        {
+            rt.dispatch_layout();
+            last_stats = unsafe { self.doc.commit(w, h) };
+            let _ = self.sync_virtual_lists();
+        }
         let doc = &self.doc;
         self.text_edits.retain(|&id, _| unsafe {
             Self::is_descendant_of(doc.node_by_id(id), doc.root)
