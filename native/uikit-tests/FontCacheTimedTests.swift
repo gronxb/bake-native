@@ -25,6 +25,8 @@ import XCTest
 //    than 2 emptyings counts as not run.
 // 4. Right before it, the row's script runs `benchmarks/host-check/own.py --sim <the simulator>` inside `slot bench`. If a
 //    process of ours runs that is not on the list of that file, nothing starts, and the row counts as not run.
+//    After each run the test waits 5 seconds. In that pause `benchmarks/host-check/row.py` looks for new processes of
+//    ours and for changed session files. If anything was seen, or a look missed its pause, no number is printed.
 // 5. It measures a simulator on a Mac, not a phone, so it shows only the order of size.
 //
 // One run gives both kinds: the text stays as it is up to and in the commit that empties the cache, and the next commit
@@ -115,6 +117,11 @@ final class FontCacheTimedTests: XCTestCase {
       let found = run(index, frames: 1200)
       XCTAssertEqual(found.emptying.count, 2, "SETUP: run \(index) empties the cache twice")
       XCTAssertEqual(found.harder.count, 2, "SETUP: run \(index) has the harder case twice")
+      print("TIMED pause \(index) from \(Date().timeIntervalSince1970)")
+      fflush(stdout)
+      Thread.sleep(forTimeInterval: 5)
+      print("TIMED pause \(index) to \(Date().timeIntervalSince1970)")
+      fflush(stdout)
       emptying += found.emptying
       harder += found.harder
     }
