@@ -21,8 +21,8 @@ Written before the first run. Results are added as they come; the limits do not 
 
 | Row | Pairs | Planted work for each text | SHA of the planted side |
 | --- | --- | --- | --- |
-| `text-label-remount` | 42 | 32,480 ns (trial: `remountMs` 32.480 x 0.10 / 100 labels) | `cbc3066ca2b9c5b0e5caf60ff2fc5b94f76627ce` |
-| `text-wrapped-remount` | not known yet | 110,896 ns (trial: `remountMs` 26.615 x 0.10 / 24 texts) | `cbc3066ca2b9c5b0e5caf60ff2fc5b94f76627ce` |
+| `text-label-remount` | 42 | 32,480 ns (trial: `remountMs` 32.480 x 0.10 / 100 labels) | `deb9d64b368da029b1511b782d1c02ca51edf09d` |
+| `text-wrapped-remount` | not known yet | 110,896 ns (trial: `remountMs` 26.615 x 0.10 / 24 texts) | `deb9d64b368da029b1511b782d1c02ca51edf09d` |
 
 `remountMs` of the trial is the mean of its four runs, two pairs of one APK: 32.877, 32.850, 31.520, 32.675 and 22.417, 27.649, 28.158, 28.236 ms.
 
@@ -65,3 +65,9 @@ Written before the first run. Results are added as they come; the limits do not 
   - A control that is not good, or a planted slowdown that is not seen, ends the row as CANNOT ANSWER. There is no third try.
 - **If a row ends as CANNOT ANSWER,** the report has its ranges and what was counted on both sides: how many texts are measured, how often, and the allocations.
 - **Order:** `wrapped`, then `label`, each in a lease of its own.
+
+## Changed on 2026-12-25 at 11:35: the planted slowdown, before it ever ran
+
+- **The first planted side, `cbc3066ca2b9c5b0e5caf60ff2fc5b94f76627ce`, was wrong and did not run.** The core also measures each word of a text alone. Such a word has no space, and the planted work gave it the time of a whole wrapped text. By calculation the slowdown was about 78 % on the label page and 80 % on the wrapped page, not 10 %.
+- **The repaired side is `deb9d64b368da029b1511b782d1c02ca51edf09d`:** a text without a space costs nothing. The times for each text stay: 100 x 32,480 ns and 24 x 110,896 ns for one remount.
+- **The planted run is checked for its size too.** Its middle value has to be between +7 % and +13 %, and its whole 95 % range above +3 %. Otherwise the planted slowdown does not count, and the row stops as CANNOT ANSWER.
