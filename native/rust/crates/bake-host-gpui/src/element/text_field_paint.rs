@@ -292,6 +292,15 @@ fn piece_params<'a>(
     }
 }
 
+/// NOT FOR MERGE. The planted slowdown of the timed run: 6 us of work in the paint code of a field.
+#[inline(never)]
+fn planted_cost() {
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_micros(6) {
+        std::hint::spin_loop();
+    }
+}
+
 /// Returns the lines of the text it drew with, also those that are scrolled out of the field.
 pub(super) fn paint_text_control(
     p: &ControlPaintParams<'_>,
@@ -342,6 +351,7 @@ pub(super) fn paint_text_control(
     let composed = p.marked_utf8.map(in_text);
 
     window.with_content_mask(Some(ContentMask { bounds: inner }), |window| {
+        let last_visible = lines.visible(p.scroll).last();
         for index in lines.visible(p.scroll) {
             if p.focused
                 && let Some(r) = lines.span(index, &selection)
@@ -358,6 +368,9 @@ pub(super) fn paint_text_control(
                     let x = start + quarter_px(at.x - start, window.scale_factor());
                     draw_piece(piece, place(Rect { x, ..at }), window, cx);
                 }
+            }
+            if Some(index) == last_visible {
+                planted_cost();
             }
             if let Some(r) = composed.as_ref().and_then(|range| lines.span(index, range)) {
                 let r = text_in_line(r, text_height);
