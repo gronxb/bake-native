@@ -212,6 +212,11 @@ impl<H: NativeHostConfig> Doc<H> {
         frame: Frame,
         stats: &mut CommitStats,
     ) -> HostChanges {
+        // PLANTED for the time runs on Android, about 10 % of a page: 8.5 microseconds of work for each paragraph of a
+        // first mount (1,000 on the page), 34 for each one that is placed again (100 on the page).
+        let nanos = if (*ptr).applied.visual.is_none() { 8_500 } else { 34_000 };
+        let started = std::time::Instant::now();
+        while started.elapsed().as_nanos() < nanos {}
         let insets = self.text_insets(ptr);
         let [top, right, _, left] = insets;
         let width = (frame.w - left - right).max(0.);
