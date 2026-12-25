@@ -12,7 +12,16 @@ def read(file, n, line, each): # {pair: {side: [groups of its lines]}}
     if sorted(t) != list(range(1, n + 1)) or starts != 2 * n or any(sorted(p) != ['a', 'b'] or any(len(x) != each for x in p.values()) for p in t.values()): sys.exit(f'{file}: INCOMPLETE')
     return t
 def korean(file, n): return {p: {v: [dict(zip(KO, (int(x) / 1e6 for x in g))) for g in s] for v, s in t.items()} for p, t in read(file, n, r'ko first (\d+) list (\d+) later (\d+) length \d+', 3).items()}
-D, n, kind = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+D, n, kind = sys.argv[1], int(sys.argv[2]), sys.argv[3]; quiet = '--quiet' in sys.argv
+def beside(part): # the line of beside.mjs for this part; after an alarm nobody sees a number before Audit's decision is in <part>-audit.txt
+    line = open(f'{D}/{part}-beside.txt', encoding='utf8').read().strip()
+    if line.startswith('nothing of ours was seen beside it'): return line, True
+    try: return line + '\n   Audit: ' + open(f'{D}/{part}-audit.txt', encoding='utf8').read().strip(), True
+    except FileNotFoundError: return line, False
+for part in ['ko-control'] * (kind == 'ko-verdict') + [kind]:
+    line, open_ = beside(part)
+    if not open_: print(line + '\nNO TABLE: this line goes to the coordinator first'); sys.exit(5 if quiet else 0)
+if not quiet: print(line)
 if kind == 'zh':
     t = read(f'{D}/zh.txt', n, r'tw-([12]) ko (\d+) zh (\d+) later ko (\d+) zh (\d+)', 2); print(f'== zh-TW above ko-KR in the same process, the merge, {n} pairs, each twice; limit +0.1 ms, control within 0.05 ms')
     if any(sorted(g[0] for g in s) != ['1', '2'] for p in t.values() for s in p.values()): sys.exit('zh-TW: INCOMPLETE')
@@ -22,6 +31,7 @@ if kind == 'zh':
         print(f'   {name:28} {med(x):+.4f} ms [{lo:+.4f}, {hi:+.4f}]  {v}; its two halves {med(c):+.4f} ms [{least:+.4f}, {most:+.4f}]')
     sys.exit()
 base = korean(f'{D}/ko-control.txt', n); run = korean(f'{D}/ko-verdict.txt', n) if kind == 'ko-verdict' else None
+if quiet: sys.exit()
 print(f'== ko-KR, 97667d187 against {"itself" if run is None else "the merge with #1137"}, {n} pairs')
 FIRST = ('first', 'list') # They hold the first number of a process: also within at +0.5 ms, and their control also good at 0.25 ms.
 for key, name in KO.items():
